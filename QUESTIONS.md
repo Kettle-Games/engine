@@ -33,3 +33,9 @@ Bards' prefabs reference built-in meshes `{fileID: 10200}` (31×: heads, eyes, b
 torso) besides the usual primitives (10202 Cube … 10209 Plane). From how CharacterRig builds them they are the meshes
 `Resources.GetBuiltinResource<Mesh>("Sphere.fbx")` and `("Capsule.fbx")` return, so Kettle maps them to its sphere and
 capsule. Correct me if those IDs mean something else.
+
+## MSAA 4× (2026-12-17)
+Bards' PC_RPAsset asks for MSAA 4×. SDL3 GPU can resolve multisampled colour but not depth, and it does not sample
+multisampled textures, so `_CameraDepthTexture` (water, god rays, SSAO, depth of field, ground fog) would need a separate
+non-MSAA depth prepass of every opaque — roughly 400 more draws a frame. Kettle renders without MSAA for now (the asset's
+value is read and ignored). Options later: the depth prepass (costs CPU), or a post-process edge AA in the final pass.
