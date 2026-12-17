@@ -33,3 +33,9 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
   GameObjects, Collections or Services source was read or copied; the wire protocol is Kettle's own.
 - RPCs: Roslyn source generator with C# interceptors (Microsoft.CodeAnalysis.CSharp, MIT, build-time only;
   nothing of it ships).
+
+### Built-in shader stand-ins (`src/Kettle.Shaders/Builtin`)
+
+- Written from Unity's documented property names (read from Bards' `.mat` files) and published shading maths;
+  no Unity shader source was read. The environment-reflection term uses Brian Karis's published analytic
+  approximation ("Physically Based Shading on Mobile", 2014): a formula, not code.
