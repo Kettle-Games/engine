@@ -15,6 +15,7 @@ namespace Kettle.Compat
         readonly Dictionary<UICanvasDraw, (GpuMesh mesh, int version)> uiMeshes = new Dictionary<UICanvasDraw, (GpuMesh, int)>();
         readonly Dictionary<Texture, Kettle.Render.PropertySheet> uiTexBlocks = new Dictionary<Texture, Kettle.Render.PropertySheet>();
         MaterialData uiDefault;
+        readonly Dictionary<UICanvasDraw, Bounds> uiBounds = new Dictionary<UICanvasDraw, Bounds>();
         MeshVertex[] uiScratch = new MeshVertex[1024];
         static readonly int UiMainTex = PropertyIds.Get("_MainTex");
         static readonly int UiMainTexelSize = PropertyIds.Get("_MainTex_TexelSize");
@@ -25,51 +26,81 @@ namespace Kettle.Compat
         {
             var overlay = UIWorld.Overlay;
             if (overlay.Count == 0) return;
-            if (uiDefault == null)
-            {
-                var sh = BuiltinShaderLibrary.Find("UI/Default");
-                if (sh == null) return;
-                uiDefault = new MaterialData { Shader = sh, Name = "UI/Default (Kettle)", RenderQueue = 3000, Version = 0 };
-            }
+            if (!EnsureUiDefault()) return;
             uiItems.Clear();
             int w = gpu.Width, h = gpu.Height;
-            for (int c = 0; c < overlay.Count; c++)
-            {
-                var d = overlay[c];
-                if (d.indexCount == 0 || d.batches.Count == 0) continue;
-                var gm = UiMesh(d);
-                var world = d.localToWorld;
-                var nworld = GpuResources.M(world);
-                for (int b = 0; b < d.batches.Count; b++)
-                {
-                    var batch = d.batches[b];
-                    if (!batch.colorWrite || batch.indexCount == 0) continue;
-                    if (batch.stencil.compare != UIStencilCompare.Disabled && !uiMaskWarned) { uiMaskWarned = true; Log.NotYet("UI stencil masks (Mask component): drawn unmasked"); }
-                    MaterialData md = null;
-                    if (batch.material) md = Res.Material(batch.material);
-                    else if (batch.isText) { var font = TMPro.TMP_Settings.defaultFontAsset; if (font != null && font.material) md = Res.Material(font.material); }
-                    md ??= uiDefault;
-                    if (md.Shader == null) continue;
-                    var item = new DrawItem
-                    {
-                        Mesh = gm, SubMesh = b, Material = md, Block = UiTextureBlock(batch.texture),
-                        World = nworld, WorldInverse = N.Matrix4x4.Identity, LodFade = 1, RenderingLayerMask = 1,
-                    };
-                    if (batch.clip)
-                    {
-                        var r = batch.clipRect;
-                        var p0 = world.MultiplyPoint3x4(new Vector3(r.xMin, r.yMin, 0));
-                        var p1 = world.MultiplyPoint3x4(new Vector3(r.xMax, r.yMax, 0));
-                        float x0 = Math.Max(0, Math.Min(p0.x, p1.x)), x1 = Math.Min(w, Math.Max(p0.x, p1.x));
-                        float y0 = Math.Max(0, Math.Min(p0.y, p1.y)), y1 = Math.Min(h, Math.Max(p0.y, p1.y));
-                        if (x1 <= x0 || y1 <= y0) continue;
-                        item.Scissor = new N.Vector4(x0, h - y1, x1 - x0, y1 - y0);   // scissor y runs down from the top
-                    }
-                    uiItems.Add(item);
-                }
-            }
+            for (int c = 0; c < overlay.Count; c++) AddCanvasItems(overlay[c], uiItems, w, h, screen: true);
             var proj = GpuResources.M(Matrix4x4.Ortho(0, w, 0, h, -1000, 1000));
             Renderer.RenderOverlay(uiItems, proj);
+        }
+
+        bool EnsureUiDefault()
+        {
+            if (uiDefault != null) return true;
+            var sh = BuiltinShaderLibrary.Find("UI/Default");
+            if (sh == null) return false;
+            uiDefault = new MaterialData { Shader = sh, Name = "UI/Default (Kettle)", RenderQueue = 3000, Version = 0 };
+            return true;
+        }
+
+        /// <summary>One canvas draw's batches as draw items. Screen: pixel space with scissor clips (w, h = target size).
+        /// World: world-space canvases and 3D TextMeshPro, drawn in the camera's transparent pass (no clipping).</summary>
+        void AddCanvasItems(UICanvasDraw d, List<DrawItem> dst, int w, int h, bool screen)
+        {
+            if (d.indexCount == 0 || d.batches.Count == 0) return;
+            var gm = UiMesh(d);
+            var world = d.localToWorld;
+            var nworld = GpuResources.M(world);
+            N.Vector3 bmin = default, bmax = default;
+            if (!screen)
+            {
+                uiBounds.TryGetValue(d, out var lb);
+                var wb = UnityEngine.Renderer.TransformBounds(lb, world);
+                bmin = GpuResources.V3(wb.min); bmax = GpuResources.V3(wb.max);
+            }
+            for (int b = 0; b < d.batches.Count; b++)
+            {
+                var batch = d.batches[b];
+                if (!batch.colorWrite || batch.indexCount == 0) continue;
+                if (batch.stencil.compare != UIStencilCompare.Disabled && !uiMaskWarned) { uiMaskWarned = true; Log.NotYet("UI stencil masks (Mask component): drawn unmasked"); }
+                MaterialData md = null;
+                if (batch.material) md = Res.Material(batch.material);
+                else if (batch.isText) { var font = TMPro.TMP_Settings.defaultFontAsset; if (font != null && font.material) md = Res.Material(font.material); }
+                md ??= uiDefault;
+                if (md.Shader == null) continue;
+                var item = new DrawItem
+                {
+                    Mesh = gm, SubMesh = b, Material = md, Block = UiTextureBlock(batch.texture),
+                    World = nworld, WorldInverse = N.Matrix4x4.Identity, LodFade = 1, RenderingLayerMask = 1,
+                    BoundsMin = bmin, BoundsMax = bmax, Layer = d.layer, SortingOrder = d.sortingOrder,
+                };
+                if (!screen) { N.Matrix4x4.Invert(nworld, out item.WorldInverse); }
+                else if (batch.clip)
+                {
+                    var r = batch.clipRect;
+                    var p0 = world.MultiplyPoint3x4(new Vector3(r.xMin, r.yMin, 0));
+                    var p1 = world.MultiplyPoint3x4(new Vector3(r.xMax, r.yMax, 0));
+                    float x0 = Math.Max(0, Math.Min(p0.x, p1.x)), x1 = Math.Min(w, Math.Max(p0.x, p1.x));
+                    float y0 = Math.Max(0, Math.Min(p0.y, p1.y)), y1 = Math.Min(h, Math.Max(p0.y, p1.y));
+                    if (x1 <= x0 || y1 <= y0) continue;
+                    item.Scissor = new N.Vector4(x0, h - y1, x1 - x0, y1 - y0);   // scissor y runs down from the top
+                }
+                dst.Add(item);
+            }
+        }
+
+        /// <summary>World-space canvases and 3D text seen by this camera, into the frame's draw list.</summary>
+        void AddWorldUI(Camera cam, List<DrawItem> draws)
+        {
+            var list = UIWorld.InWorld;
+            if (list.Count == 0 || !EnsureUiDefault()) return;
+            int mask = cam.cullingMask;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var d = list[i];
+                if (d.renderMode == RenderMode.ScreenSpaceCamera ? d.camera != cam : ((1 << d.layer) & mask) == 0) continue;
+                AddCanvasItems(d, draws, gpu.Width, gpu.Height, screen: false);
+            }
         }
 
         Kettle.Render.PropertySheet UiTextureBlock(Texture t)
@@ -95,9 +126,11 @@ namespace Kettle.Compat
             var gm = e.mesh ?? new GpuMesh();
             int n = d.vertexCount;
             if (uiScratch.Length < n) uiScratch = new MeshVertex[Math.Max(n, uiScratch.Length * 2)];
+            Vector3 lo = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue), hi = -lo;
             for (int i = 0; i < n; i++)
             {
                 ref readonly var s = ref d.vertices[i];
+                lo = Vector3.Min(lo, s.position); hi = Vector3.Max(hi, s.position);
                 ref var v = ref uiScratch[i];
                 v.Px = s.position.x; v.Py = s.position.y; v.Pz = s.position.z;
                 v.Nx = 0; v.Ny = 0; v.Nz = -1; v.Tx = 1; v.Ty = 0; v.Tz = 0; v.Tw = 1;
@@ -112,6 +145,7 @@ namespace Kettle.Compat
             for (int b = 0; b < d.batches.Count; b++)
                 gm.SubMeshes[b] = new SubMeshRange { IndexStart = d.batches[b].indexStart, IndexCount = d.batches[b].indexCount, BaseVertex = 0, Topology = Topology.Triangles };
             uiMeshes[d] = (gm, d.version);
+            if (n > 0) { var bb = new Bounds(); bb.SetMinMax(lo, hi); uiBounds[d] = bb; }
             return gm;
         }
     }

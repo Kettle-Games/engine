@@ -314,6 +314,7 @@ namespace Kettle.Compat
             }
 
             AddImmediate(cam, draws);
+            AddWorldUI(cam, draws);
         }
 
         bool uiFailed;
