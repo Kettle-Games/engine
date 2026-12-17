@@ -183,6 +183,7 @@ namespace Kettle.Compat
         {
             if (preparedFrame == Time.frameCount) return;
             preparedFrame = Time.frameCount;
+            RectTransform.PlacePending();
             UpdateTweens();
             Canvas.RaiseWillRender();
             DriveRoots();

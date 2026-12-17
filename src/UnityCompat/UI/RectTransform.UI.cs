@@ -64,14 +64,56 @@ namespace UnityEngine
             }
         }
 
-        /// <summary>Writes localPosition from the anchors; if the size changed, children follow and listeners hear about it.</summary>
-        /// <summary>Serialized fields were written directly (scene/prefab load): place from them.</summary>
+        /// <summary>Serialized fields were written directly (scene/prefab load). The hierarchy isn't linked yet, so
+        /// placing now would use the wrong parent rect: queue it, and place parents before children once linked
+        /// (when the hierarchy activates, or before the UI is built).</summary>
         internal void AfterLoad()
         {
             applied = false;
             appliedSize = new Vector2(float.NaN, float.NaN);
-            Apply();
+            QueuePlacement(this);
         }
+
+        static readonly List<RectTransform> pendingPlacement = new List<RectTransform>();
+        static readonly List<(int depth, RectTransform rt)> placeScratch = new List<(int, RectTransform)>();
+        static bool placing;
+
+        static void QueuePlacement(RectTransform rt) { pendingPlacement.Add(rt); UIWorld.MarkHierarchyDirty(); }
+
+        /// <summary>Places every loaded/cloned RectTransform not placed yet, parents first.</summary>
+        internal static void PlacePending()
+        {
+            if (pendingPlacement.Count == 0 || placing) return;
+            placing = true;
+            try
+            {
+                placeScratch.Clear();
+                for (int i = 0; i < pendingPlacement.Count; i++)
+                {
+                    var rt = pendingPlacement[i];
+                    if (rt == null || rt.destroyed || rt.applied) continue;
+                    int depth = 0;
+                    for (var p = rt.parentRef; p != null; p = p.parentRef) depth++;
+                    placeScratch.Add((depth, rt));
+                }
+                pendingPlacement.Clear();
+                placeScratch.Sort((a, b) => a.depth.CompareTo(b.depth));
+                for (int i = 0; i < placeScratch.Count; i++)
+                {
+                    var rt = placeScratch[i].rt;
+                    if (rt.applied) continue; // placed by its parent's cascade
+                    rt.appliedSize = new Vector2(float.NaN, float.NaN);
+                    rt.lastParent = rt.parentRef;
+                    rt.Apply();
+                }
+                placeScratch.Clear();
+            }
+            finally { placing = false; }
+        }
+
+        internal override void OnEngineEnable() => PlacePending();
+
+        /// <summary>Writes localPosition from the anchors; if the size changed, children follow and listeners hear about it.</summary>
 
         internal void Apply()
         {
@@ -160,6 +202,8 @@ namespace UnityEngine
             t.m_AnchorMin = m_AnchorMin; t.m_AnchorMax = m_AnchorMax; t.m_AnchoredPosition = m_AnchoredPosition;
             t.m_SizeDelta = m_SizeDelta; t.m_Pivot = m_Pivot;
             t.applied = false;
+            t.appliedSize = new Vector2(float.NaN, float.NaN);
+            QueuePlacement(t);
         }
 
         // ------------------------------------------------------------ public API
