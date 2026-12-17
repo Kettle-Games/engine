@@ -1,0 +1,4 @@
+{ "kettleInput": 1, "events": [
+  { "f": 120, "type": "mouseMove", "x": 800, "y": 386, "dx": 0, "dy": 0 },
+  { "f": 125, "type": "mouseButton", "button": "left", "frames": 3 },
+  { "f": 600, "type": "end" } ] }

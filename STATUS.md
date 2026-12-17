@@ -3,11 +3,24 @@
 _Last updated: 2026-12-17 (first unattended run, in progress)._
 
 ## How to run
-Bards on Kettle (window; add `--headless --frames 300 --shot docs/status/x.png` for a screenshot, `--camera x,y,z,yaw,pitch` to fly the view):
+Bards on Kettle, in a window, from its own main menu (Play Offline / Host Game / Join Game):
 ```
-dotnet run --project hosts/Bards -- --scene Assets/Overworld.unity
+dotnet run --project hosts/Bards
 ```
-`--scene Assets/Overworld.unity` starts straight in the world with an offline player (the Menu scene needs the UI renderer, next).
+Controls are Bards' own: WASD, mouse, Space jump, Shift dash/climb, E interact/ride, hold the left mouse button
+for the instrument wheel and the right one for the voice wheel, M map, J journal.
+
+Useful options:
+- `--scene Assets/Overworld.unity` starts in the world with the offline player.
+- `--headless --frames 300 --shot docs/status/x.png` saves a screenshot; `--camera x,y,z,yaw,pitch` flies the view.
+- `--replay tools/replays/<name>.json` plays recorded input; add `--fixed-dt 0.0166667` for exact repeats.
+- `--edit-script tools/edits/<name>.json` runs editor commands and checks.
+- `--stereo` renders two eye views side by side.
+
+Host and client on this machine (loopback only):
+```
+powershell -ExecutionPolicy Bypass -File tools/net-local.ps1
+```
 
 Engine samples:
 ```
