@@ -26,7 +26,7 @@ dotnet run --project hosts/Sandbox -- --headless --terrain --frames 30 --shot do
 | M4 Physics and player | 🔨 Jolt world with Bards' colliders and terrain; the bard walks and jumps from a replayed keyboard script (`--replay tools/replays/walk-forward.json`). Riding, climbing, step-up not yet checked |
 | M5 Audio | 🔨 SDL3 audio, AudioSource/filters/OnAudioFilterRead in place (AudioCheck passes); AudioSource fields now load from scenes. Not yet listened to in the game |
 | M6–M7 | ⏳ (netcode compiles over LiteNetLib; host/client not yet run) |
-| M8 UI | 🔨 uGUI + TMP compat: Canvas/RectTransform layout, Image, TMP SDF text with Bards' font, layout groups, buttons/EventSystem; screen-space canvases drawn after post with rect clipping. Stencil masks, world-space canvases and the overlay-camera wheels not yet drawn. Long-term plan: native UI in `docs/UI.md` |
+| M8 UI | 🔨 uGUI + TMP compat: Canvas/RectTransform layout, Image, TMP SDF text with Bards' font, layout groups, buttons/EventSystem; screen-space canvases drawn after post with rect clipping; world-space canvases and 3D text (nameplates) in the camera's transparent pass; the map screen and the radial wheels (URP overlay camera) draw. Stencil masks (Mask) are not applied yet. Long-term plan: native UI in `docs/UI.md` |
 
 Bards' main menu (Menu.unity) on Kettle:
 
@@ -44,6 +44,11 @@ The bard after a replayed walk forward and a jump (`--replay tools/replays/walk-
 A pond (Bards/Water with depth and opaque textures, foam) and the sky over Swell (`--camera 781,65,570,0,18` and `--camera 150,50,-250,30,-15`):
 
 ![overworld pond](docs/status/overworld-pond.png)
+
+The singing wheel (right mouse held, `--replay tools/replays/hold-voice.json`) and the map screen (`open-map.json`):
+
+![wheel](docs/status/wheel-voice.png)
+![map](docs/status/map-screen.png)
 ![overworld sky](docs/status/overworld-sky.png)
 
 Close-up at the start (`overworld-player.png`) and a fly-over with `--camera 0,260,-700,0,22` (the game's fog is tuned for the player camera, so it's hazy from up high):
@@ -68,6 +73,11 @@ Our stand-ins for Unity's built-in shaders (URP Lit opaque/transparent/metal, Un
 
 ![built-in shaders](docs/status/builtin-shaders.png)
 
+## Performance
+`logs/latest.log` prints a `frames:` line every 300 frames. Overworld at 1600×900 on the RTX 4070 Laptop (headless):
+about 14 ms a frame, ~590 draws; **rendering allocates 0 bytes per frame**. About 1.8 KB a frame is still
+allocated elsewhere (game scripts and the core loop, not yet broken down); no gen-0 collections in 300 frames.
+
 ## Approximations to check against Unity reference shots
 Nobody can run Unity during this work, so these are written from the documented behaviour, not matched pixel for pixel:
 - **Post:** white balance (small LMS-space shift), Neutral tonemap (own soft-shoulder curve), contrast/saturation,
@@ -80,6 +90,8 @@ Nobody can run Unity during this work, so these are written from the documented 
 - **Fog:** Unity's `unity_FogParams` packing; Bards' own sky-matched fog comes from its shaders.
 - **Terrain:** only the first 4 layers draw (no add pass yet); splat control maps rebuilt from the alphamaps on change.
 - **Built-in meshes 10200/10205** are taken to be Sphere.fbx / Capsule.fbx (see QUESTIONS.md).
+- **Camera stacks:** overlay cameras draw after their base camera's post-processing, without a depth buffer (fine for
+  Bards' wheels, which use ZTest Always).
 - **Graphics.Blit** draws a quad with the material's pass into the target; blits keep a render texture's row 0 at v = 0
   (no flip between blits). Blit to the screen and GPU CopyTexture into a Texture2D are not done.
 
