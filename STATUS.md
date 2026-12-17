@@ -14,9 +14,9 @@ dotnet run --project hosts/Sandbox -- --headless --terrain --frames 30 --shot do
 | | State |
 |---|---|
 | M0 Skeleton | ✅ SDL3 GPU (D3D12) device, offscreen backbuffer, window/headless, PNG screenshots, lit cube |
-| M1 Bards compiles | 🔨 compat core done (object model, lifecycle, player loop, coroutines, scenes, Instantiate, math); areas being filled in parallel |
-| M2 Bards runs offline | 🔨 YAML reader + asset database ✅ (2713 files round-trip), scene/prefab loader ✅, binary TerrainData reader ✅; importers waiting on the graphics compat area |
-| M3 Renderer | 🔨 scene renderer ✅: all 59 Bards/TMP shader passes compile (ShaderLab parser, DXC, URP stand-in includes); forward + cascaded shadows + skybox + depth/opaque copies + transparents + post; terrain mesher (chunk LODs, skirts, holes, dirty regions) |
+| M1 Bards compiles | 🔨 compat core, graphics, physics (Jolt), audio, input, netcode (NGO over LiteNetLib) merged; the only remaining compile errors are uGUI/TMP types (UI area in progress) |
+| M2 Bards runs offline | 🔨 YAML reader + asset database ✅ (2713 files round-trip), scene/prefab loader ✅, binary TerrainData reader ✅, render bridge (compat scene → renderer) ✅; Unity-format importers (shaders, materials, textures, meshes, terrain, RenderSettings) in progress |
+| M3 Renderer | 🔨 scene renderer ✅: all 59 Bards/TMP shader passes compile (ShaderLab parser, DXC, URP stand-in includes); forward + cascaded shadows + skybox + depth/opaque copies + transparents + post; terrain mesher (chunk LODs, skirts, holes, dirty regions); stand-ins for Unity's built-in shaders (URP Lit/Unlit/Particles, Standard, Sprites, UI, procedural sky, error) |
 | M4–M8 | ⏳ |
 
 Renderer with Bards' own Flat Lit and Gradient Sky shaders, cascaded shadows:
@@ -31,6 +31,10 @@ and without Bards' atmosphere globals yet:
 Post chain (bloom, Neutral tonemap, vignette, Gaussian far depth of field from the depth buffer):
 
 ![sandbox post](docs/status/sandbox-post.png)
+
+Our stand-ins for Unity's built-in shaders (URP Lit opaque/transparent/metal, Unlit, Particles, Sprites, UI, error magenta, procedural sky):
+
+![built-in shaders](docs/status/builtin-shaders.png)
 
 ## Approximations to check against Unity reference shots
 Nobody can run Unity during this work, so these are written from the documented behaviour, not matched pixel for pixel:
