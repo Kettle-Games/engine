@@ -1,0 +1,133 @@
+# Kettle.Shaders
+
+Reads Unity `.shader` files (ShaderLab + HLSL/CG), compiles each pass variant with DXC to DXIL
+(shader model 6.0, HLSL 2021) laid out for SDL3 GPU's D3D12 binding rules, and reflects what the
+renderer has to bind. The URP / UnityCG headers Bards includes are replaced by our own,
+written from scratch, in `Include/` (copied next to the program as `ShaderInclude/`).
+
+## Public API (namespace `Kettle.Shaders`)
+
+```csharp
+ShaderAsset ShaderLab.ParseFile(string path);              // also ShaderLab.Parse(text, path)
+// ShaderAsset: Name, Path, Properties, SubShaders, Fallback, CustomEditor, Dependencies,
+//              Warnings, FindProperty(name), FindPass(name)
+// SubShader:   Tags, Lod, State (RenderState), Passes
+// ShaderPass:  Name, Tags, LightMode, State, UsePass, IsGrabPass, Kind (Hlsl/Cg), VertexEntry,
+//              FragmentEntry, Target, KeywordGroups, OtherPragmas, Unsupported (reason or null),
+//              HasProgram
+// RenderState: Cull, ZWrite, ZTest, ZClip, Blend*, BlendOp*, ColorMask, Offset*, AlphaToMask,
+//              Stencil; values may be "[_Property]" references:
+//              subShader.State.Over(pass.State).Resolve(name => material float or null)
+//              -> ResolvedRenderState (Unity enum values: CullMode, CompareFunction, BlendMode...)
+
+using var compiler = new ShaderCompiler(new ShaderCompilerOptions {
+    ProjectRoot = @"C:\Projects\bards",         // for #include "Assets/..."
+    // IncludeDirectory = <exe dir>/ShaderInclude, CacheDirectory = <dir of Kettle.sln>/.cache/shaders,
+    // UseCache = true, KeepSource = false (true writes the rewritten HLSL to <cache>/source)
+});
+List<string> ShaderCompiler.SelectKeywords(ShaderPass pass, ICollection<string> enabled, ShaderStage stage);
+CompiledVariant compiler.Compile(ShaderAsset shader, ShaderPass pass, IEnumerable<string> enabledKeywords);
+// throws ShaderCompileException { Shader, Pass, Stage, Errors } on failure. Thread-safe.
+
+CompiledVariant: byte[] VertexDxil, FragmentDxil; StageReflection Vertex, Fragment;
+                 string VsEntry, PsEntry; string[] Keywords; string Warnings; bool FromCache;
+                 bool UsesInstanceStream; double CompileMilliseconds
+StageReflection: List<UniformBufferInfo> UniformBuffers; List<TextureBinding> Textures;
+                 List<VertexInputInfo> VertexInputs (vertex only); NumSamplers, NumUniformBuffers,
+                 NumStorageTextures (0), NumStorageBuffers (0); FindBuffer(name), FindTexture(name); Summary()
+UniformBufferInfo: Name, Slot, Size, Variables { Name, Offset, Size, Class, Type, Rows, Columns, Elements }
+TextureBinding:  Name, Slot, Dimension, IsShadow, IsDummy, SamplerName, Filter, Wrap
+VertexInputInfo: Location, Components, Used
+```
+
+Keyword choice: for each `multi_compile` / `shader_feature` group of the pass (stage-specific
+groups only for their stage) the first alternative in `enabled` is defined, otherwise none.
+`multi_compile_instancing` = `_ INSTANCING_ON`, `multi_compile_fog` = `_ FOG_LINEAR FOG_EXP FOG_EXP2`.
+`SHADER_STAGE_VERTEX` / `SHADER_STAGE_FRAGMENT` are defined per stage. Surface shaders
+(`#pragma surface`) come back as a pass with `Unsupported` set.
+
+## Bindings (SDL3 GPU, D3D12)
+
+| Stage    | Textures + samplers               | Uniform buffers       |
+|----------|-----------------------------------|-----------------------|
+| vertex   | `t[n]` + `s[n]`, space0           | `b[n]`, space1        |
+| fragment | `t[n]` + `s[n]`, space2           | `b[n]`, space3        |
+
+- Every texture gets its own sampler at the same slot number (`TextureBinding.Slot`); slots are
+  contiguous from 0. A texture's sampler is the one the shader samples it with
+  (`SamplerName`): `sampler_X` names follow texture X's import settings; inline names such as
+  `sampler_point_clamp`, `my_linear_repeat_sampler` are reported as `Filter`/`Wrap` overrides.
+- A sampler the shader uses without a known texture gets a slot of its own with `IsDummy = true`:
+  bind any texture there (e.g. 1x1 white) with that sampler.
+- `IsShadow`: bind a **comparison sampler, compare op GREATER_OR_EQUAL** (reversed Z), linear filter,
+  clamp. The shadow map is `_MainLightShadowmapTexture`.
+- Uniform buffers (at most 4 per stage; numbered contiguously, only the used ones are present):
+  - `KettleFrame` — per camera/frame (names below).
+  - `UnityPerDraw` — per object; absent when `INSTANCING_ON` (matrices come from the instance stream).
+  - `UnityPerMaterial` — the shader's own `CBUFFER_START(UnityPerMaterial)`; layout from reflection.
+  - `KettleGlobals` — every loose global uniform of the shader (Bards' `_Bards*` globals,
+    `_LightDirection`, TMP's material floats...), in declaration order; fill by variable name from
+    material values then `Shader.SetGlobal*` values. Rarely split as `KettleGlobals1`.
+- Variable offsets/sizes come from reflection; HLSL packing (16-byte rows, float3 + float packs).
+
+## Vertex layout
+
+Shader semantics are remapped so the vertex buffer locations are fixed:
+
+| Location | Content        | Format  |
+|----------|----------------|---------|
+| 0..3     | uv0..uv3       | float4  |
+| 4        | POSITION       | float3  |
+| 5        | NORMAL         | float3  |
+| 6        | TANGENT        | float4  |
+| 7        | COLOR          | float4  |
+| 8..11    | instance stream (slot 1, per-instance, stride 64): `unity_ObjectToWorld` columns 0..3 | float4 each |
+
+`VertexInputs` lists the locations the variant declares (`Used` = read). The instance stream is
+present only when `INSTANCING_ON` was selected (`UsesInstanceStream`); `unity_WorldToObject` is
+computed in the shader from it (affine inverse). Copy `Matrix4x4` storage (column-major) straight
+in: 4 float4 per instance = the 4 columns. Entry points: `VsEntry` is always `kettle_vertex`
+(a wrapper doing the remap), `PsEntry` the shader's fragment function.
+
+## Matrices and conventions
+
+- Matrices are uploaded as `System.Numerics`/Unity `Matrix4x4` **column-major storage**, untransposed
+  (Unity's `m00, m10, m20, m30, m01...`); the HLSL uses default column_major packing, `mul(M, v)`.
+- D3D-native, no Y flips anywhere: clip-space +Y is up, textures are stored top row first,
+  `UNITY_UV_STARTS_AT_TOP 1`, screen UVs (`ComputeScreenPos`, `GetNormalizedScreenSpaceUV`) have a
+  top-left origin, `_ProjectionParams.x = -1`.
+- **Reversed Z**: `UNITY_REVERSED_Z 1`, near = 1, far = 0. `unity_MatrixP` must be a reversed-Z
+  D3D projection; clear depth to 0; the renderer swaps ShaderLab ZTest Less/LEqual ↔ Greater/GEqual.
+- Blit (`Core/Runtime/Utilities/Blit.hlsl`): full-screen triangle from `SV_VertexID` (draw 3
+  vertices, no buffer); `texcoord = uv * _BlitScaleBias.xy + _BlitScaleBias.zw` (top-left origin;
+  set (1,1,0,0)). `_BlitTexture` + `sampler_LinearClamp`, `_BlitMipLevel`.
+  `vert_img` (UnityCG) takes position + uv0 from a quad mesh.
+
+## Globals in `KettleFrame`
+
+`unity_MatrixV, unity_MatrixInvV, unity_MatrixP, unity_MatrixInvP, unity_MatrixVP, unity_MatrixInvVP`,
+`_WorldSpaceCameraPos` (float3), `_ProjectionParams` (-1, near, far, 1/far), `_ScreenParams`
+(w, h, 1+1/w, 1+1/h), `_ScaledScreenParams` (same), `_ZBufferParams` (reversed Z:
+x = far/near - 1, y = 1, z = x/far, w = 1/far), `unity_OrthoParams`, `_Time` (t/20, t, 2t, 3t),
+`_SinTime`, `_CosTime`, `unity_DeltaTime`, `unity_FogColor`, `unity_FogParams`
+(density/sqrt(ln2), density/ln2, -1/(end-start), end/(end-start)), `_MainLightPosition` (direction
+toward the sun, w = 0), `_MainLightColor`, `_AdditionalLightsCount` (x, max 8),
+`_AdditionalLightsPosition/Color/Attenuation/SpotDir[8]` (URP meanings), `unity_SHAr..unity_SHC`,
+`_GlossyEnvironmentColor`, `_MainLightWorldToShadow[5]` (world → shadow-atlas UV (top-left) and
+reversed-Z depth, per cascade), `_CascadeShadowSplitSpheres0..3` (xyz centre),
+`_CascadeShadowSplitSphereRadii` (radii **squared**), `_MainLightShadowParams` (x = strength,
+y = soft), `_MainLightShadowmapSize` (1/w, 1/h, w, h), `_ShadowBias` (x depth, y normal; URP signs).
+
+`UnityPerDraw`: `unity_ObjectToWorld, unity_WorldToObject, unity_LODFade, unity_WorldTransformParams`
+(w = -1 if mirrored), `unity_RenderingLayer`.
+
+Renderer keywords the includes understand: `_MAIN_LIGHT_SHADOWS`, `_MAIN_LIGHT_SHADOWS_CASCADE`,
+`_SHADOWS_SOFT` (+ `_LOW/_MEDIUM/_HIGH`), `_ADDITIONAL_LIGHTS(_VERTEX)`, `FOG_LINEAR/EXP/EXP2`,
+`INSTANCING_ON`. Textures they declare: `_MainLightShadowmapTexture`, `_CameraDepthTexture`,
+`_CameraOpaqueTexture`, `_BlitTexture`.
+
+## Cache
+
+`<engine root>/.cache/shaders/<sha256>.bin`, keyed by compiler version, profile, entry points and
+the preprocessed source of both stages (so any include change invalidates). `tools/ShaderCheck`
+compiles every pass of every Bards shader: `dotnet run --project tools/ShaderCheck [-- --sweep]`.

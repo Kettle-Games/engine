@@ -5,4 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Kettle.Core\Kettle.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Kettle's URP/UnityCG stand-in includes, next to the program as ShaderInclude/ -->
+    <None Include="Include\**\*" Link="ShaderInclude\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

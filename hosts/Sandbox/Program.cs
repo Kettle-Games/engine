@@ -1,92 +1,154 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
-using System.Runtime.InteropServices;
 using Kettle;
 using Kettle.Render;
+using Kettle.Shaders;
 using SDL;
-using Vortice.Dxc;
 using static SDL.SDL3;
 
-// M0 sandbox: SDL3 GPU, a lit cube, headless screenshot.
+// Sandbox: the scene renderer on its own with Bards' real shaders (Flat Lit, Gradient Sky), cascaded shadows and post.
+// dotnet run --project hosts/Sandbox -- --headless --frames 10 --shot docs/status/sandbox-scene.png
 unsafe
 {
     var opt = EngineOptions.Parse(args);
     Log.Open("logs");
     using var dev = new GpuDevice(opt.Headless, opt.Width, opt.Height, "Kettle Sandbox");
+    string bards = opt.Project ?? @"C:\Projects\bards";
+    using var compiler = new ShaderCompiler(new ShaderCompilerOptions { ProjectRoot = bards });
+    using var r = new SceneRenderer(dev, compiler);
 
-    const string hlsl = @"
-cbuffer Draw : register(b0, space1) { float4x4 mvp; float4x4 model; };
-struct VIn { float3 pos : TEXCOORD4; float3 nrm : TEXCOORD5; float4 col : TEXCOORD7; };
-struct VOut { float4 pos : SV_Position; float3 nrm : TEXCOORD0; float4 col : TEXCOORD1; };
-VOut vs(VIn i) { VOut o; o.pos = mul(mvp, float4(i.pos, 1)); o.nrm = mul((float3x3)model, i.nrm); o.col = i.col; return o; }
-float4 ps(VOut i) : SV_Target {
-    float3 L = normalize(float3(0.4, 0.8, -0.5));
-    float d = saturate(dot(normalize(i.nrm), L));
-    return float4(i.col.rgb * (0.25 + 0.75 * d), 1);
-}";
-    byte[] Compile(DxcShaderStage stage, string entry)
+    var flat = ShaderLab.ParseFile(System.IO.Path.Combine(bards, "Assets/Resources/BardsFlatLit.shader"));
+    var skyShader = ShaderLab.ParseFile(System.IO.Path.Combine(bards, "Assets/Resources/BardsGradientSky.shader"));
+    MaterialData Mat(Vector4 color)
     {
-        using var r = DxcCompiler.Compile(stage, hlsl, entry, new DxcCompilerOptions { ShaderModel = DxcShaderModel.Model6_0 });
-        if (r.GetStatus().Failure) throw new Exception(r.GetErrors());
-        return r.GetObjectBytecodeArray();
+        var m = new MaterialData { Shader = flat, Name = "flat", Version = 0 };
+        m.Props.SetVector("_BaseColor", color);
+        m.Props.SetFloat("_Faceted", 1);
+        m.Props.SetVector("_BaseMap_ST", new Vector4(1, 1, 0, 0));
+        return m;
     }
-    using var vs = new GpuShader(dev, Compile(DxcShaderStage.Vertex, "vs"), false, "vs", 0, 1);
-    using var ps = new GpuShader(dev, Compile(DxcShaderStage.Pixel, "ps"), true, "ps", 0, 0);
-    var targets = new TargetFormats { Color0 = GpuDevice.BackbufferFormat, ColorCount = 1, Depth = GpuDevice.DepthFormat, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
-    using var pipe = new GpuPipeline(dev, vs, ps, VertexLayout.Mesh, RenderState.Opaque, targets);
+    var sky = new MaterialData { Shader = skyShader, Name = "sky", Version = 0, RenderQueue = 1000 };
 
-    // Cube: 24 verts, clockwise front faces (Unity convention, left-handed).
-    var verts = new MeshVertex[24]; var idx = new ushort[36];
-    Vector3[] n = { new(1,0,0), new(-1,0,0), new(0,1,0), new(0,-1,0), new(0,0,1), new(0,0,-1) };
-    Vector4[] c = { new(0.9f,0.3f,0.2f,1), new(0.9f,0.3f,0.2f,1), new(0.4f,0.8f,0.3f,1), new(0.4f,0.8f,0.3f,1), new(0.3f,0.5f,0.9f,1), new(0.3f,0.5f,0.9f,1) };
-    for (int f = 0; f < 6; f++)
+    var cube = new GpuMesh();
     {
-        Vector3 N = n[f], U = MathF.Abs(N.Y) > 0.5f ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0), R = Vector3.Cross(U, N);
-        // Left-handed: R = up x normal gives a right vector so (R,U) seen from outside is clockwise in the order below.
-        Vector3[] p = { N - R - U, N - R + U, N + R + U, N + R - U };
-        for (int k = 0; k < 4; k++)
-            verts[f * 4 + k] = new MeshVertex { Px = p[k].X * 0.5f, Py = p[k].Y * 0.5f, Pz = p[k].Z * 0.5f, Nx = N.X, Ny = N.Y, Nz = N.Z, R = c[f].X, G = c[f].Y, B = c[f].Z, A = 1 };
-        ushort b = (ushort)(f * 4);
-        new ushort[] { b, (ushort)(b + 1), (ushort)(b + 2), b, (ushort)(b + 2), (ushort)(b + 3) }.CopyTo(idx, f * 6);
+        var verts = new MeshVertex[24]; var idx = new int[36];
+        Vector3[] n = { new(1, 0, 0), new(-1, 0, 0), new(0, 1, 0), new(0, -1, 0), new(0, 0, 1), new(0, 0, -1) };
+        for (int f = 0; f < 6; f++)
+        {
+            Vector3 N = n[f], U = MathF.Abs(N.Y) > 0.5f ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0), R = Vector3.Cross(N, U);   // clockwise from outside (Unity front faces)
+            Vector3[] p = { N - R - U, N - R + U, N + R + U, N + R - U };
+            for (int k = 0; k < 4; k++)
+                verts[f * 4 + k] = new MeshVertex { Px = p[k].X * 0.5f, Py = p[k].Y * 0.5f, Pz = p[k].Z * 0.5f, Nx = N.X, Ny = N.Y, Nz = N.Z, Tx = R.X, Ty = R.Y, Tz = R.Z, Tw = 1, R = 1, G = 1, B = 1, A = 1, U0 = k >= 2 ? 1 : 0, V0 = k == 1 || k == 2 ? 1 : 0 };
+            int b = f * 4;
+            new[] { b, b + 1, b + 2, b, b + 2, b + 3 }.CopyTo(idx, f * 6);
+        }
+        cube.Upload(dev, verts, idx);
+        cube.SubMeshes = new[] { new SubMeshRange { IndexCount = 36 } };
     }
-    using var vb = new GpuBuffer(dev, SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_VERTEX, verts.Length * MeshVertex.Size);
-    vb.Upload<MeshVertex>(verts);
-    using var ib = new GpuBuffer(dev, SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_INDEX, idx.Length * 2);
-    ib.Upload<ushort>(idx);
-    var depth = GpuTexture.CreateTarget(dev, dev.Width, dev.Height, GpuDevice.DepthFormat, false);
 
+    var objects = new List<(Matrix4x4 world, MaterialData mat)>
+    {
+        (Matrix4x4.CreateScale(60, 1, 60) * Matrix4x4.CreateTranslation(0, -0.5f, 0), Mat(new Vector4(0.45f, 0.62f, 0.3f, 1))),
+        (Matrix4x4.CreateScale(2, 4, 2) * Matrix4x4.CreateTranslation(0, 2, 0), Mat(new Vector4(0.8f, 0.75f, 0.65f, 1))),
+        (Matrix4x4.CreateScale(1.5f) * Matrix4x4.CreateRotationY(0.6f) * Matrix4x4.CreateTranslation(-4, 0.75f, -2), Mat(new Vector4(0.8f, 0.3f, 0.2f, 1))),
+        (Matrix4x4.CreateScale(1) * Matrix4x4.CreateRotationY(0.3f) * Matrix4x4.CreateTranslation(3, 0.5f, -3), Mat(new Vector4(0.3f, 0.45f, 0.85f, 1))),
+        (Matrix4x4.CreateScale(1, 6, 1) * Matrix4x4.CreateTranslation(6, 3, 4), Mat(new Vector4(0.6f, 0.6f, 0.6f, 1))),
+    };
+
+    r.GlobalKeywords.Add("_MAIN_LIGHT_SHADOWS_CASCADE");
+    r.GlobalKeywords.Add("_SHADOWS_SOFT");
+    r.GlobalKeywordsChanged();
+    var sun = Vector3.Normalize(new Vector3(-0.5f, -0.75f, 0.45f));   // travel direction
+    r.Lighting.HasMainLight = true;
+    r.Lighting.MainLightDirection = sun;
+    r.Lighting.MainLightColor = new Vector4(1.1f, 1.0f, 0.9f, 1);
+    r.Lighting.ShadowDistance = 60;
+    r.Lighting.ShadowResolution = 2048;
+    sky.Props.SetVector("_SunDirection", new Vector4(-sun, 0));
+
+    // --terrain: Bards' real Overworld heightmap (binary TerrainData) with the Flat Terrain shader
+    TerrainMesher terrain = null; MaterialData terrainMat = null;
+    bool terrainMode = opt.Extra.ContainsKey("terrain") || opt.Extra.ContainsKey("--terrain");
+    if (terrainMode)
+    {
+        using var f = Kettle.Serialization.Binary.SerializedFileReader.Open(System.IO.Path.Combine(bards, "Assets/World/Generated/Overworld Terrain.asset"));
+        var td = f.ReadObject(f.FindFirst("TerrainData").Value.PathID);
+        var hm = td["m_Heightmap"];
+        int res = hm["m_Resolution"].AsInt();
+        var sc = hm["m_Scale"].AsVector3();
+        var raw = hm["m_Heights"].AsInt16Array();
+        var hts = new float[raw.Length];
+        for (int i = 0; i < raw.Length; i++) hts[i] = raw[i] / 32766f * sc.Y;
+        terrain = new TerrainMesher(dev) { Resolution = res, Size = new Vector3(sc.X * (res - 1), sc.Y, sc.Z * (res - 1)), Heights = hts };
+        if (hm.Has("m_Holes")) terrain.Holes = hm["m_Holes"].AsByteArray();
+        terrainMat = new MaterialData { Shader = ShaderLab.ParseFile(System.IO.Path.Combine(bards, "Assets/Resources/BardsFlatTerrain.shader")), Name = "terrain", Version = 0, RenderQueue = 1900 };
+        terrainMat.Props.SetVector("_BaseColor", new Vector4(0.55f, 0.68f, 0.38f, 1));
+        objects.Clear();
+        r.Lighting.ShadowDistance = 150;
+        r.Lighting.ShadowResolution = 4096;
+    }
+
+    var view = new ViewSetup { Skybox = sky, Near = 0.3f, Far = 3000, FieldOfView = 60 };
+    var views = new[] { view };
     int frames = opt.Frames < 0 ? int.MaxValue : opt.Frames;
     bool quit = false;
     for (int frame = 0; frame < frames && !quit; frame++)
     {
         SDL_Event e;
         while (SDL_PollEvent(&e)) if (e.type == (uint)SDL_EventType.SDL_EVENT_QUIT) quit = true;
-        var cmd = dev.BeginFrame();
-        if (depth.Width != dev.Width || depth.Height != dev.Height) { depth.Dispose(); depth = GpuTexture.CreateTarget(dev, dev.Width, dev.Height, GpuDevice.DepthFormat, false); }
+        dev.BeginFrame();
         float t = frame / 60f;
-        // Left-handed view/projection (Unity convention), D3D clip depth 0..1.
-        var model = Matrix4x4.CreateRotationY(t * 0.8f + 0.6f) * Matrix4x4.CreateRotationX(0.45f);
-        var view = Matrix4x4.CreateLookAtLeftHanded(new Vector3(0, 0.6f, -2.6f), Vector3.Zero, Vector3.UnitY);
-        var proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(MathF.PI / 3, dev.Width / (float)dev.Height, 0.1f, 100f);
-        var mvp = model * view * proj; // System.Numerics is row-vector; HLSL mul(M, v) with column-major upload of M^T... upload transposed
-        var ub = stackalloc Matrix4x4[2];
-        ub[0] = Matrix4x4.Transpose(mvp); ub[1] = Matrix4x4.Transpose(model);
-        // HLSL default is column-major packing: memory column k = HLSL column k. mul(M,v) uses M rows = our transposed rows. Uploading M^T row-major == M column-major.
-        ub[0] = mvp; ub[1] = model;
-        var color = new SDL_GPUColorTargetInfo { texture = dev.Backbuffer.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE, clear_color = new SDL_FColor { r = 0.45f, g = 0.62f, b = 0.82f, a = 1 } };
-        var ds = new SDL_GPUDepthStencilTargetInfo { texture = depth.Handle, clear_depth = 1, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE };
-        var pass = SDL_BeginGPURenderPass(cmd, &color, 1, &ds);
-        SDL_BindGPUGraphicsPipeline(pass, pipe.Handle);
-        var vbb = new SDL_GPUBufferBinding { buffer = vb.Handle };
-        SDL_BindGPUVertexBuffers(pass, 0, &vbb, 1);
-        var ibb = new SDL_GPUBufferBinding { buffer = ib.Handle };
-        SDL_BindGPUIndexBuffer(pass, &ibb, SDL_GPUIndexElementSize.SDL_GPU_INDEXELEMENTSIZE_16BIT);
-        SDL_PushGPUVertexUniformData(cmd, 0, (IntPtr)ub, (uint)(2 * sizeof(Matrix4x4)));
-        SDL_DrawGPUIndexedPrimitives(pass, 36, 1, 0, 0, 0);
-        SDL_EndGPURenderPass(pass);
+        r.Time = t;
+        // camera: orbit, looking at the tower
+        if (terrainMode)
+        {
+            var world = Matrix4x4.CreateTranslation(-1200, 0, -1200);
+            var tpl = new DrawItem { Material = terrainMat, CastShadows = true, ReceiveShadows = true, RenderingLayerMask = 1 };
+            var ceye = opt.Camera != null ? new Vector3(opt.Camera[0], opt.Camera[1], opt.Camera[2]) : new Vector3(0, 140, -420);
+            float yaw = opt.Camera != null && opt.Camera.Length > 3 ? opt.Camera[3] : 0, pitch = opt.Camera != null && opt.Camera.Length > 4 ? opt.Camera[4] : 12;
+            var cf = new Vector3(MathF.Sin(yaw * MathF.PI / 180) * MathF.Cos(pitch * MathF.PI / 180), -MathF.Sin(pitch * MathF.PI / 180), MathF.Cos(yaw * MathF.PI / 180) * MathF.Cos(pitch * MathF.PI / 180));
+            SetCamera(view, ceye, cf, dev.Width / (float)dev.Height);
+            terrain.AddDraws(r.Draws, tpl, world, ceye);
+        }
+        var eye = opt.Camera != null ? new Vector3(opt.Camera[0], opt.Camera[1], opt.Camera[2]) : new Vector3(MathF.Sin(0.7f + t * 0.2f) * 14, 6, -MathF.Cos(0.7f + t * 0.2f) * 14);
+        var fwd = Vector3.Normalize(new Vector3(0, 2, 0) - eye);
+        if (!terrainMode) SetCamera(view, eye, fwd, dev.Width / (float)dev.Height);
+        foreach (var (world, mat) in objects)
+        {
+            Matrix4x4.Invert(world, out var inv);
+            var (mn, mx) = Aabb(world);
+            r.Draws.Add(new DrawItem { Mesh = cube, Material = mat, World = world, WorldInverse = inv, BoundsMin = mn, BoundsMax = mx, CastShadows = true, ReceiveShadows = true, RenderingLayerMask = 1 });
+        }
+        r.Render(views);
         string shot = null;
         for (int s = 0; s < opt.Shots.Count; s++) if (opt.ShotFrame(s) == frame) shot = opt.Shots[s].path;
         dev.EndFrame(shot);
+        if (frame == 0) Log.Info($"draws {r.DrawCallsLastFrame}, shadow draws {r.ShadowDrawsLastFrame}");
     }
-    depth.Dispose();
+    cube.Dispose();
+    terrain?.Dispose();
+}
+
+static (Vector3, Vector3) Aabb(Matrix4x4 m)
+{
+    Vector3 mn = new(float.MaxValue), mx = new(float.MinValue);
+    for (int i = 0; i < 8; i++)
+    {
+        var p = Vector3.Transform(new Vector3((i & 1) != 0 ? 0.5f : -0.5f, (i & 2) != 0 ? 0.5f : -0.5f, (i & 4) != 0 ? 0.5f : -0.5f), m);
+        mn = Vector3.Min(mn, p); mx = Vector3.Max(mx, p);
+    }
+    return (mn, mx);
+}
+
+// Unity conventions: world is left-handed (x right, y up, z forward); view space looks down -Z; GL projection.
+static void SetCamera(ViewSetup v, Vector3 eye, Vector3 fwd, float aspect)
+{
+    var right = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, fwd));
+    var up = Vector3.Cross(fwd, right);
+    v.View = new Matrix4x4(right.X, up.X, -fwd.X, 0, right.Y, up.Y, -fwd.Y, 0, right.Z, up.Z, -fwd.Z, 0,
+        -Vector3.Dot(eye, right), -Vector3.Dot(eye, up), Vector3.Dot(eye, fwd), 1);
+    float t = MathF.Tan(v.FieldOfView * MathF.PI / 360), n = v.Near, f = v.Far;
+    v.Projection = new Matrix4x4(1 / (aspect * t), 0, 0, 0, 0, 1 / t, 0, 0, 0, 0, -(f + n) / (f - n), -1, 0, 0, -2 * f * n / (f - n), 0);
+    v.Position = eye; v.Forward = fwd;
 }

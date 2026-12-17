@@ -84,12 +84,20 @@ namespace Kettle.Compat
             return original is Component c ? map[c] : cloneRoot;
         }
 
-        static GameObject CloneHierarchy(GameObject src, Map map)
+        /// <summary>Clones a prefab template for a prefab instance being loaded: no placement, no activation, names kept.</summary>
+        public static GameObject CloneTemplate(GameObject template, Map map, bool asPrefabAsset)
+        {
+            var root = CloneHierarchy(template, map, asPrefabAsset, false);
+            CopyComponents(template, map);
+            return root;
+        }
+
+        static GameObject CloneHierarchy(GameObject src, Map map, bool asPrefabAsset = false, bool appendClone = true)
         {
             var st = src.transformRef;
             Transform nt = st is RectTransform ? new RectTransform() : new Transform();
-            var g = new GameObject(src.name.EndsWith("(Clone)") || src.transformRef.parentRef != null && map.Count > 0 ? src.name : src.name + "(Clone)", nt, false);
-            if (map.Count > 0) g.name = src.name;
+            bool isRoot = map.Count == 0;
+            var g = new GameObject(isRoot && appendClone ? src.name + "(Clone)" : src.name, nt, asPrefabAsset);
             g.activeSelfFlag = src.activeSelfFlag;
             g.layerValue = src.layerValue; g.tagValue = src.tagValue; g.isStatic = src.isStatic;
             g.sourceInfo = src.sourceInfo;
@@ -98,7 +106,7 @@ namespace Kettle.Compat
             map[src] = g; map[st] = nt;
             foreach (var ch in st.children)
             {
-                var cg = CloneHierarchy(ch.go, map);
+                var cg = CloneHierarchy(ch.go, map, asPrefabAsset, appendClone);
                 cg.transformRef.parentRef = nt;
                 nt.children.Add(cg.transformRef);
             }
@@ -106,7 +114,7 @@ namespace Kettle.Compat
             {
                 if (c is Transform || c.destroyed) continue;
                 var nc = (Component)ComponentFactory.Create(c.GetType());
-                ObjectRegistry.Register(nc);
+                if (!asPrefabAsset) ObjectRegistry.Register(nc);
                 g.AttachComponent(nc);
                 map[c] = nc;
             }

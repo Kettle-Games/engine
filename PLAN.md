@@ -185,3 +185,5 @@ re-bake only the touched rectangle; (3) world edits are data in two layers: plan
 sites, muses, road links) written back into `Overworld.json`, and detail edits (sculpt strokes, paint,
 hand-placed props and paths) kept as stroke lists/placements in an edit layer beside the plan
 (e.g. `Assets/World/Overworld.edits.json`), re-applied after every regeneration.
+
+See `docs/TerrainEditor.md` for the terrain editor design: milestones T1–T5 sit with or after M6, T6 with M10.

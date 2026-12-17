@@ -5,7 +5,8 @@ _Last updated: 2026-12-17 (first unattended run, in progress)._
 ## How to run
 ```
 ./build.ps1
-dotnet run --project hosts/Sandbox -- --headless --frames 10 --shot docs/status/m0-cube.png   # M0 sandbox
+dotnet run --project hosts/Sandbox -- --headless --frames 10 --shot docs/status/sandbox-scene.png             # renderer + Bards shaders
+dotnet run --project hosts/Sandbox -- --headless --terrain --frames 30 --shot docs/status/sandbox-terrain.png  # real Overworld heightmap
 ```
 (The Bards host comes online at M2; this section will then hold the one command.)
 
@@ -14,10 +15,18 @@ dotnet run --project hosts/Sandbox -- --headless --frames 10 --shot docs/status/
 |---|---|
 | M0 Skeleton | ✅ SDL3 GPU (D3D12) device, offscreen backbuffer, window/headless, PNG screenshots, lit cube |
 | M1 Bards compiles | 🔨 compat core done (object model, lifecycle, player loop, coroutines, scenes, Instantiate, math); areas being filled in parallel |
-| M2 Bards runs offline | ⏳ YAML reader + asset database in progress |
-| M3–M8 | ⏳ |
+| M2 Bards runs offline | 🔨 YAML reader + asset database ✅ (2713 files round-trip), scene/prefab loader ✅, binary TerrainData reader ✅; importers waiting on the graphics compat area |
+| M3 Renderer | 🔨 scene renderer ✅: all 59 Bards/TMP shader passes compile (ShaderLab parser, DXC, URP stand-in includes); forward + cascaded shadows + skybox + depth/opaque copies + transparents + post; terrain mesher (chunk LODs, skirts, holes, dirty regions) |
+| M4–M8 | ⏳ |
 
-![M0 cube](docs/status/m0-cube.png)
+Renderer with Bards' own Flat Lit and Gradient Sky shaders, cascaded shadows:
+
+![sandbox scene](docs/status/sandbox-scene.png)
+
+Bards' Overworld heightmap (read from the binary `Overworld Terrain.asset`) through the Flat Terrain shader, untextured
+and without Bards' atmosphere globals yet:
+
+![sandbox terrain](docs/status/sandbox-terrain.png)
 
 ## Packages (all NuGet, permissive)
 | Purpose | Package | Version | Licence |
