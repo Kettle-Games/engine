@@ -148,9 +148,42 @@ namespace Kettle.Assets
         /// <summary>The asset path for a GUID, or null.</summary>
         public string GetPath(string guid) => guid != null && byGuid.TryGetValue(guid, out var e) ? e.AssetPath : null;
 
-        /// <summary>The absolute file path for a GUID (via the meta's location, so junctions resolve), or null.</summary>
-        public string GetFullPath(string guid) =>
+        /// <summary>The absolute file path for a GUID (via the meta's location, so junctions resolve), or null. An asset with
+        /// a copy in the edit layer (<see cref="EditRoot"/>) resolves to that copy.</summary>
+        public string GetFullPath(string guid)
+        {
+            if (guid == null || !byGuid.TryGetValue(guid, out var e)) return null;
+            if (edited.Contains(e.AssetPath)) return Path.Combine(EditRoot, e.AssetPath);
+            return e.MetaFile.Substring(0, e.MetaFile.Length - ".meta".Length);
+        }
+
+        /// <summary>The original file in the project, ignoring the edit layer.</summary>
+        public string GetProjectPath(string guid) =>
             guid != null && byGuid.TryGetValue(guid, out var e) ? e.MetaFile.Substring(0, e.MetaFile.Length - ".meta".Length) : null;
+
+        // ---- edit layer: changed copies of project files, kept outside the project (the project itself is never written) ----
+        readonly HashSet<string> edited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Folder holding edited copies, by asset path (EditRoot/Assets/...), or null for none.</summary>
+        public string EditRoot { get; private set; }
+
+        /// <summary>Uses `root` as the edit layer and indexes the copies already there.</summary>
+        public void SetEditRoot(string root)
+        {
+            edited.Clear();
+            EditRoot = root == null ? null : Path.GetFullPath(root);
+            if (EditRoot == null || !Directory.Exists(EditRoot)) return;
+            foreach (var f in Directory.EnumerateFiles(EditRoot, "*", SearchOption.AllDirectories))
+            {
+                string rel = Path.GetRelativePath(EditRoot, f).Replace('\\', '/');
+                if (byPath.ContainsKey(rel)) edited.Add(rel);
+            }
+        }
+
+        /// <summary>Whether `assetPath` has a copy in the edit layer.</summary>
+        public bool IsEdited(string assetPath) => assetPath != null && edited.Contains(assetPath);
+
+        /// <summary>Records that the edit layer now has a copy of `assetPath` (after writing it).</summary>
+        public void MarkEdited(string assetPath) { if (EditRoot != null && byPath.ContainsKey(assetPath)) edited.Add(assetPath); }
 
         public bool Contains(string guid) => guid != null && byGuid.ContainsKey(guid);
 

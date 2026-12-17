@@ -70,6 +70,9 @@ namespace Kettle.Compat
             foreach (var kv in NetSystems.ScriptGuids) ScriptTypes.Add(kv.Key, kv.Value);
             Importers.PipelineAssetImporter.Load(AssetLoader.ProjectRoot);
 
+            // live editing: the edit layer (changed copies of project files, never written into the project), file watching
+            Editing.EditLayer.Init(o);
+
             HostSystems.OnShutdown += () =>
             {
                 InputCommandLine.Shutdown();

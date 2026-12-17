@@ -62,6 +62,17 @@ namespace Kettle.Compat.Loading
 
         public static void ClearCache() { cache.Clear(); prefabs.Clear(); yamlFiles.Clear(); }
 
+        /// <summary>Drops a parsed YAML file so the next read sees the file on disk (live reload, edit layer saves).</summary>
+        public static void ForgetYaml(string assetPath) => yamlFiles.Remove(assetPath);
+
+        /// <summary>The (guid, fileID) an asset object was loaded from (a scan of the cache: for editor commands, not per frame).</summary>
+        public static bool TryFindRef(Object o, out string guid, out long fileId)
+        {
+            foreach (var kv in cache)
+                if (ReferenceEquals(kv.Value, o)) { guid = kv.Key.Item1; fileId = kv.Key.Item2; return true; }
+            guid = null; fileId = 0; return false;
+        }
+
         public static UnityYamlFile Yaml(string assetPath)
         {
             if (yamlFiles.TryGetValue(assetPath, out var f)) return f;
