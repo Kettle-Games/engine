@@ -22,6 +22,30 @@ namespace Kettle.Compat.Loading
 
         /// <summary>Custom handlers for built-in component keys whose Unity name doesn't map to a member by the generic rule.</summary>
         public static readonly Dictionary<(Type, string), Action<object, YamlNode, RefResolver>> Special = new Dictionary<(Type, string), Action<object, YamlNode, RefResolver>>();
+
+        static YamlValues()
+        {
+            // Line and trail renderers keep their settings in a nested "m_Parameters" block (plain property names)
+            Action<object, YamlNode, RefResolver> parameters = (t, n, r) =>
+            {
+                var type = t.GetType();
+                for (int i = 0; i < n.Count; i++)
+                {
+                    string k = n.KeyAt(i);
+                    if (k == "serializedVersion") continue;
+                    SetMember(t, type, "m_" + k, n[i], r);
+                }
+            };
+            Special[(typeof(LineRenderer), "m_Parameters")] = parameters;
+            Special[(typeof(TrailRenderer), "m_Parameters")] = parameters;
+            Special[(typeof(LineRenderer), "m_Positions")] = (t, n, r) =>
+            {
+                var pts = (Vector3[])Convert(n, typeof(Vector3[]), r);
+                var lr = (LineRenderer)t;
+                lr.positionCount = pts?.Length ?? 0;
+                if (pts != null) lr.SetPositions(pts);
+            };
+        }
         /// <summary>Keys to ignore for every type (bookkeeping Unity writes).</summary>
         static readonly HashSet<string> ignoredKeys = new HashSet<string>
         {
@@ -35,7 +59,7 @@ namespace Kettle.Compat.Loading
             "m_SelectedEditorRenderState", "m_MinimumChartSize", "m_AutoUVMaxDistance", "m_AutoUVMaxAngle", "m_LightmapParameters",
             "m_GlobalIlluminationMeshLod", "m_MaskInteraction", "m_SortingLayer", "m_SplatMapDistance", "m_StaticShadowCaster", "m_IgnoreQualitySettings",
             "m_DeringLightProbesForTrees", "m_ReceiveGI", "m_ScaleInLightmap", "m_EnableTreesAndDetailsRayTracing",
-            "m_EnableHeightmapLODFrustumCulling", "m_TreeMotionVectorModeOverride",
+            "m_EnableHeightmapLODFrustumCulling", "m_TreeMotionVectorModeOverride", "m_StitchLightmapSeams", "m_ApplyActiveColorSpace",
         };
         /// <summary>Serialized names whose API property isn't simply the name without "m_".</summary>
         static readonly Dictionary<string, string> renamed = new Dictionary<string, string>

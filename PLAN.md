@@ -188,6 +188,10 @@ hand-placed props and paths) kept as stroke lists/placements in an edit layer be
 
 See `docs/TerrainEditor.md` for the terrain editor design: milestones T1–T5 sit with or after M6, T6 with M10.
 
+See `docs/UI.md` for the native UI design (U1–U6). M8 stays the compatibility layer for Bards'
+existing uGUI/TMP code; build M8 on the U1 shape renderer and U2 text when they exist, so both draw
+the same way.
+
 **M11 — Leaving Unity: the format converter (later, when the user decides to leave).** Until then
 both engines run off the same Unity-format files. When the user stops using Unity, one tool run
 (`tools/Convert`, idempotent, dry-run by default, writes a report) moves the project to Kettle's
