@@ -1,0 +1,154 @@
+# Kettle Engine — the plan
+
+**Goal:** a lightweight, open-source C# engine that runs Bards (`C:\Projects\bards`) **unchanged**, with
+no play mode: the game is always running, the editor lives inside it, every edit is saved to the
+project's files, and code changes apply without restarting.
+
+Written 2026-12-17, before a long unattended run. The user is out for ~8 hours and reads
+`STATUS.md` when they get home. Work top to bottom. Never stop to wait for an answer (see
+`CLAUDE.md` › Working unattended).
+
+## What Bards needs (surveyed)
+
+- 449 runtime C# files, 103k lines; 396 `using UnityEngine`. Also `Unity.Netcode` 50,
+  `UnityEngine.UI` 34, `UnityEngine.InputSystem` 31, `TMPro` 31, `Unity.Collections` 21
+  (FixedString*, NetworkList), `SceneManagement` 20, `Rendering` 19 + `Rendering.Universal` 8,
+  Unity Services (Relay/Sessions/Auth) 1 file, Steamworks.NET 1.
+- Feature use (rough counts): Terrain 68, NetworkVariable 66, AudioSource 45, ParticleSystem 38,
+  LineRenderer 38 (the limbs and horse legs are line renderers!), RenderPipelineManager callbacks
+  20, uGUI Mask / ContentSizeFitter / ScrollRect / layout groups, RenderTexture 9,
+  OnAudioFilterRead 7 (the synths), PlayScheduled 6, MeshCollider 7, NetworkList 6,
+  Graphics.RenderMeshInstanced 6 (props, grass, flowers), SkinnedMeshRenderer 5 (outfits),
+  LODGroup 4, ComputePenetration 3, AudioLowPassFilter 3, one ScriptableRendererFeature.
+- Content: 18 `.shader` + 9 `.hlsl` of our own (Flat Lit, Foliage, Water, Grass, fog, sky, god
+  rays, glass…), 4 scenes, 20 prefabs, `Assets/Input Actions.inputactions`, ~all models
+  generated in code. 45 editor scripts (Assets/**/Editor) — not compiled by the engine.
+- Execution order matters (`[DefaultExecutionOrder]` 150, 155, 160, 165, 168, 170, 172, 207,
+  208, 210, 215, 230, 232 …) and some work happens inside render callbacks
+  (`beginContextRendering` / `endContextRendering`, `beginCameraRendering`).
+
+## The key decisions
+
+1. **Stay in C#** (.NET 10, NativeAOT-friendly: no Reflection.Emit at runtime).
+2. **A Unity-shaped API layer** (`src/UnityCompat`): types in the namespaces Bards imports
+   (`UnityEngine`, `UnityEngine.UI`, `TMPro`, `UnityEngine.InputSystem`, `Unity.Netcode`,
+   `Unity.Collections`, `UnityEngine.Rendering(.Universal)`, `UnityEngine.SceneManagement`,
+   `Unity.Profiling`), implemented over the engine. **Only what Bards calls** — the compiler finds
+   it. So the whole game ports at once, untouched. The engine's own API underneath is ours and
+   cleaner; the compat layer is a thin skin over it.
+3. **Unity's file formats are read in place.** `.meta` GUIDs, `.unity` / `.prefab` / `.asset`
+   YAML (Force Text), `.inputactions` JSON, TMP font assets, PNG textures. Bards' repo stays the
+   source of truth and keeps opening in Unity too, so nothing is converted and nothing is at risk.
+   The engine also **writes** that YAML (the in-game editor's saves), preserving key order and
+   untouched text.
+4. **Few, proven libraries** (all permissive, NuGet with native binaries; no manual downloads):
+   SDL3 (window, input, gamepads, audio device, GPU: D3D12 / Vulkan / Metal), JoltPhysicsSharp
+   (physics), DXC via Vortice.Dxc (HLSL → DXIL/SPIR-V; MSL later via SPIRV-Cross / SDL_shadercross),
+   ImGui.NET or Hexa.NET.ImGui (the in-game editor), LiteNetLib (transport; Steam networking
+   sockets later through the Steamworks.NET Bards already uses), StbImageSharp (images),
+   Newtonsoft (already used by Bards). MeltySynth is already in Bards' source. Audio is SDL3's
+   audio stream — no separate audio library. Pick the most maintained binding for each; record the
+   choice and version in `STATUS.md`.
+5. **Our own shader layer, not Unity's.** A small ShaderLab parser (passes, tags, render state,
+   `#pragma`, properties) plus our own include files that provide the URP functions Bards' HLSL
+   calls (`TransformObjectToHClip`, `GetMainLight`, shadow sampling, `ComputeFogFactor`, the
+   `UNITY_*` macros, instancing). Bards' `.shader` / `.hlsl` files compile as they are.
+6. **No play mode.** One process: the game runs; F1 (or the editor key chosen in STATUS) toggles
+   the in-game editor: hierarchy, inspector, gizmos, free camera, pause / step / slow-mo, undo,
+   save. Assets on disk are watched: a changed `.asset` / `.json` / `.shader` / `.png` reloads live
+   (and fires `TuningProfile.Edited` the way the editor's OnValidate did). Code: .NET hot reload
+   (`MetadataUpdateHandler`) for method-body edits; structural changes rebuild the game assembly
+   and reload it in a collectible `AssemblyLoadContext`, restoring the scene from files and the
+   player's position from a snapshot.
+7. **Built for agents to verify.** `--headless` (no window, same renderer to an offscreen
+   target), `--frames N`, `--shot path.png [--shot-at frame]`, `--camera x,y,z,yaw,pitch`,
+   `--replay inputs.json` / `--record`, fixed timestep option, a log to `logs/latest.log`. Every
+   milestone is checked by rendering and **looking** at the PNGs.
+
+## Repository layout
+
+```
+kettle-engine/
+  Kettle.sln
+  src/Kettle.Core        loop, time, objects & components, execution order, scene graph, asset db,
+                         Unity YAML read/write, file watching, hot reload host, logging
+  src/Kettle.Render      SDL3 GPU renderer (see Rendering), meshes, textures, materials
+  src/Kettle.Shaders     ShaderLab parser, our URP-compatible includes, DXC compile + cache
+  src/Kettle.Physics     Jolt world, bodies, shapes, queries
+  src/Kettle.Audio       SDL3 audio stream, mixer, 3D, scheduling, filters
+  src/Kettle.Input       devices, the .inputactions model
+  src/Kettle.UI          canvases, rect layout, SDF text (TMP atlases), masks, scroll, events
+  src/Kettle.Net         transport, network objects/variables/lists/RPCs, server time
+  src/Kettle.Editor      the in-game editor (ImGui)
+  src/UnityCompat        the Unity-shaped API over all of the above
+  hosts/Bards            Bards.Kettle.csproj: compiles C:\Projects\bards\Assets\Scripts\**\*.cs
+                         (path from a property, Editor folders excluded) + Program.cs
+  tools/                 screenshot compare, replay helpers
+  docs/status/           milestone screenshots
+```
+
+## Milestones (each ends in a commit and a STATUS.md entry with screenshots)
+
+**M0 — Skeleton (lead, first).** Solution and projects, package choices, SDL3 window + GPU clear +
+a lit cube, `--headless --shot`, build script `build.ps1`, `STATUS.md` started.
+
+**M1 — Bards compiles.** `hosts/Bards` compiles every runtime script against `UnityCompat`.
+Fastest route: build, take the error list, add the missing types/members as real code where cheap,
+else as stubs that log once ("not yet: X") — then fill them in by priority in later milestones.
+Split the compat surface across parallel subagents by namespace group (math & core; rendering &
+graphics; physics; audio; uGUI & TMP; input; netcode & collections & services). Goal: zero errors,
+the game assembly loads.
+
+**M2 — Bards runs offline.** Asset database over Bards' `.meta` files; load `Assets/Overworld.unity`
+and `NetworkPlayer.prefab` (prefab instances, overrides, nested prefabs, `m_Script` → type by GUID
+via the script `.meta`s); `Awake / OnEnable / Start / Update / FixedUpdate / LateUpdate / OnDisable /
+OnDestroy`, `[DefaultExecutionOrder]`, `[ExecuteAlways]` ignored, coroutines, `Resources.Load` from
+`Assets/**/Resources`, `RuntimeInitializeOnLoadMethod` (GameMenu bootstraps itself), the Offline
+path (`OfflinePlayerSpawner` / `SessionController.PlayOffline`). The `Menu` scene too.
+
+**M3 — Rendering parity, in this order.** Terrain (heightmap from TerrainData + Bards/Flat Terrain
+with the baked ground map) → camera and `Atmosphere` (gradient sky, sun, fog, the Bards fog
+globals) → cascaded shadows (4 cascades, 90 m, 4096) → Flat Lit (masonry, vertex colour) → props
+(`Graphics.RenderMeshInstanced`, ScatterField's per-camera callbacks) and Bards/Foliage (alpha to
+coverage, billboards, wind) → line renderers (the limbs!) and skinned meshes (outfits) → water
+(depth + opaque textures) → grass → particles → HDR post (bloom, Neutral tonemap, grade, vibrance,
+white balance, split toning, vignette, far DoF) → depth-normals prepass + SSAO → god rays, ground
+fog, frosted glass (renderer-feature equivalents) → overlay camera (the wheels) → MSAA 4×.
+Forward renderer, one pass per object per light kind; keep it simple and fast.
+
+**M4 — Physics and the player.** Jolt: Rigidbody (dynamic, kinematic, interpolation, constraints,
+continuous), Box / Capsule / Sphere / Mesh / Terrain colliders, triggers, layers and the collision
+matrix from `ProjectSettings/TagManager.asset` + `DynamicsManager.asset`, raycasts, sweeps,
+overlaps, `ComputePenetration`, `ClosestPoint`. The bard walks, jumps, steps up, climbs, rides.
+Match Unity/PhysX behaviour where the game depends on it (frictionless box, contact offsets);
+note every deliberate difference in STATUS.
+
+**M5 — Audio and music.** SDL3 audio stream; `AudioSource` (2D/3D, linear rolloff, pitch, loop,
+`PlayScheduled`, `AudioSettings.dspTime`), `OnAudioFilterRead` on sources and filters (the synths
+render there), `AudioLowPassFilter`, `AudioListener.volume`, `AudioClip.Create` / `SetData`.
+Microphone can stub for now. The note wheel plays; loops lock to the world beat.
+
+**M6 — Live editing (no play mode).** File watching and live reload; the in-game editor
+(hierarchy, inspector over serialized fields — `public` / `[SerializeField]`, showing Bards'
+`[Wiring]` / `[Engineering]` / `[Placement]` roles — gizmos, free camera, pause/step, undo);
+**Save** writes the changed values back into the `.unity` / `.prefab` / `.asset` YAML; hot reload of
+code. Prove it: change `Player Movement.asset`'s jump height on disk while running → the jump
+changes; change a value in the inspector → the file changes.
+
+**M7 — Networking.** NGO-shaped `NetworkManager`, `NetworkObject`, `NetworkBehaviour`,
+`NetworkVariable<T>` (read/write permissions), `NetworkList<T>`, `[Rpc]` (attribute-driven, with a
+source generator or reflection at load), `NetworkTransform` / `ClientNetworkTransform`,
+`ServerTime`, spawning by `PlayerSpawner`, over LiteNetLib. Host + client as two processes on
+localhost; a room code for LAN/direct IP now; Steam relay later. Unity Services files compile
+against stubs.
+
+**M8 — UI.** Canvas (screen space overlay / camera / world), RectTransform layout, Image (sliced,
+filled), RawImage, CanvasGroup, layout groups, ContentSizeFitter, Mask / RectMask2D, ScrollRect,
+Button / EventSystem, TextMeshProUGUI with Bards' TMP font atlas (and its underlay shadow). The
+HUD, wheels, map screen and caravan screen draw.
+
+**M9 — Wrap-up for the user.** `STATUS.md`: how to run (one command), what works, screenshots,
+what is stubbed or broken (with the `not yet:` log), deliberate differences from Unity, next steps.
+
+Do the milestones roughly in order but don't block: M3–M8 can interleave once M2 runs. Prefer
+getting the whole game up roughly over perfecting one system.
