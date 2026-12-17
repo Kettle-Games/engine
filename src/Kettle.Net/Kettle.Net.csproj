@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <!-- The RPC source generator is its own (netstandard2.0) project in Generators/. -->
+    <Compile Remove="Generators\**" />
+    <None Remove="Generators\**" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="LiteNetLib" Version="2.1.5" />
   </ItemGroup>
   <ItemGroup>

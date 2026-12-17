@@ -18,3 +18,12 @@ Decisions made while the user was away, each with the choice taken. Newest at th
 Unity's fileID for an `.inputactions` file's main asset couldn't be confirmed (11400000 or a hash of `"<root>"`);
 Bards' scenes reference only the per-action sub-assets, which are verified. Kettle returns the asset for any fileID
 it doesn't recognise. Check if something ever references the whole asset.
+
+## Networking
+- **Online play without Unity Gaming Services** (2026-12-17): Bards' Create Room / Join Room go through
+  Unity Services (sign-in, Multiplayer sessions over Relay). Kettle has no Unity backend, so the
+  `Unity.Services.*` stand-ins host a **direct LAN/IP game** instead: Create Room starts the host on UDP 7777
+  (or the next free port) and the room code packs this machine's LAN address (e.g. `0001PR` for
+  192.168.1.182:7777; 6–10 characters, shown by Bards as usual). Join Room decodes it; typing `ip` or
+  `ip:port` also works. Over the internet this needs port forwarding — no relay. Play Offline is untouched.
+  Alternative later: a small relay of our own, or Steam's (Bards' Steam code is compiled out).
