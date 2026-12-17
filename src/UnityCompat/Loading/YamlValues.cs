@@ -244,6 +244,7 @@ namespace Kettle.Compat.Loading
             if (t.IsArray)
             {
                 var et = t.GetElementType();
+                if (n.IsScalar && TryHexArray(n.Value, et, out var packed)) return packed;
                 if (!n.IsSequence) return Array.CreateInstance(et, 0);
                 var a = Array.CreateInstance(et, n.Count);
                 for (int i = 0; i < n.Count; i++) a.SetValue(Convert(n[i], et, resolve), i);
@@ -253,6 +254,7 @@ namespace Kettle.Compat.Loading
             {
                 var et = t.GetGenericArguments()[0];
                 var list = (IList)Activator.CreateInstance(t);
+                if (n.IsScalar && TryHexArray(n.Value, et, out var packed)) { foreach (var x in packed) list.Add(x); return list; }
                 if (n.IsSequence) for (int i = 0; i < n.Count; i++) list.Add(Convert(n[i], et, resolve));
                 return list;
             }
@@ -264,6 +266,23 @@ namespace Kettle.Compat.Loading
                 return obj;
             }
             return t.IsValueType ? Activator.CreateInstance(t) : existing;
+        }
+
+        /// <summary>Unity writes arrays and lists of plain numbers as one hex string of their little-endian bytes
+        /// (<c>notes: 3c0000003e000000…</c> is int[] { 60, 62, … }).</summary>
+        static bool TryHexArray(string hex, Type et, out Array result)
+        {
+            result = null;
+            if (!et.IsPrimitive || et == typeof(bool) || et == typeof(char) || et == typeof(IntPtr) || et == typeof(UIntPtr)) return false;
+            hex = hex?.Trim();
+            if (string.IsNullOrEmpty(hex)) { result = Array.CreateInstance(et, 0); return true; }
+            int size = System.Runtime.InteropServices.Marshal.SizeOf(et);
+            if (hex.Length % (size * 2) != 0) return false;
+            byte[] bytes;
+            try { bytes = System.Convert.FromHexString(hex); } catch (FormatException) { return false; }
+            result = Array.CreateInstance(et, bytes.Length / size);
+            Buffer.BlockCopy(bytes, 0, result, 0, bytes.Length);   // little-endian on x64, as Unity writes it
+            return true;
         }
 
         static object CreateInstance(Type t)

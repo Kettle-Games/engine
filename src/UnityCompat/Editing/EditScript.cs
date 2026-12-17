@@ -112,12 +112,20 @@ namespace Kettle.Compat.Editing
                 if (!ok) continue;
                 var args = new object[ps.Length];
                 for (int i = 0; i < ps.Length; i++)
-                    args[i] = i < c.Args.Length ? Convert.ChangeType(c.Args[i], ps[i].ParameterType, System.Globalization.CultureInfo.InvariantCulture) : ps[i].DefaultValue;
+                    args[i] = i < c.Args.Length ? Arg(c.Args[i], ps[i].ParameterType) : ps[i].DefaultValue;
                 var r = mi.Invoke(target, args);
                 Log.Info($"edit script: frame {Time.frameCount}: {c.Component}.{c.Method}({string.Join(", ", c.Args)}){(r != null ? " = " + r : "")} on '{target.name}'");
                 return;
             }
             Log.Warn($"edit script: no {c.Component}.{c.Method} taking {c.Args.Length} argument(s)");
+        }
+
+        // an "Assets/…" argument for an Object parameter loads that asset; enums by name; the rest by Convert
+        static object Arg(string text, Type type)
+        {
+            if (typeof(Object).IsAssignableFrom(type)) return AssetLoader.LoadMain(text, type);
+            if (type.IsEnum) return Enum.Parse(type, text, true);
+            return Convert.ChangeType(text, type, System.Globalization.CultureInfo.InvariantCulture);
         }
 
         static Transform Find(Command c)
