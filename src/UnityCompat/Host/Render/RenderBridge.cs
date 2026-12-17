@@ -96,6 +96,7 @@ namespace Kettle.Compat
                         if ((gpu.FrameIndex % 300) == 60)
                             Log.Info($"render: camera '{cam.name}' at {v.Position} fwd {v.Forward} far {v.Far}: {collected} items (renderers {RenderWorld.Renderers.Count}, terrains {RenderWorld.Terrains.Count}, lights {RenderWorld.Lights.Count}), {Renderer.DrawCallsLastFrame} draws, {Renderer.ShadowDrawsLastFrame} shadow draws, sun {Renderer.Lighting.HasMainLight}, fog {Renderer.Lighting.FogOn} {Renderer.Lighting.FogStart}-{Renderer.Lighting.FogEnd}");
                         if (v.Target == null) backbuffer = true;
+                        if (extra != null && extra.cameraStack.Count > 0) RenderStack(extra, v);
                     }
                 }
                 catch (Exception e) { Log.Exception(e, "render camera " + cam.name); Renderer.Draws.Clear(); }
@@ -292,18 +293,6 @@ namespace Kettle.Compat
             }
 
             var list = RenderWorld.Renderers;
-            if (!diagDone && list.Count > 0 && gpu.FrameIndex > 30)
-            {
-                diagDone = true;
-                Log.Info($"render diag: mask {mask:X}, lodHidden {lodHidden.Count}");
-                for (int i = 0; i < Math.Min(6, list.Count); i++)
-                {
-                    var r = list[i];
-                    var mr = r as MeshRenderer; var m = mr != null ? mr.Mesh : null; var mat = r.GetSharedMaterial(0);
-                    Log.Info($"  {r.GetType().Name} '{r.name}' alive {(bool)r} off {r.forceRenderingOff} layer {r.gameObject.layer} mesh {(m != null ? m.vertexCount.ToString() : "null")} mats {r.SharedMaterialCount} shader {(mat ? mat.shader?.name + " asset " + (mat.shader?.Asset != null) : "none")}");
-                }
-                foreach (var t in RenderWorld.Terrains) Log.Info($"  terrain '{t.name}' active {t.isActiveAndEnabled} data {t.terrainData != null} mat {(t.materialTemplate ? t.materialTemplate.shader?.name : "none")} state {(t.RendererData as TerrainState)?.Mesher?.Heights?.Length}");
-            }
             for (int i = 0; i < list.Count; i++)
             {
                 var r = list[i];
@@ -327,7 +316,7 @@ namespace Kettle.Compat
             AddImmediate(cam, draws);
         }
 
-        bool diagDone, uiFailed;
+        bool uiFailed;
         readonly HashSet<int> loggedRenderers = new HashSet<int>();
         void LogOnce(UnityEngine.Renderer r, Exception e) { if (loggedRenderers.Add(r.GetInstanceID())) Log.Exception(e, "renderer " + r.name); }
 

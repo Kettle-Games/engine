@@ -1,0 +1,3 @@
+{ "kettleInput": 1, "events": [
+  { "f": 100, "type": "mouseButton", "button": "left", "down": true },
+  { "f": 200, "type": "end" } ] }
