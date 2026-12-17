@@ -402,8 +402,9 @@ static class P
             c.center = new Vector3(rng.Next(-500, 500), rng.Next(0, 20), rng.Next(-500, 500) + 2000);
             c.size = new Vector3(1 + rng.Next(3), 1 + rng.Next(3), 1 + rng.Next(3));
         }
+        long addMs = sw.ElapsedMilliseconds;
         Physics.SyncTransforms();
-        Console.WriteLine($"5000 static boxes registered in {sw.ElapsedMilliseconds} ms");
+        Console.WriteLine($"5000 static boxes: AddComponent {addMs} ms, physics bodies {sw.ElapsedMilliseconds - addMs} ms");
         Run(2);
         sw.Restart();
         int hits = 0;
