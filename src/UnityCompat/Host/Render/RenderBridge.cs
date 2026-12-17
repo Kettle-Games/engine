@@ -18,7 +18,7 @@ namespace Kettle.Compat
     /// <summary>Feeds the compat scene (RenderWorld: renderers, cameras, lights, terrains, immediate draws, volumes,
     /// RenderSettings, global shader state) into Kettle's SceneRenderer, one camera at a time, raising the URP
     /// camera callbacks around each. Runs at PlayerLoop.Render.</summary>
-    public sealed class RenderBridge : IDisposable
+    public sealed partial class RenderBridge : IDisposable
     {
         public static RenderBridge Instance;
 
@@ -96,6 +96,7 @@ namespace Kettle.Compat
             }
             RenderCallbacks.RaiseEndContextRendering(cameras);
             if (!backbuffer) { oneView.Clear(); Renderer.Render(oneView, clearUnusedBackbuffer: true); }
+            try { RenderUI(); } catch (Exception e) { if (!uiFailed) { uiFailed = true; Log.Exception(e, "UI overlay"); } }
             RenderWorld.EndFrame();
         }
 
@@ -319,7 +320,7 @@ namespace Kettle.Compat
             AddImmediate(cam, draws);
         }
 
-        bool diagDone;
+        bool diagDone, uiFailed;
         readonly HashSet<int> loggedRenderers = new HashSet<int>();
         void LogOnce(UnityEngine.Renderer r, Exception e) { if (loggedRenderers.Add(r.GetInstanceID())) Log.Exception(e, "renderer " + r.name); }
 
