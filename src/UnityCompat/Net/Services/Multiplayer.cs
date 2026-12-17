@@ -108,6 +108,11 @@ namespace Unity.Services.Multiplayer
     public sealed class MultiplayerService : IMultiplayerService
     {
         public static IMultiplayerService Instance { get; } = new MultiplayerService();
+
+        /// <summary>Kettle: where Create Room listens ("0.0.0.0" = every interface, for LAN play) and its first port
+        /// (0 = the transport's, else 7777). The engine's --net-host sets 127.0.0.1 and a port for local tests.</summary>
+        internal static string HostListenAddress = "0.0.0.0";
+        internal static ushort HostPort;
         readonly Dictionary<string, ISession> sessions = new Dictionary<string, ISession>();
         public IReadOnlyDictionary<string, ISession> Sessions => sessions;
 
@@ -117,18 +122,19 @@ namespace Unity.Services.Multiplayer
             options ??= new SessionOptions();
             var transport = m.NetworkConfig.NetworkTransport as UnityTransport ?? m.GetComponent<UnityTransport>() ?? m.gameObject.AddComponent<UnityTransport>();
             m.NetworkConfig.NetworkTransport = transport;
-            ushort basePort = transport.ConnectionData.Port != 0 ? transport.ConnectionData.Port : (ushort)RoomCode.DefaultPort;
+            ushort basePort = HostPort != 0 ? HostPort : transport.ConnectionData.Port != 0 ? transport.ConnectionData.Port : (ushort)RoomCode.DefaultPort;
+            bool loopback = System.Net.IPAddress.TryParse(HostListenAddress, out var listenIp) && System.Net.IPAddress.IsLoopback(listenIp);
             m.MaxRemoteClients = Math.Max(1, options.MaxPlayers - 1);
             bool started = false;
             ushort port = basePort;
             for (int i = 0; i < 10 && !started; i++)
             {
                 port = (ushort)(basePort + i);
-                transport.SetConnectionData(transport.ConnectionData.Address ?? "127.0.0.1", port, "0.0.0.0");
+                transport.SetConnectionData(transport.ConnectionData.Address ?? "127.0.0.1", port, HostListenAddress);
                 started = m.StartHost();
             }
             if (!started) throw new SessionException("Couldn't open a room on this machine (no free UDP port near " + basePort + ").", SessionError.NetworkSetupFailed);
-            var ip = RoomCode.LocalLanAddress();
+            var ip = loopback ? listenIp : RoomCode.LocalLanAddress();   // a loopback room is only reachable from this machine
             var session = new DirectSession
             {
                 Id = Guid.NewGuid().ToString("N"),

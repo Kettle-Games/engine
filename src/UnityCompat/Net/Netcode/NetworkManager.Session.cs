@@ -50,6 +50,14 @@ namespace Unity.Netcode
         readonly HashSet<uint> warnedRpcIds = new HashSet<uint>();
 
         double serverTimeBase, clientOffset, serverNow, rtt;
+
+        /// <summary>Kettle: message counters for this session (diagnostics: --net-host / --net-join print them).</summary>
+        internal struct Counters { public int VarsSent, VarsReceived, RpcsSent, RpcsReceived, TransformsSent, TransformsReceived, Spawns, Despawns; }
+        internal Counters Stats;
+        /// <summary>Kettle: log the first delta of each variable and the first call of each RPC that arrives (diagnostics).</summary>
+        internal static bool TraceFirstMessages;
+        readonly HashSet<NetworkVariableBase> tracedVars = new HashSet<NetworkVariableBase>();
+        readonly HashSet<uint> tracedRpcs = new HashSet<uint>();
         bool timeSynced;
         int lastTick = int.MinValue;
         double connectStarted;
@@ -67,6 +75,8 @@ namespace Unity.Netcode
             NetworkTickSystem = new NetworkTickSystem(Math.Max(1u, NetworkConfig.TickRate), 0, 0);
             connectStarted = Time.realtimeSinceStartupAsDouble;
             pendingShutdown = false;
+            Stats = default;
+            tracedVars.Clear(); tracedRpcs.Clear();
         }
 
         // =====================================================================================
@@ -625,6 +635,7 @@ namespace Unity.Netcode
             RegisterSpawned(no);
             no.InvokeSpawn();
             no.ResetAllDirty();
+            Stats.Spawns++;
             no.InvokeOnNetworkSpawn();
             if (!no.spawnedFlag) return;   // despawned inside OnNetworkSpawn
             for (int i = 0; i < connectedIds.Count; i++)
@@ -754,6 +765,7 @@ namespace Unity.Netcode
                 }
             }
             no.ResetAllDirty();
+            Stats.Spawns++;
             for (int i = 0; i < bs.Count; i++)
                 try { bs[i].InternalOnNetworkSpawn(); } catch (Exception e) { Kettle.Log.Exception(e, bs[i].GetType().Name + ".InternalOnNetworkSpawn"); }
             no.InvokeOnNetworkSpawn();
@@ -774,6 +786,7 @@ namespace Unity.Netcode
         void LocalDespawn(NetworkObject no)
         {
             if (!no.spawnedFlag || no.despawning) return;
+            Stats.Despawns++;
             no.despawning = true;
             try { no.InvokeDespawn(); }
             finally { no.despawning = false; }
@@ -876,6 +889,7 @@ namespace Unity.Netcode
                     }
                 }
                 else Send(ServerClientId, w, NetDelivery.Reliable);
+                Stats.VarsSent++;
                 NetWriter.Return(w);
                 v.ResetDirty();
             }
@@ -898,6 +912,8 @@ namespace Unity.Netcode
                 Kettle.Log.Warn($"[Netcode] Client {sender} tried to write {b.GetType().Name}.{v.Name} without permission.");
                 return;
             }
+            Stats.VarsReceived++;
+            if (TraceFirstMessages && tracedVars.Add(v)) Kettle.Log.Info($"[Netcode] first {b.GetType().Name}.{v.Name} delta on '{no.name}' (#{id}) from client {sender}");
             try { v.ReadDelta(new FastBufferReader(r), false); }
             catch (Exception e) { Kettle.Log.Exception(e, $"[Netcode] applying {b.GetType().Name}.{v.Name}"); return; }
             if (!IsServer) return;
@@ -985,6 +1001,7 @@ namespace Unity.Netcode
         internal void EndRpcMessage(NetworkBehaviour b, RpcRuntime.Info info, NetWriter w)
         {
             var d = info.Delivery == RpcDelivery.Unreliable ? NetDelivery.Unreliable : NetDelivery.Reliable;
+            Stats.RpcsSent++;
             if (!IsServer) { Send(ServerClientId, w, d); return; }
             ulong owner = b.OwnerClientId;
             for (int i = 0; i < connectedIds.Count; i++)
@@ -1043,6 +1060,8 @@ namespace Unity.Netcode
 
         void InvokeRpc(NetworkBehaviour b, RpcRuntime.Info info, NetReader r, ulong sender)
         {
+            Stats.RpcsReceived++;
+            if (TraceFirstMessages && tracedRpcs.Add(info.Id)) Kettle.Log.Info($"[Netcode] first {info.Name} on '{b.name}' (#{b.NetworkObjectId}) from client {sender}");
             try { info.Invoke(b, new FastBufferReader(r), new RpcParams { Receive = new RpcReceiveParams { SenderClientId = sender } }); }
             catch (Exception e) { Kettle.Log.Exception(e, $"{info.Name} on '{b.name}'"); }
         }
@@ -1076,6 +1095,7 @@ namespace Unity.Netcode
             w.WriteUShort(nt.BehaviourIndex);
             nt.WriteState(w, s);
             var d = nt.UseUnreliableDeltas && (s.Flags & NetworkTransform.State.Teleport) == 0 ? NetDelivery.Unreliable : NetDelivery.Reliable;
+            if (to != ulong.MaxValue || connectedIds.Count > (IsHost ? 1 : 0)) Stats.TransformsSent++;
             if (to == ulong.MaxValue) SendToClients(w, d, ulong.MaxValue);
             else Send(to, w, d);
             NetWriter.Return(w);
@@ -1089,6 +1109,7 @@ namespace Unity.Netcode
             if (!SpawnManager.SpawnedObjects.TryGetValue(id, out var no)) return;
             if (!(no.GetNetworkBehaviourAtOrderIndex(beh) is NetworkTransform nt)) return;
             var s = nt.ReadState(r);
+            Stats.TransformsReceived++;
             if (IsServer)
             {
                 // only the owner of an owner-authoritative transform may move it

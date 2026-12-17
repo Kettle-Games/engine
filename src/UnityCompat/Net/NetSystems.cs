@@ -35,6 +35,14 @@ namespace Kettle.Compat
             ["e96cb6065543e43c4a752faaa1468eb1"] = typeof(NetworkTransform),
         };
 
+        /// <summary>Where Create Room (the Unity Services stand-in) listens: "0.0.0.0" (every interface, LAN play; the
+        /// default) or "127.0.0.1" (this machine only: tests, which must not trigger a firewall prompt).</summary>
+        public static string HostListenAddress
+        {
+            get => Unity.Services.Multiplayer.MultiplayerService.HostListenAddress;
+            set => Unity.Services.Multiplayer.MultiplayerService.HostListenAddress = value;
+        }
+
         public static void Init()
         {
             if (initialized) return;
@@ -42,6 +50,7 @@ namespace Kettle.Compat
             PlayerLoop.EarlyUpdate += EarlyUpdate;
             PlayerLoop.EndOfFrame += EndOfFrame;
             Application.quitting += OnQuit;
+            NetCommandLine.Init();
         }
 
         static void EarlyUpdate() => NetworkManager.Running?.NetworkEarlyUpdate();
