@@ -14,7 +14,7 @@ namespace Kettle.Compat
         public static EngineOptions Options;
         public static event Action<GpuDevice> RenderFrame;      // the scene renderer bridge
         public static event Action<IntPtr> SdlEvent;            // input, editor (SDL_Event*)
-        public static event Action BeforeFrame, AfterFrame, OnShutdown;
+        public static event Action BeforeFrame, AfterFrame, OnShutdown, BeforePump, AfterPump;
 
         public static void Init(GpuDevice gpu, EngineOptions options)
         {
@@ -27,6 +27,7 @@ namespace Kettle.Compat
 
         public static void PumpEvents(GpuDevice gpu)
         {
+            BeforePump?.Invoke();
             SDL_Event e;
             while (SDL_PollEvent(&e))
             {
@@ -35,6 +36,7 @@ namespace Kettle.Compat
                 else if (e.type == (uint)SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST) Application.RaiseFocus(false);
                 SdlEvent?.Invoke((IntPtr)(&e));
             }
+            AfterPump?.Invoke();
         }
 
         public static void Frame(GpuDevice gpu, float dt, string screenshot)

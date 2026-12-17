@@ -14,6 +14,9 @@ namespace Kettle.Compat.Loading
 
         public static void Reset() { byGuid.Clear(); byName = null; }
 
+        /// <summary>A script GUID whose type is known without its .cs file (e.g. package components).</summary>
+        public static void Add(string guid, Type type) => byGuid[guid] = type;
+
         static void Index()
         {
             byName = new Dictionary<string, List<Type>>();

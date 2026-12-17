@@ -1,0 +1,44 @@
+using System;
+using Kettle.Input;
+using SDL;
+
+namespace Kettle.Compat
+{
+    /// <summary>Starts the engine areas for a game host and hooks them into the frame:
+    /// SDL events → InputHub → InputSystem, physics in the fixed step, audio after the frame, netcode.</summary>
+    public static unsafe class AreaWiring
+    {
+        static bool done;
+
+        public static void Init(string[] args)
+        {
+            if (done) return;
+            done = true;
+            var o = HostSystems.Options;
+
+            // input: every SDL event goes to the hub; the hub's frame brackets the event pump
+            HostSystems.SdlEvent += e => InputHub.ProcessEvent((SDL_Event*)e);
+            HostSystems.BeforePump += () => InputHub.BeginFrame();
+            HostSystems.AfterPump += () =>
+            {
+                InputHub.EndFrame();
+                if (HostSystems.Gpu?.Window != null) InputHub.ApplyToWindow(HostSystems.Gpu.Window);
+                else { InputHub.WindowWidth = HostSystems.Gpu?.Width ?? o.Width; InputHub.WindowHeight = HostSystems.Gpu?.Height ?? o.Height; }
+                UnityEngine.InputSystem.InputSystem.KettleUpdate();
+            };
+            InputCommandLine.Apply(args ?? Array.Empty<string>());
+
+            PhysicsSystems.Init();
+            AudioSystems.Init();
+            PlayerLoop.EndOfFrame += AudioSystems.Update;
+            NetSystems.Init();
+            foreach (var kv in NetSystems.ScriptGuids) ScriptTypes.Add(kv.Key, kv.Value);
+
+            HostSystems.OnShutdown += () =>
+            {
+                InputCommandLine.Shutdown();
+                AudioSystems.Shutdown();
+            };
+        }
+    }
+}

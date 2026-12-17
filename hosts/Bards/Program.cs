@@ -28,6 +28,7 @@ namespace Bards.Host
                 var game = Assembly.Load("Assembly-CSharp");
                 Boot.Init(opt, project, game);
                 HostSystems.Init(gpu, opt);
+                AreaWiring.Init(args);
                 Boot.StartGame(opt.Scene);
                 Run(gpu, opt);
                 HostSystems.Shutdown();
