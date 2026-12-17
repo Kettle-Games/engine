@@ -6,7 +6,8 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
 |---|---|---|---|
 | ppy.SDL3-CS (SDL3) | 2026.1217.0 | MIT (bindings), zlib (SDL3) | window, input, GPU (D3D12) |
 | Vortice.Dxc (DirectX Shader Compiler) | 3.9.0 | MIT (bindings), NCSA/MIT (DXC) | HLSL → DXIL |
-| JoltPhysicsSharp (Jolt Physics) | 2.30.0 | MIT | physics |
+| JoltPhysicsSharp (Jolt Physics) | 2.30.0 | MIT | physics (C# bindings) |
+| JoltPhysics.Native (joltc + Jolt Physics) | 1.4.0 | MIT | physics (native library, pulled in by JoltPhysicsSharp) |
 | LiteNetLib | 2.1.5 | MIT | UDP transport |
 | StbImageSharp | 2.30.16 | public domain / MIT | PNG/JPG/TGA decoding |
 | StbImageWriteSharp | 1.16.7 | public domain / MIT | screenshots |

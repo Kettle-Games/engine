@@ -63,6 +63,10 @@ namespace Kettle.Compat
         static readonly List<TerrainCollider> terrains = new List<TerrainCollider>();
         static readonly List<(Shape, NVec3, NQuat)> partScratch = new List<(Shape, NVec3, NQuat)>();
 
+        /// <summary>Jolt bodies (static colliders, terrain tiles, rigidbodies) and rigidbodies alone.</summary>
+        public static int bodyCount => bodies.Count;
+        public static int rbCount => rbBodies.Count;
+
         // ---- conversions ----
         public static NVec3 N(Vector3 v) => new NVec3(v.x, v.y, v.z);
         public static NQuat N(Quaternion q) => new NQuat(q.x, q.y, q.z, q.w);
@@ -208,6 +212,7 @@ namespace Kettle.Compat
                 colScratch.Clear(); colScratch.AddRange(dirtyColliders); dirtyColliders.Clear();
                 foreach (var c in colScratch) c.queued = false;
                 rbBuild.Clear();
+                rbLookup.Clear();
 
                 // 1. rigidbodies that went away: their colliders become static
                 foreach (var rb in rbScratch)
@@ -222,6 +227,7 @@ namespace Kettle.Compat
                 // 3. rigidbodies to (re)build
                 foreach (var rb in rbBuild) if (Alive(rb)) BuildRigidbody(rb);
             }
+            rbLookup.Clear();
             if (ignoresDirty) RebuildIgnores();
             World.OptimizeIfNeeded();
         }
@@ -243,7 +249,7 @@ namespace Kettle.Compat
             Detach(c);
             c.resolvedRb = null;
             if (!Alive(c)) return;
-            var rb = c.FindRigidbody();
+            var rb = FindRigidbodyCached(c);
             if ((object)rb != null && !Alive(rb)) rb = null;
             c.resolvedRb = rb;
             if (c is TerrainCollider tc)
@@ -261,6 +267,17 @@ namespace Kettle.Compat
                 return;
             }
             CreateSingle(c);
+        }
+
+        // Many colliders on one GameObject (ScatterField adds hundreds): look its rigidbody up once per flush.
+        static readonly Dictionary<GameObject, Rigidbody> rbLookup = new Dictionary<GameObject, Rigidbody>();
+        static Rigidbody FindRigidbodyCached(Collider c)
+        {
+            var go = c.go;
+            if (rbLookup.TryGetValue(go, out var rb)) return rb;
+            rb = c.FindRigidbody();
+            rbLookup[go] = rb;
+            return rb;
         }
 
         static BodyDesc StaticDesc(Collider c, bool trigger) => new BodyDesc
@@ -324,7 +341,7 @@ namespace Kettle.Compat
         internal static void TerrainHeightsChanged(TerrainData data, RectInt region)
         {
             foreach (var tc in terrains)
-                if ((object)tc.m_TerrainData == data) tc.MarkRegion(region);
+                if ((object)tc.m_TerrainData == data) { tc.MarkRegion(region); tc.regionsReported = true; }
         }
 
         static void DestroyBody(PhysBody pb)
