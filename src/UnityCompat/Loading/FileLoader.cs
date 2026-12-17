@@ -48,8 +48,8 @@ namespace Kettle.Compat.Loading
             var compByFileId = new Dictionary<long, Component>();
             foreach (var d in docs)
             {
-                if (d.Stripped || d.ClassId == 1 || d.ClassId == 1001 || d.Body == null) continue;
-                if (!d.Body.TryGet("m_GameObject", out _)) continue;   // scene settings etc.
+                if (d.Stripped || d.ClassId == 1 || d.ClassId == 1001 || d.Root == null) continue;
+                if (!d.Root.TryGet("m_GameObject", out _)) continue;   // scene settings etc.
                 var c = CreateComponent(d);
                 if (c == null) continue;
                 compByFileId[d.FileId] = c;
@@ -60,7 +60,7 @@ namespace Kettle.Compat.Loading
             foreach (var d in docs)
             {
                 if (d.Stripped || d.ClassId != 1) continue;
-                var b = d.Body;
+                var b = d.Root;
                 var compList = b["m_Component"];
                 Transform tr = null;
                 var others = new List<Component>();
@@ -86,7 +86,7 @@ namespace Kettle.Compat.Loading
             foreach (var d in docs)
             {
                 if (d.ClassId != 1001 || d.Stripped) continue;
-                var src = ObjectRef.Parse(d.Body["m_SourcePrefab"]);
+                var src = ObjectRef.Parse(d.Root["m_SourcePrefab"]);
                 var tpl = AssetLoader.LoadPrefabTemplate(src.Guid);
                 if (tpl == null) { Log.Warn($"{AssetPath}: missing prefab {src.Guid}"); continue; }
                 var map = new Cloner.Map();
@@ -99,15 +99,15 @@ namespace Kettle.Compat.Loading
             foreach (var d in docs)
             {
                 if (!d.Stripped || Objects.ContainsKey(d.FileId)) continue;
-                var corr = ObjectRef.Parse(d.Body?["m_CorrespondingSourceObject"]);
-                var inst = ObjectRef.Parse(d.Body?["m_PrefabInstance"]);
+                var corr = ObjectRef.Parse(d.Root?["m_CorrespondingSourceObject"]);
+                var inst = ObjectRef.Parse(d.Root?["m_PrefabInstance"]);
                 if (Objects.TryGetValue((inst.FileId ^ corr.FileId) & FileIdMask, out var o)) Objects[d.FileId] = o;
             }
             // 4. Components added to objects inside prefab instances: attach to their (stripped) GameObject
             foreach (var (d, obj) in toFill)
             {
                 if (!(obj is Component c) || c.go != null) continue;
-                var goRef = ObjectRef.Parse(d.Body["m_GameObject"]);
+                var goRef = ObjectRef.Parse(d.Root["m_GameObject"]);
                 if (Objects.TryGetValue(goRef.FileId, out var g) && g is GameObject go)
                 {
                     if (c is Transform) continue;
@@ -118,25 +118,25 @@ namespace Kettle.Compat.Loading
             // 5. Fill fields
             foreach (var (d, obj) in toFill)
             {
-                if (obj is Transform t) FillTransform(t, d.Body);
+                if (obj is Transform t) FillTransform(t, d.Root);
                 else
                 {
-                    if (obj is Behaviour beh) beh.enabledFlag = d.Body.GetInt("m_Enabled", 1) != 0;
-                    YamlValues.ApplyMapping(obj, d.Body, Resolve);
+                    if (obj is Behaviour beh) beh.enabledFlag = d.Root.GetInt("m_Enabled", 1) != 0;
+                    YamlValues.ApplyMapping(obj, d.Root, Resolve);
                 }
             }
             // 6. Hierarchy (own transforms)
             foreach (var (d, obj) in toFill)
             {
                 if (!(obj is Transform t) || t.go == null) continue;
-                var father = ObjectRef.Parse(d.Body["m_Father"]);
+                var father = ObjectRef.Parse(d.Root["m_Father"]);
                 if (father.FileId != 0 && Objects.TryGetValue(father.FileId, out var p) && p is Transform pt) Link(t, pt);
             }
             // children order from m_Children lists
             foreach (var (d, obj) in toFill)
             {
                 if (!(obj is Transform t)) continue;
-                var ch = d.Body["m_Children"];
+                var ch = d.Root["m_Children"];
                 if (ch == null || ch.Count == 0) continue;
                 var ordered = new List<Transform>();
                 for (int i = 0; i < ch.Count; i++)
@@ -147,7 +147,7 @@ namespace Kettle.Compat.Loading
             // 7. Prefab instance placement, overrides, removed components
             foreach (var (d, tpl, map, root) in instances)
             {
-                var mod = d.Body["m_Modification"];
+                var mod = d.Root["m_Modification"];
                 var parentRef = ObjectRef.Parse(mod?["m_TransformParent"]);
                 if (parentRef.FileId != 0 && Objects.TryGetValue(parentRef.FileId, out var p) && p is Transform pt) Link(root.transformRef, pt);
                 var mods = mod?["m_Modifications"];
@@ -180,7 +180,7 @@ namespace Kettle.Compat.Loading
             // 8. Roots
             foreach (var o in Objects.Values)
                 if (o is GameObject go && go.transformRef.parentRef == null && !go.destroyed && !Roots.Contains(go)) Roots.Add(go);
-            var sceneRoots = File.Documents.Find(x => x.ClassId == 1660057539)?.Body?["m_Roots"];
+            var sceneRoots = File.Documents.Find(x => x.ClassId == 1660057539)?.Root?["m_Roots"];
             if (sceneRoots != null)
             {
                 var order = new Dictionary<GameObject, int>();
@@ -227,7 +227,7 @@ namespace Kettle.Compat.Loading
             Type type;
             if (d.ClassId == 114)
             {
-                var script = ObjectRef.Parse(d.Body["m_Script"]);
+                var script = ObjectRef.Parse(d.Root["m_Script"]);
                 type = ScriptTypes.Resolve(script.Guid);
                 if (type == null) { Log.NotYet($"script {AssetLoader.Db?.GetPath(script.Guid) ?? script.Guid} (in {AssetPath})"); return null; }
             }

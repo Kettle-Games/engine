@@ -167,7 +167,7 @@ namespace Kettle.Compat.Loading
             if (doc == null) return null;
             if (doc.ClassId == 114)
             {
-                var script = ObjectRef.Parse(doc.Body["m_Script"]);
+                var script = ObjectRef.Parse(doc.Root["m_Script"]);
                 var type = ScriptTypes.Resolve(script.Guid);
                 if (type == null || !typeof(ScriptableObject).IsAssignableFrom(type))
                 {
@@ -175,10 +175,10 @@ namespace Kettle.Compat.Loading
                     return null;
                 }
                 var so = (ScriptableObject)ComponentFactory.Create(type);
-                so.name = doc.Body.GetString("m_Name", Path.GetFileNameWithoutExtension(r.AssetPath));
+                so.name = doc.Root.GetString("m_Name", Path.GetFileNameWithoutExtension(r.AssetPath));
                 cache[(r.Guid, doc.FileId)] = so;    // before filling: self references and cycles
                 Object Resolve(ObjectRef x, Type t) => x.IsLocal ? Load(r.Guid, x.FileId, t) : Load(x, t);
-                YamlValues.ApplyMapping(so, doc.Body, Resolve);
+                YamlValues.ApplyMapping(so, doc.Root, Resolve);
                 ObjectRegistry.Register(so);
                 ScriptableObjectLifecycle.Created(so);
                 return so;
