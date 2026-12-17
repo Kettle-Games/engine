@@ -368,7 +368,6 @@ namespace UnityEngine.UI
         protected virtual void Reset() { m_TargetGraphic = GetComponent<Graphic>(); }
     }
 
-    [AttributeUsage(AttributeTargets.Class)] public sealed class SelectionBaseAttribute : Attribute { }
 
     // ------------------------------------------------------------------ Button
     [AddComponentMenu("UI/Button", 30)]
