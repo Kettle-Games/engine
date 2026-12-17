@@ -17,7 +17,7 @@ namespace Kettle.Compat.Editing
     /// "report" logs the highest and lowest height since then.</summary>
     public static class EditScript
     {
-        sealed class Command { public int F; public string Do, Asset, Field, Value, Component, Object; }
+        sealed class Command { public int F; public string Do, Asset, Field, Value, Component, Object, Method; public string[] Args; }
         static readonly List<Command> commands = new List<Command>();
         static int next;
         static Transform tracked;
@@ -35,7 +35,8 @@ namespace Kettle.Compat.Editing
                     commands.Add(new Command
                     {
                         F = c.GetProperty("f").GetInt32(), Do = S("do"), Asset = S("asset"), Field = S("field"), Value = S("value"),
-                        Component = S("component"), Object = S("object"),
+                        Component = S("component"), Object = S("object"), Method = S("method"),
+                        Args = c.TryGetProperty("args", out var a) && a.ValueKind == JsonValueKind.Array ? Array.ConvertAll(ToArray(a), x => x.ValueKind == JsonValueKind.String ? x.GetString() : x.GetRawText()) : Array.Empty<string>(),
                     });
                 }
                 commands.Sort((a, b) => a.F.CompareTo(b.F));
@@ -44,6 +45,8 @@ namespace Kettle.Compat.Editing
             }
             catch (Exception e) { Log.Exception(e, "edit script " + path); }
         }
+
+        static JsonElement[] ToArray(JsonElement a) { var l = new List<JsonElement>(); foreach (var x in a.EnumerateArray()) l.Add(x); return l.ToArray(); }
 
         static void Tick()
         {
@@ -87,10 +90,34 @@ namespace Kettle.Compat.Editing
                         if (tracked != null) Log.Info($"edit script: frame {Time.frameCount}: '{tracked.name}' rose {maxY - minY:0.000} m (y {minY:0.000} .. {maxY:0.000})");
                         if (tracked != null) minY = maxY = tracked.position.y;
                         break;
+                    case "call": Call(c); break;
                     default: Log.Warn($"edit script: unknown command '{c.Do}'"); break;
                 }
             }
             catch (Exception e) { Log.Exception(e, "edit script " + c.Do); }
+        }
+
+        // "call": a public method of the first script of type `component`, with simple arguments (tests: play a note)
+        static void Call(Command c)
+        {
+            MonoBehaviour target = null;
+            foreach (var mb in PlayerLoop.AllScripts) if (mb != null && mb.GetType().Name == c.Component && mb.isActiveAndEnabled) { target = mb; break; }
+            if (target == null) { Log.Warn($"edit script: no active {c.Component}"); return; }
+            foreach (var mi in target.GetType().GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+            {
+                var ps = mi.GetParameters();
+                if (mi.Name != c.Method || ps.Length < c.Args.Length) continue;
+                bool ok = true;
+                for (int i = c.Args.Length; i < ps.Length; i++) ok &= ps[i].HasDefaultValue;
+                if (!ok) continue;
+                var args = new object[ps.Length];
+                for (int i = 0; i < ps.Length; i++)
+                    args[i] = i < c.Args.Length ? Convert.ChangeType(c.Args[i], ps[i].ParameterType, System.Globalization.CultureInfo.InvariantCulture) : ps[i].DefaultValue;
+                var r = mi.Invoke(target, args);
+                Log.Info($"edit script: frame {Time.frameCount}: {c.Component}.{c.Method}({string.Join(", ", c.Args)}){(r != null ? " = " + r : "")} on '{target.name}'");
+                return;
+            }
+            Log.Warn($"edit script: no {c.Component}.{c.Method} taking {c.Args.Length} argument(s)");
         }
 
         static Transform Find(Command c)

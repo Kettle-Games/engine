@@ -106,6 +106,23 @@ namespace Kettle.Compat
                 float dt = Mathf.Min(Time.unscaledDt, 0.25f);
                 Mixer.Pump(dt);
             }
+            if (Time.frameCount % 300 == 150) LogState(srcs);
+        }
+
+        static void LogState(List<AudioSource> srcs)
+        {
+            int playing = 0, filtered = 0, muted = 0;
+            for (int i = 0; i < srcs.Count; i++)
+            {
+                var s = srcs[i];
+                if (s.isPlaying) playing++;
+                if (s.filters != null && s.filters.Length > 0) filtered++;
+                if (s.mute || s.volume <= 0) muted++;
+            }
+            float peak = 0;
+            var b = Mixer.LastBlock;
+            if (b != null) for (int i = 0; i < b.Length; i++) peak = MathF.Max(peak, MathF.Abs(b[i]));
+            Log.Info($"audio: {AudioListener.live.Count} listener(s), {srcs.Count} sources ({playing} playing, {filtered} with OnAudioFilterRead, {muted} muted/silent), {oneShotCount} one-shots, last block peak {peak:0.000}, listener volume {AudioListener.volume}");
         }
 
         public static void Shutdown()
