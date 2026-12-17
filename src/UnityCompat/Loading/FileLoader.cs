@@ -35,9 +35,12 @@ namespace Kettle.Compat.Loading
             AssetPath = assetPath; File = file; this.asPrefab = asPrefab;
         }
 
+        /// <summary>Resolves a local reference to a non-GameObject document of the same file (an embedded Mesh...): set by the importers.</summary>
+        public static Func<FileLoader, long, Type, Object> EmbeddedAssetResolver;
+
         Object Resolve(ObjectRef r, Type expected)
         {
-            if (r.IsLocal) return Objects.TryGetValue(r.FileId, out var o) ? o : null;
+            if (r.IsLocal) return Objects.TryGetValue(r.FileId, out var o) ? o : EmbeddedAssetResolver?.Invoke(this, r.FileId, expected);
             return AssetLoader.Load(r, expected);
         }
 
