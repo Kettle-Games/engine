@@ -114,11 +114,11 @@ namespace UnityEngine
             dimScratch.RemoveRange(start, end - start);
         }
 
-        void Changed(bool sizeMayChange = true)
-        {
-            Apply();
-            LayoutRebuilder.MarkLayoutForRebuild(this);
-        }
+        /// <summary>A property changed: re-place. Layout hears about size changes through OnRectTransformDimensionsChange
+        /// (Graphic, LayoutGroup, ContentSizeFitter mark themselves), as in Unity.</summary>
+        void Changed() => Apply();
+
+        [NonSerialized] Transform lastParent;
 
         // ------------------------------------------------------------ hooks from Transform
         internal override void OnEngineParentChanged()
@@ -134,7 +134,10 @@ namespace UnityEngine
             Apply();
             UIWorld.OnHierarchyChanged(this);
             LayoutRebuilder.MarkLayoutForRebuild(this);
+            // both the old and the new parent lost/gained a child (Unity: OnTransformChildrenChanged on each)
+            if (lastParent is RectTransform old && !old.destroyed && !ReferenceEquals(old, parentRef)) LayoutRebuilder.MarkLayoutForRebuild(old);
             if (parentRef is RectTransform prt) LayoutRebuilder.MarkLayoutForRebuild(prt);
+            lastParent = parentRef;
         }
 
         internal override void OnEngineChildrenChanged()

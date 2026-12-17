@@ -140,6 +140,9 @@ namespace Kettle.UI
         public float FontSizeUsed;
 
         static readonly HashSet<string> missingReported = new HashSet<string>();
+        static readonly HashSet<uint> missingGlyphs = new HashSet<uint>();
+        static bool ignoredTagReported;
+        static bool ReportGlyph(uint code) { lock (missingGlyphs) return missingGlyphs.Add(code); }
         public static Action<string> ReportMissing;
 
         // ======================================================================= parse
@@ -297,7 +300,7 @@ namespace Kettle.UI
                 || Eq(name, "margin") || Eq(name, "style") || Eq(name, "gradient") || Eq(name, "rotate") || Eq(name, "width") || Eq(name, "pos")
                 || Eq(name, "space") || Eq(name, "font-weight") || Eq(name, "line-indent") || Eq(name, "page"))
             {
-                Report("rich text <" + name.ToString() + ">");
+                if (!ignoredTagReported) { ignoredTagReported = true; Report("rich text <" + name.ToString() + "> (and other layout tags) are ignored"); }
                 return true;
             }
             if (Eq(name, "sprite")) { Report("rich text <sprite>"); return true; }
@@ -426,7 +429,7 @@ namespace Kettle.UI
             if (code == 0x200B || code == '\n') return gp;
             if (!font.TryGetGlyph(code, out var g))
             {
-                if (code != 0xA0 && code != ' ') Report($"glyph U+{code:X4}");
+                if (code != 0xA0 && code != ' ' && ReportGlyph(code)) Report($"glyph U+{code:X4}");
                 if (!font.TryGetGlyph(0x25A1, out g) && !font.TryGetGlyph(' ', out g)) return gp;
             }
             glyphIndex = g.GlyphIndex;

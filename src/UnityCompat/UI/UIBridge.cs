@@ -121,16 +121,16 @@ namespace Kettle.Compat
             catch { return null; }
         }
 
-        static T Missing<T>(string what, T fallback) { Log.NotYet("UI needs " + what); return fallback; }
+        static T Missing<T>(string what, T fallback) { Log.NotYet(what); return fallback; }
 
-        public static Texture SpriteTexture(Sprite s) { Bind(); return s == null ? null : spriteTexture != null ? spriteTexture(s) : Missing<Texture>("Sprite.texture", null); }
-        public static Rect SpriteRect(Sprite s) { Bind(); return s == null ? default : spriteRect != null ? spriteRect(s) : Missing("Sprite.rect", new Rect(0, 0, 1, 1)); }
+        public static Texture SpriteTexture(Sprite s) { Bind(); return s == null ? null : spriteTexture != null ? spriteTexture(s) : Missing<Texture>("UI needs Sprite.texture", null); }
+        public static Rect SpriteRect(Sprite s) { Bind(); return s == null ? default : spriteRect != null ? spriteRect(s) : Missing("UI needs Sprite.rect", new Rect(0, 0, 1, 1)); }
         public static Rect SpriteTextureRect(Sprite s) { Bind(); return s == null ? default : spriteTextureRect != null ? spriteTextureRect(s) : SpriteRect(s); }
-        public static Vector4 SpriteBorder(Sprite s) { Bind(); return s == null ? default : spriteBorder != null ? spriteBorder(s) : Missing("Sprite.border", Vector4.zero); }
+        public static Vector4 SpriteBorder(Sprite s) { Bind(); return s == null ? default : spriteBorder != null ? spriteBorder(s) : Missing("UI needs Sprite.border", Vector4.zero); }
         public static float SpritePixelsPerUnit(Sprite s) { Bind(); return s == null ? 100f : spritePpu != null ? spritePpu(s) : 100f; }
         public static Vector2 SpritePivot(Sprite s) { Bind(); return s == null ? default : spritePivot != null ? spritePivot(s) : SpriteRect(s).size * 0.5f; }
-        public static int TextureWidth(Texture t) { Bind(); return t == null ? 0 : texWidth != null ? texWidth(t) : Missing("Texture.width", 1); }
-        public static int TextureHeight(Texture t) { Bind(); return t == null ? 0 : texHeight != null ? texHeight(t) : Missing("Texture.height", 1); }
+        public static int TextureWidth(Texture t) { Bind(); return t == null ? 0 : texWidth != null ? texWidth(t) : Missing("UI needs Texture.width", 1); }
+        public static int TextureHeight(Texture t) { Bind(); return t == null ? 0 : texHeight != null ? texHeight(t) : Missing("UI needs Texture.height", 1); }
 
         public static Camera MainCamera() { Bind(); return camMain != null ? camMain() : null; }
         public static float CameraFov(Camera c) { Bind(); return camFov != null ? camFov(c) : 60f; }
