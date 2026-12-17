@@ -30,8 +30,8 @@ namespace Kettle.Render
         readonly HashSet<string> failed = new HashSet<string>();
         readonly PostProcess post;
         GpuTexture hdr, depth, depthCopy, opaqueCopy, shadowMap;
-        readonly GpuTexture white, black, grey, bump;
-        readonly TextureRef whiteRef, blackRef, greyRef, bumpRef;
+        readonly GpuTexture white, black, grey, bump, red;
+        readonly TextureRef whiteRef, blackRef, greyRef, bumpRef, redRef;
         TextureRef shadowRef, depthRef, opaqueRef;
         readonly byte[] uniformScratch = new byte[65536];
         long[] sortKeys = new long[4096];
@@ -54,11 +54,12 @@ namespace Kettle.Render
             Compiler = compiler;
             Uploads = new UploadRing(dev);
             post = new PostProcess(dev);
-            white = SolidTexture(255, 255, 255, 255); black = SolidTexture(0, 0, 0, 0); grey = SolidTexture(128, 128, 128, 255); bump = SolidTexture(128, 128, 255, 255);
+            white = SolidTexture(255, 255, 255, 255); black = SolidTexture(0, 0, 0, 0); grey = SolidTexture(128, 128, 128, 255); bump = SolidTexture(128, 128, 255, 255); red = SolidTexture(255, 0, 0, 0);
             whiteRef = new TextureRef { Texture = white, Sampler = SamplerKey.LinearRepeat };
             blackRef = new TextureRef { Texture = black, Sampler = SamplerKey.LinearRepeat };
             greyRef = new TextureRef { Texture = grey, Sampler = SamplerKey.LinearRepeat };
             bumpRef = new TextureRef { Texture = bump, Sampler = SamplerKey.LinearRepeat };
+            redRef = new TextureRef { Texture = red, Sampler = SamplerKey.LinearRepeat };
             EnsureShadowMap(16);
         }
 
@@ -516,7 +517,7 @@ namespace Kettle.Render
                 TextureRef tr = t.IsDummy ? null : ctx.FindTexture(t.PropertyId);
                 if (t.IsShadow) tr = shadowRef;
                 if (tr == null || tr.Texture == null)
-                    tr = t.DefaultName switch { "black" => blackRef, "grey" or "gray" => greyRef, "bump" => bumpRef, _ => whiteRef };
+                    tr = t.DefaultName switch { "black" => blackRef, "grey" or "gray" => greyRef, "bump" => bumpRef, "red" => redRef, _ => whiteRef };
                 var sk = tr.Sampler;
                 if (t.Filter != SamplerFilter.FromTexture) sk.Filter = t.Filter == SamplerFilter.Point ? FilterMode.Point : t.Filter == SamplerFilter.Trilinear ? FilterMode.Trilinear : FilterMode.Bilinear;
                 if (t.Wrap != SamplerWrap.FromTexture) sk.WrapU = sk.WrapV = sk.WrapW = t.Wrap == SamplerWrap.Clamp ? WrapMode.Clamp : t.Wrap == SamplerWrap.Mirror ? WrapMode.Mirror : WrapMode.Repeat;
@@ -683,7 +684,7 @@ float4 psc(VOut i) : SV_Target { return _Src.Load(int3(i.pos.xy, 0)); }";
             skyMesh?.Dispose();
             post.Dispose(); Uploads.Dispose();
             hdr?.Dispose(); depth?.Dispose(); depthCopy?.Dispose(); opaqueCopy?.Dispose(); shadowMap?.Dispose();
-            white.Dispose(); black.Dispose(); grey.Dispose(); bump.Dispose();
+            white.Dispose(); black.Dispose(); grey.Dispose(); bump.Dispose(); red.Dispose();
         }
     }
 

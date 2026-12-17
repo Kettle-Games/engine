@@ -1,0 +1,24 @@
+# Third-party software
+
+Kettle uses these packages from NuGet, each with its native binaries. All are under permissive licences.
+
+| Package | Version | Licence | Used for |
+|---|---|---|---|
+| ppy.SDL3-CS (SDL3) | 2026.1217.0 | MIT (bindings), zlib (SDL3) | window, input, GPU (D3D12) |
+| Vortice.Dxc (DirectX Shader Compiler) | 3.9.0 | MIT (bindings), NCSA/MIT (DXC) | HLSL → DXIL |
+| JoltPhysicsSharp (Jolt Physics) | 2.30.0 | MIT | physics |
+| LiteNetLib | 2.1.5 | MIT | UDP transport |
+| StbImageSharp | 2.30.16 | public domain / MIT | PNG/JPG/TGA decoding |
+| StbImageWriteSharp | 1.16.7 | public domain / MIT | screenshots |
+| MeltySynth | 2.4.1 | MIT | MIDI/SoundFont synthesis (Bards' music) |
+| Newtonsoft.Json | 13.0.3 | MIT | JSON (Bards uses it) |
+
+## Code and formats learned from
+
+- **Unity binary SerializedFile layout** (`src/Kettle.Core/Serialization/Binary`): written from the public format
+  descriptions in UnityPy (MIT) and AssetStudio (MIT). No code was copied; the common-strings table in
+  `CommonStrings.cs` was rebuilt from that documented layout.
+- **Unity API names and behaviour** (`src/UnityCompat`): reimplemented from Unity's public documentation and from
+  how Bards uses them. No Unity source (UnityCsReference, URP, Core RP, NGO) is copied.
+- **URP stand-in includes** (`src/Kettle.Shaders/Include`): written for Kettle to the same function and variable names
+  Bards' shaders call; not copied from URP.

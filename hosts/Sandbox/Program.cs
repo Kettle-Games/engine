@@ -67,7 +67,29 @@ unsafe
     r.Lighting.ShadowResolution = 2048;
     sky.Props.SetVector("_SunDirection", new Vector4(-sun, 0));
 
-    var view = new ViewSetup { Skybox = sky, Near = 0.3f, Far = 1000, FieldOfView = 60 };
+    // --terrain: Bards' real Overworld heightmap (binary TerrainData) with the Flat Terrain shader
+    TerrainMesher terrain = null; MaterialData terrainMat = null;
+    bool terrainMode = opt.Extra.ContainsKey("terrain") || opt.Extra.ContainsKey("--terrain");
+    if (terrainMode)
+    {
+        using var f = Kettle.Serialization.Binary.SerializedFileReader.Open(System.IO.Path.Combine(bards, "Assets/World/Generated/Overworld Terrain.asset"));
+        var td = f.ReadObject(f.FindFirst("TerrainData").Value.PathID);
+        var hm = td["m_Heightmap"];
+        int res = hm["m_Resolution"].AsInt();
+        var sc = hm["m_Scale"].AsVector3();
+        var raw = hm["m_Heights"].AsInt16Array();
+        var hts = new float[raw.Length];
+        for (int i = 0; i < raw.Length; i++) hts[i] = raw[i] / 32766f * sc.Y;
+        terrain = new TerrainMesher(dev) { Resolution = res, Size = new Vector3(sc.X * (res - 1), sc.Y, sc.Z * (res - 1)), Heights = hts };
+        if (hm.Has("m_Holes")) terrain.Holes = hm["m_Holes"].AsByteArray();
+        terrainMat = new MaterialData { Shader = ShaderLab.ParseFile(System.IO.Path.Combine(bards, "Assets/Resources/BardsFlatTerrain.shader")), Name = "terrain", Version = 0, RenderQueue = 1900 };
+        terrainMat.Props.SetVector("_BaseColor", new Vector4(0.55f, 0.68f, 0.38f, 1));
+        objects.Clear();
+        r.Lighting.ShadowDistance = 150;
+        r.Lighting.ShadowResolution = 4096;
+    }
+
+    var view = new ViewSetup { Skybox = sky, Near = 0.3f, Far = 3000, FieldOfView = 60 };
     var views = new[] { view };
     int frames = opt.Frames < 0 ? int.MaxValue : opt.Frames;
     bool quit = false;
@@ -79,9 +101,19 @@ unsafe
         float t = frame / 60f;
         r.Time = t;
         // camera: orbit, looking at the tower
+        if (terrainMode)
+        {
+            var world = Matrix4x4.CreateTranslation(-1200, 0, -1200);
+            var tpl = new DrawItem { Material = terrainMat, CastShadows = true, ReceiveShadows = true, RenderingLayerMask = 1 };
+            var ceye = opt.Camera != null ? new Vector3(opt.Camera[0], opt.Camera[1], opt.Camera[2]) : new Vector3(0, 140, -420);
+            float yaw = opt.Camera != null && opt.Camera.Length > 3 ? opt.Camera[3] : 0, pitch = opt.Camera != null && opt.Camera.Length > 4 ? opt.Camera[4] : 12;
+            var cf = new Vector3(MathF.Sin(yaw * MathF.PI / 180) * MathF.Cos(pitch * MathF.PI / 180), -MathF.Sin(pitch * MathF.PI / 180), MathF.Cos(yaw * MathF.PI / 180) * MathF.Cos(pitch * MathF.PI / 180));
+            SetCamera(view, ceye, cf, dev.Width / (float)dev.Height);
+            terrain.AddDraws(r.Draws, tpl, world, ceye);
+        }
         var eye = opt.Camera != null ? new Vector3(opt.Camera[0], opt.Camera[1], opt.Camera[2]) : new Vector3(MathF.Sin(0.7f + t * 0.2f) * 14, 6, -MathF.Cos(0.7f + t * 0.2f) * 14);
         var fwd = Vector3.Normalize(new Vector3(0, 2, 0) - eye);
-        SetCamera(view, eye, fwd, dev.Width / (float)dev.Height);
+        if (!terrainMode) SetCamera(view, eye, fwd, dev.Width / (float)dev.Height);
         foreach (var (world, mat) in objects)
         {
             Matrix4x4.Invert(world, out var inv);
@@ -95,6 +127,7 @@ unsafe
         if (frame == 0) Log.Info($"draws {r.DrawCallsLastFrame}, shadow draws {r.ShadowDrawsLastFrame}");
     }
     cube.Dispose();
+    terrain?.Dispose();
 }
 
 static (Vector3, Vector3) Aabb(Matrix4x4 m)
