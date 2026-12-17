@@ -10,7 +10,9 @@ using Kettle.Shaders;
 // ShaderCheck: parses every .shader under a Unity project's Assets and compiles every pass
 // (Meta passes skipped) with the default keywords and with the keywords Kettle's renderer
 // enables; --sweep also compiles each keyword of every group on top of those.
-// Usage: ShaderCheck [projectRoot] [--filter text] [--sweep] [--no-cache] [--keep-source] [--verbose] [--dump]
+// --builtin: Kettle's own stand-ins for Unity's built-in/URP shaders (ShaderBuiltin/) instead, always
+// swept, plus each pass with every material feature on; also checks the name/GUID/fileID lookups.
+// Usage: ShaderCheck [projectRoot] [--filter text] [--sweep] [--builtin] [--no-cache] [--keep-source] [--verbose] [--dump]
 static class Program
 {
     static readonly string[] RendererKeywords = { "_MAIN_LIGHT_SHADOWS_CASCADE", "_SHADOWS_SOFT", "FOG_LINEAR", "INSTANCING_ON" };
@@ -19,7 +21,7 @@ static class Program
     {
         string root = @"C:\Projects\bards";
         string filter = null;
-        bool noCache = false, keepSource = false, verbose = false, sweep = false, dump = false;
+        bool noCache = false, keepSource = false, verbose = false, sweep = false, dump = false, builtin = false;
         for (int i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -30,11 +32,15 @@ static class Program
                 case "--verbose": verbose = true; break;
                 case "--sweep": sweep = true; break;
                 case "--dump": dump = true; break;
+                case "--builtin": builtin = true; break;
                 default: root = args[i]; break;
             }
         }
 
-        var files = Directory.GetFiles(Path.Combine(root, "Assets"), "*.shader", SearchOption.AllDirectories)
+        int lookupFailures = builtin ? CheckLookups() : 0;
+        if (builtin) sweep = true;
+        var files = (builtin ? Directory.GetFiles(BuiltinShaderLibrary.Directory, "*.shader", SearchOption.AllDirectories)
+                             : Directory.GetFiles(Path.Combine(root, "Assets"), "*.shader", SearchOption.AllDirectories))
             .Where(f => filter == null || f.Contains(filter, StringComparison.OrdinalIgnoreCase))
             .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
 
@@ -76,6 +82,9 @@ static class Program
                         foreach (var g in pass.KeywordGroups)
                             foreach (var k in g.Keywords)
                                 if (k.Length > 0) Add(RendererKeywords.Where(r => !g.Keywords.Contains(r)).Append(k).ToArray());
+                    // Built-in shaders: every material feature on at once (the first keyword of each shader_feature).
+                    if (builtin)
+                        Add(RendererKeywords.Concat(pass.KeywordGroups.Where(g => g.IsFeature).Select(g => g.Keywords.First(k => k.Length > 0))).ToArray());
                 }
             }
         }
@@ -116,7 +125,35 @@ static class Program
         foreach (var f in parseFailures) Console.WriteLine($"PARSE FAIL {f}");
         int passed = ok.Count(x => x), failed = ok.Length - passed;
         Console.WriteLine($"\n{files.Count} shaders, {jobs.Count} compiles: {passed} ok, {failed} failed, {skipped.Count} passes skipped, {parseFailures.Count} parse failures; {total.Elapsed.TotalSeconds:0.0} s");
-        return failed + parseFailures.Count == 0 ? 0 : 1;
+        return failed + parseFailures.Count + lookupFailures == 0 ? 0 : 1;
+    }
+
+    // The built-in library's lookups: every name Bards asks for, the package GUIDs and the built-in fileIDs.
+    static int CheckLookups()
+    {
+        int bad = 0;
+        Console.WriteLine($"built-in: {BuiltinShaderLibrary.Directory}");
+        Console.WriteLine($"  shaders: {string.Join(", ", BuiltinShaderLibrary.Names)}");
+        void Expect(string what, ShaderAsset s, string name)
+        {
+            bool ok = s != null && s.Name == name;
+            if (!ok) bad++;
+            Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what} -> {s?.Name ?? "(none)"}");
+        }
+        foreach (var n in new[] { "Universal Render Pipeline/Lit", "Standard", "Sprites/Default", "Universal Render Pipeline/Particles/Unlit",
+                     "Universal Render Pipeline/Unlit", "Skybox/Procedural", "UI/Default", "Hidden/InternalErrorShader" })
+            Expect($"Find(\"{n}\")", BuiltinShaderLibrary.Find(n), n);
+        Expect("ForGuid(URP Lit)", BuiltinShaderLibrary.ForGuid("933532a4fcc9baf4fa0491de14d08ed7"), "Universal Render Pipeline/Lit");
+        Expect("ForGuid(URP Unlit)", BuiltinShaderLibrary.ForGuid("650dd9526735d5b46b79224bc6e94025"), "Universal Render Pipeline/Unlit");
+        Expect("ForGuid(URP Particles/Unlit)", BuiltinShaderLibrary.ForGuid("0406db5a14f94604a8c57ccfbc9f3b46"), "Universal Render Pipeline/Particles/Unlit");
+        Expect("ForReference(builtin 106)", BuiltinShaderLibrary.ForReference(BuiltinShaderLibrary.BuiltinExtraGuid, 106), "Skybox/Procedural");
+        Expect("ForBuiltinShader(46)", BuiltinShaderLibrary.ForBuiltinShader(46), "Standard");
+        Expect("ForBuiltinShader(10753)", BuiltinShaderLibrary.ForBuiltinShader(10753), "Sprites/Default");
+        Expect("ForBuiltinShader(10770)", BuiltinShaderLibrary.ForBuiltinShader(10770), "UI/Default");
+        Expect("ForBuiltinMaterial(10303)", BuiltinShaderLibrary.ForBuiltinMaterial(10303), "Standard");
+        Expect("ForBuiltinMaterial(10304)", BuiltinShaderLibrary.ForBuiltinMaterial(10304), "Skybox/Procedural");
+        Expect("ForBuiltinMaterial(10754)", BuiltinShaderLibrary.ForBuiltinMaterial(10754), "Sprites/Default");
+        return bad;
     }
 
     static void Dump(ShaderAsset shader)

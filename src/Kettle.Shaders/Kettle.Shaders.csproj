@@ -8,5 +8,7 @@
   <ItemGroup>
     <!-- Kettle's URP/UnityCG stand-in includes, next to the program as ShaderInclude/ -->
     <None Include="Include\**\*" Link="ShaderInclude\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Kettle's stand-ins for Unity's built-in / URP shaders, next to the program as ShaderBuiltin/ -->
+    <None Include="Builtin\**\*.shader;Builtin\**\*.hlsl" Link="ShaderBuiltin\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
