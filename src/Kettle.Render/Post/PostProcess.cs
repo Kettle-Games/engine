@@ -17,7 +17,7 @@ namespace Kettle.Render
         public float WhiteBalanceTemp, WhiteBalanceTint;
         public Vector3 SplitShadows, SplitHighlights; public float SplitBalance; public bool SplitToningOn;
         public bool VignetteOn; public float VignetteIntensity, VignetteSmoothness; public Vector3 VignetteColor; public Vector2 VignetteCenter;
-        public static PostSettings Default => new PostSettings { TonemapNeutral = true, Saturation = 0, Contrast = 0, ColorFilter = Vector3.One, VignetteCenter = new Vector2(0.5f, 0.5f), BloomScatter = 0.7f, BloomTint = Vector3.One, BloomThreshold = 0.9f };
+        public static PostSettings Default => new PostSettings { TonemapNeutral = false, Saturation = 0, Contrast = 0, ColorFilter = Vector3.One, VignetteCenter = new Vector2(0.5f, 0.5f), BloomScatter = 0.7f, BloomTint = Vector3.One, BloomThreshold = 0.9f };
     }
 
     /// <summary>Fullscreen passes: bloom (down/up chain) and the final composite (exposure, white balance, colour
@@ -27,7 +27,9 @@ namespace Kettle.Render
         readonly GpuDevice dev;
         GpuShader vs, psPrefilter, psDown, psUp, psFinal, psCopy;
         readonly Dictionary<SDL_GPUTextureFormat, (GpuPipeline down, GpuPipeline up, GpuPipeline pre)> bloomPipes = new();
-        GpuPipeline finalPipe, upAdditive;
+        GpuPipeline upAdditive;
+        readonly Dictionary<SDL_GPUTextureFormat, GpuPipeline> finalPipes = new();
+        RenderState finalState; VertexLayout emptyLayout;
         SDL_GPUSampler* linearClamp;
         readonly List<GpuTexture> chain = new List<GpuTexture>();
         int chainW, chainH;
@@ -114,7 +116,7 @@ float4 ps(VOut i) : SV_Target {
         float v = pow(saturate(1 - dot(d, d) * _Params6.x), _Params7.w * 5 + 0.01);
         c *= v;
     }
-    return float4(LinearToSRGB(c), 1);
+    return float4(_Params.x > 0.5 ? LinearToSRGB(c) : c, 1);
 }";
         const string Copy = Common + @"float4 ps(VOut i) : SV_Target { return _Src.Sample(_SrcS, i.uv); }";
 
@@ -142,7 +144,8 @@ float4 ps(VOut i) : SV_Target {
             var bloomT = new TargetFormats { Color0 = BloomFormat, ColorCount = 1, Depth = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
             bloomPipes[BloomFormat] = (new GpuPipeline(dev, vs, psDown, empty, noBlend, bloomT), new GpuPipeline(dev, vs, psUp, empty, noBlend, bloomT), new GpuPipeline(dev, vs, psPrefilter, empty, noBlend, bloomT));
             upAdditive = new GpuPipeline(dev, vs, psUp, empty, add, bloomT);
-            finalPipe = new GpuPipeline(dev, vs, psFinal, empty, noBlend, new TargetFormats { Color0 = GpuDevice.BackbufferFormat, ColorCount = 1, Depth = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 });
+            finalState = noBlend; emptyLayout = empty;
+            FinalPipe(GpuDevice.BackbufferFormat);
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -213,12 +216,26 @@ float4 ps(VOut i) : SV_Target {
                 P6 = new Vector4(s.VignetteOn ? s.VignetteIntensity * 3 : 0, s.VignetteCenter.X, s.VignetteCenter.Y, s.TonemapAces ? 2 : s.TonemapNeutral ? 1 : 0),
                 P7 = new Vector4(s.BloomTint, s.VignetteSmoothness),
             };
-            Pass(cmd, ldrTarget, finalPipe, hdr, bloom, f);
+            // UNORM targets get the sRGB encode here; *_SRGB and float targets take linear values
+            f.P.X = IsUnormNonSrgb(ldrTarget.Format) ? 1 : 0;
+            Pass(cmd, ldrTarget, FinalPipe(ldrTarget.Format), hdr, bloom, f);
         }
+
+        GpuPipeline FinalPipe(SDL_GPUTextureFormat fmt)
+        {
+            if (finalPipes.TryGetValue(fmt, out var p)) return p;
+            p = new GpuPipeline(dev, vs, psFinal, emptyLayout, finalState, new TargetFormats { Color0 = fmt, ColorCount = 1, Depth = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 });
+            finalPipes[fmt] = p;
+            return p;
+        }
+
+        static bool IsUnormNonSrgb(SDL_GPUTextureFormat f) =>
+            f == SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM || f == SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
 
         public void Dispose()
         {
             foreach (var t in chain) t.Dispose();
+            foreach (var p in finalPipes.Values) p.Dispose();
             if (linearClamp != null) SDL_ReleaseGPUSampler(dev.Handle, linearClamp);
         }
     }

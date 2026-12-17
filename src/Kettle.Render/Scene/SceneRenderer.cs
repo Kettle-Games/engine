@@ -30,6 +30,10 @@ namespace Kettle.Render
         readonly HashSet<string> failed = new HashSet<string>();
         readonly PostProcess post;
         GpuTexture hdr, depth, depthCopy, opaqueCopy, shadowMap;
+        sealed class TargetSet { public GpuTexture Hdr, Depth, DepthCopy, OpaqueCopy; public TextureRef DepthRef, OpaqueRef; public long LastUsed; }
+        readonly Dictionary<(int, int), TargetSet> targetSets = new();
+        readonly Vector4[] addPos = new Vector4[8], addCol = new Vector4[8], addAtt = new Vector4[8], addDir = new Vector4[8];
+        readonly float[] addDist = new float[8];
         readonly GpuTexture white, black, grey, bump, red;
         readonly TextureRef whiteRef, blackRef, greyRef, bumpRef, redRef;
         TextureRef shadowRef, depthRef, opaqueRef;
@@ -76,17 +80,32 @@ namespace Kettle.Render
 
         void EnsureTargets(int w, int h)
         {
-            if (hdr != null && hdr.Width == w && hdr.Height == h) return;
-            hdr?.Dispose(); depth?.Dispose(); depthCopy?.Dispose(); opaqueCopy?.Dispose();
-            hdr = GpuTexture.CreateTarget(Dev, w, h, HdrFormat, sampled: true, name: "SceneColor");
-            depth = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, GpuDevice.DepthFormat, w, h, 1, 1,
-                SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
-            depthCopy = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_FLOAT, w, h, 1, 1,
-                SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
-            opaqueCopy = GpuTexture.CreateTarget(Dev, w, h, HdrFormat, sampled: true, name: "OpaqueCopy");
-            depthRef = new TextureRef { Texture = depthCopy, Sampler = new SamplerKey { Filter = FilterMode.Point, WrapU = WrapMode.Clamp, WrapV = WrapMode.Clamp, WrapW = WrapMode.Clamp } };
-            opaqueRef = new TextureRef { Texture = opaqueCopy, Sampler = SamplerKey.LinearClamp };
+            if (!targetSets.TryGetValue((w, h), out var t))
+            {
+                // drop sets unused for a while (window resizes)
+                if (targetSets.Count >= 4)
+                {
+                    foreach (var kv in targetSets)
+                        if (kv.Value.LastUsed < Dev.FrameIndex - 120) { DisposeSet(kv.Value); targetSets.Remove(kv.Key); break; }
+                }
+                t = new TargetSet
+                {
+                    Hdr = GpuTexture.CreateTarget(Dev, w, h, HdrFormat, sampled: true, name: "SceneColor"),
+                    Depth = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, GpuDevice.DepthFormat, w, h, 1, 1,
+                        SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER),
+                    DepthCopy = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_FLOAT, w, h, 1, 1,
+                        SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET),
+                    OpaqueCopy = GpuTexture.CreateTarget(Dev, w, h, HdrFormat, sampled: true, name: "OpaqueCopy"),
+                };
+                t.DepthRef = new TextureRef { Texture = t.DepthCopy, Sampler = new SamplerKey { Filter = FilterMode.Point, WrapU = WrapMode.Clamp, WrapV = WrapMode.Clamp, WrapW = WrapMode.Clamp } };
+                t.OpaqueRef = new TextureRef { Texture = t.OpaqueCopy, Sampler = SamplerKey.LinearClamp };
+                targetSets[(w, h)] = t;
+            }
+            t.LastUsed = Dev.FrameIndex;
+            hdr = t.Hdr; depth = t.Depth; depthCopy = t.DepthCopy; opaqueCopy = t.OpaqueCopy; depthRef = t.DepthRef; opaqueRef = t.OpaqueRef;
         }
+
+        static void DisposeSet(TargetSet t) { t.Hdr.Dispose(); t.Depth.Dispose(); t.DepthCopy.Dispose(); t.OpaqueCopy.Dispose(); }
 
         void EnsureShadowMap(int size)
         {
@@ -281,12 +300,13 @@ namespace Kettle.Render
             {
                 var v = views[i];
                 if (v.Overlay) continue;
-                EnsureTargets(Dev.Width, Dev.Height);
+                var target = v.Target ?? Dev.Backbuffer;
+                EnsureTargets(target.Width, target.Height);
                 ViewCallback?.Invoke(v, true);
                 RenderView(cmd, v);
                 ViewCallback?.Invoke(v, false);
-                post.Run(cmd, hdr, Dev.Backbuffer, v.PostProcessing ? v.Post : PostSettings.Default);
-                any = true;
+                post.Run(cmd, hdr, target, v.PostProcessing ? v.Post : PostSettings.Default);
+                if (v.Target == null) any = true;
             }
             if (!any)
             {
@@ -411,7 +431,46 @@ namespace Kettle.Render
             F.SetVector("unity_SHBr", Vector4.Zero); F.SetVector("unity_SHBg", Vector4.Zero); F.SetVector("unity_SHBb", Vector4.Zero); F.SetVector("unity_SHC", Vector4.Zero);
             F.SetVector("_GlossyEnvironmentColor", amb);
             F.SetVector("unity_AmbientSky", L.AmbientSky); F.SetVector("unity_AmbientEquator", L.AmbientEquator); F.SetVector("unity_AmbientGround", L.AmbientGround);
-            F.SetVector("_AdditionalLightsCount", Vector4.Zero);
+            SetAdditionalLights(v.Position);
+        }
+
+        /// <summary>The 8 punctual lights nearest the camera (relative to their range), URP's per-object list made per-camera.</summary>
+        void SetAdditionalLights(Vector3 cam)
+        {
+            var list = Lighting.AdditionalLights;
+            int n = 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var l = list[i];
+                float score = Vector3.Distance(l.Position, cam) - l.Range;
+                int slot;
+                if (n < 8) slot = n++;
+                else
+                {
+                    slot = -1; float worst = score;
+                    for (int k = 0; k < 8; k++) if (addDist[k] > worst) { worst = addDist[k]; slot = k; }
+                    if (slot < 0) continue;
+                }
+                addDist[slot] = score;
+                addPos[slot] = new Vector4(l.Position, 1);
+                addCol[slot] = l.Color;
+                float r2 = Math.Max(1e-4f, l.Range * l.Range);
+                float z = 0, w = 1;
+                if (l.Spot)
+                {
+                    float cosOuter = MathF.Cos(l.SpotAngle * 0.5f * MathF.PI / 180);
+                    float cosInner = MathF.Cos(Math.Max(0, Math.Min(l.InnerSpotAngle, l.SpotAngle - 0.1f)) * 0.5f * MathF.PI / 180);
+                    z = 1 / Math.Max(1e-4f, cosInner - cosOuter); w = -cosOuter * z;
+                }
+                addAtt[slot] = new Vector4(1 / r2, 0, z, w);
+                addDir[slot] = new Vector4(-l.Forward, 0);
+            }
+            var F = FrameProps;
+            F.SetVector("_AdditionalLightsCount", new Vector4(n, 0, 0, 0));
+            F.VectorArrays[PropertyIds.Get("_AdditionalLightsPosition")] = addPos;
+            F.VectorArrays[PropertyIds.Get("_AdditionalLightsColor")] = addCol;
+            F.VectorArrays[PropertyIds.Get("_AdditionalLightsAttenuation")] = addAtt;
+            F.VectorArrays[PropertyIds.Get("_AdditionalLightsSpotDir")] = addDir;
         }
         static Matrix4x4 Inv(Matrix4x4 m) { Matrix4x4.Invert(m, out var r); return r; }
 
@@ -684,7 +743,8 @@ float4 psc(VOut i) : SV_Target { return _Src.Load(int3(i.pos.xy, 0)); }";
             copyDepthPipe?.Dispose(); copyColorPipe?.Dispose(); copyVs?.Dispose(); copyDepthPs?.Dispose(); copyColorPs?.Dispose();
             skyMesh?.Dispose();
             post.Dispose(); Uploads.Dispose();
-            hdr?.Dispose(); depth?.Dispose(); depthCopy?.Dispose(); opaqueCopy?.Dispose(); shadowMap?.Dispose();
+            foreach (var t in targetSets.Values) DisposeSet(t);
+            shadowMap?.Dispose();
             white.Dispose(); black.Dispose(); grey.Dispose(); bump.Dispose(); red.Dispose();
         }
     }

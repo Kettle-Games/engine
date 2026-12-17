@@ -61,6 +61,17 @@ namespace Kettle.Render
         public bool PostProcessing = true;
         public PostSettings Post = PostSettings.Default;
         public object Tag;                       // the Unity Camera (for callbacks)
+        public GpuTexture Target;                // null = the device backbuffer; else a colour render texture
+    }
+
+    /// <summary>A point or spot light (URP additional light).</summary>
+    public struct PunctualLight
+    {
+        public Vector3 Position, Forward;
+        public Vector4 Color;                    // linear colour × intensity
+        public float Range;
+        public bool Spot;
+        public float SpotAngle, InnerSpotAngle;  // full cone angles, degrees
     }
 
     /// <summary>Main directional light, fog and ambient for a frame.</summary>
@@ -76,5 +87,6 @@ namespace Kettle.Render
         public bool FogOn; public int FogMode = 3; public Vector4 FogColor; public float FogDensity, FogStart, FogEnd;
         public Vector4 AmbientSky = new Vector4(0.5f, 0.5f, 0.5f, 1), AmbientEquator = new Vector4(0.4f, 0.4f, 0.4f, 1), AmbientGround = new Vector4(0.3f, 0.3f, 0.3f, 1);
         public float AmbientIntensity = 1;
+        public readonly List<PunctualLight> AdditionalLights = new List<PunctualLight>(16);
     }
 }
