@@ -65,6 +65,14 @@ namespace UnityEngine
         }
 
         /// <summary>Writes localPosition from the anchors; if the size changed, children follow and listeners hear about it.</summary>
+        /// <summary>Serialized fields were written directly (scene/prefab load): place from them.</summary>
+        internal void AfterLoad()
+        {
+            applied = false;
+            appliedSize = new Vector2(float.NaN, float.NaN);
+            Apply();
+        }
+
         internal void Apply()
         {
             if (drivenByCanvas) { applied = true; appliedLocalXY = new Vector2(localPos.x, localPos.y); NotifySize(); return; }

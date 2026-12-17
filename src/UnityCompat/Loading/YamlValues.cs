@@ -37,6 +37,7 @@ namespace Kettle.Compat.Loading
             {
                 string key = body.KeyAt(i);
                 if (ignoredKeys.Contains(key)) continue;
+                if (key == "m_Enabled" && target is Behaviour) continue;   // the loader sets Behaviour.enabled itself
                 SetMember(target, type, key, body[i], resolve);
             }
         }

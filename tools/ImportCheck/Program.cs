@@ -133,6 +133,19 @@ static class Program
             if (atlas == null || nonZero == 0) Fail("TMP atlas texture");
         }
 
+        int yamlTex = 0;
+        foreach (var p in paths.Where(p => p.EndsWith(".asset", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (!Kettle.Serialization.UnityYaml.HasYamlHeader(File.ReadAllBytes(AssetLoader.FullPathOf(p)))) continue;
+            if (!db.TryGetGuid(p, out var g)) continue;
+            foreach (var d in AssetLoader.Yaml(p).Documents.Where(d => d.ClassId == 28))
+            {
+                var t = AssetLoader.Load(g, d.FileId, typeof(Texture2D)) as Texture2D;
+                if (t == null) Fail($"YAML Texture2D {p}#{d.FileId}");
+                else { yamlTex++; Console.WriteLine($"  YAML Texture2D {p}: {t.name} {t.width}x{t.height} {t.format} linear {t.linear}"); }
+            }
+        }
+
         // ---- terrain ----
         sw.Restart();
         var td = AssetLoader.Load("9e7d4b79819068a4ea4777bd1dcf84c7", 15600000, typeof(TerrainData)) as TerrainData;

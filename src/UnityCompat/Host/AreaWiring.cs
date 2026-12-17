@@ -40,7 +40,7 @@ namespace Kettle.Compat
             GraphicsSystems.Init();
             if (HostSystems.Gpu != null)
             {
-                var bridge = RenderBridge.Instance = new RenderBridge(HostSystems.Gpu, AssetLoader.ProjectRoot);
+                var bridge = RenderBridge.Instance = new RenderBridge(HostSystems.Gpu, AssetLoader.ProjectRoot) { DebugPose = o?.Camera };
                 HostSystems.RenderFrame += _ => bridge.Frame();
                 HostSystems.OnShutdown += () => { HostSystems.Gpu.WaitIdle(); bridge.Dispose(); };
             }

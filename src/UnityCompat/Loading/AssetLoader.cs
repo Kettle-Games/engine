@@ -62,7 +62,8 @@ namespace Kettle.Compat.Loading
         public static UnityYamlFile Yaml(string assetPath)
         {
             if (yamlFiles.TryGetValue(assetPath, out var f)) return f;
-            f = UnityYamlFile.Load(FullPathOf(assetPath));
+            string full = Db != null && Db.TryGetGuid(assetPath, out var g) ? Db.GetFullPath(g) : null;   // package cache paths
+            f = UnityYamlFile.Load(full ?? Path.Combine(ProjectRoot, assetPath));
             yamlFiles[assetPath] = f;
             return f;
         }

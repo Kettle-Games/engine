@@ -399,6 +399,7 @@ namespace UnityEngine.EventSystems
         protected override void OnEnable()
         {
             base.OnEnable();
+            Kettle.Compat.UIInputSink.Install();
             if (!systems.Contains(this)) systems.Add(this);
         }
 
@@ -443,7 +444,7 @@ namespace UnityEngine.EventSystems
             }
             if (!changedModule && m_CurrentInputModule != null)
             {
-                try { m_CurrentInputModule.Process(); }
+                try { m_CurrentInputModule.Process(); m_CurrentInputModule.FlushSink(); }
                 catch (Exception e) { Log.Exception(e, m_CurrentInputModule.GetType().Name + ".Process"); }
             }
         }
@@ -810,6 +811,47 @@ namespace UnityEngine.EventSystems
             m_NextMoveTime = now + (m_ConsecutiveMoves == 0 ? navigationRepeatDelay : navigationRepeatRate);
             m_LastMoveDir = dir;
             return used;
+        }
+
+        // ---------------------------------------------------------------- IKettlePointerSink (Input area's module)
+        struct SinkState
+        {
+            public bool active, havePos, left, right, middle;
+            public Vector2 pos, scroll;
+        }
+        SinkState m_Sink;
+
+        internal void SinkPointerMove(Vector2 pos) { m_Sink.active = true; m_Sink.havePos = true; m_Sink.pos = pos; }
+        internal void SinkButton(int button, bool down, Vector2 pos)
+        {
+            m_Sink.active = true; m_Sink.havePos = true; m_Sink.pos = pos;
+            if (button == 0) m_Sink.left = down; else if (button == 1) m_Sink.right = down; else m_Sink.middle = down;
+            // edges right away, so a press and release in the same frame still click
+            ProcessPointer(0, pos, Vector2.zero, m_Sink.left, m_Sink.right, m_Sink.middle);
+        }
+        internal void SinkScroll(Vector2 pos, Vector2 delta) { m_Sink.active = true; m_Sink.havePos = true; m_Sink.pos = pos; m_Sink.scroll += delta; }
+        internal void SinkMove(Vector2 dir)
+        {
+            if (eventSystem == null || !eventSystem.sendNavigationEvents) return;
+            var selected = eventSystem.currentSelectedGameObject;
+            if (selected == null) return;
+            var axis = GetAxisEventData(dir.x, dir.y, 0.5f);
+            ExecuteEvents.Execute(selected, axis, ExecuteEvents.moveHandler);
+        }
+        internal void SinkSubmitOrCancel(bool submit)
+        {
+            if (eventSystem == null || !eventSystem.sendNavigationEvents || eventSystem.currentSelectedGameObject == null) return;
+            var data = GetBaseEventData();
+            if (submit) ExecuteEvents.Execute(eventSystem.currentSelectedGameObject, data, ExecuteEvents.submitHandler);
+            else ExecuteEvents.Execute(eventSystem.currentSelectedGameObject, data, ExecuteEvents.cancelHandler);
+        }
+        /// <summary>After Process(): one pointer pass per frame (hover, drag, scroll) for sink-fed modules, plus OnUpdateSelected.</summary>
+        internal void FlushSink()
+        {
+            if (!m_Sink.active) return;
+            if (m_Sink.havePos) ProcessPointer(0, m_Sink.pos, m_Sink.scroll, m_Sink.left, m_Sink.right, m_Sink.middle);
+            m_Sink.scroll = Vector2.zero;
+            SendUpdateEventToSelectedObject();
         }
 
         /// <summary>Sends OnUpdateSelected to the selected object (TMP_InputField types through this).</summary>
