@@ -8,6 +8,7 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
 | Vortice.Dxc (DirectX Shader Compiler) | 3.9.0 | MIT (bindings), NCSA/MIT (DXC) | HLSL → DXIL |
 | JoltPhysicsSharp (Jolt Physics) | 2.30.0 | MIT | physics |
 | LiteNetLib | 2.1.5 | MIT | UDP transport |
+| Microsoft.CodeAnalysis.CSharp (Roslyn) | 4.14.0 | MIT | build-time only: the RPC source generator (`src/Kettle.Net/Generators`) |
 | StbImageSharp | 2.30.16 | public domain / MIT | PNG/JPG/TGA decoding |
 | StbImageWriteSharp | 1.16.7 | public domain / MIT | screenshots |
 | MeltySynth | 2.4.1 | MIT | MIDI/SoundFont synthesis (Bards' music) |
@@ -22,3 +23,12 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
   how Bards uses them. No Unity source (UnityCsReference, URP, Core RP, NGO) is copied.
 - **URP stand-in includes** (`src/Kettle.Shaders/Include`): written for Kettle to the same function and variable names
   Bards' shaders call; not copied from URP.
+
+### Networking (`src/Kettle.Net`, `src/UnityCompat/Net`)
+
+- Transport: LiteNetLib (MIT), reliable-ordered and unreliable channels.
+- `Unity.Netcode`, `Unity.Collections` fixed strings, `Unity.Services.*` and `Unity.Profiling`: API names and
+  behaviour reimplemented from Unity's public documentation and from how Bards calls them. No Netcode for
+  GameObjects, Collections or Services source was read or copied; the wire protocol is Kettle's own.
+- RPCs: Roslyn source generator with C# interceptors (Microsoft.CodeAnalysis.CSharp, MIT, build-time only;
+  nothing of it ships).

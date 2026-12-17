@@ -13,3 +13,11 @@ Decisions made while the user was away, each with the choice taken. Newest at th
   (`Overworld.json`). For Unity to show the same world, Bards' own `WorldCompiler` must later read and
   re-apply that layer — a Bards change for you to approve. Nothing is written into Bards today; the
   format and a sample live in the engine repo.
+
+- **Online play without Unity Gaming Services** (2026-12-17): Bards' Create Room / Join Room go through
+  Unity Services (sign-in, Multiplayer sessions over Relay). Kettle has no Unity backend, so the
+  `Unity.Services.*` stand-ins host a **direct LAN/IP game** instead: Create Room starts the host on UDP 7777
+  (or the next free port) and the room code packs this machine's LAN address (e.g. `0001PR` for
+  192.168.1.182:7777; 6–10 characters, shown by Bards as usual). Join Room decodes it; typing `ip` or
+  `ip:port` also works. Over the internet this needs port forwarding — no relay. Play Offline is untouched.
+  Alternative later: a small relay of our own, or Steam's (Bards' Steam code is compiled out).

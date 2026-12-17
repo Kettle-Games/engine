@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Two-process networking check: dotnet run (project tools/NetCheck) hosts, starts itself again as the client,
+       and both sides assert what they see. Exit code 0 = pass. Not part of Kettle.sln. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <Import Project="..\..\src\Kettle.Net\Generators\Kettle.Net.Rpc.props" />
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\UnityCompat\UnityCompat.csproj" />
+  </ItemGroup>
+</Project>
