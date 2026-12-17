@@ -103,8 +103,12 @@ namespace Kettle.Compat.Loading
             var m = FindMember(type, key);
             if (m == null)
             {
-                if (missingLogged.Add((type, key)) && !(target is MonoBehaviour && !type.Assembly.Equals(typeof(Object).Assembly)))
-                    Log.NotYet($"serialized {type.Name}.{key}");
+                if (missingLogged.Add((type, key)))
+                {
+                    // a key the game's own script no longer has is stale data, which Unity skips too; one of ours is a gap
+                    if (type.Assembly.Equals(typeof(Object).Assembly)) Log.NotYet($"serialized {type.Name}.{key}");
+                    else if (!(target is MonoBehaviour)) Log.Info($"load: {type.Name}.{key} is in the data but not in the script (skipped, as Unity does)");
+                }
                 return false;
             }
             try

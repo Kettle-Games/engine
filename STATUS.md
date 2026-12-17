@@ -99,6 +99,30 @@ Our stand-ins for Unity's built-in shaders (URP Lit opaque/transparent/metal, Un
 
 ![built-in shaders](docs/status/builtin-shaders.png)
 
+## Known gaps and next steps
+`logs/latest.log` lists what the engine skipped as `not yet:` lines. After a menu → Play Offline run, these are:
+- **TMP glyph U+25CB:** the dynamic fallback font atlas (only the debug voice HUD uses it).
+- **About 140 serialized fields of Unity's own components:** TMP, Camera, Light and URP camera/light data. These
+  are features Bards leaves at their defaults (checked for the TMP ones: horizontal scale, right-to-left,
+  gradients, sprite assets, sorting order). Keys that Bards' own data still holds for fields its scripts no longer
+  have are logged as `load: … skipped`, as Unity skips them too.
+
+Stubbed or approximate:
+- **Microphone:** capture is silent; no device is opened.
+- **Unity Services:** Create Room / Join Room run over our own LAN room codes; the Steam relay comes later.
+- **Rendering approximations:** listed under "Approximations" below.
+- **Not checked:** MSAA (see QUESTIONS), camera viewport rects, world-space UI masks, music loops against the
+  world beat.
+
+Next, in order of value:
+1. **A play session in the window.** Everything here was checked headless from scripted input; someone should play
+   it with a mouse and look for what feels off (camera feel, input latency, audio mix).
+2. **The M6 editor UI.** An in-game inspector over the edit commands (`EditCommands.Set/Undo/Save`), then the
+   terrain brushes from `docs/TerrainEditor.md`.
+3. **M10 OpenXR.** An OpenXR session through SDL3 GPU, eye swapchains in place of `--stereo`'s offscreen targets,
+   and frames paced by `xrWaitFrame`.
+4. **MSAA 4×** with a depth prepass, if the aliasing is noticeable in play.
+
 ## Performance
 `logs/latest.log` prints a `frames:` line every 300 frames. Overworld at 1600×900 on the RTX 4070 Laptop (headless):
 about 14 ms a frame (20 ms when the laptop is hot: the same build measured both), ~590 draws, **~330 bytes allocated per frame in all** (~50 in rendering, from the URP feature
