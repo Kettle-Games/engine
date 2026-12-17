@@ -1,0 +1,508 @@
+using System;
+using System.Collections.Generic;
+using Kettle.Render;
+using Kettle.Shaders;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using N = System.Numerics;
+using Camera = UnityEngine.Camera;
+using Light = UnityEngine.Light;
+using Material = UnityEngine.Material;
+using Mesh = UnityEngine.Mesh;
+using Debug = UnityEngine.Debug;
+using ShadowCastingMode = UnityEngine.Rendering.ShadowCastingMode;
+
+namespace Kettle.Compat
+{
+    /// <summary>Feeds the compat scene (RenderWorld: renderers, cameras, lights, terrains, immediate draws, volumes,
+    /// RenderSettings, global shader state) into Kettle's SceneRenderer, one camera at a time, raising the URP
+    /// camera callbacks around each. Runs at PlayerLoop.Render.</summary>
+    public sealed class RenderBridge : IDisposable
+    {
+        public static RenderBridge Instance;
+
+        readonly GpuDevice gpu;
+        public readonly SceneRenderer Renderer;
+        public readonly GpuResources Res;
+        readonly ShaderCompiler compiler;
+
+        // URP asset (Bards' PC_RPAsset) — read from the asset later; these are its values.
+        public float ShadowDistance = 90; public int ShadowCascades = 4; public int ShadowResolution = 4096;
+        public N.Vector3 CascadeSplits = new N.Vector3(0.08f, 0.22f, 0.48f);
+        public float ShadowDepthBias = 0.1f, ShadowNormalBias = 0.5f; public bool SoftShadows = true;
+
+        readonly List<Camera> cameras = new List<Camera>(8);
+        readonly List<ViewSetup> oneView = new List<ViewSetup>(1);
+        readonly Dictionary<Camera, ViewSetup> views = new Dictionary<Camera, ViewSetup>();
+        readonly HashSet<UnityEngine.Renderer> lodHidden = new HashSet<UnityEngine.Renderer>();
+        readonly HashSet<string> wantedKeywords = new HashSet<string>(StringComparer.Ordinal);
+        int globalsVersion = int.MinValue;
+        PostResult post;
+
+        public RenderBridge(GpuDevice gpu, string projectRoot)
+        {
+            this.gpu = gpu;
+            compiler = new ShaderCompiler(new ShaderCompilerOptions { ProjectRoot = projectRoot });
+            Renderer = new SceneRenderer(gpu, compiler);
+            Res = new GpuResources(gpu, Renderer.Uploads, Renderer.WhiteTexture);
+            Mesh.DestroyHook += m => Res.Release(m);
+            RenderTexture.ReleaseHook += rt => Res.Release(rt);
+        }
+
+        public void Dispose() { Renderer.Dispose(); compiler.Dispose(); }
+
+        // ------------------------------------------------------------------ frame
+        public void Frame()
+        {
+            ScreenState.Width = gpu.Width; ScreenState.Height = gpu.Height;
+            Res.BeginFrame();
+            Renderer.Time = UnityEngine.Time.timeSinceLevelLoad;
+            Renderer.DeltaTime = Math.Max(1e-4f, UnityEngine.Time.deltaTime);
+            SyncTerrains();
+            DrainCommands();
+
+            RenderWorld.SortedCameras(cameras);
+            RenderCallbacks.RaiseBeginContextRendering(cameras);
+            bool backbuffer = false;
+            for (int i = 0; i < cameras.Count; i++)
+            {
+                var cam = cameras[i];
+                if (!cam || !cam.isActiveAndEnabled) continue;
+                var extra = cam.GetComponent<UniversalAdditionalCameraData>();
+                if (extra != null && extra.renderType == CameraRenderType.Overlay) continue;   // drawn with its base camera (not yet)
+                RenderCallbacks.RaiseBeginCameraRendering(cam);
+                DrainCommands();
+                try
+                {
+                    var v = SetupView(cam, extra);
+                    if (v != null)
+                    {
+                        SetupLighting(cam, extra);
+                        SyncGlobals();
+                        CollectDraws(cam, v);
+                        oneView.Clear(); oneView.Add(v);
+                        Renderer.Render(oneView, clearUnusedBackbuffer: false);
+                        if (v.Target == null) backbuffer = true;
+                    }
+                }
+                catch (Exception e) { Log.Exception(e, "render camera " + cam.name); Renderer.Draws.Clear(); }
+                RenderCallbacks.RaiseEndCameraRendering(cam);
+            }
+            RenderCallbacks.RaiseEndContextRendering(cameras);
+            if (!backbuffer) { oneView.Clear(); Renderer.Render(oneView, clearUnusedBackbuffer: true); }
+            RenderWorld.EndFrame();
+        }
+
+        // ------------------------------------------------------------------ cameras
+        ViewSetup SetupView(Camera cam, UniversalAdditionalCameraData extra)
+        {
+            if (!views.TryGetValue(cam, out var v)) views[cam] = v = new ViewSetup { Tag = cam };
+            var rt = cam.targetTexture;
+            v.Target = rt != null ? Res.RenderTarget(rt) : null;
+            if (rt != null && v.Target == null) return null;
+            v.Width = v.Target?.Width ?? gpu.Width; v.Height = v.Target?.Height ?? gpu.Height;
+            v.View = GpuResources.M(cam.worldToCameraMatrix);
+            v.Projection = GpuResources.M(cam.projectionMatrix);
+            var t = cam.transform;
+            v.Position = GpuResources.V3(t.position);
+            v.Forward = GpuResources.V3(t.forward);
+            v.Near = cam.nearClipPlane; v.Far = cam.farClipPlane; v.FieldOfView = cam.fieldOfView; v.Orthographic = cam.orthographic;
+            v.CullingMask = cam.cullingMask;
+            v.Overlay = false;
+            switch (cam.clearFlags)
+            {
+                case CameraClearFlags.Skybox:
+                    var sky = RenderSettings.skybox;
+                    v.Skybox = sky ? Res.Material(sky) : null;
+                    v.Clear = v.Skybox != null ? ClearMode.Skybox : ClearMode.Color;
+                    break;
+                case CameraClearFlags.Depth: v.Clear = ClearMode.DepthOnly; break;
+                case CameraClearFlags.Nothing: v.Clear = ClearMode.Nothing; break;
+                default: v.Clear = ClearMode.Color; break;
+            }
+            v.ClearColor = GpuResources.Lin(cam.backgroundColor);
+            v.PostProcessing = extra != null && extra.renderPostProcessing;
+            if (v.PostProcessing) { Kettle.Compat.VolumeStack.Evaluate(cam, ref post); v.Post = ToPost(post); }
+            return v;
+        }
+
+        static N.Vector3 C3(Color c) { var l = c.linear; return new N.Vector3(l.r, l.g, l.b); }
+
+        static PostSettings ToPost(in PostResult r)
+        {
+            var p = PostSettings.Default;
+            p.BloomOn = r.BloomOn; p.BloomThreshold = r.BloomThreshold; p.BloomIntensity = r.BloomIntensity; p.BloomScatter = r.BloomScatter; p.BloomTint = C3(r.BloomTint);
+            p.TonemapNeutral = r.TonemapNeutral; p.TonemapAces = r.TonemapAces;
+            p.PostExposure = r.PostExposure; p.Contrast = r.Contrast; p.Saturation = r.Saturation; p.HueShift = r.HueShift; p.ColorFilter = C3(r.ColorFilter);
+            p.Vibrance = r.Vibrance;
+            if (r.WhiteBalanceOn) { p.WhiteBalanceTemp = r.WhiteBalanceTemp; p.WhiteBalanceTint = r.WhiteBalanceTint; }
+            p.SplitToningOn = r.SplitToningOn; p.SplitShadows = C3(r.SplitShadows); p.SplitHighlights = C3(r.SplitHighlights); p.SplitBalance = r.SplitBalance;
+            p.VignetteOn = r.VignetteOn; p.VignetteIntensity = r.VignetteIntensity; p.VignetteSmoothness = r.VignetteSmoothness;
+            p.VignetteColor = C3(r.VignetteColor); p.VignetteCenter = new N.Vector2(r.VignetteCenter.x, r.VignetteCenter.y);
+            p.DofOn = r.DofOn && r.DofGaussian; p.DofStart = r.DofGaussianStart; p.DofEnd = r.DofGaussianEnd; p.DofMaxRadius = r.DofGaussianMaxRadius;
+            return p;
+        }
+
+        // ------------------------------------------------------------------ lighting
+        void SetupLighting(Camera cam, UniversalAdditionalCameraData extra)
+        {
+            var L = Renderer.Lighting;
+            L.AdditionalLights.Clear();
+            Light sun = RenderSettings.sun;
+            if (sun != null && (!sun.isActiveAndEnabled || sun.type != LightType.Directional)) sun = null;
+            var lights = RenderWorld.Lights;
+            for (int i = 0; i < lights.Count; i++)
+            {
+                var l = lights[i];
+                if (!l || !l.isActiveAndEnabled || l.intensity <= 0) continue;
+                if (l.type == LightType.Directional)
+                {
+                    if (sun == null || (sun != RenderSettings.sun && l.intensity > sun.intensity)) sun = l;
+                    continue;
+                }
+                if (l.type != LightType.Point && l.type != LightType.Spot) continue;
+                var lt = l.transform;
+                var c = l.color.linear * l.intensity;
+                L.AdditionalLights.Add(new PunctualLight
+                {
+                    Position = GpuResources.V3(lt.position), Forward = GpuResources.V3(lt.forward),
+                    Color = new N.Vector4(c.r, c.g, c.b, 1), Range = l.range, Spot = l.type == LightType.Spot,
+                    SpotAngle = l.spotAngle, InnerSpotAngle = l.innerSpotAngle,
+                });
+            }
+            L.HasMainLight = sun != null;
+            if (sun != null)
+            {
+                L.MainLightDirection = N.Vector3.Normalize(GpuResources.V3(sun.transform.forward));
+                var c = sun.color.linear * sun.intensity;
+                L.MainLightColor = new N.Vector4(c.r, c.g, c.b, 1);
+                L.MainLightShadows = sun.shadows != LightShadows.None && (extra == null || extra.renderShadows);
+                L.ShadowStrength = sun.shadowStrength;
+            }
+            L.ShadowDistance = ShadowDistance; L.ShadowCascades = ShadowCascades; L.ShadowResolution = ShadowResolution;
+            L.CascadeSplits = CascadeSplits; L.ShadowBias = ShadowDepthBias; L.ShadowNormalBias = ShadowNormalBias;
+
+            L.FogOn = RenderSettings.fog;
+            L.FogMode = (int)RenderSettings.fogMode;
+            L.FogColor = GpuResources.Lin(RenderSettings.fogColor);
+            L.FogDensity = RenderSettings.fogDensity; L.FogStart = RenderSettings.fogStartDistance; L.FogEnd = RenderSettings.fogEndDistance;
+            if (RenderSettings.ambientMode == AmbientMode.Flat)
+                L.AmbientSky = L.AmbientEquator = L.AmbientGround = GpuResources.Lin(RenderSettings.ambientLight);
+            else
+            {
+                L.AmbientSky = GpuResources.Lin(RenderSettings.ambientSkyColor);
+                L.AmbientEquator = GpuResources.Lin(RenderSettings.ambientEquatorColor);
+                L.AmbientGround = GpuResources.Lin(RenderSettings.ambientGroundColor);
+            }
+            L.AmbientIntensity = RenderSettings.ambientIntensity;
+        }
+
+        // Global properties and keywords: Shader.SetGlobal* + the keywords URP would set for this frame's lighting.
+        void SyncGlobals()
+        {
+            var L = Renderer.Lighting;
+            wantedKeywords.Clear();
+            foreach (var k in GlobalShaderState.Keywords) wantedKeywords.Add(k);
+            if (L.HasMainLight && L.MainLightShadows)
+            {
+                wantedKeywords.Add(L.ShadowCascades > 1 ? "_MAIN_LIGHT_SHADOWS_CASCADE" : "_MAIN_LIGHT_SHADOWS");
+                if (SoftShadows) wantedKeywords.Add("_SHADOWS_SOFT");
+            }
+            wantedKeywords.Add("_ADDITIONAL_LIGHTS");
+            if (L.FogOn) wantedKeywords.Add(L.FogMode == 1 ? "FOG_LINEAR" : L.FogMode == 2 ? "FOG_EXP" : "FOG_EXP2");
+            if (!wantedKeywords.SetEquals(Renderer.GlobalKeywords))
+            {
+                Renderer.GlobalKeywords.Clear();
+                foreach (var k in wantedKeywords) Renderer.GlobalKeywords.Add(k);
+                Renderer.GlobalKeywordsChanged();
+            }
+            int gv = GlobalShaderState.Properties.version;
+            if (gv != globalsVersion) { globalsVersion = gv; Res.Convert(GlobalShaderState.Properties, Renderer.Globals); }
+        }
+
+        // ------------------------------------------------------------------ draws
+        void CollectDraws(Camera cam, ViewSetup v)
+        {
+            var draws = Renderer.Draws;
+            int mask = cam.cullingMask;
+            var camPos = cam.transform.position;
+            var camFwd = cam.transform.forward;
+            var camUp = cam.transform.up;
+            float tanHalf = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+
+            // LOD groups: renderers of levels not selected for this camera are skipped
+            lodHidden.Clear();
+            var groups = RenderWorld.LODGroups;
+            for (int i = 0; i < groups.Count; i++)
+            {
+                var g = groups[i];
+                if (!g || !g.enabled || !g.gameObject.activeInHierarchy) continue;
+                int sel = g.SelectLOD(camPos, cam.fieldOfView, cam.orthographic ? cam.orthographicSize : 0f);
+                foreach (var kv in g.RendererLevels) if (kv.Value != sel) lodHidden.Add(kv.Key);
+            }
+
+            var list = RenderWorld.Renderers;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i];
+                if (!r || r.forceRenderingOff) continue;
+                var go = r.gameObject;
+                if (((1 << go.layer) & mask) == 0) continue;
+                if (lodHidden.Count > 0 && lodHidden.Contains(r)) continue;
+                try { AddRenderer(r, draws, camPos, camFwd, camUp, tanHalf); }
+                catch (Exception e) { LogOnce(r, e); }
+            }
+
+            var terrains = RenderWorld.Terrains;
+            for (int i = 0; i < terrains.Count; i++)
+            {
+                var t = terrains[i];
+                if (!t || !t.isActiveAndEnabled || !t.drawHeightmap || t.terrainData == null) continue;
+                if (((1 << t.gameObject.layer) & mask) == 0) continue;
+                AddTerrain(t, draws, v);
+            }
+
+            AddImmediate(cam, draws);
+        }
+
+        readonly HashSet<int> loggedRenderers = new HashSet<int>();
+        void LogOnce(UnityEngine.Renderer r, Exception e) { if (loggedRenderers.Add(r.GetInstanceID())) Log.Exception(e, "renderer " + r.name); }
+
+        void AddRenderer(UnityEngine.Renderer r, List<DrawItem> draws, Vector3 camPos, Vector3 camFwd, Vector3 camUp, float tanHalf)
+        {
+            Mesh mesh; Matrix4x4 world; bool worldSpace = false;
+            switch (r)
+            {
+                case MeshRenderer mr: mesh = mr.Mesh; break;
+                case SkinnedMeshRenderer smr: mesh = smr.GetSkinnedMesh(); break;
+                case SpriteRenderer sr:
+                    mesh = OwnedMesh(r);
+                    sr.BuildMesh(mesh);
+                    break;
+                case LineRenderer lr: mesh = OwnedMesh(r); lr.BuildMesh(mesh, camPos, camFwd); worldSpace = true; break;
+                case TrailRenderer tr: mesh = OwnedMesh(r); tr.BuildMesh(mesh, camPos, camFwd); worldSpace = true; break;
+                case ParticleSystemRenderer pr: mesh = OwnedMesh(r); pr.BuildMesh(mesh, camPos, camFwd, camUp, tanHalf); worldSpace = true; break;
+                default: return;
+            }
+            if (mesh == null || mesh.vertexCount == 0) return;
+            world = worldSpace ? Matrix4x4.identity : r.transform.localToWorldMatrix;
+            var gm = Res.Mesh(mesh);
+            if (gm == null || gm.SubMeshes.Length == 0) return;
+            var b = worldSpace ? mesh.bounds : r.bounds;
+            var mode = r.shadowCastingMode;
+            var item = new DrawItem
+            {
+                Mesh = gm, World = GpuResources.M(world),
+                BoundsMin = GpuResources.V3(b.min), BoundsMax = GpuResources.V3(b.max),
+                CastShadows = mode != ShadowCastingMode.Off, ShadowsOnly = mode == ShadowCastingMode.ShadowsOnly,
+                ReceiveShadows = r.receiveShadows, Layer = r.gameObject.layer, RenderingLayerMask = r.renderingLayerMask,
+                SortingOrder = r.sortingOrder, LodFade = 1,
+            };
+            item.WorldInverse = worldSpace ? N.Matrix4x4.Identity : GpuResources.M(r.transform.worldToLocalMatrix);
+            int mats = r.SharedMaterialCount, subs = gm.SubMeshes.Length;
+            for (int m = 0; m < mats; m++)
+            {
+                var mat = r.GetSharedMaterial(m);
+                if (!mat) continue;
+                var md = Res.Material(mat);
+                if (md?.Shader == null) continue;
+                item.Material = md;
+                item.SubMesh = Math.Min(m, subs - 1);
+                item.Block = Res.Block(r.PropertyBlockFor(m));
+                if (r is SpriteRenderer sr2 && sr2.sprite != null) item.Block = SpriteBlock(sr2, item.Block);
+                draws.Add(item);
+            }
+        }
+
+        // Meshes the bridge builds for sprite/line/trail/particle renderers (one per renderer, rebuilt in place).
+        readonly Dictionary<UnityEngine.Renderer, Mesh> owned = new Dictionary<UnityEngine.Renderer, Mesh>();
+        Mesh OwnedMesh(UnityEngine.Renderer r)
+        {
+            if (!owned.TryGetValue(r, out var m) || m == null) owned[r] = m = new Mesh { name = r.name + " (Kettle)", hideFlags = HideFlags.HideAndDontSave };
+            return m;
+        }
+
+        readonly Dictionary<SpriteRenderer, Kettle.Render.PropertySheet> spriteBlocks = new Dictionary<SpriteRenderer, Kettle.Render.PropertySheet>();
+        static readonly int MainTexId = PropertyIds.Get("_MainTex");
+        /// <summary>The sprite's texture as _MainTex on top of the renderer's own block (Unity binds it the same way).</summary>
+        Kettle.Render.PropertySheet SpriteBlock(SpriteRenderer sr, Kettle.Render.PropertySheet baseBlock)
+        {
+            if (!spriteBlocks.TryGetValue(sr, out var s)) spriteBlocks[sr] = s = new Kettle.Render.PropertySheet();
+            s.Vectors.Clear(); s.Textures.Clear();
+            if (baseBlock != null)
+            {
+                foreach (var kv in baseBlock.Vectors) s.Vectors[kv.Key] = kv.Value;
+                foreach (var kv in baseBlock.Textures) s.Textures[kv.Key] = kv.Value;
+            }
+            var tex = Res.Texture(sr.sprite.texture);
+            if (tex != null) s.Textures[MainTexId] = tex;
+            s.Version++;
+            return s;
+        }
+
+        // ------------------------------------------------------------------ terrain
+        sealed class TerrainState { public TerrainMesher Mesher; public TerrainData Data; public int Version = int.MinValue; }
+
+        void SyncTerrains()
+        {
+            var terrains = RenderWorld.Terrains;
+            for (int i = 0; i < terrains.Count; i++)
+            {
+                var t = terrains[i];
+                var data = t ? t.terrainData : null;
+                if (data == null) continue;
+                var st = t.RendererData as TerrainState;
+                if (st == null) t.RendererData = st = new TerrainState { Mesher = new TerrainMesher(gpu) };
+                var m = st.Mesher;
+                int res = data.heightmapResolution;
+                bool whole = st.Data != data || m.Resolution != res || m.Heights == null;
+                if (!whole && st.Version == data.version) continue;
+                var size = data.size;
+                var h = data.Heights;
+                if (whole)
+                {
+                    st.Data = data;
+                    m.Resolution = res; m.Size = new N.Vector3(size.x, size.y, size.z);
+                    m.Heights = new float[res * res];
+                    for (int k = 0; k < m.Heights.Length; k++) m.Heights[k] = h[k] * size.y;
+                    CopyHoles(data, m);
+                    m.Version++;
+                }
+                else
+                {
+                    var d = data.DirtyRegion;
+                    if (d.width > 0 && d.height > 0)
+                    {
+                        for (int z = d.yMin; z < d.yMax; z++)
+                            for (int x = d.xMin; x < d.xMax; x++) { int k = z * res + x; if ((uint)k < (uint)m.Heights.Length) m.Heights[k] = h[k] * size.y; }
+                        m.MarkDirty(d.xMin, d.yMin, d.xMax - 1, d.yMax - 1);
+                        TerrainHeightsChanged?.Invoke(data, d);
+                    }
+                    else { CopyHoles(data, m); m.Version++; }
+                }
+                data.DirtyRegion = default;
+                st.Version = data.version;
+            }
+        }
+
+        /// <summary>Raised with each consumed TerrainData.DirtyRegion (the physics terrain listens).</summary>
+        public static Action<TerrainData, RectInt> TerrainHeightsChanged;
+
+        static void CopyHoles(TerrainData data, TerrainMesher m)
+        {
+            var holes = data.HoleSurface;
+            if (holes.IsEmpty) { m.Holes = null; return; }
+            int q = m.Resolution - 1;
+            if (m.Holes == null || m.Holes.Length != q * q) m.Holes = new byte[q * q];
+            bool any = false;
+            for (int k = 0; k < m.Holes.Length && k < holes.Length; k++) { m.Holes[k] = holes[k] ? (byte)1 : (byte)0; any |= !holes[k]; }
+            if (!any) m.Holes = null;
+        }
+
+        void AddTerrain(Terrain t, List<DrawItem> draws, ViewSetup v)
+        {
+            var st = t.RendererData as TerrainState;
+            if (st?.Mesher?.Heights == null) return;
+            var mat = t.materialTemplate;
+            var md = mat ? Res.Material(mat) : null;
+            if (md?.Shader == null) return;
+            var mode = t.shadowCastingMode;
+            var template = new DrawItem
+            {
+                Material = md, Block = Res.Block(t.SplatPropertyBlock),
+                CastShadows = mode != ShadowCastingMode.Off, ReceiveShadows = true, Layer = t.gameObject.layer,
+                RenderingLayerMask = t.renderingLayerMask, LodFade = 1,
+            };
+            var p = t.GetPosition();
+            st.Mesher.AddDraws(draws, template, N.Matrix4x4.CreateTranslation(p.x, p.y, p.z), v.Position);
+        }
+
+        // ------------------------------------------------------------------ Graphics.RenderMesh* / DrawMesh*
+        GpuBuffer instanceBuffer;
+        int instanceUsed;
+        long instanceFrame = -1;
+
+        void AddImmediate(Camera cam, List<DrawItem> draws)
+        {
+            var list = RenderWorld.Draws;
+            if (instanceFrame != gpu.FrameIndex) { instanceFrame = gpu.FrameIndex; instanceUsed = 0; }
+            for (int i = 0; i < list.Count; i++)
+            {
+                var d = list[i];
+                if (d.Camera != null && d.Camera != cam) continue;
+                if (((1 << d.Layer) & cam.cullingMask) == 0) continue;
+                var gm = Res.Mesh(d.Mesh);
+                var md = Res.Material(d.Material);
+                if (gm == null || md?.Shader == null || gm.SubMeshes.Length == 0) continue;
+                var item = new DrawItem
+                {
+                    Mesh = gm, SubMesh = Math.Clamp(d.SubMesh, 0, gm.SubMeshes.Length - 1), Material = md, Block = Res.Block(d.Properties),
+                    CastShadows = d.ShadowCasting != ShadowCastingMode.Off, ShadowsOnly = d.ShadowCasting == ShadowCastingMode.ShadowsOnly,
+                    ReceiveShadows = d.ReceiveShadows, Layer = d.Layer, RenderingLayerMask = d.RenderingLayerMask, LodFade = 1,
+                };
+                var mats = RenderWorld.DrawMatrices;
+                if (d.Count > 1 && SupportsInstancing(md.Shader))
+                {
+                    int bytes = d.Count * 64;
+                    EnsureInstanceBuffer(instanceUsed + bytes);
+                    Renderer.Uploads.Upload(instanceBuffer, System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<Matrix4x4>(mats, d.MatrixStart, d.Count)), instanceUsed);
+                    item.InstanceBuffer = instanceBuffer; item.InstanceOffset = instanceUsed; item.InstanceCount = d.Count;
+                    instanceUsed += bytes;
+                    item.World = N.Matrix4x4.Identity; item.WorldInverse = N.Matrix4x4.Identity;
+                    Bounds wb = d.HasBounds ? d.WorldBounds : InstancesBounds(d.Mesh.bounds, mats, d.MatrixStart, d.Count);
+                    item.BoundsMin = GpuResources.V3(wb.min); item.BoundsMax = GpuResources.V3(wb.max);
+                    draws.Add(item);
+                    continue;
+                }
+                for (int k = 0; k < d.Count; k++)
+                {
+                    ref var m = ref mats[d.MatrixStart + k];
+                    item.World = GpuResources.M(m);
+                    item.WorldInverse = GpuResources.M(m.inverse);
+                    var wb = UnityEngine.Renderer.TransformBounds(d.Mesh.bounds, m);
+                    item.BoundsMin = GpuResources.V3(wb.min); item.BoundsMax = GpuResources.V3(wb.max);
+                    draws.Add(item);
+                }
+            }
+        }
+
+        static Bounds InstancesBounds(Bounds local, Matrix4x4[] mats, int start, int count)
+        {
+            var b = UnityEngine.Renderer.TransformBounds(local, mats[start]);
+            for (int k = 1; k < count; k++) b.Encapsulate(UnityEngine.Renderer.TransformBounds(local, mats[start + k]));
+            return b;
+        }
+
+        void EnsureInstanceBuffer(int bytes)
+        {
+            if (instanceBuffer != null && instanceBuffer.Size >= bytes) return;
+            // growing mid-frame would orphan this frame's earlier instances: size generously
+            int size = Math.Max(bytes * 2, 4 << 20);
+            instanceBuffer?.Dispose();
+            instanceBuffer = new GpuBuffer(gpu, SDL.SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_VERTEX, size);
+            instanceUsed = 0;
+        }
+
+        readonly Dictionary<ShaderAsset, bool> instancing = new Dictionary<ShaderAsset, bool>();
+        bool SupportsInstancing(ShaderAsset s)
+        {
+            if (instancing.TryGetValue(s, out var yes)) return yes;
+            yes = false;
+            foreach (var sub in s.SubShaders)
+                foreach (var p in sub.Passes)
+                    foreach (var g in p.KeywordGroups) if (g.Keywords.Contains("INSTANCING_ON")) yes = true;
+            instancing[s] = yes;
+            return yes;
+        }
+
+        // ------------------------------------------------------------------ Graphics.Blit & co
+        bool commandsWarned;
+        void DrainCommands()
+        {
+            if (RenderWorld.Commands.Count == 0) return;
+            if (!commandsWarned) { commandsWarned = true; Log.NotYet("Graphics.Blit / CopyTexture / clear commands (dropped)"); }
+            RenderWorld.Commands.Clear();
+        }
+    }
+}

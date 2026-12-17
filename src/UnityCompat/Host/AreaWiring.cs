@@ -1,0 +1,62 @@
+using System;
+using Kettle.Compat.Loading;
+using Kettle.Input;
+using SDL;
+
+namespace Kettle.Compat
+{
+    /// <summary>Starts the engine areas for a game host and hooks them into the frame:
+    /// SDL events → InputHub → InputSystem, physics in the fixed step, audio after the frame, netcode.</summary>
+    public static unsafe class AreaWiring
+    {
+        static bool done;
+
+        public static void Init(string[] args)
+        {
+            if (done) return;
+            done = true;
+            var o = HostSystems.Options;
+
+            // input: every SDL event goes to the hub; the hub's frame brackets the event pump
+            HostSystems.SdlEvent += e => InputHub.ProcessEvent((SDL_Event*)e);
+            HostSystems.BeforePump += () => InputHub.BeginFrame();
+            HostSystems.AfterPump += () =>
+            {
+                InputHub.EndFrame();
+                if (HostSystems.Gpu?.Window == null) { InputHub.WindowWidth = HostSystems.Gpu?.Width ?? o.Width; InputHub.WindowHeight = HostSystems.Gpu?.Height ?? o.Height; }
+                UnityEngine.InputSystem.InputSystem.KettleUpdate();
+            };
+            // after scripts: cursor lock/visibility, relative mouse, text input, window size
+            HostSystems.AfterFrame += () => { if (HostSystems.Gpu?.Window != null) InputHub.ApplyToWindow(HostSystems.Gpu.Window); };
+            if (HostSystems.Gpu != null && !HostSystems.Gpu.Headless) InputHub.InitGamepads();
+            AssetLoader.Importers[".inputactions"] = r =>
+            {
+                var asset = UnityEngine.InputSystem.InputActionAsset.LoadFromFile(r.FullPath);
+                return asset?.FindSubAsset(r.FileId) ?? asset;
+            };
+            InputCommandLine.Apply(args ?? Array.Empty<string>());
+
+            // graphics: particles/trails tick, then the scene goes to the renderer at PlayerLoop.Render
+            GraphicsSystems.Init();
+            if (HostSystems.Gpu != null)
+            {
+                var bridge = RenderBridge.Instance = new RenderBridge(HostSystems.Gpu, AssetLoader.ProjectRoot);
+                HostSystems.RenderFrame += _ => bridge.Frame();
+                HostSystems.OnShutdown += () => { HostSystems.Gpu.WaitIdle(); bridge.Dispose(); };
+            }
+
+            PhysicsWiring.Init();
+            PhysicsSystems.Init();
+            AudioSystems.Init();
+            PlayerLoop.EndOfFrame += AudioSystems.Update;
+            NetSystems.Init();
+            foreach (var kv in NetSystems.ScriptGuids) ScriptTypes.Add(kv.Key, kv.Value);
+
+            HostSystems.OnShutdown += () =>
+            {
+                InputCommandLine.Shutdown();
+                AudioSystems.Shutdown();
+            };
+        }
+    }
+}

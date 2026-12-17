@@ -1,0 +1,92 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using UnityEngine;
+
+namespace Kettle.Compat.Loading
+{
+    /// <summary>Script GUID → C# type: Unity's rule is that a MonoBehaviour/ScriptableObject class is named like its file.</summary>
+    public static class ScriptTypes
+    {
+        static readonly Dictionary<string, Type> byGuid = new Dictionary<string, Type>();
+        static Dictionary<string, List<Type>> byName;
+
+        public static void Reset() { byGuid.Clear(); byName = null; }
+
+        /// <summary>A script GUID whose type is known without its .cs file (e.g. package components).</summary>
+        public static void Add(string guid, Type type) => byGuid[guid] = type;
+
+        static void Index()
+        {
+            byName = new Dictionary<string, List<Type>>();
+            var asms = new List<Assembly>(TypeCache.GameAssemblies) { typeof(UnityEngine.Object).Assembly };
+            foreach (var a in asms)
+            {
+                Type[] types;
+                try { types = a.GetTypes(); } catch (ReflectionTypeLoadException e) { types = Array.FindAll(e.Types, x => x != null); }
+                foreach (var t in types)
+                {
+                    if (!typeof(UnityEngine.Object).IsAssignableFrom(t) || t.IsGenericTypeDefinition) continue;
+                    string n = t.Name;
+                    if (!byName.TryGetValue(n, out var l)) byName[n] = l = new List<Type>();
+                    l.Add(t);
+                }
+            }
+        }
+
+        public static Type Resolve(string guid)
+        {
+            if (guid == null) return null;
+            if (byGuid.TryGetValue(guid, out var t)) return t;
+            if (byName == null) Index();
+            var path = AssetLoader.Db?.GetPath(guid);
+            t = null;
+            if (path != null)
+            {
+                string name = Path.GetFileNameWithoutExtension(path);
+                if (byName.TryGetValue(name, out var cands))
+                {
+                    t = cands[0];
+                    string ns = NamespaceHint(path);
+                    if (ns != null && cands.Count > 1) t = cands.Find(c => c.Namespace == ns) ?? t;
+                    // Game types win over engine types of the same name for files under Assets/
+                    if (cands.Count > 1 && path.StartsWith("Assets/")) t = cands.Find(c => c.Assembly != typeof(UnityEngine.Object).Assembly) ?? t;
+                }
+            }
+            byGuid[guid] = t;
+            return t;
+        }
+
+        static string NamespaceHint(string path)
+        {
+            if (path.Contains("com.unity.ugui")) return path.Contains("EventSystem") ? "UnityEngine.EventSystems" : "UnityEngine.UI";
+            if (path.Contains("TextMesh") || path.Contains("textmeshpro") || path.Contains("TMP")) return "TMPro";
+            if (path.Contains("com.unity.netcode")) return path.Contains("Components") ? "Unity.Netcode.Components" : "Unity.Netcode";
+            if (path.Contains("com.unity.inputsystem")) return path.Contains("/UI/") ? "UnityEngine.InputSystem.UI" : "UnityEngine.InputSystem";
+            if (path.Contains("render-pipelines.universal")) return "UnityEngine.Rendering.Universal";
+            if (path.Contains("render-pipelines.core")) return "UnityEngine.Rendering";
+            return null;
+        }
+    }
+
+    /// <summary>Built-in component class IDs → compat types (by the YAML type name, which equals the C# class name).</summary>
+    public static class BuiltinTypes
+    {
+        static readonly Dictionary<int, Type> cache = new Dictionary<int, Type>();
+        static readonly Dictionary<string, string> renamed = new Dictionary<string, string>
+        {
+            { "PhysicMaterial", "PhysicsMaterial" },
+        };
+        public static Type Get(int classId, string typeName)
+        {
+            if (cache.TryGetValue(classId, out var t)) return t;
+            var asm = typeof(UnityEngine.Object).Assembly;
+            t = asm.GetType("UnityEngine." + typeName);
+            if (t == null && renamed.TryGetValue(typeName, out var alt)) t = asm.GetType("UnityEngine." + alt);
+            if (t == null) foreach (var x in asm.GetTypes()) if (x.Name == typeName && typeof(UnityEngine.Object).IsAssignableFrom(x)) { t = x; break; }
+            cache[classId] = t;
+            return t;
+        }
+    }
+}

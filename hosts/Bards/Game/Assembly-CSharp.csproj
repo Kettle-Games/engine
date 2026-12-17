@@ -19,4 +19,6 @@
     <PackageReference Include="MeltySynth" Version="2.4.1" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
+  <!-- Kettle.Net RPC generator (interceptors for Bards' [Rpc] methods) -->
+  <Import Project="..\..\..\src\Kettle.Net\Generators\Kettle.Net.Rpc.props" />
 </Project>

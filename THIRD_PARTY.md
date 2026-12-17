@@ -1,0 +1,41 @@
+# Third-party software
+
+Kettle uses these packages from NuGet, each with its native binaries. All are under permissive licences.
+
+| Package | Version | Licence | Used for |
+|---|---|---|---|
+| ppy.SDL3-CS (SDL3) | 2026.1217.0 | MIT (bindings), zlib (SDL3) | window, input, GPU (D3D12) |
+| Vortice.Dxc (DirectX Shader Compiler) | 3.9.0 | MIT (bindings), NCSA/MIT (DXC) | HLSL → DXIL |
+| JoltPhysicsSharp (Jolt Physics) | 2.30.0 | MIT | physics (C# bindings) |
+| JoltPhysics.Native (joltc + Jolt Physics) | 1.4.0 | MIT | physics (native library, pulled in by JoltPhysicsSharp) |
+| LiteNetLib | 2.1.5 | MIT | UDP transport |
+| Microsoft.CodeAnalysis.CSharp (Roslyn) | 4.14.0 | MIT | build-time only: the RPC source generator (`src/Kettle.Net/Generators`) |
+| StbImageSharp | 2.30.16 | public domain / MIT | PNG/JPG/TGA decoding |
+| StbImageWriteSharp | 1.16.7 | public domain / MIT | screenshots |
+| MeltySynth | 2.4.1 | MIT | MIDI/SoundFont synthesis (Bards' music) |
+| Newtonsoft.Json | 13.0.3 | MIT | JSON (Bards uses it) |
+
+## Code and formats learned from
+
+- **Unity binary SerializedFile layout** (`src/Kettle.Core/Serialization/Binary`): written from the public format
+  descriptions in UnityPy (MIT) and AssetStudio (MIT). No code was copied; the common-strings table in
+  `CommonStrings.cs` was rebuilt from that documented layout.
+- **Unity API names and behaviour** (`src/UnityCompat`): reimplemented from Unity's public documentation and from
+  how Bards uses them. No Unity source (UnityCsReference, URP, Core RP, NGO) is copied.
+- **URP stand-in includes** (`src/Kettle.Shaders/Include`): written for Kettle to the same function and variable names
+  Bards' shaders call; not copied from URP.
+
+### Networking (`src/Kettle.Net`, `src/UnityCompat/Net`)
+
+- Transport: LiteNetLib (MIT), reliable-ordered and unreliable channels.
+- `Unity.Netcode`, `Unity.Collections` fixed strings, `Unity.Services.*` and `Unity.Profiling`: API names and
+  behaviour reimplemented from Unity's public documentation and from how Bards calls them. No Netcode for
+  GameObjects, Collections or Services source was read or copied; the wire protocol is Kettle's own.
+- RPCs: Roslyn source generator with C# interceptors (Microsoft.CodeAnalysis.CSharp, MIT, build-time only;
+  nothing of it ships).
+
+### Built-in shader stand-ins (`src/Kettle.Shaders/Builtin`)
+
+- Written from Unity's documented property names (read from Bards' `.mat` files) and published shading maths;
+  no Unity shader source was read. The environment-reflection term uses Brian Karis's published analytic
+  approximation ("Physically Based Shading on Mobile", 2014): a formula, not code.
