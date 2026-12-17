@@ -21,7 +21,13 @@ namespace Kettle
             lock (gate)
             {
                 file?.Dispose();
-                file = new StreamWriter(Path.Combine(directory, "latest.log"), false) { AutoFlush = true };
+                // A second engine process (e.g. a network client next to the host) writes latest-2.log, latest-3.log, ...
+                file = null;
+                for (int n = 1; file == null; n++)
+                {
+                    try { file = new StreamWriter(Path.Combine(directory, n == 1 ? "latest.log" : $"latest-{n}.log"), false) { AutoFlush = true }; }
+                    catch (IOException) when (n < 8) { }
+                }
             }
         }
 

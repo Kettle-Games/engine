@@ -46,8 +46,11 @@ namespace Kettle.Net
             this.maxConnections = maxConnections;
             manager = CreateManager();
             var v4 = string.IsNullOrEmpty(listenAddress) || listenAddress == "0.0.0.0" ? IPAddress.Any : IPAddress.Parse(listenAddress);
-            if (!manager.Start(v4, IPAddress.IPv6Any, port)) { Log.Warn($"[net] could not listen on {v4}:{port}"); manager = null; return false; }
-            Log.Info($"[net] listening on {v4}:{manager.LocalPort}");
+            // Loopback only: no IPv6 socket either (binding IPv6Any is a public listen, which makes Windows ask about the firewall).
+            bool loopback = IPAddress.IsLoopback(v4);
+            manager.IPv6Enabled = !loopback;
+            if (!manager.Start(v4, loopback ? IPAddress.IPv6Loopback : IPAddress.IPv6Any, port)) { Log.Warn($"[net] could not listen on {v4}:{port}"); manager = null; return false; }
+            Log.Info($"[net] listening on {v4}:{manager.LocalPort}{(loopback ? " (loopback only)" : "")}");
             return true;
         }
 
@@ -57,7 +60,11 @@ namespace Kettle.Net
             IsServer = false;
             key = connectionKey;
             manager = CreateManager();
-            if (!manager.Start()) { manager = null; return false; }
+            // Connecting to this machine: bind the client socket to loopback too, never to every interface.
+            bool loopback = IPAddress.TryParse(address, out var ip) && IPAddress.IsLoopback(ip) && ip.AddressFamily == AddressFamily.InterNetwork;
+            manager.IPv6Enabled = !loopback;
+            bool started = loopback ? manager.Start(IPAddress.Loopback, IPAddress.IPv6Loopback, 0) : manager.Start();
+            if (!started) { manager = null; return false; }
             serverPeer = manager.Connect(address, port, connectionKey);
             Log.Info($"[net] connecting to {address}:{port}");
             return serverPeer != null;

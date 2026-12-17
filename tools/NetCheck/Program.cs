@@ -265,6 +265,7 @@ static class P
     {
         Offline();
         FailedJoin();
+        NetSystems.HostListenAddress = "127.0.0.1";   // this machine only: no firewall prompt
         var task = MultiplayerService.Instance.CreateSessionAsync(new SessionOptions { MaxPlayers = 4 }.WithRelayNetwork());
         Ok(task.IsCompletedSuccessfully && nm.IsHost && nm.IsListening, "CreateSessionAsync starts a host");
         string code = task.Result.Code;
