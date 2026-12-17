@@ -28,6 +28,19 @@ namespace Kettle.Compat.Loading
             "m_ObjectHideFlags", "m_CorrespondingSourceObject", "m_PrefabInstance", "m_PrefabAsset", "m_GameObject", "m_Script",
             "m_EditorHideFlags", "m_EditorClassIdentifier", "serializedVersion", "m_Name", "m_Father", "m_Children", "m_RootOrder",
             "m_LocalEulerAnglesHint", "m_ConstrainProportionsScale", "m_StaticEditorFlags", "m_Icon", "m_NavMeshLayer",
+            // renderer/terrain settings for features Kettle doesn't have (lightmapping, ray tracing, static batching, editor state)
+            "m_DynamicOccludee", "m_RayTraceProcedural", "m_RayTracingAccelStructBuildFlagsOverride", "m_RayTracingAccelStructBuildFlags",
+            "m_SmallMeshCulling", "m_ForceMeshLod", "m_MeshLodSelectionBias", "m_StaticBatchInfo", "m_StaticBatchRoot",
+            "m_LightProbeVolumeOverride", "m_PreserveUVs", "m_IgnoreNormalsForChartDetection", "m_ImportantGI",
+            "m_SelectedEditorRenderState", "m_MinimumChartSize", "m_AutoUVMaxDistance", "m_AutoUVMaxAngle", "m_LightmapParameters",
+            "m_GlobalIlluminationMeshLod", "m_MaskInteraction", "m_SortingLayer", "m_SplatMapDistance", "m_StaticShadowCaster", "m_IgnoreQualitySettings",
+            "m_DeringLightProbesForTrees", "m_ReceiveGI", "m_ScaleInLightmap", "m_EnableTreesAndDetailsRayTracing",
+            "m_EnableHeightmapLODFrustumCulling", "m_TreeMotionVectorModeOverride",
+        };
+        /// <summary>Serialized names whose API property isn't simply the name without "m_".</summary>
+        static readonly Dictionary<string, string> renamed = new Dictionary<string, string>
+        {
+            { "m_CastShadows", "shadowCastingMode" },
         };
 
         public static void ApplyMapping(object target, YamlNode body, RefResolver resolve)
@@ -37,7 +50,7 @@ namespace Kettle.Compat.Loading
             {
                 string key = body.KeyAt(i);
                 if (ignoredKeys.Contains(key)) continue;
-                if (key == "m_Enabled" && target is Behaviour) continue;   // the loader sets Behaviour.enabled itself
+                if (key == "m_Enabled" && (target is Behaviour || target is ScriptableObject)) continue;   // the loader sets Behaviour.enabled itself
                 SetMember(target, type, key, body[i], resolve);
             }
         }
@@ -104,7 +117,7 @@ namespace Kettle.Compat.Loading
             // Built-in components: m_Foo → property foo / field foo
             if (key.StartsWith("m_") && key.Length > 2)
             {
-                string n = char.ToLowerInvariant(key[2]) + key.Substring(3);
+                string n = renamed.TryGetValue(key, out var rn) ? rn : char.ToLowerInvariant(key[2]) + key.Substring(3);
                 for (var t = type; t != null && t != typeof(object); t = t.BaseType)
                 {
                     var p = t.GetProperty(n, all | BindingFlags.DeclaredOnly);
@@ -132,11 +145,13 @@ namespace Kettle.Compat.Loading
             if (n == null) return t.IsValueType ? Activator.CreateInstance(t) : null;
             if (t == typeof(string)) return n.IsScalar ? n.Value : null;
             if (t == typeof(bool)) return n.ToInt(0) != 0 || n.Value == "true";
-            if (t == typeof(int)) return n.ToInt(0);
+            // bitmasks (m_CullingMask, m_RenderingLayerMask...) are written as {m_Bits: 4294967295}; keep the bits
+            if (!n.IsScalar && n["m_Bits"] is YamlNode bits) n = bits;
+            if (t == typeof(int)) return unchecked((int)n.ToLong(0));
             if (t == typeof(float)) return n.ToFloat(0);
             if (t == typeof(double)) return n.ToDouble(0);
             if (t == typeof(long)) return n.ToLong(0);
-            if (t == typeof(uint)) return (uint)n.ToULong(0);
+            if (t == typeof(uint)) return unchecked((uint)n.ToLong(0));
             if (t == typeof(ulong)) return n.ToULong(0);
             if (t == typeof(short)) return (short)n.ToInt(0);
             if (t == typeof(ushort)) return (ushort)n.ToInt(0);

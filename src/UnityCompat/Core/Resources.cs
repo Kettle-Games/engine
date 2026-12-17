@@ -53,7 +53,17 @@ namespace UnityEngine
         public static ResourceRequest LoadAsync(string path) => LoadAsync(path, typeof(Object));
         public static ResourceRequest LoadAsync<T>(string path) where T : Object => LoadAsync(path, typeof(T));
         public static ResourceRequest LoadAsync(string path, Type t) { var r = new ResourceRequest { asset = Load(path, t) }; r.Complete(); return r; }
-        public static T GetBuiltinResource<T>(string path) where T : Object { Kettle.Log.NotYet("Resources.GetBuiltinResource " + path); return null; }
+        public static T GetBuiltinResource<T>(string path) where T : Object
+        {
+            // the primitive meshes ("Cube.fbx" etc.)
+            if (typeof(T).IsAssignableFrom(typeof(Mesh)))
+            {
+                string n = System.IO.Path.GetFileNameWithoutExtension(path ?? "");
+                if (Enum.TryParse<PrimitiveType>(n, true, out var p)) return Kettle.Compat.PrimitiveMeshes.Get(p) as T;
+            }
+            Kettle.Log.NotYet("Resources.GetBuiltinResource " + path);
+            return null;
+        }
         public static void UnloadAsset(Object assetToUnload) { }
         public static AsyncOperation UnloadUnusedAssets() { var op = new AsyncOperation(); op.Complete(); return op; }
         public static T[] FindObjectsOfTypeAll<T>() where T : Object => Kettle.Compat.ObjectRegistry.FindAll<T>(true, FindObjectsSortMode.None);

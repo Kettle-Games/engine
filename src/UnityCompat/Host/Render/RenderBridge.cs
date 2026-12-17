@@ -84,7 +84,10 @@ namespace Kettle.Compat
                         SyncGlobals();
                         CollectDraws(cam, v);
                         oneView.Clear(); oneView.Add(v);
+                        int collected = Renderer.Draws.Count;
                         Renderer.Render(oneView, clearUnusedBackbuffer: false);
+                        if ((gpu.FrameIndex % 300) == 60)
+                            Log.Info($"render: camera '{cam.name}' at {v.Position} fwd {v.Forward} far {v.Far}: {collected} items (renderers {RenderWorld.Renderers.Count}, terrains {RenderWorld.Terrains.Count}, lights {RenderWorld.Lights.Count}), {Renderer.DrawCallsLastFrame} draws, {Renderer.ShadowDrawsLastFrame} shadow draws, sun {Renderer.Lighting.HasMainLight}, fog {Renderer.Lighting.FogOn} {Renderer.Lighting.FogStart}-{Renderer.Lighting.FogEnd}");
                         if (v.Target == null) backbuffer = true;
                     }
                 }
@@ -281,6 +284,18 @@ namespace Kettle.Compat
             }
 
             var list = RenderWorld.Renderers;
+            if (!diagDone && list.Count > 0 && gpu.FrameIndex > 30)
+            {
+                diagDone = true;
+                Log.Info($"render diag: mask {mask:X}, lodHidden {lodHidden.Count}");
+                for (int i = 0; i < Math.Min(6, list.Count); i++)
+                {
+                    var r = list[i];
+                    var mr = r as MeshRenderer; var m = mr != null ? mr.Mesh : null; var mat = r.GetSharedMaterial(0);
+                    Log.Info($"  {r.GetType().Name} '{r.name}' alive {(bool)r} off {r.forceRenderingOff} layer {r.gameObject.layer} mesh {(m != null ? m.vertexCount.ToString() : "null")} mats {r.SharedMaterialCount} shader {(mat ? mat.shader?.name + " asset " + (mat.shader?.Asset != null) : "none")}");
+                }
+                foreach (var t in RenderWorld.Terrains) Log.Info($"  terrain '{t.name}' active {t.isActiveAndEnabled} data {t.terrainData != null} mat {(t.materialTemplate ? t.materialTemplate.shader?.name : "none")} state {(t.RendererData as TerrainState)?.Mesher?.Heights?.Length}");
+            }
             for (int i = 0; i < list.Count; i++)
             {
                 var r = list[i];
@@ -304,6 +319,7 @@ namespace Kettle.Compat
             AddImmediate(cam, draws);
         }
 
+        bool diagDone;
         readonly HashSet<int> loggedRenderers = new HashSet<int>();
         void LogOnce(UnityEngine.Renderer r, Exception e) { if (loggedRenderers.Add(r.GetInstanceID())) Log.Exception(e, "renderer " + r.name); }
 
@@ -380,7 +396,50 @@ namespace Kettle.Compat
         }
 
         // ------------------------------------------------------------------ terrain
-        sealed class TerrainState { public TerrainMesher Mesher; public TerrainData Data; public int Version = int.MinValue; }
+        sealed class TerrainState
+        {
+            public TerrainMesher Mesher; public TerrainData Data; public int Version = int.MinValue;
+            public Kettle.Render.PropertySheet Block = new Kettle.Render.PropertySheet(); public int BlockKey = int.MinValue;
+        }
+
+        static readonly int[] SplatIds = { PropertyIds.Get("_Splat0"), PropertyIds.Get("_Splat1"), PropertyIds.Get("_Splat2"), PropertyIds.Get("_Splat3") };
+        static readonly int[] SplatSTIds = { PropertyIds.Get("_Splat0_ST"), PropertyIds.Get("_Splat1_ST"), PropertyIds.Get("_Splat2_ST"), PropertyIds.Get("_Splat3_ST") };
+        static readonly int[] NormalIds = { PropertyIds.Get("_Normal0"), PropertyIds.Get("_Normal1"), PropertyIds.Get("_Normal2"), PropertyIds.Get("_Normal3") };
+        static readonly int ControlTexelId = PropertyIds.Get("_Control_TexelSize");
+
+        /// <summary>What Unity's terrain binds per terrain: the layers' textures and tiling (_SplatN, _SplatN_ST, _NormalN)
+        /// and the control map's texel size, then the terrain's own splat property block on top.</summary>
+        Kettle.Render.PropertySheet TerrainBlock(Terrain t, TerrainState st)
+        {
+            var data = t.terrainData;
+            var extra = Res.Block(t.SplatPropertyBlock);
+            int key = data.version * 31 + t.version + (extra?.Version ?? 0) * 7;
+            if (key == st.BlockKey) return st.Block;
+            st.BlockKey = key;
+            var b = st.Block;
+            b.Clear();
+            var layers = data.terrainLayers;
+            var size = data.size;
+            for (int i = 0; i < layers.Length && i < 4; i++)
+            {
+                var l = layers[i];
+                if (l == null) continue;
+                var tex = Res.Texture(l.diffuseTexture);
+                if (tex != null) b.Textures[SplatIds[i]] = tex;
+                var nrm = Res.Texture(l.normalMapTexture);
+                if (nrm != null) b.Textures[NormalIds[i]] = nrm;
+                var ts = l.tileSize; float tx = ts.x != 0 ? ts.x : 1, tz = ts.y != 0 ? ts.y : 1;
+                b.Vectors[SplatSTIds[i]] = new N.Vector4(size.x / tx, size.z / tz, l.tileOffset.x / tx, l.tileOffset.y / tz);
+            }
+            b.Vectors[ControlTexelId] = new N.Vector4(1, 1, 1, 1);
+            if (extra != null)
+            {
+                foreach (var kv in extra.Vectors) b.Vectors[kv.Key] = kv.Value;
+                foreach (var kv in extra.Textures) b.Textures[kv.Key] = kv.Value;
+            }
+            b.Version++;
+            return b;
+        }
 
         void SyncTerrains()
         {
@@ -448,7 +507,7 @@ namespace Kettle.Compat
             var mode = t.shadowCastingMode;
             var template = new DrawItem
             {
-                Material = md, Block = Res.Block(t.SplatPropertyBlock),
+                Material = md, Block = TerrainBlock(t, st),
                 CastShadows = mode != ShadowCastingMode.Off, ReceiveShadows = true, Layer = t.gameObject.layer,
                 RenderingLayerMask = t.renderingLayerMask, LodFade = 1,
             };
