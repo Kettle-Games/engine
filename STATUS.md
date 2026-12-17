@@ -1,6 +1,6 @@
 # Kettle Engine — status
 
-_Last updated: 2026-12-17 (first unattended run, in progress)._
+_Last updated: 2026-12-17 (end of the first unattended run)._
 
 ## How to run
 Bards on Kettle, in a window, from its own main menu (Play Offline / Host Game / Join Game):
@@ -102,7 +102,7 @@ Our stand-ins for Unity's built-in shaders (URP Lit opaque/transparent/metal, Un
 ## Known gaps and next steps
 `logs/latest.log` lists what the engine skipped as `not yet:` lines. After a menu → Play Offline run, these are:
 - **TMP glyph U+25CB:** the dynamic fallback font atlas (only the debug voice HUD uses it).
-- **About 140 serialized fields of Unity's own components:** TMP, Camera, Light and URP camera/light data. These
+- **About 135 serialized fields of Unity's own components:** TMP, Camera, Light and URP camera/light data. These
   are features Bards leaves at their defaults (checked for the TMP ones: horizontal scale, right-to-left,
   gradients, sprite assets, sorting order). Keys that Bards' own data still holds for fields its scripts no longer
   have are logged as `load: … skipped`, as Unity skips them too.
