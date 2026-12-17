@@ -12,6 +12,13 @@ namespace Kettle.Compat
 
         public static void Init()
         {
+            // .physicMaterial (class 134): its serialized fields carry Unity's names
+            Loading.AssetLoader.NativeAssetFactories[134] = (doc, r) =>
+            {
+                var pm = new PhysicsMaterial { name = doc.Root.GetString("m_Name", System.IO.Path.GetFileNameWithoutExtension(r.AssetPath)) };
+                Loading.YamlValues.ApplyMapping(pm, doc.Root, (x, t) => null);
+                return pm;
+            };
             PhysicsMeshSource.Get = m => (m.vertices, m.triangles, m.dataVersion);
             PhysicsTerrainSource.Get = data =>
             {

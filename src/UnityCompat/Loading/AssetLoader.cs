@@ -62,7 +62,8 @@ namespace Kettle.Compat.Loading
         public static UnityYamlFile Yaml(string assetPath)
         {
             if (yamlFiles.TryGetValue(assetPath, out var f)) return f;
-            f = UnityYamlFile.Load(Path.Combine(ProjectRoot, assetPath));
+            string full = Db != null && Db.TryGetGuid(assetPath, out var g) ? Db.GetFullPath(g) : null;   // package cache paths
+            f = UnityYamlFile.Load(full ?? Path.Combine(ProjectRoot, assetPath));
             yamlFiles[assetPath] = f;
             return f;
         }
@@ -89,7 +90,7 @@ namespace Kettle.Compat.Loading
             try
             {
                 string ext = Path.GetExtension(path).ToLowerInvariant();
-                var req = new AssetRequest { Guid = guid, AssetPath = path, FullPath = Path.Combine(ProjectRoot, path), FileId = fileId, Expected = expected ?? typeof(Object) };
+                var req = new AssetRequest { Guid = guid, AssetPath = path, FullPath = Db.GetFullPath(guid) ?? Path.Combine(ProjectRoot, path), FileId = fileId, Expected = expected ?? typeof(Object) };
                 if (!Importers.TryGetValue(ext, out var imp)) { Log.NotYet($"importer for {ext} ({path})"); o = null; }
                 else o = imp(req);
             }
