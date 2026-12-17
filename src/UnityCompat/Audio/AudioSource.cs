@@ -10,7 +10,7 @@ namespace UnityEngine
 {
     public sealed class AudioSource : Behaviour
     {
-        internal static readonly List<AudioSource> live = new List<AudioSource>();
+        internal static new readonly List<AudioSource> live = new List<AudioSource>();
 
         Voice voice;
         bool liveFlag;

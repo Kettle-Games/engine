@@ -6,7 +6,7 @@ namespace UnityEngine
 {
     public sealed class AudioListener : Behaviour
     {
-        internal static readonly List<AudioListener> live = new List<AudioListener>();
+        internal static new readonly List<AudioListener> live = new List<AudioListener>();
         internal FilterRead[] filters;
 
         static float masterVolume = 1f;

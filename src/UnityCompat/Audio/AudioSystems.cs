@@ -74,7 +74,7 @@ namespace Kettle.Compat
             // listener
             ref var L = ref Mixer.Listener;
             AudioListener active = null;
-            for (int i = AudioListener.live.Count - 1; i >= 0; i--) { active = AudioListener.live[i]; break; }
+            if (AudioListener.live.Count > 0) active = AudioListener.live[AudioListener.live.Count - 1];
             if (active != null)
             {
                 var t = active.transform; var p = t.position; var r = t.right; var f = t.forward;
