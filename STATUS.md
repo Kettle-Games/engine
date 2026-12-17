@@ -3,21 +3,35 @@
 _Last updated: 2026-12-17 (first unattended run, in progress)._
 
 ## How to run
+Bards on Kettle (window; add `--headless --frames 300 --shot docs/status/x.png` for a screenshot, `--camera x,y,z,yaw,pitch` to fly the view):
+```
+dotnet run --project hosts/Bards -- --scene Assets/Overworld.unity
+```
+`--scene Assets/Overworld.unity` starts straight in the world with an offline player (the Menu scene needs the UI renderer, next).
+
+Engine samples:
 ```
 ./build.ps1
 dotnet run --project hosts/Sandbox -- --headless --frames 10 --shot docs/status/sandbox-scene.png             # renderer + Bards shaders
 dotnet run --project hosts/Sandbox -- --headless --terrain --frames 30 --shot docs/status/sandbox-terrain.png  # real Overworld heightmap
 ```
-(The Bards host comes online at M2; this section will then hold the one command.)
 
 ## Milestones
 | | State |
 |---|---|
 | M0 Skeleton | ✅ SDL3 GPU (D3D12) device, offscreen backbuffer, window/headless, PNG screenshots, lit cube |
-| M1 Bards compiles | 🔨 compat core, graphics, physics (Jolt), audio, input, netcode (NGO over LiteNetLib) merged; the only remaining compile errors are uGUI/TMP types (UI area in progress) |
-| M2 Bards runs offline | 🔨 YAML reader + asset database ✅ (2713 files round-trip), scene/prefab loader ✅, binary TerrainData reader ✅, render bridge (compat scene → renderer) ✅; Unity-format importers (shaders, materials, textures, meshes, terrain, RenderSettings) in progress |
+| M1 Bards compiles | ✅ all 407 Bards scripts compile against the compat layer (core, graphics, UI/TMP, physics on Jolt, audio, input, netcode over LiteNetLib) |
+| M2 Bards runs offline | ✅ Overworld loads (scene + prefabs + importers for shaders, materials, textures, meshes, terrain, RenderSettings) and runs with the offline player; renders through the render bridge. UI isn't drawn yet |
 | M3 Renderer | 🔨 scene renderer ✅: all 59 Bards/TMP shader passes compile (ShaderLab parser, DXC, URP stand-in includes); forward + cascaded shadows + skybox + depth/opaque copies + transparents + post; terrain mesher (chunk LODs, skirts, holes, dirty regions); stand-ins for Unity's built-in shaders (URP Lit/Unlit/Particles, Standard, Sprites, UI, procedural sky, error) |
 | M4–M8 | ⏳ |
+
+Bards' Overworld on Kettle (frame 300, offline player, the game's own camera):
+
+![overworld player](docs/status/overworld-player.png)
+
+Fly-over with `--camera 0,260,-700,0,22` (the game's fog is tuned for the player camera, so it's hazy from up high):
+
+![overworld overview](docs/status/overworld-overview.png)
 
 Renderer with Bards' own Flat Lit and Gradient Sky shaders, cascaded shadows:
 
