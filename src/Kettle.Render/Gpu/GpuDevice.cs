@@ -1,0 +1,142 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using SDL;
+using static SDL.SDL3;
+
+namespace Kettle.Render
+{
+    /// <summary>The SDL3 GPU device, the window (or none when headless) and the per-frame command buffer.
+    /// Everything renders into <see cref="Backbuffer"/> (an offscreen LDR target); at the end of the frame it
+    /// is blitted to the window's swapchain (or to an externally supplied target later, e.g. XR).</summary>
+    public unsafe sealed class GpuDevice : IDisposable
+    {
+        public SDL_GPUDevice* Handle;
+        public SDL_Window* Window;
+        public readonly bool Headless;
+        public int Width { get; private set; }
+        public int Height { get; private set; }
+        public string Driver { get; private set; }
+        public GpuTexture Backbuffer { get; private set; }
+        public SDL_GPUCommandBuffer* Cmd { get; private set; }
+        public const SDL_GPUTextureFormat BackbufferFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        public const SDL_GPUTextureFormat DepthFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+        public long FrameIndex { get; private set; }
+        public event Action<int, int> Resized;
+
+        public GpuDevice(bool headless, int width, int height, string title)
+        {
+            Headless = headless;
+            Width = width; Height = height;
+            var flags = SDL_InitFlags.SDL_INIT_VIDEO | (headless ? 0 : SDL_InitFlags.SDL_INIT_GAMEPAD);
+            if (!SDL_Init(flags | SDL_InitFlags.SDL_INIT_EVENTS)) throw new Exception("SDL_Init: " + SDL_GetError());
+            Handle = SDL_CreateGPUDevice(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL, Environment.GetEnvironmentVariable("KETTLE_GPU_DEBUG") == "1", "direct3d12");
+            if (Handle == null) throw new Exception("SDL_CreateGPUDevice: " + SDL_GetError());
+            Driver = SDL_GetGPUDeviceDriver(Handle);
+            if (!headless)
+            {
+                Window = SDL_CreateWindow(title, width, height, SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY);
+                if (Window == null) throw new Exception("SDL_CreateWindow: " + SDL_GetError());
+                if (!SDL_ClaimWindowForGPUDevice(Handle, Window)) throw new Exception("SDL_ClaimWindowForGPUDevice: " + SDL_GetError());
+                SDL_SetGPUSwapchainParameters(Handle, Window, SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC);
+                int w, h; SDL_GetWindowSizeInPixels(Window, &w, &h);
+                Width = w; Height = h;
+            }
+            Backbuffer = GpuTexture.CreateTarget(this, Width, Height, BackbufferFormat, sampled: true, name: "Backbuffer");
+            Log.Info($"GPU: {Driver}, {(headless ? "headless" : "window")} {Width}x{Height}");
+        }
+
+        /// <summary>Starts a frame: polls the window size and acquires the frame's command buffer.</summary>
+        public SDL_GPUCommandBuffer* BeginFrame()
+        {
+            if (Window != null)
+            {
+                int w, h; SDL_GetWindowSizeInPixels(Window, &w, &h);
+                if (w > 0 && h > 0 && (w != Width || h != Height))
+                {
+                    SDL_WaitForGPUIdle(Handle);
+                    Width = w; Height = h;
+                    Backbuffer.Dispose();
+                    Backbuffer = GpuTexture.CreateTarget(this, Width, Height, BackbufferFormat, sampled: true, name: "Backbuffer");
+                    Resized?.Invoke(w, h);
+                }
+            }
+            Cmd = SDL_AcquireGPUCommandBuffer(Handle);
+            if (Cmd == null) throw new Exception("SDL_AcquireGPUCommandBuffer: " + SDL_GetError());
+            return Cmd;
+        }
+
+        /// <summary>Ends the frame: presents the backbuffer and optionally writes it to a PNG.</summary>
+        public void EndFrame(string screenshotPath = null)
+        {
+            if (Window != null)
+            {
+                SDL_GPUTexture* swap; uint sw, sh;
+                if (SDL_WaitAndAcquireGPUSwapchainTexture(Cmd, Window, &swap, &sw, &sh) && swap != null)
+                {
+                    var blit = new SDL_GPUBlitInfo();
+                    blit.source.texture = Backbuffer.Handle; blit.source.w = (uint)Width; blit.source.h = (uint)Height;
+                    blit.destination.texture = swap; blit.destination.w = sw; blit.destination.h = sh;
+                    blit.load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE;
+                    blit.filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR;
+                    SDL_BlitGPUTexture(Cmd, &blit);
+                }
+            }
+            if (screenshotPath != null) SubmitAndCapture(screenshotPath);
+            else SDL_SubmitGPUCommandBuffer(Cmd);
+            Cmd = null;
+            FrameIndex++;
+        }
+
+        void SubmitAndCapture(string path)
+        {
+            uint size = (uint)(Width * Height * 4);
+            var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size = size };
+            var tb = SDL_CreateGPUTransferBuffer(Handle, &tci);
+            var copy = SDL_BeginGPUCopyPass(Cmd);
+            var src = new SDL_GPUTextureRegion { texture = Backbuffer.Handle, w = (uint)Width, h = (uint)Height, d = 1 };
+            var dst = new SDL_GPUTextureTransferInfo { transfer_buffer = tb };
+            SDL_DownloadFromGPUTexture(copy, &src, &dst);
+            SDL_EndGPUCopyPass(copy);
+            var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(Cmd);
+            SDL_WaitForGPUFences(Handle, true, &fence, 1);
+            SDL_ReleaseGPUFence(Handle, fence);
+            byte* p = (byte*)SDL_MapGPUTransferBuffer(Handle, tb, false);
+            var pixels = new byte[size];
+            Marshal.Copy((IntPtr)p, pixels, 0, (int)size);
+            SDL_UnmapGPUTransferBuffer(Handle, tb);
+            SDL_ReleaseGPUTransferBuffer(Handle, tb);
+            for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+            string dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            Directory.CreateDirectory(dir);
+            using (var fs = File.Create(path))
+                new StbImageWriteSharp.ImageWriter().WritePng(pixels, Width, Height, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, fs);
+            Log.Info("shot: " + path);
+        }
+
+        /// <summary>Runs a one-off command buffer (uploads at load time) and waits for it.</summary>
+        public void Immediate(Action<IntPtr> recordCopyPass)
+        {
+            var cmd = SDL_AcquireGPUCommandBuffer(Handle);
+            var copy = SDL_BeginGPUCopyPass(cmd);
+            recordCopyPass((IntPtr)copy);
+            SDL_EndGPUCopyPass(copy);
+            var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+            SDL_WaitForGPUFences(Handle, true, &fence, 1);
+            SDL_ReleaseGPUFence(Handle, fence);
+        }
+
+        public void WaitIdle() => SDL_WaitForGPUIdle(Handle);
+
+        public void Dispose()
+        {
+            if (Handle == null) return;
+            SDL_WaitForGPUIdle(Handle);
+            Backbuffer?.Dispose();
+            if (Window != null) { SDL_ReleaseWindowFromGPUDevice(Handle, Window); SDL_DestroyWindow(Window); }
+            SDL_DestroyGPUDevice(Handle);
+            Handle = null;
+            SDL_Quit();
+        }
+    }
+}
