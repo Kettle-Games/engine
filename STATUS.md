@@ -21,16 +21,34 @@ dotnet run --project hosts/Sandbox -- --headless --terrain --frames 30 --shot do
 |---|---|
 | M0 Skeleton | ✅ SDL3 GPU (D3D12) device, offscreen backbuffer, window/headless, PNG screenshots, lit cube |
 | M1 Bards compiles | ✅ all 407 Bards scripts compile against the compat layer (core, graphics, UI/TMP, physics on Jolt, audio, input, netcode over LiteNetLib) |
-| M2 Bards runs offline | ✅ Overworld loads (scene + prefabs + importers for shaders, materials, textures, meshes, terrain, RenderSettings) and runs with the offline player; renders through the render bridge. UI isn't drawn yet |
+| M2 Bards runs offline | ✅ Menu and Overworld load (scene + prefabs + importers for shaders, materials, textures, meshes, terrain, RenderSettings) and run with the offline player through the render bridge; HUD and menus draw |
 | M3 Renderer | 🔨 scene renderer ✅: all 59 Bards/TMP shader passes compile (ShaderLab parser, DXC, URP stand-in includes); forward + cascaded shadows + skybox + depth/opaque copies + transparents + post; terrain mesher (chunk LODs, skirts, holes, dirty regions); stand-ins for Unity's built-in shaders (URP Lit/Unlit/Particles, Standard, Sprites, UI, procedural sky, error) |
-| M4–M8 | ⏳ |
+| M4 Physics and player | 🔨 Jolt world with Bards' colliders and terrain; the bard walks and jumps from a replayed keyboard script (`--replay tools/replays/walk-forward.json`). Riding, climbing, step-up not yet checked |
+| M5 Audio | 🔨 SDL3 audio, AudioSource/filters/OnAudioFilterRead in place (AudioCheck passes); AudioSource fields now load from scenes. Not yet listened to in the game |
+| M6–M7 | ⏳ (netcode compiles over LiteNetLib; host/client not yet run) |
+| M8 UI | 🔨 uGUI + TMP compat: Canvas/RectTransform layout, Image, TMP SDF text with Bards' font, layout groups, buttons/EventSystem; screen-space canvases drawn after post with rect clipping. Stencil masks, world-space canvases and the overlay-camera wheels not yet drawn. Long-term plan: native UI in `docs/UI.md` |
 
-Bards' Overworld on Kettle (frame 300, offline player, the game's own camera):
+Bards' main menu (Menu.unity) on Kettle:
+
+![menu](docs/status/menu.png)
+
+Bards' Overworld on Kettle (frame 300, offline player, the game's own camera, HUD):
+
+![overworld ui](docs/status/overworld-ui.png)
+
+The bard after a replayed walk forward and a jump (`--replay tools/replays/walk-forward.json`), with Bards' ground fog
+(its `Graphics.Blit` simulation runs on the GPU):
+
+![overworld walk](docs/status/overworld-walk.png)
+
+A pond (Bards/Water with depth and opaque textures, foam) and the sky over Swell (`--camera 781,65,570,0,18` and `--camera 150,50,-250,30,-15`):
+
+![overworld pond](docs/status/overworld-pond.png)
+![overworld sky](docs/status/overworld-sky.png)
+
+Close-up at the start (`overworld-player.png`) and a fly-over with `--camera 0,260,-700,0,22` (the game's fog is tuned for the player camera, so it's hazy from up high):
 
 ![overworld player](docs/status/overworld-player.png)
-
-Fly-over with `--camera 0,260,-700,0,22` (the game's fog is tuned for the player camera, so it's hazy from up high):
-
 ![overworld overview](docs/status/overworld-overview.png)
 
 Renderer with Bards' own Flat Lit and Gradient Sky shaders, cascaded shadows:
@@ -60,6 +78,10 @@ Nobody can run Unity during this work, so these are written from the documented 
 - **Shadows:** 4 cascades in a 2×2 atlas with bounding-sphere fitting and texel snapping; URP bias scaled by the
   soft-shadow kernel (2.5).
 - **Fog:** Unity's `unity_FogParams` packing; Bards' own sky-matched fog comes from its shaders.
+- **Terrain:** only the first 4 layers draw (no add pass yet); splat control maps rebuilt from the alphamaps on change.
+- **Built-in meshes 10200/10205** are taken to be Sphere.fbx / Capsule.fbx (see QUESTIONS.md).
+- **Graphics.Blit** draws a quad with the material's pass into the target; blits keep a render texture's row 0 at v = 0
+  (no flip between blits). Blit to the screen and GPU CopyTexture into a Texture2D are not done.
 
 ## Packages (all NuGet, permissive)
 | Purpose | Package | Version | Licence |
