@@ -317,6 +317,10 @@ namespace UnityEngine
         public Vector2[] vertices { get { BuildMesh(); return (Vector2[])verts.Clone(); } }
         public Vector2[] uv { get { BuildMesh(); return (Vector2[])uvs.Clone(); } }
         public ushort[] triangles { get { BuildMesh(); return (ushort[])tris.Clone(); } }
+        /// <summary>The geometry without copies (engine use; don't modify).</summary>
+        public Vector2[] Vertices { get { BuildMesh(); return verts; } }
+        public Vector2[] UVs { get { BuildMesh(); return uvs; } }
+        public ushort[] Triangles { get { BuildMesh(); return tris; } }
 
         void BuildMesh()
         {

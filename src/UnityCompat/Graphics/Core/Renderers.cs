@@ -425,25 +425,33 @@ namespace UnityEngine
 
         /// <summary>Fills `target` with the sprite's quad (local space, colored, flipped), for the renderer to draw with the sprite's
         /// texture bound as _MainTex.</summary>
+        readonly System.Collections.Generic.List<Vector3> bmPos = new System.Collections.Generic.List<Vector3>(4);
+        readonly System.Collections.Generic.List<Vector2> bmUv = new System.Collections.Generic.List<Vector2>(4);
+        readonly System.Collections.Generic.List<Color> bmCol = new System.Collections.Generic.List<Color>(4);
+        readonly System.Collections.Generic.List<int> bmIdx = new System.Collections.Generic.List<int>(6);
+        Sprite bmSprite; int bmVersion = -1; bool bmFlipX, bmFlipY; Color bmTint;
+        /// <summary>Fills `target` with the sprite's quad in local space (flip and colour applied). Skips the rebuild when nothing
+        /// changed; allocation-free once warm (the sprite's own arrays are cached on first use).</summary>
         public void BuildMesh(Mesh target)
         {
             if (target == null || spriteRef == null) return;
-            var v = spriteRef.vertices; var uv = spriteRef.uv; var tris = spriteRef.triangles;
-            var pos = new Vector3[v.Length]; var cols = new Color[v.Length];
-            for (int i = 0; i < v.Length; i++) { pos[i] = new Vector3(flipX ? -v[i].x : v[i].x, flipY ? -v[i].y : v[i].y, 0); cols[i] = tint; }
-            var idx = new int[tris.Length];
+            if (bmSprite == spriteRef && bmVersion == target.version && bmFlipX == flipX && bmFlipY == flipY && bmTint == tint) return;
+            var v = spriteRef.Vertices; var uv = spriteRef.UVs; var tris = spriteRef.Triangles;
+            bmPos.Clear(); bmUv.Clear(); bmCol.Clear(); bmIdx.Clear();
+            for (int i = 0; i < v.Length; i++) { bmPos.Add(new Vector3(flipX ? -v[i].x : v[i].x, flipY ? -v[i].y : v[i].y, 0)); bmCol.Add(tint); bmUv.Add(uv[i]); }
             bool flip = flipX ^ flipY;
             for (int i = 0; i < tris.Length; i += 3)
             {
-                idx[i] = tris[i];
-                idx[i + 1] = flip ? tris[i + 2] : tris[i + 1];
-                idx[i + 2] = flip ? tris[i + 1] : tris[i + 2];
+                bmIdx.Add(tris[i]);
+                bmIdx.Add(flip ? tris[i + 2] : tris[i + 1]);
+                bmIdx.Add(flip ? tris[i + 1] : tris[i + 2]);
             }
             target.Clear();
-            target.vertices = pos;
-            target.uv = uv;
-            target.colors = cols;
-            target.triangles = idx;
+            target.SetVertices(bmPos);
+            target.SetUVs(0, bmUv);
+            target.SetColors(bmCol);
+            target.SetTriangles(bmIdx, 0, true);
+            bmSprite = spriteRef; bmVersion = target.version; bmFlipX = flipX; bmFlipY = flipY; bmTint = tint;
         }
     }
 }
