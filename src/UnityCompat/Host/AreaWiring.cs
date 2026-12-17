@@ -1,4 +1,5 @@
 using System;
+using Kettle.Compat.Loading;
 using Kettle.Input;
 using SDL;
 
