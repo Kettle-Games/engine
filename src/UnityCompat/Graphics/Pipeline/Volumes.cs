@@ -418,27 +418,40 @@ namespace Kettle.Compat
 {
     using UnityEngine;
     using UnityEngine.Rendering;
+    using UnityEngine.Rendering.Universal;
 
-    /// <summary>Blends the global volumes (by priority, then weight) into a stack. Allocation-free after the stack has seen every
-    /// component type.</summary>
+    /// <summary>Blends volumes into a stack: global ones always, local ones by distance (blendDistance) from the volume's
+    /// position — Unity uses the volume's colliders; with no physics here a local volume counts as a point/sphere of radius 0
+    /// (Bards only uses global volumes). Volumes are applied in priority order (lowest first), each lerping by its weight.
+    /// Allocation-free once the stack has seen every component type.</summary>
     public static class VolumeStackEvaluator
     {
         static readonly List<Volume> sorted = new List<Volume>();
+        static readonly List<float> weights = new List<float>();
         static readonly Dictionary<Camera, UnityEngine.Rendering.VolumeStack> perCamera = new Dictionary<Camera, UnityEngine.Rendering.VolumeStack>();
 
-        /// <summary>The post-processing state for a camera: global volumes blended by weight in priority order.</summary>
+        /// <summary>The camera's own stack, evaluated at its position with its URP volume layer mask.</summary>
         public static UnityEngine.Rendering.VolumeStack Evaluate(Camera camera)
         {
-            if (camera == null) return Evaluate(VolumeManager.instance.stack);
+            if (camera == null) return Evaluate(VolumeManager.instance.stack, Vector3.zero, -1);
             if (!perCamera.TryGetValue(camera, out var s)) { s = new UnityEngine.Rendering.VolumeStack(); perCamera[camera] = s; }
-            return Evaluate(s);
+            var urp = camera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            int mask = urp != null ? urp.volumeLayerMask.value : 1;
+            var trigger = urp != null && urp.volumeTrigger != null ? urp.volumeTrigger : camera.transform;
+            return Evaluate(s, trigger.position, mask);
         }
 
-        public static UnityEngine.Rendering.VolumeStack Evaluate(UnityEngine.Rendering.VolumeStack stack)
+        public static UnityEngine.Rendering.VolumeStack Evaluate(UnityEngine.Rendering.VolumeStack stack) => Evaluate(stack, Vector3.zero, -1);
+
+        public static UnityEngine.Rendering.VolumeStack Evaluate(UnityEngine.Rendering.VolumeStack stack, Vector3 position, int layerMask)
         {
             sorted.Clear();
             foreach (var v in VolumeRegistry.Volumes)
-                if (v != null && v.isActiveAndEnabled && v.isGlobal && v.weight > 0f && v.profileRef != null) sorted.Add(v);
+            {
+                if (v == null || !v.isActiveAndEnabled || v.weight <= 0f || v.profileRef == null) continue;
+                if ((layerMask & (1 << v.gameObject.layer)) == 0) continue;
+                sorted.Add(v);
+            }
             // insertion sort by priority (stable)
             for (int i = 1; i < sorted.Count; i++)
             {
@@ -454,6 +467,12 @@ namespace Kettle.Compat
             foreach (var v in sorted)
             {
                 float w = Mathf.Clamp01(v.weight);
+                if (!v.isGlobal)
+                {
+                    float d = (v.transform.position - position).magnitude;
+                    if (d > v.blendDistance) continue;
+                    if (v.blendDistance > 0f) w *= 1f - d / v.blendDistance;
+                }
                 foreach (var c in v.profileRef.components)
                 {
                     if (c == null || !c.active) continue;
@@ -463,18 +482,102 @@ namespace Kettle.Compat
             return stack;
         }
 
+        /// <summary>Evaluates at a position/layer mask and flattens the result into <paramref name="result"/> (no allocation).</summary>
+        public static void Evaluate(Vector3 position, int layerMask, ref PostResult result)
+        {
+            var s = Evaluate(VolumeManager.instance.stack, position, layerMask);
+            PostResult.From(s, ref result);
+        }
+        /// <summary>Evaluates for a camera (its own stack) and flattens the result.</summary>
+        public static void Evaluate(Camera camera, ref PostResult result) => PostResult.From(Evaluate(camera), ref result);
+
         /// <summary>Forget a camera's stack (when it's destroyed).</summary>
         public static void Forget(Camera camera) => perCamera.Remove(camera);
+    }
+
+    /// <summary>The evaluated post-processing state as plain fields (names match Kettle.Render.PostSettings), for the bridge to copy.
+    /// "On" flags follow URP's IsActive() checks. Colours are linear as authored (Unity's colour parameters are sRGB-authored
+    /// values used as-is by URP's shaders, which linearise where needed).</summary>
+    public struct PostResult
+    {
+        // Bloom
+        public bool BloomOn; public float BloomThreshold, BloomIntensity, BloomScatter, BloomClamp; public Color BloomTint; public bool BloomHighQuality;
+        // Tonemapping
+        public bool TonemapNeutral, TonemapAces;
+        // Colour adjustments
+        public float PostExposure, Contrast, Saturation, HueShift; public Color ColorFilter;
+        /// <summary>Bards' vibrance: from ColorCurves.satVsSat (curve value at sat 0.3 = 0.5 × (1 + vibrance)); 0 when flat.</summary>
+        public float Vibrance;
+        /// <summary>The full sat-vs-sat curve (null when absent/flat) if the renderer wants it exactly: TextureCurve.Bake() → 128 samples.</summary>
+        public TextureCurve SatVsSat;
+        public bool ColorCurvesOn;
+        // White balance
+        public bool WhiteBalanceOn; public float WhiteBalanceTemp, WhiteBalanceTint;
+        // Split toning
+        public bool SplitToningOn; public Color SplitShadows, SplitHighlights; public float SplitBalance;
+        // Vignette
+        public bool VignetteOn; public float VignetteIntensity, VignetteSmoothness; public Color VignetteColor; public Vector2 VignetteCenter; public bool VignetteRounded;
+        // Depth of field (Gaussian)
+        public bool DofOn, DofGaussian, DofHighQuality; public float DofGaussianStart, DofGaussianEnd, DofGaussianMaxRadius;
+        public float DofFocusDistance, DofAperture, DofFocalLength;
+        /// <summary>Bumped each From() so consumers can tell a fresh evaluation.</summary>
+        public int Serial;
+
+        public static void From(UnityEngine.Rendering.VolumeStack s, ref PostResult r)
+        {
+            var bloom = s.GetComponent<Bloom>();
+            r.BloomThreshold = bloom.threshold.value; r.BloomIntensity = bloom.intensity.value; r.BloomScatter = bloom.scatter.value;
+            r.BloomClamp = bloom.clamp.value; r.BloomTint = bloom.tint.value; r.BloomHighQuality = bloom.highQualityFiltering.value;
+            r.BloomOn = bloom.active && bloom.IsActive();
+
+            var tone = s.GetComponent<Tonemapping>();
+            r.TonemapNeutral = tone.active && tone.mode.value == TonemappingMode.Neutral;
+            r.TonemapAces = tone.active && tone.mode.value == TonemappingMode.ACES;
+
+            var ca = s.GetComponent<ColorAdjustments>();
+            r.PostExposure = ca.postExposure.value; r.Contrast = ca.contrast.value; r.Saturation = ca.saturation.value;
+            r.HueShift = ca.hueShift.value; r.ColorFilter = ca.colorFilter.value;
+
+            var cc = s.GetComponent<ColorCurves>();
+            var sat = cc.satVsSat.value;
+            r.ColorCurvesOn = cc.active && cc.satVsSat.overrideState;
+            if (sat != null && sat.length > 0 && r.ColorCurvesOn) { r.SatVsSat = sat; r.Vibrance = 2f * sat.Evaluate(0.3f) - 1f; }
+            else { r.SatVsSat = null; r.Vibrance = 0f; }
+
+            var wb = s.GetComponent<WhiteBalance>();
+            r.WhiteBalanceTemp = wb.temperature.value; r.WhiteBalanceTint = wb.tint.value;
+            r.WhiteBalanceOn = wb.active && wb.IsActive();
+
+            var st = s.GetComponent<SplitToning>();
+            r.SplitShadows = st.shadows.value; r.SplitHighlights = st.highlights.value; r.SplitBalance = st.balance.value;
+            r.SplitToningOn = st.active && st.IsActive();
+
+            var vg = s.GetComponent<Vignette>();
+            r.VignetteIntensity = vg.intensity.value; r.VignetteSmoothness = vg.smoothness.value; r.VignetteColor = vg.color.value;
+            r.VignetteCenter = vg.center.value; r.VignetteRounded = vg.rounded.value;
+            r.VignetteOn = vg.active && vg.IsActive();
+
+            var dof = s.GetComponent<DepthOfField>();
+            r.DofGaussian = dof.mode.value == DepthOfFieldMode.Gaussian;
+            r.DofOn = dof.active && dof.IsActive();
+            r.DofGaussianStart = dof.gaussianStart.value; r.DofGaussianEnd = dof.gaussianEnd.value; r.DofGaussianMaxRadius = dof.gaussianMaxRadius.value;
+            r.DofHighQuality = dof.highQualitySampling.value;
+            r.DofFocusDistance = dof.focusDistance.value; r.DofAperture = dof.aperture.value; r.DofFocalLength = dof.focalLength.value;
+            r.Serial++;
+        }
     }
 }
 
 namespace Kettle.Compat
 {
-    /// <summary>The contract's name for <see cref="VolumeStackEvaluator"/>. Note: it shares its simple name with
+    /// <summary>The contract's name for <see cref="VolumeStackEvaluator"/>. It shares its simple name with
     /// UnityEngine.Rendering.VolumeStack, so call it fully qualified (Kettle.Compat.VolumeStack.Evaluate) where both
     /// namespaces are imported.</summary>
     public static class VolumeStack
     {
         public static UnityEngine.Rendering.VolumeStack Evaluate(UnityEngine.Camera camera) => VolumeStackEvaluator.Evaluate(camera);
+        /// <summary>Blend at a world position for a layer mask, flattened into <paramref name="result"/>. No allocation once warm.</summary>
+        public static void Evaluate(UnityEngine.Vector3 position, int layerMask, ref PostResult result) => VolumeStackEvaluator.Evaluate(position, layerMask, ref result);
+        public static void Evaluate(UnityEngine.Camera camera, ref PostResult result) => VolumeStackEvaluator.Evaluate(camera, ref result);
     }
 }

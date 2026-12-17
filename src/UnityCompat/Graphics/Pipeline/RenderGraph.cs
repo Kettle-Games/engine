@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using Kettle;
 using UnityEngine.Experimental.Rendering;
+using Kettle.Compat;
 
 namespace UnityEngine.Rendering
 {
@@ -38,8 +39,15 @@ namespace UnityEngine.Rendering.RenderGraphModule
     /// <summary>A handle to a texture in the graph: an imported RTHandle or a graph-created texture (by index into the graph).</summary>
     public struct TextureHandle : IEquatable<TextureHandle>
     {
-        internal int index;     // 0 = null; >0 graph texture; <0 imported
+        internal int index;     // 0 = null; >0 graph texture (1-based into CreatedTextures); <0 imported / external
         internal RTHandle imported;
+        internal int external;  // >0: an engine-side texture id (camera colour/depth/back buffer), see RenderGraph.ImportExternal
+        /// <summary>1-based index into <see cref="RenderGraph.CreatedTextures"/> when &gt; 0.</summary>
+        public int CreatedIndex => index > 0 ? index : 0;
+        /// <summary>The imported RTHandle (null unless imported).</summary>
+        public RTHandle Imported => imported;
+        /// <summary>The engine's id for an external texture (0 if none).</summary>
+        public int ExternalId => external;
         public static TextureHandle nullHandle => default;
         public bool IsValid() => index != 0;
         public bool Equals(TextureHandle o) => index == o.index && imported == o.imported;
@@ -92,6 +100,18 @@ namespace UnityEngine.Rendering.RenderGraphModule
         public object PassData;
         public Delegate RenderFunc;
         public bool AllowCulling = true, AllowGlobalState;
+        /// <summary>Colour attachments by index (SetRenderAttachment), and the depth attachment.</summary>
+        public readonly TextureHandle[] ColorAttachments = new TextureHandle[8];
+        public TextureHandle DepthAttachment;
+        internal Action<RecordedPass, RasterCommandBuffer> invoker;
+        /// <summary>Runs the pass's render function, recording into `cmd` (call cmd.Reset() first). Then draw cmd.Commands into
+        /// ColorAttachments[0] (+ DepthAttachment).</summary>
+        public void Execute(RasterCommandBuffer cmd)
+        {
+            if (invoker == null) return;
+            try { invoker(this, cmd); } catch (Exception e) { Log.Exception(e, "RenderGraph pass " + Name); }
+        }
+        internal void Reset() { Name = null; Reads.Clear(); Writes.Clear(); PassData = null; RenderFunc = null; invoker = null; AllowCulling = true; AllowGlobalState = false; Array.Clear(ColorAttachments); DepthAttachment = default; }
     }
 
     public class RenderGraph
@@ -109,8 +129,17 @@ namespace UnityEngine.Rendering.RenderGraphModule
         /// <summary>Starts a new frame of recording (the renderer calls it per camera).</summary>
         public void BeginRecording()
         {
-            foreach (var p in Passes) if (p.PassData != null) Pool(p.PassData);
+            foreach (var p in Passes) { if (p.PassData != null) Pool(p.PassData); p.Reset(); passPool.Push(p); }
             Passes.Clear(); created.Clear(); importedList.Clear();
+        }
+        readonly Stack<RecordedPass> passPool = new Stack<RecordedPass>();
+        readonly Builder builder = new Builder();
+        RecordedPass NewPass(string passName, object data)
+        {
+            var p = passPool.Count > 0 ? passPool.Pop() : new RecordedPass();
+            p.Name = passName; p.PassData = data;
+            Passes.Add(p);
+            return p;
         }
         void Pool(object data)
         {
@@ -129,7 +158,16 @@ namespace UnityEngine.Rendering.RenderGraphModule
             return new TextureHandle { index = -importedList.Count, imported = rt };
         }
         public TextureHandle ImportTexture(RTHandle rt, ImportResourceParams importParams) => ImportTexture(rt);
-        public TextureHandle ImportBackbuffer(RenderTargetIdentifier rt) => new TextureHandle { index = -1_000_000 };
+        public TextureHandle ImportBackbuffer(RenderTargetIdentifier rt) => ImportExternal(-1, new TextureDesc(ScreenState.Width, ScreenState.Height) { name = "Backbuffer" });
+        /// <summary>Engine-side: wraps one of the renderer's own textures (camera colour, depth, back buffer...) by an id the renderer
+        /// chooses, with its description. Use it to fill UniversalResourceData before recording.</summary>
+        public TextureHandle ImportExternal(int externalId, TextureDesc desc)
+        {
+            created.Add(desc);
+            return new TextureHandle { index = -1_000_000 - created.Count, external = externalId == 0 ? -1 : externalId };
+        }
+        /// <summary>Textures the recorded passes asked the graph to create this frame (TextureHandle.CreatedIndex is 1-based into it).</summary>
+        public IReadOnlyList<TextureDesc> CreatedTextures => created;
         public TextureHandle CreateTexture(in TextureDesc desc)
         {
             created.Add(desc);
@@ -139,6 +177,7 @@ namespace UnityEngine.Rendering.RenderGraphModule
         public TextureDesc GetTextureDesc(TextureHandle h)
         {
             if (h.index > 0 && h.index <= created.Count) return created[h.index - 1];
+            if (h.index < -1_000_000 && -1_000_000 - h.index <= created.Count) return created[-1_000_000 - h.index - 1];
             if (h.imported?.rt != null) { var rt = h.imported.rt; return new TextureDesc(rt.width, rt.height) { format = rt.graphicsFormat, name = rt.name }; }
             return default;
         }
@@ -151,33 +190,26 @@ namespace UnityEngine.Rendering.RenderGraphModule
         public IRasterRenderGraphBuilder AddRasterRenderPass<PassData>(string passName, out PassData passData) where PassData : class, new()
         {
             passData = Rent<PassData>();
-            var p = new RecordedPass { Name = passName, PassData = passData };
-            Passes.Add(p);
-            return new Builder(p);
+            builder.pass = NewPass(passName, passData); return builder;
         }
         public IRasterRenderGraphBuilder AddRasterRenderPass<PassData>(string passName, out PassData passData, ProfilingSampler sampler) where PassData : class, new()
             => AddRasterRenderPass(passName, out passData);
         public IComputeRenderGraphBuilder AddComputePass<PassData>(string passName, out PassData passData) where PassData : class, new()
         {
             passData = Rent<PassData>();
-            var p = new RecordedPass { Name = passName, PassData = passData };
-            Passes.Add(p);
-            return new Builder(p);
+            builder.pass = NewPass(passName, passData); return builder;
         }
         public IUnsafeRenderGraphBuilder AddUnsafePass<PassData>(string passName, out PassData passData) where PassData : class, new()
         {
             passData = Rent<PassData>();
-            var p = new RecordedPass { Name = passName, PassData = passData };
-            Passes.Add(p);
-            return new Builder(p);
+            builder.pass = NewPass(passName, passData); return builder;
         }
         public void AddBlitPass(TextureHandle source, TextureHandle destination, Vector2 scale, Vector2 offset, int sourceSlice = 0, int destinationSlice = 0, int numSlices = -1, int sourceMip = 0, int destinationMip = 0, int numMips = 1, string passName = "Blit Pass")
             => Log.NotYet("RenderGraph.AddBlitPass");
 
         sealed class Builder : IRasterRenderGraphBuilder, IComputeRenderGraphBuilder, IUnsafeRenderGraphBuilder
         {
-            readonly RecordedPass pass;
-            public Builder(RecordedPass p) { pass = p; }
+            internal RecordedPass pass;
             public void UseTexture(in TextureHandle input, AccessFlags flags = AccessFlags.Read)
             {
                 if ((flags & AccessFlags.Read) != 0) pass.Reads.Add(input);
@@ -186,19 +218,30 @@ namespace UnityEngine.Rendering.RenderGraphModule
             public void UseGlobalTexture(int propertyId, AccessFlags flags = AccessFlags.Read) { }
             public void UseAllGlobalTextures(bool enable) { }
             public void SetGlobalTextureAfterPass(in TextureHandle input, int propertyId) { }
-            public void SetRenderAttachment(TextureHandle tex, int index, AccessFlags flags = AccessFlags.Write) => pass.Writes.Add(tex);
-            public void SetRenderAttachment(TextureHandle tex, int index, AccessFlags flags, int mipLevel, int depthSlice) => pass.Writes.Add(tex);
-            public void SetRenderAttachmentDepth(TextureHandle tex, AccessFlags flags = AccessFlags.Write) => pass.Writes.Add(tex);
+            public void SetRenderAttachment(TextureHandle tex, int index, AccessFlags flags = AccessFlags.Write) { pass.Writes.Add(tex); if ((uint)index < 8u) pass.ColorAttachments[index] = tex; }
+            public void SetRenderAttachment(TextureHandle tex, int index, AccessFlags flags, int mipLevel, int depthSlice) => SetRenderAttachment(tex, index, flags);
+            public void SetRenderAttachmentDepth(TextureHandle tex, AccessFlags flags = AccessFlags.Write) { pass.Writes.Add(tex); pass.DepthAttachment = tex; }
             public void SetInputAttachment(TextureHandle tex, int index, AccessFlags flags = AccessFlags.Read) => pass.Reads.Add(tex);
             public void AllowPassCulling(bool value) => pass.AllowCulling = value;
             public void AllowGlobalStateModification(bool value) => pass.AllowGlobalState = value;
             public void EnableFoveatedRasterization(bool value) { }
             public void UseRendererList(in RendererListHandle input) { }
             public void UseBuffer(in BufferHandle input, AccessFlags flags = AccessFlags.Read) { }
-            public void SetRenderFunc<PassData>(BaseRenderFunc<PassData, RasterGraphContext> renderFunc) where PassData : class, new() => pass.RenderFunc = renderFunc;
+            public void SetRenderFunc<PassData>(BaseRenderFunc<PassData, RasterGraphContext> renderFunc) where PassData : class, new()
+            {
+                pass.RenderFunc = renderFunc;
+                pass.invoker = Invoker<PassData>.Raster;
+            }
             public void SetRenderFunc<PassData>(BaseRenderFunc<PassData, ComputeGraphContext> renderFunc) where PassData : class, new() => pass.RenderFunc = renderFunc;
             public void SetRenderFunc<PassData>(BaseRenderFunc<PassData, UnsafeGraphContext> renderFunc) where PassData : class, new() => pass.RenderFunc = renderFunc;
             public void Dispose() { }
+        }
+
+        /// <summary>One cached invoker per pass-data type (no per-frame closure).</summary>
+        static class Invoker<PassData> where PassData : class, new()
+        {
+            public static readonly Action<RecordedPass, RasterCommandBuffer> Raster = (p, cmd) =>
+                ((BaseRenderFunc<PassData, RasterGraphContext>)p.RenderFunc)((PassData)p.PassData, new RasterGraphContext { cmd = cmd });
         }
     }
 

@@ -277,6 +277,40 @@ namespace UnityEngine.Rendering.Universal
                 catch (Exception e) { Log.Exception(e, f.GetType().Name + ".AddRenderPasses"); }
             }
         }
+        /// <summary>Data from the last SetupFeatures (the camera the passes were enqueued for).</summary>
+        public RenderingData LastRenderingData;
+
+        /// <summary>Engine-side, per camera: SetupFeatures, sort the enqueued passes by event, fill the camera data in `frameData`.
+        /// Then, at each point of the frame, call <see cref="RecordPasses"/> for the event range and execute graph.Passes.</summary>
+        public void BeginCamera(Camera camera, ContextContainer frameData)
+        {
+            SetupFeatures(camera);
+            LastRenderingData = RenderingData.For(camera);
+            for (int i = 1; i < ActivePasses.Count; i++)
+            {
+                var x = ActivePasses[i]; int j = i - 1;
+                while (j >= 0 && ActivePasses[j].renderPassEvent > x.renderPassEvent) { ActivePasses[j + 1] = ActivePasses[j]; j--; }
+                ActivePasses[j + 1] = x;
+            }
+            frameData?.Get<UniversalCameraData>().From(LastRenderingData.cameraData);
+        }
+
+        /// <summary>Records every enqueued pass with from &lt;= renderPassEvent &lt; to into `graph` (BeginRecording first).
+        /// Returns how many passes recorded. The caller fills UniversalResourceData (activeColorTexture etc., via
+        /// graph.ImportExternal) beforehand, then runs each graph.Passes[i].Execute(cmd) and draws cmd.Commands.</summary>
+        public int RecordPasses(RenderGraph graph, ContextContainer frameData, RenderPassEvent from, RenderPassEvent to)
+        {
+            int n = 0;
+            for (int i = 0; i < ActivePasses.Count; i++)
+            {
+                var p = ActivePasses[i];
+                if (p.renderPassEvent < from || p.renderPassEvent >= to) continue;
+                try { p.RecordRenderGraph(graph, frameData); n++; }
+                catch (Exception e) { Log.Exception(e, p.GetType().Name + ".RecordRenderGraph"); }
+            }
+            return n;
+        }
+
         public void Dispose() { foreach (var f in Features) f?.Dispose(); }
         public static void SetCameraMatrices(CommandBuffer cmd, ref CameraData cameraData, bool setInverseMatrices) { }
     }

@@ -249,20 +249,55 @@ namespace UnityEngine.Rendering
         public static void DrawFullScreen(CommandBuffer cmd, Material material, MaterialPropertyBlock properties = null, int shaderPassId = 0) => Log.NotYet("CoreUtils.DrawFullScreen");
     }
 
-    /// <summary>SRP Core's blit helper. Recorded inside render-graph passes; execution isn't implemented yet.</summary>
+    /// <summary>SRP Core's blit helper. Inside a render-graph pass it records a <see cref="RasterCommand"/> (full-screen draw of
+    /// `material`/`pass` reading `source` as _BlitTexture with _BlitScaleBias, into the pass's colour attachment).</summary>
     public static class Blitter
     {
-        public static void BlitTexture(RasterCommandBuffer cmd, RTHandle source, Vector4 scaleBias, Material material, int pass) => Log.NotYet("Blitter.BlitTexture");
-        public static void BlitTexture(RasterCommandBuffer cmd, RenderGraphModule.TextureHandle source, Vector4 scaleBias, Material material, int pass) => Log.NotYet("Blitter.BlitTexture");
-        public static void BlitTexture(RasterCommandBuffer cmd, RTHandle source, Vector4 scaleBias, float mipLevel, bool bilinear) => Log.NotYet("Blitter.BlitTexture");
-        public static void BlitTexture(CommandBuffer cmd, RTHandle source, Vector4 scaleBias, Material material, int pass) => Log.NotYet("Blitter.BlitTexture");
+        public static void BlitTexture(RasterCommandBuffer cmd, RTHandle source, Vector4 scaleBias, Material material, int pass)
+            => cmd?.Record(new RasterCommand { Kind = RasterCommandKind.Blit, SourceRT = source, ScaleBias = scaleBias, Material = material, Pass = pass });
+        public static void BlitTexture(RasterCommandBuffer cmd, RenderGraphModule.TextureHandle source, Vector4 scaleBias, Material material, int pass)
+            => cmd?.Record(new RasterCommand { Kind = RasterCommandKind.Blit, Source = source, ScaleBias = scaleBias, Material = material, Pass = pass });
+        public static void BlitTexture(RasterCommandBuffer cmd, RTHandle source, Vector4 scaleBias, float mipLevel, bool bilinear)
+            => cmd?.Record(new RasterCommand { Kind = RasterCommandKind.Blit, SourceRT = source, ScaleBias = scaleBias, Pass = -1, MipLevel = mipLevel, Bilinear = bilinear });
+        public static void BlitTexture(RasterCommandBuffer cmd, RenderGraphModule.TextureHandle source, Vector4 scaleBias, float mipLevel, bool bilinear)
+            => cmd?.Record(new RasterCommand { Kind = RasterCommandKind.Blit, Source = source, ScaleBias = scaleBias, Pass = -1, MipLevel = mipLevel, Bilinear = bilinear });
+        public static void BlitTexture(CommandBuffer cmd, RTHandle source, Vector4 scaleBias, Material material, int pass) => Log.NotYet("Blitter.BlitTexture(CommandBuffer)");
         public static void BlitCameraTexture(CommandBuffer cmd, RTHandle source, RTHandle destination, Material material, int pass) => Log.NotYet("Blitter.BlitCameraTexture");
         public static void BlitCameraTexture(CommandBuffer cmd, RTHandle source, RTHandle destination) => Log.NotYet("Blitter.BlitCameraTexture");
     }
 
-    /// <summary>The raster command buffer a render-graph pass records into. Global-state setters apply immediately.</summary>
+    public enum RasterCommandKind { Blit, DrawMesh, DrawProcedural, Clear }
+
+    /// <summary>One recorded raster command. The renderer resolves texture handles via the RenderGraph that recorded them.</summary>
+    public struct RasterCommand
+    {
+        public RasterCommandKind Kind;
+        public RenderGraphModule.TextureHandle Source;
+        public RTHandle SourceRT;
+        public Vector4 ScaleBias;
+        public Material Material;
+        public int Pass;
+        public float MipLevel;
+        public bool Bilinear;
+        public Mesh Mesh;
+        public int SubMesh;
+        public Matrix4x4 Matrix;
+        public MaterialPropertyBlock Properties;
+        public MeshTopology Topology;
+        public int VertexCount, InstanceCount;
+        public bool ClearColor, ClearDepth;
+        public Color BackgroundColor;
+        public float Depth;
+    }
+
+    /// <summary>The raster command buffer a render-graph pass records into. Global-state setters apply immediately (the pass
+    /// runs right before its commands are drawn); draws are appended to <see cref="Commands"/> for the renderer.</summary>
     public class RasterCommandBuffer
     {
+        /// <summary>Recorded draws, in order. The renderer clears it (<see cref="Reset"/>) before running a pass.</summary>
+        public readonly List<RasterCommand> Commands = new List<RasterCommand>(8);
+        public void Reset() => Commands.Clear();
+        internal void Record(in RasterCommand c) => Commands.Add(c);
         public string name { get; set; }
         public void SetGlobalFloat(int id, float value) => Shader.SetGlobalFloat(id, value);
         public void SetGlobalInt(int id, int value) => Shader.SetGlobalInt(id, value);
@@ -273,10 +308,13 @@ namespace UnityEngine.Rendering
         public void EnableShaderKeyword(string keyword) => Shader.EnableKeyword(keyword);
         public void DisableShaderKeyword(string keyword) => Shader.DisableKeyword(keyword);
         public void SetKeyword(in GlobalKeyword keyword, bool value) => Shader.SetKeyword(keyword, value);
-        public void DrawMesh(Mesh mesh, Matrix4x4 matrix, Material material, int submeshIndex = 0, int shaderPass = -1, MaterialPropertyBlock properties = null) => Log.NotYet("RasterCommandBuffer.DrawMesh");
-        public void DrawProcedural(Matrix4x4 matrix, Material material, int shaderPass, MeshTopology topology, int vertexCount, int instanceCount = 1, MaterialPropertyBlock properties = null) => Log.NotYet("RasterCommandBuffer.DrawProcedural");
+        public void DrawMesh(Mesh mesh, Matrix4x4 matrix, Material material, int submeshIndex = 0, int shaderPass = -1, MaterialPropertyBlock properties = null)
+            => Record(new RasterCommand { Kind = RasterCommandKind.DrawMesh, Mesh = mesh, Matrix = matrix, Material = material, SubMesh = submeshIndex, Pass = shaderPass, Properties = properties });
+        public void DrawProcedural(Matrix4x4 matrix, Material material, int shaderPass, MeshTopology topology, int vertexCount, int instanceCount = 1, MaterialPropertyBlock properties = null)
+            => Record(new RasterCommand { Kind = RasterCommandKind.DrawProcedural, Matrix = matrix, Material = material, Pass = shaderPass, Topology = topology, VertexCount = vertexCount, InstanceCount = instanceCount, Properties = properties });
         public void SetViewport(Rect pixelRect) { }
-        public void ClearRenderTarget(bool clearDepth, bool clearColor, Color backgroundColor, float depth = 1f) => Log.NotYet("RasterCommandBuffer.ClearRenderTarget");
+        public void ClearRenderTarget(bool clearDepth, bool clearColor, Color backgroundColor, float depth = 1f)
+            => Record(new RasterCommand { Kind = RasterCommandKind.Clear, ClearDepth = clearDepth, ClearColor = clearColor, BackgroundColor = backgroundColor, Depth = depth });
     }
 
     public enum DepthBits { None = 0, Depth8 = 8, Depth16 = 16, Depth24 = 24, Depth32 = 32 }
