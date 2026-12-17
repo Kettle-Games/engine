@@ -1,0 +1,57 @@
+{
+ "kettleInput": 1,
+ "events": [
+  {
+   "f": 100,
+   "type": "key",
+   "key": "d",
+   "down": true
+  },
+  {
+   "f": 100,
+   "type": "key",
+   "key": "w",
+   "down": true
+  },
+  {
+   "f": 150,
+   "type": "key",
+   "key": "w",
+   "down": false
+  },
+  {
+   "f": 200,
+   "type": "key",
+   "key": "leftShift",
+   "down": true
+  },
+  {
+   "f": 300,
+   "type": "key",
+   "key": "d",
+   "down": false
+  },
+  {
+   "f": 300,
+   "type": "key",
+   "key": "w",
+   "down": true
+  },
+  {
+   "f": 470,
+   "type": "key",
+   "key": "leftShift",
+   "down": false
+  },
+  {
+   "f": 470,
+   "type": "key",
+   "key": "w",
+   "down": false
+  },
+  {
+   "f": 520,
+   "type": "end"
+  }
+ ]
+}
