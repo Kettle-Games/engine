@@ -73,7 +73,10 @@ namespace Kettle.Input
                             break;
                         case "mouseButton": w.WriteString("button", e.Name); w.WriteBoolean("down", e.Down); break;
                         case "scroll": w.WriteNumber("x", e.X); w.WriteNumber("y", e.Y); break;
-                        case "padAdded": w.WriteNumber("pad", e.Pad); w.WriteString("kind", e.Name); if (e.Text != null) w.WriteString("name", e.Text); break;
+                        case "padAdded":
+                            w.WriteNumber("pad", e.Pad); w.WriteString("kind", e.Name); if (e.Text != null) w.WriteString("name", e.Text);
+                            if (e.Down != string.Equals(e.Name, nameof(PadKind.SwitchPro), StringComparison.OrdinalIgnoreCase)) w.WriteBoolean("nintendo", e.Down);
+                            break;
                         case "padRemoved": w.WriteNumber("pad", e.Pad); break;
                         case "padAxis": w.WriteNumber("pad", e.Pad); w.WriteString("axis", e.Name); w.WriteNumber("value", e.X); break;
                         case "padButton": w.WriteNumber("pad", e.Pad); w.WriteString("button", e.Name); w.WriteBoolean("down", e.Down); break;
@@ -114,7 +117,12 @@ namespace Kettle.Input
                         break;
                     case "mouseButton": e.Name = Str(el, "button") ?? "left"; break;
                     case "scroll": e.X = Float(el, "x", 0); e.Y = Float(el, "y", 0); break;
-                    case "padAdded": e.Pad = (uint)Int(el, "pad", 1); e.Name = Str(el, "kind") ?? "Xbox"; e.Text = Str(el, "name"); break;
+                    case "padAdded":
+                        e.Pad = (uint)Int(el, "pad", 1); e.Name = Str(el, "kind") ?? "Xbox"; e.Text = Str(el, "name");
+                        // "nintendo": face buttons labelled the Nintendo way (A east); defaults to kind SwitchPro
+                        e.Down = el.TryGetProperty("nintendo", out var nin) && (nin.ValueKind == JsonValueKind.True || nin.ValueKind == JsonValueKind.False)
+                            ? nin.GetBoolean() : string.Equals(e.Name, nameof(PadKind.SwitchPro), StringComparison.OrdinalIgnoreCase);
+                        break;
                     case "padRemoved": e.Pad = (uint)Int(el, "pad", 1); break;
                     case "padAxis": e.Pad = (uint)Int(el, "pad", 1); e.Name = Str(el, "axis"); e.X = Float(el, "value", 0); break;
                     case "padButton": e.Pad = (uint)Int(el, "pad", 1); e.Name = Str(el, "button"); break;
@@ -159,7 +167,7 @@ namespace Kettle.Input
             InputHub.Recorder = r;
             r.startFrame = InputHub.Frame + 1;
             foreach (var pad in InputHub.Gamepads)
-                r.Add(new InputRecordEvent { Type = "padAdded", Pad = pad.Id, Name = pad.Kind.ToString(), Text = pad.Name });
+                r.PadAdded(pad);
             for (int i = 0; i < InputHub.KeyCount; i++)
                 if (InputHub.Keys.Down[i]) r.Key(i, true);
             Log.Info("input: recording to " + path);
@@ -187,7 +195,7 @@ namespace Kettle.Input
         internal void MouseMotion(float x, float y, float dx, float dy) => Add(new InputRecordEvent { Type = "mouseMove", X = x, Y = y, DX = dx, DY = dy, HasPosition = true, HasDelta = true });
         internal void MouseButtonEvent(MouseButton b, bool down) => Add(new InputRecordEvent { Type = "mouseButton", Name = InputRecordFormat.MouseButtonNames[(int)b], Down = down });
         internal void Scroll(float x, float y) => Add(new InputRecordEvent { Type = "scroll", X = x, Y = y });
-        internal void PadAdded(uint id, PadKind kind, string name) => Add(new InputRecordEvent { Type = "padAdded", Pad = id, Name = kind.ToString(), Text = name });
+        internal void PadAdded(GamepadState pad) => Add(new InputRecordEvent { Type = "padAdded", Pad = pad.Id, Name = pad.Kind.ToString(), Text = pad.Name, Down = pad.NintendoLayout });
         internal void PadRemoved(uint id) => Add(new InputRecordEvent { Type = "padRemoved", Pad = id });
         internal void PadAxis(uint id, PadAxis axis, float value) => Add(new InputRecordEvent { Type = "padAxis", Pad = id, Name = InputRecordFormat.PadAxisNames[(int)axis], X = value });
         internal void PadButtonEvent(uint id, PadButton b, bool down) => Add(new InputRecordEvent { Type = "padButton", Pad = id, Name = InputRecordFormat.PadButtonNames[(int)b], Down = down });
@@ -273,7 +281,7 @@ namespace Kettle.Input
                 }
                 case "scroll": InputHub.InjectScroll(e.X, e.Y); break;
                 case "padAdded":
-                    InputHub.InjectGamepadAdded(e.Pad, Enum.TryParse<PadKind>(e.Name, true, out var kind) ? kind : PadKind.Xbox, e.Text);
+                    InputHub.InjectGamepadAdded(e.Pad, Enum.TryParse<PadKind>(e.Name, true, out var kind) ? kind : PadKind.Xbox, e.Text, e.Down);
                     break;
                 case "padRemoved": InputHub.InjectGamepadRemoved(e.Pad); break;
                 case "padAxis":
