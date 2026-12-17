@@ -645,7 +645,8 @@ float4 psc(VOut i) : SV_Target { return _Src.Load(int3(i.pos.xy, 0)); }";
                 FrameProps.SetMatrix("unity_MatrixP", proj);
                 FrameProps.SetVector("_LightDirection", new Vector4(-lightDir, 0));
                 FrameProps.SetVector("_LightPosition", new Vector4(center - lightDir * back, 1));
-                FrameProps.SetVector("_ShadowBias", new Vector4(-L.ShadowBias * texel, -L.ShadowNormalBias * texel * 1.4142f, 0, 0));
+                // URP: bias in shadow texels, widened by the soft-shadow kernel radius (2.5)
+                FrameProps.SetVector("_ShadowBias", new Vector4(-L.ShadowBias * texel * 2.5f, -L.ShadowNormalBias * texel * 1.4142f * 2.5f, 0, 0));
                 var fr2 = Frustum.FromViewProjection(vp);
                 for (int i = 0; i < Draws.Count; i++)
                 {
