@@ -24,6 +24,7 @@ namespace Bards.Host
             Log.Info($"Kettle — Bards from {project}");
             try
             {
+                Kettle.Input.InputHub.ConfigureSdl();   // HIDAPI pads, Joy-Con pairing: before SDL_Init
                 using var gpu = new GpuDevice(opt.Headless, opt.Width, opt.Height, "Bards — Kettle");
                 var game = Assembly.Load("Assembly-CSharp");
                 Boot.Init(opt, project, game);

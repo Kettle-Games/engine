@@ -13,3 +13,8 @@ Decisions made while the user was away, each with the choice taken. Newest at th
   (`Overworld.json`). For Unity to show the same world, Bards' own `WorldCompiler` must later read and
   re-apply that layer — a Bards change for you to approve. Nothing is written into Bards today; the
   format and a sample live in the engine repo.
+
+## Input: main-asset fileID of `.inputactions` (unverified)
+Unity's fileID for an `.inputactions` file's main asset couldn't be confirmed (11400000 or a hash of `"<root>"`);
+Bards' scenes reference only the per-action sub-assets, which are verified. Kettle returns the asset for any fileID
+it doesn't recognise. Check if something ever references the whole asset.
