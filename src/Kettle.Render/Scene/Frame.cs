@@ -45,6 +45,11 @@ namespace Kettle.Render
         public float LodFade;
         // Overlay draws only: scissor rectangle in target pixels (x, y from the top-left, w, h); w <= 0 = none
         public Vector4 Scissor;
+        // Overlay draws only: stencil test/write (uGUI masks) and colour writes off (a mask's own graphic)
+        public bool Stencil, NoColor;
+        public CompareFunc StencilCompare;
+        public StencilOp StencilPass;
+        public byte StencilRef, StencilReadMask, StencilWriteMask;
     }
 
     public enum ClearMode : byte { Skybox, Color, DepthOnly, Nothing }

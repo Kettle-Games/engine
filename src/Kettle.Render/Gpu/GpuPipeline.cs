@@ -8,6 +8,7 @@ namespace Kettle.Render
     public enum CompareFunc : byte { Never, Less, Equal, LessEqual, Greater, NotEqual, GreaterEqual, Always, Disabled }
     public enum BlendFactor : byte { Zero, One, SrcColor, OneMinusSrcColor, DstColor, OneMinusDstColor, SrcAlpha, OneMinusSrcAlpha, DstAlpha, OneMinusDstAlpha }
     public enum BlendOp : byte { Add, Subtract, ReverseSubtract, Min, Max }
+    public enum StencilOp : byte { Keep, Zero, Replace, IncrementSaturate, DecrementSaturate, Invert, IncrementWrap, DecrementWrap }
 
     /// <summary>Fixed-function state of a draw (from a ShaderLab pass + material). Value type, used as a cache key.</summary>
     public struct RenderState : IEquatable<RenderState>
@@ -21,15 +22,21 @@ namespace Kettle.Render
         public byte ColorMask;          // RGBA bits: R=8 G=4 B=2 A=1, 0 = none
         public float DepthBiasFactor, DepthBiasUnits;
         public bool AlphaToMask;
+        // Stencil (only with a depth-stencil target that has stencil bits). The reference is set per draw.
+        public bool Stencil;
+        public CompareFunc StencilCompare;
+        public StencilOp StencilPass;
+        public byte StencilReadMask, StencilWriteMask;
 
         public static RenderState Opaque => new RenderState { Cull = CullMode.Back, ZWrite = true, ZTest = CompareFunc.LessEqual, ColorMask = 15, SrcColor = BlendFactor.One, SrcAlpha = BlendFactor.One };
         public static RenderState AlphaBlended => new RenderState { Cull = CullMode.Back, ZWrite = false, ZTest = CompareFunc.LessEqual, ColorMask = 15, Blend = true, SrcColor = BlendFactor.SrcAlpha, DstColor = BlendFactor.OneMinusSrcAlpha, SrcAlpha = BlendFactor.One, DstAlpha = BlendFactor.OneMinusSrcAlpha };
 
         public bool Equals(RenderState o) => Cull == o.Cull && ZWrite == o.ZWrite && ZTest == o.ZTest && Blend == o.Blend && SrcColor == o.SrcColor && DstColor == o.DstColor
             && SrcAlpha == o.SrcAlpha && DstAlpha == o.DstAlpha && ColorOp == o.ColorOp && AlphaOp == o.AlphaOp && ColorMask == o.ColorMask
-            && DepthBiasFactor == o.DepthBiasFactor && DepthBiasUnits == o.DepthBiasUnits && AlphaToMask == o.AlphaToMask;
+            && DepthBiasFactor == o.DepthBiasFactor && DepthBiasUnits == o.DepthBiasUnits && AlphaToMask == o.AlphaToMask
+            && Stencil == o.Stencil && StencilCompare == o.StencilCompare && StencilPass == o.StencilPass && StencilReadMask == o.StencilReadMask && StencilWriteMask == o.StencilWriteMask;
         public override bool Equals(object obj) => obj is RenderState o && Equals(o);
-        public override int GetHashCode() => HashCode.Combine(HashCode.Combine(Cull, ZWrite, ZTest, Blend, SrcColor, DstColor, SrcAlpha, DstAlpha), ColorOp, AlphaOp, ColorMask, DepthBiasFactor, DepthBiasUnits, AlphaToMask);
+        public override int GetHashCode() => HashCode.Combine(HashCode.Combine(Cull, ZWrite, ZTest, Blend, SrcColor, DstColor, SrcAlpha, DstAlpha), ColorOp, AlphaOp, ColorMask, DepthBiasFactor, DepthBiasUnits, HashCode.Combine(AlphaToMask, Stencil, StencilCompare, StencilPass, StencilReadMask, StencilWriteMask));
     }
 
     /// <summary>Render target formats a pipeline is built for.</summary>
@@ -99,6 +106,9 @@ namespace Kettle.Render
                     enable_depth_test = targets.Depth != SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID && s.ZTest != CompareFunc.Disabled,
                     enable_depth_write = targets.Depth != SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID && s.ZWrite,
                     compare_op = Compare(s.ZTest),
+                    enable_stencil_test = s.Stencil && HasStencil(targets.Depth),
+                    front_stencil_state = Stencil(s), back_stencil_state = Stencil(s),
+                    compare_mask = s.StencilReadMask, write_mask = s.StencilWriteMask,
                 },
                 target_info = new SDL_GPUGraphicsPipelineTargetInfo
                 {
@@ -108,6 +118,28 @@ namespace Kettle.Render
             };
             Handle = SDL_CreateGPUGraphicsPipeline(device.Handle, &ci);
             if (Handle == null) throw new Exception("SDL_CreateGPUGraphicsPipeline: " + SDL_GetError());
+        }
+
+        public static bool HasStencil(SDL_GPUTextureFormat f) => f == SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT || f == SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
+
+        static SDL_GPUStencilOpState Stencil(in RenderState s)
+        {
+            var op = s.StencilPass switch
+            {
+                StencilOp.Zero => SDL_GPUStencilOp.SDL_GPU_STENCILOP_ZERO,
+                StencilOp.Replace => SDL_GPUStencilOp.SDL_GPU_STENCILOP_REPLACE,
+                StencilOp.IncrementSaturate => SDL_GPUStencilOp.SDL_GPU_STENCILOP_INCREMENT_AND_CLAMP,
+                StencilOp.DecrementSaturate => SDL_GPUStencilOp.SDL_GPU_STENCILOP_DECREMENT_AND_CLAMP,
+                StencilOp.Invert => SDL_GPUStencilOp.SDL_GPU_STENCILOP_INVERT,
+                StencilOp.IncrementWrap => SDL_GPUStencilOp.SDL_GPU_STENCILOP_INCREMENT_AND_WRAP,
+                StencilOp.DecrementWrap => SDL_GPUStencilOp.SDL_GPU_STENCILOP_DECREMENT_AND_WRAP,
+                _ => SDL_GPUStencilOp.SDL_GPU_STENCILOP_KEEP,
+            };
+            return new SDL_GPUStencilOpState
+            {
+                fail_op = SDL_GPUStencilOp.SDL_GPU_STENCILOP_KEEP, depth_fail_op = SDL_GPUStencilOp.SDL_GPU_STENCILOP_KEEP, pass_op = op,
+                compare_op = s.StencilCompare == CompareFunc.Disabled ? SDL_GPUCompareOp.SDL_GPU_COMPAREOP_ALWAYS : Compare(s.StencilCompare),
+            };
         }
 
         static SDL_GPUBlendFactor Factor(BlendFactor f) => f switch

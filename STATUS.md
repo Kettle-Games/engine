@@ -26,7 +26,7 @@ dotnet run --project hosts/Sandbox -- --headless --terrain --frames 30 --shot do
 | M4 Physics and player | 🔨 Jolt world with Bards' colliders and terrain; the bard walks and jumps from a replayed keyboard script (`--replay tools/replays/walk-forward.json`). Riding, climbing, step-up not yet checked |
 | M5 Audio | 🔨 SDL3 audio, AudioSource/filters/OnAudioFilterRead in place (AudioCheck passes); AudioSource fields now load from scenes. Not yet listened to in the game |
 | M6–M7 | ⏳ (netcode compiles over LiteNetLib; host/client not yet run) |
-| M8 UI | 🔨 uGUI + TMP compat: Canvas/RectTransform layout, Image, TMP SDF text with Bards' font, layout groups, buttons/EventSystem; screen-space canvases drawn after post with rect clipping; world-space canvases and 3D text (nameplates) in the camera's transparent pass; the map screen and the radial wheels (URP overlay camera) draw. Stencil masks (Mask) are not applied yet. Long-term plan: native UI in `docs/UI.md` |
+| M8 UI | 🔨 uGUI + TMP compat: Canvas/RectTransform layout, Image, TMP SDF text with Bards' font, layout groups, buttons/EventSystem; screen-space canvases drawn after post with rect clipping; world-space canvases and 3D text (nameplates) in the camera's transparent pass; the map and journal screens and the radial wheels (URP overlay camera) draw; uGUI Mask stencils work on screen-space canvases (not yet on world-space ones). Long-term plan: native UI in `docs/UI.md` |
 
 Bards' main menu (Menu.unity) on Kettle:
 
@@ -49,6 +49,7 @@ The singing wheel (right mouse held, `--replay tools/replays/hold-voice.json`) a
 
 ![wheel](docs/status/wheel-voice.png)
 ![map](docs/status/map-screen.png)
+![journal](docs/status/journal-screen.png)
 ![overworld sky](docs/status/overworld-sky.png)
 
 Close-up at the start (`overworld-player.png`) and a fly-over with `--camera 0,260,-700,0,22` (the game's fog is tuned for the player camera, so it's hazy from up high):

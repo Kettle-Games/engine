@@ -20,7 +20,7 @@ namespace Kettle.Compat
         static readonly int UiMainTex = PropertyIds.Get("_MainTex");
         static readonly int UiMainTexelSize = PropertyIds.Get("_MainTex_TexelSize");
         static readonly int UiTextureWidth = PropertyIds.Get("_TextureWidth"), UiTextureHeight = PropertyIds.Get("_TextureHeight");
-        bool uiMaskWarned;
+        bool uiMaskWarned, uiStencilLogged;
 
         void RenderUI()
         {
@@ -61,8 +61,11 @@ namespace Kettle.Compat
             for (int b = 0; b < d.batches.Count; b++)
             {
                 var batch = d.batches[b];
-                if (!batch.colorWrite || batch.indexCount == 0) continue;
-                if (batch.stencil.compare != UIStencilCompare.Disabled && !uiMaskWarned) { uiMaskWarned = true; Log.NotYet("UI stencil masks (Mask component): drawn unmasked"); }
+                if (batch.indexCount == 0) continue;
+                var stc = batch.stencil;
+                bool stencil = screen && stc.compare != UIStencilCompare.Disabled;
+                if (!batch.colorWrite && !stencil) continue;   // a mask graphic outside a stencil pass draws nothing
+                if (!screen && stc.compare != UIStencilCompare.Disabled && !uiMaskWarned) { uiMaskWarned = true; Log.NotYet("UI stencil masks on world-space canvases: drawn unmasked"); }
                 MaterialData md = null;
                 if (batch.material) md = Res.Material(batch.material);
                 else if (batch.isText) { var font = TMPro.TMP_Settings.defaultFontAsset; if (font != null && font.material) md = Res.Material(font.material); }
@@ -74,6 +77,14 @@ namespace Kettle.Compat
                     World = nworld, WorldInverse = N.Matrix4x4.Identity, LodFade = 1, RenderingLayerMask = 1,
                     BoundsMin = bmin, BoundsMax = bmax, Layer = d.layer, SortingOrder = d.sortingOrder,
                 };
+                if (stencil)
+                {
+                    item.Stencil = true; item.NoColor = !batch.colorWrite;
+                    item.StencilCompare = stc.compare == UIStencilCompare.Equal ? CompareFunc.Equal : CompareFunc.Always;
+                    item.StencilPass = stc.pass == UIStencilOp.Replace ? Kettle.Render.StencilOp.Replace : stc.pass == UIStencilOp.Zero ? Kettle.Render.StencilOp.Zero : Kettle.Render.StencilOp.Keep;
+                    item.StencilRef = stc.reference; item.StencilReadMask = stc.readMask; item.StencilWriteMask = stc.writeMask;
+                    if (!uiStencilLogged) { uiStencilLogged = true; Log.Info($"UI: first stencil-masked batch on '{d.canvas?.name}' ({stc})"); }
+                }
                 if (!screen) { N.Matrix4x4.Invert(nworld, out item.WorldInverse); }
                 else if (batch.clip)
                 {

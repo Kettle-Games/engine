@@ -360,9 +360,24 @@ namespace Kettle.Render
             var gpuProj = GpuProjection(projection);
             currentView = v;
             SetFrameConstants(v, gpuProj, gpuProj);
+            bool stencil = false;
+            for (int i = 0; i < items.Count && !stencil; i++) stencil = items[i].Stencil;
             var tf = new TargetFormats { Color0 = target.Format, ColorCount = 1, Depth = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
             var ct = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
-            var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
+            SDL_GPURenderPass* pass;
+            if (stencil)
+            {
+                var st = OverlayStencil(target.Width, target.Height);
+                tf.Depth = st.Format;
+                var dsi = new SDL_GPUDepthStencilTargetInfo
+                {
+                    texture = st.Handle, clear_depth = 0, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE,
+                    stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, stencil_store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE, clear_stencil = 0,
+                };
+                pass = SDL_BeginGPURenderPass(cmd, &ct, 1, &dsi);
+            }
+            else pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
+            overlayNoDepth = true;
             SetViewport(pass, target.Width, target.Height);
             var full = new SDL_Rect { x = 0, y = 0, w = target.Width, h = target.Height };
             bool scissored = false;
@@ -378,7 +393,20 @@ namespace Kettle.Render
                 else if (scissored) { SDL_SetGPUScissor(pass, &full); scissored = false; }
                 DrawItemPasses(cmd, pass, d, PassKind.Forward, tf);
             }
+            overlayNoDepth = false;
             SDL_EndGPURenderPass(pass);
+        }
+
+        bool overlayNoDepth;
+        GpuTexture overlayStencil;
+        GpuTexture OverlayStencil(int w, int h)
+        {
+            if (overlayStencil != null && overlayStencil.Width == w && overlayStencil.Height == h) return overlayStencil;
+            overlayStencil?.Dispose();
+            var fmt = SDL_GPUTextureSupportsFormat(Dev.Handle, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
+                ? SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT : SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
+            overlayStencil = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, fmt, w, h, 1, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+            return overlayStencil;
         }
 
         readonly ViewSetup blitView = new ViewSetup { Clear = ClearMode.Nothing, PostProcessing = false };
@@ -629,12 +657,20 @@ namespace Kettle.Render
             if (pv == null) return;
             var rs = StateFor(d.Material, sub, p);
             if (shadow) rs.ColorMask = 0;
+            if (overlayNoDepth) { rs.ZTest = CompareFunc.Disabled; rs.ZWrite = false; }
+            if (d.NoColor) rs.ColorMask = 0;
+            if (d.Stencil)
+            {
+                rs.Stencil = true; rs.StencilCompare = d.StencilCompare; rs.StencilPass = d.StencilPass;
+                rs.StencilReadMask = d.StencilReadMask; rs.StencilWriteMask = d.StencilWriteMask;
+            }
             var subs = d.Mesh.SubMeshes;
             var sm = subs.Length > 0 ? subs[Math.Min(d.SubMesh, subs.Length - 1)] : new SubMeshRange { IndexCount = d.Mesh.IndexCount };
             if (sm.IndexCount == 0) return;
             var pipe = GetPipeline(pv, rs, tf, sm.Topology);
             if (pipe == null) return;
             SDL_BindGPUGraphicsPipeline(pass, pipe.Handle);
+            if (d.Stencil) SDL_SetGPUStencilReference(pass, d.StencilRef);
 
             var ctx = new UniformContext { Block = d.Block, Material = d.Material.Props, Frame = FrameProps, Global = Globals, World = d.World, WorldInverse = d.WorldInverse, LodFade = d.LodFade, RenderingLayer = d.RenderingLayerMask };
             Push(cmd, pass, pv.VsPlan, ref ctx, vertex: true);
@@ -834,6 +870,7 @@ float4 psc(VOut i) : SV_Target { return _Src.Load(int3(i.pos.xy, 0)); }";
         public void Dispose()
         {
             Dev.WaitIdle();
+            overlayStencil?.Dispose();
             foreach (var p in pipelines.Values) p?.Dispose();
             foreach (var p in programs.Values) p?.Dispose();
             foreach (var s in samplers.Values) SDL_ReleaseGPUSampler(Dev.Handle, (SDL_GPUSampler*)s);
