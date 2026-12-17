@@ -126,6 +126,9 @@ namespace UnityEngine.InputSystem
             return false;
         }
 
+        /// <summary>Creates the keyboard, mouse and connected pads on first use (any time before the first KettleUpdate too).</summary>
+        internal static void EnsureInitialized() { if (!s_Initialized) Init(); }
+
         static void Init()
         {
             if (s_Initialized) return;

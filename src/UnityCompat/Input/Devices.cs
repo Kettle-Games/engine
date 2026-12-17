@@ -165,7 +165,8 @@ namespace UnityEngine.InputSystem
     public class Keyboard : InputDevice
     {
         public const int KeyCount = (int)Key.OEM5;
-        public static Keyboard current { get; private set; }
+        static Keyboard s_Current;
+        public static Keyboard current { get { InputSystem.EnsureInitialized(); return s_Current; } private set => s_Current = value; }
 
         internal KeyControl[] m_Keys = new KeyControl[KeyCount + 1];
         KeyControl[] m_AllKeys;
@@ -369,7 +370,8 @@ namespace UnityEngine.InputSystem
 
     public class Pointer : InputDevice
     {
-        public static Pointer current { get; internal set; }
+        static Pointer s_Current;
+        public static Pointer current { get { InputSystem.EnsureInitialized(); return s_Current; } internal set => s_Current = value; }
         public Vector2Control position { get; protected set; }
         public DeltaControl delta { get; protected set; }
         public ButtonControl press { get; protected set; }
@@ -381,7 +383,8 @@ namespace UnityEngine.InputSystem
 
     public class Mouse : Pointer
     {
-        public static new Mouse current { get; private set; }
+        static Mouse s_Current;
+        public static new Mouse current { get { InputSystem.EnsureInitialized(); return s_Current; } private set => s_Current = value; }
         public DeltaControl scroll { get; private set; }
         public ButtonControl leftButton { get; private set; }
         public ButtonControl rightButton { get; private set; }
@@ -447,8 +450,9 @@ namespace UnityEngine.InputSystem
     {
         static readonly List<Gamepad> s_All = new List<Gamepad>();
         static Gamepad[] s_AllArray = Array.Empty<Gamepad>();
-        public static Gamepad current { get; private set; }
-        public static ReadOnlyArray<Gamepad> all => new ReadOnlyArray<Gamepad>(s_AllArray);
+        static Gamepad s_Current;
+        public static Gamepad current { get { InputSystem.EnsureInitialized(); return s_Current; } private set => s_Current = value; }
+        public static ReadOnlyArray<Gamepad> all { get { InputSystem.EnsureInitialized(); return new ReadOnlyArray<Gamepad>(s_AllArray); } }
 
         internal GamepadState m_State;
 
@@ -514,13 +518,23 @@ namespace UnityEngine.InputSystem
             if (current == this) current = s_All.Count > 0 ? s_All[s_All.Count - 1] : null;
         }
 
-        static string LayoutOf(PadKind kind) => kind switch
+        // the layout Unity's own input system would give the pad on Windows, which is what Bards' InputFamilies
+        // tests (DualShockGamepad / SwitchProControllerHID / anything else = Xbox). A pad labelled the Nintendo way
+        // (A east) counts as a Switch pad so its glyphs match its labels; Steam virtual pads and generic ones look
+        // like XInput pads, as they do to Unity.
+        static string LayoutOf(GamepadState s) => s.Kind switch
         {
             PadKind.PlayStation4 => "DualShock4GamepadHID",
             PadKind.PlayStation5 => "DualSenseGamepadHID",
             PadKind.SwitchPro => "SwitchProControllerHID",
+            _ when s.NintendoLayout => "SwitchProControllerHID",
             _ => "XInputControllerWindows",
         };
+
+        static string InterfaceOf(string layout) => layout == "XInputControllerWindows" ? "XInput" : "HID";
+
+        /// <summary>The engine-side state behind this pad (SDL type, vendor/product, gyro, touchpad, ...).</summary>
+        public GamepadState kettleState => m_State;
 
         // display names: { south, east, west, north, LB, RB, LT, RT, start, select, LS, RS }
         static readonly string[] XboxNames = { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Menu", "View", "LS", "RS" };
@@ -530,14 +544,26 @@ namespace UnityEngine.InputSystem
         internal Gamepad(GamepadState state)
         {
             m_State = state;
-            m_Layout = LayoutOf(state.Kind);
+            m_Layout = LayoutOf(state);
             m_Name = m_Layout;
             m_DisplayName = state.Name;
-            m_Description = new InputDeviceDescription { interfaceName = "SDL", deviceClass = "Gamepad", product = state.Name, manufacturer = "" };
+            m_Description = new InputDeviceDescription
+            {
+                interfaceName = InterfaceOf(m_Layout), deviceClass = "Gamepad", product = state.Name,
+                manufacturer = state.Kind switch
+                {
+                    PadKind.PlayStation4 or PadKind.PlayStation5 => "Sony Interactive Entertainment",
+                    PadKind.SwitchPro => "Nintendo",
+                    PadKind.Xbox => "Microsoft",
+                    PadKind.Steam => "Valve",
+                    _ => "",
+                },
+                capabilities = state.SdlType ?? "",
+            };
             var names = state.Kind switch
             {
                 PadKind.PlayStation4 or PadKind.PlayStation5 => PlayStationNames,
-                PadKind.SwitchPro => SwitchNames,
+                _ when state.NintendoLayout => SwitchNames,
                 _ => XboxNames,
             };
             var btn = state.Buttons.Down;
@@ -566,7 +592,7 @@ namespace UnityEngine.InputSystem
             buttonNorth = Button(this, "buttonNorth", names[3], B(PadButton.North));
             buttonNorth.m_Aliases = new[] { "y", "triangle" };
             // Submit / Cancel: the face button that means it on this make (a Switch pad's A is its east button).
-            if (state.Kind == PadKind.SwitchPro)
+            if (state.NintendoLayout)
             {
                 buttonEast.m_Usages = new[] { "PrimaryAction", "Submit" };
                 buttonSouth.m_Usages = new[] { "Back", "Cancel" };

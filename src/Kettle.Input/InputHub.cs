@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using SDL;
 using static SDL.SDL3;
@@ -74,8 +75,33 @@ namespace Kettle.Input
         public readonly ButtonSet Buttons = new ButtonSet((int)PadButton.Count);
         public bool AxesChanged;
         public float LowMotor, HighMotor;
+        /// <summary>Nintendo face layout: the south button is labelled B and the east one A (SDL reports buttons by
+        /// position, so Submit / Cancel swap on these pads). From SDL_GetGamepadButtonLabel; true for injected Switch pads.</summary>
+        public bool NintendoLayout;
+        /// <summary>USB vendor / product ids (0 when unknown) and SDL's type name, e.g. "ps5".</summary>
+        public ushort VendorId, ProductId;
+        public string SdlType;
+        /// <summary>Steam Input handle (non-zero when the pad is Steam's virtual pad).</summary>
+        public ulong SteamHandle;
+
+        // ---- for later (no compat surface yet): motion sensors, touchpad, trigger rumble, LED, raw effects
+        public bool HasGyro, HasAccel, HasRumble, HasTriggerRumble, HasLed;
+        /// <summary>Latest gyro (rad/s, x pitch, y yaw, z roll) and accelerometer (m/s², gravity included) readings,
+        /// once <see cref="InputHub.EnableMotion"/> turned them on.</summary>
+        public readonly float[] Gyro = new float[3], Accel = new float[3];
+        public ulong MotionTimestamp;   // sensor clock, ns
+        /// <summary>Touchpad fingers (first touchpad; DualShock 4 / DualSense have two fingers).</summary>
+        public readonly TouchpadFinger[] Touchpad = new TouchpadFinger[TouchpadFinger.Max];
+        public int TouchpadFingers;
         internal IntPtr handle;   // SDL_Gamepad*, null for injected pads
         public bool Changed => AxesChanged || Buttons.Changed;
+    }
+
+    public struct TouchpadFinger
+    {
+        public const int Max = 4;
+        public bool Down;
+        public float X, Y, Pressure;   // 0..1, top-left origin
     }
 
     public enum MouseButton { Left, Right, Middle, Back, Forward, Count }
@@ -203,10 +229,52 @@ namespace Kettle.Input
                     uint id = (uint)e->gdevice.which;
                     if (Find(id) != null) break;
                     SDL_Gamepad* pad = SDL_OpenGamepad(e->gdevice.which);
-                    var kind = KindOf(pad != null ? SDL_GetGamepadType(pad) : SDL_GetGamepadTypeForID(e->gdevice.which));
+                    var sdlType = pad != null ? SDL_GetGamepadType(pad) : SDL_GetGamepadTypeForID(e->gdevice.which);
+                    var kind = KindOf(sdlType);
                     string name = pad != null ? SDL_GetGamepadName(pad) : null;
-                    var state = AddPad(id, kind, name ?? "Gamepad");
+                    bool nintendo = pad != null
+                        ? SDL_GetGamepadButtonLabel(pad, SDL_GamepadButton.SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GamepadButtonLabel.SDL_GAMEPAD_BUTTON_LABEL_B
+                        : kind == PadKind.SwitchPro;
+                    var state = NewPad(id, kind, name ?? "Gamepad", nintendo);
                     state.handle = (IntPtr)pad;
+                    state.SdlType = SDL_GetGamepadStringForType(sdlType);
+                    if (pad != null)
+                    {
+                        state.VendorId = SDL_GetGamepadVendor(pad);
+                        state.ProductId = SDL_GetGamepadProduct(pad);
+                        state.SteamHandle = SDL_GetGamepadSteamHandle(pad);
+                        state.HasGyro = SDL_GamepadHasSensor(pad, SDL_SensorType.SDL_SENSOR_GYRO);
+                        state.HasAccel = SDL_GamepadHasSensor(pad, SDL_SensorType.SDL_SENSOR_ACCEL);
+                        var props = SDL_GetGamepadProperties(pad);
+                        state.HasRumble = SDL_GetBooleanProperty(props, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
+                        state.HasTriggerRumble = SDL_GetBooleanProperty(props, SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false);
+                        state.HasLed = SDL_GetBooleanProperty(props, SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false);
+                    }
+                    AnnouncePad(state);
+                    break;
+                }
+                case SDL_EventType.SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+                {
+                    var state = Find((uint)e->gsensor.which);
+                    if (state == null) break;
+                    var sensor = (SDL_SensorType)e->gsensor.sensor;
+                    float[] dst = sensor == SDL_SensorType.SDL_SENSOR_GYRO ? state.Gyro : sensor == SDL_SensorType.SDL_SENSOR_ACCEL ? state.Accel : null;
+                    if (dst == null) break;
+                    dst[0] = e->gsensor.data[0]; dst[1] = e->gsensor.data[1]; dst[2] = e->gsensor.data[2];
+                    state.MotionTimestamp = e->gsensor.sensor_timestamp;
+                    break;
+                }
+                case SDL_EventType.SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+                case SDL_EventType.SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+                case SDL_EventType.SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+                {
+                    var state = Find((uint)e->gtouchpad.which);
+                    int f = e->gtouchpad.finger;
+                    if (state == null || e->gtouchpad.touchpad != 0 || (uint)f >= TouchpadFinger.Max) break;
+                    ref var finger = ref state.Touchpad[f];
+                    finger.Down = type != SDL_EventType.SDL_EVENT_GAMEPAD_TOUCHPAD_UP;
+                    finger.X = e->gtouchpad.x; finger.Y = e->gtouchpad.y; finger.Pressure = e->gtouchpad.pressure;
+                    state.TouchpadFingers = Math.Max(state.TouchpadFingers, f + 1);
                     break;
                 }
                 case SDL_EventType.SDL_EVENT_GAMEPAD_REMOVED:
@@ -284,21 +352,26 @@ namespace Kettle.Input
             ScrollChanged = true;
         }
 
-        public static GamepadState InjectGamepadAdded(uint id, PadKind kind, string name)
+        /// <summary>A pad connects. <paramref name="nintendoLayout"/>: face buttons labelled the Nintendo way (A east);
+        /// defaults to true for <see cref="PadKind.SwitchPro"/>.</summary>
+        public static GamepadState InjectGamepadAdded(uint id, PadKind kind, string name, bool? nintendoLayout = null)
         {
             var existing = Find(id);
             if (existing != null) return existing;
-            return AddPad(id, kind, name ?? kind.ToString());
+            var s = NewPad(id, kind, name ?? kind.ToString(), nintendoLayout ?? kind == PadKind.SwitchPro);
+            AnnouncePad(s);
+            return s;
         }
 
-        static GamepadState AddPad(uint id, PadKind kind, string name)
+        static GamepadState NewPad(uint id, PadKind kind, string name, bool nintendo) =>
+            new GamepadState { Id = id, Kind = kind, Name = name, Connected = true, NintendoLayout = nintendo };
+
+        static void AnnouncePad(GamepadState s)
         {
-            Recorder?.PadAdded(id, kind, name);
-            var s = new GamepadState { Id = id, Kind = kind, Name = name, Connected = true };
+            Recorder?.PadAdded(s);
             Gamepads.Add(s);
             DeviceVersion++;
             GamepadConnection?.Invoke(s, true);
-            return s;
         }
 
         public static void InjectGamepadRemoved(uint id)
@@ -351,6 +424,62 @@ namespace Kettle.Input
             pad.LowMotor = low; pad.HighMotor = high;
             if (pad.handle != IntPtr.Zero)
                 SDL_RumbleGamepad((SDL_Gamepad*)pad.handle, (ushort)(low * 65535), (ushort)(high * 65535), low > 0 || high > 0 ? 10000u : 0u);
+        }
+
+        /// <summary>Rumble in the triggers (Xbox One / Series impulse triggers), 0..1 each, for <paramref name="ms"/>.</summary>
+        public static bool SetTriggerRumble(GamepadState pad, float left, float right, uint ms = 10000)
+        {
+            if (pad == null || pad.handle == IntPtr.Zero) return false;
+            return SDL_RumbleGamepadTriggers((SDL_Gamepad*)pad.handle, (ushort)(Math.Clamp(left, 0f, 1f) * 65535), (ushort)(Math.Clamp(right, 0f, 1f) * 65535), ms);
+        }
+
+        /// <summary>Turns the pad's gyro + accelerometer on or off (off by default: they cost bandwidth and battery);
+        /// readings arrive in <see cref="GamepadState.Gyro"/> / <see cref="GamepadState.Accel"/>.</summary>
+        public static bool EnableMotion(GamepadState pad, bool on)
+        {
+            if (pad == null || pad.handle == IntPtr.Zero) return false;
+            var p = (SDL_Gamepad*)pad.handle;
+            bool ok = true;
+            if (pad.HasGyro) ok &= SDL_SetGamepadSensorEnabled(p, SDL_SensorType.SDL_SENSOR_GYRO, on);
+            if (pad.HasAccel) ok &= SDL_SetGamepadSensorEnabled(p, SDL_SensorType.SDL_SENSOR_ACCEL, on);
+            return ok && (pad.HasGyro || pad.HasAccel);
+        }
+
+        /// <summary>Sets the light bar / player LED colour (DualShock 4, DualSense, some others).</summary>
+        public static bool SetLed(GamepadState pad, byte r, byte g, byte b) =>
+            pad != null && pad.handle != IntPtr.Zero && SDL_SetGamepadLED((SDL_Gamepad*)pad.handle, r, g, b);
+
+        /// <summary>Sends a raw, controller-specific effect packet (SDL_SendGamepadEffect): DualSense adaptive
+        /// triggers and the like. The packet layout is the controller's (see SDL's testcontroller for DualSense).</summary>
+        public static bool SendEffect(GamepadState pad, ReadOnlySpan<byte> packet)
+        {
+            if (pad == null || pad.handle == IntPtr.Zero || packet.IsEmpty) return false;
+            fixed (byte* p = packet) return SDL_SendGamepadEffect((SDL_Gamepad*)pad.handle, (IntPtr)p, packet.Length);
+        }
+
+        /// <summary>Gamepads: SDL's built-in mapping database covers Xbox, PlayStation, Switch Pro / Joy-Cons, Steam
+        /// Deck / Steam virtual pads and most 8BitDo modes. Extra mappings (a community gamecontrollerdb.txt, or the
+        /// SDL_GAMECONTROLLERCONFIG environment variable SDL reads itself) load with this. Returns the count added.</summary>
+        public static int AddMappingsFromFile(string path) =>
+            File.Exists(path) ? Math.Max(0, SDL_AddGamepadMappingsFromFile(path)) : 0;
+
+        /// <summary>Optional set-up the host may call before SDL_Init: hints for the gamepad drivers (combined Joy-Cons,
+        /// HIDAPI PlayStation / Switch drivers so rumble, gyro and the touchpad work), then initialises the gamepad
+        /// subsystem if SDL is already up and loads <c>gamecontrollerdb.txt</c> beside the executable if present.</summary>
+        public static void ConfigureSdl()
+        {
+            SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, "1");
+            SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5, "1");
+            SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_SWITCH, "1");
+            SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_JOY_CONS, "1");
+            SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, "1");
+            SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
+        }
+
+        public static void InitGamepads()
+        {
+            SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_GAMEPAD);
+            AddMappingsFromFile(Path.Combine(AppContext.BaseDirectory, "gamecontrollerdb.txt"));
         }
 
         /// <summary>Moves the OS cursor (window pixels, top-left origin); applied by ApplyToWindow.</summary>

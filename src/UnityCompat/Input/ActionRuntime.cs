@@ -66,6 +66,7 @@ namespace UnityEngine.InputSystem
         /// <summary>Re-resolves the bindings when devices or bindings changed. Returns true if it did.</summary>
         internal bool EnsureResolved()
         {
+            InputSystem.EnsureInitialized();
             if (m_Resolution != null && m_ResolvedDeviceVersion == InputSystem.s_DeviceVersion && m_ResolvedBindingsVersion == m_BindingsVersion)
                 return false;
             m_ResolvedDeviceVersion = InputSystem.s_DeviceVersion;
