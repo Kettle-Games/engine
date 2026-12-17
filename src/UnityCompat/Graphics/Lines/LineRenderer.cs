@@ -177,15 +177,16 @@ namespace Kettle.Compat
 
         void Quad(int a0, int b0, int a1, int b1)
         {
-            // a = +side, b = −side; front faces the camera (Unity: clockwise as seen from the front)
-            idx.Add(a0); idx.Add(a1); idx.Add(b1);
-            idx.Add(a0); idx.Add(b1); idx.Add(b0);
+            // a = +side, b = −side; front faces the camera (Unity: clockwise as seen from the front, so the
+            // standard-formula cross product of a front triangle points back at the viewer)
+            idx.Add(a0); idx.Add(b1); idx.Add(a1);
+            idx.Add(a0); idx.Add(b0); idx.Add(b1);
         }
         void Tri(int a, int b, int c, Vector3 facing)
         {
             // keep the triangle front-facing towards −facing (the viewer)
             var n = Vector3.Cross(pos[b] - pos[a], pos[c] - pos[a]);
-            if (Vector3.Dot(n, -facing) < 0) { idx.Add(a); idx.Add(b); idx.Add(c); }
+            if (Vector3.Dot(n, -facing) > 0) { idx.Add(a); idx.Add(b); idx.Add(c); }
             else { idx.Add(a); idx.Add(c); idx.Add(b); }
         }
         void Cap(Vector3 center, Vector3 side, Vector3 outward, float hw, Vector3 facing, Color c, float u, int a, int b, int verts)

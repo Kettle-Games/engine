@@ -27,3 +27,9 @@ it doesn't recognise. Check if something ever references the whole asset.
   192.168.1.182:7777; 6–10 characters, shown by Bards as usual). Join Room decodes it; typing `ip` or
   `ip:port` also works. Over the internet this needs port forwarding — no relay. Play Offline is untouched.
   Alternative later: a small relay of our own, or Steam's (Bards' Steam code is compiled out).
+
+## Built-in mesh IDs 10200 / 10205 (2026-12-17)
+Bards' prefabs reference built-in meshes `{fileID: 10200}` (31×: heads, eyes, bellies) and `{fileID: 10205}` (2×: the
+torso) besides the usual primitives (10202 Cube … 10209 Plane). From how CharacterRig builds them they are the meshes
+`Resources.GetBuiltinResource<Mesh>("Sphere.fbx")` and `("Capsule.fbx")` return, so Kettle maps them to its sphere and
+capsule. Correct me if those IDs mean something else.
