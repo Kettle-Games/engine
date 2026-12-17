@@ -455,13 +455,12 @@ namespace TMPro
         protected override void Awake()
         {
             base.Awake();
+            // a new object (not loaded: m_fontSize still -99) gets TMP's default box, as TMP's LoadDefaultSettings does
             var rt = rectTransform;
-            if (!m_SizeInit && rt != null && rt.sizeDelta == new Vector2(100, 100)) rt.sizeDelta = TMP_Settings.defaultTextMeshProUITextContainerSize;
+            if (!m_SizeInit && m_fontSize == -99 && rt != null && rt.sizeDelta == new Vector2(100, 100)) rt.sizeDelta = TMP_Settings.defaultTextMeshProUITextContainerSize;
             m_SizeInit = true;
-            if (m_fontSize == -99) { m_fontSizeBase = TMP_Settings.defaultFontSize; }
-            if (!m_RaycastInit) { m_RaycastInit = true; }
+            if (m_fontSize == -99) m_fontSizeBase = TMP_Settings.defaultFontSize;
         }
-        [NonSerialized] bool m_RaycastInit;
 
         public override void SetVerticesDirty() => base.SetVerticesDirty();
         public override void SetLayoutDirty() => base.SetLayoutDirty();
@@ -497,7 +496,7 @@ namespace TMPro
         {
             base.Awake();
             var rt = rectTransform;
-            if (!m_SizeInit && rt != null && rt.sizeDelta == new Vector2(100, 100)) rt.sizeDelta = TMP_Settings.defaultTextMeshProTextContainerSize;
+            if (!m_SizeInit && m_fontSize == -99 && rt != null && rt.sizeDelta == new Vector2(100, 100)) rt.sizeDelta = TMP_Settings.defaultTextMeshProTextContainerSize;
             m_SizeInit = true;
         }
     }
