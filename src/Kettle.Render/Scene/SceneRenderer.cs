@@ -21,6 +21,9 @@ namespace Kettle.Render
         public LightingSetup Lighting = new LightingSetup();
         public float Time, DeltaTime = 1 / 60f;
         public Action<ViewSetup, bool> ViewCallback;   // (camera, begin) for RenderPipelineManager events
+        /// <summary>(camera, colour, after post): the camera's colour before post-processing (HDR) and after it (the target),
+        /// for render-pipeline passes (renderer features). Draw into it with <see cref="RenderToTarget"/>.</summary>
+        public Action<ViewSetup, GpuTexture, bool> ColorStage;
         public int DrawCallsLastFrame, ShadowDrawsLastFrame;
 
         readonly Dictionary<(ShaderAsset, int, string, string, bool), ProgramVariant> programs = new();
@@ -332,7 +335,9 @@ namespace Kettle.Render
                 ViewCallback?.Invoke(v, true);
                 RenderView(cmd, v);
                 ViewCallback?.Invoke(v, false);
+                ColorStage?.Invoke(v, hdr, false);
                 post.Run(cmd, hdr, target, v.PostProcessing ? v.Post : PostSettings.Default, depthCopy, FrameProps.Vectors[PropertyIds.Get("_ZBufferParams")]);
+                ColorStage?.Invoke(v, target, true);
                 if (v.Target == null) any = true;
             }
             if (!any && clearUnusedBackbuffer)
@@ -413,19 +418,30 @@ namespace Kettle.Render
 
         /// <summary>Draws one item into `target` (a render texture) with the given pass index (-1 = every pass), no depth,
         /// view identity and `projection` (GL). Used for Graphics.Blit: a full-target quad with the material's pass.</summary>
-        public void RenderToTarget(in DrawItem d, int passIndex, Matrix4x4 projection, GpuTexture target)
+        /// <summary>Draws one item into `target` (LOAD, no depth). With `camera`, the frame constants are that camera's
+        /// (a full-screen pass that reconstructs world positions or projects the sun); otherwise identity view and `projection`.</summary>
+        public void RenderToTarget(in DrawItem d, int passIndex, Matrix4x4 projection, GpuTexture target, ViewSetup camera = null)
         {
             if (target == null || d.Mesh == null || d.Material?.Shader == null) return;
             var shader = d.Material.Shader;
             if (shader.SubShaders.Count == 0) return;
             var cmd = Dev.Cmd;
             Uploads.Flush(cmd);
-            var v = blitView;
-            v.View = Matrix4x4.Identity; v.Projection = projection; v.Width = target.Width; v.Height = target.Height;
-            v.Position = Vector3.Zero; v.Forward = new Vector3(0, 0, 1); v.Near = -1; v.Far = 1; v.Orthographic = true;
-            var gpuProj = GpuProjection(projection);
-            currentView = v;
-            SetFrameConstants(v, gpuProj, gpuProj);
+            if (camera != null)
+            {
+                currentView = camera;
+                var camProj = GpuProjection(camera.Projection);
+                SetFrameConstants(camera, camProj, camera.View * camProj);
+            }
+            else
+            {
+                var v = blitView;
+                v.View = Matrix4x4.Identity; v.Projection = projection; v.Width = target.Width; v.Height = target.Height;
+                v.Position = Vector3.Zero; v.Forward = new Vector3(0, 0, 1); v.Near = -1; v.Far = 1; v.Orthographic = true;
+                var gpuProj = GpuProjection(projection);
+                currentView = v;
+                SetFrameConstants(v, gpuProj, gpuProj);
+            }
             var tf = new TargetFormats { Color0 = target.Format, ColorCount = 1, Depth = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
             var ct = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
             var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);

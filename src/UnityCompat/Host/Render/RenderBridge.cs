@@ -27,7 +27,7 @@ namespace Kettle.Compat
         public readonly GpuResources Res;
         readonly ShaderCompiler compiler;
 
-        // URP asset (Bards' PC_RPAsset) — read from the asset later; these are its values.
+        // URP asset (Bards' PC_RPAsset): these defaults are its values; the loaded asset overrides them (SetupLighting)
         public float ShadowDistance = 90; public int ShadowCascades = 4; public int ShadowResolution = 4096;
         public N.Vector3 CascadeSplits = new N.Vector3(0.08f, 0.22f, 0.48f);
         public float ShadowDepthBias = 0.1f, ShadowNormalBias = 0.5f; public bool SoftShadows = true;
@@ -48,6 +48,7 @@ namespace Kettle.Compat
             Res = new GpuResources(gpu, Renderer.Uploads, Renderer.WhiteTexture);
             Mesh.DestroyHook += m => Res.Release(m);
             RenderTexture.ReleaseHook += rt => Res.Release(rt);
+            Renderer.ColorStage = OnColorStage;
         }
 
         public void Dispose() { Renderer.Dispose(); compiler.Dispose(); }
@@ -92,7 +93,9 @@ namespace Kettle.Compat
                         CollectDraws(cam, v);
                         oneView.Clear(); oneView.Add(v);
                         int collected = Renderer.Draws.Count;
+                        if (extra == null || extra.renderType == CameraRenderType.Base) BeginFeatures(cam); else featureCamera = null;
                         Renderer.Render(oneView, clearUnusedBackbuffer: false);
+                        featureCamera = null;
                         if ((gpu.FrameIndex % 300) == 60)
                             Log.Info($"render: camera '{cam.name}' at {v.Position} fwd {v.Forward} far {v.Far}: {collected} items (renderers {RenderWorld.Renderers.Count}, terrains {RenderWorld.Terrains.Count}, lights {RenderWorld.Lights.Count}), {Renderer.DrawCallsLastFrame} draws, {Renderer.ShadowDrawsLastFrame} shadow draws, sun {Renderer.Lighting.HasMainLight}, fog {Renderer.Lighting.FogOn} {Renderer.Lighting.FogStart}-{Renderer.Lighting.FogEnd}");
                         if (v.Target == null) backbuffer = true;
@@ -228,6 +231,13 @@ namespace Kettle.Compat
                 L.MainLightColor = new N.Vector4(c.r, c.g, c.b, 1);
                 L.MainLightShadows = sun.shadows != LightShadows.None && (extra == null || extra.renderShadows);
                 L.ShadowStrength = sun.shadowStrength;
+            }
+            var urp = UniversalRenderPipeline.asset;
+            if (urp != null)
+            {
+                ShadowDistance = urp.shadowDistance; ShadowCascades = Math.Clamp(urp.shadowCascadeCount, 1, 4); ShadowResolution = urp.mainLightShadowmapResolution;
+                CascadeSplits = new N.Vector3(urp.cascade4Split.x, urp.cascade4Split.y, urp.cascade4Split.z);
+                ShadowDepthBias = urp.shadowDepthBias; ShadowNormalBias = urp.shadowNormalBias; SoftShadows = urp.supportsSoftShadows;
             }
             L.ShadowDistance = ShadowDistance; L.ShadowCascades = ShadowCascades; L.ShadowResolution = ShadowResolution;
             L.CascadeSplits = CascadeSplits; L.ShadowBias = ShadowDepthBias; L.ShadowNormalBias = ShadowNormalBias;

@@ -88,6 +88,7 @@ namespace Kettle.Compat.Loading
                 string key = body.KeyAt(i);
                 if (ignoredKeys.Contains(key)) continue;
                 if (key == "m_Enabled" && (target is Behaviour || target is ScriptableObject)) continue;   // the loader sets Behaviour.enabled itself
+                if ((key == "m_Active" || key == "m_Version") && target is UnityEngine.Rendering.Universal.ScriptableRendererFeature) continue;   // set by the pipeline importer
                 SetMember(target, type, key, body[i], resolve);
             }
         }

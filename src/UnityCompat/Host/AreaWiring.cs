@@ -68,6 +68,7 @@ namespace Kettle.Compat
             PlayerLoop.EndOfFrame += AudioSystems.Update;
             NetSystems.Init();
             foreach (var kv in NetSystems.ScriptGuids) ScriptTypes.Add(kv.Key, kv.Value);
+            Importers.PipelineAssetImporter.Load(AssetLoader.ProjectRoot);
 
             HostSystems.OnShutdown += () =>
             {
