@@ -84,6 +84,7 @@ namespace UnityEngine
         public static event Action lowMemory;
         public static event Action onBeforeRender;
         internal static void RaiseQuitting() => quitting?.Invoke();
+        public static void RaiseQuittingInternal() => quitting?.Invoke();
         internal static bool RaiseWantsToQuit() { if (wantsToQuit == null) return true; foreach (Func<bool> f in wantsToQuit.GetInvocationList()) if (!f()) return false; return true; }
         internal static void RaiseFocus(bool f) { isFocused = f; focusChanged?.Invoke(f); }
         internal static void RaiseLog(string msg, LogType t) { logMessageReceived?.Invoke(msg, "", t); logMessageReceivedThreaded?.Invoke(msg, "", t); }

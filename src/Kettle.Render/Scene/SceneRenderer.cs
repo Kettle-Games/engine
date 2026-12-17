@@ -1,0 +1,774 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Kettle.Shaders;
+using SDL;
+using static SDL.SDL3;
+
+namespace Kettle.Render
+{
+    /// <summary>Forward renderer: main-light cascaded shadows → opaques (+ skybox) → depth/opaque copies → transparents
+    /// → post → LDR target. Callers fill <see cref="Draws"/> and the views every frame.</summary>
+    public unsafe sealed class SceneRenderer : IDisposable
+    {
+        public readonly GpuDevice Dev;
+        public readonly UploadRing Uploads;
+        public readonly ShaderCompiler Compiler;
+        public readonly PropertySheet Globals = new PropertySheet();
+        public readonly PropertySheet FrameProps = new PropertySheet();
+        public readonly HashSet<string> GlobalKeywords = new HashSet<string>();
+        public readonly List<DrawItem> Draws = new List<DrawItem>(4096);
+        public LightingSetup Lighting = new LightingSetup();
+        public float Time, DeltaTime = 1 / 60f;
+        public Action<ViewSetup, bool> ViewCallback;   // (camera, begin) for RenderPipelineManager events
+        public int DrawCallsLastFrame, ShadowDrawsLastFrame;
+
+        readonly Dictionary<(ShaderAsset, int, string, string, bool), ProgramVariant> programs = new();
+        readonly Dictionary<(ProgramVariant, RenderState, TargetFormats, Topology), GpuPipeline> pipelines = new();
+        readonly Dictionary<(MaterialData, ShaderPass), StateCache> states = new();
+        readonly Dictionary<SamplerKey, IntPtr> samplers = new();
+        readonly HashSet<string> failed = new HashSet<string>();
+        readonly PostProcess post;
+        GpuTexture hdr, depth, depthCopy, opaqueCopy, shadowMap;
+        sealed class TargetSet { public GpuTexture Hdr, Depth, DepthCopy, OpaqueCopy; public TextureRef DepthRef, OpaqueRef; public long LastUsed; }
+        readonly Dictionary<(int, int), TargetSet> targetSets = new();
+        readonly Vector4[] addPos = new Vector4[8], addCol = new Vector4[8], addAtt = new Vector4[8], addDir = new Vector4[8];
+        readonly float[] addDist = new float[8];
+        readonly GpuTexture white, black, grey, bump, red;
+        readonly TextureRef whiteRef, blackRef, greyRef, bumpRef, redRef;
+        TextureRef shadowRef, depthRef, opaqueRef;
+        readonly byte[] uniformScratch = new byte[65536];
+        long[] sortKeys = new long[4096];
+        int[] sortItems = new int[4096];
+        int orderCount;
+        ViewSetup currentView;
+        readonly Matrix4x4[] shadowMatrices = new Matrix4x4[5];
+        readonly Vector4[] spheres = new Vector4[4];
+        readonly float[] splits = new float[5];
+        string globalKeywordKey = "";
+
+        sealed class StateCache { public int Version = int.MinValue; public RenderState State; }
+
+        public const SDL_GPUTextureFormat HdrFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+        public const SDL_GPUTextureFormat ShadowFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+
+        public SceneRenderer(GpuDevice dev, ShaderCompiler compiler)
+        {
+            Dev = dev;
+            Compiler = compiler;
+            Uploads = new UploadRing(dev);
+            post = new PostProcess(dev);
+            white = SolidTexture(255, 255, 255, 255); black = SolidTexture(0, 0, 0, 0); grey = SolidTexture(128, 128, 128, 255); bump = SolidTexture(128, 128, 255, 255); red = SolidTexture(255, 0, 0, 0);
+            whiteRef = new TextureRef { Texture = white, Sampler = SamplerKey.LinearRepeat };
+            blackRef = new TextureRef { Texture = black, Sampler = SamplerKey.LinearRepeat };
+            greyRef = new TextureRef { Texture = grey, Sampler = SamplerKey.LinearRepeat };
+            bumpRef = new TextureRef { Texture = bump, Sampler = SamplerKey.LinearRepeat };
+            redRef = new TextureRef { Texture = red, Sampler = SamplerKey.LinearRepeat };
+            EnsureShadowMap(16);
+        }
+
+        public TextureRef WhiteTexture => whiteRef;
+
+        GpuTexture SolidTexture(byte r, byte g, byte b, byte a)
+        {
+            var t = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, 4, 1, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            var px = new byte[64];
+            for (int i = 0; i < 16; i++) { px[i * 4] = r; px[i * 4 + 1] = g; px[i * 4 + 2] = b; px[i * 4 + 3] = a; }
+            t.Upload(px);
+            return t;
+        }
+
+        void EnsureTargets(int w, int h)
+        {
+            if (!targetSets.TryGetValue((w, h), out var t))
+            {
+                // drop sets unused for a while (window resizes)
+                if (targetSets.Count >= 4)
+                {
+                    foreach (var kv in targetSets)
+                        if (kv.Value.LastUsed < Dev.FrameIndex - 120) { DisposeSet(kv.Value); targetSets.Remove(kv.Key); break; }
+                }
+                t = new TargetSet
+                {
+                    Hdr = GpuTexture.CreateTarget(Dev, w, h, HdrFormat, sampled: true, name: "SceneColor"),
+                    Depth = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, GpuDevice.DepthFormat, w, h, 1, 1,
+                        SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER),
+                    DepthCopy = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_FLOAT, w, h, 1, 1,
+                        SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET),
+                    OpaqueCopy = GpuTexture.CreateTarget(Dev, w, h, HdrFormat, sampled: true, name: "OpaqueCopy"),
+                };
+                t.DepthRef = new TextureRef { Texture = t.DepthCopy, Sampler = new SamplerKey { Filter = FilterMode.Point, WrapU = WrapMode.Clamp, WrapV = WrapMode.Clamp, WrapW = WrapMode.Clamp } };
+                t.OpaqueRef = new TextureRef { Texture = t.OpaqueCopy, Sampler = SamplerKey.LinearClamp };
+                targetSets[(w, h)] = t;
+            }
+            t.LastUsed = Dev.FrameIndex;
+            hdr = t.Hdr; depth = t.Depth; depthCopy = t.DepthCopy; opaqueCopy = t.OpaqueCopy; depthRef = t.DepthRef; opaqueRef = t.OpaqueRef;
+        }
+
+        static void DisposeSet(TargetSet t) { t.Hdr.Dispose(); t.Depth.Dispose(); t.DepthCopy.Dispose(); t.OpaqueCopy.Dispose(); }
+
+        void EnsureShadowMap(int size)
+        {
+            if (shadowMap != null && shadowMap.Width == size) return;
+            shadowMap?.Dispose();
+            shadowMap = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, ShadowFormat, size, size, 1, 1,
+                SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            shadowRef = new TextureRef { Texture = shadowMap, Sampler = new SamplerKey { Filter = FilterMode.Bilinear, WrapU = WrapMode.Clamp, WrapV = WrapMode.Clamp, WrapW = WrapMode.Clamp, Compare = true } };
+            if (size <= 16)
+            {
+                // clear the dummy map to "lit" (reversed Z: 0 = far, compare GEQUAL → receiver depth >= 0 passes)
+                var cmd = SDL_AcquireGPUCommandBuffer(Dev.Handle);
+                var dsi = new SDL_GPUDepthStencilTargetInfo { texture = shadowMap.Handle, clear_depth = 0, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
+                SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, null, 0, &dsi));
+                SDL_SubmitGPUCommandBuffer(cmd);
+            }
+        }
+
+        public SDL_GPUSampler* Sampler(SamplerKey k)
+        {
+            if (samplers.TryGetValue(k, out var s)) return (SDL_GPUSampler*)s;
+            static SDL_GPUSamplerAddressMode A(WrapMode w) => w switch
+            {
+                WrapMode.Clamp => SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                WrapMode.Mirror or WrapMode.MirrorOnce => SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_MIRRORED_REPEAT,
+                _ => SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+            };
+            bool point = k.Filter == FilterMode.Point;
+            var ci = new SDL_GPUSamplerCreateInfo
+            {
+                min_filter = point ? SDL_GPUFilter.SDL_GPU_FILTER_NEAREST : SDL_GPUFilter.SDL_GPU_FILTER_LINEAR,
+                mag_filter = point ? SDL_GPUFilter.SDL_GPU_FILTER_NEAREST : SDL_GPUFilter.SDL_GPU_FILTER_LINEAR,
+                mipmap_mode = k.Filter == FilterMode.Trilinear ? SDL_GPUSamplerMipmapMode.SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPUSamplerMipmapMode.SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+                address_mode_u = A(k.WrapU), address_mode_v = A(k.WrapV), address_mode_w = A(k.WrapW),
+                max_lod = 1000,
+                enable_anisotropy = k.Aniso > 1, max_anisotropy = Math.Max((byte)1, k.Aniso),
+                enable_compare = k.Compare,
+                compare_op = SDL_GPUCompareOp.SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,   // reversed Z
+            };
+            var p = SDL_CreateGPUSampler(Dev.Handle, &ci);
+            samplers[k] = (IntPtr)p;
+            return p;
+        }
+
+        // ---------------- programs & pipelines ----------------
+
+        static string KeywordKey(MaterialData m)
+        {
+            if (m.keywordKeyVersion == m.Version && m.keywordKey != null) return m.keywordKey;
+            var all = new List<string>(m.Keywords);
+            all.Sort(StringComparer.Ordinal);
+            m.keywordKey = string.Join(" ", all);
+            m.keywordKeyVersion = m.Version;
+            return m.keywordKey;
+        }
+
+        public void GlobalKeywordsChanged()
+        {
+            var l = new List<string>(GlobalKeywords); l.Sort(StringComparer.Ordinal);
+            globalKeywordKey = string.Join(" ", l);
+        }
+
+        public ProgramVariant GetProgram(ShaderAsset shader, int passIndex, ShaderPass pass, MaterialData mat, bool instanced)
+        {
+            string mk = mat != null ? KeywordKey(mat) : "";
+            var key = (shader, passIndex, mk, globalKeywordKey, instanced);
+            if (programs.TryGetValue(key, out var pv)) return pv;
+            var kws = new HashSet<string>(GlobalKeywords);
+            if (mat != null) kws.UnionWith(mat.Keywords);
+            if (instanced) kws.Add("INSTANCING_ON");
+            pv = null;
+            string id = $"{shader.Name}/{pass}";
+            try
+            {
+                var cv = Compiler.Compile(shader, pass, kws);
+                pv = new ProgramVariant
+                {
+                    Compiled = cv, Shader = shader, Pass = pass, Instanced = instanced && cv.UsesInstanceStream,
+                    Vs = new GpuShader(Dev, cv.VertexDxil, false, cv.VsEntry, cv.Vertex.NumSamplers, cv.Vertex.NumUniformBuffers),
+                    Ps = new GpuShader(Dev, cv.FragmentDxil, true, cv.PsEntry, cv.Fragment.NumSamplers, cv.Fragment.NumUniformBuffers),
+                    VsPlan = UniformPlanner.Build(cv.Vertex, shader),
+                    PsPlan = UniformPlanner.Build(cv.Fragment, shader),
+                };
+            }
+            catch (Exception e)
+            {
+                if (failed.Add(id)) Log.Error($"shader {id}: {e.Message}");
+            }
+            programs[key] = pv;
+            return pv;
+        }
+
+        GpuPipeline GetPipeline(ProgramVariant pv, in RenderState rs, in TargetFormats tf, Topology topo)
+        {
+            var key = (pv, rs, tf, topo);
+            if (pipelines.TryGetValue(key, out var p)) return p;
+            try
+            {
+                var layout = pv.Instanced ? VertexLayout.MeshInstanced(ShaderConventions.InstanceStride, ShaderConventions.InstanceLocation0, 4) : VertexLayout.Mesh;
+                p = new GpuPipeline(Dev, pv.Vs, pv.Ps, layout, rs, tf, topo);
+            }
+            catch (Exception e) { Log.Error($"pipeline {pv.Shader.Name}/{pv.Pass}: {e.Message}"); p = null; }
+            pipelines[key] = p;
+            return p;
+        }
+
+        public static RenderState Convert(ResolvedRenderState r)
+        {
+            return new RenderState
+            {
+                Cull = r.Cull == Shaders.CullMode.Off ? CullMode.Off : r.Cull == Shaders.CullMode.Front ? CullMode.Front : CullMode.Back,
+                ZWrite = r.ZWrite,
+                ZTest = ReverseZ(r.ZTest),
+                Blend = r.BlendEnabled,
+                SrcColor = Blend(r.SrcRgb), DstColor = Blend(r.DstRgb), SrcAlpha = Blend(r.SrcAlpha), DstAlpha = Blend(r.DstAlpha),
+                ColorOp = Op(r.OpRgb), AlphaOp = Op(r.OpAlpha),
+                ColorMask = (byte)r.ColorMask,
+                AlphaToMask = r.AlphaToMask,
+                // Unity's Offset: negative = towards the camera; reversed Z flips the sign.
+                DepthBiasFactor = -r.OffsetFactor, DepthBiasUnits = -r.OffsetUnits,
+            };
+        }
+        static CompareFunc ReverseZ(CompareFunction f) => f switch
+        {
+            CompareFunction.Less => CompareFunc.Greater,
+            CompareFunction.LessEqual => CompareFunc.GreaterEqual,
+            CompareFunction.Greater => CompareFunc.Less,
+            CompareFunction.GreaterEqual => CompareFunc.LessEqual,
+            CompareFunction.Equal => CompareFunc.Equal,
+            CompareFunction.NotEqual => CompareFunc.NotEqual,
+            CompareFunction.Never => CompareFunc.Never,
+            CompareFunction.Disabled => CompareFunc.Disabled,
+            _ => CompareFunc.Always,
+        };
+        static BlendFactor Blend(BlendMode m) => m switch
+        {
+            BlendMode.Zero => BlendFactor.Zero, BlendMode.One => BlendFactor.One, BlendMode.DstColor => BlendFactor.DstColor, BlendMode.SrcColor => BlendFactor.SrcColor,
+            BlendMode.OneMinusDstColor => BlendFactor.OneMinusDstColor, BlendMode.SrcAlpha => BlendFactor.SrcAlpha, BlendMode.OneMinusSrcColor => BlendFactor.OneMinusSrcColor,
+            BlendMode.DstAlpha => BlendFactor.DstAlpha, BlendMode.OneMinusDstAlpha => BlendFactor.OneMinusDstAlpha, BlendMode.OneMinusSrcAlpha => BlendFactor.OneMinusSrcAlpha,
+            _ => BlendFactor.One,
+        };
+        static BlendOp Op(Shaders.BlendOp o) => o switch
+        {
+            Shaders.BlendOp.Subtract => BlendOp.Subtract, Shaders.BlendOp.ReverseSubtract => BlendOp.ReverseSubtract, Shaders.BlendOp.Min => BlendOp.Min, Shaders.BlendOp.Max => BlendOp.Max, _ => BlendOp.Add,
+        };
+
+        RenderState StateFor(MaterialData m, SubShader sub, ShaderPass p)
+        {
+            if (!states.TryGetValue((m, p), out var c)) { c = new StateCache(); states[(m, p)] = c; }
+            if (c.Version != m.Version)
+            {
+                var shader = m.Shader;
+                var props = m.Props;
+                var resolved = sub.State.Over(p.State).Resolve(name =>
+                {
+                    int id = PropertyIds.Get(name);
+                    if (props.Vectors.TryGetValue(id, out var v)) return v.X;
+                    if (Globals.Vectors.TryGetValue(id, out v)) return v.X;
+                    var sp = shader.FindProperty(name);
+                    return sp != null ? sp.DefaultVector[0] : (float?)null;
+                });
+                c.State = Convert(resolved);
+                c.Version = m.Version;
+            }
+            return c.State;
+        }
+
+        // ---------------- pass selection ----------------
+
+        public enum PassKind { Forward, ShadowCaster, DepthOnly }
+        static bool Matches(ShaderPass p, PassKind kind)
+        {
+            string lm = p.LightMode;
+            switch (kind)
+            {
+                case PassKind.ShadowCaster: return lm == "ShadowCaster";
+                case PassKind.DepthOnly: return lm == "DepthOnly";
+                default: return lm == null || lm == "UniversalForward" || lm == "SRPDefaultUnlit" || lm == "UniversalForwardOnly" || lm == "Always" || lm == "ForwardBase";
+            }
+        }
+
+        // ---------------- frame ----------------
+
+        /// <summary>Renders the views in order into the device backbuffer.</summary>
+        public void Render(IReadOnlyList<ViewSetup> views)
+        {
+            var cmd = Dev.Cmd;
+            Uploads.Flush(cmd);
+            DrawCallsLastFrame = 0; ShadowDrawsLastFrame = 0;
+            bool any = false;
+            for (int i = 0; i < views.Count; i++)
+            {
+                var v = views[i];
+                if (v.Overlay) continue;
+                var target = v.Target ?? Dev.Backbuffer;
+                EnsureTargets(target.Width, target.Height);
+                ViewCallback?.Invoke(v, true);
+                RenderView(cmd, v);
+                ViewCallback?.Invoke(v, false);
+                post.Run(cmd, hdr, target, v.PostProcessing ? v.Post : PostSettings.Default);
+                if (v.Target == null) any = true;
+            }
+            if (!any)
+            {
+                var ct = new SDL_GPUColorTargetInfo { texture = Dev.Backbuffer.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
+                SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &ct, 1, null));
+            }
+            Draws.Clear();
+        }
+
+        void RenderView(SDL_GPUCommandBuffer* cmd, ViewSetup v)
+        {
+            currentView = v;
+            var gpuProj = GpuProjection(v.Projection);
+            var viewProj = v.View * gpuProj;   // Numerics order: view then projection
+            SetFrameConstants(v, gpuProj, viewProj);
+
+            // 1. shadows
+            bool shadows = Lighting.HasMainLight && Lighting.MainLightShadows && Lighting.ShadowStrength > 0;
+            if (shadows) RenderShadows(cmd, v);
+            else FrameProps.SetVector("_MainLightShadowParams", Vector4.Zero);
+            FrameProps.SetTexture("_MainLightShadowmapTexture", shadowRef);
+
+            // 2. opaques + skybox
+            var frustum = Frustum.FromViewProjection(viewProj);
+            var tf = new TargetFormats { Color0 = HdrFormat, ColorCount = 1, Depth = GpuDevice.DepthFormat, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
+            var clear = v.ClearColor;
+            var ct = new SDL_GPUColorTargetInfo
+            {
+                texture = hdr.Handle, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE,
+                load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
+                clear_color = new SDL_FColor { r = clear.X, g = clear.Y, b = clear.Z, a = 1 },
+            };
+            var dt = new SDL_GPUDepthStencilTargetInfo { texture = depth.Handle, clear_depth = 0, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE, stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, stencil_store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE };
+            BuildOrder(v, frustum, opaque: true);
+            var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, &dt);
+            SetViewport(pass, hdr.Width, hdr.Height);
+            DrawList(cmd, pass, PassKind.Forward, tf);
+            if (v.Clear == ClearMode.Skybox && v.Skybox?.Shader != null) DrawSkybox(cmd, pass, v, tf);
+            SDL_EndGPURenderPass(pass);
+
+            // 3. copies for _CameraDepthTexture / _CameraOpaqueTexture
+            CopyTextures(cmd);
+            FrameProps.SetTexture("_CameraDepthTexture", depthRef);
+            FrameProps.SetTexture("_CameraOpaqueTexture", opaqueRef);
+
+            // 4. transparents
+            BuildOrder(v, frustum, opaque: false);
+            if (orderCount > 0)
+            {
+                ct.load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD;
+                dt.load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD;
+                pass = SDL_BeginGPURenderPass(cmd, &ct, 1, &dt);
+                SetViewport(pass, hdr.Width, hdr.Height);
+                DrawList(cmd, pass, PassKind.Forward, tf);
+                SDL_EndGPURenderPass(pass);
+            }
+        }
+
+        static void SetViewport(SDL_GPURenderPass* pass, int w, int h)
+        {
+            var vp = new SDL_GPUViewport { x = 0, y = 0, w = w, h = h, min_depth = 0, max_depth = 1 };
+            SDL_SetGPUViewport(pass, &vp);
+        }
+
+        /// <summary>Unity GL projection → D3D clip with reversed Z (near 1, far 0).</summary>
+        public static Matrix4x4 GpuProjection(Matrix4x4 gl)
+        {
+            // Unity row2' = 0.5*row3 - 0.5*row2; in our layout Unity row r is Numerics column r.
+            var m = gl;
+            m.M13 = 0.5f * gl.M14 - 0.5f * gl.M13;
+            m.M23 = 0.5f * gl.M24 - 0.5f * gl.M23;
+            m.M33 = 0.5f * gl.M34 - 0.5f * gl.M33;
+            m.M43 = 0.5f * gl.M44 - 0.5f * gl.M43;
+            return m;
+        }
+
+        void SetFrameConstants(ViewSetup v, Matrix4x4 gpuProj, Matrix4x4 viewProj)
+        {
+            var F = FrameProps;
+            Matrix4x4.Invert(v.View, out var invView);
+            Matrix4x4.Invert(gpuProj, out var invProj);
+            Matrix4x4.Invert(viewProj, out var invVP);
+            F.SetMatrix("unity_MatrixV", v.View); F.SetMatrix("unity_MatrixInvV", invView);
+            F.SetMatrix("unity_MatrixP", gpuProj); F.SetMatrix("unity_MatrixInvP", invProj);
+            F.SetMatrix("unity_MatrixVP", viewProj); F.SetMatrix("unity_MatrixInvVP", invVP);
+            F.SetMatrix("glstate_matrix_projection", gpuProj);
+            F.SetMatrix("unity_CameraProjection", v.Projection); F.SetMatrix("unity_CameraInvProjection", Inv(v.Projection));
+            F.SetMatrix("unity_WorldToCamera", v.View); F.SetMatrix("unity_CameraToWorld", invView);
+            F.SetVector("_WorldSpaceCameraPos", new Vector4(v.Position, 1));
+            float n = v.Near, f = v.Far;
+            F.SetVector("_ProjectionParams", new Vector4(-1, n, f, 1 / f));
+            int w = hdr.Width, h = hdr.Height;
+            F.SetVector("_ScreenParams", new Vector4(w, h, 1 + 1f / w, 1 + 1f / h));
+            F.SetVector("_ScaledScreenParams", new Vector4(w, h, 1 + 1f / w, 1 + 1f / h));
+            float zx = -1 + f / n;   // reversed Z
+            F.SetVector("_ZBufferParams", new Vector4(zx, 1, zx / f, 1 / f));
+            F.SetVector("unity_OrthoParams", new Vector4(0, 0, 0, v.Orthographic ? 1 : 0));
+            float t = Time;
+            F.SetVector("_Time", new Vector4(t / 20, t, t * 2, t * 3));
+            F.SetVector("_SinTime", new Vector4(MathF.Sin(t / 8), MathF.Sin(t / 4), MathF.Sin(t / 2), MathF.Sin(t)));
+            F.SetVector("_CosTime", new Vector4(MathF.Cos(t / 8), MathF.Cos(t / 4), MathF.Cos(t / 2), MathF.Cos(t)));
+            float dts = Math.Max(1e-5f, DeltaTime);
+            F.SetVector("unity_DeltaTime", new Vector4(dts, 1 / dts, dts, 1 / dts));
+            var L = Lighting;
+            F.SetVector("_MainLightPosition", L.HasMainLight ? new Vector4(-Vector3.Normalize(L.MainLightDirection), 0) : new Vector4(0, 1, 0, 0));
+            F.SetVector("_MainLightColor", L.HasMainLight ? L.MainLightColor : Vector4.Zero);
+            // fog: unity_FogParams = (density/sqrt(ln2), density/ln2, -1/(end-start), end/(end-start))
+            var fogP = Vector4.Zero;
+            if (L.FogOn)
+            {
+                float range = Math.Max(1e-4f, L.FogEnd - L.FogStart);
+                fogP = new Vector4(L.FogDensity / MathF.Sqrt(MathF.Log(2)), L.FogDensity / MathF.Log(2), -1 / range, L.FogEnd / range);
+            }
+            F.SetVector("unity_FogParams", fogP);
+            F.SetVector("unity_FogColor", L.FogColor);
+            // ambient as L0 + L1(y) spherical harmonics from the trilight gradient
+            var amb = (L.AmbientSky + L.AmbientEquator * 2 + L.AmbientGround) * 0.25f * L.AmbientIntensity;
+            var dy = (L.AmbientSky - L.AmbientGround) * 0.5f * L.AmbientIntensity;
+            F.SetVector("unity_SHAr", new Vector4(0, dy.X, 0, amb.X));
+            F.SetVector("unity_SHAg", new Vector4(0, dy.Y, 0, amb.Y));
+            F.SetVector("unity_SHAb", new Vector4(0, dy.Z, 0, amb.Z));
+            F.SetVector("unity_SHBr", Vector4.Zero); F.SetVector("unity_SHBg", Vector4.Zero); F.SetVector("unity_SHBb", Vector4.Zero); F.SetVector("unity_SHC", Vector4.Zero);
+            F.SetVector("_GlossyEnvironmentColor", amb);
+            F.SetVector("unity_AmbientSky", L.AmbientSky); F.SetVector("unity_AmbientEquator", L.AmbientEquator); F.SetVector("unity_AmbientGround", L.AmbientGround);
+            SetAdditionalLights(v.Position);
+        }
+
+        /// <summary>The 8 punctual lights nearest the camera (relative to their range), URP's per-object list made per-camera.</summary>
+        void SetAdditionalLights(Vector3 cam)
+        {
+            var list = Lighting.AdditionalLights;
+            int n = 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var l = list[i];
+                float score = Vector3.Distance(l.Position, cam) - l.Range;
+                int slot;
+                if (n < 8) slot = n++;
+                else
+                {
+                    slot = -1; float worst = score;
+                    for (int k = 0; k < 8; k++) if (addDist[k] > worst) { worst = addDist[k]; slot = k; }
+                    if (slot < 0) continue;
+                }
+                addDist[slot] = score;
+                addPos[slot] = new Vector4(l.Position, 1);
+                addCol[slot] = l.Color;
+                float r2 = Math.Max(1e-4f, l.Range * l.Range);
+                float z = 0, w = 1;
+                if (l.Spot)
+                {
+                    float cosOuter = MathF.Cos(l.SpotAngle * 0.5f * MathF.PI / 180);
+                    float cosInner = MathF.Cos(Math.Max(0, Math.Min(l.InnerSpotAngle, l.SpotAngle - 0.1f)) * 0.5f * MathF.PI / 180);
+                    z = 1 / Math.Max(1e-4f, cosInner - cosOuter); w = -cosOuter * z;
+                }
+                addAtt[slot] = new Vector4(1 / r2, 0, z, w);
+                addDir[slot] = new Vector4(-l.Forward, 0);
+            }
+            var F = FrameProps;
+            F.SetVector("_AdditionalLightsCount", new Vector4(n, 0, 0, 0));
+            F.VectorArrays[PropertyIds.Get("_AdditionalLightsPosition")] = addPos;
+            F.VectorArrays[PropertyIds.Get("_AdditionalLightsColor")] = addCol;
+            F.VectorArrays[PropertyIds.Get("_AdditionalLightsAttenuation")] = addAtt;
+            F.VectorArrays[PropertyIds.Get("_AdditionalLightsSpotDir")] = addDir;
+        }
+        static Matrix4x4 Inv(Matrix4x4 m) { Matrix4x4.Invert(m, out var r); return r; }
+
+        // ---------------- draw lists ----------------
+
+        void BuildOrder(ViewSetup v, in Frustum fr, bool opaque)
+        {
+            orderCount = 0;
+            var cam = v.Position;
+            int n = Draws.Count;
+            if (sortKeys.Length < n) { sortKeys = new long[n * 2]; sortItems = new int[n * 2]; }
+            for (int i = 0; i < n; i++)
+            {
+                var d = Draws[i];
+                if (d.ShadowsOnly || d.Material?.Shader == null || d.Mesh == null) continue;
+                if ((v.CullingMask & (1 << d.Layer)) == 0) continue;
+                int q = d.Material.RenderQueue;
+                if ((q <= 2500) != opaque) continue;
+                if (d.InstanceCount == 0 && !fr.Intersects(d.BoundsMin, d.BoundsMax)) continue;
+                var c = (d.BoundsMin + d.BoundsMax) * 0.5f;
+                uint dist = (uint)Math.Min(Vector3.Distance(c, cam) * 64f, uint.MaxValue / 2);
+                if (!opaque) dist = uint.MaxValue - dist;
+                // queue, then sorting order (transparents), then distance
+                long key = ((long)q << 44) | ((long)(opaque ? 0 : (d.SortingOrder + 2048) & 0xFFF) << 32) | dist;
+                sortKeys[orderCount] = key;
+                sortItems[orderCount] = i;
+                orderCount++;
+            }
+            Array.Sort(sortKeys, sortItems, 0, orderCount);
+        }
+
+        void DrawList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, PassKind kind, in TargetFormats tf)
+        {
+            for (int k = 0; k < orderCount; k++)
+            {
+                var d = Draws[sortItems[k]];
+                DrawItemPasses(cmd, pass, d, kind, tf);
+            }
+        }
+
+        void DrawItemPasses(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in DrawItem d, PassKind kind, in TargetFormats tf)
+        {
+            var shader = d.Material.Shader;
+            if (shader.SubShaders.Count == 0) return;
+            var sub = shader.SubShaders[0];
+            for (int pi = 0; pi < sub.Passes.Count; pi++)
+            {
+                var p = sub.Passes[pi];
+                if (!p.HasProgram || !Matches(p, kind)) continue;
+                if (p.LightMode != null && d.Material.DisabledPasses.Count > 0 && d.Material.DisabledPasses.Contains(p.LightMode)) continue;
+                DrawWithPass(cmd, pass, d, sub, pi, p, tf, kind == PassKind.ShadowCaster);
+            }
+        }
+
+        public void DrawWithPass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in DrawItem d, SubShader sub, int pi, ShaderPass p, in TargetFormats tf, bool shadow)
+        {
+            bool instanced = d.InstanceCount > 0;
+            var pv = GetProgram(d.Material.Shader, pi, p, d.Material, instanced);
+            if (pv == null) return;
+            var rs = StateFor(d.Material, sub, p);
+            if (shadow) rs.ColorMask = 0;
+            var subs = d.Mesh.SubMeshes;
+            var sm = subs.Length > 0 ? subs[Math.Min(d.SubMesh, subs.Length - 1)] : new SubMeshRange { IndexCount = d.Mesh.IndexCount };
+            if (sm.IndexCount == 0) return;
+            var pipe = GetPipeline(pv, rs, tf, sm.Topology);
+            if (pipe == null) return;
+            SDL_BindGPUGraphicsPipeline(pass, pipe.Handle);
+
+            var ctx = new UniformContext { Block = d.Block, Material = d.Material.Props, Frame = FrameProps, Global = Globals, World = d.World, WorldInverse = d.WorldInverse, LodFade = d.LodFade, RenderingLayer = d.RenderingLayerMask };
+            Push(cmd, pass, pv.VsPlan, ref ctx, vertex: true);
+            Push(cmd, pass, pv.PsPlan, ref ctx, vertex: false);
+
+            var vb = stackalloc SDL_GPUBufferBinding[2];
+            vb[0] = new SDL_GPUBufferBinding { buffer = d.Mesh.Vertices.Handle };
+            uint nvb = 1;
+            if (pv.Instanced && d.InstanceBuffer != null) { vb[1] = new SDL_GPUBufferBinding { buffer = d.InstanceBuffer.Handle, offset = (uint)d.InstanceOffset }; nvb = 2; }
+            SDL_BindGPUVertexBuffers(pass, 0, vb, nvb);
+            var ib = new SDL_GPUBufferBinding { buffer = d.Mesh.Indices.Handle };
+            SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPUIndexElementSize.SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            SDL_DrawGPUIndexedPrimitives(pass, (uint)sm.IndexCount, (uint)(instanced ? d.InstanceCount : 1), (uint)sm.IndexStart, sm.BaseVertex, 0);
+            if (shadow) ShadowDrawsLastFrame++; else DrawCallsLastFrame++;
+        }
+
+        void Push(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, StagePlan plan, ref UniformContext ctx, bool vertex)
+        {
+            fixed (byte* scratch = uniformScratch)
+            {
+                foreach (var b in plan.Buffers)
+                {
+                    if (b.Size > uniformScratch.Length) continue;
+                    ctx.Fill(b, scratch);
+                    if (vertex) SDL_PushGPUVertexUniformData(cmd, (uint)b.Slot, (IntPtr)scratch, (uint)b.Size);
+                    else SDL_PushGPUFragmentUniformData(cmd, (uint)b.Slot, (IntPtr)scratch, (uint)b.Size);
+                }
+            }
+            if (plan.NumSamplers == 0) return;
+            var binds = stackalloc SDL_GPUTextureSamplerBinding[plan.NumSamplers];
+            var defSampler = Sampler(SamplerKey.LinearRepeat);
+            for (int i = 0; i < plan.NumSamplers; i++) binds[i] = new SDL_GPUTextureSamplerBinding { texture = white.Handle, sampler = defSampler };
+            foreach (var t in plan.Textures)
+            {
+                if (t.Slot >= plan.NumSamplers) continue;
+                TextureRef tr = t.IsDummy ? null : ctx.FindTexture(t.PropertyId);
+                if (t.IsShadow) tr = shadowRef;
+                if (tr == null || tr.Texture == null)
+                    tr = t.DefaultName switch { "black" => blackRef, "grey" or "gray" => greyRef, "bump" => bumpRef, "red" => redRef, _ => whiteRef };
+                var sk = tr.Sampler;
+                if (t.Filter != SamplerFilter.FromTexture) sk.Filter = t.Filter == SamplerFilter.Point ? FilterMode.Point : t.Filter == SamplerFilter.Trilinear ? FilterMode.Trilinear : FilterMode.Bilinear;
+                if (t.Wrap != SamplerWrap.FromTexture) sk.WrapU = sk.WrapV = sk.WrapW = t.Wrap == SamplerWrap.Clamp ? WrapMode.Clamp : t.Wrap == SamplerWrap.Mirror ? WrapMode.Mirror : WrapMode.Repeat;
+                sk.Compare = t.IsShadow;
+                binds[t.Slot] = new SDL_GPUTextureSamplerBinding { texture = tr.Texture.Handle, sampler = Sampler(sk) };
+            }
+            if (vertex) SDL_BindGPUVertexSamplers(pass, 0, binds, (uint)plan.NumSamplers);
+            else SDL_BindGPUFragmentSamplers(pass, 0, binds, (uint)plan.NumSamplers);
+        }
+
+        // ---------------- skybox ----------------
+        GpuMesh skyMesh;
+        void DrawSkybox(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, ViewSetup v, in TargetFormats tf)
+        {
+            var sky = v.Skybox;
+            if (skyMesh == null)
+            {
+                skyMesh = new GpuMesh();
+                var verts = new MeshVertex[8]; var idx = new int[36];
+                for (int i = 0; i < 8; i++) verts[i] = new MeshVertex { Px = (i & 1) != 0 ? 1 : -1, Py = (i & 2) != 0 ? 1 : -1, Pz = (i & 4) != 0 ? 1 : -1, R = 1, G = 1, B = 1, A = 1 };
+                int[] faces = { 0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5 };
+                for (int f = 0; f < 6; f++) { int a = faces[f * 4], b = faces[f * 4 + 1], c = faces[f * 4 + 2], e = faces[f * 4 + 3]; int o = f * 6; idx[o] = a; idx[o + 1] = b; idx[o + 2] = c; idx[o + 3] = a; idx[o + 4] = c; idx[o + 5] = e; }
+                skyMesh.Upload(Dev, verts, idx);
+                skyMesh.SubMeshes = new[] { new SubMeshRange { IndexCount = 36 } };
+            }
+            float s = v.Far * 0.5f;
+            var world = Matrix4x4.CreateScale(s) * Matrix4x4.CreateTranslation(v.Position);
+            var d = new DrawItem { Mesh = skyMesh, Material = sky, World = world, WorldInverse = Inv(world) };
+            var sub = sky.Shader.SubShaders.Count > 0 ? sky.Shader.SubShaders[0] : null;
+            if (sub == null) return;
+            for (int pi = 0; pi < sub.Passes.Count; pi++)
+            {
+                var p = sub.Passes[pi];
+                if (p.HasProgram) { DrawWithPass(cmd, pass, d, sub, pi, p, tf, false); break; }
+            }
+        }
+
+        // ---------------- copies ----------------
+        GpuShader copyVs, copyDepthPs, copyColorPs;
+        GpuPipeline copyDepthPipe, copyColorPipe;
+        void CopyTextures(SDL_GPUCommandBuffer* cmd)
+        {
+            if (copyDepthPipe == null)
+            {
+                const string src = @"Texture2D _Src : register(t0, space2); SamplerState _S : register(s0, space2);
+struct VOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+float4 psd(VOut i) : SV_Target { return _Src.Load(int3(i.pos.xy, 0)).rrrr; }
+float4 psc(VOut i) : SV_Target { return _Src.Load(int3(i.pos.xy, 0)); }";
+                copyVs = new GpuShader(Dev, BuiltinShaders.Compile(BuiltinShaders.FullscreenVS, "vs", false, "fullscreen"), false, "vs", 0, 0);
+                copyDepthPs = new GpuShader(Dev, BuiltinShaders.Compile(src, "psd", true, "copydepth"), true, "psd", 1, 0);
+                copyColorPs = new GpuShader(Dev, BuiltinShaders.Compile(src, "psc", true, "copycolor"), true, "psc", 1, 0);
+                var empty = new VertexLayout { Attributes = Array.Empty<SDL_GPUVertexAttribute>(), Buffers = Array.Empty<SDL_GPUVertexBufferDescription>() };
+                var st = new RenderState { Cull = CullMode.Off, ZTest = CompareFunc.Disabled, ColorMask = 15, SrcColor = BlendFactor.One, SrcAlpha = BlendFactor.One };
+                copyDepthPipe = new GpuPipeline(Dev, copyVs, copyDepthPs, empty, st, new TargetFormats { Color0 = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_FLOAT, ColorCount = 1, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 });
+                copyColorPipe = new GpuPipeline(Dev, copyVs, copyColorPs, empty, st, new TargetFormats { Color0 = HdrFormat, ColorCount = 1, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 });
+            }
+            Blit(cmd, depth, depthCopy, copyDepthPipe);
+            Blit(cmd, hdr, opaqueCopy, copyColorPipe);
+        }
+        void Blit(SDL_GPUCommandBuffer* cmd, GpuTexture src, GpuTexture dst, GpuPipeline pipe)
+        {
+            var ct = new SDL_GPUColorTargetInfo { texture = dst.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
+            var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
+            SDL_BindGPUGraphicsPipeline(pass, pipe.Handle);
+            var b = new SDL_GPUTextureSamplerBinding { texture = src.Handle, sampler = Sampler(new SamplerKey { Filter = FilterMode.Point, WrapU = WrapMode.Clamp, WrapV = WrapMode.Clamp, WrapW = WrapMode.Clamp }) };
+            SDL_BindGPUFragmentSamplers(pass, 0, &b, 1);
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+            SDL_EndGPURenderPass(pass);
+        }
+
+        // ---------------- shadows ----------------
+        void RenderShadows(SDL_GPUCommandBuffer* cmd, ViewSetup v)
+        {
+            var L = Lighting;
+            int res = L.ShadowResolution;
+            EnsureShadowMap(res);
+            int cascades = Math.Clamp(L.ShadowCascades, 1, 4);
+            int tile = cascades == 1 ? res : res / 2;
+            splits[0] = v.Near;
+            float dist = Math.Min(L.ShadowDistance, v.Far);
+            for (int c = 0; c < cascades; c++)
+            {
+                float fr = c == 0 ? L.CascadeSplits.X : c == 1 ? L.CascadeSplits.Y : c == 2 ? L.CascadeSplits.Z : 1;
+                splits[c + 1] = c == cascades - 1 ? dist : dist * fr;
+            }
+
+            var lightDir = Vector3.Normalize(L.MainLightDirection);
+            var up = MathF.Abs(lightDir.Y) > 0.99f ? Vector3.UnitZ : Vector3.UnitY;
+            var lv = Matrix4x4.CreateLookAtLeftHanded(Vector3.Zero, lightDir, up);
+            Matrix4x4.Invert(lv, out var lvInv);
+            var dsi = new SDL_GPUDepthStencilTargetInfo { texture = shadowMap.Handle, clear_depth = 0, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE, stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, stencil_store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE };
+            var pass = SDL_BeginGPURenderPass(cmd, null, 0, &dsi);
+            var tf = new TargetFormats { ColorCount = 0, Depth = ShadowFormat, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
+            float tanHalf = MathF.Tan(v.FieldOfView * MathF.PI / 360f);
+            float aspect = (float)hdr.Width / hdr.Height;
+            const float back = 500f;
+            for (int c = 0; c < cascades; c++)
+            {
+                // bounding sphere of the frustum slice (stable: radius doesn't change with rotation)
+                float n = splits[c], f = splits[c + 1];
+                float k = MathF.Sqrt(1 + aspect * aspect) * tanHalf;
+                float zc = Math.Min(f, 0.5f * (n + f) * (1 + k * k));
+                float rad = MathF.Sqrt((f - zc) * (f - zc) + f * f * k * k);
+                var center = v.Position + v.Forward * zc;
+                // snap to shadow texels in light space
+                float texel = 2 * rad / tile;
+                var lc = Vector3.Transform(center, lv);
+                lc.X = MathF.Floor(lc.X / texel) * texel; lc.Y = MathF.Floor(lc.Y / texel) * texel;
+                center = Vector3.Transform(lc, lvInv);
+                var view = Matrix4x4.CreateLookAtLeftHanded(center - lightDir * back, center, up);
+                // ortho box: z = 0.1 (near the light) → depth 1, z = back+rad → depth 0 (reversed Z)
+                var proj = Matrix4x4.CreateOrthographicOffCenterLeftHanded(-rad, rad, -rad, rad, back + rad, 0.1f);
+                var vp = view * proj;
+                spheres[c] = new Vector4(center, rad * rad);
+                int tx = cascades == 1 ? 0 : (c % 2) * tile, ty = cascades == 1 ? 0 : (c / 2) * tile;
+                var viewport = new SDL_GPUViewport { x = tx, y = ty, w = tile, h = tile, min_depth = 0, max_depth = 1 };
+                SDL_SetGPUViewport(pass, &viewport);
+                // world → shadow texture coords: clip xy [-1,1] → tile uv (y down), z unchanged
+                float sx = (float)tile / res, ox = (float)tx / res, oy = (float)ty / res;
+                var toTex = new Matrix4x4(0.5f * sx, 0, 0, 0, 0, -0.5f * sx, 0, 0, 0, 0, 1, 0, 0.5f * sx + ox, 0.5f * sx + oy, 0, 1);
+                shadowMatrices[c] = vp * toTex;
+
+                FrameProps.SetMatrix("unity_MatrixVP", vp);
+                FrameProps.SetMatrix("unity_MatrixV", view);
+                FrameProps.SetMatrix("unity_MatrixP", proj);
+                FrameProps.SetVector("_LightDirection", new Vector4(-lightDir, 0));
+                FrameProps.SetVector("_LightPosition", new Vector4(center - lightDir * back, 1));
+                // URP: bias in shadow texels, widened by the soft-shadow kernel radius (2.5)
+                FrameProps.SetVector("_ShadowBias", new Vector4(-L.ShadowBias * texel * 2.5f, -L.ShadowNormalBias * texel * 1.4142f * 2.5f, 0, 0));
+                var fr2 = Frustum.FromViewProjection(vp);
+                for (int i = 0; i < Draws.Count; i++)
+                {
+                    var d = Draws[i];
+                    if (!d.CastShadows || d.Material?.Shader == null || d.Mesh == null) continue;
+                    if (d.InstanceCount == 0 && !fr2.IntersectsXY(d.BoundsMin, d.BoundsMax)) continue;
+                    DrawItemPasses(cmd, pass, d, PassKind.ShadowCaster, tf);
+                }
+            }
+            SDL_EndGPURenderPass(pass);
+            for (int c = cascades; c < 4; c++) { shadowMatrices[c] = shadowMatrices[cascades - 1]; spheres[c] = spheres[cascades - 1]; }
+            shadowMatrices[4] = new Matrix4x4();   // beyond the last cascade: zero → no shadow
+            FrameProps.MatrixArrays[PropertyIds.Get("_MainLightWorldToShadow")] = shadowMatrices;
+            FrameProps.SetVector("_CascadeShadowSplitSpheres0", spheres[0]);
+            FrameProps.SetVector("_CascadeShadowSplitSpheres1", spheres[1]);
+            FrameProps.SetVector("_CascadeShadowSplitSpheres2", spheres[2]);
+            FrameProps.SetVector("_CascadeShadowSplitSpheres3", spheres[3]);
+            FrameProps.SetVector("_CascadeShadowSplitSphereRadii", new Vector4(spheres[0].W, spheres[1].W, spheres[2].W, spheres[3].W));
+            FrameProps.SetVector("_MainLightShadowParams", new Vector4(L.ShadowStrength, 1 /*soft*/, 0, 0));
+            FrameProps.SetVector("_MainLightShadowmapSize", new Vector4(1f / res, 1f / res, res, res));
+            float o = 0.5f / res;
+            FrameProps.SetVector("_MainLightShadowOffset0", new Vector4(-o, -o, o, -o));
+            FrameProps.SetVector("_MainLightShadowOffset1", new Vector4(-o, o, o, o));
+            // restore camera matrices
+            var gp = GpuProjection(v.Projection);
+            SetFrameConstants(v, gp, v.View * gp);
+        }
+
+        public void Dispose()
+        {
+            Dev.WaitIdle();
+            foreach (var p in pipelines.Values) p?.Dispose();
+            foreach (var p in programs.Values) p?.Dispose();
+            foreach (var s in samplers.Values) SDL_ReleaseGPUSampler(Dev.Handle, (SDL_GPUSampler*)s);
+            copyDepthPipe?.Dispose(); copyColorPipe?.Dispose(); copyVs?.Dispose(); copyDepthPs?.Dispose(); copyColorPs?.Dispose();
+            skyMesh?.Dispose();
+            post.Dispose(); Uploads.Dispose();
+            foreach (var t in targetSets.Values) DisposeSet(t);
+            shadowMap?.Dispose();
+            white.Dispose(); black.Dispose(); grey.Dispose(); bump.Dispose(); red.Dispose();
+        }
+    }
+
+    /// <summary>Frustum planes for AABB culling, from a D3D-style view-projection (Numerics row-vector convention).</summary>
+    public struct Frustum
+    {
+        public Vector4 P0, P1, P2, P3, P4, P5;
+        public static Frustum FromViewProjection(Matrix4x4 m)
+        {
+            // clip = v * M. Planes: x >= -w, x <= w, y >= -w, y <= w, z >= 0, z <= w
+            var c1 = new Vector4(m.M11, m.M21, m.M31, m.M41);
+            var c2 = new Vector4(m.M12, m.M22, m.M32, m.M42);
+            var c3 = new Vector4(m.M13, m.M23, m.M33, m.M43);
+            var c4 = new Vector4(m.M14, m.M24, m.M34, m.M44);
+            return new Frustum { P0 = c4 + c1, P1 = c4 - c1, P2 = c4 + c2, P3 = c4 - c2, P4 = c3, P5 = c4 - c3 };
+        }
+        static bool Outside(Vector4 p, Vector3 mn, Vector3 mx)
+        {
+            var v = new Vector3(p.X >= 0 ? mx.X : mn.X, p.Y >= 0 ? mx.Y : mn.Y, p.Z >= 0 ? mx.Z : mn.Z);
+            return p.X * v.X + p.Y * v.Y + p.Z * v.Z + p.W < 0;
+        }
+        public bool Intersects(Vector3 mn, Vector3 mx) => !(Outside(P0, mn, mx) || Outside(P1, mn, mx) || Outside(P2, mn, mx) || Outside(P3, mn, mx) || Outside(P4, mn, mx) || Outside(P5, mn, mx));
+        /// <summary>Side planes only: shadow casters outside the light box's depth range still cast.</summary>
+        public bool IntersectsXY(Vector3 mn, Vector3 mx) => !(Outside(P0, mn, mx) || Outside(P1, mn, mx) || Outside(P2, mn, mx) || Outside(P3, mn, mx));
+    }
+}
