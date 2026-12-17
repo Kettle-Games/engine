@@ -95,8 +95,12 @@ namespace Kettle.Input
         public static float ScrollX, ScrollY;          // this frame, notches (+y away from the user)
         public static bool MouseMoved;                 // position or delta changed this frame
         public static bool ScrollChanged;
-        /// <summary>Window size in pixels; the host keeps it current (used to flip y for Unity's bottom-left origin).</summary>
+        /// <summary>Window size in pixels (used to flip y for Unity's bottom-left origin). ApplyToWindow keeps it
+        /// current; headless hosts set it to the offscreen size.</summary>
         public static int WindowWidth = 1280, WindowHeight = 720;
+        /// <summary>Pixels per window coordinate (high-DPI): SDL mouse events are in window coordinates, Unity's
+        /// mouse in pixels. ApplyToWindow keeps it current.</summary>
+        public static float PixelScale = 1f;
         public static bool Focused = true;
 
         /// <summary>Connected gamepads, in connection order.</summary>
@@ -112,7 +116,7 @@ namespace Kettle.Input
 
         /// <summary>Cursor state the game asked for (UnityEngine.Cursor); <see cref="ApplyToWindow"/> applies it.</summary>
         public static bool CursorLocked, CursorVisible = true;
-        static bool appliedLocked, appliedVisible = true, warpPending;
+        static bool appliedLocked, appliedVisible = true, warpPending, textInputStarted;
         static float warpX, warpY;
 
         /// <summary>Frames begun since start (BeginFrame count).</summary>
@@ -178,7 +182,7 @@ namespace Kettle.Input
                     break;
                 }
                 case SDL_EventType.SDL_EVENT_MOUSE_MOTION:
-                    InjectMouseMotion(e->motion.x, e->motion.y, e->motion.xrel, e->motion.yrel);
+                    InjectMouseMotion(e->motion.x * PixelScale, e->motion.y * PixelScale, e->motion.xrel * PixelScale, e->motion.yrel * PixelScale);
                     break;
                 case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN:
                 case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP:
@@ -361,6 +365,18 @@ namespace Kettle.Input
         public static void ApplyToWindow(SDL_Window* window)
         {
             if (window == null) { warpPending = false; return; }
+            int w, h, pw, ph;
+            if (SDL_GetWindowSize(window, &w, &h) && SDL_GetWindowSizeInPixels(window, &pw, &ph) && w > 0 && h > 0)
+            {
+                WindowWidth = pw; WindowHeight = ph;
+                PixelScale = (float)pw / w;
+            }
+            if (!textInputStarted)
+            {
+                // Unity delivers typed text (Keyboard.onTextInput) all the time; SDL only while text input is on.
+                textInputStarted = true;
+                SDL_StartTextInput(window);
+            }
             if (CursorLocked != appliedLocked)
             {
                 appliedLocked = CursorLocked;
@@ -374,7 +390,7 @@ namespace Kettle.Input
             if (warpPending)
             {
                 warpPending = false;
-                SDL_WarpMouseInWindow(window, warpX, warpY);
+                SDL_WarpMouseInWindow(window, warpX / PixelScale, warpY / PixelScale);
             }
         }
     }

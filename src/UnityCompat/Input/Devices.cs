@@ -101,6 +101,7 @@ namespace UnityEngine.InputSystem
                 ButtonControl down = Button(control, "down", "Down", () => Math.Max(0f, -y()));
                 ButtonControl left = Button(control, "left", "Left", () => Math.Max(0f, -x()));
                 ButtonControl right = Button(control, "right", "Right", () => Math.Max(0f, x()));
+                up.m_Synthetic = down.m_Synthetic = left.m_Synthetic = right.m_Synthetic = true;
                 if (control is DeltaControl dc) { dc.up = up; dc.down = down; dc.left = left; dc.right = right; }
                 if (control is StickControl sc) { sc.up = up; sc.down = down; sc.left = left; sc.right = right; }
             }
@@ -554,6 +555,7 @@ namespace UnityEngine.InputSystem
             var dx = Axis(dpad, "x", "X", () => (btn[(int)PadButton.DpadRight] ? 1f : 0f) - (btn[(int)PadButton.DpadLeft] ? 1f : 0f));
             var dy = Axis(dpad, "y", "Y", () => (btn[(int)PadButton.DpadUp] ? 1f : 0f) - (btn[(int)PadButton.DpadDown] ? 1f : 0f));
             dpad.x = dx; dpad.y = dy;
+            dx.m_Synthetic = dy.m_Synthetic = true;
 
             buttonSouth = Button(this, "buttonSouth", names[0], B(PadButton.South));
             buttonSouth.m_Aliases = new[] { "a", "cross" };
@@ -609,6 +611,7 @@ namespace UnityEngine.InputSystem
             stick.down = Button(stick, "down", display + " Down", () => Math.Max(0f, -dzY()));
             stick.left = Button(stick, "left", display + " Left", () => Math.Max(0f, -dzX()));
             stick.right = Button(stick, "right", display + " Right", () => Math.Max(0f, dzX()));
+            stick.up.m_Synthetic = stick.down.m_Synthetic = stick.left.m_Synthetic = stick.right.m_Synthetic = true;
             return stick;
         }
     }

@@ -50,40 +50,41 @@ namespace Kettle.Input
 
         public static void Write(string path, List<InputRecordEvent> events)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-            using var stream = File.Create(path);
-            using var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = false });
-            w.WriteStartObject();
-            w.WriteNumber("kettleInput", 1);
-            w.WriteStartArray("events");
-            foreach (var e in events)
+            string dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var sb = new StringBuilder("{ \"kettleInput\": 1, \"events\": [\n");
+            var buffer = new MemoryStream();
+            for (int i = 0; i < events.Count; i++)
             {
-                stream.WriteByte((byte)'\n'); // one event per line: diff- and hand-friendly
-                w.Flush();
-                w.WriteStartObject();
-                w.WriteNumber("f", e.Frame);
-                w.WriteString("type", e.Type);
-                switch (e.Type)
+                var e = events[i];
+                buffer.SetLength(0);
+                using (var w = new Utf8JsonWriter(buffer))
                 {
-                    case "key": w.WriteString("key", e.Name); w.WriteBoolean("down", e.Down); break;
-                    case "text": w.WriteString("text", e.Text); break;
-                    case "mouseMove":
-                        if (e.HasPosition) { w.WriteNumber("x", e.X); w.WriteNumber("y", e.Y); }
-                        if (e.HasDelta) { w.WriteNumber("dx", e.DX); w.WriteNumber("dy", e.DY); }
-                        break;
-                    case "mouseButton": w.WriteString("button", e.Name); w.WriteBoolean("down", e.Down); break;
-                    case "scroll": w.WriteNumber("x", e.X); w.WriteNumber("y", e.Y); break;
-                    case "padAdded": w.WriteNumber("pad", e.Pad); w.WriteString("kind", e.Name); if (e.Text != null) w.WriteString("name", e.Text); break;
-                    case "padRemoved": w.WriteNumber("pad", e.Pad); break;
-                    case "padAxis": w.WriteNumber("pad", e.Pad); w.WriteString("axis", e.Name); w.WriteNumber("value", e.X); break;
-                    case "padButton": w.WriteNumber("pad", e.Pad); w.WriteString("button", e.Name); w.WriteBoolean("down", e.Down); break;
+                    w.WriteStartObject();
+                    w.WriteNumber("f", e.Frame);
+                    w.WriteString("type", e.Type);
+                    switch (e.Type)
+                    {
+                        case "key": w.WriteString("key", e.Name); w.WriteBoolean("down", e.Down); break;
+                        case "text": w.WriteString("text", e.Text); break;
+                        case "mouseMove":
+                            if (e.HasPosition) { w.WriteNumber("x", e.X); w.WriteNumber("y", e.Y); }
+                            if (e.HasDelta) { w.WriteNumber("dx", e.DX); w.WriteNumber("dy", e.DY); }
+                            break;
+                        case "mouseButton": w.WriteString("button", e.Name); w.WriteBoolean("down", e.Down); break;
+                        case "scroll": w.WriteNumber("x", e.X); w.WriteNumber("y", e.Y); break;
+                        case "padAdded": w.WriteNumber("pad", e.Pad); w.WriteString("kind", e.Name); if (e.Text != null) w.WriteString("name", e.Text); break;
+                        case "padRemoved": w.WriteNumber("pad", e.Pad); break;
+                        case "padAxis": w.WriteNumber("pad", e.Pad); w.WriteString("axis", e.Name); w.WriteNumber("value", e.X); break;
+                        case "padButton": w.WriteNumber("pad", e.Pad); w.WriteString("button", e.Name); w.WriteBoolean("down", e.Down); break;
+                    }
+                    w.WriteEndObject();
                 }
-                w.WriteEndObject();
+                sb.Append("  ").Append(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+                sb.Append(i + 1 < events.Count ? ",\n" : "\n");
             }
-            w.Flush();
-            stream.WriteByte((byte)'\n');
-            w.WriteEndArray();
-            w.WriteEndObject();
+            sb.Append("] }\n");
+            File.WriteAllText(path, sb.ToString());
         }
 
         /// <summary>Reads a replay file; "frames" shorthands expand into a press and a later release. Sorted by frame (stable).</summary>
@@ -162,6 +163,7 @@ namespace Kettle.Input
             for (int i = 0; i < InputHub.KeyCount; i++)
                 if (InputHub.Keys.Down[i]) r.Key(i, true);
             Log.Info("input: recording to " + path);
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => { if (InputHub.Recorder == r) Stop(); };
             return r;
         }
 
@@ -287,6 +289,35 @@ namespace Kettle.Input
                     break;
                 }
             }
+        }
+    }
+}
+
+namespace Kettle.Input
+{
+    /// <summary>The host's command-line switches for input: <c>--record [path]</c> records this session's input
+    /// (default <c>logs/input.json</c>), <c>--replay path</c> plays a recording back (ignoring live input). Call
+    /// <see cref="Apply"/> once at startup (before the first frame) and <see cref="Shutdown"/> at exit (the recording
+    /// is also written on process exit).</summary>
+    public static class InputCommandLine
+    {
+        public static void Apply(string[] args)
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--replay" && i + 1 < args.Length) InputReplayer.Start(args[++i]);
+                else if (args[i] == "--record")
+                {
+                    string path = i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal) ? args[++i] : System.IO.Path.Combine("logs", "input.json");
+                    InputRecorder.Start(path);
+                }
+            }
+        }
+
+        public static void Shutdown()
+        {
+            InputRecorder.Stop();
+            InputReplayer.Stop();
         }
     }
 }
