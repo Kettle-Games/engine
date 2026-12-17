@@ -40,7 +40,9 @@ namespace Kettle.Compat.Loading
         /// <summary>Serialized names whose API property isn't simply the name without "m_".</summary>
         static readonly Dictionary<string, string> renamed = new Dictionary<string, string>
         {
-            { "m_CastShadows", "shadowCastingMode" },
+            { "m_CastShadows", "shadowCastingMode" }, { "m_BackGroundColor", "backgroundColor" },
+            { "field of view", "fieldOfView" }, { "near clip plane", "nearClipPlane" }, { "far clip plane", "farClipPlane" },
+            { "orthographic", "orthographic" }, { "orthographic size", "orthographicSize" }, { "m_NormalizedViewPortRect", "rect" },
         };
 
         public static void ApplyMapping(object target, YamlNode body, RefResolver resolve)
@@ -115,7 +117,7 @@ namespace Kettle.Compat.Loading
             }
             if (!engineType && script) return null;
             // Built-in components: m_Foo → property foo / field foo
-            if (key.StartsWith("m_") && key.Length > 2)
+            if ((key.StartsWith("m_") && key.Length > 2) || renamed.ContainsKey(key))
             {
                 string n = renamed.TryGetValue(key, out var rn) ? rn : char.ToLowerInvariant(key[2]) + key.Substring(3);
                 for (var t = type; t != null && t != typeof(object); t = t.BaseType)
