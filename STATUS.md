@@ -22,7 +22,7 @@ dotnet run --project hosts/Sandbox -- --headless --terrain --frames 30 --shot do
 | M0 Skeleton | ✅ SDL3 GPU (D3D12) device, offscreen backbuffer, window/headless, PNG screenshots, lit cube |
 | M1 Bards compiles | ✅ all 407 Bards scripts compile against the compat layer (core, graphics, UI/TMP, physics on Jolt, audio, input, netcode over LiteNetLib) |
 | M2 Bards runs offline | ✅ Menu and Overworld load (scene + prefabs + importers for shaders, materials, textures, meshes, terrain, RenderSettings) and run with the offline player through the render bridge; HUD and menus draw |
-| M3 Renderer | 🔨 scene renderer ✅: all 59 Bards/TMP shader passes compile (ShaderLab parser, DXC, URP stand-in includes); forward + cascaded shadows + skybox + depth/opaque copies + transparents + post; terrain mesher (chunk LODs, skirts, holes, dirty regions); stand-ins for Unity's built-in shaders (URP Lit/Unlit/Particles, Standard, Sprites, UI, procedural sky, error) |
+| M3 Renderer | 🔨 scene renderer ✅: all 59 Bards/TMP shader passes compile (ShaderLab parser, DXC, URP stand-in includes); forward + cascaded shadows + skybox + depth/opaque copies + transparents + post; terrain mesher (chunk LODs, skirts, holes, dirty regions); stand-ins for Unity's built-in shaders (URP Lit/Unlit/Particles, Standard, Sprites, UI, procedural sky, error); the project's URP asset (PC_RPAsset) and its renderer features load and run: Bards' frosted-glass blur, Bards' god rays (URP Full Screen Pass) and SSAO (the engine's own). Not yet: MSAA, terrain add pass (>4 layers), camera viewport rects |
 | M4 Physics and player | 🔨 Jolt world with Bards' colliders and terrain; the bard walks and jumps from a replayed keyboard script (`--replay tools/replays/walk-forward.json`). Riding, climbing, step-up not yet checked |
 | M5 Audio | 🔨 SDL3 audio, AudioSource/filters/OnAudioFilterRead in place (AudioCheck passes); AudioSource fields now load from scenes. Not yet listened to in the game |
 | M6–M7 | ⏳ (netcode compiles over LiteNetLib; host/client not yet run) |
@@ -52,6 +52,12 @@ The singing wheel (right mouse held, `--replay tools/replays/hold-voice.json`) a
 ![journal](docs/status/journal-screen.png)
 ![overworld sky](docs/status/overworld-sky.png)
 
+Renderer features: god rays off/on looking toward the morning sun (`--camera 150,50,-250,135,-10`), and SSAO off/on
+around the bard:
+
+![god rays](docs/status/god-rays-compare.png)
+![ssao](docs/status/ssao-compare.png)
+
 Close-up at the start (`overworld-player.png`) and a fly-over with `--camera 0,260,-700,0,22` (the game's fog is tuned for the player camera, so it's hazy from up high):
 
 ![overworld player](docs/status/overworld-player.png)
@@ -76,7 +82,7 @@ Our stand-ins for Unity's built-in shaders (URP Lit opaque/transparent/metal, Un
 
 ## Performance
 `logs/latest.log` prints a `frames:` line every 300 frames. Overworld at 1600×900 on the RTX 4070 Laptop (headless):
-about 14 ms a frame, ~590 draws; **rendering allocates 0 bytes per frame**. About 1.8 KB a frame is still
+about 14 ms a frame, ~590 draws; **rendering allocates ~50 bytes per frame** (the URP feature callbacks). About 1.8 KB a frame is still
 allocated elsewhere (game scripts and the core loop, not yet broken down); no gen-0 collections in 300 frames.
 
 ## Approximations to check against Unity reference shots
@@ -93,6 +99,12 @@ Nobody can run Unity during this work, so these are written from the documented 
 - **Built-in meshes 10200/10205** are taken to be Sphere.fbx / Capsule.fbx (see QUESTIONS.md).
 - **Camera stacks:** overlay cameras draw after their base camera's post-processing, without a depth buffer (fine for
   Bards' wheels, which use ZTest Always).
+- **Renderer features:** passes before post-processing (god rays, injected at BeforeRenderingPostProcessing) run on
+  the HDR colour after transparents; passes after it (the glass blur) on the final colour. Passes at earlier injection
+  points also run after transparents.
+- **SSAO:** our own depth-only AO (normals from depth, Alchemy-style estimator, half resolution, depth-aware blur),
+  multiplied over the opaques like URP's "After Opaque" mode for both direct and indirect light; Bards' intensity 0.25,
+  radius 0.5 m and falloff 100 m are used, but the darkness scale is ours.
 - **Graphics.Blit** draws a quad with the material's pass into the target; blits keep a render texture's row 0 at v = 0
   (no flip between blits). Blit to the screen and GPU CopyTexture into a Texture2D are not done.
 
