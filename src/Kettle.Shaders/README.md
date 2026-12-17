@@ -126,6 +126,26 @@ Renderer keywords the includes understand: `_MAIN_LIGHT_SHADOWS`, `_MAIN_LIGHT_S
 `INSTANCING_ON`. Textures they declare: `_MainLightShadowmapTexture`, `_CameraDepthTexture`,
 `_CameraOpaqueTexture`, `_BlitTexture`.
 
+## Built-in shaders (`Builtin/`, copied next to the program as `ShaderBuiltin/`)
+
+Our own stand-ins for the shaders Unity ships, with Unity's names, property names and material
+keywords (no Unity source used): `Universal Render Pipeline/Lit`, `Standard` (same lighting, Standard's
+property names), `Universal Render Pipeline/Unlit`, `Universal Render Pipeline/Particles/Unlit`,
+`Sprites/Default`, `UI/Default`, `Skybox/Procedural`, `Hidden/InternalErrorShader`. Lit lighting is
+`Builtin/KettleLit.hlsl` (GGX + Lambert, main light + cascades, additional lights, SH ambient, fog).
+
+```csharp
+ShaderAsset BuiltinShaderLibrary.Find("Universal Render Pipeline/Lit");   // by Unity name (+ a few aliases)
+ShaderAsset BuiltinShaderLibrary.ForGuid(guid);                         // URP package shader GUIDs
+ShaderAsset BuiltinShaderLibrary.ForBuiltinShader(fileId);              // guid 0000000000000000f000000000000000
+ShaderAsset BuiltinShaderLibrary.ForBuiltinMaterial(fileId);            // Default-Material, Default-Skybox, Sprites-Default
+ShaderAsset BuiltinShaderLibrary.ForReference(guid, fileId);            // any m_Shader reference
+ShaderAsset BuiltinShaderLibrary.ErrorShader; IEnumerable<string> Names; string Directory;
+```
+
+`dotnet run --project tools/ShaderCheck -- --builtin` compiles every pass of them (swept, plus all
+material features on) and checks the lookups; `tools/BuiltinShaderPreview` renders them.
+
 ## Cache
 
 `<engine root>/.cache/shaders/<sha256>.bin`, keyed by compiler version, profile, entry points and
