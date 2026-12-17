@@ -100,18 +100,17 @@ namespace Kettle.Compat
                 foreach (var kv in src.VectorArrays)
                 {
                     int id = MapId(kv.Key); if (id < 0 || kv.Value == null) continue;
-                    dst.VectorArrays[id] = Copy(MemoryMarshal.Cast<Vector4, N.Vector4>(kv.Value));
+                    dst.VectorArrays[id] = System.Runtime.CompilerServices.Unsafe.As<N.Vector4[]>(kv.Value);   // same layout; the compat sheet owns this array (it copies on Set), so sharing it costs no allocation
                 }
             if (src.MatrixArrays != null)
                 foreach (var kv in src.MatrixArrays)
                 {
                     int id = MapId(kv.Key); if (id < 0 || kv.Value == null) continue;
-                    dst.MatrixArrays[id] = Copy(MemoryMarshal.Cast<Matrix4x4, N.Matrix4x4>(kv.Value));
+                    dst.MatrixArrays[id] = System.Runtime.CompilerServices.Unsafe.As<N.Matrix4x4[]>(kv.Value);   // Numerics matrices hold Unity's bytes (see M), so this is the same data
                 }
             dst.Version++;
         }
         /// <summary>A copy (conversion only runs when the source sheet's version changes).</summary>
-        static T[] Copy<T>(ReadOnlySpan<T> src) => src.ToArray();
 
         // ---------------- materials ----------------
         sealed class MatState { public MaterialData Data = new MaterialData(); public int Version = int.MinValue; public Shader Shader; }
@@ -130,7 +129,7 @@ namespace Kettle.Compat
             d.Name = m.name;
             d.RenderQueue = m.renderQueue;
             Convert(m.Sheet, d.Props);
-            d.Keywords.Clear(); foreach (var k in m.Keywords) d.Keywords.Add(k);
+            if (!d.Keywords.SetEquals(m.Keywords)) { d.Keywords.Clear(); foreach (var k in m.Keywords) d.Keywords.Add(k); d.KeywordsVersion++; }
             d.DisabledPasses.Clear(); foreach (var k in m.DisabledPasses) d.DisabledPasses.Add(k);
             d.Version++;
             return d;

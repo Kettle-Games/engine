@@ -55,6 +55,13 @@ namespace Kettle.Compat
         // ------------------------------------------------------------------ frame
         public void Frame()
         {
+            FrameStats();
+            RenderAllocBegin();
+            try { FrameCore(); } finally { RenderAllocEnd(); }
+        }
+
+        void FrameCore()
+        {
             ScreenState.Width = gpu.Width; ScreenState.Height = gpu.Height;
             Res.BeginFrame();
             Renderer.Time = UnityEngine.Time.timeSinceLevelLoad;

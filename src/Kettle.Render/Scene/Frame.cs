@@ -18,6 +18,8 @@ namespace Kettle.Render
         public readonly HashSet<string> DisabledPasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public int RenderQueue = 2000;
         public int Version = -1;
+        /// <summary>Bump when <see cref="Keywords"/> changes (program variants are looked up by keyword set, not by every property change).</summary>
+        public int KeywordsVersion;
         public string Name;
         internal string keywordKey;
         internal int keywordKeyVersion = -2;

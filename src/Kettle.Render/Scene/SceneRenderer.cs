@@ -16,7 +16,7 @@ namespace Kettle.Render
         public readonly ShaderCompiler Compiler;
         public readonly PropertySheet Globals = new PropertySheet();
         public readonly PropertySheet FrameProps = new PropertySheet();
-        public readonly HashSet<string> GlobalKeywords = new HashSet<string>();
+        public readonly HashSet<string> GlobalKeywords = new HashSet<string>(StringComparer.Ordinal);
         public readonly List<DrawItem> Draws = new List<DrawItem>(4096);
         public LightingSetup Lighting = new LightingSetup();
         public float Time, DeltaTime = 1 / 60f;
@@ -47,7 +47,15 @@ namespace Kettle.Render
         readonly float[] splits = new float[5];
         string globalKeywordKey = "";
 
-        sealed class StateCache { public int Version = int.MinValue; public RenderState State; }
+        sealed class StateCache
+        {
+            public int Version = int.MinValue; public RenderState State;
+            // the properties the state read ([_SrcBlend] etc.) and their values, so a material whose other properties
+            // change every frame doesn't re-resolve (and allocate) its render state
+            public readonly List<string> Names = new List<string>(4); public readonly List<float?> Values = new List<float?>(4);
+            public Func<string, float?> Lookup;
+            public MaterialData Material; public ShaderAsset Shader;
+        }
 
         public const SDL_GPUTextureFormat HdrFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
         public const SDL_GPUTextureFormat ShadowFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -154,11 +162,11 @@ namespace Kettle.Render
 
         static string KeywordKey(MaterialData m)
         {
-            if (m.keywordKeyVersion == m.Version && m.keywordKey != null) return m.keywordKey;
+            if (m.keywordKeyVersion == m.KeywordsVersion && m.keywordKey != null) return m.keywordKey;
             var all = new List<string>(m.Keywords);
             all.Sort(StringComparer.Ordinal);
             m.keywordKey = string.Join(" ", all);
-            m.keywordKeyVersion = m.Version;
+            m.keywordKeyVersion = m.KeywordsVersion;
             return m.keywordKey;
         }
 
@@ -254,23 +262,40 @@ namespace Kettle.Render
 
         RenderState StateFor(MaterialData m, SubShader sub, ShaderPass p)
         {
-            if (!states.TryGetValue((m, p), out var c)) { c = new StateCache(); states[(m, p)] = c; }
+            if (!states.TryGetValue((m, p), out var c))
+            {
+                c = new StateCache { Material = m };
+                var cc = c;
+                c.Lookup = name =>
+                {
+                    float? v = LookupStateProperty(cc.Material, name);
+                    cc.Names.Add(name); cc.Values.Add(v);
+                    return v;
+                };
+                states[(m, p)] = c;
+            }
             if (c.Version != m.Version)
             {
-                var shader = m.Shader;
-                var props = m.Props;
-                var resolved = sub.State.Over(p.State).Resolve(name =>
+                bool same = c.Version != int.MinValue && c.Shader == m.Shader;
+                for (int i = 0; same && i < c.Names.Count; i++) if (LookupStateProperty(m, c.Names[i]) != c.Values[i]) same = false;
+                if (!same)
                 {
-                    int id = PropertyIds.Get(name);
-                    if (props.Vectors.TryGetValue(id, out var v)) return v.X;
-                    if (Globals.Vectors.TryGetValue(id, out v)) return v.X;
-                    var sp = shader.FindProperty(name);
-                    return sp != null ? sp.DefaultVector[0] : (float?)null;
-                });
-                c.State = Convert(resolved);
+                    c.Names.Clear(); c.Values.Clear(); c.Shader = m.Shader;
+                    var resolved = sub.State.Over(p.State).Resolve(c.Lookup);
+                    c.State = Convert(resolved);
+                }
                 c.Version = m.Version;
             }
             return c.State;
+        }
+
+        float? LookupStateProperty(MaterialData m, string name)
+        {
+            int id = PropertyIds.Get(name);
+            if (m.Props.Vectors.TryGetValue(id, out var v)) return v.X;
+            if (Globals.Vectors.TryGetValue(id, out v)) return v.X;
+            var sp = m.Shader.FindProperty(name);
+            return sp != null ? sp.DefaultVector[0] : (float?)null;
         }
 
         // ---------------- pass selection ----------------
