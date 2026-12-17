@@ -94,7 +94,8 @@ namespace Kettle.Compat
                         oneView.Clear(); oneView.Add(v);
                         int collected = Renderer.Draws.Count;
                         if (extra == null || extra.renderType == CameraRenderType.Base) BeginFeatures(cam); else featureCamera = null;
-                        Renderer.Render(oneView, clearUnusedBackbuffer: false);
+                        if (v.Target == null && StereoOn) RenderStereo(cam, v);
+                        else Renderer.Render(oneView, clearUnusedBackbuffer: false);
                         featureCamera = null;
                         if ((gpu.FrameIndex % 300) == 60)
                             Log.Info($"render: camera '{cam.name}' at {v.Position} fwd {v.Forward} far {v.Far}: {collected} items (renderers {RenderWorld.Renderers.Count}, terrains {RenderWorld.Terrains.Count}, lights {RenderWorld.Lights.Count}), {Renderer.DrawCallsLastFrame} draws, {Renderer.ShadowDrawsLastFrame} shadow draws, sun {Renderer.Lighting.HasMainLight}, fog {Renderer.Lighting.FogOn} {Renderer.Lighting.FogStart}-{Renderer.Lighting.FogEnd}");

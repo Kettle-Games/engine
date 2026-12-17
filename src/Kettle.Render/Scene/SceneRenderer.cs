@@ -329,6 +329,7 @@ namespace Kettle.Render
             var cmd = Dev.Cmd;
             Uploads.Flush(cmd);
             DrawCallsLastFrame = 0; ShadowDrawsLastFrame = 0;
+            shadowsDrawn = false;
             bool any = false;
             for (int i = 0; i < views.Count; i++)
             {
@@ -462,6 +463,8 @@ namespace Kettle.Render
             SDL_EndGPURenderPass(pass);
         }
 
+        bool shadowsDrawn;   // this Render call has drawn the shadow map (for ViewSetup.ReuseShadows)
+
         void RenderView(SDL_GPUCommandBuffer* cmd, ViewSetup v)
         {
             currentView = v;
@@ -471,7 +474,7 @@ namespace Kettle.Render
 
             // 1. shadows
             bool shadows = Lighting.HasMainLight && Lighting.MainLightShadows && Lighting.ShadowStrength > 0;
-            if (shadows) RenderShadows(cmd, v);
+            if (shadows) { if (!(v.ReuseShadows && shadowsDrawn)) RenderShadows(cmd, v); shadowsDrawn = true; }
             else FrameProps.SetVector("_MainLightShadowParams", Vector4.Zero);
             FrameProps.SetTexture("_MainLightShadowmapTexture", shadowRef);
 

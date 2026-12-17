@@ -67,6 +67,7 @@ namespace Kettle.Render
         public MaterialData Skybox;
         public int Width, Height;
         public bool Overlay;                     // URP overlay camera (renders on top, clears depth)
+        public bool ReuseShadows;                // use the shadow map an earlier view of the same Render call drew (stereo eyes)
         public bool PostProcessing = true;
         public PostSettings Post = PostSettings.Default;
         public object Tag;                       // the Unity Camera (for callbacks)
