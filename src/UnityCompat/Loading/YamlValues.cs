@@ -38,6 +38,12 @@ namespace Kettle.Compat.Loading
             };
             Special[(typeof(LineRenderer), "m_Parameters")] = parameters;
             Special[(typeof(TrailRenderer), "m_Parameters")] = parameters;
+            // AudioSource keeps 3D settings as curves; Kettle has the single values (first key)
+            float FirstKey(YamlNode n, float fallback) { var c = n["m_Curve"]; return c != null && c.Count > 0 ? c[0]["value"]?.ToFloat(fallback) ?? fallback : fallback; }
+            Special[(typeof(AudioSource), "panLevelCustomCurve")] = (t, n, r) => ((AudioSource)t).spatialBlend = FirstKey(n, 0f);
+            Special[(typeof(AudioSource), "spreadCustomCurve")] = (t, n, r) => ((AudioSource)t).spread = FirstKey(n, 0f) * 360f;
+            Special[(typeof(AudioSource), "reverbZoneMixCustomCurve")] = (t, n, r) => ((AudioSource)t).reverbZoneMix = FirstKey(n, 1f);
+            Special[(typeof(AudioSource), "rolloffCustomCurve")] = (t, n, r) => { };
             Special[(typeof(LineRenderer), "m_Positions")] = (t, n, r) =>
             {
                 var pts = (Vector3[])Convert(n, typeof(Vector3[]), r);
@@ -60,11 +66,16 @@ namespace Kettle.Compat.Loading
             "m_GlobalIlluminationMeshLod", "m_MaskInteraction", "m_SortingLayer", "m_SplatMapDistance", "m_StaticShadowCaster", "m_IgnoreQualitySettings",
             "m_DeringLightProbesForTrees", "m_ReceiveGI", "m_ScaleInLightmap", "m_EnableTreesAndDetailsRayTracing",
             "m_EnableHeightmapLODFrustumCulling", "m_TreeMotionVectorModeOverride", "m_StitchLightmapSeams", "m_ApplyActiveColorSpace",
+            "m_Resource", "SpatializePostEffects", "m_ReceivesEvents", "m_SortingBucketNormalizedSize",
         };
         /// <summary>Serialized names whose API property isn't simply the name without "m_".</summary>
         static readonly Dictionary<string, string> renamed = new Dictionary<string, string>
         {
-            { "m_CastShadows", "shadowCastingMode" }, { "m_BackGroundColor", "backgroundColor" },
+            { "m_CastShadows", "shadowCastingMode" },
+            { "OutputAudioMixerGroup", "outputAudioMixerGroup" }, { "m_audioClip", "clip" }, { "Loop", "loop" }, { "Mute", "mute" },
+            { "Spatialize", "spatialize" }, { "Priority", "priority" }, { "DopplerLevel", "dopplerLevel" }, { "MinDistance", "minDistance" },
+            { "MaxDistance", "maxDistance" }, { "Pan2D", "panStereo" }, { "BypassEffects", "bypassEffects" },
+            { "BypassListenerEffects", "bypassListenerEffects" }, { "BypassReverbZones", "bypassReverbZones" }, { "m_BackGroundColor", "backgroundColor" },
             { "field of view", "fieldOfView" }, { "near clip plane", "nearClipPlane" }, { "far clip plane", "farClipPlane" },
             { "orthographic", "orthographic" }, { "orthographic size", "orthographicSize" }, { "m_NormalizedViewPortRect", "rect" },
         };
