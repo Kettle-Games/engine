@@ -143,8 +143,10 @@ namespace Kettle.Compat
 
         public void CopyFrom(PropertySheet o)
         {
-            Clear();
-            if (o == null) return;
+            // arrays are copied into the ones already here when the sizes match (Graphics.Blit snapshots every frame)
+            Floats?.Clear(); Ints?.Clear(); Colors?.Clear(); Vectors?.Clear(); Matrices?.Clear(); Textures?.Clear();
+            TextureST?.Clear(); Buffers?.Clear();
+            if (o == null) { FloatArrays?.Clear(); VectorArrays?.Clear(); MatrixArrays?.Clear(); version++; return; }
             Copy(o.Floats, ref Floats); Copy(o.Ints, ref Ints); Copy(o.Colors, ref Colors); Copy(o.Vectors, ref Vectors);
             Copy(o.Matrices, ref Matrices); Copy(o.Textures, ref Textures); Copy(o.TextureST, ref TextureST);
             CopyArrays(o.FloatArrays, ref FloatArrays); CopyArrays(o.VectorArrays, ref VectorArrays); CopyArrays(o.MatrixArrays, ref MatrixArrays);
@@ -157,11 +159,23 @@ namespace Kettle.Compat
             dst ??= new Dictionary<int, T>(src.Count);
             foreach (var kv in src) dst[kv.Key] = kv.Value;
         }
+        static readonly List<int> staleKeys = new List<int>();
         static void CopyArrays<T>(Dictionary<int, T[]> src, ref Dictionary<int, T[]> dst)
         {
-            if (src == null || src.Count == 0) return;
+            if (src == null || src.Count == 0) { dst?.Clear(); return; }
             dst ??= new Dictionary<int, T[]>(src.Count);
-            foreach (var kv in src) dst[kv.Key] = (T[])kv.Value?.Clone();
+            if (dst.Count > 0)
+            {
+                staleKeys.Clear();
+                foreach (var k in dst.Keys) if (!src.ContainsKey(k)) staleKeys.Add(k);
+                foreach (var k in staleKeys) dst.Remove(k);
+            }
+            foreach (var kv in src)
+            {
+                var v = kv.Value;
+                if (v != null && dst.TryGetValue(kv.Key, out var old) && old != null && old.Length == v.Length) Array.Copy(v, old, v.Length);
+                else dst[kv.Key] = (T[])v?.Clone();
+            }
         }
 
         public PropertySheet Clone() { var s = new PropertySheet(); s.CopyFrom(this); return s; }

@@ -21,14 +21,15 @@ namespace Kettle.Compat
         sealed class Phase
         {
             public readonly Func<ScriptMessages, MethodInfo> Pick;
+            public string Name;
             public readonly List<Bucket> Buckets = new List<Bucket>();
             public readonly Dictionary<MonoBehaviour, Action> Delegates = new Dictionary<MonoBehaviour, Action>();
             public Phase(Func<ScriptMessages, MethodInfo> pick) { Pick = pick; }
         }
 
-        static readonly Phase update = new Phase(m => m.Update);
-        static readonly Phase lateUpdate = new Phase(m => m.LateUpdate);
-        static readonly Phase fixedUpdate = new Phase(m => m.FixedUpdate);
+        static readonly Phase update = new Phase(m => m.Update) { Name = "Update" };
+        static readonly Phase lateUpdate = new Phase(m => m.LateUpdate) { Name = "LateUpdate" };
+        static readonly Phase fixedUpdate = new Phase(m => m.FixedUpdate) { Name = "FixedUpdate" };
         static readonly List<MonoBehaviour> pendingStart = new List<MonoBehaviour>();
         static readonly List<MonoBehaviour> startScratch = new List<MonoBehaviour>();
         static readonly List<Object> destroyQueue = new List<Object>();
@@ -41,6 +42,9 @@ namespace Kettle.Compat
         public static bool Paused;
         public static int StepFrames;      // >0: advance this many frames while paused
         static double fixedAccumulator;
+        static readonly Action tickFixed = () => Coroutines.Tick(Coroutines.Phase.FixedUpdate);
+        static readonly Action tickUpdate = () => Coroutines.Tick(Coroutines.Phase.Update);
+        static readonly Action tickEnd = () => Coroutines.Tick(Coroutines.Phase.EndOfFrame);
 
         public static IReadOnlyList<MonoBehaviour> AllScripts => all;
 
@@ -100,8 +104,10 @@ namespace Kettle.Compat
                 {
                     var mb = items[i];
                     if ((object)mb == null) continue;
+                    long a0 = AllocProfile.On ? AllocProfile.Now() : 0;
                     try { p.Delegates[mb](); }
                     catch (Exception e) { Log.Exception(e, $"{mb.GetType().Name} on '{SafeName(mb)}'"); }
+                    if (AllocProfile.On) AllocProfile.Add(p.Name, mb.GetType(), a0);
                 }
             }
             // compact after the loop
@@ -191,31 +197,32 @@ namespace Kettle.Compat
                     Time.inFixedStep = true;
                     try
                     {
-                        BeforeFixedUpdate?.Invoke();
+                        AllocProfile.Run("BeforeFixedUpdate hooks", BeforeFixedUpdate);
                         Run(fixedUpdate);
-                        PhysicsStep?.Invoke();
-                        AfterPhysics?.Invoke();
-                        Coroutines.Tick(Coroutines.Phase.FixedUpdate);
+                        AllocProfile.Run("physics step", PhysicsStep);
+                        AllocProfile.Run("AfterPhysics hooks", AfterPhysics);
+                        AllocProfile.Run("fixed coroutines", tickFixed);
                     }
                     finally { Time.inFixedStep = false; }
                 }
                 if (guard >= 10) fixedAccumulator = 0;
             }
 
-            EarlyUpdate?.Invoke();
+            AllocProfile.Run("EarlyUpdate hooks", EarlyUpdate);
             Run(update);
-            Coroutines.Tick(Coroutines.Phase.Update);
-            Invoker.Tick();
+            AllocProfile.Run("coroutines", tickUpdate);
+            AllocProfile.Run("Invoke", Invoker.Tick);
             FlushDestroys();
             RunStarts();
-            PreLateUpdate?.Invoke();
+            AllocProfile.Run("PreLateUpdate hooks", PreLateUpdate);
             Run(lateUpdate);
             FlushDestroys();
-            Application.RaiseBeforeRender();
-            Render?.Invoke();
-            Coroutines.Tick(Coroutines.Phase.EndOfFrame);
-            EndOfFrame?.Invoke();
+            AllocProfile.Run("onBeforeRender", Application.RaiseBeforeRender);
+            AllocProfile.Run("render", Render);
+            AllocProfile.Run("end-of-frame coroutines", tickEnd);
+            AllocProfile.Run("EndOfFrame hooks", EndOfFrame);
             FlushDestroys();
+            AllocProfile.EndFrame();
         }
 
         /// <summary>Calls a message on every live script that has it (OnApplicationQuit, OnApplicationFocus...).</summary>
