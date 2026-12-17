@@ -318,6 +318,44 @@ namespace Kettle.Render
             Draws.Clear();
         }
 
+        readonly ViewSetup overlayView = new ViewSetup { Clear = ClearMode.Nothing, PostProcessing = false };
+
+        /// <summary>Screen-space overlay (UI canvases): draws `items` in order onto the target (default: the backbuffer)
+        /// after post-processing, with no depth buffer. `projection` is a GL projection (e.g. ortho(0, w, 0, h)); the view
+        /// is identity. Scissor rectangles clip per item.</summary>
+        public void RenderOverlay(List<DrawItem> items, Matrix4x4 projection, GpuTexture target = null)
+        {
+            if (items.Count == 0) return;
+            var cmd = Dev.Cmd;
+            Uploads.Flush(cmd);
+            target ??= Dev.Backbuffer;
+            var v = overlayView;
+            v.View = Matrix4x4.Identity; v.Projection = projection; v.Width = target.Width; v.Height = target.Height;
+            v.Position = Vector3.Zero; v.Forward = new Vector3(0, 0, 1); v.Near = -1000; v.Far = 1000; v.Orthographic = true;
+            var gpuProj = GpuProjection(projection);
+            currentView = v;
+            SetFrameConstants(v, gpuProj, gpuProj);
+            var tf = new TargetFormats { Color0 = target.Format, ColorCount = 1, Depth = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
+            var ct = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
+            var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
+            SetViewport(pass, target.Width, target.Height);
+            var full = new SDL_Rect { x = 0, y = 0, w = target.Width, h = target.Height };
+            bool scissored = false;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var d = items[i];
+                if (d.Mesh == null || d.Material?.Shader == null) continue;
+                if (d.Scissor.Z > 0)
+                {
+                    var r = new SDL_Rect { x = (int)d.Scissor.X, y = (int)d.Scissor.Y, w = Math.Max(0, (int)d.Scissor.Z), h = Math.Max(0, (int)d.Scissor.W) };
+                    SDL_SetGPUScissor(pass, &r); scissored = true;
+                }
+                else if (scissored) { SDL_SetGPUScissor(pass, &full); scissored = false; }
+                DrawItemPasses(cmd, pass, d, PassKind.Forward, tf);
+            }
+            SDL_EndGPURenderPass(pass);
+        }
+
         void RenderView(SDL_GPUCommandBuffer* cmd, ViewSetup v)
         {
             currentView = v;
@@ -400,7 +438,7 @@ namespace Kettle.Render
             F.SetVector("_WorldSpaceCameraPos", new Vector4(v.Position, 1));
             float n = v.Near, f = v.Far;
             F.SetVector("_ProjectionParams", new Vector4(-1, n, f, 1 / f));
-            int w = hdr.Width, h = hdr.Height;
+            int w = v.Width > 0 ? v.Width : hdr.Width, h = v.Height > 0 ? v.Height : hdr.Height;
             F.SetVector("_ScreenParams", new Vector4(w, h, 1 + 1f / w, 1 + 1f / h));
             F.SetVector("_ScaledScreenParams", new Vector4(w, h, 1 + 1f / w, 1 + 1f / h));
             float zx = -1 + f / n;   // reversed Z

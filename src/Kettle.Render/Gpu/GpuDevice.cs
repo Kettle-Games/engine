@@ -19,7 +19,8 @@ namespace Kettle.Render
         public string Driver { get; private set; }
         public GpuTexture Backbuffer { get; private set; }
         public SDL_GPUCommandBuffer* Cmd { get; private set; }
-        public const SDL_GPUTextureFormat BackbufferFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        // sRGB: post writes linear values and the hardware encodes, so UI drawn after post blends in linear like Unity's.
+        public const SDL_GPUTextureFormat BackbufferFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
         public const SDL_GPUTextureFormat DepthFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
         public long FrameIndex { get; private set; }
         public event Action<int, int> Resized;
@@ -38,7 +39,7 @@ namespace Kettle.Render
                 Window = SDL_CreateWindow(title, width, height, SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY);
                 if (Window == null) throw new Exception("SDL_CreateWindow: " + SDL_GetError());
                 if (!SDL_ClaimWindowForGPUDevice(Handle, Window)) throw new Exception("SDL_ClaimWindowForGPUDevice: " + SDL_GetError());
-                SDL_SetGPUSwapchainParameters(Handle, Window, SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC);
+                SDL_SetGPUSwapchainParameters(Handle, Window, SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR_LINEAR, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC);
                 int w, h; SDL_GetWindowSizeInPixels(Window, &w, &h);
                 Width = w; Height = h;
             }
