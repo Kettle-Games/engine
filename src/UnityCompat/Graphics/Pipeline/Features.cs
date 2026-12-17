@@ -80,7 +80,8 @@ namespace UnityEngine.Rendering.Universal
         }
     }
 
-    /// <summary>URP's SSAO renderer feature: the settings load; the effect itself is not drawn yet.</summary>
+    /// <summary>URP's SSAO renderer feature: it asks the renderer (<see cref="Requested"/>, read per camera) for the engine's
+    /// own depth-based AO with its settings. Approximation: always applied after opaques, from depth (no normals pass).</summary>
     public class ScreenSpaceAmbientOcclusion : ScriptableRendererFeature
     {
         [Serializable]
@@ -93,12 +94,15 @@ namespace UnityEngine.Rendering.Universal
         }
 
         public Settings m_Settings = new Settings();
-        static bool warned;
+        /// <summary>The SSAO feature that asked for the camera being set up (null = none). The renderer resets it per camera.</summary>
+        public static ScreenSpaceAmbientOcclusion Requested;
 
         public override void Create() { }
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
-            if (!warned) { warned = true; Log.NotYet("SSAO renderer feature (not drawn)"); }
+            var t = renderingData.cameraData.cameraType;
+            if (t == CameraType.Preview || t == CameraType.Reflection) return;
+            Requested = this;
         }
     }
 }

@@ -32,10 +32,19 @@ namespace Kettle.Compat
         void BeginFeatures(Camera cam)
         {
             featureCamera = null;
+            Renderer.SsaoSettings.Enabled = false;
             var r = ScriptableRenderer.Main;
             if (r.Features.Count == 0) return;
+            ScreenSpaceAmbientOcclusion.Requested = null;
             r.BeginCamera(cam, featureFrame);
             if (r.ActivePasses.Count > 0) featureCamera = cam;
+            var ao = ScreenSpaceAmbientOcclusion.Requested?.m_Settings;
+            if (ao != null)
+            {
+                ref var s = ref Renderer.SsaoSettings;
+                s.Enabled = true; s.Intensity = ao.Intensity; s.Radius = ao.Radius; s.Falloff = ao.Falloff; s.DirectStrength = ao.DirectLightingStrength;
+                s.Downsample = ao.Downsample; s.Samples = ao.SampleCount > 0 ? ao.SampleCount : ao.Samples switch { 0 => 12, 1 => 8, _ => 4 };
+            }
         }
 
         void OnColorStage(ViewSetup v, GpuTexture color, bool afterPost)

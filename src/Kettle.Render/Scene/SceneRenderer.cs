@@ -24,6 +24,10 @@ namespace Kettle.Render
         /// <summary>(camera, colour, after post): the camera's colour before post-processing (HDR) and after it (the target),
         /// for render-pipeline passes (renderer features). Draw into it with <see cref="RenderToTarget"/>.</summary>
         public Action<ViewSetup, GpuTexture, bool> ColorStage;
+        /// <summary>Ambient occlusion for the next view rendered (URP's SSAO renderer feature).</summary>
+        public SsaoSettings SsaoSettings;
+        Ssao ssao;
+        static readonly int ZBufferParamsId = PropertyIds.Get("_ZBufferParams");
         public int DrawCallsLastFrame, ShadowDrawsLastFrame;
 
         readonly Dictionary<(ShaderAsset, int, string, string, bool), ProgramVariant> programs = new();
@@ -408,6 +412,7 @@ namespace Kettle.Render
         {
             if (overlayStencil != null && overlayStencil.Width == w && overlayStencil.Height == h) return overlayStencil;
             overlayStencil?.Dispose();
+            ssao?.Dispose();
             var fmt = SDL_GPUTextureSupportsFormat(Dev.Handle, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
                 ? SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT : SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
             overlayStencil = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, fmt, w, h, 1, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
@@ -488,7 +493,12 @@ namespace Kettle.Render
             if (v.Clear == ClearMode.Skybox && v.Skybox?.Shader != null) DrawSkybox(cmd, pass, v, tf);
             SDL_EndGPURenderPass(pass);
 
-            // 3. copies for _CameraDepthTexture / _CameraOpaqueTexture
+            // 3. SSAO over the opaques (URP's after-opaque mode), then copies for _CameraDepthTexture / _CameraOpaqueTexture
+            if (SsaoSettings.Enabled && SsaoSettings.Intensity > 0 && !v.Orthographic)
+            {
+                ssao ??= new Ssao(Dev, HdrFormat);
+                ssao.Run(cmd, depth, hdr, v.Projection, FrameProps.Vectors[ZBufferParamsId], SsaoSettings);
+            }
             CopyTextures(cmd);
             FrameProps.SetTexture("_CameraDepthTexture", depthRef);
             FrameProps.SetTexture("_CameraOpaqueTexture", opaqueRef);
