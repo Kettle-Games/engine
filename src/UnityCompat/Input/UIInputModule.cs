@@ -126,7 +126,7 @@ namespace UnityEngine.InputSystem.UI
         static InputAction A(InputActionReference r) => r != null ? r.action : null;
 
         /// <summary>Reads this frame's UI input and forwards it to the sink. Call once per frame (the EventSystem's update).</summary>
-        public void Process()
+        public override void Process()
         {
             var sink = pointerSink ?? DefaultSink;
             if (!isActiveAndEnabled) return;
