@@ -7,6 +7,17 @@ namespace Kettle.Compat
 {
     /// <summary>Starts the engine areas for a game host and hooks them into the frame:
     /// SDL events → InputHub → InputSystem, physics in the fixed step, audio after the frame, netcode.</summary>
+    sealed class TmpFontSource : TMPro.ITmpFontSource
+    {
+        public TMPro.TMP_Settings LoadSettings()
+            => AssetLoader.LoadMain("Assets/TextMesh Pro/Resources/TMP Settings.asset", typeof(TMPro.TMP_Settings)) as TMPro.TMP_Settings;
+        public TMPro.TMP_FontAsset LoadDefaultFontAsset()
+        {
+            var path = AssetLoader.Db.GetPath("8f586378b4e144a9851e7b34d9b748ee");
+            return path != null ? AssetLoader.LoadMain(path, typeof(TMPro.TMP_FontAsset)) as TMPro.TMP_FontAsset : null;
+        }
+    }
+
     public static unsafe class AreaWiring
     {
         static bool done;
@@ -35,6 +46,7 @@ namespace Kettle.Compat
                 return asset?.FindSubAsset(r.FileId) ?? asset;
             };
             InputCommandLine.Apply(args ?? Array.Empty<string>());
+            Importers.UnityImporters.Init();
 
             // graphics: particles/trails tick, then the scene goes to the renderer at PlayerLoop.Render
             GraphicsSystems.Init();
@@ -44,6 +56,11 @@ namespace Kettle.Compat
                 HostSystems.RenderFrame += _ => bridge.Frame();
                 HostSystems.OnShutdown += () => { HostSystems.Gpu.WaitIdle(); bridge.Dispose(); };
             }
+
+            // UI: package script GUIs → compat types, post-load fix-ups, TMP's settings and default font
+            foreach (var kv in UIScriptGuids.Map) ScriptTypes.Add(kv.Key, kv.Value);
+            AssetLoader.AfterFill += o => UISerialization.AfterLoad(o);
+            TMPro.TmpFonts.Source = new TmpFontSource();
 
             PhysicsWiring.Init();
             PhysicsSystems.Init();

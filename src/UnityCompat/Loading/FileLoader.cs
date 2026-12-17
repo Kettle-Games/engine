@@ -124,6 +124,7 @@ namespace Kettle.Compat.Loading
                     if (obj is Behaviour beh) beh.enabledFlag = d.Root.GetInt("m_Enabled", 1) != 0;
                     YamlValues.ApplyMapping(obj, d.Root, Resolve);
                 }
+                AssetLoader.AfterFill?.Invoke(obj);
             }
             // 6. Hierarchy (own transforms)
             foreach (var (d, obj) in toFill)

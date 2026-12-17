@@ -25,6 +25,9 @@ namespace Kettle.Compat.Loading
         public static readonly Dictionary<string, Func<AssetRequest, Object>> Importers = new Dictionary<string, Func<AssetRequest, Object>>();
         /// <summary>Built-in Unity resources (meshes, materials) by fileID: filled by the graphics wiring.</summary>
         public static Func<string, long, Type, Object> BuiltinResolver;
+        /// <summary>Called for every object the loaders create, after its serialized fields are written and before
+        /// Awake (areas fix up derived state, e.g. the UI re-places RectTransforms and rebuilds font lookups).</summary>
+        public static Action<Object> AfterFill;
 
         static readonly Dictionary<(string, long), Object> cache = new Dictionary<(string, long), Object>();
         static readonly Dictionary<string, PrefabTemplate> prefabs = new Dictionary<string, PrefabTemplate>();
@@ -180,6 +183,7 @@ namespace Kettle.Compat.Loading
                 cache[(r.Guid, doc.FileId)] = so;    // before filling: self references and cycles
                 Object Resolve(ObjectRef x, Type t) => x.IsLocal ? Load(r.Guid, x.FileId, t) : Load(x, t);
                 YamlValues.ApplyMapping(so, doc.Root, Resolve);
+                AfterFill?.Invoke(so);
                 ObjectRegistry.Register(so);
                 ScriptableObjectLifecycle.Created(so);
                 return so;
