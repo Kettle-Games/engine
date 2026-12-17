@@ -401,12 +401,15 @@ namespace Kettle.Compat
         {
             public TerrainMesher Mesher; public TerrainData Data; public int Version = int.MinValue;
             public Kettle.Render.PropertySheet Block = new Kettle.Render.PropertySheet(); public int BlockKey = int.MinValue;
+            public ushort[] HeightTexels; public int HeightTexVersion = int.MinValue;
         }
 
         static readonly int[] SplatIds = { PropertyIds.Get("_Splat0"), PropertyIds.Get("_Splat1"), PropertyIds.Get("_Splat2"), PropertyIds.Get("_Splat3") };
         static readonly int[] SplatSTIds = { PropertyIds.Get("_Splat0_ST"), PropertyIds.Get("_Splat1_ST"), PropertyIds.Get("_Splat2_ST"), PropertyIds.Get("_Splat3_ST") };
         static readonly int[] NormalIds = { PropertyIds.Get("_Normal0"), PropertyIds.Get("_Normal1"), PropertyIds.Get("_Normal2"), PropertyIds.Get("_Normal3") };
         static readonly int ControlTexelId = PropertyIds.Get("_Control_TexelSize");
+        static readonly int ControlId = PropertyIds.Get("_Control");
+        static bool addPassWarned;
 
         /// <summary>What Unity's terrain binds per terrain: the layers' textures and tiling (_SplatN, _SplatN_ST, _NormalN)
         /// and the control map's texel size, then the terrain's own splat property block on top.</summary>
@@ -432,7 +435,16 @@ namespace Kettle.Compat
                 var ts = l.tileSize; float tx = ts.x != 0 ? ts.x : 1, tz = ts.y != 0 ? ts.y : 1;
                 b.Vectors[SplatSTIds[i]] = new N.Vector4(size.x / tx, size.z / tz, l.tileOffset.x / tx, l.tileOffset.y / tz);
             }
-            b.Vectors[ControlTexelId] = new N.Vector4(1, 1, 1, 1);
+            var control = data.GetAlphamapTexture(0);
+            var ctrl = control != null ? Res.Texture(control) : null;
+            if (ctrl != null)
+            {
+                b.Textures[ControlId] = ctrl;
+                float ar = data.alphamapResolution;
+                b.Vectors[ControlTexelId] = new N.Vector4(1f / ar, 1f / ar, ar, ar);
+            }
+            else b.Vectors[ControlTexelId] = new N.Vector4(1, 1, 1, 1);
+            if (layers.Length > 4 && !addPassWarned) { addPassWarned = true; Log.NotYet($"terrain add pass: '{t.name}' has {layers.Length} layers, only the first 4 are drawn"); }
             if (extra != null)
             {
                 foreach (var kv in extra.Vectors) b.Vectors[kv.Key] = kv.Value;
@@ -482,6 +494,26 @@ namespace Kettle.Compat
                 data.DirtyRegion = default;
                 st.Version = data.version;
             }
+            for (int i = 0; i < terrains.Count; i++) SyncHeightmapTexture(terrains[i]);
+        }
+
+        /// <summary>TerrainData.heightmapTexture (R16, height × 0.5 like Unity's packing) for shaders that read the heightmap
+        /// themselves (Bards/Flat Terrain's smooth normal, the grass). Re-uploaded whole when the heights change.</summary>
+        void SyncHeightmapTexture(Terrain t)
+        {
+            var data = t ? t.terrainData : null;
+            if (data == null || !(t.RendererData is TerrainState st) || st.HeightTexVersion == data.version) return;
+            var rt = data.heightmapTexture;
+            var tex = Res.RenderTarget(rt);
+            if (tex == null) return;
+            int res = data.heightmapResolution, n = res * res;
+            var h = data.Heights;
+            if (h == null || h.Length < n || tex.Width != res || tex.Format != SDL.SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R16_UNORM) return;
+            if (st.HeightTexels == null || st.HeightTexels.Length != n) st.HeightTexels = new ushort[n];
+            var px = st.HeightTexels;
+            for (int k = 0; k < n; k++) px[k] = (ushort)Math.Clamp((int)(h[k] * 0.5f * 65535f + 0.5f), 0, 65535);
+            Renderer.Uploads.UploadTexture(tex, System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<ushort>(px)));
+            st.HeightTexVersion = data.version;
         }
 
         /// <summary>Raised with each consumed TerrainData.DirtyRegion (the physics terrain listens).</summary>

@@ -260,6 +260,7 @@ namespace UnityEngine
             GraphicsFormat.R32_SFloat => RenderTextureFormat.RFloat,
             GraphicsFormat.R16_SFloat => RenderTextureFormat.RHalf,
             GraphicsFormat.R8_UNorm => RenderTextureFormat.R8,
+            GraphicsFormat.R16_UNorm => RenderTextureFormat.R16,
             GraphicsFormat.R8G8_UNorm => RenderTextureFormat.RG16,
             GraphicsFormat.B10G11R11_UFloatPack32 => RenderTextureFormat.RGB111110Float,
             GraphicsFormat.None => RenderTextureFormat.Depth,

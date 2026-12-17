@@ -203,15 +203,51 @@ namespace UnityEngine
         TerrainLayer[] layers = new TerrainLayer[0];
         float[] alpha;
         int alphaRes = 16;
-        public TerrainLayer[] terrainLayers { get => (TerrainLayer[])layers.Clone(); set { layers = value != null ? (TerrainLayer[])value.Clone() : new TerrainLayer[0]; alpha = null; version++; } }
+        public TerrainLayer[] terrainLayers { get => (TerrainLayer[])layers.Clone(); set { layers = value != null ? (TerrainLayer[])value.Clone() : new TerrainLayer[0]; alpha = null; version++; alphaVersion++; } }
         public int alphamapLayers => layers.Length;
-        public int alphamapResolution { get => alphaRes; set { alphaRes = Mathf.Clamp(value, 16, 4096); alpha = null; version++; } }
+        public int alphamapResolution { get => alphaRes; set { alphaRes = Mathf.Clamp(value, 16, 4096); alpha = null; version++; alphaVersion++; } }
         public int alphamapWidth => alphaRes;
         public int alphamapHeight => alphaRes;
         public int baseMapResolution { get; set; } = 1024;
         public int alphamapTextureCount => (layers.Length + 3) / 4;
-        public Texture2D[] alphamapTextures => new Texture2D[0];
-        public Texture2D GetAlphamapTexture(int index) => null;
+        public Texture2D[] alphamapTextures
+        {
+            get { var a = new Texture2D[alphamapTextureCount]; for (int i = 0; i < a.Length; i++) a[i] = GetAlphamapTexture(i); return a; }
+        }
+        Texture2D[] alphaTex = new Texture2D[0];
+        int alphaTexVersion = int.MinValue, alphaVersion;
+        /// <summary>Layers 4i..4i+3 as RGBA (Unity's splat control maps), rebuilt when the alphamaps change.</summary>
+        public Texture2D GetAlphamapTexture(int index)
+        {
+            int count = alphamapTextureCount;
+            if ((uint)index >= (uint)count) return null;
+            if (alphaTex.Length != count) Array.Resize(ref alphaTex, count);
+            if (alphaTexVersion != alphaVersion)
+            {
+                alphaTexVersion = alphaVersion;
+                for (int t = 0; t < count; t++) FillAlphaTexture(t);
+            }
+            return alphaTex[index];
+        }
+        void FillAlphaTexture(int t)
+        {
+            var tex = alphaTex[t];
+            if (tex == null || tex.width != alphaRes)
+            {
+                tex = alphaTex[t] = new Texture2D(alphaRes, alphaRes, TextureFormat.RGBA32, false, true)
+                { name = $"{name} Splat {t}", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+            }
+            int n = layers.Length, px = alphaRes * alphaRes;
+            var c = new Color32[px];
+            for (int i = 0; i < px; i++)
+            {
+                byte Ch(int l) => (byte)(l >= n ? 0 : Mathf.Clamp(Mathf.RoundToInt((alpha != null ? alpha[i * n + l] : (l == 0 ? 1f : 0f)) * 255f), 0, 255));
+                int b = t * 4;
+                c[i] = new Color32(Ch(b), Ch(b + 1), Ch(b + 2), Ch(b + 3));
+            }
+            tex.SetPixels32(c);
+            tex.Apply(false);
+        }
         public float[,,] GetAlphamaps(int x, int y, int width, int height)
         {
             int n = layers.Length;
@@ -232,7 +268,7 @@ namespace UnityEngine
                 if ((uint)tx >= (uint)alphaRes || (uint)ty >= (uint)alphaRes) continue;
                 for (int l = 0; l < ll; l++) alpha[(ty * alphaRes + tx) * n + l] = map[j, i, l];
             }
-            version++;
+            version++; alphaVersion++;
         }
         public void SetBaseMapDirty() { }
 
