@@ -1,15 +1,15 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
-
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Bards</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Game\**" />
+    <None Remove="Game\**" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\UnityCompat\UnityCompat.csproj" />
     <ProjectReference Include="..\..\src\Kettle.Editor\Kettle.Editor.csproj" />
+    <ProjectReference Include="Game\Assembly-CSharp.csproj" />
   </ItemGroup>
-
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-  </PropertyGroup>
-
 </Project>

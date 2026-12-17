@@ -166,3 +166,22 @@ Don't build it before M9, but keep the renderer ready: a camera renders N views 
 projection matrices, asymmetric projections from four FOV angles), the renderer can target
 externally supplied swapchain images, nothing in the post chain assumes one view, and the frame
 loop can be paced by an external caller.
+
+**M10 goal, sharpened (2026-12-17):** put on a PC-tethered headset (Quest over Link / Air Link,
+SteamVR headsets) and sculpt Bards' world live with hands and controllers — raise and carve terrain,
+add trees and scatter, place landmarks and structures, draw paths/roads, mark areas of interest — all
+saved to the project's files in the running game. Not standalone. Contents: OpenXR via SDL3 GPU;
+stereo multiview; god scale (two-handed grab to move/turn/scale the world as a tabletop) and walk-in
+scale; terrain brushes (raise, lower, smooth, flatten, ridge stamps, carve valleys/rivers); scatter
+brushes (species sets from World Props); a landmark/structure palette; path drawing from a controller
+trace (snapped and graded like the road router); zone painting; hand tracking and controllers;
+undo/redo; wrist or floating panels; save; co-editing over the network later. Headset testing is
+Windows only.
+**Design rules that apply from M6 on:** (1) editor tools are input-agnostic commands (a ray or a 3D
+pose + button state + the undo stack), so a tool runs from a mouse ray or a controller ray/hand pose;
+(2) terrain is updatable in place — a brush edits a region of the heightfield and its collision in
+milliseconds, and the derived bakes (ground colour, grass map, mist map, road mask, shore distances)
+re-bake only the touched rectangle; (3) world edits are data in two layers: plan edits (regions,
+sites, muses, road links) written back into `Overworld.json`, and detail edits (sculpt strokes, paint,
+hand-placed props and paths) kept as stroke lists/placements in an edit layer beside the plan
+(e.g. `Assets/World/Overworld.edits.json`), re-applied after every regeneration.
