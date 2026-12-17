@@ -90,6 +90,14 @@ unsafe
     }
 
     var view = new ViewSetup { Skybox = sky, Near = 0.3f, Far = 3000, FieldOfView = 60 };
+    if (opt.Extra.ContainsKey("post"))
+    {
+        var ps = PostSettings.Default;
+        ps.DofOn = true; ps.DofStart = 12; ps.DofEnd = 40; ps.DofMaxRadius = 1;
+        ps.BloomOn = true; ps.BloomIntensity = 1; ps.BloomThreshold = 0.8f;
+        ps.TonemapNeutral = true; ps.VignetteOn = true; ps.VignetteIntensity = 0.3f; ps.VignetteSmoothness = 0.4f;
+        view.Post = ps;
+    }
     var views = new[] { view };
     int frames = opt.Frames < 0 ? int.MaxValue : opt.Frames;
     bool quit = false;

@@ -305,7 +305,7 @@ namespace Kettle.Render
                 ViewCallback?.Invoke(v, true);
                 RenderView(cmd, v);
                 ViewCallback?.Invoke(v, false);
-                post.Run(cmd, hdr, target, v.PostProcessing ? v.Post : PostSettings.Default);
+                post.Run(cmd, hdr, target, v.PostProcessing ? v.Post : PostSettings.Default, depthCopy, FrameProps.Vectors[PropertyIds.Get("_ZBufferParams")]);
                 if (v.Target == null) any = true;
             }
             if (!any)

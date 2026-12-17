@@ -17,6 +17,7 @@ namespace Kettle.Render
         public float WhiteBalanceTemp, WhiteBalanceTint;
         public Vector3 SplitShadows, SplitHighlights; public float SplitBalance; public bool SplitToningOn;
         public bool VignetteOn; public float VignetteIntensity, VignetteSmoothness; public Vector3 VignetteColor; public Vector2 VignetteCenter;
+        public bool DofOn; public float DofStart, DofEnd, DofMaxRadius;   // Gaussian far depth of field (metres; radius ~ URP's 0.5..1.5)
         public static PostSettings Default => new PostSettings { TonemapNeutral = false, Saturation = 0, Contrast = 0, ColorFilter = Vector3.One, VignetteCenter = new Vector2(0.5f, 0.5f), BloomScatter = 0.7f, BloomTint = Vector3.One, BloomThreshold = 0.9f };
     }
 
@@ -25,9 +26,10 @@ namespace Kettle.Render
     public unsafe sealed class PostProcess : IDisposable
     {
         readonly GpuDevice dev;
-        GpuShader vs, psPrefilter, psDown, psUp, psFinal, psCopy;
+        GpuShader vs, psPrefilter, psDown, psUp, psFinal, psCopy, psBlur, psDof;
+        GpuPipeline blurPipe, dofPipe; GpuTexture dofA, dofB, dofOut;
         readonly Dictionary<SDL_GPUTextureFormat, (GpuPipeline down, GpuPipeline up, GpuPipeline pre)> bloomPipes = new();
-        GpuPipeline upAdditive;
+        GpuPipeline upAdditive, copyPipe;
         readonly Dictionary<SDL_GPUTextureFormat, GpuPipeline> finalPipes = new();
         RenderState finalState; VertexLayout emptyLayout;
         SDL_GPUSampler* linearClamp;
@@ -119,6 +121,26 @@ float4 ps(VOut i) : SV_Target {
     return float4(_Params.x > 0.5 ? LinearToSRGB(c) : c, 1);
 }";
         const string Copy = Common + @"float4 ps(VOut i) : SV_Target { return _Src.Sample(_SrcS, i.uv); }";
+        // Separable 9-tap Gaussian at half resolution: _Texel.xy = one tap step (direction × spacing).
+        const string Blur = Common + @"
+float4 ps(VOut i) : SV_Target {
+    static const float w[5] = { 0.2270270, 0.1945946, 0.1216216, 0.0540541, 0.0162162 };
+    float3 c = _Src.Sample(_SrcS, i.uv).rgb * w[0];
+    [unroll] for (int k = 1; k < 5; k++)
+        c += (_Src.Sample(_SrcS, i.uv + _Texel.xy * k).rgb + _Src.Sample(_SrcS, i.uv - _Texel.xy * k).rgb) * w[k];
+    return float4(c, 1);
+}";
+        // Far DoF composite: blend toward the blurred image by circle of confusion from linear eye depth.
+        const string DofComposite = Common + @"
+Texture2D _Depth : register(t2, space2); SamplerState _DepthS : register(s2, space2);
+float4 ps(VOut i) : SV_Target {
+    float3 sharp = _Src.Sample(_SrcS, i.uv).rgb;
+    float3 blur = _Bloom.Sample(_BloomS, i.uv).rgb;
+    float d = _Depth.Load(int3(i.pos.xy, 0)).r;
+    float eye = 1.0 / (_Params.z * d + _Params.w);
+    float coc = saturate((eye - _Params.x) / max(_Params.y - _Params.x, 1e-4));
+    return float4(lerp(sharp, blur, coc), 1);
+}";
 
         public PostProcess(GpuDevice dev)
         {
@@ -129,6 +151,8 @@ float4 ps(VOut i) : SV_Target {
             psUp = new GpuShader(dev, BuiltinShaders.Compile(Up, "ps", true, "bloom-up"), true, "ps", 2, 1);
             psFinal = new GpuShader(dev, BuiltinShaders.Compile(Final, "ps", true, "post-final"), true, "ps", 2, 1);
             psCopy = new GpuShader(dev, BuiltinShaders.Compile(Copy, "ps", true, "copy"), true, "ps", 2, 1);
+            psBlur = new GpuShader(dev, BuiltinShaders.Compile(Blur, "ps", true, "dof-blur"), true, "ps", 2, 1);
+            psDof = new GpuShader(dev, BuiltinShaders.Compile(DofComposite, "ps", true, "dof-composite"), true, "ps", 3, 1);
             var sci = new SDL_GPUSamplerCreateInfo
             {
                 min_filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR, mag_filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR,
@@ -144,6 +168,9 @@ float4 ps(VOut i) : SV_Target {
             var bloomT = new TargetFormats { Color0 = BloomFormat, ColorCount = 1, Depth = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
             bloomPipes[BloomFormat] = (new GpuPipeline(dev, vs, psDown, empty, noBlend, bloomT), new GpuPipeline(dev, vs, psUp, empty, noBlend, bloomT), new GpuPipeline(dev, vs, psPrefilter, empty, noBlend, bloomT));
             upAdditive = new GpuPipeline(dev, vs, psUp, empty, add, bloomT);
+            blurPipe = new GpuPipeline(dev, vs, psBlur, empty, noBlend, bloomT);
+            dofPipe = new GpuPipeline(dev, vs, psDof, empty, noBlend, bloomT);
+            copyPipe = new GpuPipeline(dev, vs, psCopy, empty, noBlend, bloomT);
             finalState = noBlend; emptyLayout = empty;
             FinalPipe(GpuDevice.BackbufferFormat);
         }
@@ -151,19 +178,43 @@ float4 ps(VOut i) : SV_Target {
         [StructLayout(LayoutKind.Sequential)]
         struct Params { public Vector4 Texel, P, P2, P3, P4, P5, P6, P7; }
 
-        void Pass(SDL_GPUCommandBuffer* cmd, GpuTexture dst, GpuPipeline pipe, GpuTexture src, GpuTexture src2, in Params p, bool load = false)
+        void Pass(SDL_GPUCommandBuffer* cmd, GpuTexture dst, GpuPipeline pipe, GpuTexture src, GpuTexture src2, in Params p, bool load = false, GpuTexture src3 = null)
         {
             var ct = new SDL_GPUColorTargetInfo { texture = dst.Handle, load_op = load ? SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD : SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
             var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
             SDL_BindGPUGraphicsPipeline(pass, pipe.Handle);
-            var b = stackalloc SDL_GPUTextureSamplerBinding[2];
+            var b = stackalloc SDL_GPUTextureSamplerBinding[3];
             b[0] = new SDL_GPUTextureSamplerBinding { texture = src.Handle, sampler = linearClamp };
             b[1] = new SDL_GPUTextureSamplerBinding { texture = (src2 ?? src).Handle, sampler = linearClamp };
-            SDL_BindGPUFragmentSamplers(pass, 0, b, 2);
+            b[2] = new SDL_GPUTextureSamplerBinding { texture = (src3 ?? src).Handle, sampler = linearClamp };
+            SDL_BindGPUFragmentSamplers(pass, 0, b, src3 != null ? 3u : 2u);
             var pp = p;
             SDL_PushGPUFragmentUniformData(cmd, 0, (IntPtr)(&pp), (uint)sizeof(Params));
             SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
             SDL_EndGPURenderPass(pass);
+        }
+
+        GpuTexture RunDof(SDL_GPUCommandBuffer* cmd, GpuTexture hdr, in PostSettings s, GpuTexture depth, Vector4 zb)
+        {
+            int hw = Math.Max(1, hdr.Width / 2), hh = Math.Max(1, hdr.Height / 2);
+            if (dofA == null || dofA.Width != hw || dofA.Height != hh)
+            {
+                dofA?.Dispose(); dofB?.Dispose(); dofOut?.Dispose();
+                dofA = GpuTexture.CreateTarget(dev, hw, hh, BloomFormat, sampled: true);
+                dofB = GpuTexture.CreateTarget(dev, hw, hh, BloomFormat, sampled: true);
+                dofOut = GpuTexture.CreateTarget(dev, hdr.Width, hdr.Height, BloomFormat, sampled: true);
+            }
+            var p = new Params();
+            Pass(cmd, dofA, copyPipe, hdr, null, p);
+            // URP's Gaussian max radius (0.5..1.5) scaled to pixels at 1080p; 4 taps each side
+            float radiusPx = Math.Clamp(s.DofMaxRadius, 0.5f, 1.5f) * 6f * (hh / 540f);
+            float step = radiusPx / 4f;
+            p.Texel = new Vector4(step / hw, 0, 0, 0); Pass(cmd, dofB, blurPipe, dofA, null, p);
+            p.Texel = new Vector4(0, step / hh, 0, 0); Pass(cmd, dofA, blurPipe, dofB, null, p);
+            p.Texel = new Vector4(1f / hdr.Width, 1f / hdr.Height, hdr.Width, hdr.Height);
+            p.P = new Vector4(s.DofStart, s.DofEnd, zb.Z, zb.W);
+            Pass(cmd, dofOut, dofPipe, hdr, dofA, p, src3: depth);
+            return dofOut;
         }
 
         void EnsureChain(int w, int h)
@@ -181,8 +232,9 @@ float4 ps(VOut i) : SV_Target {
         }
 
         /// <summary>HDR scene colour → LDR target (sRGB-encoded into an UNORM texture).</summary>
-        public void Run(SDL_GPUCommandBuffer* cmd, GpuTexture hdr, GpuTexture ldrTarget, in PostSettings s)
+        public void Run(SDL_GPUCommandBuffer* cmd, GpuTexture hdr, GpuTexture ldrTarget, in PostSettings s, GpuTexture linearDepthSource = null, Vector4 zBufferParams = default)
         {
+            if (s.DofOn && linearDepthSource != null && s.DofEnd > 0) hdr = RunDof(cmd, hdr, s, linearDepthSource, zBufferParams);
             GpuTexture bloom = null;
             if (s.BloomOn && s.BloomIntensity > 0)
             {
@@ -236,6 +288,7 @@ float4 ps(VOut i) : SV_Target {
         {
             foreach (var t in chain) t.Dispose();
             foreach (var p in finalPipes.Values) p.Dispose();
+            dofA?.Dispose(); dofB?.Dispose(); dofOut?.Dispose();
             if (linearClamp != null) SDL_ReleaseGPUSampler(dev.Handle, linearClamp);
         }
     }

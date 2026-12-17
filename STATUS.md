@@ -28,6 +28,21 @@ and without Bards' atmosphere globals yet:
 
 ![sandbox terrain](docs/status/sandbox-terrain.png)
 
+Post chain (bloom, Neutral tonemap, vignette, Gaussian far depth of field from the depth buffer):
+
+![sandbox post](docs/status/sandbox-post.png)
+
+## Approximations to check against Unity reference shots
+Nobody can run Unity during this work, so these are written from the documented behaviour, not matched pixel for pixel:
+- **Post:** white balance (small LMS-space shift), Neutral tonemap (own soft-shoulder curve), contrast/saturation,
+  split toning by luminance with balance, vibrance, vignette falloff, bloom (threshold knee, 6-level chain, scatter),
+  Gaussian DoF (half-res 9-tap separable blur; URP's max radius 0.5–1.5 mapped to ~3–9 px at 1080p).
+- **Lighting:** ambient trilight → L0+L1 spherical harmonics (no reflection probes); additional lights picked per camera
+  (8 nearest), not per object; no additional-light shadows.
+- **Shadows:** 4 cascades in a 2×2 atlas with bounding-sphere fitting and texel snapping; URP bias scaled by the
+  soft-shadow kernel (2.5).
+- **Fog:** Unity's `unity_FogParams` packing; Bards' own sky-matched fog comes from its shaders.
+
 ## Packages (all NuGet, permissive)
 | Purpose | Package | Version | Licence |
 |---|---|---|---|
