@@ -627,12 +627,5 @@ namespace Kettle.Compat
         }
 
         // ------------------------------------------------------------------ Graphics.Blit & co
-        bool commandsWarned;
-        void DrainCommands()
-        {
-            if (RenderWorld.Commands.Count == 0) return;
-            if (!commandsWarned) { commandsWarned = true; Log.NotYet("Graphics.Blit / CopyTexture / clear commands (dropped)"); }
-            RenderWorld.Commands.Clear();
-        }
     }
 }

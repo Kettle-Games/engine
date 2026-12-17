@@ -356,6 +356,38 @@ namespace Kettle.Render
             SDL_EndGPURenderPass(pass);
         }
 
+        readonly ViewSetup blitView = new ViewSetup { Clear = ClearMode.Nothing, PostProcessing = false };
+
+        /// <summary>Draws one item into `target` (a render texture) with the given pass index (-1 = every pass), no depth,
+        /// view identity and `projection` (GL). Used for Graphics.Blit: a full-target quad with the material's pass.</summary>
+        public void RenderToTarget(in DrawItem d, int passIndex, Matrix4x4 projection, GpuTexture target)
+        {
+            if (target == null || d.Mesh == null || d.Material?.Shader == null) return;
+            var shader = d.Material.Shader;
+            if (shader.SubShaders.Count == 0) return;
+            var cmd = Dev.Cmd;
+            Uploads.Flush(cmd);
+            var v = blitView;
+            v.View = Matrix4x4.Identity; v.Projection = projection; v.Width = target.Width; v.Height = target.Height;
+            v.Position = Vector3.Zero; v.Forward = new Vector3(0, 0, 1); v.Near = -1; v.Far = 1; v.Orthographic = true;
+            var gpuProj = GpuProjection(projection);
+            currentView = v;
+            SetFrameConstants(v, gpuProj, gpuProj);
+            var tf = new TargetFormats { Color0 = target.Format, ColorCount = 1, Depth = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
+            var ct = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
+            var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
+            SetViewport(pass, target.Width, target.Height);
+            var sub = shader.SubShaders[0];
+            for (int pi = 0; pi < sub.Passes.Count; pi++)
+            {
+                if (passIndex >= 0 && pi != passIndex) continue;
+                var p = sub.Passes[pi];
+                if (!p.HasProgram) continue;
+                DrawWithPass(cmd, pass, d, sub, pi, p, tf, false);
+            }
+            SDL_EndGPURenderPass(pass);
+        }
+
         void RenderView(SDL_GPUCommandBuffer* cmd, ViewSetup v)
         {
             currentView = v;
