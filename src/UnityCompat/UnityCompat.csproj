@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Kettle.Core\Kettle.Core.csproj" />
+    <ProjectReference Include="..\Kettle.Render\Kettle.Render.csproj" />
+    <ProjectReference Include="..\Kettle.Shaders\Kettle.Shaders.csproj" />
+    <ProjectReference Include="..\Kettle.Physics\Kettle.Physics.csproj" />
+    <ProjectReference Include="..\Kettle.Audio\Kettle.Audio.csproj" />
+    <ProjectReference Include="..\Kettle.Input\Kettle.Input.csproj" />
+    <ProjectReference Include="..\Kettle.UI\Kettle.UI.csproj" />
+    <ProjectReference Include="..\Kettle.Net\Kettle.Net.csproj" />
+  </ItemGroup>
+</Project>

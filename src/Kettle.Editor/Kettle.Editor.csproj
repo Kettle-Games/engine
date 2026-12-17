@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Kettle.Core\Kettle.Core.csproj" />
+    <ProjectReference Include="..\UnityCompat\UnityCompat.csproj" />
+  </ItemGroup>
+</Project>

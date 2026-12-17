@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Kettle.Core\Kettle.Core.csproj" />
+  </ItemGroup>
+</Project>
