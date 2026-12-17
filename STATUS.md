@@ -88,7 +88,7 @@ Our stand-ins for Unity's built-in shaders (URP Lit opaque/transparent/metal, Un
 
 ## Performance
 `logs/latest.log` prints a `frames:` line every 300 frames. Overworld at 1600×900 on the RTX 4070 Laptop (headless):
-about 14 ms a frame, ~590 draws, **~330 bytes allocated per frame in all** (~50 in rendering, from the URP feature
+about 14 ms a frame (20 ms when the laptop is hot: the same build measured both), ~590 draws, **~330 bytes allocated per frame in all** (~50 in rendering, from the URP feature
 callbacks; ~160 in Bards' Atmosphere, CompassBar and PlayerController), no gen-0 collections in 300 frames.
 `KETTLE_ALLOC_PROFILE=1` logs the allocations per script message and engine hook every 300 frames.
 
