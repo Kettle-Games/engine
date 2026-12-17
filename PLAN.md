@@ -187,3 +187,25 @@ hand-placed props and paths) kept as stroke lists/placements in an edit layer be
 (e.g. `Assets/World/Overworld.edits.json`), re-applied after every regeneration.
 
 See `docs/TerrainEditor.md` for the terrain editor design: milestones T1–T5 sit with or after M6, T6 with M10.
+
+**M11 — Leaving Unity: the format converter (later, when the user decides to leave).** Until then
+both engines run off the same Unity-format files. When the user stops using Unity, one tool run
+(`tools/Convert`, idempotent, dry-run by default, writes a report) moves the project to Kettle's
+own formats, keeping every asset ID so references survive:
+- **Keep as they are:** `.inputactions` (already plain JSON), `.shader` / `.hlsl`, the plan JSON,
+  sound-font recipes, PNG / WAV / SF2 / MIDI files.
+- **Keep the IDs, simplify the storage:** `.meta` GUIDs stay the asset IDs (sidecars or one index
+  file, decide then); import settings that still matter move into Kettle's own sidecar.
+- **Convert:** `.asset` ScriptableObjects → clean Kettle data files (same values, type name and
+  references by ID; no hide flags or `fileID` noise); `.unity` scenes and `.prefab`s → Kettle scene
+  and prefab files (overrides as readable field paths); `ProjectSettings` that the engine reads
+  (layers, tags, the physics collision matrix, time step, quality) → one Kettle project settings file;
+  TMP font assets → Kettle font files (atlas + metrics).
+- **Delete** (listed in the report, removed only on the user's say-so): `Library`, `Packages`,
+  `UserSettings`, `ProjectSettings` after conversion, `.meta` files if IDs move to an index.
+- The Unity readers stay in the engine as **importers**, so any other Unity project can come over
+  the same way. Round-trip test: convert, load, render the same screenshots as before converting.
+- **Code**, as a separate later step: one automated, compiler-checked pass renames the compat
+  layer's namespaces (`UnityEngine` etc. → the engine's own) in game code; APIs are reshaped
+  file by file afterwards. Before the engine is published as open source, the compat layer ships
+  under a neutral name (e.g. `Kettle.Compat`), never as a library named `UnityEngine`.
