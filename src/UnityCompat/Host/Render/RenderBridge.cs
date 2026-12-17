@@ -63,8 +63,9 @@ namespace Kettle.Compat
             DrainCommands();
 
             RenderWorld.SortedCameras(cameras);
+            if (DebugPose != null && !HasBaseCamera()) EnsureDebugCamera();
             RenderCallbacks.RaiseBeginContextRendering(cameras);
-            bool backbuffer = false;
+            bool backbuffer = false, posed = false;
             for (int i = 0; i < cameras.Count; i++)
             {
                 var cam = cameras[i];
@@ -76,6 +77,7 @@ namespace Kettle.Compat
                 try
                 {
                     var v = SetupView(cam, extra);
+                    if (v != null && DebugPose != null && !posed && v.Target == null) { ApplyDebugPose(cam, v); posed = true; }
                     if (v != null)
                     {
                         SetupLighting(cam, extra);
@@ -92,6 +94,41 @@ namespace Kettle.Compat
             RenderCallbacks.RaiseEndContextRendering(cameras);
             if (!backbuffer) { oneView.Clear(); Renderer.Render(oneView, clearUnusedBackbuffer: true); }
             RenderWorld.EndFrame();
+        }
+
+        // ------------------------------------------------------------------ --camera x,y,z,yaw,pitch
+        /// <summary>When set (from --camera), the first camera drawing to the screen renders from this pose instead
+        /// (the game's own camera keeps its transform; only the view changes). A camera is made if the scene has none.</summary>
+        public float[] DebugPose;
+        public float DebugFar = 3000f;
+
+        bool HasBaseCamera()
+        {
+            foreach (var c in cameras) if (c && c.isActiveAndEnabled && c.targetTexture == null) return true;
+            return false;
+        }
+
+        void EnsureDebugCamera()
+        {
+            var go = new GameObject("Kettle Debug Camera");
+            var c = go.AddComponent<Camera>();
+            c.farClipPlane = DebugFar;
+            go.AddComponent<UniversalAdditionalCameraData>();
+            RenderWorld.SortedCameras(cameras);
+        }
+
+        void ApplyDebugPose(Camera cam, ViewSetup v)
+        {
+            var p = DebugPose;
+            var pos = new Vector3(p[0], p[1], p[2]);
+            var rot = Quaternion.Euler(p.Length > 4 ? p[4] : 0, p.Length > 3 ? p[3] : 0, 0);
+            v.View = GpuResources.M(CameraMath.ViewMatrix(pos, rot));
+            float far = Math.Max(cam.farClipPlane, DebugFar);
+            v.Far = far;
+            v.Projection = GpuResources.M(CameraMath.Projection(false, cam.fieldOfView, cam.orthographicSize, (float)v.Width / Math.Max(1, v.Height), cam.nearClipPlane, far));
+            v.Orthographic = false;
+            v.Position = GpuResources.V3(pos);
+            v.Forward = GpuResources.V3(rot * Vector3.forward);
         }
 
         // ------------------------------------------------------------------ cameras
@@ -226,9 +263,10 @@ namespace Kettle.Compat
         {
             var draws = Renderer.Draws;
             int mask = cam.cullingMask;
-            var camPos = cam.transform.position;
-            var camFwd = cam.transform.forward;
-            var camUp = cam.transform.up;
+            var camPos = new Vector3(v.Position.X, v.Position.Y, v.Position.Z);   // the view's pose (--camera may differ from the transform)
+            var camFwd = new Vector3(v.Forward.X, v.Forward.Y, v.Forward.Z);
+            N.Matrix4x4.Invert(v.View, out var camToWorld);
+            var camUp = new Vector3(camToWorld.M21, camToWorld.M22, camToWorld.M23);
             float tanHalf = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
 
             // LOD groups: renderers of levels not selected for this camera are skipped
