@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Kettle.Net;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+
+namespace Unity.Services.Multiplayer
+{
+    public enum SessionError { None, Unknown, NotAuthorized, InvalidParameter, NotFound, Forbidden, AllocationAlreadyExists, NetworkManagerNotInitialized, TransportInvalid, NetworkSetupFailed, SessionNotFound, InvalidJoinCode }
+
+    public class SessionException : Exception
+    {
+        public SessionError Error { get; }
+        public SessionException(string message, SessionError error) : base(message) { Error = error; }
+    }
+
+    public abstract class BaseSessionOptions
+    {
+        public string Name { get; set; }
+        public int MaxPlayers { get; set; } = 8;
+        public bool IsPrivate { get; set; }
+        public bool IsLocked { get; set; }
+        public string Password { get; set; }
+        public Dictionary<string, object> SessionProperties { get; set; } = new Dictionary<string, object>();
+        public Dictionary<string, object> PlayerProperties { get; set; } = new Dictionary<string, object>();
+        internal bool Relay;
+    }
+    public class SessionOptions : BaseSessionOptions { }
+    public class JoinSessionOptions { public string Password { get; set; } public Dictionary<string, object> PlayerProperties { get; set; } }
+
+    public static class SessionOptionsExtensions
+    {
+        /// <summary>Unity Relay isn't available; Kettle hosts directly and the join code carries the host's address.</summary>
+        public static T WithRelayNetwork<T>(this T options, string region = null) where T : BaseSessionOptions { options.Relay = true; return options; }
+        public static T WithDirectNetwork<T>(this T options, string listenIp = "0.0.0.0", string publishIp = null, int port = 0) where T : BaseSessionOptions => options;
+        public static T WithDistributedAuthorityNetwork<T>(this T options, string region = null) where T : BaseSessionOptions => options;
+    }
+
+    public interface IReadOnlyPlayer { string Id { get; } }
+
+    public interface ISession
+    {
+        string Id { get; }
+        string Code { get; }
+        string Name { get; }
+        bool IsHost { get; }
+        int MaxPlayers { get; }
+        int PlayerCount { get; }
+        int AvailableSlots { get; }
+        bool IsPrivate { get; }
+        bool IsLocked { get; }
+        event Action Changed;
+        event Action Deleted;
+        event Action RemovedFromSession;
+        event Action<string> PlayerJoined;
+        event Action<string> PlayerHasLeft;
+        Task LeaveAsync();
+        Task RefreshAsync();
+    }
+
+    public interface IHostSession : ISession { Task DeleteAsync(); Task SavePropertiesAsync(); }
+
+    sealed class DirectSession : IHostSession
+    {
+        public string Id { get; set; }
+        public string Code { get; set; }
+        public string Name { get; set; }
+        public bool IsHost { get; set; }
+        public int MaxPlayers { get; set; }
+        public int PlayerCount { get { var m = NetworkManager.Singleton; return m != null && m.IsListening ? Math.Max(1, m.ConnectedClientsIds.Count) : 0; } }
+        public int AvailableSlots => Math.Max(0, MaxPlayers - PlayerCount);
+        public bool IsPrivate => true;
+        public bool IsLocked => false;
+#pragma warning disable CS0067
+        public event Action Changed;
+        public event Action Deleted;
+        public event Action RemovedFromSession;
+        public event Action<string> PlayerJoined;
+        public event Action<string> PlayerHasLeft;
+#pragma warning restore CS0067
+
+        public Task LeaveAsync()
+        {
+            var m = NetworkManager.Singleton;
+            if (m != null && m.IsListening) m.Shutdown();
+            return Task.CompletedTask;
+        }
+        public Task RefreshAsync() => Task.CompletedTask;
+        public Task DeleteAsync() => LeaveAsync();
+        public Task SavePropertiesAsync() => Task.CompletedTask;
+    }
+
+    public interface IMultiplayerService
+    {
+        Task<IHostSession> CreateSessionAsync(SessionOptions sessionOptions);
+        Task<ISession> JoinSessionByCodeAsync(string sessionCode, JoinSessionOptions sessionOptions = null);
+        Task<ISession> JoinSessionByIdAsync(string sessionId, JoinSessionOptions sessionOptions = null);
+        Task<ISession> CreateOrJoinSessionAsync(string sessionId, SessionOptions sessionOptions);
+        IReadOnlyDictionary<string, ISession> Sessions { get; }
+    }
+
+    /// <summary>
+    /// Sessions without Unity's backend: CreateSessionAsync starts an NGO host on this machine (UDP port 7777, or the
+    /// next free one) and its Code is a room code of the LAN address; JoinSessionByCodeAsync decodes it (a plain
+    /// "ip[:port]" works too) and connects as a client, completing once the host has synchronized us.
+    /// </summary>
+    public sealed class MultiplayerService : IMultiplayerService
+    {
+        public static IMultiplayerService Instance { get; } = new MultiplayerService();
+        readonly Dictionary<string, ISession> sessions = new Dictionary<string, ISession>();
+        public IReadOnlyDictionary<string, ISession> Sessions => sessions;
+
+        public Task<IHostSession> CreateSessionAsync(SessionOptions options)
+        {
+            var m = RequireManager();
+            options ??= new SessionOptions();
+            var transport = m.NetworkConfig.NetworkTransport as UnityTransport ?? m.GetComponent<UnityTransport>() ?? m.gameObject.AddComponent<UnityTransport>();
+            m.NetworkConfig.NetworkTransport = transport;
+            ushort basePort = transport.ConnectionData.Port != 0 ? transport.ConnectionData.Port : (ushort)RoomCode.DefaultPort;
+            m.MaxRemoteClients = Math.Max(1, options.MaxPlayers - 1);
+            bool started = false;
+            ushort port = basePort;
+            for (int i = 0; i < 10 && !started; i++)
+            {
+                port = (ushort)(basePort + i);
+                transport.SetConnectionData(transport.ConnectionData.Address ?? "127.0.0.1", port, "0.0.0.0");
+                started = m.StartHost();
+            }
+            if (!started) throw new SessionException("Couldn't open a room on this machine (no free UDP port near " + basePort + ").", SessionError.NetworkSetupFailed);
+            var ip = RoomCode.LocalLanAddress();
+            var session = new DirectSession
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Code = RoomCode.Encode(ip, m.ListeningPort),
+                Name = options.Name ?? "Room",
+                IsHost = true,
+                MaxPlayers = options.MaxPlayers,
+            };
+            sessions[session.Id] = session;
+            Kettle.Log.Info($"[Services] Hosting room {session.Code} at {ip}:{m.ListeningPort}.");
+            return Task.FromResult<IHostSession>(session);
+        }
+
+        public Task<ISession> JoinSessionByCodeAsync(string code, JoinSessionOptions options = null)
+        {
+            var m = RequireManager();
+            if (!RoomCode.TryDecode(code, out string address, out int port))
+                throw new SessionException($"\"{code}\" isn't a room code.", SessionError.InvalidJoinCode);
+            var transport = m.NetworkConfig.NetworkTransport as UnityTransport ?? m.GetComponent<UnityTransport>() ?? m.gameObject.AddComponent<UnityTransport>();
+            m.NetworkConfig.NetworkTransport = transport;
+            transport.SetConnectionData(address, (ushort)port);
+
+            var tcs = new TaskCompletionSource<ISession>();
+            var session = new DirectSession { Id = code, Code = code, Name = "Room", IsHost = false, MaxPlayers = 8 };
+            Action<bool, string> handler = null;
+            handler = (ok, reason) =>
+            {
+                m.ClientJoinResult -= handler;
+                if (ok) { sessions[session.Id] = session; tcs.TrySetResult(session); }
+                else tcs.TrySetException(new SessionException($"Couldn't reach room {code} ({address}:{port}): {reason}.", SessionError.SessionNotFound));
+            };
+            m.ClientJoinResult += handler;
+            Kettle.Log.Info($"[Services] Joining room {code} at {address}:{port}.");
+            if (!m.StartClient())
+            {
+                m.ClientJoinResult -= handler;
+                throw new SessionException("Couldn't start the network client.", SessionError.NetworkSetupFailed);
+            }
+            return tcs.Task;
+        }
+
+        public Task<ISession> JoinSessionByIdAsync(string sessionId, JoinSessionOptions options = null) => JoinSessionByCodeAsync(sessionId, options);
+
+        public async Task<ISession> CreateOrJoinSessionAsync(string sessionId, SessionOptions options)
+        {
+            try { return await JoinSessionByCodeAsync(sessionId); }
+            catch (SessionException) { return await CreateSessionAsync(options); }
+        }
+
+        static NetworkManager RequireManager()
+        {
+            var m = NetworkManager.Singleton;
+            if (m == null) throw new SessionException("There is no NetworkManager in the scene.", SessionError.NetworkManagerNotInitialized);
+            if (m.IsListening || m.ShutdownInProgress) throw new SessionException("A network session is already running.", SessionError.NetworkSetupFailed);
+            return m;
+        }
+    }
+}
