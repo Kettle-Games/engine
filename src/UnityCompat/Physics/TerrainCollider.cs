@@ -22,6 +22,8 @@ namespace UnityEngine
 
         internal readonly List<PhysBody> tiles = new List<PhysBody>();
         internal int tilesPerSide, builtResolution = -1, builtVersion = int.MinValue;
+        /// <summary>HeightsChanged was called since the last poll: version jumps are covered by the marked regions.</summary>
+        internal bool regionsReported;
         internal Vector3 builtSize;
         internal bool[] dirtyTiles;
         float[] scratch;
@@ -96,9 +98,11 @@ namespace UnityEngine
             if (version != builtVersion)
             {
                 if (version == builtVersion + 1 && dirty.width > 0 && dirty.height > 0) MarkRegion(dirty);
+                else if (regionsReported) { }   // PhysicsTerrainSource.HeightsChanged already marked what changed
                 else for (int i = 0; i < dirtyTiles.Length; i++) dirtyTiles[i] = true;
                 builtVersion = version;
             }
+            regionsReported = false;
             for (int i = 0; i < dirtyTiles.Length; i++)
             {
                 if (!dirtyTiles[i]) continue;

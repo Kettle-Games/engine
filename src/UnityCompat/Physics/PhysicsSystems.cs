@@ -63,6 +63,10 @@ namespace Kettle.Compat
         static readonly List<TerrainCollider> terrains = new List<TerrainCollider>();
         static readonly List<(Shape, NVec3, NQuat)> partScratch = new List<(Shape, NVec3, NQuat)>();
 
+        /// <summary>Jolt bodies (static colliders, terrain tiles, rigidbodies) and rigidbodies alone.</summary>
+        public static int bodyCount => bodies.Count;
+        public static int rbCount => rbBodies.Count;
+
         // ---- conversions ----
         public static NVec3 N(Vector3 v) => new NVec3(v.x, v.y, v.z);
         public static NQuat N(Quaternion q) => new NQuat(q.x, q.y, q.z, q.w);
@@ -324,7 +328,7 @@ namespace Kettle.Compat
         internal static void TerrainHeightsChanged(TerrainData data, RectInt region)
         {
             foreach (var tc in terrains)
-                if ((object)tc.m_TerrainData == data) tc.MarkRegion(region);
+                if ((object)tc.m_TerrainData == data) { tc.MarkRegion(region); tc.regionsReported = true; }
         }
 
         static void DestroyBody(PhysBody pb)
