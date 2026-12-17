@@ -290,7 +290,9 @@ namespace Kettle.Render
         // ---------------- frame ----------------
 
         /// <summary>Renders the views in order into the device backbuffer.</summary>
-        public void Render(IReadOnlyList<ViewSetup> views)
+        /// <param name="clearUnusedBackbuffer">Clear the backbuffer when no view drew to it (pass false when the caller renders
+        /// cameras one call at a time and handles that itself).</param>
+        public void Render(IReadOnlyList<ViewSetup> views, bool clearUnusedBackbuffer = true)
         {
             var cmd = Dev.Cmd;
             Uploads.Flush(cmd);
@@ -308,7 +310,7 @@ namespace Kettle.Render
                 post.Run(cmd, hdr, target, v.PostProcessing ? v.Post : PostSettings.Default, depthCopy, FrameProps.Vectors[PropertyIds.Get("_ZBufferParams")]);
                 if (v.Target == null) any = true;
             }
-            if (!any)
+            if (!any && clearUnusedBackbuffer)
             {
                 var ct = new SDL_GPUColorTargetInfo { texture = Dev.Backbuffer.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
                 SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &ct, 1, null));

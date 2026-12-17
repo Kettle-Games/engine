@@ -25,6 +25,19 @@ namespace Kettle.Render
             VertexCount = verts.Length; IndexCount = indices.Length;
         }
 
+        /// <summary>Same as <see cref="Upload(GpuDevice, ReadOnlySpan{MeshVertex}, ReadOnlySpan{int})"/> but through the frame's
+        /// upload ring: the copy is recorded into the next renderer command buffer, so a mesh rebuilt between two
+        /// cameras of one frame is seen correctly by each.</summary>
+        public void Upload(GpuDevice dev, UploadRing ring, ReadOnlySpan<MeshVertex> verts, ReadOnlySpan<int> indices)
+        {
+            int vb = Math.Max(1, verts.Length) * MeshVertex.Size, ib = Math.Max(1, indices.Length) * 4;
+            if (Vertices == null || Vertices.Size < vb) { Vertices?.Dispose(); Vertices = new GpuBuffer(dev, SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_VERTEX, vb + vb / 4); }
+            if (Indices == null || Indices.Size < ib) { Indices?.Dispose(); Indices = new GpuBuffer(dev, SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_INDEX, ib + ib / 4); }
+            if (verts.Length > 0) ring.Upload(Vertices, verts);
+            if (indices.Length > 0) ring.Upload(Indices, indices);
+            VertexCount = verts.Length; IndexCount = indices.Length;
+        }
+
         public void Dispose() { Vertices?.Dispose(); Indices?.Dispose(); Vertices = Indices = null; }
     }
 

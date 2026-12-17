@@ -36,6 +36,16 @@ namespace Kettle.Compat
             };
             InputCommandLine.Apply(args ?? Array.Empty<string>());
 
+            // graphics: particles/trails tick, then the scene goes to the renderer at PlayerLoop.Render
+            GraphicsSystems.Init();
+            if (HostSystems.Gpu != null)
+            {
+                var bridge = RenderBridge.Instance = new RenderBridge(HostSystems.Gpu, AssetLoader.ProjectRoot);
+                HostSystems.RenderFrame += _ => bridge.Frame();
+                HostSystems.OnShutdown += () => { HostSystems.Gpu.WaitIdle(); bridge.Dispose(); };
+            }
+
+            PhysicsWiring.Init();
             PhysicsSystems.Init();
             AudioSystems.Init();
             PlayerLoop.EndOfFrame += AudioSystems.Update;
