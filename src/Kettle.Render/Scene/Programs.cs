@@ -133,8 +133,11 @@ namespace Kettle.Render
         }
         bool TryArray<T>(int id, Func<PropertySheet, Dictionary<int, T[]>> pick, out T[] a)
         {
-            foreach (var s in new[] { Block, Material, Frame, Global })
-                if (s != null && pick(s).TryGetValue(id, out a)) return true;
+            // no params array / closure: this runs for every array uniform of every draw
+            if (Block != null && pick(Block).TryGetValue(id, out a)) return true;
+            if (Material != null && pick(Material).TryGetValue(id, out a)) return true;
+            if (Frame != null && pick(Frame).TryGetValue(id, out a)) return true;
+            if (Global != null && pick(Global).TryGetValue(id, out a)) return true;
             a = null; return false;
         }
 
