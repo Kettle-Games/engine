@@ -152,3 +152,17 @@ what is stubbed or broken (with the `not yet:` log), deliberate differences from
 
 Do the milestones roughly in order but don't block: M3–M8 can interleave once M2 runs. Prefer
 getting the whole game up roughly over perfecting one system.
+
+**M10 — XR (OpenXR, later).** Silk.NET.OpenXR (or SDL3's own OpenXR integration, see below); PC VR
+first (SteamVR / Meta runtimes on Windows, D3D12 or Vulkan); stereo rendering through multiview /
+single-pass instanced; the frame loop paced by `xrWaitFrame` / `BeginFrame` / `EndFrame` with the
+predicted display time; OpenXR action sets mapped into the input-actions model (poses, controllers,
+hand tracking via `XR_EXT_hand_tracking`); mixed reality via the environment blend mode and
+`XR_FB_passthrough`, spatial anchors later; an XR quality preset (grass density, ground-fog steps,
+god rays, DoF off, MSAA instead of post AA); the in-game editor drawn on a world-space panel with a
+controller-ray pointer. Standalone Quest (Android, mobile Vulkan, .NET on Android) is a later step;
+Apple Vision Pro has no OpenXR (separate, later).
+Don't build it before M9, but keep the renderer ready: a camera renders N views (per-view view and
+projection matrices, asymmetric projections from four FOV angles), the renderer can target
+externally supplied swapchain images, nothing in the post chain assumes one view, and the frame
+loop can be paced by an external caller.
