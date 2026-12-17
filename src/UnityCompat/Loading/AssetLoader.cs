@@ -71,6 +71,9 @@ namespace Kettle.Compat.Loading
             return f;
         }
 
+        /// <summary>Absolute path of an asset path (package assets live in Library/PackageCache/name@hash).</summary>
+        public static string FullPathOf(string assetPath) => Db != null && Db.TryGetGuid(assetPath, out var g) ? Db.GetFullPath(g) : Path.Combine(ProjectRoot, assetPath);
+
         public static Object Load(ObjectRef r, Type expected)
         {
             if (r.IsNull) return null;

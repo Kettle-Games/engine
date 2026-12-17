@@ -1,0 +1,56 @@
+using System;
+using System.Collections.Generic;
+using Kettle.Shaders;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Kettle.Compat.Importers
+{
+    /// <summary>Unity's built-in resources (<c>guid: 0000000000000000e000000000000000</c> / <c>...f000...</c>) by fileID: the
+    /// primitive meshes (Kettle's <see cref="PrimitiveMeshes"/>), the built-in materials and shaders (Kettle's stand-ins in
+    /// <see cref="BuiltinShaderLibrary"/>). Created once each.</summary>
+    public static class BuiltinResources
+    {
+        static readonly Dictionary<long, Object> cache = new Dictionary<long, Object>();
+
+        internal static void Register()
+        {
+            var previous = Kettle.Compat.Loading.AssetLoader.BuiltinResolver;
+            Kettle.Compat.Loading.AssetLoader.BuiltinResolver = (guid, fileId, type) => Get(fileId, type) ?? previous?.Invoke(guid, fileId, type);
+        }
+
+        /// <summary>The built-in resource with this fileID, or null when Kettle has no stand-in for it.</summary>
+        public static Object Get(long fileId, Type expected)
+        {
+            lock (cache)
+            {
+                if (cache.TryGetValue(fileId, out var o)) return o;
+                o = Create(fileId, expected);
+                if (o != null) cache[fileId] = o;
+                return o;
+            }
+        }
+
+        static Object Create(long fileId, Type expected)
+        {
+            switch (fileId)
+            {
+                case 10202: return PrimitiveMeshes.Get(PrimitiveType.Cube);
+                case 10206: return PrimitiveMeshes.Get(PrimitiveType.Cylinder);
+                case 10207: return PrimitiveMeshes.Get(PrimitiveType.Sphere);
+                case 10208: return PrimitiveMeshes.Get(PrimitiveType.Capsule);
+                case 10209: return PrimitiveMeshes.Get(PrimitiveType.Plane);
+                case 10210: return PrimitiveMeshes.Get(PrimitiveType.Quad);
+            }
+            var matShader = BuiltinShaderLibrary.ForBuiltinMaterial(fileId);
+            if (matShader != null)
+            {
+                string name = fileId switch { 10303 => "Default-Material", 10304 => "Default-Skybox", 10754 => "Sprites-Default", _ => matShader.Name };
+                return MaterialImporter.Builtin(ShaderImporter.For(matShader), name);
+            }
+            var shader = BuiltinShaderLibrary.ForBuiltinShader(fileId);
+            if (shader != null) return ShaderImporter.For(shader);
+            return null;
+        }
+    }
+}
