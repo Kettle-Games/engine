@@ -582,3 +582,13 @@ From public sources only (web search; the details sit behind NDAs and need check
   - **Native libraries.** Jolt (JoltPhysicsSharp), HarfBuzz, cimgui (ImGui.NET, editor only) and SDL need console builds of their C/C++ code, statically linked. Jolt and HarfBuzz are portable C++; the platform SDK compiles them under NDA. LiteNetLib (managed UDP) would give way to the platform's networking for online play; OpenXR and D3D12/Vortice don't ship on Switch.
 - **Nothing blocks it in principle.** The open question is who does it: us with the NDA and devkits, or a porting partner.
 - **Proposed next step, no platform code:** make the shipped game build under NativeAOT on PC and Linux (`kettle build --aot`), shaders precompiled and the game linked in. That is most of the console work and a faster start on PC anyway. Waiting for your go-ahead, as PLAN says.
+
+## Game-agnostic engine: what is left (2026-12-18, cloud session)
+
+You asked for an engine designed game-first-agnostic, with nothing shaped by how Bards was built. Done is in STATUS (Game-agnostic engine). Left, and why:
+- **In `src/Kettle.Editor` (waiting for the PC merge, which has editor work in flight):** the terrain panel's "saved to Overworld.edits.json" text (should name `WorldSettings.Current.Edits`); the new-script hint pointing at `tools/watch.ps1`, which is Bards' watch loop (moved to `projects/bards/tools`). A generic `kettle run --watch` would replace it.
+- **No MIDI or synth code is in the engine.** Bards' synth (MeltySynth) lives only in its own game project. Audio has a generic PCM voice and mixer.
+- **Terrain layer stages** "landform" / "finish" stay: a generic idea (strokes a world generator builds on vs on top of the result), and renaming them would break existing edit files.
+- **Rendering approximations** first made for Bards, now documented as not yet: overlay cameras draw without a depth buffer (fine for flat HUD overlays, not for 3D view models); ColorCurves sat-vs-sat as one vibrance amount (not the full curve); global volumes only.
+- **Engine tests still run on Bards' scenes:** most of `tests/edit-scripts` and the editor replays select Bards objects. The engine needs its own test project (a `kettle new`-style scene with terrain, UI, physics and networking) so its checks don't depend on any game. Proposed as the next step.
+- **Smaller:** UISheet's sample text is Bards-themed; the converter's guard always protects `C:\Projects\bards` (a safety net, kept); the net check needs Bards to run on the PC (about an hour of frames per process on this CPU renderer).
