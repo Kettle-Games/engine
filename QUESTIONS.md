@@ -81,3 +81,24 @@ Decided meanwhile (the safer option each time):
   differ slightly from what you saw if a higher layer also touched the spot (raise and lower add, so they never differ).
 Taste questions: brush feel (default radius 12 m, 0.3 m per dab, spacing a quarter radius), the default falloff, the
 hotkeys, and whether the editor's one undo stack (strokes mixed with property edits) is what you want.
+
+## Terrain editor T2–T5 — where it stops and what I need from you (2026-12-17)
+Done in the engine: props, ScatterField trees and flowers ride sculpted ground; overlays (slope, height bands,
+contours); a Paint tool on Bards' baked colour map (it also clears the road mask, so painting over a stone road takes the
+cobbles away); a Scatter / Erase brush over ScatterField. All are strokes in `Overworld.edits.json`, replayed exactly.
+**Blocked on a decision in Bards** (I can't do these without changing Bards, which the rules forbid):
+- **T3 background regeneration** and **landform-stage strokes.** `WorldGenerator.Generate(plan)` compiles in the engine
+  and could run on a background thread, but its stages (early shapes → water → roads → late shapes → …) are one call,
+  so sculpted hills can't be put in before roads route over them. The smallest Bards change: an optional hook, e.g.
+  `public static Action<WorldResult, string> AfterStage` called with "early" / "late", or a `ShapeSpec` op that reads a
+  height-delta grid. The engine would then add the landform layers there and swap the result in. Second part: Bards'
+  `OpenWorldSetup` (editor-only, AssetDatabase) is what turns a `WorldResult` into the terrain, ground map, scatter
+  and grass. The engine needs a runtime version of that step, either moved to runtime code in Bards or rewritten in the
+  engine from what `WorldResult` holds. Which do you prefer?
+- **T4 plan handles** (dragging regions, sites and muses, writing `Overworld.json`): useless until T3 can regenerate.
+  When it can, handles would write a copy under `edits/bards/` like every other edit.
+- **T5 lines (road, river, trail, ridge, cliff) and stamps:** roads need the generator's grading and router (T3).
+  Ridge and cliff lines and stamps could be engine strokes on the finish stage if you want them before T3. Do you?
+Taste questions: the overlay colours and thresholds (15° / 30° / 45°), whether paint should also thin the grass (it
+reads the colour map, so it follows the hue but not density), and whether scattered trees should avoid roads (they
+don't now).
