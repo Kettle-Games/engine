@@ -30,6 +30,17 @@ Check ($scene -match '"kettle": "scene"' -and $scene -match '"degreesPerSecond":
 & $kettle run $Folder --headless --frames 20 --log-dir $logs --no-build | Out-Null
 Check ($LASTEXITCODE -eq 0 -and @(Get-Content "$logs/latest.log" | Select-String "Exception").Count -eq 0) "the saved scene loads"
 
+# "New scene" in a Kettle project: Kettle JSON, its IDs in kettle.assets.json (no .meta files), and it loads
+$ns = Join-Path $Folder ".kettle/new-scene.json"
+Set-Content -Encoding ascii $ns '{"commands":[{"f":10,"do":"run","line":"new-scene Cave","who":"typed"}]}'
+& $kettle edit $Folder --headless --frames 60 --edit-script $ns --log-dir $logs --no-build | Out-Null
+$cave = "$Folder/Assets/Cave.unity"
+Check ((Test-Path $cave) -and ((Get-Content -Raw $cave) -match '"kettle": "scene"') -and ((Get-Content -Raw "$Folder/Assets/Cave Ground.mat") -match '"kettle": "asset"')) "new-scene wrote the scene and its material as Kettle JSON"
+$index = Get-Content -Raw "$Folder/kettle.assets.json"
+Check (($index -match '"Assets/Cave.unity"') -and ($index -match '"Assets/Cave Ground.mat"') -and -not (Test-Path "$cave.meta")) "their IDs are in kettle.assets.json, no .meta files"
+& $kettle run $Folder --scene Assets/Cave.unity --headless --frames 30 --shot "$Folder/.kettle/cave.png" --log-dir $logs --no-build | Out-Null
+Check ($LASTEXITCODE -eq 0 -and @(Get-Content "$logs/latest.log" | Select-String "Exception|not found|missing").Count -eq 0) "the new scene loads in a fresh run"
+
 # G3: the editor's project switcher (commands as Ctrl K and the File menu run them): a new project made from the
 # editor, then opened in a new editor while this one saves its change and closes
 $second = "$Folder-2"

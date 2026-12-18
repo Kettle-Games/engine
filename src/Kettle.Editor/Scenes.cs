@@ -99,6 +99,10 @@ namespace Kettle.Editor
             string assetPath = "Assets/" + name + ".unity";
             string file = Path.Combine(db.EditRoot, assetPath);
             Directory.CreateDirectory(Path.GetDirectoryName(file));
+            // a project in Kettle's own formats (kettle.assets.json beside its assets, no .meta files) gets Kettle JSON
+            string index = Path.Combine(db.EditRoot, Kettle.Formats.KettleFormat.AssetIndexFileName);
+            if (Path.GetFullPath(db.EditRoot) == Path.GetFullPath(db.ProjectRoot) && File.Exists(index))
+                return NewKettleScene(db, name, assetPath, file, index);
             // its ground's material beside it (a soft green on the built-in Standard shader)
             string matGuid = Guid.NewGuid().ToString("N"), matPath = "Assets/" + name + " Ground.mat", matFile = Path.Combine(db.EditRoot, matPath);
             LiveReload.OwnWrite(matPath);
@@ -111,6 +115,30 @@ namespace Kettle.Editor
             File.WriteAllText(file + ".meta", $"fileFormatVersion: 2\nguid: {guid}\nDefaultImporter:\n  externalObjects: {{}}\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n");
             if (db.AddNew(file + ".meta") == null) return Commands.No + "couldn't index " + assetPath;
             Log.Info($"editor: new scene {assetPath} (guid {guid}) in the edit layer");
+            var r = OpenScene(assetPath);
+            return r.StartsWith(Commands.No, StringComparison.Ordinal) ? r : "made and opening " + name;
+        }
+
+        static string NewKettleScene(Kettle.Assets.AssetDatabase db, string name, string assetPath, string file, string index)
+        {
+            string matGuid = Guid.NewGuid().ToString("N"), guid = Guid.NewGuid().ToString("N");
+            string matPath = "Assets/" + name + " Ground.mat", matFile = Path.Combine(db.EditRoot, matPath);
+            var ctx = new Kettle.Formats.FormatContext { AssetPathOfGuid = Kettle.Formats.KettleFiles.AssetPathOfGuid };
+            string Json(string yaml, string path) => Kettle.Formats.DocumentWriter.Write(Kettle.Serialization.UnityYaml.Parse(yaml, path, false), Kettle.Formats.KettleFormat.KindForPath(path), ctx);
+            string sceneYaml = NewSceneYaml.Replace("{fileID: 10303, guid: 0000000000000000f000000000000000, type: 0}", "{fileID: 2100000, guid: " + matGuid + ", type: 2}");
+            LiveReload.OwnWrite(matPath);
+            File.WriteAllText(matFile, Json(GroundMaterialYaml, matPath));
+            LiveReload.OwnWrite(assetPath);
+            File.WriteAllText(file, Json(sceneYaml, assetPath));
+            LiveReload.OwnWrite(Kettle.Formats.KettleFormat.AssetIndexFileName);
+            var added = Kettle.Formats.AssetIndex.Add(index, new[]
+            {
+                new Kettle.Formats.AssetIndex.Source { Path = matPath, Guid = matGuid, ImporterType = "NativeFormatImporter" },
+                new Kettle.Formats.AssetIndex.Source { Path = assetPath, Guid = guid, ImporterType = "DefaultImporter" },
+            });
+            foreach (var e in added)
+                if (!db.AddIndexed(e)) return Commands.No + "couldn't index " + e.Path;
+            Log.Info($"editor: new scene {assetPath} (guid {guid}) in Kettle JSON, listed in {Kettle.Formats.KettleFormat.AssetIndexFileName}");
             var r = OpenScene(assetPath);
             return r.StartsWith(Commands.No, StringComparison.Ordinal) ? r : "made and opening " + name;
         }

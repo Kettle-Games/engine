@@ -220,6 +220,18 @@ namespace Kettle.Assets
             return rel;
         }
 
+        /// <summary>Indexes an asset listed in the project's kettle.assets.json after it was made (no .meta file). Returns
+        /// false if its path or ID is taken.</summary>
+        public bool AddIndexed(Kettle.Formats.AssetIndexEntry ie)
+        {
+            if (byGuid.ContainsKey(ie.Guid) || byPath.ContainsKey(ie.Path)) return false;
+            string full = Path.Combine(ProjectRoot, ie.Path.Replace('/', Path.DirectorySeparatorChar));
+            var e = new Entry { Guid = ie.Guid, AssetPath = ie.Path, MetaFile = full + ".meta", MetaText = ie.MetaYaml };
+            byGuid[e.Guid] = e;
+            byPath[e.AssetPath] = e;
+            return true;
+        }
+
         /// <summary>Whether `assetPath` has a copy in the edit layer.</summary>
         public bool IsEdited(string assetPath) => assetPath != null && edited.Contains(assetPath);
 

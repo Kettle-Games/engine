@@ -265,5 +265,22 @@ namespace Kettle.Formats
 
         public static List<AssetIndexEntry> Load(string indexPath) =>
             Read(File.ReadAllBytes(indexPath), indexPath, FormatContext.ForFile(indexPath));
+
+        /// <summary>Adds assets to an index file (a scene made in the editor), keeping every entry it has; the entries
+        /// added are returned with their meta text, for the asset database. An asset already listed keeps its ID.</summary>
+        public static List<AssetIndexEntry> Add(string indexPath, IEnumerable<Source> added)
+        {
+            var ctx = FormatContext.ForFile(indexPath);
+            var old = File.Exists(indexPath) ? Load(indexPath) : new List<AssetIndexEntry>();
+            var sources = new List<Source>(old.Count + 4);
+            var have = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var e in old) { sources.Add(new Source { Path = e.Path, Guid = e.Guid, External = e.External, Meta = e.ParseMeta() }); have.Add(e.Path); }
+            var fresh = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var s in added) if (have.Add(s.Path)) { sources.Add(s); fresh.Add(s.Path); }
+            File.WriteAllText(indexPath, Write(sources, ctx));
+            var now = Load(indexPath);
+            now.RemoveAll(e => !fresh.Contains(e.Path));
+            return now;
+        }
     }
 }
