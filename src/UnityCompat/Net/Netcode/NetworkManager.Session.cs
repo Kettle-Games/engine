@@ -54,10 +54,10 @@ namespace Unity.Netcode
         /// <summary>Kettle: message counters for this session (diagnostics: --net-host / --net-join print them).</summary>
         internal struct Counters { public int VarsSent, VarsReceived, RpcsSent, RpcsReceived, TransformsSent, TransformsReceived, Spawns, Despawns; }
         internal Counters Stats;
-        /// <summary>Kettle: log the first delta of each variable and the first call of each RPC that arrives (diagnostics).</summary>
+        /// <summary>Kettle: log the first delta of each variable and the first call of each RPC from each sender that arrives (diagnostics).</summary>
         internal static bool TraceFirstMessages;
         readonly HashSet<NetworkVariableBase> tracedVars = new HashSet<NetworkVariableBase>();
-        readonly HashSet<uint> tracedRpcs = new HashSet<uint>();
+        readonly HashSet<(uint rpc, ulong sender)> tracedRpcs = new HashSet<(uint, ulong)>();
         bool timeSynced;
         int lastTick = int.MinValue;
         double connectStarted;
@@ -1061,7 +1061,7 @@ namespace Unity.Netcode
         void InvokeRpc(NetworkBehaviour b, RpcRuntime.Info info, NetReader r, ulong sender)
         {
             Stats.RpcsReceived++;
-            if (TraceFirstMessages && tracedRpcs.Add(info.Id)) Kettle.Log.Info($"[Netcode] first {info.Name} on '{b.name}' (#{b.NetworkObjectId}) from client {sender}");
+            if (TraceFirstMessages && tracedRpcs.Add((info.Id, sender))) Kettle.Log.Info($"[Netcode] first {info.Name} on '{b.name}' (#{b.NetworkObjectId}) from client {sender}");
             try { info.Invoke(b, new FastBufferReader(r), new RpcParams { Receive = new RpcReceiveParams { SenderClientId = sender } }); }
             catch (Exception e) { Kettle.Log.Exception(e, $"{info.Name} on '{b.name}'"); }
         }

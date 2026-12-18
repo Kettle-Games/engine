@@ -1,0 +1,12 @@
+{ "kettleInput": 1, "events": [
+  {"f": 700, "type": "key", "key": "d", "down": true},
+  {"f": 760, "type": "key", "key": "d", "down": false},
+  {"f": 780, "type": "key", "key": "s", "down": true},
+  {"f": 830, "type": "key", "key": "s", "down": false},
+  {"f": 1200, "type": "mouseButton", "button": "right", "down": true},
+  {"f": 1220, "type": "mouseMove", "dx": 0, "dy": -200},
+  {"f": 1240, "type": "mouseMove", "dx": 200, "dy": 0},
+  {"f": 1260, "type": "mouseMove", "dx": 0, "dy": 200},
+  {"f": 1280, "type": "mouseMove", "dx": -200, "dy": 0},
+  {"f": 1320, "type": "mouseButton", "button": "right", "down": false},
+  {"f": 4000, "type": "end"} ] }

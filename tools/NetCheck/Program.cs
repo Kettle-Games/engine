@@ -1,6 +1,8 @@
 // NetCheck: host + client in two processes over LiteNetLib on localhost.
 //   dotnet run --project tools/NetCheck              host; launches the client itself; exit 0 = both passed
 //   NetCheck --role client --code <room code>        the client half
+//   dotnet run --project tools/NetCheck -- --multi  host + peers A, B, C: three players, relays between clients,
+//                                                   a clean leave and rejoin, a killed peer timed out, a late join
 // Covers: room codes (Unity.Services stand-ins), approval + scene synchronization, a networked scene load with an
 // in-scene NetworkObject, prefab spawning as player objects, NetworkVariable (server- and owner-written),
 // NetworkList, RPCs both ways (SendTo.Server / NotMe / ClientsAndHost / Owner, unmanaged, FixedString and
@@ -115,8 +117,12 @@ static class P
         {
             if (args[i] == "--role") role = args[i + 1];
         }
-        string code = null;
+        string code = null, name = null;
+        bool multi = false;
         for (int i = 0; i < args.Length - 1; i++) if (args[i] == "--code") code = args[i + 1];
+        for (int i = 0; i < args.Length - 1; i++) if (args[i] == "--name") name = args[i + 1];
+        foreach (var a in args) if (a == "--multi") multi = true;
+        if (role == "peer") role = "peer " + name;
 
         Kettle.Log.Echo = false;
         Kettle.Log.Logged += (level, msg) =>
@@ -136,7 +142,7 @@ static class P
         nm.NetworkConfig.NetworkTransport = transport;
         nm.NetworkConfig.TickRate = 30;
 
-        try { return role == "client" ? Client(code) : Host(); }
+        try { return role == "client" ? Client(code) : role.StartsWith("peer") ? Peer(name, code) : multi ? Multi() : Host(); }
         catch (Exception e) { Console.WriteLine($"[{role}] FAIL exception: {e}"); return 1; }
         finally { if (nm != null && nm.IsListening) { nm.Shutdown(); Pump(0.2); } }
     }
@@ -360,6 +366,271 @@ static class P
         Ok(stopped && !nm.IsListening, "host shut down");
         Console.WriteLine($"[{role}] {checks - fails}/{checks} checks passed");
         return fails == 0 ? 0 : 1;
+    }
+
+    // =========================================================================================== multi
+    // --multi: a host and three more processes. Peers A and B join; everything flows between them through the host
+    // (owner-written variables, NotMe / ClientsAndHost RPCs, owner-authoritative transforms). A leaves cleanly and
+    // joins again in the same process (a new client id); B is killed and must be timed out; C joins late and must get
+    // the current state in its synchronization snapshot. Players and owned objects of the leavers go everywhere.
+
+    static readonly System.Reflection.FieldInfo DisconnectTimeoutField =
+        typeof(UnityTransport).GetField("m_DisconnectTimeoutMS", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+    static Process StartPeer(string name, string code)
+    {
+        var exe = Environment.ProcessPath;
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+        if (System.IO.Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) psi.ArgumentList.Add(typeof(P).Assembly.Location);
+        psi.ArgumentList.Add("--role"); psi.ArgumentList.Add("peer");
+        psi.ArgumentList.Add("--name"); psi.ArgumentList.Add(name);
+        psi.ArgumentList.Add("--code"); psi.ArgumentList.Add(code);
+        return Process.Start(psi);
+    }
+
+    static List<Pawn> Players()
+    {
+        var list = new List<Pawn>();
+        foreach (var p in Object.FindObjectsByType<Pawn>(FindObjectsSortMode.None))
+            if (p.IsSpawned && p.NetworkObject.IsPlayerObject) list.Add(p);
+        list.Sort((a, b) => a.OwnerClientId.CompareTo(b.OwnerClientId));
+        return list;
+    }
+
+    static Pawn MyPawn() => Players().Find(p => p.IsOwner);
+    static Pawn PlayerOf(ulong id) => Players().Find(p => p.OwnerClientId == id);
+    static Pawn PropOf(ulong id) => Find<Pawn>(p => p.IsSpawned && !p.NetworkObject.IsPlayerObject && p.OwnerClientId == id);
+    static bool Near(Transform t, Vector3 v) => t && Vector3.Distance(t.position, v) < 0.01f;
+
+    // LAN room codes (what Create Room shows when it listens on every interface): short for 192.168.x.y on the default
+    // port, longer otherwise; typed codes tolerate spaces, lower case and the confusable letters.
+    static void RoomCodes()
+    {
+        void RoundTrip(string ip, int port, int length)
+        {
+            string code = Kettle.Net.RoomCode.Encode(System.Net.IPAddress.Parse(ip), port);
+            bool ok = Kettle.Net.RoomCode.TryDecode(code, out var a, out var p) && a == ip && p == port && code.Length == length;
+            Ok(ok, $"room code {ip}:{port} -> {code} ({code.Length} characters) -> {a}:{p}");
+            string typed = code.Length > 3 ? code.Substring(0, 3).ToLowerInvariant() + " " + code.Substring(3).Replace('0', 'O').Replace('1', 'I') : code;
+            Ok(Kettle.Net.RoomCode.TryDecode(typed, out a, out p) && a == ip && p == port, $"typed as \"{typed}\"");
+        }
+        RoundTrip("192.168.1.23", 7777, 6);
+        RoundTrip("10.0.0.5", 7777, 7);
+        RoundTrip("127.0.0.1", 7791, 10);
+        Ok(Kettle.Net.RoomCode.TryDecode("127.0.0.1:7791", out var addr, out var port) && addr == "127.0.0.1" && port == 7791, "a plain address:port is a code too");
+        Ok(!Kettle.Net.RoomCode.TryDecode("NOPE!", out _, out _) && !Kettle.Net.RoomCode.TryDecode("", out _, out _), "garbage is not a code");
+        var lan = Kettle.Net.RoomCode.LocalLanAddress();
+        Ok(lan != null && lan.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork, "an IPv4 LAN address for codes (or loopback)");
+    }
+
+    static int Multi()
+    {
+        RoomCodes();
+        NetSystems.HostListenAddress = "127.0.0.1";
+        DisconnectTimeoutField.SetValue(nm.NetworkConfig.NetworkTransport, 2000);   // a killed peer is dropped after ~2 s
+        var task = MultiplayerService.Instance.CreateSessionAsync(new SessionOptions { MaxPlayers = 8 });
+        Ok(task.IsCompletedSuccessfully && nm.IsHost, "multi: host started");
+        string code = task.Result.Code;
+
+        var connected = new List<ulong>();
+        var disconnected = new List<ulong>();
+        nm.OnClientConnectedCallback += id => { if (id != NetworkManager.ServerClientId) connected.Add(id); };
+        nm.OnClientDisconnectCallback += id => { if (id != NetworkManager.ServerClientId) disconnected.Add(id); };
+        var synced = new List<ulong>();
+        var pawns = new Dictionary<ulong, NetworkObject>();
+        bool inArena = false;
+        SceneEvent loadDone = null;
+        void SpawnPawn(ulong id)
+        {
+            var no = Object.Instantiate(pawnPrefab, new Vector3(id, 0, 0), Quaternion.identity).GetComponent<NetworkObject>();
+            no.SpawnAsPlayerObject(id);
+            pawns[id] = no;
+        }
+        // Like Bards' PlayerSpawner: late joiners get their player once they are synchronized.
+        nm.SceneManager.OnSceneEvent += e =>
+        {
+            if (e.SceneEventType == SceneEventType.SynchronizeComplete && e.ClientId != NetworkManager.ServerClientId)
+            {
+                synced.Add(e.ClientId);
+                if (inArena) SpawnPawn(e.ClientId);
+            }
+            if (e.SceneEventType == SceneEventType.LoadEventCompleted) loadDone = e;
+        };
+
+        Process a = null, b = null, c = null;
+        try
+        {
+            a = StartPeer("A", code);
+            if (!WaitFor(() => synced.Count == 1, "multi: peer A connected and synchronized", 20)) return Finish(a, b, c);
+            ulong idA = connected[0];
+            b = StartPeer("B", code);
+            if (!WaitFor(() => synced.Count == 2, "multi: peer B connected and synchronized", 20)) return Finish(a, b, c);
+            ulong idB = connected[1];
+            Ok(nm.ConnectedClientsIds.Count == 3 && idA != idB, $"multi: host + 2 peers connected (A = {idA}, B = {idB})");
+
+            nm.SceneManager.LoadScene("Arena", LoadSceneMode.Single);
+            if (!WaitFor(() => loadDone != null, "multi: networked scene load with two peers", 15)) return Finish(a, b, c);
+            Ok(loadDone.ClientsThatCompleted.Count == 3 && loadDone.ClientsThatTimedOut.Count == 0, "multi: host and both peers completed the load");
+            inArena = true;
+            SpawnPawn(NetworkManager.ServerClientId); SpawnPawn(idA); SpawnPawn(idB);
+            var counter = Find<SceneCounter>(_ => true);
+            // A's prop goes with A; B's prop outlives B (DontDestroyWithOwner) and goes back to the server.
+            var propA = Object.Instantiate(pawnPrefab, new Vector3(0, 0, 5), Quaternion.identity).GetComponent<NetworkObject>();
+            propA.SpawnWithOwnership(idA);
+            var propB = Object.Instantiate(pawnPrefab, new Vector3(0, 0, 6), Quaternion.identity).GetComponent<NetworkObject>();
+            propB.DontDestroyWithOwner = true;
+            propB.SpawnWithOwnership(idB);
+            var hp = pawns[NetworkManager.ServerClientId].GetComponent<Pawn>();
+            var pa = pawns[idA].GetComponent<Pawn>();
+            var pb = pawns[idB].GetComponent<Pawn>();
+            hp.DisplayName.Value = new FixedString64Bytes("host pawn");
+            counter.Count.Value = 5;
+            Ok(nm.ConnectedClients[idA].PlayerObject == pawns[idA] && nm.ConnectedClients[idB].OwnedObjects.Contains(propB), "multi: player and owned objects per client");
+
+            WaitFor(() => pa.Score.Value == 100 + (int)idA && pb.Score.Value == 100 + (int)idB, "multi: both peers' owner-written variables reach the host", 15);
+            WaitFor(() => pa.PingsReceived >= 1 && pb.PingsReceived >= 1, "multi: both peers' SendTo.Server RPCs", 10);
+            WaitFor(() => pa.ShoutsReceived >= 1 && pb.ShoutsReceived >= 1, "multi: both peers' NotMe RPCs reach the host", 10);
+            WaitFor(() => Near(pa.transform, new Vector3(10 * idA, 0, 1)) && Near(pb.transform, new Vector3(10 * idB, 0, 1)), "multi: both peers' transforms move on the host", 10);
+
+            // A leaves cleanly (and later joins again by itself).
+            if (!WaitFor(() => disconnected.Contains(idA), "multi: peer A left", 30)) return Finish(a, b, c);
+            WaitFor(() => !pawns[idA] && !propA, "multi: A's player and owned object destroyed on the host", 5);
+            Ok(!nm.ConnectedClients.ContainsKey(idA), "multi: A no longer in ConnectedClients");
+
+            // B saw A go (it says so with Score 500); then B is killed and must be timed out.
+            if (!WaitFor(() => pb.Score.Value == 500, "multi: peer B saw A's objects go", 20)) return Finish(a, b, c);
+            b.Kill();
+            double killedAt = clock.Elapsed.TotalSeconds;
+            if (!WaitFor(() => disconnected.Contains(idB), "multi: killed peer B timed out", 15)) return Finish(a, b, c);
+            double took = clock.Elapsed.TotalSeconds - killedAt;
+            Ok(took > 1 && took < 10, $"multi: timeout after {took:F1} s");
+            WaitFor(() => !pawns[idB], "multi: B's player destroyed on the host", 5);
+            Ok(propB && propB.IsSpawned && propB.OwnerClientId == NetworkManager.ServerClientId, "multi: B's DontDestroyWithOwner object now belongs to the server");
+
+            // State a late joiner must get from its synchronization snapshot.
+            hp.DisplayName.Value = new FixedString64Bytes("late");
+            hp.Lines.Add(new FixedString128Bytes("one"));
+            hp.Lines.Add(new FixedString128Bytes("two"));
+            hp.Lines.Add(new FixedString128Bytes("three"));
+            counter.Count.Value = 99;
+            hp.transform.position = new Vector3(3, 0, 3);
+            Pump(0.3);
+            c = StartPeer("C", code);
+
+            // The rejoined A and late C leave once they have seen each other.
+            WaitFor(() => a.HasExited && c.HasExited && nm.ConnectedClientsIds.Count == 1, "multi: rejoined A and late C left", 60);
+            Ok(disconnected.Count == 4 && connected.Count == 4, $"multi: four joins, four leaves ({string.Join(",", connected)} / {string.Join(",", disconnected)})");
+            Pump(0.2);
+            Ok(nm.SpawnManager.SpawnedObjects.Count == 3, $"multi: left on the host: the in-scene object, the host's pawn, B's kept prop ({nm.SpawnManager.SpawnedObjects.Count})");
+            return Finish(a, b, c);
+        }
+        finally
+        {
+            if (b != null && !b.HasExited) b.Kill();
+        }
+    }
+
+    static int Finish(Process a, Process b, Process c)
+    {
+        foreach (var (p, n) in new[] { (a, "A"), (c, "C") })
+        {
+            if (p == null) continue;
+            if (!p.WaitForExit(20000)) { p.Kill(); Ok(false, $"peer {n} exited"); }
+            else Ok(p.ExitCode == 0, $"peer {n} passed (exit code {p.ExitCode})");
+        }
+        if (b != null && !b.HasExited) b.Kill();
+        nm.Shutdown();
+        Pump(0.2);
+        Ok(!nm.IsListening, "host shut down");
+        Console.WriteLine($"[{role}] {checks - fails}/{checks} checks passed");
+        return fails == 0 ? 0 : 1;
+    }
+
+    static int Peer(string name, string code)
+    {
+        var join = MultiplayerService.Instance.JoinSessionByCodeAsync(code);
+        if (!WaitFor(() => join.IsCompleted, "joined", 20) || !join.IsCompletedSuccessfully) { Ok(false, "join failed: " + join.Exception?.InnerException?.Message); return Done(); }
+        ulong me = nm.LocalClientId;
+        Ok(nm.IsConnectedClient && me != NetworkManager.ServerClientId, "approved as client " + me);
+        if (name == "C") return LateJoiner(me);
+
+        if (!WaitFor(() => SceneManager.GetActiveScene().name == "Arena" && Players().Count == 3 && MyPawn() != null, "three player pawns, one mine", 20)) return Done();
+        var mine = MyPawn();
+        var host = PlayerOf(NetworkManager.ServerClientId);
+        var other = Players().Find(p => p.OwnerClientId != NetworkManager.ServerClientId && p.OwnerClientId != me);
+        ulong otherId = other.OwnerClientId;
+        Ok(mine.NetworkObject.IsLocalPlayer && nm.LocalClient.PlayerObject == mine.NetworkObject && host != null, $"own pawn is the local player; the other peer is client {otherId}");
+        var counter = Find<SceneCounter>(x => x.IsSpawned);
+
+        mine.Score.Value = 100 + (int)me;
+        mine.PingRpc(41);
+        mine.ShoutRpc((byte)me, 7, new FixedString32Bytes("from " + name));
+        mine.transform.position = new Vector3(10 * me, 0, 1);
+        WaitFor(() => other.Score.Value == 100 + (int)otherId, "the other peer's owner-written variable (relayed by the host)", 15);
+        WaitFor(() => other.ShoutsReceived >= 1 && other.LastShout == $"{otherId}/7/from {(name == "A" ? "B" : "A")}", "the other peer's NotMe RPC (relayed)", 15);
+        WaitFor(() => mine.PongsReceived >= 1 && other.PongsReceived >= 1, "ClientsAndHost replies to both peers' pings", 15);
+        WaitFor(() => Near(other.transform, new Vector3(10 * otherId, 0, 1)), "the other peer's transform (relayed)", 15);
+        WaitFor(() => host.DisplayName.Value.ToString() == "host pawn" && counter != null && counter.Count.Value == 5, "host-written variables", 15);
+        if (name == "A") return LeaveAndRejoin(code, me, otherId);
+
+        // B: A leaves; its player and its owned object go here too.
+        var aPawn = other.NetworkObject;
+        var aProp = PropOf(otherId);
+        Ok(aProp != null && PropOf(me) != null, "both peers' owned objects are visible");
+        if (!WaitFor(() => !aPawn && !aProp, "A left: its player and owned object destroyed here", 30)) return Done();
+        WaitFor(() => !System.Linq.Enumerable.Contains(nm.ConnectedClientsIds, otherId), "A gone from ConnectedClientsIds", 5);
+        mine.Score.Value = 500;   // tells the host; it kills this process next
+        Pump(30);
+        Ok(false, "B was not killed");
+        return Done();
+    }
+
+    static int LeaveAndRejoin(string code, ulong oldId, ulong peerB)
+    {
+        bool stopped = false;
+        Action<bool> onStopped = _ => stopped = true;
+        nm.OnClientStopped += onStopped;
+        nm.Shutdown();
+        WaitFor(() => stopped && !nm.IsListening, "A left (clean shutdown)", 5);
+        nm.OnClientStopped -= onStopped;
+        Ok(Find<Pawn>(p => p.IsSpawned) == null && Find<SceneCounter>(x => x.IsSpawned) == null, "nothing spawned after leaving");
+        Pump(0.5);
+
+        var join = MultiplayerService.Instance.JoinSessionByCodeAsync(code);
+        if (!WaitFor(() => join.IsCompleted, "A joined again", 20) || !join.IsCompletedSuccessfully) { Ok(false, "rejoin failed: " + join.Exception?.InnerException?.Message); return Done(); }
+        ulong me = nm.LocalClientId;
+        Ok(me != oldId && me != peerB, $"rejoined as client {me} (was {oldId})");
+        var host = PlayerOf(NetworkManager.ServerClientId);
+        var counter = Find<SceneCounter>(x => x.IsSpawned);
+        Ok(host != null && host.DisplayName.Value.ToString() == "host pawn" && counter != null && counter.Count.Value == 5, "the snapshot has the host's current values");
+        Ok(PlayerOf(oldId) == null && PropOf(oldId) == null, "nothing of the old A is left");
+        WaitFor(() => MyPawn() != null, "a new player pawn after rejoining", 10);
+        WaitFor(() => host.DisplayName.Value.ToString() == "late" && host.Lines.Count == 3 && counter.Count.Value == 99, "later host updates arrive", 40);
+        WaitFor(() => Players().Exists(p => p.OwnerClientId != NetworkManager.ServerClientId && p.OwnerClientId != me && p.OwnerClientId != peerB), "the late joiner's pawn appears", 40);
+        WaitFor(() => PlayerOf(peerB) == null, "B's pawn is gone", 10);
+        nm.Shutdown();
+        Pump(0.3);
+        return Done();
+    }
+
+    static int LateJoiner(ulong me)
+    {
+        // Checked in the frame the join completed: these values can only have come with the synchronization snapshot.
+        var host = PlayerOf(NetworkManager.ServerClientId);
+        var counter = Find<SceneCounter>(x => x.IsSpawned);
+        Ok(SceneManager.GetActiveScene().name == "Arena", "late joiner loaded the host's scene");
+        Ok(host != null && host.DisplayName.Value.ToString() == "late" && host.Lines.Count == 3 && host.Lines[2].ToString() == "three", "host pawn's variables from the snapshot");
+        Ok(counter != null && counter.Count.Value == 99, "in-scene object's variable from the snapshot");
+        Ok(host != null && Near(host.transform, new Vector3(3, 0, 3)), "host pawn's pose from the snapshot");
+        Ok(nm.SpawnManager.SpawnedObjects.Count == 4, $"four spawned objects: in-scene, host pawn, rejoined A's pawn, B's kept prop ({nm.SpawnManager.SpawnedObjects.Count})");
+        Ok(Players().Count == 2, "two players before our own: the host and the rejoined A, none of the leavers");
+        var prop = Find<Pawn>(p => p.IsSpawned && !p.NetworkObject.IsPlayerObject);
+        Ok(prop != null && prop.OwnerClientId == NetworkManager.ServerClientId && prop.NetworkObject.DontDestroyWithOwner, "B's kept prop belongs to the server");
+        WaitFor(() => MyPawn() != null, "own player pawn spawned", 10);
+        WaitFor(() => Near(host.transform, new Vector3(3, 0, 3)), "host pawn stays at its pose", 2);
+        nm.Shutdown();
+        Pump(0.3);
+        return Done();
     }
 
     // =========================================================================================== client
