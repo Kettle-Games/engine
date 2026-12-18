@@ -47,6 +47,8 @@ namespace Kettle.Render.Xr
         /// <summary>Controllers (null if the runtime refused the action set).</summary>
         public XrInput Input { get; private set; }
         public long FramesSubmitted { get; private set; }
+        /// <summary>XR_EXT_hand_tracking is enabled and the system tracks hands (<see cref="XrInput.Joints"/>).</summary>
+        public bool HandTracking { get; private set; }
         /// <summary>Called after the views are located, before the game renders (controllers, input).</summary>
         public event Action<XrSystem> AfterBeginFrame;
 
@@ -59,7 +61,7 @@ namespace Kettle.Render.Xr
             this.dev = dev; this.systemId = systemId;
             var gipa = SdlXr.SDL_OpenXR_GetXrGetInstanceProcAddr();
             if (gipa == IntPtr.Zero) throw new Exception("OpenXR: the loader isn't loaded");
-            Api = XrApi.Load(instance, gipa);
+            Api = XrApi.Load(instance, gipa, HandTrackingRequested);
             layerViews = (XrCompositionLayerProjectionView*)NativeMemory.AllocZeroed((nuint)(2 * sizeof(XrCompositionLayerProjectionView)));
             layer = (XrCompositionLayerProjection*)NativeMemory.AllocZeroed((nuint)sizeof(XrCompositionLayerProjection));
             layers = (XrBaseHeader**)NativeMemory.AllocZeroed((nuint)sizeof(IntPtr));
@@ -77,6 +79,52 @@ namespace Kettle.Render.Xr
             SDL_SetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_FORM_FACTOR_NUMBER, XrConst.FormFactorHmd);
             SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_APPLICATION_NAME_STRING, appName);
             SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_ENGINE_NAME_STRING, "Kettle");
+            // optional instance extensions SDL adds to its own (XR_KHR_D3D12_enable), only those the runtime offers:
+            // asking for one it lacks would fail xrCreateInstance
+            HandTrackingRequested = RuntimeOffers(XrConst.HandTrackingExtension);
+            if (HandTrackingRequested)
+            {
+                if (extensionNames == null)
+                {
+                    extensionNames = (byte**)NativeMemory.AllocZeroed((nuint)sizeof(IntPtr));   // kept for the process's life
+                    extensionNames[0] = (byte*)Marshal.StringToCoTaskMemUTF8(XrConst.HandTrackingExtension);
+                }
+                SDL_SetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_EXTENSION_COUNT_NUMBER, 1);
+                SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_EXTENSION_NAMES_POINTER, (IntPtr)extensionNames);
+            }
+            Log.Info($"XR: {XrConst.HandTrackingExtension} {(HandTrackingRequested ? "offered by the runtime: enabled" : "not offered by the runtime")}");
+        }
+
+        static byte** extensionNames;
+        /// <summary>The instance was asked for XR_EXT_hand_tracking (the runtime offers it).</summary>
+        public static bool HandTrackingRequested { get; private set; }
+
+        /// <summary>Whether the OpenXR runtime offers an instance extension: xrEnumerateInstanceExtensionProperties through
+        /// the loader SDL loads (SDL_OpenXR_LoadLibrary honours SDL_HINT_OPENXR_LIBRARY, so the mock answers too).</summary>
+        static bool RuntimeOffers(string extension)
+        {
+            if (!SdlXr.SDL_OpenXR_LoadLibrary()) { Log.Warn("XR: SDL_OpenXR_LoadLibrary: " + SDL_GetError()); return false; }
+            try
+            {
+                var gipa = (delegate* unmanaged<ulong, byte*, IntPtr*, XrResult>)SdlXr.SDL_OpenXR_GetXrGetInstanceProcAddr();
+                if (gipa == null) return false;
+                IntPtr fn = IntPtr.Zero;
+                fixed (byte* name = "xrEnumerateInstanceExtensionProperties\0"u8)
+                    if (gipa(0, name, &fn) < 0 || fn == IntPtr.Zero) return false;
+                var enumerate = (delegate* unmanaged<byte*, uint, uint*, XrExtensionProperties*, XrResult>)fn;
+                uint n = 0;
+                if (enumerate(null, 0, &n, null) < 0 || n == 0) return false;
+                var props = new XrExtensionProperties[n];   // once, at start-up
+                for (int i = 0; i < n; i++) props[i].Type = XrType.ExtensionProperties;
+                fixed (XrExtensionProperties* p = props)
+                {
+                    if (enumerate(null, n, &n, p) < 0) return false;
+                    for (int i = 0; i < n; i++)
+                        if (Marshal.PtrToStringUTF8((IntPtr)p[i].ExtensionName) == extension) return true;
+                }
+                return false;
+            }
+            finally { SdlXr.SDL_OpenXR_UnloadLibrary(); }
         }
 
         /// <summary>Creates the session, the reference spaces and one swapchain per eye on an XR-enabled device.</summary>
@@ -91,8 +139,11 @@ namespace Kettle.Render.Xr
         {
             var ip = new XrInstanceProperties { Type = XrType.InstanceProperties };
             if (Api.GetInstanceProperties(Api.Instance, &ip) >= 0) RuntimeName = Marshal.PtrToStringUTF8((IntPtr)ip.RuntimeName);
-            var sp = new XrSystemProperties { Type = XrType.SystemProperties };
+            var hp = new XrSystemHandTrackingPropertiesEXT { Type = XrType.SystemHandTrackingPropertiesEXT };
+            var sp = new XrSystemProperties { Type = XrType.SystemProperties, Next = Api.HasHandTracking ? &hp : null };
             if (Api.GetSystemProperties(Api.Instance, systemId, &sp) >= 0) SystemName = Marshal.PtrToStringUTF8((IntPtr)sp.SystemName);
+            HandTracking = Api.HasHandTracking && hp.SupportsHandTracking != 0;
+            if (HandTrackingRequested) Log.Info($"XR: hand tracking {(HandTracking ? "supported by the system" : Api.HasHandTracking ? "not supported by the system" : "functions missing")}");
 
             var ci = new XrSessionCreateInfo { Type = XrType.SessionCreateInfo };
             ulong s;
@@ -106,7 +157,7 @@ namespace Kettle.Render.Xr
             rs.ReferenceSpaceType = XrConst.SpaceView;
             Api.Check(Api.CreateReferenceSpace(session, &rs, &sp2), "xrCreateReferenceSpace VIEW");
             viewSpace = sp2;
-            try { Input = new XrInput(Api, Api.Instance, session); }
+            try { Input = new XrInput(Api, Api.Instance, session, HandTracking); }
             catch (Exception e) { Log.Warn("XR: no controller input: " + e.Message); }
 
             uint n = 0;
@@ -216,7 +267,7 @@ namespace Kettle.Render.Xr
             if (r < 0 || n < 2 || (vs.ViewStateFlags & XrConst.ViewStateOrientationValid) == 0) { ShouldRender = false; return; }
             var loc = new XrSpaceLocation { Type = XrType.SpaceLocation };
             if (Api.LocateSpace(viewSpace, space, DisplayTime, &loc) >= 0 && (loc.LocationFlags & XrConst.SpaceLocationOrientationValid) != 0) Head = loc.Pose;
-            Input?.Update(space, DisplayTime);
+            Input?.Update(space, DisplayTime, Head);
             AfterBeginFrame?.Invoke(this);
         }
 
@@ -291,6 +342,7 @@ namespace Kettle.Render.Xr
                 chains[e] = default;
                 EyeTargets[e]?.Dispose(); EyeTargets[e] = null;
             }
+            Input?.DestroyHandTrackers();   // hand trackers are children of the session
             if (viewSpace != 0) { Api.DestroySpace(viewSpace); viewSpace = 0; }
             if (space != 0) { Api.DestroySpace(space); space = 0; }
             if (session != 0)

@@ -23,7 +23,10 @@ namespace Kettle.XrMock
     /// so a headless run shows what a headset would display.
     /// Environment: KETTLE_XR_MOCK_SIZE=WxH (per eye, default 960x1000), KETTLE_XR_MOCK_HEAD="yaw,pitch[,x,y,z]"
     /// (degrees, metres; Unity convention, yaw right-positive), KETTLE_XR_MOCK_HZ (pace xrWaitFrame; default off),
-    /// KETTLE_XR_MOCK_SHOT=path.png@frame (save the submitted eyes of that submitted frame).
+    /// KETTLE_XR_MOCK_SHOT=path.png@frame[;path2.png@frame2] (save the submitted eyes of those submitted frames),
+    /// KETTLE_XR_MOCK_NO_HAND_TRACKING=1 (don't offer XR_EXT_hand_tracking: a runtime without it).
+    /// XR_EXT_hand_tracking: hand trackers answer from the hands script's bare-hand keys (<see cref="MockHands"/>);
+    /// creation, location and destruction are checked against the session, the spaces and the frame times.
     /// </summary>
     public static unsafe class MockRuntime
     {
@@ -58,7 +61,7 @@ namespace Kettle.XrMock
         static int eyeW = 960, eyeH = 1000;
         static float headYaw, headPitch; static Vector3 headPos;
         static int hz;
-        static string shotPath; static long shotFrame = -1;
+        static readonly List<(string path, long frame)> shots = new List<(string, long)>();
         static readonly Stopwatch clock = Stopwatch.StartNew();
         static long lastWait;
         static long framesEnded, framesWithLayers;
@@ -73,6 +76,15 @@ namespace Kettle.XrMock
         static readonly Dictionary<ulong, (string action, int hand)> actionSpaces = new Dictionary<ulong, (string, int)>();
         static long waitFrames, hapticCalls;
         static bool synced;
+        // XR_EXT_hand_tracking
+        static bool handTrackingOffered = true, handTrackingEnabled;
+        static readonly Dictionary<ulong, int> handTrackers = new Dictionary<ulong, int>();   // tracker → 0 left, 1 right
+        static readonly HashSet<ulong> spaces = new HashSet<ulong>();
+        static long lastPredicted, jointLocates, jointLocatesTracked;
+        static readonly Vector3[] jPos = new Vector3[XrConst.HandJointCount];
+        static readonly Quaternion[] jRot = new Quaternion[XrConst.HandJointCount];
+        static readonly float[] jRad = new float[XrConst.HandJointCount];
+        static readonly string[] handFunctions = { "xrCreateHandTrackerEXT", "xrDestroyHandTrackerEXT", "xrLocateHandJointsEXT" };
 
         // Typical headset angles (radians), as in the engine's --stereo preview: wider outside than inside, more below.
         const float Inner = 0.70f, Outer = 0.87f, Up = 0.80f, Down = 0.87f, Ipd = 0.064f;
@@ -93,7 +105,7 @@ namespace Kettle.XrMock
             for (int i = 0; i < Exports.Length; i++)
                 slots[i] = fns.TryGetValue(Exports[i], out var f) ? f : (IntPtr)(delegate* unmanaged<XrResult>)&Unsupported;
             SDL.SDL3.SDL_SetHint(SDL.SDL3.SDL_HINT_OPENXR_LIBRARY, DllPath);
-            Log.Info($"XR mock: runtime installed ({DllPath}), eyes {eyeW}x{eyeH}, head yaw {headYaw}° pitch {headPitch}°{(hz > 0 ? $", paced at {hz} Hz" : "")}");
+            Log.Info($"XR mock: runtime installed ({DllPath}), eyes {eyeW}x{eyeH}, head yaw {headYaw}° pitch {headPitch}°{(hz > 0 ? $", paced at {hz} Hz" : "")}, {(handTrackingOffered ? "offers" : "without")} XR_EXT_hand_tracking");
         }
 
         static void ReadSettings()
@@ -112,6 +124,7 @@ namespace Kettle.XrMock
                 headYaw = F(0); headPitch = F(1); headPos = new Vector3(F(2), F(3), F(4));
             }
             int.TryParse(Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_HZ"), out hz);
+            handTrackingOffered = Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_NO_HAND_TRACKING") != "1";
             var hands = Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_HANDS");
             if (!string.IsNullOrEmpty(hands))
             {
@@ -121,13 +134,16 @@ namespace Kettle.XrMock
             var shot = Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_SHOT");
             if (!string.IsNullOrEmpty(shot))
             {
-                int at = shot.LastIndexOf('@');
-                shotPath = at > 0 ? shot.Substring(0, at) : shot;
-                shotFrame = at > 0 && long.TryParse(shot.Substring(at + 1), out var f) ? f : 60;
+                foreach (var one in shot.Split(';', StringSplitOptions.RemoveEmptyEntries))   // "a.png@300;b.png@560"
+                {
+                    int at = one.LastIndexOf('@');
+                    shots.Add((at > 0 ? one.Substring(0, at) : one, at > 0 && long.TryParse(one.Substring(at + 1), out var f) ? f : 60));
+                }
             }
         }
 
-        public static string Summary => $"XR mock: {framesEnded} frames ended, {framesWithLayers} with a projection layer, {hapticCalls} haptic pulses, {validationErrors} validation errors";
+        public static string Summary => $"XR mock: {framesEnded} frames ended, {framesWithLayers} with a projection layer, {hapticCalls} haptic pulses, " +
+            (handTrackingEnabled ? $"hand joints located {jointLocates} times ({jointLocatesTracked} tracked), " : "") + $"{validationErrors} validation errors";
 
         // ------------------------------------------------------------------ registration
         static void Add(string name, IntPtr fn) => fns[name] = fn;
@@ -153,7 +169,7 @@ namespace Kettle.XrMock
             Add("xrGetReferenceSpaceBoundsRect", (IntPtr)(delegate* unmanaged<ulong, int, XrVector2f*, XrResult>)&GetReferenceSpaceBoundsRect);
             Add("xrCreateActionSpace", (IntPtr)(delegate* unmanaged<ulong, XrActionSpaceCreateInfo*, ulong*, XrResult>)&CreateActionSpace);
             Add("xrLocateSpace", (IntPtr)(delegate* unmanaged<ulong, ulong, long, XrSpaceLocation*, XrResult>)&LocateSpace);
-            Add("xrDestroySpace", (IntPtr)(delegate* unmanaged<ulong, XrResult>)&Ok1);
+            Add("xrDestroySpace", (IntPtr)(delegate* unmanaged<ulong, XrResult>)&DestroySpace);
             Add("xrEnumerateViewConfigurations", (IntPtr)(delegate* unmanaged<ulong, ulong, uint, uint*, int*, XrResult>)&EnumerateViewConfigurations);
             Add("xrGetViewConfigurationProperties", (IntPtr)(delegate* unmanaged<ulong, ulong, int, XrBaseHeader*, XrResult>)&GetViewConfigurationProperties);
             Add("xrEnumerateViewConfigurationViews", (IntPtr)(delegate* unmanaged<ulong, ulong, int, uint, uint*, XrViewConfigurationView*, XrResult>)&EnumerateViewConfigurationViews);
@@ -187,6 +203,9 @@ namespace Kettle.XrMock
             Add("xrGetActionStatePose", (IntPtr)(delegate* unmanaged<ulong, XrActionStateGetInfo*, XrActionStatePose*, XrResult>)&GetActionStatePose);
             Add("xrApplyHapticFeedback", (IntPtr)(delegate* unmanaged<ulong, XrHapticActionInfo*, XrHapticVibration*, XrResult>)&ApplyHaptic);
             Add("xrStopHapticFeedback", (IntPtr)(delegate* unmanaged<ulong, XrHapticActionInfo*, XrResult>)&StopHaptic);
+            Add("xrCreateHandTrackerEXT", (IntPtr)(delegate* unmanaged<ulong, XrHandTrackerCreateInfoEXT*, ulong*, XrResult>)&CreateHandTracker);
+            Add("xrDestroyHandTrackerEXT", (IntPtr)(delegate* unmanaged<ulong, XrResult>)&DestroyHandTracker);
+            Add("xrLocateHandJointsEXT", (IntPtr)(delegate* unmanaged<ulong, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult>)&LocateHandJoints);
         }
 
         // ------------------------------------------------------------------ helpers
@@ -214,6 +233,8 @@ namespace Kettle.XrMock
         static XrResult GetInstanceProcAddr(ulong inst, byte* name, IntPtr* fn)
         {
             string n = Str(name);
+            // an extension's functions exist only on an instance created with it
+            if (!handTrackingEnabled && Array.IndexOf(handFunctions, n) >= 0) { *fn = IntPtr.Zero; return XrResult.ErrorFunctionUnsupported; }
             if (fns.TryGetValue(n, out var f)) { *fn = f; return XrResult.Success; }
             *fn = IntPtr.Zero;
             return XrResult.ErrorFunctionUnsupported;
@@ -224,11 +245,14 @@ namespace Kettle.XrMock
         [UnmanagedCallersOnly]
         static XrResult EnumerateInstanceExtensionProperties(byte* layer, uint cap, uint* count, XrExtensionProperties* props)
         {
-            *count = 1;
+            uint n = handTrackingOffered ? 2u : 1u;
+            *count = n;
             if (cap == 0) return XrResult.Success;
-            props[0].Type = XrType.ExtensionProperties;
+            if (cap < n) return XrResult.ErrorSizeInsufficient;
+            for (int i = 0; i < n; i++) if (props[i].Type != XrType.ExtensionProperties) Invalid("extension properties struct type " + props[i].Type);
             WriteString(props[0].ExtensionName, 128, "XR_KHR_D3D12_enable");
             props[0].ExtensionVersion = 9;
+            if (handTrackingOffered) { WriteString(props[1].ExtensionName, 128, XrConst.HandTrackingExtension); props[1].ExtensionVersion = 4; }
             return XrResult.Success;
         }
 
@@ -239,8 +263,14 @@ namespace Kettle.XrMock
             {
                 var sb = new StringBuilder();
                 for (int i = 0; i < ci->EnabledExtensionCount; i++) sb.Append(i > 0 ? ", " : "").Append(Str(ci->EnabledExtensionNames[i]));
+                bool hands = false;
                 for (int i = 0; i < ci->EnabledExtensionCount; i++)
-                    if (Str(ci->EnabledExtensionNames[i]) != "XR_KHR_D3D12_enable") return XrResult.ErrorExtensionNotPresent;
+                {
+                    var ext = Str(ci->EnabledExtensionNames[i]);
+                    if (ext == XrConst.HandTrackingExtension && handTrackingOffered) hands = true;
+                    else if (ext != "XR_KHR_D3D12_enable") { Log.Warn("XR mock: xrCreateInstance asked for " + ext); return XrResult.ErrorExtensionNotPresent; }
+                }
+                handTrackingEnabled = hands;
                 instance = NewHandle();
                 *inst = instance;
                 Log.Info($"XR mock: instance for '{Str(ci->ApplicationInfo.ApplicationName)}' / '{Str(ci->ApplicationInfo.EngineName)}', extensions {sb}");
@@ -287,6 +317,12 @@ namespace Kettle.XrMock
             WriteString(p->SystemName, 256, "Kettle mock headset");
             p->MaxSwapchainImageWidth = 4096; p->MaxSwapchainImageHeight = 4096; p->MaxLayerCount = 16;
             p->OrientationTracking = 1; p->PositionTracking = 1;
+            for (var h = (XrBaseHeader*)p->Next; h != null; h = (XrBaseHeader*)h->Next)
+                if (h->Type == XrType.SystemHandTrackingPropertiesEXT)
+                {
+                    if (!handTrackingEnabled) Invalid("XrSystemHandTrackingPropertiesEXT chained without XR_EXT_hand_tracking");
+                    ((XrSystemHandTrackingPropertiesEXT*)h)->SupportsHandTracking = handTrackingEnabled ? 1u : 0u;
+                }
             return XrResult.Success;
         }
 
@@ -363,7 +399,12 @@ namespace Kettle.XrMock
             catch (Exception e) { return Fail(e); }
         }
 
-        [UnmanagedCallersOnly] static XrResult DestroySession(ulong s) { session = 0; Log.Info(Summary); return XrResult.Success; }
+        [UnmanagedCallersOnly]
+        static XrResult DestroySession(ulong s)
+        {
+            if (handTrackers.Count > 0) { Invalid($"{handTrackers.Count} hand tracker(s) outlive the session"); handTrackers.Clear(); }
+            session = 0; Log.Info(Summary); return XrResult.Success;
+        }
 
         [UnmanagedCallersOnly]
         static XrResult BeginSession(ulong s, XrSessionBeginInfo* bi)
@@ -393,6 +434,7 @@ namespace Kettle.XrMock
         static XrResult CreateReferenceSpace(ulong s, XrReferenceSpaceCreateInfo* ci, ulong* space)
         {
             *space = NewHandle();
+            spaces.Add(*space);
             if (ci->ReferenceSpaceType == XrConst.SpaceView) viewSpace = *space;
             return XrResult.Success;
         }
@@ -404,6 +446,14 @@ namespace Kettle.XrMock
             *space = NewHandle();
             if (!actionNames.TryGetValue(ci->Action, out var name)) { Invalid("xrCreateActionSpace: unknown action"); return XrResult.ErrorHandleInvalid; }
             actionSpaces[*space] = (name, HandOf(ci->SubactionPath));
+            spaces.Add(*space);
+            return XrResult.Success;
+        }
+
+        [UnmanagedCallersOnly]
+        static XrResult DestroySpace(ulong space)
+        {
+            if (!spaces.Remove(space)) { Invalid("xrDestroySpace of an unknown space"); return XrResult.ErrorHandleInvalid; }
             return XrResult.Success;
         }
 
@@ -419,7 +469,7 @@ namespace Kettle.XrMock
                 loc->Pose = new XrPosef { Orientation = XrMath.FromUnity(HeadRotation()), Position = XrMath.FromUnity(headPos) };
                 loc->LocationFlags = 0xF;
             }
-            else if (actionSpaces.TryGetValue(space, out var a) && a.hand >= 0 && MockHands.Has(a.hand))
+            else if (actionSpaces.TryGetValue(space, out var a) && a.hand >= 0 && MockHands.Has(a.hand) && !MockHands.IsHand(a.hand, waitFrames))
             {
                 var k = MockHands.At(a.hand, waitFrames);
                 loc->Pose = new XrPosef { Orientation = XrMath.FromUnity(MockHands.Rotation(k)), Position = XrMath.FromUnity(k.Pos) };
@@ -525,6 +575,7 @@ namespace Kettle.XrMock
             lastWait = Now();
             waitFrames++;
             fs->PredictedDisplayTime = lastWait + period;
+            lastPredicted = fs->PredictedDisplayTime;
             fs->PredictedDisplayPeriod = period;
             fs->ShouldRender = state == XrSessionState.Visible || state == XrSessionState.Focused ? 1u : 0u;
             frameWaited = true;
@@ -566,11 +617,12 @@ namespace Kettle.XrMock
                 }
                 framesWithLayers++;
                 if (framesWithLayers == 1) Log.Info("XR mock: first frame with a projection layer");
-                if (shotPath != null && framesWithLayers == shotFrame)
-                {
-                    var c0 = chains[p->Views[0].SubImage.Swapchain]; var c1 = chains[p->Views[1].SubImage.Swapchain];
-                    SaveEyes(shotPath, c0, c1);
-                }
+                for (int i = 0; i < shots.Count; i++)
+                    if (framesWithLayers == shots[i].frame)
+                    {
+                        var c0 = chains[p->Views[0].SubImage.Swapchain]; var c1 = chains[p->Views[1].SubImage.Swapchain];
+                        SaveEyes(shots[i].path, c0, c1);
+                    }
                 return XrResult.Success;
             }
             catch (Exception e) { return Fail(e); }
@@ -646,7 +698,7 @@ namespace Kettle.XrMock
             int h = HandOf(gi->SubactionPath);
             if (h < 0 || !MockHands.Has(h)) return false;
             k = MockHands.At(h, waitFrames);
-            return true;
+            return !k.Hand;   // a bare hand: its controller isn't there
         }
         [UnmanagedCallersOnly]
         static XrResult GetActionStateBoolean(ulong s, XrActionStateGetInfo* gi, XrActionStateBoolean* st)
@@ -672,6 +724,57 @@ namespace Kettle.XrMock
         [UnmanagedCallersOnly] static XrResult GetActionStatePose(ulong s, XrActionStateGetInfo* gi, XrActionStatePose* st) { st->IsActive = Scripted(gi, out _, out _) ? 1u : 0u; return XrResult.Success; }
         [UnmanagedCallersOnly] static XrResult ApplyHaptic(ulong s, XrHapticActionInfo* hi, XrHapticVibration* v) { hapticCalls++; return XrResult.Success; }
         [UnmanagedCallersOnly] static XrResult StopHaptic(ulong s, XrHapticActionInfo* hi) => XrResult.Success;
+
+        // ------------------------------------------------------------------ XR_EXT_hand_tracking
+        [UnmanagedCallersOnly]
+        static XrResult CreateHandTracker(ulong s, XrHandTrackerCreateInfoEXT* ci, ulong* tracker)
+        {
+            if (!handTrackingEnabled) { Invalid("xrCreateHandTrackerEXT without the extension"); return XrResult.ErrorFunctionUnsupported; }
+            if (s == 0 || s != session) { Invalid("xrCreateHandTrackerEXT without a session"); return XrResult.ErrorHandleInvalid; }
+            if (ci->Type != XrType.HandTrackerCreateInfoEXT) { Invalid("hand tracker create info type " + ci->Type); return XrResult.ErrorValidationFailure; }
+            if (ci->Hand != XrConst.HandLeft && ci->Hand != XrConst.HandRight) { Invalid("hand " + ci->Hand); return XrResult.ErrorValidationFailure; }
+            if (ci->HandJointSet != XrConst.HandJointSetDefault) return XrResult.ErrorValidationFailure;
+            *tracker = NewHandle();
+            handTrackers[*tracker] = ci->Hand == XrConst.HandLeft ? 0 : 1;
+            Log.Info($"XR mock: hand tracker for the {(ci->Hand == XrConst.HandLeft ? "left" : "right")} hand");
+            return XrResult.Success;
+        }
+
+        [UnmanagedCallersOnly]
+        static XrResult DestroyHandTracker(ulong tracker)
+        {
+            if (!handTrackers.Remove(tracker)) { Invalid("xrDestroyHandTrackerEXT of an unknown tracker"); return XrResult.ErrorHandleInvalid; }
+            if (session == 0) Invalid("hand tracker destroyed after its session");
+            return XrResult.Success;
+        }
+
+        [UnmanagedCallersOnly]
+        static XrResult LocateHandJoints(ulong tracker, XrHandJointsLocateInfoEXT* li, XrHandJointLocationsEXT* locs)
+        {
+            if (!handTrackers.TryGetValue(tracker, out int hand)) { Invalid("xrLocateHandJointsEXT on an unknown tracker"); return XrResult.ErrorHandleInvalid; }
+            if (li->Type != XrType.HandJointsLocateInfoEXT || locs->Type != XrType.HandJointLocationsEXT) { Invalid("hand joints struct types"); return XrResult.ErrorValidationFailure; }
+            if (!spaces.Contains(li->BaseSpace)) { Invalid("xrLocateHandJointsEXT in an unknown space"); return XrResult.ErrorHandleInvalid; }
+            if (li->Time <= 0 || lastPredicted == 0 || li->Time > lastPredicted) { Invalid($"xrLocateHandJointsEXT at time {li->Time} (last predicted {lastPredicted})"); return XrResult.ErrorTimeInvalid; }
+            if (locs->JointCount != XrConst.HandJointCount || locs->JointLocations == null) { Invalid("joint count " + locs->JointCount); return XrResult.ErrorValidationFailure; }
+            jointLocates++;
+            var j = locs->JointLocations;
+            if (!MockHands.IsHand(hand, waitFrames))
+            {
+                locs->IsActive = 0;
+                for (int i = 0; i < XrConst.HandJointCount; i++) { j[i].LocationFlags = 0; j[i].Pose = XrPosef.Identity; j[i].Radius = 0; }
+                return XrResult.Success;
+            }
+            MockHands.Joints(hand, MockHands.At(hand, waitFrames), jPos, jRot, jRad);
+            for (int i = 0; i < XrConst.HandJointCount; i++)
+            {
+                j[i].LocationFlags = 0xF;
+                j[i].Pose = new XrPosef { Orientation = XrMath.FromUnity(jRot[i]), Position = XrMath.FromUnity(jPos[i]) };
+                j[i].Radius = jRad[i];
+            }
+            locs->IsActive = 1;
+            if (jointLocatesTracked++ == 0) Log.Info($"XR mock: first hand joints located ({(hand == 0 ? "left" : "right")} hand, frame {waitFrames})");
+            return XrResult.Success;
+        }
 
         // ------------------------------------------------------------------ readback: what the "headset" got
         static void SaveEyes(string path, Chain left, Chain right)

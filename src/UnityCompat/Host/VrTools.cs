@@ -64,9 +64,10 @@ namespace Kettle.Compat
         static void Tick()
         {
             var input = xr.Input;
-            if (input == null || !xr.Running) { Hide(); return; }
+            if (input == null || !xr.Running) { Hide(); HideHands(); return; }
             ref var L = ref input.Hands[XrInput.Left];
             ref var R = ref input.Hands[XrInput.Right];
+            DrawHands(input);
             if (L.PrimaryPressed && !(L.Squeeze > 0.6f && R.Squeeze > 0.6f)) { Sculpting = !Sculpting; Log.Info("VR tools: sculpting " + (Sculpting ? "on" : "off")); }
             Grab(ref L, ref R);
             if (debug && (Time.frameCount % 30) == 0)
@@ -236,6 +237,68 @@ namespace Kettle.Compat
             ray.positionCount = 2; ray.SetPositions(rayPts);
             ray.startWidth = 0.004f * scale; ray.endWidth = 0.012f * scale;
             ray.startColor = new Color(col.r, col.g, col.b, 0.9f); ray.endColor = new Color(col.r, col.g, col.b, 0.5f);
+        }
+
+        // ------------------------------------------------------------------ tracked hands (XR_EXT_hand_tracking)
+
+        // each finger a line from the wrist through its joints to the tip
+        static readonly XrHandJoint[][] fingers =
+        {
+            new[] { XrHandJoint.Wrist, XrHandJoint.ThumbMetacarpal, XrHandJoint.ThumbProximal, XrHandJoint.ThumbDistal, XrHandJoint.ThumbTip },
+            new[] { XrHandJoint.Wrist, XrHandJoint.IndexMetacarpal, XrHandJoint.IndexProximal, XrHandJoint.IndexIntermediate, XrHandJoint.IndexDistal, XrHandJoint.IndexTip },
+            new[] { XrHandJoint.Wrist, XrHandJoint.MiddleMetacarpal, XrHandJoint.MiddleProximal, XrHandJoint.MiddleIntermediate, XrHandJoint.MiddleDistal, XrHandJoint.MiddleTip },
+            new[] { XrHandJoint.Wrist, XrHandJoint.RingMetacarpal, XrHandJoint.RingProximal, XrHandJoint.RingIntermediate, XrHandJoint.RingDistal, XrHandJoint.RingTip },
+            new[] { XrHandJoint.Wrist, XrHandJoint.LittleMetacarpal, XrHandJoint.LittleProximal, XrHandJoint.LittleIntermediate, XrHandJoint.LittleDistal, XrHandJoint.LittleTip },
+            new[] { XrHandJoint.IndexProximal, XrHandJoint.MiddleProximal, XrHandJoint.RingProximal, XrHandJoint.LittleProximal },   // the knuckles
+        };
+        static LineRenderer[,] bones;
+        static Vector3[][] bonePts;
+        static readonly int[] boneLook = { -1, -1 };     // the colour state last set per hand (the setters allocate: set on change only)
+        static readonly float[] boneScale = { -1, -1 };
+        static readonly Color[] boneColors = { new Color(0.92f, 0.9f, 0.86f, 0.95f), new Color(1f, 0.85f, 0.35f, 0.95f), new Color(1f, 0.55f, 0.3f, 0.95f) };
+
+        static void DrawHands(XrInput input)
+        {
+            if (!input.HandTracking) return;
+            if (bones == null)
+            {
+                bones = new LineRenderer[2, fingers.Length];
+                bonePts = new Vector3[fingers.Length][];
+                for (int f = 0; f < fingers.Length; f++) bonePts[f] = new Vector3[fingers[f].Length];
+                for (int h = 0; h < 2; h++)
+                    for (int f = 0; f < fingers.Length; f++)
+                    {
+                        var lr = Line(h == 0 ? "VR Left Hand" : "VR Right Hand", false);
+                        lr.positionCount = fingers[f].Length;
+                        bones[h, f] = lr;
+                    }
+            }
+            var rig = Rig; float scale = RenderBridge.XrRigScale;
+            for (int h = 0; h < 2; h++)
+            {
+                ref var hand = ref input.Hands[h];
+                // a pinch lights the hand up (it is the trigger), a fist warms it (the squeeze)
+                int look = hand.Squeeze > 0.6f ? 2 : hand.Trigger > 0.05f ? 1 : 0;
+                bool restyle = hand.Tracked && (look != boneLook[h] || Math.Abs(scale - boneScale[h]) > 0.1f * scale);   // width: within 10%
+                if (restyle) { boneLook[h] = look; boneScale[h] = scale; }
+                var j = input.Joints[h];
+                for (int f = 0; f < fingers.Length; f++)
+                {
+                    var lr = bones[h, f];
+                    if (!hand.Tracked) { if (lr.gameObject.activeSelf) lr.gameObject.SetActive(false); continue; }
+                    if (!lr.gameObject.activeSelf) lr.gameObject.SetActive(true);
+                    var idx = fingers[f]; var pts = bonePts[f];
+                    for (int i = 0; i < idx.Length; i++) pts[i] = rig.MultiplyPoint3x4(V(j.Position[(int)idx[i]]));
+                    lr.SetPositions(pts);
+                    if (restyle) { lr.startWidth = 0.012f * scale; lr.endWidth = 0.008f * scale; lr.startColor = lr.endColor = boneColors[look]; }
+                }
+            }
+        }
+
+        static void HideHands()
+        {
+            if (bones == null) return;
+            foreach (var lr in bones) if (lr && lr.gameObject.activeSelf) lr.gameObject.SetActive(false);
         }
 
         static void Hide()

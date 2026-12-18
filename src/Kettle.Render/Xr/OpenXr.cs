@@ -41,6 +41,22 @@ namespace Kettle.Render.Xr
         SwapchainImageAcquireInfo = 55, SwapchainImageWaitInfo = 56, SwapchainImageReleaseInfo = 57, ActionStateGetInfo = 58,
         HapticActionInfo = 59, SessionActionSetsAttachInfo = 60, ActionsSyncInfo = 61,
         GraphicsBindingD3D12KHR = 1000028000, SwapchainImageD3D12KHR = 1000028001, GraphicsRequirementsD3D12KHR = 1000028002,
+        // XR_EXT_hand_tracking
+        SystemHandTrackingPropertiesEXT = 1000051000, HandTrackerCreateInfoEXT = 1000051001, HandJointsLocateInfoEXT = 1000051002,
+        HandJointLocationsEXT = 1000051003,
+    }
+
+    /// <summary>XR_EXT_hand_tracking's default joint set (XrHandJointEXT): a palm, a wrist and four joints per finger
+    /// (the thumb has no intermediate). Each joint's -Z (OpenXR) runs along the bone toward the fingertip, +Y out of
+    /// the back of the hand.</summary>
+    public enum XrHandJoint : int
+    {
+        Palm = 0, Wrist = 1,
+        ThumbMetacarpal = 2, ThumbProximal = 3, ThumbDistal = 4, ThumbTip = 5,
+        IndexMetacarpal = 6, IndexProximal = 7, IndexIntermediate = 8, IndexDistal = 9, IndexTip = 10,
+        MiddleMetacarpal = 11, MiddleProximal = 12, MiddleIntermediate = 13, MiddleDistal = 14, MiddleTip = 15,
+        RingMetacarpal = 16, RingProximal = 17, RingIntermediate = 18, RingDistal = 19, RingTip = 20,
+        LittleMetacarpal = 21, LittleProximal = 22, LittleIntermediate = 23, LittleDistal = 24, LittleTip = 25,
     }
 
     public enum XrSessionState : int { Unknown = 0, Idle = 1, Ready = 2, Synchronized = 3, Visible = 4, Focused = 5, Stopping = 6, LossPending = 7, Exiting = 8 }
@@ -56,6 +72,8 @@ namespace Kettle.Render.Xr
         public const ulong SpaceLocationOrientationValid = 0x1, SpaceLocationPositionValid = 0x2, SpaceLocationOrientationTracked = 0x4, SpaceLocationPositionTracked = 0x8;
         public const ulong ViewStateOrientationValid = 0x1, ViewStatePositionValid = 0x2;
         public const long InfiniteDuration = 0x7fffffffffffffffL;
+        public const string HandTrackingExtension = "XR_EXT_hand_tracking";
+        public const int HandLeft = 1, HandRight = 2, HandJointSetDefault = 0, HandJointCount = 26;
         public static ulong Version(ulong major, ulong minor, ulong patch) => (major << 48) | (minor << 32) | patch;
     }
 
@@ -139,6 +157,13 @@ namespace Kettle.Render.Xr
     [StructLayout(LayoutKind.Sequential)] public unsafe struct XrHapticVibration { public XrType Type; public void* Next; public long Duration; public float Frequency; public float Amplitude; }
     [StructLayout(LayoutKind.Sequential)] public unsafe struct XrHapticActionInfo { public XrType Type; public void* Next; public ulong Action; public ulong SubactionPath; }
 
+    // XR_EXT_hand_tracking
+    [StructLayout(LayoutKind.Sequential)] public unsafe struct XrSystemHandTrackingPropertiesEXT { public XrType Type; public void* Next; public uint SupportsHandTracking; }
+    [StructLayout(LayoutKind.Sequential)] public unsafe struct XrHandTrackerCreateInfoEXT { public XrType Type; public void* Next; public int Hand; public int HandJointSet; }
+    [StructLayout(LayoutKind.Sequential)] public unsafe struct XrHandJointsLocateInfoEXT { public XrType Type; public void* Next; public ulong BaseSpace; public long Time; }
+    [StructLayout(LayoutKind.Sequential)] public struct XrHandJointLocationEXT { public ulong LocationFlags; public XrPosef Pose; public float Radius; }
+    [StructLayout(LayoutKind.Sequential)] public unsafe struct XrHandJointLocationsEXT { public XrType Type; public void* Next; public uint IsActive; public uint JointCount; public XrHandJointLocationEXT* JointLocations; }
+
     [StructLayout(LayoutKind.Sequential)] public unsafe struct XrGraphicsBindingD3D12KHR { public XrType Type; public void* Next; public IntPtr Device; public IntPtr Queue; }
     [StructLayout(LayoutKind.Sequential)] public unsafe struct XrSwapchainImageD3D12KHR { public XrType Type; public void* Next; public IntPtr Texture; }
     [StructLayout(LayoutKind.Sequential)] public unsafe struct XrGraphicsRequirementsD3D12KHR { public XrType Type; public void* Next; public long AdapterLuid; public int MinFeatureLevel; }
@@ -180,10 +205,15 @@ namespace Kettle.Render.Xr
         public delegate* unmanaged<ulong, XrActionStateGetInfo*, XrActionStatePose*, XrResult> GetActionStatePose;
         public delegate* unmanaged<ulong, XrActionSpaceCreateInfo*, ulong*, XrResult> CreateActionSpace;
         public delegate* unmanaged<ulong, XrHapticActionInfo*, XrHapticVibration*, XrResult> ApplyHapticFeedback;
+        // XR_EXT_hand_tracking (null unless the instance was created with it)
+        public delegate* unmanaged<ulong, XrHandTrackerCreateInfoEXT*, ulong*, XrResult> CreateHandTracker;
+        public delegate* unmanaged<ulong, XrResult> DestroyHandTracker;
+        public delegate* unmanaged<ulong, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult> LocateHandJoints;
+        public bool HasHandTracking => CreateHandTracker != null && DestroyHandTracker != null && LocateHandJoints != null;
 
         public ulong Instance;
 
-        public static XrApi Load(ulong instance, IntPtr getInstanceProcAddr)
+        public static XrApi Load(ulong instance, IntPtr getInstanceProcAddr, bool handTracking = false)
         {
             var a = new XrApi { Instance = instance, GetInstanceProcAddr = (delegate* unmanaged<ulong, byte*, IntPtr*, XrResult>)getInstanceProcAddr };
             a.PollEvent = (delegate* unmanaged<ulong, XrEventDataBuffer*, XrResult>)a.Get("xrPollEvent");
@@ -218,6 +248,12 @@ namespace Kettle.Render.Xr
             a.GetActionStatePose = (delegate* unmanaged<ulong, XrActionStateGetInfo*, XrActionStatePose*, XrResult>)a.Get("xrGetActionStatePose");
             a.CreateActionSpace = (delegate* unmanaged<ulong, XrActionSpaceCreateInfo*, ulong*, XrResult>)a.Get("xrCreateActionSpace");
             a.ApplyHapticFeedback = (delegate* unmanaged<ulong, XrHapticActionInfo*, XrHapticVibration*, XrResult>)a.Get("xrApplyHapticFeedback");
+            if (handTracking)
+            {
+                a.CreateHandTracker = (delegate* unmanaged<ulong, XrHandTrackerCreateInfoEXT*, ulong*, XrResult>)a.Get("xrCreateHandTrackerEXT", optional: true);
+                a.DestroyHandTracker = (delegate* unmanaged<ulong, XrResult>)a.Get("xrDestroyHandTrackerEXT", optional: true);
+                a.LocateHandJoints = (delegate* unmanaged<ulong, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult>)a.Get("xrLocateHandJointsEXT", optional: true);
+            }
             return a;
         }
 
@@ -273,6 +309,8 @@ namespace Kettle.Render.Xr
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern XrResult SDL_CreateGPUXRSwapchain(IntPtr device, ulong session, XrSwapchainCreateInfo* createinfo, int format, ulong* swapchain, IntPtr** textures);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern XrResult SDL_DestroyGPUXRSwapchain(IntPtr device, ulong swapchain, IntPtr* textures);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr SDL_OpenXR_GetXrGetInstanceProcAddr();
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)] public static extern bool SDL_OpenXR_LoadLibrary();
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern void SDL_OpenXR_UnloadLibrary();
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern void SDL_free(void* mem);
     }
 
