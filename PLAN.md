@@ -4,6 +4,11 @@
 no play mode: the game is always running, the editor lives inside it, every edit is saved to the
 project's files, and code changes apply without restarting.
 
+**Why, and what it's for:** [docs/Vision.md](docs/Vision.md) (no play mode, edits stick, shaping the game live by
+talking, at two speeds) and [docs/Core.md](docs/Core.md) (the fifteen core parts of an engine, what we leave out of
+Unity, and the rules that follow: Kettle is a general engine for the user's games, Bards is the first one). The
+editor's look: [docs/EditorLook.md](docs/EditorLook.md).
+
 Written 2026-12-17, before a long unattended run. The user is out for ~8 hours and reads
 `STATUS.md` when they get home. Work top to bottom. Never stop to wait for an answer (see
 `CLAUDE.md` › Working unattended).
@@ -191,6 +196,66 @@ See `docs/TerrainEditor.md` for the terrain editor design: milestones T1–T5 si
 See `docs/UI.md` for the native UI design (U1–U6). M8 stays the compatibility layer for Bards'
 existing uGUI/TMP code; build M8 on the U1 shape renderer and U2 text when they exist, so both draw
 the same way.
+
+**E — The editor's look and feel (docs/EditorLook.md, decided 2026-12-18).** The game is always full screen; the
+editor is a light layer of frosted glass on top, there only when needed. Mockups: boards 1–3 (Play, Edit at rest,
+Edit with a selection) and 10–13 (selecting, moving, handles, adding a behaviour) at
+https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutral theme and widgets in
+`Kettle.Editor` / `Kettle.UI`, never Bards' UI code or styles. Each step ends with headless screenshots compared with
+the boards and an edit-script check.
+- **E1 Play and Edit modes.** F1 flips them; the game runs in both. Play: no editor UI, the game's camera and input
+  (Ctrl K and change toasts still work). Edit: a free fly camera with Unity's scene-view controls (right-drag look,
+  WASD/QE fly, Shift faster, Alt-drag orbit, F frame the selection, scroll dolly), click to pick, gizmos, panels.
+  Back to Play eases the camera back to the player. "Edit with the game camera" is a toggle.
+- **E2 The theme file and tokens.** One theme data file (colours, radii, spacing, type, glass strength, motion), live
+  reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
+  under a light tint that darkens over bright scenes; no hard borders; one accent (copper) for selected/changed/yours,
+  live green, agent blue, waiting amber. The current panels move onto it. This step gets most of the look.
+- **E3 Show only what's needed.** At rest, Edit shows a top pill (Play/Edit, live dot, command bar) and a tool pill.
+  The inspector slides in on selection and away on deselect; the hierarchy appears on demand (a key, the command bar,
+  the left edge); a tool's options show only while it's in use; each change is a toast that fades, with the full feed
+  on demand.
+- **E4 Selecting and moving.** Click selects: an outline, a name tag, a pivot dot with a ring on the ground that drags
+  the thing along what it stands on. Shift-click adds, a drag box selects many, Esc deselects. Handles show one of
+  three ways, a setting: fade in near the cursor (default), W/E/R pinned (Unity), or G/R/S modal with X/Y/Z locks
+  (Blender). While dragging, panels fade back, a ghost stays at the old spot and a readout shows the offset; Ctrl
+  snaps, Alt-drag leaves a copy.
+- **E5 Behaviour cards and Add behaviour.** The inspector lists components as cards: a one-line summary when folded,
+  an on/off switch, the profile it reads and how many share it, a link to its script; Transform is one compact card;
+  links ("pulls Caravan 0") below. Add behaviour: a search grouped Engine / This game, plus "New behaviour…", which
+  writes a C# file from a template and adds it live through hot reload.
+- **E6 The command bar** (Ctrl K): values, objects, actions and assets, grouped; takes asks once M12 has a provider.
+- **E7 The inspector's rules:** profile header, changed-from-default dots, default marks on sliders, value history,
+  filter, drawn previews (curve, arc, colour ramp).
+- **E8 Then:** the change feed and timeline (shared with M12), floating and docking panels with per-project
+  workspaces, live mode's overlays, and the editor moved from ImGui onto Kettle.UI.
+
+**M12 — Live editing by voice and agents (docs/Vision.md, "What the engine needs").** General features; an AI is one
+client among the mouse, VR hands and scripts. Each gets a headless check (an edit script or a replay).
+1. **The command layer made total.** Every edit is a named, undoable, saved command with a who (mouse, VR, script,
+   agent, voice); nothing edits state around it.
+2. **The change feed.** A live stream of what changed, by whom, in which file, each with a revert.
+3. **The undo timeline with checkpoints.** Named checkpoints, going back to one, and reverting one change while
+   keeping later unrelated ones.
+4. **Selection and pointing as context.** What is selected, hovered, looked at or pointed at (desktop or VR), readable
+   by any client, so "this" and "over there" resolve.
+5. **The query API.** Ask the running world things (objects near a point, which zone, a component's values, frame
+   time by system) without a screenshot.
+6. **Safe live edits with rollback.** An edit that throws, or drops the frame rate past a limit, is reported and
+   rolled back; the game keeps running.
+7. **The jobs panel.** Background agents' work in progress, their branches and what landed, with screenshots.
+8. **Pluggable voice input.** A provider interface with push-to-talk and always-listening modes and a visible
+   listening indicator; a stub provider (scripted phrases) and a text box that goes down the same path. No paid
+   API keys.
+
+**M13 — Animation (`Kettle.Animation`, core).** Skinned meshes driven by clips; blending, a state machine with
+transitions and parameters, events, root motion, simple two-bone IK, curves and tweens. Bards poses its characters in
+code, so the checks use a model the engine imports (M14) or one generated by a test tool; headless shots of poses at
+set times.
+
+**M14 — Model import: glTF (core).** `.gltf` / `.glb`: meshes, PBR materials onto the engine's lit shader, textures,
+node hierarchies as prefabs, skins and animations into M13. FBX stays a converter step. A headless check imports a
+model and renders it.
 
 **M11 — Leaving Unity: the format converter (later, when the user decides to leave).** Until then
 both engines run off the same Unity-format files. When the user stops using Unity, one tool run

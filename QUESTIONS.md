@@ -320,3 +320,13 @@ now follows URP's documented order and colour science. These parts are my readin
 - **ALPHA_BLEND is preferred over XR_FB_passthrough** when a runtime offers both (it's the core-spec path). Quest over Link offers only passthrough, which is used there.
 - **The toggle is the wrist panel's "Room" button**, plus `--xr-passthrough` at start. Nothing in the desktop editor.
 
+## CLAUDE.md's "Only what Bards uses" rule (for you to change, 2026-12-18)
+
+The lead session relayed that Kettle is a general engine and asked for CLAUDE.md's rule to change to match
+docs/Core.md. CLAUDE.md is your instruction file, so I left it as it is and work by Core.md's split meanwhile. A
+wording you could paste in place of the "Only what Bards uses" bullet:
+
+> - **The compat layer grows only from what Bards uses** (compiler errors and runtime needs, not completeness). **The
+>   engine is designed for games in general** (`docs/Core.md`): nothing in `src/Kettle.*` names Bards, and what only
+>   one game needs lives in that game or an optional module. Engine code stays small, fast and ours.
+

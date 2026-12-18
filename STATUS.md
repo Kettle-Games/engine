@@ -142,6 +142,23 @@ Next, in order of value:
 3. **M10 on a headset.** Plug a Quest in over Link (or start SteamVR) and run `dotnet run -c Release --project hosts/Bards -- --xr --scene Assets/Overworld.unity` (instanced stereo is on; compare with `--xr-stereo per-eye`). Press X for sculpting, try the wrist panel's Room button for passthrough.
 4. **LAN play across two machines**, then the Steam relay (M7), which need a second PC and Steam.
 
+## Cleanup: engine vs game (docs/Core.md, "Engine and game stay apart")
+Audit of 2026-12-18. In `src/Kettle.*` no code depends on Bards; Bards is named only in comments (built-in mesh IDs
+counted in Bards' files in `Kettle.Core/Assets/ObjectRef.cs`, the RPC generator's C# 9 output, the vertex layout's uv
+note, the post grade's "vibrance", SSAO's defaults, the `Ui.Label` doc example). Those stay as provenance notes; the
+`Ui.cs` example becomes neutral when that file is next touched. What does assume Bards, to move out when convenient:
+- **Terrain editing in `src/UnityCompat/Editing/Terrain`** (general tools living in the compat layer, with Bards' file
+  names in them): `TerrainEdits.FilePath` = `Assets/World/Overworld.edits.json`, the paint palette read from
+  `Assets/World/Overworld.json`, scatter kinds from Bards' ScatterField. Plan: the sculpting, layers, overlays and
+  stroke replay move to a `Kettle.World` module; the file names, palette and scatter kinds come from the game's host
+  (`hosts/Bards/World`, which already owns regeneration, plan handles, features, checks and water levels).
+- **`Kettle.Editor/TerrainTool.cs`** shows that palette and those kinds; it stays, fed by whatever the game provides.
+- **VR tools in `src/UnityCompat/Host`** (`VrTools`, `VrPanel`, `VrToolWheel`, `VrScreen`): general, but the wrist
+  panel's rows (Line kinds, Place) are filled by Bards' host; they move with the terrain module.
+- **`WheelLines.cs`, `UiKettle.cs`** draw Bards' wheels and uGUI through Kettle.UI: compat by nature, they stay there.
+- **The editor's look** must not borrow Bards' glass, wheels, fonts or colours (EditorLook.md); the E-milestones give
+  the editor its own theme in `Kettle.Editor`.
+
 ## Performance
 `logs/latest.log` prints a `frames:` line every 300 frames. Overworld at 1600×900 on the RTX 4070 Laptop (headless):
 about 14 ms a frame (20 ms when the laptop is hot: the same build measured both), ~590 draws, **~330 bytes allocated per frame in all** (~50 in rendering, from the URP feature
