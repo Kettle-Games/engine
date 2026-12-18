@@ -70,7 +70,17 @@ namespace Kettle.Convert
 
         static void Usage() => Console.Error.WriteLine(
             "usage: Convert <projectRoot> [--apply] [--delete] [--out <dir>] [--report <file>] [--verify] [--force] [--package-cache <dir>]\n" +
-            "  dry run by default (writes only the report). See docs/Formats.md.");
+            "       Convert <projectRoot> --bench <file>\n" +
+            "  (default)          dry run: reads everything, writes only the report (convert-report.md)\n" +
+            "  --apply            convert in place (refused on protected projects, git clones of them, and folders with Library/)\n" +
+            "  --delete           with --apply: also delete what the report lists for deletion\n" +
+            "  --out <dir>        write the converted project to <dir> instead (the source is only read)\n" +
+            "  --verify           read every converted file back and compare it field by field with the original\n" +
+            "  --force            allow --apply on a folder that has Library/ or shares a remote with a protected project\n" +
+            "  --package-cache    where Unity's package cache is (default <projectRoot>/Library/PackageCache)\n" +
+            "  --bench <file>     time Unity YAML parse vs Kettle write/read for one file (nothing written)\n" +
+            "  KETTLE_CONVERT_PROTECT=<dir;dir>  more folders the converter never writes to (C:\\Projects\\bards always)\n" +
+            "  See docs/Formats.md.");
 
         static Options ParseArgs(string[] args)
         {
