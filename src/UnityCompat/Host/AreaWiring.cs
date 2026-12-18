@@ -59,6 +59,7 @@ namespace Kettle.Compat
                 HostSystems.RenderFrame += _ => bridge.Frame();
                 NativeUi.Install();
                 PerfHud.Install(o);
+                VrTools.Install(o);
                 HostSystems.OnShutdown += () => { HostSystems.Gpu.WaitIdle(); bridge.Dispose(); };
             }
 

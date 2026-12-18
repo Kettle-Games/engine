@@ -15,6 +15,8 @@ namespace Kettle.Compat.Editing
         public float Radius = 12f, Strength = 0.3f, Hardness = 0.3f;
         /// <summary>Spacing between dabs, as a fraction of the radius.</summary>
         public float Spacing = 0.25f;
+        /// <summary>Dabs per second while the brush is held still (an airbrush: holding keeps building). 0 = only by distance.</summary>
+        public float Rate = 15f;
         /// <summary>Index of the layer new strokes go into (clamped to the terrain's layers).</summary>
         public int LayerIndex;
 
@@ -23,7 +25,7 @@ namespace Kettle.Compat.Editing
         TerrainEditLayer layer;
         TerrainStroke stroke;
         Vector3 lastLocal;
-        float carry;
+        float carry, idle;
 
         internal TerrainBrush(TerrainEdits e) { edits = e; }
 
@@ -74,6 +76,21 @@ namespace Kettle.Compat.Editing
             return false;
         }
 
+        /// <summary>Where a ray aims the brush: before a stroke, the terrain it meets; during one, the horizontal plane through
+        /// the stroke's start, so ground that rises under the ray doesn't pull the brush towards the viewer.</summary>
+        public bool Aim(Ray ray, out Terrain terrain, out Vector3 point, float maxDistance = 4000f)
+        {
+            if (stroke == null || strokeTerrain == null) return Hit(ray, out terrain, out point, maxDistance);
+            terrain = strokeTerrain; point = default;
+            if (Math.Abs(ray.direction.y) < 1e-4f) return false;
+            float d = (planeY - ray.origin.y) / ray.direction.y;
+            if (d <= 0 || d > maxDistance) return false;
+            point = ray.GetPoint(d);
+            return true;
+        }
+        Terrain strokeTerrain;
+        float planeY;
+
         /// <summary>Starts a stroke at a world point on a terrain.</summary>
         public void Begin(Terrain t, Vector3 worldPoint, float pressure = 1f)
         {
@@ -90,12 +107,14 @@ namespace Kettle.Compat.Editing
                 Target = Tool == TerrainTool.Flatten ? Round(active.HeightAt(local.x, local.z)) : 0,
             };
             active.BeginStroke();
-            lastLocal = local; carry = 0;
+            strokeTerrain = t; planeY = worldPoint.y;
+            lastLocal = local; carry = 0; idle = 0;
             AddDab(local, pressure);
         }
 
-        /// <summary>Continues the stroke to a new point, laying dabs along the way.</summary>
-        public void Move(Terrain t, Vector3 worldPoint, float pressure = 1f)
+        /// <summary>Continues the stroke to a new point, laying dabs along the way; `dt` (seconds since the last call) lays
+        /// more while the brush stays put (see <see cref="Rate"/>).</summary>
+        public void Move(Terrain t, Vector3 worldPoint, float pressure = 1f, float dt = 0f)
         {
             if (stroke == null || t == null || t.terrainData != active.Data) return;
             var local = worldPoint - t.GetPosition();
@@ -108,8 +127,16 @@ namespace Kettle.Compat.Editing
                 AddDab(new Vector3(p.x, 0, p.y), pressure);
                 s += spacing;
             }
+            bool laid = s > spacing;
             carry = len - (s - spacing);
             lastLocal = local;
+            if (laid) idle = 0;
+            else if (Rate > 0 && dt > 0)
+            {
+                idle += dt;
+                float interval = 1f / Rate;
+                for (int n = 0; idle >= interval && n < 8; n++) { idle -= interval; AddDab(local, pressure); }
+            }
         }
 
         public void End()
@@ -118,7 +145,7 @@ namespace Kettle.Compat.Editing
             var patch = active.EndStroke();
             layer.Strokes.Add(stroke);
             edits.StrokeDone(active, layer, stroke, patch);
-            stroke = null; layer = null;
+            stroke = null; layer = null; strokeTerrain = null;
         }
 
         void AddDab(Vector3 local, float pressure)

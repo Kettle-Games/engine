@@ -24,18 +24,24 @@ namespace Kettle.Compat
         public static Quaternion XrRigRotation = Quaternion.identity;
         /// <summary>World size of one tracked metre (1 = life size; god scale later).</summary>
         public static float XrRigScale = 1f;
+        /// <summary>The hands place the world (VrTools' grab): the rig stops following the game camera.</summary>
+        public static bool XrRigFree;
 
         bool XrOn => gpu.Xr != null && gpu.Xr.ShouldRender;
 
         void RenderXr(Camera cam, ViewSetup v)
         {
             var xr = gpu.Xr;
-            var fwd = cam.transform.forward; fwd.y = 0;
-            XrRigPosition = cam.transform.position;
-            XrRigRotation = fwd.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(fwd.normalized, Vector3.up) : Quaternion.identity;
+            if (!XrRigFree)
+            {
+                var fwd = cam.transform.forward; fwd.y = 0;
+                XrRigPosition = cam.transform.position;
+                XrRigRotation = fwd.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(fwd.normalized, Vector3.up) : Quaternion.identity;
+            }
             var rig = Matrix4x4.TRS(XrRigPosition, XrRigRotation, Vector3.one * XrRigScale);
             var flipZ = Matrix4x4.Scale(new Vector3(1, 1, -1));
-            float n = cam.nearClipPlane, f = cam.farClipPlane;
+            // clip planes follow the world's scale (a tabletop world keeps its near plane in hand reach)
+            float n = cam.nearClipPlane * Math.Min(1f, XrRigScale) , f = cam.farClipPlane * Math.Max(1f, XrRigScale);
 
             eyeViews.Clear();
             for (int e = 0; e < 2; e++)

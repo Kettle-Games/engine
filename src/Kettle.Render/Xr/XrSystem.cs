@@ -44,6 +44,8 @@ namespace Kettle.Render.Xr
         public readonly XrView[] Views = new XrView[2];
         /// <summary>The head (the view space) in the reference space, this frame.</summary>
         public XrPosef Head;
+        /// <summary>Controllers (null if the runtime refused the action set).</summary>
+        public XrInput Input { get; private set; }
         public long FramesSubmitted { get; private set; }
         /// <summary>Called after the views are located, before the game renders (controllers, input).</summary>
         public event Action<XrSystem> AfterBeginFrame;
@@ -104,6 +106,8 @@ namespace Kettle.Render.Xr
             rs.ReferenceSpaceType = XrConst.SpaceView;
             Api.Check(Api.CreateReferenceSpace(session, &rs, &sp2), "xrCreateReferenceSpace VIEW");
             viewSpace = sp2;
+            try { Input = new XrInput(Api, Api.Instance, session); }
+            catch (Exception e) { Log.Warn("XR: no controller input: " + e.Message); }
 
             uint n = 0;
             Api.Check(Api.EnumerateViewConfigurationViews(Api.Instance, systemId, XrConst.ViewConfigPrimaryStereo, 0, &n, null), "xrEnumerateViewConfigurationViews");
@@ -212,6 +216,7 @@ namespace Kettle.Render.Xr
             if (r < 0 || n < 2 || (vs.ViewStateFlags & XrConst.ViewStateOrientationValid) == 0) { ShouldRender = false; return; }
             var loc = new XrSpaceLocation { Type = XrType.SpaceLocation };
             if (Api.LocateSpace(viewSpace, space, DisplayTime, &loc) >= 0 && (loc.LocationFlags & XrConst.SpaceLocationOrientationValid) != 0) Head = loc.Pose;
+            Input?.Update(space, DisplayTime);
             AfterBeginFrame?.Invoke(this);
         }
 

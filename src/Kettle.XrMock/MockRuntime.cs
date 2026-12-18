@@ -68,6 +68,11 @@ namespace Kettle.XrMock
         static readonly Dictionary<ulong, Chain> chains = new Dictionary<ulong, Chain>();
         static readonly Dictionary<string, ulong> pathIds = new Dictionary<string, ulong>();
         static readonly List<string> pathNames = new List<string> { "" };
+        // controllers: action names, and which action/hand each action space follows
+        static readonly Dictionary<ulong, string> actionNames = new Dictionary<ulong, string>();
+        static readonly Dictionary<ulong, (string action, int hand)> actionSpaces = new Dictionary<ulong, (string, int)>();
+        static long waitFrames, hapticCalls;
+        static bool synced;
 
         // Typical headset angles (radians), as in the engine's --stereo preview: wider outside than inside, more below.
         const float Inner = 0.70f, Outer = 0.87f, Up = 0.80f, Down = 0.87f, Ipd = 0.064f;
@@ -107,6 +112,12 @@ namespace Kettle.XrMock
                 headYaw = F(0); headPitch = F(1); headPos = new Vector3(F(2), F(3), F(4));
             }
             int.TryParse(Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_HZ"), out hz);
+            var hands = Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_HANDS");
+            if (!string.IsNullOrEmpty(hands))
+            {
+                try { MockHands.Load(hands); Log.Info($"XR mock: scripted controllers from {hands}"); }
+                catch (Exception e) { Log.Warn($"XR mock: hands script {hands}: {e.Message}"); }
+            }
             var shot = Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_SHOT");
             if (!string.IsNullOrEmpty(shot))
             {
@@ -116,7 +127,7 @@ namespace Kettle.XrMock
             }
         }
 
-        public static string Summary => $"XR mock: {framesEnded} frames ended, {framesWithLayers} with a projection layer, {validationErrors} validation errors";
+        public static string Summary => $"XR mock: {framesEnded} frames ended, {framesWithLayers} with a projection layer, {hapticCalls} haptic pulses, {validationErrors} validation errors";
 
         // ------------------------------------------------------------------ registration
         static void Add(string name, IntPtr fn) => fns[name] = fn;
@@ -387,7 +398,16 @@ namespace Kettle.XrMock
         }
 
         [UnmanagedCallersOnly] static XrResult GetReferenceSpaceBoundsRect(ulong s, int type, XrVector2f* b) { *b = default; return XrResult.SpaceBoundsUnavailable; }
-        [UnmanagedCallersOnly] static XrResult CreateActionSpace(ulong s, XrActionSpaceCreateInfo* ci, ulong* space) { *space = NewHandle(); return XrResult.Success; }
+        [UnmanagedCallersOnly]
+        static XrResult CreateActionSpace(ulong s, XrActionSpaceCreateInfo* ci, ulong* space)
+        {
+            *space = NewHandle();
+            if (!actionNames.TryGetValue(ci->Action, out var name)) { Invalid("xrCreateActionSpace: unknown action"); return XrResult.ErrorHandleInvalid; }
+            actionSpaces[*space] = (name, HandOf(ci->SubactionPath));
+            return XrResult.Success;
+        }
+
+        static int HandOf(ulong path) => path > 0 && path < (ulong)pathNames.Count ? pathNames[(int)path] == "/user/hand/left" ? 0 : pathNames[(int)path] == "/user/hand/right" ? 1 : -1 : -1;
 
         static Quaternion HeadRotation() => Quaternion.CreateFromYawPitchRoll(headYaw * MathF.PI / 180f, headPitch * MathF.PI / 180f, 0);   // Unity-handed
 
@@ -397,6 +417,12 @@ namespace Kettle.XrMock
             if (space == viewSpace)
             {
                 loc->Pose = new XrPosef { Orientation = XrMath.FromUnity(HeadRotation()), Position = XrMath.FromUnity(headPos) };
+                loc->LocationFlags = 0xF;
+            }
+            else if (actionSpaces.TryGetValue(space, out var a) && a.hand >= 0 && MockHands.Has(a.hand))
+            {
+                var k = MockHands.At(a.hand, waitFrames);
+                loc->Pose = new XrPosef { Orientation = XrMath.FromUnity(MockHands.Rotation(k)), Position = XrMath.FromUnity(k.Pos) };
                 loc->LocationFlags = 0xF;
             }
             else if (space != 0 && baseSpace != 0 && (space <= nextHandle))
@@ -497,6 +523,7 @@ namespace Kettle.XrMock
                 if (wait > 0) Thread.Sleep(TimeSpan.FromTicks(wait / 100));
             }
             lastWait = Now();
+            waitFrames++;
             fs->PredictedDisplayTime = lastWait + period;
             fs->PredictedDisplayPeriod = period;
             fs->ShouldRender = state == XrSessionState.Visible || state == XrSessionState.Focused ? 1u : 0u;
@@ -592,7 +619,7 @@ namespace Kettle.XrMock
         }
 
         [UnmanagedCallersOnly] static XrResult CreateActionSet(ulong inst, XrActionSetCreateInfo* ci, ulong* set) { *set = NewHandle(); return XrResult.Success; }
-        [UnmanagedCallersOnly] static XrResult CreateAction(ulong set, XrActionCreateInfo* ci, ulong* action) { *action = NewHandle(); return XrResult.Success; }
+        [UnmanagedCallersOnly] static XrResult CreateAction(ulong set, XrActionCreateInfo* ci, ulong* action) { *action = NewHandle(); actionNames[*action] = Str(ci->ActionName); return XrResult.Success; }
         [UnmanagedCallersOnly]
         static XrResult SuggestBindings(ulong inst, XrInteractionProfileSuggestedBinding* sb)
         {
@@ -602,12 +629,48 @@ namespace Kettle.XrMock
         }
         [UnmanagedCallersOnly] static XrResult AttachActionSets(ulong s, XrSessionActionSetsAttachInfo* ai) => XrResult.Success;
         [UnmanagedCallersOnly] static XrResult GetCurrentInteractionProfile(ulong s, ulong top, XrBaseHeader* st) { *(ulong*)((byte*)st + 16) = 0; return XrResult.Success; }
-        [UnmanagedCallersOnly] static XrResult SyncActions(ulong s, XrActionsSyncInfo* si) => state == XrSessionState.Focused ? XrResult.Success : XrResult.SessionNotFocused;
-        [UnmanagedCallersOnly] static XrResult GetActionStateBoolean(ulong s, XrActionStateGetInfo* gi, XrActionStateBoolean* st) { st->CurrentState = 0; st->ChangedSinceLastSync = 0; st->IsActive = 0; return XrResult.Success; }
-        [UnmanagedCallersOnly] static XrResult GetActionStateFloat(ulong s, XrActionStateGetInfo* gi, XrActionStateFloat* st) { st->CurrentState = 0; st->ChangedSinceLastSync = 0; st->IsActive = 0; return XrResult.Success; }
-        [UnmanagedCallersOnly] static XrResult GetActionStateVector2f(ulong s, XrActionStateGetInfo* gi, XrActionStateVector2f* st) { st->CurrentState = default; st->ChangedSinceLastSync = 0; st->IsActive = 0; return XrResult.Success; }
-        [UnmanagedCallersOnly] static XrResult GetActionStatePose(ulong s, XrActionStateGetInfo* gi, XrActionStatePose* st) { st->IsActive = 0; return XrResult.Success; }
-        [UnmanagedCallersOnly] static XrResult ApplyHaptic(ulong s, XrHapticActionInfo* hi, XrHapticVibration* v) => XrResult.Success;
+        [UnmanagedCallersOnly]
+        static XrResult SyncActions(ulong s, XrActionsSyncInfo* si)
+        {
+            if (state != XrSessionState.Focused) return XrResult.SessionNotFocused;
+            synced = true;
+            return XrResult.Success;
+        }
+
+        // a scripted hand's value for an action, by the action's name
+        static bool Scripted(XrActionStateGetInfo* gi, out MockHands.Key k, out string name)
+        {
+            k = default; name = null;
+            if (!synced) { Invalid("action state read before xrSyncActions"); return false; }
+            if (!actionNames.TryGetValue(gi->Action, out name)) { Invalid("action state of an unknown action"); return false; }
+            int h = HandOf(gi->SubactionPath);
+            if (h < 0 || !MockHands.Has(h)) return false;
+            k = MockHands.At(h, waitFrames);
+            return true;
+        }
+        [UnmanagedCallersOnly]
+        static XrResult GetActionStateBoolean(ulong s, XrActionStateGetInfo* gi, XrActionStateBoolean* st)
+        {
+            bool on = Scripted(gi, out var k, out var name);
+            st->IsActive = on ? 1u : 0u; st->CurrentState = on && name == "primary" && k.Primary ? 1u : 0u; st->ChangedSinceLastSync = 0;
+            return XrResult.Success;
+        }
+        [UnmanagedCallersOnly]
+        static XrResult GetActionStateFloat(ulong s, XrActionStateGetInfo* gi, XrActionStateFloat* st)
+        {
+            bool on = Scripted(gi, out var k, out var name);
+            st->IsActive = on ? 1u : 0u; st->CurrentState = !on ? 0 : name == "trigger" ? k.Trigger : name == "squeeze" ? k.Squeeze : 0; st->ChangedSinceLastSync = 0;
+            return XrResult.Success;
+        }
+        [UnmanagedCallersOnly]
+        static XrResult GetActionStateVector2f(ulong s, XrActionStateGetInfo* gi, XrActionStateVector2f* st)
+        {
+            bool on = Scripted(gi, out var k, out var name);
+            st->IsActive = on ? 1u : 0u; st->CurrentState = on && name == "thumbstick" ? new XrVector2f { X = k.Stick.X, Y = k.Stick.Y } : default; st->ChangedSinceLastSync = 0;
+            return XrResult.Success;
+        }
+        [UnmanagedCallersOnly] static XrResult GetActionStatePose(ulong s, XrActionStateGetInfo* gi, XrActionStatePose* st) { st->IsActive = Scripted(gi, out _, out _) ? 1u : 0u; return XrResult.Success; }
+        [UnmanagedCallersOnly] static XrResult ApplyHaptic(ulong s, XrHapticActionInfo* hi, XrHapticVibration* v) { hapticCalls++; return XrResult.Success; }
         [UnmanagedCallersOnly] static XrResult StopHaptic(ulong s, XrHapticActionInfo* hi) => XrResult.Success;
 
         // ------------------------------------------------------------------ readback: what the "headset" got

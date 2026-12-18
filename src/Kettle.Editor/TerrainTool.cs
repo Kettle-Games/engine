@@ -97,7 +97,7 @@ namespace Kettle.Editor
                 if (ImGui.IsKeyPressed(ImGuiKey.RightBracket)) b.Radius = Math.Min(200f, b.Radius * 1.15f);
             }
             var mouse = forcedBrushScreen ?? io.MousePos;
-            brushHit = (!overUi || b.Stroking || forcedBrushScreen != null) && TerrainBrush.Hit(MouseRay(mouse), out brushTerrain, out brushPoint);
+            brushHit = (!overUi || b.Stroking || forcedBrushScreen != null) && b.Aim(MouseRay(mouse), out brushTerrain, out brushPoint);
             if (!brushHit) { if (b.Stroking && !ImGui.IsMouseDown(ImGuiMouseButton.Left)) b.End(); return; }
 
             var baseTool = b.Tool;
@@ -111,7 +111,7 @@ namespace Kettle.Editor
             }
             else if (b.Stroking)
             {
-                if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) b.Move(brushTerrain, brushPoint, 1f);
+                if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) b.Move(brushTerrain, brushPoint, 1f, Time.unscaledDeltaTime);
                 else b.End();
             }
             DrawBrush(dl, b);

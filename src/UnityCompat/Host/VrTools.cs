@@ -1,0 +1,178 @@
+using System;
+using Kettle.Compat.Editing;
+using Kettle.Input;
+using Kettle.Render.Xr;
+using UnityEngine;
+
+namespace Kettle.Compat
+{
+    /// <summary>
+    /// VR hands for the world and the terrain (M10 controllers, docs/TerrainEditor.md T6):
+    /// - squeeze one hand and pull to move the world; squeeze both to move, turn and scale it (a tabletop for big strokes,
+    ///   life size to stand in it). The first grab frees the rig from the game camera; left primary + both squeezes resets.
+    /// - left primary (X) toggles sculpting (or start with <c>--vr-sculpt</c>). Right trigger sculpts where the right
+    ///   controller points, its travel the pressure; with the controller at the ground it sculpts right under it
+    ///   (direct). Right stick: up/down the radius, a left/right flick the tool. Haptics while the brush touches.
+    /// A ray and the brush ring are drawn with LineRenderers so both eyes see them.
+    /// </summary>
+    public static class VrTools
+    {
+        static XrSystem xr;
+        public static bool Sculpting;
+        static bool grabbing, twoHand, stickFlicked;
+        static Vector3 grabWorld;                 // world point held by a one-hand grab
+        static float startScale, startDist, startYaw;
+        static Vector3 startMidWorld;
+        static LineRenderer ray, ring;
+        static readonly Vector3[] ringPts = new Vector3[48];
+        static readonly Vector3[] rayPts = new Vector3[2];
+        static Terrain lastTerrain;
+        static readonly bool debug = Environment.GetEnvironmentVariable("KETTLE_VR_DEBUG") == "1";
+
+        public static void Install(EngineOptions o)
+        {
+            xr = HostSystems.Gpu?.Xr;
+            if (xr == null) return;
+            Sculpting = o != null && o.Extra.ContainsKey("vr-sculpt");
+            HostSystems.AfterFrame += Tick;
+            Log.Info($"VR tools: squeeze to grab the world, X toggles sculpting{(Sculpting ? " (on)" : "")}");
+        }
+
+        static Vector3 V(System.Numerics.Vector3 v) => new Vector3(v.X, v.Y, v.Z);
+        static Quaternion Q(System.Numerics.Quaternion q) => new Quaternion(q.X, q.Y, q.Z, q.W);
+        static Matrix4x4 Rig => Matrix4x4.TRS(RenderBridge.XrRigPosition, RenderBridge.XrRigRotation, Vector3.one * RenderBridge.XrRigScale);
+
+        static void Tick()
+        {
+            var input = xr.Input;
+            if (input == null || !xr.Running) { Hide(); return; }
+            ref var L = ref input.Hands[XrInput.Left];
+            ref var R = ref input.Hands[XrInput.Right];
+            if (L.PrimaryPressed && !(L.Squeeze > 0.6f && R.Squeeze > 0.6f)) { Sculpting = !Sculpting; Log.Info("VR tools: sculpting " + (Sculpting ? "on" : "off")); }
+            Grab(ref L, ref R);
+            if (debug && (Time.frameCount % 30) == 0)
+            {
+                var head = Rig.MultiplyPoint3x4(new Vector3(xr.Head.Position.X, xr.Head.Position.Y, -xr.Head.Position.Z));
+                var t = Terrain.activeTerrain;
+                Log.Info($"VR debug f{Time.frameCount}: rig {RenderBridge.XrRigPosition} scale {RenderBridge.XrRigScale:0.00} free {RenderBridge.XrRigFree}, head {head} ground {(t ? t.SampleHeight(head) + t.GetPosition().y : 0):0.0}, R trig {R.Trigger:0.00} sq {R.Squeeze:0.00} aim {R.AimPosition} L sq {L.Squeeze:0.00}");
+            }
+            if (Sculpting) Sculpt(input, ref R); else { TerrainEdits.Instance?.Brush.End(); Hide(); }
+        }
+
+        // ------------------------------------------------------------------ the world in your hands
+
+        static void Grab(ref XrHand l, ref XrHand r)
+        {
+            bool lg = l.GripValid && l.Squeeze > 0.6f, rg = r.GripValid && r.Squeeze > 0.6f;
+            if (!lg && !rg) { grabbing = twoHand = false; return; }
+            if (!RenderBridge.XrRigFree) RenderBridge.XrRigFree = true;   // from now on the hands place the world
+            if (lg && rg && l.Primary) { RenderBridge.XrRigFree = false; RenderBridge.XrRigScale = 1f; grabbing = false; return; }   // reset
+            var lp = V(l.GripPosition); var rp = V(r.GripPosition);
+            if (lg && rg)
+            {
+                var d = rp - lp;
+                float dist = Math.Max(0.05f, new Vector2(d.x, d.z).magnitude);
+                float yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+                var mid = (lp + rp) * 0.5f;
+                if (!twoHand)
+                {
+                    twoHand = grabbing = true;
+                    startScale = RenderBridge.XrRigScale; startDist = dist; startYaw = yaw;
+                    startMidWorld = Rig.MultiplyPoint3x4(mid);
+                    startRigYaw = RenderBridge.XrRigRotation.eulerAngles.y;
+                }
+                // hands apart = the world grows (the rig shrinks); turning the hands turns the world with them
+                RenderBridge.XrRigScale = Mathf.Clamp(startScale * startDist / dist, 0.05f, 2000f);
+                RenderBridge.XrRigRotation = Quaternion.Euler(0, startRigYaw - (yaw - startYaw), 0);
+                // keep the world point that was between the hands between them
+                var rot = RenderBridge.XrRigRotation; float s = RenderBridge.XrRigScale;
+                RenderBridge.XrRigPosition = startMidWorld - rot * (mid * s);
+                return;
+            }
+            twoHand = false;
+            var hp = lg ? lp : rp;
+            if (!grabbing) { grabbing = true; grabWorld = Rig.MultiplyPoint3x4(hp); return; }
+            // the held world point stays in the hand
+            RenderBridge.XrRigPosition += grabWorld - Rig.MultiplyPoint3x4(hp);
+        }
+        static float startRigYaw;
+
+        // ------------------------------------------------------------------ sculpting
+
+        static void Sculpt(XrInput input, ref XrHand r)
+        {
+            var edits = TerrainEdits.Instance;
+            if (edits == null || !r.AimValid) { Hide(); return; }
+            var b = edits.Brush;
+            float dt = Math.Max(1e-4f, Time.unscaledDeltaTime), scale = RenderBridge.XrRigScale;
+            // stick: radius up/down, a flick left/right cycles the tool
+            if (Math.Abs(r.Stick.Y) > 0.2f) b.Radius = Mathf.Clamp(b.Radius * (1f + r.Stick.Y * 1.5f * dt), 0.5f, 400f);
+            if (Math.Abs(r.Stick.X) > 0.7f) { if (!stickFlicked) { stickFlicked = true; b.Tool = (TerrainTool)(((int)b.Tool + (r.Stick.X > 0 ? 1 : 3)) % 4); Log.Info("VR tools: " + b.Tool); } }
+            else if (Math.Abs(r.Stick.X) < 0.3f) stickFlicked = false;
+
+            var rig = Rig;
+            var origin = rig.MultiplyPoint3x4(V(r.AimPosition));
+            var dir = rig.MultiplyVector(Q(r.AimRotation) * Vector3.forward).normalized;
+            var grip = rig.MultiplyPoint3x4(V(r.GripPosition));
+            // direct: the controller at or under the ground sculpts right below it
+            bool hit = false; Terrain t = null; Vector3 point = default;
+            if (TerrainBrush.Hit(new Ray(grip + Vector3.up * 1000f, Vector3.down), out var tDown, out var below, 2000f) && grip.y - below.y < 0.12f * scale)
+            { hit = true; t = tDown; point = below; }
+            else hit = b.Aim(new Ray(origin, dir), out t, out point, 3000f * Math.Max(1f, scale));
+
+            float pressure = r.Trigger;
+            if (hit && pressure > 0.05f)
+            {
+                if (!b.Stroking || t != lastTerrain) b.Begin(t, point, pressure); else b.Move(t, point, pressure, dt);
+                lastTerrain = t;
+                input.Haptic(XrInput.Right, 0.15f + 0.5f * pressure, 0.025f);
+            }
+            else if (b.Stroking && pressure <= 0.02f) b.End();
+
+            Show(origin, hit ? point : origin + dir * 30f * scale, hit, point, b, scale);
+        }
+
+        // ------------------------------------------------------------------ visuals
+
+        static LineRenderer Line(string name, bool loop)
+        {
+            var go = new GameObject(name);
+            UnityEngine.Object.DontDestroyOnLoad(go);
+            var lr = go.AddComponent<LineRenderer>();
+            lr.useWorldSpace = true; lr.loop = loop;
+            lr.sharedMaterial = new Material(Shader.Find("Sprites/Default")) { name = name };
+            return lr;
+        }
+
+        static void Show(Vector3 from, Vector3 to, bool hit, Vector3 point, TerrainBrush b, float scale)
+        {
+            ray ??= Line("VR Pointer", false);
+            ring ??= Line("VR Brush", true);
+            var col = b.Tool switch { TerrainTool.Lower => new Color(1f, 0.47f, 0.35f), TerrainTool.Smooth => new Color(0.48f, 0.82f, 1f), TerrainTool.Flatten => new Color(0.7f, 0.94f, 0.48f), _ => new Color(1f, 0.9f, 0.48f) };
+            ray.gameObject.SetActive(true);
+            rayPts[0] = from; rayPts[1] = to;
+            ray.positionCount = 2; ray.SetPositions(rayPts);
+            ray.startWidth = 0.006f * scale; ray.endWidth = 0.02f * scale;
+            ray.startColor = new Color(col.r, col.g, col.b, 0.9f); ray.endColor = new Color(col.r, col.g, col.b, 0.4f);
+            ring.gameObject.SetActive(hit);
+            if (!hit) return;
+            var t = lastTerrain ? lastTerrain : Terrain.activeTerrain;
+            for (int i = 0; i < ringPts.Length; i++)
+            {
+                float a = i * Mathf.PI * 2 / ringPts.Length;
+                var p = point + new Vector3(Mathf.Cos(a) * b.Radius, 0, Mathf.Sin(a) * b.Radius);
+                p.y = (t ? t.SampleHeight(p) + t.GetPosition().y : point.y) + 0.2f;
+                ringPts[i] = p;
+            }
+            ring.positionCount = ringPts.Length; ring.SetPositions(ringPts);
+            ring.startWidth = ring.endWidth = Math.Max(0.15f, b.Radius * 0.02f);
+            ring.startColor = ring.endColor = col;
+        }
+
+        static void Hide()
+        {
+            if (ray) ray.gameObject.SetActive(false);
+            if (ring) ring.gameObject.SetActive(false);
+        }
+    }
+}
