@@ -2,7 +2,8 @@
 
 **Goal:** a lightweight, open-source C# engine that runs Bards (`C:\Projects\bards`) **unchanged**, with
 no play mode: the game is always running, the editor lives inside it, every edit is saved to the
-project's files, and code changes apply without restarting.
+project's files, and code changes apply without restarting. Running Bards unchanged is the way
+in. Long term, Bards moves onto Kettle's own API and formats (see "The direction").
 
 **Why, and what it's for:** [docs/Vision.md](docs/Vision.md) (no play mode, edits stick, shaping the game live by
 talking, at two speeds) and [docs/Core.md](docs/Core.md) (the fifteen core parts of an engine, what we leave out of
@@ -69,6 +70,50 @@ Written 2026-12-17, before a long unattended run. The user is out for ~8 hours a
    target), `--frames N`, `--shot path.png [--shot-at frame]`, `--camera x,y,z,yaw,pitch`,
    `--replay inputs.json` / `--record`, fixed timestep option, a log to `logs/latest.log`. Every
    milestone is checked by rendering and **looking** at the PNGs.
+
+## The direction, checked from first principles (2026-12-18)
+
+Question: starting from nothing, with no plan and nothing built, what is the best long-term shape? We compared
+stock Godot, a Godot fork, Stride, staying on Unity and adding tools, and our own engine against the goals in
+`docs/Vision.md`. **Our own engine still wins.** The things that make Kettle worth having are how the editor and
+runtime work: no play mode, edits that stick, one command layer, agents driving the running game. No existing engine
+offers them, and each one's design works against them. The commodity parts (GPU, window, input, audio device,
+physics) are already libraries. Agents are cheap, and a small C# codebase is one they can hold in mind and check
+headlessly. The user agreed, with these changes:
+
+1. **The Unity-compat layer is a bridge with an end date, not the foundation.** It gets Bards running unchanged.
+   Then Bards moves onto Kettle's own API and formats (M11, now planned rather than optional), and compat stays
+   only as an importer for other Unity projects. New engine code never assumes Unity's meaning (fileIDs, the shape
+   of URP's includes, NGO's API, Unity's lifecycle edge cases). It is designed for Kettle and adapted in compat.
+   Kettle's own API stays *familiar* to Unity developers (components, Start/Update, Transform), because that is
+   most of onboarding (see the costs in `docs/Vision.md`).
+2. **Authored data and live state are separate.** The editor and every command edit the authored layer: what is in
+   the files. The running game's live state is derived from it and can be thrown away. A script moving an object at
+   run time never becomes a save. This is what makes "edits stick", the undo timeline, rewind and safe live edits
+   simple. Compat games blur it, since Bards' scripts write the same objects the scene file describes. Kettle-native
+   games get it by construction. Milestone A.
+3. **The command and data model come first.** The editor UI, VR hands, scripts and agents are all clients of the
+   command layer (M12.1). A feature isn't done until it is a command with a headless check.
+4. **Libraries for the commodity parts, our own code for the rest.** This is unchanged: SDL3, Jolt, .NET. Our
+   renderer stays small and suited to stylised games. Reconsider only if a game needs realism.
+5. **Settle consoles early.** This is the one question that could reverse the whole choice. Milestone P.
+6. **Feel before parity.** Prove that shaping the running world feels good on a native Kettle game before chasing
+   every Unity feature.
+
+**A — Authored and live.** Every serialized field knows whether its current value is authored (from a file) or live
+(set at run time). Commands write the authored value and the live value follows. Run-time writes stay live and are
+never saved. Save writes only authored values. "Reset to authored" works per field, per object and per scene. The
+inspector shows both values when they differ. Check: a script moves an object and the user moves it with the gizmo.
+Save writes only the gizmo move, and after a restart the file matches.
+
+**P — Platform reach and field reliability.**
+1. **P1 Consoles:** find out what Switch (and later the other consoles) needs for a NativeAOT .NET game on SDL3:
+   SDK and partner access, what SDL3 offers under the console NDAs, the GPU path and the porting partners who would
+   take a Kettle game. The result is a note in `QUESTIONS.md`: what's needed, from whom, and whether anything
+   blocks it. No platform code until the user decides.
+2. **P2 The long tail of bugs:** crash reports (a minidump and the log, kept locally and uploaded only once the user
+   picks a service and players opt in), a GPU and driver report in every log, and a Steam playtest across NVIDIA,
+   AMD, Intel and Steam Deck before release. Big engines have seen millions of machines. We have to go and look.
 
 ## Repository layout
 
@@ -301,8 +346,9 @@ Kettle's shaders unless `--project` names Bards; `tools/check-paths.ps1`.
 4. **S4 Look parity with Unity** at matched cameras and times (golden afternoon, noon, dusk at the castle, the swamp,
    the bard close up, the map screen), every visible difference listed and fixed in order of impact.
 
-**M11 — Leaving Unity: the format converter (later, when the user decides to leave).** Until then
-both engines run off the same Unity-format files. When the user stops using Unity, one tool run
+**M11 — Leaving Unity: the format converter (planned since 2026-12-18; compat is a bridge, see "The direction").**
+It runs once Kettle runs Bards at parity (S4) and the Kettle editor covers the work Unity did, on a Bards branch and
+with the user's say-so (never Bards' `main`). Until then both engines run off the same Unity-format files. Then one tool run
 (`tools/Convert`, idempotent, dry-run by default, writes a report) moves the project to Kettle's
 own formats, keeping every asset ID so references survive:
 - **Keep as they are:** `.inputactions` (already plain JSON), `.shader` / `.hlsl`, the plan JSON,

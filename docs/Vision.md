@@ -44,12 +44,33 @@ option that serves the points below.
     to, and a draw for hiring. Ship it under our own names (`Kettle.Compat`, never `UnityEngine`).
 
 **The costs, so the picture stays honest:**
-- We own every bug.
-- Unity's asset store, documentation and hiring pool don't come with us.
-- Mac, iOS and especially Switch builds are real work. Switch needs console SDK access.
+- **We own every bug, and we see fewer machines.** A big engine's team has met millions of GPUs, drivers and
+  odd setups. We haven't. Everyday bugs in our own code are the cheap kind: the source is small, readable and ours,
+  agents trace them, and a fix ships that day instead of waiting on someone else's release or a "won't fix". The
+  expensive kind is the long tail on hardware we don't own: one driver, one Steam Deck setting, one locale. Defences:
+  lean on libraries that have already seen that tail (SDL3, Jolt, .NET), keep our own code to what only we can
+  write, add crash reports and a GPU report to every log, and run a playtest across vendors before release (PLAN › P2).
+- **Onboarding.** Nobody arrives knowing Kettle. There are no tutorials, forum threads or "Kettle developers" to
+  hire, AI models haven't learnt it from the web, and Unity's asset store doesn't come with us. Defences: Kettle's
+  own API stays familiar to a Unity developer (components, Start/Update, Transform, prefabs) even after the compat
+  layer goes, so the first week is mostly recognition. The code is small enough to read, and the docs live in the
+  repository, where agents read them too. Artists and designers learn the editor, not the engine, so the editor
+  carries most of onboarding. This cost grows with the team: it is small for one person with agents, and real for
+  a studio or a contractor.
+- **Consoles.** Mac and iOS are real work. Switch and the other consoles need SDK access and a path for .NET
+  NativeAOT, and porting houses know Unity, Godot and Unreal, not Kettle. This is the one cost that could reverse
+  the choice, so it is checked early (PLAN › P1).
 - The editor has to earn its place against Unity's mature tools.
 
 Most of this is cheap work for an agent. What isn't cheap is the user's judgement of feel.
+
+**Why our own engine, checked from first principles (2026-12-18).** Starting from nothing, we weighed staying on
+Unity and adding tools, porting to stock Godot, forking Godot, and Stride. Everything above is about how the editor
+and runtime work, which no existing engine offers and each one's design works against (Unity's play mode,
+Godot's separate game process). The commodity parts are libraries already, and a small C# codebase is one agents can
+hold in mind and verify. So we own the core and use libraries for the rest. The Unity-compat layer is how Bards
+comes over, not what Kettle is built on: Bards moves onto Kettle's own API and formats once it runs at parity. The
+revised direction is in `PLAN.md`.
 
 ## The direction: shaping the game while it runs, by talking
 

@@ -238,6 +238,10 @@ Nobody can run Unity during this work, so these are written from the documented 
 | Bards' deps | MeltySynth 2.4.1, Newtonsoft.Json 13.0.3 | | MIT |
 
 ## Decisions
+- **Direction checked from first principles (2026-12-18, the user agreed):** own engine over Godot, a fork, or
+  Unity plus tools. The compat layer is a bridge (M11 planned), authored data and live state are separate
+  (milestone A), consoles are settled early (P1), and the long tail of bugs gets crash reports and a playtest
+  across hardware (P2). Costs, including onboarding: `docs/Vision.md`. Details: `PLAN.md` › The direction.
 - **Graphics:** SDL3 GPU on D3D12 (DXIL). Its OpenXR integration (`SDL_PROP_GPU_DEVICE_CREATE_XR_*`)
   keeps the XR path (M10) open without a backend switch. Everything renders into an offscreen
   backbuffer that is blitted to the window (or saved to PNG when headless).
