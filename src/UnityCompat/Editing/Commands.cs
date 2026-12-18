@@ -50,6 +50,8 @@ namespace Kettle.Compat.Editing
                 using (EditCommands.As(who))
                 {
                     try { answer = e.Run(args.GetRange(1, args.Count - 1).ToArray()) ?? "done"; }
+                    // a wrong name or a malformed value is an answer, not a crash
+                    catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException) { answer = No + ex.Message; }
                     catch (Exception ex) { answer = No + ex.Message; Log.Exception(ex, "command: " + line); }
                 }
             }

@@ -32,11 +32,12 @@ dotnet run --project hosts/Sandbox -- --headless --frames 10 --shot docs/status/
 dotnet run --project hosts/Sandbox -- --headless --terrain --frames 30 --shot docs/status/sandbox-terrain.png  # real Overworld heightmap
 ```
 
-**Last end-to-end check (2026-12-18):** 17 headless runs, each with a fresh edit layer (menu, Overworld, play from the menu,
-editor, inspector, add/delete objects, sculpt tools, shapes and lines, structures and zones, plane flatten and water,
-checks, the instrument wheel, journal, riding, XR, XR passthrough, VR placing). All exit 0 with 0 exceptions; the only
-`not yet:` lines are serialized URP-camera and TMP fields Bards leaves at their defaults; the three XR runs end 0
-validation errors. [e2e-sheet.png](docs/status/e2e-sheet.png), in that order.
+**Last end-to-end check (2026-12-18, after M12):** 29 headless runs, each with a fresh edit layer (menu, Overworld, play from the menu,
+editor, inspector (replay re-aimed for the E3 layout), add/delete objects, sculpt tools, shapes and lines, structures and zones, plane flatten and water,
+checks, the instrument wheel, journal, riding, XR, XR passthrough, VR placing, editor drag-and-pick, the editor look, move, Blender keys, cards,
+new behaviour, glTF import, root motion, M12 live / safe / voice). All exit 0; the only exceptions are the one the safe-edit check throws on purpose
+(and rolls back); the `not yet:` lines are serialized TMP, camera and light fields Bards leaves at their defaults; the three XR runs end 0 validation
+errors. AnimCheck 109/109, GltfCheck 27/27. [e2e-sheet.png](docs/status/e2e-sheet.png), in that order.
 
 ## Milestones
 | | State |
