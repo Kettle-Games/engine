@@ -39,6 +39,21 @@ namespace Kettle.Compat.Editing
             work = (float[])baseH.Clone();
         }
 
+        GroundedProps props;
+        /// <summary>Objects that ride the ground (made on the first write, when the scene is in place).</summary>
+        public int GroundedCount => props?.Count ?? 0;
+        public Terrain Terrain;
+
+        float BaseHeightAt(float x, float z)
+        {
+            float fx = Math.Clamp(x / stepX, 0, res - 1), fz = Math.Clamp(z / stepZ, 0, res - 1);
+            int ix = Math.Min((int)fx, res - 2), iz = Math.Min((int)fz, res - 2);
+            float tx = fx - ix, tz = fz - iz;
+            int i = iz * res + ix;
+            float a = baseH[i] + (baseH[i + 1] - baseH[i]) * tx, b = baseH[i + res] + (baseH[i + res + 1] - baseH[i + res]) * tx;
+            return a + (b - a) * tz;
+        }
+
         public int Resolution => res;
         public float MaxHeight => sizeY;
         public float SampleSpacing => stepX;
@@ -252,6 +267,11 @@ namespace Kettle.Compat.Editing
             else
                 for (int z = 0; z < r.height; z++) for (int x = 0; x < r.width; x++) writeBuf[z * r.width + x] = work[(r.y + z) * res + r.x + x] * inv;
             Data.SetHeightsRaw(r.x, r.y, r.width, r.height, new ReadOnlySpan<float>(writeBuf, 0, n));
+            if (Terrain)
+            {
+                if (props == null) { props = new GroundedProps(this, Terrain, BaseHeightAt); Log.Info($"terrain edits: {props.Count} object(s) ride the ground of '{Terrain.name}'"); }
+                props.Follow(r, r.width >= res && r.height >= res);
+            }
         }
 
         static RectInt Union(RectInt a, RectInt b)

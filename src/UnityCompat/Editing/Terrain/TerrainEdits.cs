@@ -98,21 +98,22 @@ namespace Kettle.Compat.Editing
             {
                 var d = scan[i] ? scan[i].terrainData : null;
                 if (d == null || sculptors.ContainsKey(d)) continue;
-                if (file.Terrains.ContainsKey(KeyOf(d))) For(d);
+                if (file.Terrains.ContainsKey(KeyOf(d))) For(d, scan[i]);
                 else sculptors[d] = null;   // nothing saved for it; made on first use
             }
         }
 
         /// <summary>The sculptor for a terrain (created, with its saved strokes applied, on first use).</summary>
-        public TerrainSculptor For(TerrainData d)
+        public TerrainSculptor For(TerrainData d, Terrain terrain = null)
         {
             if (d == null) return null;
-            if (sculptors.TryGetValue(d, out var s) && s != null) return s;
+            if (sculptors.TryGetValue(d, out var s) && s != null) { if (!s.Terrain && terrain) s.Terrain = terrain; return s; }
+            if (!terrain) { Terrain.GetActiveTerrains(scan); foreach (var t in scan) if (t && t.terrainData == d) { terrain = t; break; } }
             string key = KeyOf(d);
             if (!file.Terrains.TryGetValue(key, out var set)) file.Terrains[key] = set = new TerrainEditSet();
             if (set.Layers.Count == 0) set.Layers.Add(new TerrainEditLayer { Name = "Sculpt" });
             var t0 = System.Diagnostics.Stopwatch.StartNew();
-            s = new TerrainSculptor(d, key, set);
+            s = new TerrainSculptor(d, key, set) { Terrain = terrain };
             sculptors[d] = s;
             if (s.StrokeCount > 0)
             {

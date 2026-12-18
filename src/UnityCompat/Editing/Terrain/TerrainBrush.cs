@@ -95,7 +95,7 @@ namespace Kettle.Compat.Editing
         public void Begin(Terrain t, Vector3 worldPoint, float pressure = 1f)
         {
             End();
-            active = edits.For(t.terrainData);
+            active = edits.For(t.terrainData, t);
             if (active == null) return;
             var layers = active.Set.Layers;
             LayerIndex = Math.Clamp(LayerIndex, 0, layers.Count - 1);
