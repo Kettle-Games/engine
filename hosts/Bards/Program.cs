@@ -37,6 +37,7 @@ namespace Bards.Host
                 AreaWiring.Init(args);
                 Kettle.Editor.EditorApp.Install(opt);
                 WorldRegen.Install(opt);
+                PlanEditor.Install(opt);
                 Boot.StartGame(opt.Scene);
                 Run(gpu, opt);
                 HostSystems.Shutdown();

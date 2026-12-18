@@ -150,3 +150,16 @@ now follows URP's documented order and colour science. These parts are my readin
 - Still different: Unity's sunlit grass tips are a touch brighter and higher in contrast at the lowest sun, and its
   shadows keep a little more blue. I couldn't separate that from the hour and place not quite matching. A Unity shot
   with a known hour and camera (DayNightCycle's hour, the camera position and heading) would settle it.
+
+## Terrain T4: plan handles (judgement calls, 2026-12-18)
+- **Positions:** a dragged place keeps the plan's own convention, a bearing (0.1°) and a distance (0.5 m) from the castle,
+  or from its `near` anchor. Shore-placed flower fields have no bearing, so they show a fixed handle.
+- **Editing the text:** the plan is edited as text, so your comments and column alignment survive. A key that isn't
+  there yet is added at the end of its entry. Renaming (`name`) is read-only in the window, since other places refer to
+  places by name.
+- **What follows a move:** landmarks (including crows and boars placed relative to a site), lakes, music zones and the
+  spawn. A moved or re-knobbed landmark is rebuilt by Bards' LandmarkBuilder into its existing parts (materials kept).
+  A part the old build didn't have (e.g. a village given more houses than it had) is logged and appears after Generate
+  Open World in Unity, because making new materials is editor code. Places added to or removed from the plan likewise
+  need Unity's Generate Open World for their objects. The ground, roads, rivers, props and maps follow in Kettle.
+- **The castle (hub) has no handle:** it is the origin everything else is measured from.

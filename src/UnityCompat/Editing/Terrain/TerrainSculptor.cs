@@ -126,6 +126,18 @@ namespace Kettle.Compat.Editing
             Rebuild();
         }
 
+        /// <summary>Moves an object standing on this terrain to <paramref name="world"/> (over the ground as it is now); if it
+        /// rides the ground (T2), it rides it at the new place from now on.</summary>
+        public void Relocate(Transform t, Vector3 world)
+        {
+            if (!t) return;
+            t.position = world;
+            if (props == null || !Terrain) return;
+            var o = Terrain.GetPosition();
+            float lx = world.x - o.x, lz = world.z - o.z;
+            props.Relocate(t, lx, lz, world.y, HeightAt(lx, lz) + o.y);
+        }
+
         /// <summary>The colour map's and road mask's sizes (the regenerator bakes them at these), 0 when absent.</summary>
         public (int colour, int mask) PaintSizes { get { EnsurePaint(); return (colour?.Tex.width ?? 0, mask?.Tex.width ?? 0); } }
 

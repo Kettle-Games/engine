@@ -1,0 +1,11 @@
+{ "commands": [
+  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [13] },
+  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
+  { "f": 5, "do": "editor", "open": "true" },
+  { "f": 6, "do": "plan-window", "open": "true", "select": "North Watchtower" },
+  { "f": 20, "do": "plan-report" },
+  { "f": 40, "do": "terrain-regen" },
+  { "f": 60, "do": "plan-move", "place": "North Watchtower", "bearing": 60, "distance": 380 },
+  { "f": 61, "do": "plan-set", "place": "West Watchtower", "key": "height", "value": 24 },
+  { "f": 62, "do": "terrain-regen" }
+] }

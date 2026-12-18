@@ -60,6 +60,25 @@ namespace Bards.Host
             public TerrainSculptor Sculptor;
         }
 
+        /// <summary>The plan to generate from, when the editor holds an edited one (T4); null = the plan file.</summary>
+        public static Func<string> PlanText;
+        /// <summary>Raised on the main thread with the new world, before its heights replace the terrain's and after.</summary>
+        public static event Action<WorldResult, TerrainSculptor> BeforeSwap, AfterSwap;
+        public static bool Ready => ready;
+        public static bool Busy => running != null || pending != null;
+
+        /// <summary>Regenerates soon (the plan changed). <paramref name="wait"/>: now, and block until it's in (scripts).</summary>
+        public static void Request(bool wait = false)
+        {
+            if (!ready) return;
+            var t = Terrain.activeTerrain;
+            var s = t ? TerrainEdits.Instance?.For(t.terrainData, t) : null;
+            if (s == null) { Log.Warn("world regen: no terrain"); return; }
+            pending = s; cancel?.Cancel();
+            due = wait ? 0 : Time.realtimeSinceStartup + 0.3f;
+            if (wait) { waitForIt = true; Poll(); }
+        }
+
         public static void Install(EngineOptions o)
         {
             try { Bind(); }
@@ -73,11 +92,7 @@ namespace Bards.Host
             {
                 if (op != "terrain-regen") return previous?.Invoke(op, c) ?? false;
                 // { "do": "terrain-regen" }: regenerate now and wait for it (scripted checks)
-                var t = Terrain.activeTerrain;
-                var s = t ? TerrainEdits.Instance?.For(t.terrainData, t) : null;
-                if (s == null) { Log.Warn("world regen: no terrain"); return true; }
-                pending = s; due = 0; waitForIt = true;
-                Poll();
+                Request(wait: true);
                 return true;
             };
         }
@@ -108,10 +123,10 @@ namespace Bards.Host
         {
             if (running != null)
             {
-                if (waitForIt && !running.IsCompleted) running.Wait();
+                if (waitForIt && !running.IsCompleted) ((IAsyncResult)running).AsyncWaitHandle.WaitOne();   // (a cancelled run doesn't throw here)
                 if (!running.IsCompleted) return;
                 var t = running; running = null;
-                if (t.IsCanceled || (t.IsFaulted && t.Exception?.InnerException is OperationCanceledException)) { }
+                if (t.IsCanceled || (t.IsFaulted && System.Linq.Enumerable.All(t.Exception.Flatten().InnerExceptions, e => e is OperationCanceledException))) { }
                 else if (t.IsFaulted) Log.Exception(t.Exception.InnerException ?? t.Exception, "world regen");
                 else Swap(t.Result);
                 waitForIt = pending != null && waitForIt;
@@ -124,10 +139,7 @@ namespace Bards.Host
 
         static void Start(TerrainSculptor s)
         {
-            var db = AssetLoader.Db;
-            string planPath = Path.Combine(db.EditRoot ?? db.ProjectRoot, "Assets/World/Overworld.json");
-            if (!File.Exists(planPath)) planPath = Path.Combine(db.ProjectRoot, "Assets/World/Overworld.json");
-            string json = File.ReadAllText(planPath);
+            string json = PlanText?.Invoke() ?? File.ReadAllText(PlanPath());
 
             // the landform strokes as they are now (strokes don't change once made; the lists do)
             var strokes = new List<(TerrainStroke, float)>();
@@ -169,6 +181,14 @@ namespace Bards.Host
                 result.BakeMs = sw.ElapsedMilliseconds;
                 return result;
             }, token);
+        }
+
+        /// <summary>The plan file: the edit layer's copy when there is one, else Bards' own.</summary>
+        public static string PlanPath()
+        {
+            var db = AssetLoader.Db;
+            string planPath = Path.Combine(db.EditRoot ?? db.ProjectRoot, "Assets/World/Overworld.json");
+            return File.Exists(planPath) ? planPath : Path.Combine(db.ProjectRoot, "Assets/World/Overworld.json");
         }
 
         static void FindTargets()
@@ -225,7 +245,22 @@ namespace Bards.Host
             float maxDiff = 0; int moved = 0; var old = x.Sculptor.BaseHeights;
             for (int i = 0; i < old.Length; i++) { float d = Math.Abs(old[i] - r.heights[i]); if (d > maxDiff) maxDiff = d; if (d > 0.05f) moved++; }
             Log.Info($"world regen #{runs}: {moved} of {old.Length} samples moved more than 5 cm (largest {maxDiff:0.###} m)");
+            if (moved > 0 && Environment.GetEnvironmentVariable("KETTLE_REGEN_DEBUG") == "1")
+            {
+                // where: moved samples in 100 m cells
+                var cells = new SortedDictionary<(int, int), (int n, float max)>();
+                for (int i = 0; i < old.Length; i++)
+                {
+                    float d = Math.Abs(old[i] - r.heights[i]);
+                    if (d <= 0.05f) continue;
+                    var key = ((int)MathF.Floor(r.X(i % r.n) / 100), (int)MathF.Floor(r.Z(i / r.n) / 100));
+                    cells.TryGetValue(key, out var c); cells[key] = (c.n + 1, Math.Max(c.max, d));
+                }
+                foreach (var kv in cells) Log.Info($"regen debug: cell x {kv.Key.Item1 * 100}..{kv.Key.Item1 * 100 + 100}, z {kv.Key.Item2 * 100}..{kv.Key.Item2 * 100 + 100}: {kv.Value.n} samples, up to {kv.Value.max:0.###} m");
+            }
+            try { BeforeSwap?.Invoke(r, x.Sculptor); } catch (Exception e) { Log.Exception(e, "world regen: before swap"); }
             x.Sculptor.SwapBase(r.heights, x.Settled, ToPixels(x.Colour, x.ColourRes), ToPixels(x.Mask, x.MaskRes), scattered);
+            try { AfterSwap?.Invoke(r, x.Sculptor); } catch (Exception e) { Log.Exception(e, "world regen: after swap"); }
             foreach (var w in r.warnings) Log.Info("world regen: Bards says: " + w);
             Log.Info($"world regen #{runs}: settled ({x.Settled.Count} landform stroke(s); generate {x.GenerateMs} ms, bake {x.BakeMs} ms, swap {sw.ElapsedMilliseconds} ms; " +
                      $"{r.scatter.Count} props, {r.ops.roads.Count} roads, {r.ops.rivers.Count} rivers), heights {x.Sculptor.Checksum():x16}");

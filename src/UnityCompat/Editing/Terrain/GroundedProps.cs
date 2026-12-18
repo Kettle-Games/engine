@@ -105,6 +105,24 @@ namespace Kettle.Compat.Editing
             for (int c = 0; c < t.childCount; c++) Visit(t.GetChild(c), size, baseHeight, terrainT);
         }
 
+        /// <summary>A tracked object moved somewhere else (a plan edit moved its place): it now rides the ground there.
+        /// <paramref name="ground"/> is the ground's height under its new position now. False when it isn't tracked.</summary>
+        public bool Relocate(Transform t, float lx, float lz, float y, float ground)
+        {
+            for (int i = 0; i < props.Count; i++)
+            {
+                if (props[i].T != t) continue;
+                var old = props[i];
+                if (buckets.TryGetValue(Key(old.X, old.Z), out var ol)) ol.Remove(i);
+                props[i] = new Prop(t, lx, lz, y, ground);
+                int key = Key(lx, lz);
+                if (!buckets.TryGetValue(key, out var l)) buckets[key] = l = new List<int>();
+                l.Add(i);
+                return true;
+            }
+            return false;
+        }
+
         int Key(float lx, float lz) => (int)(lz / s.SampleSpacing) / Bucket * 4096 + (int)(lx / s.SampleSpacing) / Bucket;
 
         /// <summary>Moves the props inside a sample rectangle (or all of them) to the ground's new height.</summary>

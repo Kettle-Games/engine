@@ -38,6 +38,7 @@ namespace Kettle.Editor
             var mouse = io.MousePos;
             bool overUi = io.WantCaptureMouse && dragAxis < 0;
             if (terrainMode) { TerrainSceneTool(io, dl, overUi); return; }
+            if (dragAxis < 0 && !pressOnScene && HostSceneTool != null && HostSceneTool(overUi)) return;
 
             int hot = -1;
             if (Selected && Selected.transform)

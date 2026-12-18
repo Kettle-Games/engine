@@ -92,6 +92,7 @@ namespace Kettle.Editor
                 InspectorWindow();
                 TerrainWindow();
                 UiInspectorWindow();
+                HostWindows?.Invoke();
                 if (!inVr) SceneTools(io);   // gizmos and screen picking need the desktop view; in VR the ray picks
                 StatusLine();
             }
@@ -150,6 +151,20 @@ namespace Kettle.Editor
 
         static void Flash(string s) { status = s; statusUntil = Time.realtimeSinceStartup + 4f; }
 
+        /// <summary>The game's own editor windows (drawn inside the editor's ImGui frame, after its own).</summary>
+        public static event Action HostWindows;
+        /// <summary>The game's own entries at the end of the View menu.</summary>
+        public static event Action HostViewMenu;
+        /// <summary>The game's own scene tool, asked before the gizmos and picking (not in terrain mode): gets whether the
+        /// mouse is over a window; returns true when it took the mouse this frame (a handle hovered or dragged).</summary>
+        public static Func<bool, bool> HostSceneTool;
+        /// <summary>A world point on the editor's screen (false when behind the camera).</summary>
+        public static bool WorldToScreen(UnityEngine.Vector3 world, out System.Numerics.Vector2 screen) => Project(world, out screen);
+        /// <summary>The ray under a screen point.</summary>
+        public static Ray ScreenRay(System.Numerics.Vector2 screen) => MouseRay(screen);
+        /// <summary>Shows a message on the status line for a few seconds.</summary>
+        public static void Status(string message) => Flash(message);
+
         public static void Select(GameObject go)
         {
             Selected = go; SelectedAsset = null; revealSelection = go != null;
@@ -195,6 +210,7 @@ namespace Kettle.Editor
                 ImGui.Separator();
                 if (ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
                 if (ImGui.MenuItem("UI inspector", null, showUiInspector)) showUiInspector = !showUiInspector;
+                HostViewMenu?.Invoke();
                 ImGui.EndMenu();
             }
             ImGui.Separator();
