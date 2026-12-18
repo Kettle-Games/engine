@@ -60,23 +60,58 @@ namespace Kettle.Editor
             }
             if (hierarchyFilter.Length > 0) FilteredList();
             else
-                foreach (var scene in SceneRegistry.Loaded)
+                for (int si = 0; si <= SceneRegistry.Loaded.Count; si++)
                 {
-                    ImGui.PushID(scene.Handle);
-                    var flags = ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.SpanAvailWidth;
+                    // the open scenes first, what's kept between scenes last
+                    var scene = si < SceneRegistry.Loaded.Count ? SceneRegistry.Loaded[si] : SceneRegistry.DontDestroy;
+                    if (scene == null || (si < SceneRegistry.Loaded.Count && scene == SceneRegistry.DontDestroy)) continue;
+                    // the scene is the root: its objects under it (and their behaviours are the inspector's cards)
                     int shown = 0; foreach (var r in scene.Roots) if (r != null && (r.hideFlags & HideFlags.HideInHierarchy) == 0) shown++;
-                    bool open = ImGui.CollapsingHeader($"{scene.Name}  ({shown})", flags);
+                    bool kept = scene == SceneRegistry.DontDestroy;
+                    if (kept && shown == 0) continue;
+                    ImGui.PushID(scene.Handle);
+                    var flags = ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.OpenOnArrow;
+                    float right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
+                    ImGui.PushFont(ImGuiBackend.BoldFont);
+                    if (kept) ImGui.PushStyleColor(ImGuiCol.Text, Theme.Current.TextDim);
+                    bool open = ImGui.TreeNodeEx(kept ? "Kept between scenes" : scene.Name, flags);
+                    if (kept) ImGui.PopStyleColor();
+                    ImGui.PopFont();
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip(kept ? "Objects the game keeps when a scene changes (DontDestroyOnLoad)" : $"Scene {scene.Path}" + (scene == SceneRegistry.Active ? " (active)" : ""));
+                    ImGui.SameLine(right - ImGui.CalcTextSize(SceneCount(scene, shown)).X);
+                    ImGui.TextDisabled(SceneCount(scene, shown));
                     if (ImGui.BeginPopupContextItem("scene"))
                     {
-                        if (ImGui.MenuItem("Create empty")) CreateEmpty(null);
+                        if (!kept && ImGui.MenuItem("Create empty")) CreateEmpty(null);
+                        if (ImGui.BeginMenu("Open scene"))
+                        {
+                            foreach (var s in ProjectScenes())
+                                if (ImGui.MenuItem(s.Name, s.BuildIndex >= 0 ? s.BuildIndex.ToString() : null, SceneRegistry.Active?.Path == s.Path) && SceneRegistry.Active?.Path != s.Path)
+                                    Notify(OpenScene(s.Path));
+                            ImGui.EndMenu();
+                        }
+                        if (ImGui.MenuItem("New scene…")) { SetCommandText("new scene "); commandFocus = true; commandOpen = true; }
                         ImGui.EndPopup();
                     }
                     if (open)
+                    {
                         for (int i = 0; i < scene.Roots.Count; i++) Node(scene.Roots[i]);
+                        ImGui.TreePop();
+                    }
                     ImGui.PopID();
                 }
             revealSelection = false;
             ImGui.EndChild();
+        }
+
+        static readonly Dictionary<int, (int n, string s)> sceneCounts = new Dictionary<int, (int, string)>();
+        static string SceneCount(SceneRegistry.SceneData scene, int n)
+        {
+            if (sceneCounts.TryGetValue(scene.Handle, out var c) && c.n == n) return c.s;
+            var s = n == 1 ? "1 object" : n + " objects";
+            sceneCounts[scene.Handle] = (n, s);
+            return s;
         }
 
         static void Node(GameObject go)

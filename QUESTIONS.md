@@ -438,3 +438,19 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - **The chrome reads ImGui's pointer** (display pixels, the VR ray included) rather than InputHub directly, so both systems agree on where the pointer is. Once the panels move, the chrome feeds Kettle.UI from InputHub alone.
 - **Ctrl K in Play still lets the game see the K press** on the frame the bar opens (as in E6); Bards binds nothing to K that showed up. The key that closes the bar is held from the game until it is let go.
 - **The pixel replays didn't need re-aiming:** the pill keeps its old place and sizes.
+
+## Editor: scenes (judgement calls, 2026-12-18)
+
+- **Unsaved changes are saved before a scene switch.** They live in memory until saved, so "nothing is lost" needed a save into the edit layer (never Bards) first. A toast says how many files. The other choice was to ask each time; saving is safer and the edit layer is undoable by file.
+- **"Camera kept" means kept per scene.** The editor camera stays where it was for the scene you come back to. A scene seen for the first time opens where its own camera looks, else framed on its contents. Keeping the exact same position across scenes showed empty space (Sound Gym sits at the origin, Overworld 150 m away).
+- **Hosting goes through Netcode:** when this instance is the host the switch uses the session's scene manager so networked objects despawn and respawn; a client is refused ("only the host can change the scene").
+- **New scenes go to `Assets/<name>.unity` in the edit layer** with a camera, a sun and a ground (the built-in plane with its own soft-green Standard material beside it). A folder for them (`Assets/Scenes`) may suit Bards better; say if so.
+- **Undo across a scene switch:** the undo stack keeps entries for objects of the scene that was unloaded; undoing one of those does nothing (the object is gone). Clearing the stack on a switch is the alternative.
+- **Ctrl K "open scene over"** is understood both as the sentence (top) and as *Open scene Overworld*; both open Overworld.
+
+## Editor: polish after the user's look (judgement calls, 2026-12-18)
+
+- **Frost cards have no fill;** behaviours are separated by a hairline. Other themes (Solid Dark, Daylight, High Contrast) keep filled cards, since a clear card is a theme choice (`card` alpha 0).
+- **Axis colours** only mark the x/y/z letter now (#F28B82, #81C995, #8AB4F8); the numbers are the panel's text colour in the UI font (the mono font read as code).
+- **Radii:** outer radius = inner radius + the padding between them, for the pills and the results list. The ImGui panels keep 16 outside and about 7 on controls; they will follow the same rule when they move onto Kettle.UI.
+- **Time of day:** 8 h is very misty and 20.5 h to 0.5 h very blue and dark. Those come from Bards' DayNightCycle settings as Kettle reads them; a Unity shot at those hours from the same place (the hour, camera position and heading) would tell whether they match.

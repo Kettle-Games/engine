@@ -232,7 +232,9 @@ the boards and an edit-script check.
   mode (2026-12-18; the feed and timeline came with M12). The move onto Kettle.UI is its own piece: 🔨 its first slice
   (2026-12-18) moved the chrome — the top pill, the command bar and its results, the tool pill, toasts, the status
   line and live mode's caption — onto Kettle.UI (Kettle.UI gained a text field for it); Play needs no ImGui now. The
-  panels, menus and tooltips are still ImGui and move next.
+  panels, menus and tooltips are still ImGui and move next. Scenes (a dropdown beside Play/Edit, `scene` / `new-scene`
+  commands, the hierarchy rooted at the scene) ✅ 2026-12-18. Still to plan: a project window (browse and change
+  assets, Unity's Project window in Kettle's look); the hierarchy's Assets tab is the start of it.
 
 **M12 — Live editing by voice and agents (docs/Vision.md, "What the engine needs").** General features; an AI is one
 client among the mouse, VR hands and scripts. Each gets a headless check (an edit script or a replay).

@@ -67,6 +67,7 @@ namespace Kettle.Editor
             InstallM12();
             RegisterEditorPanels();
             InstallLive();
+            InstallScenes();
             VrTools.ToggleEditor = () => { SetMode(!Open); if (Open) vrScreen?.Show(true, recentre: true); };
             VrTools.WorldClick = ray => { if (Open) { var go = Pick(ray); Select(go); Flash(go != null ? "Selected " + go.name : "Nothing there"); } };
             Log.Info($"editor: F1 toggles it{(Open ? " (open from the start)" : "")}");

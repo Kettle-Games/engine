@@ -142,6 +142,9 @@ namespace Kettle.Compat.Editing
         {
             (R(@"^(?:undo|undo that|take that back|no,? (?:go )?back|no,? undo(?: that)?|go back one)$"), m => "undo"),
             (R(@"^(?:redo|redo that)$"), m => "redo"),
+            (R(@"^(?:open|load|go to|switch to) (?:the )?scene (?<s>[\w ()'-]+)$"), m => $"scene \"{m.Groups["s"].Value.Trim()}\""),
+            (R(@"^(?:open|load|go to|switch to) the (?<s>[\w ()'-]+?) scene$"), m => $"scene \"{m.Groups["s"].Value.Trim()}\""),
+            (R(@"^(?:make|create) a new scene(?: called (?<s>[\w ()'-]+))?$"), m => $"new-scene \"{(m.Groups["s"].Success ? m.Groups["s"].Value.Trim() : "New Scene")}\""),
             (R(@"^(?:save|save it|save everything|save all)$"), m => "save"),
             (R(@"^(?:select|pick|grab) " + Obj + "$"), m => $"select {O2(m)}"),
             (R(@"^(?:deselect|select nothing|clear the selection)$"), m => "select none"),

@@ -7,10 +7,10 @@
   "colors": {
     "text": "#FFFFFF", "textDim": "#FFFFFFB0", "textOnLight": "#1D2623",
     "accent": "#E8894A", "live": "#6BD39A", "agent": "#6FA8FF", "waiting": "#F2B84B", "danger": "#FF7A70",
-    "axisX": "#FF9A92", "axisY": "#A6EBB4", "axisZ": "#A9CBFF",
+    "axisX": "#F28B82", "axisY": "#81C995", "axisZ": "#8AB4F8",
     "panel": "#141A18A6", "panelBright": "#141A18C4", "panelSolid": "#1B2220F2", "popup": "#1B2220EB",
     "control": "#FFFFFF24", "controlHover": "#FFFFFF38", "controlActive": "#FFFFFFE6",
-    "card": "#FFFFFF1F", "cardFolded": "#FFFFFF0F", "separator": "#FFFFFF26",
+    "card": "#FFFFFF00", "cardFolded": "#FFFFFF00", "separator": "#FFFFFF26",
     "highlight": "#FFFFFF33", "shadow": "#00000029", "scrim": "#00000000"
   },
   "glass": { "on": true, "blur": 2.6, "saturate": 1.25 },

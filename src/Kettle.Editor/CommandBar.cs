@@ -159,6 +159,18 @@ namespace Kettle.Editor
             if (Offers("Frame")) Act("Show the frame time", null, () => { if (!Open) SetMode(true); showFrame = true; });
             if (Offers("sculpt")) Act("Sculpt the terrain", "T", () => { if (!Open) SetMode(true); SetTerrainMode(true); });
             if (Workspaces.Count > 1) foreach (var ws in Workspaces) { var n = ws.Name; Act("Workspace: " + n, null, () => { if (!Open) SetMode(true); UseWorkspace(n); }); }
+            // scenes: open one in place, or make one ("new scene <name>")
+            foreach (var sc in ProjectScenes())
+            {
+                var path = sc.Path;
+                Act("Open scene " + sc.Name, sc.BuildIndex >= 0 ? "build " + sc.BuildIndex : "scene", () => Notify(OpenScene(path)));
+            }
+            if (q.StartsWith("new scene ", StringComparison.OrdinalIgnoreCase) && q.Length > 10)
+            {
+                var nm = q.Substring(10).Trim();
+                found.Add(new Hit { Group = HitGroup.Do, Label = "New scene " + nm, Detail = "in the edit layer", Score = 1100, Run = () => Notify(NewScene(nm)) });
+            }
+            else Act("New scene…", null, () => { SetCommandText("new scene "); commandFocus = true; commandOpen = true; });
             Act("Frame the selection", "F", FrameSelected);
             Act("Duplicate the selection", "Ctrl+D", () => { if (Selected) DuplicateSelected(); });
             Act("Delete the selection", "Del", () => { if (Selected) DeleteSelected(); });

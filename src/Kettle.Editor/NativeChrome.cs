@@ -33,6 +33,7 @@ namespace Kettle.Editor
         static Vector2 mainMenuAt, workspacesAt;
         static readonly ChromeOverlay overlay = new ChromeOverlay();
         static readonly Dot liveDot = new Dot { Pulse = true }, workspaceDot = new Dot(), unsavedDot = new Dot();
+        static readonly Chevron chevron = new Chevron();
         static readonly IconDraw menuIcon = new IconDraw { Icon = Icon.More }, micIcon = new IconDraw { Icon = Icon.Mic, Mic = true };
         static readonly IconDraw[] toolIcons =
         {
@@ -130,6 +131,16 @@ namespace Kettle.Editor
             if (ui.Button("play", "Play", look.SegOff)) SetMode(false);
             ui.Button("edit", "Edit", look.SegOn);
             ui.End();
+            // the open scene: a click lists the project's scenes
+            if (ui.BeginButton("scene", -1, look.Chip)) openScenes = true;
+            ui.Label("text", OpenSceneName, look.SceneLabel);
+            ui.Custom("chevron", -1, look.Chevron, chevron);
+            ui.End();
+            {
+                var r = ui.State.Rect;
+                scenesAt = new Vector2(r.X, r.Bottom + 6) * Scale;
+                if (ui.State.Hovered && !ImGui.IsPopupOpen("##scenes")) chromeTip = SceneTip();
+            }
             // the live dot: the game runs (click pauses), amber when paused
             bool paused = PlayerLoop.Paused;
             liveDot.Color = Col(paused ? t.Waiting : t.Live); liveDot.Pulse = !paused;
@@ -338,9 +349,18 @@ namespace Kettle.Editor
 
         // ------------------------------------------------------------------ ImGui's part: menus and tooltips (until they move too)
 
+        static string sceneTip, sceneTipFor;
+        static string SceneTip()
+        {
+            var p = SceneRegistry.Active?.Path;
+            if (!ReferenceEquals(p, sceneTipFor)) { sceneTipFor = p; sceneTip = $"Scene: {p ?? "none"} · click to open another"; }
+            return sceneTip;
+        }
+
         static void ChromePopups()
         {
-            if (chromeTip != null && !openMainMenu && !openWorkspaces) ImGui.SetTooltip(chromeTip);
+            if (chromeTip != null && !openMainMenu && !openWorkspaces && !openScenes) ImGui.SetTooltip(chromeTip);
+            ScenesPopup();
             if (openMainMenu) { ImGui.OpenPopup("##mainmenu"); openMainMenu = false; }
             ImGui.SetNextWindowPos(mainMenuAt, ImGuiCond.Always, new Vector2(1, 0));
             if (ImGui.BeginPopup("##mainmenu")) { MenuContents(); ImGui.EndPopup(); }
@@ -422,6 +442,17 @@ namespace Kettle.Editor
             }
         }
 
+        sealed class Chevron : IUiDrawable
+        {
+            public void Draw(UiCanvas cv, in UiDrawContext ctx)
+            {
+                var r = ctx.Rect; var c = Col(Theme.Current.TextDim);
+                float cx = r.CenterX, cy = r.CenterY + 1, w = r.W * 0.32f;
+                cv.Line(cx - w, cy - w * 0.5f, cx, cy + w * 0.5f, 1.4f, c);
+                cv.Line(cx, cy + w * 0.5f, cx + w, cy - w * 0.5f, 1.4f, c);
+            }
+        }
+
         sealed class IconDraw : IUiDrawable
         {
             public Icon Icon; public bool Active, Mic;
@@ -440,7 +471,8 @@ namespace Kettle.Editor
                     Icons.Draw(cv, Icon, c, r.H * 0.32f, Col(Active ? t.Live : ctx.Hovered ? t.Text : t.TextDim));
                     return;
                 }
-                Icons.Draw(cv, Icon, c, Math.Min(r.W, r.H) * 0.42f, Col(Active ? t.TextOnLight : t.Text));
+                // glyphs about half the button: room around them, one weight across the set
+                Icons.Draw(cv, Icon, c, Math.Min(r.W, r.H) * (Icon == Icon.More ? 0.3f : 0.27f), Col(Active ? t.TextOnLight : t.Text));
             }
         }
 
@@ -450,7 +482,7 @@ namespace Kettle.Editor
             public readonly bool Glass;
             public readonly string AccentHex;
             public readonly UiStyle Pill, ToolPill, Seg, SegOn, SegOff, Flat, Chip, DotBox, SmallDot, Label, CmdBox, CmdField, Mic, IconBtn,
-                ToolBtn, ToolBtnOn, ToolGlyph, ToolGlyphOn, ToolSep, Hits, HitGroup, HitRow, HitRowOn, SelBar, HitLabel, HitDetail, HitFoot, Overlay;
+                SceneLabel, Chevron, ToolBtn, ToolBtnOn, ToolGlyph, ToolGlyphOn, ToolSep, Hits, HitGroup, HitRow, HitRowOn, SelBar, HitLabel, HitDetail, HitFoot, Overlay;
             public readonly UiTextStyle OverlayText;
 
             public ChromeLook(Theme t, bool glass, float h)
@@ -482,12 +514,12 @@ namespace Kettle.Editor
                 {
                     Name = "editor pill", Position = UiPosition.Anchored, Anchor = new Vector2(0.5f, 0), Pivot = new Vector2(0.5f, 0), Offset = new Vector2(0, 20),
                     Direction = UiDirection.Row, AlignItems = UiAlign.Center, Padding = 8, Gap = 10,
-                }, t.PanelRadius, t.Panel);
+                }, h * 0.5f + 8, t.Panel);
                 ToolPill = Panel(new UiStyle
                 {
                     Name = "editor tools", Position = UiPosition.Anchored, Anchor = new Vector2(0.5f, 1), Pivot = new Vector2(0.5f, 1), Offset = new Vector2(0, -20),
                     Direction = UiDirection.Row, AlignItems = UiAlign.Center, Padding = 6, Gap = 4,
-                }, t.PanelRadius, t.Panel);
+                }, t.ControlRadius * 1.15f + 6, t.Panel);
                 Seg = new UiStyle { Direction = UiDirection.Row, AlignItems = UiAlign.Center, Height = h, Padding = 2, Background = Col(t.Control), Radius = h * 0.5f };
                 SegOff = new UiStyle
                 {
@@ -512,6 +544,8 @@ namespace Kettle.Editor
                 DotBox = new UiStyle { Width = 14, Height = 14, PointerTransparent = true };
                 SmallDot = new UiStyle { Width = 7, Height = 7, PointerTransparent = true };
                 Label = new UiStyle { Text = text, PointerTransparent = true };
+                SceneLabel = new UiStyle { Text = Text(t.Text, bold: true), MaxWidth = 150, PointerTransparent = true };
+                Chevron = new UiStyle { Width = 12, Height = 12, PointerTransparent = true };
                 CmdBox = new UiStyle { Direction = UiDirection.Row, AlignItems = UiAlign.Center, Width = 300, Height = h, Background = Col(t.Control), Radius = h * 0.5f, Padding = new UiEdges(0, 0, 2, 0) };
                 CmdField = new UiStyle { Width = UiSize.Grow(), Height = h, Padding = new UiEdges(14, 0, 4, 0), Text = text };
                 Mic = new UiStyle { Width = h, Height = h, Focusable = true, Radius = h * 0.5f };
@@ -525,7 +559,7 @@ namespace Kettle.Editor
                 Hits = Panel(new UiStyle
                 {
                     Name = "editor command hits", Position = UiPosition.Anchored, Direction = UiDirection.Column, Padding = 8, Gap = 2, Width = 470,
-                }, t.ControlRadius * 1.4f, t.PanelBright);
+                }, t.ControlRadius + 8, t.PanelBright);
                 HitGroup = new UiStyle { Padding = new UiEdges(6, 4, 6, 1), Text = Text(t.TextDim, size: t.FontSize * 0.86f), PointerTransparent = true };
                 HitRow = new UiStyle
                 {

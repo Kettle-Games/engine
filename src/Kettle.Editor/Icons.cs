@@ -113,7 +113,7 @@ namespace Kettle.Editor
         /// <summary>The same icons on a Kettle.UI canvas (the editor's chrome).</summary>
         public static void Draw(Kettle.UI.UiCanvas cv, Icon icon, Vector2 c, float r, Kettle.UI.UiColor col)
         {
-            float th = Math.Max(1.2f, r * 0.14f);
+            float th = Math.Max(1.5f, r * 0.15f);
             void L(Vector2 a, Vector2 b, float w = 0) => cv.Line(a.X, a.Y, b.X, b.Y, w > 0 ? w : th, col);
             // ImGui's arcs: radians from +x, clockwise on screen; the canvas: degrees from up, clockwise
             void A(Vector2 at, float rad, float a0, float a1) => cv.ArcStroke(at.X, at.Y, rad, a0 * 180f / MathF.PI + 90f, a1 * 180f / MathF.PI + 90f, th, col);
@@ -140,9 +140,14 @@ namespace Kettle.Editor
                     break;
                 case Icon.Rotate:
                 {
-                    A(c, r * 0.78f, -2.6f, 1.9f);
-                    var e = c + new Vector2(MathF.Cos(1.9f), MathF.Sin(1.9f)) * r * 0.78f;
-                    L(e, e + new Vector2(-0.42f, -0.05f) * r); L(e, e + new Vector2(0.18f, -0.32f) * r);
+                    // an open circle (the gap at the top right), its end an arrowhead along the way it turns
+                    float R = r * 0.82f, end = 330f;
+                    cv.ArcStroke(c.X, c.Y, R, 40f, end, th, col);
+                    float t = end * MathF.PI / 180f;
+                    var e = c + new Vector2(MathF.Sin(t), -MathF.Cos(t)) * R;
+                    var tan = new Vector2(MathF.Cos(t), MathF.Sin(t));   // clockwise
+                    var nrm = new Vector2(-tan.Y, tan.X);
+                    L(e, e - tan * r * 0.45f + nrm * r * 0.38f); L(e, e - tan * r * 0.45f - nrm * r * 0.38f);
                     break;
                 }
                 case Icon.Scale:
@@ -162,9 +167,14 @@ namespace Kettle.Editor
                     break;
                 }
                 case Icon.Paint:
-                    L(c + new Vector2(0.85f, -0.85f) * r, c + new Vector2(-0.05f, 0.05f) * r, th * 1.3f);
-                    cv.Circle(c.X - 0.42f * r, c.Y + 0.42f * r, r * 0.38f, col);
+                {
+                    // a brush: the handle, then its tip drawn as an outline like the other icons
+                    L(c + new Vector2(0.9f, -0.9f) * r, c + new Vector2(0.12f, -0.12f) * r);
+                    Span<Vector2> tip = stackalloc Vector2[] { c + new Vector2(0.22f, -0.02f) * r, c + new Vector2(-0.02f, 0.22f) * r,
+                        c + new Vector2(-0.3f, 0.62f) * r, c + new Vector2(-0.92f, 0.92f) * r, c + new Vector2(-0.62f, 0.3f) * r };
+                    cv.Polyline(tip, th, col, closed: true);
                     break;
+                }
                 case Icon.Water:
                     A(c + new Vector2(0, 0.25f) * r, r * 0.6f, -0.35f, MathF.PI + 0.35f);
                     L(c + new Vector2(0, 0.25f) * r + new Vector2(MathF.Cos(-0.35f), MathF.Sin(-0.35f)) * r * 0.6f, c + new Vector2(0, -0.95f) * r);

@@ -48,7 +48,10 @@ namespace Kettle.Editor
             var dl = ImGui.GetWindowDrawList();
             var min = ImGui.GetItemRectMin(); var max = new NV2(ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X, ImGui.GetItemRectMax().Y);
             dl.ChannelsSetCurrent(0);
-            dl.AddRectFilled(min, max, Theme.U32(open ? t.Card : t.CardFolded), t.ControlRadius * 1.35f * Scale);
+            var fill = open ? t.Card : t.CardFolded;
+            // a theme with clear cards (Frost) separates them with a hairline instead of another layer of grey
+            if (fill.W > 0.004f) dl.AddRectFilled(min, max, Theme.U32(fill), t.ControlRadius * 1.35f * Scale);
+            else dl.AddLine(new NV2(min.X + 2 * Scale, max.Y + 3 * Scale), new NV2(max.X - 2 * Scale, max.Y + 3 * Scale), Theme.U32(t.Separator), Math.Max(1f, Scale));
             dl.ChannelsMerge();
             ImGui.PopID();
         }
@@ -119,7 +122,15 @@ namespace Kettle.Editor
                 }
             }
             var save = EditCommands.SaveTarget(go);
-            string line = countFrom != null ? $"from {countFrom} · {countSame} in this scene" : save != null ? $"in {System.IO.Path.GetFileName(save)}" : "made at run time: changes aren't saved";
+            // where it lives: its scene (scenes → objects → behaviours), its parent, where it comes from
+            if (lineFor != go)
+            {
+                lineFor = go;
+                var sc = go.scene.name;
+                string where = sc == "DontDestroyOnLoad" ? "kept between scenes" : (string.IsNullOrEmpty(sc) ? "no scene" : sc + " scene");
+                if (go.transform.parent != null) where += " › " + go.transform.parent.name;
+                line = countFrom != null ? $"{where} · from {countFrom} · {countSame} in this scene" : save != null ? where : where + " · made at run time: changes aren't saved";
+            }
             ImGui.PushStyleColor(ImGuiCol.Text, save == null ? t.Waiting : t.TextDim);
             ImGui.TextUnformatted(line);
             ImGui.PopStyleColor();
@@ -127,40 +138,45 @@ namespace Kettle.Editor
             ImGui.Dummy(new NV2(0, 4 * Scale));
         }
 
+        static GameObject lineFor; static string line;
+
         // ------------------------------------------------------------------ transform
 
         static void TransformCard(Transform tr)
         {
             var t = Theme.Current;
             BeginCard("transform");
+            float chipsRight = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 10 * Scale;   // where the value chips end
             ImGui.PushFont(ImGuiBackend.BoldFont); ImGui.TextUnformatted("Transform"); ImGui.PopFont();
+            // every axis on demand: a small text button at the title's right, lined up with the chips' right edge
+            {
+                string more = transformDetail ? "less" : "every axis";
+                ImGui.SameLine(chipsRight - ImGui.CalcTextSize(more).X);
+                ImGui.PushStyleColor(ImGuiCol.Text, t.TextDim);
+                if (ImGui.Selectable(more, false, ImGuiSelectableFlags.None, ImGui.CalcTextSize(more))) transformDetail = !transformDetail;
+                ImGui.PopStyleColor();
+            }
             var p = N(tr.localPosition);
             if (AxisChips("pos", ref p, 0.05f, "%.2f")) EditCommands.Set(tr, "m_LocalPosition", U(p), merge: !chipActivated);
-            // turn and size: what one usually changes; every axis on demand
+            // turn and size: what one usually changes, the same chips with their names inside
             if (eulerFor != tr || !eulerActive) { eulerEdit = N(tr.localEulerAngles); eulerFor = tr; }
-            ImGui.TextDisabled("turn"); ImGui.SameLine();
+            float avail = ImGui.GetContentRegionAvail().X - 10 * Scale, sp = ImGui.GetStyle().ItemInnerSpacing.X;
+            float w = (avail - sp * 2) / 3;
             float yaw = eulerEdit.Y;
-            ImGui.SetNextItemWidth(70 * Scale);
-            ImGui.PushFont(ImGuiBackend.MonoFont);
-            if (ImGui.DragFloat("##yaw", ref yaw, 0.5f, 0, 0, "%.0f°")) { eulerEdit.Y = yaw; EditCommands.Set(tr, "m_LocalRotation", Quaternion.Euler(U(eulerEdit)), merge: !ImGui.IsItemActivated()); }
-            ImGui.PopFont();
+            if (LabelledDrag("##yaw", "turn", t.TextDim, ref yaw, 0.5f, 0, 0, "%.0f°", w)) { eulerEdit.Y = yaw; EditCommands.Set(tr, "m_LocalRotation", Quaternion.Euler(U(eulerEdit)), merge: !ImGui.IsItemActivated()); }
             eulerActive = ImGui.IsItemActive();
-            ImGui.SameLine(); ImGui.TextDisabled("size"); ImGui.SameLine();
+            ImGui.SameLine(0, sp);
             var sc = tr.localScale;
             bool uniform = Mathf.Approximately(sc.x, sc.y) && Mathf.Approximately(sc.y, sc.z);
-            ImGui.SetNextItemWidth(70 * Scale);
-            ImGui.PushFont(ImGuiBackend.MonoFont);
             if (uniform)
             {
                 float u = sc.x;
-                if (ImGui.DragFloat("##size", ref u, 0.01f, 0.001f, 1000f, "%.2f")) EditCommands.Set(tr, "m_LocalScale", new Vector3(u, u, u), merge: !ImGui.IsItemActivated());
+                if (LabelledDrag("##size", "size", t.TextDim, ref u, 0.01f, 0.001f, 1000f, "%.2f", w)) EditCommands.Set(tr, "m_LocalScale", new Vector3(u, u, u), merge: !ImGui.IsItemActivated());
             }
-            else ImGui.TextUnformatted($"{sc.x:0.##}, {sc.y:0.##}, {sc.z:0.##}");
-            ImGui.PopFont();
-            ImGui.SameLine(ContentRight - 112 * Scale);
-            int seg = SmallSegmented("axes", localAxes ? 0 : 1, "local", "world");
+            else { ImGui.SetNextItemWidth(w); ImGui.TextDisabled($"size {sc.x:0.##}, {sc.y:0.##}, {sc.z:0.##}"); }
+            ImGui.SameLine(0, sp);
+            int seg = SmallSegmented("axes", localAxes ? 0 : 1, "local", "world", w);
             if (seg == 0) localAxes = true; else if (seg == 1) localAxes = false;
-            if (ImGui.SmallButton(transformDetail ? "less" : "every axis")) transformDetail = !transformDetail;
             if (transformDetail)
             {
                 var e = eulerEdit;
@@ -177,50 +193,67 @@ namespace Kettle.Editor
 
         static bool chipActivated;
 
-        /// <summary>Three value chips, x / y / z in the axis colours; true while one changes.</summary>
+        /// <summary>A drag value with a small name inside its left end (the axis letter, "turn", "size"); the number in
+        /// the panel's text colour, so the colour is only a hint.</summary>
+        static bool LabelledDrag(string id, string label, System.Numerics.Vector4 labelColor, ref float v, float speed, float min, float max, string fmt, float width)
+        {
+            var lw = ImGui.CalcTextSize(label).X;
+            var pad = ImGui.GetStyle().FramePadding;
+            ImGui.SetNextItemWidth(width);
+            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new NV2(pad.X + lw + 6 * Scale, pad.Y));
+            bool changed = ImGui.DragFloat(id, ref v, speed, min, max, fmt);
+            ImGui.PopStyleVar();
+            var r0 = ImGui.GetItemRectMin(); var r1 = ImGui.GetItemRectMax();
+            ImGui.GetWindowDrawList().AddText(new NV2(r0.X + pad.X, r0.Y + (r1.Y - r0.Y - ImGui.GetTextLineHeight()) * 0.5f), Theme.U32(labelColor), label);
+            return changed;
+        }
+
+        /// <summary>Three value chips, x / y / z, each with its axis letter in the axis colour; true while one changes.</summary>
         static bool AxisChips(string id, ref System.Numerics.Vector3 v, float speed, string fmt)
         {
             var t = Theme.Current;
             float avail = ImGui.GetContentRegionAvail().X - 10 * Scale, sp = ImGui.GetStyle().ItemInnerSpacing.X;
             float w = (avail - sp * 2) / 3;
             bool changed = false; chipActivated = false;
-            ImGui.PushFont(ImGuiBackend.MonoFont);
             for (int i = 0; i < 3; i++)
             {
                 if (i > 0) ImGui.SameLine(0, sp);
-                ImGui.PushStyleColor(ImGuiCol.Text, i == 0 ? t.AxisX : i == 1 ? t.AxisY : t.AxisZ);
-                ImGui.SetNextItemWidth(w);
                 float c = i == 0 ? v.X : i == 1 ? v.Y : v.Z;
-                string f = (i == 0 ? "x " : i == 1 ? "y " : "z ") + fmt;
-                if (ImGui.DragFloat($"##{id}{i}", ref c, speed, 0, 0, f))
+                var col = i == 0 ? t.AxisX : i == 1 ? t.AxisY : t.AxisZ;
+                if (LabelledDrag(AxisIds[i] + id, AxisNames[i], col, ref c, speed, 0, 0, fmt, w))
                 {
                     if (i == 0) v.X = c; else if (i == 1) v.Y = c; else v.Z = c;
                     changed = true; chipActivated |= ImGui.IsItemActivated();
                 }
-                ImGui.PopStyleColor();
             }
-            ImGui.PopFont();
             return changed;
         }
+        static readonly string[] AxisIds = { "##x", "##y", "##z" }, AxisNames = { "x", "y", "z" };
 
-        static int SmallSegmented(string id, int active, string a, string b)
+        static readonly string[] segLabels = new string[2];
+
+        /// <summary>Two choices in one control the height of a value chip (its rounding nested inside the track's);
+        /// `width` 0 = as wide as the words.</summary>
+        static int SmallSegmented(string id, int active, string a, string b, float width = 0)
         {
             var t = Theme.Current;
             int clicked = -1;
-            var labels = new[] { a, b };
+            segLabels[0] = a; segLabels[1] = b;
             var dl = ImGui.GetWindowDrawList();
             var start = ImGui.GetCursorScreenPos();
-            float h = ImGui.GetTextLineHeight() + 4 * Scale, x = start.X;
-            float total = ImGui.CalcTextSize(a).X + ImGui.CalcTextSize(b).X + 24 * Scale;
-            dl.AddRectFilled(start, start + new NV2(total, h), Theme.U32(t.Control), h * 0.5f);
+            float h = ImGui.GetFrameHeight(), inset = 2 * Scale, x = start.X + inset;
+            float total = width > 0 ? width : ImGui.CalcTextSize(a).X + ImGui.CalcTextSize(b).X + 28 * Scale;
+            float rad = ImGui.GetStyle().FrameRounding;
+            dl.AddRectFilled(start, start + new NV2(total, h), Theme.U32(t.Control), rad);
+            float half = (total - inset * 2) * 0.5f;
             for (int i = 0; i < 2; i++)
             {
-                float w = ImGui.CalcTextSize(labels[i]).X + 12 * Scale;
                 ImGui.SetCursorScreenPos(new NV2(x, start.Y));
-                if (ImGui.InvisibleButton("##" + id + i, new NV2(w, h))) clicked = i;
-                if (i == active) dl.AddRectFilled(new NV2(x, start.Y), new NV2(x + w, start.Y + h), Theme.U32(t.ControlActive), h * 0.5f);
-                dl.AddText(new NV2(x + 6 * Scale, start.Y + 2 * Scale), Theme.U32(i == active ? t.TextOnLight : t.TextDim), labels[i]);
-                x += w;
+                if (ImGui.InvisibleButton(i == 0 ? "##sa" + id : "##sb" + id, new NV2(half, h))) clicked = i;
+                if (i == active) dl.AddRectFilled(new NV2(x, start.Y + inset), new NV2(x + half, start.Y + h - inset), Theme.U32(t.ControlActive), Math.Max(0, rad - inset));
+                var ts = ImGui.CalcTextSize(segLabels[i]);
+                dl.AddText(new NV2(x + (half - ts.X) * 0.5f, start.Y + (h - ts.Y) * 0.5f), Theme.U32(i == active ? t.TextOnLight : t.TextDim), segLabels[i]);
+                x += half;
             }
             ImGui.SetCursorScreenPos(start); ImGui.Dummy(new NV2(total, h));
             return clicked == active ? -1 : clicked;
