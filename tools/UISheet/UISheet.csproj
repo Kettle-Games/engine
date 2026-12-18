@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kettle.UI\Kettle.UI.csproj" />
+    <ProjectReference Include="..\..\src\Kettle.Render\Kettle.Render.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,5 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
+    <PackageReference Include="HarfBuzzSharp" Version="15.0.0.100" />
+    <EmbeddedResource Include="Draw\*.hlsl" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Kettle.Core\Kettle.Core.csproj" />
+    <ProjectReference Include="..\Kettle.Render\Kettle.Render.csproj" />
+    <ProjectReference Include="..\Kettle.Input\Kettle.Input.csproj" />
   </ItemGroup>
 </Project>
