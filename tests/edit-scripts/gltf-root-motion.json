@@ -1,0 +1,6 @@
+{ "commands": [
+  { "f": 120, "do": "import", "path": "tests/models/kettle-arm.glb", "name": "Walker", "near": "NetworkPlayer (Offline)", "offset": "-1.5,0,4", "play": "Walk", "root-motion": "true" },
+  { "f": 122, "do": "track", "object": "Walker" },
+  { "f": 300, "do": "call", "component": "ModelAnimator", "method": "Play", "args": ["Idle"] },
+  { "f": 420, "do": "report" }
+] }

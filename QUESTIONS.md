@@ -365,3 +365,22 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - **The new-behaviour template** turns its object at 45°/s with one tooltip'd field, so it visibly does something.
 - **"Open script" opens the .cs with Windows' default app** for that file type.
 
+## M13 animation and M14 glTF (judgement calls, 2026-12-18)
+
+- **Our own glTF reader, not SharpGLTF.** The format is small and well specified, the reader is ~450 lines with no
+  dependency, and it hands animation data over in the layout Kettle.Animation samples directly. Say if you'd rather
+  have the package.
+- **Mirrored in X.** glTF is right-handed with the model facing +Z; the scene is left-handed. Mirroring X (rather than Z)
+  keeps a model's front as the scene's forward, so root motion moves it the way it faces. Triangles are rewound and
+  tangents' handedness flipped to match.
+- **Materials map onto URP Lit** (the engine's lit shader) so imported models light like Bards' own; glTF's packed
+  metal/roughness and occlusion maps are repacked into URP's channels at import time (a CPU pass per texture).
+- **The test model is made by code** (`tools/ModelGen`); nothing was downloaded. A fully metallic surface looks flat
+  without reflection probes (the copper crate), the same as Bards' own metals.
+- **`ModelAnimator` is a plain component**, not Unity's Animator: Bards never uses Animator, so the compat layer gets no
+  Animator/AnimationClip API until a game needs it. Each clip is a state; `Play(name)` crossfades (0.25 s).
+- **Imported models aren't saved** into the scene yet (they show "made at run time"); importing from the editor's UI
+  comes with the command bar (E6).
+- Library details the subagent chose, all checked by AnimCheck: the first state added is the default; transitions to
+  the state already playing are ignored; any-state transitions are the only ones that interrupt a fade; during a
+  crossfade events fire from both states and root motion is weighted; TwoBoneIK ignores non-uniform scale.

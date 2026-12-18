@@ -22,6 +22,8 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
 
 ## Code and formats learned from
 
+- **glTF 2.0** (`src/Kettle.Core/Assets/Gltf`): read from the Khronos glTF 2.0 specification (CC-BY 4.0 text); no
+  library code. Kettle.Animation's samplers follow the spec's interpolation formulas.
 - **Unity binary SerializedFile layout** (`src/Kettle.Core/Serialization/Binary`): written from the public format
   descriptions in UnityPy (MIT) and AssetStudio (MIT). No code was copied; the common-strings table in
   `CommonStrings.cs` was rebuilt from that documented layout.

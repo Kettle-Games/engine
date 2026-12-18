@@ -1,0 +1,5 @@
+{ "commands": [
+  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [14] },
+  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
+  { "f": 120, "do": "import", "path": "tests/models/kettle-arm.glb", "near": "NetworkPlayer (Offline)", "offset": "1.2,0,3.2", "play": "Wave" }
+] }

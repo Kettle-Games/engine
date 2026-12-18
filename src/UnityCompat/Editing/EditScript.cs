@@ -194,10 +194,11 @@ namespace Kettle.Compat.Editing
                         else Log.Warn("edit script: nothing to track");
                         break;
                     case "report":
-                        if (tracked != null) Log.Info($"edit script: frame {Time.frameCount}: '{tracked.name}' rose {maxY - minY:0.000} m (y {minY:0.000} .. {maxY:0.000})");
+                        if (tracked != null) Log.Info($"edit script: frame {Time.frameCount}: '{tracked.name}' rose {maxY - minY:0.000} m (y {minY:0.000} .. {maxY:0.000}), now at {tracked.position}");
                         if (tracked != null) minY = maxY = tracked.position.y;
                         break;
                     case "call": Call(c); break;
+                    case "import": Import(c); break;
                     case "sculpt": Sculpt(c); break;
                     case "terrain-layer": TerrainLayer(c); break;
                     case "terrain-overlay":
@@ -220,6 +221,36 @@ namespace Kettle.Compat.Editing
         }
 
         // "call": a public method of the first script of type `component`, with simple arguments (tests: play a note)
+        // "import": a glTF/glb model (path from the working folder) into the scene: "near" an object (its position plus
+        // "offset" in its facing frame, "x,y,z"; the model faces back toward it) or "at" a world position; "name" renames
+        // the root; "play" starts a clip on its animator; "root-motion": true
+        static void Import(Command c)
+        {
+            string S(string k) => c.Raw.TryGetProperty(k, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText()) : null;
+            static Vector3 V(string s) { var p = s.Split(','); return new Vector3(float.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture), float.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture), float.Parse(p[2], System.Globalization.CultureInfo.InvariantCulture)); }
+            string path = S("path");
+            if (path == null || !File.Exists(path)) { Log.Warn($"edit script: import: no file '{path}'"); return; }
+            var r = Kettle.Compat.Loading.GltfImport.Instantiate(path);
+            if (S("name") is string nm) r.Root.name = nm;
+            var t = r.Root.transform;
+            if (S("near") is string near && GameObject.Find(near) is GameObject anchor)
+            {
+                var a = anchor.transform;
+                var flat = Vector3.ProjectOnPlane(a.forward, Vector3.up).normalized;
+                if (flat.sqrMagnitude < 0.5f) flat = Vector3.forward;
+                var right = Vector3.Cross(Vector3.up, flat);
+                var o = S("offset") is string os ? V(os) : new Vector3(0, 0, 3);
+                t.position = a.position + right * o.x + Vector3.up * o.y + flat * o.z;
+                t.rotation = Quaternion.LookRotation(-flat, Vector3.up);
+            }
+            else if (S("at") is string at) t.position = V(at);
+            if (S("yaw") is string yw) t.rotation = Quaternion.Euler(0, float.Parse(yw, System.Globalization.CultureInfo.InvariantCulture), 0) * t.rotation;
+            var anim = r.Root.GetComponent<Kettle.Compat.Loading.ModelAnimator>();
+            if (anim != null && S("root-motion") == "true") anim.SetRootMotion(true);
+            if (anim != null && S("play") is string clip) anim.Play(clip);
+            Log.Info($"edit script: frame {Time.frameCount}: imported '{r.Root.name}' at {t.position}");
+        }
+
         static void Call(Command c)
         {
             MonoBehaviour target = null;
