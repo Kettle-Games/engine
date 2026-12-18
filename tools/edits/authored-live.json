@@ -1,0 +1,10 @@
+{ "commands": [
+  { "f": 60, "do": "set", "object": "Spinning Cube", "component": "Transform", "field": "m_LocalRotation", "value": "0,0,0,1" },
+  { "f": 61, "do": "run", "line": "authored \"Spinning Cube\" Transform.m_LocalRotation" },
+  { "f": 100, "do": "run", "line": "authored \"Spinning Cube\" Transform.m_LocalRotation" },
+  { "f": 101, "do": "run", "line": "live \"Spinning Cube\"" },
+  { "f": 102, "do": "save" },
+  { "f": 103, "do": "run", "line": "reset \"Spinning Cube\"" },
+  { "f": 104, "do": "run", "line": "live \"Spinning Cube\"" },
+  { "f": 105, "do": "run", "line": "reset scene" }
+] }

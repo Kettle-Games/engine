@@ -562,3 +562,9 @@ Made so a cloud session (Linux, no GPU) can run and look at the engine while you
 - **Bards' package move:** Bards' main now takes `com.kettle.inputicons` from Kettle-Games/core as a git package, so
   `Packages/com.kettle.inputicons` is gone; the game project now also looks in `Library/PackageCache` (where Unity puts it on
   your PC) and `KETTLE_CORE`. Nothing in Bards changed.
+
+## Authored and live (judgement calls, 2026-12-18, cloud session)
+
+- A field's authored value, when nobody edited it, is read from its file. For prefab instances (the value may come from the prefab or an override) and for fields that hold object references, it counts as unknown: `reset` leaves them alone and `authored` says so.
+- `reset` sets live values only. It is not an undoable edit and marks nothing dirty, because the authored data does not change.
+- The inspector mark and a reset menu item belong in `src/Kettle.Editor`. They wait for the PC session, which has uncommitted editor work there.
