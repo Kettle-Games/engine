@@ -3,6 +3,7 @@ using Kettle.Compat.Editing;
 using Kettle.Input;
 using Kettle.Render.Xr;
 using UnityEngine;
+using Kettle.World;
 
 namespace Kettle.Compat
 {

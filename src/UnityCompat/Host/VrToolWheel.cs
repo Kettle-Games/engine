@@ -2,6 +2,7 @@ using System;
 using Kettle.Compat.Editing;
 using Kettle.UI;
 using UnityEngine;
+using Kettle.World;
 using UVector3 = UnityEngine.Vector3;
 using UQuaternion = UnityEngine.Quaternion;
 

@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
-namespace Kettle.Compat.Editing
+namespace Kettle.World
 {
     /// <summary>Sculpting tools (docs/TerrainEditor.md "Tools"). New ones go at the end (files store the names anyway).</summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -54,8 +54,8 @@ namespace Kettle.Compat.Editing
         public bool Visible { get; set; } = true;
         /// <summary>Scales every stroke's effect (0..1): fade a layer instead of repainting it.</summary>
         public float Opacity { get; set; } = 1f;
-        /// <summary>Where in Bards' pipeline the layer applies. Only "finish" (on top of the baked terrain) exists until the
-        /// generator can re-run in the engine (T3); "landform" is kept for then.</summary>
+        /// <summary>Where in the world's pipeline the layer applies: "finish" (on top of the baked terrain) or "landform"
+        /// (before a generator's later stages, for a project whose plug-in regenerates the world, T3).</summary>
         public string Stage { get; set; } = "finish";
         public List<TerrainStroke> Strokes { get; set; } = new List<TerrainStroke>();
     }

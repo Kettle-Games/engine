@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Kettle.World;
 using UnityEngine;
 
 namespace Kettle.Compat.Editing
@@ -143,9 +144,9 @@ namespace Kettle.Compat.Editing
 
         // ------------------------------------------------------------------ paint (T5): the baked ground colour map
 
-        // A paint stroke recolours the terrain layer's colour map (Bards: Generated/Ground.png over the whole terrain) and
-        // takes roads off the ground under it: Bards' GroundDetail draws stones from a road mask (Generated/Road Mask.png,
-        // R = signed distance to a road's edge, 255 = far outside), which the paint pushes towards "far".
+        // A paint stroke recolours the terrain layer's colour map (e.g. a generated ground colour map over the whole terrain) and
+        // takes roads off the ground under it: the project's road mask (world "roadMask", a behaviour's texture: R = signed
+        // distance to a road's edge, 255 = far outside), which the paint pushes towards "far".
         sealed class PaintMap { public Texture2D Tex; public Color32[] Base; public bool Dirty; public bool IsMask; }
         PaintMap colour, mask;
         bool paintHooked, paintTried;
@@ -159,10 +160,13 @@ namespace Kettle.Compat.Editing
             var g = layers.Length > 0 ? layers[0]?.diffuseTexture as Texture2D : null;
             if (g == null || g.Pixels32 == null) { Log.Warn("terrain edits: the terrain has no colour map to paint"); return false; }
             colour = new PaintMap { Tex = g, Base = (Color32[])g.Pixels32.Clone() };
-            foreach (var mb in PlayerLoop.AllScripts)
+            string rm = WorldSettings.Current.RoadMask;
+            int dot = rm?.LastIndexOf('.') ?? -1;
+            string rmType = dot > 0 ? rm.Substring(0, dot) : null, rmField = dot > 0 ? rm.Substring(dot + 1) : null;
+            if (rmType != null) foreach (var mb in PlayerLoop.AllScripts)
             {
-                if (mb == null || mb.GetType().Name != "GroundDetail") continue;
-                var f = mb.GetType().GetField("roadMask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+                if (mb == null || mb.GetType().Name != rmType) continue;
+                var f = mb.GetType().GetField(rmField, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
                 if (f?.GetValue(mb) is Texture2D m && m.Pixels32 != null) { mask = new PaintMap { Tex = m, Base = (Color32[])m.Pixels32.Clone(), IsMask = true }; break; }
             }
             Log.Info($"terrain edits: painting {g.name} ({g.width}x{g.height}){(mask != null ? $" and clearing roads in {mask.Tex.name}" : "")}");
@@ -345,13 +349,7 @@ namespace Kettle.Compat.Editing
         // ------------------------------------------------------------------ the maths
 
         /// <summary>Brush weight at distance t (0..1 of the radius): flat to `hardness`, then a smoothstep down to 0.</summary>
-        public static float Falloff(float t, float hardness)
-        {
-            if (t >= 1f) return 0f;
-            if (t <= hardness) return 1f;
-            float u = (t - hardness) / Math.Max(1e-4f, 1f - hardness);
-            return 1f - u * u * (3f - 2f * u);
-        }
+        public static float Falloff(float t, float hardness) => HeightRaster.Falloff(t, hardness);
 
         void ApplyDab(TerrainStroke s, TerrainDab d, float opacity, out RectInt rect)
         {
@@ -369,7 +367,8 @@ namespace Kettle.Compat.Editing
             }
             // landform strokes the regenerated base already holds aren't applied again
             if (settled != null && settled.Contains(s)) { rect = default; return; }
-            raster.Apply(work, res, stepX, stepZ, s, d, opacity, out rect);
+            raster.Apply(work, res, stepX, stepZ, s, d, opacity, out var g);
+            rect = new RectInt(g.X, g.Z, g.W, g.H);
         }
 
         /// <summary>Copies a rectangle of the edited heights into the TerrainData (normalized, clamped).</summary>

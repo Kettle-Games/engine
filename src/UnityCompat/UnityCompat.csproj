@@ -9,6 +9,7 @@
     <ProjectReference Include="..\Kettle.UI\Kettle.UI.csproj" />
     <ProjectReference Include="..\Kettle.Net\Kettle.Net.csproj" />
     <ProjectReference Include="..\Kettle.Animation\Kettle.Animation.csproj" />
+    <ProjectReference Include="..\Kettle.World\Kettle.World.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kettle.Editor" />

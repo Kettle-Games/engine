@@ -103,6 +103,27 @@ Co-editing over the network (strokes are small data); climb-tier reachability ov
 planned `climb.tiers`); overhangs and caves as mesh or SDF pieces sitting on the heightfield (the
 heightfield itself stays a heightfield).
 
+## Where the code lives
+
+`src/Kettle.World` (no Unity types, no other engine module): the stroke data (`TerrainStroke`, layers, the edit file),
+`TerrainEditJson` (the file: camelCase JSON, a stroke's dabs on one line as `[x, z, pressure]`, plus `dx, dz` for a
+Grab pull) and `HeightRaster` (every height tool's maths over a plain grid of heights, used by the live terrain, the
+brush ghost and a world regenerator). A project tells the tools its files in `kettle.project.json`:
+
+```json
+"world": {
+  "edits": "Assets/World/Overworld.edits.json",
+  "palette": "Assets/World/Overworld.json",
+  "scatter": "ScatterField",
+  "roadMask": "GroundDetail.roadMask"
+}
+```
+
+(`edits` defaults to `Assets/World/Terrain.edits.json`; without `palette` the paint tool has three plain colours;
+without `scatter` / `roadMask` those brushes find nothing to change.) The binding to the compatibility layer's
+`Terrain` (the sculptor, the brush, overlays, scatter and props riding the ground) stays in
+`src/UnityCompat/Editing/Terrain`. Check: `tools/check-world.ps1` (WORLD OK).
+
 ## Milestones
 
 - **T1** Stroke layer format + GPU heightfield with partial updates; raise / lower / smooth /

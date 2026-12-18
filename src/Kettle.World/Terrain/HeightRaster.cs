@@ -1,17 +1,36 @@
 using System;
-using UnityEngine;
 
-namespace Kettle.Compat.Editing
+namespace Kettle.World
 {
     /// <summary>
     /// The height tools' maths over any grid of heights in metres (row = z, <c>res</c> samples a side, <c>step</c> metres
     /// apart, sample 0 at local 0): the sculptor runs it on the live terrain, the world regenerator on the generator's own
-    /// grid (landform strokes go in after Bards' early shapes). One instance per user: it owns its scratch buffers.
+    /// grid (landform strokes go in after a generator's early shapes). One instance per user: it owns its scratch buffers.
     /// </summary>
+    /// <summary>A rectangle of grid samples (x, z: the first column and row; w, h: how many).</summary>
+    public readonly struct GridRect
+    {
+        public readonly int X, Z, W, H;
+        public GridRect(int x, int z, int w, int h) { X = x; Z = z; W = w; H = h; }
+        public int XMax => X + W;
+        public int ZMax => Z + H;
+        public bool IsEmpty => W <= 0 || H <= 0;
+    }
+
     public sealed class HeightRaster
     {
         float[] scratch = new float[4096];
         double[] satD = new double[4096];
+
+        /// <summary>A brush's weight at <paramref name="t"/> = distance / radius: 1 inside the hard core, a smoothstep to 0 at
+        /// the edge.</summary>
+        public static float Falloff(float t, float hardness)
+        {
+            if (t >= 1f) return 0f;
+            if (t <= hardness) return 1f;
+            float u = (t - hardness) / Math.Max(1e-4f, 1f - hardness);
+            return 1f - u * u * (3f - 2f * u);
+        }
 
         /// <summary>True for the tools that change heights (not paint or scatter).</summary>
         public static bool Shapes(TerrainTool t) => t != TerrainTool.Paint && t != TerrainTool.Scatter && t != TerrainTool.Erase;
@@ -20,7 +39,7 @@ namespace Kettle.Compat.Editing
         public static bool Additive(TerrainTool t) => t == TerrainTool.Raise || t == TerrainTool.Lower || t == TerrainTool.Roughen;
 
         /// <summary>Applies one dab to <paramref name="h"/>; <paramref name="rect"/> is the samples it may have changed.</summary>
-        public void Apply(float[] h, int res, float stepX, float stepZ, TerrainStroke s, TerrainDab d, float opacity, out RectInt rect)
+        public void Apply(float[] h, int res, float stepX, float stepZ, TerrainStroke s, TerrainDab d, float opacity, out GridRect rect)
         {
             rect = default;
             if (!Shapes(s.Tool)) return;
@@ -31,7 +50,7 @@ namespace Kettle.Compat.Editing
             int x0 = Math.Max(0, (int)MathF.Floor((d.X - reach) / stepX)), x1 = Math.Min(res - 1, (int)MathF.Ceiling((d.X + reach) / stepX));
             int z0 = Math.Max(0, (int)MathF.Floor((d.Z - reach) / stepZ)), z1 = Math.Min(res - 1, (int)MathF.Ceiling((d.Z + reach) / stepZ));
             if (x1 < x0 || z1 < z0) return;
-            rect = new RectInt(x0, z0, x1 - x0 + 1, z1 - z0 + 1);
+            rect = new GridRect(x0, z0, x1 - x0 + 1, z1 - z0 + 1);
             float amount = s.Strength * Math.Clamp(d.P, 0, 1) * Math.Clamp(opacity, 0, 1);
             float inv = 1f / r, hard = Math.Clamp(s.Hardness, 0, 1);
             switch (s.Tool)
@@ -47,7 +66,7 @@ namespace Kettle.Compat.Editing
                         for (int x = x0; x <= x1; x++)
                         {
                             float dx = x * stepX - d.X;
-                            float w = TerrainSculptor.Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard);
+                            float w = Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard);
                             if (w > 0) h[row + x] += sign * amount * w;
                         }
                     }
@@ -66,7 +85,7 @@ namespace Kettle.Compat.Editing
                         for (int x = x0; x <= x1; x++)
                         {
                             float dx = x * stepX - d.X;
-                            float w = TerrainSculptor.Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
+                            float w = Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
                             if (w > 0) h[row + x] += (rowTarget + s.PlaneX * (x * stepX - px0) - h[row + x]) * w;
                         }
                     }
@@ -93,7 +112,7 @@ namespace Kettle.Compat.Editing
                         for (int x = x0; x <= x1; x++)
                         {
                             float dx = x * stepX - d.X;
-                            float w = TerrainSculptor.Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
+                            float w = Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
                             if (w <= 0) continue;
                             float v = h[row + x] / step, fl = MathF.Floor(v), f = v - fl;
                             f = f * f * f * f;   // flat treads, the rise at the top of each band
@@ -112,7 +131,7 @@ namespace Kettle.Compat.Editing
                         for (int x = x0; x <= x1; x++)
                         {
                             float dx = x * stepX - d.X;
-                            float w = TerrainSculptor.Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard);
+                            float w = Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard);
                             if (w > 0) h[row + x] += amount * w * Fbm(x * stepX * f, z * stepZ * f);
                         }
                     }
@@ -131,7 +150,7 @@ namespace Kettle.Compat.Editing
                         for (int x = x0; x <= x1; x++)
                         {
                             float dx = x * stepX - d.X;
-                            float w = TerrainSculptor.Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
+                            float w = Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
                             if (w > 0) h[row + x] += (Sample(h, res, (x * stepX + s.OffsetX) / stepX, (z * stepZ + s.OffsetZ) / stepZ) - h[row + x]) * w;
                         }
                     }
@@ -179,14 +198,14 @@ namespace Kettle.Compat.Editing
 
         /// <summary>Pulls the ground: each sample takes the height from where the pull came from, weighted by the brush
         /// (read from the heights before this dab).</summary>
-        void Grab(float[] h, int res, float stepX, float stepZ, RectInt rect, TerrainDab d, float inv, float hard, float k)
+        void Grab(float[] h, int res, float stepX, float stepZ, GridRect rect, TerrainDab d, float inv, float hard, float k)
         {
-            int rw = rect.width, rh = rect.height;
+            int rw = rect.W, rh = rect.H;
             if (scratch.Length < rw * rh) scratch = new float[Math.Max(rw * rh, scratch.Length * 2)];
-            for (int z = 0; z < rh; z++) Array.Copy(h, (rect.y + z) * res + rect.x, scratch, z * rw, rw);
+            for (int z = 0; z < rh; z++) Array.Copy(h, (rect.Z + z) * res + rect.X, scratch, z * rw, rw);
             float SampleOld(float fx, float fz)
             {
-                fx = Math.Clamp(fx - rect.x, 0, rw - 1.001f); fz = Math.Clamp(fz - rect.y, 0, rh - 1.001f);
+                fx = Math.Clamp(fx - rect.X, 0, rw - 1.001f); fz = Math.Clamp(fz - rect.Z, 0, rh - 1.001f);
                 int ix = (int)fx, iz = (int)fz; float tx = fx - ix, tz = fz - iz;
                 int i = iz * rw + ix;
                 if (rw < 2 || rh < 2) return scratch[i];
@@ -195,13 +214,13 @@ namespace Kettle.Compat.Editing
             }
             // the brush sits where the pull ends: the ground under it came from (p - pull)
             float cx = d.X + d.DX, cz = d.Z + d.DZ;
-            for (int z = rect.y; z < rect.yMax; z++)
+            for (int z = rect.Z; z < rect.ZMax; z++)
             {
                 float dz = z * stepZ - cz;
-                for (int x = rect.x; x < rect.xMax; x++)
+                for (int x = rect.X; x < rect.XMax; x++)
                 {
                     float dx = x * stepX - cx;
-                    float w = TerrainSculptor.Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
+                    float w = Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
                     if (w <= 0) continue;
                     h[z * res + x] = SampleOld((x * stepX - d.DX * w) / stepX, (z * stepZ - d.DZ * w) / stepZ);
                 }
@@ -221,7 +240,7 @@ namespace Kettle.Compat.Editing
         /// <summary>Local erosion: water droplets that pick up ground on steep runs and drop it where they slow
         /// (hydraulic), then a pass that slumps slopes past the angle of repose (thermal). Seeded from the dab, so a replay
         /// erodes the same way.</summary>
-        void Erode(float[] h, int res, float stepX, float stepZ, RectInt rect, TerrainDab d, float inv, float hard, float k)
+        void Erode(float[] h, int res, float stepX, float stepZ, GridRect rect, TerrainDab d, float inv, float hard, float k)
         {
             if (k <= 0) return;
             uint seed = (uint)(d.X * 1000) * 2654435761u ^ (uint)(d.Z * 1000) * 40503u;
@@ -236,7 +255,7 @@ namespace Kettle.Compat.Editing
                 for (int life = 0; life < 40; life++)
                 {
                     int ix = (int)px, iz = (int)pz;
-                    if (ix < rect.x || iz < rect.y || ix >= rect.xMax - 1 || iz >= rect.yMax - 1) break;
+                    if (ix < rect.X || iz < rect.Z || ix >= rect.XMax - 1 || iz >= rect.ZMax - 1) break;
                     float tx = px - ix, tz = pz - iz;
                     int i = iz * res + ix;
                     float h00 = h[i], h10 = h[i + 1], h01 = h[i + res], h11 = h[i + res + 1];
@@ -247,9 +266,9 @@ namespace Kettle.Compat.Editing
                     if (len < 1e-5f) break;
                     vx /= len; vz /= len;
                     float nx = px + vx, nz = pz + vz;
-                    if (nx < rect.x || nz < rect.y || nx >= rect.xMax - 1 || nz >= rect.yMax - 1) break;
+                    if (nx < rect.X || nz < rect.Z || nx >= rect.XMax - 1 || nz >= rect.ZMax - 1) break;
                     float there = Sample(h, res, nx, nz), dh = there - here;
-                    float wb = TerrainSculptor.Falloff(MathF.Sqrt((px * stepX - d.X) * (px * stepX - d.X) + (pz * stepZ - d.Z) * (pz * stepZ - d.Z)) * inv, hard);
+                    float wb = Falloff(MathF.Sqrt((px * stepX - d.X) * (px * stepX - d.X) + (pz * stepZ - d.Z) * (pz * stepZ - d.Z)) * inv, hard);
                     float capacity = Math.Max(-dh, 0.01f) * speed * water * 4f;
                     // ground is taken and laid over a small disc around the drop (at one point it digs pits and
                     // leaves grit, not rills and fans)
@@ -262,7 +281,7 @@ namespace Kettle.Compat.Editing
                         {
                             float q = Disc[(oz + 2) * 5 + ox + 2];
                             int qx = ix + ox, qz = iz + oz;
-                            if (q > 0 && qx >= rect.x && qz >= rect.y && qx < rect.xMax && qz < rect.yMax) h[qz * res + qx] += change * q;
+                            if (q > 0 && qx >= rect.X && qz >= rect.Z && qx < rect.XMax && qz < rect.ZMax) h[qz * res + qx] += change * q;
                         }
                     speed = MathF.Sqrt(Math.Max(0.01f, speed * speed - dh * 4f));
                     water *= 0.97f;
@@ -271,17 +290,17 @@ namespace Kettle.Compat.Editing
             }
             // thermal: slopes steeper than ~38 degrees slump towards their lowest neighbour
             float talus = 0.78f * stepX;
-            int rw = rect.width, rh = rect.height;
+            int rw = rect.W, rh = rect.H;
             if (scratch.Length < rw * rh) scratch = new float[Math.Max(rw * rh, scratch.Length * 2)];
-            for (int z = 0; z < rh; z++) Array.Copy(h, (rect.y + z) * res + rect.x, scratch, z * rw, rw);
+            for (int z = 0; z < rh; z++) Array.Copy(h, (rect.Z + z) * res + rect.X, scratch, z * rw, rw);
             Span<int> offsets = stackalloc int[] { -1, 1, -rw, rw };
             for (int z = 1; z < rh - 1; z++)
             {
-                float dz = (rect.y + z) * stepZ - d.Z;
+                float dz = (rect.Z + z) * stepZ - d.Z;
                 for (int x = 1; x < rw - 1; x++)
                 {
-                    float dx = (rect.x + x) * stepX - d.X;
-                    float w = TerrainSculptor.Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
+                    float dx = (rect.X + x) * stepX - d.X;
+                    float w = Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
                     if (w <= 0) continue;
                     int c = z * rw + x;
                     int lo = c; float drop = 0;
@@ -289,7 +308,7 @@ namespace Kettle.Compat.Editing
                         if (scratch[c] - scratch[c + o] > drop) { drop = scratch[c] - scratch[c + o]; lo = c + o; }
                     if (drop <= talus) continue;
                     float move = (drop - talus) * 0.25f * w;
-                    int gc = (rect.y + z) * res + rect.x + x, gl = (rect.y + lo / rw) * res + rect.x + lo % rw;
+                    int gc = (rect.Z + z) * res + rect.X + x, gl = (rect.Z + lo / rw) * res + rect.X + lo % rw;
                     h[gc] -= move; h[gl] += move;
                 }
             }
@@ -297,11 +316,11 @@ namespace Kettle.Compat.Editing
 
         /// <summary>Blends towards a box average (kernel ~ 1/6 of the radius, at least one sample) read from the heights
         /// before this dab, via a summed-area table over the dab's rectangle plus the kernel margin.</summary>
-        void Smooth(float[] work, int res, float stepX, float stepZ, RectInt rect, TerrainDab d, float inv, float hard, float k, float r, int kernel)
+        void Smooth(float[] work, int res, float stepX, float stepZ, GridRect rect, TerrainDab d, float inv, float hard, float k, float r, int kernel)
         {
             int kr = kernel > 0 ? kernel : Math.Max(1, (int)MathF.Round(r / stepX / 6f));
-            int ax0 = Math.Max(0, rect.x - kr), az0 = Math.Max(0, rect.y - kr);
-            int ax1 = Math.Min(res - 1, rect.xMax - 1 + kr), az1 = Math.Min(res - 1, rect.yMax - 1 + kr);
+            int ax0 = Math.Max(0, rect.X - kr), az0 = Math.Max(0, rect.Z - kr);
+            int ax1 = Math.Min(res - 1, rect.XMax - 1 + kr), az1 = Math.Min(res - 1, rect.ZMax - 1 + kr);
             int w = ax1 - ax0 + 1, h = az1 - az0 + 1, sw = w + 1;
             int n = sw * (h + 1);
             if (satD.Length < n) satD = new double[Math.Max(n, satD.Length * 2)];
@@ -313,15 +332,15 @@ namespace Kettle.Compat.Editing
                 satD[o] = 0;
                 for (int x = 0; x < w; x++) { rowSum += work[src + x]; satD[o + x + 1] = satD[o - sw + x + 1] + rowSum; }
             }
-            int rw = rect.width, rh = rect.height;
+            int rw = rect.W, rh = rect.H;
             if (scratch.Length < rw * rh) scratch = new float[Math.Max(rw * rh, scratch.Length * 2)];
             for (int z = 0; z < rh; z++)
             {
-                int gz = rect.y + z;
+                int gz = rect.Z + z;
                 int lz0 = Math.Max(az0, gz - kr) - az0, lz1 = Math.Min(az1, gz + kr) - az0 + 1;
                 for (int x = 0; x < rw; x++)
                 {
-                    int gx = rect.x + x;
+                    int gx = rect.X + x;
                     int lx0 = Math.Max(ax0, gx - kr) - ax0, lx1 = Math.Min(ax1, gx + kr) - ax0 + 1;
                     double sum = satD[lz1 * sw + lx1] - satD[lz0 * sw + lx1] - satD[lz1 * sw + lx0] + satD[lz0 * sw + lx0];
                     scratch[z * rw + x] = (float)(sum / ((lx1 - lx0) * (lz1 - lz0)));
@@ -329,13 +348,13 @@ namespace Kettle.Compat.Editing
             }
             for (int z = 0; z < rh; z++)
             {
-                int gz = rect.y + z;
+                int gz = rect.Z + z;
                 float dz = gz * stepZ - d.Z;
                 for (int x = 0; x < rw; x++)
                 {
-                    int gx = rect.x + x;
+                    int gx = rect.X + x;
                     float dx = gx * stepX - d.X;
-                    float wt = TerrainSculptor.Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
+                    float wt = Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
                     if (wt > 0) { int i = gz * res + gx; work[i] += (scratch[z * rw + x] - work[i]) * wt; }
                 }
             }

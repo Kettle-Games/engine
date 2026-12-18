@@ -11,6 +11,7 @@ using Kettle.Compat;
 using Kettle.Compat.Editing;
 using Kettle.Compat.Loading;
 using UnityEngine;
+using Kettle.World;
 
 namespace Bards.Host
 {

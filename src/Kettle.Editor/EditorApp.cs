@@ -8,6 +8,7 @@ using Kettle.Compat;
 using Kettle.Compat.Editing;
 using Kettle.Input;
 using UnityEngine;
+using Kettle.World;
 using Object = UnityEngine.Object;
 using Vector2 = System.Numerics.Vector2;
 using Vector4 = System.Numerics.Vector4;

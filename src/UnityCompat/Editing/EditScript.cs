@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using Kettle.Compat.Loading;
 using UnityEngine;
+using Kettle.World;
 using Object = UnityEngine.Object;
 
 namespace Kettle.Compat.Editing

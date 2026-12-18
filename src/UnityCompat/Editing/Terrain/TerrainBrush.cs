@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Kettle.World;
 
 namespace Kettle.Compat.Editing
 {

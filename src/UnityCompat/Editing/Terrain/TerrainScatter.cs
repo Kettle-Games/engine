@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using Kettle.World;
 using UnityEngine;
 
 namespace Kettle.Compat.Editing
@@ -36,7 +37,7 @@ namespace Kettle.Compat.Editing
             s = sculptor;
             foreach (var mb in PlayerLoop.AllScripts)
             {
-                if (mb == null || mb.GetType().Name != "ScatterField") continue;
+                if (mb == null || mb.GetType().Name != WorldSettings.Current.Scatter) continue;
                 var t = mb.GetType();
                 if (!(t.GetField("instances")?.GetValue(mb) is IList list)) continue;
                 var it = list.GetType().IsGenericType ? list.GetType().GetGenericArguments()[0] : null;

@@ -283,7 +283,9 @@ model and renders it.
    exe and screenshotted. Every gap it hits is an engine fix, not a special case.
 Also: the terrain tools move out of the compat layer into a `Kettle.World` module fed by the project; the Sandbox
 defaults to its own neutral shaders; a check fails if `src/Kettle.*` or the `kettle` executable mention a path under
-the Bards folder.
+the Bards folder. ✅ all three (2026-12-18): `src/Kettle.World` holds the edit data, the edit file and the height maths with no
+Unity types; the project names its world files and behaviours ("world" in kettle.project.json); the Sandbox uses
+Kettle's shaders unless `--project` names Bards; `tools/check-paths.ps1`.
 
 **S — Shipping on Steam (2026-12-18, the user's top priority).**
 1. **S1 A standalone Windows build:** `tools/build-game.ps1` / `kettle build` / File > Build / `build` in Ctrl K: the

@@ -32,6 +32,7 @@ namespace Kettle.Hosting
         public static int Run(KettleProject project, string[] args, string assemblyDir = null)
         {
             Project = project;
+            Kettle.World.WorldSettings.Current = project.World;
             var opt = EngineOptions.Parse(args);
             Options = opt;
             EngineRoot = project.Shipped ? null : FindEngineRoot();

@@ -40,6 +40,9 @@ namespace Kettle.Hosting
         /// <summary>Native libraries the game loads (a Unity project's plug-ins such as steam_api64.dll), relative to the
         /// content root; a folder may use * (a package cache folder with a hash). Shipped beside the program.</summary>
         public List<string> Natives = new List<string>();
+        /// <summary>What the world tools read and write (terrain edits, the paint palette, the scatter and road-mask
+        /// behaviours): kettle.project.json "world".</summary>
+        public Kettle.World.WorldSettings World = Kettle.World.WorldSettings.Default;
         /// <summary>True in a shipped build (the project file beside the executable, its assets under Content).</summary>
         public bool Shipped;
 
@@ -88,6 +91,7 @@ namespace Kettle.Hosting
                 foreach (var kv in st.EnumerateObject()) p.Settings[kv.Name] = kv.Value.Clone();
             if (r.TryGetProperty("platforms", out var pf)) foreach (var s in pf.EnumerateArray()) p.Platforms.Add(s.GetString());
             if (r.TryGetProperty("natives", out var nv)) foreach (var s in nv.EnumerateArray()) p.Natives.Add(s.GetString());
+            p.World = Kettle.World.WorldSettings.From(r.TryGetProperty("world", out var wo) ? wo : null);
             p.Shipped = r.TryGetProperty("shipped", out var sh) && sh.ValueKind == JsonValueKind.True;
             // script folders build one assembly, the game's
             if (p.Game == null && p.Scripts.Count > 0) p.Game = new AssemblyRef { Assembly = p.ScriptAssembly };
@@ -156,6 +160,8 @@ namespace Kettle.Hosting
             if (ContentFolder != null) w.WriteString("content", shipped ? "Content" : Rel(ContentFolder));
             w.WriteStartObject("settings"); foreach (var kv in Settings) { w.WritePropertyName(kv.Key); kv.Value.WriteTo(w); } w.WriteEndObject();
             w.WriteStartArray("platforms"); foreach (var s in Platforms) w.WriteStringValue(s); w.WriteEndArray();
+            if (Natives.Count > 0 && !shipped) { w.WriteStartArray("natives"); foreach (var s in Natives) w.WriteStringValue(s); w.WriteEndArray(); }
+            if (!World.IsDefault) World.WriteTo(w, "world");
             if (shipped) w.WriteBoolean("shipped", true);
             w.WriteEndObject();
         }

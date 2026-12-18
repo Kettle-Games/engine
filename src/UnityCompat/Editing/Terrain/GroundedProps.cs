@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Kettle.World;
 using UnityEngine;
 
 namespace Kettle.Compat.Editing
@@ -58,7 +59,7 @@ namespace Kettle.Compat.Editing
         {
             foreach (var mb in PlayerLoop.AllScripts)
             {
-                if (mb == null || mb.GetType().Name != "ScatterField") continue;
+                if (mb == null || mb.GetType().Name != WorldSettings.Current.Scatter) continue;
                 var t = mb.GetType();
                 var lf = t.GetField("instances"); var rb = t.GetMethod("Rebuild", Type.EmptyTypes);
                 if (lf == null || rb == null || !(lf.GetValue(mb) is System.Collections.IList list) || list.Count == 0) continue;

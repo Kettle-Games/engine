@@ -2,6 +2,7 @@ using System;
 using ImGuiNET;
 using Kettle.Compat.Editing;
 using UnityEngine;
+using Kettle.World;
 using NV2 = System.Numerics.Vector2;
 using NV4 = System.Numerics.Vector4;
 
