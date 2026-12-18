@@ -29,9 +29,11 @@ namespace Kettle.Render
         Ssao ssao;
         static readonly int ZBufferParamsId = PropertyIds.Get("_ZBufferParams");
         public int DrawCallsLastFrame, ShadowDrawsLastFrame;
+        /// <summary>Instanced stereo, last frame: draws that drew both eyes at once, and items that had to go once per eye.</summary>
+        public int StereoDrawsLastFrame, PerEyeItemsLastFrame;
 
-        readonly Dictionary<(ShaderAsset, int, string, string, bool), ProgramVariant> programs = new();
-        readonly Dictionary<(ProgramVariant, RenderState, TargetFormats, Topology), GpuPipeline> pipelines = new();
+        readonly Dictionary<(ShaderAsset, int, string, string, bool, bool), ProgramVariant> programs = new();
+        readonly Dictionary<(ProgramVariant, RenderState, TargetFormats, Topology, int), GpuPipeline> pipelines = new();
         readonly Dictionary<(MaterialData, ShaderPass), StateCache> states = new();
         readonly Dictionary<SamplerKey, IntPtr> samplers = new();
         readonly HashSet<string> failed = new HashSet<string>();
@@ -216,10 +218,12 @@ namespace Kettle.Render
             globalKeywordKey = string.Join(" ", l);
         }
 
-        public ProgramVariant GetProgram(ShaderAsset shader, int passIndex, ShaderPass pass, MaterialData mat, bool instanced)
+        /// <param name="stereo">The instanced-stereo variant (both eyes in one draw); null when the shader has none (it is then
+        /// drawn once per eye).</param>
+        public ProgramVariant GetProgram(ShaderAsset shader, int passIndex, ShaderPass pass, MaterialData mat, bool instanced, bool stereo = false)
         {
             string mk = mat != null ? KeywordKey(mat) : "";
-            var key = (shader, passIndex, mk, globalKeywordKey, instanced);
+            var key = (shader, passIndex, mk, globalKeywordKey, instanced, stereo);
             if (programs.TryGetValue(key, out var pv)) return pv;
             var kws = new HashSet<string>(GlobalKeywords);
             if (mat != null) kws.UnionWith(mat.Keywords);
@@ -228,10 +232,10 @@ namespace Kettle.Render
             string id = $"{shader.Name}/{pass}";
             try
             {
-                var cv = Compiler.Compile(shader, pass, kws);
+                var cv = Compiler.Compile(shader, pass, kws, stereo);
                 pv = new ProgramVariant
                 {
-                    Compiled = cv, Shader = shader, Pass = pass, Instanced = instanced && cv.UsesInstanceStream,
+                    Compiled = cv, Shader = shader, Pass = pass, Instanced = instanced && cv.UsesInstanceStream, Stereo = stereo,
                     Vs = new GpuShader(Dev, cv.VertexDxil, false, cv.VsEntry, cv.Vertex.NumSamplers, cv.Vertex.NumUniformBuffers),
                     Ps = new GpuShader(Dev, cv.FragmentDxil, true, cv.PsEntry, cv.Fragment.NumSamplers, cv.Fragment.NumUniformBuffers),
                     VsPlan = UniformPlanner.Build(cv.Vertex, shader),
@@ -240,19 +244,23 @@ namespace Kettle.Render
             }
             catch (Exception e)
             {
-                if (failed.Add(id)) Log.Error($"shader {id}: {e.Message}");
+                if (stereo) { if (failed.Add(id + " stereo")) Log.Warn($"shader {id}: no instanced-stereo variant, drawn once per eye: {e.Message}"); }
+                else if (failed.Add(id)) Log.Error($"shader {id}: {e.Message}");
             }
             programs[key] = pv;
             return pv;
         }
 
-        GpuPipeline GetPipeline(ProgramVariant pv, in RenderState rs, in TargetFormats tf, Topology topo)
+        /// <param name="instanceStride">Bytes from one instance's matrix to the next: 64, or 128 when the buffer holds every
+        /// instance twice (once per eye, for instanced stereo) and this draw wants each instance once.</param>
+        GpuPipeline GetPipeline(ProgramVariant pv, in RenderState rs, in TargetFormats tf, Topology topo, int instanceStride)
         {
-            var key = (pv, rs, tf, topo);
+            if (!pv.Instanced) instanceStride = 0;
+            var key = (pv, rs, tf, topo, instanceStride);
             if (pipelines.TryGetValue(key, out var p)) return p;
             try
             {
-                var layout = pv.Instanced ? VertexLayout.MeshInstanced(ShaderConventions.InstanceStride, ShaderConventions.InstanceLocation0, 4) : VertexLayout.Mesh;
+                var layout = pv.Instanced ? VertexLayout.MeshInstanced(instanceStride, ShaderConventions.InstanceLocation0, 4) : VertexLayout.Mesh;
                 p = new GpuPipeline(Dev, pv.Vs, pv.Ps, layout, rs, tf, topo);
             }
             catch (Exception e) { Log.Error($"pipeline {pv.Shader.Name}/{pv.Pass}: {e.Message}"); p = null; }
@@ -362,7 +370,7 @@ namespace Kettle.Render
         {
             var cmd = Dev.Cmd;
             Uploads.Flush(cmd);
-            DrawCallsLastFrame = 0; ShadowDrawsLastFrame = 0;
+            DrawCallsLastFrame = 0; ShadowDrawsLastFrame = 0; StereoDrawsLastFrame = 0; PerEyeItemsLastFrame = 0;
             shadowsDrawn = false;
             bool any = false;
             for (int i = 0; i < views.Count; i++)
@@ -388,6 +396,146 @@ namespace Kettle.Render
                 SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &ct, 1, null));
             }
             Draws.Clear();
+        }
+
+        // ---------------- instanced stereo ----------------
+
+        bool stereoPass;                 // the scene passes of a RenderStereo: draws are instanced for both eyes
+        // debugging: under RenderStereo, draw every item once per eye (the fallback path) instead
+        // (1 = all, "opaque" / "transparent" = only those queues)
+        static readonly string forcePerEyeMode = Environment.GetEnvironmentVariable("KETTLE_STEREO_FORCE_PER_EYE");
+        static bool ForcePerEye(in DrawItem d) => forcePerEyeMode != null && (forcePerEyeMode == "1"
+            || (forcePerEyeMode == "opaque") == (d.Material.RenderQueue <= 2500));
+        int stereoEyeWidth, stereoHeight;
+        bool stereoTransparents;         // the transparents of a RenderStereo (the per-eye camera texture copies exist)
+        ViewSetup stereoRight;           // non-null while RenderView draws both eyes (the left is the view itself)
+        Frustum stereoRightFrustum;
+        readonly Matrix4x4[] stV = new Matrix4x4[2], stInvV = new Matrix4x4[2], stP = new Matrix4x4[2], stInvP = new Matrix4x4[2],
+            stVP = new Matrix4x4[2], stInvVP = new Matrix4x4[2], stGl = new Matrix4x4[2], stInvGl = new Matrix4x4[2];
+        readonly Vector4[] stCam = new Vector4[2];
+        static readonly int StVId = PropertyIds.Get("kettle_StereoMatrixV"), StInvVId = PropertyIds.Get("kettle_StereoMatrixInvV"),
+            StPId = PropertyIds.Get("kettle_StereoMatrixP"), StInvPId = PropertyIds.Get("kettle_StereoMatrixInvP"),
+            StVPId = PropertyIds.Get("kettle_StereoMatrixVP"), StInvVPId = PropertyIds.Get("kettle_StereoMatrixInvVP"),
+            StCamId = PropertyIds.Get("kettle_StereoWorldSpaceCameraPos"), ViewportXId = PropertyIds.Get("kettle_ViewportX"),
+            CameraDepthId = PropertyIds.Get("_CameraDepthTexture"), CameraOpaqueId = PropertyIds.Get("_CameraOpaqueTexture");
+
+        /// <summary>
+        /// Renders two eyes (same size, each with its own <see cref="ViewSetup.Target"/>) with instanced stereo: the shadow map
+        /// once, then every scene pass once for both eyes into a double-wide target (left half | right half), each object
+        /// one draw with twice the instances (eye = SV_InstanceID &amp; 1; the stereo shader variants read that eye's
+        /// matrices and move it into its half, clipped at the middle). SSAO and the depth/opaque copies run on the
+        /// double-wide images. Then each eye's half is copied out to a per-eye image and the renderer features and the
+        /// post chain run per eye into its target, as <see cref="Render"/> does.
+        /// SDL GPU binds one layer of an array texture per render pass (one view per layer), so a two-layer target written
+        /// through SV_RenderTargetArrayIndex can't be set up through it; side by side gives the same pixels (each eye's
+        /// pixel grid is the per-eye one, shifted).
+        /// </summary>
+        public void RenderStereo(ViewSetup left, ViewSetup right)
+        {
+            var cmd = Dev.Cmd;
+            Uploads.Flush(cmd);
+            DrawCallsLastFrame = 0; ShadowDrawsLastFrame = 0; StereoDrawsLastFrame = 0; PerEyeItemsLastFrame = 0;
+            shadowsDrawn = false;
+            int w = left.Target.Width, h = left.Target.Height;
+            stereoEyeWidth = w; stereoHeight = h;
+            EnsureTargets(2 * w, h);
+            var wideHdr = hdr; var wideDepthCopy = depthCopy; var wideOpaque = opaqueCopy;
+            EnsureEyeCopies(w, h);
+            ViewCallback?.Invoke(left, true);
+            ViewCallback?.Invoke(right, true);
+            stereoRight = right;
+            try { RenderView(cmd, left); }
+            finally { stereoRight = null; stereoPass = false; }
+
+            // each eye's half → the per-eye images, then features and post per eye
+            EnsureTargets(w, h);
+            for (int e = 0; e < 2; e++)
+            {
+                var v = e == 0 ? left : right;
+                var copy = SDL_BeginGPUCopyPass(cmd);
+                CopyHalf(copy, wideHdr, hdr, e, w, h);
+                CopyHalf(copy, wideDepthCopy, depthCopy, e, w, h);
+                CopyHalf(copy, wideOpaque, opaqueCopy, e, w, h);
+                SDL_EndGPUCopyPass(copy);
+                currentView = v;
+                var gp = GpuProjection(v.Projection);
+                SetFrameConstants(v, gp, v.View * gp);
+                FrameProps.SetTexture(CameraDepthId, depthRef);
+                FrameProps.SetTexture(CameraOpaqueId, opaqueRef);
+                ViewCallback?.Invoke(v, false);
+                ColorStage?.Invoke(v, hdr, false);
+                Phase(-1);
+                post.Run(cmd, hdr, v.Target, v.PostProcessing ? v.Post : PostSettings.Default, depthCopy, FrameProps.Vectors[ZBufferParamsId]);
+                Phase(5);
+                ColorStage?.Invoke(v, v.Target, true);
+            }
+            TimingFrameEnd();
+            Draws.Clear();
+        }
+
+        // Per-eye copies of the camera depth and opaque textures, made before the transparents of a RenderStereo: a
+        // transparent drawn once per eye (no stereo variant) reads its eye's own, as in a per-eye render.
+        readonly GpuTexture[] eyeDepthCopy = new GpuTexture[2], eyeOpaqueCopy = new GpuTexture[2];
+        readonly TextureRef[] eyeDepthRef = new TextureRef[2], eyeOpaqueRef = new TextureRef[2];
+
+        void EnsureEyeCopies(int w, int h)
+        {
+            if (eyeDepthCopy[0] != null && eyeDepthCopy[0].Width == w && eyeDepthCopy[0].Height == h) return;
+            for (int e = 0; e < 2; e++)
+            {
+                eyeDepthCopy[e]?.Dispose(); eyeOpaqueCopy[e]?.Dispose();
+                eyeDepthCopy[e] = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_FLOAT, w, h, 1, 1,
+                    SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+                eyeOpaqueCopy[e] = GpuTexture.CreateTarget(Dev, w, h, HdrFormat, sampled: true, name: "OpaqueCopyEye");
+                eyeDepthRef[e] = new TextureRef { Texture = eyeDepthCopy[e], Sampler = new SamplerKey { Filter = FilterMode.Point, WrapU = WrapMode.Clamp, WrapV = WrapMode.Clamp, WrapW = WrapMode.Clamp } };
+                eyeOpaqueRef[e] = new TextureRef { Texture = eyeOpaqueCopy[e], Sampler = SamplerKey.LinearClamp };
+            }
+        }
+
+        static void CopyHalf(SDL_GPUCopyPass* copy, GpuTexture wide, GpuTexture eye, int e, int w, int h)
+        {
+            var src = new SDL_GPUTextureLocation { texture = wide.Handle, x = (uint)(e * w) };
+            var dst = new SDL_GPUTextureLocation { texture = eye.Handle };
+            SDL_CopyGPUTextureToTexture(copy, &src, &dst, (uint)w, (uint)h, 1, false);
+        }
+
+        /// <summary>Both eyes' camera values for the stereo variants (arrays indexed by the eye), kept for
+        /// <see cref="SetEyeCamera"/>. The plain values stay the left eye's.</summary>
+        void SetStereoConstants(ViewSetup left, ViewSetup right)
+        {
+            for (int e = 0; e < 2; e++)
+            {
+                var v = e == 0 ? left : right;
+                var gp = GpuProjection(v.Projection);
+                stV[e] = v.View; Matrix4x4.Invert(v.View, out stInvV[e]);
+                stP[e] = gp; Matrix4x4.Invert(gp, out stInvP[e]);
+                stVP[e] = v.View * gp; Matrix4x4.Invert(stVP[e], out stInvVP[e]);
+                stGl[e] = v.Projection; stInvGl[e] = Inv(v.Projection);
+                stCam[e] = new Vector4(v.Position, 1);
+            }
+            var F = FrameProps;
+            F.MatrixArrays[StVId] = stV; F.MatrixArrays[StInvVId] = stInvV; F.MatrixArrays[StPId] = stP; F.MatrixArrays[StInvPId] = stInvP;
+            F.MatrixArrays[StVPId] = stVP; F.MatrixArrays[StInvVPId] = stInvVP; F.VectorArrays[StCamId] = stCam;
+            F.Version++;
+        }
+
+        void SetScreenSize(int w, int h)
+        {
+            FrameProps.SetVector("_ScreenParams", new Vector4(w, h, 1 + 1f / w, 1 + 1f / h));
+            FrameProps.SetVector("_ScaledScreenParams", new Vector4(w, h, 1 + 1f / w, 1 + 1f / h));
+        }
+
+        /// <summary>The plain (single-view) camera values of one eye, for a draw that goes once per eye.</summary>
+        void SetEyeCamera(int e)
+        {
+            var F = FrameProps;
+            F.SetMatrix("unity_MatrixV", stV[e]); F.SetMatrix("unity_MatrixInvV", stInvV[e]);
+            F.SetMatrix("unity_MatrixP", stP[e]); F.SetMatrix("unity_MatrixInvP", stInvP[e]);
+            F.SetMatrix("unity_MatrixVP", stVP[e]); F.SetMatrix("unity_MatrixInvVP", stInvVP[e]);
+            F.SetMatrix("glstate_matrix_projection", stP[e]);
+            F.SetMatrix("unity_CameraProjection", stGl[e]); F.SetMatrix("unity_CameraInvProjection", stInvGl[e]);
+            F.SetMatrix("unity_WorldToCamera", stV[e]); F.SetMatrix("unity_CameraToWorld", stInvV[e]);
+            F.SetVector("_WorldSpaceCameraPos", stCam[e]);
         }
 
         readonly ViewSetup overlayView = new ViewSetup { Clear = ClearMode.Nothing, PostProcessing = false };
@@ -490,6 +638,7 @@ namespace Kettle.Render
             var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
             drawSerial++;   // a new pass binds nothing: don't skip the pipeline/buffer binds of the last RenderToTarget
             SetViewport(pass, target.Width, target.Height);
+            drawSerial++;   // a new render pass: nothing is bound in it yet (the same blit may have drawn in the last one)
             var sub = shader.SubShaders[0];
             for (int pi = 0; pi < sub.Passes.Count; pi++)
             {
@@ -501,6 +650,7 @@ namespace Kettle.Render
             SDL_EndGPURenderPass(pass);
         }
 
+        static readonly bool noSsao = Environment.GetEnvironmentVariable("KETTLE_NO_SSAO") == "1";   // debugging
         bool shadowsDrawn;   // this Render call has drawn the shadow map (for ViewSetup.ReuseShadows)
 
         void RenderView(SDL_GPUCommandBuffer* cmd, ViewSetup v)
@@ -509,6 +659,11 @@ namespace Kettle.Render
             var gpuProj = GpuProjection(v.Projection);
             var viewProj = v.View * gpuProj;   // Numerics order: view then projection
             SetFrameConstants(v, gpuProj, viewProj);
+            if (stereoRight != null)
+            {
+                SetStereoConstants(v, stereoRight);
+                stereoRightFrustum = Frustum.FromViewProjection(stVP[1]);
+            }
 
             Phase(-1);
             // 1. shadows
@@ -516,6 +671,7 @@ namespace Kettle.Render
             if (shadows) { if (!(v.ReuseShadows && shadowsDrawn)) RenderShadows(cmd, v); shadowsDrawn = true; }
             else FrameProps.SetVector("_MainLightShadowParams", Vector4.Zero);
             FrameProps.SetTexture("_MainLightShadowmapTexture", shadowRef);
+            stereoPass = stereoRight != null;   // the scene passes below draw both eyes at once
 
             Phase(0);
             // 2. opaques + skybox
@@ -563,14 +719,25 @@ namespace Kettle.Render
 
             Phase(2);
             // 3. SSAO over the opaques (URP's after-opaque mode), then copies for _CameraDepthTexture / _CameraOpaqueTexture
-            if (SsaoSettings.Enabled && SsaoSettings.Intensity > 0 && !v.Orthographic)
+            if (SsaoSettings.Enabled && SsaoSettings.Intensity > 0 && !v.Orthographic && !noSsao)
             {
                 ssao ??= new Ssao(Dev, HdrFormat);
-                ssao.Run(cmd, depth, hdr, v.Projection, FrameProps.Vectors[ZBufferParamsId], SsaoSettings);
+                ssao.Run(cmd, depth, hdr, v.Projection, FrameProps.Vectors[ZBufferParamsId], SsaoSettings, stereo: stereoRight != null);
             }
             CopyTextures(cmd);
             FrameProps.SetTexture("_CameraDepthTexture", depthRef);
             FrameProps.SetTexture("_CameraOpaqueTexture", opaqueRef);
+            if (stereoRight != null)
+            {
+                // each eye's own camera textures, for transparents drawn once per eye (see DrawPerEye)
+                var copy = SDL_BeginGPUCopyPass(cmd);
+                for (int e = 0; e < 2; e++)
+                {
+                    CopyHalf(copy, depthCopy, eyeDepthCopy[e], e, stereoEyeWidth, stereoHeight);
+                    CopyHalf(copy, opaqueCopy, eyeOpaqueCopy[e], e, stereoEyeWidth, stereoHeight);
+                }
+                SDL_EndGPUCopyPass(copy);
+            }
 
             Phase(3);
             // 4. transparents
@@ -581,9 +748,12 @@ namespace Kettle.Render
                 dt.load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD;
                 pass = SDL_BeginGPURenderPass(cmd, &ct, 1, &dt);
                 SetViewport(pass, hdr.Width, hdr.Height);
+                stereoTransparents = stereoPass;
                 DrawList(cmd, pass, PassKind.Forward, tf);
+                stereoTransparents = false;
                 SDL_EndGPURenderPass(pass);
             }
+            stereoPass = false;
             Phase(4);
         }
 
@@ -621,8 +791,7 @@ namespace Kettle.Render
             float n = v.Near, f = v.Far;
             F.SetVector("_ProjectionParams", new Vector4(-1, n, f, 1 / f));
             int w = v.Width > 0 ? v.Width : hdr.Width, h = v.Height > 0 ? v.Height : hdr.Height;
-            F.SetVector("_ScreenParams", new Vector4(w, h, 1 + 1f / w, 1 + 1f / h));
-            F.SetVector("_ScaledScreenParams", new Vector4(w, h, 1 + 1f / w, 1 + 1f / h));
+            SetScreenSize(w, h);
             float zx = -1 + f / n;   // reversed Z
             F.SetVector("_ZBufferParams", new Vector4(zx, 1, zx / f, 1 / f));
             F.SetVector("unity_OrthoParams", new Vector4(0, 0, 0, v.Orthographic ? 1 : 0));
@@ -718,6 +887,8 @@ namespace Kettle.Render
             orderCount = 0;
             pixelsPerRadian = v.Height / Math.Max(1e-3f, v.FieldOfView * MathF.PI / 180f);
             var cam = v.Position;
+            var right = stereoRight;   // stereo: drawn when either eye sees it, sorted from between the eyes
+            if (right != null) cam = (cam + right.Position) * 0.5f;
             int n = Draws.Count;
             if (sortKeys.Length < n) { sortKeys = new long[n * 2]; sortItems = new int[n * 2]; }
             for (int i = 0; i < n; i++)
@@ -727,7 +898,7 @@ namespace Kettle.Render
                 if ((v.CullingMask & (1 << d.Layer)) == 0) continue;
                 int q = d.Material.RenderQueue;
                 if ((q <= 2500) != opaque) continue;
-                if (d.InstanceCount == 0 && !fr.Intersects(d.BoundsMin, d.BoundsMax)) continue;
+                if (d.InstanceCount == 0 && !fr.Intersects(d.BoundsMin, d.BoundsMax) && (right == null || !stereoRightFrustum.Intersects(d.BoundsMin, d.BoundsMax))) continue;
                 var c = (d.BoundsMin + d.BoundsMax) * 0.5f;
                 float distance = Vector3.Distance(c, cam);
                 // small-object culling: skip what covers fewer than MinPixels on screen (0 = off)
@@ -799,6 +970,10 @@ namespace Kettle.Render
             var subs = d.Mesh.SubMeshes;
             var sm = subs.Length > 0 ? subs[Math.Min(d.SubMesh, subs.Length - 1)] : new SubMeshRange { IndexCount = d.Mesh.IndexCount };
             if (sm.IndexCount == 0) return;
+            // instanced stereo: one draw for both eyes when the item's instances (if any) are there once per eye
+            bool stereo = stereoPass;
+            if (stereo && ((instanced && !d.InstancesPerEye) || ForcePerEye(d))) { DrawPerEye(cmd, pass, d, sub, pi, p, tf, shadow); return; }
+            int stride = d.InstancesPerEye && !stereo ? 2 * ShaderConventions.InstanceStride : ShaderConventions.InstanceStride;
             ProgramVariant pv; GpuPipeline pipe;
             var m = d.Material;
             // the program and pipeline of the previous draw, when nothing that picks them has changed (one entry: the
@@ -806,13 +981,14 @@ namespace Kettle.Render
             if (!noSkip && lastPick.Serial == drawSerial && lastPick.Material == m && lastPick.Version == m.Version && lastPick.KeywordsVersion == m.KeywordsVersion
                 && lastPick.Pass == p && lastPick.Instanced == instanced && lastPick.Shadow == shadow && lastPick.NoDepth == overlayNoDepth
                 && lastPick.NoColor == d.NoColor && !d.Stencil && !lastPick.Stencil && lastPick.Topology == sm.Topology && lastPick.Formats.Equals(tf)
-                && (object)lastPick.GlobalKeywords == globalKeywordKey)
+                && lastPick.Stereo == stereo && lastPick.Stride == stride && (object)lastPick.GlobalKeywords == globalKeywordKey)
             {
                 pv = lastPick.Program; pipe = lastPick.Pipeline;
             }
             else
             {
-                pv = GetProgram(m.Shader, pi, p, m, instanced);
+                pv = GetProgram(m.Shader, pi, p, m, instanced, stereo);
+                if (pv == null && stereo) { DrawPerEye(cmd, pass, d, sub, pi, p, tf, shadow); return; }
                 if (pv == null) return;
                 var rs = StateFor(m, sub, p);
                 if (shadow) rs.ColorMask = 0;
@@ -823,12 +999,12 @@ namespace Kettle.Render
                     rs.Stencil = true; rs.StencilCompare = d.StencilCompare; rs.StencilPass = d.StencilPass;
                     rs.StencilReadMask = d.StencilReadMask; rs.StencilWriteMask = d.StencilWriteMask;
                 }
-                pipe = GetPipeline(pv, rs, tf, sm.Topology);
+                pipe = GetPipeline(pv, rs, tf, sm.Topology, stride);
                 lastPick = new PickCache
                 {
                     Serial = drawSerial, Material = m, Version = m.Version, KeywordsVersion = m.KeywordsVersion, Pass = p, Instanced = instanced,
                     Shadow = shadow, NoDepth = overlayNoDepth, NoColor = d.NoColor, Stencil = d.Stencil, Topology = sm.Topology, Formats = tf,
-                    GlobalKeywords = globalKeywordKey, Program = pv, Pipeline = pipe,
+                    Stereo = stereo, Stride = stride, GlobalKeywords = globalKeywordKey, Program = pv, Pipeline = pipe,
                 };
             }
             if (pipe == null) return;
@@ -854,8 +1030,40 @@ namespace Kettle.Render
                 }
                 lastMesh = d.Mesh; lastWithInstances = withInstances; lastInstances = d.InstanceBuffer; lastInstanceOffset = d.InstanceOffset; lastMeshSerial = drawSerial;
             }
-            SDL_DrawGPUIndexedPrimitives(pass, (uint)sm.IndexCount, (uint)(instanced ? d.InstanceCount : 1), (uint)sm.IndexStart, sm.BaseVertex, 0);
+            uint instances = (uint)(instanced ? d.InstanceCount : 1);
+            if (stereo) instances *= 2;   // eye = SV_InstanceID & 1 (per-eye instance data is duplicated in a row)
+            SDL_DrawGPUIndexedPrimitives(pass, (uint)sm.IndexCount, instances, (uint)sm.IndexStart, sm.BaseVertex, 0);
             if (shadow) ShadowDrawsLastFrame++; else DrawCallsLastFrame++;
+            if (stereo) StereoDrawsLastFrame++;
+        }
+
+        /// <summary>Instanced stereo, for an item that can't draw both eyes at once (its shader has no stereo variant, or its
+        /// instances are there once only): the ordinary variant, once into each half of the double-wide target with
+        /// that eye's camera values.</summary>
+        void DrawPerEye(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in DrawItem d, SubShader sub, int pi, ShaderPass p, in TargetFormats tf, bool shadow)
+        {
+            stereoPass = false;
+            PerEyeItemsLastFrame++;
+            // A single-view shader sees its eye's camera, its eye's own camera textures (transparents: copied out of the
+            // wide ones) and kettle_ViewportX, which GetNormalizedScreenSpaceUV and LoadSceneDepth/Color take off
+            // SV_Position (the right eye's pixels are one eye width on), so screen UVs are per eye as in a per-eye render,
+            // whether from those or from ComputeScreenPos (per viewport). Only a shader dividing SV_Position by the screen
+            // size itself gets the right eye's UVs one eye width off.
+            bool eyeTextures = stereoTransparents;
+            for (int e = 0; e < 2; e++)
+            {
+                var vp = new SDL_GPUViewport { x = e * stereoEyeWidth, y = 0, w = stereoEyeWidth, h = stereoHeight, min_depth = 0, max_depth = 1 };
+                SDL_SetGPUViewport(pass, &vp);
+                SetEyeCamera(e);
+                FrameProps.SetFloat(ViewportXId, e * stereoEyeWidth);
+                if (eyeTextures) { FrameProps.SetTexture(CameraDepthId, eyeDepthRef[e]); FrameProps.SetTexture(CameraOpaqueId, eyeOpaqueRef[e]); }
+                DrawWithPass(cmd, pass, d, sub, pi, p, tf, shadow);
+            }
+            SetEyeCamera(0);
+            FrameProps.SetFloat(ViewportXId, 0);
+            if (eyeTextures) { FrameProps.SetTexture(CameraDepthId, depthRef); FrameProps.SetTexture(CameraOpaqueId, opaqueRef); }
+            SetViewport(pass, 2 * stereoEyeWidth, stereoHeight);
+            stereoPass = true;
         }
 
         // Redundant-state skipping (all reset by drawSerial, which moves at the start of every scene draw loop, so nothing
@@ -866,7 +1074,7 @@ namespace Kettle.Render
         struct PickCache
         {
             public int Serial, Version, KeywordsVersion; public MaterialData Material; public ShaderPass Pass;
-            public bool Instanced, Shadow, NoDepth, NoColor, Stencil; public Topology Topology; public TargetFormats Formats;
+            public bool Instanced, Shadow, NoDepth, NoColor, Stencil, Stereo; public int Stride; public Topology Topology; public TargetFormats Formats;
             public string GlobalKeywords; public ProgramVariant Program; public GpuPipeline Pipeline;
         }
         PickCache lastPick;
@@ -1014,7 +1222,8 @@ float4 psc(VOut i) : SV_Target { return _Src.Load(int3(i.pos.xy, 0)); }";
             var pass = SDL_BeginGPURenderPass(cmd, null, 0, &dsi);
             var tf = new TargetFormats { ColorCount = 0, Depth = ShadowFormat, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
             float tanHalf = MathF.Tan(v.FieldOfView * MathF.PI / 360f);
-            float aspect = (float)hdr.Width / hdr.Height;
+            // the view's own aspect (under instanced stereo the scene target holds two eyes side by side)
+            float aspect = v.Width > 0 && v.Height > 0 ? (float)v.Width / v.Height : (float)hdr.Width / hdr.Height;
             const float back = 500f;
             for (int c = 0; c < cascades; c++)
             {
@@ -1090,6 +1299,7 @@ float4 psc(VOut i) : SV_Target { return _Src.Load(int3(i.pos.xy, 0)); }";
             post.Dispose(); Uploads.Dispose();
             foreach (var t in targetSets.Values) DisposeSet(t);
             shadowMap?.Dispose();
+            for (int e = 0; e < 2; e++) { eyeDepthCopy[e]?.Dispose(); eyeOpaqueCopy[e]?.Dispose(); }
             white.Dispose(); black.Dispose(); grey.Dispose(); bump.Dispose(); red.Dispose();
         }
     }

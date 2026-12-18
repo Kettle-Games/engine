@@ -13,8 +13,9 @@ namespace Kettle.Compat
     /// M10: with an OpenXR session running (<c>--xr</c>), the screen camera renders as the headset's two eyes. The
     /// camera is the rig: its position and heading place the tracking space in the world (pitch and roll come from the
     /// head), and each eye's pose and four field-of-view angles come from xrLocateViews for the frame's predicted
-    /// display time. Both eyes render in one <see cref="SceneRenderer.Render"/> call into the session's eye targets
-    /// (the device copies those into the swapchain images), and are mirrored side by side to the window.
+    /// display time. Both eyes render into the session's eye targets (the device copies those into the swapchain images),
+    /// and are mirrored side by side to the window: with instanced stereo (<see cref="SceneRenderer.RenderStereo"/>, the
+    /// default: one draw per object for both eyes), or one eye after the other (<c>--xr-stereo per-eye</c>).
     /// </summary>
     public sealed unsafe partial class RenderBridge
     {
@@ -28,6 +29,32 @@ namespace Kettle.Compat
         public static bool XrRigFree;
 
         bool XrOn => gpu.Xr != null && gpu.Xr.ShouldRender;
+
+        bool? xrInstanced;
+        /// <summary>Instanced stereo for the headset's eyes (decided once, logged): on unless <c>--xr-stereo per-eye</c>
+        /// (or KETTLE_XR_STEREO=per-eye) asks for one eye after the other, or the side-by-side target would be wider than
+        /// D3D12's 16384-texel limit.</summary>
+        bool XrInstancedStereo
+        {
+            get
+            {
+                if (xrInstanced != null) return xrInstanced.Value;
+                var xr = gpu.Xr;
+                string want = null;
+                var o = HostSystems.Options;
+                if (o != null && o.Extra.TryGetValue("xr-stereo", out var s)) want = s;
+                want ??= Environment.GetEnvironmentVariable("KETTLE_XR_STEREO");
+                string why = null;
+                if (want != null && want.Equals("per-eye", StringComparison.OrdinalIgnoreCase)) why = "asked for";
+                else if (xr == null || 2 * xr.EyeWidth > 16384) why = $"the eyes side by side ({2 * (xr?.EyeWidth ?? 0)} px) are wider than a texture can be";
+                xrInstanced = why == null;
+                if (why == null)
+                    Log.Info($"XR: instanced stereo: one draw per object for both eyes (instances x2, eye = SV_InstanceID & 1) into a {2 * xr.EyeWidth}x{xr.EyeHeight} side-by-side target clipped at the middle (SV_ClipDistance); shadows once, post per eye. "
+                        + "(SDL GPU renders one layer of an array texture per pass, so the two-layer SV_RenderTargetArrayIndex form isn't open to it.)");
+                else Log.Info($"XR: per-eye stereo, each eye drawn on its own ({why})");
+                return xrInstanced.Value;
+            }
+        }
 
         void RenderXr(Camera cam, ViewSetup v)
         {
@@ -69,7 +96,8 @@ namespace Kettle.Compat
                 eye.Target = xr.EyeTargets[e];
                 eyeViews.Add(eye);
             }
-            Renderer.Render(eyeViews, clearUnusedBackbuffer: false);
+            if (XrInstancedStereo) Renderer.RenderStereo(xrEyes[0], xrEyes[1]);
+            else Renderer.Render(eyeViews, clearUnusedBackbuffer: false);
             xr.Rendered = true;
 
             // the desktop mirror: both eyes side by side, each fitted into half the window

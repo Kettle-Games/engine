@@ -84,6 +84,19 @@ namespace Kettle.Shaders
                     }
                 }
 
+                // the varyings: vertex outputs / fragment inputs (for the stereo linkage check)
+                uint nSig = vertexStage ? desc.OutputParameters : desc.InputParameters;
+                for (uint i = 0; i < nSig; i++)
+                {
+                    SignatureParameterDesc p;
+                    ((delegate* unmanaged[Stdcall]<IntPtr, uint, SignatureParameterDesc*, int>)vt[vertexStage ? 8 : 7])(refl, i, &p);
+                    stage.Varyings.Add(new SignatureElement
+                    {
+                        Semantic = Marshal.PtrToStringUTF8(p.SemanticName), Index = (int)p.SemanticIndex, Register = (int)p.Register,
+                        Mask = p.Mask, SystemValue = (int)p.SystemValueType,
+                    });
+                }
+
                 if (vertexStage)
                 {
                     for (uint i = 0; i < desc.InputParameters; i++)

@@ -21,7 +21,8 @@ cbuffer KettleFrame
     float4x4 unity_MatrixVP;         // P * V
     float4x4 unity_MatrixInvVP;
     float3 _WorldSpaceCameraPos;     // camera position (world)
-    float _KettleFramePad0;
+    float kettle_ViewportX;          // the viewport's left edge in the target (pixels): 0 except for a single-view draw
+                                     // into the right half of an instanced-stereo target (see GetNormalizedScreenSpaceUV)
     float4 _ProjectionParams;        // x = -1 (Unity's flipped-into-texture value, see README), y = near, z = far, w = 1/far
     float4 _ScreenParams;            // x = width, y = height (target pixels), z = 1 + 1/width, w = 1 + 1/height
     float4 _ScaledScreenParams;      // same as _ScreenParams (no render scale)
@@ -53,6 +54,16 @@ cbuffer KettleFrame
     float4 _MainLightShadowParams;                // x = strength, y = soft (1/0), z, w = unused
     float4 _MainLightShadowmapSize;               // 1/width, 1/height, width, height (the whole atlas)
     float4 _ShadowBias;                           // shadow casters: x = depth bias, y = normal bias (URP signs: negative = away from the light / inward)
+#if defined(UNITY_STEREO_INSTANCING_ENABLED)
+    // instanced stereo: the per-eye camera values ([0] left, [1] right); the plain ones above hold the left eye's
+    float4x4 kettle_StereoMatrixV[2];
+    float4x4 kettle_StereoMatrixInvV[2];
+    float4x4 kettle_StereoMatrixP[2];
+    float4x4 kettle_StereoMatrixInvP[2];
+    float4x4 kettle_StereoMatrixVP[2];
+    float4x4 kettle_StereoMatrixInvVP[2];
+    float4 kettle_StereoWorldSpaceCameraPos[2];   // xyz
+#endif
 };
 
 // ---- per draw ----------------------------------------------------------------------------
@@ -104,8 +115,41 @@ void kettle_SetupInstanceMatrix(float4 c0, float4 c1, float4 c2, float4 c3)
 #define UNITY_ACCESS_INSTANCED_PROP(buffer, name) name
 #define UNITY_GET_INSTANCE_ID(input) 0
 #define UNITY_ACCESS_DOTS_INSTANCED_PROP_WITH_DEFAULT(type, name) name
+
+// ---- instanced stereo (XR) ------------------------------------------------------------------
+// UNITY_STEREO_INSTANCING_ENABLED (defined by the compiler for the renderer's stereo variants, the
+// name Unity uses for its single-pass instanced keyword): one draw renders both eyes. The draw's
+// instance count is doubled and the eye is SV_InstanceID & 1 (so instance k of a GPU-instanced draw
+// is SV_InstanceID >> 1, its data duplicated per eye). The entry wrappers the binding rewrite adds
+// set kettle_StereoEye before the shader's own functions run (vertex: from SV_InstanceID; fragment:
+// from a flat varying the vertex wrapper writes), so everything below reads the eye's camera.
+// Both eyes share one double-wide target (left | right): the vertex wrapper moves each eye into its
+// half after the shader's vertex function (clip x' = x/2 -/+ w/2) and clips at the middle with
+// SV_ClipDistance0, and the fragment wrapper moves SV_Position back by one eye width for the right
+// eye, so the shader itself sees ordinary per-eye clip space, pixels and screen UVs. Only the camera
+// textures (_CameraDepthTexture, _CameraOpaqueTexture) hold both eyes: KETTLE_STEREO_SCREEN_UV and
+// KETTLE_STEREO_PIXEL take a per-eye UV or pixel to theirs.
+#if defined(UNITY_STEREO_INSTANCING_ENABLED)
+static uint kettle_StereoEye;
+#define unity_StereoEyeIndex kettle_StereoEye
+#define UNITY_STEREO_EYE_INDEX kettle_StereoEye
+#define unity_MatrixV kettle_StereoMatrixV[kettle_StereoEye]
+#define unity_MatrixInvV kettle_StereoMatrixInvV[kettle_StereoEye]
+#define unity_MatrixP kettle_StereoMatrixP[kettle_StereoEye]
+#define unity_MatrixInvP kettle_StereoMatrixInvP[kettle_StereoEye]
+#define unity_MatrixVP kettle_StereoMatrixVP[kettle_StereoEye]
+#define unity_MatrixInvVP kettle_StereoMatrixInvVP[kettle_StereoEye]
+#define _WorldSpaceCameraPos (kettle_StereoWorldSpaceCameraPos[kettle_StereoEye].xyz)
+// a per-eye screen UV (0..1 across one eye) → the UV in the double-wide camera textures, clamped to
+// the eye's half like a clamp-to-edge sampler would at the eye's edges
+#define KETTLE_STEREO_SCREEN_UV(uv) float2((clamp((uv).x, 0.5 / _ScreenParams.x, 1.0 - 0.5 / _ScreenParams.x) + kettle_StereoEye) * 0.5, (uv).y)
+#define KETTLE_STEREO_PIXEL(p) ((p) + uint2(kettle_StereoEye * (uint)_ScreenParams.x, 0))
+#else
 #define UNITY_STEREO_EYE_INDEX 0
 #define unity_StereoEyeIndex 0
+#define KETTLE_STEREO_SCREEN_UV(uv) (uv)
+#define KETTLE_STEREO_PIXEL(p) ((p) - uint2((uint)kettle_ViewportX, 0))
+#endif
 
 // ---- matrices ----------------------------------------------------------------------------
 #define UNITY_MATRIX_M unity_ObjectToWorld

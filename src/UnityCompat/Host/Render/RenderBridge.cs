@@ -108,7 +108,10 @@ namespace Kettle.Compat
                         SetupLighting(cam, extra);
                         SyncGlobals();
                         if (AllocProfile.On) { AllocProfile.Add("render: lighting, globals", null, ap); ap = AllocProfile.Now(); }
+                        // instanced stereo draws both eyes from one instance list with each instance in it twice
+                        instancesPerEye = v.Target == null && XrOn && XrInstancedStereo;
                         CollectDraws(cam, v);
+                        instancesPerEye = false;
                         if (AllocProfile.On) { AllocProfile.Add("render: collect draws", null, ap); ap = AllocProfile.Now(); }
                         oneView.Clear(); oneView.Add(v);
                         int collected = Renderer.Draws.Count;
@@ -119,7 +122,7 @@ namespace Kettle.Compat
                         featureCamera = null;
                         if (AllocProfile.On) { AllocProfile.Add("render: scene renderer + features", null, ap); ap = AllocProfile.Now(); }
                         if ((gpu.FrameIndex % 300) == 60)
-                            Log.Info($"render: camera '{cam.name}' at {v.Position} fwd {v.Forward} far {v.Far}: {collected} items (renderers {RenderWorld.Renderers.Count}, terrains {RenderWorld.Terrains.Count}, lights {RenderWorld.Lights.Count}), {Renderer.DrawCallsLastFrame} draws, {Renderer.ShadowDrawsLastFrame} shadow draws, sun {Renderer.Lighting.HasMainLight}, fog {Renderer.Lighting.FogOn} {Renderer.Lighting.FogStart}-{Renderer.Lighting.FogEnd}");
+                            Log.Info($"render: camera '{cam.name}' at {v.Position} fwd {v.Forward} far {v.Far}: {collected} items (renderers {RenderWorld.Renderers.Count}, terrains {RenderWorld.Terrains.Count}, lights {RenderWorld.Lights.Count}), {Renderer.DrawCallsLastFrame} draws{(Renderer.StereoDrawsLastFrame > 0 ? $" ({Renderer.StereoDrawsLastFrame} for both eyes at once, {Renderer.PerEyeItemsLastFrame} items once per eye)" : "")}, {Renderer.ShadowDrawsLastFrame} shadow draws, sun {Renderer.Lighting.HasMainLight}, fog {Renderer.Lighting.FogOn} {Renderer.Lighting.FogStart}-{Renderer.Lighting.FogEnd}");
                         if (v.Target == null) backbuffer = true;
                         if (extra != null && extra.cameraStack.Count > 0) RenderStack(extra, v);
                     }
@@ -613,6 +616,7 @@ namespace Kettle.Compat
         static readonly bool noInstancing = Environment.GetEnvironmentVariable("KETTLE_NO_INSTANCING") == "1";   // debugging: one draw per instance
         int instanceUsed;
         long instanceFrame = -1;
+        bool instancesPerEye;   // this camera's instanced draws upload every instance twice (instanced stereo)
 
         void AddImmediate(Camera cam, List<DrawItem> draws)
         {
@@ -636,10 +640,12 @@ namespace Kettle.Compat
                 var mats = RenderWorld.DrawMatrices;
                 if (d.Count > 1 && !noInstancing && SupportsInstancing(md.Shader))
                 {
-                    int bytes = d.Count * 64;
+                    int bytes = d.Count * 64 * (instancesPerEye ? 2 : 1);
                     EnsureInstanceBuffer(instanceUsed + bytes);
-                    Renderer.Uploads.Upload(instanceBuffer, System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<Matrix4x4>(mats, d.MatrixStart, d.Count)), instanceUsed);
-                    item.InstanceBuffer = instanceBuffer; item.InstanceOffset = instanceUsed; item.InstanceCount = d.Count;
+                    var span = new ReadOnlySpan<Matrix4x4>(mats, d.MatrixStart, d.Count);
+                    if (instancesPerEye) Renderer.Uploads.UploadTwice(instanceBuffer, span, instanceUsed);
+                    else Renderer.Uploads.Upload(instanceBuffer, System.Runtime.InteropServices.MemoryMarshal.AsBytes(span), instanceUsed);
+                    item.InstanceBuffer = instanceBuffer; item.InstanceOffset = instanceUsed; item.InstanceCount = d.Count; item.InstancesPerEye = instancesPerEye;
                     instanceUsed += bytes;
                     item.World = N.Matrix4x4.Identity; item.WorldInverse = N.Matrix4x4.Identity;
                     Bounds wb = d.HasBounds ? d.WorldBounds : InstancesBounds(d.Mesh.bounds, mats, d.MatrixStart, d.Count);
@@ -668,13 +674,21 @@ namespace Kettle.Compat
 
         void EnsureInstanceBuffer(int bytes)
         {
+            if (retiredInstanceBuffer != null && retiredInstanceFrame != gpu.FrameIndex) { retiredInstanceBuffer.Dispose(); retiredInstanceBuffer = null; }
             if (instanceBuffer != null && instanceBuffer.Size >= bytes) return;
-            // growing mid-frame would orphan this frame's earlier instances: size generously
+            // Growing mid-frame: this frame's earlier draws (and their queued uploads) still point at the old buffer, so it
+            // lives until the next frame. Sized generously so that is rare.
             int size = Math.Max(bytes * 2, 4 << 20);
-            instanceBuffer?.Dispose();
+            if (instanceBuffer != null)
+            {
+                retiredInstanceBuffer?.Dispose();
+                retiredInstanceBuffer = instanceBuffer; retiredInstanceFrame = gpu.FrameIndex;
+            }
             instanceBuffer = new GpuBuffer(gpu, SDL.SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_VERTEX, size);
             instanceUsed = 0;
         }
+        GpuBuffer retiredInstanceBuffer;
+        long retiredInstanceFrame;
 
         readonly Dictionary<ShaderAsset, bool> instancing = new Dictionary<ShaderAsset, bool>();
         bool SupportsInstancing(ShaderAsset s)

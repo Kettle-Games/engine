@@ -67,6 +67,25 @@ namespace Kettle.Render
             fixed (T* s = data) Buffer.MemoryCopy(s, p, size, size);
         }
 
+        /// <summary>Uploads every element twice in a row (a0 a0 a1 a1 ...): per-instance data for instanced stereo, where
+        /// instance SV_InstanceID draws eye SV_InstanceID &amp; 1.</summary>
+        public void UploadTwice<T>(GpuBuffer dst, ReadOnlySpan<T> data, int dstOffset = 0) where T : unmanaged
+        {
+            int size = data.Length * sizeof(T) * 2;
+            if (size == 0) return;
+            byte* p = Reserve(dst, dstOffset, size);
+            if (p == null)
+            {
+                // out of room this frame (the ring grows for the next): straight to the buffer, through a scratch copy
+                var tmp = new T[data.Length * 2];
+                for (int i = 0; i < data.Length; i++) tmp[2 * i] = tmp[2 * i + 1] = data[i];
+                dst.Upload<T>(tmp, dstOffset);
+                return;
+            }
+            var d = (T*)p;
+            for (int i = 0; i < data.Length; i++) d[2 * i] = d[2 * i + 1] = data[i];
+        }
+
         public void UploadTexture(GpuTexture dst, ReadOnlySpan<byte> data, int mip = 0, int layer = 0)
         {
             EnsureMapped();

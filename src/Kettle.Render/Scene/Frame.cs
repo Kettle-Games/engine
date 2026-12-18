@@ -45,6 +45,9 @@ namespace Kettle.Render
         // Instancing (Graphics.RenderMeshInstanced): matrices already in a GPU buffer
         public GpuBuffer InstanceBuffer;
         public int InstanceOffset, InstanceCount;
+        /// <summary>The instance buffer holds every instance twice in a row (once per eye: instanced stereo reads instance
+        /// SV_InstanceID, its eye SV_InstanceID &amp; 1); a draw for one view steps over the copies.</summary>
+        public bool InstancesPerEye;
         public float LodFade;
         // Overlay draws only: scissor rectangle in target pixels (x, y from the top-left, w, h); w <= 0 = none
         public Vector4 Scissor;
