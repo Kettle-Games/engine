@@ -24,12 +24,18 @@ namespace Kettle.Editor
 
         static void TerrainWindow()
         {
-            if (!terrainMode || !showTerrain || Brush == null) return;
+            // a tool's options only while it is in use: in the inspector's place, sliding in
+            terrT = Ease(terrT, terrainMode && showTerrain && Brush != null);
+            if (terrT <= 0 || Brush == null) return;
             var b = Brush;
             var io = ImGui.GetIO();
-            ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X - 330 * Scale, menuHeight + 420 * Scale), ImGuiCond.FirstUseEver);
-            ImGui.SetNextWindowSize(new NV2(320 * Scale, 360 * Scale), ImGuiCond.FirstUseEver);
-            if (!Frost.BeginPanel("Terrain", ref showTerrain)) { ImGui.End(); return; }
+            float pw = 330 * Scale, slide = Smooth(terrT);
+            ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X - 20 * Scale - pw + (1 - slide) * (pw + 40 * Scale), panelTop), ImGuiCond.Always);
+            ImGui.SetNextWindowSize(new NV2(pw, 0), ImGuiCond.Always);
+            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, slide);
+            bool shown = Frost.BeginPanel("Terrain", ref showTerrain, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize);
+            ImGui.PopStyleVar();
+            if (!shown) { ImGui.End(); return; }
 
             var tools = TerrainBrush.Tools;
             for (int i = 0; i < tools.Length; i++)

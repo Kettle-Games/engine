@@ -92,7 +92,7 @@ float4 ps(VOut i) : SV_Target {
         /// face (Segoe Fluent Icons / MDL2 on Windows; codepoints in <see cref="Icons"/>). Missing faces fall back to the UI one.</summary>
         public static ImFontPtr UiFont, BoldFont, MonoFont, IconFont, BigFont;
         public static bool HasIcons;
-        static GCHandle iconRanges;
+        static GCHandle iconRanges, textRanges;
 
         static string FindFont(string[] names)
         {
@@ -116,7 +116,10 @@ float4 ps(VOut i) : SV_Target {
                 if (f == null) return default;
                 return ranges != null ? io.Fonts.AddFontFromFileTTF(f, MathF.Round(px * scale), null, (IntPtr)ranges) : io.Fonts.AddFontFromFileTTF(f, MathF.Round(px * scale));
             }
-            UiFont = Add(t.UiFonts, t.FontSize);
+            // Latin, Latin Extended-A, punctuation (… · – —), arrows, maths, shapes
+            if (!textRanges.IsAllocated) textRanges = GCHandle.Alloc(new ushort[] { 0x20, 0xFF, 0x100, 0x17F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2200, 0x22FF, 0x25A0, 0x25FF, 0 }, GCHandleType.Pinned);
+            var tr = (ushort*)textRanges.AddrOfPinnedObject();
+            UiFont = Add(t.UiFonts, t.FontSize, tr);
             if (UiFont.NativePtr == null)
             {
                 var cfg = ImGuiNative.ImFontConfig_ImFontConfig();
@@ -124,9 +127,9 @@ float4 ps(VOut i) : SV_Target {
                 UiFont = io.Fonts.AddFontDefault(cfg);
                 ImGuiNative.ImFontConfig_destroy(cfg);
             }
-            BoldFont = Add(t.BoldFonts, t.FontSize); if (BoldFont.NativePtr == null) BoldFont = UiFont;
-            BigFont = Add(t.BoldFonts, t.FontSize * 1.3f); if (BigFont.NativePtr == null) BigFont = BoldFont;
-            MonoFont = Add(t.MonoFonts, t.MonoSize); if (MonoFont.NativePtr == null) MonoFont = UiFont;
+            BoldFont = Add(t.BoldFonts, t.FontSize, tr); if (BoldFont.NativePtr == null) BoldFont = UiFont;
+            BigFont = Add(t.BoldFonts, t.FontSize * 1.3f, tr); if (BigFont.NativePtr == null) BigFont = BoldFont;
+            MonoFont = Add(t.MonoFonts, t.MonoSize, tr); if (MonoFont.NativePtr == null) MonoFont = UiFont;
             if (!iconRanges.IsAllocated) iconRanges = GCHandle.Alloc(new ushort[] { 0xE700, 0xF8FF, 0 }, GCHandleType.Pinned);
             IconFont = Add(t.IconFonts, t.FontSize * 1.15f, (ushort*)iconRanges.AddrOfPinnedObject());
             HasIcons = IconFont.NativePtr != null;

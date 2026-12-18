@@ -63,7 +63,7 @@ namespace Kettle.Editor
             HostSystems.BeforeGameInput += OnInput;
             HostSystems.Overlay += OnOverlay;
             EditScript.Extension += Command;
-            EditCommands.Changed += (_, _) => { };
+            EditCommands.Changed += OnChanged;
             VrTools.ToggleEditor = () => { SetMode(!Open); if (Open) vrScreen?.Show(true, recentre: true); };
             VrTools.WorldClick = ray => { if (Open) { var go = Pick(ray); Select(go); Flash(go != null ? "Selected " + go.name : "Nothing there"); } };
             Log.Info($"editor: F1 toggles it{(Open ? " (open from the start)" : "")}");
@@ -122,7 +122,9 @@ namespace Kettle.Editor
             try
             {
                 Shortcuts(io);
-                MenuBar();
+                TopPill();
+                ToolPill();
+                HierarchyEdge();
                 Layout();
                 HierarchyWindow();
                 InspectorWindow();
@@ -130,6 +132,8 @@ namespace Kettle.Editor
                 UiInspectorWindow();
                 HostWindows?.Invoke();
                 if (!inVr) SceneTools(io);   // gizmos and screen picking need the desktop view; in VR the ray picks
+                if (!inVr) KeyHints();
+                Toasts();
                 StatusLine();
             }
             catch (Exception e) { Log.Exception(e, "editor"); }
@@ -173,6 +177,8 @@ namespace Kettle.Editor
             if (!ctrl && ImGui.IsKeyPressed(ImGuiKey.Delete, false) && Selected && !GameInput) DeleteSelected();
             if (!flying && !ctrl)
             {
+                if (ImGui.IsKeyPressed(ImGuiKey.Q, false) && !GameInput) { gizmo = GizmoMode.Select; SetTerrainMode(false); }
+                if (ImGui.IsKeyPressed(ImGuiKey.H, false) && !GameInput) showHierarchy = !showHierarchy;
                 if (ImGui.IsKeyPressed(ImGuiKey.W, false) && !GameInput) gizmo = GizmoMode.Move;
                 if (ImGui.IsKeyPressed(ImGuiKey.E, false) && !GameInput) gizmo = GizmoMode.Rotate;
                 if (ImGui.IsKeyPressed(ImGuiKey.R, false) && !GameInput) gizmo = GizmoMode.Scale;
@@ -215,16 +221,14 @@ namespace Kettle.Editor
 
         // ------------------------------------------------------------------ menu bar
 
-        static float menuHeight;
         const int VrScreenW = 1120, VrScreenH = 700;
         static VrScreen vrScreen;
         static bool inVr;
 
-        static void MenuBar()
+        /// <summary>The menu behind the top pill's "⋯": everything that has no place on screen.</summary>
+        static void MenuContents()
         {
-            if (!ImGui.BeginMainMenuBar()) return;
-            menuHeight = ImGui.GetWindowSize().Y;
-            { var dl = ImGui.GetWindowDrawList(); var p = ImGui.GetWindowPos(); Frost.Panel(dl, p, p + ImGui.GetWindowSize(), 0, shadow: false); }
+            var t = Theme.Current;
             if (ImGui.BeginMenu("File"))
             {
                 if (ImGui.MenuItem("Save", "Ctrl+S", false, EditCommands.DirtyCount > 0)) Save();
@@ -234,13 +238,6 @@ namespace Kettle.Editor
                     if (EditCommands.DirtyCount > 0) Flash("Save or undo your changes first: reloading would drop them");
                     else { Log.Info($"editor: reloading {active.path}"); UnityEngine.SceneManagement.SceneManager.LoadScene(active.path); }
                 }
-                ImGui.Separator();
-                if (ImGui.MenuItem("Play", "F1")) SetMode(false);
-                if (ImGui.MenuItem("Edit with the game camera", null, EditWithGameCamera))
-                {
-                    EditWithGameCamera = !EditWithGameCamera;
-                    if (EditWithGameCamera) LeaveFreeCamera(); else EnterFreeCamera();
-                }
                 ImGui.EndMenu();
             }
             if (ImGui.BeginMenu("Edit"))
@@ -249,50 +246,51 @@ namespace Kettle.Editor
                 if (ImGui.MenuItem(EditCommands.RedoLabel != null ? "Redo " + EditCommands.RedoLabel : "Redo", "Ctrl+Y", false, EditCommands.RedoCount > 0)) Redo();
                 ImGui.EndMenu();
             }
+            if (ImGui.BeginMenu("Game"))
+            {
+                // the game always runs; pause stops its time, step advances one frame
+                bool paused = PlayerLoop.Paused;
+                if (ImGui.MenuItem(paused ? "Resume" : "Pause", null, false)) PlayerLoop.Paused = !paused;
+                if (ImGui.MenuItem("Step one frame", null, false, paused)) PlayerLoop.StepFrames = 1;
+                ImGui.SetNextItemWidth(160 * Scale);
+                float speed = HostSystems.TimeScale;
+                if (ImGui.SliderFloat("##speed", ref speed, 0.05f, 2f, "speed %.2fx")) HostSystems.TimeScale = speed;
+                if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) HostSystems.TimeScale = 1f;
+                ImGui.Separator();
+                if (ImGui.MenuItem("Game input", "F2", GameInput)) GameInput = !GameInput;
+                if (ImGui.MenuItem("Play", "F1")) SetMode(false);
+                if (ImGui.MenuItem("Edit with the game camera", null, EditWithGameCamera))
+                {
+                    EditWithGameCamera = !EditWithGameCamera;
+                    if (EditWithGameCamera) LeaveFreeCamera(); else EnterFreeCamera();
+                }
+                ImGui.EndMenu();
+            }
             if (ImGui.BeginMenu("View"))
             {
                 if (ImGui.MenuItem("Free camera", "RMB drag", freeCamera)) { if (freeCamera) LeaveFreeCamera(); else EnterFreeCamera(); }
                 if (ImGui.MenuItem("Frame selected", "F", false, Selected != null)) FrameSelected();
                 ImGui.Separator();
+                if (ImGui.MenuItem("Select", "Q", gizmo == GizmoMode.Select)) gizmo = GizmoMode.Select;
                 if (ImGui.MenuItem("Move", "W", gizmo == GizmoMode.Move)) gizmo = GizmoMode.Move;
                 if (ImGui.MenuItem("Rotate", "E", gizmo == GizmoMode.Rotate)) gizmo = GizmoMode.Rotate;
                 if (ImGui.MenuItem("Scale", "R", gizmo == GizmoMode.Scale)) gizmo = GizmoMode.Scale;
                 if (ImGui.MenuItem("Local axes", null, localAxes)) localAxes = !localAxes;
                 ImGui.Separator();
-                if (ImGui.MenuItem("Hierarchy", null, showHierarchy)) showHierarchy = !showHierarchy;
-                if (ImGui.MenuItem("Inspector", null, showInspector)) showInspector = !showInspector;
-                ImGui.Separator();
+                if (ImGui.MenuItem("Hierarchy", "H", showHierarchy)) showHierarchy = !showHierarchy;
                 if (ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
                 if (ImGui.MenuItem("UI inspector", null, showUiInspector)) showUiInspector = !showUiInspector;
                 if (ImGui.BeginMenu("Theme"))
                 {
                     foreach (var name in Theme.Available())
-                        if (ImGui.MenuItem(name, null, Theme.Current.File != null && System.IO.Path.GetFileNameWithoutExtension(Theme.Current.File) == name)) Theme.Use(name);
+                        if (ImGui.MenuItem(name, null, t.File != null && System.IO.Path.GetFileNameWithoutExtension(t.File) == name)) Theme.Use(name);
                     ImGui.EndMenu();
                 }
                 HostViewMenu?.Invoke();
                 ImGui.EndMenu();
             }
             ImGui.Separator();
-            // play controls: the game always runs; pause stops its time, step advances one frame
-            bool paused = PlayerLoop.Paused;
-            if (ImGui.Button(paused ? " Resume " : " Pause ")) PlayerLoop.Paused = !paused;
-            ImGui.BeginDisabled(!paused);
-            if (ImGui.Button(" Step ")) PlayerLoop.StepFrames = 1;
-            ImGui.EndDisabled();
-            ImGui.SetNextItemWidth(110 * Scale);
-            float speed = HostSystems.TimeScale;
-            if (ImGui.SliderFloat("##speed", ref speed, 0.05f, 2f, "speed %.2fx")) HostSystems.TimeScale = speed;
-            if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) HostSystems.TimeScale = 1f;
-            ImGui.Separator();
-            if (ImGui.Checkbox("Game input (F2)", ref GameInput)) { }
-            ImGui.Separator();
-            ImGui.TextDisabled(GizmoName());
-            float right = ImGui.GetWindowWidth();
-            string info = EditCommands.DirtyCount > 0 ? $"{EditCommands.DirtyCount} unsaved  |  {1f / Math.Max(1e-4f, Time.unscaledDeltaTime):0} fps" : $"{1f / Math.Max(1e-4f, Time.unscaledDeltaTime):0} fps";
-            ImGui.SameLine(right - ImGui.CalcTextSize(info).X - 12 * Scale);
-            if (EditCommands.DirtyCount > 0) ImGui.TextColored(new Vector4(1f, 0.8f, 0.35f, 1f), info); else ImGui.TextDisabled(info);
-            ImGui.EndMainMenuBar();
+            ImGui.TextDisabled($"{1f / Math.Max(1e-4f, Time.unscaledDeltaTime):0} fps");
         }
 
         static string GizmoName() => terrainMode ? $"Terrain: {Brush?.Tool} {Brush?.Radius:0.#} m (T)" : gizmo switch { GizmoMode.Rotate => "Rotate (E)", GizmoMode.Scale => "Scale (R)", _ => "Move (W)" } + (localAxes ? " local" : " global");
@@ -302,14 +300,18 @@ namespace Kettle.Editor
             if (string.IsNullOrEmpty(status) || Time.realtimeSinceStartup > statusUntil) return;
             var io = ImGui.GetIO();
             var size = ImGui.CalcTextSize(status);
-            var pos = new Vector2((io.DisplaySize.X - size.X) * 0.5f, io.DisplaySize.Y - size.Y - 24 * Scale);
+            // a pill above the tool pill, fading out
+            var t = Theme.Current;
+            float a = Mathf.Clamp01((statusUntil - Time.realtimeSinceStartup) / 0.6f);
+            var pos = new Vector2((io.DisplaySize.X - size.X) * 0.5f, io.DisplaySize.Y - size.Y - (20 + 54 + 22) * Scale);
             var dl = ImGui.GetForegroundDrawList();
-            dl.AddRectFilled(pos - new Vector2(10, 6) * Scale, pos + size + new Vector2(10, 6) * Scale, 0xD0202020, 6 * Scale);
-            dl.AddText(pos, 0xFFFFFFFF, status);
+            float h = size.Y + 14 * Scale;
+            dl.AddRectFilled(pos - new Vector2(14, 7) * Scale, pos + size + new Vector2(14, 7) * Scale, Theme.U32(Theme.WithAlpha(t.PanelSolid, 0.85f * a)), h * 0.5f);
+            dl.AddText(pos, Theme.U32(Theme.WithAlpha(t.Text, a)), status);
         }
 
-        static bool showHierarchy = true, showInspector = true;
-        static float panelTop => menuHeight;
+        static bool showHierarchy, showInspector = true;   // the hierarchy is on demand (H, or the left edge)
+        static float panelTop => topPillBottom > 0 ? topPillBottom + 14 * Scale : 80 * Scale;
 
         static void Layout()
         {
@@ -328,6 +330,8 @@ namespace Kettle.Editor
             if (S("open") is string o) SetMode(o != "false");
             if (S("mode") is string md) SetMode(md == "edit");
             if (S("theme") is string thn) Theme.Use(thn);
+            if (S("hierarchy") is string hs) showHierarchy = hs == "true";
+            if (S("tool") is string tl) { switch (tl) { case "select": gizmo = GizmoMode.Select; break; case "move": gizmo = GizmoMode.Move; break; case "rotate": gizmo = GizmoMode.Rotate; break; case "scale": gizmo = GizmoMode.Scale; break; } }
             if (S("game-camera") is string gc) { EditWithGameCamera = gc == "true"; if (Open) { if (EditWithGameCamera) LeaveFreeCamera(); else EnterFreeCamera(); } }
             if (S("fly") is string fl)
             {

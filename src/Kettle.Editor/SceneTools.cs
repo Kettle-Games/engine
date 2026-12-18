@@ -8,7 +8,7 @@ using NV2 = System.Numerics.Vector2;
 
 namespace Kettle.Editor
 {
-    public enum GizmoMode { Move, Rotate, Scale }
+    public enum GizmoMode { Move, Rotate, Scale, Select }
 
     // The world under the panels: free camera, click to select, move / rotate / scale handles.
     public static partial class EditorApp
@@ -49,8 +49,8 @@ namespace Kettle.Editor
             if (Selected && Selected.transform)
             {
                 DrawSelectionBounds(dl);
-                hot = dragAxis >= 0 ? dragAxis : overUi ? -1 : HoverAxis(mouse);
-                DrawGizmo(dl, hot);
+                hot = dragAxis >= 0 ? dragAxis : overUi || gizmo == GizmoMode.Select ? -1 : HoverAxis(mouse);
+                if (gizmo != GizmoMode.Select) DrawGizmo(dl, hot);
             }
             // press: a handle starts a drag; empty world starts a click (select on release if it didn't move)
             if (!overUi && !io.KeyAlt && ImGui.IsMouseClicked(ImGuiMouseButton.Left))

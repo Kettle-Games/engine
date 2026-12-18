@@ -28,11 +28,21 @@ namespace Kettle.Editor
 
         static void HierarchyWindow()
         {
-            if (!showHierarchy) return;
+            // on demand: pinned (H, or a click on the left edge) or peeking while the mouse is at the edge; slides in
+            hierT = Ease(hierT, showHierarchy || hierPeek);
+            hierHovered = false;
+            if (hierT <= 0) return;
             var io = ImGui.GetIO();
-            ImGui.SetNextWindowPos(new Vector2(0, panelTop), ImGuiCond.FirstUseEver);
-            ImGui.SetNextWindowSize(new Vector2(320 * Scale, io.DisplaySize.Y - panelTop), ImGuiCond.FirstUseEver);
-            if (!Frost.BeginPanel("Hierarchy", ref showHierarchy)) { ImGui.End(); return; }
+            float w = 300 * Scale, k = Smooth(hierT);
+            ImGui.SetNextWindowPos(new Vector2(20 * Scale - (1 - k) * (w + 40 * Scale), panelTop), ImGuiCond.Always);
+            ImGui.SetNextWindowSize(new Vector2(w, io.DisplaySize.Y - panelTop - 20 * Scale), ImGuiCond.Always);
+            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, k);
+            bool open = true;
+            bool vis = Frost.BeginPanel("Hierarchy", ref open, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize, showHierarchy ? null : "peek · click the edge to keep");
+            ImGui.PopStyleVar();
+            if (!open) { showHierarchy = false; hierPeek = false; }
+            hierHovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.RootAndChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
+            if (!vis) { ImGui.End(); return; }
             if (ImGui.BeginTabBar("htabs"))
             {
                 if (ImGui.BeginTabItem("Scene")) { hierarchyTab = 0; SceneTree(); ImGui.EndTabItem(); }
