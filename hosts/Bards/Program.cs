@@ -19,7 +19,9 @@ namespace Bards.Host
             var opt = EngineOptions.Parse(args);
             string engineRoot = FindEngineRoot();
             Directory.SetCurrentDirectory(engineRoot);
-            Log.Open(Path.Combine(engineRoot, "logs"));
+            // --log-dir dir: this process logs to dir/latest.log (relative to the engine root), e.g. one folder per
+            // networked process so a client that leaves and a new one that joins don't share latest-N.log.
+            Log.Open(Path.Combine(engineRoot, opt.Extra.TryGetValue("log-dir", out var logDir) && logDir != "true" ? logDir : "logs"));
             string project = opt.Project ?? Environment.GetEnvironmentVariable("BARDS_ROOT") ?? @"C:\Projects\bards";
             Log.Info($"Kettle — Bards from {project}");
             AllocTypes.StartIfAsked();

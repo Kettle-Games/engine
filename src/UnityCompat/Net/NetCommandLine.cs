@@ -17,6 +17,8 @@ namespace Kettle.Compat
     /// <item><c>--net-status N</c>: every N frames (default 300) log the session: clients, spawned objects, players
     /// and their owners, message counters.</item>
     /// <item><c>--net-quit-when-alone</c>: a host quits once every client that joined has left (for scripted runs).</item>
+    /// <item><c>--net-leave-at N</c>: at frame N, press Bards' Leave (<c>SessionController.Leave</c>: a clean
+    /// disconnect, back to the Menu). <c>--net-rejoin-at M</c>: at frame M, Join Room again with the same address.</item>
     /// <item>Headless runs with a fixed time step are paced to real time while a --net option is given
     /// (<c>--net-realtime false</c> turns it off): network time is wall-clock time, so a game clock racing ahead of it
     /// would make interpolation and timeouts meaningless, and two processes would run at unrelated speeds.</item>
@@ -28,7 +30,7 @@ namespace Kettle.Compat
     static class NetCommandLine
     {
         static string hostPort, joinAddress, scene;
-        static int statusEvery = 300, frame, startFrame = -1;
+        static int statusEvery = 300, frame, startFrame = -1, leaveAt = -1, rejoinAt = -1;
         static bool started, pace, quitWhenAlone, hadClient, listedObjects;
         static double paceDt;
         static readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
@@ -42,6 +44,8 @@ namespace Kettle.Compat
             o.Extra.TryGetValue("net-join", out joinAddress);
             o.Extra.TryGetValue("net-scene", out scene);
             if (o.Extra.TryGetValue("net-status", out var every) && int.TryParse(every, out int n) && n > 0) statusEvery = n;
+            if (o.Extra.TryGetValue("net-leave-at", out var la) && int.TryParse(la, out n) && n > 0) leaveAt = n;
+            if (o.Extra.TryGetValue("net-rejoin-at", out var ra) && int.TryParse(ra, out n) && n > 0) rejoinAt = n;
             if (hostPort == null && joinAddress == null) return;
             if (hostPort != null && joinAddress != null) { Log.Error("[net-cli] --net-host and --net-join together; hosting."); joinAddress = null; }
 
@@ -69,7 +73,31 @@ namespace Kettle.Compat
             {
                 if (frame % statusEvery == 0) LogStatus();
                 if (quitWhenAlone) CheckAlone();
+                if (frame == leaveAt) PressLeave();
+                if (frame == rejoinAt && joinAddress != null) PressJoin();
             }
+        }
+
+        static void PressLeave()
+        {
+            var m = NetworkManager.Singleton;
+            var session = m != null ? FindSessionController(m) : null;
+            if (session == null) { Log.Error("[net-cli] --net-leave-at: no SessionController."); return; }
+            LogStatus();
+            Log.Info($"[net-cli] Leave (frame {frame}).");
+            try { session.GetType().GetMethod("Leave", BindingFlags.Public | BindingFlags.Instance)!.Invoke(session, null); }
+            catch (TargetInvocationException e) { Log.Exception(e.InnerException ?? e, "[net-cli] Leave"); }
+        }
+
+        static void PressJoin()
+        {
+            var m = NetworkManager.Singleton;
+            var session = m != null ? FindSessionController(m) : null;
+            if (session == null) { Log.Error("[net-cli] --net-rejoin-at: no SessionController."); return; }
+            Log.Info($"[net-cli] Join Room {joinAddress} again (frame {frame}).");
+            try { session.GetType().GetMethod("JoinRoom", BindingFlags.Public | BindingFlags.Instance)!.Invoke(session, new object[] { joinAddress }); }
+            catch (TargetInvocationException e) { Log.Exception(e.InnerException ?? e, "[net-cli] JoinRoom"); }
+            LogSessionState(session);
         }
 
         static void TryStart()
@@ -102,6 +130,51 @@ namespace Kettle.Compat
             catch (TargetInvocationException e) { Log.Exception(e.InnerException ?? e, "[net-cli]"); }
             catch (Exception e) { Log.Exception(e, "[net-cli]"); }
             LogSessionState(session);
+            manager.OnClientConnectedCallback += OnClientConnected;
+        }
+
+        /// <summary>Late-join evidence: the host logs a digest of the variable state it just sent a joining client, the
+        /// client the digest of what it holds once synchronized. Equal digests = the joiner got the current values.</summary>
+        static void OnClientConnected(ulong id)
+        {
+            var m = NetworkManager.Singleton;
+            if (m == null) return;
+            if (m.IsServer && id != NetworkManager.ServerClientId) Log.Info($"[net-vars] snapshot sent to client {id}: {VarDigest(m, id)}");
+            else if (!m.IsServer && id == m.LocalClientId) Log.Info($"[net-vars] synchronized as client {id}: {VarDigest(m, id)}");
+        }
+
+        /// <summary>Spawned objects in id order with an FNV-1a hash of the serialized NetworkVariables client `forClient`
+        /// may read (what the spawn message carries). Diagnostics only: allocates.</summary>
+        static string VarDigest(NetworkManager m, ulong forClient)
+        {
+            var objects = new System.Collections.Generic.List<NetworkObject>(m.SpawnManager.SpawnedObjectsList);
+            objects.Sort((a, b) => a.NetworkObjectId.CompareTo(b.NetworkObjectId));
+            var w = new Kettle.Net.NetWriter(1024);
+            var fw = new FastBufferWriter(w);
+            var per = new StringBuilder(objects.Count * 12);
+            uint all = 2166136261;
+            int vars = 0;
+            foreach (var no in objects)
+            {
+                uint h = 2166136261;
+                var bs = no.ChildBehaviours;
+                for (int i = 0; i < bs.Count; i++)
+                {
+                    var fields = bs[i].NetworkVariableFields;
+                    if (fields == null) continue;
+                    foreach (var v in fields)
+                    {
+                        if (v == null || !v.CanClientRead(forClient)) continue;
+                        w.Clear();
+                        v.WriteField(fw);
+                        foreach (byte b in w.Span) h = (h ^ b) * 16777619;
+                        vars++;
+                    }
+                }
+                all = (all ^ h) * 16777619;
+                per.Append(" #").Append(no.NetworkObjectId).Append(':').Append(h.ToString("x8"));
+            }
+            return $"{objects.Count} objects, {vars} variables, digest {all:x8};{per}";
         }
 
         /// <summary>Sleeps until wall-clock time catches up with game time (frame × fixed dt). A long frame (scene load)
