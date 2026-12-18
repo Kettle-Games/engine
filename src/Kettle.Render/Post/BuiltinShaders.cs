@@ -20,11 +20,6 @@ VOut vs(uint id : SV_VertexID)
 }";
 
         public static byte[] Compile(string source, string entry, bool fragment, string name)
-        {
-            using var r = DxcCompiler.Compile(fragment ? DxcShaderStage.Pixel : DxcShaderStage.Vertex, source, entry,
-                new DxcCompilerOptions { ShaderModel = DxcShaderModel.Model6_0, HLSLVersion = 2021 }, name);
-            if (r.GetStatus().Failure) throw new Exception($"builtin shader {name}:{entry}: {r.GetErrors()}");
-            return r.GetObjectBytecodeArray();
-        }
+            => Kettle.Shaders.ShaderTarget.CompileBuiltin(source, entry, fragment, name);
     }
 }
