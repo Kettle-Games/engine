@@ -30,6 +30,46 @@ namespace Kettle.Compat
 
         bool XrOn => gpu.Xr != null && gpu.Xr.ShouldRender;
 
+        /// <summary>The XR quality preset (PLAN M10): while the headset renders, depth of field is off and MSAA is 4×
+        /// (the engine has no post AA to swap out), and <see cref="XrQualityChanged"/> lets the game lower its own
+        /// costs (Bards: ground-fog steps, grass reach and density, god rays). On unless <c>--xr-quality off</c>.</summary>
+        public static bool XrQuality = true;
+        /// <summary>Raised with true when the headset starts rendering with the preset, false when it stops.</summary>
+        public static event Action<bool> XrQualityChanged;
+        /// <summary>Called each XR frame after the cameras' begin-rendering callbacks, right before the eyes render
+        /// (the game's place to override per-camera globals for the headset).</summary>
+        public static event Action XrBeforeRender;
+        bool xrQualityApplied;
+        static bool? xrQualityOption;
+
+        /// <summary>Mixed reality asked for at start-up (<c>--xr-passthrough</c>); the wrist panel toggles it later.</summary>
+        static bool xrMrApplied;
+
+        /// <summary>After a camera's begin-rendering callbacks, before its globals are synced: the preset and the game's
+        /// per-frame XR overrides, for the camera that becomes the headset's eyes.</summary>
+        void XrBeforeCamera(Camera cam)
+        {
+            if (!XrOn || cam.targetTexture != null) return;
+            XrQualityUpdate(true);
+            if (XrQuality) XrBeforeRender?.Invoke();
+        }
+
+        void XrQualityUpdate(bool rendering)
+        {
+            if (xrQualityOption == null)
+            {
+                var o = HostSystems.Options;
+                xrQualityOption = !(o != null && o.Extra.TryGetValue("xr-quality", out var q) && (q == "off" || q == "0" || q == "false"));
+                XrQuality = xrQualityOption.Value;
+                if (!XrQuality) Log.Info("XR: quality preset off (--xr-quality off)");
+            }
+            bool want = rendering && XrQuality;
+            if (want == xrQualityApplied) return;
+            xrQualityApplied = want;
+            if (want) Log.Info("XR: quality preset on: DoF off, 4x MSAA, the game's own costs lowered");
+            XrQualityChanged?.Invoke(want);
+        }
+
         bool? xrInstanced;
         /// <summary>Instanced stereo for the headset's eyes (decided once, logged): on unless <c>--xr-stereo per-eye</c>
         /// (or KETTLE_XR_STEREO=per-eye) asks for one eye after the other, or the side-by-side target would be wider than
@@ -59,6 +99,13 @@ namespace Kettle.Compat
         void RenderXr(Camera cam, ViewSetup v)
         {
             var xr = gpu.Xr;
+            if (!xrMrApplied)
+            {
+                xrMrApplied = true;
+                var o = HostSystems.Options;
+                if (o != null && o.Extra.ContainsKey("xr-passthrough")) xr.MixedReality = true;
+            }
+            if (XrQuality) Renderer.Msaa = 4;
             if (!XrRigFree)
             {
                 var fwd = cam.transform.forward; fwd.y = 0;
@@ -92,6 +139,8 @@ namespace Kettle.Compat
                 eye.Width = xr.EyeWidth; eye.Height = xr.EyeHeight; eye.Overlay = false;
                 eye.ReuseShadows = e == 1;
                 eye.PostProcessing = v.PostProcessing; eye.Post = v.Post;
+                if (XrQuality) eye.Post.DofOn = false;
+                eye.AlphaFromDepth = xr.MixedReality;
                 eye.Tag = v.Tag;
                 eye.Target = xr.EyeTargets[e];
                 eyeViews.Add(eye);

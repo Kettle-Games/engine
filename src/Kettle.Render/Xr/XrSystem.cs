@@ -61,10 +61,10 @@ namespace Kettle.Render.Xr
             this.dev = dev; this.systemId = systemId;
             var gipa = SdlXr.SDL_OpenXR_GetXrGetInstanceProcAddr();
             if (gipa == IntPtr.Zero) throw new Exception("OpenXR: the loader isn't loaded");
-            Api = XrApi.Load(instance, gipa, HandTrackingRequested);
+            Api = XrApi.Load(instance, gipa, HandTrackingRequested, PassthroughRequested);
             layerViews = (XrCompositionLayerProjectionView*)NativeMemory.AllocZeroed((nuint)(2 * sizeof(XrCompositionLayerProjectionView)));
             layer = (XrCompositionLayerProjection*)NativeMemory.AllocZeroed((nuint)sizeof(XrCompositionLayerProjection));
-            layers = (XrBaseHeader**)NativeMemory.AllocZeroed((nuint)sizeof(IntPtr));
+            layers = (XrBaseHeader**)NativeMemory.AllocZeroed((nuint)(2 * sizeof(IntPtr)));
             for (int e = 0; e < 2; e++) Views[e] = new XrView { Type = XrType.View, Pose = XrPosef.Identity };
             Head = XrPosef.Identity;
         }
@@ -82,22 +82,88 @@ namespace Kettle.Render.Xr
             // optional instance extensions SDL adds to its own (XR_KHR_D3D12_enable), only those the runtime offers:
             // asking for one it lacks would fail xrCreateInstance
             HandTrackingRequested = RuntimeOffers(XrConst.HandTrackingExtension);
-            if (HandTrackingRequested)
+            PassthroughRequested = RuntimeOffers(XrConst.PassthroughExtension);
+            int count = (HandTrackingRequested ? 1 : 0) + (PassthroughRequested ? 1 : 0);
+            if (count > 0)
             {
                 if (extensionNames == null)
                 {
-                    extensionNames = (byte**)NativeMemory.AllocZeroed((nuint)sizeof(IntPtr));   // kept for the process's life
-                    extensionNames[0] = (byte*)Marshal.StringToCoTaskMemUTF8(XrConst.HandTrackingExtension);
+                    extensionNames = (byte**)NativeMemory.AllocZeroed((nuint)(2 * sizeof(IntPtr)));   // kept for the process's life
+                    int k = 0;
+                    if (HandTrackingRequested) extensionNames[k++] = (byte*)Marshal.StringToCoTaskMemUTF8(XrConst.HandTrackingExtension);
+                    if (PassthroughRequested) extensionNames[k++] = (byte*)Marshal.StringToCoTaskMemUTF8(XrConst.PassthroughExtension);
                 }
-                SDL_SetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_EXTENSION_COUNT_NUMBER, 1);
+                SDL_SetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_EXTENSION_COUNT_NUMBER, count);
                 SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_EXTENSION_NAMES_POINTER, (IntPtr)extensionNames);
             }
-            Log.Info($"XR: {XrConst.HandTrackingExtension} {(HandTrackingRequested ? "offered by the runtime: enabled" : "not offered by the runtime")}");
+            Log.Info($"XR: {XrConst.HandTrackingExtension} {(HandTrackingRequested ? "offered by the runtime: enabled" : "not offered by the runtime")}; "
+                + $"{XrConst.PassthroughExtension} {(PassthroughRequested ? "offered: enabled" : "not offered")}");
         }
 
         static byte** extensionNames;
         /// <summary>The instance was asked for XR_EXT_hand_tracking (the runtime offers it).</summary>
         public static bool HandTrackingRequested { get; private set; }
+        /// <summary>The instance was asked for XR_FB_passthrough (the runtime offers it).</summary>
+        public static bool PassthroughRequested { get; private set; }
+
+        // ------------------------------------------------------------------ mixed reality
+        /// <summary>How the real world can show behind the game: "alpha blend" (the runtime's ALPHA_BLEND environment
+        /// blend mode), "passthrough" (XR_FB_passthrough, a camera layer under the game's), or null (opaque only).</summary>
+        public string MixedRealityMethod { get; private set; }
+        /// <summary>Mixed reality on: the game's layer is blended over the real world by its alpha (the renderer writes
+        /// alpha 0 where nothing was drawn). Ignored when <see cref="MixedRealityMethod"/> is null.</summary>
+        public bool MixedReality
+        {
+            get => mixedReality && MixedRealityMethod != null;
+            set
+            {
+                if (value == mixedReality) return;
+                mixedReality = value;
+                if (MixedRealityMethod == "passthrough") SetPassthrough(value);
+                Log.Info($"XR: mixed reality {(MixedReality ? "on (" + MixedRealityMethod + ")" : value ? "unavailable on this runtime" : "off")}");
+            }
+        }
+        bool mixedReality;
+        ulong passthrough, passthroughLayer;
+        XrCompositionLayerPassthroughFB* ptLayer;
+
+        void FindMixedReality()
+        {
+            if (Api.EnumerateEnvironmentBlendModes != null)
+            {
+                uint n = 0;
+                if (Api.EnumerateEnvironmentBlendModes(Api.Instance, systemId, XrConst.ViewConfigPrimaryStereo, 0, &n, null) >= 0 && n > 0)
+                {
+                    var modes = stackalloc int[(int)n];
+                    if (Api.EnumerateEnvironmentBlendModes(Api.Instance, systemId, XrConst.ViewConfigPrimaryStereo, n, &n, modes) >= 0)
+                        for (int i = 0; i < n; i++) if (modes[i] == XrConst.BlendAlpha) MixedRealityMethod = "alpha blend";
+                }
+            }
+            if (MixedRealityMethod == null && PassthroughRequested && Api.HasPassthrough) MixedRealityMethod = "passthrough";
+            Log.Info($"XR: mixed reality {(MixedRealityMethod != null ? "available (" + MixedRealityMethod + ")" : "not available (the runtime offers neither ALPHA_BLEND nor XR_FB_passthrough)")}");
+        }
+
+        void SetPassthrough(bool on)
+        {
+            if (on && passthrough == 0)
+            {
+                var ci = new XrPassthroughCreateInfoFB { Type = XrType.PassthroughCreateInfoFB, Flags = XrConst.PassthroughIsRunningAtCreation };
+                ulong h;
+                var r = Api.CreatePassthrough(session, &ci, &h);
+                if (r < 0) { Log.Warn("XR: xrCreatePassthroughFB " + Api.Describe(r)); MixedRealityMethod = null; return; }
+                passthrough = h;
+                var li = new XrPassthroughLayerCreateInfoFB { Type = XrType.PassthroughLayerCreateInfoFB, Passthrough = h, Flags = XrConst.PassthroughIsRunningAtCreation, Purpose = XrConst.PassthroughPurposeReconstruction };
+                r = Api.CreatePassthroughLayer(session, &li, &h);
+                if (r < 0) { Log.Warn("XR: xrCreatePassthroughLayerFB " + Api.Describe(r)); MixedRealityMethod = null; return; }
+                passthroughLayer = h;
+                ptLayer = (XrCompositionLayerPassthroughFB*)NativeMemory.AllocZeroed((nuint)sizeof(XrCompositionLayerPassthroughFB));
+                *ptLayer = new XrCompositionLayerPassthroughFB { Type = XrType.CompositionLayerPassthroughFB, LayerHandle = passthroughLayer };
+                return;
+            }
+            if (passthrough == 0) return;
+            if (on) { Api.PassthroughStart(passthrough); Api.PassthroughLayerResume(passthroughLayer); }
+            else { Api.PassthroughLayerPause(passthroughLayer); Api.PassthroughPause(passthrough); }
+        }
 
         /// <summary>Whether the OpenXR runtime offers an instance extension: xrEnumerateInstanceExtensionProperties through
         /// the loader SDL loads (SDL_OpenXR_LoadLibrary honours SDL_HINT_OPENXR_LIBRARY, so the mock answers too).</summary>
@@ -143,6 +209,7 @@ namespace Kettle.Render.Xr
             var sp = new XrSystemProperties { Type = XrType.SystemProperties, Next = Api.HasHandTracking ? &hp : null };
             if (Api.GetSystemProperties(Api.Instance, systemId, &sp) >= 0) SystemName = Marshal.PtrToStringUTF8((IntPtr)sp.SystemName);
             HandTracking = Api.HasHandTracking && hp.SupportsHandTracking != 0;
+            FindMixedReality();
             if (HandTrackingRequested) Log.Info($"XR: hand tracking {(HandTracking ? "supported by the system" : Api.HasHandTracking ? "not supported by the system" : "functions missing")}");
 
             var ci = new XrSessionCreateInfo { Type = XrType.SessionCreateInfo };
@@ -307,10 +374,18 @@ namespace Kettle.Render.Xr
             bool submit = any && Rendered;
             if (submit)
                 for (int e = 0; e < 2; e++) { layerViews[e].Pose = Views[e].Pose; layerViews[e].Fov = Views[e].Fov; }
+            // mixed reality: the game's layer goes over the world by its alpha (unpremultiplied: the renderer writes only
+            // alpha), either through the runtime's ALPHA_BLEND mode or over a passthrough layer
+            bool mr = MixedReality;
+            layer->LayerFlags = mr ? XrConst.LayerBlendTextureSourceAlpha | XrConst.LayerUnpremultipliedAlpha : 0;
+            uint count = 0;
+            if (mr && MixedRealityMethod == "passthrough" && ptLayer != null) layers[count++] = (XrBaseHeader*)ptLayer;
+            if (submit) layers[count++] = (XrBaseHeader*)layer;
             var fe = new XrFrameEndInfo
             {
-                Type = XrType.FrameEndInfo, DisplayTime = DisplayTime, EnvironmentBlendMode = XrConst.BlendOpaque,
-                LayerCount = submit ? 1u : 0u, Layers = submit ? layers : null,
+                Type = XrType.FrameEndInfo, DisplayTime = DisplayTime,
+                EnvironmentBlendMode = mr && MixedRealityMethod == "alpha blend" ? XrConst.BlendAlpha : XrConst.BlendOpaque,
+                LayerCount = count, Layers = count > 0 ? layers : null,
             };
             var r = Api.EndFrame(session, &fe);
             if (r < 0) Log.Warn("XR: xrEndFrame " + Api.Describe(r));
@@ -343,6 +418,9 @@ namespace Kettle.Render.Xr
                 EyeTargets[e]?.Dispose(); EyeTargets[e] = null;
             }
             Input?.DestroyHandTrackers();   // hand trackers are children of the session
+            if (passthroughLayer != 0) { Api.DestroyPassthroughLayer(passthroughLayer); passthroughLayer = 0; }
+            if (passthrough != 0) { Api.DestroyPassthrough(passthrough); passthrough = 0; }
+            if (ptLayer != null) { NativeMemory.Free(ptLayer); ptLayer = null; }
             if (viewSpace != 0) { Api.DestroySpace(viewSpace); viewSpace = 0; }
             if (space != 0) { Api.DestroySpace(space); space = 0; }
             if (session != 0)

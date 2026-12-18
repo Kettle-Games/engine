@@ -75,6 +75,7 @@ namespace Kettle.Compat
             RenderWorld.SortedCameras(cameras);
             if (DebugPose != null && !HasBaseCamera()) EnsureDebugCamera();
             RenderCallbacks.RaiseBeginContextRendering(cameras);
+            if (xrQualityApplied && !XrOn) XrQualityUpdate(false);
             bool backbuffer = false, posed = false;
             screenSeen = false;
             for (int i = 0; i < cameras.Count; i++)
@@ -94,6 +95,7 @@ namespace Kettle.Compat
                     cam.transform.SetPositionAndRotation(new Vector3(p[0], p[1], p[2]), Quaternion.Euler(p.Length > 4 ? p[4] : 0, p.Length > 3 ? p[3] : 0, 0));
                 }
                 RenderCallbacks.RaiseBeginCameraRendering(cam);
+                XrBeforeCamera(cam);
                 DrainCommands();
                 try
                 {

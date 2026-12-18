@@ -384,7 +384,7 @@ namespace Kettle.Render
                 ViewCallback?.Invoke(v, false);
                 ColorStage?.Invoke(v, hdr, false);
                 Phase(-1);
-                post.Run(cmd, hdr, target, v.PostProcessing ? v.Post : PostSettings.Default, depthCopy, FrameProps.Vectors[PropertyIds.Get("_ZBufferParams")]);
+                post.Run(cmd, hdr, target, v.PostProcessing ? v.Post : PostSettings.Default, depthCopy, FrameProps.Vectors[ZBufferParamsId], v.AlphaFromDepth);
                 Phase(5);
                 ColorStage?.Invoke(v, target, true);
                 if (v.Target == null) any = true;
@@ -465,7 +465,7 @@ namespace Kettle.Render
                 ViewCallback?.Invoke(v, false);
                 ColorStage?.Invoke(v, hdr, false);
                 Phase(-1);
-                post.Run(cmd, hdr, v.Target, v.PostProcessing ? v.Post : PostSettings.Default, depthCopy, FrameProps.Vectors[ZBufferParamsId]);
+                post.Run(cmd, hdr, v.Target, v.PostProcessing ? v.Post : PostSettings.Default, depthCopy, FrameProps.Vectors[ZBufferParamsId], v.AlphaFromDepth);
                 Phase(5);
                 ColorStage?.Invoke(v, v.Target, true);
             }

@@ -42,7 +42,7 @@ namespace Kettle.Render
         const string Common = @"
 Texture2D _Src : register(t0, space2); SamplerState _SrcS : register(s0, space2);
 Texture2D _Bloom : register(t1, space2); SamplerState _BloomS : register(s1, space2);
-cbuffer P : register(b0, space3) { float4 _Texel; float4 _Params; float4 _Params2; float4 _Params3; float4 _Params4; float4 _Params5; float4 _Params6; float4 _Params7; float4 _WbR; float4 _WbG; float4 _WbB; float4 _SatCurve[4]; float4 _VignetteColor; };
+cbuffer P : register(b0, space3) { float4 _Texel; float4 _Params; float4 _Params2; float4 _Params3; float4 _Params4; float4 _Params5; float4 _Params6; float4 _Params7; float4 _WbR; float4 _WbG; float4 _WbB; float4 _SatCurve[4]; float4 _VignetteColor; float4 _ZB; };
 struct VOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 float Lum(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 ";
@@ -74,6 +74,7 @@ float4 ps(VOut i) : SV_Target {
     return float4(s * 0.25 * _Params.y, 1);
 }";
         const string Final = Common + @"
+Texture2D _Depth : register(t2, space2); SamplerState _DepthS : register(s2, space2);
 float3 NeutralCurve(float3 x)
 {
     // A soft-shoulder filmic curve with a linear toe (neutral hue); white point ~ 10.
@@ -127,7 +128,12 @@ float4 ps(VOut i) : SV_Target {
     float l = Lum(c);
     c = max(l + satMult * (c - l), 0);
     if (_Params6.w > 1.5) c = AcesFit(c * 0.6); else if (_Params6.w > 0.5) c = NeutralCurve(c); else c = saturate(c);
-    return float4(_Params.x > 0.5 ? LinearToSRGB(c) : c, 1);
+    float a = 1;
+    if (_Params.y > 0.5) {                                   // mixed reality: the real world shows where nothing was drawn
+        float d = _Depth.Load(int3(i.pos.xy, 0)).r;
+        a = 1.0 / (_ZB.x * d + _ZB.y) < 0.9999 ? 1 : 0;      // Linear01Depth: 1 at the far plane (cleared, sky)
+    }
+    return float4(_Params.x > 0.5 ? LinearToSRGB(c) : c, a);
 }";
         const string Copy = Common + @"float4 ps(VOut i) : SV_Target { return _Src.Sample(_SrcS, i.uv); }";
         // Separable 9-tap Gaussian at half resolution: _Texel.xy = one tap step (direction × spacing).
@@ -158,7 +164,7 @@ float4 ps(VOut i) : SV_Target {
             psPrefilter = new GpuShader(dev, BuiltinShaders.Compile(Prefilter, "ps", true, "bloom-prefilter"), true, "ps", 2, 1);
             psDown = new GpuShader(dev, BuiltinShaders.Compile(Down, "ps", true, "bloom-down"), true, "ps", 2, 1);
             psUp = new GpuShader(dev, BuiltinShaders.Compile(Up, "ps", true, "bloom-up"), true, "ps", 2, 1);
-            psFinal = new GpuShader(dev, BuiltinShaders.Compile(Final, "ps", true, "post-final"), true, "ps", 2, 1);
+            psFinal = new GpuShader(dev, BuiltinShaders.Compile(Final, "ps", true, "post-final"), true, "ps", 3, 1);
             psCopy = new GpuShader(dev, BuiltinShaders.Compile(Copy, "ps", true, "copy"), true, "ps", 2, 1);
             psBlur = new GpuShader(dev, BuiltinShaders.Compile(Blur, "ps", true, "dof-blur"), true, "ps", 2, 1);
             psDof = new GpuShader(dev, BuiltinShaders.Compile(DofComposite, "ps", true, "dof-composite"), true, "ps", 3, 1);
@@ -185,7 +191,7 @@ float4 ps(VOut i) : SV_Target {
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        struct Params { public Vector4 Texel, P, P2, P3, P4, P5, P6, P7, WbR, WbG, WbB, C0, C1, C2, C3, VignetteColor; }
+        struct Params { public Vector4 Texel, P, P2, P3, P4, P5, P6, P7, WbR, WbG, WbB, C0, C1, C2, C3, VignetteColor, ZB; }
 
         // ---- white balance: the scene lit by a white point moved along the CIE daylight locus (temperature) and across
         // it (tint), adapted back to D65 in CAT02 LMS; one 3x3 for linear sRGB
@@ -263,8 +269,9 @@ float4 ps(VOut i) : SV_Target {
         }
 
         /// <summary>HDR scene colour → LDR target (sRGB-encoded into an UNORM texture).</summary>
-        public void Run(SDL_GPUCommandBuffer* cmd, GpuTexture hdr, GpuTexture ldrTarget, in PostSettings s, GpuTexture linearDepthSource = null, Vector4 zBufferParams = default)
+        public void Run(SDL_GPUCommandBuffer* cmd, GpuTexture hdr, GpuTexture ldrTarget, in PostSettings s, GpuTexture linearDepthSource = null, Vector4 zBufferParams = default, bool alphaFromDepth = false)
         {
+            var depthIn = linearDepthSource;
             if (s.DofOn && linearDepthSource != null && s.DofEnd > 0) hdr = RunDof(cmd, hdr, s, linearDepthSource, zBufferParams);
             GpuTexture bloom = null;
             if (s.BloomOn && s.BloomIntensity > 0)
@@ -313,7 +320,9 @@ float4 ps(VOut i) : SV_Target {
             else f.P3.W = 0;
             // UNORM targets get the sRGB encode here; *_SRGB and float targets take linear values
             f.P.X = IsUnormNonSrgb(ldrTarget.Format) ? 1 : 0;
-            Pass(cmd, ldrTarget, FinalPipe(ldrTarget.Format), hdr, bloom, f);
+            f.P.Y = alphaFromDepth && depthIn != null ? 1 : 0;
+            f.ZB = zBufferParams;
+            Pass(cmd, ldrTarget, FinalPipe(ldrTarget.Format), hdr, bloom, f, src3: depthIn ?? hdr);
         }
 
         GpuPipeline FinalPipe(SDL_GPUTextureFormat fmt)

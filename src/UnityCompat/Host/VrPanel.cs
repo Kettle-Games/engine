@@ -201,6 +201,8 @@ namespace Kettle.Compat
             if (u.Button("redo", "Redo", button)) EditCommands.Redo();
             if (u.Button("save", "Save", button)) { var w = EditCommands.SaveAll(); Log.Info($"VR panel: saved {w.Count} file(s)"); }
             if (VrTools.ToggleEditor != null && u.Button("editor", "Editor", button)) { VrTools.ToggleEditor(); Log.Info("VR panel: editor"); }
+            var xr = HostSystems.Gpu?.Xr;   // mixed reality: the room shows where the world has nothing (sky)
+            if (xr?.MixedRealityMethod != null && u.Button("mr", "Room", xr.MixedReality ? buttonOn : button)) xr.MixedReality = !xr.MixedReality;
             u.End();
 
             int strokes = b.Active?.StrokeCount ?? 0;

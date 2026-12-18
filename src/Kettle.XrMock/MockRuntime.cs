@@ -85,6 +85,13 @@ namespace Kettle.XrMock
         static readonly Quaternion[] jRot = new Quaternion[XrConst.HandJointCount];
         static readonly float[] jRad = new float[XrConst.HandJointCount];
         static readonly string[] handFunctions = { "xrCreateHandTrackerEXT", "xrDestroyHandTrackerEXT", "xrLocateHandJointsEXT" };
+        // mixed reality: KETTLE_XR_MOCK_MR = passthrough (default: XR_FB_passthrough, like a Quest over Link), alpha (the
+        // ALPHA_BLEND environment blend mode, no extension) or none (opaque only)
+        static bool passthroughOffered = true, passthroughEnabled, alphaBlendOffered;
+        static ulong ptHandle, ptLayerHandle; static bool ptRunning, ptLayerRunning;
+        static long framesMixed;
+        static readonly string[] passthroughFunctions = { "xrCreatePassthroughFB", "xrDestroyPassthroughFB", "xrPassthroughStartFB", "xrPassthroughPauseFB",
+            "xrCreatePassthroughLayerFB", "xrDestroyPassthroughLayerFB", "xrPassthroughLayerResumeFB", "xrPassthroughLayerPauseFB" };
 
         // Typical headset angles (radians), as in the engine's --stereo preview: wider outside than inside, more below.
         const float Inner = 0.70f, Outer = 0.87f, Up = 0.80f, Down = 0.87f, Ipd = 0.064f;
@@ -125,6 +132,9 @@ namespace Kettle.XrMock
             }
             int.TryParse(Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_HZ"), out hz);
             handTrackingOffered = Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_NO_HAND_TRACKING") != "1";
+            var mr = Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_MR");
+            passthroughOffered = mr == null || mr == "passthrough";
+            alphaBlendOffered = mr == "alpha";
             var hands = Environment.GetEnvironmentVariable("KETTLE_XR_MOCK_HANDS");
             if (!string.IsNullOrEmpty(hands))
             {
@@ -143,7 +153,8 @@ namespace Kettle.XrMock
         }
 
         public static string Summary => $"XR mock: {framesEnded} frames ended, {framesWithLayers} with a projection layer, {hapticCalls} haptic pulses, " +
-            (handTrackingEnabled ? $"hand joints located {jointLocates} times ({jointLocatesTracked} tracked), " : "") + $"{validationErrors} validation errors";
+            (handTrackingEnabled ? $"hand joints located {jointLocates} times ({jointLocatesTracked} tracked), " : "") +
+            (framesMixed > 0 ? $"{framesMixed} frames blended over the room ({(alphaBlendOffered ? "ALPHA_BLEND" : "passthrough layer")}), " : "") + $"{validationErrors} validation errors";
 
         // ------------------------------------------------------------------ registration
         static void Add(string name, IntPtr fn) => fns[name] = fn;
@@ -206,6 +217,14 @@ namespace Kettle.XrMock
             Add("xrCreateHandTrackerEXT", (IntPtr)(delegate* unmanaged<ulong, XrHandTrackerCreateInfoEXT*, ulong*, XrResult>)&CreateHandTracker);
             Add("xrDestroyHandTrackerEXT", (IntPtr)(delegate* unmanaged<ulong, XrResult>)&DestroyHandTracker);
             Add("xrLocateHandJointsEXT", (IntPtr)(delegate* unmanaged<ulong, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult>)&LocateHandJoints);
+            Add("xrCreatePassthroughFB", (IntPtr)(delegate* unmanaged<ulong, XrPassthroughCreateInfoFB*, ulong*, XrResult>)&CreatePassthrough);
+            Add("xrDestroyPassthroughFB", (IntPtr)(delegate* unmanaged<ulong, XrResult>)&DestroyPassthrough);
+            Add("xrPassthroughStartFB", (IntPtr)(delegate* unmanaged<ulong, XrResult>)&PassthroughStart);
+            Add("xrPassthroughPauseFB", (IntPtr)(delegate* unmanaged<ulong, XrResult>)&PassthroughPause);
+            Add("xrCreatePassthroughLayerFB", (IntPtr)(delegate* unmanaged<ulong, XrPassthroughLayerCreateInfoFB*, ulong*, XrResult>)&CreatePassthroughLayer);
+            Add("xrDestroyPassthroughLayerFB", (IntPtr)(delegate* unmanaged<ulong, XrResult>)&DestroyPassthroughLayer);
+            Add("xrPassthroughLayerResumeFB", (IntPtr)(delegate* unmanaged<ulong, XrResult>)&PassthroughLayerResume);
+            Add("xrPassthroughLayerPauseFB", (IntPtr)(delegate* unmanaged<ulong, XrResult>)&PassthroughLayerPause);
         }
 
         // ------------------------------------------------------------------ helpers
@@ -235,6 +254,7 @@ namespace Kettle.XrMock
             string n = Str(name);
             // an extension's functions exist only on an instance created with it
             if (!handTrackingEnabled && Array.IndexOf(handFunctions, n) >= 0) { *fn = IntPtr.Zero; return XrResult.ErrorFunctionUnsupported; }
+            if (!passthroughEnabled && Array.IndexOf(passthroughFunctions, n) >= 0) { *fn = IntPtr.Zero; return XrResult.ErrorFunctionUnsupported; }
             if (fns.TryGetValue(n, out var f)) { *fn = f; return XrResult.Success; }
             *fn = IntPtr.Zero;
             return XrResult.ErrorFunctionUnsupported;
@@ -245,14 +265,16 @@ namespace Kettle.XrMock
         [UnmanagedCallersOnly]
         static XrResult EnumerateInstanceExtensionProperties(byte* layer, uint cap, uint* count, XrExtensionProperties* props)
         {
-            uint n = handTrackingOffered ? 2u : 1u;
+            uint n = 1u + (handTrackingOffered ? 1u : 0u) + (passthroughOffered ? 1u : 0u);
             *count = n;
             if (cap == 0) return XrResult.Success;
             if (cap < n) return XrResult.ErrorSizeInsufficient;
             for (int i = 0; i < n; i++) if (props[i].Type != XrType.ExtensionProperties) Invalid("extension properties struct type " + props[i].Type);
             WriteString(props[0].ExtensionName, 128, "XR_KHR_D3D12_enable");
             props[0].ExtensionVersion = 9;
-            if (handTrackingOffered) { WriteString(props[1].ExtensionName, 128, XrConst.HandTrackingExtension); props[1].ExtensionVersion = 4; }
+            int k = 1;
+            if (handTrackingOffered) { WriteString(props[k].ExtensionName, 128, XrConst.HandTrackingExtension); props[k++].ExtensionVersion = 4; }
+            if (passthroughOffered) { WriteString(props[k].ExtensionName, 128, XrConst.PassthroughExtension); props[k++].ExtensionVersion = 3; }
             return XrResult.Success;
         }
 
@@ -263,14 +285,15 @@ namespace Kettle.XrMock
             {
                 var sb = new StringBuilder();
                 for (int i = 0; i < ci->EnabledExtensionCount; i++) sb.Append(i > 0 ? ", " : "").Append(Str(ci->EnabledExtensionNames[i]));
-                bool hands = false;
+                bool hands = false, pt = false;
                 for (int i = 0; i < ci->EnabledExtensionCount; i++)
                 {
                     var ext = Str(ci->EnabledExtensionNames[i]);
                     if (ext == XrConst.HandTrackingExtension && handTrackingOffered) hands = true;
+                    else if (ext == XrConst.PassthroughExtension && passthroughOffered) pt = true;
                     else if (ext != "XR_KHR_D3D12_enable") { Log.Warn("XR mock: xrCreateInstance asked for " + ext); return XrResult.ErrorExtensionNotPresent; }
                 }
-                handTrackingEnabled = hands;
+                handTrackingEnabled = hands; passthroughEnabled = pt;
                 instance = NewHandle();
                 *inst = instance;
                 Log.Info($"XR mock: instance for '{Str(ci->ApplicationInfo.ApplicationName)}' / '{Str(ci->ApplicationInfo.EngineName)}', extensions {sb}");
@@ -328,7 +351,8 @@ namespace Kettle.XrMock
 
         [UnmanagedCallersOnly]
         static XrResult EnumerateEnvironmentBlendModes(ulong inst, ulong sys, int vct, uint cap, uint* count, int* modes)
-            => Enumerate(cap, count, modes, stackalloc int[] { XrConst.BlendOpaque });
+            => alphaBlendOffered ? Enumerate(cap, count, modes, stackalloc int[] { XrConst.BlendOpaque, XrConst.BlendAlpha })
+                                 : Enumerate(cap, count, modes, stackalloc int[] { XrConst.BlendOpaque });
 
         [UnmanagedCallersOnly]
         static XrResult GetD3D12GraphicsRequirements(ulong inst, ulong sys, XrGraphicsRequirementsD3D12KHR* req)
@@ -599,11 +623,34 @@ namespace Kettle.XrMock
                 if (!frameBegun) { Invalid("xrEndFrame without xrBeginFrame"); return XrResult.ErrorCallOrderInvalid; }
                 frameBegun = false;
                 framesEnded++;
-                if (fe->EnvironmentBlendMode != XrConst.BlendOpaque) { Invalid("blend mode " + fe->EnvironmentBlendMode); return XrResult.ErrorEnvironmentBlendModeUnsupported; }
+                bool alphaMode = fe->EnvironmentBlendMode == XrConst.BlendAlpha && alphaBlendOffered;
+                if (fe->EnvironmentBlendMode != XrConst.BlendOpaque && !alphaMode) { Invalid("blend mode " + fe->EnvironmentBlendMode); return XrResult.ErrorEnvironmentBlendModeUnsupported; }
                 if (fe->LayerCount == 0) return XrResult.Success;
-                var l = fe->Layers[0];
-                if (l->Type != XrType.CompositionLayerProjection) { Invalid("layer type " + l->Type); return XrResult.ErrorLayerInvalid; }
-                var p = (XrCompositionLayerProjection*)l;
+                if (fe->LayerCount > 16) { Invalid("more layers than maxLayerCount"); return XrResult.ErrorLayerLimitExceeded; }
+                // layers composite in order: a passthrough layer (XR_FB_passthrough) under the projection layer
+                XrCompositionLayerProjection* p = null; bool roomUnder = false;
+                for (int li = 0; li < fe->LayerCount; li++)
+                {
+                    var l = fe->Layers[li];
+                    if (l->Type == XrType.CompositionLayerPassthroughFB)
+                    {
+                        var pl = (XrCompositionLayerPassthroughFB*)l;
+                        if (!passthroughEnabled) { Invalid("passthrough layer without XR_FB_passthrough"); return XrResult.ErrorLayerInvalid; }
+                        if (pl->LayerHandle == 0 || pl->LayerHandle != ptLayerHandle) { Invalid("passthrough layer with an unknown layer handle"); return XrResult.ErrorHandleInvalid; }
+                        if (p != null) Invalid("passthrough layer over the projection layer (the game would be hidden)");
+                        roomUnder = ptRunning && ptLayerRunning;
+                        continue;
+                    }
+                    if (l->Type != XrType.CompositionLayerProjection) { Invalid("layer type " + l->Type); return XrResult.ErrorLayerInvalid; }
+                    if (p != null) { Invalid("two projection layers"); return XrResult.ErrorLayerInvalid; }
+                    p = (XrCompositionLayerProjection*)l;
+                }
+                if (p == null) return XrResult.Success;
+                // the room shows through where the game's alpha lets it: ALPHA_BLEND, or a running passthrough layer under a
+                // projection layer that blends by its texture's alpha
+                bool mixed = alphaMode || (roomUnder && (p->LayerFlags & XrConst.LayerBlendTextureSourceAlpha) != 0);
+                if (mixed && framesMixed++ == 0) Log.Info($"XR mock: first frame blended over the room ({(alphaMode ? "ALPHA_BLEND" : "passthrough layer")})");
+                lastMixed = mixed;
                 if (p->ViewCount != 2) { Invalid("projection layer with " + p->ViewCount + " views"); return XrResult.ErrorValidationFailure; }
                 for (int e = 0; e < 2; e++)
                 {
@@ -621,7 +668,7 @@ namespace Kettle.XrMock
                     if (framesWithLayers == shots[i].frame)
                     {
                         var c0 = chains[p->Views[0].SubImage.Swapchain]; var c1 = chains[p->Views[1].SubImage.Swapchain];
-                        SaveEyes(shots[i].path, c0, c1);
+                        SaveEyes(shots[i].path, c0, c1, mixed);
                     }
                 return XrResult.Success;
             }
@@ -777,10 +824,14 @@ namespace Kettle.XrMock
         }
 
         // ------------------------------------------------------------------ readback: what the "headset" got
-        static void SaveEyes(string path, Chain left, Chain right)
+        static bool lastMixed;
+
+        static void SaveEyes(string path, Chain left, Chain right, bool mixed)
         {
             var a = ReadImage(left.Images[left.LastReleased], left.Format, out int w0, out int h0);
             var b = ReadImage(right.Images[right.LastReleased], right.Format, out int w1, out int h1);
+            if (mixed) { OverRoom(a, w0, h0, 0); OverRoom(b, w1, h1, 1); }
+            else { for (int i = 3; i < a.Length; i += 4) a[i] = 255; for (int i = 3; i < b.Length; i += 4) b[i] = 255; }
             int w = w0 + w1, h = Math.Max(h0, h1);
             var px = new byte[w * h * 4];
             for (int y = 0; y < h0; y++) Buffer.BlockCopy(a, y * w0 * 4, px, y * w * 4, w0 * 4);
@@ -790,6 +841,85 @@ namespace Kettle.XrMock
                 new StbImageWriteSharp.ImageWriter().WritePng(px, w, h, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, fs);
             Log.Info($"XR mock: saved the submitted eyes of frame {framesWithLayers} to {path}");
         }
+
+        /// <summary>What the cameras would see in place of the room: a plain wall with a picture rail over a wooden floor
+        /// (the eyes a few pixels apart), for the game's unpremultiplied alpha to blend over.</summary>
+        static void OverRoom(byte[] px, int w, int h, int eye)
+        {
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int o = (y * w + x) * 4;
+                    float t = px[o + 3] / 255f;
+                    int xs = x + (eye == 0 ? 6 : -6);
+                    float r, g, bl;
+                    if (y < h * 0.62f)
+                    {
+                        bool rail = Math.Abs(y - h * 0.22f) < 3;
+                        bool frame = xs > w * 0.30f && xs < w * 0.55f && y > h * 0.28f && y < h * 0.48f;
+                        (r, g, bl) = rail ? (150f, 120f, 90f) : frame ? (70f, 95f, 120f) : (214f, 204f, 186f);
+                    }
+                    else
+                    {
+                        bool seam = ((xs + (int)(y * 0.4f)) % 90) < 3;
+                        (r, g, bl) = seam ? (96f, 64f, 40f) : (150f, 106f, 70f);
+                    }
+                    px[o] = (byte)(px[o] * t + r * (1 - t));
+                    px[o + 1] = (byte)(px[o + 1] * t + g * (1 - t));
+                    px[o + 2] = (byte)(px[o + 2] * t + bl * (1 - t));
+                    px[o + 3] = 255;
+                }
+        }
+
+        // ------------------------------------------------------------------ XR_FB_passthrough
+        [UnmanagedCallersOnly]
+        static XrResult CreatePassthrough(ulong s, XrPassthroughCreateInfoFB* ci, ulong* h)
+        {
+            if (!passthroughEnabled) { Invalid("xrCreatePassthroughFB without the extension"); return XrResult.ErrorFunctionUnsupported; }
+            if (s == 0 || s != session) { Invalid("xrCreatePassthroughFB without a session"); return XrResult.ErrorHandleInvalid; }
+            if (ci->Type != XrType.PassthroughCreateInfoFB) { Invalid("passthrough create info type " + ci->Type); return XrResult.ErrorValidationFailure; }
+            if (ptHandle != 0) { Invalid("a second passthrough"); return XrResult.ErrorValidationFailure; }
+            ptHandle = NewHandle(); *h = ptHandle;
+            ptRunning = (ci->Flags & XrConst.PassthroughIsRunningAtCreation) != 0;
+            Log.Info($"XR mock: passthrough created ({(ptRunning ? "running" : "paused")})");
+            return XrResult.Success;
+        }
+
+        [UnmanagedCallersOnly]
+        static XrResult DestroyPassthrough(ulong h)
+        {
+            if (h != ptHandle || h == 0) { Invalid("xrDestroyPassthroughFB on an unknown handle"); return XrResult.ErrorHandleInvalid; }
+            if (ptLayerHandle != 0) Invalid("passthrough destroyed before its layer");
+            ptHandle = 0; ptRunning = false;
+            return XrResult.Success;
+        }
+
+        [UnmanagedCallersOnly] static XrResult PassthroughStart(ulong h) { if (h != ptHandle || h == 0) { Invalid("xrPassthroughStartFB handle"); return XrResult.ErrorHandleInvalid; } ptRunning = true; Log.Info("XR mock: passthrough started"); return XrResult.Success; }
+        [UnmanagedCallersOnly] static XrResult PassthroughPause(ulong h) { if (h != ptHandle || h == 0) { Invalid("xrPassthroughPauseFB handle"); return XrResult.ErrorHandleInvalid; } ptRunning = false; Log.Info("XR mock: passthrough paused"); return XrResult.Success; }
+
+        [UnmanagedCallersOnly]
+        static XrResult CreatePassthroughLayer(ulong s, XrPassthroughLayerCreateInfoFB* ci, ulong* h)
+        {
+            if (!passthroughEnabled) { Invalid("xrCreatePassthroughLayerFB without the extension"); return XrResult.ErrorFunctionUnsupported; }
+            if (s == 0 || s != session) { Invalid("xrCreatePassthroughLayerFB without a session"); return XrResult.ErrorHandleInvalid; }
+            if (ci->Type != XrType.PassthroughLayerCreateInfoFB) { Invalid("passthrough layer create info type " + ci->Type); return XrResult.ErrorValidationFailure; }
+            if (ci->Passthrough != ptHandle || ptHandle == 0) { Invalid("passthrough layer for an unknown passthrough"); return XrResult.ErrorHandleInvalid; }
+            if (ci->Purpose != XrConst.PassthroughPurposeReconstruction) return XrResult.ErrorFeatureUnsupported;
+            ptLayerHandle = NewHandle(); *h = ptLayerHandle;
+            ptLayerRunning = (ci->Flags & XrConst.PassthroughIsRunningAtCreation) != 0;
+            return XrResult.Success;
+        }
+
+        [UnmanagedCallersOnly]
+        static XrResult DestroyPassthroughLayer(ulong h)
+        {
+            if (h != ptLayerHandle || h == 0) { Invalid("xrDestroyPassthroughLayerFB on an unknown handle"); return XrResult.ErrorHandleInvalid; }
+            ptLayerHandle = 0; ptLayerRunning = false;
+            return XrResult.Success;
+        }
+
+        [UnmanagedCallersOnly] static XrResult PassthroughLayerResume(ulong h) { if (h != ptLayerHandle || h == 0) { Invalid("xrPassthroughLayerResumeFB handle"); return XrResult.ErrorHandleInvalid; } ptLayerRunning = true; return XrResult.Success; }
+        [UnmanagedCallersOnly] static XrResult PassthroughLayerPause(ulong h) { if (h != ptLayerHandle || h == 0) { Invalid("xrPassthroughLayerPauseFB handle"); return XrResult.ErrorHandleInvalid; } ptLayerRunning = false; return XrResult.Success; }
 
         static byte[] ReadImage(ID3D12Resource img, long format, out int w, out int h)
         {
@@ -823,7 +953,7 @@ namespace Kettle.XrMock
                 for (int x = 0; x < w; x++)
                 {
                     int o = (y * w + x) * 4;
-                    px[o] = row[x * 4 + (bgra ? 2 : 0)]; px[o + 1] = row[x * 4 + 1]; px[o + 2] = row[x * 4 + (bgra ? 0 : 2)]; px[o + 3] = 255;
+                    px[o] = row[x * 4 + (bgra ? 2 : 0)]; px[o + 1] = row[x * 4 + 1]; px[o + 2] = row[x * 4 + (bgra ? 0 : 2)]; px[o + 3] = row[x * 4 + 3];
                 }
             }
             rb.Unmap(0);

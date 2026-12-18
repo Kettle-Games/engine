@@ -312,3 +312,11 @@ now follows URP's documented order and colour science. These parts are my readin
 - **Switch:** `--xr-stereo per-eye` or `KETTLE_XR_STEREO=per-eye` puts back the old path (also used when two eyes
   would be wider than 16384). `KETTLE_STEREO_FORCE_PER_EYE=1|opaque|transparent` keeps the wide target but draws those
   items per eye (debugging); `KETTLE_NO_SSAO=1` turns SSAO off (debugging). The shader cache version was bumped (rewriter output changed).
+
+## XR quality preset and mixed reality (judgement calls, 2026-12-18)
+
+- **The preset is on by default in a headset**, off with `--xr-quality off`. Engine side: DoF off and 4× MSAA (the engine has no FXAA/SMAA, so "MSAA instead of post AA" is just forcing MSAA). Bards side (from the host, `hosts/Bards/World/XrQuality.cs`): ground-fog steps halved, clamped to 8..12; grass draw distance, thinning, fade, LOD distances and far density ×0.7; god rays zeroed (`_BardsGodRays`) each XR frame. The numbers are guesses for 90 Hz on a mid-range PC; tune them once you've tried a headset. Copies of the tuning assets are swapped in so the editor can never save the XR values.
+- **Mixed reality = alpha from depth.** Pixels at the far plane (sky or nothing) get alpha 0, everything drawn gets 1; no soft edges. The fog is kept, so distant terrain fades to the fog colour and then cuts to the room. A tabletop world (god scale) looks best. If you'd rather MR hide the fog, or use a stencil of "real" objects, say so.
+- **ALPHA_BLEND is preferred over XR_FB_passthrough** when a runtime offers both (it's the core-spec path). Quest over Link offers only passthrough, which is used there.
+- **The toggle is the wrist panel's "Room" button**, plus `--xr-passthrough` at start. Nothing in the desktop editor.
+

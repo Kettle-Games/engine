@@ -76,6 +76,7 @@ namespace Kettle.Render
         public bool ReuseShadows;                // use the shadow map an earlier view of the same Render call drew (stereo eyes)
         public bool PostProcessing = true;
         public PostSettings Post = PostSettings.Default;
+        public bool AlphaFromDepth;              // mixed reality: alpha 0 where nothing was drawn (the far plane), 1 elsewhere
         public object Tag;                       // the Unity Camera (for callbacks)
         public GpuTexture Target;                // null = the device backbuffer; else a colour render texture
     }

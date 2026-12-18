@@ -44,6 +44,9 @@ namespace Kettle.Render.Xr
         // XR_EXT_hand_tracking
         SystemHandTrackingPropertiesEXT = 1000051000, HandTrackerCreateInfoEXT = 1000051001, HandJointsLocateInfoEXT = 1000051002,
         HandJointLocationsEXT = 1000051003,
+        // XR_FB_passthrough
+        SystemPassthroughPropertiesFB = 1000118000, PassthroughCreateInfoFB = 1000118001, PassthroughLayerCreateInfoFB = 1000118002,
+        CompositionLayerPassthroughFB = 1000118003,
     }
 
     /// <summary>XR_EXT_hand_tracking's default joint set (XrHandJointEXT): a palm, a wrist and four joints per finger
@@ -66,7 +69,11 @@ namespace Kettle.Render.Xr
     {
         public const int FormFactorHmd = 1;
         public const int ViewConfigPrimaryStereo = 2;
-        public const int BlendOpaque = 1;
+        public const int BlendOpaque = 1, BlendAdditive = 2, BlendAlpha = 3;
+        public const ulong LayerBlendTextureSourceAlpha = 0x2, LayerUnpremultipliedAlpha = 0x4;
+        public const string PassthroughExtension = "XR_FB_passthrough";
+        public const ulong PassthroughIsRunningAtCreation = 0x1;
+        public const int PassthroughPurposeReconstruction = 0;
         public const int SpaceView = 1, SpaceLocal = 2, SpaceStage = 3;
         public const ulong SwapchainUsageColorAttachment = 0x1, SwapchainUsageSampled = 0x20, SwapchainUsageTransferDst = 0x4;
         public const ulong SpaceLocationOrientationValid = 0x1, SpaceLocationPositionValid = 0x2, SpaceLocationOrientationTracked = 0x4, SpaceLocationPositionTracked = 0x8;
@@ -158,6 +165,10 @@ namespace Kettle.Render.Xr
     [StructLayout(LayoutKind.Sequential)] public unsafe struct XrHapticActionInfo { public XrType Type; public void* Next; public ulong Action; public ulong SubactionPath; }
 
     // XR_EXT_hand_tracking
+    // XR_FB_passthrough
+    [StructLayout(LayoutKind.Sequential)] public unsafe struct XrPassthroughCreateInfoFB { public XrType Type; public void* Next; public ulong Flags; }
+    [StructLayout(LayoutKind.Sequential)] public unsafe struct XrPassthroughLayerCreateInfoFB { public XrType Type; public void* Next; public ulong Passthrough; public ulong Flags; public int Purpose; }
+    [StructLayout(LayoutKind.Sequential)] public unsafe struct XrCompositionLayerPassthroughFB { public XrType Type; public void* Next; public ulong Flags; public ulong Space; public ulong LayerHandle; }
     [StructLayout(LayoutKind.Sequential)] public unsafe struct XrSystemHandTrackingPropertiesEXT { public XrType Type; public void* Next; public uint SupportsHandTracking; }
     [StructLayout(LayoutKind.Sequential)] public unsafe struct XrHandTrackerCreateInfoEXT { public XrType Type; public void* Next; public int Hand; public int HandJointSet; }
     [StructLayout(LayoutKind.Sequential)] public unsafe struct XrHandJointsLocateInfoEXT { public XrType Type; public void* Next; public ulong BaseSpace; public long Time; }
@@ -210,10 +221,17 @@ namespace Kettle.Render.Xr
         public delegate* unmanaged<ulong, XrResult> DestroyHandTracker;
         public delegate* unmanaged<ulong, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult> LocateHandJoints;
         public bool HasHandTracking => CreateHandTracker != null && DestroyHandTracker != null && LocateHandJoints != null;
+        public delegate* unmanaged<ulong, ulong, int, uint, uint*, int*, XrResult> EnumerateEnvironmentBlendModes;
+        // XR_FB_passthrough (null unless the instance was created with it)
+        public delegate* unmanaged<ulong, XrPassthroughCreateInfoFB*, ulong*, XrResult> CreatePassthrough;
+        public delegate* unmanaged<ulong, XrResult> DestroyPassthrough, PassthroughStart, PassthroughPause;
+        public delegate* unmanaged<ulong, XrPassthroughLayerCreateInfoFB*, ulong*, XrResult> CreatePassthroughLayer;
+        public delegate* unmanaged<ulong, XrResult> DestroyPassthroughLayer, PassthroughLayerResume, PassthroughLayerPause;
+        public bool HasPassthrough => CreatePassthrough != null && CreatePassthroughLayer != null && PassthroughStart != null && PassthroughLayerResume != null && PassthroughPause != null && PassthroughLayerPause != null;
 
         public ulong Instance;
 
-        public static XrApi Load(ulong instance, IntPtr getInstanceProcAddr, bool handTracking = false)
+        public static XrApi Load(ulong instance, IntPtr getInstanceProcAddr, bool handTracking = false, bool passthrough = false)
         {
             var a = new XrApi { Instance = instance, GetInstanceProcAddr = (delegate* unmanaged<ulong, byte*, IntPtr*, XrResult>)getInstanceProcAddr };
             a.PollEvent = (delegate* unmanaged<ulong, XrEventDataBuffer*, XrResult>)a.Get("xrPollEvent");
@@ -253,6 +271,18 @@ namespace Kettle.Render.Xr
                 a.CreateHandTracker = (delegate* unmanaged<ulong, XrHandTrackerCreateInfoEXT*, ulong*, XrResult>)a.Get("xrCreateHandTrackerEXT", optional: true);
                 a.DestroyHandTracker = (delegate* unmanaged<ulong, XrResult>)a.Get("xrDestroyHandTrackerEXT", optional: true);
                 a.LocateHandJoints = (delegate* unmanaged<ulong, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult>)a.Get("xrLocateHandJointsEXT", optional: true);
+            }
+            a.EnumerateEnvironmentBlendModes = (delegate* unmanaged<ulong, ulong, int, uint, uint*, int*, XrResult>)a.Get("xrEnumerateEnvironmentBlendModes", optional: true);
+            if (passthrough)
+            {
+                a.CreatePassthrough = (delegate* unmanaged<ulong, XrPassthroughCreateInfoFB*, ulong*, XrResult>)a.Get("xrCreatePassthroughFB", optional: true);
+                a.DestroyPassthrough = (delegate* unmanaged<ulong, XrResult>)a.Get("xrDestroyPassthroughFB", optional: true);
+                a.PassthroughStart = (delegate* unmanaged<ulong, XrResult>)a.Get("xrPassthroughStartFB", optional: true);
+                a.PassthroughPause = (delegate* unmanaged<ulong, XrResult>)a.Get("xrPassthroughPauseFB", optional: true);
+                a.CreatePassthroughLayer = (delegate* unmanaged<ulong, XrPassthroughLayerCreateInfoFB*, ulong*, XrResult>)a.Get("xrCreatePassthroughLayerFB", optional: true);
+                a.DestroyPassthroughLayer = (delegate* unmanaged<ulong, XrResult>)a.Get("xrDestroyPassthroughLayerFB", optional: true);
+                a.PassthroughLayerResume = (delegate* unmanaged<ulong, XrResult>)a.Get("xrPassthroughLayerResumeFB", optional: true);
+                a.PassthroughLayerPause = (delegate* unmanaged<ulong, XrResult>)a.Get("xrPassthroughLayerPauseFB", optional: true);
             }
             return a;
         }
