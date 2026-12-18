@@ -61,6 +61,7 @@ namespace Kettle.Hosting
             try
             {
                 var game = project.Game != null ? Load(project.Game.Assembly) : null;
+                if (game != null && !project.Shipped) UseNatives(project, game, opt);
                 var plugins = new List<IKettlePlugin>();
                 foreach (var pr in project.Plugins)
                 {
@@ -122,6 +123,26 @@ namespace Kettle.Hosting
                 if (frame % 600 == 0 && frame > 0) Log.Info($"frame {frame}, {UnityEngine.Time.time:F1}s");
             }
             UnityEngine.Application.RaiseQuittingInternal();
+        }
+
+        /// <summary>Development runs: the project's native libraries are loaded from where they are (a shipped build has them
+        /// beside the program). Steam only with --steam (and then the app id from the project's settings, the way a
+        /// steam_appid.txt would give it), so runs and checks don't sign into the Steam client.</summary>
+        static void UseNatives(KettleProject project, Assembly game, EngineOptions opt)
+        {
+            bool steam = opt.Extra.ContainsKey("steam");
+            var natives = project.ResolveNatives();
+            if (steam && project.Setting("steamAppId") is string app) Environment.SetEnvironmentVariable("SteamAppId", app);
+            if (natives.Count == 0) return;
+            System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(game, (name, asm, search) =>
+            {
+                if (!steam && name.StartsWith("steam_api", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero;
+                foreach (var n in natives)
+                    if (string.Equals(Path.GetFileNameWithoutExtension(n), name, StringComparison.OrdinalIgnoreCase) || string.Equals(Path.GetFileName(n), name, StringComparison.OrdinalIgnoreCase))
+                        return System.Runtime.InteropServices.NativeLibrary.Load(n);
+                return IntPtr.Zero;
+            });
+            Log.Info($"natives: {natives.Count} from the project{(steam ? $", Steam on (app {project.Setting("steamAppId")})" : ", Steam off (--steam turns it on)")}");
         }
 
         /// <summary>An assembly by name: beside the program, else in the build folder.</summary>

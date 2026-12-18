@@ -4,6 +4,11 @@
        quality preset. It builds on Bards' own world-plan code (WorldPlan, WorldOps) from the game assembly. -->
   <PropertyGroup>
     <AssemblyName>Bards.Plugin</AssemblyName>
+    <BardsRoot Condition="'$(BardsRoot)' == ''">$(KettleUnityRoot)</BardsRoot>
+    <BardsRoot Condition="'$(BardsRoot)' == ''">C:\Projects\bards</BardsRoot>
+    <!-- Steam rooms when the game is built with Steamworks.NET (see ../game/Assembly-CSharp.csproj) -->
+    <SteamworksDir Condition="Exists('$(BardsRoot)\Library\PackageCache')">$([System.IO.Directory]::GetDirectories('$(BardsRoot)\Library\PackageCache', 'com.rlabrecque.steamworks.net@*'))</SteamworksDir>
+    <DefineConstants Condition="'$(SteamworksDir)' != ''">$(DefineConstants);KETTLE_STEAM</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Kettle.Host\Kettle.Host.csproj" />

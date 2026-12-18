@@ -12,6 +12,10 @@ namespace Bards.Host
             PlanEditor.Install(o);
             if (Kettle.Editor.EditorApp.Installed) BardsEditor.Install();
             XrQuality.Install();
+#if KETTLE_STEAM
+            // Host/Join through Steam lobbies and its relay when Steam is there; LAN room codes otherwise
+            Unity.Services.Multiplayer.MultiplayerService.Rooms = new SteamRooms();
+#endif
         }
     }
 }

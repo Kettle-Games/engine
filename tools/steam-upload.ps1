@@ -73,7 +73,7 @@ $depotVdf = Join-Path $work "depot_build_$depotId.vdf"
 		"$depotId" "$depotVdf"
 	}
 }
-"@ | Set-Content -Encoding UTF8 $appVdf
+"@ | ForEach-Object { [IO.File]::WriteAllText($appVdf, $_) }
 @"
 "DepotBuild"
 {
@@ -88,7 +88,7 @@ $depotVdf = Join-Path $work "depot_build_$depotId.vdf"
 	"FileExclusion" "steam_appid.txt"
 	"FileExclusion" ".kettle-build"
 }
-"@ | Set-Content -Encoding UTF8 $depotVdf
+"@ | ForEach-Object { [IO.File]::WriteAllText($depotVdf, $_) }
 Write-Host "steam-upload: $($proj.name) $version from $Build"
 Write-Host "  app $appId, depot $depotId, branch '$Branch', $(if ($Upload) { 'UPLOAD' } else { 'dry run (Preview)' })"
 Write-Host "  scripts: $appVdf"

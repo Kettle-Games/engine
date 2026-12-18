@@ -37,11 +37,24 @@ namespace Kettle.Hosting
         /// <summary>Free-form settings (input map, quality, theme, store ids…).</summary>
         public Dictionary<string, JsonElement> Settings = new Dictionary<string, JsonElement>();
         public List<string> Platforms = new List<string>();
+        /// <summary>Native libraries the game loads (a Unity project's plug-ins such as steam_api64.dll), relative to the
+        /// content root; a folder may use * (a package cache folder with a hash). Shipped beside the program.</summary>
+        public List<string> Natives = new List<string>();
         /// <summary>True in a shipped build (the project file beside the executable, its assets under Content).</summary>
         public bool Shipped;
 
         /// <summary>Where the assets are read from: the Unity project when compatible, else the project folder.</summary>
         public string ContentRoot => UnityRoot ?? Folder;
+        /// <summary>The assembly a project's script folders compile into.</summary>
+        public string ScriptAssembly
+        {
+            get
+            {
+                var sb = new System.Text.StringBuilder();
+                foreach (var c in Name) if (char.IsLetterOrDigit(c) || c == '_') sb.Append(c);
+                return (sb.Length == 0 || char.IsDigit(sb[0]) ? "Game" + sb : sb.ToString()) + ".Scripts";
+            }
+        }
         public bool UnityCompatible => UnityRoot != null;
 
         public string Setting(string key, string fallback = null)
@@ -71,12 +84,43 @@ namespace Kettle.Hosting
             if (r.TryGetProperty("settings", out var st) && st.ValueKind == JsonValueKind.Object)
                 foreach (var kv in st.EnumerateObject()) p.Settings[kv.Name] = kv.Value.Clone();
             if (r.TryGetProperty("platforms", out var pf)) foreach (var s in pf.EnumerateArray()) p.Platforms.Add(s.GetString());
+            if (r.TryGetProperty("natives", out var nv)) foreach (var s in nv.EnumerateArray()) p.Natives.Add(s.GetString());
             p.Shipped = r.TryGetProperty("shipped", out var sh) && sh.ValueKind == JsonValueKind.True;
+            // script folders build one assembly, the game's
+            if (p.Game == null && p.Scripts.Count > 0) p.Game = new AssemblyRef { Assembly = p.ScriptAssembly };
             return p;
         }
 
         /// <summary>A path from the project file: absolute as it is, else relative to the project folder.</summary>
         public string Resolve(string path) => Norm(Path.IsPathRooted(path) ? path : Path.GetFullPath(Path.Combine(Folder, path)));
+
+        /// <summary>The native libraries that exist, as full paths (folders with * matched).</summary>
+        public List<string> ResolveNatives()
+        {
+            var found = new List<string>();
+            foreach (var n in Natives)
+            {
+                var parts = n.Replace('\\', '/').Split('/');
+                var dirs = new List<string> { ContentRoot };
+                for (int i = 0; i < parts.Length - 1; i++)
+                {
+                    var next = new List<string>();
+                    foreach (var d in dirs)
+                    {
+                        if (!Directory.Exists(d)) continue;
+                        if (parts[i].Contains('*')) next.AddRange(Directory.GetDirectories(d, parts[i]));
+                        else next.Add(Path.Combine(d, parts[i]));
+                    }
+                    dirs = next;
+                }
+                foreach (var d in dirs)
+                {
+                    var f = Path.Combine(d, parts[^1]);
+                    if (File.Exists(f)) { found.Add(Norm(f)); break; }
+                }
+            }
+            return found;
+        }
 
         /// <summary>Walks up from a folder to the nearest kettle.project.json, or null.</summary>
         public static string Find(string start)

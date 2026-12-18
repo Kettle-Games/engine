@@ -208,9 +208,15 @@ namespace Unity.Netcode
             return t;
         }
 
-        UdpTransport CreateUdp(NetworkTransport t)
+        /// <summary>Kettle: the connection layer for the next start, when not UDP (set by a room backend such as Steam's
+        /// relay for the session it opened or joined; cleared at shutdown).</summary>
+        public static Func<IPeerTransport> TransportOverride;
+        /// <summary>Kettle: raised after a session shuts down (a room backend leaves its lobby).</summary>
+        public static event Action SessionEnded;
+
+        IPeerTransport CreateUdp(NetworkTransport t)
         {
-            var u = new UdpTransport { DisconnectTimeoutMs = t.DisconnectTimeoutMs, MaxConnectAttempts = t.ConnectAttempts };
+            IPeerTransport u = TransportOverride != null ? TransportOverride() : new UdpTransport { DisconnectTimeoutMs = t.DisconnectTimeoutMs, MaxConnectAttempts = t.ConnectAttempts };
             u.Connected += OnTransportConnected;
             u.Disconnected += OnTransportDisconnected;
             u.Received += OnTransportReceived;

@@ -36,7 +36,7 @@ namespace Unity.Netcode
         /// <summary>The manager with a running session (or one shutting down), driven by NetSystems.</summary>
         internal static NetworkManager Running;
 
-        UdpTransport udp;
+        IPeerTransport udp;
         bool pendingShutdown;
         readonly Dictionary<int, ulong> connToClient = new Dictionary<int, ulong>();
         readonly Dictionary<ulong, int> clientToConn = new Dictionary<ulong, int>();
@@ -163,6 +163,8 @@ namespace Unity.Netcode
             }
             udp?.Shutdown();
             udp = null;
+            TransportOverride = null;
+            try { SessionEnded?.Invoke(); } catch (Exception e) { Kettle.Log.Exception(e, "[Netcode] session ended"); }
             ResetSessionTables();
             IsListening = false; IsServer = false; IsClient = false; IsConnectedClient = false; IsApproved = false;
             LocalClientId = ServerClientId;

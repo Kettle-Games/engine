@@ -6,6 +6,7 @@
   "compat": { "unity": { "root": "C:/Projects/bards" } },
   "game": { "assembly": "Assembly-CSharp", "project": "game/Assembly-CSharp.csproj" },
   "plugins": [ { "assembly": "Bards.Plugin", "project": "plugin/Bards.Plugin.csproj" } ],
+  "natives": [ "Library/PackageCache/com.rlabrecque.steamworks.net@*/Plugins/steam_api64.dll" ],
   "edits": "../../edits/bards",
   "settings": {
     "title": "Bards",

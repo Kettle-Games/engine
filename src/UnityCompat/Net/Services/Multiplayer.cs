@@ -91,6 +91,21 @@ namespace Unity.Services.Multiplayer
         public Task SavePropertiesAsync() => Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Kettle: rooms found by code through a service (Steam lobbies over Steam's relay), behind the same room codes as
+    /// LAN play. HostAsync opens a room and returns its code; TryJoinAsync finds one (false: no such room). Either sets
+    /// <see cref="NetworkManager.TransportOverride"/> for the start that follows. Without a backend, or when it isn't
+    /// available or fails, rooms are LAN codes.
+    /// </summary>
+    public interface IRoomBackend
+    {
+        string Name { get; }
+        bool Available { get; }
+        Task<string> HostAsync(int maxPlayers);
+        Task<bool> TryJoinAsync(string code);
+        void Leave();
+    }
+
     public interface IMultiplayerService
     {
         Task<IHostSession> CreateSessionAsync(SessionOptions sessionOptions);
@@ -116,10 +131,40 @@ namespace Unity.Services.Multiplayer
         readonly Dictionary<string, ISession> sessions = new Dictionary<string, ISession>();
         public IReadOnlyDictionary<string, ISession> Sessions => sessions;
 
-        public Task<IHostSession> CreateSessionAsync(SessionOptions options)
+        /// <summary>Kettle: rooms through a service (set by a game's plug-in, e.g. Steam), LAN codes when null.</summary>
+        public static IRoomBackend Rooms;
+
+        public async Task<IHostSession> CreateSessionAsync(SessionOptions options)
+        {
+            options ??= new SessionOptions();
+            var backend = Rooms;
+            if (backend != null && backend.Available)
+            {
+                var m0 = RequireManager();
+                string code = null;
+                try { code = await backend.HostAsync(options.MaxPlayers); }
+                catch (Exception e) { Kettle.Log.Warn($"[Services] {backend.Name} couldn't open a room ({e.Message}); hosting on the LAN"); }
+                if (code != null)
+                {
+                    m0.MaxRemoteClients = Math.Max(1, options.MaxPlayers - 1);
+                    if (m0.StartHost())
+                    {
+                        var s = new DirectSession { Id = Guid.NewGuid().ToString("N"), Code = code, Name = options.Name ?? "Room", IsHost = true, MaxPlayers = options.MaxPlayers };
+                        sessions[s.Id] = s;
+                        Kettle.Log.Info($"[Services] Hosting room {code} through {backend.Name}.");
+                        return s;
+                    }
+                    NetworkManager.TransportOverride = null;
+                    backend.Leave();
+                    Kettle.Log.Warn($"[Services] {backend.Name} host didn't start; hosting on the LAN");
+                }
+            }
+            return CreateLanSession(options);
+        }
+
+        IHostSession CreateLanSession(SessionOptions options)
         {
             var m = RequireManager();
-            options ??= new SessionOptions();
             var transport = m.NetworkConfig.NetworkTransport as UnityTransport ?? m.GetComponent<UnityTransport>() ?? m.gameObject.AddComponent<UnityTransport>();
             m.NetworkConfig.NetworkTransport = transport;
             ushort basePort = HostPort != 0 ? HostPort : transport.ConnectionData.Port != 0 ? transport.ConnectionData.Port : (ushort)RoomCode.DefaultPort;
@@ -145,10 +190,31 @@ namespace Unity.Services.Multiplayer
             };
             sessions[session.Id] = session;
             Kettle.Log.Info($"[Services] Hosting room {session.Code} at {ip}:{m.ListeningPort}.");
-            return Task.FromResult<IHostSession>(session);
+            return session;
         }
 
-        public Task<ISession> JoinSessionByCodeAsync(string code, JoinSessionOptions options = null)
+        public async Task<ISession> JoinSessionByCodeAsync(string code, JoinSessionOptions options = null)
+        {
+            var backend = Rooms;
+            string clean = (code ?? "").Replace(" ", "").Replace("-", "").Trim().ToUpperInvariant();
+            // a service's room first (an address-like code is always LAN), then the LAN code
+            if (backend != null && backend.Available && !clean.Contains('.') && !clean.Contains(':'))
+            {
+                RequireManager();
+                bool found = false;
+                try { found = await backend.TryJoinAsync(clean); }
+                catch (Exception e) { Kettle.Log.Warn($"[Services] {backend.Name} lookup of {clean} failed ({e.Message})"); }
+                if (found)
+                {
+                    Kettle.Log.Info($"[Services] Joining room {clean} through {backend.Name}.");
+                    try { return await StartJoin(clean, backend.Name); }
+                    catch (SessionException) { NetworkManager.TransportOverride = null; backend.Leave(); throw; }
+                }
+            }
+            return await JoinLanSession(code);
+        }
+
+        Task<ISession> JoinLanSession(string code)
         {
             var m = RequireManager();
             if (!RoomCode.TryDecode(code, out string address, out int port))
@@ -168,6 +234,28 @@ namespace Unity.Services.Multiplayer
             };
             m.ClientJoinResult += handler;
             Kettle.Log.Info($"[Services] Joining room {code} at {address}:{port}.");
+            if (!m.StartClient())
+            {
+                m.ClientJoinResult -= handler;
+                throw new SessionException("Couldn't start the network client.", SessionError.NetworkSetupFailed);
+            }
+            return tcs.Task;
+        }
+
+        /// <summary>Starts the client on the transport a backend set and completes when the host has synchronized us.</summary>
+        Task<ISession> StartJoin(string code, string via)
+        {
+            var m = RequireManager();
+            var tcs = new TaskCompletionSource<ISession>();
+            var session = new DirectSession { Id = code, Code = code, Name = "Room", IsHost = false, MaxPlayers = 8 };
+            Action<bool, string> handler = null;
+            handler = (ok, reason) =>
+            {
+                m.ClientJoinResult -= handler;
+                if (ok) { sessions[session.Id] = session; tcs.TrySetResult(session); }
+                else tcs.TrySetException(new SessionException($"Couldn't reach room {code} through {via}: {reason}.", SessionError.SessionNotFound));
+            };
+            m.ClientJoinResult += handler;
             if (!m.StartClient())
             {
                 m.ClientJoinResult -= handler;

@@ -13,7 +13,7 @@ namespace Kettle.Net
     /// a client has exactly one peer (the server, connection id 0). Events are raised from <see cref="Poll"/>
     /// on the caller's thread. Connection ids are LiteNetLib peer ids + 1 on the server.
     /// </summary>
-    public sealed class UdpTransport : INetEventListener
+    public sealed class UdpTransport : INetEventListener, IPeerTransport
     {
         NetManager manager;
         readonly Dictionary<int, NetPeer> peers = new Dictionary<int, NetPeer>();

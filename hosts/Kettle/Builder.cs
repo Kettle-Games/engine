@@ -85,6 +85,7 @@ namespace Kettle.Cli
                 if (File.Exists(dest)) continue;   // the engine's own assemblies come from the publish
                 File.Copy(f, dest); copied++;
             }
+            foreach (var n in p.ResolveNatives()) { File.Copy(n, Path.Combine(output, Path.GetFileName(n)), true); Say("native: " + Path.GetFileName(n)); }
             Say($"game code: {copied} assemblies ({string.Join(", ", (p.Game != null ? new[] { p.Game.Assembly } : new string[0]).Concat(p.Plugins.Select(x => x.Assembly)))})");
 
             // 3. the assets
