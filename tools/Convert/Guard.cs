@@ -13,7 +13,17 @@ namespace Kettle.Convert
     static class Guard
     {
         /// <summary>Folders the converter never writes into or deletes from, whatever the flags.</summary>
-        public static readonly List<string> ProtectedRoots = new List<string> { @"C:\Projects\bards" };
+        public static readonly List<string> ProtectedRoots = Roots();
+
+        // KETTLE_CONVERT_PROTECT adds more (';'-separated): for protecting other Unity projects, and for testing the guard
+        static List<string> Roots()
+        {
+            var l = new List<string> { @"C:\Projects\bards" };
+            string extra = Environment.GetEnvironmentVariable("KETTLE_CONVERT_PROTECT");
+            if (!string.IsNullOrEmpty(extra))
+                foreach (var p in extra.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) l.Add(Path.GetFullPath(p));
+            return l;
+        }
 
         /// <summary>The path with every link on the way resolved (for paths that don't exist yet: their existing ancestor resolved).</summary>
         public static string Physical(string path)
