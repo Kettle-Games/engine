@@ -1,0 +1,11 @@
+{ "commands": [
+  { "f": 30, "do": "set-ref", "asset": "Assets/Tuning/World/Boar.asset", "field": "shape", "ref": "none" },
+  { "f": 31, "do": "set-ref", "asset": "Assets/Tuning/World/Boar.asset", "field": "shape", "ref": "Assets/Tuning/World/Boar Shape.asset" },
+  { "f": 32, "do": "set-ref", "asset": "Assets/Tuning/World/Chime Balloon.asset", "field": "song", "ref": "none" },
+  { "f": 33, "do": "list-add", "asset": "Assets/Tuning/World/Landmark Foliage.asset", "field": "growsOn" },
+  { "f": 34, "do": "list-remove", "asset": "Assets/Tuning/World/Landmark Foliage.asset", "field": "growsOn", "index": 0 },
+  { "f": 35, "do": "set", "asset": "Assets/Tuning/World/Landmark Foliage.asset", "field": "growsOn[14]", "value": "Kettle Stone" },
+  { "f": 36, "do": "undo" }, { "f": 37, "do": "redo" },
+  { "f": 40, "do": "save" },
+  { "f": 41, "do": "editor", "open": "true", "inspect": "Assets/Tuning/World/Landmark Foliage.asset" }
+] }

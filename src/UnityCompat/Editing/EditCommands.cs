@@ -101,6 +101,107 @@ namespace Kettle.Compat.Editing
             Changed?.Invoke(target, path);
         }
 
+        /// <summary>Adds an item to the list or array at `path` at `index` (a copy of the item before it, as Unity's "+"
+        /// does, or a default one). One undo step; the whole list is saved.</summary>
+        public static bool ListInsert(Object target, string path, int index)
+        {
+            if (!TryResolve(target, path, out var acc) || acc.Get() is not IList list && !acc.Type.IsArray && !IsList(acc.Type)) return false;
+            var cur = acc.Get() as IList;
+            var et = ElementType(acc.Type);
+            int n = cur?.Count ?? 0;
+            index = Math.Clamp(index, 0, n);
+            var items = new List<object>();
+            for (int i = 0; i < n; i++) items.Add(cur[i]);
+            object item = n > 0 ? Clone(items[Math.Max(0, index - 1)], et) : DefaultOf(et);
+            items.Insert(index, item);
+            return Set(target, path, MakeList(acc.Type, et, items));
+        }
+
+        /// <summary>Removes the item at `index` from the list or array at `path`. One undo step; the whole list is saved.</summary>
+        public static bool ListRemove(Object target, string path, int index)
+        {
+            if (!TryResolve(target, path, out var acc) || acc.Get() is not IList cur || index < 0 || index >= cur.Count) return false;
+            var et = ElementType(acc.Type);
+            var items = new List<object>();
+            for (int i = 0; i < cur.Count; i++) if (i != index) items.Add(cur[i]);
+            return Set(target, path, MakeList(acc.Type, et, items));
+        }
+
+        static bool IsList(Type t) => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>);
+
+        static object MakeList(Type listType, Type et, List<object> items)
+        {
+            if (listType.IsArray)
+            {
+                var a = Array.CreateInstance(et, items.Count);
+                for (int i = 0; i < items.Count; i++) a.SetValue(items[i], i);
+                return a;
+            }
+            var l = (IList)Activator.CreateInstance(listType);
+            foreach (var x in items) l.Add(x);
+            return l;
+        }
+
+        static object DefaultOf(Type t)
+        {
+            if (t == typeof(string)) return "";
+            if (t.IsValueType) return Activator.CreateInstance(t);
+            if (typeof(Object).IsAssignableFrom(t)) return null;
+            if (t.IsArray) return Array.CreateInstance(t.GetElementType(), 0);
+            try { var o = Activator.CreateInstance(t, true); FillNulls(o); return o; } catch { return null; }
+        }
+
+        /// <summary>Unity never leaves a serialized class, list or string null: give new items the same.</summary>
+        static void FillNulls(object o)
+        {
+            if (o == null) return;
+            foreach (var f in SerializedFieldsOf(o.GetType()))
+                if (f.GetValue(o) == null && !typeof(Object).IsAssignableFrom(f.FieldType)) f.SetValue(o, DefaultOf(f.FieldType));
+        }
+
+        /// <summary>A deep copy of a serialized value (lists and serializable classes copied, object references shared).</summary>
+        static object Clone(object v, Type t)
+        {
+            if (v == null) return DefaultOf(t);
+            var vt = v.GetType();
+            if (vt.IsValueType || v is string || v is Object) return v;
+            if (v is IList l)
+            {
+                var et = ElementType(vt);
+                var items = new List<object>();
+                foreach (var x in l) items.Add(Clone(x, et));
+                return MakeList(vt, et, items);
+            }
+            object o;
+            try { o = Activator.CreateInstance(vt, true); } catch { return v; }
+            foreach (var f in SerializedFieldsOf(vt)) f.SetValue(o, Clone(f.GetValue(v), f.FieldType));
+            return o;
+        }
+
+        /// <summary>The fields Unity serializes, base class first.</summary>
+        public static List<FieldInfo> SerializedFieldsOf(Type t)
+        {
+            var chain = new List<Type>();
+            for (var x = t; x != null && x != typeof(object) && x != typeof(MonoBehaviour) && x != typeof(ScriptableObject) && x != typeof(Behaviour) && x != typeof(Component) && x != typeof(Object); x = x.BaseType) chain.Add(x);
+            var r = new List<FieldInfo>();
+            for (int i = chain.Count - 1; i >= 0; i--)
+                foreach (var f in chain[i].GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    if ((f.IsPublic || f.GetCustomAttribute<SerializeField>() != null) && !f.IsNotSerialized && !f.IsInitOnly && !f.IsLiteral && SerializableType(f.FieldType)) r.Add(f);
+            return r;
+        }
+
+        /// <summary>Whether Unity would serialize a field of this type.</summary>
+        public static bool SerializableType(Type t)
+        {
+            if (t.IsPrimitive || t.IsEnum || t == typeof(string)) return true;
+            if (typeof(Object).IsAssignableFrom(t)) return true;
+            if (t.IsArray) return t.GetArrayRank() == 1 && SerializableType(t.GetElementType());
+            if (IsList(t)) return SerializableType(t.GetGenericArguments()[0]);
+            if (t.Namespace == "UnityEngine") return t.IsValueType || t == typeof(AnimationCurve) || t == typeof(Gradient);
+            if (typeof(Delegate).IsAssignableFrom(t) || t.IsAbstract || t.IsInterface || t.IsGenericType) return false;
+            return t.IsSerializable || t.GetCustomAttribute<SerializableAttribute>() != null;
+        }
+
         public static object Get(Object target, string path) => TryResolve(target, path, out var acc) ? acc.Get() : null;
         public static Type TypeOf(Object target, string path) => TryResolve(target, path, out var acc) ? acc.Type : null;
         public static bool IsDirty(Object target) => target != null && dirty.ContainsKey(target);
@@ -198,8 +299,9 @@ namespace Kettle.Compat.Editing
                 if (doc == null) { Log.Warn($"edit: {assetPath} has no document {p.FileId} for {p.Obj.name}"); continue; }
                 foreach (var path in paths)
                 {
+                    if (Covered(path, paths)) continue;   // a whole list or class above it is written instead
                     if (!TryResolve(p.Obj, path, out var acc)) continue;
-                    string yaml = Format(acc.Get());
+                    string yaml = FormatAny(acc.Get(), acc.Type, assetPath);
                     if (yaml == null) { Log.NotYet($"saving a {acc.Type.Name} value ({path})"); continue; }
                     var keys = Split(path);
                     YamlNode node = doc.Root;
@@ -218,7 +320,7 @@ namespace Kettle.Compat.Editing
                     }
                     if (node == null) continue;
                     if (node.IsScalar && !IsBlockText(yaml)) ed.SetRaw(node, yaml); else ed.ReplaceValue(node, yaml);
-                    n++;
+                    n++; continue;
                 }
                 dirty.Remove(p.Obj);
             }
@@ -242,7 +344,78 @@ namespace Kettle.Compat.Editing
             return target;
         }
 
-        static bool IsBlockText(string yaml) => yaml.Contains('\n');
+        static bool IsBlockText(string yaml) => yaml.Contains('\n') || UnityYamlEditor.IsBlockYaml(yaml);
+
+        static bool Covered(string path, HashSet<string> paths)
+        {
+            foreach (var q in paths)
+                if (q.Length < path.Length && path.StartsWith(q, StringComparison.Ordinal) && (path[q.Length] == '[' || path[q.Length] == '.')) return true;
+            return false;
+        }
+
+        // ---- whole values: object references, lists, serializable classes
+
+        /// <summary>A value as Unity YAML (column 0; block for lists and classes), or null if it can't be written.
+        /// `file` is the asset being saved: scene objects can only be referenced from their own scene.</summary>
+        static string FormatAny(object v, Type t, string file)
+        {
+            if (typeof(Object).IsAssignableFrom(t) || v is Object) return FormatRef(v as Object, file);
+            if (v is IList list && v is not string)
+            {
+                if (list.Count == 0) return "[]";
+                var et = ElementType(t);
+                var sb = new StringBuilder();
+                foreach (var x in list)
+                {
+                    var y = FormatAny(x, et, file);
+                    if (y == null) return null;
+                    sb.Append("- ").Append(y.Replace("\n", "\n  ")).Append('\n');
+                }
+                return sb.ToString().TrimEnd('\n');
+            }
+            var flat = Format(v);
+            if (flat != null) return flat;
+            if (v == null || t.IsPrimitive || t.IsEnum) return null;
+            var fields = SerializedFieldsOf(v.GetType());
+            if (fields.Count == 0) return "{}";
+            var o = new StringBuilder();
+            foreach (var f in fields)
+            {
+                var y = FormatAny(f.GetValue(v), f.FieldType, file);
+                if (y == null) return null;
+                o.Append(f.Name).Append(':');
+                if (UnityYamlEditor.IsBlockYaml(y) || y.Contains('\n'))
+                    o.Append('\n').Append(y.StartsWith("- ", StringComparison.Ordinal) ? y : "  " + y.Replace("\n", "\n  "));
+                else o.Append(' ').Append(y);
+                o.Append('\n');
+            }
+            return o.ToString().TrimEnd('\n');
+        }
+
+        static readonly HashSet<string> YamlAssets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { ".asset", ".mat", ".prefab", ".controller", ".anim", ".overrideController", ".physicMaterial", ".physicsMaterial", ".mixer",
+          ".renderTexture", ".flare", ".fontsettings", ".mask", ".playable", ".spriteatlas", ".terrainlayer", ".signal", ".unity", ".lighting", ".cubemap" };
+
+        /// <summary>An object reference: <c>{fileID: 0}</c>, an asset (<c>{fileID, guid, type}</c>), or an object of the same scene.</summary>
+        static string FormatRef(Object o, string file)
+        {
+            if (!o) return "{fileID: 0}";
+            if (AssetLoader.TryFindRef(o, out var guid, out var fileId))
+            {
+                var path = AssetLoader.Db?.GetPath(guid);
+                int type = path != null && YamlAssets.Contains(Path.GetExtension(path)) ? 2 : 3;
+                if (path != null && string.Equals(path, file, StringComparison.OrdinalIgnoreCase)) return $"{{fileID: {fileId}}}";
+                return $"{{fileID: {fileId}, guid: {guid}, type: {type}}}";
+            }
+            if (SceneSources.TryGet(o, out var s))
+            {
+                if (!string.Equals(s.ScenePath, file, StringComparison.OrdinalIgnoreCase)) { Log.NotYet($"a reference from {file} to {o.name} in another scene (Unity can't either)"); return null; }
+                if (s.InPrefabInstance) { Log.NotYet($"saving a reference to {o.name} inside a prefab instance"); return null; }
+                return $"{{fileID: {s.FileId}}}";
+            }
+            Log.Info($"edit: {o.name} was made at run time, so a reference to it can't be saved");
+            return null;
+        }
 
         /// <summary>Changes to an object inside a prefab instance: set the matching m_Modifications values, collect new ones.</summary>
         static int SaveOverrides(UnityYamlFile file, UnityYamlEditor ed, Pending p, HashSet<string> paths, Dictionary<long, StringBuilder> add)
@@ -268,24 +441,30 @@ namespace Kettle.Compat.Editing
                         var t = ObjectRef.Parse(m["target"]);
                         if (t.FileId == s.SourceFileId && t.Guid == s.SourceGuid) found = m;
                     }
+                    bool isRef = lv.StartsWith(RefMark, StringComparison.Ordinal);
+                    string val = isRef ? "" : lv, objRef = isRef ? lv.Substring(RefMark.Length) : "{fileID: 0}";
                     if (found != null)
                     {
                         var v = found["value"];
-                        if (v != null && v.IsScalar) ed.SetRaw(v, lv); else if (v != null) ed.ReplaceValue(v, lv);
+                        if (v != null && v.IsScalar) ed.SetRaw(v, val); else if (v != null) ed.ReplaceValue(v, val);
+                        var or = found["objectReference"];
+                        if (or != null) ed.ReplaceValue(or, objRef);
                     }
                     else
                     {
                         if (!add.TryGetValue(s.InstanceDoc, out var sb)) add[s.InstanceDoc] = sb = new StringBuilder();
                         sb.Append("- target: {fileID: ").Append(s.SourceFileId).Append(", guid: ").Append(s.SourceGuid).Append(", type: 3}\n")
                           .Append("  propertyPath: ").Append(lp).Append('\n')
-                          .Append("  value: ").Append(lv).Append('\n')
-                          .Append("  objectReference: {fileID: 0}\n");
+                          .Append("  value: ").Append(val).Append('\n')
+                          .Append("  objectReference: ").Append(objRef).Append('\n');
                     }
                     n++;
                 }
             }
             return n;
         }
+
+        const string RefMark = "\u0001ref:";
 
         static string ModPath(string path)
         {
@@ -310,6 +489,16 @@ namespace Kettle.Compat.Editing
                 case Quaternion a: dst.Add((path + ".x", F(a.x))); dst.Add((path + ".y", F(a.y))); dst.Add((path + ".z", F(a.z))); dst.Add((path + ".w", F(a.w))); return true;
                 case Color a: dst.Add((path + ".r", F(a.r))); dst.Add((path + ".g", F(a.g))); dst.Add((path + ".b", F(a.b))); dst.Add((path + ".a", F(a.a))); return true;
                 case string str: dst.Add((path, UnityYaml.FormatString(str, 6, "\n"))); return true;
+                case IList list:
+                    dst.Add((path + ".Array.size", UnityYaml.FormatInt(list.Count)));
+                    for (int i = 0; i < list.Count; i++)
+                        if (!Leaves(path + ".Array.data[" + i + "]", list[i], dst)) return false;
+                    return true;
+                case Object o:
+                    var r = FormatRef(o, null);
+                    if (r == null) return false;
+                    dst.Add((path, RefMark + r)); return true;
+                case null: dst.Add((path, RefMark + "{fileID: 0}")); return true;
             }
             var y = Format(v);
             if (y == null || y.StartsWith("{", StringComparison.Ordinal)) return false;

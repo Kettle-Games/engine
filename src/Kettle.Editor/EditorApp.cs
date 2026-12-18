@@ -284,6 +284,9 @@ namespace Kettle.Editor
             if (S("frame") == "true") FrameSelected();
             if (S("gizmo") is string g) gizmo = g == "rotate" ? GizmoMode.Rotate : g == "scale" ? GizmoMode.Scale : GizmoMode.Move;
             if (S("expand") is string ex) expandComponent = ex;
+            if (S("open-list") is string ol) forceOpenList = ol;
+            if (S("pick") is string pk) forcePick = pk;
+            if (S("pick-filter") is string pf) pickerFilter = pf;
             if (S("terrain") is string tm) SetTerrainMode(tm != "false");
             if (S("brush-at") is string ba) { var q = Array.ConvertAll(ba.Split(','), x => float.Parse(x, CultureInfo.InvariantCulture)); forcedBrushScreen = new System.Numerics.Vector2(q[0], q[1]); }
             if (S("brush-radius") is string br && Brush != null) Brush.Radius = float.Parse(br, CultureInfo.InvariantCulture);

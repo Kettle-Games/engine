@@ -235,6 +235,9 @@ namespace Kettle.Serialization
             return sb.ToString();
         }
 
+        /// <summary>Whether a value's YAML is a block collection (it has to replace a node, not a scalar's text).</summary>
+        public static bool IsBlockYaml(string yaml) => IsBlock(yaml, out _);
+
         static bool IsBlock(string yaml, out bool sequence)
         {
             sequence = false;

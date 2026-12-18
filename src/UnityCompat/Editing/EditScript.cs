@@ -85,6 +85,41 @@ namespace Kettle.Compat.Editing
                         if (EditCommands.Set(o, c.Field, c.Value)) Log.Info($"edit script: {o.name}.{c.Field} = {EditCommands.Get(o, c.Field)}");
                         break;
                     }
+                    case "list-add":
+                    case "list-remove":
+                    {
+                        // {"do":"list-add","asset":...,"field":"growsOn","index":3} (index defaults to the end / the last item)
+                        var o = Target(c);
+                        if (o == null) { Log.Warn($"edit script: no {c.Asset ?? c.Object} {c.Component}"); return; }
+                        int count = EditCommands.Get(o, c.Field) is System.Collections.IList l ? l.Count : 0;
+                        int index = c.Raw.TryGetProperty("index", out var iv) ? iv.GetInt32() : c.Do == "list-add" ? count : count - 1;
+                        bool ok = c.Do == "list-add" ? EditCommands.ListInsert(o, c.Field, index) : EditCommands.ListRemove(o, c.Field, index);
+                        int now = EditCommands.Get(o, c.Field) is System.Collections.IList l2 ? l2.Count : 0;
+                        Log.Info($"edit script: {c.Do} {o.name}.{c.Field}[{index}]: {(ok ? "done" : "failed")}, {count} -> {now} items");
+                        break;
+                    }
+                    case "set-ref":
+                    {
+                        // {"do":"set-ref", ..., "field":"shape", "ref":"Assets/....asset" | "scene:Object/Path[:Component]" | "none"}
+                        var o = Target(c);
+                        if (o == null) { Log.Warn($"edit script: no {c.Asset ?? c.Object} {c.Component}"); return; }
+                        var type = EditCommands.TypeOf(o, c.Field);
+                        string r = c.Raw.TryGetProperty("ref", out var rv) ? rv.GetString() : "none";
+                        Object value = null;
+                        if (r.StartsWith("scene:", StringComparison.Ordinal))
+                        {
+                            var parts = r.Substring(6).Split(':');
+                            var go = GameObject.Find(parts[0]);
+                            value = go == null ? null : parts.Length > 1 ? (Object)Array.Find(go.GetComponents<Component>(), x => x.GetType().Name == parts[1]) : go;
+                        }
+                        else if (r != "none") value = AssetLoader.LoadMain(r, type ?? typeof(Object));
+                        if (r != "none" && !value) { Log.Warn($"edit script: no object {r}"); return; }
+                        if (value && type != null && !type.IsInstanceOfType(value)) { Log.Warn($"edit script: {r} isn't a {type.Name}"); return; }
+                        EditCommands.Set(o, c.Field, value);
+                        var now = EditCommands.Get(o, c.Field) as Object;
+                        Log.Info($"edit script: {o.name}.{c.Field} = {(now ? now.name : "None")}");
+                        break;
+                    }
                     case "log":
                     {
                         var o = Target(c);

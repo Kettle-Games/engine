@@ -1,0 +1,24 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "set-ref",
+   "object": "Atmosphere",
+   "component": "Atmosphere",
+   "field": "sun",
+   "ref": "scene:Chamber Light:Light"
+  },
+  {
+   "f": 31,
+   "do": "save"
+  },
+  {
+   "f": 32,
+   "do": "undo"
+  },
+  {
+   "f": 33,
+   "do": "save"
+  }
+ ]
+}

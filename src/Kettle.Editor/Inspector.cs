@@ -16,6 +16,7 @@ namespace Kettle.Editor
     public static partial class EditorApp
     {
         static string expandComponent;
+        static string fieldPath, forceOpenList, forcePick;   // scripts: a list shown open, a reference field's picker shown
         static readonly Dictionary<Type, FieldInfo[]> fieldCache = new Dictionary<Type, FieldInfo[]>();
         static readonly Dictionary<string, string> niceNames = new Dictionary<string, string>();
         static readonly List<Component> components = new List<Component>();
@@ -189,20 +190,45 @@ namespace Kettle.Editor
         static void Field(Object target, string path, string label, Type type, object value, FieldInfo f, int depth)
         {
             Role(f);
-            if (value is IList list && type != typeof(string))
+            if ((value is IList || type.IsArray || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))) && type != typeof(string))
             {
+                var list = value as IList;
+                int count = list?.Count ?? 0;
                 var et = EditCommands.ElementType(type);
-                if (ImGui.TreeNodeEx($"{label}##l", 0, $"{label}  ({list.Count})"))
+                if (forceOpenList == path) ImGui.SetNextItemOpen(true);
+                bool open = ImGui.TreeNodeEx($"{label}##l", ImGuiTreeNodeFlags.AllowOverlap, $"{label}  ({count})");
+                // + on the header adds an item at the end (a copy of the last, as Unity does)
+                ImGui.SameLine(ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - 24 * Scale);
+                if (ImGui.SmallButton("+##add")) { EditCommands.ListInsert(target, path, count); Status($"{label}: added item {count}"); }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Add an item (a copy of the last)");
+                if (open)
                 {
-                    int n = Math.Min(list.Count, 200);
+                    int n = Math.Min(count, 200), remove = -1, insert = -1;
                     for (int i = 0; i < n; i++)
                     {
                         ImGui.PushID(i);
+                        ImGui.PushStyleColor(ImGuiCol.Button, new NV4(1, 1, 1, 0.06f));
+                        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new NV4(0.85f, 0.3f, 0.25f, 0.8f));
+                        if (ImGui.SmallButton("x")) remove = i;
+                        ImGui.PopStyleColor(2);
+                        if (ImGui.IsItemHovered()) ImGui.SetTooltip($"Remove item {i}");
+                        if (ImGui.BeginPopupContextItem("item"))
+                        {
+                            if (ImGui.MenuItem("Insert above")) insert = i;
+                            if (ImGui.MenuItem("Duplicate")) insert = i + 1;
+                            if (ImGui.MenuItem("Remove")) remove = i;
+                            ImGui.EndPopup();
+                        }
+                        ImGui.SameLine();
+                        ImGui.BeginGroup();
                         Field(target, $"{path}[{i}]", $"{i}", et, list[i], null, depth + 1);
+                        ImGui.EndGroup();
                         ImGui.PopID();
                     }
-                    if (list.Count > n) ImGui.TextDisabled($"... {list.Count - n} more");
+                    if (count > n) ImGui.TextDisabled($"... {count - n} more");
                     ImGui.TreePop();
+                    if (remove >= 0) { EditCommands.ListRemove(target, path, remove); Status($"{label}: removed item {remove}"); }
+                    else if (insert >= 0) EditCommands.ListInsert(target, path, insert);
                 }
                 return;
             }
@@ -216,6 +242,7 @@ namespace Kettle.Editor
                 }
                 return;
             }
+            fieldPath = path;
             if (Leaf(label, type, value, f, out var nv)) EditCommands.Set(target, path, nv, merge: !ImGui.IsItemActivated());
             if (f != null && ImGui.IsItemHovered() && f.GetCustomAttribute<TooltipAttribute>() is TooltipAttribute tip)
             { ImGui.BeginTooltip(); ImGui.PushTextWrapPos(400 * Scale); ImGui.TextUnformatted(tip.tooltip); ImGui.PopTextWrapPos(); ImGui.EndTooltip(); }
@@ -279,13 +306,7 @@ namespace Kettle.Editor
             if (t == typeof(Quaternion)) { var e = N(((Quaternion)v).eulerAngles); if (ImGui.DragFloat3(label, ref e, 0.5f)) { nv = Quaternion.Euler(U(e)); return true; } return false; }
             if (t == typeof(Color)) { var c = (Color)v; var n = new NV4(c.r, c.g, c.b, c.a); if (ImGui.ColorEdit4(label, ref n, ImGuiColorEditFlags.Float | ImGuiColorEditFlags.AlphaPreviewHalf)) { nv = new Color(n.X, n.Y, n.Z, n.W); return true; } return false; }
             if (t == typeof(Color32)) { var c = (Color32)v; var n = new NV4(c.r / 255f, c.g / 255f, c.b / 255f, c.a / 255f); if (ImGui.ColorEdit4(label, ref n)) { nv = (Color32)new Color(n.X, n.Y, n.Z, n.W); return true; } return false; }
-            if (typeof(Object).IsAssignableFrom(t))
-            {
-                var o = v as Object;
-                ObjectButton(o ? o.name : $"None ({Nice(t.Name)})", o);
-                ImGui.SameLine(); ImGui.TextUnformatted(label);
-                return false;
-            }
+            if (typeof(Object).IsAssignableFrom(t)) return ObjectField(label, t, v as Object, out nv);
             if (t == typeof(LayerMask)) { ImGui.TextDisabled($"{label}: {MaskNames((LayerMask)v)}"); return false; }
             if (t == typeof(AnimationCurve)) { ImGui.TextDisabled($"{label}: curve ({(v as AnimationCurve)?.length ?? 0} keys)"); return false; }
             if (t == typeof(Gradient)) { ImGui.TextDisabled($"{label}: gradient"); return false; }

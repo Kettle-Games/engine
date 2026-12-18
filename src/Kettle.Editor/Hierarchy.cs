@@ -87,6 +87,7 @@ namespace Kettle.Editor
             bool open = ImGui.TreeNodeEx(go.name.Length > 0 ? go.name : "(no name)", flags);
             ImGui.PopStyleColor();
             if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen()) Select(go);
+            DragSource(go);
             if (go == Selected && revealSelection) ImGui.SetScrollHereY(0.4f);
             if (ImGui.BeginPopupContextItem())
             {
@@ -114,6 +115,7 @@ namespace Kettle.Editor
                 var go = filterHits[i];
                 ImGui.PushID(go.GetInstanceID());
                 if (ImGui.Selectable(go.name, go == Selected)) Select(go);
+                DragSource(go);
                 if (ImGui.IsItemHovered()) { ImGui.BeginTooltip(); ImGui.TextUnformatted(PathOf(go.transform)); ImGui.EndTooltip(); }
                 ImGui.PopID();
             }
@@ -162,6 +164,7 @@ namespace Kettle.Editor
                 ImGui.PushID(a.GetInstanceID());
                 if (EditCommands.IsDirty(a)) ImGui.PushStyleColor(ImGuiCol.Text, Edited);
                 if (ImGui.Selectable(a.name, a == SelectedAsset)) Inspect(a);
+                DragSource(a);
                 if (EditCommands.IsDirty(a)) ImGui.PopStyleColor();
                 if (ImGui.IsItemHovered()) { ImGui.BeginTooltip(); ImGui.TextUnformatted(EditCommands.SaveTarget(a) ?? "made at run time"); ImGui.EndTooltip(); }
                 ImGui.PopID();

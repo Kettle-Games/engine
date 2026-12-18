@@ -193,3 +193,12 @@ now follows URP's documented order and colour science. These parts are my readin
 - **Checks report what is true of Bards' own world too**: e.g. "Road Howl: 162 m steeper than its 12% (up to 52%)", the
   climb to the tarn (Bards' router lets a road pass maxGrade where an embankment would be worse). And "Ruin Ashford Ruins:
   water under it". They aren't caused by the engine; they're there for you to judge.
+
+## Inspector: lists and object references (judgement calls)
+
+- **"+" copies the last item** (Unity's behaviour), and every add/remove is one undo step that saves the whole list
+  (simpler and safer than splicing single items into YAML).
+- **The picker shows the scene, loaded assets and unloaded project files** (by extension; ScriptableObjects by their
+  m_Script). Mesh sub-assets inside .fbx files aren't listed until loaded. A reference to an object inside a prefab
+  instance, or into another scene, isn't saved (Unity can't do the second either); the log says so.
+- **Components can override what you set**: e.g. Atmosphere fills an empty `sun` itself, so setting it to None doesn't stick.
