@@ -68,7 +68,32 @@ namespace Kettle.Render
                 Width = w; Height = h;
             }
             Backbuffer = GpuTexture.CreateTarget(this, Width, Height, BackbufferFormat, sampled: true, name: "Backbuffer");
+            Adapter = DescribeAdapter(Handle);
+            Report = $"{Driver}: {Adapter}";
             Log.Info($"GPU: {Driver}, {(headless ? "headless" : "window")} {Width}x{Height}");
+            Log.Info("GPU adapter: " + Adapter);
+        }
+
+        /// <summary>The adapter and its driver as SDL reports them ("NVIDIA GeForce RTX 4070, driver 566.36 (NVIDIA)"),
+        /// for every log and for crash reports: most field bugs are one vendor's driver.</summary>
+        public string Adapter { get; private set; } = "unknown";
+        /// <summary>The last device's driver and adapter, for crash reports written without a device at hand.</summary>
+        public static string Report { get; private set; } = "no GPU device";
+
+        static string DescribeAdapter(SDL_GPUDevice* device)
+        {
+            var props = SDL_GetGPUDeviceProperties(device);
+            if (props == 0) return "unknown (" + SDL_GetError() + ")";
+            string S(ReadOnlySpan<byte> key) { var v = SDL_GetStringProperty(props, key, null); return string.IsNullOrWhiteSpace(v) ? null : v.Trim(); }
+            var name = S(SDL_PROP_GPU_DEVICE_NAME_STRING) ?? "unknown adapter";
+            var driverName = S(SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING);
+            var version = S(SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING);
+            var info = S(SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING);
+            var sb = new System.Text.StringBuilder(name);
+            if (version != null) sb.Append(", driver ").Append(version);
+            if (driverName != null) sb.Append(" (").Append(driverName).Append(')');
+            if (info != null && info != version) sb.Append(" [").Append(info).Append(']');
+            return sb.ToString();
         }
 
         /// <summary>A device with SDL's OpenXR integration: SDL creates the instance on the runtime's adapter. Without a
