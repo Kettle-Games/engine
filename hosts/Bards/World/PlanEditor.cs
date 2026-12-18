@@ -62,6 +62,7 @@ namespace Bards.Host
             WorldRegen.AfterSwap += AfterSwap;
             EditCommands.Savers.Add(new Saver());
             InstallFeatures();
+            InstallChecks();
             var previous = EditScript.Extension;
             EditScript.Extension = (op, c) => Command(op, c) || (previous?.Invoke(op, c) ?? false);
             PlayerLoop.EarlyUpdate += Startup;
@@ -288,6 +289,7 @@ namespace Bards.Host
 
             if (selected != null) Knobs(selected);
             FeaturesSection();
+            ChecksSection();
             ImGui.End();
         }
 
@@ -411,8 +413,9 @@ namespace Bards.Host
         static bool SceneTool(bool overUi)
         {
             if (!showWindow || !showHandles || !Load() || layoutError != null) return false;
-            if (FeatureSceneTool(overUi)) return true;
             var dl = ImGui.GetBackgroundDrawList();
+            DrawGrades(dl);
+            if (FeatureSceneTool(overUi)) return true;
             var io = ImGui.GetIO();
             float s = EditorApp.Scale;
             var mouse = io.MousePos;
@@ -827,6 +830,9 @@ namespace Bards.Host
                     // { "do": "plan-window", "open": "true", "select": "North Watchtower", "handles": "true" }
                     showWindow = S("open") != "false";
                     if (S("handles") is string h) showHandles = h != "false";
+                    if (S("grades") is string gr) showGrades = gr != "false";
+                    if (S("checks") is string ck) openChecks = ck != "false";
+                    if (S("shapes") is string sh) openShapes = sh != "false";
                     if (place != null) Select(place);
                     return true;
                 case "plan-move":

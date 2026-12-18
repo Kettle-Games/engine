@@ -72,6 +72,7 @@ namespace Bards.Host
         static bool featuresDirty, featuresLoaded;
         static Feature selectedFeature;
         static int stampChoice, lineChoice;
+        static bool? openShapes;
         static string drawing;                    // the kind of line being drawn (clicks add points)
         static readonly List<float[]> drawPoints = new List<float[]>();
         static Feature dragFeature; static int dragPoint = -1; static string dragFeatureFrom;
@@ -451,6 +452,7 @@ namespace Bards.Host
         {
             LoadFeatures();
             ImGui.Separator();
+            if (openShapes != null) { ImGui.SetNextItemOpen(openShapes.Value); openShapes = null; }
             if (!ImGui.CollapsingHeader("Shapes and lines", ImGuiTreeNodeFlags.DefaultOpen)) return;
             float s = EditorApp.Scale;
             ImGui.SetNextItemWidth(120 * s);

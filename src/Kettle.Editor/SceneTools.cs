@@ -127,6 +127,17 @@ namespace Kettle.Editor
             ApplyCamera();
         }
 
+        /// <summary>Moves the editor camera to look at a world point from `distance` metres, keeping its heading (hosts:
+        /// "show me" buttons).</summary>
+        public static void LookAt(Vector3 target, float distance)
+        {
+            EnterFreeCamera();
+            camPitch = Mathf.Max(camPitch, 30f);
+            var fwd = CamRotation * Vector3.forward;
+            camPos = target - fwd * distance;
+            ApplyCamera();
+        }
+
         // ------------------------------------------------------------------ projection
 
         static bool Project(Vector3 world, out NV2 screen)

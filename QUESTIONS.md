@@ -190,3 +190,6 @@ now follows URP's documented order and colour science. These parts are my readin
   longer rivers of erosion, say so (a wider pass after the stroke is the next step).
 - **The tool wheel opens on Tab** in terrain mode (hold, aim, let go), since Bards' radial menus belong to the game,
   not the editor.
+- **Checks report what is true of Bards' own world too**: e.g. "Road Howl: 162 m steeper than its 12% (up to 52%)", the
+  climb to the tarn (Bards' router lets a road pass maxGrade where an embankment would be worse). And "Ruin Ashford Ruins:
+  water under it". They aren't caused by the engine; they're there for you to judge.
