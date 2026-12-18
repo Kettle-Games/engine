@@ -123,3 +123,11 @@ would lift it clear, if you want that.
 - **New layers are landform by default** (roads re-route over them). A finish layer still sits on top of everything; it's chosen per layer.
 - **Debounce:** 0.6 s after the last landform change. A newer change cancels a running regeneration.
 - **8–14 s a run** on this machine. I didn't try to make the generator incremental; that would mean changing Bards.
+
+## Hand tracking and MSDF text (judgement calls, 2026-12-18)
+
+- **Hand aim** is a ray from an estimated shoulder through the knuckles (Quest/HoloLens style), not the palm direction, so it stays steady while pinching. The shoulder sits 17 cm to the side, 22 cm down and 5 cm back from the head, and turns with the head's yaw only.
+- **Pinch → trigger** starts at 0.2 pinch and is full at 0.95. A fist latches it off until the hand opens, because opening a fist passes through a near-pinch. Fist → squeeze over 0.2–0.8. A controller in the hand always wins. A hand with any invalid joint counts as untracked for that frame. All the thresholds will want tuning on a real headset.
+- **MSDF atlas** is one RGBA8 texture: 16 MB on each of CPU and GPU at 2048², up from 4. A separate R8 atlas for raster text would save about 12 MB each side, at the cost of a second binding.
+- **Outlines** take their outer edge from the true distance, so outline corners are rounded rather than mitred, which avoids spikes.
+- **Japanese glyph generation** costs about 0.66 ms each on the main thread the first time a glyph is drawn. Moving it to a worker would remove hitches on pages of new text. Debug builds are 3–4× slower (Kettle.UI isn't optimised in Debug).
