@@ -29,4 +29,23 @@ $scene = Get-Content -Raw "$Folder/Assets/Scenes/Main.unity"
 Check ($scene -match '"kettle": "scene"' -and $scene -match '"degreesPerSecond": 120' -and $scene -match '"m_Name": "Marker"') "the editor saved into the project, still Kettle JSON"
 & $kettle run $Folder --headless --frames 20 --log-dir $logs --no-build | Out-Null
 Check ($LASTEXITCODE -eq 0 -and @(Get-Content "$logs/latest.log" | Select-String "Exception").Count -eq 0) "the saved scene loads"
+
+# G3: the editor's project switcher (commands as Ctrl K and the File menu run them): a new project made from the
+# editor, then opened in a new editor while this one saves its change and closes
+$second = "$Folder-2"
+if (Test-Path $second) { Remove-Item -Recurse -Force $second }
+$switch = Join-Path $Folder ".kettle/switch.json"
+$f2 = $second.Replace('\', '/')
+Set-Content -Encoding ascii $switch ('{"commands":[{"f":10,"do":"run","line":"new-project ' + $f2 + '","who":"typed"},{"f":30,"do":"set","object":"Spinning Cube","component":"Spinner","field":"bobHeight","value":"0.5"},{"f":40,"do":"run","line":"open-project ' + $f2 + '","who":"typed"}]}')
+$swlogs = Join-Path $Folder ".kettle/switch-logs"
+& $kettle edit $Folder --headless --frames 600 --edit-script $switch --log-dir $swlogs --no-build | Out-Null
+$first = Get-Content "$swlogs/latest.log"
+Check (Test-Path "$second/kettle.project.json") "new-project made a project from the editor"
+Check (@($first | Select-String "projects: opening").Count -eq 1 -and ($first[-1] -match "open-project")) "open-project hands over and this editor closes"
+Check ((Get-Content -Raw "$Folder/Assets/Scenes/Main.unity") -match '"bobHeight": 0.5') "unsaved changes were saved first"
+$deadline = (Get-Date).AddSeconds(90)
+while (-not ((Test-Path "$swlogs/next/latest.log") -and (Select-String -Path "$swlogs/next/latest.log" -Pattern "render: camera" -Quiet))) { if ((Get-Date) -gt $deadline) { break }; Start-Sleep 1 }
+Check ((Test-Path "$swlogs/next/latest.log") -and (Select-String -Path "$swlogs/next/latest.log" -Pattern ([regex]::Escape("from $f2")) -Quiet)) "the next editor opened the other project"
+Start-Sleep 5
+Remove-Item -Recurse -Force $second -ErrorAction SilentlyContinue
 if ($fails -eq 0) { Write-Host "NEW PROJECT OK"; exit 0 } else { Write-Host "$fails check(s) failed"; exit 1 }

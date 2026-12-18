@@ -19,6 +19,8 @@ namespace Kettle.Hosting
     {
         /// <summary>The project being run.</summary>
         public static KettleProject Project { get; private set; }
+        /// <summary>The engine options of this run.</summary>
+        public static EngineOptions Options { get; private set; }
         /// <summary>The folder with Kettle.sln above the program (a development checkout), or null (a shipped build).</summary>
         public static string EngineRoot { get; private set; }
 
@@ -31,6 +33,7 @@ namespace Kettle.Hosting
         {
             Project = project;
             var opt = EngineOptions.Parse(args);
+            Options = opt;
             EngineRoot = project.Shipped ? null : FindEngineRoot();
             // relative paths in checks (shots, edit scripts, replays) are from the engine root in a checkout, else from
             // the program's folder
@@ -79,7 +82,8 @@ namespace Kettle.Hosting
                 if (project.Scenes.Count > 0) { UnityEngine.SceneManagement.SceneManager.BuildScenes.Clear(); UnityEngine.SceneManagement.SceneManager.BuildScenes.AddRange(project.Scenes); }
                 HostSystems.Init(gpu, opt);
                 AreaWiring.Init(args);
-                if (editor) { Kettle.Editor.EditorApp.Install(opt); HostCommands.Install(); }
+                if (editor) { Kettle.Editor.EditorApp.Install(opt); HostCommands.Install(); Projects.Install(); }
+                if (!project.Shipped && !opt.Headless) Projects.Remember(project);   // checks don't fill the recent list
                 foreach (var p in plugins)
                 {
                     try { p.Install(opt, project); Log.Info("plug-in: " + p.GetType().FullName); }

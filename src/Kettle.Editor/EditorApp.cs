@@ -281,6 +281,11 @@ namespace Kettle.Editor
         public static event Action HostViewMenu;
         /// <summary>The host's entries at the end of the File menu (Build…, projects).</summary>
         public static event Action HostFileMenu;
+        /// <summary>The host's entries for the command bar (Ctrl K): called with (label, keys, action) to offer each.</summary>
+        public static event Action<Action<string, string, Action>> HostActs;
+        internal static void OfferHostActs(Action<string, string, Action> act) => HostActs?.Invoke(act);
+        /// <summary>Opens the command bar with <paramref name="text"/> typed (e.g. "new-project " for the rest).</summary>
+        public static void Prompt(string text) { if (!Open) SetMode(true); SetCommandText(text); commandFocus = true; commandOpen = true; }
         /// <summary>The game's own scene tool, asked before the gizmos and picking (not in terrain mode): gets whether the
         /// mouse is over a window; returns true when it took the mouse this frame (a handle hovered or dragged).</summary>
         public static Func<bool, bool> HostSceneTool;

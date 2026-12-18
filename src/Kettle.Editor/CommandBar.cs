@@ -153,6 +153,7 @@ namespace Kettle.Editor
             if (Offers("Frame")) Act("Show the frame time", null, () => { if (!Open) SetMode(true); showFrame = true; });
             if (Offers("sculpt")) Act("Sculpt the terrain", "T", () => { if (!Open) SetMode(true); SetTerrainMode(true); });
             if (Workspaces.Count > 1) foreach (var ws in Workspaces) { var n = ws.Name; Act("Workspace: " + n, null, () => { if (!Open) SetMode(true); UseWorkspace(n); }); }
+            OfferHostActs((l, k, a) => Act(l, k, a));
             // scenes: open one in place, or make one ("new scene <name>")
             foreach (var sc in ProjectScenes())
             {
