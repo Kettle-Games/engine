@@ -454,3 +454,33 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - **Axis colours** only mark the x/y/z letter now (#F28B82, #81C995, #8AB4F8); the numbers are the panel's text colour in the UI font (the mono font read as code).
 - **Radii:** outer radius = inner radius + the padding between them, for the pills and the results list. The ImGui panels keep 16 outside and about 7 on controls; they will follow the same rule when they move onto Kettle.UI.
 - **Time of day:** 8 h is very misty and 20.5 h to 0.5 h very blue and dark. Those come from Bards' DayNightCycle settings as Kettle reads them; a Unity shot at those hours from the same place (the hour, camera position and heading) would tell whether they match.
+
+## Activity feed, voice removed (judgement calls, 2026-12-18)
+
+- **Removed whole:** the voice provider, push-to-talk/always-listening, the mic, the sentence grammar and live mode's caption and pointer ring. The game's own voice chat (VoiceCapture) is separate and stays.
+- **Unmatched Ctrl K text becomes an ask as typed** (to the agents' folder); nothing on our side tries to understand it.
+- **Colours by source:** you white, the command bar copper, agents blue, files amber, peers green, scripts dim, rollbacks red. A change by you toasts without a "who" prefix; anyone else's toast names them.
+- **"git" vs "disk":** a file change is credited to git when the project's repository moved (HEAD, ORIG_HEAD or FETCH_HEAD written) in the last 20 s; otherwise disk.
+- **Peers:** `EditCommands.Record("peer", "peer:<name>", ...)` is the hook; nothing calls it yet, because networked edits don't exist yet (Netcode syncs game state, not editor edits).
+- **History is called Activity now;** saved workspaces and hosts that say "History" still work.
+
+## Projects and `kettle` (G1, judgement calls, 2026-12-18)
+
+- **Bards' project file lives in the engine repo** (`projects/bards/kettle.project.json`), because Bards' repo can't be changed; it points at `C:/Projects/bards` as its Unity folder. If Bards should carry its own project file, that's one small file on a branch of Bards (your call).
+- **hosts/Bards stays** as a thin development host (the generic host with Bards compiled in): CLAUDE.md's check command and `tools/watch.ps1` (dotnet watch, hot reload) use it. `kettle run projects/bards` does the same by building Bards' code first and loading it.
+- **The plug-in references Bards' game assembly** (the world plan types live in Bards' scripts).
+- **Hot reload under `kettle run`:** .NET hot reload needs `dotnet watch` (or Roslyn in the process); `kettle run` loads a built assembly, so it doesn't hot-reload yet. To decide in G2.
+
+## Builds (S1, judgement calls, 2026-12-18)
+
+- **What's packed:** a Unity-compatible project's Assets, ProjectSettings and Packages without source code (.cs, .asmdef; a script's .meta stays, it's the script's id), plus from Unity's package cache (1.6 GB) only every .meta and the files a 200-frame run of each build scene opened (traced with `--record-assets`). Something a package provides that's only opened later in play would be missing; the log would name the file.
+- **The clean-folder check** puts the build's files into a fresh folder (hard links on the same drive, so it costs no space), blocks the Unity folder, the project folder and the engine checkout with `KETTLE_BLOCKED_PATHS` (every asset path the engine opens passes `AssetFiles.Use`, which refuses blocked ones loudly) and runs with no dotnet on the PATH. C:\Projects\bards is never renamed.
+- **Shaders ahead of time:** the build runs each scene once from the build folder, filling `ShaderCache`; DXC still ships, so a variant that wasn't seen compiles on the player's machine.
+- **The program is `kettle.exe` renamed after the game** (Bards.exe), beside `kettle.project.json` (the shipped layout). Logs and crash files go to `%LOCALAPPDATA%/<game>/logs`.
+- **No trimming:** the engine and the compat layer use reflection throughout; ReadyToRun only.
+- **Disk space:** C: had about 1 GB free during this work. A Bards build is about 0.5 GB; the build deletes its previous folder first.
+
+## Steam (S2, judgement calls, 2026-12-18)
+
+- **Steamworks.NET comes from Bards, not NuGet.** Bards uses Steamworks.NET 2025.164.1 (MIT) from its package cache, the version matching its steam_api64.dll. The NuGet packages are repackagings by others at other versions. So the game build compiles Bards' copy of the wrapper (as Unity does), and a release build carries Bards' own steam_api64.dll. The engine itself has no Steam dependency.
+- **steam_api64.dll's licence:** Valve's redistributable under the Steamworks SDK agreement, not a permissive licence, so CLAUDE.md's rule doesn't cover it. It's Bards' dependency (its Unity build already ships it) and is copied from Bards' package cache into the build, never into this repo. Say if you'd rather it came from somewhere else.

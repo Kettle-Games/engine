@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The generic host: a Kettle project (kettle.project.json) loaded, its game and plug-in assemblies, the frame loop.
+       Used by the `kettle` executable and by shipped builds; knows no game. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Kettle.Core\Kettle.Core.csproj" />
+    <ProjectReference Include="..\UnityCompat\UnityCompat.csproj" />
+    <ProjectReference Include="..\Kettle.Editor\Kettle.Editor.csproj" />
+    <ProjectReference Include="..\Kettle.XrMock\Kettle.XrMock.csproj" />
+  </ItemGroup>
+</Project>

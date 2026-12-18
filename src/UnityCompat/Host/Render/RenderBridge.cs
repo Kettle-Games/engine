@@ -43,7 +43,9 @@ namespace Kettle.Compat
         public RenderBridge(GpuDevice gpu, string projectRoot)
         {
             this.gpu = gpu;
-            compiler = new ShaderCompiler(new ShaderCompilerOptions { ProjectRoot = projectRoot });
+            // --shader-cache dir: compiled variants there (a shipped build carries its own, made when it was built)
+            string cache = Engine.Options != null && Engine.Options.Extra.TryGetValue("shader-cache", out var sc) && sc != "true" ? sc : null;
+            compiler = new ShaderCompiler(new ShaderCompilerOptions { ProjectRoot = projectRoot, CacheDirectory = cache });
             Renderer = new SceneRenderer(gpu, compiler);
             Res = new GpuResources(gpu, Renderer.Uploads, Renderer.WhiteTexture);
             Mesh.DestroyHook += m => Res.Release(m);

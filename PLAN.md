@@ -265,6 +265,40 @@ set times.
 node hierarchies as prefabs, skins and animations into M13. FBX stays a converter step. A headless check imports a
 model and renders it.
 
+**G — Projects first-class (2026-12-18, the user: Kettle should make other games too).** Order: G1, S1–S3, G2–G4, S4.
+1. **G1 Projects and one `kettle` executable.** A project is a folder with `kettle.project.json`: name, version, start
+   scene, scene list, the game's assembly (or script folders), plug-ins, settings, target platforms; a project can be
+   Unity-compatible ("compat": { "unity": { "root": … } }: its assets are a Unity folder read in place). `kettle run`,
+   `kettle edit`, `kettle build <folder>` (hosts/Kettle, the generic host in src/Kettle.Host). Bards is
+   `projects/bards`: its game build, and its glue (editor workspaces, world plan tools, VR quality) as the plug-in
+   `Bards.Plugin`. hosts/Bards stays as a thin development host (the same host with Bards compiled in) so `dotnet run`,
+   `dotnet watch` and the checks keep working.
+2. **G2 `kettle new <folder>`:** a scene with a camera, a light and ground, a scripts folder with one example
+   behaviour, default settings (input map, quality, theme), README notes; it opens in the editor and runs at once;
+   scripts hot-reload. New projects use Kettle's own formats and API; compat is an option a project turns on.
+3. **G3 The editor's project switcher:** *Open project…*, *New project…* and recent projects in the menu and Ctrl K;
+   the scene dropdown lists that project's scenes.
+4. **G4 A second game from scratch** in a folder outside both repositories (a different kind of game, its own
+   scripts, settings, data, generated art and UI, nothing from Bards), built with `kettle build` into a clean-folder
+   exe and screenshotted. Every gap it hits is an engine fix, not a special case.
+Also: the terrain tools move out of the compat layer into a `Kettle.World` module fed by the project; the Sandbox
+defaults to its own neutral shaders; a check fails if `src/Kettle.*` or the `kettle` executable mention a path under
+the Bards folder.
+
+**S — Shipping on Steam (2026-12-18, the user's top priority).**
+1. **S1 A standalone Windows build:** `tools/build-game.ps1` / `kettle build` / File > Build / `build` in Ctrl K: the
+   engine self-contained (win-x64, ReadyToRun), the game in Release without DEVELOPMENT_BUILD, every asset packed
+   under Content (never reading the project at run time), shaders compiled ahead of time, no edit layer or editor
+   unless asked, logs and crash files in AppData, the version from the project, `--version` or a file. Checked from a
+   fresh folder with the project and the engine blocked.
+2. **S2 Steam:** Steamworks on in release builds (app 5582170), steam_appid.txt only in development, persona names;
+   then Host/Join over Steam's relay (lobbies behind the same room codes, LAN codes as the fallback).
+3. **S3 Upload:** `tools/steam-upload.ps1` writes the app build and depot scripts from Bards'
+   `BuildPipeline/Steam/steam.config.json` and runs steamcmd on the S1 folder to a beta branch (default "kettle",
+   never "default"), reusing steamcmd's cached login; a dry run (Preview) until the user runs it.
+4. **S4 Look parity with Unity** at matched cameras and times (golden afternoon, noon, dusk at the castle, the swamp,
+   the bard close up, the map screen), every visible difference listed and fixed in order of impact.
+
 **M11 — Leaving Unity: the format converter (later, when the user decides to leave).** Until then
 both engines run off the same Unity-format files. When the user stops using Unity, one tool run
 (`tools/Convert`, idempotent, dry-run by default, writes a report) moves the project to Kettle's

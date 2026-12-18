@@ -1,0 +1,16 @@
+{
+  "name": "Bards",
+  "version": "0.1.0",
+  "startScene": "Assets/Menu.unity",
+  "scenes": [ "Assets/Menu.unity", "Assets/Overworld.unity" ],
+  "compat": { "unity": { "root": "C:/Projects/bards" } },
+  "game": { "assembly": "Assembly-CSharp", "project": "game/Assembly-CSharp.csproj" },
+  "plugins": [ { "assembly": "Bards.Plugin", "project": "plugin/Bards.Plugin.csproj" } ],
+  "edits": "../../edits/bards",
+  "settings": {
+    "title": "Bards",
+    "steamAppId": 5582170,
+    "steamDepot": 5582171
+  },
+  "platforms": [ "win-x64" ]
+}

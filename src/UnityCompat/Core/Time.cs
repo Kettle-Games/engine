@@ -63,8 +63,8 @@ namespace UnityEngine
         public static SystemLanguage systemLanguage => SystemLanguage.English;
         public static NetworkReachability internetReachability => NetworkReachability.ReachableViaLocalAreaNetwork;
         public static ThreadPriority backgroundLoadingPriority { get; set; } = ThreadPriority.Normal;
-        public static string dataPath => Kettle.Compat.Engine.ProjectRoot + "/Assets";
-        public static string streamingAssetsPath => Kettle.Compat.Engine.ProjectRoot + "/Assets/StreamingAssets";
+        public static string dataPath => Kettle.AssetFiles.Use(Kettle.Compat.Engine.ProjectRoot + "/Assets");
+        public static string streamingAssetsPath => Kettle.AssetFiles.Use(Kettle.Compat.Engine.ProjectRoot + "/Assets/StreamingAssets");
         public static string persistentDataPath
         {
             get

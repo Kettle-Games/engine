@@ -160,6 +160,7 @@ namespace Kettle.Shaders
                     File.Move(tmp, cacheFile, overwrite: true);
                 }
                 catch (IOException) { /* another process wrote it first */ }
+                catch (UnauthorizedAccessException) { /* a read-only install: compiled again next time */ }
             }
             return variant;
         }
@@ -346,9 +347,9 @@ namespace Kettle.Shaders
             if (projectRoot != null && (at = r.LastIndexOf("Assets/", StringComparison.Ordinal)) >= 0)
             {
                 string p = Path.Combine(projectRoot, r.Substring(at));
-                if (File.Exists(p)) return (p, File.ReadAllText(p));
+                if (File.Exists(AssetFiles.Use(p))) return (p, File.ReadAllText(p));
             }
-            if (Path.IsPathRooted(r) && File.Exists(r)) return (r, File.ReadAllText(r));
+            if (Path.IsPathRooted(r) && File.Exists(r)) return (r, File.ReadAllText(AssetFiles.Use(r)));
             string name = Path.Combine(includeDir, Path.GetFileName(r));
             if (File.Exists(name)) return (name, File.ReadAllText(name));
             return null;

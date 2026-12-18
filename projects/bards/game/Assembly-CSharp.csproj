@@ -1,12 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Bards' runtime scripts, compiled in place from the Unity project against UnityCompat. -->
   <PropertyGroup>
+    <!-- the Unity folder: from `kettle` (KettleUnityRoot, the project file's compat root), else Bards' usual place -->
+    <BardsRoot Condition="'$(BardsRoot)' == ''">$(KettleUnityRoot)</BardsRoot>
     <BardsRoot Condition="'$(BardsRoot)' == ''">C:\Projects\bards</BardsRoot>
     <KettleEdits Condition="'$(KettleEdits)' == ''">$(MSBuildThisFileDirectory)..\..\..\edits\bards</KettleEdits>
     <AssemblyName>Assembly-CSharp</AssemblyName>
     <RootNamespace></RootNamespace>
     <LangVersion>9.0</LangVersion>
-    <DefineConstants>$(DefineConstants);UNITY_STANDALONE;UNITY_STANDALONE_WIN;UNITY_6000_0_OR_NEWER;UNITY_2023_1_OR_NEWER;UNITY_2022_1_OR_NEWER;UNITY_2021_1_OR_NEWER;DEVELOPMENT_BUILD;DISABLESTEAMWORKS;KETTLE</DefineConstants>
+    <DefineConstants>$(DefineConstants);UNITY_STANDALONE;UNITY_STANDALONE_WIN;UNITY_6000_0_OR_NEWER;UNITY_2023_1_OR_NEWER;UNITY_2022_1_OR_NEWER;UNITY_2021_1_OR_NEWER;DISABLESTEAMWORKS;KETTLE</DefineConstants>
+    <!-- a release build (kettle build) leaves out the development-only code -->
+    <DefineConstants Condition="'$(KettleRelease)' != 'true'">$(DefineConstants);DEVELOPMENT_BUILD</DefineConstants>
     <NoWarn>$(NoWarn);CS0618;CS0612;CS0067;CS0108;CS0114;CS0162;CS0168;CS0219;CS0252;CS0253;CS0414;CS0649;CS0169;CS1998;CS4014;CS8632;CS0659;CS0661;CS0660;CS0109</NoWarn>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>

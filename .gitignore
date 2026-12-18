@@ -9,3 +9,5 @@ logs/
 .claude/worktrees/
 /edits/
 /convert-report.md
+/projects/*/.kettle/
+/projects/*/builds/

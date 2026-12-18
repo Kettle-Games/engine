@@ -43,6 +43,8 @@ namespace Kettle.Editor
         public static bool GameInput;
         static ImGuiBackend ui;
         static EngineOptions options;
+        /// <summary>The editor was installed in this process (a shipped build leaves it out unless asked).</summary>
+        public static bool Installed => options != null;
         static string status = "";
         static float statusUntil;
         static bool layoutDone;
@@ -277,6 +279,8 @@ namespace Kettle.Editor
         public static event Action HostWindows;
         /// <summary>The game's own entries at the end of the View menu.</summary>
         public static event Action HostViewMenu;
+        /// <summary>The host's entries at the end of the File menu (Build…, projects).</summary>
+        public static event Action HostFileMenu;
         /// <summary>The game's own scene tool, asked before the gizmos and picking (not in terrain mode): gets whether the
         /// mouse is over a window; returns true when it took the mouse this frame (a handle hovered or dragged).</summary>
         public static Func<bool, bool> HostSceneTool;
@@ -312,6 +316,7 @@ namespace Kettle.Editor
                     if (EditCommands.DirtyCount > 0) Flash("Save or undo your changes first: reloading would drop them");
                     else { Log.Info($"editor: reloading {active.path}"); UnityEngine.SceneManagement.SceneManager.LoadScene(active.path); }
                 }
+                if (HostFileMenu != null) { ImGui.Separator(); HostFileMenu(); }
                 ImGui.EndMenu();
             }
             if (ImGui.BeginMenu("Edit"))

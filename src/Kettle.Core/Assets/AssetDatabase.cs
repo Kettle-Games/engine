@@ -47,7 +47,7 @@ namespace Kettle.Assets
         /// </summary>
         public AssetDatabase(string projectRoot, bool includePackageCache = false)
         {
-            ProjectRoot = Path.GetFullPath(projectRoot).TrimEnd('\\', '/');
+            ProjectRoot = AssetFiles.Use(Path.GetFullPath(projectRoot).TrimEnd('\\', '/'));
             var sw = Stopwatch.StartNew();
             ScanFolder(Path.Combine(ProjectRoot, "Assets"), "Assets");
             ScanFolder(Path.Combine(ProjectRoot, "Packages"), "Packages");
@@ -179,12 +179,12 @@ namespace Kettle.Assets
         {
             if (guid == null || !byGuid.TryGetValue(guid, out var e)) return null;
             if (edited.Contains(e.AssetPath)) return Path.Combine(EditRoot, e.AssetPath);
-            return e.MetaFile.Substring(0, e.MetaFile.Length - ".meta".Length);
+            return AssetFiles.Use(e.MetaFile.Substring(0, e.MetaFile.Length - ".meta".Length));
         }
 
         /// <summary>The original file in the project, ignoring the edit layer.</summary>
         public string GetProjectPath(string guid) =>
-            guid != null && byGuid.TryGetValue(guid, out var e) ? e.MetaFile.Substring(0, e.MetaFile.Length - ".meta".Length) : null;
+            guid != null && byGuid.TryGetValue(guid, out var e) ? AssetFiles.Use(e.MetaFile.Substring(0, e.MetaFile.Length - ".meta".Length)) : null;
 
         // ---- edit layer: changed copies of project files, kept outside the project (the project itself is never written) ----
         readonly HashSet<string> edited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
