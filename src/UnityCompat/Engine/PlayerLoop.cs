@@ -119,6 +119,7 @@ namespace Kettle.Compat
                 {
                     var mb = items[i];
                     if ((object)mb == null) continue;
+                    if (!mb.started) continue;   // added during this loop: Start comes first (next RunStarts), as in Unity
                     long a0 = AllocProfile.On ? AllocProfile.Now() : 0;
                     try { p.Delegates[mb](); }
                     catch (Exception e) { Log.Exception(e, $"{mb.GetType().Name} on '{SafeName(mb)}'"); }

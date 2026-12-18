@@ -9,21 +9,26 @@ using static SDL.SDL3;
 
 // Sandbox: the scene renderer on its own with Bards' real shaders (Flat Lit, Gradient Sky), cascaded shadows and post.
 // dotnet run --project hosts/Sandbox -- --headless --frames 10 --shot docs/status/sandbox-scene.png
+// (Kettle's own Standard and procedural sky shaders; --project C:\Projects\bards uses Bards' shaders instead)
 unsafe
 {
     var opt = EngineOptions.Parse(args);
     Log.Open("logs");
     using var dev = new GpuDevice(opt.Headless, opt.Width, opt.Height, "Kettle Sandbox");
-    string bards = opt.Project ?? @"C:\Projects\bards";
+    // Kettle's own shaders (Standard, Skybox/Procedural) unless --project names a Unity project whose shaders to use
+    // (Bards': --project C:\Projects\bards for its Flat Lit and Gradient Sky, and --terrain for its Overworld heightmap)
+    string bards = opt.Project;
     using var compiler = new ShaderCompiler(new ShaderCompilerOptions { ProjectRoot = bards });
     using var r = new SceneRenderer(dev, compiler);
 
-    var flat = ShaderLab.ParseFile(System.IO.Path.Combine(bards, "Assets/Resources/BardsFlatLit.shader"));
-    var skyShader = ShaderLab.ParseFile(System.IO.Path.Combine(bards, "Assets/Resources/BardsGradientSky.shader"));
+    var flat = bards != null ? ShaderLab.ParseFile(System.IO.Path.Combine(bards, "Assets/Resources/BardsFlatLit.shader")) : Kettle.Shaders.BuiltinShaderLibrary.Find("Standard");
+    var skyShader = bards != null ? ShaderLab.ParseFile(System.IO.Path.Combine(bards, "Assets/Resources/BardsGradientSky.shader")) : Kettle.Shaders.BuiltinShaderLibrary.Find("Skybox/Procedural");
     MaterialData Mat(Vector4 color)
     {
         var m = new MaterialData { Shader = flat, Name = "flat", Version = 0 };
         m.Props.SetVector("_BaseColor", color);
+        m.Props.SetVector("_Color", color);
+        m.Props.SetFloat("_Glossiness", 0.3f);
         m.Props.SetFloat("_Faceted", 1);
         m.Props.SetVector("_BaseMap_ST", new Vector4(1, 1, 0, 0));
         return m;
@@ -69,7 +74,7 @@ unsafe
 
     // --terrain: Bards' real Overworld heightmap (binary TerrainData) with the Flat Terrain shader
     TerrainMesher terrain = null; MaterialData terrainMat = null;
-    bool terrainMode = opt.Extra.ContainsKey("terrain") || opt.Extra.ContainsKey("--terrain");
+    bool terrainMode = bards != null && (opt.Extra.ContainsKey("terrain") || opt.Extra.ContainsKey("--terrain"));
     if (terrainMode)
     {
         using var f = Kettle.Serialization.Binary.SerializedFileReader.Open(System.IO.Path.Combine(bards, "Assets/World/Generated/Overworld Terrain.asset"));

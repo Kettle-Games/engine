@@ -332,7 +332,7 @@ namespace Kettle.UI
                 {
                     int c = cps[raw[i].Cluster];
                     if (c == '\n') { end = i; hard = true; break; }
-                    float right = raw[i].X + raw[i].Adv - x0;
+                    float right = raw[i].X + raw[i].Adv - st.LetterSpacing - x0;   // as the line's width is measured: no spacing after the last letter
                     if (wrap && right > maxWidth + 0.01f && !IsSpace(c) && i > lineStart)
                     {
                         end = lastBreak >= lineStart ? lastBreak + 1 : i;
@@ -373,7 +373,7 @@ namespace Kettle.UI
                 while (cnt > 0)
                 {
                     int i = ln.Start + cnt - 1;
-                    float right = raw[i].X + raw[i].Adv - x0;
+                    float right = raw[i].X + raw[i].Adv - st.LetterSpacing - x0;   // as the line's width is measured: no spacing after the last letter
                     if (!IsSpace(cps[raw[i].Cluster]) && right + ellAdv <= limit) break;
                     cnt--;
                 }

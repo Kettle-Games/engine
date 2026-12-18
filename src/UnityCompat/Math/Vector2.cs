@@ -175,6 +175,9 @@ namespace UnityEngine
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)] public static implicit operator Vector2(Vector3 v) => new Vector2(v.x, v.y);
         [MethodImpl(MethodImplOptions.AggressiveInlining)] public static implicit operator Vector3(Vector2 v) => new Vector3(v.x, v.y, 0);
+        /// <summary>Kettle: to and from System.Numerics, which Kettle's own modules (UI, rendering) use.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static implicit operator System.Numerics.Vector2(Vector2 v) => new System.Numerics.Vector2(v.x, v.y);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static implicit operator Vector2(System.Numerics.Vector2 v) => new Vector2(v.X, v.Y);
 
         public static Vector2 zero { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => new Vector2(0F, 0F); }
         public static Vector2 one { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => new Vector2(1F, 1F); }

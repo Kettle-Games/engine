@@ -44,7 +44,9 @@ namespace Kettle.Hosting
         public bool Shipped;
 
         /// <summary>Where the assets are read from: the Unity project when compatible, else the project folder.</summary>
-        public string ContentRoot => UnityRoot ?? Folder;
+        /// <summary>Where a Kettle project's assets are when not beside the project file (a shipped build's Content folder).</summary>
+        public string ContentFolder;
+        public string ContentRoot => UnityRoot ?? ContentFolder ?? Folder;
         /// <summary>The assembly a project's script folders compile into.</summary>
         public string ScriptAssembly
         {
@@ -81,6 +83,7 @@ namespace Kettle.Hosting
             if (r.TryGetProperty("scripts", out var scripts)) foreach (var s in scripts.EnumerateArray()) p.Scripts.Add(s.GetString());
             if (r.TryGetProperty("plugins", out var pl)) foreach (var x in pl.EnumerateArray()) p.Plugins.Add(Ref(x));
             if (Str(r, "edits") is string e) p.Edits = p.Resolve(e);
+            if (Str(r, "content") is string cf) p.ContentFolder = p.Resolve(cf);
             if (r.TryGetProperty("settings", out var st) && st.ValueKind == JsonValueKind.Object)
                 foreach (var kv in st.EnumerateObject()) p.Settings[kv.Name] = kv.Value.Clone();
             if (r.TryGetProperty("platforms", out var pf)) foreach (var s in pf.EnumerateArray()) p.Platforms.Add(s.GetString());
@@ -150,6 +153,7 @@ namespace Kettle.Hosting
             if (Scripts.Count > 0 && !shipped) { w.WriteStartArray("scripts"); foreach (var s in Scripts) w.WriteStringValue(s); w.WriteEndArray(); }
             if (Plugins.Count > 0) { w.WriteStartArray("plugins"); foreach (var x in Plugins) WriteRef(w, null, x, shipped); w.WriteEndArray(); }
             if (Edits != null && !shipped) w.WriteString("edits", Rel(Edits));
+            if (ContentFolder != null) w.WriteString("content", shipped ? "Content" : Rel(ContentFolder));
             w.WriteStartObject("settings"); foreach (var kv in Settings) { w.WritePropertyName(kv.Key); kv.Value.WriteTo(w); } w.WriteEndObject();
             w.WriteStartArray("platforms"); foreach (var s in Platforms) w.WriteStringValue(s); w.WriteEndArray();
             if (shipped) w.WriteBoolean("shipped", true);

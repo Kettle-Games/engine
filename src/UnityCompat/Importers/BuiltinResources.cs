@@ -17,6 +17,24 @@ namespace Kettle.Compat.Importers
         {
             var previous = Kettle.Compat.Loading.AssetLoader.BuiltinResolver;
             Kettle.Compat.Loading.AssetLoader.BuiltinResolver = (guid, fileId, type) => Get(fileId, type) ?? previous?.Invoke(guid, fileId, type);
+            Primitives.Builder = CreatePrimitive;
+        }
+
+        /// <summary>GameObject.CreatePrimitive: the built-in mesh, Default-Material and the collider Unity gives each shape.</summary>
+        static GameObject CreatePrimitive(PrimitiveType type)
+        {
+            var go = new GameObject(type.ToString());
+            var mesh = PrimitiveMeshes.Get(type);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = Get(10303, typeof(Material)) as Material;
+            switch (type)
+            {
+                case PrimitiveType.Sphere: go.AddComponent<SphereCollider>(); break;
+                case PrimitiveType.Capsule: case PrimitiveType.Cylinder: go.AddComponent<CapsuleCollider>(); break;
+                case PrimitiveType.Cube: go.AddComponent<BoxCollider>(); break;
+                default: go.AddComponent<MeshCollider>().sharedMesh = mesh; break;
+            }
+            return go;
         }
 
         /// <summary>The built-in resource with this fileID, or null when Kettle has no stand-in for it.</summary>

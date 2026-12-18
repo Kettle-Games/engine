@@ -506,3 +506,22 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - **Still Unity-style for editor-made assets:** "New scene…" in the editor writes a YAML scene with .meta files; in a Kettle project it should write Kettle JSON and add to `kettle.assets.json`. Next, with G3.
 - **Found on the way (engine bugs, fixed):** a light's shadow settings (`m_Shadows`) were never read from scene files (Bards' sun got its shadows from scripts), and projects without a render-pipeline asset used a tiny shadow bias (acne). Bards' Overworld is pixel-identical after both.
 - **Switching projects starts a new editor process** (G3) rather than unloading one game's code and assets in place: .NET can't unload the default load context, and a fresh process is what a game's statics expect. The old editor saves unsaved changes, then closes. Not tried here: the native folder picker (it opens a window on your desktop); the commands behind it are checked.
+
+## The second game (G4, 2026-12-18)
+
+- **Coin Rush** is in `C:\Projects\kettle-sample` (outside both repositories, as asked; not a git repository: yours to init or move). A ball rolls around an arena of pillars collecting coins against the clock; the HUD is Kettle's UI with glass panels; left alone it plays a demo. Its own scripts, a rules asset, five materials, primitives only, nothing from Bards.
+- **Engine gaps it hit, all fixed in the engine:** `GameObject.CreatePrimitive` was a stub (now the built-in mesh, Default-Material and the right collider); a script added during another script's Update got its Update before its Start (Unity never does that: coins spawned mid-round sat at the origin); text with letter spacing wrapped one letter early; `UnityEngine.Vector2` didn't convert to `System.Numerics.Vector2`, which Kettle's UI takes; a Kettle project's shipped build had no content folder (`"content"` in the shipped project file, and `kettle.assets.json` packed).
+- **Not there yet:** trigger messages (OnTriggerEnter: the game measures distances), and default project settings beyond the title (an input map, quality and theme in `kettle.project.json` would need the engine to read them; it reads Unity's ProjectSettings sections or nothing).
+
+## Look parity with Unity (S4, 2026-12-18): Unity captures needed
+
+There are no recent Unity captures at matched cameras and times (Tools/WorldPreview/Previews are generated ground and water previews), and I don't drive Unity, so the side-by-side waits for these. In Unity, Play the Overworld, then for each shot set the hour (the map screen's time-of-day setting, or `DayNightCycle.SetHour`) and pause the cycle; 1600×900 or larger, the game's own camera, no editor overlays:
+
+1. **Golden afternoon in the field with the player:** at the spawn, hour 17.5, the default follow camera (Kettle's: the top of `docs/status/look/kettle-field-sheet.png`).
+2. **Noon, same place:** hour 12 (the middle of the sheet).
+3. **Dusk at the castle:** hour 19.5, from the road outside Chorus's gate looking at the walls.
+4. **The swamp:** Bellow (Toad Swamp), hour 15, standing at its edge looking in.
+5. **A close-up of the bard:** hour 16, the camera about 2 m from the player's face (the character material, the outline, the face).
+6. **The map screen** at any hour.
+
+Put them anywhere (e.g. `C:\Projects\bards\Captures\` or send them) and say the hour of each. Kettle's side of 1, 2 and dusk at the spawn is in `docs/status/look/` (`kettle-field-sheet.png`). What already shows without Unity: noon is washed out, grey-green and hazy (low contrast, strong distance haze), matching your note; golden afternoon reads well; a faint ring pattern shows on the grass at noon (bottom right). Fixes wait for the references, so they move toward Unity's look and not away from it.

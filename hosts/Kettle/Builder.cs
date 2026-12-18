@@ -121,8 +121,11 @@ namespace Kettle.Cli
             }
             else
             {
+                // a Kettle project: its Assets and the asset index (scripts are compiled in; their ids stay in the index)
                 foreach (var top in new[] { "Assets", "Settings" })
                     if (Directory.Exists(Path.Combine(p.Folder, top))) CopyTree(Path.Combine(p.Folder, top), Path.Combine(content, top), ref files, ref bytes);
+                var index = Path.Combine(p.Folder, Kettle.Formats.KettleFormat.AssetIndexFileName);
+                if (File.Exists(index)) CopyFile(index, Path.Combine(content, Path.GetFileName(index)), ref files, ref bytes);
             }
             Say($"content: {files} files, {bytes / 1048576.0:0} MB");
 
@@ -130,6 +133,7 @@ namespace Kettle.Cli
             var shipped = KettleProject.Load(folder);
             shipped.Version = version;
             if (shipped.UnityCompatible) shipped.UnityRoot = content;
+            else shipped.ContentFolder = content;
             shipped.Folder = output.Replace('\\', '/');
             shipped.Scenes = scenes;
             shipped.Save(Path.Combine(output, KettleProject.FileName), shipped: true);
