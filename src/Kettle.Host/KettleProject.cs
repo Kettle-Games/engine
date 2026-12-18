@@ -27,7 +27,7 @@ namespace Kettle.Hosting
         public List<string> Scenes = new List<string>();
         /// <summary>The Unity project read in place (absolute), or null.</summary>
         public string UnityRoot;
-        /// <summary>"root" as written in the file, e.g. "${KETTLE_BARDS:-C:/Projects/bards}": saved back as it was while
+        /// <summary>"root" as written in the file, e.g. "${GAME_ROOT:-C:/Projects/game}": saved back as it was while
         /// <see cref="UnityRoot"/> is still what it resolved to.</summary>
         string unityRootSpec, unityRootResolved;
 

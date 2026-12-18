@@ -180,18 +180,20 @@ namespace Kettle.Hosting
             var args = new List<string> { verb, folder };
             if (create && opt != null && opt.Headless) args.Add("--no-open");
             args.AddRange(pass);
-            if (!Launch(args, out var error)) return Commands.No + "couldn't start the editor: " + error;
+            // headless (a check), new-project only makes the project: wait for it, so "made" is true when it's said
+            bool makeOnly = create && opt != null && opt.Headless;
+            if (!Launch(args, makeOnly, out var error)) return Commands.No + (makeOnly ? "kettle new failed: " : "couldn't start the editor: ") + error;
 
             // this editor saves its changes and closes
             var saved = EditCommands.DirtyCount > 0 ? EditCommands.SaveAll().Count : 0;
             EditCommands.Note(create ? "new project" : "project opened", $"{NameOf(folder)} ({folder}){(saved > 0 ? $"; {saved} file(s) saved here first" : "")}");
             Log.Info($"projects: {(create ? "making" : "opening")} {folder} in a new editor; this one closes{(saved > 0 ? $" ({saved} file(s) saved)" : "")}");
-            if (create && opt != null && opt.Headless) return $"made {NameOf(folder)}";
+            if (makeOnly) return $"made {NameOf(folder)}";
             UnityEngine.Application.Quit();
             return (create ? "making and opening " : "opening ") + NameOf(folder);
         }
 
-        static bool Launch(List<string> args, out string error)
+        static bool Launch(List<string> args, bool wait, out string error)
         {
             error = null;
             string engine = KettleHost.EngineRoot;
@@ -208,7 +210,14 @@ namespace Kettle.Hosting
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.WorkingDirectory = engine ?? Environment.CurrentDirectory;
-            try { Process.Start(psi)?.Dispose(); return true; }
+            try
+            {
+                using var p = Process.Start(psi);
+                if (!wait || p == null) return true;
+                if (!p.WaitForExit(120_000)) { error = "it took over two minutes"; return false; }
+                if (p.ExitCode != 0) { error = $"exit code {p.ExitCode}"; return false; }
+                return true;
+            }
             catch (Exception e) { error = e.Message; return false; }
         }
 
