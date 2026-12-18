@@ -75,7 +75,10 @@ namespace Kettle.Compat.Editing
         {
             LastHeard = sentence;
             var cmd = Intents.ToCommand(sentence);
-            string answer = cmd != null ? Commands.Run(cmd, who) : Commands.No + $"didn't understand \"{sentence}\"";
+            string answer;
+            if (cmd != null) answer = Commands.Run(cmd, who);
+            else if (Asks.Provider.Ready && sentence.IndexOf(' ') > 0) answer = $"asked {Asks.Provider.Name} (#{Asks.Post(sentence, who).Id})";   // something listens for asks: hand it on
+            else answer = Commands.No + $"didn't understand \"{sentence}\"";
             LastCommand = cmd; LastAnswer = answer;
             if (cmd == null) Log.Info($"voice [{who}] \"{sentence}\" → not understood");
             Answered?.Invoke(who, sentence, cmd, answer);

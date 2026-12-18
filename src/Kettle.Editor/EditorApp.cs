@@ -96,8 +96,10 @@ namespace Kettle.Editor
                 if (returning) StepReturn(); else if (freeCamera) LeaveFreeCamera();
                 RenderBridge.HideGameUi = returning;
                 if (vrScreen != null && vrScreen.Visible) vrScreen.Show(false);
+                PlayUi();
                 return;
             }
+            playUi = false;
             if (!EnsureUi()) return;
             Theme.Poll(Time.realtimeSinceStartup);
             if (themeDirty)
@@ -161,10 +163,42 @@ namespace Kettle.Editor
             InputHub.OverrideVisible = !flying;
         }
 
+        static bool playUi;   // Play mode drawing its little UI this frame (the Ctrl K bar, toasts)
+
+        /// <summary>Play has no editor UI, but Ctrl K opens the command bar over the game and toasts still show.</summary>
+        static void PlayUi()
+        {
+            var k = InputHub.Keys;
+            if (k.Pressed[14] && (k.Down[224] || k.Down[228]) && !inVr) { playBar = true; commandOpen = true; commandFocus = true; }   // Ctrl K
+            playUi = (playBar || toasts.Count > 0) && !inVr;
+            if (!playUi) return;
+            if (!EnsureUi()) { playUi = false; return; }
+            ui.DisplayOverride = null; ui.UseVrPointer = false;
+            ui.NewFrame(Time.unscaledDeltaTime, true);
+            var io = ImGui.GetIO();
+            try
+            {
+                if (playBar) { PlayCommandBar(); if (!commandOpen && !commandFocus) playBar = false; }
+                Toasts();
+            }
+            catch (Exception e) { Log.Exception(e, "editor (play)"); playBar = false; }
+            InputHub.GameKeyboardBlocked = playBar || io.WantTextInput;
+            InputHub.GameMouseBlocked = playBar && io.WantCaptureMouse;
+            InputHub.CursorOverride = playBar;
+            InputHub.OverrideLocked = false;
+            InputHub.OverrideVisible = true;
+        }
+
         static void OnOverlay(Kettle.Render.GpuDevice gpu)
         {
-            if (!Open || ui == null) return;
+            if ((!Open && !playUi) || ui == null) return;
             if (ImGui.GetCurrentContext() == IntPtr.Zero) return;
+            if (!Open)
+            {
+                try { Frost.Prepare(gpu, RenderBridge.Instance.Renderer.Uploads, ui, true); ui.Render(); }
+                catch (Exception e) { Log.Exception(e, "editor draw (play)"); playBar = false; playUi = false; }
+                return;
+            }
             try
             {
                 if (!inVr) DrawOutlines(gpu);
@@ -407,6 +441,17 @@ namespace Kettle.Editor
                 ApplyCamera();
             }
             if (S("game-input") is string gi) GameInput = gi == "true";
+            // the command bar (E6): text typed into it and shown open, a row picked, Enter
+            if (S("command") is string ct)
+            {
+                SetCommandText(ct); commandOpen = commandForced = ct.Length > 0 || S("command-open") == "true";
+                if (!Open) playBar = commandForced;
+                FindCommands(ct); commandLast = ct;
+                Log.Info($"editor: command bar \"{ct}\": " + string.Join(" | ", commandHits.ConvertAll(h => $"{GroupNames[(int)h.Group]}: {h.Label}" + (string.IsNullOrEmpty(h.Detail) ? "" : $" ({h.Detail})"))));
+            }
+            if (S("command-pick") is string cp) commandPick = int.Parse(cp, CultureInfo.InvariantCulture);
+            if (S("command-enter") == "true" && commandHits.Count > 0) RunCommand(Math.Clamp(commandPick, 0, commandHits.Count - 1));
+            if (S("filter") is string ifl) inspectorFilter = ifl;
             if (S("select") is string sel)
             {
                 var go = GameObject.Find(sel) ?? FindByName(sel);

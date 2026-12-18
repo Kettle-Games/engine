@@ -18,6 +18,33 @@ namespace Kettle.Editor
         static string expandComponent;
         static string fieldPath, forceOpenList, forcePick;
         static bool forceAddComponent;   // scripts: a list shown open, a reference field's picker shown
+        // the filter (/ focuses it): only the fields whose names hold it, their cards unfolded; a value the command bar
+        // opened is lit for a moment
+        static string inspectorFilter = "";
+        static string litField; static float litUntil;
+        static bool focusFilter;
+        static Object filterFor;
+        static bool Filtering => inspectorFilter.Length > 0;
+        static bool FilterMatch(string niceName) => niceName.Contains(inspectorFilter, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Whether any field of the type matches the filter (cards with none are left out while filtering).</summary>
+        static bool AnyFieldMatches(Type t)
+        {
+            foreach (var f in SerializedFields(t)) if (FilterMatch(Nice(f.Name))) return true;
+            return false;
+        }
+
+        static void FilterBox()
+        {
+            var cur = (Object)Selected ?? SelectedAsset;
+            if (cur != filterFor) { filterFor = cur; if (litField == null || Time.realtimeSinceStartup > litUntil) inspectorFilter = ""; }
+            var io = ImGui.GetIO();
+            if (!io.WantTextInput && ImGui.IsKeyPressed(ImGuiKey.Slash, false)) focusFilter = true;
+            if (focusFilter) { ImGui.SetKeyboardFocusHere(); focusFilter = false; }
+            ImGui.SetNextItemWidth(-1);
+            ImGui.InputTextWithHint("##filter", "Filter values  ( / )", ref inspectorFilter, 64);
+            if (ImGui.IsItemActive() && ImGui.IsKeyPressed(ImGuiKey.Escape)) inspectorFilter = "";
+        }
         static readonly Dictionary<Type, FieldInfo[]> fieldCache = new Dictionary<Type, FieldInfo[]>();
         static readonly Dictionary<string, string> niceNames = new Dictionary<string, string>();
         static readonly List<Component> components = new List<Component>();
@@ -62,7 +89,8 @@ namespace Kettle.Editor
         static void GameObjectInspector(GameObject go)
         {
             InspectorHeader(go);
-            TransformCard(go.transform);
+            FilterBox();
+            if (!Filtering) TransformCard(go.transform);
             components.Clear();
             go.GetComponents(components);
             for (int i = 0; i < components.Count; i++)
@@ -179,6 +207,7 @@ namespace Kettle.Editor
             ImGui.TextDisabled(Nice(a.GetType().Name));
             SaveTargetLine(a);
             ImGui.Separator();
+            FilterBox();
             RoleLine(a.GetType());
             Fields(a, a, a.GetType(), "", 0);
         }
@@ -268,7 +297,8 @@ namespace Kettle.Editor
             if (owner == null || depth > 8) return;
             foreach (var f in SerializedFields(type))
             {
-                foreach (var h in f.GetCustomAttributes<HeaderAttribute>()) { ImGui.Spacing(); ImGui.TextColored(new NV4(0.8f, 0.85f, 0.95f, 1f), h.header); }
+                if (Filtering && depth == 0 && !FilterMatch(Nice(f.Name))) continue;
+                if (!Filtering) foreach (var h in f.GetCustomAttributes<HeaderAttribute>()) { ImGui.Spacing(); ImGui.TextColored(new NV4(0.8f, 0.85f, 0.95f, 1f), h.header); }
                 ImGui.PushID(f.Name);
                 Field(target, prefix + f.Name, Nice(f.Name), f.FieldType, f.GetValue(owner), f, depth);
                 ImGui.PopID();
@@ -277,6 +307,14 @@ namespace Kettle.Editor
 
         static void Field(Object target, string path, string label, Type type, object value, FieldInfo f, int depth)
         {
+            if (litField == path && Time.realtimeSinceStartup < litUntil)
+            {
+                // the value the command bar went to, lit and fading
+                var lp = ImGui.GetCursorScreenPos();
+                float a = Math.Clamp((litUntil - Time.realtimeSinceStartup) / 1f, 0f, 1f);
+                ImGui.GetWindowDrawList().AddRectFilled(lp - new NV2(4 * Scale, 2 * Scale), lp + new NV2(ImGui.GetContentRegionAvail().X + 4 * Scale, ImGui.GetFrameHeight() + 2 * Scale),
+                    Theme.U32(Theme.WithAlpha(Theme.Current.Accent, 0.35f * a)), 4 * Scale);
+            }
             Role(f);
             if ((value is IList || type.IsArray || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))) && type != typeof(string))
             {

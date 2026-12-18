@@ -402,3 +402,12 @@ wording you could paste in place of the "Only what Bards uses" bullet:
   The sentence grammar is small and fixed; a language model can stand behind the same `Intents.ToCommand` later.
 - **Jobs** are JSON files agents keep up to date, read once a second; the panel shows up to three screenshots per job.
 - Who's colours: people in the text colour, agents blue, voice/typed green, scripts dim, VR amber, safety red.
+
+## Editor look: E6 command bar (judgement calls, 2026-12-18)
+
+- **Asks go to a folder, not to a model.** The engine names no AI (the Kettle-is-general rule). `Asks.IProvider` is the seam; the built-in provider writes `{id}.ask.json` to `<edit layer>/.asks` (or KETTLE_ASKS) and reads `{id}.answer.txt`. An agent answers there and makes its changes through the command inbox, so they're attributed to it. A provider that calls a model directly (with your key) would plug in here; say if you want one.
+- **Voice falls back to asking only when the asks folder exists** (an agent made it, or an ask was typed), so with no agent a sentence that isn't understood still says so instead of waiting for an answer that won't come.
+- **"jump height 2.4" with two profiles that have Jump Height** offers both; the first (alphabetical by load order, the Horse profile here) is picked on Enter. Adding the owner's name ("player movement jump height 1.8") picks that one. The selection's values get a bonus.
+- **Fuzzy matching prefers word-start acronyms** ("hrs" → Hind R Sock before Horse), as VS Code does; a prefix ("hors") wins outright.
+- **Play mode's bar** is the bar alone; running an Objects, Values or Assets pick switches to Edit (they need the inspector). Do picks and asks stay in Play.
+- The inspector filter (E7's "Filter with /") came early because Values picks use it; it moved the asset inspector's fields down 32 px, and `tools/replays/editor-inspector.json` was re-aimed again. Pixel replays break whenever the layout moves; edit-script commands (`editor` keys `command`, `command-enter`, `filter`) are the sturdier checks.

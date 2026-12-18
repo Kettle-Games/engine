@@ -279,6 +279,12 @@ namespace Kettle.Editor
                 switch (a[0]) { case "history": showHistory = true; break; case "jobs": showJobs = true; break; case "hierarchy": showHierarchy = true; break; default: return Commands.No + $"no panel '{a[0]}'"; }
                 return "showing " + a[0];
             });
+            Asks.Answered += a =>
+            {
+                var said = a.Answer.Replace('\n', ' ');
+                if (said.Length > 60) said = said.Substring(0, 58) + "…";
+                Notify($"#{a.Id}: {said}");
+            };
             Voice.Answered += (who, sentence, cmd, answer) =>
             {
                 bool ok = !answer.StartsWith(Commands.No);

@@ -236,6 +236,16 @@ namespace Kettle.Editor
             int key = c.GetInstanceID();
             if (!cardOpen.TryGetValue(key, out bool open)) open = false;
             if (expandComponent != null && type.Name == expandComponent) open = true;
+            if (Filtering)
+            {
+                // filtering: only the behaviours with a matching value, unfolded (the folded state is kept for later)
+                if (engine || !AnyFieldMatches(type)) return;
+                BeginCard("c" + index);
+                ImGui.PushFont(ImGuiBackend.BoldFont); ImGui.TextUnformatted(Nice(type.Name)); ImGui.PopFont();
+                Fields(c, c, type, "", 0);
+                EndCard(true);
+                return;
+            }
             BeginCard("c" + index);
             // header: chevron and name (click folds), the on/off switch at the right
             var hp = ImGui.GetCursorScreenPos();

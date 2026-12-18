@@ -186,9 +186,14 @@ float4 ps(VOut i) : SV_Target {
         public float VrScroll;
         bool vrWasDown;
 
+        /// <summary>A frame begun and not yet rendered (Play/Edit can flip between the two halves of a frame).</summary>
+        public bool FrameOpen { get; private set; }
+
         public void NewFrame(float dt, bool acceptInput)
         {
             ImGui.SetCurrentContext(Context);
+            if (FrameOpen) ImGui.EndFrame();   // the last one was never drawn: close it rather than nest frames
+            FrameOpen = true;
             var io = ImGui.GetIO();
             io.DisplaySize = DisplayOverride ?? new Vector2(gpu.Width, gpu.Height);
             io.DisplayFramebufferScale = Vector2.One;
@@ -254,6 +259,7 @@ float4 ps(VOut i) : SV_Target {
         {
             ImGui.SetCurrentContext(Context);
             ImGui.Render();
+            FrameOpen = false;
             var dd = ImGui.GetDrawData();
             if (dd.CmdListsCount == 0 || dd.TotalVtxCount == 0) return false;
             int vbytes = dd.TotalVtxCount * sizeof(ImDrawVert), ibytes = dd.TotalIdxCount * sizeof(ushort);

@@ -224,7 +224,7 @@ the boards and an edit-script check.
   an on/off switch, the profile it reads and how many share it, a link to its script; Transform is one compact card;
   links ("pulls Caravan 0") below. Add behaviour: a search grouped Engine / This game, plus "New behaviour…", which
   writes a C# file from a template and adds it live through hot reload.
-- **E6 The command bar** (Ctrl K): values, objects, actions and assets, grouped; takes asks once M12 has a provider.
+- **E6 The command bar** (Ctrl K): values, objects, actions and assets, grouped; takes asks once M12 has a provider. ✅ (2026-12-18; asks go to a folder agents watch, see STATUS)
 - **E7 The inspector's rules:** profile header, changed-from-default dots, default marks on sliders, value history,
   filter, drawn previews (curve, arc, colour ramp).
 - **E8 Then:** the change feed and timeline (shared with M12), floating and docking panels with per-project

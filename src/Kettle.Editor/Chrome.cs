@@ -21,9 +21,6 @@ namespace Kettle.Editor
         static float topPillBottom;
         static float inspT, hierT, terrT;      // slide-in, 0 = out, 1 = in
         static bool hierPeek;
-        static byte[] commandBuf = new byte[256];
-        static bool commandOpen; static int commandPick;
-        static readonly List<(string label, string detail, Action run)> commandHits = new List<(string, string, Action)>();
 
         /// <summary>The game's own tools on the tool pill, after the engine's (a name, a one-letter glyph, whether it is
         /// the tool in use, and what picking it does).</summary>
@@ -161,119 +158,6 @@ namespace Kettle.Editor
             return r;
         }
 
-        // ------------------------------------------------------------------ command bar
-
-        static readonly byte[] DefaultHint = System.Text.Encoding.UTF8.GetBytes("Find, do, or say it…\0");
-
-        static void CommandBar()
-        {
-            var t = Theme.Current;
-            float s = Scale, h = ImGui.GetFrameHeight();
-            ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, h * 0.5f);
-            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(14 * s, ImGui.GetStyle().FramePadding.Y));
-            ImGui.SetNextItemWidth(300 * s);
-            var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll;
-            bool enter;
-            // while listening the hint shows what is being heard (M12: voice and typing share this box)
-            byte[] hintBytes = Voice.Listening ? System.Text.Encoding.UTF8.GetBytes("Listening… " + (Voice.Partial ?? "") + "\0") : null;
-            unsafe { fixed (byte* hint = hintBytes ?? DefaultHint) fixed (byte* lbl = "##command\0"u8) fixed (byte* buf = commandBuf) enter = ImGuiNative.igInputTextWithHint(lbl, hint, buf, (uint)commandBuf.Length, flags, null, null) != 0; }
-            bool active = ImGui.IsItemActive();
-            var fmin = ImGui.GetItemRectMin(); var fmax = ImGui.GetItemRectMax();
-            ImGui.PopStyleVar(2);
-            // the mic: lit and pulsing while listening; a click turns always-listening on or off
-            var mic = new Vector2(fmax.X - h * 0.5f - 2 * s, (fmin.Y + fmax.Y) * 0.5f);
-            var mdl = ImGui.GetWindowDrawList();
-            if (Voice.Listening)
-            {
-                float pulse = 0.5f + 0.5f * MathF.Sin(Time.realtimeSinceStartup * 6f);
-                mdl.AddCircleFilled(mic, h * (0.42f + 0.08f * pulse), Theme.U32(Theme.WithAlpha(t.Live, 0.25f + 0.2f * pulse)));
-            }
-            Icons.Draw(mdl, Icon.Mic, mic, h * 0.32f, Theme.U32(Voice.Listening ? t.Live : t.TextDim));
-            var mouse = ImGui.GetIO().MousePos;
-            if (Vector2.Distance(mouse, mic) < h * 0.5f)
-            {
-                ImGui.SetTooltip(Voice.Provider == null ? "Voice: no speech provider yet; type a sentence and press Enter" : Voice.Mode == VoiceMode.AlwaysListening ? "Listening: click to stop (V pushes to talk)" : "Hold V to talk, or click to keep listening");
-                if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && Voice.Provider != null)
-                    Voice.SetMode(Voice.Mode == VoiceMode.AlwaysListening ? VoiceMode.PushToTalk : VoiceMode.AlwaysListening);
-            }
-            if (ImGui.IsKeyPressed(ImGuiKey.K) && ImGui.GetIO().KeyCtrl) ImGui.SetKeyboardFocusHere(-1);
-
-            string text = CommandText();
-            if (active || enter) { commandOpen = true; FindCommands(text); }
-            if (active && ImGui.IsKeyPressed(ImGuiKey.DownArrow)) commandPick = Math.Min(commandPick + 1, commandHits.Count - 1);
-            if (active && ImGui.IsKeyPressed(ImGuiKey.UpArrow)) commandPick = Math.Max(commandPick - 1, 0);
-            if (enter && commandHits.Count > 0) { RunCommand(Math.Clamp(commandPick, 0, commandHits.Count - 1)); return; }
-            if (enter && text.Length > 0) { Array.Clear(commandBuf); commandOpen = false; Voice.Submit(text, "typed"); return; }
-            if (!commandOpen || text.Length == 0 || commandHits.Count == 0) return;
-            // the list under the bar
-            ImGui.SetNextWindowPos(new Vector2(fmin.X, fmax.Y + 10 * s));
-            ImGui.SetNextWindowSize(new Vector2(fmax.X - fmin.X, 0));
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6, 6) * s);
-            if (ImGui.Begin("##commandhits", ChromeFlags | ImGuiWindowFlags.Tooltip))
-            {
-                var p = ImGui.GetWindowPos();
-                Frost.Panel(ImGui.GetWindowDrawList(), p, p + ImGui.GetWindowSize(), t.ControlRadius * 1.4f * s, t.PanelBright);
-                for (int i = 0; i < commandHits.Count; i++)
-                {
-                    var (label, detail, _) = commandHits[i];
-                    bool sel = i == commandPick;
-                    if (ImGui.Selectable(label + "##hit" + i, sel)) { RunCommand(i); break; }
-                    if (detail != null) { ImGui.SameLine(ImGui.GetWindowWidth() - ImGui.CalcTextSize(detail).X - 14 * s); ImGui.TextDisabled(detail); }
-                }
-            }
-            ImGui.End();
-            ImGui.PopStyleVar();
-            if (!active && !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) commandOpen = false;
-        }
-
-        static string CommandText()
-        {
-            int n = Array.IndexOf(commandBuf, (byte)0);
-            return System.Text.Encoding.UTF8.GetString(commandBuf, 0, n < 0 ? commandBuf.Length : n).Trim();
-        }
-
-        static void RunCommand(int i)
-        {
-            var run = commandHits[i].run;
-            Array.Clear(commandBuf);
-            commandOpen = false; commandPick = 0; commandHits.Clear();
-            run();
-        }
-
-        /// <summary>What the command bar offers for some text: the editor's own commands, then objects by name.</summary>
-        static void FindCommands(string q)
-        {
-            commandHits.Clear();
-            if (q.Length == 0) { commandPick = 0; return; }
-            void Cmd(string label, string detail, Action a) { if (label.Contains(q, StringComparison.OrdinalIgnoreCase) && commandHits.Count < 9) commandHits.Add((label, detail, a)); }
-            // a sentence ("move it up 2 metres") or a command line ("set Horse Rigidbody.m_Mass 300") goes first
-            if (q.Contains(' ') && Intents.ToCommand(q) is string line) { var said = q; commandHits.Add(("Do: " + q, line.Length > 34 ? line.Substring(0, 33) + "…" : line, () => Voice.Submit(said, "typed"))); }
-            Cmd("Save", "Ctrl+S", Save);
-            Cmd("Undo", "Ctrl+Z", Undo);
-            Cmd("Redo", "Ctrl+Y", Redo);
-            Cmd(PlayerLoop.Paused ? "Resume the game" : "Pause the game", null, () => PlayerLoop.Paused = !PlayerLoop.Paused);
-            Cmd("Play", "F1", () => SetMode(false));
-            Cmd("Show the hierarchy", "H", () => showHierarchy = true);
-            Cmd("Sculpt the terrain", "T", () => SetTerrainMode(true));
-            Cmd("Frame the selection", "F", FrameSelected);
-            foreach (var name in Theme.Available()) { var n = name; Cmd("Theme: " + n, null, () => Theme.Use(n)); }
-            // objects by name, in the loaded scenes
-            for (int si = 0; si < UnityEngine.SceneManagement.SceneManager.sceneCount && commandHits.Count < 9; si++)
-            {
-                var scene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(si);
-                foreach (var root in scene.GetRootGameObjects()) FindObjects(root.transform, q);
-            }
-            commandPick = Math.Clamp(commandPick, 0, Math.Max(0, commandHits.Count - 1));
-        }
-
-        static void FindObjects(Transform t, string q)
-        {
-            if (commandHits.Count >= 9 || t == null) return;
-            var go = t.gameObject;
-            if (go.name.Contains(q, StringComparison.OrdinalIgnoreCase)) { var g = go; commandHits.Add((go.name, "select", () => { Select(g); FrameSelected(); })); }
-            for (int i = 0; i < t.childCount; i++) FindObjects(t.GetChild(i), q);
-        }
-
         // ------------------------------------------------------------------ tool pill
 
         static void ToolPill()
@@ -401,7 +285,7 @@ namespace Kettle.Editor
         {
             "m_LocalPosition" => "position", "m_LocalRotation" => "rotation", "m_LocalScale" => "scale",
             "m_IsActive" => "on/off", "m_Name" => "name", "m_Enabled" => "on/off",
-            _ => path.StartsWith("m_") ? path.Substring(2) : path,
+            _ => Nice(path),
         };
 
         static void Toasts()
