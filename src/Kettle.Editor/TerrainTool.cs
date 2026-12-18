@@ -32,7 +32,7 @@ namespace Kettle.Editor
             float pw = 330 * Scale, slide = Smooth(terrT);
             ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X - 20 * Scale - pw + (1 - slide) * (pw + 40 * Scale), panelTop), ImGuiCond.Always);
             ImGui.SetNextWindowSize(new NV2(pw, 0), ImGuiCond.Always);
-            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, slide);
+            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * slide);
             bool shown = Frost.BeginPanel("Terrain", ref showTerrain, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize);
             ImGui.PopStyleVar();
             if (!shown) { ImGui.End(); return; }

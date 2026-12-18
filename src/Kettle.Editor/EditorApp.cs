@@ -71,6 +71,7 @@ namespace Kettle.Editor
 
         static bool startInEdit;
         static bool themeDirty;
+        static bool scriptedDrag;   // an edit script holds a drag open (drag / drag-to / drop)
 
         static bool EnsureUi()
         {
@@ -117,6 +118,12 @@ namespace Kettle.Editor
                 ui.VrPointer = new System.Numerics.Vector2(vrScreen.PointerX, vrScreen.PointerY); ui.VrScroll = vrScreen.Scroll;
             }
             else { ui.DisplayOverride = null; ui.UseVrPointer = false; }
+            // while something is being dragged the panels step back (docs/EditorLook.md)
+            {
+                var st = ImGui.GetStyle();
+                float ms = Math.Max(1f, Theme.Current.MotionMs);
+                st.Alpha = Mathf.MoveTowards(st.Alpha, dragAxis >= 0 ? 0.25f : 1f, Time.unscaledDeltaTime * 1000f / ms);
+            }
             ui.NewFrame(Time.unscaledDeltaTime, true);
             var io = ImGui.GetIO();
             try
@@ -156,6 +163,7 @@ namespace Kettle.Editor
             if (ImGui.GetCurrentContext() == IntPtr.Zero) return;
             try
             {
+                if (!inVr) DrawOutlines(gpu);
                 Frost.Prepare(gpu, RenderBridge.Instance.Renderer.Uploads, ui, !inVr || vrScreen == null);
                 if (!inVr || vrScreen == null) { ui.Render(); return; }
                 if (!ui.Prepare()) return;
@@ -179,12 +187,15 @@ namespace Kettle.Editor
             {
                 if (ImGui.IsKeyPressed(ImGuiKey.Q, false) && !GameInput) { gizmo = GizmoMode.Select; SetTerrainMode(false); }
                 if (ImGui.IsKeyPressed(ImGuiKey.H, false) && !GameInput) showHierarchy = !showHierarchy;
-                if (ImGui.IsKeyPressed(ImGuiKey.W, false) && !GameInput) gizmo = GizmoMode.Move;
-                if (ImGui.IsKeyPressed(ImGuiKey.E, false) && !GameInput) gizmo = GizmoMode.Rotate;
-                if (ImGui.IsKeyPressed(ImGuiKey.R, false) && !GameInput) gizmo = GizmoMode.Scale;
+                if (Handles != HandleStyle.Keys)   // with Blender's keys, R and S start turning and sizing instead
+                {
+                    if (ImGui.IsKeyPressed(ImGuiKey.W, false) && !GameInput) gizmo = GizmoMode.Move;
+                    if (ImGui.IsKeyPressed(ImGuiKey.E, false) && !GameInput) gizmo = GizmoMode.Rotate;
+                    if (ImGui.IsKeyPressed(ImGuiKey.R, false) && !GameInput) gizmo = GizmoMode.Scale;
+                }
                 if (ImGui.IsKeyPressed(ImGuiKey.F, false) && !GameInput) FrameSelected();
                 if (ImGui.IsKeyPressed(ImGuiKey.T, false) && !GameInput) SetTerrainMode(!terrainMode);
-                if (ImGui.IsKeyPressed(ImGuiKey.Escape, false)) Select(null);
+                if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) && !modal && dragAxis < 0) Select(null);
             }
         }
 
@@ -276,6 +287,13 @@ namespace Kettle.Editor
                 if (ImGui.MenuItem("Rotate", "E", gizmo == GizmoMode.Rotate)) gizmo = GizmoMode.Rotate;
                 if (ImGui.MenuItem("Scale", "R", gizmo == GizmoMode.Scale)) gizmo = GizmoMode.Scale;
                 if (ImGui.MenuItem("Local axes", null, localAxes)) localAxes = !localAxes;
+                if (ImGui.BeginMenu("Handles"))
+                {
+                    if (ImGui.MenuItem("Near the cursor", null, Handles == HandleStyle.NearCursor)) Handles = HandleStyle.NearCursor;
+                    if (ImGui.MenuItem("Always, W / E / R pick", null, Handles == HandleStyle.Always)) Handles = HandleStyle.Always;
+                    if (ImGui.MenuItem("None, G / R / S + X / Y / Z (Blender)", null, Handles == HandleStyle.Keys)) Handles = HandleStyle.Keys;
+                    ImGui.EndMenu();
+                }
                 ImGui.Separator();
                 if (ImGui.MenuItem("Hierarchy", "H", showHierarchy)) showHierarchy = !showHierarchy;
                 if (ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
@@ -331,6 +349,24 @@ namespace Kettle.Editor
             if (S("mode") is string md) SetMode(md == "edit");
             if (S("theme") is string thn) Theme.Use(thn);
             if (S("hierarchy") is string hs) showHierarchy = hs == "true";
+            if (S("handles") is string hst) Handles = hst switch { "always" => HandleStyle.Always, "keys" => HandleStyle.Keys, _ => HandleStyle.NearCursor };
+            if (S("drag") is string dg && Selected)
+            {
+                // a drag held open by the script: "ground" | "move" | "rotate" | "scale"; Alt copies when "copy" is true
+                gizmo = dg switch { "rotate" => GizmoMode.Rotate, "scale" => GizmoMode.Scale, _ => GizmoMode.Move };
+                Project(Selected.transform.position, out var at);
+                BeginDrag(dg == "ground" ? 3 : 0, at, S("copy") == "true");
+                scriptedDrag = true;
+            }
+            if (S("drag-to") is string dt && Selected && dragAxis >= 0)
+            {
+                var q = Array.ConvertAll(dt.Split(','), x => float.Parse(x, CultureInfo.InvariantCulture));
+                var tr = Selected.transform;
+                if (dragOp == GizmoMode.Rotate) tr.rotation = UnityEngine.Quaternion.Euler(q[0], q[1], q[2]) * dragStartRot;
+                else if (dragOp == GizmoMode.Scale) tr.localScale = UnityEngine.Vector3.Scale(dragStartScale, new UnityEngine.Vector3(q[0], q[1], q[2]));
+                else tr.position = dragStartPos + new UnityEngine.Vector3(q[0], q[1], q[2]);
+            }
+            if (S("drop") == "true" && dragAxis >= 0) EndDrag();
             if (S("tool") is string tl) { switch (tl) { case "select": gizmo = GizmoMode.Select; break; case "move": gizmo = GizmoMode.Move; break; case "rotate": gizmo = GizmoMode.Rotate; break; case "scale": gizmo = GizmoMode.Scale; break; } }
             if (S("game-camera") is string gc) { EditWithGameCamera = gc == "true"; if (Open) { if (EditWithGameCamera) LeaveFreeCamera(); else EnterFreeCamera(); } }
             if (S("fly") is string fl)

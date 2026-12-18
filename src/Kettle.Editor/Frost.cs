@@ -59,7 +59,7 @@ namespace Kettle.Editor
             if (Available)
             {
                 var ds = ImGui.GetIO().DisplaySize;
-                dl.AddImageRounded(id, min, max, min / ds, max / ds, 0xFFFFFFFF, radius);
+                dl.AddImageRounded(id, min, max, min / ds, max / ds, Theme.U32(Vector4.One), radius);
                 dl.AddRectFilled(min, max, Theme.U32(fill), radius);
             }
             else dl.AddRectFilled(min, max, Theme.U32(t.Glass ? Opaque(fill) : fill), radius);

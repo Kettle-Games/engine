@@ -36,7 +36,7 @@ namespace Kettle.Editor
             float w = 300 * Scale, k = Smooth(hierT);
             ImGui.SetNextWindowPos(new Vector2(20 * Scale - (1 - k) * (w + 40 * Scale), panelTop), ImGuiCond.Always);
             ImGui.SetNextWindowSize(new Vector2(w, io.DisplaySize.Y - panelTop - 20 * Scale), ImGuiCond.Always);
-            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, k);
+            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * k);
             bool open = true;
             bool vis = Frost.BeginPanel("Hierarchy", ref open, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize, showHierarchy ? null : "peek · click the edge to keep");
             ImGui.PopStyleVar();

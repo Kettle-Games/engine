@@ -33,7 +33,7 @@ namespace Kettle.Editor
             float w = 350 * Scale, k = Smooth(inspT);
             ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X - 20 * Scale - w + (1 - k) * (w + 40 * Scale), panelTop), ImGuiCond.Always);
             ImGui.SetNextWindowSize(new NV2(w, io.DisplaySize.Y - panelTop - 20 * Scale), ImGuiCond.Always);
-            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, k);
+            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * k);
             bool open = true;
             bool vis = Frost.BeginPanel("Inspector", ref open, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize);
             ImGui.PopStyleVar();

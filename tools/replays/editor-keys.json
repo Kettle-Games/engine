@@ -1,0 +1,161 @@
+{
+ "kettleInput": 1,
+ "events": [
+  {
+   "f": 125,
+   "type": "mouseMove",
+   "x": 450,
+   "y": 300,
+   "dx": 0,
+   "dy": 0
+  },
+  {
+   "f": 130,
+   "type": "key",
+   "key": "g",
+   "frames": 2
+  },
+  {
+   "f": 134,
+   "type": "mouseMove",
+   "x": 440,
+   "y": 302,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 135,
+   "type": "mouseMove",
+   "x": 430,
+   "y": 304,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 136,
+   "type": "mouseMove",
+   "x": 420,
+   "y": 306,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 137,
+   "type": "mouseMove",
+   "x": 410,
+   "y": 308,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 138,
+   "type": "mouseMove",
+   "x": 400,
+   "y": 310,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 139,
+   "type": "mouseMove",
+   "x": 390,
+   "y": 312,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 140,
+   "type": "mouseMove",
+   "x": 380,
+   "y": 314,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 141,
+   "type": "mouseMove",
+   "x": 370,
+   "y": 316,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 142,
+   "type": "mouseMove",
+   "x": 360,
+   "y": 318,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 143,
+   "type": "mouseMove",
+   "x": 350,
+   "y": 320,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 144,
+   "type": "mouseMove",
+   "x": 340,
+   "y": 322,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 145,
+   "type": "mouseMove",
+   "x": 330,
+   "y": 324,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 146,
+   "type": "mouseMove",
+   "x": 320,
+   "y": 326,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 147,
+   "type": "mouseMove",
+   "x": 310,
+   "y": 328,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 148,
+   "type": "mouseMove",
+   "x": 300,
+   "y": 330,
+   "dx": -10,
+   "dy": 2
+  },
+  {
+   "f": 152,
+   "type": "key",
+   "key": "x",
+   "frames": 2
+  },
+  {
+   "f": 175,
+   "type": "mouseButton",
+   "button": "left",
+   "down": true
+  },
+  {
+   "f": 177,
+   "type": "mouseButton",
+   "button": "left",
+   "down": false
+  },
+  {
+   "f": 200,
+   "type": "end"
+  }
+ ]
+}

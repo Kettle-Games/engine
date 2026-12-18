@@ -44,24 +44,41 @@ namespace Kettle.Editor
             bool overUi = io.WantCaptureMouse && dragAxis < 0;
             if (terrainMode) { TerrainSceneTool(io, dl, overUi); return; }
             if (dragAxis < 0 && !pressOnScene && HostSceneTool != null && HostSceneTool(overUi)) return;
+            if (modal)
+            {
+                StepModal(io, mouse);
+                if (Selected) { DrawSelectionMarks(dl, -1); if (modal) DrawReadout(ImGui.GetForegroundDrawList(), mouse); }
+                lastHot = -1;
+                return;
+            }
 
             int hot = -1;
             if (Selected && Selected.transform)
             {
-                DrawSelectionBounds(dl);
-                hot = dragAxis >= 0 ? dragAxis : overUi || gizmo == GizmoMode.Select ? -1 : HoverAxis(mouse);
-                if (gizmo != GizmoMode.Select) DrawGizmo(dl, hot);
+                handleAlpha = HandleAlphaFor(mouse);
+                if (dragAxis >= 0) hot = dragAxis;
+                else if (!overUi)
+                {
+                    if (handleAlpha > 0.35f) hot = HoverAxis(mouse);
+                    if (hot < 0 && HoverGround(mouse)) hot = 3;
+                }
+                DrawSelectionMarks(dl, hot);
+                if (handleAlpha > 0.01f && (dragAxis < 0 || dragAxis < 3)) DrawGizmo(dl, hot, handleAlpha);
+                if (Handles == HandleStyle.Keys && !overUi) TryStartModal(io, mouse);
             }
-            // press: a handle starts a drag; empty world starts a click (select on release if it didn't move)
-            if (!overUi && !io.KeyAlt && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            lastHot = hot;
+            // press: a handle starts a drag (with Alt, on a copy); empty world starts a click (select on release if it didn't move)
+            if (!overUi && ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !modal)
             {
-                if (hot >= 0 && Selected) BeginDrag(hot, mouse);
-                else { pressOnScene = true; pressAt = mouse; }
+                if (hot >= 0 && Selected) BeginDrag(hot, mouse, io.KeyAlt);
+                else if (!io.KeyAlt) { pressOnScene = true; pressAt = mouse; }
             }
-            if (dragAxis >= 0)
+            if (dragAxis >= 0 && !modal)
             {
-                if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) Drag(mouse);
+                if (scriptedDrag) { }
+                else if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) Drag(mouse);
                 else EndDrag();
+                if (dragAxis >= 0 && Selected) DrawReadout(ImGui.GetForegroundDrawList(), scriptedDrag && Project(Selected.transform.position, out var sm) ? sm : mouse);
             }
             if (pressOnScene && ImGui.IsMouseReleased(ImGuiMouseButton.Left))
             {
@@ -108,8 +125,9 @@ namespace Kettle.Editor
             bool overUi = io.WantCaptureMouse && !flying && !orbiting && !panning;
             if (!flying && !orbiting && !panning && !overUi)
             {
-                if (ImGui.IsMouseClicked(ImGuiMouseButton.Right)) flying = true;
-                else if (io.KeyAlt && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) orbiting = true;
+                if (modal) { }   // a key-started transform owns both buttons (left keeps, right cancels)
+                else if (ImGui.IsMouseClicked(ImGuiMouseButton.Right)) flying = true;
+                else if (io.KeyAlt && ImGui.IsMouseClicked(ImGuiMouseButton.Left) && lastHot < 0) orbiting = true;   // Alt on a handle copies
                 else if (ImGui.IsMouseClicked(ImGuiMouseButton.Middle)) panning = true;
             }
             if (flying && !InputHub.MouseButtons.Down[1]) flying = false;
@@ -236,7 +254,7 @@ namespace Kettle.Editor
 
         // ------------------------------------------------------------------ drawing
 
-        static void DrawGizmo(ImDrawListPtr dl, int hot)
+        static void DrawGizmo(ImDrawListPtr dl, int hot, float alpha)
         {
             var o = Selected.transform.position;
             if (!Project(o, out var so)) return;
@@ -244,7 +262,7 @@ namespace Kettle.Editor
             float th = 3f * Scale;
             for (int i = 0; i < 3; i++)
             {
-                uint col = i == hot ? ColHot : i == 0 ? ColX : i == 1 ? ColY : ColZ;
+                uint col = AxisColor(i, hot, alpha);
                 var a = Axis(i);
                 if (gizmo == GizmoMode.Rotate)
                 {
@@ -268,7 +286,6 @@ namespace Kettle.Editor
                 }
                 else dl.AddRectFilled(se - new NV2(5, 5) * Scale, se + new NV2(5, 5) * Scale, col);
             }
-            dl.AddCircleFilled(so, 4 * Scale, 0xFFFFFFFF);
         }
 
         static void Ring(Vector3 o, Vector3 axis, float r, out Vector3 u)
@@ -280,22 +297,6 @@ namespace Kettle.Editor
             Ring(o, axis, r, out var u);
             var v = Vector3.Cross(axis, u);
             return o + (u * Mathf.Cos(ang) + v * Mathf.Sin(ang)) * r;
-        }
-
-        static void DrawSelectionBounds(ImDrawListPtr dl)
-        {
-            var b = BoundsOf(Selected);
-            if (b.size == Vector3.zero) return;
-            var mn = b.min; var mx = b.max;
-            Span<Vector3> c = stackalloc Vector3[8];
-            for (int i = 0; i < 8; i++) c[i] = new Vector3((i & 1) != 0 ? mx.x : mn.x, (i & 2) != 0 ? mx.y : mn.y, (i & 4) != 0 ? mx.z : mn.z);
-            for (int i = 0; i < 8; i++)
-                for (int bit = 1; bit < 8; bit <<= 1)
-                {
-                    int j = i | bit;
-                    if (j == i) continue;
-                    if (Project(c[i], out var a) && Project(c[j], out var bb)) dl.AddLine(a, bb, ColBox, 1.5f * Scale);
-                }
         }
 
         static Bounds BoundsOf(GameObject go)
@@ -367,11 +368,21 @@ namespace Kettle.Editor
             return true;
         }
 
-        static void BeginDrag(int axis, NV2 mouse)
+        static void BeginDrag(int axis, NV2 mouse, bool copy = false)
         {
+            copiedOnDrag = false;
+            if (copy)
+            {
+                // Alt-drag: the copy moves, the original stays
+                var dup = Structure.Duplicate(Selected);
+                if (dup) { Select(dup); copiedOnDrag = true; }
+            }
             var t = Selected.transform;
             dragAxis = axis;
-            dragAxisDir = Axis(axis);
+            dragOp = axis == 3 ? GizmoMode.Move : gizmo == GizmoMode.Select ? GizmoMode.Move : gizmo;
+            dragStartMatrix = t.localToWorldMatrix;
+            dragAxisDir = axis < 3 ? Axis(axis) : Vector3.up;
+            if (axis == 3 && GroundHit(MouseRay(mouse), t.position.y, out var gh)) groundOffset = gh - t.position; else groundOffset = Vector3.zero;
             dragStartPos = t.position; dragStartRot = t.rotation; dragStartScale = t.localScale;
             startLocalPos = t.localPosition; startLocalRot = t.localRotation;
             var ray = MouseRay(mouse);
@@ -386,7 +397,18 @@ namespace Kettle.Editor
         {
             var t = Selected.transform;
             var ray = MouseRay(mouse);
-            switch (gizmo)
+            if (dragAxis == 3)
+            {
+                // along the ground: the pivot follows the mouse on the level it started at
+                if (GroundHit(ray, dragStartPos.y, out var hit))
+                {
+                    var p = hit - groundOffset;
+                    if (ImGui.GetIO().KeyCtrl) { p.x = Mathf.Round(p.x * 4) / 4; p.z = Mathf.Round(p.z * 4) / 4; }
+                    t.position = new Vector3(p.x, dragStartPos.y, p.z);
+                }
+                return;
+            }
+            switch (dragOp)
             {
                 case GizmoMode.Move:
                 {
@@ -419,8 +441,9 @@ namespace Kettle.Editor
         static void EndDrag()
         {
             var t = Selected ? Selected.transform : null;
+            scriptedDrag = false;
             if (t != null)
-                switch (gizmo)
+                switch (dragOp)
                 {
                     case GizmoMode.Move: EditCommands.Record(t, "m_LocalPosition", startLocalPos, t.localPosition); break;
                     case GizmoMode.Rotate: EditCommands.Record(t, "m_LocalRotation", startLocalRot, t.localRotation); break;

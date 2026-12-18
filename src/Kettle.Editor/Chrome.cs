@@ -372,6 +372,7 @@ namespace Kettle.Editor
         {
             if (!Open) return;
             string who = o is Component c ? (c.gameObject != null ? c.gameObject.name : c.GetType().Name) : o != null ? o.name : "";
+            if (who.Length == 0) { Notify(path == "structure" ? "Objects added or removed" : NicePath(path ?? "")); return; }
             Notify(string.IsNullOrEmpty(path) ? who : $"{who} · {NicePath(path)}");
         }
 

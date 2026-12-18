@@ -155,7 +155,10 @@ namespace Kettle.Editor
             return new Vector4(((v >> 24) & 255) / 255f, ((v >> 16) & 255) / 255f, ((v >> 8) & 255) / 255f, (v & 255) / 255f);
         }
 
-        public static uint U32(Vector4 c) => ImGui.ColorConvertFloat4ToU32(c);
+        /// <summary>A colour for a draw list, faded with the style's alpha (panels step back while dragging).</summary>
+        public static uint U32(Vector4 c) => ImGui.GetColorU32(c);
+        /// <summary>A colour for a draw list, never faded (marks in the world: the selection, handles, the readout).</summary>
+        public static uint Solid(Vector4 c) => ImGui.ColorConvertFloat4ToU32(c);
         public static Vector4 WithAlpha(Vector4 c, float a) => new Vector4(c.X, c.Y, c.Z, c.W * a);
 
         /// <summary>Applies the colours and metrics to ImGui's style (scaled for the display).</summary>

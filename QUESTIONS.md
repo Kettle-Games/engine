@@ -341,3 +341,16 @@ wording you could paste in place of the "Only what Bards uses" bullet:
   there, so editing a shipped theme shows live. `KETTLE_EDITOR_THEMES` points elsewhere.
 - **Edit mode hides the game's HUD** (compass, banners) while the free camera is on; "Edit with the game camera" keeps it.
 
+## Editor look: E3–E4 (judgement calls, 2026-12-18)
+
+- **The menu bar is gone**; what had no place on screen (File, Edit, Game: pause / step / speed / game input, View:
+  handles, theme, UI inspector, the game's own entries) is under the top pill's ⋯.
+- **The command bar** already finds the editor's commands and objects by name (Enter runs the first, arrows pick);
+  the full command layer, voice and agents are M12.
+- **Alt + left-drag**: on a handle, the ring or the pivot dot it moves a copy (EditorLook); anywhere else it orbits
+  (Unity). Both from the mockups' controls; say if you want one of them on another key.
+- **Handles default to A (near the cursor)**, and the setting isn't remembered between runs yet.
+- **The outline is drawn over everything** (not hidden behind what stands in front), as Unity's is.
+- **Ground drag keeps the height** the object started at (it slides on its own level, not onto the terrain);
+  snapping to the ground is a later option.
+
