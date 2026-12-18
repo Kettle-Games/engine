@@ -1,0 +1,8 @@
+{ "commands": [
+  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [14] },
+  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
+  { "f": 120, "do": "edit-layer-file", "asset": "Assets/World/Generated/Materials/Landmark Sign Wood.mat",
+    "find": "_BaseColor: {r: 0.5411765, g: 0.41568628, b: 0.27058825, a: 1}", "with": "_BaseColor: {r: 0.1, g: 0.35, b: 1, a: 1}" },
+  { "f": 200, "do": "edit-layer-file", "asset": "Assets/Resources/BardsFlatLit.shader",
+    "find": "return half4(color, 1);", "with": "return half4(color.bgr, 1);" }
+] }

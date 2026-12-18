@@ -19,12 +19,16 @@ namespace Kettle.Compat.Importers
         }
 
         /// <summary>Builds a Material from a class-21 document. <paramref name="guid"/> resolves local references.</summary>
-        public static Material Read(UnityYamlDocument doc, string guid, string assetPath)
+        public static Material Read(UnityYamlDocument doc, string guid, string assetPath) => Read(doc, guid, assetPath, null);
+
+        /// <summary>With `into`: reads the document again into a material already in use (live reload).</summary>
+        public static Material Read(UnityYamlDocument doc, string guid, string assetPath, Material into)
         {
             var b = doc.Root;
-            var m = Material.CreateForLoading();
+            var m = into ?? Material.CreateForLoading();
             m.name = b.GetString("m_Name", Path.GetFileNameWithoutExtension(assetPath ?? ""));
-            if (guid != null) AssetLoader.Register(guid, doc.FileId, m);   // before resolving references (cycles)
+            if (into != null) { foreach (var k in new System.Collections.Generic.List<string>(m.Keywords)) m.DisableKeyword(k); }
+            else if (guid != null) AssetLoader.Register(guid, doc.FileId, m);   // before resolving references (cycles)
 
             var sref = ObjectRef.Parse(b["m_Shader"]);
             Shader shader = null;

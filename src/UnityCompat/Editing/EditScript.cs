@@ -120,6 +120,26 @@ namespace Kettle.Compat.Editing
                         Log.Info($"edit script: {o.name}.{c.Field} = {(now ? now.name : "None")}");
                         break;
                     }
+                    case "edit-layer-file":
+                    {
+                        // tests of live reload: {"asset":A, "from":B} copies B's file as A's edit-layer copy;
+                        // {"asset":A, "find":x, "with":y} writes A's text with x replaced
+                        var db = AssetLoader.Db;
+                        if (db?.EditRoot == null || !db.TryGetGuid(c.Asset ?? "", out var ag)) { Log.Warn("edit script: no edit layer or asset " + c.Asset); return; }
+                        var target = System.IO.Path.Combine(db.EditRoot, c.Asset);
+                        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target));
+                        if (c.Raw.TryGetProperty("from", out var fv) && db.TryGetGuid(fv.GetString(), out var fg))
+                            System.IO.File.Copy(db.GetFullPath(fg), target, true);
+                        else
+                        {
+                            var text = System.IO.File.ReadAllText(db.GetFullPath(ag));
+                            string find = c.Raw.GetProperty("find").GetString(), with = c.Raw.GetProperty("with").GetString();
+                            if (!text.Contains(find)) { Log.Warn($"edit script: '{find}' isn't in {c.Asset}"); return; }
+                            System.IO.File.WriteAllText(target, text.Replace(find, with));
+                        }
+                        Log.Info($"edit script: wrote {target}");
+                        break;
+                    }
                     case "log":
                     {
                         var o = Target(c);

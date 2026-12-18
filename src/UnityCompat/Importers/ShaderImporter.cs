@@ -75,6 +75,40 @@ namespace Kettle.Compat.Importers
             return s;
         }
 
+        /// <summary>Live reload: parses a project shader again into the Shader object already in use (materials pick it up
+        /// through its version; variants recompile on demand, unchanged ones come from the cache). Null path: every
+        /// project shader loaded (an include changed). Returns how many reloaded.</summary>
+        public static int Reload(string assetPath)
+        {
+            var db = AssetLoader.Db;
+            string project = null, current = null;
+            if (assetPath != null && db != null && db.TryGetGuid(assetPath, out var g)) { project = db.GetProjectPath(g); current = db.GetFullPath(g); }
+            var list = new List<KeyValuePair<string, Shader>>();
+            lock (gate)
+                foreach (var kv in byPath)
+                    if (assetPath == null || string.Equals(kv.Key, project, StringComparison.OrdinalIgnoreCase) || string.Equals(kv.Key, current, StringComparison.OrdinalIgnoreCase)) list.Add(kv);
+            int n = 0;
+            foreach (var kv in list)
+            {
+                ShaderAsset asset;
+                try { asset = ShaderLab.ParseFile(assetPath != null ? current ?? kv.Key : kv.Key); }
+                catch (Exception e) { Log.Warn($"live reload: shader {kv.Key}: {e.Message} (kept the old one)"); continue; }
+                var s = kv.Value;
+                if (string.IsNullOrEmpty(asset.Name)) asset.Name = s.name;
+                var fresh = Build(asset);
+                lock (gate) byAsset[asset] = s;
+                s.Asset = asset;
+                s.Properties.Clear(); s.Properties.AddRange(fresh.Properties);
+                s.PassNames.Clear(); s.PassNames.AddRange(fresh.PassNames);
+                s.DeclaredKeywords.Clear(); s.DeclaredKeywords.AddRange(fresh.DeclaredKeywords);
+                s.Tags.Clear(); foreach (var t in fresh.Tags) s.Tags[t.Key] = t.Value;
+                s.renderQueue = fresh.renderQueue;
+                s.PropertiesChanged();
+                n++;
+            }
+            return n;
+        }
+
         /// <summary>ShaderLibrary.Resolver: project shaders first (Bards/*, Hidden/Bards/*, TMP...), then built-in stand-ins.</summary>
         static Shader Find(string name)
         {

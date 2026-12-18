@@ -258,3 +258,10 @@ now follows URP's documented order and colour science. These parts are my readin
 - **Crash fixes found on the way (already committed):** RenderToTarget didn't rebind its pipeline after a pass break
   (glass feature blits). OverlayStencil disposed SSAO's target when it resized the overlay stencil. Both crashed as
   soon as glass or a uGUI mask was on screen.
+
+## Live reload (judgement calls)
+
+- **Scenes don't reload by themselves** when their file changes: that would throw away the running game. The log
+  says so, and File > Reload scene does it (refused while there are unsaved edits).
+- **Texture reload replaces the pixels in place.** Sprites cut from a texture keep their old rectangles if the image
+  changes size. It isn't checked on screen yet; the material and shader reloads are.

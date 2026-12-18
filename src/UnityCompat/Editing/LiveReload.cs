@@ -58,7 +58,8 @@ namespace Kettle.Compat.Editing
         static void Enqueue(string root, string full)
         {
             if (full.EndsWith(".meta", StringComparison.OrdinalIgnoreCase) || full.EndsWith("~", StringComparison.Ordinal)) return;
-            changed.Enqueue(Path.GetRelativePath(root, full).Replace('\\', '/'));
+            bool editLayer = AssetLoader.Db?.EditRoot is string er && string.Equals(Path.GetFullPath(root), Path.GetFullPath(er), StringComparison.OrdinalIgnoreCase);
+            changed.Enqueue((editLayer ? "*" : "") + Path.GetRelativePath(root, full).Replace('\\', '/'));
         }
 
         /// <summary>Main thread, once a frame: reloads files that have settled.</summary>
@@ -66,7 +67,12 @@ namespace Kettle.Compat.Editing
         {
             if (changed.IsEmpty && pending.Count == 0) return;
             long now = clock.ElapsedMilliseconds;
-            while (changed.TryDequeue(out var p)) pending[p] = now;
+            while (changed.TryDequeue(out var p))
+            {
+                // a file put into the edit layer from outside now wins over the project's (as saved ones do)
+                if (p[0] == '*') { p = p.Substring(1); AssetLoader.Db?.MarkEdited(p); }
+                pending[p] = now;
+            }
             ready.Clear();
             foreach (var kv in pending) if (now - kv.Value >= SettleMs) ready.Add(kv.Key);
             foreach (var p in ready)
@@ -85,10 +91,20 @@ namespace Kettle.Compat.Editing
             if (db == null || !db.TryGetGuid(assetPath, out var guid)) return 0;
             // a change in the project to a file the edit layer overrides doesn't show (the copy wins)
             string ext = Path.GetExtension(assetPath).ToLowerInvariant();
-            if (ext != ".asset")
+            switch (ext)
             {
-                if (reported.Add(assetPath)) Log.NotYet($"live reload of {ext} files ({assetPath} changed)");
-                return 0;
+                case ".asset": break;
+                case ".mat": return ReloadMaterial(assetPath, guid);
+                case ".png": case ".jpg": case ".jpeg": case ".tga": case ".bmp": return ReloadTexture(assetPath, guid);
+                case ".shader": return Done(assetPath, Importers.ShaderImporter.Reload(assetPath), "shader");
+                case ".hlsl": case ".cginc": case ".hlslinc": return Done(assetPath, Importers.ShaderImporter.Reload(null), "shader");
+                case ".unity":
+                    if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().path == assetPath)
+                        Log.Info($"live reload: {assetPath} changed on disk; File > Reload scene loads it again (the running scene keeps its state until then)");
+                    return 0;
+                default:
+                    if (reported.Add(assetPath)) Log.NotYet($"live reload of {ext} files ({assetPath} changed)");
+                    return 0;
             }
             AssetLoader.ForgetYaml(assetPath);
             int n = 0;
@@ -108,6 +124,36 @@ namespace Kettle.Compat.Editing
             catch (Exception e) { Log.Exception(e, "live reload " + assetPath); }
             if (n > 0) { Reloads++; Log.Info($"live reload: {assetPath} ({n} object{(n == 1 ? "" : "s")}{(db.IsEdited(assetPath) ? ", from the edit layer" : "")})"); }
             return n;
+        }
+
+        static int Done(string assetPath, int n, string what)
+        {
+            if (n > 0) { Reloads++; Log.Info($"live reload: {assetPath} ({n} {what}{(n == 1 ? "" : "s")})"); }
+            return n;
+        }
+
+        static int ReloadMaterial(string assetPath, string guid)
+        {
+            AssetLoader.ForgetYaml(assetPath);
+            int n = 0;
+            try
+            {
+                foreach (var doc in AssetLoader.Yaml(assetPath).Documents)
+                    if (AssetLoader.TryGetCached(guid, doc.FileId, out var o) && o is Material m)
+                    { Importers.MaterialImporter.Read(doc, guid, assetPath, m); n++; }
+            }
+            catch (Exception e) { Log.Exception(e, "live reload " + assetPath); }
+            return Done(assetPath, n, "material");
+        }
+
+        static int ReloadTexture(string assetPath, string guid)
+        {
+            if (!AssetLoader.TryGetCached(guid, Importers.TextureImporter.TextureFileId, out var o) || o is not Texture2D tex) return 0;
+            var db = AssetLoader.Db;
+            var fresh = Importers.TextureImporter.Load(null, assetPath, db.GetFullPath(guid), db.GetImporter(guid));
+            if (fresh == null) return 0;
+            tex.TakePixels(fresh);
+            return Done(assetPath, 1, "texture");
         }
 
         internal static void CallOnValidate(Object o)

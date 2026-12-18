@@ -235,6 +235,16 @@ namespace UnityEngine
             for (int i = 0; i < r.Length; i++) r[i] = PixelsHDR[i];
             return r;
         }
+        /// <summary>Live reload: takes another texture's size and pixels (the objects using this one see the change).</summary>
+        internal void TakePixels(Texture2D o)
+        {
+            Init(o.widthValue, o.heightValue, o.fmt, o.mipChain, o.linearData);
+            if (o.Pixels32 != null) Array.Copy(o.Pixels32, Pixels32, Pixels32.Length);
+            else if (o.PixelsHDR != null) Array.Copy(o.PixelsHDR, PixelsHDR, PixelsHDR.Length);
+            readable = o.readable;
+            version++;
+        }
+
         public void Apply() => Apply(true, false);
         public void Apply(bool updateMipmaps) => Apply(updateMipmaps, false);
         /// <summary>Marks the pixels changed. With makeNoLongerReadable the CPU copy is kept (the renderer still needs it to

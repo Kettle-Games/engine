@@ -186,6 +186,12 @@ namespace Kettle.Editor
             if (ImGui.BeginMenu("File"))
             {
                 if (ImGui.MenuItem("Save", "Ctrl+S", false, EditCommands.DirtyCount > 0)) Save();
+                var active = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+                if (ImGui.MenuItem("Reload scene", null, false, !string.IsNullOrEmpty(active.path)))
+                {
+                    if (EditCommands.DirtyCount > 0) Flash("Save or undo your changes first: reloading would drop them");
+                    else { Log.Info($"editor: reloading {active.path}"); UnityEngine.SceneManagement.SceneManager.LoadScene(active.path); }
+                }
                 ImGui.Separator();
                 if (ImGui.MenuItem("Close editor", "F1")) Open = false;
                 ImGui.EndMenu();
