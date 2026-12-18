@@ -109,6 +109,8 @@ namespace Kettle.UI
 
         // layout hash, computed at most once per frame (styles are edited live, so it's recomputed rather than versioned)
         [JsonIgnore] internal int hashFrame = -1;
+        /// <summary>Call after changing fields in place (the inspector): layout runs again next frame.</summary>
+        public void Changed() => hashFrame = -1;
         [JsonIgnore] internal int hash;
         internal int LayoutHash(int frame, UiTextEngine text)
         {

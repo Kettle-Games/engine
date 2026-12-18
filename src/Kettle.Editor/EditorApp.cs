@@ -76,6 +76,7 @@ namespace Kettle.Editor
                 HierarchyWindow();
                 InspectorWindow();
                 TerrainWindow();
+                UiInspectorWindow();
                 SceneTools(io);
                 StatusLine();
             }
@@ -166,6 +167,7 @@ namespace Kettle.Editor
                 if (ImGui.MenuItem("Inspector", null, showInspector)) showInspector = !showInspector;
                 ImGui.Separator();
                 if (ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
+                if (ImGui.MenuItem("UI inspector", null, showUiInspector)) showUiInspector = !showUiInspector;
                 ImGui.EndMenu();
             }
             ImGui.Separator();
@@ -242,6 +244,21 @@ namespace Kettle.Editor
             if (S("terrain") is string tm) SetTerrainMode(tm != "false");
             if (S("brush-at") is string ba) { var q = Array.ConvertAll(ba.Split(','), x => float.Parse(x, CultureInfo.InvariantCulture)); forcedBrushScreen = new System.Numerics.Vector2(q[0], q[1]); }
             if (S("brush-radius") is string br && Brush != null) Brush.Radius = float.Parse(br, CultureInfo.InvariantCulture);
+            if (S("ui-inspector") is string uin) showUiInspector = uin != "false";
+            if (S("ui-pick") is string up)
+            {
+                // select the node under a screen point of the first on-screen UI (scripts: what a click in Pick mode does)
+                var q = Array.ConvertAll(up.Split(','), x => float.Parse(x, CultureInfo.InvariantCulture));
+                lock (Kettle.UI.Ui.Live)
+                    foreach (var w in Kettle.UI.Ui.Live)
+                        if (w.TryGetTarget(out var u) && u.OnScreen)
+                        {
+                            var n = u.Pick(q[0] / u.Scale, q[1] / u.Scale);
+                            uiSelected = n.Id;
+                            Log.Info($"editor: UI node '{n.Name ?? "(none)"}' picked");
+                            break;
+                        }
+            }
             if (S("save") == "true") Save();
             return true;
         }

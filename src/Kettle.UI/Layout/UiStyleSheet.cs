@@ -47,11 +47,43 @@ namespace Kettle.UI
             return o;
         }
 
+        /// <summary>Sheets loaded from files (the inspector finds a style's file here).</summary>
+        public static readonly List<UiStyleSheet> Loaded = new List<UiStyleSheet>();
+
         public static UiStyleSheet Load(string path)
         {
             var sheet = new UiStyleSheet { Path = path };
             sheet.Reload(File.ReadAllText(path));
+            lock (Loaded) Loaded.Add(sheet);
             return sheet;
+        }
+
+        /// <summary>The loaded sheet a style object belongs to, if any.</summary>
+        public static UiStyleSheet Owning(UiStyle style)
+        {
+            if (style == null) return null;
+            lock (Loaded)
+                foreach (var sh in Loaded)
+                    foreach (var s in sh.Styles.Values) if (ReferenceEquals(s, style)) return sh;
+            return null;
+        }
+
+        /// <summary>Writes the named fields of one style into its own entry in the file, leaving everything else as it is
+        /// ("extends", the other styles, other fields). JSON comments in the file are not kept.</summary>
+        public void SaveFields(UiStyle style, IEnumerable<string> fieldNames)
+        {
+            if (Path == null || style?.Name == null) return;
+            var doc = JsonNode.Parse(File.ReadAllText(Path), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
+                ?? throw new FormatException("UI style sheet: expected an object of named styles");
+            if (doc[style.Name] is not JsonObject own) doc[style.Name] = own = new JsonObject();
+            var all = JsonSerializer.SerializeToNode(style, Options) as JsonObject;
+            foreach (var f in fieldNames)
+            {
+                string key = Options.PropertyNamingPolicy?.ConvertName(f) ?? f;
+                var v = all?[key];
+                own[key] = v?.DeepClone();
+            }
+            File.WriteAllText(Path, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }
 
         public static UiStyleSheet Parse(string json)

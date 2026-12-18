@@ -25,7 +25,7 @@ namespace Kettle.Compat
             if (Draw == null) return;
             if (System == null)
             {
-                try { System = new UiSystem(gpu, Renderer.Uploads); }
+                try { System = new UiSystem(gpu, Renderer.Uploads); System.Ui.DebugName = "Screen overlay"; System.Ui.OnScreen = true; }
                 catch (Exception e) { Log.Exception(e, "native UI"); Draw = null; return; }
                 Log.Info("UI: native UI layer started");
             }

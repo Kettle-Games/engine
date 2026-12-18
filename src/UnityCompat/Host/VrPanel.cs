@@ -114,7 +114,7 @@ namespace Kettle.Compat
             if (sys == null) return;
             var target = RenderBridge.Instance?.Res.RenderTarget(rt);
             if (target == null) return;
-            ui ??= new Ui(sys.Text);
+            ui ??= new Ui(sys.Text) { DebugName = "VR wrist panel" };
             input.ClearPointers(); input.ClearButtons();
             if (pointerOn) input.AddPointer(0, pointerU * W, pointerV * H, pointerDown);
             ui.HoverFocuses = true;

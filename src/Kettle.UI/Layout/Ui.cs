@@ -52,8 +52,35 @@ namespace Kettle.UI
         /// <summary>Cancel was pressed this frame (the game closes its top screen / modal).</summary>
         public bool CancelPressed { get; private set; }
 
+        /// <summary>Every Ui made in this process (for the inspector); weak, so a dropped Ui goes away.</summary>
+        public static readonly List<WeakReference<Ui>> Live = new List<WeakReference<Ui>>();
+        /// <summary>A name for the inspector ("HUD", "VR panel"…).</summary>
+        public string DebugName;
+        /// <summary>True when the canvas is the screen (the inspector can outline nodes over the game).</summary>
+        public bool OnScreen;
+        /// <summary>The tree as last laid out (read only: the inspector).</summary>
+        public UiNodeView RootView => new UiNodeView(root, frame);
+
+        /// <summary>The deepest node under a canvas point, among those drawn this frame.</summary>
+        public UiNodeView Pick(float x, float y)
+        {
+            UiNode best = null;
+            void Walk(UiNode n)
+            {
+                for (var c = n.FirstChild; c != null; c = c.Next)
+                {
+                    if (c.SeenFrame != frame) continue;
+                    if (x >= c.X && y >= c.Y && x < c.X + c.W && y < c.Y + c.H) best = c;
+                    Walk(c);
+                }
+            }
+            Walk(root);
+            return new UiNodeView(best, frame);
+        }
+
         public Ui(UiTextEngine text, UiCanvas canvas = null)
         {
+            lock (Live) { Live.RemoveAll(w => !w.TryGetTarget(out _)); Live.Add(new WeakReference<Ui>(this)); }
             TextEngine = text;
             Canvas = canvas ?? new UiCanvas();
             Canvas.TextEngine ??= text;
@@ -284,6 +311,26 @@ namespace Kettle.UI
         }
 
         internal UiTextStyle TextStyleOf(UiNode n) => n.Style?.Text ?? DefaultText;
+    }
+
+    /// <summary>A read-only look at one node of a <see cref="Ui"/> tree (the inspector).</summary>
+    public readonly struct UiNodeView
+    {
+        readonly UiNode n; readonly int frame;
+        internal UiNodeView(UiNode node, int frame) { n = node; this.frame = frame; }
+        public bool IsNull => n == null;
+        public ulong Id => n?.Id ?? 0;
+        public string Name => n?.Name;
+        public string Kind => n?.Kind.ToString();
+        public string Text => n?.Text;
+        public UiStyle Style => n?.Style;
+        public float X => n?.X ?? 0; public float Y => n?.Y ?? 0; public float Width => n?.W ?? 0; public float Height => n?.H ?? 0;
+        public int ChildCount => n?.ChildCount ?? 0;
+        /// <summary>Described this frame (false: kept only while it animates out, or gone).</summary>
+        public bool Current => n != null && n.SeenFrame == frame;
+        public UiNodeView FirstChild => new UiNodeView(n?.FirstChild, frame);
+        public UiNodeView Next => new UiNodeView(n?.Next, frame);
+        public UiNodeView Parent => new UiNodeView(n?.Parent, frame);
     }
 
     public enum UiNavDirection : byte { None, Up, Down, Left, Right }
