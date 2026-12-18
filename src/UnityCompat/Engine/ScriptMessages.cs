@@ -50,7 +50,7 @@ namespace Kettle.Compat
             return m;
         }
 
-        public static void ClearCache() => cache.Clear();
+        public static void ClearCache() { cache.Clear(); soCache.Clear(); }
 
         static MethodInfo Find(Type t, string name)
         {

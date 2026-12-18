@@ -233,6 +233,7 @@ namespace UnityEngine.Rendering
     public class VolumeComponent : ScriptableObject
     {
         static readonly Dictionary<Type, FieldInfo[]> fieldsByType = new Dictionary<Type, FieldInfo[]>();
+        internal static void ClearFieldCache() => fieldsByType.Clear();
         List<VolumeParameter> paramList;
         public bool active = true;
         public string displayName { get; protected set; } = "";

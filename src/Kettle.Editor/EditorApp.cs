@@ -35,6 +35,7 @@ namespace Kettle.Editor
 
         public static void Install(EngineOptions o)
         {
+            Kettle.Compat.HotReload.Applied += _ => { fieldCache.Clear(); Flash($"Code reloaded (#{Kettle.Compat.HotReload.Count})"); };
             options = o;
             Open = o.Extra.ContainsKey("editor");
             HostSystems.BeforeGameInput += OnInput;

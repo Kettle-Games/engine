@@ -202,3 +202,13 @@ now follows URP's documented order and colour science. These parts are my readin
   m_Script). Mesh sub-assets inside .fbx files aren't listed until loaded. A reference to an object inside a prefab
   instance, or into another scene, isn't saved (Unity can't do the second either); the log says so.
 - **Components can override what you set**: e.g. Atmosphere fills an empty `sun` itself, so setting it to None doesn't stick.
+
+## Code hot reload (judgement calls)
+
+- **`dotnet watch` instead of our own assembly reloading.** PLAN.md said structural changes would rebuild the game
+  assembly into a collectible AssemblyLoadContext. The host refers to Bards' types directly (the world plan, the
+  generator), so unloading the assembly would mean splitting the host. Instead, `dotnet watch` applies whatever .NET
+  can apply in place, restarts on anything else, and the game comes back where you were. That covers the same ground
+  with much less code. Say if you want the in-process reload.
+- **The snapshot holds the scene and the player's position and heading only.** Editor state, time of day, the
+  horse and so on start fresh. It's only used if it's under two minutes old.

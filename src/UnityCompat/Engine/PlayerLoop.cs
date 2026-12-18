@@ -59,6 +59,21 @@ namespace Kettle.Compat
             Add(fixedUpdate, mb, m);
         }
 
+        /// <summary>Hot reload: a script's messages found again; an Update / LateUpdate / FixedUpdate it gained starts running.</summary>
+        internal static void Refresh(MonoBehaviour mb, ScriptMessages fresh)
+        {
+            var old = mb.messages;
+            mb.messages = fresh;
+            if (old == null || !all.Contains(mb)) return;
+            foreach (var p in new[] { update, lateUpdate, fixedUpdate })
+            {
+                var was = p.Pick(old); var now = p.Pick(fresh);
+                if (was == now) continue;
+                if (was != null) { Remove(p, mb); p.Delegates.Remove(mb); }   // gone or replaced: stop calling the old one
+                if (now != null) Add(p, mb, fresh);
+            }
+        }
+
         public static void Unregister(MonoBehaviour mb)
         {
             all.Remove(mb);
@@ -208,6 +223,7 @@ namespace Kettle.Compat
                 if (guard >= 10) fixedAccumulator = 0;
             }
 
+            HotReload.Tick();
             AllocProfile.Run("EarlyUpdate hooks", EarlyUpdate);
             Run(update);
             AllocProfile.Run("coroutines", tickUpdate);

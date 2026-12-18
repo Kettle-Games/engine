@@ -76,6 +76,7 @@ namespace Unity.Netcode
         }
 
         static readonly Dictionary<Type, FieldInfo[]> variableFields = new Dictionary<Type, FieldInfo[]>();
+        internal static void ClearFieldCache() => variableFields.Clear();
 
         /// <summary>Finds this behaviour's NetworkVariable / NetworkList fields (base classes first, declaration order) and binds them.</summary>
         internal void InitializeVariables()

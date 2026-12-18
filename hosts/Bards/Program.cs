@@ -38,7 +38,7 @@ namespace Bards.Host
                 Kettle.Editor.EditorApp.Install(opt);
                 WorldRegen.Install(opt);
                 PlanEditor.Install(opt);
-                Boot.StartGame(opt.Scene);
+                Boot.StartGame(SessionSnapshot.Install(opt) ?? opt.Scene);
                 Run(gpu, opt);
                 HostSystems.Shutdown();
             }
