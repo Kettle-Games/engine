@@ -16,14 +16,13 @@ namespace Kettle.Compat
     //  - RectMask2D as Kettle.UI's anti-aliased rectangle clip (softness as a faded edge);
     //  - a uGUI Mask whose graphic is a rectangle or a circle (UIMaskShapes) as a rectangle / circle clip, so the map's
     //    round edge is anti-aliased for everything inside it, text included;
-    //  - Bards/UI Map Circle (the map's per-pixel circle) as a soft circular clip from its global;
-    //  - Bards/UI Glass (GlassPanel) as Kettle.UI glass, from UiStyle.frost's globals; the backdrop is what is drawn so
-    //    far (world, then the UI under the pane), so GlassUnderlay's colour is already in it.
+    //  - a project's shaders mapped in UiShaderMap: a circle clip (CircleClip) from its global, or Kettle.UI glass (Glass)
+    //    from its globals; the glass backdrop is what is drawn so far (world, then the UI under the pane).
     // Anything else (another material, a mask of another shape and everything inside it) goes through the legacy path
     // (UiOverlay.cs) at its place in the order. KETTLE_UI=legacy or --ui legacy draws everything the legacy way.
     public sealed unsafe partial class RenderBridge
     {
-        /// <summary>Draw uGUI/TMP with Bards' own UI materials through the scene renderer (the path before Kettle.UI):
+        /// <summary>Draw uGUI/TMP with the project's own UI materials through the scene renderer (the path before Kettle.UI):
         /// <c>--ui legacy</c> or <c>KETTLE_UI=legacy</c>.</summary>
         public bool UiLegacy = string.Equals(Environment.GetEnvironmentVariable("KETTLE_UI"), "legacy", StringComparison.OrdinalIgnoreCase);
 
@@ -50,10 +49,6 @@ namespace Kettle.Compat
 
         enum MatKind : byte { Legacy, Texture, TmpSdf, MapCircle, Glass }
 
-        static readonly int MapCircleId = Shader.PropertyToID("_BardsMapCircle");
-        static readonly int GlassReadyId = Shader.PropertyToID("_BardsGlassReady");
-        static readonly int GlassLookId = Shader.PropertyToID("_BardsGlassLook");
-        static readonly int GlassShapeId = Shader.PropertyToID("_BardsGlassShape");
 
         void RenderUIKettle()
         {
@@ -140,10 +135,10 @@ namespace Kettle.Compat
                 }
                 if (kind == MatKind.MapCircle)
                 {
-                    var c = Shader.GetGlobalVector(MapCircleId);
+                    var c = Shader.GetGlobalVector(UiShaderMap.Id(UiShaderMap.CircleClipGlobal));
                     if (c.z > 0)
                     {
-                        Seen(8, "map circle as a soft circular clip");
+                        Seen(8, "a circle clip");
                         var p = m.MultiplyPoint3x4(new Vector3(c.x, c.y, 0));
                         float s = Scale(m);
                         kuiCanvas.PushClipCircleSoft(p.x, h - p.y, c.z * s, Mathf.Max(1e-3f, c.w) * s);
@@ -206,8 +201,8 @@ namespace Kettle.Compat
             string name = mat.shader != null ? mat.shader.name : "";
             if (b.isText && name.StartsWith("TextMeshPro/", StringComparison.Ordinal) && name.Contains("Distance Field") && !name.Contains("Surface") && !name.Contains("SSD")) k = MatKind.TmpSdf;
             else if (name == "TextMeshPro/Sprite" || name == "UI/Default") k = MatKind.Texture;
-            else if (name == "Bards/UI Map Circle") k = MatKind.MapCircle;
-            else if (name == "Bards/UI Glass") k = MatKind.Glass;
+            else if (UiShaderMap.TryGet(name, out var nk) && nk == UiShaderKind.CircleClip) k = MatKind.MapCircle;
+            else if (UiShaderMap.TryGet(name, out nk) && nk == UiShaderKind.Glass) k = MatKind.Glass;
             else k = MatKind.Legacy;
             if (k == MatKind.TmpSdf && (mat.IsKeywordEnabled("UNDERLAY_INNER") || mat.IsKeywordEnabled("BEVEL_ON") || mat.IsKeywordEnabled("GLOW_ON"))) k = MatKind.Legacy;
             if (k == MatKind.Legacy && kuiLegacyLogged.Add(name)) Log.Info($"UI: '{mat.name}' ({name}) has no Kettle.UI equivalent: drawn the legacy way");
@@ -328,18 +323,18 @@ namespace Kettle.Compat
             return UiColor.Rgba(c.r, c.g, c.b, c.a);
         }
 
-        // ------------------------------------------------------------------ glass (Bards' GlassPanel)
+        // ------------------------------------------------------------------ glass (UiShaderKind.Glass)
 
         void EmitGlass(UICanvasDraw d, UIBatch b, in Matrix4x4 m, int h)
         {
-            var look = Shader.GetGlobalVector(GlassLookId);    // saturation, brightness, grain, opacity
-            var shape = Shader.GetGlobalVector(GlassShapeId);  // corner radius, rim width, refraction (screen heights), refraction width
-            bool ready = Shader.GetGlobalFloat(GlassReadyId) > 0.5f;
-            Seen(1, "GlassPanel as Kettle.UI glass");
+            var look = Shader.GetGlobalVector(UiShaderMap.Id(UiShaderMap.GlassLookGlobal));    // saturation, brightness, grain, opacity
+            var shape = Shader.GetGlobalVector(UiShaderMap.Id(UiShaderMap.GlassShapeGlobal));  // corner radius, rim width, refraction (screen heights), refraction width
+            bool ready = Shader.GetGlobalFloat(UiShaderMap.Id(UiShaderMap.GlassReadyGlobal)) > 0.5f;
+            Seen(1, "glass panes as Kettle.UI glass");
             float s = Scale(m);
             var verts = d.vertices; var idx = d.indices;
             int end = b.indexStart + b.indexCount;
-            // one pane per quad: its screen box, and GlassPanel's uv1 = (width, height, own alpha, corner)
+            // one pane per quad: its screen box, and uv1 = (width, height, own alpha, corner)
             for (int k = b.indexStart; k + 5 < end; k += 6)
             {
                 ref var v = ref verts[idx[k]];

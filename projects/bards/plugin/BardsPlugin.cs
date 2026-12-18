@@ -8,6 +8,15 @@ namespace Bards.Host
     {
         public void Install(EngineOptions o, KettleProject project)
         {
+            // Bards' UI shaders drawn natively by Kettle.UI (the map's round edge, GlassPanel, the radial wheels)
+            Kettle.Compat.UiShaderMap.Map("Bards/UI Map Circle", Kettle.Compat.UiShaderKind.CircleClip);
+            Kettle.Compat.UiShaderMap.Map("Bards/UI Glass", Kettle.Compat.UiShaderKind.Glass);
+            Kettle.Compat.UiShaderMap.Map("Bards/Overlay Line", Kettle.Compat.UiShaderKind.OverlayLine);
+            Kettle.Compat.UiShaderMap.Map("Bards/Glass Line", Kettle.Compat.UiShaderKind.GlassLine);
+            Kettle.Compat.UiShaderMap.CircleClipGlobal = "_BardsMapCircle";
+            Kettle.Compat.UiShaderMap.GlassReadyGlobal = "_BardsGlassReady";
+            Kettle.Compat.UiShaderMap.GlassLookGlobal = "_BardsGlassLook";
+            Kettle.Compat.UiShaderMap.GlassShapeGlobal = "_BardsGlassShape";
             WorldRegen.Install(o);
             PlanEditor.Install(o);
             if (Kettle.Editor.EditorApp.Installed) BardsEditor.Install();

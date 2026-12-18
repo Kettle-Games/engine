@@ -8,10 +8,9 @@ using Material = UnityEngine.Material;
 
 namespace Kettle.Compat
 {
-    // U6: Bards' radial wheels drawn natively through Kettle.UI. The wheels are LineRenderers on the overlay camera
-    // (RadialMenu's wedges, RadialMenuSelector's cursor dot), flat in their own XY plane (alignment TransformZ), with
-    // Bards/Overlay Line (vertex colour x _Color) or, frosted, Bards/Glass Line (a distance field of the wedge from
-    // _GlassArc, coverage only from the ribbon). Each such line, when its plane faces the camera squarely (its local
+    // U6: flat LineRenderers on an overlay camera (radial menus, cursors) drawn natively through Kettle.UI. They lie
+    // in their own XY plane (alignment TransformZ) and use a shader the project mapped in UiShaderMap: OverlayLine (vertex
+    // colour x _Color) or, frosted, GlassLine (the wedge's arc from the material vector UiShaderMap.GlassArcProperty). Each such line, when its plane faces the camera squarely (its local
     // space reaches the screen as a similarity: no tilt, no perspective across it), becomes one Kettle.UI shape:
     //  - glass: a glass arc stroke from _GlassArc (an aperture of 0 is the dot), refraction and look from UiStyle.frost;
     //  - points on a circle round the local origin: an arc stroke with round caps (numCapVertices > 0) or a ring
@@ -42,7 +41,6 @@ namespace Kettle.Compat
         ViewSetup wheelView;
         int wheelW, wheelH;
 
-        static readonly int GlassArcId = Shader.PropertyToID("_GlassArc");
         static readonly int OverlayColorId = Shader.PropertyToID("_Color");
 
         /// <summary>Called for a LineRenderer while an overlay camera's draws are collected: true = it is drawn natively.</summary>
@@ -51,8 +49,8 @@ namespace Kettle.Compat
             var mat = lr.sharedMaterial;
             if (mat == null || mat.shader == null) return false;
             string sh = mat.shader.name;
-            bool glass = sh == "Bards/Glass Line";
-            if (!glass && sh != "Bards/Overlay Line") return false;
+            if (!UiShaderMap.TryGet(sh, out var nk) || (nk != UiShaderKind.GlassLine && nk != UiShaderKind.OverlayLine)) return false;
+            bool glass = nk == UiShaderKind.GlassLine;
             if (lr.useWorldSpace || lr.loop || lr.alignment != LineAlignment.TransformZ) return false;
             int n = lr.positionCount;
             if (n < 2) return false;
@@ -90,7 +88,7 @@ namespace Kettle.Compat
             if (glass)
             {
                 var block = lr.PropertyBlock;
-                if (block == null || !block.Sheet.TryGetVector(GlassArcId, out var arcV)) return false;
+                if (block == null || !block.Sheet.TryGetVector(UiShaderMap.Id(UiShaderMap.GlassArcProperty), out var arcV)) return false;
                 Vector4 arc = arcV;
                 // _GlassArc: centre angle and half aperture (radians, CCW from local +x), radius, half thickness
                 w.Kind = WheelKind.GlassArc;
@@ -108,7 +106,7 @@ namespace Kettle.Compat
                 w.Color = Col(col);
                 if (n == 2 || AllSame(pts))
                 {
-                    // a segment with round caps (Bards' plain cursor: two points a hair apart, a dot)
+                    // a segment with round caps (a cursor dot: two points a hair apart)
                     if (lr.numCapVertices == 0) return false;
                     w.Kind = WheelKind.Line;
                     if (!ToScreen(m.MultiplyPoint3x4(pts[0]), out w.A) || !ToScreen(m.MultiplyPoint3x4(pts[n - 1]), out w.B)) return false;
@@ -194,9 +192,9 @@ namespace Kettle.Compat
             // the wheel shapes in sorted order, then the runs
             wheelCanvas.Begin(wheelW, wheelH, 1f);
             wheelCanvas.Time = UnityEngine.Time.unscaledTime;
-            var look = Shader.GetGlobalVector(GlassLookId);
-            var shape = Shader.GetGlobalVector(GlassShapeId);
-            bool ready = Shader.GetGlobalFloat(GlassReadyId) > 0.5f;
+            var look = Shader.GetGlobalVector(UiShaderMap.Id(UiShaderMap.GlassLookGlobal));
+            var shape = Shader.GetGlobalVector(UiShaderMap.Id(UiShaderMap.GlassShapeGlobal));
+            bool ready = Shader.GetGlobalFloat(UiShaderMap.Id(UiShaderMap.GlassReadyGlobal)) > 0.5f;
             for (int s = 0; s < n; s++)
             {
                 if (stackOrder[s] >= nd) EmitWheel(wheelLines[stackOrder[s] - nd], look, shape, ready);
