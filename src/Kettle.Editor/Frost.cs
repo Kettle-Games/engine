@@ -76,8 +76,12 @@ namespace Kettle.Editor
 
         /// <summary>A frosted editor panel: an ImGui window without ImGui's title bar, its background drawn by
         /// <see cref="Panel"/>, its title in the bold face with a close button. End it with ImGui.End() as usual.</summary>
-        public static bool BeginPanel(string name, ref bool open, ImGuiWindowFlags flags = 0, string subtitle = null, bool titled = true)
+        /// <summary>The panel menu's button (⋯) was clicked in the last <see cref="BeginPanel"/>.</summary>
+        public static bool MenuClicked;
+
+        public static bool BeginPanel(string name, ref bool open, ImGuiWindowFlags flags = 0, string subtitle = null, bool titled = true, bool menu = false)
         {
+            MenuClicked = false;
             bool visible = ImGui.Begin(name, ref open, flags | ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoCollapse);
             if (!visible) return false;
             var dl = ImGui.GetWindowDrawList();
@@ -92,6 +96,17 @@ namespace Kettle.Editor
             if (subtitle != null) { ImGui.SameLine(); ImGui.TextDisabled(subtitle); }
             // close: a small round button at the top right
             float bs = ImGui.GetFrameHeight();
+            if (menu)
+            {
+                // the panel's menu (pin, dock, float): a quiet ⋯ beside the close button
+                ImGui.SameLine(ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X - bs * 2 - 4);
+                var mp = ImGui.GetCursorScreenPos();
+                if (ImGui.InvisibleButton("##menu" + name, new Vector2(bs, bs))) MenuClicked = true;
+                bool hov = ImGui.IsItemHovered();
+                if (hov) dl.AddCircleFilled(mp + new Vector2(bs * 0.5f), bs * 0.5f, Theme.U32(Theme.Current.ControlHover));
+                Icons.Draw(dl, Icon.More, mp + new Vector2(bs * 0.5f), bs * 0.32f, Theme.U32(hov ? Theme.Current.Text : Theme.Current.TextDim));
+                if (hov) ImGui.SetTooltip("Keep open, dock or float");
+            }
             ImGui.SameLine(ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X - bs);
             if (CloseButton("##close" + name, bs)) open = false;
             ImGui.Spacing();

@@ -55,6 +55,7 @@ namespace Bards.Host
             WaterLevels.Install();
             if (!WorldRegen.Ready) return;
             EditorApp.HostWindows += Window;
+            EditorApp.RegisterPanel("World plan", PanelDock.Left, 340, () => showWindow, v => showWindow = v, weight: 1.3f);
             EditorApp.HostViewMenu += () => { if (ImGui.MenuItem("World plan", null, showWindow)) showWindow = !showWindow; };
             var previousTool = EditorApp.HostSceneTool;
             EditorApp.HostSceneTool = overUi => SceneTool(overUi) || (previousTool?.Invoke(overUi) ?? false);
@@ -256,9 +257,7 @@ namespace Bards.Host
             if (!showWindow || !Load()) return;
             float s = EditorApp.Scale;
             var io = ImGui.GetIO();
-            ImGui.SetNextWindowPos(new NV2(330 * s, Math.Max(60 * s, io.DisplaySize.Y - 570 * s)), ImGuiCond.FirstUseEver);   // bottom left of the scene, by the hierarchy
-            ImGui.SetNextWindowSize(new NV2(330 * s, 560 * s), ImGuiCond.FirstUseEver);
-            if (!ImGui.Begin("World plan", ref showWindow)) { ImGui.End(); return; }
+            if (!EditorApp.BeginDockPanel("World plan", ref showWindow)) { ImGui.End(); return; }
             ImGui.TextDisabled(text == original ? "Bards' plan (unchanged)" : dirty ? "Edited (not saved: Ctrl+S)" : "Edited copy in the edit layer");
             if (WorldRegen.Busy) { ImGui.SameLine(); ImGui.TextColored(new NV4(1f, 0.8f, 0.3f, 1f), "regenerating…"); }
             ImGui.Checkbox("Handles in the scene", ref showHandles);

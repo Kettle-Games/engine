@@ -477,9 +477,26 @@ namespace Kettle.Editor
                 }
                 if (d < best) { best = d; hit = r.gameObject; }
             }
-            Log.Info(hit != null ? $"editor: picked '{PathOf(hit.transform)}' at {best:0.0} m" : "editor: picked nothing");
+            if (!pickQuiet) Log.Info(hit != null ? $"editor: picked '{PathOf(hit.transform)}' at {best:0.0} m" : "editor: picked nothing");
             return hit;
         }
+        static bool pickQuiet;
+
+        /// <summary>What a mesh belongs to, as you'd name it: the nearest object up the hierarchy (itself first) with a game
+        /// script on it, else the mesh's own object.</summary>
+        static GameObject OwnerOf(GameObject go)
+        {
+            if (!go) return null;
+            for (var t = go.transform; t != null; t = t.parent)
+            {
+                t.gameObject.GetComponents(ownerScratch);
+                for (int i = 0; i < ownerScratch.Count; i++)
+                    if (ownerScratch[i] is MonoBehaviour mb && mb.GetType().Assembly != typeof(UnityEngine.Object).Assembly) { ownerScratch.Clear(); return t.gameObject; }
+            }
+            ownerScratch.Clear();
+            return go;
+        }
+        static readonly System.Collections.Generic.List<Component> ownerScratch = new System.Collections.Generic.List<Component>();
 
         /// <summary>A renderer's bounds for picking and the selection box: skinned meshes use their mesh's bounds around
         /// the renderer (their culling bounds are padded).</summary>

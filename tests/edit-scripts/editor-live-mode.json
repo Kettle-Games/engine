@@ -1,0 +1,10 @@
+{ "commands": [
+  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [14] },
+  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
+  { "f": 60, "do": "editor", "mode": "edit", "history": "true" },
+  { "f": 61, "do": "editor", "select": "Horse" },
+  { "f": 62, "do": "editor", "frame": "true" },
+  { "f": 90, "do": "run", "line": "select none" },
+  { "f": 92, "do": "jobs", "folder": "tests/jobs" },
+  { "f": 94, "do": "voice", "provider": "scripted", "mode": "always", "phrases": ["select that one", "move it up 2 metres", "no, back"] }
+] }

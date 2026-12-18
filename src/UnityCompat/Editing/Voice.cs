@@ -140,7 +140,7 @@ namespace Kettle.Compat.Editing
 
         static readonly (Regex re, Func<Match, string> make)[] rules =
         {
-            (R(@"^(?:undo|undo that|take that back)$"), m => "undo"),
+            (R(@"^(?:undo|undo that|take that back|no,? (?:go )?back|no,? undo(?: that)?|go back one)$"), m => "undo"),
             (R(@"^(?:redo|redo that)$"), m => "redo"),
             (R(@"^(?:save|save it|save everything|save all)$"), m => "save"),
             (R(@"^(?:select|pick|grab) " + Obj + "$"), m => $"select {O2(m)}"),

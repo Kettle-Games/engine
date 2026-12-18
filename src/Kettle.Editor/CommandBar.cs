@@ -298,10 +298,12 @@ namespace Kettle.Editor
             Act("Redo", "Ctrl+Y", Redo);
             Act(PlayerLoop.Paused ? "Resume the game" : "Pause the game", "click Live", () => PlayerLoop.Paused = !PlayerLoop.Paused);
             Act(Open ? "Play" : "Edit", "F1", () => SetMode(!Open));
-            Act("Show the hierarchy", "H", () => { if (!Open) SetMode(true); showHierarchy = true; });
-            Act("Show the history", "Ctrl+H", () => { if (!Open) SetMode(true); showHistory = true; });
-            Act("Show the jobs", null, () => { if (!Open) SetMode(true); showJobs = true; });
-            Act("Sculpt the terrain", "T", () => { if (!Open) SetMode(true); SetTerrainMode(true); });
+            if (Offers("Hierarchy")) Act("Show the hierarchy", "H", () => { if (!Open) SetMode(true); showHierarchy = true; });
+            if (Offers("History")) Act("Show the history", "Ctrl+H", () => { if (!Open) SetMode(true); showHistory = true; });
+            if (Offers("Jobs")) Act("Show the jobs", null, () => { if (!Open) SetMode(true); showJobs = true; });
+            if (Offers("Frame")) Act("Show the frame time", null, () => { if (!Open) SetMode(true); showFrame = true; });
+            if (Offers("sculpt")) Act("Sculpt the terrain", "T", () => { if (!Open) SetMode(true); SetTerrainMode(true); });
+            if (Workspaces.Count > 1) foreach (var ws in Workspaces) { var n = ws.Name; Act("Workspace: " + n, null, () => { if (!Open) SetMode(true); UseWorkspace(n); }); }
             Act("Frame the selection", "F", FrameSelected);
             Act("Duplicate the selection", "Ctrl+D", () => { if (Selected) DuplicateSelected(); });
             Act("Delete the selection", "Del", () => { if (Selected) DeleteSelected(); });

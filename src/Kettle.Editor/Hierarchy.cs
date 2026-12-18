@@ -29,17 +29,13 @@ namespace Kettle.Editor
         static void HierarchyWindow()
         {
             // on demand: pinned (H, or a click on the left edge) or peeking while the mouse is at the edge; slides in
-            hierT = Ease(hierT, showHierarchy || hierPeek);
+            hierT = PanelT("Hierarchy");
             hierHovered = false;
             if (hierT <= 0) return;
             var io = ImGui.GetIO();
-            float w = 300 * Scale, k = Smooth(hierT);
-            ImGui.SetNextWindowPos(new Vector2(20 * Scale - (1 - k) * (w + 40 * Scale), panelTop), ImGuiCond.Always);
-            ImGui.SetNextWindowSize(new Vector2(w, io.DisplaySize.Y - panelTop - 20 * Scale), ImGuiCond.Always);
-            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * k);
+            float w = 300 * Scale;
             bool open = true;
-            bool vis = Frost.BeginPanel("Hierarchy", ref open, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize, showHierarchy ? null : "peek · click the edge to keep");
-            ImGui.PopStyleVar();
+            bool vis = BeginDockPanel("Hierarchy", ref open, showHierarchy ? null : "peek · click the edge to keep");
             if (!open) { showHierarchy = false; hierPeek = false; }
             hierHovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.RootAndChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
             if (!vis) { ImGui.End(); return; }

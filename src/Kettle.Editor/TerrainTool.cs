@@ -25,16 +25,12 @@ namespace Kettle.Editor
         static void TerrainWindow()
         {
             // a tool's options only while it is in use: in the inspector's place, sliding in
-            terrT = Ease(terrT, terrainMode && showTerrain && Brush != null);
+            terrT = PanelT("Terrain");
             if (terrT <= 0 || Brush == null) return;
             var b = Brush;
             var io = ImGui.GetIO();
-            float pw = 330 * Scale, slide = Smooth(terrT);
-            ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X - 20 * Scale - pw + (1 - slide) * (pw + 40 * Scale), panelTop), ImGuiCond.Always);
-            ImGui.SetNextWindowSize(new NV2(pw, 0), ImGuiCond.Always);
-            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * slide);
-            bool shown = Frost.BeginPanel("Terrain", ref showTerrain, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize);
-            ImGui.PopStyleVar();
+            float pw = 330 * Scale;
+            bool shown = BeginDockPanel("Terrain", ref showTerrain);
             if (!shown) { ImGui.End(); return; }
 
             var tools = TerrainBrush.Tools;

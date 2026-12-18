@@ -28,21 +28,16 @@ namespace Kettle.Editor
             "script" => Theme.Current.TextDim, "vr" => Theme.Current.Waiting, _ => Theme.Current.Text,
         };
 
-        static float LeftColumnX => 20 * Scale + (hierT > 0 ? (300 * Scale + 14 * Scale) * Smooth(hierT) : 0);
+        static float LeftColumnX => Math.Max(20 * Scale, LeftDockRight + 14 * Scale);
 
         static void HistoryWindow()
         {
-            histT = Ease(histT, showHistory);
+            histT = PanelT("History");
             if (histT <= 0) return;
             var io = ImGui.GetIO();
-            float s = Scale, w = 360 * s, k = Smooth(histT);
-            float h = showJobs ? (io.DisplaySize.Y - panelTop - 34 * s) * 0.55f : io.DisplaySize.Y - panelTop - 20 * s - 90 * s;
-            ImGui.SetNextWindowPos(new Vector2(LeftColumnX - (1 - k) * (w + 40 * s), panelTop), ImGuiCond.Always);
-            ImGui.SetNextWindowSize(new Vector2(w, h), ImGuiCond.Always);
-            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * k);
+            float s = Scale;
             bool open = true;
-            bool vis = Frost.BeginPanel("History", ref open, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize, $"{EditCommands.UndoCount} steps · {EditCommands.Checkpoints.Count} checkpoints");
-            ImGui.PopStyleVar();
+            bool vis = BeginDockPanel("History", ref open, $"{EditCommands.UndoCount} steps · {EditCommands.Checkpoints.Count} checkpoints");
             if (!open) showHistory = false;
             if (!vis) { ImGui.End(); return; }
             Timeline();
@@ -155,19 +150,14 @@ namespace Kettle.Editor
 
         static void JobsWindow()
         {
-            jobsT = Ease(jobsT, showJobs);
+            jobsT = PanelT("Jobs");
             if (jobsT <= 0) return;
             var io = ImGui.GetIO();
-            float s = Scale, w = 360 * s, k = Smooth(jobsT);
-            float top = showHistory ? panelTop + (io.DisplaySize.Y - panelTop - 34 * s) * 0.55f + 14 * s : panelTop;
-            ImGui.SetNextWindowPos(new Vector2(LeftColumnX - (1 - k) * (w + 40 * s), top), ImGuiCond.Always);
-            ImGui.SetNextWindowSize(new Vector2(w, io.DisplaySize.Y - top - 110 * s), ImGuiCond.Always);
-            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * k);
+            float s = Scale;
             bool open = true;
             int running = 0;
             foreach (var j in Jobs.List) if (j.Active) running++;
-            bool vis = Frost.BeginPanel("Jobs", ref open, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize, Jobs.Folder == null ? "no jobs folder" : $"{running} running · {Jobs.List.Count - running} finished");
-            ImGui.PopStyleVar();
+            bool vis = BeginDockPanel("Jobs", ref open, Jobs.Folder == null ? "no jobs folder" : $"{running} running · {Jobs.List.Count - running} finished");
             if (!open) showJobs = false;
             if (!vis) { ImGui.End(); return; }
             ImGui.BeginChild("jobs");
@@ -256,7 +246,8 @@ namespace Kettle.Editor
             if (m12Installed) return;
             m12Installed = true;
             EditContext.SelectHook = go => { if (Selected != go) Select(go); };
-            EditContext.PickHook = Pick;
+            // "that one" means the thing, not the mesh under the pointer: the nearest owner with a game script
+            EditContext.PickHook = ray => { pickQuiet = true; try { return OwnerOf(Pick(ray)); } finally { pickQuiet = false; } };
             EditContext.ViewHook = () =>
             {
                 if (Open && freeCamera) return new Ray(camPos, CamRotation * UnityEngine.Vector3.forward);
@@ -273,11 +264,22 @@ namespace Kettle.Editor
                 if (Selected == null) return Commands.No + "nothing selected";
                 FrameSelected(); return "framed " + Selected.name;
             });
-            Commands.Register("show", "show history|jobs|hierarchy", "opens a panel", a =>
+            Commands.Register("show", "show <panel>", "opens a panel (history, jobs, hierarchy, frame, or any panel's name)", a =>
             {
                 if (a.Length == 0) return Commands.No + "show what?";
-                switch (a[0]) { case "history": showHistory = true; break; case "jobs": showJobs = true; break; case "hierarchy": showHierarchy = true; break; default: return Commands.No + $"no panel '{a[0]}'"; }
-                return "showing " + a[0];
+                var name = string.Join(" ", a);
+                var p = panelDefs.Find(x => string.Equals(x.Id, name, StringComparison.OrdinalIgnoreCase)) ?? panelDefs.Find(x => x.Id.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+                if (p == null || p.Show == null) return Commands.No + $"no panel '{name}'";
+                p.Show(true);
+                return "showing " + p.Id;
+            });
+            Commands.Register("workspace", "workspace <name>", "switches the workspace (what's offered, what's kept open)", a =>
+            {
+                if (a.Length == 0) return "workspaces: " + string.Join(", ", Workspaces.ConvertAll(w => w == CurrentWorkspace ? $"[{w.Name}]" : w.Name));
+                var ws = Workspaces.Find(w => w.Name.StartsWith(string.Join(" ", a), StringComparison.OrdinalIgnoreCase));
+                if (ws == null) return Commands.No + $"no workspace '{string.Join(" ", a)}'";
+                UseWorkspace(ws.Name);
+                return "workspace " + ws.Name;
             });
             Asks.Answered += a =>
             {
@@ -287,6 +289,7 @@ namespace Kettle.Editor
             };
             Voice.Answered += (who, sentence, cmd, answer) =>
             {
+                if (who != "typed" && Open) return;   // in Edit, live mode's caption says it (E8)
                 bool ok = !answer.StartsWith(Commands.No);
                 var said = ok ? answer : answer.Substring(Commands.No.Length);
                 if (said.Length > 64) said = said.Substring(0, 62) + "…";

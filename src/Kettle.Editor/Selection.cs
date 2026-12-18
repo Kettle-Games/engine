@@ -278,42 +278,56 @@ namespace Kettle.Editor
         static readonly List<Outline.Item> outlineItems = new List<Outline.Item>();
         static readonly List<Renderer> selectionRenderers = new List<Renderer>();
         static GameObject selectionRenderersFor; static int selectionRenderersFrame;
+        static readonly List<Renderer> pointedRenderers = new List<Renderer>();
+        static GameObject pointedRenderersFor; static int pointedRenderersFrame;
 
-        static void CollectRenderers()
+        static void CollectRenderers() => CollectRenderers(Selected, selectionRenderers, ref selectionRenderersFor, ref selectionRenderersFrame);
+
+        /// <summary>An object's meshes worth outlining (cached for half a second).</summary>
+        static void CollectRenderers(GameObject target, List<Renderer> into, ref GameObject cachedFor, ref int cachedFrame)
         {
-            if (selectionRenderersFor == Selected && Time.frameCount - selectionRenderersFrame < 30) return;
-            selectionRenderersFor = Selected; selectionRenderersFrame = Time.frameCount;
-            selectionRenderers.Clear();
-            if (!Selected) return;
-            foreach (var r in Selected.GetComponentsInChildren<Renderer>())
+            if (cachedFor == target && Time.frameCount - cachedFrame < 30) return;
+            cachedFor = target; cachedFrame = Time.frameCount;
+            into.Clear();
+            if (!target) return;
+            foreach (var r in target.GetComponentsInChildren<Renderer>())
             {
                 if (!r || r is ParticleSystemRenderer || r is LineRenderer) continue;
                 if (PickBounds(r).extents.sqrMagnitude > 250000f) continue;   // sky domes, fog volumes
-                selectionRenderers.Add(r);
+                into.Add(r);
             }
         }
 
         /// <summary>The outline of the selection (and its ghost while dragging), on the frame before the panels.</summary>
         static void DrawOutlines(Kettle.Render.GpuDevice gpu)
         {
-            if (!Selected || inVr || terrainMode || outlineFailed) return;
+            if (inVr || terrainMode || outlineFailed) return;
+            if (!Selected && !livePointed) return;
             var bridge = RenderBridge.Instance;
             if (bridge == null) return;
             try
             {
                 outline ??= new Outline(gpu, bridge.Renderer.Uploads);
-                CollectRenderers();
                 var viewProj = bridge.ScreenProjection * bridge.ScreenWorldToCamera;
                 var t = Theme.Current;
                 float s = Scale;
+                // live mode: what you're pointing at, in live green (thinner, no glow) — "this", "that one"
+                if (livePointed && livePointed != Selected)
+                {
+                    CollectRenderers(livePointed, pointedRenderers, ref pointedRenderersFor, ref pointedRenderersFrame);
+                    if (Gather(bridge, pointedRenderers, UnityEngine.Matrix4x4.identity, out var pr))
+                        outline.Draw(gpu.Backbuffer, outlineItems, viewProj, Linear(t.Live), 1.6f * s, 2f * s, pr);
+                }
+                if (!Selected) return;
+                CollectRenderers();
                 // the ghost: the same meshes where the drag started
                 if (dragAxis >= 0 && Selected.transform)
                 {
                     var back = dragStartMatrix * Selected.transform.localToWorldMatrix.inverse;
-                    if (Gather(bridge, back, out var gr))
+                    if (Gather(bridge, selectionRenderers, back, out var gr))
                         outline.Draw(gpu.Backbuffer, outlineItems, viewProj, new System.Numerics.Vector4(1, 1, 1, 0.55f), 1.2f * s, 0, gr, fill: 0.12f);
                 }
-                if (Gather(bridge, UnityEngine.Matrix4x4.identity, out var rect))
+                if (Gather(bridge, selectionRenderers, UnityEngine.Matrix4x4.identity, out var rect))
                 {
                     var a = Linear(t.Accent);
                     outline.Draw(gpu.Backbuffer, outlineItems, viewProj, a, 2f * s, 4f * s, rect);
@@ -323,14 +337,14 @@ namespace Kettle.Editor
         }
 
         /// <summary>The selection's meshes (moved by `pre`, a world-space change) and their screen rectangle, grown for the glow.</summary>
-        static bool Gather(RenderBridge bridge, UnityEngine.Matrix4x4 pre, out System.Numerics.Vector4 rect)
+        static bool Gather(RenderBridge bridge, List<Renderer> renderers, UnityEngine.Matrix4x4 pre, out System.Numerics.Vector4 rect)
         {
             outlineItems.Clear();
             float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
             Span<Vector3> c = stackalloc Vector3[8];
-            for (int i = 0; i < selectionRenderers.Count; i++)
+            for (int i = 0; i < renderers.Count; i++)
             {
-                var r = selectionRenderers[i];
+                var r = renderers[i];
                 if (!r || !r.enabled || !r.gameObject.activeInHierarchy) continue;
                 Mesh m = r is SkinnedMeshRenderer smr ? smr.GetSkinnedMesh() : r.GetComponent<MeshFilter>() is MeshFilter mf ? mf.sharedMesh : null;
                 if (m == null || m.vertexCount == 0) continue;

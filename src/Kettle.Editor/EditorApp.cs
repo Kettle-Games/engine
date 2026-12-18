@@ -65,6 +65,8 @@ namespace Kettle.Editor
             EditScript.Extension += Command;
             EditCommands.Changed += OnChanged;
             InstallM12();
+            RegisterEditorPanels();
+            InstallLive();
             VrTools.ToggleEditor = () => { SetMode(!Open); if (Open) vrScreen?.Show(true, recentre: true); };
             VrTools.WorldClick = ray => { if (Open) { var go = Pick(ray); Select(go); Flash(go != null ? "Selected " + go.name : "Nothing there"); } };
             Log.Info($"editor: F1 toggles it{(Open ? " (open from the start)" : "")}");
@@ -132,7 +134,10 @@ namespace Kettle.Editor
             try
             {
                 UpdateContext(io);
+                UpdateLive();
+                LivePointer();
                 Shortcuts(io);
+                WorkspaceKeys(io);
                 TopPill();
                 ToolPill();
                 HierarchyEdge();
@@ -140,6 +145,7 @@ namespace Kettle.Editor
                 HierarchyWindow();
                 HistoryWindow();
                 JobsWindow();
+                FrameWindow();
                 InspectorWindow();
                 TerrainWindow();
                 UiInspectorWindow();
@@ -147,7 +153,7 @@ namespace Kettle.Editor
                 if (!inVr) SceneTools(io);   // gizmos and screen picking need the desktop view; in VR the ray picks
                 if (!inVr) KeyHints();
                 Toasts();
-                StatusLine();
+                if (!LiveCaption()) StatusLine();
             }
             catch (Exception e) { Log.Exception(e, "editor"); }
             // who gets the input this frame
@@ -219,13 +225,13 @@ namespace Kettle.Editor
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.S, false)) Save();
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Z, false)) { if (io.KeyShift) Redo(); else Undo(); }
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Y, false)) Redo();
-            if (ctrl && ImGui.IsKeyPressed(ImGuiKey.H, false)) showHistory = !showHistory;
+            if (ctrl && ImGui.IsKeyPressed(ImGuiKey.H, false) && Offers("History")) showHistory = !showHistory;
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.D, false) && Selected) DuplicateSelected();
             if (!ctrl && ImGui.IsKeyPressed(ImGuiKey.Delete, false) && Selected && !GameInput) DeleteSelected();
             if (!flying && !ctrl)
             {
                 if (ImGui.IsKeyPressed(ImGuiKey.Q, false) && !GameInput) { gizmo = GizmoMode.Select; SetTerrainMode(false); }
-                if (ImGui.IsKeyPressed(ImGuiKey.H, false) && !GameInput) showHierarchy = !showHierarchy;
+                if (ImGui.IsKeyPressed(ImGuiKey.H, false) && !GameInput && Offers("Hierarchy")) showHierarchy = !showHierarchy;
                 if (Handles != HandleStyle.Keys)   // with Blender's keys, R and S start turning and sizing instead
                 {
                     if (ImGui.IsKeyPressed(ImGuiKey.W, false) && !GameInput) gizmo = GizmoMode.Move;
@@ -233,7 +239,7 @@ namespace Kettle.Editor
                     if (ImGui.IsKeyPressed(ImGuiKey.R, false) && !GameInput) gizmo = GizmoMode.Scale;
                 }
                 if (ImGui.IsKeyPressed(ImGuiKey.F, false) && !GameInput) FrameSelected();
-                if (ImGui.IsKeyPressed(ImGuiKey.T, false) && !GameInput) SetTerrainMode(!terrainMode);
+                if (ImGui.IsKeyPressed(ImGuiKey.T, false) && !GameInput && (Offers("sculpt") || Offers("paint"))) SetTerrainMode(!terrainMode);
                 if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) && !modal && dragAxis < 0) Select(null);
             }
         }
@@ -334,9 +340,16 @@ namespace Kettle.Editor
                     ImGui.EndMenu();
                 }
                 ImGui.Separator();
-                if (ImGui.MenuItem("Hierarchy", "H", showHierarchy)) showHierarchy = !showHierarchy;
-                if (ImGui.MenuItem("History and checkpoints", "Ctrl+H", showHistory)) showHistory = !showHistory;
-                if (ImGui.MenuItem("Jobs (background agents)", null, showJobs)) showJobs = !showJobs;
+                if (Workspaces.Count > 1 && ImGui.BeginMenu("Workspace"))
+                {
+                    for (int i = 0; i < Workspaces.Count; i++)
+                        if (ImGui.MenuItem(Workspaces[i].Name, i < 9 ? $"Ctrl+{i + 1}" : null, Workspaces[i] == CurrentWorkspace)) UseWorkspace(Workspaces[i].Name);
+                    ImGui.EndMenu();
+                }
+                if (Offers("Hierarchy") && ImGui.MenuItem("Hierarchy", "H", showHierarchy)) showHierarchy = !showHierarchy;
+                if (Offers("History") && ImGui.MenuItem("History and checkpoints", "Ctrl+H", showHistory)) showHistory = !showHistory;
+                if (Offers("Jobs") && ImGui.MenuItem("Jobs (background agents)", null, showJobs)) showJobs = !showJobs;
+                if (Offers("Frame") && ImGui.MenuItem("Frame time", null, showFrame)) showFrame = !showFrame;
                 if (ImGui.BeginMenu("Voice"))
                 {
                     if (Voice.Provider == null) ImGui.TextDisabled("No speech provider yet: type sentences into the bar");
@@ -346,8 +359,8 @@ namespace Kettle.Editor
                     if (ImGui.MenuItem("Off", null, Voice.Mode == VoiceMode.Off)) Voice.SetMode(VoiceMode.Off);
                     ImGui.EndMenu();
                 }
-                if (ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
-                if (ImGui.MenuItem("UI inspector", null, showUiInspector)) showUiInspector = !showUiInspector;
+                if ((Offers("sculpt") || Offers("paint")) && ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
+                if (Offers("UI inspector") && ImGui.MenuItem("UI inspector", null, showUiInspector)) showUiInspector = !showUiInspector;
                 if (ImGui.BeginMenu("Theme"))
                 {
                     foreach (var name in Theme.Available())
@@ -383,6 +396,8 @@ namespace Kettle.Editor
 
         static void Layout()
         {
+            LayoutPanels();
+            SaveWorkspacesIfDue();
             if (layoutDone) return;
             layoutDone = true;
         }
@@ -452,6 +467,28 @@ namespace Kettle.Editor
             if (S("command-pick") is string cp) commandPick = int.Parse(cp, CultureInfo.InvariantCulture);
             if (S("command-enter") == "true" && commandHits.Count > 0) RunCommand(Math.Clamp(commandPick, 0, commandHits.Count - 1));
             if (S("filter") is string ifl) inspectorFilter = ifl;
+            // E8: "workspace": name; "dock": "Panel:left|right|float[:x,y,w,h]"; "pin": "Panel" or "Panel:false"; "frame-panel": true
+            if (S("workspace") is string wsn) UseWorkspace(wsn);
+            if (S("dock") is string dk)
+            {
+                var parts = dk.Split(':');
+                var p = panelDefs.Find(x => x.Id == parts[0]);
+                if (p != null && parts.Length > 1 && Enum.TryParse<PanelDock>(parts[1], true, out var d))
+                {
+                    EnsureWorkspaces();
+                    var pl = Place(p);
+                    if (d == PanelDock.Float && parts.Length > 2)
+                    {
+                        var q = Array.ConvertAll(parts[2].Split(','), x => float.Parse(x, CultureInfo.InvariantCulture));
+                        pl.Pos = new System.Numerics.Vector2(q[0], q[1]) * Scale;
+                        if (q.Length > 3) pl.Size = new System.Numerics.Vector2(q[2], q[3]) * Scale;
+                    }
+                    if (d == PanelDock.Float) { pl.Dock = d; pl.Apply = true; pl.Custom = true; SaveWorkspacesSoon(); } else DockPanel(p, d);
+                    Log.Info($"editor: {p.Id} {d.ToString().ToLowerInvariant()}");
+                }
+            }
+            if (S("pin") is string pn) { var parts = pn.Split(':'); EnsureWorkspaces(); PinPanel(parts[0], parts.Length < 2 || parts[1] != "false"); }
+            if (S("frame-panel") is string fp) showFrame = fp == "true";
             if (S("value-history") is string vh) forceHistoryOf = vh;
             if (S("select") is string sel)
             {

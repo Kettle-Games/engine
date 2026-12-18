@@ -73,6 +73,8 @@ namespace Kettle.Editor
                 dl.AddCircleFilled(cp + new Vector2(7 * s, h * 0.5f), 4 * s, Theme.U32(dotCol));
                 dl.AddText(cp + new Vector2(18 * s, (h - ImGui.GetTextLineHeight()) * 0.5f), Theme.U32(t.Text), live);
 
+                WorkspaceChip();
+
                 // command bar
                 ImGui.SameLine();
                 CommandBar();
@@ -176,34 +178,45 @@ namespace Kettle.Editor
                 var dl = ImGui.GetWindowDrawList();
                 Frost.Panel(dl, p, p + ImGui.GetWindowSize(), t.PanelRadius * s);
                 bool objectTools = !terrainMode;
-                if (IconButton("##tsel", Icon.Select, b, objectTools && gizmo == GizmoMode.Select, "Select (Q)")) { SetTerrainMode(false); gizmo = GizmoMode.Select; }
-                ImGui.SameLine();
-                if (IconButton("##tmove", Icon.Move, b, objectTools && gizmo == GizmoMode.Move, "Move (W)")) { SetTerrainMode(false); gizmo = GizmoMode.Move; }
-                ImGui.SameLine();
-                if (IconButton("##trot", Icon.Rotate, b, objectTools && gizmo == GizmoMode.Rotate, "Rotate (E)")) { SetTerrainMode(false); gizmo = GizmoMode.Rotate; }
-                ImGui.SameLine();
-                if (IconButton("##tscale", Icon.Scale, b, objectTools && gizmo == GizmoMode.Scale, "Scale (R)")) { SetTerrainMode(false); gizmo = GizmoMode.Scale; }
-                ImGui.SameLine();
-                var c = ImGui.GetCursorScreenPos();
-                dl.AddLine(c + new Vector2(2 * s, b * 0.22f), c + new Vector2(2 * s, b * 0.78f), Theme.U32(t.Separator), 1f);
-                ImGui.Dummy(new Vector2(4 * s, b));
-                ImGui.SameLine();
-                bool sculpt = terrainMode && Brush != null && Brush.Tool != TerrainTool.Paint && Brush.Tool != TerrainTool.Scatter;
-                if (IconButton("##tsculpt", Icon.Sculpt, b, sculpt, "Sculpt the terrain (T)"))
+                // the workspace decides which tools are offered (E8)
+                bool first = true;
+                void Next() { if (!first) ImGui.SameLine(); first = false; }
+                if (Offers("select")) { Next(); if (IconButton("##tsel", Icon.Select, b, objectTools && gizmo == GizmoMode.Select, "Select (Q)")) { SetTerrainMode(false); gizmo = GizmoMode.Select; } }
+                if (Offers("move")) { Next(); if (IconButton("##tmove", Icon.Move, b, objectTools && gizmo == GizmoMode.Move, "Move (W)")) { SetTerrainMode(false); gizmo = GizmoMode.Move; } }
+                if (Offers("rotate")) { Next(); if (IconButton("##trot", Icon.Rotate, b, objectTools && gizmo == GizmoMode.Rotate, "Rotate (E)")) { SetTerrainMode(false); gizmo = GizmoMode.Rotate; } }
+                if (Offers("scale")) { Next(); if (IconButton("##tscale", Icon.Scale, b, objectTools && gizmo == GizmoMode.Scale, "Scale (R)")) { SetTerrainMode(false); gizmo = GizmoMode.Scale; } }
+                bool terrainTools = Offers("sculpt") || Offers("paint");
+                if (terrainTools && !first)
                 {
-                    SetTerrainMode(true);
-                    if (Brush != null && !sculpt) Brush.Tool = TerrainTool.Raise;
+                    ImGui.SameLine();
+                    var c = ImGui.GetCursorScreenPos();
+                    dl.AddLine(c + new Vector2(2 * s, b * 0.22f), c + new Vector2(2 * s, b * 0.78f), Theme.U32(t.Separator), 1f);
+                    ImGui.Dummy(new Vector2(4 * s, b));
                 }
-                ImGui.SameLine();
-                bool paint = terrainMode && Brush != null && Brush.Tool == TerrainTool.Paint;
-                if (IconButton("##tpaint", Icon.Paint, b, paint, "Paint the ground"))
+                if (Offers("sculpt"))
                 {
-                    SetTerrainMode(true);
-                    if (Brush != null) Brush.Tool = TerrainTool.Paint;
+                    Next();
+                    bool sculpt = terrainMode && Brush != null && Brush.Tool != TerrainTool.Paint && Brush.Tool != TerrainTool.Scatter;
+                    if (IconButton("##tsculpt", Icon.Sculpt, b, sculpt, "Sculpt the terrain (T)"))
+                    {
+                        SetTerrainMode(true);
+                        if (Brush != null && !sculpt) Brush.Tool = TerrainTool.Raise;
+                    }
+                }
+                if (Offers("paint"))
+                {
+                    Next();
+                    bool paint = terrainMode && Brush != null && Brush.Tool == TerrainTool.Paint;
+                    if (IconButton("##tpaint", Icon.Paint, b, paint, "Paint the ground"))
+                    {
+                        SetTerrainMode(true);
+                        if (Brush != null) Brush.Tool = TerrainTool.Paint;
+                    }
                 }
                 foreach (var (name, glyph, active, pick) in HostTools)
                 {
-                    ImGui.SameLine();
+                    if (!Offers(name)) continue;
+                    Next();
                     var at = ImGui.GetCursorScreenPos();
                     bool on = active();
                     if (ImGui.InvisibleButton("##host" + name, new Vector2(b, b))) pick();
@@ -305,7 +318,7 @@ namespace Kettle.Editor
                 string text = to.Count > 1 ? $"{to.Text}  ×{to.Count}" : to.Text;
                 var ts = ImGui.CalcTextSize(text);
                 float h = ts.Y + 12 * s;
-                float left = Math.Max(hierT > 0 ? 20 * s + 300 * s * Smooth(hierT) : 0, Math.Max(histT, jobsT) > 0 ? LeftColumnX + 360 * s * Smooth(Math.Max(histT, jobsT)) : 0);
+                float left = LeftDockRight;
                 var min = new Vector2(left + 24 * s, y - h); var max = min + new Vector2(ts.X + 34 * s, h);
                 dl.AddRectFilled(min, max, Theme.U32(Theme.WithAlpha(t.PanelSolid, 0.85f * a)), h * 0.5f);
                 dl.AddCircleFilled(min + new Vector2(13 * s, h * 0.5f), 3.5f * s, Theme.U32(Theme.WithAlpha(t.Accent, a)));

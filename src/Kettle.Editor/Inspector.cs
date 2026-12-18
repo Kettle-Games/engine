@@ -54,16 +54,11 @@ namespace Kettle.Editor
         static void InspectorWindow()
         {
             // slides in from the right while something is selected (not while sculpting: the terrain's options sit there)
-            inspT = Ease(inspT, (Selected || SelectedAsset) && !terrainMode);
+            inspT = PanelT("Inspector");
             if (inspT <= 0) return;
-            var io = ImGui.GetIO();
-            float w = 350 * Scale, k = Smooth(inspT);
-            ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X - 20 * Scale - w + (1 - k) * (w + 40 * Scale), panelTop), ImGuiCond.Always);
-            ImGui.SetNextWindowSize(new NV2(w, io.DisplaySize.Y - panelTop - 20 * Scale), ImGuiCond.Always);
-            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * k);
+            float w = 350 * Scale;
             bool open = true;
-            bool vis = Frost.BeginPanel("Inspector", ref open, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize, titled: !Selected);
-            ImGui.PopStyleVar();
+            bool vis = BeginDockPanel("Inspector", ref open, titled: !Selected);
             if (!open) { Select(null); SelectedAsset = null; }
             if (!vis) { ImGui.End(); return; }
             ImGui.PushItemWidth(-w * 0.4f);

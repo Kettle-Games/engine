@@ -29,9 +29,7 @@ namespace Kettle.Editor
             uiList.Clear();
             lock (Ui.Live) foreach (var w in Ui.Live) if (w.TryGetTarget(out var u)) uiList.Add(u);
             var io = ImGui.GetIO();
-            ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X * 0.5f - 200 * Scale, 80 * Scale), ImGuiCond.FirstUseEver);
-            ImGui.SetNextWindowSize(new NV2(420 * Scale, 560 * Scale), ImGuiCond.FirstUseEver);
-            if (!Frost.BeginPanel("UI inspector", ref showUiInspector)) { ImGui.End(); return; }
+            if (!BeginDockPanel("UI inspector", ref showUiInspector)) { ImGui.End(); return; }
             if (uiList.Count == 0) { ImGui.TextDisabled("No native UI is running (F3 shows the performance HUD)."); ImGui.End(); return; }
             uiIndex = Math.Clamp(uiIndex, 0, uiList.Count - 1);
             if (ImGui.BeginCombo("Tree", Label(uiList[uiIndex], uiIndex)))

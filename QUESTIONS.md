@@ -419,3 +419,14 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - **Footfalls are Bards' idea**, so the engine doesn't know them: `EditorApp.ValuePreviews` lets a host draw any value, and `hosts/Bards/World/FootfallPreview.cs` draws HorseProfile's `…Footfalls` Vector4s (LF, RF, LH, RH).
 - Curve and gradient previews are written but unseen in Bards (it serializes none); they'll show for a game that does.
 - The profile header moved the asset inspector again: `tools/replays/editor-inspector.json` re-aimed a third time (its Jump Height drag is at y 681 in the menu scene, where the profile has no users).
+
+## Editor look: E8 panels, workspaces and live mode (judgement calls, 2026-12-18)
+
+- **Docking is ours, not ImGui's.** ImGui.NET's package is the non-docking branch, so panels dock into two columns (left and right) that share their height, or float. No tabs, no splitting a panel inside another; say if you want either.
+- **Bards' workspaces are a guess**: World (first: everything, terrain and the plan), Tune (values: no terrain tools), UI (the UI inspector kept open), Audio (for now the inspector and hierarchy; there's no audio panel yet), Perf (the new Frame panel kept open). They're four lines in `hosts/Bards/World/BardsEditor.cs`.
+- **A workspace decides what's offered, not what's allowed**: a panel a script or the `show` command opens still shows.
+- **Switching workspace closes summoned panels** that aren't kept open there (pinned), so each workspace starts tidy. The inspector and terrain panels aren't pinnable: they follow the selection and the terrain tool.
+- **Only what you moved or pinned is saved** (`<edits>/.kettle/workspaces.json`), so a host can change its defaults later.
+- **"That one" means the thing**: voice and agents' pointing now resolves to the nearest object up the hierarchy with a game script (the Horse, not `Horse/Horse Visual/Body/Torso/Body`). A mouse click still picks the mesh, as before.
+- **Live mode is on while you talk** (push-to-talk held, or always listening) and for five seconds after an answer. In Edit the caption replaces the voice toasts; in Play they stay toasts.
+- Not done: the editor on Kettle.UI (step 9, needs Kettle.UI's widgets to cover the inspector), gamepad focus across panels, the kettle mark's steam (there's no kettle mark in the corner yet).

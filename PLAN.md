@@ -228,7 +228,8 @@ the boards and an edit-script check.
 - **E7 The inspector's rules:** profile header, changed-from-default dots, default marks on sliders, value history,
   filter, drawn previews (curve, arc, colour ramp). ✅ (2026-12-18; footfalls drawn by the Bards host through `EditorApp.ValuePreviews`)
 - **E8 Then:** the change feed and timeline (shared with M12), floating and docking panels with per-project
-  workspaces, live mode's overlays, and the editor moved from ImGui onto Kettle.UI.
+  workspaces, live mode's overlays, and the editor moved from ImGui onto Kettle.UI. ✅ panels, workspaces and live
+  mode (2026-12-18; the feed and timeline came with M12). The move onto Kettle.UI is its own piece, still to do.
 
 **M12 — Live editing by voice and agents (docs/Vision.md, "What the engine needs").** General features; an AI is one
 client among the mouse, VR hands and scripts. Each gets a headless check (an edit script or a replay).
