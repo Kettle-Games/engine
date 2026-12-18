@@ -61,7 +61,9 @@ namespace Kettle.Compat
             var rig = Rig;
             var hu = XrMath.ToUnity(xr.Head.Position);
             var headWorld = rig.MultiplyPoint3x4(new Vector3(hu.X, hu.Y, hu.Z));
-            VrPanel.Place(L.GripValid ? rig.MultiplyPoint3x4(V(L.GripPosition)) : (Vector3?)null, headWorld, RenderBridge.XrRigScale);
+            // the tool wheel on the left stick (sculpting only); the wrist panel steps aside while it's open
+            bool wheel = Sculpting && L.GripValid && VrToolWheel.Update(ref L, input, rig.MultiplyPoint3x4(V(L.GripPosition)), headWorld, RenderBridge.XrRigScale);
+            VrPanel.Place(L.GripValid && !wheel ? rig.MultiplyPoint3x4(V(L.GripPosition)) : (Vector3?)null, headWorld, RenderBridge.XrRigScale);
             if (R.AimValid)
             {
                 var origin = rig.MultiplyPoint3x4(V(R.AimPosition));
@@ -125,7 +127,7 @@ namespace Kettle.Compat
             float dt = Math.Max(1e-4f, Time.unscaledDeltaTime), scale = RenderBridge.XrRigScale;
             // stick: radius up/down, a flick left/right cycles the tool
             if (Math.Abs(r.Stick.Y) > 0.2f) b.Radius = Mathf.Clamp(b.Radius * (1f + r.Stick.Y * 1.5f * dt), 0.5f, 400f);
-            if (Math.Abs(r.Stick.X) > 0.7f) { if (!stickFlicked) { stickFlicked = true; b.Tool = (TerrainTool)(((int)b.Tool + (r.Stick.X > 0 ? 1 : 4)) % 5); Log.Info("VR tools: " + b.Tool); } }
+            if (Math.Abs(r.Stick.X) > 0.7f) { if (!stickFlicked) { stickFlicked = true; b.Tool = (TerrainTool)(((int)b.Tool + (r.Stick.X > 0 ? 1 : 6)) % 7); Log.Info("VR tools: " + b.Tool); } }
             else if (Math.Abs(r.Stick.X) < 0.3f) stickFlicked = false;
 
             var rig = Rig;
