@@ -1,12 +1,21 @@
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Kettle.Render.Xr
 {
-    /// <summary>One controller as of this frame's predicted display time, in tracking space (engine/Unity handedness).</summary>
+    /// <summary>One controller as of this frame's predicted display time, in tracking space (engine/Unity handedness).
+    /// With hand tracking and no active controller, the bare hand fills it: grip = the palm, aim = a ray from the
+    /// shoulder through the knuckles, Trigger = pinch, Squeeze = grab (<see cref="FromHand"/>).</summary>
     public struct XrHand
     {
         public bool Active, GripValid, AimValid;
+        /// <summary>The hand itself is tracked this frame (XR_EXT_hand_tracking): <see cref="XrInput.Joints"/> are valid.</summary>
+        public bool Tracked;
+        /// <summary>The controller values come from the tracked hand (no controller active in that hand).</summary>
+        public bool FromHand;
+        /// <summary>Tracked hands: thumb tip to index tip, 0 (apart) .. 1 (touching); fingers curled into a fist, 0 .. 1.</summary>
+        public float Pinch, Grab;
         public Vector3 GripPosition, AimPosition;
         public Quaternion GripRotation, AimRotation;
         public float Trigger, Squeeze;
@@ -14,6 +23,17 @@ namespace Kettle.Render.Xr
         public bool Primary, PrimaryPressed, PrimaryReleased;
         /// <summary>The aim pose's forward (+z in Unity terms).</summary>
         public Vector3 AimForward => Vector3.Transform(Vector3.UnitZ, AimRotation);
+    }
+
+    /// <summary>A tracked hand's 26 joints (XR_EXT_hand_tracking's default set, indexed by <see cref="XrHandJoint"/>) in
+    /// tracking space, engine/Unity handedness: each joint's +Z runs along the bone toward the fingertip, +Y out of the
+    /// back of the hand.</summary>
+    public sealed class XrHandJoints
+    {
+        public readonly Vector3[] Position = new Vector3[XrConst.HandJointCount];
+        public readonly Quaternion[] Rotation = new Quaternion[XrConst.HandJointCount];
+        public readonly float[] Radius = new float[XrConst.HandJointCount];
+        public Vector3 this[XrHandJoint j] => Position[(int)j];
     }
 
     /// <summary>
@@ -33,9 +53,17 @@ namespace Kettle.Render.Xr
         readonly ulong[] aimSpace = new ulong[2], gripSpace = new ulong[2];
         public bool Ready { get; private set; }
 
-        internal XrInput(XrApi api, ulong instance, ulong session)
+        // hand tracking (XR_EXT_hand_tracking): one tracker per hand, a native buffer of 26 joint locations per hand
+        public readonly XrHandJoints[] Joints = { new XrHandJoints(), new XrHandJoints() };
+        readonly ulong[] tracker = new ulong[2];
+        XrHandJointLocationEXT* jointBuf;
+        public bool HandTracking => tracker[0] != 0 || tracker[1] != 0;
+        public long JointsLocated { get; private set; }
+
+        internal XrInput(XrApi api, ulong instance, ulong session, bool handTracking = false)
         {
             this.api = api; this.session = session;
+            if (handTracking) CreateHandTrackers();
             handPath[0] = api.Path("/user/hand/left"); handPath[1] = api.Path("/user/hand/right");
 
             var si = new XrActionSetCreateInfo { Type = XrType.ActionSetCreateInfo, Priority = 0 };
@@ -102,8 +130,30 @@ namespace Kettle.Render.Xr
             if (r < 0) Log.Info($"XR: the runtime declined bindings for {profile} ({api.Describe(r)})");
         }
 
-        /// <summary>Reads every action for the frame (after xrBeginFrame, at its predicted display time).</summary>
-        internal void Update(ulong space, long time)
+        void CreateHandTrackers()
+        {
+            jointBuf = (XrHandJointLocationEXT*)NativeMemory.AllocZeroed((nuint)(2 * XrConst.HandJointCount * sizeof(XrHandJointLocationEXT)));
+            for (int h = 0; h < 2; h++)
+            {
+                var ci = new XrHandTrackerCreateInfoEXT { Type = XrType.HandTrackerCreateInfoEXT, Hand = h == Left ? XrConst.HandLeft : XrConst.HandRight, HandJointSet = XrConst.HandJointSetDefault };
+                ulong t;
+                var r = api.CreateHandTracker(session, &ci, &t);
+                if (r < 0) { Log.Warn($"XR: xrCreateHandTrackerEXT ({(h == Left ? "left" : "right")}) {api.Describe(r)}"); continue; }
+                tracker[h] = t;
+            }
+            if (HandTracking) Log.Info("XR: hand trackers created (26 joints a hand)");
+        }
+
+        /// <summary>Destroys the hand trackers (before the session is destroyed).</summary>
+        internal void DestroyHandTrackers()
+        {
+            for (int h = 0; h < 2; h++)
+                if (tracker[h] != 0) { api.DestroyHandTracker(tracker[h]); tracker[h] = 0; Hands[h].Tracked = false; }
+            if (jointBuf != null) { NativeMemory.Free(jointBuf); jointBuf = null; }
+        }
+
+        /// <summary>Reads every action for the frame (after xrBeginFrame, at its predicted display time), then the hands.</summary>
+        internal void Update(ulong space, long time, in XrPosef head)
         {
             if (!Ready) return;
             var active = new XrActiveActionSet { ActionSet = set };
@@ -132,6 +182,90 @@ namespace Kettle.Render.Xr
                 hand.AimValid = Locate(aimSpace[h], space, time, out hand.AimPosition, out hand.AimRotation);
                 hand.Active |= hand.AimValid;
             }
+            for (int h = 0; h < 2; h++) UpdateHand(h, space, time, head, focused);
+        }
+
+        // ------------------------------------------------------------------ hands
+
+        // pinch: thumb tip to index tip centre distance, metres (apart .. touching); a fist: a finger's chord from its
+        // proximal joint to its tip over the bones' length (straight 1 .. curled)
+        const float PinchOpen = 0.06f, PinchClosed = 0.015f, CurlStraight = 0.95f, CurlFist = 0.45f;
+
+        void UpdateHand(int h, ulong space, long time, in XrPosef head, bool focused)
+        {
+            ref var hand = ref Hands[h];
+            hand.Tracked = hand.FromHand = false; hand.Pinch = hand.Grab = 0;
+            if (tracker[h] == 0 || !focused || time == 0) return;
+            var buf = jointBuf + h * XrConst.HandJointCount;
+            var li = new XrHandJointsLocateInfoEXT { Type = XrType.HandJointsLocateInfoEXT, BaseSpace = space, Time = time };
+            var locs = new XrHandJointLocationsEXT { Type = XrType.HandJointLocationsEXT, JointCount = XrConst.HandJointCount, JointLocations = buf };
+            if (api.LocateHandJoints(tracker[h], &li, &locs) < 0 || locs.IsActive == 0) return;
+            const ulong valid = XrConst.SpaceLocationOrientationValid | XrConst.SpaceLocationPositionValid;
+            var j = Joints[h];
+            for (int i = 0; i < XrConst.HandJointCount; i++)
+            {
+                if ((buf[i].LocationFlags & valid) != valid) return;   // a partial hand: not tracked this frame
+                j.Position[i] = XrMath.ToUnity(buf[i].Pose.Position);
+                j.Rotation[i] = XrMath.ToUnity(buf[i].Pose.Orientation);
+                j.Radius[i] = buf[i].Radius;
+            }
+            JointsLocated++;
+            hand.Tracked = true;
+            float d = Vector3.Distance(j[XrHandJoint.ThumbTip], j[XrHandJoint.IndexTip]);
+            hand.Pinch = Math.Clamp((PinchOpen - d) / (PinchOpen - PinchClosed), 0, 1);
+            hand.Grab = (Curl(j, XrHandJoint.MiddleProximal) + Curl(j, XrHandJoint.RingProximal) + Curl(j, XrHandJoint.LittleProximal)) / 3f;
+            if (hand.Active) return;   // a controller in that hand wins
+
+            // the bare hand drives the controller: grip at the palm, aim from the shoulder through the knuckles (steady
+            // while the fingers pinch), Trigger from the pinch (not while making a fist), Squeeze from the fist
+            hand.FromHand = true;
+            hand.GripValid = hand.AimValid = true;
+            hand.GripPosition = j[XrHandJoint.Palm]; hand.GripRotation = j.Rotation[(int)XrHandJoint.Palm];
+            var origin = (j[XrHandJoint.IndexProximal] + j[XrHandJoint.ThumbProximal]) * 0.5f;
+            var headPos = XrMath.ToUnity(head.Position);
+            var headRot = XrMath.ToUnity(head.Orientation);
+            var headFwd = Vector3.Transform(Vector3.UnitZ, headRot); headFwd.Y = 0;
+            headFwd = headFwd.LengthSquared() > 1e-6f ? Vector3.Normalize(headFwd) : Vector3.UnitZ;
+            var headRight = new Vector3(headFwd.Z, 0, -headFwd.X);
+            var shoulder = headPos + headRight * (h == Left ? -0.17f : 0.17f) - Vector3.UnitY * 0.22f - headFwd * 0.05f;
+            var dir = origin - shoulder;
+            dir = dir.LengthSquared() > 1e-6f ? Vector3.Normalize(dir) : headFwd;
+            var palmUp = Vector3.Transform(Vector3.UnitY, j.Rotation[(int)XrHandJoint.Palm]);
+            hand.AimPosition = origin; hand.AimRotation = LookRotation(dir, palmUp);
+            hand.Squeeze = Math.Clamp((hand.Grab - 0.2f) / 0.6f, 0, 1);
+            // a fist brings the thumb over the index, and opening one passes through a pinch: after a fist the pinch
+            // counts again only once the hand has opened
+            if (hand.Squeeze > 0.6f) fistLatch[h] = true;
+            else if (hand.Grab < 0.2f && hand.Pinch < 0.3f) fistLatch[h] = false;
+            hand.Trigger = fistLatch[h] || hand.Grab > 0.35f ? 0 : Math.Clamp((hand.Pinch - 0.2f) / 0.75f, 0, 1);
+            hand.Stick = default; hand.Primary = hand.PrimaryPressed = false;
+            hand.Active = true;
+            // log the gestures' edges (rare: not every frame)
+            int g = hand.Squeeze > 0.6f ? 2 : hand.Trigger > 0.5f ? 1 : 0;
+            if (g != gesture[h]) { Log.Info($"XR: {(h == Left ? "left" : "right")} hand {(g == 2 ? "grabs" : g == 1 ? "pinches" : "opens")} (pinch {hand.Pinch:0.00}, grab {hand.Grab:0.00})"); gesture[h] = g; }
+        }
+        readonly int[] gesture = new int[2];
+        readonly bool[] fistLatch = new bool[2];
+
+        static float Curl(XrHandJoints j, XrHandJoint proximal)
+        {
+            int p = (int)proximal;
+            float len = Vector3.Distance(j.Position[p], j.Position[p + 1]) + Vector3.Distance(j.Position[p + 1], j.Position[p + 2]) + Vector3.Distance(j.Position[p + 2], j.Position[p + 3]);
+            if (len < 1e-4f) return 0;
+            float ratio = Vector3.Distance(j.Position[p], j.Position[p + 3]) / len;
+            return Math.Clamp((CurlStraight - ratio) / (CurlStraight - CurlFist), 0, 1);
+        }
+
+        /// <summary>A rotation whose +Z is <paramref name="forward"/> and +Y as near <paramref name="up"/> as it can be.</summary>
+        static Quaternion LookRotation(Vector3 forward, Vector3 up)
+        {
+            var right = Vector3.Cross(up, forward);
+            if (right.LengthSquared() < 1e-8f) right = Vector3.Cross(Vector3.UnitY, forward);
+            if (right.LengthSquared() < 1e-8f) right = Vector3.UnitX;
+            right = Vector3.Normalize(right);
+            up = Vector3.Cross(forward, right);
+            var m = new Matrix4x4(right.X, right.Y, right.Z, 0, up.X, up.Y, up.Z, 0, forward.X, forward.Y, forward.Z, 0, 0, 0, 0, 1);
+            return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m));
         }
 
         bool Locate(ulong sp, ulong baseSpace, long time, out Vector3 pos, out Quaternion rot)
