@@ -17,14 +17,13 @@ namespace Kettle.Compat.Importers
         {
             try
             {
-                string ps = Path.Combine(projectRoot, "ProjectSettings");
                 ObjectRef pipe = default;
-                var quality = Body(UnityYamlFile.Load(Path.Combine(ps, "QualitySettings.asset")).First);
+                var quality = Body(Kettle.Formats.ProjectSettingsFile.Load(projectRoot, "QualitySettings")?.First);
                 var levels = quality?["m_QualitySettings"];
                 int current = quality?.GetInt("m_CurrentQuality", 0) ?? 0;
                 if (levels != null && current >= 0 && current < levels.Count) pipe = ObjectRef.Parse(levels[current]["customRenderPipeline"]);
                 if (pipe.Guid == null)
-                    pipe = ObjectRef.Parse(Body(UnityYamlFile.Load(Path.Combine(ps, "GraphicsSettings.asset")).First)?["m_CustomRenderPipeline"]);
+                    pipe = ObjectRef.Parse(Body(Kettle.Formats.ProjectSettingsFile.Load(projectRoot, "GraphicsSettings")?.First)?["m_CustomRenderPipeline"]);
                 if (pipe.Guid == null) { Log.Info("Pipeline: no URP asset in the project settings"); return; }
 
                 string path = AssetLoader.Db?.GetPath(pipe.Guid);

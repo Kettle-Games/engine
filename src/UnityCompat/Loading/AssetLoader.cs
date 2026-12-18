@@ -46,6 +46,7 @@ namespace Kettle.Compat.Loading
         {
             ProjectRoot = projectRoot;
             Db = new AssetDatabase(projectRoot, includePackageCache: true);
+            Kettle.Formats.KettleFiles.AssetPathOfGuid = Db.GetPath;   // converted files leave references' Unity type out
             Log.Info($"Asset database: {Db.Count} assets in {Db.ScanTime.TotalMilliseconds:F0} ms");
             Importers[".prefab"] = r => LoadPrefabTemplate(r.Guid)?.Root;
             Importers[".asset"] = LoadNativeAsset;
@@ -176,7 +177,7 @@ namespace Kettle.Compat.Loading
         static Object LoadNativeAsset(AssetRequest r)
         {
             var bytes = File.ReadAllBytes(r.FullPath);
-            if (!UnityYaml.HasYamlHeader(bytes))
+            if (!Kettle.Formats.KettleFiles.IsDocumentFile(bytes))
             {
                 var bin = BinaryAssetReader?.Invoke(r);
                 if (bin == null) Log.NotYet($"binary asset {r.AssetPath}");

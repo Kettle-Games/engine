@@ -55,7 +55,8 @@ namespace Kettle.Serialization
         /// <summary>The first document (the whole file for a .meta / single-object asset).</summary>
         public UnityYamlDocument First => Documents.Count > 0 ? Documents[0] : null;
 
-        public static UnityYamlFile Load(string path) => UnityYaml.Parse(File.ReadAllBytes(path), path);
+        /// <summary>Reads a Unity YAML file, or a Kettle JSON file (a converted project) into the same document model.</summary>
+        public static UnityYamlFile Load(string path) => Kettle.Formats.KettleFiles.Load(path);
 
         /// <summary>The file's bytes (BOM restored), for files that were not edited.</summary>
         public byte[] ToBytes() => UnityYaml.Encode(Text, HasBom);

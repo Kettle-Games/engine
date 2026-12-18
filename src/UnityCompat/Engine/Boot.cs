@@ -42,16 +42,15 @@ namespace Kettle.Compat
 
         static void ReadProjectSettings(string root)
         {
-            string ps = Path.Combine(root, "ProjectSettings");
             try
             {
-                var tags = UnityYamlFile.Load(Path.Combine(ps, "TagManager.asset")).Documents[0].Root;
+                var tags = Kettle.Formats.ProjectSettingsFile.Load(root, "TagManager").Documents[0].Root;
                 var layers = tags["layers"];
                 if (layers != null) for (int i = 0; i < layers.Count && i < 32; i++) LayerMask.Names[i] = layers[i].Value ?? "";
-                var build = UnityYamlFile.Load(Path.Combine(ps, "EditorBuildSettings.asset")).Documents[0].Root["m_Scenes"];
+                var build = Kettle.Formats.ProjectSettingsFile.Load(root, "EditorBuildSettings").Documents[0].Root["m_Scenes"];
                 SceneManager.BuildScenes.Clear();
                 if (build != null) for (int i = 0; i < build.Count; i++) if (build[i].GetInt("enabled", 1) != 0) SceneManager.BuildScenes.Add(build[i].GetString("path", ""));
-                var time = UnityYamlFile.Load(Path.Combine(ps, "TimeManager.asset")).Documents[0].Root;
+                var time = Kettle.Formats.ProjectSettingsFile.Load(root, "TimeManager").Documents[0].Root;
                 Time.fixedDeltaTime = time.GetFloat("Fixed Timestep", 0.02f);
                 Time.maximumDeltaTime = time.GetFloat("Maximum Allowed Timestep", 1f / 3);
                 Log.Info($"Project: {SceneManager.BuildScenes.Count} build scenes, fixed dt {Time.fixedDeltaTime}");

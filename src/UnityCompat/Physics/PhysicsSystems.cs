@@ -81,10 +81,10 @@ namespace Kettle.Compat
             EnsureWorld();
             if (!string.IsNullOrEmpty(projectRoot))
             {
-                try { ReadDynamicsManager(Path.Combine(projectRoot, "ProjectSettings", "DynamicsManager.asset")); }
-                catch (Exception e) { Log.Exception(e, "DynamicsManager.asset"); }
-                try { ReadTagManager(Path.Combine(projectRoot, "ProjectSettings", "TagManager.asset")); }
-                catch (Exception e) { Log.Exception(e, "TagManager.asset"); }
+                try { ReadDynamicsManager(Kettle.Formats.ProjectSettingsFile.Load(projectRoot, "DynamicsManager")?.First?.Root); }
+                catch (Exception e) { Log.Exception(e, "DynamicsManager"); }
+                try { ReadTagManager(Kettle.Formats.ProjectSettingsFile.Load(projectRoot, "TagManager")?.First?.Root); }
+                catch (Exception e) { Log.Exception(e, "TagManager"); }
             }
             if (!hooked)
             {
@@ -100,18 +100,18 @@ namespace Kettle.Compat
             if (World == null) World = new PhysicsWorld(65536);
         }
 
-        static void ReadDynamicsManager(string path)
+        // DynamicsManager (ProjectSettings/DynamicsManager.asset or its kettle.project.json section)
+        static void ReadDynamicsManager(Kettle.Serialization.YamlNode d)
         {
-            if (!File.Exists(path)) return;
-            foreach (var raw in File.ReadAllLines(path))
+            if (d == null || !d.IsMapping) return;
+            for (int i = 0; i < d.Count; i++)
             {
-                var line = raw.Trim();
-                int colon = line.IndexOf(':');
-                if (colon < 0) continue;
-                string key = line.Substring(0, colon), val = line.Substring(colon + 1).Trim();
+                string key = d.KeyAt(i);
+                var node = d[i];
+                string val = node.IsScalar ? node.Value.Trim() : "";
                 switch (key)
                 {
-                    case "m_Gravity": World.Gravity = N(ParseVec(val)); break;
+                    case "m_Gravity": World.Gravity = N(new Vector3(node.GetFloat("x"), node.GetFloat("y"), node.GetFloat("z"))); break;
                     case "m_DefaultContactOffset": DefaultContactOffset = F(val); break;
                     case "m_QueriesHitTriggers": QueriesHitTriggers = val == "1"; break;
                     case "m_QueriesHitBackfaces": QueriesHitBackfaces = val == "1"; break;
@@ -140,36 +140,12 @@ namespace Kettle.Compat
             }
         }
         static float F(string s) => float.Parse(s, CultureInfo.InvariantCulture);
-        static Vector3 ParseVec(string s)
-        {
-            // {x: 0, y: -9.81, z: 0}
-            var v = Vector3.zero;
-            foreach (var part in s.Trim('{', '}').Split(','))
-            {
-                var kv = part.Split(':');
-                if (kv.Length != 2) continue;
-                float f = F(kv[1].Trim());
-                switch (kv[0].Trim()) { case "x": v.x = f; break; case "y": v.y = f; break; case "z": v.z = f; break; }
-            }
-            return v;
-        }
 
-        static void ReadTagManager(string path)
+        static void ReadTagManager(Kettle.Serialization.YamlNode t)
         {
-            if (!File.Exists(path)) return;
-            var lines = File.ReadAllLines(path);
-            for (int i = 0; i < lines.Length; i++)
-            {
-                if (lines[i].TrimEnd() != "  layers:") continue;
-                for (int l = 0; l < 32 && i + 1 + l < lines.Length; l++)
-                {
-                    var s = lines[i + 1 + l];
-                    if (!s.StartsWith("  - ") && s.TrimEnd() != "  -") break;
-                    var name = s.Length > 4 ? s.Substring(4).Trim() : "";
-                    LayerMask.Names[l] = name;
-                }
-                break;
-            }
+            var layers = t?["layers"];
+            if (layers == null || !layers.IsSequence) return;
+            for (int l = 0; l < 32 && l < layers.Count; l++) LayerMask.Names[l] = layers[l].IsScalar ? layers[l].Value.Trim() : "";
         }
 
         // ---- dirty tracking ----
