@@ -56,3 +56,15 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
 - The layout's pass structure (fit sizes bottom-up, grow/shrink top-down, wrap text, then heights) follows the approach
   Clay (nicbarker/clay, zlib) describes; no Clay code was used. Flexbox semantics are from the CSS specification.
 - Fonts on the test sheets come from the system (Segoe UI, Yu Gothic) or Bards' Liberation Sans; none are shipped.
+
+### Format converter (`tools/Convert`, `src/Kettle.Core/Formats`)
+
+- No packages added: JSON is System.Text.Json, and PNG uses the BCL's `ZLibStream` (both part of .NET).
+- The Unity class-ID table and the reference `type` rules come from Unity's public "YAML class ID reference"
+  and Force Text serialization docs, and from Bards' own files. No Unity source was read.
+- **Content copied from Unity packages:** a converted project gets the Unity package data files it
+  references, converted to Kettle JSON at their `Packages/<name>/...` path. For Bards these are 8 URP default
+  materials (`Lit.mat`, `Sprite-Unlit-Default.mat`, ...), `DefaultVolumeProfile.asset` and
+  `PostProcessData.asset`, about 50 KB of settings. They come under the package's licence (Unity Companion
+  License), so they should be reviewed before the project is published. They could also be replaced by
+  Kettle's own built-in defaults. The converter's report lists them.

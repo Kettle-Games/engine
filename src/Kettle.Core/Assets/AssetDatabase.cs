@@ -23,6 +23,7 @@ namespace Kettle.Assets
             public string AssetPath;
             public string MetaFile; // absolute
             public UnityYamlFile Meta;
+            public string MetaText; // from kettle.assets.json (no .meta file on disk)
         }
 
         readonly Dictionary<string, Entry> byGuid = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
@@ -51,6 +52,7 @@ namespace Kettle.Assets
             ScanFolder(Path.Combine(ProjectRoot, "Assets"), "Assets");
             ScanFolder(Path.Combine(ProjectRoot, "Packages"), "Packages");
             if (includePackageCache) ScanPackageCache();
+            AddKettleIndex();
             ScanTime = sw.Elapsed;
         }
 
@@ -95,6 +97,29 @@ namespace Kettle.Assets
                 string rel = meta.Substring(folder.Length, meta.Length - folder.Length - ".meta".Length).Replace('\\', '/');
                 var e = new Entry { Guid = guids[i], AssetPath = assetPathPrefix + rel, MetaFile = meta };
                 if (!byGuid.TryAdd(e.Guid, e)) { problems.Add($"duplicate guid {e.Guid}: {e.AssetPath} and {byGuid[e.Guid].AssetPath}"); continue; }
+                byPath[e.AssetPath] = e;
+            }
+        }
+
+        /// <summary>Assets listed in the project's <c>kettle.assets.json</c> (a project converted from Unity, whose IDs moved out of
+        /// the .meta files) that no .meta file has already provided. Without that file nothing changes.</summary>
+        void AddKettleIndex()
+        {
+            string index = Path.Combine(ProjectRoot, Kettle.Formats.KettleFormat.AssetIndexFileName);
+            if (!File.Exists(index)) return;
+            List<Kettle.Formats.AssetIndexEntry> entries;
+            try { entries = Kettle.Formats.AssetIndex.Load(index); }
+            catch (Exception ex) when (ex is IOException || ex is System.Text.Json.JsonException || ex is InvalidDataException || ex is KeyNotFoundException)
+            {
+                problems.Add($"{index}: {ex.Message}");
+                return;
+            }
+            foreach (var ie in entries)
+            {
+                if (byGuid.ContainsKey(ie.Guid) || byPath.ContainsKey(ie.Path)) continue;
+                string full = Path.Combine(ProjectRoot, ie.Path.Replace('/', Path.DirectorySeparatorChar));
+                var e = new Entry { Guid = ie.Guid, AssetPath = ie.Path, MetaFile = full + ".meta", MetaText = ie.MetaYaml };
+                byGuid[e.Guid] = e;
                 byPath[e.AssetPath] = e;
             }
         }
@@ -195,7 +220,7 @@ namespace Kettle.Assets
             {
                 if (e.Meta == null)
                 {
-                    try { e.Meta = UnityYamlFile.Load(e.MetaFile); }
+                    try { e.Meta = e.MetaText != null ? UnityYaml.Parse(e.MetaText, e.MetaFile, false) : UnityYamlFile.Load(e.MetaFile); }
                     catch (Exception ex) when (ex is IOException || ex is UnityYamlException) { return null; }
                 }
                 return e.Meta;
