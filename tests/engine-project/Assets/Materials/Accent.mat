@@ -1,0 +1,21 @@
+{
+  "kettle": "asset",
+  "version": 1,
+  "objects": [
+    {
+      "$id": 2100000,
+      "$type": "Material",
+      "serializedVersion": 8,
+      "m_ObjectHideFlags": 0,
+      "m_Name": "Accent",
+      "m_Shader": "0000000000000000f000000000000000:46",
+      "m_SavedProperties": {
+        "serializedVersion": 3,
+        "m_TexEnvs": [],
+        "m_Ints": [],
+        "m_Floats": [{"_Glossiness": 0.2}, {"_Metallic": 0}],
+        "m_Colors": [{"_Color": {"r": 0.95, "g": 0.55, "b": 0.2, "a": 1}}]
+      }
+    }
+  ]
+}

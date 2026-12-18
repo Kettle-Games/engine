@@ -1,0 +1,23 @@
+{
+  "kettle": "asset",
+  "version": 1,
+  "objects": [
+    {
+      "$id": 11400000,
+      "$type": "MonoBehaviour",
+      "m_ObjectHideFlags": 0,
+      "m_Enabled": 1,
+      "m_Script": "f5b0b08522d846189c47c4aecea55635:11500000",
+      "m_Name": "Movement",
+      "speed": 2,
+      "distance": 3,
+      "jumpHeight": 1.5,
+      "tint": {
+        "r": 0.3,
+        "g": 0.6,
+        "b": 0.9,
+        "a": 1
+      }
+    }
+  ]
+}

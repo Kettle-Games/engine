@@ -806,7 +806,9 @@ namespace Kettle.Compat.Editing
             if (AssetLoader.TryFindRef(o, out var guid, out var fileId))
             {
                 var path = AssetLoader.Db?.GetPath(guid);
-                int type = path != null && YamlAssets.Contains(Path.GetExtension(path)) ? 2 : 3;
+                bool builtin = string.Equals(guid, Kettle.Assets.BuiltinGuids.ExtraResources, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(guid, Kettle.Assets.BuiltinGuids.DefaultResources, StringComparison.OrdinalIgnoreCase);
+                int type = builtin ? 0 : path != null && YamlAssets.Contains(Path.GetExtension(path)) ? 2 : 3;
                 if (path != null && string.Equals(path, file, StringComparison.OrdinalIgnoreCase)) return $"{{fileID: {fileId}}}";
                 return $"{{fileID: {fileId}, guid: {guid}, type: {type}}}";
             }

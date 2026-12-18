@@ -71,8 +71,13 @@ namespace Kettle.Compat.Loading
         {
             foreach (var kv in cache)
                 if (ReferenceEquals(kv.Value, o)) { guid = kv.Key.Item1; fileId = kv.Key.Item2; return true; }
+            // a built-in resource (a primitive mesh, Default-Material...) saves as Unity's built-in reference
+            if (BuiltinReverse != null && BuiltinReverse(o) is (string g, long id)) { guid = g; fileId = id; return true; }
             guid = null; fileId = 0; return false;
         }
+
+        /// <summary>The built-in reference (guid, fileID) of an engine stand-in object, or null (set by BuiltinResources).</summary>
+        public static Func<Object, (string, long)?> BuiltinReverse;
 
         public static UnityYamlFile Yaml(string assetPath)
         {

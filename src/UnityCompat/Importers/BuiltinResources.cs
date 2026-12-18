@@ -18,6 +18,19 @@ namespace Kettle.Compat.Importers
             var previous = Kettle.Compat.Loading.AssetLoader.BuiltinResolver;
             Kettle.Compat.Loading.AssetLoader.BuiltinResolver = (guid, fileId, type) => Get(fileId, type) ?? previous?.Invoke(guid, fileId, type);
             Primitives.Builder = CreatePrimitive;
+            Kettle.Compat.Loading.AssetLoader.BuiltinReverse = Reverse;
+        }
+
+        // what a new object can reference without an asset file: the primitive meshes (in unity_builtin_extra's "e000"
+        // resources) and Default-Material / Sprites-Default ("f000")
+        static readonly long[] MeshIds = { 10202, 10206, 10207, 10208, 10209, 10210, 10200, 10205 };
+        static readonly long[] MaterialIds = { 10303, 10754 };
+
+        static (string, long)? Reverse(Object o)
+        {
+            if (o is Mesh) { foreach (var id in MeshIds) if (ReferenceEquals(Get(id, typeof(Mesh)), o)) return (Kettle.Assets.BuiltinGuids.ExtraResources, id); }
+            else if (o is Material) { foreach (var id in MaterialIds) if (ReferenceEquals(Get(id, typeof(Material)), o)) return (Kettle.Assets.BuiltinGuids.DefaultResources, id); }
+            return null;
         }
 
         /// <summary>GameObject.CreatePrimitive: the built-in mesh, Default-Material and the collider Unity gives each shape.</summary>

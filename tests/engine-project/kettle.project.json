@@ -1,0 +1,28 @@
+{
+  "name": "engine-tests",
+  "version": "0.1.0",
+  "startScene": "Assets/Scenes/Main.unity",
+  "scenes": [
+    "Assets/Scenes/Main.unity"
+  ],
+  "scripts": [
+    "Assets/Scripts"
+  ],
+  "edits": ".",
+  "settings": {
+    "title": "engine-tests",
+    "theme": "Frost",
+    "input": "Assets/Input/Controls.inputactions",
+    "fixedTimestep": 0.02,
+    "quality": {
+      "shadowDistance": 80,
+      "shadowCascades": 4,
+      "shadowResolution": 2048,
+      "msaa": 4,
+      "lodBias": 2
+    }
+  },
+  "platforms": [
+    "win-x64"
+  ]
+}
