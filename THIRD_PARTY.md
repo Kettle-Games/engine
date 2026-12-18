@@ -15,6 +15,8 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
 | MeltySynth | 2.4.1 | MIT | MIDI/SoundFont synthesis (Bards' music) |
 | Newtonsoft.Json | 13.0.3 | MIT | JSON (Bards uses it) |
 | ImGui.NET (Dear ImGui via cimgui) | 1.91.6.1 | MIT (ImGui.NET, cimgui, Dear ImGui) | the in-game editor's panels |
+| StbTrueTypeSharp (stb_truetype) | 1.26.13 | MIT / public domain | UI: font outlines, glyph rasterising and distance fields |
+| HarfBuzzSharp (+ HarfBuzzSharp.NativeAssets.Win32, HarfBuzz) | 15.0.0.100 | MIT (bindings), Old MIT (HarfBuzz) | UI: text shaping (kerning, ligatures, scripts) |
 
 ## Code and formats learned from
 
@@ -40,3 +42,15 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
 - Written from Unity's documented property names (read from Bards' `.mat` files) and published shading maths;
   no Unity shader source was read. The environment-reflection term uses Brian Karis's published analytic
   approximation ("Physically Based Shading on Mobile", 2014): a formula, not code.
+
+### Native UI (`src/Kettle.UI`: Draw/, Text/, Layout/, Focus/)
+
+- Written for Kettle; no code copied. Shapes are standard signed-distance geometry (rounded box, pie / ring sector,
+  capsule). The rounded-rectangle drop shadow integrates a Gaussian in closed form along one axis (erf) and
+  numerically along the other — the technique Evan Wallace described in "Fast Rounded Rectangle Shadows"; written
+  from the description. The `erf` is the Abramowitz–Stegun polynomial approximation.
+- The backdrop blur is the "dual filter" (Kawase-style) downsample/upsample scheme from Marius Bjørge's SIGGRAPH 2015
+  talk "Bandwidth-Efficient Rendering"; written from the published tap pattern.
+- The layout's pass structure (fit sizes bottom-up, grow/shrink top-down, wrap text, then heights) follows the approach
+  Clay (nicbarker/clay, zlib) describes; no Clay code was used. Flexbox semantics are from the CSS specification.
+- Fonts on the test sheets come from the system (Segoe UI, Yu Gothic) or Bards' Liberation Sans; none are shipped.

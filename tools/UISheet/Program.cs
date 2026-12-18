@@ -5,8 +5,9 @@ using Kettle.Render;
 using Kettle.UI;
 
 // UISheet: renders Kettle UI's look-at-it sheets headless and writes PNGs.
-//   dotnet run --project tools/UISheet -- [shapes|text|test|all] [--out docs/status] [--window]
-// shapes → ui-shapes.png, text → ui-text.png, test → ui-test-screen.png (+ allocation and draw-call figures)
+//   dotnet run --project tools/UISheet -- [shapes|text|test|checks|all] [--out docs/status] [--window]
+// shapes → ui-shapes.png, text → ui-text.png, test → ui-test-screen.png (+ allocation and draw-call figures),
+// checks → layout / focus / input behaviour checks (PASS/FAIL lines; exit code 2 on failure)
 namespace Kettle.UISheet
 {
     public static unsafe class Program
@@ -34,6 +35,7 @@ namespace Kettle.UISheet
                 if (which == "all" || which == "shapes") ShapeSheet.Run(ctx, Path.Combine(outDir, "ui-shapes.png"));
                 if (which == "all" || which == "text") TextSheet.Run(ctx, Path.Combine(outDir, "ui-text.png"));
                 if (which == "all" || which == "test") TestScreen.Run(ctx, Path.Combine(outDir, "ui-test-screen.png"));
+                if (which == "all" || which == "checks") { int failed = Checks.Run(text); if (failed > 0) return 2; }
                 text.Dispose();
             }
             catch (Exception e)

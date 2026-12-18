@@ -70,6 +70,9 @@ namespace Kettle.UI
             return h == 0 ? 1 : h;
         }
 
+        /// <summary>The full ID of a child of the given element (the root's ID is 0): ChildId(ChildId(0, "menu"), "play").</summary>
+        public static ulong ChildId(ulong parent, string id, int index = -1) => Hash(parent, id, index);
+
         /// <summary>The full ID of a child of the element currently open (for links and programmatic focus).</summary>
         public ulong IdOf(string id, int index = -1) => Hash(stack[depth - 1].Id, id, index);
 
