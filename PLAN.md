@@ -320,7 +320,7 @@ model and renders it.
    `dotnet watch` and the checks keep working.
 2. **G2 `kettle new <folder>`:** a scene with a camera, a light and ground, a scripts folder with one example
    behaviour, default settings (input map, quality, theme), README notes; it opens in the editor and runs at once;
-   scripts hot-reload. New projects use Kettle's own formats and API; compat is an option a project turns on.
+   scripts hot-reload. New projects use Kettle's own formats and API; compat is an option a project turns on. ✅ (default settings 2026-12-18)
 3. **G3 The editor's project switcher:** *Open project…*, *New project…* and recent projects in the menu and Ctrl K;
    the scene dropdown lists that project's scenes.
 4. **G4 A second game from scratch** in a folder outside both repositories (a different kind of game, its own

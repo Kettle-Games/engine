@@ -511,7 +511,7 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 
 - **Coin Rush** is in `C:\Projects\kettle-sample` (outside both repositories, as asked; not a git repository: yours to init or move). A ball rolls around an arena of pillars collecting coins against the clock; the HUD is Kettle's UI with glass panels; left alone it plays a demo. Its own scripts, a rules asset, five materials, primitives only, nothing from Bards.
 - **Engine gaps it hit, all fixed in the engine:** `GameObject.CreatePrimitive` was a stub (now the built-in mesh, Default-Material and the right collider); a script added during another script's Update got its Update before its Start (Unity never does that: coins spawned mid-round sat at the origin); text with letter spacing wrapped one letter early; `UnityEngine.Vector2` didn't convert to `System.Numerics.Vector2`, which Kettle's UI takes; a Kettle project's shipped build had no content folder (`"content"` in the shipped project file, and `kettle.assets.json` packed).
-- **Not there yet:** trigger messages (OnTriggerEnter: the game measures distances), and default project settings beyond the title (an input map, quality and theme in `kettle.project.json` would need the engine to read them; it reads Unity's ProjectSettings sections or nothing).
+- **Not there yet:** trigger messages (OnTriggerEnter: the game measures distances). (Default project settings, an input map, quality and theme, came after: see STATUS, G2.)
 
 ## Look parity with Unity (S4, 2026-12-18): Unity captures needed
 
@@ -535,3 +535,10 @@ Update / LateUpdate / FixedUpdate in Unity's order (the order is written up in t
 with `OnBoot` / `OnSceneLoaded` in place of static attributes; behaviours with the same phases under Kettle's own names),
 or keep Unity's model as the one way. Unity's names keep working for Bards either way. Nothing is built until you say;
 the default stays Unity's model.
+
+## A `restart` command? (2026-12-18)
+
+The game always runs in the editor and never restarts on Play/Edit, so testing a game's start flow again (Bards' menu
+into the Overworld) means quitting and running `kettle edit` again. Proposed: `restart` in Ctrl K and the ⋯ menu, which
+saves unsaved edits and starts a fresh process on the start scene (as the project switcher hands over), the only way
+statics in game code reset too. Not built until you say.

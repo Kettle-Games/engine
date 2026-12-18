@@ -83,6 +83,8 @@ namespace Kettle.Hosting
                 if (project.Scenes.Count > 0) { UnityEngine.SceneManagement.SceneManager.BuildScenes.Clear(); UnityEngine.SceneManagement.SceneManager.BuildScenes.AddRange(project.Scenes); }
                 HostSystems.Init(gpu, opt);
                 AreaWiring.Init(args);
+                ProjectDefaults.Apply(project, opt);
+                ProjectDefaults.BeforeEditor(project, opt);
                 if (editor) { Kettle.Editor.EditorApp.Install(opt); HostCommands.Install(); Projects.Install(); }
                 if (!project.Shipped && !opt.Headless) Projects.Remember(project);   // checks don't fill the recent list
                 foreach (var p in plugins)

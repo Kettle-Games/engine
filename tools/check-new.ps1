@@ -22,6 +22,21 @@ Check ($LASTEXITCODE -eq 0) "kettle run exits 0"
 $log = Get-Content "$logs/latest.log"
 Check (@($log | Select-String "Exception").Count -eq 0) "no exceptions"
 
+# the project's defaults: quality and the input map load; holding Jump (Space, replayed) spins the cube 4x faster
+$replay = Join-Path $Folder ".kettle/jump-replay.json"
+Set-Content -Encoding ascii $replay '{"kettleInput":1,"events":[{"f":60,"type":"key","key":"space","frames":60}]}'
+$probe = Join-Path $Folder ".kettle/jump-log.json"
+Set-Content -Encoding ascii $probe '{"commands":[{"f":30,"do":"log","object":"Spinning Cube","component":"Transform","field":"m_LocalRotation"},{"f":60,"do":"log","object":"Spinning Cube","component":"Transform","field":"m_LocalRotation"},{"f":120,"do":"log","object":"Spinning Cube","component":"Transform","field":"m_LocalRotation"}]}'
+& $kettle run $Folder --headless --frames 125 --replay $replay --edit-script $probe --log-dir $logs --no-build | Out-Null
+$log = Get-Content "$logs/latest.log"
+Check (@($log | Select-String "project quality: shadows 80 m, 4 cascade\(s\), 2048 px; msaa 4").Count -eq 1) "the project's quality settings apply"
+Check (@($log | Select-String "project input: Assets/Input/Controls.inputactions \(1 map\(s\), 4 action\(s\)\) is InputSystem.actions").Count -eq 1) "the project's input map is InputSystem.actions"
+$turns = @($log | Select-String "Spinning Cube.m_LocalRotation is \(([-0-9.]+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\)" | ForEach-Object { $y = [double]$_.Matches[0].Groups[2].Value; $w = [double]$_.Matches[0].Groups[4].Value; 2 * [Math]::Atan2($y, $w) * 180 / [Math]::PI })
+if ($turns.Count -eq 3) {
+    $slow = (($turns[1] - $turns[0]) % 360 + 360) % 360 / 0.5; $fast = (($turns[2] - $turns[1]) % 360 + 360) % 360 / 1.0
+    Check ($fast -gt 3 * $slow) ("holding Jump spins faster ({0:0} deg/s, then {1:0} deg/s held)" -f $slow, $fast)
+} else { Check $false "the cube's turn was logged" }
+
 $script = Join-Path $Folder ".kettle/save.json"
 Set-Content -Encoding ascii $script '{"commands":[{"f":10,"do":"set","object":"Spinning Cube","component":"Spinner","field":"degreesPerSecond","value":"120"},{"f":12,"do":"create","name":"Marker"},{"f":20,"do":"save"}]}'
 & $kettle edit $Folder --headless --frames 40 --edit-script $script --log-dir $logs --no-build | Out-Null

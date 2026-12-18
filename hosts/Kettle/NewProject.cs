@@ -32,7 +32,7 @@ namespace Kettle.Cli
                 ids[path] = (g, importer, isFolder);
                 return g;
             }
-            foreach (var d in new[] { "Assets", "Assets/Scenes", "Assets/Scripts", "Assets/Materials" })
+            foreach (var d in new[] { "Assets", "Assets/Scenes", "Assets/Scripts", "Assets/Materials", "Assets/Input" })
             {
                 Directory.CreateDirectory(Path.Combine(folder, d));
                 if (d != "Assets") Id(d, isFolder: true);
@@ -41,6 +41,10 @@ namespace Kettle.Cli
             // the example behaviour
             string spinner = Id("Assets/Scripts/Spinner.cs", "MonoImporter");
             Write(folder, "Assets/Scripts/Spinner.cs", SpinnerCs);
+
+            // the input map: InputSystem.actions (the "input" setting), Unity's .inputactions JSON
+            Id("Assets/Input/Controls.inputactions", "ScriptedImporter");
+            Write(folder, "Assets/Input/Controls.inputactions", ControlsJson);
 
             // materials and the scene, written in the Kettle format
             var ctx = new FormatContext { AssetPathOfGuid = g => ids.FirstOrDefault(kv => kv.Value.guid == g).Key };
@@ -66,7 +70,13 @@ namespace Kettle.Cli
             p.Scripts.Add("Assets/Scripts");
             p.Edits = p.Folder;   // the editor saves into the project's own files
             p.Platforms.Add("win-x64");
-            p.Settings["title"] = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(name)).RootElement.Clone();
+            static System.Text.Json.JsonElement J(string json) => System.Text.Json.JsonDocument.Parse(json).RootElement.Clone();
+            p.Settings["title"] = J(System.Text.Json.JsonSerializer.Serialize(name));
+            // the project's defaults (ProjectDefaults in Kettle.Host reads them)
+            p.Settings["theme"] = J("\"Frost\"");
+            p.Settings["input"] = J("\"Assets/Input/Controls.inputactions\"");
+            p.Settings["fixedTimestep"] = J("0.02");
+            p.Settings["quality"] = J("{\"shadowDistance\": 80, \"shadowCascades\": 4, \"shadowResolution\": 2048, \"msaa\": 4, \"lodBias\": 2}");
             p.Save(Path.Combine(folder, KettleProject.FileName));
             Write(folder, "README.md", Readme.Replace("{NAME}", name));
             Write(folder, ".gitignore", ".kettle/\nbuilds/\nlogs/\n");
@@ -113,6 +123,7 @@ Material:
 ";
 
         const string SpinnerCs = @"using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// <summary>An example behaviour: turns its object. Change the speed in the editor's inspector, or edit this file
 /// while the game runs: the change applies at once (hot reload).</summary>
@@ -122,14 +133,58 @@ public class Spinner : MonoBehaviour
     public float bobHeight = 0.25f;
 
     Vector3 start;
+    InputAction jump;
 
-    void Start() => start = transform.position;
+    void Start()
+    {
+        start = transform.position;
+        // the project's input map (Assets/Input/Controls.inputactions, the ""input"" setting): hold Jump to spin faster
+        jump = InputSystem.actions?.FindAction(""Jump"");
+    }
 
     void Update()
     {
-        transform.Rotate(0f, degreesPerSecond * Time.deltaTime, 0f);
+        float speed = jump != null && jump.IsPressed() ? degreesPerSecond * 4f : degreesPerSecond;
+        transform.Rotate(0f, speed * Time.deltaTime, 0f);
         transform.position = start + Vector3.up * (Mathf.Sin(Time.time * 2f) * bobHeight);
     }
+}
+";
+
+        const string ControlsJson = @"{
+    ""name"": ""Controls"",
+    ""maps"": [
+        {
+            ""name"": ""Player"",
+            ""id"": ""6f1a2b3c-0000-4000-8000-000000000001"",
+            ""actions"": [
+                { ""name"": ""Move"", ""type"": ""Value"", ""id"": ""6f1a2b3c-0000-4000-8000-000000000011"", ""expectedControlType"": ""Vector2"" },
+                { ""name"": ""Look"", ""type"": ""Value"", ""id"": ""6f1a2b3c-0000-4000-8000-000000000012"", ""expectedControlType"": ""Vector2"" },
+                { ""name"": ""Jump"", ""type"": ""Button"", ""id"": ""6f1a2b3c-0000-4000-8000-000000000013"", ""expectedControlType"": ""Button"" },
+                { ""name"": ""Interact"", ""type"": ""Button"", ""id"": ""6f1a2b3c-0000-4000-8000-000000000014"", ""expectedControlType"": ""Button"" }
+            ],
+            ""bindings"": [
+                { ""name"": ""WASD"", ""path"": ""2DVector"", ""action"": ""Move"", ""isComposite"": true },
+                { ""name"": ""up"", ""path"": ""<Keyboard>/w"", ""action"": ""Move"", ""isPartOfComposite"": true },
+                { ""name"": ""down"", ""path"": ""<Keyboard>/s"", ""action"": ""Move"", ""isPartOfComposite"": true },
+                { ""name"": ""left"", ""path"": ""<Keyboard>/a"", ""action"": ""Move"", ""isPartOfComposite"": true },
+                { ""name"": ""right"", ""path"": ""<Keyboard>/d"", ""action"": ""Move"", ""isPartOfComposite"": true },
+                { ""name"": ""Arrows"", ""path"": ""2DVector"", ""action"": ""Move"", ""isComposite"": true },
+                { ""name"": ""up"", ""path"": ""<Keyboard>/upArrow"", ""action"": ""Move"", ""isPartOfComposite"": true },
+                { ""name"": ""down"", ""path"": ""<Keyboard>/downArrow"", ""action"": ""Move"", ""isPartOfComposite"": true },
+                { ""name"": ""left"", ""path"": ""<Keyboard>/leftArrow"", ""action"": ""Move"", ""isPartOfComposite"": true },
+                { ""name"": ""right"", ""path"": ""<Keyboard>/rightArrow"", ""action"": ""Move"", ""isPartOfComposite"": true },
+                { ""path"": ""<Gamepad>/leftStick"", ""action"": ""Move"" },
+                { ""path"": ""<Mouse>/delta"", ""action"": ""Look"" },
+                { ""path"": ""<Gamepad>/rightStick"", ""action"": ""Look"" },
+                { ""path"": ""<Keyboard>/space"", ""action"": ""Jump"" },
+                { ""path"": ""<Gamepad>/buttonSouth"", ""action"": ""Jump"" },
+                { ""path"": ""<Keyboard>/e"", ""action"": ""Interact"" },
+                { ""path"": ""<Gamepad>/buttonWest"", ""action"": ""Interact"" }
+            ]
+        }
+    ],
+    ""controlSchemes"": []
 }
 ";
 
@@ -146,7 +201,10 @@ A Kettle project.
   runs, saving a script applies the change to the running game.
 - **Asset IDs** live in `kettle.assets.json` (one line per asset); references between files use those IDs, so files
   can be moved by editing one line.
-- **Settings** (`settings` in `kettle.project.json`): `title` is the window title.
+- **Settings** (`settings` in `kettle.project.json`): `title` is the window title; `theme` the editor's theme (Frost,
+  Solid Dark, Daylight, High Contrast); `input` the input map, `Assets/Input/Controls.inputactions` (Move, Look, Jump,
+  Interact for keyboard, mouse and gamepad), which scripts get as `InputSystem.actions`; `fixedTimestep` FixedUpdate's
+  step; `quality` the shadows (distance, cascades, resolution), MSAA (1 or 4) and LOD bias.
 - `.kettle/` holds build output and generated project files; it isn't part of the project.
 ";
 
