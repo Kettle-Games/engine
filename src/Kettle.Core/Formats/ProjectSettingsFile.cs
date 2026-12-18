@@ -60,12 +60,17 @@ namespace Kettle.Formats
         {
             using var doc = JsonDocument.Parse(DocumentReader.StripBom(json), new JsonDocumentOptions { MaxDepth = 512 });
             var root = doc.RootElement;
-            if (!root.TryGetProperty("kettle", out var k) || k.GetString() != "project") throw new InvalidDataException($"{path}: not a Kettle project file");
-            DocumentReader.CheckVersion(root, path);
+            // a project file without the "kettle" marker is a `kettle new` / G1 project: its settings are plain values
+            // (title...), and a converted section (an object with "$type") is read the same way
+            bool converted = root.TryGetProperty("kettle", out var k);
+            if (converted && k.GetString() != "project") throw new InvalidDataException($"{path}: not a Kettle project file");
+            if (converted) DocumentReader.CheckVersion(root, path);
             var result = new Dictionary<string, UnityYamlFile>(StringComparer.OrdinalIgnoreCase);
-            if (!root.TryGetProperty("settings", out var settings)) return result;
+            if (!root.TryGetProperty("settings", out var settings) || settings.ValueKind != JsonValueKind.Object) return result;
             foreach (var s in settings.EnumerateObject())
             {
+                if (!converted && !(s.Value.ValueKind == JsonValueKind.Object && s.Value.TryGetProperty("$type", out _))
+                    && !(s.Value.ValueKind == JsonValueKind.Array)) continue;
                 var y = new StringBuilder(4096).Append("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n");
                 if (s.Value.ValueKind == JsonValueKind.Array)
                     foreach (var o in s.Value.EnumerateArray()) DocumentReader.EmitDocument(y, o, false, ctx);

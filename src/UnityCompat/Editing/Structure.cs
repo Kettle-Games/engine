@@ -342,8 +342,9 @@ namespace Kettle.Compat.Editing
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             var text = fe.Ed.ToText();
             UnityYaml.Parse(text, target, false);   // throws (nothing written) if the YAML broke
+            var bytes = Kettle.Formats.KettleFiles.InFormatOf(fe.File.Path ?? target, text, fe.Ed.ToBytes(), fe.AssetPath);   // a Kettle file stays one
             LiveReload.OwnWrite(fe.AssetPath);
-            File.WriteAllBytes(target, fe.Ed.ToBytes());
+            File.WriteAllBytes(target, bytes);
             db.MarkEdited(fe.AssetPath);
             AssetLoader.ForgetYaml(fe.AssetPath);
             Log.Info($"edit: saved {fe.Count} added/removed object{(fe.Count == 1 ? "" : "s")} in {fe.AssetPath} ({target})");

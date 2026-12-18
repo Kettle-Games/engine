@@ -37,6 +37,16 @@ namespace Kettle.Compat.Loading
                 }
             };
             Special[(typeof(LineRenderer), "m_Parameters")] = parameters;
+            // a light's shadow settings are one nested mapping in the file
+            Special[(typeof(Light), "m_Shadows")] = (t, n, r) =>
+            {
+                var l = (Light)t;
+                l.shadows = (LightShadows)n.GetInt("m_Type", 0);
+                l.shadowStrength = F(n, "m_Strength", 1);
+                l.shadowBias = F(n, "m_Bias", 0.05f);
+                l.shadowNormalBias = F(n, "m_NormalBias", 0.4f);
+                l.shadowNearPlane = F(n, "m_NearPlane", 0.2f);
+            };
             Special[(typeof(TrailRenderer), "m_Parameters")] = parameters;
             // AudioSource keeps 3D settings as curves; Kettle has the single values (first key)
             float FirstKey(YamlNode n, float fallback) { var c = n["m_Curve"]; return c != null && c.Count > 0 ? c[0]["value"]?.ToFloat(fallback) ?? fallback : fallback; }

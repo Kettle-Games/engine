@@ -469,7 +469,7 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - **Bards' project file lives in the engine repo** (`projects/bards/kettle.project.json`), because Bards' repo can't be changed; it points at `C:/Projects/bards` as its Unity folder. If Bards should carry its own project file, that's one small file on a branch of Bards (your call).
 - **hosts/Bards stays** as a thin development host (the generic host with Bards compiled in): CLAUDE.md's check command and `tools/watch.ps1` (dotnet watch, hot reload) use it. `kettle run projects/bards` does the same by building Bards' code first and loading it.
 - **The plug-in references Bards' game assembly** (the world plan types live in Bards' scripts).
-- **Hot reload under `kettle run`:** .NET hot reload needs `dotnet watch` (or Roslyn in the process); `kettle run` loads a built assembly, so it doesn't hot-reload yet. To decide in G2.
+- **Hot reload under `kettle run`:** decided in G2: `kettle edit` on a project with script folders runs it under `dotnet watch` (a generated host project in `.kettle/host` referencing the engine and the scripts, like hosts/Bards), so saved scripts apply to the running game; `kettle run` and builds load the built assembly. It needs the .NET SDK, which building scripts needs anyway.
 
 ## Builds (S1, judgement calls, 2026-12-18)
 
@@ -497,3 +497,11 @@ wording you could paste in place of the "Only what Bards uses" bullet:
   2. Unity's package cache doesn't exist on a fresh runner, so the job either restores Steamworks.NET (the git package Bards' manifest names) into `Library/PackageCache`, or the game builds without Steam;
   3. `dotnet run --project kettle-engine/hosts/Kettle -- build kettle-engine/projects/bards --version ${{ version }}` with `KettleUnityRoot` pointing at the checkout (the project file's root would become a relative path or an argument);
   4. upload with the existing Kettle-Games/ci Steam step to a separate branch (e.g. "kettle"), never the one the Unity build sets live.
+
+## New projects (G2, 2026-12-18)
+
+- **Gameplay API: Kettle's component API keeps Unity's names** (`MonoBehaviour`, `Transform`, `Time`...). There is no second, `Kettle.*`-named gameplay API: writing one would duplicate the compat layer and split the engine in two. New projects get Kettle's own *formats* (Kettle JSON scenes and materials, `kettle.assets.json` instead of .meta files, `kettle.project.json`) and use the one API. Whether you want different names (e.g. `Kettle.Behaviour`) is your call; it would be a thin alias layer.
+- **Scene files keep the `.unity` extension** (docs/Formats.md: readers sniff content, renaming extensions is a later pass). A new project's `Assets/Scenes/Main.unity` is a Kettle JSON document.
+- **The editor saves into a new project's own files** (`"edits": "."`), not an overlay; a Kettle file is written back as Kettle JSON (before this, a save turned it into YAML). Bards keeps its separate edit layer.
+- **Still Unity-style for editor-made assets:** "New scene…" in the editor writes a YAML scene with .meta files; in a Kettle project it should write Kettle JSON and add to `kettle.assets.json`. Next, with G3.
+- **Found on the way (engine bugs, fixed):** a light's shadow settings (`m_Shadows`) were never read from scene files (Bards' sun got its shadows from scripts), and projects without a render-pipeline asset used a tiny shadow bias (acne). Bards' Overworld is pixel-identical after both.

@@ -30,7 +30,7 @@ namespace Kettle.Compat
         // URP asset (Bards' PC_RPAsset): these defaults are its values; the loaded asset overrides them (SetupLighting)
         public float ShadowDistance = 90; public int ShadowCascades = 4; public int ShadowResolution = 4096;
         public N.Vector3 CascadeSplits = new N.Vector3(0.08f, 0.22f, 0.48f);
-        public float ShadowDepthBias = 0.1f, ShadowNormalBias = 0.5f; public bool SoftShadows = true;
+        public float ShadowDepthBias = 1f, ShadowNormalBias = 1f; public bool SoftShadows = true;   // URP's defaults, for projects without a pipeline asset
 
         readonly List<Camera> cameras = new List<Camera>(8);
         readonly List<ViewSetup> oneView = new List<ViewSetup>(1);

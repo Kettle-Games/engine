@@ -33,6 +33,19 @@ namespace Kettle.Formats
             return DocumentReader.Read(bytes, path, FormatContext.ForFile(path));
         }
 
+        /// <summary>The bytes to write for a file edited as YAML text: Kettle JSON when the file it came from
+        /// (<paramref name="sourcePath"/>) is a Kettle file, so saving keeps a project's format; otherwise the YAML.</summary>
+        public static byte[] InFormatOf(string sourcePath, string yamlText, byte[] yamlBytes, string assetPath)
+        {
+            Span<byte> head = stackalloc byte[64];
+            int n = 0;
+            try { if (File.Exists(sourcePath)) using (var s = File.OpenRead(sourcePath)) n = s.Read(head); } catch (IOException) { }
+            if (n == 0 || !IsKettle(head.Slice(0, n))) return yamlBytes;
+            var file = UnityYaml.Parse(yamlText, assetPath, false);
+            var ctx = new FormatContext { AssetPathOfGuid = AssetPathOfGuid };
+            return System.Text.Encoding.UTF8.GetBytes(DocumentWriter.Write(file, KettleFormat.KindForPath(assetPath), ctx));
+        }
+
         /// <summary>True if the file is Unity YAML or Kettle JSON (what <see cref="Load"/> reads), false for binary data.</summary>
         public static bool IsDocumentFile(ReadOnlySpan<byte> head) => UnityYaml.HasYamlHeader(head) || IsKettle(head);
     }

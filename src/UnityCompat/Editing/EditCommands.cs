@@ -519,6 +519,7 @@ namespace Kettle.Compat.Editing
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             byte[] bytes = ed.ToBytes();
             UnityYaml.Parse(ed.ToText(), target, false);   // throws (and nothing is written) if the splice broke the YAML
+            bytes = Kettle.Formats.KettleFiles.InFormatOf(db.GetFullPath(guid), ed.ToText(), bytes, assetPath);   // a Kettle file stays one
             LiveReload.OwnWrite(assetPath);
             File.WriteAllBytes(target, bytes);
             db.MarkEdited(assetPath);

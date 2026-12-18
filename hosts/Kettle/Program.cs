@@ -45,6 +45,16 @@ namespace Kettle.Cli
         static int Run(string folder, string[] args, bool edit)
         {
             var project = KettleProject.Load(folder);
+            // a project with script folders, in the editor: run under dotnet watch so saved scripts apply to the running
+            // game (hot reload); --no-hot-reload runs it in this process instead
+            if (edit && project.Scripts.Count > 0 && !args.Contains("--code") && !args.Contains("--no-hot-reload") && (!args.Contains("--headless") || args.Contains("--hot-reload")))
+            {
+                var host = ScriptProject.WriteHost(project);
+                Builder.Say("running under dotnet watch: saved scripts apply to the running game");
+                var rest = string.Join(" ", args.Where(a => a != "--hot-reload").Append("--editor").Select(a => a.Contains(' ') ? "\"" + a + "\"" : a));
+                return Builder.Run("dotnet", $"watch run --project \"{host}\" --non-interactive -- {rest}", null, int.MaxValue / 1000);
+            }
+            args = args.Where(a => a != "--no-hot-reload" && a != "--hot-reload").ToArray();
             // --code dir: the game's assemblies already built there (a build's trace runs); --no-build: last build's
             int ci = Array.IndexOf(args, "--code");
             string bin = ci >= 0 && ci + 1 < args.Length ? args[ci + 1]
