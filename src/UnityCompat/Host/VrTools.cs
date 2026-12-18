@@ -47,6 +47,16 @@ namespace Kettle.Compat
         public static Action ToggleEditor;
         /// <summary>Set by the editor: the right trigger pressed on the world (not on a panel) while sculpting is off.</summary>
         public static Action<Ray> WorldClick;
+
+        /// <summary>Lines traced in the air (docs/TerrainEditor.md, VR): the host offers its kinds (ids and labels); the wrist
+        /// panel picks one (null = sculpting); the right trigger then traces it over the ground, and on release the host gets
+        /// the kind and the points (world, on the ground).</summary>
+        public static string[] LineKinds, LineLabels;
+        public static string LineKind;
+        public static Action<string, System.Collections.Generic.List<Vector3>> LineTraced;
+        static readonly System.Collections.Generic.List<Vector3> traced = new System.Collections.Generic.List<Vector3>();
+        static readonly Vector3[] tracedShow = new Vector3[512];
+        static LineRenderer traceLine;
         /// <summary>The head in the rig's space (tracking space, Unity axes).</summary>
         public static bool HeadLocal(out Vector3 position, out Quaternion rotation)
         {
@@ -120,7 +130,9 @@ namespace Kettle.Compat
                     return;
                 }
             }
-            if (Sculpting) Sculpt(input, ref R); else { TerrainEdits.Instance?.Brush.End(); Hide(); }
+            if (Sculpting && LineKind != null) { TerrainEdits.Instance?.Brush.End(); Trace(input, ref R); }
+            else if (Sculpting) { EndTrace(); Sculpt(input, ref R); }
+            else { TerrainEdits.Instance?.Brush.End(); EndTrace(); Hide(); }
         }
 
         // ------------------------------------------------------------------ the world in your hands
@@ -171,7 +183,7 @@ namespace Kettle.Compat
             float dt = Math.Max(1e-4f, Time.unscaledDeltaTime), scale = RenderBridge.XrRigScale;
             // stick: radius up/down, a flick left/right cycles the tool
             if (Math.Abs(r.Stick.Y) > 0.2f) b.Radius = Mathf.Clamp(b.Radius * (1f + r.Stick.Y * 1.5f * dt), 0.5f, 400f);
-            if (Math.Abs(r.Stick.X) > 0.7f) { if (!stickFlicked) { stickFlicked = true; b.Tool = (TerrainTool)(((int)b.Tool + (r.Stick.X > 0 ? 1 : 6)) % 7); Log.Info("VR tools: " + b.Tool); } }
+            if (Math.Abs(r.Stick.X) > 0.7f) { if (!stickFlicked) { stickFlicked = true; int ti = Array.IndexOf(TerrainBrush.Tools, b.Tool), tn = TerrainBrush.Tools.Length; b.Tool = TerrainBrush.Tools[((ti < 0 ? 0 : ti) + (r.Stick.X > 0 ? 1 : tn - 1)) % tn]; Log.Info("VR tools: " + b.Tool); } }
             else if (Math.Abs(r.Stick.X) < 0.3f) stickFlicked = false;
 
             var rig = Rig;
@@ -195,6 +207,86 @@ namespace Kettle.Compat
             else if (b.Stroking && pressure <= 0.02f) b.End();
 
             Show(origin, hit ? point : origin + dir * 30f * scale, hit, point, b, scale);
+        }
+
+        // ------------------------------------------------------------------ tracing lines
+
+        /// <summary>The right trigger held traces a line over the ground: under the controller when the world is a tabletop
+        /// (rig scaled up), else where its ray meets the ground; a point every few metres, a tick on each.</summary>
+        static void Trace(XrInput input, ref XrHand r)
+        {
+            if (!r.AimValid) return;
+            float scale = RenderBridge.XrRigScale;
+            var rig = Rig;
+            var origin = rig.MultiplyPoint3x4(V(r.AimPosition));
+            var dir = rig.MultiplyVector(Q(r.AimRotation) * Vector3.forward).normalized;
+            var grip = rig.MultiplyPoint3x4(V(r.GripPosition));
+            bool hit = scale > 4f
+                ? TerrainBrush.Hit(new Ray(grip + Vector3.up * 2000f, Vector3.down), out _, out var point, 4000f)
+                : TerrainBrush.Hit(new Ray(origin, dir), out _, out point, 3000f * Math.Max(1f, scale));
+            var col = new Color(1f, 0.75f, 0.35f);
+            ShowRay(scale > 4f ? grip : origin, hit ? point : origin + dir * 30f * scale, col, scale);
+            if (ring) ring.gameObject.SetActive(false);
+            if (r.Trigger > 0.5f && hit)
+            {
+                float spacing = Math.Max(3f, 0.02f * scale);
+                if (traced.Count == 0 || (point - traced[traced.Count - 1]).magnitude >= spacing)
+                {
+                    if (traced.Count < tracedShow.Length) { traced.Add(point); input.Haptic(XrInput.Right, 0.35f, 0.02f); }
+                }
+            }
+            else if (r.Trigger < 0.2f) EndTrace();
+            ShowTrace(col, scale, hit && r.Trigger > 0.5f ? point : (Vector3?)null);
+        }
+
+        static void EndTrace()
+        {
+            if (traced.Count >= 2 && LineKind != null)
+            {
+                var pts = Simplify(traced, 1.5f);
+                Log.Info($"VR tools: traced a {LineKind} ({traced.Count} points, {pts.Count} kept)");
+                try { LineTraced?.Invoke(LineKind, pts); } catch (Exception e) { Log.Exception(e, "VR line"); }
+            }
+            traced.Clear();
+            if (traceLine) traceLine.gameObject.SetActive(false);
+        }
+
+        static void ShowTrace(Color col, float scale, Vector3? head)
+        {
+            int n = traced.Count + (head.HasValue ? 1 : 0);
+            if (n < 2) { if (traceLine) traceLine.gameObject.SetActive(false); return; }
+            traceLine ??= Line("VR Trace", false);
+            traceLine.gameObject.SetActive(true);
+            for (int i = 0; i < traced.Count; i++) tracedShow[i] = traced[i] + Vector3.up * 0.6f;
+            if (head.HasValue) tracedShow[traced.Count] = head.Value + Vector3.up * 0.6f;
+            traceLine.positionCount = n; traceLine.SetPositions(tracedShow);
+            traceLine.startWidth = traceLine.endWidth = Math.Max(0.4f, 0.006f * scale);
+            traceLine.startColor = traceLine.endColor = col;
+        }
+
+        /// <summary>Douglas–Peucker over x, z: drops points within `tolerance` metres of the line through their neighbours.</summary>
+        static System.Collections.Generic.List<Vector3> Simplify(System.Collections.Generic.List<Vector3> pts, float tolerance)
+        {
+            var keep = new bool[pts.Count];
+            keep[0] = keep[pts.Count - 1] = true;
+            void Run(int a, int b)
+            {
+                if (b - a < 2) return;
+                float best = 0; int at = -1;
+                var p = new Vector2(pts[a].x, pts[a].z); var q = new Vector2(pts[b].x, pts[b].z); var d = q - p; float l2 = Math.Max(1e-6f, d.sqrMagnitude);
+                for (int i = a + 1; i < b; i++)
+                {
+                    var x = new Vector2(pts[i].x, pts[i].z);
+                    float t = Mathf.Clamp01(Vector2.Dot(x - p, d) / l2);
+                    float dist = (p + d * t - x).magnitude;
+                    if (dist > best) { best = dist; at = i; }
+                }
+                if (best > tolerance) { keep[at] = true; Run(a, at); Run(at, b); }
+            }
+            Run(0, pts.Count - 1);
+            var o = new System.Collections.Generic.List<Vector3>();
+            for (int i = 0; i < pts.Count; i++) if (keep[i]) o.Add(pts[i]);
+            return o;
         }
 
         // ------------------------------------------------------------------ visuals

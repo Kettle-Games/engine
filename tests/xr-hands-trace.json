@@ -1,0 +1,5 @@
+{ "right": [ { "f": 0, "pos": [0.22, -0.3, 0.35], "yaw": -40, "pitch": 30, "trigger": 0 },
+             { "f": 300, "yaw": -40, "pitch": 30, "trigger": 0 }, { "f": 305, "yaw": -40, "pitch": 30, "trigger": 1 },
+             { "f": 380, "yaw": 0, "pitch": 6, "trigger": 1 }, { "f": 440, "yaw": 35, "pitch": 9, "trigger": 1 },
+             { "f": 445, "yaw": 35, "pitch": 9, "trigger": 0 } ],
+  "left":  [ { "f": 0, "pos": [-0.3, -0.3, 0.35], "pitch": 30 } ] }

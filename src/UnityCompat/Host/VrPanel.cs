@@ -157,6 +157,21 @@ namespace Kettle.Compat
             if (u.Button("plus", "+", button)) b.Strength = Math.Min(3f, b.Strength * 1.25f);
             u.End();
 
+            if (VrTools.LineKinds != null)
+            {
+                // trace a line instead of sculpting: the button steps through the host's kinds and off
+                u.Begin("line", row);
+                u.Label("l", "Line", rowLabel);
+                int k = VrTools.LineKind == null ? -1 : Array.IndexOf(VrTools.LineKinds, VrTools.LineKind);
+                string label = k < 0 ? "Off (sculpt)" : VrTools.LineLabels[k];
+                if (u.Button("kind", label, k < 0 ? button : buttonOn))
+                {
+                    k = k + 1 >= VrTools.LineKinds.Length ? -1 : k + 1;
+                    VrTools.LineKind = k < 0 ? null : VrTools.LineKinds[k];
+                    Log.Info("VR panel: line " + (VrTools.LineKind ?? "off"));
+                }
+                u.End();
+            }
             u.Begin("actions", row);
             if (u.Button("undo", "Undo", button)) { EditCommands.Undo(); Log.Info("VR panel: undo"); }
             if (u.Button("redo", "Redo", button)) EditCommands.Redo();

@@ -81,6 +81,16 @@ namespace Bards.Host
         static void InstallFeatures()
         {
             WorldRegen.Features = FeatureJobs;
+            // lines traced in VR become features like drawn ones
+            Kettle.Compat.VrTools.LineKinds = LineKinds; Kettle.Compat.VrTools.LineLabels = LineLabels;
+            Kettle.Compat.VrTools.LineTraced = (kind, pts) =>
+            {
+                LoadFeatures();
+                var list = new List<float[]>();
+                foreach (var p in pts) list.Add(P(MathF.Round(p.x, 1), MathF.Round(p.z, 1)));
+                var f = AddFeature(kind, list);
+                Log.Info($"world features: traced {f.Id} in VR ({list.Count} points)");
+            };
             WorldRegen.AfterSwap += BuildWalls;
             EditCommands.Savers.Add(new FeatureSaver());
             PlayerLoop.EarlyUpdate += FeatureStartup;
@@ -662,6 +672,10 @@ namespace Bards.Host
                     return true;
                 case "feature-delete":
                     if (f != null) { var df = f; ChangeFeatures("delete " + df.Id, () => features.Features.Remove(df)); }
+                    return true;
+                case "feature-vr-line":
+                    // {"do":"feature-vr-line","kind":"road"} (or "off"): what the wrist panel's Line button sets
+                    Kettle.Compat.VrTools.LineKind = S("kind") is string vk && vk != "off" ? vk : null;
                     return true;
                 case "feature-save":
                     new FeatureSaver().Save();

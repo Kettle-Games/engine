@@ -1,0 +1,7 @@
+{ "commands": [
+  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [14] },
+  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
+  { "f": 5, "do": "feature-vr-line", "kind": "road" },
+  { "f": 560, "do": "terrain-regen" },
+  { "f": 561, "do": "feature-report" }
+] }
