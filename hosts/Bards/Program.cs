@@ -38,6 +38,7 @@ namespace Bards.Host
                 Kettle.Editor.EditorApp.Install(opt);
                 WorldRegen.Install(opt);
                 PlanEditor.Install(opt);
+                FootfallPreview.Install();
                 XrQuality.Install();
                 Boot.StartGame(SessionSnapshot.Install(opt) ?? opt.Scene);
                 Run(gpu, opt);

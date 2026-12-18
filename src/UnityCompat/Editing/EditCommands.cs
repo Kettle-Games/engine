@@ -52,6 +52,9 @@ namespace Kettle.Compat.Editing
         {
             public int Id;
             public string Kind, Who, Label, File, Old, New;
+            /// <summary>For a value edit: what it changed and the field path (a value's history in the inspector).</summary>
+            public Object Target;
+            public string Path;
             public int Frame;
             public float Time;
             /// <summary>For undo / redo / revert entries: the edit acted on.</summary>
@@ -86,7 +89,25 @@ namespace Kettle.Compat.Editing
             return s.Length > 60 ? s.Substring(0, 57) + "…" : s;
         }
 
-        static void Added(Change c) { c.Entry = AddFeed("edit", Label(c), c.Target, c.Old, c.New); }
+        static void Added(Change c) { c.Entry = AddFeed("edit", Label(c), c.Target, c.Old, c.New); if (c.Path != null) { c.Entry.Target = c.Target; c.Entry.Path = c.Path; } }
+
+        /// <summary>The edits made to one value, oldest first (the inspector's value history).</summary>
+        public static void HistoryOf(Object target, string path, List<FeedEntry> into)
+        {
+            into.Clear();
+            foreach (var e in feed) if (e.Kind == "edit" && ReferenceEquals(e.Target, target) && e.Path == path) into.Add(e);
+        }
+
+        /// <summary>Whether this value was edited (and the edit stands) since the start.</summary>
+        public static bool EditedNow(Object target, string path)
+        {
+            for (int i = feed.Count - 1; i >= 0; i--)
+            {
+                var e = feed[i];
+                if (e.Kind == "edit" && !e.Undone && !e.Reverted && ReferenceEquals(e.Target, target) && e.Path == path) return true;
+            }
+            return false;
+        }
 
         /// <summary>The edit with this feed id, reverted on its own: later changes to other things stay. A value is set
         /// back to what it was before (refused when a later edit changed the same value: revert that one first); a

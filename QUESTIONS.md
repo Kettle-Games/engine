@@ -411,3 +411,11 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - **Fuzzy matching prefers word-start acronyms** ("hrs" → Hind R Sock before Horse), as VS Code does; a prefix ("hors") wins outright.
 - **Play mode's bar** is the bar alone; running an Objects, Values or Assets pick switches to Edit (they need the inspector). Do picks and asks stay in Play.
 - The inspector filter (E7's "Filter with /") came early because Values picks use it; it moved the asset inspector's fields down 32 px, and `tools/replays/editor-inspector.json` was re-aimed again. Pixel replays break whenever the layout moves; edit-script commands (`editor` keys `command`, `command-enter`, `filter`) are the sturdier checks.
+
+## Editor look: E7 inspector rules (judgement calls, 2026-12-18)
+
+- **"The default" is the class's own field initialiser**, not the value saved in the asset. The editor makes one instance of each type (never registered, no Awake) and reads its fields. A type it can't make that way just has no dots or marks. The value *when loaded* is shown in the history instead.
+- **Two dots**: copper = changed now and the change stands (not undone or put back); grey = differs from the default. Many Bards profiles are tuned away from their code defaults, so grey dots are common; say if they're noise and they can go behind a setting.
+- **Footfalls are Bards' idea**, so the engine doesn't know them: `EditorApp.ValuePreviews` lets a host draw any value, and `hosts/Bards/World/FootfallPreview.cs` draws HorseProfile's `…Footfalls` Vector4s (LF, RF, LH, RH).
+- Curve and gradient previews are written but unseen in Bards (it serializes none); they'll show for a game that does.
+- The profile header moved the asset inspector again: `tools/replays/editor-inspector.json` re-aimed a third time (its Jump Height drag is at y 681 in the menu scene, where the profile has no users).

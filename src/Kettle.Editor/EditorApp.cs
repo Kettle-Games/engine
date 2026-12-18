@@ -452,6 +452,7 @@ namespace Kettle.Editor
             if (S("command-pick") is string cp) commandPick = int.Parse(cp, CultureInfo.InvariantCulture);
             if (S("command-enter") == "true" && commandHits.Count > 0) RunCommand(Math.Clamp(commandPick, 0, commandHits.Count - 1));
             if (S("filter") is string ifl) inspectorFilter = ifl;
+            if (S("value-history") is string vh) forceHistoryOf = vh;
             if (S("select") is string sel)
             {
                 var go = GameObject.Find(sel) ?? FindByName(sel);

@@ -226,7 +226,7 @@ the boards and an edit-script check.
   writes a C# file from a template and adds it live through hot reload.
 - **E6 The command bar** (Ctrl K): values, objects, actions and assets, grouped; takes asks once M12 has a provider. ✅ (2026-12-18; asks go to a folder agents watch, see STATUS)
 - **E7 The inspector's rules:** profile header, changed-from-default dots, default marks on sliders, value history,
-  filter, drawn previews (curve, arc, colour ramp).
+  filter, drawn previews (curve, arc, colour ramp). ✅ (2026-12-18; footfalls drawn by the Bards host through `EditorApp.ValuePreviews`)
 - **E8 Then:** the change feed and timeline (shared with M12), floating and docking panels with per-project
   workspaces, live mode's overlays, and the editor moved from ImGui onto Kettle.UI.
 

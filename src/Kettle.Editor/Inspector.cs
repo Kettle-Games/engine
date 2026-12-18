@@ -206,6 +206,7 @@ namespace Kettle.Editor
             ImGui.TextUnformatted(a.name);
             ImGui.TextDisabled(Nice(a.GetType().Name));
             SaveTargetLine(a);
+            ProfileUsers(a);
             ImGui.Separator();
             FilterBox();
             RoleLine(a.GetType());
@@ -295,6 +296,14 @@ namespace Kettle.Editor
         static void Fields(Object target, object owner, Type type, string prefix, int depth)
         {
             if (owner == null || depth > 8) return;
+            var outer = ownerType;
+            ownerType = type;
+            try { FieldsOf(target, owner, type, prefix, depth); }
+            finally { ownerType = outer; }
+        }
+
+        static void FieldsOf(Object target, object owner, Type type, string prefix, int depth)
+        {
             foreach (var f in SerializedFields(type))
             {
                 if (Filtering && depth == 0 && !FilterMatch(Nice(f.Name))) continue;
@@ -369,7 +378,14 @@ namespace Kettle.Editor
                 return;
             }
             fieldPath = path;
-            if (Leaf(label, type, value, f, out var nv)) EditCommands.Set(target, path, nv, merge: !ImGui.IsItemActivated());
+            var rowStart = ImGui.GetCursorScreenPos();
+            float frameW = ImGui.CalcItemWidth();
+            bool changed = Leaf(label, type, value, f, out var nv);
+            bool activated = ImGui.IsItemActivated();
+            ValueRules(target, path, label, f, type, value, rowStart, frameW);
+            AngleArc(f, value);
+            HostPreviews(f, value);
+            if (changed) EditCommands.Set(target, path, nv, merge: !activated);
             if (f != null && ImGui.IsItemHovered() && f.GetCustomAttribute<TooltipAttribute>() is TooltipAttribute tip)
             { ImGui.BeginTooltip(); ImGui.PushTextWrapPos(400 * Scale); ImGui.TextUnformatted(tip.tooltip); ImGui.PopTextWrapPos(); ImGui.EndTooltip(); }
         }
@@ -434,8 +450,8 @@ namespace Kettle.Editor
             if (t == typeof(Color32)) { var c = (Color32)v; var n = new NV4(c.r / 255f, c.g / 255f, c.b / 255f, c.a / 255f); if (ImGui.ColorEdit4(label, ref n)) { nv = (Color32)new Color(n.X, n.Y, n.Z, n.W); return true; } return false; }
             if (typeof(Object).IsAssignableFrom(t)) return ObjectField(label, t, v as Object, out nv);
             if (t == typeof(LayerMask)) { ImGui.TextDisabled($"{label}: {MaskNames((LayerMask)v)}"); return false; }
-            if (t == typeof(AnimationCurve)) { ImGui.TextDisabled($"{label}: curve ({(v as AnimationCurve)?.length ?? 0} keys)"); return false; }
-            if (t == typeof(Gradient)) { ImGui.TextDisabled($"{label}: gradient"); return false; }
+            if (t == typeof(AnimationCurve)) { CurvePreview(label, v as AnimationCurve); return false; }
+            if (t == typeof(Gradient)) { GradientPreview(label, v as Gradient); return false; }
             ImGui.TextDisabled($"{label}: {t.Name}");
             return false;
         }
