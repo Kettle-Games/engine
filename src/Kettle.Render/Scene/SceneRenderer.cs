@@ -428,6 +428,7 @@ namespace Kettle.Render
             SetViewport(pass, target.Width, target.Height);
             var full = new SDL_Rect { x = 0, y = 0, w = target.Width, h = target.Height };
             bool scissored = false;
+            drawSerial++;
             for (int i = 0; i < items.Count; i++)
             {
                 var d = items[i];
@@ -738,6 +739,7 @@ namespace Kettle.Render
 
         void DrawList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, PassKind kind, in TargetFormats tf)
         {
+            drawSerial++;
             for (int k = 0; k < orderCount; k++)
             {
                 var d = Draws[sortItems[k]];
@@ -789,36 +791,75 @@ namespace Kettle.Render
             if (sm.IndexCount == 0) return;
             var pipe = GetPipeline(pv, rs, tf, sm.Topology);
             if (pipe == null) return;
-            SDL_BindGPUGraphicsPipeline(pass, pipe.Handle);
+            if ((IntPtr)pipe.Handle != lastPipe || lastPipeSerial != drawSerial) { SDL_BindGPUGraphicsPipeline(pass, pipe.Handle); lastPipe = (IntPtr)pipe.Handle; lastPipeSerial = drawSerial; }
             if (d.Stencil) SDL_SetGPUStencilReference(pass, d.StencilRef);
 
             var ctx = new UniformContext { Block = d.Block, Material = d.Material.Props, Frame = FrameProps, Global = Globals, World = d.World, WorldInverse = d.WorldInverse, LodFade = d.LodFade, RenderingLayer = d.RenderingLayerMask };
             Push(cmd, pass, pv.VsPlan, ref ctx, vertex: true);
             Push(cmd, pass, pv.PsPlan, ref ctx, vertex: false);
 
-            var vb = stackalloc SDL_GPUBufferBinding[2];
-            vb[0] = new SDL_GPUBufferBinding { buffer = d.Mesh.Vertices.Handle };
-            uint nvb = 1;
-            if (pv.Instanced && d.InstanceBuffer != null) { vb[1] = new SDL_GPUBufferBinding { buffer = d.InstanceBuffer.Handle, offset = (uint)d.InstanceOffset }; nvb = 2; }
-            SDL_BindGPUVertexBuffers(pass, 0, vb, nvb);
-            var ib = new SDL_GPUBufferBinding { buffer = d.Mesh.Indices.Handle };
-            SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPUIndexElementSize.SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            bool withInstances = pv.Instanced && d.InstanceBuffer != null;
+            if (lastMeshSerial != drawSerial || lastMesh != d.Mesh || lastWithInstances != withInstances || (withInstances && (lastInstances != d.InstanceBuffer || lastInstanceOffset != d.InstanceOffset)))
+            {
+                var vb = stackalloc SDL_GPUBufferBinding[2];
+                vb[0] = new SDL_GPUBufferBinding { buffer = d.Mesh.Vertices.Handle };
+                uint nvb = 1;
+                if (withInstances) { vb[1] = new SDL_GPUBufferBinding { buffer = d.InstanceBuffer.Handle, offset = (uint)d.InstanceOffset }; nvb = 2; }
+                SDL_BindGPUVertexBuffers(pass, 0, vb, nvb);
+                if (lastMeshSerial != drawSerial || lastMesh != d.Mesh)
+                {
+                    var ib = new SDL_GPUBufferBinding { buffer = d.Mesh.Indices.Handle };
+                    SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPUIndexElementSize.SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                }
+                lastMesh = d.Mesh; lastWithInstances = withInstances; lastInstances = d.InstanceBuffer; lastInstanceOffset = d.InstanceOffset; lastMeshSerial = drawSerial;
+            }
             SDL_DrawGPUIndexedPrimitives(pass, (uint)sm.IndexCount, (uint)(instanced ? d.InstanceCount : 1), (uint)sm.IndexStart, sm.BaseVertex, 0);
             if (shadow) ShadowDrawsLastFrame++; else DrawCallsLastFrame++;
         }
 
+        // Redundant-state skipping (all reset by drawSerial, which moves at the start of every scene draw loop, so nothing
+        // pushed or bound by another pass — post, SSAO, UI — is ever assumed): within one loop the property sheets don't
+        // change, so a buffer filled from the same (material, block, frame, globals) holds the same bytes.
+        int drawSerial;
+        IntPtr lastPipe; int lastPipeSerial = -1;
+        GpuMesh lastMesh; GpuBuffer lastInstances; int lastInstanceOffset; bool lastWithInstances; int lastMeshSerial = -1;
+        struct Pushed { public BufferPlan Plan; public PropertySheet Mat, Block; public int MatV, BlockV, FrameV, GlobalV, Serial; }
+        readonly Pushed[] pushedVs = new Pushed[16], pushedPs = new Pushed[16];
+        struct Bound { public StagePlan Plan; public PropertySheet Mat, Block; public int MatV, BlockV, FrameV, GlobalV, Serial; }
+        Bound boundVs, boundPs;
+
         void Push(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, StagePlan plan, ref UniformContext ctx, bool vertex)
         {
+            int mv = ctx.Material?.Version ?? 0, bv = ctx.Block?.Version ?? 0, fv = ctx.Frame?.Version ?? 0, gv = ctx.Global?.Version ?? 0;
+            var pushed = vertex ? pushedVs : pushedPs;
             fixed (byte* scratch = uniformScratch)
             {
                 foreach (var b in plan.Buffers)
                 {
                     if (b.Size > uniformScratch.Length) continue;
-                    ctx.Fill(b, scratch);
+                    bool perDraw = b.PerDrawVars.Length > 0;
+                    if (!perDraw && (uint)b.Slot < (uint)pushed.Length)
+                    {
+                        ref var k = ref pushed[b.Slot];
+                        if (k.Serial == drawSerial && k.Plan == b && k.Mat == ctx.Material && k.MatV == mv && k.Block == ctx.Block && k.BlockV == bv && k.FrameV == fv && k.GlobalV == gv) continue;
+                    }
+                    if (b.Image == null || b.ImgMat != ctx.Material || b.ImgMatV != mv || b.ImgBlock != ctx.Block || b.ImgBlockV != bv || b.ImgFrameV != fv || b.ImgGlobalV != gv)
+                    {
+                        b.Image ??= new byte[b.Size];
+                        fixed (byte* img = b.Image) ctx.Fill(b, img);
+                        b.ImgMat = ctx.Material; b.ImgMatV = mv; b.ImgBlock = ctx.Block; b.ImgBlockV = bv; b.ImgFrameV = fv; b.ImgGlobalV = gv;
+                    }
+                    fixed (byte* img = b.Image) Buffer.MemoryCopy(img, scratch, b.Size, b.Size);
+                    if (perDraw) ctx.FillPerDraw(b, scratch);
                     if (vertex) SDL_PushGPUVertexUniformData(cmd, (uint)b.Slot, (IntPtr)scratch, (uint)b.Size);
                     else SDL_PushGPUFragmentUniformData(cmd, (uint)b.Slot, (IntPtr)scratch, (uint)b.Size);
+                    if ((uint)b.Slot < (uint)pushed.Length)
+                        pushed[b.Slot] = perDraw ? default : new Pushed { Plan = b, Mat = ctx.Material, Block = ctx.Block, MatV = mv, BlockV = bv, FrameV = fv, GlobalV = gv, Serial = drawSerial };
                 }
             }
+            ref var bound = ref (vertex ? ref boundVs : ref boundPs);
+            if (bound.Serial == drawSerial && bound.Plan == plan && bound.Mat == ctx.Material && bound.MatV == mv && bound.Block == ctx.Block && bound.BlockV == bv && bound.FrameV == fv && bound.GlobalV == gv) return;
+            bound = new Bound { Plan = plan, Mat = ctx.Material, Block = ctx.Block, MatV = mv, BlockV = bv, FrameV = fv, GlobalV = gv, Serial = drawSerial };
             if (plan.NumSamplers == 0) return;
             var binds = stackalloc SDL_GPUTextureSamplerBinding[plan.NumSamplers];
             var defSampler = Sampler(SamplerKey.LinearRepeat);
@@ -960,6 +1001,7 @@ float4 psc(VOut i) : SV_Target { return _Src.Load(int3(i.pos.xy, 0)); }";
                 // URP: bias in shadow texels, widened by the soft-shadow kernel radius (2.5)
                 FrameProps.SetVector("_ShadowBias", new Vector4(-L.ShadowBias * texel * 2.5f, -L.ShadowNormalBias * texel * 1.4142f * 2.5f, 0, 0));
                 var fr2 = Frustum.FromViewProjection(vp);
+                drawSerial++;
                 for (int i = 0; i < Draws.Count; i++)
                 {
                     var d = Draws[i];

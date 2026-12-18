@@ -38,6 +38,24 @@ namespace Kettle.Render
         public int Slot, Size;
         public VarPlan[] Vars;
         public string Name;
+
+        // The renderer's cache of this buffer's filled bytes for one (material, block, frame, globals) state: a draw with
+        // the same state copies it and rewrites only the per-draw values (object matrices, LOD fade, rendering layer).
+        internal byte[] Image;
+        internal PropertySheet ImgMat, ImgBlock;
+        internal int ImgMatV, ImgBlockV, ImgFrameV, ImgGlobalV;
+        int[] perDrawVars;
+        /// <summary>Indices of the variables whose value is per draw rather than from a property sheet.</summary>
+        internal int[] PerDrawVars
+        {
+            get
+            {
+                if (perDrawVars != null) return perDrawVars;
+                var l = new List<int>();
+                for (int i = 0; i < Vars.Length; i++) if (Vars[i].Source != ValueSource.Property) l.Add(i);
+                return perDrawVars = l.ToArray();
+            }
+        }
     }
 
     public sealed class TexturePlan
@@ -139,6 +157,26 @@ namespace Kettle.Render
             if (Frame != null && pick(Frame).TryGetValue(id, out a)) return true;
             if (Global != null && pick(Global).TryGetValue(id, out a)) return true;
             a = null; return false;
+        }
+
+        /// <summary>Writes only the per-draw variables (over an image <see cref="Fill"/> made for the same sheets).</summary>
+        public void FillPerDraw(BufferPlan plan, byte* dst)
+        {
+            var idx = plan.PerDrawVars;
+            for (int i = 0; i < idx.Length; i++)
+            {
+                ref readonly var v = ref plan.Vars[idx[i]];
+                byte* p = dst + v.Offset;
+                switch (v.Source)
+                {
+                    case ValueSource.ObjectToWorld: WriteMatrix(p, World, v); break;
+                    case ValueSource.WorldToObject: WriteMatrix(p, WorldInverse, v); break;
+                    case ValueSource.WorldTransformParams: WriteVector(p, new Vector4(0, 0, 0, World.GetDeterminant() < 0 ? -1 : 1), v); break;
+                    case ValueSource.LodFade: WriteVector(p, new Vector4(LodFade, 0, 0, 0), v); break;
+                    case ValueSource.RenderingLayer: WriteVector(p, new Vector4(BitConverter.Int32BitsToSingle((int)RenderingLayer), 0, 0, 0), v); break;
+                    case ValueSource.Zero: new Span<byte>(p, v.Size).Clear(); break;
+                }
+            }
         }
 
         public void Fill(BufferPlan plan, byte* dst)
