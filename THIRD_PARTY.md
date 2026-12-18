@@ -15,6 +15,8 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
 | MeltySynth | 2.4.1 | MIT | MIDI/SoundFont synthesis (Bards' music) |
 | Newtonsoft.Json | 13.0.3 | MIT | JSON (Bards uses it) |
 | ImGui.NET (Dear ImGui via cimgui) | 1.91.6.1 | MIT (ImGui.NET, cimgui, Dear ImGui) | the in-game editor's panels |
+| OpenXR (the Khronos OpenXR loader, packaged by Axodox) | 1.1.47 | Apache-2.0 | M10: `openxr_loader.dll`, loaded by SDL for headsets. The engine's OpenXR structs (`src/Kettle.Render/Xr/OpenXr.cs`) are written from the layouts in the package's `openxr.h` (Apache-2.0) |
+| Vortice.Direct3D12, Vortice.DXGI | 3.9.0 | MIT | the headset-less mock OpenXR runtime (`src/Kettle.XrMock`, checks only; not shipped) |
 
 ## Code and formats learned from
 

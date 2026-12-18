@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\UnityCompat\UnityCompat.csproj" />
     <ProjectReference Include="..\..\src\Kettle.Editor\Kettle.Editor.csproj" />
+    <ProjectReference Include="..\..\src\Kettle.XrMock\Kettle.XrMock.csproj" />
     <ProjectReference Include="Game\Assembly-CSharp.csproj" />
   </ItemGroup>
 </Project>

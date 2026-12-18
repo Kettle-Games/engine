@@ -42,6 +42,22 @@ namespace Kettle.Render
         /// a depth prepass at one sample gives _CameraDepthTexture and SSAO their depth, and transparents draw over the
         /// resolved colour against it.</summary>
         public int Msaa = 1;
+
+        // KETTLE_RENDER_TIMING=1: CPU time per phase (recording commands), summed over views and logged every 300 frames
+        static readonly bool timing = Environment.GetEnvironmentVariable("KETTLE_RENDER_TIMING") == "1";
+        static readonly string[] phaseNames = { "shadows", "prepass", "opaques", "ssao+copies", "transparents", "post" };
+        readonly long[] phaseTicks = new long[6];
+        int timingFrames;
+        long phaseStart;
+        void Phase(int i) { if (!timing) return; long now = System.Diagnostics.Stopwatch.GetTimestamp(); if (i >= 0) phaseTicks[i] += now - phaseStart; phaseStart = now; }
+        void TimingFrameEnd()
+        {
+            if (!timing || ++timingFrames < 300) return;
+            var sb = new System.Text.StringBuilder("render timing (CPU ms per frame):");
+            for (int i = 0; i < phaseTicks.Length; i++) { sb.Append($" {phaseNames[i]} {phaseTicks[i] * 1000.0 / System.Diagnostics.Stopwatch.Frequency / timingFrames:0.00}"); phaseTicks[i] = 0; }
+            Log.Info(sb.ToString());
+            timingFrames = 0;
+        }
         GpuTexture msaaColor, msaaDepth;
         readonly Dictionary<(int, int), TargetSet> targetSets = new();
         readonly Vector4[] addPos = new Vector4[8], addCol = new Vector4[8], addAtt = new Vector4[8], addDir = new Vector4[8];
@@ -352,10 +368,13 @@ namespace Kettle.Render
                 RenderView(cmd, v);
                 ViewCallback?.Invoke(v, false);
                 ColorStage?.Invoke(v, hdr, false);
+                Phase(-1);
                 post.Run(cmd, hdr, target, v.PostProcessing ? v.Post : PostSettings.Default, depthCopy, FrameProps.Vectors[PropertyIds.Get("_ZBufferParams")]);
+                Phase(5);
                 ColorStage?.Invoke(v, target, true);
                 if (v.Target == null) any = true;
             }
+            TimingFrameEnd();
             if (!any && clearUnusedBackbuffer)
             {
                 var ct = new SDL_GPUColorTargetInfo { texture = Dev.Backbuffer.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
@@ -483,12 +502,14 @@ namespace Kettle.Render
             var viewProj = v.View * gpuProj;   // Numerics order: view then projection
             SetFrameConstants(v, gpuProj, viewProj);
 
+            Phase(-1);
             // 1. shadows
             bool shadows = Lighting.HasMainLight && Lighting.MainLightShadows && Lighting.ShadowStrength > 0;
             if (shadows) { if (!(v.ReuseShadows && shadowsDrawn)) RenderShadows(cmd, v); shadowsDrawn = true; }
             else FrameProps.SetVector("_MainLightShadowParams", Vector4.Zero);
             FrameProps.SetTexture("_MainLightShadowmapTexture", shadowRef);
 
+            Phase(0);
             // 2. opaques + skybox
             var frustum = Frustum.FromViewProjection(viewProj);
             bool msaa = Msaa > 1 && msaaColor != null;
@@ -511,6 +532,7 @@ namespace Kettle.Render
                 SetViewport(pass, hdr.Width, hdr.Height);
                 DrawList(cmd, pass, PassKind.DepthOnly, ptf);
                 SDL_EndGPURenderPass(pass);
+                Phase(1);
                 // opaques multisampled, resolved into the scene colour
                 var mtf = tf; mtf.Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_4;
                 var mct = ct;
@@ -531,6 +553,7 @@ namespace Kettle.Render
                 SDL_EndGPURenderPass(pass);
             }
 
+            Phase(2);
             // 3. SSAO over the opaques (URP's after-opaque mode), then copies for _CameraDepthTexture / _CameraOpaqueTexture
             if (SsaoSettings.Enabled && SsaoSettings.Intensity > 0 && !v.Orthographic)
             {
@@ -541,6 +564,7 @@ namespace Kettle.Render
             FrameProps.SetTexture("_CameraDepthTexture", depthRef);
             FrameProps.SetTexture("_CameraOpaqueTexture", opaqueRef);
 
+            Phase(3);
             // 4. transparents
             BuildOrder(v, frustum, opaque: false);
             if (orderCount > 0)
@@ -552,6 +576,7 @@ namespace Kettle.Render
                 DrawList(cmd, pass, PassKind.Forward, tf);
                 SDL_EndGPURenderPass(pass);
             }
+            Phase(4);
         }
 
         static void SetViewport(SDL_GPURenderPass* pass, int w, int h)

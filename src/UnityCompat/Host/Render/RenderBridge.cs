@@ -98,7 +98,8 @@ namespace Kettle.Compat
                         oneView.Clear(); oneView.Add(v);
                         int collected = Renderer.Draws.Count;
                         if (extra == null || extra.renderType == CameraRenderType.Base) BeginFeatures(cam); else featureCamera = null;
-                        if (v.Target == null && StereoOn) RenderStereo(cam, v);
+                        if (v.Target == null && XrOn) RenderXr(cam, v);
+                        else if (v.Target == null && StereoOn) RenderStereo(cam, v);
                         else Renderer.Render(oneView, clearUnusedBackbuffer: false);
                         featureCamera = null;
                         if ((gpu.FrameIndex % 300) == 60)

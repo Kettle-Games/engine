@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A headset-less OpenXR runtime for checks (M10, the xr-mock option). Not shipped with games. -->
+  <ItemGroup>
+    <PackageReference Include="Vortice.Direct3D12" Version="3.9.0" />
+    <PackageReference Include="Vortice.DXGI" Version="3.9.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Kettle.Render\Kettle.Render.csproj" />
+  </ItemGroup>
+</Project>

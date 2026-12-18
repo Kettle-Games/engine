@@ -3,6 +3,11 @@
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
     <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
+    <!-- the Khronos OpenXR loader (Apache-2.0); only its native DLL is used (SDL loads it for M10) -->
+    <PackageReference Include="OpenXR" Version="1.1.47" ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(PkgOpenXR)\native\x64\bin\openxr_loader.dll" Link="openxr_loader.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Kettle.Core\Kettle.Core.csproj" />

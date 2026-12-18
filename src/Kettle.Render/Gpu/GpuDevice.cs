@@ -25,13 +25,18 @@ namespace Kettle.Render
         public long FrameIndex { get; private set; }
         public event Action<int, int> Resized;
 
-        public GpuDevice(bool headless, int width, int height, string title)
+        /// <summary>The OpenXR session when the device was created for XR and a headset (or the mock runtime) answered.</summary>
+        public Xr.XrSystem Xr { get; private set; }
+
+        public GpuDevice(bool headless, int width, int height, string title, bool xr = false)
         {
             Headless = headless;
             Width = width; Height = height;
             var flags = SDL_InitFlags.SDL_INIT_VIDEO | (headless ? 0 : SDL_InitFlags.SDL_INIT_GAMEPAD);
             if (!SDL_Init(flags | SDL_InitFlags.SDL_INIT_EVENTS)) throw new Exception("SDL_Init: " + SDL_GetError());
-            Handle = SDL_CreateGPUDevice(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL, Environment.GetEnvironmentVariable("KETTLE_GPU_DEBUG") == "1", "direct3d12");
+            bool debug = Environment.GetEnvironmentVariable("KETTLE_GPU_DEBUG") == "1";
+            if (xr) CreateXrDevice(title, debug);
+            if (Handle == null) Handle = SDL_CreateGPUDevice(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL, debug, "direct3d12");
             if (Handle == null) throw new Exception("SDL_CreateGPUDevice: " + SDL_GetError());
             Driver = SDL_GetGPUDeviceDriver(Handle);
             if (!headless)
@@ -47,9 +52,35 @@ namespace Kettle.Render
             Log.Info($"GPU: {Driver}, {(headless ? "headless" : "window")} {Width}x{Height}");
         }
 
-        /// <summary>Starts a frame: polls the window size and acquires the frame's command buffer.</summary>
+        /// <summary>A device with SDL's OpenXR integration: SDL creates the instance on the runtime's adapter. Without a
+        /// runtime or a headset this fails and the caller creates a plain device.</summary>
+        void CreateXrDevice(string title, bool debug)
+        {
+            var outs = (ulong*)NativeMemory.AllocZeroed(16);
+            var props = SDL_CreateProperties();
+            try
+            {
+                SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXIL_BOOLEAN, true);
+                SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
+                SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "direct3d12");
+                Kettle.Render.Xr.XrSystem.SetDeviceProperties(props, outs, title);
+                Handle = SDL_CreateGPUDeviceWithProperties(props);
+                if (Handle == null) { Log.Warn("XR: no OpenXR device (" + SDL_GetError() + "); rendering to the screen only"); return; }
+                try { Xr = Kettle.Render.Xr.XrSystem.Create(this, outs[0], outs[1]); }
+                catch (Exception e)
+                {
+                    Log.Warn("XR: " + e.Message + "; rendering to the screen only");
+                    SDL_DestroyGPUDevice(Handle); Handle = null;
+                }
+            }
+            finally { SDL_DestroyProperties(props); NativeMemory.Free(outs); }
+        }
+
+        /// <summary>Starts a frame: polls the window size and acquires the frame's command buffer. With XR, first
+        /// handles the runtime's events and paces the frame (xrWaitFrame, xrBeginFrame, the eye views).</summary>
         public SDL_GPUCommandBuffer* BeginFrame()
         {
+            if (Xr != null) { Xr.PollEvents(); Xr.BeginFrame(); }
             if (Window != null)
             {
                 int w, h; SDL_GetWindowSizeInPixels(Window, &w, &h);
@@ -83,8 +114,10 @@ namespace Kettle.Render
                     SDL_BlitGPUTexture(Cmd, &blit);
                 }
             }
+            Xr?.RecordCopies(Cmd);
             if (screenshotPath != null) SubmitAndCapture(screenshotPath);
             else SDL_SubmitGPUCommandBuffer(Cmd);
+            Xr?.EndFrame();
             Cmd = null;
             FrameIndex++;
         }
@@ -133,6 +166,7 @@ namespace Kettle.Render
         {
             if (Handle == null) return;
             SDL_WaitForGPUIdle(Handle);
+            Xr?.Dispose(); Xr = null;
             Backbuffer?.Dispose();
             if (Window != null) { SDL_ReleaseWindowFromGPUDevice(Handle, Window); SDL_DestroyWindow(Window); }
             SDL_DestroyGPUDevice(Handle);

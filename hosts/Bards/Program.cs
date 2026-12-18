@@ -25,7 +25,9 @@ namespace Bards.Host
             try
             {
                 Kettle.Input.InputHub.ConfigureSdl();   // HIDAPI pads, Joy-Con pairing: before SDL_Init
-                using var gpu = new GpuDevice(opt.Headless, opt.Width, opt.Height, "Bards — Kettle");
+                bool xr = opt.Extra.ContainsKey("xr") || opt.Extra.ContainsKey("xr-mock");
+                if (opt.Extra.ContainsKey("xr-mock")) Kettle.XrMock.MockRuntime.Install();   // a headset-less OpenXR runtime for checks
+                using var gpu = new GpuDevice(opt.Headless, opt.Width, opt.Height, "Bards — Kettle", xr);
                 var game = Assembly.Load("Assembly-CSharp");
                 Boot.Init(opt, project, game);
                 HostSystems.Init(gpu, opt);
@@ -57,6 +59,7 @@ namespace Bards.Host
                 string shot = null;
                 for (int s = 0; s < opt.Shots.Count; s++) if (opt.ShotFrame(s) == frame) shot = opt.Shots[s].path;
                 HostSystems.Frame(gpu, dt, shot);
+                if (gpu.Xr != null && gpu.Xr.ExitRequested) Engine.RequestQuit();
                 if (frame % 600 == 0 && frame > 0) Log.Info($"frame {frame}, {UnityEngine.Time.time:F1}s");
             }
             UnityEngine.Application.RaiseQuittingInternal();

@@ -1,0 +1,312 @@
+using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using SDL;
+using static SDL.SDL3;
+
+namespace Kettle.Render.Xr
+{
+    /// <summary>
+    /// An OpenXR session through SDL3 GPU (M10). SDL creates the instance and system with the device (D3D12 +
+    /// XR_KHR_D3D12_enable), the session and the swapchains; this class runs the session's state machine and the frame
+    /// loop: <see cref="BeginFrame"/> paces the frame with xrWaitFrame, begins it and locates the two eye views;
+    /// the renderer draws each eye into <see cref="EyeTargets"/>; <see cref="RecordCopies"/> acquires the swapchain
+    /// images and copies the eyes into them on the frame's command buffer; after the command buffer is submitted
+    /// <see cref="EndFrame"/> releases the images and submits a projection layer. Nothing here allocates per frame.
+    /// </summary>
+    public unsafe sealed class XrSystem : IDisposable
+    {
+        public readonly XrApi Api;
+        readonly GpuDevice dev;
+        readonly ulong systemId;
+        ulong session, space, viewSpace;
+        public XrSessionState State { get; private set; }
+        public bool Running { get; private set; }
+        /// <summary>The runtime ended the session (the user quit from the headset's menu): the app should quit.</summary>
+        public bool ExitRequested { get; private set; }
+        public string RuntimeName { get; private set; }
+        public string SystemName { get; private set; }
+        public int EyeWidth { get; private set; }
+        public int EyeHeight { get; private set; }
+        public SDL_GPUTextureFormat SwapchainFormat { get; private set; }
+
+        struct Chain { public ulong Handle; public IntPtr* Textures; public uint Index; public bool Held; }
+        readonly Chain[] chains = new Chain[2];
+        public readonly GpuTexture[] EyeTargets = new GpuTexture[2];
+
+        // this frame
+        public bool FrameBegun { get; private set; }
+        public bool ShouldRender { get; private set; }
+        /// <summary>Set by the renderer once both eyes are drawn into <see cref="EyeTargets"/> this frame.</summary>
+        public bool Rendered;
+        public long DisplayTime { get; private set; }
+        public long DisplayPeriod { get; private set; }
+        public readonly XrView[] Views = new XrView[2];
+        /// <summary>The head (the view space) in the reference space, this frame.</summary>
+        public XrPosef Head;
+        public long FramesSubmitted { get; private set; }
+        /// <summary>Called after the views are located, before the game renders (controllers, input).</summary>
+        public event Action<XrSystem> AfterBeginFrame;
+
+        XrCompositionLayerProjectionView* layerViews;
+        XrCompositionLayerProjection* layer;
+        XrBaseHeader** layers;
+
+        XrSystem(GpuDevice dev, ulong instance, ulong systemId)
+        {
+            this.dev = dev; this.systemId = systemId;
+            var gipa = SdlXr.SDL_OpenXR_GetXrGetInstanceProcAddr();
+            if (gipa == IntPtr.Zero) throw new Exception("OpenXR: the loader isn't loaded");
+            Api = XrApi.Load(instance, gipa);
+            layerViews = (XrCompositionLayerProjectionView*)NativeMemory.AllocZeroed((nuint)(2 * sizeof(XrCompositionLayerProjectionView)));
+            layer = (XrCompositionLayerProjection*)NativeMemory.AllocZeroed((nuint)sizeof(XrCompositionLayerProjection));
+            layers = (XrBaseHeader**)NativeMemory.AllocZeroed((nuint)sizeof(IntPtr));
+            for (int e = 0; e < 2; e++) Views[e] = new XrView { Type = XrType.View, Pose = XrPosef.Identity };
+            Head = XrPosef.Identity;
+        }
+
+        /// <summary>The GPU device properties that make SDL create the OpenXR instance with the device.
+        /// <paramref name="outs"/> must stay valid until the device is created (two ulongs: instance, system id).</summary>
+        public static void SetDeviceProperties(SDL_PropertiesID props, ulong* outs, string appName)
+        {
+            SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_ENABLE_BOOLEAN, true);
+            SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_INSTANCE_POINTER, (IntPtr)(&outs[0]));
+            SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_SYSTEM_ID_POINTER, (IntPtr)(&outs[1]));
+            SDL_SetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_FORM_FACTOR_NUMBER, XrConst.FormFactorHmd);
+            SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_APPLICATION_NAME_STRING, appName);
+            SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_ENGINE_NAME_STRING, "Kettle");
+        }
+
+        /// <summary>Creates the session, the reference spaces and one swapchain per eye on an XR-enabled device.</summary>
+        public static XrSystem Create(GpuDevice dev, ulong instance, ulong systemId)
+        {
+            var x = new XrSystem(dev, instance, systemId);
+            try { x.Init(); return x; }
+            catch { x.Dispose(); throw; }
+        }
+
+        void Init()
+        {
+            var ip = new XrInstanceProperties { Type = XrType.InstanceProperties };
+            if (Api.GetInstanceProperties(Api.Instance, &ip) >= 0) RuntimeName = Marshal.PtrToStringUTF8((IntPtr)ip.RuntimeName);
+            var sp = new XrSystemProperties { Type = XrType.SystemProperties };
+            if (Api.GetSystemProperties(Api.Instance, systemId, &sp) >= 0) SystemName = Marshal.PtrToStringUTF8((IntPtr)sp.SystemName);
+
+            var ci = new XrSessionCreateInfo { Type = XrType.SessionCreateInfo };
+            ulong s;
+            Api.Check(SdlXr.SDL_CreateGPUXRSession((IntPtr)dev.Handle, &ci, &s), "SDL_CreateGPUXRSession");
+            session = s;
+
+            var rs = new XrReferenceSpaceCreateInfo { Type = XrType.ReferenceSpaceCreateInfo, ReferenceSpaceType = XrConst.SpaceLocal, PoseInReferenceSpace = XrPosef.Identity };
+            ulong sp1, sp2;
+            Api.Check(Api.CreateReferenceSpace(session, &rs, &sp1), "xrCreateReferenceSpace LOCAL");
+            space = sp1;
+            rs.ReferenceSpaceType = XrConst.SpaceView;
+            Api.Check(Api.CreateReferenceSpace(session, &rs, &sp2), "xrCreateReferenceSpace VIEW");
+            viewSpace = sp2;
+
+            uint n = 0;
+            Api.Check(Api.EnumerateViewConfigurationViews(Api.Instance, systemId, XrConst.ViewConfigPrimaryStereo, 0, &n, null), "xrEnumerateViewConfigurationViews");
+            if (n < 2) throw new Exception("OpenXR: the system has " + n + " stereo views");
+            var vcv = stackalloc XrViewConfigurationView[(int)n];
+            for (int i = 0; i < n; i++) vcv[i] = new XrViewConfigurationView { Type = XrType.ViewConfigurationView };
+            Api.Check(Api.EnumerateViewConfigurationViews(Api.Instance, systemId, XrConst.ViewConfigPrimaryStereo, n, &n, vcv), "xrEnumerateViewConfigurationViews");
+            EyeWidth = (int)vcv[0].RecommendedImageRectWidth; EyeHeight = (int)vcv[0].RecommendedImageRectHeight;
+
+            int count;
+            int* formats = SdlXr.SDL_GetGPUXRSwapchainFormats((IntPtr)dev.Handle, session, &count);
+            if (formats == null) throw new Exception("SDL_GetGPUXRSwapchainFormats: " + SDL_GetError());
+            var want = new[] { SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB };
+            SwapchainFormat = (SDL_GPUTextureFormat)formats[0];
+            foreach (var w in want)
+            {
+                bool found = false;
+                for (int i = 0; i < count; i++) if (formats[i] == (int)w) { found = true; break; }
+                if (found) { SwapchainFormat = w; break; }
+            }
+            SdlXr.SDL_free(formats);
+
+            for (int e = 0; e < 2; e++)
+            {
+                var sci = new XrSwapchainCreateInfo
+                {
+                    Type = XrType.SwapchainCreateInfo, UsageFlags = XrConst.SwapchainUsageColorAttachment,
+                    SampleCount = 1, Width = (uint)EyeWidth, Height = (uint)EyeHeight, FaceCount = 1, ArraySize = 1, MipCount = 1,
+                };
+                ulong sc; IntPtr* tex;
+                Api.Check(SdlXr.SDL_CreateGPUXRSwapchain((IntPtr)dev.Handle, session, &sci, (int)SwapchainFormat, &sc, &tex), "SDL_CreateGPUXRSwapchain");
+                chains[e] = new Chain { Handle = sc, Textures = tex };
+                EyeTargets[e] = GpuTexture.CreateTarget(dev, EyeWidth, EyeHeight, GpuDevice.BackbufferFormat, sampled: true, name: e == 0 ? "XrLeftEye" : "XrRightEye");
+            }
+
+            *layer = new XrCompositionLayerProjection { Type = XrType.CompositionLayerProjection, Space = space, ViewCount = 2, Views = layerViews };
+            layers[0] = (XrBaseHeader*)layer;
+            for (int e = 0; e < 2; e++)
+                layerViews[e] = new XrCompositionLayerProjectionView
+                {
+                    Type = XrType.CompositionLayerProjectionView,
+                    SubImage = new XrSwapchainSubImage { Swapchain = chains[e].Handle, ImageRect = new XrRect2Di { Width = EyeWidth, Height = EyeHeight } },
+                };
+            Log.Info($"XR: {RuntimeName} / {SystemName}: session created, eyes {EyeWidth}x{EyeHeight} {SwapchainFormat}");
+        }
+
+        /// <summary>Handles the runtime's events (session state changes). Call once a frame before <see cref="BeginFrame"/>.</summary>
+        public void PollEvents()
+        {
+            XrEventDataBuffer ev;
+            while (true)
+            {
+                ev.Type = XrType.EventDataBuffer; ev.Next = null;
+                var r = Api.PollEvent(Api.Instance, &ev);
+                if (r != XrResult.Success) break;
+                if (ev.Type == XrType.EventDataSessionStateChanged)
+                {
+                    var sc = (XrEventDataSessionStateChanged*)&ev;
+                    var old = State;
+                    State = sc->State;
+                    Log.Info($"XR: session {old} → {State}");
+                    switch (State)
+                    {
+                        case XrSessionState.Ready:
+                            var bi = new XrSessionBeginInfo { Type = XrType.SessionBeginInfo, PrimaryViewConfigurationType = XrConst.ViewConfigPrimaryStereo };
+                            Api.Check(Api.BeginSession(session, &bi), "xrBeginSession");
+                            Running = true;
+                            break;
+                        case XrSessionState.Stopping:
+                            Api.EndSession(session);
+                            Running = false;
+                            break;
+                        case XrSessionState.Exiting:
+                        case XrSessionState.LossPending:
+                            Running = false; ExitRequested = true;
+                            break;
+                    }
+                }
+                else if (ev.Type == XrType.EventDataInstanceLossPending) { Running = false; ExitRequested = true; }
+            }
+        }
+
+        /// <summary>xrWaitFrame (blocks until the runtime wants the next frame), xrBeginFrame and xrLocateViews.</summary>
+        public void BeginFrame()
+        {
+            FrameBegun = false; ShouldRender = false; Rendered = false;
+            if (!Running) return;
+            var fs = new XrFrameState { Type = XrType.FrameState };
+            var r = Api.WaitFrame(session, null, &fs);
+            if (r < 0) { Log.Warn("XR: xrWaitFrame " + Api.Describe(r)); return; }
+            DisplayTime = fs.PredictedDisplayTime; DisplayPeriod = fs.PredictedDisplayPeriod;
+            r = Api.BeginFrame(session, null);
+            if (r < 0) { Log.Warn("XR: xrBeginFrame " + Api.Describe(r)); return; }
+            FrameBegun = true;
+            ShouldRender = fs.ShouldRender != 0;
+            if (!ShouldRender) return;
+
+            var li = new XrViewLocateInfo { Type = XrType.ViewLocateInfo, ViewConfigurationType = XrConst.ViewConfigPrimaryStereo, DisplayTime = DisplayTime, Space = space };
+            var vs = new XrViewState { Type = XrType.ViewState };
+            uint n = 0;
+            fixed (XrView* views = Views)
+            {
+                views[0].Type = views[1].Type = XrType.View;
+                r = Api.LocateViews(session, &li, &vs, 2, &n, views);
+            }
+            if (r < 0 || n < 2 || (vs.ViewStateFlags & XrConst.ViewStateOrientationValid) == 0) { ShouldRender = false; return; }
+            var loc = new XrSpaceLocation { Type = XrType.SpaceLocation };
+            if (Api.LocateSpace(viewSpace, space, DisplayTime, &loc) >= 0 && (loc.LocationFlags & XrConst.SpaceLocationOrientationValid) != 0) Head = loc.Pose;
+            AfterBeginFrame?.Invoke(this);
+        }
+
+        /// <summary>Acquires each eye's swapchain image and records the copy of <see cref="EyeTargets"/> into it.
+        /// Call on the frame's command buffer before it is submitted.</summary>
+        public void RecordCopies(SDL_GPUCommandBuffer* cmd)
+        {
+            if (!FrameBegun || !ShouldRender || !Rendered) return;
+            for (int e = 0; e < 2; e++)
+            {
+                uint idx;
+                var r = Api.AcquireSwapchainImage(chains[e].Handle, null, &idx);
+                if (r < 0) { Log.Warn("XR: xrAcquireSwapchainImage " + Api.Describe(r)); Rendered = false; return; }
+                var wi = new XrSwapchainImageWaitInfo { Type = XrType.SwapchainImageWaitInfo, Timeout = XrConst.InfiniteDuration };
+                r = Api.WaitSwapchainImage(chains[e].Handle, &wi);
+                chains[e].Index = idx; chains[e].Held = true;
+                if (r < 0) { Log.Warn("XR: xrWaitSwapchainImage " + Api.Describe(r)); Rendered = false; return; }
+                var blit = new SDL_GPUBlitInfo
+                {
+                    source = new SDL_GPUBlitRegion { texture = EyeTargets[e].Handle, w = (uint)EyeWidth, h = (uint)EyeHeight },
+                    destination = new SDL_GPUBlitRegion { texture = (SDL_GPUTexture*)chains[e].Textures[idx], w = (uint)EyeWidth, h = (uint)EyeHeight },
+                    load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE,
+                    filter = SDL_GPUFilter.SDL_GPU_FILTER_NEAREST,
+                };
+                SDL_BlitGPUTexture(cmd, &blit);
+            }
+        }
+
+        /// <summary>Releases the swapchain images (the copies are submitted by now) and ends the frame with the eyes'
+        /// projection layer, or with no layers when nothing was drawn.</summary>
+        public void EndFrame()
+        {
+            if (!FrameBegun) return;
+            bool any = false;
+            for (int e = 0; e < 2; e++)
+                if (chains[e].Held) { Api.ReleaseSwapchainImage(chains[e].Handle, null); chains[e].Held = false; any = true; }
+            bool submit = any && Rendered;
+            if (submit)
+                for (int e = 0; e < 2; e++) { layerViews[e].Pose = Views[e].Pose; layerViews[e].Fov = Views[e].Fov; }
+            var fe = new XrFrameEndInfo
+            {
+                Type = XrType.FrameEndInfo, DisplayTime = DisplayTime, EnvironmentBlendMode = XrConst.BlendOpaque,
+                LayerCount = submit ? 1u : 0u, Layers = submit ? layers : null,
+            };
+            var r = Api.EndFrame(session, &fe);
+            if (r < 0) Log.Warn("XR: xrEndFrame " + Api.Describe(r));
+            else if (submit) FramesSubmitted++;
+            FrameBegun = false;
+        }
+
+        /// <summary>Asks the runtime to end the session (it answers with STOPPING, then EXITING).</summary>
+        public void RequestExit() { if (Running) Api.RequestExitSession(session); }
+
+        /// <summary>An eye's view in the reference space as engine (Unity-handed) position, rotation and the four
+        /// field-of-view angles in radians (left and down negative).</summary>
+        public void EyePose(int e, out Vector3 position, out Quaternion rotation, out XrFovf fov)
+        {
+            position = XrMath.ToUnity(Views[e].Pose.Position);
+            rotation = XrMath.ToUnity(Views[e].Pose.Orientation);
+            fov = Views[e].Fov;
+        }
+
+        public ulong Session => session;
+        public ulong Space => space;
+
+        public void Dispose()
+        {
+            for (int e = 0; e < 2; e++)
+            {
+                // Not SDL_DestroyGPUXRSwapchain: SDL (Dec 2026) frees its texture containers as if they were textures
+                // and crashes. Destroying the session destroys its swapchains; SDL's small wrappers leak at shutdown.
+                chains[e] = default;
+                EyeTargets[e]?.Dispose(); EyeTargets[e] = null;
+            }
+            if (viewSpace != 0) { Api.DestroySpace(viewSpace); viewSpace = 0; }
+            if (space != 0) { Api.DestroySpace(space); space = 0; }
+            if (session != 0)
+            {
+                // the spec's way out: request exit, keep the frame loop going (empty frames) until the runtime says
+                // STOPPING, end the session there (PollEvents does), then destroy it
+                if (Running)
+                {
+                    Api.RequestExitSession(session);
+                    for (int i = 0; i < 300 && Running; i++)
+                    {
+                        PollEvents();
+                        if (!Running) break;
+                        BeginFrame();
+                        Rendered = false;
+                        EndFrame();
+                    }
+                }
+                Api.DestroySession(session); session = 0;
+            }
+            if (layerViews != null) { NativeMemory.Free(layerViews); NativeMemory.Free(layer); NativeMemory.Free(layers); layerViews = null; }
+        }
+    }
+}
