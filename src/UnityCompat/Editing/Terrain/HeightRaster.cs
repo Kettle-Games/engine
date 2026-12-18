@@ -56,15 +56,18 @@ namespace Kettle.Compat.Editing
                 case TerrainTool.Flatten:
                 {
                     float target = s.Target, k = Math.Clamp(amount, 0, 1);
+                    // a sloped plane is measured from the stroke's first dab (the same in either grid)
+                    float px0 = s.Dabs.Count > 0 ? s.Dabs[0].X : d.X, pz0 = s.Dabs.Count > 0 ? s.Dabs[0].Z : d.Z;
                     for (int z = z0; z <= z1; z++)
                     {
                         float dz = z * stepZ - d.Z;
                         int row = z * res;
+                        float rowTarget = target + s.PlaneZ * (z * stepZ - pz0);
                         for (int x = x0; x <= x1; x++)
                         {
                             float dx = x * stepX - d.X;
                             float w = TerrainSculptor.Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
-                            if (w > 0) h[row + x] += (target - h[row + x]) * w;
+                            if (w > 0) h[row + x] += (rowTarget + s.PlaneX * (x * stepX - px0) - h[row + x]) * w;
                         }
                     }
                     break;

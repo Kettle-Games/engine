@@ -63,6 +63,23 @@ namespace Kettle.Compat.Editing
         public float TerraceStep = 4f, RoughScale = 6f;
         /// <summary>Clone: the world point the ground is copied from, set before the stroke (null = not set).</summary>
         public Vector3? CloneSource;
+        /// <summary>Flatten: three points on the ground (world) set a sloped plane to flatten to; fewer = level, at the
+        /// height where the stroke starts.</summary>
+        public readonly System.Collections.Generic.List<Vector3> PlanePoints = new System.Collections.Generic.List<Vector3>();
+
+        /// <summary>The plane through <see cref="PlanePoints"/>: height = a + bx·x + bz·z (world), or false if they don't make one.</summary>
+        public bool Plane(out float a, out float bx, out float bz)
+        {
+            a = bx = bz = 0;
+            if (PlanePoints.Count < 3) return false;
+            Vector3 p0 = PlanePoints[0], p1 = PlanePoints[1], p2 = PlanePoints[2];
+            float x1 = p1.x - p0.x, z1 = p1.z - p0.z, y1 = p1.y - p0.y, x2 = p2.x - p0.x, z2 = p2.z - p0.z, y2 = p2.y - p0.y;
+            float det = x1 * z2 - x2 * z1;
+            if (Math.Abs(det) < 1e-3f) return false;   // in a line
+            bx = (y1 * z2 - y2 * z1) / det; bz = (x1 * y2 - x2 * y1) / det;
+            a = p0.y - bx * p0.x - bz * p0.z;
+            return true;
+        }
         /// <summary>Spacing between dabs, as a fraction of the radius.</summary>
         public float Spacing = 0.25f;
         /// <summary>Dabs per second while the brush is held still (an airbrush: holding keeps building). 0 = only by distance.</summary>
@@ -160,6 +177,12 @@ namespace Kettle.Compat.Editing
                 Density = Tool == TerrainTool.Scatter ? Density : 0,
                 Step = Tool == TerrainTool.Terrace ? Round(TerraceStep) : Tool == TerrainTool.Roughen ? Round(RoughScale) : 0,
             };
+            if (Tool == TerrainTool.Flatten && Plane(out float pa, out float pbx, out float pbz))
+            {
+                var o = t.GetPosition();
+                stroke.Target = Round(pa + pbx * worldPoint.x + pbz * worldPoint.z - o.y);
+                stroke.PlaneX = MathF.Round(pbx, 5); stroke.PlaneZ = MathF.Round(pbz, 5);
+            }
             if (Tool == TerrainTool.Clone)
             {
                 // the source keeps its offset from the stroke's start (a cloning brush, like an image editor's)

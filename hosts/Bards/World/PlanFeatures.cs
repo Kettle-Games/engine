@@ -45,9 +45,16 @@ namespace Bards.Host
         }
 
         static readonly string[] StampKinds = { "mountain", "ridge", "mesa", "crater", "knoll", "ravine", "gorge" };
-        static readonly string[] LineKinds = { "road", "trail", "river", "ridgeLine", "cliff", "wall" };
-        static readonly string[] LineLabels = { "Road", "Trail", "River", "Ridge line", "Cliff", "Wall" };
+        static readonly string[] LineKinds = { "road", "trail", "river", "ridgeLine", "cliff", "wall", "zone" };
+        static readonly string[] LineLabels = { "Road", "Trail", "River", "Ridge line", "Cliff", "Wall", "Music zone" };
+        /// <summary>Structures from Bards' LandmarkBuilder, dropped at a point (the palette, desktop and VR).</summary>
+        static readonly string[] StructureKinds = { "tower", "hut", "ruin", "ruinHouse", "ruinTower", "arch", "stoneCircle", "rubble", "sign" };
+        static readonly string[] StructureLabels = { "Tower", "Hut", "Ruin", "Ruined house", "Ruined tower", "Arch", "Stone circle", "Rubble", "Sign" };
         static bool IsStamp(string kind) => Array.IndexOf(StampKinds, kind) >= 0;
+        static bool IsStructure(string kind) => Array.IndexOf(StructureKinds, kind) >= 0;
+        static bool IsPoint(string kind) => IsStamp(kind) || IsStructure(kind);
+        static readonly string[] Keys = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        static readonly string[] Modes = { "major", "minor", "dorian", "phrygian", "lydian", "mixolydian", "locrian", "harmonicMinor", "pentatonic", "minorPentatonic" };
 
         /// <summary>Each kind's knobs and their starting values (metres unless said).</summary>
         static Dictionary<string, float> Defaults(string kind) => kind switch
@@ -65,13 +72,25 @@ namespace Bards.Host
             "ridgeLine" => new() { ["width"] = 16, ["height"] = 22, ["falloff"] = 40 },
             "cliff" => new() { ["height"] = 12, ["edge"] = 3, ["reach"] = 60, ["fade"] = 40 },
             "wall" => new() { ["damage"] = 0.3f, ["arches"] = 0 },
+            // music zones: an ellipse fitted to the loop drawn; key and mode -1 = the zone it lies in (0..11 = C..B,
+            // modes in MusicTheory's order), priority above the plan's regions
+            "zone" => new() { ["priority"] = 30, ["key"] = -1, ["mode"] = -1 },
+            "tower" => new() { ["yaw"] = 0, ["pad"] = 6 },
+            "hut" => new() { ["yaw"] = 0, ["pad"] = 7 },
+            "ruin" => new() { ["yaw"] = 0, ["pad"] = 8 },
+            "ruinHouse" => new() { ["yaw"] = 0, ["pad"] = 8 },
+            "ruinTower" => new() { ["yaw"] = 0, ["pad"] = 6 },
+            "arch" => new() { ["yaw"] = 0, ["pad"] = 4 },
+            "stoneCircle" => new() { ["yaw"] = 0, ["pad"] = 10 },
+            "rubble" => new() { ["yaw"] = 0, ["pad"] = 0 },
+            "sign" => new() { ["yaw"] = 0, ["pad"] = 0 },
             _ => new(),
         };
 
         static FeatureFile features = new FeatureFile();
         static bool featuresDirty, featuresLoaded;
         static Feature selectedFeature;
-        static int stampChoice, lineChoice;
+        static int stampChoice, lineChoice, structureChoice;
         static bool? openShapes;
         static string drawing;                    // the kind of line being drawn (clicks add points)
         static readonly List<float[]> drawPoints = new List<float[]>();
@@ -90,6 +109,18 @@ namespace Bards.Host
                 foreach (var p in pts) list.Add(P(MathF.Round(p.x, 1), MathF.Round(p.z, 1)));
                 var f = AddFeature(kind, list);
                 Log.Info($"world features: traced {f.Id} in VR ({list.Count} points)");
+            };
+            // the VR palette: structures and stamps dropped where the ray lands, facing away from the viewer
+            var placeKinds = new List<string>(StructureKinds); placeKinds.AddRange(StampKinds);
+            var placeLabels = new List<string>(StructureLabels); foreach (var k in StampKinds) placeLabels.Add(char.ToUpperInvariant(k[0]) + k.Substring(1));
+            Kettle.Compat.VrTools.PlaceKinds = placeKinds.ToArray(); Kettle.Compat.VrTools.PlaceLabels = placeLabels.ToArray();
+            Kettle.Compat.VrTools.Placed = (kind, at, yaw) =>
+            {
+                LoadFeatures();
+                // its front towards the viewer (the ray's heading turned round)
+                var knobs = Defaults(kind).ContainsKey("yaw") ? new Dictionary<string, float> { ["yaw"] = MathF.Round(((yaw + 180f) % 360f + 360f) % 360f) } : null;
+                var f = AddFeature(kind, new List<float[]> { P(MathF.Round(at.x, 1), MathF.Round(at.z, 1)) }, knobs);
+                Log.Info($"world features: placed {f.Id} in VR");
             };
             WorldRegen.AfterSwap += BuildWalls;
             EditCommands.Savers.Add(new FeatureSaver());
@@ -274,6 +305,12 @@ namespace Bards.Host
                         Log.Info($"world features: {name} runs from {a.name} ({a.level:0.0} m) {(into ? "into " + b.name + $" ({b.level:0.0} m)" : "downhill")} through {pts.Count} point(s)");
                         break;
                     }
+                    case "tower": case "hut": case "ruin": case "ruinHouse": case "ruinTower": case "arch": case "stoneCircle": case "rubble": case "sign":
+                    {
+                        var spec = new LandmarkSpec { type = f.Kind, name = name, at = c, yaw = f.K("yaw"), pad = f.K("pad") };
+                        ops.landmarks.Add(spec);
+                        break;
+                    }
                     case "wall":
                     {
                         int piece = 0;
@@ -376,7 +413,7 @@ namespace Bards.Host
             int built = 0;
             foreach (var spec in r.ops.landmarks)
             {
-                if (spec.type != "ruinWall" || spec.name == null || !spec.name.StartsWith("Kettle ", StringComparison.Ordinal)) continue;
+                if (spec.name == null || !spec.name.StartsWith("Kettle ", StringComparison.Ordinal)) continue;
                 if (!featureRoot)
                 {
                     var gw = GameObject.Find("Generated World");
@@ -385,7 +422,69 @@ namespace Bards.Host
                 }
                 if (Create(spec, featureRoot, Ground)) built++;
             }
-            if (built > 0) Log.Info($"world features: built {built} wall piece(s)");
+            if (built > 0) Log.Info($"world features: built {built} wall piece(s) and structure(s)");
+            int zones = 0;
+            foreach (var f in features.Features)
+                if (f.Kind == "zone" && f.Points.Count >= 3)
+                {
+                    if (!featureRoot)
+                    {
+                        var gw = GameObject.Find("Generated World");
+                        featureRoot = new GameObject("Kettle Features").transform;
+                        if (gw) featureRoot.SetParent(gw.transform, false);
+                    }
+                    if (MakeZone(f, featureRoot, Ground)) zones++;
+                }
+            if (zones > 0) Log.Info($"world features: {zones} music zone(s)");
+        }
+
+        /// <summary>An ellipse around a loop: the centre of its points, the axes of their spread, the size reaching the
+        /// farthest point along each axis.</summary>
+        static void FitEllipse(List<float[]> pts, out Vector2 centre, out Vector2 size, out float yaw)
+        {
+            centre = Vector2.zero;
+            foreach (var p in pts) centre += new Vector2(p[0], p[1]);
+            centre /= pts.Count;
+            float cxx = 0, czz = 0, cxz = 0;
+            foreach (var p in pts) { float dx = p[0] - centre.x, dz = p[1] - centre.y; cxx += dx * dx; czz += dz * dz; cxz += dx * dz; }
+            float th = 0.5f * Mathf.Atan2(2 * cxz, cxx - czz);   // the main axis' angle from +x
+            var u = new Vector2(Mathf.Cos(th), Mathf.Sin(th));
+            yaw = Mathf.Atan2(u.x, u.y) * Mathf.Rad2Deg;          // local z along u
+            var side = new Vector2(u.y, -u.x);                     // local x
+            float ax = 1, az = 1;
+            foreach (var p in pts) { var d = new Vector2(p[0], p[1]) - centre; ax = Math.Max(ax, Math.Abs(Vector2.Dot(d, side))); az = Math.Max(az, Math.Abs(Vector2.Dot(d, u))); }
+            size = new Vector2(ax * 2, az * 2);
+        }
+
+        /// <summary>A Bards MusicZone for a painted zone: its music from the zone it lies in unless its knobs choose.</summary>
+        static bool MakeZone(Feature f, Transform parent, Func<float, float, float> ground)
+        {
+            FitEllipse(f.Points, out var c, out var size, out float yaw);
+            var at = new Vector3(c.x, ground(c.x, c.y), c.y);
+            // the zone it lies in: Bards' own (not an earlier build of a painted one, which is on its way out)
+            MusicZone around = null;
+            foreach (var z in MusicZone.All)
+                if (z && z.isActiveAndEnabled && (z.zoneName == null || !z.zoneName.StartsWith("Kettle ", StringComparison.Ordinal)) && z.Contains(at)
+                    && (around == null || z.priority > around.priority)) around = z;
+            var go = new GameObject("Kettle " + f.Id);
+            go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(at, Quaternion.Euler(0, yaw, 0));
+            var mz = go.AddComponent<MusicZone>();
+            mz.zoneName = "Kettle " + f.Id;
+            mz.shape = MusicZone.Shape.Ellipse;
+            mz.size = size;
+            mz.priority = (int)f.K("priority");
+            var src = around != null ? around.music : new ZoneMusic();
+            int key = (int)f.K("key"), mode = (int)f.K("mode");
+            mz.music = new ZoneMusic
+            {
+                key = key >= 0 && key < Keys.Length ? Keys[key] : src.key,
+                mode = mode >= 0 && mode < Modes.Length ? Modes[mode] : src.mode,
+                meter = src.meter,
+            };
+            if (around != null) { mz.kind = around.kind; mz.museTags = new List<string>(around.museTags); mz.museDifficulty = around.museDifficulty; }
+            Log.Info($"world features: {mz.zoneName} is a {size.x:0}×{size.y:0} m music zone in {mz.music.key} {mz.music.mode} {mz.music.meter} (inside {(around != null ? around.DisplayName : "nothing")})");
+            return true;
         }
 
         static bool Create(LandmarkSpec spec, Transform parent, Func<float, float, float> ground)
@@ -470,6 +569,10 @@ namespace Bards.Host
             ImGui.SameLine();
             if (ImGui.Button("Place stamp") && CentreGround(out var at)) AddFeature(StampKinds[stampChoice], new List<float[]> { P(at.x, at.z) });
             ImGui.SetNextItemWidth(120 * s);
+            ImGui.Combo("##structure", ref structureChoice, StructureLabels, StructureLabels.Length);
+            ImGui.SameLine();
+            if (ImGui.Button("Place structure") && CentreGround(out var at2)) AddFeature(StructureKinds[structureChoice], new List<float[]> { P(at2.x, at2.z) });
+            ImGui.SetNextItemWidth(120 * s);
             ImGui.Combo("##line", ref lineChoice, LineLabels, LineLabels.Length);
             ImGui.SameLine();
             if (drawing == null) { if (ImGui.Button("Draw line")) { drawing = LineKinds[lineChoice]; drawPoints.Clear(); } }
@@ -484,7 +587,7 @@ namespace Bards.Host
             {
                 bool sel = selectedFeature == f;
                 if (ImGui.Selectable($"{f.Id}  ##feature/{f.Id}", sel)) { selectedFeature = f; selected = null; }
-                ImGui.SameLine(); ImGui.TextDisabled(IsStamp(f.Kind) ? "stamp" : $"{f.Points.Count} points");
+                ImGui.SameLine(); ImGui.TextDisabled(IsStamp(f.Kind) ? "stamp" : IsStructure(f.Kind) ? "structure" : $"{f.Points.Count} points");
             }
             if (selectedFeature == null || !features.Features.Contains(selectedFeature)) return;
             var sf = selectedFeature;
@@ -532,9 +635,10 @@ namespace Bards.Host
             foreach (var f in features.Features)
             {
                 bool sel = f == selectedFeature;
-                uint col = IsStamp(f.Kind) ? 0xFFF090C0u : f.Kind is "road" or "trail" ? 0xFF6090C8u : f.Kind == "river" ? 0xFFF0A040u : f.Kind == "wall" ? 0xFFB0B0B0u : 0xFF70D070u;
+                uint col = IsStructure(f.Kind) ? 0xFF40C0F0u : f.Kind == "zone" ? 0xFF40E0E0u : IsStamp(f.Kind) ? 0xFFF090C0u : f.Kind is "road" or "trail" ? 0xFF6090C8u : f.Kind == "river" ? 0xFFF0A040u : f.Kind == "wall" ? 0xFFB0B0B0u : 0xFF70D070u;
                 // its outline: a stamp's reach, a line's path
-                if (IsStamp(f.Kind)) StampOutline(dl, f, sel ? col : (col & 0x00FFFFFFu) | 0x90000000u);
+                if (IsPoint(f.Kind)) StampOutline(dl, f, sel ? col : (col & 0x00FFFFFFu) | 0x90000000u);
+                else if (f.Kind == "zone" && f.Points.Count >= 3) ZoneOutline(dl, f, sel ? col : (col & 0x00FFFFFFu) | 0xA0000000u, sel);
                 else Polyline(dl, f.Points, sel ? col : (col & 0x00FFFFFFu) | 0xA0000000u, sel ? 3f : 2f);
                 for (int k = 0; k < f.Points.Count; k++)
                 {
@@ -625,13 +729,30 @@ namespace Bards.Host
                 Polyline(dl, new List<float[]> { V(c - dir * half - side * w), V(c + dir * half - side * w), V(c + dir * half + side * w), V(c - dir * half + side * w), V(c - dir * half - side * w) }, col, 1.5f);
                 return;
             }
-            float r = f.Kind == "mountain" ? f.K("radius") : f.Kind == "mesa" ? f.K("radius") + f.K("edge") : f.K("radius");
+            float r = IsStructure(f.Kind) ? Math.Max(3f, f.K("pad")) : f.Kind == "mountain" ? f.K("radius") : f.Kind == "mesa" ? f.K("radius") + f.K("edge") : f.K("radius");
             var ring = new List<float[]>();
             for (int k = 0; k <= 48; k++) { float a = k / 48f * Mathf.PI * 2; ring.Add(V(c + new Vector2(Mathf.Sin(a), Mathf.Cos(a)) * r)); }
             Polyline(dl, ring, col, 1.5f);
         }
 
         static float[] V(Vector2 v) => P(v.x, v.y);
+
+        /// <summary>A painted zone: the loop as drawn (thin) and the ellipse the music zone takes (thick).</summary>
+        static void ZoneOutline(ImDrawListPtr dl, Feature f, uint col, bool sel)
+        {
+            var loop = new List<float[]>(f.Points) { f.Points[0] };
+            Polyline(dl, loop, (col & 0x00FFFFFFu) | 0x60000000u, 1.2f);
+            FitEllipse(f.Points, out var c, out var size, out float yaw);
+            var rot = Quaternion.Euler(0, yaw, 0);
+            var ring = new List<float[]>();
+            for (int k = 0; k <= 64; k++)
+            {
+                float a = k / 64f * Mathf.PI * 2;
+                var l = rot * new Vector3(Mathf.Cos(a) * size.x * 0.5f, 0, Mathf.Sin(a) * size.y * 0.5f);
+                ring.Add(P(c.x + l.x, c.y + l.z));
+            }
+            Polyline(dl, ring, col, sel ? 3f : 2f);
+        }
 
         // ------------------------------------------------------------------ scripts
 
@@ -649,7 +770,7 @@ namespace Bards.Host
                 case "feature-add":
                 {
                     string kind = S("kind");
-                    if (kind == null || (!IsStamp(kind) && Array.IndexOf(LineKinds, kind) < 0)) { Log.Warn($"world features: no kind '{kind}'"); return true; }
+                    if (kind == null || (!IsPoint(kind) && Array.IndexOf(LineKinds, kind) < 0)) { Log.Warn($"world features: no kind '{kind}'"); return true; }
                     var pts = new List<float[]>();
                     if (c.TryGetProperty("at", out var at)) pts.Add(Pt(at));
                     if (c.TryGetProperty("points", out var ps)) foreach (var p in ps.EnumerateArray()) pts.Add(Pt(p));
@@ -676,6 +797,11 @@ namespace Bards.Host
                 case "feature-vr-line":
                     // {"do":"feature-vr-line","kind":"road"} (or "off"): what the wrist panel's Line button sets
                     Kettle.Compat.VrTools.LineKind = S("kind") is string vk && vk != "off" ? vk : null;
+                    return true;
+                case "feature-vr-place":
+                    // {"do":"feature-vr-place","kind":"tower"} (or "off"): what the wrist panel's Place button sets
+                    Kettle.Compat.VrTools.PlaceKind = S("kind") is string pk && pk != "off" ? pk : null;
+                    if (Kettle.Compat.VrTools.PlaceKind != null) Kettle.Compat.VrTools.LineKind = null;
                     return true;
                 case "feature-save":
                     new FeatureSaver().Save();

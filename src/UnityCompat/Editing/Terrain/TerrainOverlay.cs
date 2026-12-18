@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Kettle.Compat.Editing
 {
     /// <summary>What the terrain overlay shows (T2 views); any mix.</summary>
-    [Flags] public enum TerrainOverlayMode { Off = 0, Slope = 1, Height = 2, Contours = 4 }
+    [Flags] public enum TerrainOverlayMode { Off = 0, Slope = 1, Height = 2, Contours = 4, Water = 8 }
 
     /// <summary>
     /// Terrain overlays (docs/TerrainEditor.md, Views): slope bands, height bands and contour lines over the ground around
@@ -24,6 +24,10 @@ namespace Kettle.Compat.Editing
         public static Vector3? Focus;
         /// <summary>Contour spacing in metres (a heavier line every fifth).</summary>
         public static float ContourStep = 5f;
+        /// <summary>Set by the host: the surface height of the water nearest a world point (x, z), or NaN where no water
+        /// is near. The Water overlay tints ground below it blue (deeper, darker) and draws the shoreline.</summary>
+        public static Func<float, float, float> WaterLevel;
+        static float[] levels;
 
         const int S = 256;          // height samples per side of the patch
         const int Sub = 2;          // texels per sample (contours are drawn anti-aliased at this resolution)
@@ -128,6 +132,15 @@ namespace Kettle.Compat.Editing
             mesh.vertices = verts; mesh.uv = uvs; mesh.colors = colors; mesh.triangles = tris;
             mesh.RecalculateBounds();
 
+            // water levels, one per height sample of the patch (the host's lookup is not cheap)
+            bool water = (mode & TerrainOverlayMode.Water) != 0 && WaterLevel != null;
+            if (water)
+            {
+                levels ??= new float[S * S];
+                for (int z = 0; z < S; z++)
+                    for (int x = 0; x < S; x++)
+                        levels[z * S + x] = WaterLevel(o.x + (ox + x) * sx, o.z + (oz + z) * sz);
+            }
             var px = tex.Pixels32;
             float step = Math.Max(0.5f, ContourStep);
             float texel = Math.Min(sx, sz) / Sub;   // metres a texel covers
@@ -160,6 +173,25 @@ namespace Kettle.Compat.Editing
                         float hue = (band * 10f / 120f) % 1f; if (hue < 0) hue += 1;
                         var c = Color.HSVToRGB(hue, 0.65f, 1f);
                         r = c.r; g = c.g; b = c.b; a = (band % 2 == 0) ? 0.35f : 0.25f;
+                    }
+                    if (water)
+                    {
+                        float lv = levels[Math.Min(S - 1, z / Sub) * S + Math.Min(S - 1, x / Sub)];
+                        if (!float.IsNaN(lv))
+                        {
+                            float depth = lv - (y0 + o.y);
+                            if (depth > 0)
+                            {
+                                // under the water's level: blue, darker with depth (down to 8 m)
+                                float kd = Math.Clamp(depth / 8f, 0, 1);
+                                float wr = 0.25f - 0.2f * kd, wg = 0.6f - 0.35f * kd, wb = 1f - 0.3f * kd, wa = 0.35f + 0.35f * kd;
+                                r = r * (1 - wa) + wr * wa; g = g * (1 - wa) + wg * wa; b = b * (1 - wa) + wb * wa; a = a + (1 - a) * wa;
+                            }
+                            // the shoreline: where the ground crosses the level, a texel and a half wide
+                            float sd = Math.Abs(depth) / Math.Max(grad, 1e-3f);
+                            float la = Math.Clamp(1 - (sd - texel) / texel, 0, 1) * 0.9f;
+                            if (la > 0) { r = r * (1 - la) + 0.1f * la; g = g * (1 - la) + 0.85f * la; b = b * (1 - la) + 1f * la; a = a + (1 - a) * la; }
+                        }
                     }
                     if ((mode & TerrainOverlayMode.Contours) != 0 && grad > 1e-4f)
                     {

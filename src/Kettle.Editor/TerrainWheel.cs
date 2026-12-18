@@ -96,6 +96,9 @@ namespace Kettle.Editor
             var st = ghostStroke;
             st.Tool = b.Tool; st.Radius = b.Radius; st.Strength = b.Strength; st.Hardness = b.Hardness;
             st.Target = s.HeightAt(brushPoint.x - o.x, brushPoint.z - o.z);
+            st.PlaneX = st.PlaneZ = 0;
+            if (b.Tool == TerrainTool.Flatten && b.Plane(out float pa, out float pbx, out float pbz))
+            { st.Target = pa + pbx * brushPoint.x + pbz * brushPoint.z - o.y; st.PlaneX = pbx; st.PlaneZ = pbz; }
             st.Step = b.Tool == TerrainTool.Terrace ? b.TerraceStep : b.RoughScale;
             var src = b.CloneSource ?? brushPoint + new Vector3(b.Radius * 2.5f, 0, 0);
             st.OffsetX = src.x - brushPoint.x; st.OffsetZ = src.z - brushPoint.z;

@@ -278,6 +278,18 @@ namespace Kettle.Compat.Editing
                 var a = ToArray(p);
                 pts.Add(new Vector3(origin.x + a[0].GetSingle(), 0, origin.z + a[1].GetSingle()));
             }
+            if (!r.TryGetProperty("plane", out var planeE)) b.PlanePoints.Clear();
+            else
+            {
+                // three points [x, z] (relative like the path) on the ground: flatten to the plane through them
+                b.PlanePoints.Clear();
+                foreach (var p in planeE.EnumerateArray())
+                {
+                    var a = ToArray(p);
+                    float px = origin.x + a[0].GetSingle(), pz = origin.z + a[1].GetSingle();
+                    if (TerrainBrush.Hit(new Ray(new Vector3(px, 5000f, pz), Vector3.down), out _, out var ph, 10000f)) b.PlanePoints.Add(ph);
+                }
+            }
             if (r.TryGetProperty("source", out var srcE)) { var a = ToArray(srcE); b.CloneSource = new Vector3(origin.x + a[0].GetSingle(), 0, origin.z + a[1].GetSingle()); }
             int repeat = Math.Max(1, (int)F("repeat", 1));
             bool started = false; Terrain terrain = null;

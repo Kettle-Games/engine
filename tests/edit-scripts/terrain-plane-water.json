@@ -1,0 +1,8 @@
+{ "commands": [
+  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [14] },
+  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
+  { "f": 10, "do": "sculpt", "tool": "raise", "radius": 30, "strength": 0.35, "hardness": 0.2, "path": [[732, 600], [748, 600], [740, 592], [740, 608], [732, 600]], "repeat": 16 },
+  { "f": 12, "do": "sculpt", "tool": "flatten", "radius": 7, "strength": 1, "hardness": 0.6, "plane": [[742, 600], [700, 590], [700, 610]], "path": [[704, 600], [744, 600]], "repeat": 6 },
+  { "f": 20, "do": "terrain-overlay", "mode": "water,contours", "contour": 4, "at": [745, 38, 610] },
+  { "f": 30, "do": "editor", "open": "true", "camera": "640,105,585,78,22" }
+] }

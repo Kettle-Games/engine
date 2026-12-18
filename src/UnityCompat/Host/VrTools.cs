@@ -54,6 +54,12 @@ namespace Kettle.Compat
         public static string[] LineKinds, LineLabels;
         public static string LineKind;
         public static Action<string, System.Collections.Generic.List<Vector3>> LineTraced;
+        /// <summary>Things placed with a click (structures, stamps): the host's kinds; the wrist panel picks one (null =
+        /// off); each right-trigger press drops it where the ray meets the ground, facing away from the viewer.</summary>
+        public static string[] PlaceKinds, PlaceLabels;
+        public static string PlaceKind;
+        public static Action<string, Vector3, float> Placed;
+        static bool placeHeld;
         static readonly System.Collections.Generic.List<Vector3> traced = new System.Collections.Generic.List<Vector3>();
         static readonly Vector3[] tracedShow = new Vector3[512];
         static LineRenderer traceLine;
@@ -130,7 +136,8 @@ namespace Kettle.Compat
                     return;
                 }
             }
-            if (Sculpting && LineKind != null) { TerrainEdits.Instance?.Brush.End(); Trace(input, ref R); }
+            if (Sculpting && PlaceKind != null) { TerrainEdits.Instance?.Brush.End(); EndTrace(); Place(input, ref R); }
+            else if (Sculpting && LineKind != null) { TerrainEdits.Instance?.Brush.End(); Trace(input, ref R); }
             else if (Sculpting) { EndTrace(); Sculpt(input, ref R); }
             else { TerrainEdits.Instance?.Brush.End(); EndTrace(); Hide(); }
         }
@@ -172,6 +179,10 @@ namespace Kettle.Compat
             RenderBridge.XrRigPosition += grabWorld - Rig.MultiplyPoint3x4(hp);
         }
         static float startRigYaw;
+        static float lastGripY, smoothVy;
+        static bool pushPull;
+        static TerrainTool? lastPush;
+        static TerrainTool toolBefore;
 
         // ------------------------------------------------------------------ sculpting
 
@@ -198,6 +209,20 @@ namespace Kettle.Compat
             if (hit) TerrainOverlay.Focus = point;
 
             float pressure = r.Trigger;
+            // direct contact with Raise or Lower picked: push the controller into the ground to lower it, pull it up to
+            // raise it (docs/TerrainEditor.md); the vertical speed adds to the trigger's pressure
+            bool direct = hit && t == tDown && point == below;
+            float vy = (grip.y - lastGripY) / dt / Math.Max(1e-3f, scale);
+            lastGripY = grip.y;
+            smoothVy = Mathf.Lerp(smoothVy, vy, Math.Min(1f, dt * 12f));
+            if (direct && (b.Tool == TerrainTool.Raise || b.Tool == TerrainTool.Lower || pushPull) && Math.Abs(smoothVy) > 0.08f)
+            {
+                if (!pushPull) { pushPull = true; toolBefore = b.Tool; }
+                var want = smoothVy < 0 ? TerrainTool.Lower : TerrainTool.Raise;
+                if (b.Tool != want) { if (b.Stroking) b.End(); b.Tool = want; if (want != lastPush) { lastPush = want; Log.Info($"VR tools: {(want == TerrainTool.Lower ? "pushing into" : "pulling up")} the ground ({want})"); } }
+                pressure = Math.Max(pressure, Mathf.Clamp01(Math.Abs(smoothVy) / 0.6f));
+            }
+            else if (pushPull && !direct) { if (b.Stroking) b.End(); b.Tool = toolBefore; pushPull = false; }
             if (hit && pressure > 0.05f)
             {
                 if (!b.Stroking || t != lastTerrain) b.Begin(t, point, pressure); else b.Move(t, point, pressure, dt);
@@ -237,6 +262,32 @@ namespace Kettle.Compat
             }
             else if (r.Trigger < 0.2f) EndTrace();
             ShowTrace(col, scale, hit && r.Trigger > 0.5f ? point : (Vector3?)null);
+        }
+
+        /// <summary>Place mode: the ray shows where the kind would go; a trigger press drops it there (one per press).</summary>
+        static void Place(XrInput input, ref XrHand r)
+        {
+            if (!r.AimValid) return;
+            float scale = RenderBridge.XrRigScale;
+            var rig = Rig;
+            var origin = rig.MultiplyPoint3x4(V(r.AimPosition));
+            var dir = rig.MultiplyVector(Q(r.AimRotation) * Vector3.forward).normalized;
+            bool hit = TerrainBrush.Hit(new Ray(origin, dir), out _, out var point, 3000f * Math.Max(1f, scale));
+            var col = new Color(0.55f, 0.85f, 1f);
+            ShowRay(origin, hit ? point : origin + dir * 30f * scale, col, scale);
+            if (ring) ring.gameObject.SetActive(false);
+            if (r.Trigger > 0.6f && !placeHeld)
+            {
+                placeHeld = true;
+                if (hit)
+                {
+                    float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+                    input.Haptic(XrInput.Right, 0.6f, 0.05f);
+                    Log.Info($"VR tools: placed a {PlaceKind} at {point.x:0.#}, {point.z:0.#}");
+                    try { Placed?.Invoke(PlaceKind, point, yaw); } catch (Exception e) { Log.Exception(e, "VR place"); }
+                }
+            }
+            else if (r.Trigger < 0.2f) placeHeld = false;
         }
 
         static void EndTrace()

@@ -1,0 +1,9 @@
+{ "right": [ { "f": 0, "pos": [0.22, -0.3, 0.35], "yaw": 0, "pitch": 8, "trigger": 0 },
+             { "f": 298, "yaw": -18, "pitch": 5, "trigger": 0 }, { "f": 300, "yaw": -18, "pitch": 5, "trigger": 1 }, { "f": 306, "yaw": -18, "pitch": 5, "trigger": 0 },
+             { "f": 338, "yaw": 24, "pitch": 4, "trigger": 0 }, { "f": 340, "yaw": 24, "pitch": 4, "trigger": 1 }, { "f": 346, "yaw": 24, "pitch": 4, "trigger": 0 },
+             { "f": 378, "yaw": -40, "pitch": 9, "trigger": 0 }, { "f": 380, "yaw": -40, "pitch": 9, "trigger": 1 },
+             { "f": 420, "yaw": 0, "pitch": 11, "trigger": 1 }, { "f": 460, "yaw": 40, "pitch": 9, "trigger": 1 },
+             { "f": 500, "yaw": 36, "pitch": 3.5, "trigger": 1 }, { "f": 540, "yaw": 0, "pitch": 2.6, "trigger": 1 },
+             { "f": 580, "yaw": -36, "pitch": 3.5, "trigger": 1 }, { "f": 610, "yaw": -40, "pitch": 8.5, "trigger": 1 },
+             { "f": 614, "yaw": -40, "pitch": 8.5, "trigger": 0 } ],
+  "left":  [ { "f": 0, "pos": [-0.3, -0.3, 0.35], "pitch": 30 } ] }

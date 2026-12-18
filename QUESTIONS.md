@@ -274,3 +274,14 @@ now follows URP's documented order and colour science. These parts are my readin
 - **What Add component offers**: Bards' MonoBehaviours that have their own `.cs` file (Unity needs the script GUID) and the engine components the inspector can edit (Light, Camera, MeshFilter/Renderer, the colliders, Rigidbody, AudioSource). Others aren't listed because Save couldn't write them.
 - **New objects are written with Unity's defaults** for the keys the engine doesn't model (layer, tag, static flags 0, `m_ConstrainProportionsScale: 0`). Unity reads such files and fills in anything else.
 
+## Structures, music zones, plane flatten, water overlay, push/pull (judgement calls)
+
+- **"Landmark/structure palette" = Bards' own LandmarkBuilder types** that stand alone: tower, hut, ruin, ruined house, ruined tower, arch, stone circle, rubble, sign. Castles, bridges, villages and the muse props (cairn, well, bell frame) are left out: they need a site, a road or a muse around them. Placed ones are features in `Overworld.features.json` (kind, point, yaw, pad) and go through Bards' generator as landmark specs, so the pad flattens and scatter clears.
+- **Structures placed in VR face the viewer** (the ray's heading turned round). Easy to flip if the fronts read the other way.
+- **"Zone painting" = music zones.** A loop (drawn, or traced in VR) is fitted with an ellipse (centre of the points, axes of their spread, reaching the farthest point), because Bards' MusicZone is a circle or ellipse. It takes the key, mode, meter, kind and muse tags of the zone it sits in; the `key` (0-11 = C..B) and `mode` (MusicTheory's order) knobs override, -1 = inherit. Priority 30 puts it above the plan's regions. They are made in the scene after each regeneration and not added to the generator's zone list (so muses and crows don't move because of them). Painting zones of ground colour was already Paint.
+- **Flatten to a plane**: Alt+click three points (Alt+click is Clone's source too, so it only means this with Flatten picked); a fourth Alt+click starts a new plane; "Level" goes back to flat. In VR this isn't offered yet: picking three points with a ray felt like it needs its own UI.
+- **Water level overlay** shows the surface of the nearest water within 60 m of a lake's edge or 40 m of a river's bank; further out it shows nothing.
+- **Push/pull** applies only in direct contact (the controller at the ground) with Raise or Lower picked; other tools sculpt with the trigger as before. The pull speed (0.6 m/s = full) is a guess to tune on a headset.
+- **Rule-area scatter vs pinned**: the scatter brush's strokes are hashed from the dab, so they behave as pinned instances that replay the same; a regenerable "rule area" wasn't built separately.
+- **Lines as splines**: lines stay polylines with draggable points (Bards' road router and river code smooth them anyway).
+

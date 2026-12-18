@@ -52,6 +52,7 @@ namespace Bards.Host
 
         public static void Install(EngineOptions o)
         {
+            WaterLevels.Install();
             if (!WorldRegen.Ready) return;
             EditorApp.HostWindows += Window;
             EditorApp.HostViewMenu += () => { if (ImGui.MenuItem("World plan", null, showWindow)) showWindow = !showWindow; };

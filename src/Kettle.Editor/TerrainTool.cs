@@ -47,6 +47,13 @@ namespace Kettle.Editor
             if (b.Tool == TerrainTool.Roughen) ImGui.SliderFloat("Scale", ref b.RoughScale, 1f, 60f, "%.1f m", ImGuiSliderFlags.Logarithmic);
             if (b.Tool == TerrainTool.Clone)
                 ImGui.TextDisabled(b.CloneSource is Vector3 cs ? $"Source ({cs.x:0}, {cs.z:0}) · Alt+click sets it" : "Alt+click the ground to set the source");
+            if (b.Tool == TerrainTool.Flatten)
+            {
+                if (b.Plane(out _, out float gx, out float gz))
+                    ImGui.TextDisabled($"To a plane, {MathF.Atan(MathF.Sqrt(gx * gx + gz * gz)) * 57.2958f:0.#}° · Alt+click starts a new one");
+                else ImGui.TextDisabled(b.PlanePoints.Count == 0 ? "Level · Alt+click three points for a slope" : $"Plane: {b.PlanePoints.Count} of 3 points (Alt+click)");
+                if (b.PlanePoints.Count > 0) { ImGui.SameLine(); if (ImGui.SmallButton("Level")) b.PlanePoints.Clear(); }
+            }
             // overlays (slope, height bands, contours) around the brush
             var om = TerrainOverlay.Mode;
             bool slope = (om & TerrainOverlayMode.Slope) != 0, height = (om & TerrainOverlayMode.Height) != 0, contours = (om & TerrainOverlayMode.Contours) != 0;
@@ -56,7 +63,9 @@ namespace Kettle.Editor
             if (ImGui.Checkbox("Height", ref height)) { if (height) slope = false; }
             ImGui.SameLine();
             ImGui.Checkbox("Contours", ref contours);
-            TerrainOverlay.Mode = (slope ? TerrainOverlayMode.Slope : 0) | (height ? TerrainOverlayMode.Height : 0) | (contours ? TerrainOverlayMode.Contours : 0);
+            bool water = (om & TerrainOverlayMode.Water) != 0;
+            if (TerrainOverlay.WaterLevel != null) { ImGui.SameLine(); ImGui.Checkbox("Water", ref water); }
+            TerrainOverlay.Mode = (slope ? TerrainOverlayMode.Slope : 0) | (height ? TerrainOverlayMode.Height : 0) | (contours ? TerrainOverlayMode.Contours : 0) | (water ? TerrainOverlayMode.Water : 0);
             if (b.Tool == TerrainTool.Paint)
             {
                 // Bards' ground palette (Overworld.json), as swatches
@@ -161,6 +170,12 @@ namespace Kettle.Editor
             {
                 b.CloneSource = brushPoint; Flash($"Clone source at ({brushPoint.x:0}, {brushPoint.z:0})");
             }
+            else if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !overUi && io.KeyAlt && b.Tool == TerrainTool.Flatten)
+            {
+                if (b.PlanePoints.Count >= 3) b.PlanePoints.Clear();
+                b.PlanePoints.Add(brushPoint);
+                Flash(b.PlanePoints.Count < 3 ? $"Plane point {b.PlanePoints.Count} of 3" : b.Plane(out _, out _, out _) ? "Flatten now follows the plane through the three points" : "Those three points are in a line; pick another");
+            }
             else if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !overUi)
             {
                 if (io.KeyCtrl) b.Tool = TerrainTool.Smooth;
@@ -206,6 +221,14 @@ namespace Kettle.Editor
                     dl.AddLine(sp - new NV2(0, 10 * Scale), sp + new NV2(0, 10 * Scale), col, 1.5f * Scale);
                 }
             }
+            if (b.Tool == TerrainTool.Flatten)
+                for (int i = 0; i < b.PlanePoints.Count; i++)
+                    if (Project(b.PlanePoints[i] + Vector3.up * 0.2f, out var pp))
+                    {
+                        dl.AddCircleFilled(pp, 6 * Scale, 0xC0000000u);
+                        dl.AddCircleFilled(pp, 4.5f * Scale, col);
+                        dl.AddText(pp + new NV2(8 * Scale, -8 * Scale), 0xFFFFFFFFu, (i + 1).ToString());
+                    }
             Circle(b.Radius, col, 2.5f * Scale);
             if (b.Hardness > 0.02f && b.Hardness < 0.98f) Circle(b.Radius * b.Hardness, col & 0x80FFFFFFu, 1.5f * Scale);
             if (Project(brushPoint, out var c)) dl.AddCircleFilled(c, 3 * Scale, col);

@@ -1,0 +1,13 @@
+{ "commands": [
+  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [14] },
+  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
+  { "f": 10, "do": "feature-add", "kind": "tower", "at": [176, -196], "knobs": { "yaw": 200 } },
+  { "f": 11, "do": "feature-add", "kind": "ruinHouse", "at": [128, -186], "knobs": { "yaw": 160 } },
+  { "f": 12, "do": "feature-add", "kind": "stoneCircle", "at": [196, -236] },
+  { "f": 13, "do": "feature-add", "kind": "arch", "at": [150, -214], "knobs": { "yaw": 90 } },
+  { "f": 14, "do": "feature-add", "kind": "zone", "points": [[110, -170], [180, -160], [220, -200], [215, -250], [150, -262], [105, -225]], "knobs": { "key": 9, "mode": 1 } },
+  { "f": 15, "do": "feature-report" },
+  { "f": 20, "do": "terrain-regen" },
+  { "f": 30, "do": "editor", "open": "true" },
+  { "f": 31, "do": "plan-window", "open": "true" }
+] }

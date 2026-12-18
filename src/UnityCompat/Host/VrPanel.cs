@@ -15,7 +15,7 @@ namespace Kettle.Compat
     /// </summary>
     public static class VrPanel
     {
-        const float W = 440, H = 330, PixelScale = 2f;       // UI units, and texture pixels per unit
+        const float W = 440, H = 372, PixelScale = 2f;       // UI units, and texture pixels per unit
         const float WorldWidth = 0.26f;                        // metres (tracked), scaled with the rig
         static Ui ui;
         static readonly UiInput input = new UiInput();
@@ -168,7 +168,31 @@ namespace Kettle.Compat
                 {
                     k = k + 1 >= VrTools.LineKinds.Length ? -1 : k + 1;
                     VrTools.LineKind = k < 0 ? null : VrTools.LineKinds[k];
+                    if (VrTools.LineKind != null) VrTools.PlaceKind = null;
                     Log.Info("VR panel: line " + (VrTools.LineKind ?? "off"));
+                }
+                u.End();
+            }
+            if (VrTools.PlaceKinds != null)
+            {
+                // a palette of things to drop with the trigger (structures, stamps): steps through the kinds and off
+                u.Begin("place", row);
+                u.Label("l", "Place", rowLabel);
+                int k = VrTools.PlaceKind == null ? -1 : Array.IndexOf(VrTools.PlaceKinds, VrTools.PlaceKind);
+                string label = k < 0 ? "Off" : VrTools.PlaceLabels[k];
+                if (u.Button("prev", "<", button))
+                {
+                    k = k <= -1 ? VrTools.PlaceKinds.Length - 1 : k - 1;
+                    VrTools.PlaceKind = k < 0 ? null : VrTools.PlaceKinds[k];
+                    if (VrTools.PlaceKind != null) VrTools.LineKind = null;
+                    Log.Info("VR panel: place " + (VrTools.PlaceKind ?? "off"));
+                }
+                if (u.Button("kind", label, k < 0 ? button : buttonOn))
+                {
+                    k = k + 1 >= VrTools.PlaceKinds.Length ? -1 : k + 1;
+                    VrTools.PlaceKind = k < 0 ? null : VrTools.PlaceKinds[k];
+                    if (VrTools.PlaceKind != null) VrTools.LineKind = null;
+                    Log.Info("VR panel: place " + (VrTools.PlaceKind ?? "off"));
                 }
                 u.End();
             }

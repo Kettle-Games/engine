@@ -30,6 +30,10 @@ namespace Kettle.Compat.Editing
         public float Hardness { get; set; } = 0.3f;
         /// <summary>Flatten: the height (metres above the terrain origin) picked at the stroke's start.</summary>
         public float Target { get; set; }
+        /// <summary>Flatten to a slope (a plane through three points): the target rises this much per metre of x and of z
+        /// from the stroke's first dab, where it is <see cref="Target"/>. Both 0 = level.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float PlaneX { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float PlaneZ { get; set; }
         /// <summary>Terrace: the height of a step (m). Roughen: the noise's feature size (m).</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float Step { get; set; }
         /// <summary>Clone: where the ground is copied from, as an offset from each dab (metres).</summary>
