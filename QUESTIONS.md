@@ -102,3 +102,16 @@ cobbles away); a Scatter / Erase brush over ScatterField. All are strokes in `Ov
 Taste questions: the overlay colours and thresholds (15° / 30° / 45°), whether paint should also thin the grass (it
 reads the colour map, so it follows the hue but not density), and whether scattered trees should avoid roads (they
 don't now).
+
+
+## Character proportions (fixed in the engine) and the nameplate height (Bards)
+
+The bard's head was drawn at half size and floated above the torso: `Resources.GetBuiltinResource<Mesh>("Sphere.fbx")` /
+`("Capsule.fbx")` (built-in fileIDs 10200 / 10205) are the editor's FBX meshes, radius 1 (twice the primitives), and the
+engine handed out the 0.5-radius primitives. Fixed in the engine (`PrimitiveMeshes.FbxSphere/FbxCapsule`); the rig, hat
+and outfits now match Bards' own ShapePreview renders. Compare: `docs/status/character-proportions.png`.
+
+One thing on Bards' side, not changed: `PlayerNameplate` puts the name at head joint + `rig.HeadRadius` (the tuning
+value 0.1125) + `headGap` 0.25, but the drawn head reaches 0.1 + 0.225 above the joint and the hat sits above that, so
+the name is half inside the hat (Unity draws it the same way). Using `rig.HeadSurfaceRadius` plus the hat's height there
+would lift it clear, if you want that.

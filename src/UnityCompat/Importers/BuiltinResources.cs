@@ -36,9 +36,10 @@ namespace Kettle.Compat.Importers
             switch (fileId)
             {
                 // 10200 and 10205 are what Resources.GetBuiltinResource<Mesh>("Sphere.fbx" / "Capsule.fbx") returned when
-                // CharacterRig built its parts in the editor (heads, eyes, bellies are spheres; the torso a capsule)
-                case 10200: return PrimitiveMeshes.Get(PrimitiveType.Sphere);
-                case 10205: return PrimitiveMeshes.Get(PrimitiveType.Capsule);
+                // CharacterRig built its parts in the editor (heads, eyes, bellies are spheres; the torso a capsule):
+                // the FBX meshes, twice the primitives' size
+                case 10200: return PrimitiveMeshes.FbxSphere;
+                case 10205: return PrimitiveMeshes.FbxCapsule;
                 case 10202: return PrimitiveMeshes.Get(PrimitiveType.Cube);
                 case 10206: return PrimitiveMeshes.Get(PrimitiveType.Cylinder);
                 case 10207: return PrimitiveMeshes.Get(PrimitiveType.Sphere);

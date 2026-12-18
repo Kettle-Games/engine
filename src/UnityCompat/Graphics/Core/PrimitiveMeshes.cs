@@ -10,6 +10,28 @@ namespace Kettle.Compat
     public static class PrimitiveMeshes
     {
         static readonly Mesh[] cache = new Mesh[6];
+        static Mesh fbxSphere, fbxCapsule;
+
+        /// <summary>The meshes <c>Resources.GetBuiltinResource&lt;Mesh&gt;("Sphere.fbx")</c> and <c>("Capsule.fbx")</c> return in
+        /// the editor (built-in fileIDs 10200 and 10205): twice the primitives' size, a sphere of radius 1 and a capsule of
+        /// radius 1 and height 4. Bards' CharacterRig builds heads, hands, eyes and the torso from them and sizes its parts
+        /// for that (its own preview tool says so). Cube.fbx and Cylinder.fbx are the primitives' own meshes.</summary>
+        public static Mesh FbxSphere => fbxSphere ??= Doubled(Get(PrimitiveType.Sphere), "Sphere");
+        public static Mesh FbxCapsule => fbxCapsule ??= Doubled(Get(PrimitiveType.Capsule), "Capsule");
+
+        static Mesh Doubled(Mesh src, string name)
+        {
+            var p = src.vertices;
+            for (int i = 0; i < p.Length; i++) p[i] *= 2f;
+            var m = new Mesh(false) { name = name, hideFlags = HideFlags.HideAndDontSave };
+            m.vertices = p;
+            m.normals = src.normals;
+            m.uv = src.uv;
+            m.triangles = src.triangles;
+            m.RecalculateTangents();
+            m.RecalculateBounds();
+            return m;
+        }
 
         public static Mesh Get(PrimitiveType type)
         {

@@ -59,6 +59,9 @@ namespace UnityEngine
             if (typeof(T).IsAssignableFrom(typeof(Mesh)))
             {
                 string n = System.IO.Path.GetFileNameWithoutExtension(path ?? "");
+                bool fbx = (path ?? "").EndsWith(".fbx", StringComparison.OrdinalIgnoreCase);
+                if (fbx && n.Equals("Sphere", StringComparison.OrdinalIgnoreCase)) return Kettle.Compat.PrimitiveMeshes.FbxSphere as T;
+                if (fbx && n.Equals("Capsule", StringComparison.OrdinalIgnoreCase)) return Kettle.Compat.PrimitiveMeshes.FbxCapsule as T;
                 if (Enum.TryParse<PrimitiveType>(n, true, out var p)) return Kettle.Compat.PrimitiveMeshes.Get(p) as T;
             }
             Kettle.Log.NotYet("Resources.GetBuiltinResource " + path);
