@@ -8,8 +8,9 @@ using N = System.Numerics;
 namespace Kettle.Compat
 {
     // URP camera stacks: Overlay cameras in a base camera's cameraStack draw after it, onto the same target.
-    // Approximation: they draw after the base camera's post-processing with no depth buffer (Bards' only overlay camera
-    // draws the radial wheels with ZTest Always), in render-queue order, back to front within a queue.
+    // Approximation: they draw after the base camera's post-processing with no depth buffer, in render-queue order, back to
+    // front within a queue. Right for flat overlays (HUD wheels, markers drawn with ZTest Always); not yet for 3D
+    // overlays that need their own depth (a first-person view model): URP clears depth for those.
     public sealed partial class RenderBridge
     {
         readonly List<DrawItem> stackItems = new List<DrawItem>(256);

@@ -120,7 +120,7 @@ float4 ps(VOut i) : SV_Target {
         g = SoftLight(g, lerp(0.5, _Params5.rgb, t));
         c = pow(max(g, 0), 2.2);
     }
-    float satMult = 1 + _Params2.w;                          // saturation, times the sat-vs-sat curve (Bards' vibrance)
+    float satMult = 1 + _Params2.w;                          // saturation, times the sat-vs-sat curve (as one vibrance amount)
     if (_Params3.w > 0.5) {
         float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
         satMult *= SatCurve(mx > 1e-5 ? (mx - mn) / mx : 0) * 2;

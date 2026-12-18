@@ -17,7 +17,7 @@ namespace Kettle.Net.Generators
     ///  - an interceptor for each call site (C# interceptors) that asks Kettle.Compat.Net.RpcRuntime whether to
     ///    send (serializing the arguments) and whether to run the body here,
     ///  - a receive handler, registered at module load with a stable id (FNV-1a of "Type.Method(param types)").
-    /// The output is C# 9 so it compiles inside Bards' LangVersion 9 build.
+    /// The output is C# 9 so it compiles in Unity-format projects too (Unity builds with LangVersion 9).
     /// </summary>
     [Generator(LanguageNames.CSharp)]
     public sealed class RpcGenerator : IIncrementalGenerator

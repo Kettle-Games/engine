@@ -329,7 +329,7 @@ namespace UnityEngine.Rendering
         }
     }
 
-    /// <summary>A volume. Only global volumes are blended for now (local ones need colliders; Bards has none).</summary>
+    /// <summary>A volume. Only global volumes are blended for now (local ones, blended by distance to their colliders: not yet).</summary>
     public class Volume : MonoBehaviour
     {
         VolumeProfile shared, instance;
@@ -423,7 +423,7 @@ namespace Kettle.Compat
 
     /// <summary>Blends volumes into a stack: global ones always, local ones by distance (blendDistance) from the volume's
     /// position — Unity uses the volume's colliders; with no physics here a local volume counts as a point/sphere of radius 0
-    /// (Bards only uses global volumes). Volumes are applied in priority order (lowest first), each lerping by its weight.
+    /// (local volumes: not yet). Volumes are applied in priority order (lowest first), each lerping by its weight.
     /// Allocation-free once the stack has seen every component type.</summary>
     public static class VolumeStackEvaluator
     {
@@ -507,7 +507,8 @@ namespace Kettle.Compat
         public bool TonemapNeutral, TonemapAces;
         // Colour adjustments
         public float PostExposure, Contrast, Saturation, HueShift; public Color ColorFilter;
-        /// <summary>Bards' vibrance: from ColorCurves.satVsSat (curve value at sat 0.3 = 0.5 × (1 + vibrance)); 0 when flat.</summary>
+        /// <summary>ColorCurves.satVsSat approximated as one vibrance amount (curve value at sat 0.3 = 0.5 × (1 + vibrance)); 0 when
+        /// flat. Exact only for a one-bump curve; not yet: sampling <see cref="SatVsSat"/> as a lookup in post.</summary>
         public float Vibrance;
         /// <summary>The full sat-vs-sat curve (null when absent/flat) if the renderer wants it exactly: TextureCurve.Bake() → 128 samples.</summary>
         public TextureCurve SatVsSat;
