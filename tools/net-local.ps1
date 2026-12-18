@@ -17,31 +17,31 @@ param(
 . "$PSScriptRoot/net-common.ps1"
 $procs = @()
 if (-not $ChecksOnly) {
-Build-Bards
+    Build-Bards
 
-$hostProc = Start-Bards "host" @("--size", $Size, "--frames", $HostFrames, "--replay", "tools/replays/net-host.json",
-    "--net-host", $Port, "--net-quit-when-alone", "--net-status", 150, "--shot", "docs/status/net-host.png", "--shot-at", 2000)
+    $hostProc = Start-Bards "host" @("--size", $Size, "--frames", $HostFrames, "--replay", "tools/replays/net-host.json",
+        "--net-host", $Port, "--net-quit-when-alone", "--net-status", 150, "--shot", "docs/status/net-host.png", "--shot-at", 2000)
 
-# Join once the host has run the game scene for a while (status line at frame 300): its first frames there take
-# seconds (shaders, uploads), and a client joining then sits in "Joining room..." with its replay clock running.
-Wait-Log "host" "\[net-status\] frame 300 " 120 $hostProc
-$code = (Select-String -Path (Get-NetLog "host") -Pattern "\[Services\] Hosting room (\S+) " | Select-Object -First 1).Matches[0].Groups[1].Value
-Write-Host "room code $code"
+    # Join once the host has run the game scene for a while (status line at frame 300): its first frames there take
+    # seconds (shaders, uploads), and a client joining then sits in "Joining room..." with its replay clock running.
+    Wait-Log "host" "\[net-status\] frame 300 " 120 $hostProc
+    $code = (Select-String -Path (Get-NetLog "host") -Pattern "\[Services\] Hosting room (\S+) " | Select-Object -First 1).Matches[0].Groups[1].Value
+    Write-Host "room code $code"
 
-for ($i = 1; $i -le $Clients; $i++) {
-    $shot = if ($i -eq 1) { "docs/status/net-client.png" } else { "docs/status/net-client$i.png" }
-    $replay = if ($i -eq 1) { "tools/replays/net-client.json" } else { "tools/replays/net-client2.json" }
-    $join = if ($i -eq 1) { "127.0.0.1:$Port" } else { $code }
-    $cargs = @("--size", $Size, "--frames", $ClientFrames, "--replay", $replay,
-        "--net-join", $join, "--net-status", 150, "--shot", $shot, "--shot-at", ($ClientFrames - 100))
-    if ($i -eq 1) { $cargs += @("--shot", "docs/status/net-client-start.png", "--shot-at", 500) }
-    $p = Start-Bards "client$i" $cargs
-    $procs += $p
-    # One at a time, so client ids follow the order (client1 = id 1, ...).
-    Wait-Log "client$i" "\[Netcode\] Approved as client" 60 $p
-}
-foreach ($p in $procs) { $p.WaitForExit() }
-$hostProc.WaitForExit()
+    for ($i = 1; $i -le $Clients; $i++) {
+        $shot = if ($i -eq 1) { "docs/status/net-client.png" } else { "docs/status/net-client$i.png" }
+        $replay = if ($i -eq 1) { "tools/replays/net-client.json" } else { "tools/replays/net-client2.json" }
+        $join = if ($i -eq 1) { "127.0.0.1:$Port" } else { $code }
+        $cargs = @("--size", $Size, "--frames", $ClientFrames, "--replay", $replay,
+            "--net-join", $join, "--net-status", 150, "--shot", $shot, "--shot-at", ($ClientFrames - 100))
+        if ($i -eq 1) { $cargs += @("--shot", "docs/status/net-client-start.png", "--shot-at", 500) }
+        $p = Start-Bards "client$i" $cargs
+        $procs += $p
+        # One at a time, so client ids follow the order (client1 = id 1, ...).
+        Wait-Log "client$i" "\[Netcode\] Approved as client" 60 $p
+    }
+    foreach ($p in $procs) { $p.WaitForExit() }
+    $hostProc.WaitForExit()
 }
 
 $names = @("host") + (1..$Clients | ForEach-Object { "client$_" })

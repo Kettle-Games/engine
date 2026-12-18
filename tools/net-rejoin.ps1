@@ -15,32 +15,32 @@ param(
 )
 . "$PSScriptRoot/net-common.ps1"
 if (-not $ChecksOnly) {
-Build-Bards
+    Build-Bards
 
-$hostProc = Start-Bards "host" @("--size", $Size, "--frames", 12000, "--replay", "tools/replays/net-host.json",
-    "--net-host", $Port, "--net-quit-when-alone", "--net-status", 150)
-Wait-Log "host" "\[net-status\] frame 300 " 120 $hostProc
+    $hostProc = Start-Bards "host" @("--size", $Size, "--frames", 12000, "--replay", "tools/replays/net-host.json",
+        "--net-host", $Port, "--net-quit-when-alone", "--net-status", 150)
+    Wait-Log "host" "\[net-status\] frame 300 " 120 $hostProc
 
-$join = @("--size", $Size, "--replay", "tools/replays/net-client.json", "--net-join", "127.0.0.1:$Port", "--net-status", 150)
-$c1 = Start-Bards "client1" ($join + @("--frames", 4200, "--net-leave-at", 900, "--net-rejoin-at", 1500,
-    "--shot", "docs/status/net-rejoin-client1.png", "--shot-at", 4100))
-Wait-Log "client1" "\[Netcode\] Approved as client" 60 $c1
-$c2 = Start-Bards "client2" ($join + @("--frames", 12000))
-Wait-Log "client2" "\[Netcode\] Approved as client" 60 $c2
-Wait-Log "host" "\[net-status\] .*clients \[0,1,2\].* players: #\d+ owner 0 .*owner 1 .*owner 2 " 60 $hostProc
+    $join = @("--size", $Size, "--replay", "tools/replays/net-client.json", "--net-join", "127.0.0.1:$Port", "--net-status", 150)
+    $c1 = Start-Bards "client1" ($join + @("--frames", 4200, "--net-leave-at", 900, "--net-rejoin-at", 1500,
+        "--shot", "docs/status/net-rejoin-client1.png", "--shot-at", 4100))
+    Wait-Log "client1" "\[Netcode\] Approved as client" 60 $c1
+    $c2 = Start-Bards "client2" ($join + @("--frames", 12000))
+    Wait-Log "client2" "\[Netcode\] Approved as client" 60 $c2
+    Wait-Log "host" "\[net-status\] .*clients \[0,1,2\].* players: #\d+ owner 0 .*owner 1 .*owner 2 " 60 $hostProc
 
-# client1 leaves (its own frame 900); once the host has dropped it, kill client2 without a goodbye.
-Wait-Log "host" "\[Netcode\] Client 1 disconnected" 90 $hostProc
-Start-Sleep -Seconds 2   # let client2 log a status line without client1's player
-Stop-Process -Id $c2.Id -Force
-Write-Host "killed client2 (pid $($c2.Id))"
-Wait-Log "host" "\[Netcode\] Client 2 disconnected" 40 $hostProc
+    # client1 leaves (its own frame 900); once the host has dropped it, kill client2 without a goodbye.
+    Wait-Log "host" "\[Netcode\] Client 1 disconnected" 90 $hostProc
+    Wait-Log "client2" "\[net-status\] .*clients \[0,2\]" 60 $c2   # client2 has logged a status line without client1
+    Stop-Process -Id $c2.Id -Force
+    Write-Host "killed client2 (pid $($c2.Id))"
+    Wait-Log "host" "\[Netcode\] Client 2 disconnected" 40 $hostProc
 
-# client3 joins late.
-$c3 = Start-Bards "client3" ($join + @("--frames", 1200, "--shot", "docs/status/net-rejoin-client3.png", "--shot-at", 1100))
-Wait-Log "client3" "\[net-vars\] synchronized" 90 $c3
-$c1.WaitForExit(); $c3.WaitForExit()
-$hostProc.WaitForExit()
+    # client3 joins late.
+    $c3 = Start-Bards "client3" ($join + @("--frames", 1200, "--shot", "docs/status/net-rejoin-client3.png", "--shot-at", 1100))
+    Wait-Log "client3" "\[net-vars\] synchronized" 90 $c3
+    $c1.WaitForExit(); $c3.WaitForExit()
+    $hostProc.WaitForExit()
 }
 
 $errors = Show-NetSummary @("host", "client1", "client2", "client3")

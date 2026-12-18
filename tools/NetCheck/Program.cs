@@ -517,11 +517,13 @@ static class P
             Pump(0.3);
             c = StartPeer("C", code);
 
-            // The rejoined A and late C leave once they have seen each other.
-            WaitFor(() => a.HasExited && c.HasExited && nm.ConnectedClientsIds.Count == 1, "multi: rejoined A and late C left", 60);
-            Ok(disconnected.Count == 4 && connected.Count == 4, $"multi: four joins, four leaves ({string.Join(",", connected)} / {string.Join(",", disconnected)})");
+            // C leaves once it has its pawn; then the host goes away under the rejoined A.
+            WaitFor(() => c.HasExited && nm.ConnectedClientsIds.Count == 2, "multi: late C left", 60);
+            Ok(disconnected.Count == 3 && connected.Count == 4, $"multi: four joins, three leaves ({string.Join(",", connected)} / {string.Join(",", disconnected)})");
             Pump(0.2);
-            Ok(nm.SpawnManager.SpawnedObjects.Count == 3, $"multi: left on the host: the in-scene object, the host's pawn, B's kept prop ({nm.SpawnManager.SpawnedObjects.Count})");
+            Ok(nm.SpawnManager.SpawnedObjects.Count == 4, $"multi: left on the host: the in-scene object, the host's and A's pawns, B's kept prop ({nm.SpawnManager.SpawnedObjects.Count})");
+            nm.Shutdown();
+            Pump(0.5);   // the deferred shutdown runs on the next network update: despawns, says goodbye to A
             return Finish(a, b, c);
         }
         finally
@@ -608,8 +610,13 @@ static class P
         WaitFor(() => host.DisplayName.Value.ToString() == "late" && host.Lines.Count == 3 && counter.Count.Value == 99, "later host updates arrive", 40);
         WaitFor(() => Players().Exists(p => p.OwnerClientId != NetworkManager.ServerClientId && p.OwnerClientId != me && p.OwnerClientId != peerB), "the late joiner's pawn appears", 40);
         WaitFor(() => PlayerOf(peerB) == null, "B's pawn is gone", 10);
-        nm.Shutdown();
-        Pump(0.3);
+        // The host shuts down: this client stops by itself and its spawned objects go.
+        stopped = false;
+        nm.OnClientStopped += _ => stopped = true;
+        WaitFor(() => stopped && !nm.IsListening, "the host went away: client stopped (OnClientStopped)", 60);
+        Ok(!string.IsNullOrEmpty(nm.DisconnectReason), "DisconnectReason: " + nm.DisconnectReason);
+        Pump(0.2);
+        Ok(Find<Pawn>(p => p.IsSpawned) == null && Find<Pawn>(_ => true) == null, "every pawn despawned and destroyed");
         return Done();
     }
 
