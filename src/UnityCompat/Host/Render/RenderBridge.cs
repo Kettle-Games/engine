@@ -83,6 +83,16 @@ namespace Kettle.Compat
                 if (!cam || !cam.isActiveAndEnabled) continue;
                 var extra = cam.GetComponent<UniversalAdditionalCameraData>();
                 if (extra != null && extra.renderType == CameraRenderType.Overlay) continue;   // drawn with its base camera (not yet)
+                // the debug pose moves the camera itself while it renders, so the game's own per-camera culling (Bards'
+                // grass chunks and scatter, frustum-tested in beginCameraRendering) sees the posed view
+                bool movePose = DebugPose != null && !posed && cam.targetTexture == null && (extra == null || extra.renderType == CameraRenderType.Base);
+                Vector3 keptPos = default; Quaternion keptRot = default;
+                if (movePose)
+                {
+                    keptPos = cam.transform.position; keptRot = cam.transform.rotation;
+                    var p = DebugPose;
+                    cam.transform.SetPositionAndRotation(new Vector3(p[0], p[1], p[2]), Quaternion.Euler(p.Length > 4 ? p[4] : 0, p.Length > 3 ? p[3] : 0, 0));
+                }
                 RenderCallbacks.RaiseBeginCameraRendering(cam);
                 DrainCommands();
                 try
@@ -116,6 +126,7 @@ namespace Kettle.Compat
                 }
                 catch (Exception e) { Log.Exception(e, "render camera " + cam.name); Renderer.Draws.Clear(); }
                 RenderCallbacks.RaiseEndCameraRendering(cam);
+                if (movePose) cam.transform.SetPositionAndRotation(keptPos, keptRot);
             }
             RenderCallbacks.RaiseEndContextRendering(cameras);
             if (!backbuffer) { oneView.Clear(); Renderer.Render(oneView, clearUnusedBackbuffer: true); }
