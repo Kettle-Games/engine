@@ -21,6 +21,9 @@ namespace Kettle.Render
         /// <summary>Bump when <see cref="Keywords"/> changes (program variants are looked up by keyword set, not by every property change).</summary>
         public int KeywordsVersion;
         public string Name;
+        static int s_nextSortId;
+        /// <summary>Groups draws of one material together inside a distance band (fewer state changes).</summary>
+        public readonly int SortId = System.Threading.Interlocked.Increment(ref s_nextSortId) & 0xFFF;
         internal string keywordKey;
         internal int keywordKeyVersion = -2;
         public override string ToString() => Name ?? Shader?.Name;

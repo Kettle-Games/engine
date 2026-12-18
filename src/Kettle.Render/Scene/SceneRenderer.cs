@@ -726,10 +726,21 @@ namespace Kettle.Render
                     float radius = (d.BoundsMax - d.BoundsMin).Length() * 0.5f;
                     if (radius * pixelsPerRadian < MinPixels * Math.Max(distance - radius, 0.01f)) continue;
                 }
-                uint dist = (uint)Math.Min(distance * 64f, uint.MaxValue / 2);
-                if (!opaque) dist = uint.MaxValue - dist;
-                // queue, then sorting order (transparents), then distance
-                long key = ((long)q << 44) | ((long)(opaque ? 0 : (d.SortingOrder + 2048) & 0xFFF) << 32) | dist;
+                long key;
+                if (opaque)
+                {
+                    // queue, then a coarse distance band (log2 metres: front to back still roughly holds), then material
+                    // (consecutive draws share state), then distance
+                    long band = Math.Clamp((int)MathF.Log2(distance + 1f), 0, 15);
+                    long fine = (long)Math.Min(distance * 64f, (1 << 28) - 1);
+                    key = ((long)q << 44) | (band << 40) | ((long)d.Material.SortId << 28) | fine;
+                }
+                else
+                {
+                    // queue, then sorting order, then back to front
+                    uint dist = uint.MaxValue - (uint)Math.Min(distance * 64f, uint.MaxValue / 2);
+                    key = ((long)q << 44) | ((long)((d.SortingOrder + 2048) & 0xFFF) << 32) | dist;
+                }
                 sortKeys[orderCount] = key;
                 sortItems[orderCount] = i;
                 orderCount++;
@@ -775,21 +786,41 @@ namespace Kettle.Render
         public void DrawWithPass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in DrawItem d, SubShader sub, int pi, ShaderPass p, in TargetFormats tf, bool shadow)
         {
             bool instanced = d.InstanceCount > 0;
-            var pv = GetProgram(d.Material.Shader, pi, p, d.Material, instanced);
-            if (pv == null) return;
-            var rs = StateFor(d.Material, sub, p);
-            if (shadow) rs.ColorMask = 0;
-            if (overlayNoDepth) { rs.ZTest = CompareFunc.Disabled; rs.ZWrite = false; }
-            if (d.NoColor) rs.ColorMask = 0;
-            if (d.Stencil)
-            {
-                rs.Stencil = true; rs.StencilCompare = d.StencilCompare; rs.StencilPass = d.StencilPass;
-                rs.StencilReadMask = d.StencilReadMask; rs.StencilWriteMask = d.StencilWriteMask;
-            }
             var subs = d.Mesh.SubMeshes;
             var sm = subs.Length > 0 ? subs[Math.Min(d.SubMesh, subs.Length - 1)] : new SubMeshRange { IndexCount = d.Mesh.IndexCount };
             if (sm.IndexCount == 0) return;
-            var pipe = GetPipeline(pv, rs, tf, sm.Topology);
+            ProgramVariant pv; GpuPipeline pipe;
+            var m = d.Material;
+            // the program and pipeline of the previous draw, when nothing that picks them has changed (one entry: the
+            // opaque sort groups draws by material)
+            if (lastPick.Serial == drawSerial && lastPick.Material == m && lastPick.Version == m.Version && lastPick.KeywordsVersion == m.KeywordsVersion
+                && lastPick.Pass == p && lastPick.Instanced == instanced && lastPick.Shadow == shadow && lastPick.NoDepth == overlayNoDepth
+                && lastPick.NoColor == d.NoColor && !d.Stencil && !lastPick.Stencil && lastPick.Topology == sm.Topology && lastPick.Formats.Equals(tf)
+                && (object)lastPick.GlobalKeywords == globalKeywordKey)
+            {
+                pv = lastPick.Program; pipe = lastPick.Pipeline;
+            }
+            else
+            {
+                pv = GetProgram(m.Shader, pi, p, m, instanced);
+                if (pv == null) return;
+                var rs = StateFor(m, sub, p);
+                if (shadow) rs.ColorMask = 0;
+                if (overlayNoDepth) { rs.ZTest = CompareFunc.Disabled; rs.ZWrite = false; }
+                if (d.NoColor) rs.ColorMask = 0;
+                if (d.Stencil)
+                {
+                    rs.Stencil = true; rs.StencilCompare = d.StencilCompare; rs.StencilPass = d.StencilPass;
+                    rs.StencilReadMask = d.StencilReadMask; rs.StencilWriteMask = d.StencilWriteMask;
+                }
+                pipe = GetPipeline(pv, rs, tf, sm.Topology);
+                lastPick = new PickCache
+                {
+                    Serial = drawSerial, Material = m, Version = m.Version, KeywordsVersion = m.KeywordsVersion, Pass = p, Instanced = instanced,
+                    Shadow = shadow, NoDepth = overlayNoDepth, NoColor = d.NoColor, Stencil = d.Stencil, Topology = sm.Topology, Formats = tf,
+                    GlobalKeywords = globalKeywordKey, Program = pv, Pipeline = pipe,
+                };
+            }
             if (pipe == null) return;
             if ((IntPtr)pipe.Handle != lastPipe || lastPipeSerial != drawSerial) { SDL_BindGPUGraphicsPipeline(pass, pipe.Handle); lastPipe = (IntPtr)pipe.Handle; lastPipeSerial = drawSerial; }
             if (d.Stencil) SDL_SetGPUStencilReference(pass, d.StencilRef);
@@ -821,6 +852,13 @@ namespace Kettle.Render
         // pushed or bound by another pass — post, SSAO, UI — is ever assumed): within one loop the property sheets don't
         // change, so a buffer filled from the same (material, block, frame, globals) holds the same bytes.
         int drawSerial;
+        struct PickCache
+        {
+            public int Serial, Version, KeywordsVersion; public MaterialData Material; public ShaderPass Pass;
+            public bool Instanced, Shadow, NoDepth, NoColor, Stencil; public Topology Topology; public TargetFormats Formats;
+            public string GlobalKeywords; public ProgramVariant Program; public GpuPipeline Pipeline;
+        }
+        PickCache lastPick;
         IntPtr lastPipe; int lastPipeSerial = -1;
         GpuMesh lastMesh; GpuBuffer lastInstances; int lastInstanceOffset; bool lastWithInstances; int lastMeshSerial = -1;
         struct Pushed { public BufferPlan Plan; public PropertySheet Mat, Block; public int MatV, BlockV, FrameV, GlobalV, Serial; }
