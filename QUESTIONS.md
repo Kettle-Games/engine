@@ -542,3 +542,23 @@ The game always runs in the editor and never restarts on Play/Edit, so testing a
 into the Overworld) means quitting and running `kettle edit` again. Proposed: `restart` in Ctrl K and the ⋯ menu, which
 saves unsaved edits and starts a fresh process on the start scene (as the project switcher hands over), the only way
 statics in game code reset too. Not built until you say.
+
+## Linux / Vulkan backend (judgement calls, 2026-12-18, cloud session)
+
+Made so a cloud session (Linux, no GPU) can run and look at the engine while you travel; it is also the Linux and Steam Deck path.
+- **SPIR-V from the same HLSL, no new dependency.** DXC (already here) emits SPIR-V; the alternative, SDL_shadercross, isn't on
+  NuGet. DXIL is still compiled for its reflection, so the binding code didn't change; a Vulkan run compiles each variant twice.
+- **Stage linking by patching the module** rather than writing `[[vk::location]]` into the HLSL: DXC tags each input and output
+  with its semantic (`-fspv-reflect`); vertex inputs TEXCOORDn get location n (SDL's attribute locations) and fragment inputs the
+  vertex shader's location for the same semantic; the tags are stripped.
+- **Vortice is bypassed for Compile off Windows only** (`DxcNative`); Windows keeps the proven Vortice path.
+- **D3D cbuffer packing** (`-fvk-use-dx-layout`) keeps the reflected offsets valid; validation flags it only where a vector
+  straddles 16 bytes (fixed in the UI shader). Bards' own cbuffers raised nothing in the runs here.
+- **XR stays D3D12.** OpenXR on Vulkan through SDL needs its Vulkan device properties; left for when a Linux headset matters.
+- **Headless frames in flight: 3.** Without it lavapipe crashed after ~66 frames (descriptor pools of queued frames exhausted
+  the process's memory maps). Windowed runs are unchanged (the swapchain paces them).
+- **`--editor` opens Edit at start again** (it had stopped: the flag set a field the editor didn't read), after the first frame
+  so the free camera starts where the game camera looks.
+- **Bards' package move:** Bards' main now takes `com.kettle.inputicons` from Kettle-Games/core as a git package, so
+  `Packages/com.kettle.inputicons` is gone; the game project now also looks in `Library/PackageCache` (where Unity puts it on
+  your PC) and `KETTLE_CORE`. Nothing in Bards changed.
