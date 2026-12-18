@@ -22,6 +22,7 @@ namespace Bards.Host
             Log.Open(Path.Combine(engineRoot, "logs"));
             string project = opt.Project ?? Environment.GetEnvironmentVariable("BARDS_ROOT") ?? @"C:\Projects\bards";
             Log.Info($"Kettle — Bards from {project}");
+            AllocTypes.StartIfAsked();
             try
             {
                 Kettle.Input.InputHub.ConfigureSdl();   // HIDAPI pads, Joy-Con pairing: before SDL_Init

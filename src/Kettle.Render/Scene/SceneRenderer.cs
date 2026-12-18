@@ -46,15 +46,21 @@ namespace Kettle.Render
         // KETTLE_RENDER_TIMING=1: CPU time per phase (recording commands), summed over views and logged every 300 frames
         static readonly bool timing = Environment.GetEnvironmentVariable("KETTLE_RENDER_TIMING") == "1";
         static readonly string[] phaseNames = { "shadows", "prepass", "opaques", "ssao+copies", "transparents", "post" };
-        readonly long[] phaseTicks = new long[6];
+        readonly long[] phaseTicks = new long[6], phaseBytes = new long[6];
         int timingFrames;
-        long phaseStart;
-        void Phase(int i) { if (!timing) return; long now = System.Diagnostics.Stopwatch.GetTimestamp(); if (i >= 0) phaseTicks[i] += now - phaseStart; phaseStart = now; }
+        long phaseStart, phaseAlloc;
+        void Phase(int i)
+        {
+            if (!timing) return;
+            long now = System.Diagnostics.Stopwatch.GetTimestamp(), a = GC.GetAllocatedBytesForCurrentThread();
+            if (i >= 0) { phaseTicks[i] += now - phaseStart; phaseBytes[i] += a - phaseAlloc; }
+            phaseStart = now; phaseAlloc = a;
+        }
         void TimingFrameEnd()
         {
             if (!timing || ++timingFrames < 300) return;
             var sb = new System.Text.StringBuilder("render timing (CPU ms per frame):");
-            for (int i = 0; i < phaseTicks.Length; i++) { sb.Append($" {phaseNames[i]} {phaseTicks[i] * 1000.0 / System.Diagnostics.Stopwatch.Frequency / timingFrames:0.00}"); phaseTicks[i] = 0; }
+            for (int i = 0; i < phaseTicks.Length; i++) { sb.Append($" {phaseNames[i]} {phaseTicks[i] * 1000.0 / System.Diagnostics.Stopwatch.Frequency / timingFrames:0.00} ({phaseBytes[i] / timingFrames} B)"); phaseTicks[i] = 0; phaseBytes[i] = 0; }
             Log.Info(sb.ToString());
             timingFrames = 0;
         }
@@ -294,18 +300,19 @@ namespace Kettle.Render
             Shaders.BlendOp.Subtract => BlendOp.Subtract, Shaders.BlendOp.ReverseSubtract => BlendOp.ReverseSubtract, Shaders.BlendOp.Min => BlendOp.Min, Shaders.BlendOp.Max => BlendOp.Max, _ => BlendOp.Add,
         };
 
+        Func<string, float?> MakeLookup(StateCache cc) => name =>
+        {
+            float? v = LookupStateProperty(cc.Material, name);
+            cc.Names.Add(name); cc.Values.Add(v);
+            return v;
+        };
+
         RenderState StateFor(MaterialData m, SubShader sub, ShaderPass p)
         {
             if (!states.TryGetValue((m, p), out var c))
             {
                 c = new StateCache { Material = m };
-                var cc = c;
-                c.Lookup = name =>
-                {
-                    float? v = LookupStateProperty(cc.Material, name);
-                    cc.Names.Add(name); cc.Values.Add(v);
-                    return v;
-                };
+                c.Lookup = MakeLookup(c);   // in a helper: a lambda here makes Release builds allocate its closure on every call
                 states[(m, p)] = c;
             }
             if (c.Version != m.Version)
@@ -690,9 +697,15 @@ namespace Kettle.Render
 
         // ---------------- draw lists ----------------
 
+        /// <summary>Objects whose bounding sphere covers fewer pixels than this across are not drawn (0 = off). The XR
+        /// quality preset turns it on: at headset resolution most of the world's draws are small props far away.</summary>
+        public float MinPixels;
+        float pixelsPerRadian;
+
         void BuildOrder(ViewSetup v, in Frustum fr, bool opaque)
         {
             orderCount = 0;
+            pixelsPerRadian = v.Height / Math.Max(1e-3f, v.FieldOfView * MathF.PI / 180f);
             var cam = v.Position;
             int n = Draws.Count;
             if (sortKeys.Length < n) { sortKeys = new long[n * 2]; sortItems = new int[n * 2]; }
@@ -705,7 +718,14 @@ namespace Kettle.Render
                 if ((q <= 2500) != opaque) continue;
                 if (d.InstanceCount == 0 && !fr.Intersects(d.BoundsMin, d.BoundsMax)) continue;
                 var c = (d.BoundsMin + d.BoundsMax) * 0.5f;
-                uint dist = (uint)Math.Min(Vector3.Distance(c, cam) * 64f, uint.MaxValue / 2);
+                float distance = Vector3.Distance(c, cam);
+                // small-object culling: skip what covers fewer than MinPixels on screen (0 = off)
+                if (MinPixels > 0 && d.InstanceCount == 0 && !v.Orthographic)
+                {
+                    float radius = (d.BoundsMax - d.BoundsMin).Length() * 0.5f;
+                    if (radius * pixelsPerRadian < MinPixels * Math.Max(distance - radius, 0.01f)) continue;
+                }
+                uint dist = (uint)Math.Min(distance * 64f, uint.MaxValue / 2);
                 if (!opaque) dist = uint.MaxValue - dist;
                 // queue, then sorting order (transparents), then distance
                 long key = ((long)q << 44) | ((long)(opaque ? 0 : (d.SortingOrder + 2048) & 0xFFF) << 32) | dist;

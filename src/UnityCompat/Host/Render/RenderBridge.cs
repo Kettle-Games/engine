@@ -64,11 +64,13 @@ namespace Kettle.Compat
         void FrameCore()
         {
             ScreenState.Width = gpu.Width; ScreenState.Height = gpu.Height;
+            long ap = AllocProfile.On ? AllocProfile.Now() : 0;
             Res.BeginFrame();
             Renderer.Time = UnityEngine.Time.timeSinceLevelLoad;
             Renderer.DeltaTime = Math.Max(1e-4f, UnityEngine.Time.deltaTime);
             SyncTerrains();
             DrainCommands();
+            if (AllocProfile.On) { AllocProfile.Add("render: begin, terrains, commands", null, ap); ap = AllocProfile.Now(); }
 
             RenderWorld.SortedCameras(cameras);
             if (DebugPose != null && !HasBaseCamera()) EnsureDebugCamera();
@@ -92,9 +94,12 @@ namespace Kettle.Compat
                     if (v != null && v.Target == null) screenSeen = true;
                     if (v != null)
                     {
+                        if (AllocProfile.On) { AllocProfile.Add("render: camera setup", null, ap); ap = AllocProfile.Now(); }
                         SetupLighting(cam, extra);
                         SyncGlobals();
+                        if (AllocProfile.On) { AllocProfile.Add("render: lighting, globals", null, ap); ap = AllocProfile.Now(); }
                         CollectDraws(cam, v);
+                        if (AllocProfile.On) { AllocProfile.Add("render: collect draws", null, ap); ap = AllocProfile.Now(); }
                         oneView.Clear(); oneView.Add(v);
                         int collected = Renderer.Draws.Count;
                         if (extra == null || extra.renderType == CameraRenderType.Base) BeginFeatures(cam); else featureCamera = null;
@@ -102,6 +107,7 @@ namespace Kettle.Compat
                         else if (v.Target == null && StereoOn) RenderStereo(cam, v);
                         else Renderer.Render(oneView, clearUnusedBackbuffer: false);
                         featureCamera = null;
+                        if (AllocProfile.On) { AllocProfile.Add("render: scene renderer + features", null, ap); ap = AllocProfile.Now(); }
                         if ((gpu.FrameIndex % 300) == 60)
                             Log.Info($"render: camera '{cam.name}' at {v.Position} fwd {v.Forward} far {v.Far}: {collected} items (renderers {RenderWorld.Renderers.Count}, terrains {RenderWorld.Terrains.Count}, lights {RenderWorld.Lights.Count}), {Renderer.DrawCallsLastFrame} draws, {Renderer.ShadowDrawsLastFrame} shadow draws, sun {Renderer.Lighting.HasMainLight}, fog {Renderer.Lighting.FogOn} {Renderer.Lighting.FogStart}-{Renderer.Lighting.FogEnd}");
                         if (v.Target == null) backbuffer = true;
@@ -113,7 +119,9 @@ namespace Kettle.Compat
             }
             RenderCallbacks.RaiseEndContextRendering(cameras);
             if (!backbuffer) { oneView.Clear(); Renderer.Render(oneView, clearUnusedBackbuffer: true); }
+            if (AllocProfile.On) { AllocProfile.Add("render: cameras (rest)", null, ap); ap = AllocProfile.Now(); }
             try { RenderUI(); } catch (Exception e) { if (!uiFailed) { uiFailed = true; Log.Exception(e, "UI overlay"); } }
+            if (AllocProfile.On) AllocProfile.Add("render: UI", null, ap);
             RenderWorld.EndFrame();
         }
 
@@ -123,6 +131,8 @@ namespace Kettle.Compat
         public float[] DebugPose;
         /// <summary>--msaa N: 1 turns MSAA off, 4 forces it (0 = the URP asset decides).</summary>
         public int MsaaOverride;
+        /// <summary>--min-pixels N: cull objects smaller than N pixels on screen (default: off, 3 with XR).</summary>
+        public float MinPixelsOverride = -1;
         /// <summary>The first camera drawn to the screen this frame (after any --camera / editor pose): the editor's gizmos use it.</summary>
         public Matrix4x4 ScreenWorldToCamera = Matrix4x4.identity, ScreenProjection = Matrix4x4.identity;
         public Vector3 ScreenCameraPosition;
@@ -258,6 +268,7 @@ namespace Kettle.Compat
             // MSAA: the asset's sample count (Bards asks for 4) for cameras that allow it; --msaa 1|4 overrides
             int samples = MsaaOverride > 0 ? MsaaOverride : urp != null && cam.allowMSAA ? urp.msaaSampleCount : 1;
             Renderer.Msaa = samples >= 4 ? 4 : 1;
+            Renderer.MinPixels = MinPixelsOverride >= 0 ? MinPixelsOverride : gpu.Xr != null ? 3f : 0f;   // XR preset
             L.ShadowDistance = ShadowDistance; L.ShadowCascades = ShadowCascades; L.ShadowResolution = ShadowResolution;
             L.CascadeSplits = CascadeSplits; L.ShadowBias = ShadowDepthBias; L.ShadowNormalBias = ShadowNormalBias;
 

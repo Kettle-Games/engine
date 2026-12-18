@@ -41,3 +41,14 @@ non-MSAA depth prepass of every opaque — roughly 400 more draws a frame. Kettl
 value is read and ignored). Options later: the depth prepass (costs CPU), or a post-process edge AA in the final pass.
 **Update (second run):** done with the depth prepass — MSAA 4× is on as the asset says (~570 more draws, 2–4 ms on this
 laptop); `--msaa 1` turns it off. Transparents draw at one sample over the resolved colour.
+
+## M10 — XR (second run)
+- **No headset here.** Everything was checked against Kettle's own mock runtime. The first real-headset run should be
+  yours: Quest over Link with Meta's runtime (installed on this laptop) or SteamVR, `--xr`, Release build.
+- **SDL bug worked around:** `SDL_DestroyGPUXRSwapchain` (SDL main, Dec 2026) treats its texture containers as textures
+  and crashes; Kettle doesn't call it (destroying the session frees the swapchains). Worth reporting upstream.
+- **90 Hz needs instanced stereo.** Two eyes cost ~21 ms (Release) because every object is drawn once per eye. SDL GPU
+  has no multiview, so the plan is a two-layer render target with SV_RenderTargetArrayIndex from the vertex shader and
+  per-eye matrices in the shader includes (Bards' shaders already go through Kettle's stand-in includes). Decided:
+  build it after the UI and terrain milestones unless you want VR first.
+- **Debug vs Release:** headless timings in STATUS are Debug unless they say Release; Release is 2–4× faster on the CPU.
