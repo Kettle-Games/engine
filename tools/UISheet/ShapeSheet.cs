@@ -12,10 +12,29 @@ namespace Kettle.UISheet
         static readonly UiColor Label = UiColor.Hex("#8f9bb3");
         static readonly UiColor A = UiColor.Hex("#ff7a59"), B = UiColor.Hex("#5ac8fa"), C = UiColor.Hex("#ffd166"), D = UiColor.Hex("#7bd88f"), E = UiColor.Hex("#c792ea");
 
-        public static void Run(SheetContext ctx, string path)
+        public static unsafe void Run(SheetContext ctx, string path)
         {
             var label = new UiTextStyle { Size = 13, Color = Label };
-            ctx.Frame(c => Draw(c, label), path, Bg);
+            var gpu = ctx.Gpu;
+            // a canvas rendered into its own texture: the path for world-space / VR panels (the texture goes on a quad)
+            using var panel = Kettle.Render.GpuTexture.CreateTarget(gpu, 320, 120, Kettle.Render.GpuDevice.BackbufferFormat, sampled: true, name: "UiPanel");
+            var pc = new UiCanvas { TextEngine = ctx.Text };
+            var cmd = gpu.BeginFrame();
+            ctx.Text.NewFrame();
+            pc.Begin(320, 120);
+            pc.RoundRect(new UiRect(4, 4, 312, 112), 18, UiColor.Hex("#16324ae0"), 2, B);
+            pc.Circle(60, 60, 34, UiPaint.Conic(new Vector2(60, 60), 0, A, C));
+            pc.Text("Offscreen panel", 110, 30, new UiTextStyle { Size = 22, Color = UiColor.White });
+            pc.Text("rendered once, drawn as a texture", 110, 62, new UiTextStyle { Size = 13, Color = Label });
+            ctx.Renderer.Render(cmd, panel, pc, clear: true, clearColor: UiColor.Transparent);
+            ctx.Canvas.Begin(gpu.Width, gpu.Height);
+            Draw(ctx.Canvas, label);
+            ctx.Canvas.Text("offscreen canvas (the world-space panel path), drawn back at 1x and 0.5x", 20, 878, label);
+            ctx.Canvas.Image(panel, new UiRect(20, 900, 320, 120 * 0.8f), UiColor.White, 0, new Vector4(0, 0, 1, 0.8f), premultiplied: true);
+            ctx.Canvas.Image(panel, new UiRect(360, 900, 160, 60), UiColor.White, premultiplied: true);
+            ctx.Renderer.Render(cmd, gpu.Backbuffer, ctx.Canvas, clear: true, clearColor: Bg);
+            gpu.EndFrame(path);
+            UiSheetStats.Print("shapes", ctx);
         }
 
         static void Draw(UiCanvas c, UiTextStyle label)
@@ -121,15 +140,15 @@ namespace Kettle.UISheet
             c.Circle(x + 55, y0 + 55, 55, UiPaint.Conic(new Vector2(x + 55, y0 + 55), 0, UiColor.Hex("#ff0000"), UiColor.Hex("#0000ff")));
 
             // --- clips (right column)
-            float px = 1230, py = 760;
-            c.Text("clips: circle, nested rounded-rect in circle, faded list", 1150, py - 22, label);
+            float px = 1320, py = 760;
+            c.Text("clips: circle, nested, faded list", 1250, 740, label);
             c.PushClipCircle(px, py + 60, 60);
             for (int i = 0; i < 12; i++) c.Rect(new UiRect(px - 60 + i * 10, py, 5, 120), i % 2 == 0 ? A : C);
             c.PushClip(new UiRect(px - 30, py + 20, 90, 50), 14);
             c.Rect(new UiRect(px - 60, py, 120, 120), UiColor.Hex("#5ac8facc"));
             c.PopClip();
             c.PopClip();
-            float lx = 1320, ly = py - 5;
+            float lx = 1420, ly = 765;
             c.RoundRect(new UiRect(lx, ly, 150, 130), 10, UiColor.Hex("#262c3a"));
             c.PushClip(new UiRect(lx, ly, 150, 130), 10, new UiEdges(0, 24, 0, 24));
             for (int i = 0; i < 7; i++)

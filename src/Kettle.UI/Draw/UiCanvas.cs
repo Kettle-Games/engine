@@ -33,6 +33,7 @@ namespace Kettle.UI
         public const uint GradientShift = 8;
         public const uint DecodeSrgb = 1 << 10;   // image: texture holds sRGB values in a UNORM format
         public const uint GlyphSdf = 1 << 11;     // glyph: the atlas cell is a distance field (else coverage)
+        public const uint Premultiplied = 1 << 12; // image: premultiplied alpha (a canvas rendered to a texture)
     }
 
     /// <summary>A frame's worth of UI drawing: shapes, text, images, glass and shape clips, recorded as instances and
@@ -244,12 +245,15 @@ namespace Kettle.UI
             d.Col0 = Col(color);
         }
 
-        /// <summary>A texture in a (rounded) rectangle. uv = (u0, v0, u1, v1), default the whole texture.</summary>
-        public void Image(GpuTexture texture, UiRect r, UiColor tint, UiCorners radii = default, Vector4? uv = null, float border = 0, UiColor borderColor = default)
+        /// <summary>A texture in a (rounded) rectangle. uv = (u0, v0, u1, v1), default the whole texture.
+        /// <paramref name="premultiplied"/>: the texture's colour is premultiplied by alpha (true for a canvas rendered
+        /// offscreen with <see cref="UiRenderer.Render"/>). RGBA8 UNORM textures are taken to hold sRGB values.</summary>
+        public void Image(GpuTexture texture, UiRect r, UiColor tint, UiCorners radii = default, Vector4? uv = null, float border = 0, UiColor borderColor = default, bool premultiplied = false)
         {
             if (texture == null) return;
             float s = xf.S, x = TX(r.X), y = TY(r.Y), w = r.W * s, h = r.H * s;
-            uint kind = ShapeKind.Image | (texture.Format == SDL.SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM ? ShapeKind.DecodeSrgb : 0);
+            uint kind = ShapeKind.Image | (texture.Format == SDL.SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM ? ShapeKind.DecodeSrgb : 0)
+                | (premultiplied ? ShapeKind.Premultiplied : 0);
             ref var d = ref Add(x - 1, y - 1, x + w + 1, y + h + 1, kind, out bool culled, texture);
             if (culled) return;
             d.A = new Vector4(x + w * 0.5f, y + h * 0.5f, w * 0.5f, h * 0.5f);

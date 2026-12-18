@@ -63,6 +63,8 @@ namespace Kettle.UI
         public int LineCount { get; internal set; }
         public float Width { get; internal set; }
         public float Height { get; internal set; }
+        /// <summary>The widest unbreakable piece (longest word; one character in CJK): the narrowest it can wrap to.</summary>
+        public float MinWidth { get; internal set; }
         /// <summary>The width it was wrapped to (0 = none).</summary>
         public float MaxWidth { get; internal set; }
         public float Size { get; internal set; }
@@ -86,7 +88,7 @@ namespace Kettle.UI
         public int CacheCount => cache.Count;
 
         readonly Dictionary<TextKey, UiShapedText> cache = new Dictionary<TextKey, UiShapedText>(256, new TextKeyComparer());
-        readonly List<TextKey> evict = new List<TextKey>();
+        readonly List<TextKey> evict = new List<TextKey>(1024);
         readonly HarfBuzzSharp.Buffer hbBuffer = new HarfBuzzSharp.Buffer();
         // scratch (grown on cache misses only)
         int[] cps = new int[256];
@@ -230,6 +232,18 @@ namespace Kettle.UI
                 runStart = i;
             }
 
+            // longest unbreakable piece (for layout's minimum width)
+            float minWidth = 0, word = 0;
+            for (int i = 0; i < rawCount; i++)
+            {
+                int c = cps[raw[i].Cluster];
+                if (IsSpace(c) || c == '\n') { word = 0; continue; }
+                word += raw[i].Adv;
+                minWidth = MathF.Max(minWidth, word);
+                int next = i + 1 < rawCount ? cps[raw[i + 1].Cluster] : -1;
+                if (c == '-' || c == '/' || ((IsCjk(c) || IsCjk(next)) && next >= 0 && !NoLineStart(next) && !NoLineEnd(c))) word = 0;
+            }
+
             // 3. break into lines
             var prim = fam.Primary;
             float pscale = px / prim.UnitsPerEm;
@@ -330,6 +344,7 @@ namespace Kettle.UI
             }
             t.GlyphCount = o;
             t.Width = MathF.Ceiling(width);
+            t.MinWidth = MathF.Ceiling(MathF.Min(minWidth, MathF.Max(width, minWidth)));
             t.Height = MathF.Ceiling(lines.Count * lineH);
             return t;
         }
@@ -339,6 +354,7 @@ namespace Kettle.UI
         /// <summary>Emits glyph quads. boxWidth aligns lines (0 = the text's own width).</summary>
         internal void Draw(UiCanvas canvas, UiShapedText t, float x, float y, UiTextStyle st, UiColor color, float boxWidth = 0)
         {
+            t.LastUsed = Frame;
             if (boxWidth <= 0) boxWidth = t.MaxWidth > 0 ? t.MaxWidth : t.Width;
             float s = canvas.Scale;
             float renderSize = t.Size * s;

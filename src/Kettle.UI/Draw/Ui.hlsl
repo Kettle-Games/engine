@@ -274,8 +274,14 @@ float4 ps(VOut i) : SV_Target
         float d = sdRoundRect(lp, h, s.b);
         float2 uv = lerp(s.c.xy, s.c.zw, (lp + h) / max(2 * h, 1e-4));
         float4 t = imageTex.Sample(imageSmp, uv);
-        if ((s.kind & (1u << 10)) != 0) t.rgb = ToLinear(t.rgb);
-        float4 fill = Premul(t * Unpack(s.col0));
+        float4 tint = Unpack(s.col0);
+        float4 fill;
+        if ((s.kind & (1u << 12)) != 0) fill = t * float4(tint.rgb * tint.a, tint.a);   // premultiplied (a canvas rendered offscreen)
+        else
+        {
+            if ((s.kind & (1u << 10)) != 0) t.rgb = ToLinear(t.rgb);
+            fill = Premul(t * tint);
+        }
         col = FillBorder(d, fill, s, px);
     }
     else if (kind == 6u)   // glass
@@ -295,7 +301,9 @@ float4 ps(VOut i) : SV_Target
         bg = max(lerp(lum.xxx, bg, s.c.x), 0) * s.c.y;
         float4 tint = Unpack(s.col0);
         bg = lerp(bg, tint.rgb, tint.a);
-        bg += (Hash(floor(i.pos.xy) + frac(s.soft) * 97.0) - 0.5) * s.c.z;
+        // grain in a perceptual space (added linearly it would swamp dark backdrops)
+        float3 g = sqrt(max(bg, 0)) + (Hash(floor(i.pos.xy) + frac(s.soft) * 97.0) - 0.5) * s.c.z;
+        bg = g * g;
         float4 fill = float4(max(bg, 0), 1);
         float opacity = (s.col1 & 255u) / 255.0;
         Shape sb = s; sb.soft = 0;
