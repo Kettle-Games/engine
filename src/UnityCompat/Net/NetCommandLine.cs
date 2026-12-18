@@ -2,33 +2,51 @@ using System;
 using System.Reflection;
 using System.Text;
 using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
 using Unity.Services.Multiplayer;
 using UnityEngine;
 
 namespace Kettle.Compat
 {
+    /// <summary>How the command line starts, joins and leaves a session: a game with its own session flow (lobbies, a
+    /// menu that hosts) supplies one through <see cref="NetCommandLine.Driver"/>; the default drives the NetworkManager
+    /// directly.</summary>
+    public interface INetSessionDriver
+    {
+        /// <summary>True once the game is ready for <see cref="Host"/> / <see cref="Join"/> (its network objects exist).</summary>
+        bool Ready { get; }
+        /// <summary>Starts hosting on 127.0.0.1 (port: MultiplayerService's host port); <paramref name="scene"/> may be null.</summary>
+        void Host(string scene);
+        void Join(string address);
+        void Leave();
+        /// <summary>A short state for the logs ("phase InGame, room code ..."), or null.</summary>
+        string Describe();
+    }
+
     /// <summary>
-    /// Command-line sessions, for running Bards as host and client without touching its menu:
+    /// Command-line sessions, for running a game as host and client without touching its menus:
     /// <list type="bullet">
-    /// <item><c>--net-host [port]</c>: once the Menu scene is up, presses Bards' own Create Room
-    /// (<c>SessionController.CreateRoom</c>), with the room listening on 127.0.0.1 only (port 7777 by default).
-    /// <c>--net-scene Name</c> picks the scene the room plays in (Bards' default, Overworld, otherwise).</item>
-    /// <item><c>--net-join 127.0.0.1:port</c> (or a room code): Bards' Join Room (<c>SessionController.JoinRoom</c>).</item>
+    /// <item><c>--net-host [port]</c>: once the game is ready, host (the session driver: the game's own flow, or the
+    /// NetworkManager directly), listening on 127.0.0.1 only (port 7777 by default). <c>--net-scene Name</c> picks the
+    /// scene the session plays in.</item>
+    /// <item><c>--net-join 127.0.0.1:port</c> (or a room code): join.</item>
     /// <item><c>--net-status N</c>: every N frames (default 300) log the session: clients, spawned objects, players
     /// and their owners, message counters.</item>
     /// <item><c>--net-quit-when-alone</c>: a host quits once every client that joined has left (for scripted runs).</item>
-    /// <item><c>--net-leave-at N</c>: at frame N, press Bards' Leave (<c>SessionController.Leave</c>: a clean
-    /// disconnect, back to the Menu). <c>--net-rejoin-at M</c>: at frame M, Join Room again with the same address.</item>
+    /// <item><c>--net-leave-at N</c>: at frame N, leave (a clean disconnect). <c>--net-rejoin-at M</c>: at frame M,
+    /// join again with the same address.</item>
     /// <item>Headless runs with a fixed time step are paced to real time while a --net option is given
     /// (<c>--net-realtime false</c> turns it off): network time is wall-clock time, so a game clock racing ahead of it
     /// would make interpolation and timeouts meaningless, and two processes would run at unrelated speeds.</item>
     /// </list>
-    /// Everything after the button press is Bards' flow: the Unity Services stand-ins start the NGO host / client,
-    /// the host's NetworkSceneManager loads the game scene, PlayerSpawner spawns a player per client.
-    /// The game is started from its first build scene (the Menu), so don't pass <c>--scene</c>.
     /// </summary>
-    static class NetCommandLine
+    public static class NetCommandLine
     {
+        /// <summary>The game's session flow, if it has one (set by a plugin); null = <see cref="DirectDriver"/>.</summary>
+        public static Func<INetSessionDriver> Driver;
+        static INetSessionDriver driver;
+        static INetSessionDriver Current => driver ??= Driver?.Invoke() ?? new DirectDriver();
+
         static string hostPort, joinAddress, scene;
         static int statusEvery = 300, frame, startFrame = -1, leaveAt = -1, rejoinAt = -1;
         static bool started, pace, quitWhenAlone, hadClient, listedObjects;
@@ -80,57 +98,48 @@ namespace Kettle.Compat
 
         static void PressLeave()
         {
-            var m = NetworkManager.Singleton;
-            var session = m != null ? FindSessionController(m) : null;
-            if (session == null) { Log.Error("[net-cli] --net-leave-at: no SessionController."); return; }
             LogStatus();
             Log.Info($"[net-cli] Leave (frame {frame}).");
-            try { session.GetType().GetMethod("Leave", BindingFlags.Public | BindingFlags.Instance)!.Invoke(session, null); }
-            catch (TargetInvocationException e) { Log.Exception(e.InnerException ?? e, "[net-cli] Leave"); }
+            try { Current.Leave(); }
+            catch (Exception e) { Log.Exception(e is TargetInvocationException t ? t.InnerException ?? e : e, "[net-cli] Leave"); }
         }
 
         static void PressJoin()
         {
-            var m = NetworkManager.Singleton;
-            var session = m != null ? FindSessionController(m) : null;
-            if (session == null) { Log.Error("[net-cli] --net-rejoin-at: no SessionController."); return; }
-            Log.Info($"[net-cli] Join Room {joinAddress} again (frame {frame}).");
-            try { session.GetType().GetMethod("JoinRoom", BindingFlags.Public | BindingFlags.Instance)!.Invoke(session, new object[] { joinAddress }); }
-            catch (TargetInvocationException e) { Log.Exception(e.InnerException ?? e, "[net-cli] JoinRoom"); }
-            LogSessionState(session);
+            Log.Info($"[net-cli] Join {joinAddress} again (frame {frame}).");
+            try { Current.Join(joinAddress); }
+            catch (Exception e) { Log.Exception(e is TargetInvocationException t ? t.InnerException ?? e : e, "[net-cli] Join"); }
+            LogSessionState();
         }
 
         static void TryStart()
         {
-            var manager = NetworkManager.Singleton;
-            if (manager == null)
+            var d = Current;
+            if (!d.Ready)
             {
-                if (frame == 120) Log.Error("[net-cli] No NetworkManager after 120 frames: start from the Menu scene (no --scene) so Bards' Network Manager object exists.");
+                if (frame == 120) Log.Error("[net-cli] The game isn't ready to host or join after 120 frames (no NetworkManager? start from the scene that has it, without --scene).");
                 return;
             }
-            var session = FindSessionController(manager);
-            if (session == null) { Log.Error("[net-cli] The Network Manager object has no SessionController."); started = true; return; }
             if (startFrame < 0) { startFrame = frame; return; }   // let its Start run first
             if (frame - startFrame < 2) return;
             started = true;
-            var type = session.GetType();
             try
             {
                 if (hostPort != null)
                 {
-                    Log.Info($"[net-cli] Create Room (127.0.0.1:{(MultiplayerService.HostPort != 0 ? MultiplayerService.HostPort : Kettle.Net.RoomCode.DefaultPort)}, scene {scene ?? "Bards' default"}).");
-                    type.GetMethod("CreateRoom", BindingFlags.Public | BindingFlags.Instance)!.Invoke(session, new object[] { scene });
+                    Log.Info($"[net-cli] Host (127.0.0.1:{(MultiplayerService.HostPort != 0 ? MultiplayerService.HostPort : Kettle.Net.RoomCode.DefaultPort)}, scene {scene ?? "the game's default"}).");
+                    d.Host(scene);
                 }
                 else
                 {
-                    Log.Info($"[net-cli] Join Room {joinAddress}.");
-                    type.GetMethod("JoinRoom", BindingFlags.Public | BindingFlags.Instance)!.Invoke(session, new object[] { joinAddress });
+                    Log.Info($"[net-cli] Join {joinAddress}.");
+                    d.Join(joinAddress);
                 }
             }
             catch (TargetInvocationException e) { Log.Exception(e.InnerException ?? e, "[net-cli]"); }
             catch (Exception e) { Log.Exception(e, "[net-cli]"); }
-            LogSessionState(session);
-            manager.OnClientConnectedCallback += OnClientConnected;
+            LogSessionState();
+            if (NetworkManager.Singleton != null) NetworkManager.Singleton.OnClientConnectedCallback += OnClientConnected;
         }
 
         /// <summary>Late-join evidence: the host logs a digest of the variable state it just sent a joining client, the
@@ -189,20 +198,45 @@ namespace Kettle.Compat
         }
         static long paceFrames = 1;
 
-        static MonoBehaviour FindSessionController(NetworkManager manager)
+        static void LogSessionState()
         {
-            foreach (var b in manager.GetComponents<MonoBehaviour>())
-                if (b != null && b.GetType().Name == "SessionController") return b;
-            return null;
+            string state = null;
+            try { state = Current.Describe(); } catch (Exception e) { state = "unknown (" + e.Message + ")"; }
+            if (state != null) Log.Info($"[net-cli] session: {state}.");
         }
 
-        static void LogSessionState(MonoBehaviour session)
+        /// <summary>The default driver: the NetworkManager directly (StartHost / StartClient / Shutdown), the host loading
+        /// the session's scene through the network scene manager.</summary>
+        sealed class DirectDriver : INetSessionDriver
         {
-            var t = session.GetType();
-            object phase = t.GetProperty("Phase")?.GetValue(session);
-            object code = t.GetProperty("JoinCode")?.GetValue(session);
-            object error = t.GetProperty("Error")?.GetValue(session);
-            Log.Info($"[net-cli] SessionController: phase {phase}, room code {code ?? "-"}{(error != null ? ", error: " + error : "")}.");
+            public bool Ready => NetworkManager.Singleton != null;
+
+            static UnityTransport Transport(NetworkManager m)
+            {
+                var t = m.NetworkConfig.NetworkTransport as UnityTransport ?? m.GetComponent<UnityTransport>() ?? m.gameObject.AddComponent<UnityTransport>();
+                m.NetworkConfig.NetworkTransport = t;
+                return t;
+            }
+
+            public void Host(string scene)
+            {
+                var m = NetworkManager.Singleton;
+                ushort port = MultiplayerService.HostPort != 0 ? MultiplayerService.HostPort : (ushort)Kettle.Net.RoomCode.DefaultPort;
+                Transport(m).SetConnectionData("127.0.0.1", port, MultiplayerService.HostListenAddress);
+                if (!m.StartHost()) { Log.Error("[net-cli] StartHost failed."); return; }
+                if (scene != null) m.SceneManager?.LoadScene(scene, UnityEngine.SceneManagement.LoadSceneMode.Single);
+            }
+
+            public void Join(string address)
+            {
+                var m = NetworkManager.Singleton;
+                if (!Kettle.Net.RoomCode.TryDecode(address, out string ip, out int port)) { Log.Error($"[net-cli] {address}: not an address or room code."); return; }
+                Transport(m).SetConnectionData(ip, (ushort)port);
+                if (!m.StartClient()) Log.Error("[net-cli] StartClient failed.");
+            }
+
+            public void Leave() => NetworkManager.Singleton?.Shutdown();
+            public string Describe() => null;
         }
 
         static void CheckAlone()
@@ -227,8 +261,9 @@ namespace Kettle.Compat
             sb.Append("[net-status] frame ").Append(frame).Append(' ');
             if (!m.IsListening) { sb.Append("not listening"); Log.Info(sb.ToString()); return; }
             sb.Append(m.IsHost ? "host" : m.IsServer ? "server" : "client").Append(" id ").Append(m.LocalClientId);
-            var session = FindSessionController(m);
-            if (session != null) sb.Append(", session ").Append(session.GetType().GetProperty("Phase")?.GetValue(session));
+            string state = null;
+            try { state = Current.Describe(); } catch { }
+            if (state != null) sb.Append(", session ").Append(state);
             sb.Append(", scene ").Append(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
             sb.Append(", clients [").Append(string.Join(",", m.ConnectedClientsIds)).Append(']');
             sb.Append(", spawned ").Append(m.SpawnManager.SpawnedObjects.Count);
@@ -236,7 +271,7 @@ namespace Kettle.Compat
             foreach (var no in m.SpawnManager.SpawnedObjectsList)
             {
                 if (!no.IsPlayerObject) continue;
-                // Where the player is: its first NetworkTransform (Bards moves a child body), else the root.
+                // Where the player is: its first NetworkTransform (a game may move a child body), else the root.
                 var t = no.transform;
                 var bs = no.ChildBehaviours;
                 for (int i = 0; i < bs.Count; i++) if (bs[i] is Unity.Netcode.Components.NetworkTransform nt) { t = nt.transform; break; }

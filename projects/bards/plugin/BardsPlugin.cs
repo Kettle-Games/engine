@@ -18,6 +18,7 @@ namespace Bards.Host
             Kettle.Compat.UiShaderMap.GlassLookGlobal = "_BardsGlassLook";
             Kettle.Compat.UiShaderMap.GlassShapeGlobal = "_BardsGlassShape";
             BardsWorld.Install();
+            BardsSession.Install();
             WorldRegen.Install(o);
             PlanEditor.Install(o);
             if (Kettle.Editor.EditorApp.Installed) BardsEditor.Install();

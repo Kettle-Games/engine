@@ -48,13 +48,15 @@ namespace Kettle.Compat
             catch (Exception e) { Log.Warn("session: " + e.Message); return null; }
         }
 
+        /// <summary>Where the local player is, for resuming a session there: a game sets this when its player isn't simply
+        /// the object tagged "Player" (e.g. a controller that moves a separate body).</summary>
+        public static Func<Transform> FindPlayer;
+
         static Transform Player()
         {
-            foreach (var mb in PlayerLoop.AllScripts)
-                if ((object)mb != null && mb && mb.GetType().Name == "PlayerController" && mb.isActiveAndEnabled)
-                    // the body the controller moves (its Rigidbody's object), else the controller's own
-                    return (mb.GetType().GetProperty("Body")?.GetValue(mb) as Rigidbody) is Rigidbody rb && rb ? rb.transform : mb.transform;
-            return null;
+            if (FindPlayer != null) return FindPlayer();
+            var go = GameObject.FindWithTag("Player");
+            return go ? go.transform : null;
         }
 
         static void Tick()
