@@ -33,6 +33,18 @@ namespace Kettle.Compat
         public override string ToString() => compare == UIStencilCompare.Disabled ? "none" : $"{compare} {pass} ref={reference} r={readMask} w={writeMask}";
     }
 
+    /// <summary>The shape a uGUI Mask cuts: what its graphic covers, when that is a plain shape a clip can stand for.</summary>
+    public enum UIMaskShape : byte { Unknown = 0, Rect, Circle }
+
+    /// <summary>A Mask in a draw: its shape, its graphic's rect in the draw's local space, the mask it sits inside.</summary>
+    public struct UIMask
+    {
+        public UIMaskShape shape;
+        public Rect rect;
+        public int parent;   // index in UICanvasDraw.masks, -1 = none
+        public override string ToString() => $"{shape} {rect} parent={parent}";
+    }
+
     /// <summary>A run of triangles with one material/texture/clip/stencil state, drawn in list order.</summary>
     public sealed class UIBatch
     {
@@ -51,7 +63,12 @@ namespace Kettle.Compat
         public bool colorWrite = true;
         /// <summary>Discard fragments with alpha below ~0 (UNITY_UI_ALPHACLIP): masks writing stencil.</summary>
         public bool alphaClip;
-        public override string ToString() => $"[{indexStart}+{indexCount}] mat={(material != null ? material.name : "default")} tex={(texture != null ? texture.name : "white")} clip={(clip ? clipRect.ToString() : "-")} stencil={stencil} cw={colorWrite}";
+        /// <summary>The Mask this batch is drawn inside (index in <see cref="UICanvasDraw.masks"/>, -1 = none); for a mask's
+        /// own write or pop (<see cref="maskOp"/> 1 / 2), the mask written or popped.</summary>
+        public int mask = -1;
+        /// <summary>0 = graphics, 1 = a Mask writing its stencil (its graphic), 2 = a Mask's stencil cleared.</summary>
+        public byte maskOp;
+        public override string ToString() => $"[{indexStart}+{indexCount}] mat={(material != null ? material.name : "default")} tex={(texture != null ? texture.name : "white")} clip={(clip ? clipRect.ToString() : "-")} stencil={stencil} cw={colorWrite} mask={mask}/{maskOp}";
     }
 
     /// <summary>
@@ -75,6 +92,8 @@ namespace Kettle.Compat
         public int[] indices = new int[384];
         public int indexCount;
         public readonly List<UIBatch> batches = new List<UIBatch>();
+        /// <summary>The Masks of this draw (rebuilt every Prepare; indices match <see cref="UIBatch.mask"/>).</summary>
+        public readonly List<UIMask> masks = new List<UIMask>();
         public int version;
         /// <summary>The GameObject's layer (world-space draws: for camera culling masks).</summary>
         public int layer;
@@ -314,6 +333,7 @@ namespace Kettle.Compat
                 public int clip;          // index into clips, -1 = none
                 public UIStencil stencil;
                 public bool colorWrite, alphaClip;
+                public int mask;          // index into masks, -1 = none
             }
             struct Clip { public Rect rect; public Vector2 softness; }
 
@@ -353,9 +373,9 @@ namespace Kettle.Compat
                 // collect
                 prevGraphics.Clear(); prevGraphics.AddRange(curGraphics);
                 curGraphics.Clear();
-                opCount = 0; clips.Clear(); depthCounter = 0; stamp = ++stampCounter;
+                opCount = 0; clips.Clear(); masks.Clear(); depthCounter = 0; stamp = ++stampCounter;
                 float startAlpha = CanvasGroup.InheritedAlpha(root.parentRef);
-                Collect(root, root, startAlpha, -1, 0, true);
+                Collect(root, root, startAlpha, -1, 0, true, -1);
                 for (int i = 0; i < prevGraphics.Count; i++)
                 {
                     var g = prevGraphics[i];
@@ -372,7 +392,7 @@ namespace Kettle.Compat
                     sig = Sig(sig, g.meshVersion);
                     sig = Sig(sig, F(op.m.m00) ^ F(op.m.m03) << 7 ^ F(op.m.m13) << 13 ^ F(op.m.m11) << 3 ^ F(op.m.m01) << 17 ^ F(op.m.m23) << 21);
                     sig = Sig(sig, F(op.tint.r) ^ F(op.tint.g) << 5 ^ F(op.tint.b) << 11 ^ F(op.tint.a) << 19);
-                    sig = Sig(sig, op.clip * 131 + op.stencil.GetHashCode() + (op.colorWrite ? 7 : 0) + (op.alphaClip ? 3 : 0));
+                    sig = Sig(sig, op.clip * 131 + op.stencil.GetHashCode() + (op.colorWrite ? 7 : 0) + (op.alphaClip ? 3 : 0) + op.mask * 7907);
                     var mat = g.EngineMaterial; var tex = g.mainTexture;
                     sig = Sig(sig, (mat?.GetInstanceID() ?? 0) * 7919L + (tex?.GetInstanceID() ?? 0));
                 }
@@ -394,7 +414,8 @@ namespace Kettle.Compat
                     var clip = hasClip ? clips[op.clip] : default;
                     bool isText = g is TMP_Text;
                     if (cur == null || cur.material != mat || cur.texture != tex || cur.clip != hasClip || (hasClip && (cur.clipRect != clip.rect || cur.clipSoftness != clip.softness))
-                        || !cur.stencil.Equals(op.stencil) || cur.colorWrite != op.colorWrite || cur.alphaClip != op.alphaClip || cur.isText != isText)
+                        || !cur.stencil.Equals(op.stencil) || cur.colorWrite != op.colorWrite || cur.alphaClip != op.alphaClip || cur.isText != isText
+                        || cur.mask != op.mask || cur.maskOp != (byte)op.kind)
                     {
                         if (batchCount == batches.Count) batches.Add(new UIBatch());
                         cur = batches[batchCount++];
@@ -402,6 +423,7 @@ namespace Kettle.Compat
                         cur.material = mat; cur.texture = tex; cur.isText = isText;
                         cur.clip = hasClip; cur.clipRect = clip.rect; cur.clipSoftness = clip.softness;
                         cur.stencil = op.stencil; cur.colorWrite = op.colorWrite; cur.alphaClip = op.alphaClip;
+                        cur.mask = op.mask; cur.maskOp = (byte)op.kind;
                     }
                     int before = indexCount;
                     Append(this, g, op.m, op.tint, false);
@@ -412,10 +434,10 @@ namespace Kettle.Compat
                 return true;
             }
 
-            void AddOp(OpKind kind, Graphic g, in Matrix4x4 m, Color tint, int clip, UIStencil st, bool colorWrite, bool alphaClip)
+            void AddOp(OpKind kind, Graphic g, in Matrix4x4 m, Color tint, int clip, UIStencil st, bool colorWrite, bool alphaClip, int mask)
             {
                 if (opCount == ops.Length) Array.Resize(ref ops, ops.Length * 2);
-                ops[opCount++] = new Op { kind = kind, g = g, m = m, tint = tint, clip = clip, stencil = st, colorWrite = colorWrite, alphaClip = alphaClip };
+                ops[opCount++] = new Op { kind = kind, g = g, m = m, tint = tint, clip = clip, stencil = st, colorWrite = colorWrite, alphaClip = alphaClip, mask = mask };
             }
 
             static UIStencil MaskWriteState(int depth)
@@ -437,7 +459,7 @@ namespace Kettle.Compat
                 return new UIStencil { compare = UIStencilCompare.Equal, pass = UIStencilOp.Keep, reference = (byte)v, readMask = (byte)v, writeMask = 0 };
             }
 
-            void Collect(Transform t, Transform root, float alpha, int clip, int maskDepth, bool isRoot)
+            void Collect(Transform t, Transform root, float alpha, int clip, int maskDepth, bool isRoot, int maskIndex)
             {
                 var go = t.go;
                 if (go == null || !go.activeInHierarchy) return;
@@ -475,7 +497,7 @@ namespace Kettle.Compat
                     rectMask.canvasRectValue = r;
                 }
 
-                int childMaskDepth = maskDepth;
+                int childMaskDepth = maskDepth, childMask = maskIndex;
                 Matrix4x4 m = default;
                 if (graphic != null)
                 {
@@ -495,7 +517,9 @@ namespace Kettle.Compat
                     if (graphic is MaskableGraphic mgc) mgc.UpdateCull(culled);
                     if (mask != null)
                     {
-                        AddOp(OpKind.MaskWrite, graphic, m, tint, gClip, MaskWriteState(maskDepth), mask.showMaskGraphic, true);
+                        masks.Add(new UIMask { shape = UIMaskShapes.Of(graphic, m, tint.a), rect = CanvasRect(graphic.rectTransform, root), parent = maskIndex });
+                        childMask = masks.Count - 1;
+                        AddOp(OpKind.MaskWrite, graphic, m, tint, gClip, MaskWriteState(maskDepth), mask.showMaskGraphic, true, childMask);
                         childMaskDepth = maskDepth + 1;
                         graphic.depthValue = depthCounter++;
                         graphic.drawStamp = stamp;
@@ -503,7 +527,7 @@ namespace Kettle.Compat
                     }
                     else if (!culled)
                     {
-                        AddOp(OpKind.Draw, graphic, m, tint, gClip, maskable ? MaskTestState(maskDepth) : default, true, false);
+                        AddOp(OpKind.Draw, graphic, m, tint, gClip, maskable ? MaskTestState(maskDepth) : default, true, false, maskable ? maskIndex : -1);
                         graphic.depthValue = depthCounter++;
                         graphic.drawStamp = stamp;
                         curGraphics.Add(graphic);
@@ -512,10 +536,10 @@ namespace Kettle.Compat
                 }
 
                 var ch = t.children;
-                for (int i = 0; i < ch.Count; i++) Collect(ch[i], root, alpha, childClip, childMaskDepth, false);
+                for (int i = 0; i < ch.Count; i++) Collect(ch[i], root, alpha, childClip, childMaskDepth, false, childMask);
 
                 if (mask != null && childMaskDepth > maskDepth)
-                    AddOp(OpKind.MaskPop, graphic, m, Color.white, -1, MaskPopState(maskDepth), false, true);
+                    AddOp(OpKind.MaskPop, graphic, m, Color.white, -1, MaskPopState(maskDepth), false, true, childMask);
             }
 
             Rect CanvasRect(RectTransform rt, Transform root)

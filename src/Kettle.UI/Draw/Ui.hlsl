@@ -3,6 +3,9 @@
 // rounded-rectangle shadow integrates a Gaussian in closed form along x (erf) and numerically along y.
 // SDL DXIL bindings: vertex storage buffers t space0, vertex uniforms b0 space1; fragment textures/samplers
 // t/s space2 followed by storage buffers, fragment uniforms b0 space3.
+// Mesh instances (kind 7) are a triangle, or a parallelogram completed from it, with per-vertex uv and colour: what
+// a uGUI/TextMeshPro mesh is made of. In TMP-SDF mode their texture is a TextMeshPro atlas evaluated with the font
+// material's face, outline and underlay (an SdfStyle); the effect parameters are TextMeshPro's documented ones.
 
 struct Shape
 {
@@ -19,7 +22,15 @@ struct Clip
     float4 rect;     // centre, half size
     float4 radii;    // tl tr br bl
     float4 feather;  // l t r b
-    uint parent; uint3 pad;
+    uint parent; float soft; uint2 pad;   // soft: edge ramp width in canvas px (0 = one pixel, anti-aliased)
+};
+
+struct SdfStyle
+{
+    uint face; uint outline; uint underlay; uint flags;          // flags: 1 outline, 2 underlay
+    float gradientScale; float sharpness; float weightNormal; float weightBold;
+    float outlineWidth; float outlineSoftness; float underlayDilate; float underlaySoftness;
+    float2 underlayOffset; float2 pad;                            // offset in atlas texels
 };
 
 StructuredBuffer<Shape> vshapes : register(t0, space0);
@@ -30,6 +41,7 @@ struct VOut
     float4 pos : SV_Position;
     float2 p : TEXCOORD0;
     nointerpolation uint id : TEXCOORD1;
+    float2 st : TEXCOORD2;   // mesh: position in the triangle's frame (p0 + s (p1 - p0) + t (p2 - p0))
 };
 
 VOut vs(uint vid : SV_VertexID, uint iid : SV_InstanceID)
@@ -39,6 +51,15 @@ VOut vs(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     Shape s = vshapes[id];
     float2 c = float2((vid == 1 || vid == 2 || vid == 4) ? 1.0 : 0.0, (vid == 2 || vid == 4 || vid == 5) ? 1.0 : 0.0);
     float2 p = lerp(s.rect.xy, s.rect.zw, c);
+    o.st = 0;
+    if ((s.kind & 255u) == 7u)
+    {
+        // first triangle: p0 p1 p2; second: p1 (p1 + p2 - p0) p2 when a parallelogram, else nothing
+        float2 st = vid == 1 || vid == 3 ? float2(1, 0) : vid == 2 || vid == 5 ? float2(0, 1) : vid == 4 ? float2(1, 1) : float2(0, 0);
+        if (vid >= 3 && (s.kind & (1u << 13)) == 0) st = 0;
+        p = s.a.xy + st.x * (s.a.zw - s.a.xy) + st.y * (s.b.xy - s.a.xy);
+        o.st = st;
+    }
     o.pos = mul(viewProj, float4(p, 0, 1));
     o.p = p;
     o.id = id;
@@ -53,6 +74,7 @@ SamplerState backdropSmp : register(s1, space2);
 SamplerState imageSmp : register(s2, space2);
 StructuredBuffer<Shape> shapes : register(t3, space2);
 StructuredBuffer<Clip> clips : register(t4, space2);
+StructuredBuffer<SdfStyle> sdfStyles : register(t5, space2);
 cbuffer PU : register(b0, space3) { float2 targetSize; float2 atlasSize; };
 
 static const float PI = 3.14159265;
@@ -101,6 +123,18 @@ float sdArc(float2 p, float ri, float ro, float a0, float a1, float halfGap, flo
     return d - corner;
 }
 
+// A stroke along a circular arc with round caps: centre angle `mid`, half aperture `half` (0 = a dot), radius r,
+// half width hw. Angles from up, clockwise.
+float sdArcStroke(float2 p, float mid, float ha, float r, float hw)
+{
+    float2 dir = float2(sin(mid), -cos(mid));
+    float2 tng = float2(cos(mid), sin(mid));
+    float2 q = float2(abs(dot(p, tng)), dot(p, dir));          // folded about the middle: the arc's end is at +x
+    float2 e = float2(sin(ha), cos(ha));
+    float d = (e.y * q.x > e.x * q.y) ? length(q - e * r) : abs(length(q) - r);
+    return d - hw;
+}
+
 float2 Erf2(float2 x)
 {
     float2 s = sign(x), a = abs(x);
@@ -135,6 +169,45 @@ float Hash(float2 p)
     return frac((p3.x + p3.y) * p3.z);
 }
 
+// glass geometry: a rounded rectangle (a = centre, half size; b = radii) or, with the arc-stroke flag, an arc stroke
+// (a = centre, radius, half width; b = mid angle, half aperture)
+float GlassSd(Shape s, float2 lp)
+{
+    if ((s.kind & (1u << 15)) != 0) return sdArcStroke(lp, s.b.x, s.b.y, s.a.z, s.a.w);
+    return sdRoundRect(lp, s.a.zw, s.b);
+}
+
+// TextMeshPro's distance-field look from its material values (TMP_SDF / Mobile): the atlas alpha c is 0.5 on the
+// glyph's edge and changes by 1 / (2 gradientScale) per texel. `scale` is screen pixels per unit of c over 2, so the
+// edge ramp is TMP's (about two screen pixels with sharpness 0). Weight (bold, face dilate) moves the edge; the
+// outline is centred on it and drawn under the face colour's alpha; the underlay is a dilated, softened copy (offset
+// in texels) under everything.
+float4 TmpSdf(SdfStyle st, float2 uv, float4 vc, bool bold, float texelsPerPixel, float2 texSize)
+{
+    // TextMeshPro's scale: its vertex shader takes rsqrt(dot(pixelSize, pixelSize)) of a clip-space half-pixel, which
+    // for an upright quad is sqrt(2) x the screen pixels per atlas texel; matched so the ramp is as sharp as TMP's
+    float scale = 1.41421356 * st.gradientScale * (1.0 + st.sharpness) / max(texelsPerPixel, 1e-4);
+    float weight = bold ? st.weightBold : st.weightNormal;
+    float c = imageTex.SampleLevel(imageSmp, uv, 0).a;
+    float sd = (0.5 - weight - c) * scale + 0.5;                 // + outside, in ramp units
+    bool hasOutline = (st.flags & 1u) != 0;
+    float ow = hasOutline ? st.outlineWidth * scale : 0, os = hasOutline ? st.outlineSoftness * scale : 0;
+    float4 face = Unpack(st.face) * vc;
+    float4 outl = Unpack(st.outline); outl.a *= vc.a;
+    float faceA = 1.0 - saturate((sd - ow * 0.5 + os * 0.5) / (1.0 + os));
+    float outlineMix = saturate(sd + ow * 0.5) * sqrt(min(1.0, ow));
+    float4 col = lerp(Premul(face), Premul(outl), outlineMix) * faceA;
+    if ((st.flags & 2u) != 0)
+    {
+        float us = scale / (1.0 + st.underlaySoftness * scale);
+        float ub = (0.5 - weight) * us - 0.5 - st.underlayDilate * 0.5 * us;
+        float cu = imageTex.SampleLevel(imageSmp, uv - st.underlayOffset / texSize, 0).a;
+        float4 u = Unpack(st.underlay); u.a *= vc.a;
+        col += Premul(u) * saturate(cu * us - ub) * (1.0 - col.a);
+    }
+    return col;
+}
+
 float ClipAlpha(uint ci, float2 p, float px)
 {
     float a = 1;
@@ -142,7 +215,7 @@ float ClipAlpha(uint ci, float2 p, float px)
     {
         Clip c = clips[ci];
         float2 q = p - c.rect.xy;
-        a *= saturate(0.5 - sdRoundRect(q, c.rect.zw, c.radii) / px);
+        a *= saturate(0.5 - sdRoundRect(q, c.rect.zw, c.radii) / max(px, c.soft));
         float4 f = c.feather;
         if (f.x > 0) a *= saturate((q.x + c.rect.z) / f.x);
         if (f.y > 0) a *= saturate((q.y + c.rect.w) / f.y);
@@ -203,6 +276,11 @@ float4 ps(VOut i) : SV_Target
     float2 guv = lerp(s.c.xy, s.c.zw, gl);
     float2 gtex = guv * atlasSize;
     float tpp = max(length(fwidth(gtex)) * 0.70710678, 1e-4);   // atlas texels per screen pixel
+    // mesh uv (and its texel rate, for TMP distance fields)
+    float2 muv = s.b.zw + i.st.x * (s.c.xy - s.b.zw) + i.st.y * (s.c.zw - s.b.zw);
+    float2 imgSize;
+    imageTex.GetDimensions(imgSize.x, imgSize.y);
+    float mtpp = max(length(fwidth(muv * imgSize)) * 0.70710678, 1e-4);
 
     if (kind == 0u)   // rounded rectangle
     {
@@ -211,7 +289,8 @@ float4 ps(VOut i) : SV_Target
     }
     else if (kind == 1u)   // arc
     {
-        float d = sdArc(p - s.a.xy, s.a.z, s.a.w, s.b.x, s.b.y, s.b.z, s.b.w);
+        float d = (s.kind & (1u << 15)) != 0 ? sdArcStroke(p - s.a.xy, s.b.x, s.b.y, s.a.z, s.a.w)
+                                             : sdArc(p - s.a.xy, s.a.z, s.a.w, s.b.x, s.b.y, s.b.z, s.b.w);
         col = FillBorder(d, GradientFill(s, p), s, aaw);
     }
     else if (kind == 2u)   // line
@@ -293,14 +372,13 @@ float4 ps(VOut i) : SV_Target
     else if (kind == 6u)   // glass
     {
         float2 lp = p - s.a.xy;
-        float d = sdRoundRect(lp, s.a.zw, s.b);
+        float d = GlassSd(s, lp);
         // bend the view near the edge, as through a lens: sample further in
-        float2 e = 1.0;
-        float2 grad = float2(sdRoundRect(lp + float2(e.x, 0), s.a.zw, s.b) - sdRoundRect(lp - float2(e.x, 0), s.a.zw, s.b),
-                             sdRoundRect(lp + float2(0, e.y), s.a.zw, s.b) - sdRoundRect(lp - float2(0, e.y), s.a.zw, s.b));
+        float2 grad = float2(GlassSd(s, lp + float2(1, 0)) - GlassSd(s, lp - float2(1, 0)), GlassSd(s, lp + float2(0, 1)) - GlassSd(s, lp - float2(0, 1)));
         float2 n = grad / max(length(grad), 1e-4);
         float refr = s.c.w;
-        float k = refr > 0 ? refr * pow(saturate(1.0 + d / (refr * 3.0)), 2.0) : 0;
+        float bendW = asfloat(s.extra) > 0 ? asfloat(s.extra) : refr * 3.0;
+        float k = refr > 0 ? refr * pow(saturate(1.0 + d / max(bendW, 1e-4)), 2.0) : 0;
         float2 suv = (i.pos.xy - n * k / px) / targetSize;
         float3 bg = backdropTex.SampleLevel(backdropSmp, suv, 0).rgb;
         float lum = dot(bg, float3(0.2126, 0.7152, 0.0722));
@@ -314,6 +392,23 @@ float4 ps(VOut i) : SV_Target
         float opacity = (s.col1 & 255u) / 255.0;
         Shape sb = s; sb.soft = 0;
         col = FillBorder(d, fill, sb, px) * opacity;
+    }
+
+    else if (kind == 7u)   // mesh: textured triangle / parallelogram with vertex colours
+    {
+        float w0 = 1.0 - i.st.x - i.st.y;
+        float4 vc = Unpack(s.col0) * w0 + Unpack(s.col1) * i.st.x + Unpack(s.colB) * i.st.y;
+        if ((s.kind & (1u << 17)) != 0) col = TmpSdf(sdfStyles[s.extra], muv, vc, (s.kind & (1u << 14)) != 0, mtpp, imgSize);
+        else
+        {
+            float4 t = (s.kind & (1u << 16)) != 0 ? 1.0 : imageTex.Sample(imageSmp, muv);   // 1<<16: untextured
+            if ((s.kind & (1u << 12)) != 0) col = t * float4(vc.rgb * vc.a, vc.a);
+            else
+            {
+                if ((s.kind & (1u << 10)) != 0) t.rgb = ToLinear(t.rgb);
+                col = Premul(t * vc);
+            }
+        }
     }
 
     if (s.clip != 0xFFFFFFFF) col *= ClipAlpha(s.clip, p, px);

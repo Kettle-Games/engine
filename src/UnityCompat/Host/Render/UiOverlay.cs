@@ -8,7 +8,9 @@ using Material = UnityEngine.Material;
 
 namespace Kettle.Compat
 {
-    // Screen-space UI: UIWorld's overlay canvases drawn onto the backbuffer after post-processing.
+    // Screen-space UI: UIWorld's overlay canvases drawn onto the backbuffer after post-processing. By default through
+    // Kettle.UI (UiKettle.cs); this file is the legacy path (Bards' own UI materials as draw items), still used for
+    // what Kettle.UI can't stand for (unknown materials, stencil masks of other shapes) and for world-space canvases.
     public sealed partial class RenderBridge
     {
         readonly List<DrawItem> uiItems = new List<DrawItem>(64);
@@ -26,6 +28,7 @@ namespace Kettle.Compat
         {
             var overlay = UIWorld.Overlay;
             if (overlay.Count == 0) return;
+            if (!UiLegacy) { RenderUIKettle(); return; }
             if (!EnsureUiDefault()) return;
             uiItems.Clear();
             int w = gpu.Width, h = gpu.Height;
@@ -58,19 +61,24 @@ namespace Kettle.Compat
                 var wb = UnityEngine.Renderer.TransformBounds(lb, world);
                 bmin = GpuResources.V3(wb.min); bmax = GpuResources.V3(wb.max);
             }
-            for (int b = 0; b < d.batches.Count; b++)
+            for (int b = 0; b < d.batches.Count; b++) AddBatchItem(d, b, gm, world, nworld, bmin, bmax, dst, w, h, screen);
+        }
+
+        /// <summary>One batch of a canvas draw as a draw item (see <see cref="AddCanvasItems"/>).</summary>
+        void AddBatchItem(UICanvasDraw d, int b, GpuMesh gm, in Matrix4x4 world, in N.Matrix4x4 nworld, N.Vector3 bmin, N.Vector3 bmax, List<DrawItem> dst, int w, int h, bool screen)
+        {
             {
                 var batch = d.batches[b];
-                if (batch.indexCount == 0) continue;
+                if (batch.indexCount == 0) return;
                 var stc = batch.stencil;
                 bool stencil = screen && stc.compare != UIStencilCompare.Disabled;
-                if (!batch.colorWrite && !stencil) continue;   // a mask graphic outside a stencil pass draws nothing
+                if (!batch.colorWrite && !stencil) return;   // a mask graphic outside a stencil pass draws nothing
                 if (!screen && stc.compare != UIStencilCompare.Disabled && !uiMaskWarned) { uiMaskWarned = true; Log.NotYet("UI stencil masks on world-space canvases: drawn unmasked"); }
                 MaterialData md = null;
                 if (batch.material) md = Res.Material(batch.material);
                 else if (batch.isText) { var font = TMPro.TMP_Settings.defaultFontAsset; if (font != null && font.material) md = Res.Material(font.material); }
                 md ??= uiDefault;
-                if (md.Shader == null) continue;
+                if (md.Shader == null) return;
                 var item = new DrawItem
                 {
                     Mesh = gm, SubMesh = b, Material = md, Block = UiTextureBlock(batch.texture),
@@ -93,7 +101,7 @@ namespace Kettle.Compat
                     var p1 = world.MultiplyPoint3x4(new Vector3(r.xMax, r.yMax, 0));
                     float x0 = Math.Max(0, Math.Min(p0.x, p1.x)), x1 = Math.Min(w, Math.Max(p0.x, p1.x));
                     float y0 = Math.Max(0, Math.Min(p0.y, p1.y)), y1 = Math.Min(h, Math.Max(p0.y, p1.y));
-                    if (x1 <= x0 || y1 <= y0) continue;
+                    if (x1 <= x0 || y1 <= y0) return;
                     item.Scissor = new N.Vector4(x0, h - y1, x1 - x0, y1 - y0);   // scissor y runs down from the top
                 }
                 dst.Add(item);

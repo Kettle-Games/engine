@@ -141,6 +141,46 @@ namespace Kettle.UI
         public float Grain;        // 0..~0.1 noise amplitude
         public float Refraction;   // edge bend, pixels
         public UiColor Tint;       // mixed over the blurred backdrop by its alpha
-        public static UiGlass Default => new UiGlass { Saturation = 1.4f, Brightness = 0.9f, Grain = 0.03f, Refraction = 6f, Tint = new UiColor(20, 24, 34, 90) };
+        public float Opacity;      // how much the pane covers what is behind it (0 = treated as 1)
+        public static UiGlass Default => new UiGlass { Saturation = 1.4f, Brightness = 0.9f, Grain = 0.03f, Refraction = 6f, Tint = new UiColor(20, 24, 34, 90), Opacity = 1f };
+    }
+
+    /// <summary>A mesh vertex: canvas position, texture uv, colour (sRGB, straight alpha).</summary>
+    public struct UiVertex
+    {
+        public Vector2 Position, Uv;
+        public UiColor Color;
+        public UiVertex(Vector2 position, Vector2 uv, UiColor color) { Position = position; Uv = uv; Color = color; }
+    }
+
+    /// <summary>Filtering and wrapping of an image or mesh texture (linear, clamped by default).</summary>
+    public enum UiSampler : byte { LinearClamp = 0, LinearRepeat, LinearMirror, PointClamp, PointRepeat, PointMirror }
+
+    /// <summary>How a mesh samples its texture.</summary>
+    public enum UiMeshMode : byte
+    {
+        /// <summary>Texture × vertex colour; the texture's values are taken as they sample (sRGB formats decode in hardware).</summary>
+        Texture,
+        /// <summary>As Texture, for an sRGB image stored in a UNORM format.</summary>
+        TextureDecodeSrgb,
+        /// <summary>The texture's colour is premultiplied by its alpha.</summary>
+        Premultiplied,
+        /// <summary>A TextMeshPro distance-field atlas (alpha = distance) drawn with a <see cref="UiSdfStyle"/>.</summary>
+        TmpSdf,
+    }
+
+    /// <summary>A TextMeshPro font material's distance-field look, in TMP's own units (see TextMeshPro's material
+    /// documentation): weights and widths are in atlas-value units with the material's scale ratios already applied.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct UiSdfStyle
+    {
+        public UiColor Face, Outline, Underlay;
+        public uint Flags;                       // 1 outline, 2 underlay
+        public float GradientScale, Sharpness, WeightNormal, WeightBold;
+        public float OutlineWidth, OutlineSoftness, UnderlayDilate, UnderlaySoftness;
+        public Vector2 UnderlayOffset;           // atlas texels
+        Vector2 pad;
+        public const uint OutlineOn = 1, UnderlayOn = 2;
+        public const int Size = 64;
     }
 }
