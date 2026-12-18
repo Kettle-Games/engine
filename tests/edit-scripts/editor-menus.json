@@ -1,0 +1,5 @@
+{"commands":[
+ {"f":5,"do":"editor","open":true,"select":"Horse"},
+ {"f":275,"do":"editor","menu":"main/Game/Speed"},
+ {"f":290,"do":"editor","menu":""}
+]}

@@ -56,7 +56,7 @@ namespace Bards.Host
             if (!WorldRegen.Ready) return;
             EditorApp.HostWindows += Window;
             EditorApp.RegisterPanel("World plan", PanelDock.Left, 340, () => showWindow, v => showWindow = v, weight: 1.3f);
-            EditorApp.HostViewMenu += () => { if (ImGui.MenuItem("World plan", null, showWindow)) showWindow = !showWindow; };
+            EditorApp.HostViewMenu += () => { if (EditorMenu.Item("World plan", null, showWindow)) showWindow = !showWindow; };
             var previousTool = EditorApp.HostSceneTool;
             EditorApp.HostSceneTool = overUi => SceneTool(overUi) || (previousTool?.Invoke(overUi) ?? false);
             WorldRegen.PlanText = () => loaded ? text : null;

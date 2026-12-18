@@ -83,20 +83,30 @@ namespace Kettle.Hosting
 
         static bool CanSwitch => KettleHost.Project != null && !KettleHost.Project.Shipped;
 
+        // the recent list, read again only when the menu opens (not every frame it's open)
+        static List<string> recentOthers; static bool recentWasOpen;
+        static List<string> RecentOthers()
+        {
+            bool open = EditorMenu.IsShowing("main");
+            if (recentOthers == null || (open && !recentWasOpen)) recentOthers = Recent().Where(f => !IsCurrent(f)).ToList();
+            recentWasOpen = open;
+            return recentOthers;
+        }
+
         static void Menu()
         {
             if (!CanSwitch) return;
-            if (ImGui.MenuItem("Open project…")) Pick(create: false);
-            if (ImGui.MenuItem("New project…")) Pick(create: true);
-            var recent = Recent().Where(f => !IsCurrent(f)).ToList();
-            if (ImGui.BeginMenu("Recent projects", recent.Count > 0))
+            if (EditorMenu.Item("Open project…")) Pick(create: false);
+            if (EditorMenu.Item("New project…")) Pick(create: true);
+            var recent = RecentOthers();
+            if (EditorMenu.BeginMenu("Recent projects", recent.Count > 0))
             {
                 foreach (var f in recent)
                 {
-                    if (ImGui.MenuItem(NameOf(f))) Say(OpenProject(f, create: false));
-                    if (ImGui.IsItemHovered()) ImGui.SetTooltip(f);
+                    if (EditorMenu.Item(NameOf(f))) Say(OpenProject(f, create: false));
+                    if (EditorMenu.LastItemHovered) EditorMenu.Tip(f);
                 }
-                ImGui.EndMenu();
+                EditorMenu.EndMenu();
             }
         }
 

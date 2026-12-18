@@ -142,7 +142,9 @@ namespace Kettle.Editor
                 {
                     // the chrome (Kettle.UI) first: under the pointer it keeps the mouse from the scene and the panels;
                     // a panel over it (ImGui's hover, from last frame) keeps the mouse from it
-                    BeginChrome(io.DisplaySize, io.MousePos, io.MouseDown[0], io.MouseWheel, io.WantCaptureMouse, edit: true);
+                    // the real pointer (ImGui's is hidden over the menus, which are the chrome's)
+                    var pointerPx = ui.UseVrPointer ? io.MousePos : new Vector2(InputHub.MouseX, InputHub.MouseY);
+                    BeginChrome(io.DisplaySize, pointerPx, io.MouseDown[0], io.MouseWheel, io.WantCaptureMouse, edit: true);
                     if (chromeHover) io.WantCaptureMouse = true;
                     if (chrome.Ui.TextEditing) { io.WantTextInput = true; io.WantCaptureKeyboard = true; }
                 }
@@ -228,20 +230,20 @@ namespace Kettle.Editor
             {
                 if (!inVr) DrawOutlines(gpu);
                 Frost.Prepare(gpu, RenderBridge.Instance.Renderer.Uploads, ui, !inVr || vrScreen == null);
-                // the chrome under the panels (panels and their popups win where they overlap)
-                if (!inVr || vrScreen == null) { RenderChrome(gpu.Backbuffer); ui.Render(); return; }
-                if (!ui.Prepare()) return;
+                // the chrome under the panels (panels and their popups win where they overlap); menus and tooltips over them
+                if (!inVr || vrScreen == null) { RenderChrome(gpu.Backbuffer); ui.Render(); RenderPopups(gpu.Backbuffer); return; }
+                bool panels = ui.Prepare();
                 var target = RenderBridge.Instance?.Res.RenderTarget(vrScreen.Texture);
-                if (target != null) { ui.Draw(target, true, transparent: true); RenderChrome(target); }
-                ui.Draw(gpu.Backbuffer, false);   // the mirror shows it too
-                RenderChrome(gpu.Backbuffer);
+                if (target != null) { if (panels) ui.Draw(target, true, transparent: true); RenderChrome(target); RenderPopups(target); }
+                if (panels) ui.Draw(gpu.Backbuffer, false);   // the mirror shows it too
+                RenderChrome(gpu.Backbuffer); RenderPopups(gpu.Backbuffer);
             }
             catch (Exception e) { Log.Exception(e, "editor draw"); SetMode(false); }
         }
 
         static void Shortcuts(ImGuiIOPtr io)
         {
-            if (io.WantTextInput) return;
+            if (io.WantTextInput || EditorMenu.IsOpen) return;   // an open menu has the keys (Esc closes it, nothing else)
             bool ctrl = io.KeyCtrl;
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.S, false)) Save();
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Z, false)) { if (io.KeyShift) Redo(); else Undo(); }
@@ -310,88 +312,107 @@ namespace Kettle.Editor
         static bool inVr;
 
         /// <summary>The menu behind the top pill's "⋯": everything that has no place on screen.</summary>
+        static readonly float[] Speeds = { 0.1f, 0.25f, 0.5f, 1f, 1.5f, 2f };
+        static readonly string[] SpeedNames = { "0.1x", "0.25x", "0.5x", "1x (normal)", "1.5x", "2x" };
+        static string speedLabel; static float speedFor = -1;
+        static string SpeedLabel()
+        {
+            float v = HostSystems.TimeScale;
+            if (v != speedFor) { speedFor = v; speedLabel = Math.Abs(v - 1f) < 1e-3f ? "Speed" : $"Speed ({v:0.##}x)"; }
+            return speedLabel;
+        }
+        static string fpsText; static int fpsFor = -1;
+        static string FpsText()
+        {
+            int f = (int)MathF.Round(1f / Math.Max(1e-4f, Time.unscaledDeltaTime));
+            if (f != fpsFor) { fpsFor = f; fpsText = f + " fps"; }
+            return fpsText;
+        }
+
         static void MenuContents()
         {
             var t = Theme.Current;
-            if (ImGui.BeginMenu("File"))
+            if (EditorMenu.BeginMenu("File"))
             {
-                if (ImGui.MenuItem("Save", "Ctrl+S", false, EditCommands.DirtyCount > 0)) Save();
+                if (EditorMenu.Item("Save", "Ctrl+S", false, EditCommands.DirtyCount > 0)) Save();
                 var active = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-                if (ImGui.MenuItem("Reload scene", null, false, !string.IsNullOrEmpty(active.path)))
+                if (EditorMenu.Item("Reload scene", null, false, !string.IsNullOrEmpty(active.path)))
                 {
                     if (EditCommands.DirtyCount > 0) Flash("Save or undo your changes first: reloading would drop them");
                     else { Log.Info($"editor: reloading {active.path}"); UnityEngine.SceneManagement.SceneManager.LoadScene(active.path); }
                 }
-                if (HostFileMenu != null) { ImGui.Separator(); HostFileMenu(); }
-                ImGui.EndMenu();
+                if (HostFileMenu != null) { EditorMenu.Separator(); HostFileMenu(); }
+                EditorMenu.EndMenu();
             }
-            if (ImGui.BeginMenu("Edit"))
+            if (EditorMenu.BeginMenu("Edit"))
             {
-                if (ImGui.MenuItem(EditCommands.UndoLabel != null ? "Undo " + EditCommands.UndoLabel : "Undo", "Ctrl+Z", false, EditCommands.UndoCount > 0)) Undo();
-                if (ImGui.MenuItem(EditCommands.RedoLabel != null ? "Redo " + EditCommands.RedoLabel : "Redo", "Ctrl+Y", false, EditCommands.RedoCount > 0)) Redo();
-                ImGui.EndMenu();
+                if (EditorMenu.Item(EditCommands.UndoLabel != null ? "Undo " + EditCommands.UndoLabel : "Undo", "Ctrl+Z", false, EditCommands.UndoCount > 0)) Undo();
+                if (EditorMenu.Item(EditCommands.RedoLabel != null ? "Redo " + EditCommands.RedoLabel : "Redo", "Ctrl+Y", false, EditCommands.RedoCount > 0)) Redo();
+                EditorMenu.EndMenu();
             }
-            if (ImGui.BeginMenu("Game"))
+            if (EditorMenu.BeginMenu("Game"))
             {
                 // the game always runs; pause stops its time, step advances one frame
                 bool paused = PlayerLoop.Paused;
-                if (ImGui.MenuItem(paused ? "Resume" : "Pause", null, false)) PlayerLoop.Paused = !paused;
-                if (ImGui.MenuItem("Step one frame", null, false, paused)) PlayerLoop.StepFrames = 1;
-                ImGui.SetNextItemWidth(160 * Scale);
-                float speed = HostSystems.TimeScale;
-                if (ImGui.SliderFloat("##speed", ref speed, 0.05f, 2f, "speed %.2fx")) HostSystems.TimeScale = speed;
-                if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) HostSystems.TimeScale = 1f;
-                ImGui.Separator();
-                if (ImGui.MenuItem("Game input", "F2", GameInput)) GameInput = !GameInput;
-                if (ImGui.MenuItem("Play", "F1")) SetMode(false);
-                if (ImGui.MenuItem("Edit with the game camera", null, EditWithGameCamera))
+                if (EditorMenu.Item(paused ? "Resume" : "Pause", null, false)) PlayerLoop.Paused = !paused;
+                if (EditorMenu.Item("Step one frame", null, false, paused)) PlayerLoop.StepFrames = 1;
+                if (EditorMenu.BeginMenu(SpeedLabel()))
+                {
+                    for (int i = 0; i < Speeds.Length; i++)
+                        if (EditorMenu.Item(SpeedNames[i], null, Math.Abs(HostSystems.TimeScale - Speeds[i]) < 1e-3f)) HostSystems.TimeScale = Speeds[i];
+                    EditorMenu.EndMenu();
+                }
+                EditorMenu.Separator();
+                if (EditorMenu.Item("Game input", "F2", GameInput)) GameInput = !GameInput;
+                if (EditorMenu.Item("Play", "F1")) SetMode(false);
+                if (EditorMenu.Item("Edit with the game camera", null, EditWithGameCamera))
                 {
                     EditWithGameCamera = !EditWithGameCamera;
                     if (EditWithGameCamera) LeaveFreeCamera(); else EnterFreeCamera();
                 }
-                ImGui.EndMenu();
+                EditorMenu.EndMenu();
             }
-            if (ImGui.BeginMenu("View"))
+            if (EditorMenu.BeginMenu("View"))
             {
-                if (ImGui.MenuItem("Free camera", "RMB drag", freeCamera)) { if (freeCamera) LeaveFreeCamera(); else EnterFreeCamera(); }
-                if (ImGui.MenuItem("Frame selected", "F", false, Selected != null)) FrameSelected();
-                ImGui.Separator();
-                if (ImGui.MenuItem("Select", "Q", gizmo == GizmoMode.Select)) gizmo = GizmoMode.Select;
-                if (ImGui.MenuItem("Move", "W", gizmo == GizmoMode.Move)) gizmo = GizmoMode.Move;
-                if (ImGui.MenuItem("Rotate", "E", gizmo == GizmoMode.Rotate)) gizmo = GizmoMode.Rotate;
-                if (ImGui.MenuItem("Scale", "R", gizmo == GizmoMode.Scale)) gizmo = GizmoMode.Scale;
-                if (ImGui.MenuItem("Local axes", null, localAxes)) localAxes = !localAxes;
-                if (ImGui.BeginMenu("Handles"))
+                if (EditorMenu.Item("Free camera", "RMB drag", freeCamera)) { if (freeCamera) LeaveFreeCamera(); else EnterFreeCamera(); }
+                if (EditorMenu.Item("Frame selected", "F", false, Selected != null)) FrameSelected();
+                EditorMenu.Separator();
+                if (EditorMenu.Item("Select", "Q", gizmo == GizmoMode.Select)) gizmo = GizmoMode.Select;
+                if (EditorMenu.Item("Move", "W", gizmo == GizmoMode.Move)) gizmo = GizmoMode.Move;
+                if (EditorMenu.Item("Rotate", "E", gizmo == GizmoMode.Rotate)) gizmo = GizmoMode.Rotate;
+                if (EditorMenu.Item("Scale", "R", gizmo == GizmoMode.Scale)) gizmo = GizmoMode.Scale;
+                if (EditorMenu.Item("Local axes", null, localAxes)) localAxes = !localAxes;
+                if (EditorMenu.BeginMenu("Handles"))
                 {
-                    if (ImGui.MenuItem("Near the cursor", null, Handles == HandleStyle.NearCursor)) Handles = HandleStyle.NearCursor;
-                    if (ImGui.MenuItem("Always, W / E / R pick", null, Handles == HandleStyle.Always)) Handles = HandleStyle.Always;
-                    if (ImGui.MenuItem("None, G / R / S + X / Y / Z (Blender)", null, Handles == HandleStyle.Keys)) Handles = HandleStyle.Keys;
-                    ImGui.EndMenu();
+                    if (EditorMenu.Item("Near the cursor", null, Handles == HandleStyle.NearCursor)) Handles = HandleStyle.NearCursor;
+                    if (EditorMenu.Item("Always, W / E / R pick", null, Handles == HandleStyle.Always)) Handles = HandleStyle.Always;
+                    if (EditorMenu.Item("None, G / R / S + X / Y / Z (Blender)", null, Handles == HandleStyle.Keys)) Handles = HandleStyle.Keys;
+                    EditorMenu.EndMenu();
                 }
-                ImGui.Separator();
-                if (Workspaces.Count > 1 && ImGui.BeginMenu("Workspace"))
+                EditorMenu.Separator();
+                if (Workspaces.Count > 1 && EditorMenu.BeginMenu("Workspace"))
                 {
                     for (int i = 0; i < Workspaces.Count; i++)
-                        if (ImGui.MenuItem(Workspaces[i].Name, i < 9 ? $"Ctrl+{i + 1}" : null, Workspaces[i] == CurrentWorkspace)) UseWorkspace(Workspaces[i].Name);
-                    ImGui.EndMenu();
+                        if (EditorMenu.Item(Workspaces[i].Name, i < 9 ? $"Ctrl+{i + 1}" : null, Workspaces[i] == CurrentWorkspace)) UseWorkspace(Workspaces[i].Name);
+                    EditorMenu.EndMenu();
                 }
-                if (Offers("Hierarchy") && ImGui.MenuItem("Hierarchy", "H", showHierarchy)) showHierarchy = !showHierarchy;
-                if (Offers("Activity") && ImGui.MenuItem("Activity and checkpoints", "Ctrl+H", showHistory)) showHistory = !showHistory;
-                if (Offers("Jobs") && ImGui.MenuItem("Jobs (background agents)", null, showJobs)) showJobs = !showJobs;
-                if (Offers("Frame") && ImGui.MenuItem("Frame time", null, showFrame)) showFrame = !showFrame;
-                if ((Offers("sculpt") || Offers("paint")) && ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
-                if (Offers("UI inspector") && ImGui.MenuItem("UI inspector", null, showUiInspector)) showUiInspector = !showUiInspector;
-                if (ImGui.BeginMenu("Theme"))
+                if (Offers("Hierarchy") && EditorMenu.Item("Hierarchy", "H", showHierarchy)) showHierarchy = !showHierarchy;
+                if (Offers("Activity") && EditorMenu.Item("Activity and checkpoints", "Ctrl+H", showHistory)) showHistory = !showHistory;
+                if (Offers("Jobs") && EditorMenu.Item("Jobs (background agents)", null, showJobs)) showJobs = !showJobs;
+                if (Offers("Frame") && EditorMenu.Item("Frame time", null, showFrame)) showFrame = !showFrame;
+                if ((Offers("sculpt") || Offers("paint")) && EditorMenu.Item("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
+                if (Offers("UI inspector") && EditorMenu.Item("UI inspector", null, showUiInspector)) showUiInspector = !showUiInspector;
+                if (EditorMenu.BeginMenu("Theme"))
                 {
                     foreach (var name in Theme.Available())
-                        if (ImGui.MenuItem(name, null, t.File != null && System.IO.Path.GetFileNameWithoutExtension(t.File) == name)) Theme.Use(name);
-                    ImGui.EndMenu();
+                        if (EditorMenu.Item(name, null, t.File != null && System.IO.Path.GetFileNameWithoutExtension(t.File) == name)) Theme.Use(name);
+                    EditorMenu.EndMenu();
                 }
                 HostViewMenu?.Invoke();
-                ImGui.EndMenu();
+                EditorMenu.EndMenu();
             }
-            ImGui.Separator();
-            ImGui.TextDisabled($"{1f / Math.Max(1e-4f, Time.unscaledDeltaTime):0} fps");
+            EditorMenu.Separator();
+            EditorMenu.Heading(FpsText());
         }
 
         static string GizmoName() => terrainMode ? $"Terrain: {Brush?.Tool} {Brush?.Radius:0.#} m (T)" : gizmo switch { GizmoMode.Rotate => "Rotate (E)", GizmoMode.Scale => "Scale (R)", _ => "Move (W)" } + (localAxes ? " local" : " global");
@@ -461,6 +482,8 @@ namespace Kettle.Editor
                 ApplyCamera();
             }
             if (S("game-input") is string gi) GameInput = gi == "true";
+            // a menu shown open: "main", "scenes", "workspaces", then submenus by label ("main/View/Theme"); "" closes
+            if (S("menu") is string mp) OpenMenuPath(mp);
             // the command bar (E6): text typed into it and shown open, a row picked, Enter
             if (S("command") is string ct)
             {

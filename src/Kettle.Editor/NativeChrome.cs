@@ -31,8 +31,30 @@ namespace Kettle.Editor
         static UiRect topRect, toolRect, hitsRect, fieldRect;
         static bool chromeHover;
         static string chromeTip;
-        static bool openMainMenu, openWorkspaces;
-        static Vector2 mainMenuAt, workspacesAt;
+        static Vector2 mainMenuAt, scenesMenuAt, workspacesMenuAt;
+
+        /// <summary>Opens a menu by key and submenus by label (edit scripts, for shots and checks).</summary>
+        static void OpenMenuPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) { EditorMenu.Close(); return; }
+            var parts = path.Split('/');
+            switch (parts[0])
+            {
+                case "main": EditorMenu.Show("main", mainMenuAt, true, MenuContents); break;
+                case "scenes": EditorMenu.Show("scenes", scenesMenuAt, false, ScenesMenu); break;
+                case "workspaces": EditorMenu.Show("workspaces", workspacesMenuAt, false, WorkspacesMenu); break;
+                default: Log.Warn($"editor: no menu '{parts[0]}'"); return;
+            }
+            for (int d = 1; d < parts.Length; d++)
+                if (!EditorMenu.OpenSub(d - 1, parts[d])) { Log.Warn($"editor: menu '{path}' has no '{parts[d]}'"); return; }
+            Log.Info($"editor: menu {path} open");
+        }
+
+        static void WorkspacesMenu()
+        {
+            for (int i = 0; i < Workspaces.Count; i++)
+                if (EditorMenu.Item(Workspaces[i].Name, i < 9 ? $"Ctrl+{i + 1}" : null, Workspaces[i] == CurrentWorkspace)) UseWorkspace(Workspaces[i].Name);
+        }
         static readonly ChromeOverlay overlay = new ChromeOverlay();
         static readonly Dot liveDot = new Dot { Pulse = true }, workspaceDot = new Dot(), unsavedDot = new Dot();
         static readonly Chevron chevron = new Chevron();
@@ -65,6 +87,13 @@ namespace Kettle.Editor
                 try { regular = Family("Editor", t.UiFonts); } catch { regular = UiFontFamily.SystemSans(); }
                 try { bold = Family("Editor Bold", t.BoldFonts); } catch { bold = UiFontFamily.SystemSans(bold: true); }
                 chrome = new UiSystem(HostSystems.Gpu, RenderBridge.Instance.Renderer.Uploads, regular, bold) { ReadInputHub = false };
+                // menus and tooltips: their own layer, drawn after the panels (they open over them)
+                UiFontFamily pr, pb;
+                try { pr = Family("Editor", t.UiFonts); } catch { pr = UiFontFamily.SystemSans(); }
+                try { pb = Family("Editor Bold", t.BoldFonts); } catch { pb = UiFontFamily.SystemSans(bold: true); }
+                popups = new UiSystem(HostSystems.Gpu, RenderBridge.Instance.Renderer.Uploads, pr, pb) { ReadInputHub = false };
+                popups.Ui.DebugName = "Editor menus"; popups.Ui.HoverFocuses = false;
+                ImGuiBackend.PointerTaken = MenuUnderPixel;
                 chrome.Ui.DebugName = "Editor chrome";
                 chrome.Ui.HoverFocuses = false;
                 chromeLookDirty = true;
@@ -81,7 +110,7 @@ namespace Kettle.Editor
         {
             if (chromeLookDirty || look == null || look.Glass != (Theme.Current.Glass && !inVr))
             {
-                if (Theme.FontsChanged && chrome != null) { chrome.Dispose(); chrome = null; if (!EnsureChrome()) return; }
+                if (Theme.FontsChanged && chrome != null) { chrome.Dispose(); chrome = null; popups?.Dispose(); popups = null; if (!EnsureChrome()) return; }
                 look = new ChromeLook(Theme.Current, Theme.Current.Glass && !inVr, ControlH);
                 chromeLookDirty = false;
             }
@@ -89,11 +118,15 @@ namespace Kettle.Editor
             var input = chrome.Input;
             input.ClearPointers(); input.ClearButtons();
             // a panel over the chrome keeps the pointer (a press there still ends editing in the bar)
-            var m = panelsHaveMouse ? new Vector2(-1e5f) : mousePx / s;
+            var raw = mousePx / s;
+            bool overMenu = mousePx.X > -1e5f && MenuContains(raw.X, raw.Y);
+            chromeSize = displayPx / s;
+            menuPointer = mousePx.X > -1e5f ? raw : new Vector2(-1e5f); menuDown = mouseDown;
+            var m = panelsHaveMouse || overMenu ? new Vector2(-1e5f) : raw;
             if (mousePx.X > -1e5f) input.AddPointer(0, m.X, m.Y, mouseDown, wheel);
             UiInputFromHub.ReadTextKeys(input);
             if (!edit && !playBar) input.TextLength = 0;
-            chromeHover = !panelsHaveMouse && mousePx.X > -1e5f && (topRect.Contains(m.X, m.Y) || toolRect.Contains(m.X, m.Y) || (commandOpen && hitsRect.Contains(m.X, m.Y)));
+            chromeHover = overMenu || (!panelsHaveMouse && mousePx.X > -1e5f && (topRect.Contains(m.X, m.Y) || toolRect.Contains(m.X, m.Y) || (commandOpen && hitsRect.Contains(m.X, m.Y))));
             chromeTip = null;
             var ui = chrome.Begin(displayPx.X, displayPx.Y, Math.Max(1e-4f, Time.unscaledDeltaTime), s);
 
@@ -107,6 +140,7 @@ namespace Kettle.Editor
             if (edit) { TopPillUi(ui); ToolPillUi(ui); }
             else if (playBar) PlayBarUi(ui);
             else { topRect = default; toolRect = default; }
+            if (!edit && EditorMenu.IsOpen) { EditorMenu.Close(); menuLevels = 0; }
         }
 
         static void EndChrome()
@@ -123,6 +157,13 @@ namespace Kettle.Editor
             chrome.Renderer.Render(HostSystems.Gpu.Cmd, target, chrome.Ui.Canvas);
         }
 
+        /// <summary>Draws the menus and the tooltip (after the panels).</summary>
+        static unsafe void RenderPopups(Kettle.Render.GpuTexture target)
+        {
+            if (popups == null || target == null || !popupsDrawn) return;
+            popups.Renderer.Render(HostSystems.Gpu.Cmd, target, popups.Ui.Canvas);
+        }
+
         // ------------------------------------------------------------------ the top pill
 
         static void TopPillUi(Ui ui)
@@ -135,14 +176,15 @@ namespace Kettle.Editor
             ui.Button("edit", "Edit", look.SegOn);
             ui.End();
             // the open scene: a click lists the project's scenes
-            if (ui.BeginButton("scene", -1, look.Chip)) openScenes = true;
+            bool sceneHit = ui.BeginButton("scene", -1, look.Chip);
             ui.Label("text", OpenSceneName, look.SceneLabel);
             ui.Custom("chevron", -1, look.Chevron, chevron);
             ui.End();
             {
                 var r = ui.State.Rect;
-                scenesAt = new Vector2(r.X, r.Bottom + 6) * Scale;
-                if (ui.State.Hovered && !ImGui.IsPopupOpen("##scenes")) chromeTip = SceneTip();
+                scenesMenuAt = new Vector2(r.X, r.Bottom + 6);
+                if (sceneHit) EditorMenu.Toggle("scenes", scenesMenuAt, false, ScenesMenu);
+                if (ui.State.Hovered && !EditorMenu.IsShowing("scenes")) chromeTip = SceneTip();
             }
             // the live dot: the game runs (click pauses), amber when paused
             bool paused = PlayerLoop.Paused;
@@ -159,12 +201,13 @@ namespace Kettle.Editor
             if (Workspaces.Count > 1)
             {
                 workspaceDot.Color = Col(t.TextDim);
-                if (ui.BeginButton("workspace", -1, look.Chip)) { openWorkspaces = true; }
+                bool wsHit = ui.BeginButton("workspace", -1, look.Chip);
                 ui.Custom("dot", -1, look.SmallDot, workspaceDot);
                 ui.Label("text", CurrentWorkspace.Name, look.Label);
                 ui.End();
                 var r = ui.State.Rect;
-                workspacesAt = new Vector2(r.X, r.Bottom + 6) * Scale;
+                workspacesMenuAt = new Vector2(r.X, r.Bottom + 6);
+                if (wsHit) EditorMenu.Toggle("workspaces", workspacesMenuAt, false, WorkspacesMenu);
                 if (ui.State.Hovered) chromeTip = "Workspace: what's offered (Ctrl 1–9)";
             }
             CommandBarUi(ui, 300);
@@ -180,12 +223,13 @@ namespace Kettle.Editor
                 if (ui.State.Hovered) chromeTip = "Save into the edit layer (Ctrl+S)";
             }
             // everything else: the menu
-            if (ui.Custom("menu", -1, look.IconBtn, menuIcon)) openMainMenu = true;
-            if (ui.State.Hovered && !ImGui.IsPopupOpen("##mainmenu")) chromeTip = "Menu";
+            bool menuHit = ui.Custom("menu", -1, look.IconBtn, menuIcon);
+            if (ui.State.Hovered && !EditorMenu.IsShowing("main")) chromeTip = "Menu";
             ui.End();
             topRect = ui.State.Rect;
             topPillBottom = topRect.Bottom * Scale;
-            mainMenuAt = new Vector2(topRect.Right, topRect.Bottom + 6) * Scale;
+            mainMenuAt = new Vector2(topRect.Right, topRect.Bottom + 6);
+            if (menuHit) EditorMenu.Toggle("main", mainMenuAt, true, MenuContents);
             HitsUi(ui);
         }
 
@@ -340,7 +384,7 @@ namespace Kettle.Editor
             if (!commandOpen && !chrome.Ui.TextEditing) playBar = false;
         }
 
-        // ------------------------------------------------------------------ ImGui's part: menus and tooltips (until they move too)
+        // ------------------------------------------------------------------ menus and tooltips (EditorMenu, on Kettle.UI)
 
         static string sceneTip, sceneTipFor;
         static string SceneTip()
@@ -350,21 +394,122 @@ namespace Kettle.Editor
             return sceneTip;
         }
 
+        static UiSystem popups;
+        static bool popupsDrawn;
+        static Vector2 chromeSize, menuPointer = new Vector2(-1e5f);
+        static bool menuDown;
+
+        /// <summary>The menus and the tooltip, last in the editor's frame (so a menu's action runs where ImGui's did).</summary>
         static void ChromePopups()
         {
-            if (chromeTip != null && !openMainMenu && !openWorkspaces && !openScenes) ImGui.SetTooltip(chromeTip);
-            ScenesPopup();
-            if (openMainMenu) { ImGui.OpenPopup("##mainmenu"); openMainMenu = false; }
-            ImGui.SetNextWindowPos(mainMenuAt, ImGuiCond.Always, new Vector2(1, 0));
-            if (ImGui.BeginPopup("##mainmenu")) { MenuContents(); ImGui.EndPopup(); }
-            if (openWorkspaces) { ImGui.OpenPopup("##workspaces"); openWorkspaces = false; }
-            ImGui.SetNextWindowPos(workspacesAt, ImGuiCond.Always);
-            if (ImGui.BeginPopup("##workspaces"))
+            popupsDrawn = false;
+            if (popups == null || chrome == null) return;
+            float s = Scale;
+            var input = popups.Input;
+            input.ClearPointers(); input.ClearButtons();
+            if (menuPointer.X > -1e4f) input.AddPointer(0, menuPointer.X, menuPointer.Y, menuDown, 0);
+            var ui = popups.Begin(chromeSize.X * s, chromeSize.Y * s, Math.Max(1e-4f, Time.unscaledDeltaTime), s);
+            MenusUi(ui);
+            TooltipUi(ui);
+            ui.EndFrame();
+            popupsDrawn = true;
+        }
+
+        static readonly UiRect[] menuRects = new UiRect[8], openerRects = new UiRect[8];
+        static int menuLevels;
+
+        /// <summary>True where an open menu is (chrome units, last frame's layout): the chrome has the pointer there and
+        /// the panels under it don't.</summary>
+        internal static bool MenuContains(float x, float y)
+        {
+            for (int i = 0; i < menuLevels; i++) if (menuRects[i].Contains(x, y)) return true;
+            return false;
+        }
+
+        /// <summary>Whether a display-pixel point is over an open menu (ImGui then gets no mouse there).</summary>
+        static bool MenuUnderPixel(float x, float y) { float s = Scale; return menuLevels > 0 && MenuContains(x / s, y / s); }
+
+        static void MenusUi(Ui ui)
+        {
+            if (!EditorMenu.IsOpen) { menuLevels = 0; return; }
+            // Esc, or a press outside the menus and the pills (their buttons open and close menus themselves), closes
+            var p = menuPointer;
+            if (InputHub.Keys.Pressed[41] || (InputHub.MouseButtons.Pressed[(int)MouseButton.Left] && !MenuContains(p.X, p.Y) && !topRect.Contains(p.X, p.Y) && !toolRect.Contains(p.X, p.Y)))
+            { EditorMenu.Close(); menuLevels = 0; return; }
+            EditorMenu.Build();
+            if (EditorMenu.Clicked || !EditorMenu.IsOpen) { EditorMenu.Close(); menuLevels = 0; return; }
+            var entries = EditorMenu.Entries;
+            EditorMenu.HoveredId = 0;
+            int levels = Math.Min(EditorMenu.OpenDepth + 1, look.MenuPanels.Length);
+            float screenW = chromeSize.X;
+            for (int L = 0; L < levels; L++)
             {
-                for (int i = 0; i < Workspaces.Count; i++)
-                    if (ImGui.MenuItem(Workspaces[i].Name, i < 9 ? $"Ctrl+{i + 1}" : null, Workspaces[i] == CurrentWorkspace)) UseWorkspace(Workspaces[i].Name);
-                ImGui.EndPopup();
+                var st = look.MenuPanels[L];
+                Vector2 off, pivot;
+                if (L == 0) { off = EditorMenu.At; pivot = new Vector2(EditorMenu.RightAligned ? 1 : 0, 0); }
+                else
+                {
+                    var prev = menuRects[L - 1]; var opener = openerRects[L];
+                    bool left = EditorMenu.RightAligned || prev.Right + 4 + Math.Max(220, menuRects[L].W) > screenW;
+                    off = new Vector2(left ? prev.X - 4 : prev.Right + 4, opener.Y - 6);
+                    pivot = new Vector2(left ? 1 : 0, 0);
+                }
+                if (st.Offset != off || st.Pivot != pivot) { st.Offset = off; st.Pivot = pivot; st.Changed(); }
+                ui.Begin("menu", L, st);
+                int row = 0;
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    var e = entries[i];
+                    if (e.Level != L) continue;
+                    switch (e.Kind)
+                    {
+                        case EditorMenu.Kind.Separator: ui.Begin("sep", row++, look.MenuSep); ui.End(); continue;
+                        case EditorMenu.Kind.Heading: ui.Label("head", row++, e.Label, look.MenuHead); continue;
+                    }
+                    bool hit = ui.BeginButton("row", row++, e.Enabled ? look.MenuRow : look.MenuRowOff, disabled: !e.Enabled);
+                    ui.Label("check", 0, e.Selected ? "✓" : "", look.MenuCheck);
+                    ui.Label("label", 0, e.Label, e.Enabled ? look.MenuLabel : look.MenuLabelOff);
+                    if (e.Shortcut != null) ui.Label("key", 0, e.Shortcut, look.MenuKey);
+                    if (e.Kind == EditorMenu.Kind.Sub) ui.Label("more", 0, "›", look.MenuKey);
+                    ui.End();
+                    var rs = ui.State;
+                    bool isOpenSub = e.Kind == EditorMenu.Kind.Sub && EditorMenu.OpenDepth > L && EditorMenu.OpenPath[L] == e.Id;
+                    if (isOpenSub && L + 1 < openerRects.Length) openerRects[L + 1] = rs.Rect;
+                    if (rs.Hovered)
+                    {
+                        EditorMenu.HoveredId = e.Id;
+                        if (e.Tip != null) chromeTip = e.Tip;
+                        if (e.Kind == EditorMenu.Kind.Sub && e.Enabled) { EditorMenu.OpenPath[L] = e.Id; EditorMenu.OpenDepth = L + 1; if (L + 1 < openerRects.Length) openerRects[L + 1] = rs.Rect; }
+                        else if (EditorMenu.OpenDepth > L) EditorMenu.OpenDepth = L;
+                    }
+                    if (hit && e.Enabled)
+                    {
+                        if (e.Kind == EditorMenu.Kind.Item) { EditorMenu.PendingClick = e.Id; Log.Info($"editor: menu {EditorMenu.Key}: {e.Label}"); }
+                        else { EditorMenu.OpenPath[L] = e.Id; EditorMenu.OpenDepth = L + 1; }
+                    }
+                }
+                ui.End();
+                menuRects[L] = ui.State.Rect;
             }
+            menuLevels = levels;
+        }
+
+        /// <summary>The tooltip of what the pointer is on (pills, menus), near the pointer, after a short rest.</summary>
+        static float tipSince; static string tipShown;
+        static void TooltipUi(Ui ui)
+        {
+            if (chromeTip == null || menuPointer.X < -1e4f) { tipShown = null; return; }
+            float now = Time.unscaledTime;
+            if (!ReferenceEquals(chromeTip, tipShown)) { tipShown = chromeTip; tipSince = now; }
+            if (now - tipSince < 0.35f) return;
+            var st = look.Tooltip;
+            var off = new Vector2(menuPointer.X + 14, menuPointer.Y + 20);
+            float screenW = chromeSize.X, screenH = chromeSize.Y;
+            var pivot = new Vector2(off.X + 300 > screenW ? 1 : 0, off.Y + 60 > screenH ? 1 : 0);
+            if (pivot.X > 0) off.X = menuPointer.X - 8;
+            if (pivot.Y > 0) off.Y = menuPointer.Y - 8;
+            if (st.Offset != off || st.Pivot != pivot) { st.Offset = off; st.Pivot = pivot; st.Changed(); }
+            ui.Label("tooltip", chromeTip, st);
         }
 
         // ------------------------------------------------------------------ the overlay: toasts, the status line, live mode's caption
@@ -477,7 +622,9 @@ namespace Kettle.Editor
             public readonly bool Glass;
             public readonly string AccentHex;
             public readonly UiStyle Pill, ToolPill, Seg, SegOn, SegOff, Flat, Chip, DotBox, SmallDot, Label, CmdBox, CmdField, Mic, IconBtn,
-                SceneLabel, Chevron, ToolBtn, ToolBtnOn, ToolGlyph, ToolGlyphOn, ToolSep, Hits, HitGroup, HitRow, HitRowOn, SelBar, HitLabel, HitDetail, HitFoot, Overlay;
+                SceneLabel, Chevron, ToolBtn, ToolBtnOn, ToolGlyph, ToolGlyphOn, ToolSep, Hits, HitGroup, HitRow, HitRowOn, SelBar, HitLabel, HitDetail, HitFoot, Overlay,
+                MenuRow, MenuRowOff, MenuCheck, MenuLabel, MenuLabelOff, MenuKey, MenuSep, MenuHead, Tooltip;
+            public readonly UiStyle[] MenuPanels = new UiStyle[7];
             public readonly UiTextStyle OverlayText;
 
             public ChromeLook(Theme t, bool glass, float h)
@@ -573,6 +720,31 @@ namespace Kettle.Editor
                 HitDetail = new UiStyle { MaxWidth = 210, Shrink = 1, Text = Text(t.TextDim), PointerTransparent = true };
                 HitFoot = new UiStyle { Padding = new UiEdges(6, 4, 6, 0), Text = Text(Theme.WithAlpha(t.TextDim, 0.7f), size: t.FontSize * 0.86f), PointerTransparent = true };
                 Overlay = new UiStyle { Position = UiPosition.Anchored, Width = UiSize.Percent(1), Height = UiSize.Percent(1), PointerTransparent = true };
+                // menus (EditorMenu): one panel style per level (each has its own place)
+                for (int i = 0; i < MenuPanels.Length; i++)
+                    MenuPanels[i] = Panel(new UiStyle
+                    {
+                        Name = "editor menu", Position = UiPosition.Anchored, Direction = UiDirection.Column, Padding = 6, Gap = 1, MinWidth = 200,
+                    }, t.ControlRadius + 6, t.PanelBright);
+                float rowH = t.FontSize + 12;
+                MenuRow = new UiStyle
+                {
+                    Direction = UiDirection.Row, AlignItems = UiAlign.Center, Width = UiSize.Grow(), Height = rowH, Padding = new UiEdges(6, 0, 10, 0), Gap = 8,
+                    Radius = t.ControlRadius, Hover = new UiStateStyle { Background = Col(t.ControlHover) }, Transition = none,
+                };
+                MenuRowOff = new UiStyle { Direction = UiDirection.Row, AlignItems = UiAlign.Center, Width = UiSize.Grow(), Height = rowH, Padding = new UiEdges(6, 0, 10, 0), Gap = 8 };
+                MenuCheck = new UiStyle { Width = 14, Text = Text(t.Accent, bold: true), PointerTransparent = true };
+                MenuLabel = new UiStyle { Width = UiSize.Grow(), Text = text, PointerTransparent = true };
+                MenuLabelOff = new UiStyle { Width = UiSize.Grow(), Text = Text(Theme.WithAlpha(t.TextDim, 0.6f)), PointerTransparent = true };
+                MenuKey = new UiStyle { Text = Text(t.TextDim, size: t.FontSize * 0.9f), PointerTransparent = true };
+                MenuSep = new UiStyle { Width = UiSize.Grow(), Height = 1, Background = Col(t.Separator), PointerTransparent = true };
+                MenuHead = new UiStyle { Padding = new UiEdges(10, 4, 10, 2), Text = Text(t.TextDim, size: t.FontSize * 0.86f), PointerTransparent = true };
+                Tooltip = Panel(new UiStyle
+                {
+                    Name = "editor tooltip", Position = UiPosition.Anchored, Padding = new UiEdges(10, 6, 10, 6), MaxWidth = 420, PointerTransparent = true,
+                    Text = Text(t.Text, size: t.FontSize * 0.93f),
+                }, t.ControlRadius, t.PanelSolid);
+                Tooltip.Text.Wrap = true; Tooltip.Text.MaxLines = 0; Tooltip.Text.Ellipsis = false;
             }
         }
     }

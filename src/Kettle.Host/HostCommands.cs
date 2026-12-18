@@ -23,12 +23,12 @@ namespace Kettle.Hosting
             EditorApp.HostFileMenu += () =>
             {
                 bool running = build != null;
-                if (ImGui.MenuItem(running ? "Building…" : "Build", null, false, !running && KettleHost.EngineRoot != null))
+                if (EditorMenu.Item(running ? "Building…" : "Build", null, false, !running && KettleHost.EngineRoot != null))
                 {
                     var answer = Commands.Run("build", "mouse");
                     if (answer.StartsWith(Commands.No)) EditorApp.Status(answer.Substring(Commands.No.Length));
                 }
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip(KettleHost.EngineRoot == null ? "Builds are made from the Kettle source checkout" : "A folder players run without .NET or the project (kettle build)");
+                if (EditorMenu.LastItemHovered) EditorMenu.Tip(KettleHost.EngineRoot == null ? "Builds are made from the Kettle source checkout" : "A folder players run without .NET or the project (kettle build)");
             };
             PlayerLoop.EarlyUpdate += Poll;
         }

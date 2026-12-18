@@ -25,8 +25,6 @@ namespace Kettle.Editor
 
         static readonly List<SceneEntry> projectScenes = new List<SceneEntry>();
         static int scenesFor = -1;
-        static bool openScenes;
-        static Vector2 scenesAt;
 
         /// <summary>The project's scenes: the build list in order, then the others by name (the edit layer's new ones too).</summary>
         public static List<SceneEntry> ProjectScenes()
@@ -189,39 +187,36 @@ namespace Kettle.Editor
             Commands.Register("new-scene", "new-scene <name>", "makes a scene (a camera, a sun, a ground) in the edit layer and opens it", a => NewScene(string.Join(" ", a)));
         }
 
-        /// <summary>The scenes dropdown (an ImGui popup until menus move onto Kettle.UI).</summary>
-        static void ScenesPopup()
+        static readonly string[] buildIndexText = new string[64];
+        static string BuildIndexText(int i) => i < 0 ? null : i < buildIndexText.Length ? buildIndexText[i] ??= i.ToString() : i.ToString();
+
+        /// <summary>The scenes dropdown (an <see cref="EditorMenu"/>): the build's scenes, the others, New scene….</summary>
+        static void ScenesMenu()
         {
-            if (openScenes) { ImGui.OpenPopup("##scenes"); openScenes = false; ProjectScenes(); }
-            ImGui.SetNextWindowPos(scenesAt, ImGuiCond.Always);
-            if (!ImGui.BeginPopup("##scenes")) return;
-            var t = Theme.Current;
             var list = ProjectScenes();
-            bool build = true, any = false;
-            ImGui.PushStyleColor(ImGuiCol.Text, t.TextDim); ImGui.TextUnformatted("In the build"); ImGui.PopStyleColor();
+            bool build = true;
+            EditorMenu.Heading("In the build");
             for (int i = 0; i < list.Count; i++)
             {
                 var s = list[i];
                 if (build && s.BuildIndex < 0)
                 {
                     build = false;
-                    ImGui.Separator();
-                    ImGui.PushStyleColor(ImGuiCol.Text, t.TextDim); ImGui.TextUnformatted("Other scenes"); ImGui.PopStyleColor();
+                    EditorMenu.Separator();
+                    EditorMenu.Heading("Other scenes");
                 }
-                any = true;
                 bool current = SceneRegistry.Active != null && SceneRegistry.Active.Path == s.Path;
-                if (ImGui.MenuItem(s.Name, s.BuildIndex >= 0 ? s.BuildIndex.ToString() : null, current) && !current)
+                if (EditorMenu.Item(s.Name, BuildIndexText(s.BuildIndex), current) && !current)
                     Notify(OpenScene(s.Path));
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip(s.Path + (AssetLoader.Db != null && AssetLoader.Db.IsEdited(s.Path) ? "\nchanged in the edit layer" : ""));
+                if (EditorMenu.LastItemHovered) EditorMenu.Tip(s.Path + (AssetLoader.Db != null && AssetLoader.Db.IsEdited(s.Path) ? "\nchanged in the edit layer" : ""));
             }
-            if (!any) ImGui.TextDisabled("No scenes found");
-            ImGui.Separator();
-            if (ImGui.MenuItem("New scene…"))
+            if (list.Count == 0) EditorMenu.Heading("No scenes found");
+            EditorMenu.Separator();
+            if (EditorMenu.Item("New scene…"))
             {
                 // the name is typed in the command bar
                 SetCommandText("new-scene "); commandFocus = true; commandOpen = true;
             }
-            ImGui.EndPopup();
         }
 
         const string GroundMaterialYaml = @"%YAML 1.1

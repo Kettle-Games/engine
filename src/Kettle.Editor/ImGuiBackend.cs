@@ -210,7 +210,9 @@ float4 ps(VOut i) : SV_Target {
                 else
                 {
                     if (vrWasDown) { vrWasDown = false; io.AddMouseButtonEvent(0, false); }
-                    io.AddMousePosEvent(InputHub.MouseX, InputHub.MouseY);
+                    // a Kettle.UI layer over the panels (the editor's menus) takes the pointer where it is
+                    if (PointerTaken != null && PointerTaken(InputHub.MouseX, InputHub.MouseY)) io.AddMousePosEvent(-float.MaxValue, -float.MaxValue);
+                    else io.AddMousePosEvent(InputHub.MouseX, InputHub.MouseY);
                     var mb = InputHub.MouseButtons;
                     for (int b = 0; b < 3; b++) if (mb.Pressed[b] || mb.Released[b] || mb.Down[b] != io.MouseDown[b]) io.AddMouseButtonEvent(b, mb.Down[b]);
                     if (InputHub.ScrollX != 0 || InputHub.ScrollY != 0) io.AddMouseWheelEvent(InputHub.ScrollX, InputHub.ScrollY);
@@ -250,6 +252,9 @@ float4 ps(VOut i) : SV_Target {
         }
 
         // ------------------------------------------------------------------ draw
+
+        /// <summary>Whether a display-pixel point belongs to something drawn over ImGui (it then sees no mouse there).</summary>
+        public static Func<float, float, bool> PointerTaken;
 
         /// <summary>Ends the ImGui frame and draws it onto the backbuffer (call between the game's frame and present).</summary>
         public void Render() { if (Prepare()) Draw(gpu.Backbuffer, false); }
