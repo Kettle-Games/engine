@@ -54,6 +54,7 @@ namespace Kettle.Compat
             if (HostSystems.Gpu != null)
             {
                 var bridge = RenderBridge.Instance = new RenderBridge(HostSystems.Gpu, AssetLoader.ProjectRoot) { DebugPose = o?.Camera };
+                if (o != null && o.Extra.TryGetValue("msaa", out var msaa) && int.TryParse(msaa, out var ms)) bridge.MsaaOverride = ms;
                 HostSystems.RenderFrame += _ => bridge.Frame();
                 HostSystems.OnShutdown += () => { HostSystems.Gpu.WaitIdle(); bridge.Dispose(); };
             }

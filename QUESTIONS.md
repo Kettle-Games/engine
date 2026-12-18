@@ -39,3 +39,5 @@ Bards' PC_RPAsset asks for MSAA 4×. SDL3 GPU can resolve multisampled colour bu
 multisampled textures, so `_CameraDepthTexture` (water, god rays, SSAO, depth of field, ground fog) would need a separate
 non-MSAA depth prepass of every opaque — roughly 400 more draws a frame. Kettle renders without MSAA for now (the asset's
 value is read and ignored). Options later: the depth prepass (costs CPU), or a post-process edge AA in the final pass.
+**Update (second run):** done with the depth prepass — MSAA 4× is on as the asset says (~570 more draws, 2–4 ms on this
+laptop); `--msaa 1` turns it off. Transparents draw at one sample over the resolved colour.

@@ -120,6 +120,8 @@ namespace Kettle.Compat
         /// <summary>When set (from --camera), the first camera drawing to the screen renders from this pose instead
         /// (the game's own camera keeps its transform; only the view changes). A camera is made if the scene has none.</summary>
         public float[] DebugPose;
+        /// <summary>--msaa N: 1 turns MSAA off, 4 forces it (0 = the URP asset decides).</summary>
+        public int MsaaOverride;
         /// <summary>The first camera drawn to the screen this frame (after any --camera / editor pose): the editor's gizmos use it.</summary>
         public Matrix4x4 ScreenWorldToCamera = Matrix4x4.identity, ScreenProjection = Matrix4x4.identity;
         public Vector3 ScreenCameraPosition;
@@ -252,6 +254,9 @@ namespace Kettle.Compat
                 CascadeSplits = new N.Vector3(urp.cascade4Split.x, urp.cascade4Split.y, urp.cascade4Split.z);
                 ShadowDepthBias = urp.shadowDepthBias; ShadowNormalBias = urp.shadowNormalBias; SoftShadows = urp.supportsSoftShadows;
             }
+            // MSAA: the asset's sample count (Bards asks for 4) for cameras that allow it; --msaa 1|4 overrides
+            int samples = MsaaOverride > 0 ? MsaaOverride : urp != null && cam.allowMSAA ? urp.msaaSampleCount : 1;
+            Renderer.Msaa = samples >= 4 ? 4 : 1;
             L.ShadowDistance = ShadowDistance; L.ShadowCascades = ShadowCascades; L.ShadowResolution = ShadowResolution;
             L.CascadeSplits = CascadeSplits; L.ShadowBias = ShadowDepthBias; L.ShadowNormalBias = ShadowNormalBias;
 

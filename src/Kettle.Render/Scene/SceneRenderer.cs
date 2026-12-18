@@ -37,7 +37,12 @@ namespace Kettle.Render
         readonly HashSet<string> failed = new HashSet<string>();
         readonly PostProcess post;
         GpuTexture hdr, depth, depthCopy, opaqueCopy, shadowMap;
-        sealed class TargetSet { public GpuTexture Hdr, Depth, DepthCopy, OpaqueCopy; public TextureRef DepthRef, OpaqueRef; public long LastUsed; }
+        sealed class TargetSet { public GpuTexture Hdr, Depth, DepthCopy, OpaqueCopy, MsaaColor, MsaaDepth; public TextureRef DepthRef, OpaqueRef; public long LastUsed; }
+        /// <summary>Samples per pixel for the opaque pass (1 or 4; URP's MSAA). With 4, opaques draw multisampled and resolve;
+        /// a depth prepass at one sample gives _CameraDepthTexture and SSAO their depth, and transparents draw over the
+        /// resolved colour against it.</summary>
+        public int Msaa = 1;
+        GpuTexture msaaColor, msaaDepth;
         readonly Dictionary<(int, int), TargetSet> targetSets = new();
         readonly Vector4[] addPos = new Vector4[8], addCol = new Vector4[8], addAtt = new Vector4[8], addDir = new Vector4[8];
         readonly float[] addDist = new float[8];
@@ -117,10 +122,16 @@ namespace Kettle.Render
                 targetSets[(w, h)] = t;
             }
             t.LastUsed = Dev.FrameIndex;
+            if (Msaa > 1 && t.MsaaColor == null)
+            {
+                t.MsaaColor = GpuTexture.CreateTarget(Dev, w, h, HdrFormat, sampled: false, name: "SceneColorMsaa", samples: SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_4);
+                t.MsaaDepth = GpuTexture.CreateTarget(Dev, w, h, GpuDevice.DepthFormat, sampled: false, name: "SceneDepthMsaa", samples: SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_4);
+            }
+            msaaColor = t.MsaaColor; msaaDepth = t.MsaaDepth;
             hdr = t.Hdr; depth = t.Depth; depthCopy = t.DepthCopy; opaqueCopy = t.OpaqueCopy; depthRef = t.DepthRef; opaqueRef = t.OpaqueRef;
         }
 
-        static void DisposeSet(TargetSet t) { t.Hdr.Dispose(); t.Depth.Dispose(); t.DepthCopy.Dispose(); t.OpaqueCopy.Dispose(); }
+        static void DisposeSet(TargetSet t) { t.Hdr.Dispose(); t.Depth.Dispose(); t.DepthCopy.Dispose(); t.OpaqueCopy.Dispose(); t.MsaaColor?.Dispose(); t.MsaaDepth?.Dispose(); }
 
         void EnsureShadowMap(int size)
         {
@@ -480,6 +491,7 @@ namespace Kettle.Render
 
             // 2. opaques + skybox
             var frustum = Frustum.FromViewProjection(viewProj);
+            bool msaa = Msaa > 1 && msaaColor != null;
             var tf = new TargetFormats { Color0 = HdrFormat, ColorCount = 1, Depth = GpuDevice.DepthFormat, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
             var clear = v.ClearColor;
             var ct = new SDL_GPUColorTargetInfo
@@ -490,11 +502,34 @@ namespace Kettle.Render
             };
             var dt = new SDL_GPUDepthStencilTargetInfo { texture = depth.Handle, clear_depth = 0, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE, stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, stencil_store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE };
             BuildOrder(v, frustum, opaque: true);
-            var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, &dt);
-            SetViewport(pass, hdr.Width, hdr.Height);
-            DrawList(cmd, pass, PassKind.Forward, tf);
-            if (v.Clear == ClearMode.Skybox && v.Skybox?.Shader != null) DrawSkybox(cmd, pass, v, tf);
-            SDL_EndGPURenderPass(pass);
+            SDL_GPURenderPass* pass;
+            if (msaa)
+            {
+                // depth prepass at one sample (the depth texture, SSAO and the transparents' depth test use it)
+                var ptf = new TargetFormats { ColorCount = 0, Depth = GpuDevice.DepthFormat, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
+                pass = SDL_BeginGPURenderPass(cmd, null, 0, &dt);
+                SetViewport(pass, hdr.Width, hdr.Height);
+                DrawList(cmd, pass, PassKind.DepthOnly, ptf);
+                SDL_EndGPURenderPass(pass);
+                // opaques multisampled, resolved into the scene colour
+                var mtf = tf; mtf.Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_4;
+                var mct = ct;
+                mct.texture = msaaColor.Handle; mct.resolve_texture = hdr.Handle; mct.store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_RESOLVE;
+                var mdt = dt; mdt.texture = msaaDepth.Handle; mdt.store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE;
+                pass = SDL_BeginGPURenderPass(cmd, &mct, 1, &mdt);
+                SetViewport(pass, hdr.Width, hdr.Height);
+                DrawList(cmd, pass, PassKind.Forward, mtf);
+                if (v.Clear == ClearMode.Skybox && v.Skybox?.Shader != null) DrawSkybox(cmd, pass, v, mtf);
+                SDL_EndGPURenderPass(pass);
+            }
+            else
+            {
+                pass = SDL_BeginGPURenderPass(cmd, &ct, 1, &dt);
+                SetViewport(pass, hdr.Width, hdr.Height);
+                DrawList(cmd, pass, PassKind.Forward, tf);
+                if (v.Clear == ClearMode.Skybox && v.Skybox?.Shader != null) DrawSkybox(cmd, pass, v, tf);
+                SDL_EndGPURenderPass(pass);
+            }
 
             // 3. SSAO over the opaques (URP's after-opaque mode), then copies for _CameraDepthTexture / _CameraOpaqueTexture
             if (SsaoSettings.Enabled && SsaoSettings.Intensity > 0 && !v.Orthographic)
@@ -670,13 +705,24 @@ namespace Kettle.Render
             var shader = d.Material.Shader;
             if (shader.SubShaders.Count == 0) return;
             var sub = shader.SubShaders[0];
+            bool drew = false;
             for (int pi = 0; pi < sub.Passes.Count; pi++)
             {
                 var p = sub.Passes[pi];
                 if (!p.HasProgram || !Matches(p, kind)) continue;
                 if (p.LightMode != null && d.Material.DisabledPasses.Count > 0 && d.Material.DisabledPasses.Contains(p.LightMode)) continue;
                 DrawWithPass(cmd, pass, d, sub, pi, p, tf, kind == PassKind.ShadowCaster);
+                drew = true;
             }
+            // a depth prepass needs every opaque: a shader without a DepthOnly pass draws its forward pass, colour off
+            if (!drew && kind == PassKind.DepthOnly)
+                for (int pi = 0; pi < sub.Passes.Count; pi++)
+                {
+                    var p = sub.Passes[pi];
+                    if (!p.HasProgram || !Matches(p, PassKind.Forward)) continue;
+                    DrawWithPass(cmd, pass, d, sub, pi, p, tf, true);
+                    break;
+                }
         }
 
         public void DrawWithPass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, in DrawItem d, SubShader sub, int pi, ShaderPass p, in TargetFormats tf, bool shadow)
