@@ -624,6 +624,8 @@ namespace Kettle.Compat.Editing
                         case "m_TagString": acc = new Accessor { Type = typeof(string), Get = () => g.tag, Set = v => g.tag = (string)v }; return true;
                     }
                     break;
+                case Component comp when EngineProps.Find(comp.GetType(), path) is EngineProp ep:
+                    acc = new Accessor { Type = ep.Type, Get = () => ep.Get(comp), Set = v => ep.Set(comp, v) }; return true;
                 case Behaviour b when path == "m_Enabled":
                     acc = new Accessor { Type = typeof(bool), Get = () => b.enabled, Set = v => b.enabled = (bool)v }; return true;
             }

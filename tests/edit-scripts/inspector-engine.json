@@ -1,0 +1,8 @@
+{ "commands": [
+  { "f": 30, "do": "set", "object": "Chamber Light", "component": "Light", "field": "m_Intensity", "value": "3.5" },
+  { "f": 31, "do": "set", "object": "Chamber Light", "component": "Light", "field": "m_Shadows.m_Type", "value": "Hard" },
+  { "f": 32, "do": "set", "object": "Chamber Light", "component": "Light", "field": "m_Color", "value": "1,0.5,0.25,1" },
+  { "f": 33, "do": "set", "object": "Chamber Light", "component": "MeshRenderer", "field": "m_CastShadows", "value": "Off" },
+  { "f": 40, "do": "save" },
+  { "f": 41, "do": "editor", "open": "true", "select": "Directional Light", "expand": "Light" }
+] }

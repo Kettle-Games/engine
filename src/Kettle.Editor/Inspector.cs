@@ -140,7 +140,27 @@ namespace Kettle.Editor
                 case Rigidbody rb: ImGui.TextDisabled($"Mass {rb.mass:0.##}{(rb.isKinematic ? ", kinematic" : "")}"); break;
                 default: ImGui.TextDisabled("Engine component"); break;
             }
-            ImGui.TextDisabled("(Unity's own components aren't editable here yet)");
+            var props = EngineProps.For(c.GetType());
+            if (props.Count == 0) { ImGui.TextDisabled("(nothing editable on this one yet)"); return; }
+            foreach (var p in props)
+            {
+                if (p.Header != null) { ImGui.Spacing(); ImGui.TextColored(new NV4(0.8f, 0.85f, 0.95f, 1f), p.Header); }
+                ImGui.PushID(p.Path);
+                object v = p.Get(c);
+                if (p.Type == typeof(float) && !float.IsNaN(p.Min))
+                {
+                    float x = (float)v;
+                    bool ch = !float.IsNaN(p.Max) ? ImGui.SliderFloat(p.Label, ref x, p.Min, p.Max) : ImGui.DragFloat(p.Label, ref x, Math.Max(0.001f, Math.Abs(x) * 0.01f), p.Min, float.MaxValue, "%.3f");
+                    if (ch) EditCommands.Set(c, p.Path, Math.Max(p.Min, x), merge: !ImGui.IsItemActivated());
+                }
+                else if (p.Type == typeof(int) && !float.IsNaN(p.Max))
+                {
+                    int x = (int)v;
+                    if (ImGui.SliderInt(p.Label, ref x, (int)p.Min, (int)p.Max)) EditCommands.Set(c, p.Path, x, merge: !ImGui.IsItemActivated());
+                }
+                else Field(c, p.Path, p.Label, p.Type, v, null, 0);
+                ImGui.PopID();
+            }
         }
 
         // ------------------------------------------------------------------ fields
