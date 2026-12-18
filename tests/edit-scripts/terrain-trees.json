@@ -1,0 +1,6 @@
+{ "commands": [
+  { "f": 200, "do": "track", "component": "PlayerController" },
+  { "f": 210, "do": "sculpt", "relative": true, "tool": "raise", "radius": 22, "strength": 0.8, "hardness": 0.1,
+    "path": [[-14,14],[-10,18],[-16,20],[-12,14]], "repeat": 8 },
+  { "f": 330, "do": "report" }
+] }
