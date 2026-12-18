@@ -1,0 +1,123 @@
+{
+ "kettleInput": 1,
+ "events": [
+  {
+   "f": 180,
+   "type": "mouseMove",
+   "x": 900,
+   "y": 450,
+   "dx": 0,
+   "dy": 0
+  },
+  {
+   "f": 182,
+   "type": "mouseButton",
+   "button": "left",
+   "down": true
+  },
+  {
+   "f": 183,
+   "type": "mouseMove",
+   "x": 910,
+   "y": 450,
+   "dx": 10,
+   "dy": 0
+  },
+  {
+   "f": 184,
+   "type": "mouseMove",
+   "x": 920,
+   "y": 450,
+   "dx": 10,
+   "dy": 0
+  },
+  {
+   "f": 185,
+   "type": "mouseMove",
+   "x": 930,
+   "y": 450,
+   "dx": 10,
+   "dy": 0
+  },
+  {
+   "f": 186,
+   "type": "mouseMove",
+   "x": 940,
+   "y": 450,
+   "dx": 10,
+   "dy": 0
+  },
+  {
+   "f": 187,
+   "type": "mouseMove",
+   "x": 950,
+   "y": 450,
+   "dx": 10,
+   "dy": 0
+  },
+  {
+   "f": 188,
+   "type": "mouseMove",
+   "x": 960,
+   "y": 450,
+   "dx": 10,
+   "dy": 0
+  },
+  {
+   "f": 189,
+   "type": "mouseMove",
+   "x": 970,
+   "y": 450,
+   "dx": 10,
+   "dy": 0
+  },
+  {
+   "f": 190,
+   "type": "mouseMove",
+   "x": 980,
+   "y": 450,
+   "dx": 10,
+   "dy": 0
+  },
+  {
+   "f": 191,
+   "type": "mouseMove",
+   "x": 990,
+   "y": 450,
+   "dx": 10,
+   "dy": 0
+  },
+  {
+   "f": 192,
+   "type": "mouseMove",
+   "x": 1000,
+   "y": 450,
+   "dx": 10,
+   "dy": 0
+  },
+  {
+   "f": 195,
+   "type": "mouseButton",
+   "button": "left",
+   "down": false
+  },
+  {
+   "f": 230,
+   "type": "mouseMove",
+   "x": 830,
+   "y": 170,
+   "dx": 0,
+   "dy": 0
+  },
+  {
+   "f": 232,
+   "type": "mouseButton",
+   "button": "left",
+   "frames": 2
+  },
+  {
+   "f": 300,
+   "type": "end"
+  }
+ ]
+}

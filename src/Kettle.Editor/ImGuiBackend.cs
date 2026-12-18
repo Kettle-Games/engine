@@ -1,0 +1,260 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using ImGuiNET;
+using Kettle.Input;
+using Kettle.Render;
+using SDL;
+using static SDL.SDL3;
+
+namespace Kettle.Editor
+{
+    /// <summary>Dear ImGui on Kettle: input from the InputHub (so replays drive it too), drawing with SDL GPU straight onto
+    /// the backbuffer after the game's frame. Buffers grow and are reused; nothing is allocated per frame here.</summary>
+    public sealed unsafe class ImGuiBackend : IDisposable
+    {
+        const string Shader = @"
+cbuffer U : register(b0, space1) { float4x4 proj; };
+struct VIn { float2 pos : TEXCOORD0; float2 uv : TEXCOORD1; float4 col : TEXCOORD2; };
+struct VOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 col : TEXCOORD1; };
+float3 ToLinear(float3 c) { return select(c <= 0.04045, c / 12.92, pow((c + 0.055) / 1.055, 2.4)); }
+VOut vs(VIn i) { VOut o; o.pos = mul(proj, float4(i.pos, 0, 1)); o.uv = i.uv; o.col = float4(ToLinear(i.col.rgb), i.col.a); return o; }
+Texture2D tex : register(t0, space2); SamplerState smp : register(s0, space2);
+float4 ps(VOut i) : SV_Target { float4 t = tex.Sample(smp, i.uv); return float4(ToLinear(t.rgb), t.a) * i.col; }";
+
+        readonly GpuDevice gpu;
+        readonly GpuPipeline pipeline;
+        readonly GpuShader vs, ps;
+        readonly SDL_GPUSampler* sampler;
+        GpuTexture fontTexture;
+        GpuBuffer vb, ib;
+        readonly UploadRing uploads;
+        readonly Dictionary<IntPtr, GpuTexture> textures = new Dictionary<IntPtr, GpuTexture>();
+        public readonly IntPtr Context;
+        public float Scale = 1f;
+
+        // scancode → ImGuiKey (the keys the editor's widgets use)
+        static readonly (int sc, ImGuiKey key)[] KeyMap = BuildKeyMap();
+        readonly bool[] keyState = new bool[512];
+
+        public ImGuiBackend(GpuDevice gpu, UploadRing uploads, float scale)
+        {
+            this.gpu = gpu; this.uploads = uploads; Scale = scale;
+            Context = ImGui.CreateContext();
+            ImGui.SetCurrentContext(Context);
+            var io = ImGui.GetIO();
+            io.BackendFlags |= ImGuiBackendFlags.RendererHasVtxOffset;
+            io.ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard;
+            io.NativePtr->IniFilename = null;   // layout isn't saved next to the game
+            LoadFont(io, scale);
+            Style(scale);
+
+            vs = new GpuShader(gpu, BuiltinShaders.Compile(Shader, "vs", false, "imgui"), false, "vs", 0, 1);
+            ps = new GpuShader(gpu, BuiltinShaders.Compile(Shader, "ps", true, "imgui"), true, "ps", 1, 0);
+            var layout = new VertexLayout
+            {
+                Attributes = new[]
+                {
+                    new SDL_GPUVertexAttribute { location = 0, buffer_slot = 0, format = SDL_GPUVertexElementFormat.SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offset = 0 },
+                    new SDL_GPUVertexAttribute { location = 1, buffer_slot = 0, format = SDL_GPUVertexElementFormat.SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offset = 8 },
+                    new SDL_GPUVertexAttribute { location = 2, buffer_slot = 0, format = SDL_GPUVertexElementFormat.SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offset = 16 },
+                },
+                Buffers = new[] { new SDL_GPUVertexBufferDescription { slot = 0, pitch = (uint)sizeof(ImDrawVert), input_rate = SDL_GPUVertexInputRate.SDL_GPU_VERTEXINPUTRATE_VERTEX } },
+            };
+            var state = new RenderState
+            {
+                Cull = CullMode.Off, ZTest = CompareFunc.Disabled, ColorMask = 15, Blend = true,
+                SrcColor = BlendFactor.SrcAlpha, DstColor = BlendFactor.OneMinusSrcAlpha, SrcAlpha = BlendFactor.One, DstAlpha = BlendFactor.OneMinusSrcAlpha,
+            };
+            var targets = new TargetFormats { Color0 = GpuDevice.BackbufferFormat, ColorCount = 1, Depth = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
+            pipeline = new GpuPipeline(gpu, vs, ps, layout, state, targets);
+            var sci = new SDL_GPUSamplerCreateInfo
+            {
+                min_filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR, mag_filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR,
+                mipmap_mode = SDL_GPUSamplerMipmapMode.SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
+                address_mode_u = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                address_mode_v = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                address_mode_w = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+            };
+            sampler = SDL_CreateGPUSampler(gpu.Handle, &sci);
+            BuildFontTexture(io);
+        }
+
+        static void LoadFont(ImGuiIOPtr io, float scale)
+        {
+            // a clear UI face if the system has one (Windows: Segoe UI); else ImGui's own pixel font
+            string[] candidates = { @"C:\Windows\Fonts\segoeui.ttf", "/System/Library/Fonts/SFNS.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" };
+            foreach (var f in candidates)
+                if (File.Exists(f)) { io.Fonts.AddFontFromFileTTF(f, MathF.Round(16 * scale)); return; }
+            var cfg = ImGuiNative.ImFontConfig_ImFontConfig();
+            cfg->SizePixels = MathF.Round(13 * scale);
+            io.Fonts.AddFontDefault(cfg);
+            ImGuiNative.ImFontConfig_destroy(cfg);
+        }
+
+        static void Style(float scale)
+        {
+            ImGui.StyleColorsDark();
+            var s = ImGui.GetStyle();
+            s.WindowRounding = 4; s.FrameRounding = 3; s.GrabRounding = 3; s.TabRounding = 3; s.ScrollbarRounding = 4;
+            s.WindowBorderSize = 1; s.FrameBorderSize = 0;
+            s.ItemSpacing = new Vector2(6, 4); s.FramePadding = new Vector2(5, 3); s.IndentSpacing = 14;
+            var c = s.Colors;
+            c[(int)ImGuiCol.WindowBg] = new Vector4(0.09f, 0.10f, 0.12f, 0.94f);
+            c[(int)ImGuiCol.TitleBg] = new Vector4(0.12f, 0.14f, 0.18f, 1f);
+            c[(int)ImGuiCol.TitleBgActive] = new Vector4(0.16f, 0.22f, 0.32f, 1f);
+            c[(int)ImGuiCol.Header] = new Vector4(0.20f, 0.30f, 0.45f, 0.55f);
+            c[(int)ImGuiCol.HeaderHovered] = new Vector4(0.26f, 0.40f, 0.60f, 0.80f);
+            c[(int)ImGuiCol.HeaderActive] = new Vector4(0.28f, 0.45f, 0.70f, 1f);
+            c[(int)ImGuiCol.FrameBg] = new Vector4(0.16f, 0.18f, 0.22f, 1f);
+            c[(int)ImGuiCol.MenuBarBg] = new Vector4(0.11f, 0.12f, 0.15f, 1f);
+            s.ScaleAllSizes(scale);
+        }
+
+        void BuildFontTexture(ImGuiIOPtr io)
+        {
+            io.Fonts.GetTexDataAsRGBA32(out byte* pixels, out int w, out int h, out int bpp);
+            fontTexture = GpuTexture.Create(gpu, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, w, h, 1, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            fontTexture.Upload(new ReadOnlySpan<byte>(pixels, w * h * bpp));
+            var id = (IntPtr)1;
+            textures[id] = fontTexture;
+            io.Fonts.SetTexID(id);
+            io.Fonts.ClearTexData();
+        }
+
+        /// <summary>A texture ImGui.Image can show.</summary>
+        public IntPtr Register(GpuTexture t)
+        {
+            var id = (IntPtr)(textures.Count + 1);
+            textures[id] = t;
+            return id;
+        }
+
+        // ------------------------------------------------------------------ input
+
+        /// <summary>Feeds this frame's input (from the hub) and starts an ImGui frame.</summary>
+        public void NewFrame(float dt, bool acceptInput)
+        {
+            ImGui.SetCurrentContext(Context);
+            var io = ImGui.GetIO();
+            io.DisplaySize = new Vector2(gpu.Width, gpu.Height);
+            io.DisplayFramebufferScale = Vector2.One;
+            io.DeltaTime = dt > 0 ? dt : 1f / 60f;
+            if (acceptInput)
+            {
+                io.AddMousePosEvent(InputHub.MouseX, InputHub.MouseY);
+                var mb = InputHub.MouseButtons;
+                for (int b = 0; b < 3; b++) if (mb.Pressed[b] || mb.Released[b] || mb.Down[b] != io.MouseDown[b]) io.AddMouseButtonEvent(b, mb.Down[b]);
+                if (InputHub.ScrollX != 0 || InputHub.ScrollY != 0) io.AddMouseWheelEvent(InputHub.ScrollX, InputHub.ScrollY);
+                var down = InputHub.Keys.Down;
+                foreach (var (sc, key) in KeyMap)
+                    if (down[sc] != keyState[sc]) { keyState[sc] = down[sc]; io.AddKeyEvent(key, down[sc]); }
+                io.AddKeyEvent(ImGuiKey.ModCtrl, down[224] || down[228]);
+                io.AddKeyEvent(ImGuiKey.ModShift, down[225] || down[229]);
+                io.AddKeyEvent(ImGuiKey.ModAlt, down[226] || down[230]);
+                io.AddKeyEvent(ImGuiKey.ModSuper, down[227] || down[231]);
+                for (int i = 0; i < InputHub.TextLength; i++)
+                {
+                    char ch = InputHub.Text[i];
+                    if (ch >= 32) io.AddInputCharacterUTF16(ch);
+                }
+            }
+            else io.AddMousePosEvent(-float.MaxValue, -float.MaxValue);
+            ImGui.NewFrame();
+        }
+
+        static (int, ImGuiKey)[] BuildKeyMap()
+        {
+            var l = new List<(int, ImGuiKey)>();
+            for (int i = 0; i < 26; i++) l.Add((4 + i, ImGuiKey.A + i));
+            for (int i = 0; i < 9; i++) l.Add((30 + i, ImGuiKey._1 + i));
+            l.Add((39, ImGuiKey._0));
+            for (int i = 0; i < 12; i++) l.Add((58 + i, ImGuiKey.F1 + i));
+            l.Add((40, ImGuiKey.Enter)); l.Add((41, ImGuiKey.Escape)); l.Add((42, ImGuiKey.Backspace)); l.Add((43, ImGuiKey.Tab));
+            l.Add((44, ImGuiKey.Space)); l.Add((45, ImGuiKey.Minus)); l.Add((46, ImGuiKey.Equal)); l.Add((54, ImGuiKey.Comma)); l.Add((55, ImGuiKey.Period));
+            l.Add((73, ImGuiKey.Insert)); l.Add((74, ImGuiKey.Home)); l.Add((75, ImGuiKey.PageUp)); l.Add((76, ImGuiKey.Delete));
+            l.Add((77, ImGuiKey.End)); l.Add((78, ImGuiKey.PageDown)); l.Add((79, ImGuiKey.RightArrow)); l.Add((80, ImGuiKey.LeftArrow));
+            l.Add((81, ImGuiKey.DownArrow)); l.Add((82, ImGuiKey.UpArrow)); l.Add((88, ImGuiKey.KeypadEnter));
+            l.Add((224, ImGuiKey.LeftCtrl)); l.Add((225, ImGuiKey.LeftShift)); l.Add((226, ImGuiKey.LeftAlt)); l.Add((227, ImGuiKey.LeftSuper));
+            l.Add((228, ImGuiKey.RightCtrl)); l.Add((229, ImGuiKey.RightShift)); l.Add((230, ImGuiKey.RightAlt)); l.Add((231, ImGuiKey.RightSuper));
+            return l.ToArray();
+        }
+
+        // ------------------------------------------------------------------ draw
+
+        /// <summary>Ends the ImGui frame and draws it onto the backbuffer (call between the game's frame and present).</summary>
+        public void Render()
+        {
+            ImGui.SetCurrentContext(Context);
+            ImGui.Render();
+            var dd = ImGui.GetDrawData();
+            if (dd.CmdListsCount == 0 || dd.TotalVtxCount == 0) return;
+            int vbytes = dd.TotalVtxCount * sizeof(ImDrawVert), ibytes = dd.TotalIdxCount * sizeof(ushort);
+            if (vb == null || vb.Size < vbytes) { vb?.Dispose(); vb = new GpuBuffer(gpu, SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_VERTEX, Math.Max(vbytes * 3 / 2, 1 << 16)); }
+            if (ib == null || ib.Size < ibytes) { ib?.Dispose(); ib = new GpuBuffer(gpu, SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_INDEX, Math.Max(ibytes * 3 / 2, 1 << 15)); }
+            int vo = 0, io = 0;
+            for (int n = 0; n < dd.CmdListsCount; n++)
+            {
+                var cl = dd.CmdLists[n];
+                uploads.Upload(vb, new ReadOnlySpan<ImDrawVert>((void*)cl.VtxBuffer.Data, cl.VtxBuffer.Size), vo);
+                uploads.Upload(ib, new ReadOnlySpan<ushort>((void*)cl.IdxBuffer.Data, cl.IdxBuffer.Size), io);
+                vo += cl.VtxBuffer.Size * sizeof(ImDrawVert); io += cl.IdxBuffer.Size * sizeof(ushort);
+            }
+            var cmd = gpu.Cmd;
+            uploads.Flush(cmd);
+
+            var target = gpu.Backbuffer;
+            var ct = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
+            var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
+            SDL_BindGPUGraphicsPipeline(pass, pipeline.Handle);
+            var vp = new SDL_GPUViewport { x = 0, y = 0, w = target.Width, h = target.Height, min_depth = 0, max_depth = 1 };
+            SDL_SetGPUViewport(pass, &vp);
+            float L = dd.DisplayPos.X, R = L + dd.DisplaySize.X, T = dd.DisplayPos.Y, B = T + dd.DisplaySize.Y;
+            var proj = new Matrix4x4(
+                2f / (R - L), 0, 0, 0,
+                0, 2f / (T - B), 0, 0,
+                0, 0, 0.5f, 0,
+                (R + L) / (L - R), (T + B) / (B - T), 0.5f, 1f);
+            SDL_PushGPUVertexUniformData(cmd, 0, (nint)(&proj), (uint)sizeof(Matrix4x4));
+            var vbind = new SDL_GPUBufferBinding { buffer = vb.Handle, offset = 0 };
+            SDL_BindGPUVertexBuffers(pass, 0, &vbind, 1);
+            var ibind = new SDL_GPUBufferBinding { buffer = ib.Handle, offset = 0 };
+            SDL_BindGPUIndexBuffer(pass, &ibind, SDL_GPUIndexElementSize.SDL_GPU_INDEXELEMENTSIZE_16BIT);
+            IntPtr bound = IntPtr.Zero;
+            int gv = 0, gi = 0;
+            for (int n = 0; n < dd.CmdListsCount; n++)
+            {
+                var cl = dd.CmdLists[n];
+                for (int c = 0; c < cl.CmdBuffer.Size; c++)
+                {
+                    var pc = cl.CmdBuffer[c];
+                    if (pc.UserCallback != IntPtr.Zero) continue;
+                    float x0 = Math.Max(0, pc.ClipRect.X - L), y0 = Math.Max(0, pc.ClipRect.Y - T);
+                    float x1 = Math.Min(target.Width, pc.ClipRect.Z - L), y1 = Math.Min(target.Height, pc.ClipRect.W - T);
+                    if (x1 <= x0 || y1 <= y0) continue;
+                    var sr = new SDL_Rect { x = (int)x0, y = (int)y0, w = (int)(x1 - x0), h = (int)(y1 - y0) };
+                    SDL_SetGPUScissor(pass, &sr);
+                    if (pc.TextureId != bound && textures.TryGetValue(pc.TextureId, out var tex))
+                    {
+                        bound = pc.TextureId;
+                        var tsb = new SDL_GPUTextureSamplerBinding { texture = tex.Handle, sampler = sampler };
+                        SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
+                    }
+                    SDL_DrawGPUIndexedPrimitives(pass, pc.ElemCount, 1, (uint)(gi + (int)pc.IdxOffset), gv + (int)pc.VtxOffset, 0);
+                }
+                gv += cl.VtxBuffer.Size; gi += cl.IdxBuffer.Size;
+            }
+            SDL_EndGPURenderPass(pass);
+        }
+
+        public void Dispose()
+        {
+            vb?.Dispose(); ib?.Dispose(); fontTexture?.Dispose();
+            if (sampler != null) SDL_ReleaseGPUSampler(gpu.Handle, sampler);
+            pipeline.Dispose(); vs.Dispose(); ps.Dispose();
+            ImGui.DestroyContext(Context);
+        }
+    }
+}

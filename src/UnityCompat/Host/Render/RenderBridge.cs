@@ -74,6 +74,7 @@ namespace Kettle.Compat
             if (DebugPose != null && !HasBaseCamera()) EnsureDebugCamera();
             RenderCallbacks.RaiseBeginContextRendering(cameras);
             bool backbuffer = false, posed = false;
+            screenSeen = false;
             for (int i = 0; i < cameras.Count; i++)
             {
                 var cam = cameras[i];
@@ -86,6 +87,9 @@ namespace Kettle.Compat
                 {
                     var v = SetupView(cam, extra);
                     if (v != null && DebugPose != null && !posed && v.Target == null) { ApplyDebugPose(cam, v); posed = true; }
+                    else if (v != null && v.Target == null && !screenSeen && (extra == null || extra.renderType == CameraRenderType.Base))
+                    { ScreenWorldToCamera = cam.worldToCameraMatrix; ScreenProjection = cam.projectionMatrix; ScreenCameraPosition = cam.transform.position; ScreenCamera = cam; }
+                    if (v != null && v.Target == null) screenSeen = true;
                     if (v != null)
                     {
                         SetupLighting(cam, extra);
@@ -116,6 +120,11 @@ namespace Kettle.Compat
         /// <summary>When set (from --camera), the first camera drawing to the screen renders from this pose instead
         /// (the game's own camera keeps its transform; only the view changes). A camera is made if the scene has none.</summary>
         public float[] DebugPose;
+        /// <summary>The first camera drawn to the screen this frame (after any --camera / editor pose): the editor's gizmos use it.</summary>
+        public Matrix4x4 ScreenWorldToCamera = Matrix4x4.identity, ScreenProjection = Matrix4x4.identity;
+        public Vector3 ScreenCameraPosition;
+        public Camera ScreenCamera;
+        bool screenSeen;
         public float DebugFar = 3000f;
 
         bool HasBaseCamera()
@@ -138,10 +147,13 @@ namespace Kettle.Compat
             var p = DebugPose;
             var pos = new Vector3(p[0], p[1], p[2]);
             var rot = Quaternion.Euler(p.Length > 4 ? p[4] : 0, p.Length > 3 ? p[3] : 0, 0);
-            v.View = GpuResources.M(CameraMath.ViewMatrix(pos, rot));
+            ScreenWorldToCamera = CameraMath.ViewMatrix(pos, rot);
+            v.View = GpuResources.M(ScreenWorldToCamera);
             float far = Math.Max(cam.farClipPlane, DebugFar);
             v.Far = far;
-            v.Projection = GpuResources.M(CameraMath.Projection(false, cam.fieldOfView, cam.orthographicSize, (float)v.Width / Math.Max(1, v.Height), cam.nearClipPlane, far));
+            ScreenProjection = CameraMath.Projection(false, cam.fieldOfView, cam.orthographicSize, (float)v.Width / Math.Max(1, v.Height), cam.nearClipPlane, far);
+            v.Projection = GpuResources.M(ScreenProjection);
+            ScreenCameraPosition = pos; ScreenCamera = cam;
             v.Orthographic = false;
             v.Position = GpuResources.V3(pos);
             v.Forward = GpuResources.V3(rot * Vector3.forward);

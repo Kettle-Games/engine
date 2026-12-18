@@ -1,0 +1,5 @@
+{ "commands": [
+  { "f": 5, "do": "editor", "open": true },
+  { "f": 100, "do": "editor", "inspect": "Assets/Tuning/Player/Player Movement.asset" },
+  { "f": 170, "do": "log", "asset": "Assets/Tuning/Player/Player Movement.asset", "field": "jumpHeight" }
+] }

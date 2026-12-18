@@ -1,0 +1,259 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Numerics;
+using System.Text.Json;
+using ImGuiNET;
+using Kettle.Compat;
+using Kettle.Compat.Editing;
+using Kettle.Input;
+using UnityEngine;
+using Object = UnityEngine.Object;
+using Vector2 = System.Numerics.Vector2;
+using Vector4 = System.Numerics.Vector4;
+
+namespace Kettle.Editor
+{
+    /// <summary>The in-game editor: the game keeps running; F1 shows a hierarchy, an inspector over serialized fields,
+    /// scene gizmos and a free camera on top of it. Every change goes through <see cref="EditCommands"/> (undo, and Save
+    /// into the edit layer). Nothing runs (and nothing is allocated) while it is closed.</summary>
+    public static partial class EditorApp
+    {
+        public static bool Open;
+        /// <summary>Mouse and keys go to the game (the panels still take what they hover).</summary>
+        public static bool GameInput;
+        static ImGuiBackend ui;
+        static EngineOptions options;
+        static string status = "";
+        static float statusUntil;
+        static bool layoutDone;
+        public static float Scale = 1f;
+
+        public static GameObject Selected;
+        public static Object SelectedAsset;     // a ScriptableObject or other asset shown in the inspector
+        static bool revealSelection;
+
+        public static void Install(EngineOptions o)
+        {
+            options = o;
+            Open = o.Extra.ContainsKey("editor");
+            HostSystems.BeforeGameInput += OnInput;
+            HostSystems.Overlay += OnOverlay;
+            EditScript.Extension += Command;
+            EditCommands.Changed += (_, _) => { };
+            Log.Info($"editor: F1 toggles it{(Open ? " (open from the start)" : "")}");
+        }
+
+        static bool EnsureUi()
+        {
+            if (ui != null) return true;
+            var bridge = RenderBridge.Instance;
+            if (bridge == null) return false;
+            var gpu = HostSystems.Gpu;
+            unsafe { if (gpu.Window != null) { float s = SDL.SDL3.SDL_GetWindowDisplayScale(gpu.Window); if (s > 0.5f) Scale = s; } }
+            if (options.Extra.TryGetValue("editor-scale", out var es) && float.TryParse(es, NumberStyles.Float, CultureInfo.InvariantCulture, out var sv)) Scale = sv;
+            ui = new ImGuiBackend(gpu, bridge.Renderer.Uploads, Scale);
+            return true;
+        }
+
+        static void OnInput()
+        {
+            if (InputHub.Keys.Pressed[58]) { Open = !Open; Flash(Open ? "Editor open (F1 closes)" : ""); }   // F1
+            if (!Open)
+            {
+                if (InputHub.CursorOverride) { InputHub.CursorOverride = false; InputHub.GameMouseBlocked = InputHub.GameKeyboardBlocked = false; LeaveFreeCamera(); }
+                return;
+            }
+            if (!EnsureUi()) return;
+            if (InputHub.Keys.Pressed[59]) GameInput = !GameInput;   // F2
+            ui.NewFrame(Time.unscaledDeltaTime, true);
+            var io = ImGui.GetIO();
+            try
+            {
+                Shortcuts(io);
+                MenuBar();
+                Layout();
+                HierarchyWindow();
+                InspectorWindow();
+                SceneTools(io);
+                StatusLine();
+            }
+            catch (Exception e) { Log.Exception(e, "editor"); }
+            // who gets the input this frame
+            bool overUi = io.WantCaptureMouse;
+            InputHub.GameMouseBlocked = !GameInput || overUi || flying;
+            InputHub.GameKeyboardBlocked = io.WantTextInput || flying || (!GameInput && io.WantCaptureKeyboard);
+            InputHub.CursorOverride = !GameInput || flying;
+            InputHub.OverrideLocked = flying;
+            InputHub.OverrideVisible = !flying;
+        }
+
+        static void OnOverlay(Kettle.Render.GpuDevice gpu)
+        {
+            if (!Open || ui == null) return;
+            if (ImGui.GetCurrentContext() == IntPtr.Zero) return;
+            try { ui.Render(); } catch (Exception e) { Log.Exception(e, "editor draw"); Open = false; }
+        }
+
+        static void Shortcuts(ImGuiIOPtr io)
+        {
+            if (io.WantTextInput) return;
+            bool ctrl = io.KeyCtrl;
+            if (ctrl && ImGui.IsKeyPressed(ImGuiKey.S, false)) Save();
+            if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Z, false)) { if (io.KeyShift) Redo(); else Undo(); }
+            if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Y, false)) Redo();
+            if (!flying && !ctrl)
+            {
+                if (ImGui.IsKeyPressed(ImGuiKey.W, false) && !GameInput) gizmo = GizmoMode.Move;
+                if (ImGui.IsKeyPressed(ImGuiKey.E, false) && !GameInput) gizmo = GizmoMode.Rotate;
+                if (ImGui.IsKeyPressed(ImGuiKey.R, false) && !GameInput) gizmo = GizmoMode.Scale;
+                if (ImGui.IsKeyPressed(ImGuiKey.F, false) && !GameInput) FrameSelected();
+                if (ImGui.IsKeyPressed(ImGuiKey.Escape, false)) Select(null);
+            }
+        }
+
+        static void Save()
+        {
+            int pending = EditCommands.DirtyCount;
+            var files = EditCommands.SaveAll();
+            Flash(files.Count > 0 ? $"Saved {string.Join(", ", files.ConvertAll(System.IO.Path.GetFileName))} into the edit layer" : pending > 0 ? "Nothing could be saved (see the log)" : "Nothing to save");
+        }
+        static void Undo() => Flash(EditCommands.UndoLabel is string u && EditCommands.Undo() ? "Undo " + u : "Nothing to undo");
+        static void Redo() => Flash(EditCommands.RedoLabel is string r && EditCommands.Redo() ? "Redo " + r : "Nothing to redo");
+
+        static void Flash(string s) { status = s; statusUntil = Time.realtimeSinceStartup + 4f; }
+
+        public static void Select(GameObject go)
+        {
+            Selected = go; SelectedAsset = null; revealSelection = go != null;
+        }
+        public static void Inspect(Object asset) { SelectedAsset = asset; Selected = null; }
+
+        // ------------------------------------------------------------------ menu bar
+
+        static float menuHeight;
+
+        static void MenuBar()
+        {
+            if (!ImGui.BeginMainMenuBar()) return;
+            menuHeight = ImGui.GetWindowSize().Y;
+            if (ImGui.BeginMenu("File"))
+            {
+                if (ImGui.MenuItem("Save", "Ctrl+S", false, EditCommands.DirtyCount > 0)) Save();
+                ImGui.Separator();
+                if (ImGui.MenuItem("Close editor", "F1")) Open = false;
+                ImGui.EndMenu();
+            }
+            if (ImGui.BeginMenu("Edit"))
+            {
+                if (ImGui.MenuItem(EditCommands.UndoLabel != null ? "Undo " + EditCommands.UndoLabel : "Undo", "Ctrl+Z", false, EditCommands.UndoCount > 0)) Undo();
+                if (ImGui.MenuItem(EditCommands.RedoLabel != null ? "Redo " + EditCommands.RedoLabel : "Redo", "Ctrl+Y", false, EditCommands.RedoCount > 0)) Redo();
+                ImGui.EndMenu();
+            }
+            if (ImGui.BeginMenu("View"))
+            {
+                if (ImGui.MenuItem("Free camera", "RMB drag", freeCamera)) { if (freeCamera) LeaveFreeCamera(); else EnterFreeCamera(); }
+                if (ImGui.MenuItem("Frame selected", "F", false, Selected != null)) FrameSelected();
+                ImGui.Separator();
+                if (ImGui.MenuItem("Move", "W", gizmo == GizmoMode.Move)) gizmo = GizmoMode.Move;
+                if (ImGui.MenuItem("Rotate", "E", gizmo == GizmoMode.Rotate)) gizmo = GizmoMode.Rotate;
+                if (ImGui.MenuItem("Scale", "R", gizmo == GizmoMode.Scale)) gizmo = GizmoMode.Scale;
+                if (ImGui.MenuItem("Local axes", null, localAxes)) localAxes = !localAxes;
+                ImGui.Separator();
+                if (ImGui.MenuItem("Hierarchy", null, showHierarchy)) showHierarchy = !showHierarchy;
+                if (ImGui.MenuItem("Inspector", null, showInspector)) showInspector = !showInspector;
+                ImGui.EndMenu();
+            }
+            ImGui.Separator();
+            // play controls: the game always runs; pause stops its time, step advances one frame
+            bool paused = PlayerLoop.Paused;
+            if (ImGui.Button(paused ? " Resume " : " Pause ")) PlayerLoop.Paused = !paused;
+            ImGui.BeginDisabled(!paused);
+            if (ImGui.Button(" Step ")) PlayerLoop.StepFrames = 1;
+            ImGui.EndDisabled();
+            ImGui.SetNextItemWidth(110 * Scale);
+            float speed = HostSystems.TimeScale;
+            if (ImGui.SliderFloat("##speed", ref speed, 0.05f, 2f, "speed %.2fx")) HostSystems.TimeScale = speed;
+            if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) HostSystems.TimeScale = 1f;
+            ImGui.Separator();
+            if (ImGui.Checkbox("Game input (F2)", ref GameInput)) { }
+            ImGui.Separator();
+            ImGui.TextDisabled(GizmoName());
+            float right = ImGui.GetWindowWidth();
+            string info = EditCommands.DirtyCount > 0 ? $"{EditCommands.DirtyCount} unsaved  |  {1f / Math.Max(1e-4f, Time.unscaledDeltaTime):0} fps" : $"{1f / Math.Max(1e-4f, Time.unscaledDeltaTime):0} fps";
+            ImGui.SameLine(right - ImGui.CalcTextSize(info).X - 12 * Scale);
+            if (EditCommands.DirtyCount > 0) ImGui.TextColored(new Vector4(1f, 0.8f, 0.35f, 1f), info); else ImGui.TextDisabled(info);
+            ImGui.EndMainMenuBar();
+        }
+
+        static string GizmoName() => gizmo switch { GizmoMode.Rotate => "Rotate (E)", GizmoMode.Scale => "Scale (R)", _ => "Move (W)" } + (localAxes ? " local" : " global");
+
+        static void StatusLine()
+        {
+            if (string.IsNullOrEmpty(status) || Time.realtimeSinceStartup > statusUntil) return;
+            var io = ImGui.GetIO();
+            var size = ImGui.CalcTextSize(status);
+            var pos = new Vector2((io.DisplaySize.X - size.X) * 0.5f, io.DisplaySize.Y - size.Y - 24 * Scale);
+            var dl = ImGui.GetForegroundDrawList();
+            dl.AddRectFilled(pos - new Vector2(10, 6) * Scale, pos + size + new Vector2(10, 6) * Scale, 0xD0202020, 6 * Scale);
+            dl.AddText(pos, 0xFFFFFFFF, status);
+        }
+
+        static bool showHierarchy = true, showInspector = true;
+        static float panelTop => menuHeight;
+
+        static void Layout()
+        {
+            if (layoutDone) return;
+            layoutDone = true;
+        }
+
+        // ------------------------------------------------------------------ headless commands
+
+        /// <summary>{"do":"editor", "open":true, "select":"Path/To/Object", "inspect":"Assets/....asset", "camera":"x,y,z,yaw,pitch",
+        /// "gizmo":"move|rotate|scale", "expand":"ComponentType", "game-input":false, "save":true}</summary>
+        static bool Command(string op, JsonElement c)
+        {
+            if (op != "editor") return false;
+            string S(string k) => c.TryGetProperty(k, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText()) : null;
+            if (S("open") is string o) Open = o != "false";
+            if (S("game-input") is string gi) GameInput = gi == "true";
+            if (S("select") is string sel)
+            {
+                var go = GameObject.Find(sel) ?? FindByName(sel);
+                Select(go);
+                Log.Info(go != null ? $"editor: selected '{go.name}' ({EditCommands.SaveTarget(go) ?? "made at run time"})" : $"editor: no object '{sel}'");
+            }
+            if (S("inspect") is string asset) { var a = Kettle.Compat.Loading.AssetLoader.LoadMain(asset, typeof(Object)); Inspect(a); Log.Info($"editor: inspecting {a?.name ?? "(missing) " + asset}"); }
+            if (S("camera") is string cam)
+            {
+                var p = Array.ConvertAll(cam.Split(','), x => float.Parse(x, CultureInfo.InvariantCulture));
+                EnterFreeCamera();
+                camPos = new UnityEngine.Vector3(p[0], p[1], p[2]); camYaw = p.Length > 3 ? p[3] : 0; camPitch = p.Length > 4 ? p[4] : 0;
+                ApplyCamera();
+            }
+            if (S("frame") == "true") FrameSelected();
+            if (S("gizmo") is string g) gizmo = g == "rotate" ? GizmoMode.Rotate : g == "scale" ? GizmoMode.Scale : GizmoMode.Move;
+            if (S("expand") is string ex) expandComponent = ex;
+            if (S("save") == "true") Save();
+            return true;
+        }
+
+        static GameObject FindByName(string name)
+        {
+            foreach (var s in SceneRegistry.Loaded)
+                foreach (var r in s.Roots)
+                {
+                    var t = FindIn(r.transform, name);
+                    if (t != null) return t.gameObject;
+                }
+            return null;
+        }
+        static Transform FindIn(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            for (int i = 0; i < t.childCount; i++) { var r = FindIn(t.GetChild(i), name); if (r != null) return r; }
+            return null;
+        }
+    }
+}

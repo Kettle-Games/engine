@@ -1,0 +1,5 @@
+{ "commands": [
+  { "f": 5, "do": "editor", "open": true },
+  { "f": 150, "do": "editor", "select": "Player View" },
+  { "f": 151, "do": "editor", "frame": true, "expand": "PlayerController" }
+] }

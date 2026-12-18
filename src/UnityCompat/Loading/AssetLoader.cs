@@ -120,6 +120,8 @@ namespace Kettle.Compat.Loading
 
         /// <summary>Lets an importer register sub-assets it produced (e.g. all sprites of a texture) under their fileIDs.</summary>
         public static void Register(string guid, long fileId, Object o) => cache[(guid, fileId)] = o;
+        /// <summary>The loaded assets of a type (the editor's asset list).</summary>
+        public static void LoadedAssets<T>(List<T> dst) where T : Object { foreach (var o in cache.Values) if (o is T t && t) dst.Add(t); }
         public static bool TryGetCached(string guid, long fileId, out Object o) => cache.TryGetValue((guid, fileId), out o);
 
         /// <summary>The main asset at a path (Resources.Load, AssetDatabase-style lookups).</summary>

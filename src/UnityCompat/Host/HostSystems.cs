@@ -15,6 +15,11 @@ namespace Kettle.Compat
         public static event Action<GpuDevice> RenderFrame;      // the scene renderer bridge
         public static event Action<IntPtr> SdlEvent;            // input, editor (SDL_Event*)
         public static event Action BeforeFrame, AfterFrame, OnShutdown, BeforePump, AfterPump;
+        /// <summary>After the pump, before the game's input devices read the hub: the editor takes the input it wants.</summary>
+        public static event Action BeforeGameInput;
+        /// <summary>After the game's frame is drawn, before present: tools drawn over everything (the editor).</summary>
+        public static event Action<GpuDevice> Overlay;
+        internal static void RaiseBeforeGameInput() => BeforeGameInput?.Invoke();
 
         public static void Init(GpuDevice gpu, EngineOptions options)
         {
@@ -39,12 +44,17 @@ namespace Kettle.Compat
             AfterPump?.Invoke();
         }
 
+        /// <summary>The editor's game speed (slow motion): scales the frame's time before the game sees it.</summary>
+        public static float TimeScale = 1f;
+
         public static void Frame(GpuDevice gpu, float dt, string screenshot)
         {
+            dt *= TimeScale;
             BeforeFrame?.Invoke();
             gpu.BeginFrame();
             PlayerLoop.Render = () => RenderFrame?.Invoke(gpu);
             PlayerLoop.Frame(dt);
+            Overlay?.Invoke(gpu);
             gpu.EndFrame(screenshot);
             AfterFrame?.Invoke();
         }

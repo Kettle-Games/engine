@@ -1,0 +1,363 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Text;
+using ImGuiNET;
+using Kettle.Compat.Editing;
+using UnityEngine;
+using Object = UnityEngine.Object;
+using NV2 = System.Numerics.Vector2;
+using NV3 = System.Numerics.Vector3;
+using NV4 = System.Numerics.Vector4;
+
+namespace Kettle.Editor
+{
+    public static partial class EditorApp
+    {
+        static string expandComponent;
+        static readonly Dictionary<Type, FieldInfo[]> fieldCache = new Dictionary<Type, FieldInfo[]>();
+        static readonly Dictionary<string, string> niceNames = new Dictionary<string, string>();
+        static readonly List<Component> components = new List<Component>();
+        static NV3 eulerEdit; static Transform eulerFor; static bool eulerActive;
+        static readonly NV4 RoleWiring = new NV4(0.45f, 0.7f, 1f, 1f), RoleEngineering = new NV4(0.6f, 0.6f, 0.6f, 1f), RolePlacement = new NV4(0.5f, 0.9f, 0.5f, 1f);
+
+        static void InspectorWindow()
+        {
+            if (!showInspector) return;
+            var io = ImGui.GetIO();
+            float w = 440 * Scale;
+            ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X - w, panelTop), ImGuiCond.FirstUseEver);
+            ImGui.SetNextWindowSize(new NV2(w, io.DisplaySize.Y - panelTop), ImGuiCond.FirstUseEver);
+            if (!ImGui.Begin("Inspector", ref showInspector)) { ImGui.End(); return; }
+            ImGui.PushItemWidth(-190 * Scale);
+            if (Selected) GameObjectInspector(Selected);
+            else if (SelectedAsset) AssetInspector(SelectedAsset);
+            else
+            {
+                ImGui.TextDisabled("Nothing selected.");
+                ImGui.TextWrapped("Click an object in the world or in the hierarchy. Assets (tuning profiles, tables) are in the hierarchy's Assets tab.");
+            }
+            ImGui.PopItemWidth();
+            ImGui.End();
+        }
+
+        static void SaveTargetLine(Object o)
+        {
+            var target = EditCommands.SaveTarget(o);
+            if (target != null) { ImGui.TextDisabled("Saves to"); ImGui.SameLine(); ImGui.TextDisabled(target); }
+            else ImGui.TextColored(new NV4(1f, 0.6f, 0.4f, 1f), "Made at run time: changes aren't saved");
+        }
+
+        static void GameObjectInspector(GameObject go)
+        {
+            bool active = go.activeSelf;
+            if (ImGui.Checkbox("##active", ref active)) EditCommands.Set(go, "m_IsActive", active);
+            ImGui.SameLine();
+            string name = go.name;
+            ImGui.SetNextItemWidth(-1);
+            if (ImGui.InputText("##name", ref name, 256)) EditCommands.Set(go, "m_Name", name, merge: !ImGui.IsItemActivated());
+            ImGui.TextDisabled($"Layer {LayerMask.LayerToName(go.layer)}   Tag {go.tag}");
+            SaveTargetLine(go);
+            ImGui.Separator();
+
+            var t = go.transform;
+            if (ImGui.CollapsingHeader("Transform", ImGuiTreeNodeFlags.DefaultOpen))
+            {
+                ImGui.PushID("transform");
+                var p = N(t.localPosition);
+                if (ImGui.DragFloat3("Position", ref p, 0.05f)) EditCommands.Set(t, "m_LocalPosition", U(p), merge: !ImGui.IsItemActivated());
+                if (eulerFor != t || !eulerActive) { eulerEdit = N(t.localEulerAngles); eulerFor = t; }
+                var e = eulerEdit;
+                if (ImGui.DragFloat3("Rotation", ref e, 0.5f)) { eulerEdit = e; EditCommands.Set(t, "m_LocalRotation", Quaternion.Euler(U(e)), merge: !ImGui.IsItemActivated()); }
+                eulerActive = ImGui.IsItemActive();
+                var s = N(t.localScale);
+                if (ImGui.DragFloat3("Scale", ref s, 0.02f)) EditCommands.Set(t, "m_LocalScale", U(s), merge: !ImGui.IsItemActivated());
+                ImGui.TextDisabled($"World {t.position.x:0.##}, {t.position.y:0.##}, {t.position.z:0.##}");
+                ImGui.PopID();
+            }
+
+            components.Clear();
+            go.GetComponents(components);
+            for (int i = 0; i < components.Count; i++)
+            {
+                var c = components[i];
+                if (c == null || c is Transform) continue;
+                ImGui.PushID(i);
+                var type = c.GetType();
+                bool engine = type.Assembly == typeof(Object).Assembly;
+                if (expandComponent != null && type.Name == expandComponent) ImGui.SetNextItemOpen(true);
+                var hflags = ImGuiTreeNodeFlags.AllowOverlap | (engine ? 0 : ImGuiTreeNodeFlags.DefaultOpen);
+                bool open = ImGui.CollapsingHeader(Nice(type.Name) + "##h", hflags);
+                if (c is Behaviour b)
+                {
+                    ImGui.SameLine(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 24 * Scale);
+                    bool en = b.enabled;
+                    if (ImGui.Checkbox("##en", ref en)) EditCommands.Set(b, "m_Enabled", en);
+                }
+                if (open)
+                {
+                    if (!engine) { RoleLine(type); Fields(c, c, type, "", 0); }
+                    else EngineComponent(c);
+                }
+                ImGui.PopID();
+            }
+        }
+
+        static void AssetInspector(Object a)
+        {
+            ImGui.TextUnformatted(a.name);
+            ImGui.TextDisabled(Nice(a.GetType().Name));
+            SaveTargetLine(a);
+            ImGui.Separator();
+            RoleLine(a.GetType());
+            Fields(a, a, a.GetType(), "", 0);
+        }
+
+        static void RoleLine(Type t)
+        {
+            foreach (var at in t.GetCustomAttributes(false))
+            {
+                var n = at.GetType().Name;
+                if (n == "WiringAttribute" || n == "EngineeringAttribute" || n == "PlacementAttribute")
+                    ImGui.TextColored(RoleColor(n), $"[{n.Replace("Attribute", "")}] every field");
+            }
+        }
+
+        static void EngineComponent(Component c)
+        {
+            switch (c)
+            {
+                case Renderer r:
+                    ImGui.TextDisabled($"{(r.enabled ? "Drawn" : "Hidden")}, {r.sharedMaterials.Length} material(s)");
+                    foreach (var m in r.sharedMaterials) if (m) { ImGui.Bullet(); ImGui.SameLine(); ObjectButton(m.name + " (" + (m.shader ? m.shader.name : "?") + ")", m); }
+                    break;
+                case MeshFilter mf: ImGui.TextDisabled(mf.sharedMesh ? $"{mf.sharedMesh.name}: {mf.sharedMesh.vertexCount} vertices" : "No mesh"); break;
+                case Light l: ImGui.TextDisabled($"{l.type} light, intensity {l.intensity:0.##}, range {l.range:0.#}"); break;
+                case Camera cam: ImGui.TextDisabled($"FOV {cam.fieldOfView:0.#}, clip {cam.nearClipPlane:0.##}..{cam.farClipPlane:0}"); break;
+                case Collider col: ImGui.TextDisabled($"{(col.isTrigger ? "Trigger" : "Solid")}, bounds {col.bounds.size}"); break;
+                case Rigidbody rb: ImGui.TextDisabled($"Mass {rb.mass:0.##}{(rb.isKinematic ? ", kinematic" : "")}"); break;
+                default: ImGui.TextDisabled("Engine component"); break;
+            }
+            ImGui.TextDisabled("(Unity's own components aren't editable here yet)");
+        }
+
+        // ------------------------------------------------------------------ fields
+
+        static FieldInfo[] SerializedFields(Type t)
+        {
+            if (fieldCache.TryGetValue(t, out var fs)) return fs;
+            var chain = new List<Type>();
+            for (var x = t; x != null && x != typeof(object) && x != typeof(MonoBehaviour) && x != typeof(ScriptableObject) && x != typeof(Behaviour) && x != typeof(Component) && x != typeof(Object); x = x.BaseType) chain.Add(x);
+            chain.Reverse();
+            var list = new List<FieldInfo>();
+            foreach (var x in chain)
+                foreach (var f in x.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (f.IsInitOnly || f.IsNotSerialized || f.IsLiteral) continue;
+                    if (!f.IsPublic && f.GetCustomAttribute<SerializeField>() == null) continue;
+                    if (f.GetCustomAttribute<HideInInspector>() != null) continue;
+                    if (!Serializable(f.FieldType)) continue;
+                    list.Add(f);
+                }
+            return fieldCache[t] = list.ToArray();
+        }
+
+        static bool Serializable(Type t)
+        {
+            if (t.IsPrimitive || t.IsEnum || t == typeof(string)) return true;
+            if (typeof(Object).IsAssignableFrom(t)) return true;
+            if (t.IsArray) return t.GetArrayRank() == 1 && Serializable(t.GetElementType());
+            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>)) return Serializable(t.GetGenericArguments()[0]);
+            if (t.Namespace == "UnityEngine") return t.IsValueType || t == typeof(AnimationCurve) || t == typeof(Gradient);
+            if (typeof(Delegate).IsAssignableFrom(t) || t.IsAbstract || t.IsInterface || t.IsGenericType) return false;
+            return t.IsSerializable || t.GetCustomAttribute<SerializableAttribute>() != null;
+        }
+
+        static void Fields(Object target, object owner, Type type, string prefix, int depth)
+        {
+            if (owner == null || depth > 8) return;
+            foreach (var f in SerializedFields(type))
+            {
+                foreach (var h in f.GetCustomAttributes<HeaderAttribute>()) { ImGui.Spacing(); ImGui.TextColored(new NV4(0.8f, 0.85f, 0.95f, 1f), h.header); }
+                ImGui.PushID(f.Name);
+                Field(target, prefix + f.Name, Nice(f.Name), f.FieldType, f.GetValue(owner), f, depth);
+                ImGui.PopID();
+            }
+        }
+
+        static void Field(Object target, string path, string label, Type type, object value, FieldInfo f, int depth)
+        {
+            Role(f);
+            if (value is IList list && type != typeof(string))
+            {
+                var et = EditCommands.ElementType(type);
+                if (ImGui.TreeNodeEx($"{label}##l", 0, $"{label}  ({list.Count})"))
+                {
+                    int n = Math.Min(list.Count, 200);
+                    for (int i = 0; i < n; i++)
+                    {
+                        ImGui.PushID(i);
+                        Field(target, $"{path}[{i}]", $"{i}", et, list[i], null, depth + 1);
+                        ImGui.PopID();
+                    }
+                    if (list.Count > n) ImGui.TextDisabled($"... {list.Count - n} more");
+                    ImGui.TreePop();
+                }
+                return;
+            }
+            if (IsNested(type))
+            {
+                if (value == null) { ImGui.TextDisabled($"{label}: none"); return; }
+                if (ImGui.TreeNodeEx(label + "##n", 0, label))
+                {
+                    Fields(target, value, type, path + ".", depth + 1);
+                    ImGui.TreePop();
+                }
+                return;
+            }
+            if (Leaf(label, type, value, f, out var nv)) EditCommands.Set(target, path, nv, merge: !ImGui.IsItemActivated());
+            if (f != null && ImGui.IsItemHovered() && f.GetCustomAttribute<TooltipAttribute>() is TooltipAttribute tip)
+            { ImGui.BeginTooltip(); ImGui.PushTextWrapPos(400 * Scale); ImGui.TextUnformatted(tip.tooltip); ImGui.PopTextWrapPos(); ImGui.EndTooltip(); }
+        }
+
+        static bool IsNested(Type t) => !t.IsPrimitive && !t.IsEnum && t != typeof(string) && !typeof(Object).IsAssignableFrom(t)
+            && t.Namespace != "UnityEngine" && (t.IsSerializable || t.GetCustomAttribute<SerializableAttribute>() != null);
+
+        static void Role(FieldInfo f)
+        {
+            string role = null;
+            if (f != null)
+                foreach (var a in f.GetCustomAttributes(false))
+                {
+                    var n = a.GetType().Name;
+                    if (n == "WiringAttribute" || n == "EngineeringAttribute" || n == "PlacementAttribute") role = n;
+                }
+            if (role == null) { ImGui.Dummy(new NV2(10 * Scale, 1)); ImGui.SameLine(); return; }
+            ImGui.TextColored(RoleColor(role), role.Substring(0, 1));
+            if (ImGui.IsItemHovered()) { ImGui.BeginTooltip(); ImGui.TextUnformatted(role.Replace("Attribute", "") + RoleHelp(role)); ImGui.EndTooltip(); }
+            ImGui.SameLine();
+        }
+        static NV4 RoleColor(string role) => role.StartsWith("Wiring") ? RoleWiring : role.StartsWith("Placement") ? RolePlacement : RoleEngineering;
+        static string RoleHelp(string role) => role.StartsWith("Wiring") ? ": a connection, not a design value" : role.StartsWith("Placement") ? ": a value for this one placed object" : ": an engineering constant or runtime state";
+
+        static bool Leaf(string label, Type t, object v, FieldInfo f, out object nv)
+        {
+            nv = null;
+            var range = f?.GetCustomAttribute<RangeAttribute>();
+            var min = f?.GetCustomAttribute<MinAttribute>();
+            if (t == typeof(bool)) { bool b = v is bool x && x; if (ImGui.Checkbox(label, ref b)) { nv = b; return true; } return false; }
+            if (t == typeof(float) || t == typeof(double))
+            {
+                float x = Convert.ToSingle(v);
+                bool ch = range != null ? ImGui.SliderFloat(label, ref x, range.min, range.max) : ImGui.DragFloat(label, ref x, Math.Max(0.001f, Math.Abs(x) * 0.01f), min?.min ?? float.MinValue, float.MaxValue, "%.3f");
+                if (ch) { if (min != null) x = Math.Max(min.min, x); nv = t == typeof(double) ? (object)(double)x : x; }
+                return ch;
+            }
+            if (t == typeof(int) || t == typeof(long) || t == typeof(uint) || t == typeof(short) || t == typeof(ushort) || t == typeof(byte) || t == typeof(sbyte))
+            {
+                int x = Convert.ToInt32(v);
+                bool ch = range != null ? ImGui.SliderInt(label, ref x, (int)range.min, (int)range.max) : ImGui.DragInt(label, ref x, 0.2f, min != null ? (int)min.min : int.MinValue, int.MaxValue);
+                if (ch) nv = Convert.ChangeType(x, t);
+                return ch;
+            }
+            if (t == typeof(string))
+            {
+                string s = (string)v ?? "";
+                bool ch = f?.GetCustomAttribute<TextAreaAttribute>() != null
+                    ? ImGui.InputTextMultiline(label, ref s, 4096, new NV2(-190 * Scale, ImGui.GetTextLineHeight() * 4))
+                    : ImGui.InputText(label, ref s, 1024);
+                if (ch) nv = s;
+                return ch;
+            }
+            if (t.IsEnum) return EnumCombo(label, t, v, out nv);
+            if (t == typeof(Vector2)) { var x = (Vector2)v; var n = new NV2(x.x, x.y); if (ImGui.DragFloat2(label, ref n, 0.02f)) { nv = new Vector2(n.X, n.Y); return true; } return false; }
+            if (t == typeof(Vector3)) { var n = N((Vector3)v); if (ImGui.DragFloat3(label, ref n, 0.02f)) { nv = U(n); return true; } return false; }
+            if (t == typeof(Vector4)) { var x = (Vector4)v; var n = new NV4(x.x, x.y, x.z, x.w); if (ImGui.DragFloat4(label, ref n, 0.02f)) { nv = new Vector4(n.X, n.Y, n.Z, n.W); return true; } return false; }
+            if (t == typeof(Vector2Int)) { var x = (Vector2Int)v; var a = new[] { x.x, x.y }; if (ImGui.DragInt2(label, ref a[0], 0.2f)) { nv = new Vector2Int(a[0], a[1]); return true; } return false; }
+            if (t == typeof(Vector3Int)) { var x = (Vector3Int)v; var a = new[] { x.x, x.y, x.z }; if (ImGui.DragInt3(label, ref a[0], 0.2f)) { nv = new Vector3Int(a[0], a[1], a[2]); return true; } return false; }
+            if (t == typeof(Quaternion)) { var e = N(((Quaternion)v).eulerAngles); if (ImGui.DragFloat3(label, ref e, 0.5f)) { nv = Quaternion.Euler(U(e)); return true; } return false; }
+            if (t == typeof(Color)) { var c = (Color)v; var n = new NV4(c.r, c.g, c.b, c.a); if (ImGui.ColorEdit4(label, ref n, ImGuiColorEditFlags.Float | ImGuiColorEditFlags.AlphaPreviewHalf)) { nv = new Color(n.X, n.Y, n.Z, n.W); return true; } return false; }
+            if (t == typeof(Color32)) { var c = (Color32)v; var n = new NV4(c.r / 255f, c.g / 255f, c.b / 255f, c.a / 255f); if (ImGui.ColorEdit4(label, ref n)) { nv = (Color32)new Color(n.X, n.Y, n.Z, n.W); return true; } return false; }
+            if (typeof(Object).IsAssignableFrom(t))
+            {
+                var o = v as Object;
+                ObjectButton(o ? o.name : $"None ({Nice(t.Name)})", o);
+                ImGui.SameLine(); ImGui.TextUnformatted(label);
+                return false;
+            }
+            if (t == typeof(LayerMask)) { ImGui.TextDisabled($"{label}: {MaskNames((LayerMask)v)}"); return false; }
+            if (t == typeof(AnimationCurve)) { ImGui.TextDisabled($"{label}: curve ({(v as AnimationCurve)?.length ?? 0} keys)"); return false; }
+            if (t == typeof(Gradient)) { ImGui.TextDisabled($"{label}: gradient"); return false; }
+            ImGui.TextDisabled($"{label}: {t.Name}");
+            return false;
+        }
+
+        static void ObjectButton(string text, Object o)
+        {
+            ImGui.BeginDisabled(!o);
+            if (ImGui.Button(text))
+            {
+                if (o is GameObject g) Select(g);
+                else if (o is Component c) Select(c.gameObject);
+                else Inspect(o);
+            }
+            ImGui.EndDisabled();
+        }
+
+        static string MaskNames(LayerMask m)
+        {
+            int v = m.value;
+            if (v == 0) return "Nothing";
+            if (v == -1) return "Everything";
+            var sb = new StringBuilder();
+            for (int i = 0; i < 32; i++) if ((v & (1 << i)) != 0) { if (sb.Length > 0) sb.Append(", "); sb.Append(LayerMask.LayerToName(i) is string n && n.Length > 0 ? n : i.ToString()); }
+            return sb.ToString();
+        }
+
+        static bool EnumCombo(string label, Type t, object v, out object nv)
+        {
+            nv = null;
+            bool flags = t.GetCustomAttribute<FlagsAttribute>() != null;
+            string cur = v?.ToString() ?? "";
+            bool changed = false;
+            if (ImGui.BeginCombo(label, cur))
+            {
+                long curBits = Convert.ToInt64(v);
+                foreach (var val in Enum.GetValues(t))
+                {
+                    long bits = Convert.ToInt64(val);
+                    bool sel = flags ? bits != 0 && (curBits & bits) == bits : bits == curBits;
+                    if (ImGui.Selectable(val.ToString(), sel))
+                    {
+                        nv = flags ? Enum.ToObject(t, sel ? curBits & ~bits : curBits | bits) : val;
+                        changed = true;
+                    }
+                }
+                ImGui.EndCombo();
+            }
+            return changed;
+        }
+
+        /// <summary>"jumpHeight" → "Jump Height", "m_Speed" → "Speed", "_rigidbody" → "Rigidbody" (Unity's inspector names).</summary>
+        static string Nice(string n)
+        {
+            if (niceNames.TryGetValue(n, out var s)) return s;
+            var src = n.StartsWith("m_", StringComparison.Ordinal) ? n.Substring(2) : n.TrimStart('_');
+            var sb = new StringBuilder();
+            for (int i = 0; i < src.Length; i++)
+            {
+                char c = src[i];
+                if (i == 0) { sb.Append(char.ToUpperInvariant(c)); continue; }
+                bool split = char.IsUpper(c) && (!char.IsUpper(src[i - 1]) || (i + 1 < src.Length && char.IsLower(src[i + 1])));
+                split |= char.IsDigit(c) && !char.IsDigit(src[i - 1]);
+                if (split) sb.Append(' ');
+                sb.Append(c);
+            }
+            return niceNames[n] = sb.ToString();
+        }
+
+        static NV3 N(Vector3 v) => new NV3(v.x, v.y, v.z);
+        static Vector3 U(NV3 v) => new Vector3(v.X, v.Y, v.Z);
+    }
+}

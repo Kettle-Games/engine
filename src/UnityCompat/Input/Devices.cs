@@ -203,7 +203,7 @@ namespace UnityEngine.InputSystem
             var down = InputHub.Keys.Down;
             anyKey = Add(this, new AnyKeyControl
             {
-                m_Source = () => { for (int i = 0; i < down.Length; i++) if (down[i]) return 1f; return 0f; },
+                m_Source = () => { if (InputHub.GameKeyboardBlocked) return 0f; for (int i = 0; i < down.Length; i++) if (down[i]) return 1f; return 0f; },
                 m_Synthetic = true,
             }, "anyKey", "Any Key", "AnyKey");
             var table = KeyTable.Keys;
@@ -211,7 +211,7 @@ namespace UnityEngine.InputSystem
             for (int k = 1; k <= KeyCount && k < table.Length; k++)
             {
                 int sc = table[k].Scancode;
-                var kc = new KeyControl { m_Key = (Key)k, m_ScanCode = sc, m_Source = sc >= 0 ? () => down[sc] ? 1f : 0f : (Func<float>)(() => 0f) };
+                var kc = new KeyControl { m_Key = (Key)k, m_ScanCode = sc, m_Source = sc >= 0 ? () => down[sc] && !InputHub.GameKeyboardBlocked ? 1f : 0f : (Func<float>)(() => 0f) };
                 Add(this, kc, table[k].Name, table[k].Display, "Key");
                 if (k == (int)Key.Enter) kc.m_Usages = new[] { "Submit" };
                 if (k == (int)Key.Escape) kc.m_Usages = new[] { "Back", "Cancel" };
@@ -410,18 +410,18 @@ namespace UnityEngine.InputSystem
             position = Vector(this, new Vector2Control(), "position", "Position", "Vector2",
                 () => InputHub.MouseX, () => InputHub.WindowHeight - InputHub.MouseY, buttons: false, positionLike: true);
             position.m_Usages = new[] { "Point" };
-            delta = Vector(this, new DeltaControl(), "delta", "Delta", "Delta", () => InputHub.MouseDeltaX, () => -InputHub.MouseDeltaY, buttons: true);
+            delta = Vector(this, new DeltaControl(), "delta", "Delta", "Delta", () => InputHub.GameMouseBlocked ? 0f : InputHub.MouseDeltaX, () => InputHub.GameMouseBlocked ? 0f : -InputHub.MouseDeltaY, buttons: true);
             delta.m_Usages = new[] { "Secondary2DMotion" };
-            scroll = Vector(this, new DeltaControl(), "scroll", "Scroll", "Delta", () => InputHub.ScrollX, () => InputHub.ScrollY, buttons: true);
+            scroll = Vector(this, new DeltaControl(), "scroll", "Scroll", "Delta", () => InputHub.GameMouseBlocked ? 0f : InputHub.ScrollX, () => InputHub.GameMouseBlocked ? 0f : InputHub.ScrollY, buttons: true);
             scroll.m_Usages = new[] { "ScrollHorizontal", "ScrollVertical" };
-            leftButton = Button(this, "leftButton", "Left Button", () => b[0] ? 1f : 0f, "LMB");
+            leftButton = Button(this, "leftButton", "Left Button", () => b[0] && !InputHub.GameMouseBlocked ? 1f : 0f, "LMB");
             leftButton.m_Usages = new[] { "PrimaryAction" };
-            rightButton = Button(this, "rightButton", "Right Button", () => b[1] ? 1f : 0f, "RMB");
+            rightButton = Button(this, "rightButton", "Right Button", () => b[1] && !InputHub.GameMouseBlocked ? 1f : 0f, "RMB");
             rightButton.m_Usages = new[] { "SecondaryAction" };
-            middleButton = Button(this, "middleButton", "Middle Button", () => b[2] ? 1f : 0f, "MMB");
-            backButton = Button(this, "backButton", "Back Button", () => b[3] ? 1f : 0f);
-            forwardButton = Button(this, "forwardButton", "Forward Button", () => b[4] ? 1f : 0f);
-            press = Button(this, "press", "Press", () => b[0] ? 1f : 0f); press.m_Synthetic = true;
+            middleButton = Button(this, "middleButton", "Middle Button", () => b[2] && !InputHub.GameMouseBlocked ? 1f : 0f, "MMB");
+            backButton = Button(this, "backButton", "Back Button", () => b[3] && !InputHub.GameMouseBlocked ? 1f : 0f);
+            forwardButton = Button(this, "forwardButton", "Forward Button", () => b[4] && !InputHub.GameMouseBlocked ? 1f : 0f);
+            press = Button(this, "press", "Press", () => b[0] && !InputHub.GameMouseBlocked ? 1f : 0f); press.m_Synthetic = true;
             clickCount = Add(this, new IntegerControl { m_Source = () => 0 }, "clickCount", "Click Count", "Integer");
             FinishBuild();
         }

@@ -142,6 +142,10 @@ namespace Kettle.Input
 
         /// <summary>Cursor state the game asked for (UnityEngine.Cursor); <see cref="ApplyToWindow"/> applies it.</summary>
         public static bool CursorLocked, CursorVisible = true;
+        /// <summary>The in-game editor's say over the cursor (it wins over the game's while set).</summary>
+        public static bool CursorOverride, OverrideLocked, OverrideVisible = true;
+        /// <summary>While set, the game's devices see no mouse buttons, motion and scroll / no keys and text (the editor has them).</summary>
+        public static bool GameMouseBlocked, GameKeyboardBlocked;
         static bool appliedLocked, appliedVisible = true, warpPending, textInputStarted;
         static float warpX, warpY;
 
@@ -506,15 +510,16 @@ namespace Kettle.Input
                 textInputStarted = true;
                 SDL_StartTextInput(window);
             }
-            if (CursorLocked != appliedLocked)
+            bool locked = CursorOverride ? OverrideLocked : CursorLocked, visible = CursorOverride ? OverrideVisible : CursorVisible;
+            if (locked != appliedLocked)
             {
-                appliedLocked = CursorLocked;
-                SDL_SetWindowRelativeMouseMode(window, CursorLocked);
+                appliedLocked = locked;
+                SDL_SetWindowRelativeMouseMode(window, locked);
             }
-            if (CursorVisible != appliedVisible)
+            if (visible != appliedVisible)
             {
-                appliedVisible = CursorVisible;
-                if (CursorVisible) SDL_ShowCursor(); else SDL_HideCursor();
+                appliedVisible = visible;
+                if (visible) SDL_ShowCursor(); else SDL_HideCursor();
             }
             if (warpPending)
             {

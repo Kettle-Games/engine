@@ -30,6 +30,7 @@ namespace Bards.Host
                 Boot.Init(opt, project, game);
                 HostSystems.Init(gpu, opt);
                 AreaWiring.Init(args);
+                Kettle.Editor.EditorApp.Install(opt);
                 Boot.StartGame(opt.Scene);
                 Run(gpu, opt);
                 HostSystems.Shutdown();

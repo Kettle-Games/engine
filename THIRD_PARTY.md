@@ -14,6 +14,7 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
 | StbImageWriteSharp | 1.16.7 | public domain / MIT | screenshots |
 | MeltySynth | 2.4.1 | MIT | MIDI/SoundFont synthesis (Bards' music) |
 | Newtonsoft.Json | 13.0.3 | MIT | JSON (Bards uses it) |
+| ImGui.NET (Dear ImGui via cimgui) | 1.91.6.1 | MIT (ImGui.NET, cimgui, Dear ImGui) | the in-game editor's panels |
 
 ## Code and formats learned from
 

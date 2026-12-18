@@ -112,7 +112,7 @@ namespace UnityEngine.InputSystem
 
             var kb = Keyboard.current;
             if (kb != null)
-                for (int i = 0; i < InputHub.TextLength; i++) kb.RaiseText(InputHub.Text[i]);
+                if (!InputHub.GameKeyboardBlocked) for (int i = 0; i < InputHub.TextLength; i++) kb.RaiseText(InputHub.Text[i]);
 
             InputActionState.UpdateAll();
             onAfterUpdate?.Invoke();
