@@ -525,3 +525,13 @@ There are no recent Unity captures at matched cameras and times (Tools/WorldPrev
 6. **The map screen** at any hour.
 
 Put them anywhere (e.g. `C:\Projects\bards\Captures\` or send them) and say the hour of each. Kettle's side of 1, 2 and dusk at the spawn is in `docs/status/look/` (`kettle-field-sheet.png`). What already shows without Unity: noon is washed out, grey-green and hazy (low contrast, strong distance haze), matching your note; golden afternoon reads well; a faint ring pattern shows on the grass at noon (bottom right). Fixes wait for the references, so they move toward Unity's look and not away from it.
+
+## A Kettle-native start flow and lifecycle? (2026-12-18)
+
+Today every project, Coin Rush included, boots and runs through Unity's model: the project's `startScene`, static
+`[RuntimeInitializeOnLoadMethod]` methods, plug-ins' `Install`, and `MonoBehaviour` with Awake / OnEnable / Start /
+Update / LateUpdate / FixedUpdate in Unity's order (the order is written up in the session's answer and in
+`src/UnityCompat/Engine/PlayerLoop.cs`). The open choice: add a Kettle-native layer beside it (a `"game"` entry class
+with `OnBoot` / `OnSceneLoaded` in place of static attributes; behaviours with the same phases under Kettle's own names),
+or keep Unity's model as the one way. Unity's names keep working for Bards either way. Nothing is built until you say;
+the default stays Unity's model.

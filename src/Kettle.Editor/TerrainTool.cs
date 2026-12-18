@@ -23,6 +23,15 @@ namespace Kettle.Editor
 
         static TerrainBrush Brush => TerrainEdits.Instance?.Brush;
 
+        /// <summary>Keeps a checkbox on this line only if it fits in the panel, else starts a new line (narrow panels).</summary>
+        static void SameLineIfFits(string label)
+        {
+            var st = ImGui.GetStyle();
+            float need = ImGui.GetFrameHeight() + st.ItemInnerSpacing.X + ImGui.CalcTextSize(label).X;
+            float right = ImGui.GetItemRectMax().X + st.ItemSpacing.X + need;
+            if (right <= ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X) ImGui.SameLine();
+        }
+
         static void TerrainWindow()
         {
             // a tool's options only while it is in use: in the inspector's place, sliding in
@@ -62,12 +71,12 @@ namespace Kettle.Editor
             bool slope = (om & TerrainOverlayMode.Slope) != 0, height = (om & TerrainOverlayMode.Height) != 0, contours = (om & TerrainOverlayMode.Contours) != 0;
             ImGui.TextDisabled("Overlay"); ImGui.SameLine();
             if (ImGui.Checkbox("Slope", ref slope)) { if (slope) height = false; }
-            ImGui.SameLine();
+            SameLineIfFits("Height");
             if (ImGui.Checkbox("Height", ref height)) { if (height) slope = false; }
-            ImGui.SameLine();
+            SameLineIfFits("Contours");
             ImGui.Checkbox("Contours", ref contours);
             bool water = (om & TerrainOverlayMode.Water) != 0;
-            if (TerrainOverlay.WaterLevel != null) { ImGui.SameLine(); ImGui.Checkbox("Water", ref water); }
+            if (TerrainOverlay.WaterLevel != null) { SameLineIfFits("Water"); ImGui.Checkbox("Water", ref water); }
             TerrainOverlay.Mode = (slope ? TerrainOverlayMode.Slope : 0) | (height ? TerrainOverlayMode.Height : 0) | (contours ? TerrainOverlayMode.Contours : 0) | (water ? TerrainOverlayMode.Water : 0);
             if (b.Tool == TerrainTool.Paint)
             {
@@ -98,7 +107,9 @@ namespace Kettle.Editor
                 }
                 if (b.Tool == TerrainTool.Scatter) ImGui.SliderFloat("Density", ref b.Density, 0.1f, 20f, "%.1f per 100 m²", ImGuiSliderFlags.Logarithmic);
             }
-            ImGui.TextDisabled("LMB paint · Shift invert · Ctrl smooth · [ ] radius · hold Tab: tool wheel");
+            ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+            ImGui.TextWrapped("LMB paint · Shift invert · Ctrl smooth · [ ] radius · hold Tab: tool wheel");
+            ImGui.PopStyleColor();
 
             var t = brushTerrain ? brushTerrain : Terrain.activeTerrain;
             var s = t ? TerrainEdits.Instance.For(t.terrainData) : null;

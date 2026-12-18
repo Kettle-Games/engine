@@ -196,6 +196,17 @@ namespace Kettle.Editor
             }
         }
 
+        /// <summary>The left edge of the right column (what's docked there), or <paramref name="none"/> when it's empty: the
+        /// command bar's results stay clear of it.</summary>
+        static float RightDockLeft(float none)
+        {
+            float l = none;
+            foreach (var p in panelDefs)
+                if (p.T > 0 && CurrentWorkspace != null && Place(p).Dock == PanelDock.Right)
+                    l = Math.Min(l, p.Cur.X + p.CurSize.X * (1 - Smooth(p.T)));
+            return l;
+        }
+
         static float PanelT(string id) => PanelById(id)?.T ?? 0;
 
         static PanelDef PanelById(string id)

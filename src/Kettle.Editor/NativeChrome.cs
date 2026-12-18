@@ -24,7 +24,7 @@ namespace Kettle.Editor
     public static partial class EditorApp
     {
         static UiSystem chrome;
-        static bool chromeFailed, chromeLookDirty = true, chromeDeclared;
+        static bool chromeFailed, chromeLookDirty = true, chromeDeclared, themeHooked;
         static ChromeLook look;
         static readonly UiTextBuffer commandText = new UiTextBuffer { Hint = CommandHint, MaxLength = 255 };
         const string CommandHint = "Find, do, or ask…";
@@ -68,6 +68,7 @@ namespace Kettle.Editor
                 chrome.Ui.DebugName = "Editor chrome";
                 chrome.Ui.HoverFocuses = false;
                 chromeLookDirty = true;
+                if (!themeHooked) { themeHooked = true; Theme.Changed += () => chromeLookDirty = true; }   // a theme switch restyles the chrome too
                 Log.Info("editor: chrome on Kettle.UI");
                 return true;
             }
@@ -222,8 +223,12 @@ namespace Kettle.Editor
         static void HitsUi(Ui ui)
         {
             if (!commandOpen || commandHits.Count == 0) { hitsRect = default; return; }
-            float w = Math.Max(fieldRect.W, 470);
-            look.Hits.Offset = new Vector2(fieldRect.CenterX - w * 0.5f, fieldRect.Bottom + 10);
+            // under the field, but clear of the panels docked at either side (moved over, narrowed if it must be)
+            float w = Math.Max(fieldRect.W, 470), gap = 12;
+            float left = LeftDockRight > 0 ? LeftDockRight + gap : gap, right = RightDockLeft(ImGui.GetIO().DisplaySize.X) - gap;
+            w = Math.Min(w, Math.Max(280, right - left));
+            float x = Math.Clamp(fieldRect.CenterX - w * 0.5f, left, Math.Max(left, right - w));
+            look.Hits.Offset = new Vector2(x, fieldRect.Bottom + 10);
             look.Hits.Width = w;
             look.Hits.Changed();
             ui.Begin("hits", look.Hits);
