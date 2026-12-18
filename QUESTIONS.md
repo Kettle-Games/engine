@@ -52,3 +52,18 @@ laptop); `--msaa 1` turns it off. Transparents draw at one sample over the resol
   per-eye matrices in the shader includes (Bards' shaders already go through Kettle's stand-in includes). Decided:
   build it after the UI and terrain milestones unless you want VR first.
 - **Debug vs Release:** headless timings in STATUS are Debug unless they say Release; Release is 2–4× faster on the CPU.
+
+## Native UI (docs/UI.md) — what I need from you
+The test screen is ready to try: `dotnet run --project tools/UISheet -- all` writes `docs/status/ui-test-screen.png`
+(and `ui-shapes.png`, `ui-text.png`); in the game, F3 shows a small panel drawn with it. Taste questions:
+1. **Look:** glass strength, corner radii, text sizes and the Segoe UI / Yu Gothic fonts — keep, or does Bards want its
+   own font (the TMP one is LiberationSans; a TTF of your choice drops in)?
+2. **Focus feel:** hovering with the mouse moves focus (one highlight for mouse and pad) except while the pad or keyboard
+   was used last. Right?
+3. **Fixed sizes never shrink** (unlike CSS): "fixed" means fixed in game UI. Right?
+4. **FreeType (hinting for small text) and msdfgen (sharper big text)?** Both permissive, both native binaries from
+   NuGet; not added yet.
+5. **U6 and "M8 on the new renderer" need Bards changes.** Bards' wheels (LineRenderers on an overlay camera) and the
+   map circle (custom shader + stencil) are drawn by Bards' own scripts; porting them means editing Bards on a branch.
+   Decided meanwhile: the uGUI/TMP compat keeps drawing Bards' screens with Bards' own TMP materials (pixel-faithful to
+   Unity), and new screens use the native UI. Say the word and I'll port the wheels on a Bards branch first.
