@@ -32,7 +32,7 @@ namespace Kettle.UI
         public const uint RoundRect = 0, Arc = 1, Line = 2, Shadow = 3, Glyph = 4, Image = 5, Glass = 6;
         public const uint GradientShift = 8;
         public const uint DecodeSrgb = 1 << 10;   // image: texture holds sRGB values in a UNORM format
-        public const uint GlyphSdf = 1 << 11;     // glyph: the atlas cell is a distance field (else coverage)
+        public const uint GlyphSdf = 1 << 11;     // glyph: the atlas cell is a multi-channel distance field (else coverage)
         public const uint Premultiplied = 1 << 12; // image: premultiplied alpha (a canvas rendered to a texture)
     }
 
@@ -315,7 +315,7 @@ namespace Kettle.UI
         internal float ToScreenY(float y) => TY(y);
 
         /// <summary>Emits one glyph quad in screen (transformed) coordinates (called by the text engine).</summary>
-        internal void GlyphScreen(float x0, float y0, float x1, float y1, Vector4 uv, uint color, bool sdf, float param,
+        internal void GlyphScreen(float x0, float y0, float x1, float y1, Vector4 uv, uint color, bool sdf, Vector4 param,
             float outline, uint outlineColor, float soft)
         {
             ref var d = ref Add(x0, y0, x1, y1, ShapeKind.Glyph | (sdf ? ShapeKind.GlyphSdf : 0), out bool culled);
@@ -323,7 +323,7 @@ namespace Kettle.UI
             // the quad may be trimmed by the clip: keep the glyph's own box in A to map uvs
             d.A = new Vector4(x0, y0, x1, y1);
             d.C = uv;
-            d.B = new Vector4(param, 0, 0, 0);
+            d.B = param;
             d.Col0 = xf.Opacity >= 1f ? color : new UiColor(color).MulAlpha(xf.Opacity).Packed;
             d.Border = outline; d.ColB = xf.Opacity >= 1f ? outlineColor : new UiColor(outlineColor).MulAlpha(xf.Opacity).Packed;
             d.Soft = soft;

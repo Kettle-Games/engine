@@ -244,10 +244,11 @@ float4 ps(VOut i) : SV_Target
     }
     else if (kind == 4u)   // glyph
     {
-        float v = atlasTex.SampleLevel(atlasSmp, guv, 0).r;
+        float4 t = atlasTex.SampleLevel(atlasSmp, guv, 0);
         float4 fill = Premul(Unpack(s.col0));
         if ((s.kind & (1u << 11)) == 0)
         {
+            float v = t.r;
             // coverage contrast: blending in linear light makes light text heavier and dark text thinner than
             // the sRGB blending fonts are designed for; b.x is the strength
             float lum = sqrt(dot(fill.rgb / max(fill.a, 1e-4), float3(0.2126, 0.7152, 0.0722)));
@@ -255,12 +256,17 @@ float4 ps(VOut i) : SV_Target
         }
         else
         {
-            // atlas value 0.5 = the outline; b.x = atlas texels per unit of value
-            float d = -(v - 0.5) * s.b.x / tpp;   // screen px, + outside
+            // MTSDF: the median of RGB is the edge with its corners kept sharp, A the true distance (corners rounded,
+            // longer range) for outlines' outer edge and soft shadows / glows. Value 0.5 = the edge; b.x / b.y = atlas
+            // texels per unit of value (RGB / A); b.z = 1: A only (single-channel comparison).
+            float med = max(min(t.r, t.g), min(max(t.r, t.g), t.b));
+            float dt = -(t.a - 0.5) * s.b.y / tpp;                // screen px, + outside
+            float d = (s.b.z > 0.5 || s.soft > 0) ? dt : -(med - 0.5) * s.b.x / tpp;
             float gw = max(1.0, s.soft);
             if (s.border > 0)
             {
-                float outer = saturate(0.5 - (d - s.border) / gw);
+                // the outline's outer edge is the true distance offset (round at corners, like a real offset curve)
+                float outer = saturate(0.5 - min(dt - s.border, d) / gw);
                 float inner = saturate(0.5 - d / gw);
                 col = lerp(Premul(Unpack(s.colB)), fill, inner) * outer;
             }
