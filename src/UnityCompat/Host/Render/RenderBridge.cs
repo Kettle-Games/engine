@@ -85,7 +85,7 @@ namespace Kettle.Compat
                 if (extra != null && extra.renderType == CameraRenderType.Overlay) continue;   // drawn with its base camera (not yet)
                 // the debug pose moves the camera itself while it renders, so the game's own per-camera culling (Bards'
                 // grass chunks and scatter, frustum-tested in beginCameraRendering) sees the posed view
-                bool movePose = DebugPose != null && !posed && cam.targetTexture == null && (extra == null || extra.renderType == CameraRenderType.Base);
+                bool movePose = !poseViewOnly && DebugPose != null && !posed && cam.targetTexture == null && (extra == null || extra.renderType == CameraRenderType.Base);
                 Vector3 keptPos = default; Quaternion keptRot = default;
                 if (movePose)
                 {
@@ -140,6 +140,7 @@ namespace Kettle.Compat
         /// <summary>When set (from --camera), the first camera drawing to the screen renders from this pose instead
         /// (the game's own camera keeps its transform; only the view changes). A camera is made if the scene has none.</summary>
         public float[] DebugPose;
+        static readonly bool poseViewOnly = Environment.GetEnvironmentVariable("KETTLE_POSE_VIEW_ONLY") == "1";   // debugging: the old view-matrix-only --camera
         /// <summary>--msaa N: 1 turns MSAA off, 4 forces it (0 = the URP asset decides).</summary>
         public int MsaaOverride;
         /// <summary>--min-pixels N: cull objects smaller than N pixels on screen (default: off, 3 with XR).</summary>
@@ -217,6 +218,8 @@ namespace Kettle.Compat
         }
 
         static N.Vector3 C3(Color c) { var l = c.linear; return new N.Vector3(l.r, l.g, l.b); }
+        static N.Vector3 G3(Color c) => new N.Vector3(c.r, c.g, c.b);
+        static readonly float[] satCurve = new float[16];
 
         static PostSettings ToPost(in PostResult r)
         {
@@ -225,8 +228,14 @@ namespace Kettle.Compat
             p.TonemapNeutral = r.TonemapNeutral; p.TonemapAces = r.TonemapAces;
             p.PostExposure = r.PostExposure; p.Contrast = r.Contrast; p.Saturation = r.Saturation; p.HueShift = r.HueShift; p.ColorFilter = C3(r.ColorFilter);
             p.Vibrance = r.Vibrance;
+            if (r.SatVsSat != null)
+            {
+                for (int k = 0; k < 16; k++) satCurve[k] = r.SatVsSat.Evaluate(k / 15f);
+                p.SatCurve = satCurve;
+            }
             if (r.WhiteBalanceOn) { p.WhiteBalanceTemp = r.WhiteBalanceTemp; p.WhiteBalanceTint = r.WhiteBalanceTint; }
-            p.SplitToningOn = r.SplitToningOn; p.SplitShadows = C3(r.SplitShadows); p.SplitHighlights = C3(r.SplitHighlights); p.SplitBalance = r.SplitBalance;
+            // split toning blends in gamma space: its colours go in as authored (URP hands them over unconverted)
+            p.SplitToningOn = r.SplitToningOn; p.SplitShadows = G3(r.SplitShadows); p.SplitHighlights = G3(r.SplitHighlights); p.SplitBalance = r.SplitBalance;
             p.VignetteOn = r.VignetteOn; p.VignetteIntensity = r.VignetteIntensity; p.VignetteSmoothness = r.VignetteSmoothness;
             p.VignetteColor = C3(r.VignetteColor); p.VignetteCenter = new N.Vector2(r.VignetteCenter.x, r.VignetteCenter.y);
             p.DofOn = r.DofOn && r.DofGaussian; p.DofStart = r.DofGaussianStart; p.DofEnd = r.DofGaussianEnd; p.DofMaxRadius = r.DofGaussianMaxRadius;
@@ -598,6 +607,8 @@ namespace Kettle.Compat
 
         // ------------------------------------------------------------------ Graphics.RenderMesh* / DrawMesh*
         GpuBuffer instanceBuffer;
+        static readonly string skipMat = Environment.GetEnvironmentVariable("KETTLE_SKIP_MATERIAL");   // debugging: drop immediate draws by material name
+        static readonly bool noInstancing = Environment.GetEnvironmentVariable("KETTLE_NO_INSTANCING") == "1";   // debugging: one draw per instance
         int instanceUsed;
         long instanceFrame = -1;
 
@@ -610,6 +621,7 @@ namespace Kettle.Compat
                 var d = list[i];
                 if (d.Camera != null && d.Camera != cam) continue;
                 if (((1 << d.Layer) & cam.cullingMask) == 0) continue;
+                if (skipMat != null && d.Material != null && d.Material.name.Contains(skipMat, StringComparison.OrdinalIgnoreCase)) continue;
                 var gm = Res.Mesh(d.Mesh);
                 var md = Res.Material(d.Material);
                 if (gm == null || md?.Shader == null || gm.SubMeshes.Length == 0) continue;
@@ -620,7 +632,7 @@ namespace Kettle.Compat
                     ReceiveShadows = d.ReceiveShadows, Layer = d.Layer, RenderingLayerMask = d.RenderingLayerMask, LodFade = 1,
                 };
                 var mats = RenderWorld.DrawMatrices;
-                if (d.Count > 1 && SupportsInstancing(md.Shader))
+                if (d.Count > 1 && !noInstancing && SupportsInstancing(md.Shader))
                 {
                     int bytes = d.Count * 64;
                     EnsureInstanceBuffer(instanceUsed + bytes);

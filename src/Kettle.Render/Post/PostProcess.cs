@@ -14,6 +14,8 @@ namespace Kettle.Render
         public bool TonemapNeutral, TonemapAces;
         public float PostExposure, Contrast, Saturation, HueShift; public Vector3 ColorFilter;
         public float Vibrance;
+        /// <summary>ColorCurves' Sat vs Sat curve sampled at 16 even steps over saturation 0..1 (0.5 = unchanged); null = off.</summary>
+        public float[] SatCurve;
         public float WhiteBalanceTemp, WhiteBalanceTint;
         public Vector3 SplitShadows, SplitHighlights; public float SplitBalance; public bool SplitToningOn;
         public bool VignetteOn; public float VignetteIntensity, VignetteSmoothness; public Vector3 VignetteColor; public Vector2 VignetteCenter;
@@ -40,7 +42,7 @@ namespace Kettle.Render
         const string Common = @"
 Texture2D _Src : register(t0, space2); SamplerState _SrcS : register(s0, space2);
 Texture2D _Bloom : register(t1, space2); SamplerState _BloomS : register(s1, space2);
-cbuffer P : register(b0, space3) { float4 _Texel; float4 _Params; float4 _Params2; float4 _Params3; float4 _Params4; float4 _Params5; float4 _Params6; float4 _Params7; };
+cbuffer P : register(b0, space3) { float4 _Texel; float4 _Params; float4 _Params2; float4 _Params3; float4 _Params4; float4 _Params5; float4 _Params6; float4 _Params7; float4 _WbR; float4 _WbG; float4 _WbB; float4 _SatCurve[4]; float4 _VignetteColor; };
 struct VOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 float Lum(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 ";
@@ -82,42 +84,49 @@ float3 NeutralCurve(float3 x)
 }
 float3 AcesFit(float3 x) { return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)); }
 float3 LinearToSRGB(float3 c) { return select(c <= 0.0031308, c * 12.92, 1.055 * pow(abs(c), 1.0 / 2.4) - 0.055); }
-float3 WhiteBalance(float3 c, float temp, float tint)
+// ARRI LogC (EI 800): the log encoding URP grades contrast in, pivoting on ACEScc's mid grey
+float3 LinearToLogC(float3 x) { return select(x > 0.010591, 0.247190 * log10(5.555556 * x + 0.052272) + 0.385537, 5.367655 * x + 0.092809); }
+float3 LogCToLinear(float3 x) { return select(x > 0.1496582, (pow(10.0, (x - 0.385537) / 0.247190) - 0.052272) / 5.555556, (x - 0.092809) / 5.367655); }
+// Photoshop's soft light (split toning blends with it, in gamma space)
+float3 SoftLight(float3 a, float3 b)
 {
-    // Small LMS-space shift (approximation of Unity's white balance).
-    float3x3 toLMS = float3x3(0.390405, 0.549941, 0.00892632, 0.0708416, 0.963172, 0.00135775, 0.0231082, 0.128021, 0.936245);
-    float3x3 fromLMS = float3x3(2.85847, -1.62879, -0.0248910, -0.210182, 1.15820, 0.000324281, -0.0418120, -0.118169, 1.06867);
-    float t1 = temp / 65.0, t2 = tint / 65.0;
-    float3 w = float3(1 + t1 * 0.1 - t2 * 0.02, 1 + t2 * 0.05, 1 - t1 * 0.1 - t2 * 0.02);
-    return mul(fromLMS, mul(toLMS, c) * w);
+    float3 lo = 2.0 * a * b + a * a * (1.0 - 2.0 * b);
+    float3 hi = sqrt(a) * (2.0 * b - 1.0) + 2.0 * a * (1.0 - b);
+    return lerp(lo, hi, step(0.5, b));
+}
+float SatCurve(float s)
+{
+    float x = saturate(s) * 15.0; int k = min((int)x, 14); float f = x - k;
+    float a = _SatCurve[k >> 2][k & 3], b = _SatCurve[(k + 1) >> 2][(k + 1) & 3];
+    return lerp(a, b, f);
 }
 float4 ps(VOut i) : SV_Target {
     float3 c = _Src.Sample(_SrcS, i.uv).rgb;
     if (_Params.z > 0) c += _Bloom.Sample(_BloomS, i.uv).rgb * _Params.z * _Params7.rgb;
-    c *= exp2(_Params.w);                                   // post exposure
-    c = WhiteBalance(c, _Params2.x, _Params2.y);
-    c *= _Params3.rgb;                                       // colour filter
-    // contrast around mid grey in log space
-    float3 lc = log2(max(c, 1e-5)); lc = (lc - log2(0.18)) * (1 + _Params2.z) + log2(0.18); c = exp2(lc);
-    float l = Lum(c);
-    c = lerp(l.xxx, c, 1 + _Params2.w);                      // saturation
-    if (_Params4.w > 0.5) {                                  // split toning
-        float t = saturate(Lum(saturate(c)) + _Params5.w);
-        float3 sh = lerp(0.5, _Params4.rgb, 1 - t), hi = lerp(0.5, _Params5.rgb, t);
-        c = c * lerp(1, 2 * sh, 1 - t) * lerp(1, 2 * hi, t);
+    if (_Params6.x > 0) {                                    // vignette, in the scene's light before grading (URP's uber pass)
+        float2 d = abs(i.uv - _Params6.yz) * _Params6.x;      // not 'rounded': the screen's own proportions
+        float v = pow(saturate(1 - dot(d, d)), _Params7.w * 5 + 0.01);
+        c *= lerp(_VignetteColor.rgb, 1.0, v);
     }
-    if (_Params3.w != 0) {                                   // vibrance: boost low-saturation colours more
+    c *= exp2(_Params.w);                                    // post exposure
+    c = float3(dot(_WbR.xyz, c), dot(_WbG.xyz, c), dot(_WbB.xyz, c));   // white balance (CAT02 LMS, from the CPU)
+    c = LogCToLinear((LinearToLogC(max(c, 0)) - 0.4135884) * (1 + _Params2.z) + 0.4135884);   // contrast
+    c = max(c * _Params3.rgb, 0);                            // colour filter
+    if (_Params4.w > 0.5) {                                  // split toning, soft light in gamma 2.2
+        float3 g = pow(c, 1.0 / 2.2);
+        float t = saturate(Lum(saturate(g)) + _Params5.w);
+        g = SoftLight(g, lerp(0.5, _Params4.rgb, 1 - t));
+        g = SoftLight(g, lerp(0.5, _Params5.rgb, t));
+        c = pow(max(g, 0), 2.2);
+    }
+    float satMult = 1 + _Params2.w;                          // saturation, times the sat-vs-sat curve (Bards' vibrance)
+    if (_Params3.w > 0.5) {
         float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
-        float sat = (mx - mn) / max(mx, 1e-4);
-        c = lerp(Lum(c).xxx, c, 1 + _Params3.w * (1 - sat));
+        satMult *= SatCurve(mx > 1e-5 ? (mx - mn) / mx : 0) * 2;
     }
-    c = max(c, 0);
+    float l = Lum(c);
+    c = max(l + satMult * (c - l), 0);
     if (_Params6.w > 1.5) c = AcesFit(c * 0.6); else if (_Params6.w > 0.5) c = NeutralCurve(c); else c = saturate(c);
-    if (_Params6.x > 0) {                                    // vignette
-        float2 d = (i.uv - _Params6.yz) * float2(_Texel.w / _Texel.z, 1);
-        float v = pow(saturate(1 - dot(d, d) * _Params6.x), _Params7.w * 5 + 0.01);
-        c *= v;
-    }
     return float4(_Params.x > 0.5 ? LinearToSRGB(c) : c, 1);
 }";
         const string Copy = Common + @"float4 ps(VOut i) : SV_Target { return _Src.Sample(_SrcS, i.uv); }";
@@ -176,7 +185,29 @@ float4 ps(VOut i) : SV_Target {
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        struct Params { public Vector4 Texel, P, P2, P3, P4, P5, P6, P7; }
+        struct Params { public Vector4 Texel, P, P2, P3, P4, P5, P6, P7, WbR, WbG, WbB, C0, C1, C2, C3, VignetteColor; }
+
+        // ---- white balance: the scene lit by a white point moved along the CIE daylight locus (temperature) and across
+        // it (tint), adapted back to D65 in CAT02 LMS; one 3x3 for linear sRGB
+        static readonly Matrix4x4 SrgbToXyz = new Matrix4x4(0.4124564f, 0.3575761f, 0.1804375f, 0, 0.2126729f, 0.7151522f, 0.0721750f, 0, 0.0193339f, 0.1191920f, 0.9503041f, 0, 0, 0, 0, 1);
+        static readonly Matrix4x4 XyzToCat02 = new Matrix4x4(0.7328f, 0.4296f, -0.1624f, 0, -0.7036f, 1.6975f, 0.0061f, 0, 0.0030f, 0.0136f, 0.9834f, 0, 0, 0, 0, 1);
+        static Vector3 Mul(in Matrix4x4 m, Vector3 v) => new Vector3(m.M11 * v.X + m.M12 * v.Y + m.M13 * v.Z, m.M21 * v.X + m.M22 * v.Y + m.M23 * v.Z, m.M31 * v.X + m.M32 * v.Y + m.M33 * v.Z);
+        static Vector3 LmsOfWhite(float x, float y) => Mul(XyzToCat02, new Vector3(x / y, 1, (1 - x - y) / y));
+        static Matrix4x4 WhiteBalanceMatrix(float temperature, float tint)
+        {
+            if (temperature == 0 && tint == 0) return Matrix4x4.Identity;
+            float t1 = temperature / 65f, t2 = tint / 65f;
+            float x = 0.31271f - t1 * (t1 < 0 ? 0.1f : 0.05f);
+            float y = 2.87f * x - 3f * x * x - 0.27509507f + t2 * 0.05f;   // the CIE daylight locus, then across it
+            var d65 = LmsOfWhite(0.31271f, 0.32902f);
+            var w = LmsOfWhite(x, y);
+            var scale = Matrix4x4.CreateScale(d65 / w);
+            // v' = M v with M = toLms⁻¹ · scale · toLms (System.Numerics' product is the plain matrix product of the elements)
+            var toLms = Matrix4x4.Multiply(XyzToCat02, SrgbToXyz);
+            Matrix4x4.Invert(toLms, out var fromLms);
+            return Matrix4x4.Multiply(fromLms, Matrix4x4.Multiply(scale, toLms));
+        }
+
 
         void Pass(SDL_GPUCommandBuffer* cmd, GpuTexture dst, GpuPipeline pipe, GpuTexture src, GpuTexture src2, in Params p, bool load = false, GpuTexture src3 = null)
         {
@@ -267,7 +298,19 @@ float4 ps(VOut i) : SV_Target {
                 P5 = new Vector4(s.SplitHighlights, s.SplitBalance / 100f),
                 P6 = new Vector4(s.VignetteOn ? s.VignetteIntensity * 3 : 0, s.VignetteCenter.X, s.VignetteCenter.Y, s.TonemapAces ? 2 : s.TonemapNeutral ? 1 : 0),
                 P7 = new Vector4(s.BloomTint, s.VignetteSmoothness),
+                VignetteColor = new Vector4(s.VignetteColor, 1),
             };
+            var wb = WhiteBalanceMatrix(s.WhiteBalanceTemp, s.WhiteBalanceTint);
+            f.WbR = new Vector4(wb.M11, wb.M12, wb.M13, 0); f.WbG = new Vector4(wb.M21, wb.M22, wb.M23, 0); f.WbB = new Vector4(wb.M31, wb.M32, wb.M33, 0);
+            if (s.SatCurve != null)
+            {
+                f.P3.W = 1;
+                f.C0 = new Vector4(s.SatCurve[0], s.SatCurve[1], s.SatCurve[2], s.SatCurve[3]);
+                f.C1 = new Vector4(s.SatCurve[4], s.SatCurve[5], s.SatCurve[6], s.SatCurve[7]);
+                f.C2 = new Vector4(s.SatCurve[8], s.SatCurve[9], s.SatCurve[10], s.SatCurve[11]);
+                f.C3 = new Vector4(s.SatCurve[12], s.SatCurve[13], s.SatCurve[14], s.SatCurve[15]);
+            }
+            else f.P3.W = 0;
             // UNORM targets get the sRGB encode here; *_SRGB and float targets take linear values
             f.P.X = IsUnormNonSrgb(ldrTarget.Format) ? 1 : 0;
             Pass(cmd, ldrTarget, FinalPipe(ldrTarget.Format), hdr, bloom, f);

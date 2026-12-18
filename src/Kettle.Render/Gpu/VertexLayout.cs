@@ -14,7 +14,9 @@ namespace Kettle.Render
         public float R, G, B, A;
         public float U0, V0, U0z, U0w;
         public float U1, V1, U1z, U1w;
-        public const int Size = 22 * 4;
+        public float U2, V2, U2z, U2w;
+        public float U3, V3, U3z, U3w;
+        public const int Size = 30 * 4;
     }
 
     public sealed class VertexLayout
@@ -27,12 +29,12 @@ namespace Kettle.Render
         const SDL_GPUVertexElementFormat F3 = SDL_GPUVertexElementFormat.SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
         const SDL_GPUVertexElementFormat F4 = SDL_GPUVertexElementFormat.SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
 
-        /// <summary>The standard mesh layout. uv2/uv3 (locations 2,3) read uv0/uv1 data — meshes with 4 UV sets are rare in Bards.</summary>
+        /// <summary>The standard mesh layout: uv0-3 each a float4 (Bards' foliage cards keep their corners in uv2, water its flow).</summary>
         public static readonly VertexLayout Mesh = new VertexLayout
         {
             Attributes = new[]
             {
-                A(0, 0, F4, 56), A(1, 0, F4, 72), A(2, 0, F4, 56), A(3, 0, F4, 72),
+                A(0, 0, F4, 56), A(1, 0, F4, 72), A(2, 0, F4, 88), A(3, 0, F4, 104),
                 A(4, 0, F3, 0), A(5, 0, F3, 12), A(6, 0, F4, 24), A(7, 0, F4, 40),
             },
             Buffers = new[] { new SDL_GPUVertexBufferDescription { slot = 0, pitch = MeshVertex.Size, input_rate = SDL_GPUVertexInputRate.SDL_GPU_VERTEXINPUTRATE_VERTEX } },

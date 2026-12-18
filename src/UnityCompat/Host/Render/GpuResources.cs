@@ -294,7 +294,7 @@ namespace Kettle.Compat
             g.SourceVersion = m.version;
             int n = m.vertexCount;
             if (vscratch.Length < n) vscratch = new MeshVertex[Math.Max(n, vscratch.Length * 2)];
-            var pos = m.Positions; var nor = m.Normals; var tan = m.Tangents; var col = m.Colors; var uv0 = m.UV(0); var uv1 = m.UV(1);
+            var pos = m.Positions; var nor = m.Normals; var tan = m.Tangents; var col = m.Colors; var uv0 = m.UV(0); var uv1 = m.UV(1); var uv2 = m.UV(2); var uv3 = m.UV(3);
             for (int i = 0; i < n; i++)
             {
                 ref var v = ref vscratch[i];
@@ -304,6 +304,8 @@ namespace Kettle.Compat
                 if (!col.IsEmpty) { var c = col[i]; v.R = c.r; v.G = c.g; v.B = c.b; v.A = c.a; } else { v.R = v.G = v.B = v.A = 1; }
                 if (!uv0.IsEmpty) { var u = uv0[i]; v.U0 = u.x; v.V0 = u.y; v.U0z = u.z; v.U0w = u.w; } else { v.U0 = v.V0 = v.U0z = v.U0w = 0; }
                 if (!uv1.IsEmpty) { var u = uv1[i]; v.U1 = u.x; v.V1 = u.y; v.U1z = u.z; v.U1w = u.w; } else { v.U1 = v.V1 = v.U1z = v.U1w = 0; }
+                if (!uv2.IsEmpty) { var u = uv2[i]; v.U2 = u.x; v.V2 = u.y; v.U2z = u.z; v.U2w = u.w; } else { v.U2 = v.V2 = v.U2z = v.U2w = 0; }
+                if (!uv3.IsEmpty) { var u = uv3[i]; v.U3 = u.x; v.V3 = u.y; v.U3z = u.z; v.U3w = u.w; } else { v.U3 = v.V3 = v.U3z = v.U3w = 0; }
             }
             g.Upload(dev, ring, new ReadOnlySpan<MeshVertex>(vscratch, 0, n), m.Indices);
             int sc = m.subMeshCount;

@@ -31,8 +31,9 @@ it doesn't recognise. Check if something ever references the whole asset.
 ## Built-in mesh IDs 10200 / 10205 (2026-12-17)
 Bards' prefabs reference built-in meshes `{fileID: 10200}` (31×: heads, eyes, bellies) and `{fileID: 10205}` (2×: the
 torso) besides the usual primitives (10202 Cube … 10209 Plane). From how CharacterRig builds them they are the meshes
-`Resources.GetBuiltinResource<Mesh>("Sphere.fbx")` and `("Capsule.fbx")` return, so Kettle maps them to its sphere and
-capsule. Correct me if those IDs mean something else.
+`Resources.GetBuiltinResource<Mesh>("Sphere.fbx")` and `("Capsule.fbx")` return. Kettle maps them to the editor's FBX
+sphere and capsule (radius 1, twice the size of the primitives; see "Character proportions" below). Correct me if those
+IDs mean something else.
 
 ## MSAA 4× (2026-12-17)
 Bards' PC_RPAsset asks for MSAA 4×. SDL3 GPU can resolve multisampled colour but not depth, and it does not sample
@@ -131,3 +132,18 @@ would lift it clear, if you want that.
 - **MSDF atlas** is one RGBA8 texture: 16 MB on each of CPU and GPU at 2048², up from 4. A separate R8 atlas for raster text would save about 12 MB each side, at the cost of a second binding.
 - **Outlines** take their outer edge from the true distance, so outline corners are rounded rather than mitred, which avoids spikes.
 - **Japanese glyph generation** costs about 0.66 ms each on the main thread the first time a glyph is drawn. Moving it to a worker would remove hitches on pages of new text. Debug builds are 3–4× slower (Kettle.UI isn't optimised in Debug).
+
+## Matching the Unity sunset (judgement calls, 2026-12-18)
+Your two Unity screenshots, next to Kettle at about the same hour: [sunset-match.png](docs/status/sunset-match.png).
+The shots carry no time of day, so I matched the hour by eye (about 17.8 h and 18.15 h). Two real bugs were behind most
+of the difference: foliage cards (tree canopies, thistle and wildflower blooms) read their corners from uv0 instead of
+uv2, so they were drawn about 4× too big and off their stems; and the colour grade was a loose approximation. The grade
+now follows URP's documented order and colour science. These parts are my reading of the docs, worth a look:
+- **White balance:** URP's temperature/tint parameters (value/65 along the CIE daylight locus, CAT02 cone space).
+- **Split toning:** Photoshop soft light in gamma 2.2. The shadow and highlight colours go in un-linearised, so the
+  neutral 0.5 grey stays neutral.
+- **Vibrance:** Bards' ColorCurves sat-vs-sat curve, sampled to 16 points, × 2 on HSV saturation of the linear colour.
+- **Contrast:** in ARRI LogC around its mid grey.
+- Still different: Unity's sunlit grass tips are a touch brighter and higher in contrast at the lowest sun, and its
+  shadows keep a little more blue. I couldn't separate that from the hour and place not quite matching. A Unity shot
+  with a known hour and camera (DayNightCycle's hour, the camera position and heading) would settle it.

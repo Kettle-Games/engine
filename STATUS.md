@@ -95,6 +95,16 @@ and without Bards' atmosphere globals yet:
 
 ![sandbox terrain](docs/status/sandbox-terrain.png)
 
+Golden hour against the user's Unity screenshots (Unity left; Kettle right at about the same hour). Meshes now carry
+uv2/uv3, which Bards' foliage cards need (before, tree canopies and blooms were drawn about 4× too big):
+
+![sunset match](docs/status/sunset-match.png)
+
+Debug switches for chasing a wrong draw: `KETTLE_FIND_NEAR=x,y,z,r[,frame]` logs every renderer and instanced draw near a
+point (with mesh UV and card data), `KETTLE_SKIP_MATERIAL=name` drops immediate draws by material name,
+`KETTLE_NO_INSTANCING=1`, `KETTLE_NO_STATE_SKIP=1` (push and bind everything every draw), `KETTLE_POSE_VIEW_ONLY=1`
+(the old `--camera` that moves only the view matrix).
+
 Post chain (bloom, Neutral tonemap, vignette, Gaussian far depth of field from the depth buffer):
 
 ![sandbox post](docs/status/sandbox-post.png)
@@ -134,8 +144,10 @@ mock runtime: 43.6 → 16 ms a frame after the first step; 90 Hz (11.1 ms) still
 
 ## Approximations to check against Unity reference shots
 Nobody can run Unity during this work, so these are written from the documented behaviour, not matched pixel for pixel:
-- **Post:** white balance (small LMS-space shift), Neutral tonemap (own soft-shoulder curve), contrast/saturation,
-  split toning by luminance with balance, vibrance, vignette falloff, bloom (threshold knee, 6-level chain, scatter),
+- **Post:** the grade follows URP's documented order: bloom, vignette, post exposure, white balance (CAT02, URP's
+  temperature/tint mapping), contrast in LogC, colour filter, split toning (soft light in gamma 2.2), saturation ×
+  the sat-vs-sat curve (Bards' vibrance), Neutral tonemap. Checked against two Unity sunset screenshots:
+  [sunset-match.png](docs/status/sunset-match.png) (Unity left, Kettle right). Also: bloom (threshold knee, 6-level chain, scatter),
   Gaussian DoF (half-res 9-tap separable blur; URP's max radius 0.5–1.5 mapped to ~3–9 px at 1080p).
 - **Lighting:** ambient trilight → L0+L1 spherical harmonics (no reflection probes); additional lights picked per camera
   (8 nearest), not per object; no additional-light shadows.

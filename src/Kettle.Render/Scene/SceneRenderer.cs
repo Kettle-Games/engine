@@ -793,7 +793,7 @@ namespace Kettle.Render
             var m = d.Material;
             // the program and pipeline of the previous draw, when nothing that picks them has changed (one entry: the
             // opaque sort groups draws by material)
-            if (lastPick.Serial == drawSerial && lastPick.Material == m && lastPick.Version == m.Version && lastPick.KeywordsVersion == m.KeywordsVersion
+            if (!noSkip && lastPick.Serial == drawSerial && lastPick.Material == m && lastPick.Version == m.Version && lastPick.KeywordsVersion == m.KeywordsVersion
                 && lastPick.Pass == p && lastPick.Instanced == instanced && lastPick.Shadow == shadow && lastPick.NoDepth == overlayNoDepth
                 && lastPick.NoColor == d.NoColor && !d.Stencil && !lastPick.Stencil && lastPick.Topology == sm.Topology && lastPick.Formats.Equals(tf)
                 && (object)lastPick.GlobalKeywords == globalKeywordKey)
@@ -830,7 +830,7 @@ namespace Kettle.Render
             Push(cmd, pass, pv.PsPlan, ref ctx, vertex: false);
 
             bool withInstances = pv.Instanced && d.InstanceBuffer != null;
-            if (lastMeshSerial != drawSerial || lastMesh != d.Mesh || lastWithInstances != withInstances || (withInstances && (lastInstances != d.InstanceBuffer || lastInstanceOffset != d.InstanceOffset)))
+            if (noSkip || lastMeshSerial != drawSerial || lastMesh != d.Mesh || lastWithInstances != withInstances || (withInstances && (lastInstances != d.InstanceBuffer || lastInstanceOffset != d.InstanceOffset)))
             {
                 var vb = stackalloc SDL_GPUBufferBinding[2];
                 vb[0] = new SDL_GPUBufferBinding { buffer = d.Mesh.Vertices.Handle };
@@ -852,6 +852,7 @@ namespace Kettle.Render
         // pushed or bound by another pass — post, SSAO, UI — is ever assumed): within one loop the property sheets don't
         // change, so a buffer filled from the same (material, block, frame, globals) holds the same bytes.
         int drawSerial;
+        static readonly bool noSkip = Environment.GetEnvironmentVariable("KETTLE_NO_STATE_SKIP") == "1";   // debugging: push and bind everything every draw
         struct PickCache
         {
             public int Serial, Version, KeywordsVersion; public MaterialData Material; public ShaderPass Pass;
@@ -876,12 +877,12 @@ namespace Kettle.Render
                 {
                     if (b.Size > uniformScratch.Length) continue;
                     bool perDraw = b.PerDrawVars.Length > 0;
-                    if (!perDraw && (uint)b.Slot < (uint)pushed.Length)
+                    if (!perDraw && !noSkip && (uint)b.Slot < (uint)pushed.Length)
                     {
                         ref var k = ref pushed[b.Slot];
                         if (k.Serial == drawSerial && k.Plan == b && k.Mat == ctx.Material && k.MatV == mv && k.Block == ctx.Block && k.BlockV == bv && k.FrameV == fv && k.GlobalV == gv) continue;
                     }
-                    if (b.Image == null || b.ImgMat != ctx.Material || b.ImgMatV != mv || b.ImgBlock != ctx.Block || b.ImgBlockV != bv || b.ImgFrameV != fv || b.ImgGlobalV != gv)
+                    if (noSkip || b.Image == null || b.ImgMat != ctx.Material || b.ImgMatV != mv || b.ImgBlock != ctx.Block || b.ImgBlockV != bv || b.ImgFrameV != fv || b.ImgGlobalV != gv)
                     {
                         b.Image ??= new byte[b.Size];
                         fixed (byte* img = b.Image) ctx.Fill(b, img);
@@ -896,7 +897,7 @@ namespace Kettle.Render
                 }
             }
             ref var bound = ref (vertex ? ref boundVs : ref boundPs);
-            if (bound.Serial == drawSerial && bound.Plan == plan && bound.Mat == ctx.Material && bound.MatV == mv && bound.Block == ctx.Block && bound.BlockV == bv && bound.FrameV == fv && bound.GlobalV == gv) return;
+            if (!noSkip && bound.Serial == drawSerial && bound.Plan == plan && bound.Mat == ctx.Material && bound.MatV == mv && bound.Block == ctx.Block && bound.BlockV == bv && bound.FrameV == fv && bound.GlobalV == gv) return;
             bound = new Bound { Plan = plan, Mat = ctx.Material, Block = ctx.Block, MatV = mv, BlockV = bv, FrameV = fv, GlobalV = gv, Serial = drawSerial };
             if (plan.NumSamplers == 0) return;
             var binds = stackalloc SDL_GPUTextureSamplerBinding[plan.NumSamplers];

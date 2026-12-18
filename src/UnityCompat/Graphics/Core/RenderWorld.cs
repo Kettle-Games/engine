@@ -148,9 +148,72 @@ namespace Kettle.Compat
             });
         }
 
+        // KETTLE_FIND_NEAR="x,y,z,r[,frame]": logs once what is drawn within r metres of a point (renderers by their bounds,
+        // immediate and instanced draws by each instance's origin) — "what is that thing?" without the editor
+        static readonly float[] findNear = ParseFindNear(out findNearFrame);
+        static readonly int findNearFrame;
+        static float[] ParseFindNear(out int frame)
+        {
+            frame = 150;
+            var v = Environment.GetEnvironmentVariable("KETTLE_FIND_NEAR");
+            if (string.IsNullOrEmpty(v)) return null;
+            var parts = v.Split(',');
+            var f = new float[4];
+            for (int i = 0; i < 4 && i < parts.Length; i++) f[i] = float.Parse(parts[i], System.Globalization.CultureInfo.InvariantCulture);
+            if (parts.Length > 4) frame = int.Parse(parts[4]);
+            return f;
+        }
+        static void FindNear()
+        {
+            var c = new Vector3(findNear[0], findNear[1], findNear[2]); float r = findNear[3];
+            var sb = new System.Text.StringBuilder($"find near {c} within {r} m, frame {Time.frameCount}:");
+            foreach (var rd in Renderers)
+            {
+                if (!rd || !rd.enabled || !rd.gameObject.activeInHierarchy) continue;
+                var b = rd.bounds;
+                if ((b.ClosestPoint(c) - c).magnitude > r) continue;
+                var mf = rd.GetComponent<MeshFilter>();
+                sb.Append($"\n  renderer '{Path(rd.transform)}' {rd.GetType().Name} mesh '{(mf && mf.sharedMesh ? mf.sharedMesh.name : "?")}' material '{(rd.sharedMaterial ? rd.sharedMaterial.name : "?")}' bounds {b.center} ± {b.extents}");
+            }
+            foreach (var d in Draws)
+                for (int i = 0; i < d.Count; i++)
+                {
+                    var m = DrawMatrices[d.MatrixStart + i];
+                    var o = new Vector3(m.m03, m.m13, m.m23);
+                    if ((o - c).magnitude > r) continue;
+                    var sc = new Vector3(new Vector3(m.m00, m.m10, m.m20).magnitude, new Vector3(m.m01, m.m11, m.m21).magnitude, new Vector3(m.m02, m.m12, m.m22).magnitude);
+                    sb.Append($"\n  draw mesh '{d.Mesh.name}' material '{d.Material.name}' instance {i}/{d.Count} at {o} scale {sc} row3 ({m.m30:0.###},{m.m31:0.###},{m.m32:0.###},{m.m33:0.###}) mesh bounds {d.Mesh.bounds.center} ± {d.Mesh.bounds.extents}");
+                }
+            var seen = new HashSet<Mesh>();
+            foreach (var d in Draws)
+            {
+                if (!seen.Add(d.Mesh)) continue;
+                bool near = false;
+                for (int i = 0; i < d.Count && !near; i++) { var m = DrawMatrices[d.MatrixStart + i]; near = (new Vector3(m.m03, m.m13, m.m23) - c).magnitude <= r; }
+                if (!near) continue;
+                var mesh = d.Mesh;
+                sb.Append($"\n  mesh '{mesh.name}': {mesh.vertexCount} verts, {mesh.subMeshCount} submeshes, uv dims [{mesh.UVDimension(0)},{mesh.UVDimension(1)},{mesh.UVDimension(2)},{mesh.UVDimension(3)}]");
+                var u1 = mesh.UV(1); var u2 = mesh.UV(2);
+                for (int sm = 0; sm < mesh.subMeshCount; sm++)
+                {
+                    var desc = mesh.GetSubMesh(sm);
+                    float maxCorner = 0, cards = 0; Vector4 c0 = default; Vector4 k0 = default;
+                    for (int v = desc.firstVertex; v < desc.firstVertex + desc.vertexCount && v < mesh.vertexCount; v++)
+                    {
+                        if (u1.Length > v && u1[v].w > 0.5f) { cards++; if (cards == 1) { c0 = u1[v]; k0 = u2.Length > v ? u2[v] : default; } }
+                        if (u2.Length > v) maxCorner = Math.Max(maxCorner, new Vector2(u2[v].x, u2[v].y).magnitude);
+                    }
+                    sb.Append($"\n    submesh {sm}: verts {desc.firstVertex}+{desc.vertexCount}, card verts {cards}, max |corner| {maxCorner:0.###}, first card centre {c0} corner {k0}, positions bounds {desc.bounds.center} ± {desc.bounds.extents}");
+                }
+            }
+            Kettle.Log.Info(sb.ToString());
+            static string Path(Transform t) { var s = t.name; while (t.parent) { t = t.parent; s = t.name + "/" + s; } return s; }
+        }
+
         /// <summary>The renderer calls this after the frame is drawn: clears the immediate draws (and recycles their storage).</summary>
         public static void EndFrame()
         {
+            if (findNear != null && Time.frameCount == findNearFrame) FindNear();
             Draws.Clear();
             DrawMatrixCount = 0;
             blocksUsed = 0;
