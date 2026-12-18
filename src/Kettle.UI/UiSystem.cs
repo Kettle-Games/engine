@@ -35,14 +35,19 @@ namespace Kettle.UI
             Ui = new Ui(Text);
         }
 
-        public Ui Begin(float canvasWidth, float canvasHeight, float dt)
+        /// <summary>Starts the frame for a target of the given pixel size; scale = target pixels per UI unit (UI scale,
+        /// high-DPI), so the UI is laid out in a (pixelWidth / scale) x (pixelHeight / scale) space.</summary>
+        public Ui Begin(float pixelWidth, float pixelHeight, float dt, float scale = 1f)
         {
+            if (scale <= 0) scale = 1;
+            float w = pixelWidth / scale, h = pixelHeight / scale;
             if (ReadInputHub)
             {
                 if (InputBlocked) { Input.ClearPointers(); Input.ClearButtons(); }
-                else UiInputFromHub.Read(Input, canvasWidth / Math.Max(1, InputHub.WindowWidth));
+                else UiInputFromHub.Read(Input, w / Math.Max(1, InputHub.WindowWidth));
             }
-            Ui.BeginFrame(canvasWidth, canvasHeight, dt, Input);
+            Ui.Scale = scale;
+            Ui.BeginFrame(w, h, dt, Input);
             return Ui;
         }
 

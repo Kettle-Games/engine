@@ -36,10 +36,12 @@ namespace Kettle.UISheet
             var ui = new Ui(ctx.Text, ctx.Canvas);
             var screen = new Screen(sheet, map);
             var input = new UiInput();
+            // UI_SCALE=1.25: the same screen laid out in 1280x800 units and drawn at 1.25x (high-DPI path)
+            float scale = float.TryParse(Environment.GetEnvironmentVariable("UI_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sc) ? sc : 1f;
 
             const int ShotFrame = 175, Total = 420;
             long allocStart = 0; int measureFrom = 240, measureTo = 400;
-            int drawCalls = 0, instances = 0, passes = 0;
+            int drawCalls = 0, instances = 0, passes = 0, blur = 0;
             double uiMs = 0; int uiFrames = 0;
             var sw = new System.Diagnostics.Stopwatch();
             for (int f = 0; f < Total; f++)
@@ -50,14 +52,15 @@ namespace Kettle.UISheet
                 var cmd = gpu.BeginFrame();
                 long a1 = GC.GetAllocatedBytesForCurrentThread();
                 sw.Restart();
-                ui.BeginFrame(gpu.Width, gpu.Height, 1f / 60f, input);
+                ui.Scale = scale;
+                ui.BeginFrame(gpu.Width / scale, gpu.Height / scale, 1f / 60f, input);
                 screen.Build(ui);
                 ui.EndFrame();
                 sw.Stop();
                 long a2 = GC.GetAllocatedBytesForCurrentThread();
                 if (f >= measureFrom && f < measureTo) { uiMs += sw.Elapsed.TotalMilliseconds; uiFrames++; }
                 ctx.Renderer.Render(cmd, gpu.Backbuffer, ui.Canvas, clear: true, clearColor: UiColor.Black);
-                if (f == ShotFrame) { drawCalls = ctx.Renderer.DrawCalls; instances = ctx.Renderer.Instances; passes = ctx.Renderer.RenderPasses; }
+                if (f == ShotFrame) { drawCalls = ctx.Renderer.DrawCalls; instances = ctx.Renderer.Instances; passes = ctx.Renderer.RenderPasses; blur = ctx.Renderer.BlurPasses; }
                 long a3 = GC.GetAllocatedBytesForCurrentThread();
                 gpu.EndFrame(f == ShotFrame ? path : null);
                 long a4 = GC.GetAllocatedBytesForCurrentThread();
@@ -69,7 +72,7 @@ namespace Kettle.UISheet
                     Log.Info($"UISheet test screen: {bytes} bytes allocated over {measureTo - measureFrom} steady frames");
                 }
             }
-            Console.WriteLine($"test screen: {instances} instances, {drawCalls} draw calls ({passes} render passes incl. the glass blur), {ui.NodeCount} elements, " +
+            Console.WriteLine($"test screen: {instances} instances, {drawCalls} draw calls = {drawCalls - blur} UI draws + {blur} backdrop-blur passes ({passes} render passes), {ui.NodeCount} elements, " +
                 $"layout ran {ui.LayoutRuns} of {Total} frames, UI build+layout+draw-record {uiMs / Math.Max(1, uiFrames):0.000} ms/frame, focused '{ui.FocusedName}'");
             map.Dispose();
         }

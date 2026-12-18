@@ -29,6 +29,8 @@ namespace Kettle.UI
         public float RepeatDelay = 0.4f, RepeatInterval = 0.075f;
         /// <summary>Hovering a focusable element with a moving pointer focuses it (one highlight for mouse and pad).</summary>
         public bool HoverFocuses = true;
+        /// <summary>Target pixels per UI unit (UI scale / high-DPI). BeginFrame's size and all styles are in UI units.</summary>
+        public float Scale = 1f;
 
         readonly Dictionary<ulong, UiNode> nodes = new Dictionary<ulong, UiNode>(512);
         readonly UiNode root;

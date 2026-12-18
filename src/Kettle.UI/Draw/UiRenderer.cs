@@ -40,6 +40,8 @@ namespace Kettle.UI
         public int DrawCalls { get; private set; }
         public int RenderPasses { get; private set; }
         public int Instances { get; private set; }
+        /// <summary>Of DrawCalls, how many were the backdrop blur's full-screen passes (0 without glass).</summary>
+        public int BlurPasses { get; private set; }
         /// <summary>Spread of the backdrop blur (1 = default; larger = blurrier).</summary>
         public float BlurOffset = 1.5f;
 
@@ -134,7 +136,7 @@ namespace Kettle.UI
         /// is stretched over the whole target. <paramref name="clear"/> clears first (offscreen panels).</summary>
         public void Render(SDL_GPUCommandBuffer* cmd, GpuTexture target, UiCanvas canvas, bool clear = false, UiColor clearColor = default)
         {
-            DrawCalls = 0; RenderPasses = 0; Instances = canvas.Count;
+            DrawCalls = 0; RenderPasses = 0; BlurPasses = 0; Instances = canvas.Count;
             if (canvas.Count == 0 && !clear) return;
             EnsureBuffers(canvas.Count, Math.Max(1, canvas.ClipCount));
             if (canvas.Count > 0) uploads.Upload<ShapeData>(shapeBuf, new ReadOnlySpan<ShapeData>(canvas.Shapes, 0, canvas.Count));
@@ -251,7 +253,7 @@ namespace Kettle.UI
             var u = new BlurUniforms { Texel = new Vector2(1f / src.Width, 1f / src.Height), Offset = BlurOffset };
             SDL_PushGPUFragmentUniformData(cmd, 0, (nint)(&u), (uint)sizeof(BlurUniforms));
             SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-            DrawCalls++;
+            DrawCalls++; BlurPasses++;
             SDL_EndGPURenderPass(pass);
         }
 

@@ -11,9 +11,27 @@ namespace Kettle.UISheet
         const string Paragraph = "The bards gathered at the crossroads inn, trading verses until the lanterns burned low. Each song carried a piece of the map, and only together could they find the way north.";
         const string Japanese = "吟遊詩人たちは北への道を歌で探す。日本語の文章も、英語と混ぜて表示できます (Mixed text)。";
 
-        public static void Run(SheetContext ctx, string path)
+        public static unsafe void Run(SheetContext ctx, string path)
         {
             var bg = UiColor.Hex("#1b1f2a");
+            // button-prompt icons, drawn by the UI itself into a texture, then used inline in rich text
+            using var icons = Kettle.Render.GpuTexture.CreateTarget(ctx.Gpu, 256, 64, Kettle.Render.GpuDevice.BackbufferFormat, sampled: true, name: "UiIcons");
+            var ic = new UiCanvas { TextEngine = ctx.Text };
+            var cmd = ctx.Gpu.BeginFrame();
+            ic.Begin(256, 64);
+            var letter = new UiTextStyle { Size = 34, Color = UiColor.White, FontName = "Sans Bold", ForceSdf = true };
+            string[] names = { "pad-a", "pad-b", "pad-x", "pad-y" }, letters = { "A", "B", "X", "Y" };
+            UiColor[] cols = { UiColor.Hex("#3fb950"), UiColor.Hex("#f85149"), UiColor.Hex("#388bfd"), UiColor.Hex("#e3b341") };
+            for (int i = 0; i < 4; i++)
+            {
+                float cx = i * 64 + 32;
+                ic.Circle(cx, 32, 29, UiColor.Hex("#1b1f2a"), 4, cols[i]);
+                var t = ctx.Text.Shape(letters[i], letter);
+                ic.Text(t, cx - t.Width / 2, 32 - t.Height / 2, letter, cols[i]);
+                ctx.Text.RegisterIcon(new UiIcon { Name = names[i], Texture = icons, Uv = new Vector4(i / 4f, 0, (i + 1) / 4f, 1), Premultiplied = true });
+            }
+            ctx.Renderer.Render(cmd, icons, ic, clear: true, clearColor: UiColor.Transparent);
+            ctx.Gpu.EndFrame();
             ctx.Frame(Draw, path, bg);
             UiSheetStats.Print("text", ctx);
         }
@@ -87,6 +105,16 @@ namespace Kettle.UISheet
                 var t2 = c.TextEngine.Shape("吟遊詩人の物語", st2);
                 c.Text(t2, x, y, st2);
                 y += t2.Height + 14;
+            }
+
+            // rich text
+            c.Text("rich text: colour spans, inline icons (wrap with the words)", x, y - 4, label);
+            y += 12;
+            {
+                var st = new UiTextStyle { Size = 18, Color = UiColor.White, RichText = true };
+                var t = c.TextEngine.Shape("Press <icon=pad-a> to sing, <icon=pad-b> to go back, <icon=pad-x> <icon=pad-y> to change verse. <color=#ffd166>Gold</color> earned: <color=#7bd88f>+120</color>", st, 520);
+                c.Text(t, x, y, st);
+                y += t.Height + 14;
             }
 
             // ellipsis

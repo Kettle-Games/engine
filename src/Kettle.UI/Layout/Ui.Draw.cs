@@ -9,7 +9,7 @@ namespace Kettle.UI
     {
         void Draw()
         {
-            Canvas.Begin(width, height);
+            Canvas.Begin(width, height, Scale);
             Canvas.Time = time;
             for (var c = root.FirstChild; c != null; c = c.Next) DrawNode(c, root.Rect, false);
             for (int i = exiting.Count - 1; i >= 0; i--)

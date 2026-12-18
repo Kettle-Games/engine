@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Text.Json.Serialization;
+using Kettle.Render;
 
 namespace Kettle.UI
 {
@@ -33,6 +34,9 @@ namespace Kettle.UI
         public float ShadowBlur;
         /// <summary>Always use distance-field glyphs (else small plain text is rasterised at its exact size).</summary>
         public bool ForceSdf;
+        /// <summary>Markup: &lt;color=#rrggbb[aa]&gt;…&lt;/color&gt; and inline icons &lt;icon=name&gt; (registered with
+        /// <see cref="UiTextEngine.RegisterIcon"/>; they sit in the line like a glyph and wrap with it).</summary>
+        public bool RichText;
 
         public UiTextStyle Clone() => (UiTextStyle)MemberwiseClone();
     }
@@ -45,6 +49,8 @@ namespace Kettle.UI
         public byte FontIndex;
         public byte Line;
         public bool Invisible;   // spaces, line breaks
+        public short Icon;       // index into the text's icons, -1 = none
+        public uint Color;       // rich-text colour, 0 = the style's
         internal int Slot, SlotGen;
         internal float SlotSize;
         internal byte SlotMode;
@@ -71,7 +77,24 @@ namespace Kettle.UI
         public float LineHeight { get; internal set; }
         public bool Truncated { get; internal set; }
         internal UiFontFamily Family;
+        internal UiIcon[] Icons;
         internal int LastUsed;
+    }
+
+    /// <summary>A picture that can sit in a line of text (a button prompt, a currency mark): part of a texture,
+    /// sized relative to the font size.</summary>
+    public sealed class UiIcon
+    {
+        public string Name;
+        public GpuTexture Texture;
+        public Vector4 Uv = new Vector4(0, 0, 1, 1);
+        /// <summary>Width / height.</summary>
+        public float Aspect = 1;
+        /// <summary>Height relative to the font size.</summary>
+        public float Scale = 1.1f;
+        /// <summary>Tinted with the text colour (monochrome icons) or drawn as is.</summary>
+        public bool Tinted;
+        public bool Premultiplied;
     }
 
     /// <summary>Fonts, shaping, the glyph atlas and the shaped-text cache. One per UI (shared by canvases).</summary>
@@ -93,6 +116,10 @@ namespace Kettle.UI
         // scratch (grown on cache misses only)
         int[] cps = new int[256];
         byte[] cpFont = new byte[256];
+        uint[] cpColor = new uint[256];
+        short[] cpIcon = new short[256];
+        readonly List<UiIcon> iconList = new List<UiIcon>();
+        readonly uint[] colorStack = new uint[16];
         Raw[] raw = new Raw[256];
         int rawCount;
 
@@ -106,6 +133,9 @@ namespace Kettle.UI
         }
 
         public void Add(UiFontFamily family) => Families[family.Name] = family;
+
+        readonly Dictionary<string, UiIcon> icons = new Dictionary<string, UiIcon>(StringComparer.OrdinalIgnoreCase);
+        public void RegisterIcon(UiIcon icon) => icons[icon.Name] = icon;
 
         UiFontFamily Resolve(UiTextStyle st)
         {
@@ -129,17 +159,17 @@ namespace Kettle.UI
         readonly struct TextKey
         {
             public readonly string Text; public readonly UiFontFamily Family;
-            public readonly float Size, Spacing, LineHeight, MaxWidth; public readonly int MaxLines; public readonly bool Ellipsis, Wrap;
+            public readonly float Size, Spacing, LineHeight, MaxWidth; public readonly int MaxLines; public readonly bool Ellipsis, Wrap, Rich;
             public TextKey(string t, UiFontFamily f, UiTextStyle s, float maxWidth)
             {
                 Text = t; Family = f; Size = s.Size; Spacing = s.LetterSpacing; LineHeight = s.LineHeight;
-                MaxWidth = maxWidth; MaxLines = s.MaxLines; Ellipsis = s.Ellipsis; Wrap = s.Wrap;
+                MaxWidth = maxWidth; MaxLines = s.MaxLines; Ellipsis = s.Ellipsis; Wrap = s.Wrap; Rich = s.RichText;
             }
         }
         sealed class TextKeyComparer : IEqualityComparer<TextKey>
         {
             public bool Equals(TextKey a, TextKey b) => a.Family == b.Family && a.Size == b.Size && a.MaxWidth == b.MaxWidth && a.Spacing == b.Spacing
-                && a.LineHeight == b.LineHeight && a.MaxLines == b.MaxLines && a.Ellipsis == b.Ellipsis && a.Wrap == b.Wrap && string.Equals(a.Text, b.Text);
+                && a.LineHeight == b.LineHeight && a.MaxLines == b.MaxLines && a.Ellipsis == b.Ellipsis && a.Wrap == b.Wrap && a.Rich == b.Rich && string.Equals(a.Text, b.Text);
             public int GetHashCode(TextKey k) => HashCode.Combine(k.Text.GetHashCode(), k.Size, k.MaxWidth, k.Family);
         }
 
@@ -177,12 +207,43 @@ namespace Kettle.UI
         {
             // 1. code points and the face for each (fallback chain; spaces and shared punctuation stay with the run)
             int n = 0;
-            if (cps.Length < text.Length + 1) { cps = new int[text.Length * 2]; cpFont = new byte[text.Length * 2]; }
+            if (cps.Length < text.Length + 1) { cps = new int[text.Length * 2]; cpFont = new byte[text.Length * 2]; cpColor = new uint[text.Length * 2]; cpIcon = new short[text.Length * 2]; }
+            iconList.Clear();
+            int colorDepth = 0; uint color = 0;
             for (int i = 0; i < text.Length; i++)
             {
                 int c = text[i];
+                if (st.RichText && c == '<')
+                {
+                    int close = text.IndexOf('>', i);
+                    if (close > i)
+                    {
+                        var tag = text.AsSpan(i + 1, close - i - 1).Trim();
+                        if (tag.StartsWith("color=", StringComparison.OrdinalIgnoreCase) || tag.StartsWith("c=", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (colorDepth < colorStack.Length) colorStack[colorDepth++] = color;
+                            color = UiColor.Hex(tag.Slice(tag.IndexOf('=') + 1).Trim().ToString()).Packed;
+                            if (color == 0) color = 1;   // fully transparent black still counts as set
+                            i = close; continue;
+                        }
+                        if (tag.Equals("/color", StringComparison.OrdinalIgnoreCase) || tag.Equals("/c", StringComparison.OrdinalIgnoreCase))
+                        {
+                            color = colorDepth > 0 ? colorStack[--colorDepth] : 0;
+                            i = close; continue;
+                        }
+                        if (tag.StartsWith("icon=", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (icons.TryGetValue(tag.Slice(5).Trim().ToString(), out var icon))
+                            {
+                                cps[n] = 0xFFFC; cpColor[n] = color; cpIcon[n] = (short)iconList.Count; n++;
+                                iconList.Add(icon);
+                            }
+                            i = close; continue;
+                        }
+                    }
+                }
                 if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) { c = char.ConvertToUtf32(text[i], text[i + 1]); i++; }
-                cps[n++] = c;
+                cps[n] = c; cpColor[n] = color; cpIcon[n] = -1; n++;
             }
             byte cur = 0;
             for (int i = 0; i < n; i++)
@@ -224,6 +285,8 @@ namespace Kettle.UI
                     r.Cluster = (int)infos[g].Cluster;
                     r.Font = cpFont[runStart];
                     r.Adv = pos[g].XAdvance * scale + st.LetterSpacing;
+                    short ic = cpIcon[r.Cluster];
+                    if (ic >= 0) { var icon = iconList[ic]; r.Adv = px * icon.Scale * icon.Aspect + px * 0.12f + st.LetterSpacing; }
                     r.Dx = pos[g].XOffset * scale;
                     r.Dy = -pos[g].YOffset * scale;
                     r.X = pen;
@@ -323,6 +386,7 @@ namespace Kettle.UI
             {
                 Text = text, Family = fam, Size = px, LineHeight = lineH, MaxWidth = maxWidth, Truncated = truncated,
                 Glyphs = new UiGlyph[total], Lines = new UiTextLine[lines.Count], LineCount = lines.Count,
+                Icons = iconList.Count > 0 ? iconList.ToArray() : null,
             };
             int o = 0; float width = 0;
             for (int l = 0; l < lines.Count; l++)
@@ -335,10 +399,12 @@ namespace Kettle.UI
                 {
                     ref var r = ref raw[i];
                     int c = cps[r.Cluster];
-                    t.Glyphs[o++] = new UiGlyph { X = r.X - x0 + r.Dx, Y = baseline + r.Dy, GlyphId = r.Gid, FontIndex = r.Font, Line = (byte)Math.Min(l, 255), Invisible = IsSpace(c) || c == '\n', Slot = -1 };
+                    short ic = cpIcon[r.Cluster];
+                    t.Glyphs[o++] = new UiGlyph { X = r.X - x0 + r.Dx, Y = baseline + r.Dy, GlyphId = r.Gid, FontIndex = r.Font, Line = (byte)Math.Min(l, 255),
+                        Invisible = IsSpace(c) || c == '\n' || ic >= 0, Slot = -1, Icon = ic, Color = cpColor[r.Cluster] };
                 }
                 if (l == ellipsisLine && st.Ellipsis && ellGid != 0)
-                    t.Glyphs[o++] = new UiGlyph { X = ln.Width - ellAdv, Y = baseline, GlyphId = ellGid, FontIndex = ellFont, Line = (byte)Math.Min(l, 255), Slot = -1 };
+                    t.Glyphs[o++] = new UiGlyph { X = ln.Width - ellAdv, Y = baseline, GlyphId = ellGid, FontIndex = ellFont, Line = (byte)Math.Min(l, 255), Slot = -1, Icon = -1 };
                 t.Lines[l] = new UiTextLine { Start = start, Count = o - start, Width = ln.Width };
                 width = MathF.Max(width, ln.Width);
             }
@@ -358,17 +424,19 @@ namespace Kettle.UI
             if (boxWidth <= 0) boxWidth = t.MaxWidth > 0 ? t.MaxWidth : t.Width;
             float s = canvas.Scale;
             float renderSize = t.Size * s;
-            bool sdf = st.ForceSdf || st.OutlineWidth > 0 || renderSize > RasterMaxSize || MathF.Abs(s - 1f) > 1e-3f;
+            // raster only at the canvas's own scale (animated scaling would re-rasterise every frame)
+            bool sdf = st.ForceSdf || st.OutlineWidth > 0 || renderSize > RasterMaxSize || MathF.Abs(s - canvas.BaseScale) > 1e-3f;
             if (st.ShadowColor.IsVisible)
             {
                 bool shadowSdf = sdf || st.ShadowBlur > 0;
                 Emit(canvas, t, x + st.ShadowOffset.X, y + st.ShadowOffset.Y, st, st.ShadowColor.Packed, boxWidth, shadowSdf, st.OutlineWidth, st.ShadowColor.Packed, st.ShadowBlur);
             }
-            Emit(canvas, t, x, y, st, color.Packed, boxWidth, sdf, st.OutlineWidth, st.OutlineColor.Packed, 0);
+            Emit(canvas, t, x, y, st, color.Packed, boxWidth, sdf, st.OutlineWidth, st.OutlineColor.Packed, 0, main: true);
         }
 
-        void Emit(UiCanvas canvas, UiShapedText t, float x, float y, UiTextStyle st, uint color, float boxWidth, bool sdf, float outline, uint outlineColor, float soft)
+        void Emit(UiCanvas canvas, UiShapedText t, float x, float y, UiTextStyle st, uint color, float boxWidth, bool sdf, float outline, uint outlineColor, float soft, bool main = false)
         {
+            uint baseColor = color;
             var fam = t.Family;
             float s = canvas.Scale;
             float renderSize = t.Size * s;
@@ -385,7 +453,18 @@ namespace Kettle.UI
                 for (int gi = ln.Start; gi < ln.Start + ln.Count; gi++)
                 {
                     ref var g = ref t.Glyphs[gi];
+                    if (g.Icon >= 0)
+                    {
+                        if (!main || t.Icons == null) continue;
+                        var icon = t.Icons[g.Icon];
+                        float h = t.Size * icon.Scale, w = h * icon.Aspect;
+                        float top = y + g.Y - t.Size * 0.36f - h * 0.5f;
+                        var tint = icon.Tinted ? new UiColor(g.Color != 0 ? g.Color : baseColor) : new UiColor(255, 255, 255, new UiColor(baseColor).A);
+                        canvas.Image(icon.Texture, new UiRect(lx + g.X + t.Size * 0.06f, top, w, h), tint, default, icon.Uv, premultiplied: icon.Premultiplied);
+                        continue;
+                    }
                     if (g.Invisible) continue;
+                    color = main && g.Color != 0 ? (g.Color == 1 ? 0 : MulAlpha(g.Color, baseColor)) : baseColor;
                     var font = fam.Fonts[g.FontIndex];
                     float sx = canvas.ToScreenX(lx + g.X), sy = canvas.ToScreenY(y + g.Y);
                     if (sdf)
@@ -412,6 +491,14 @@ namespace Kettle.UI
                     }
                 }
             }
+        }
+
+        // a rich-text colour takes the style colour's alpha into account (fades, opacity)
+        static uint MulAlpha(uint c, uint baseColor)
+        {
+            uint a = baseColor >> 24;
+            if (a == 255) return c;
+            return (c & 0x00FFFFFF) | (((c >> 24) * a / 255) << 24);
         }
 
         public void Dispose()

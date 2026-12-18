@@ -71,14 +71,21 @@ namespace Kettle.UI
 
         public int ShapeCount => Count;
 
-        public void Begin(float width, float height)
+        /// <summary>Starts recording. Coordinates are in units of 1/scale target pixels: with scale 2 a 960x540 canvas
+        /// fills a 1920x1080 target and text is rasterised at the physical size (UI scale, high-DPI).</summary>
+        public void Begin(float width, float height, float scale = 1f)
         {
-            Width = width; Height = height;
+            if (scale <= 0) scale = 1;
+            BaseScale = scale;
+            Width = width * scale; Height = height * scale;
             Count = 0; ClipCount = 0; FirstGlass = -1;
             clipDepth = 0; currentClip = ClipData.None;
             currentBounds = new UiRect(-1e6f, -1e6f, 2e6f, 2e6f);
-            xfDepth = 0; xf = new Xf { S = 1, Opacity = 1 };
+            xfDepth = 0; xf = new Xf { S = scale, Opacity = 1 };
         }
+
+        /// <summary>Target pixels per canvas unit (see <see cref="Begin"/>).</summary>
+        public float BaseScale { get; private set; } = 1f;
 
         // ------------------------------------------------------------------ transform / opacity
 
