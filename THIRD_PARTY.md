@@ -17,7 +17,7 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
 | ImGui.NET (Dear ImGui via cimgui) | 1.91.6.1 | MIT (ImGui.NET, cimgui, Dear ImGui) | the in-game editor's panels |
 | OpenXR (the Khronos OpenXR loader, packaged by Axodox) | 1.1.47 | Apache-2.0 | M10: `openxr_loader.dll`, loaded by SDL for headsets. The engine's OpenXR structs (`src/Kettle.Render/Xr/OpenXr.cs`) are written from the layouts in the package's `openxr.h` (Apache-2.0) |
 | Vortice.Direct3D12, Vortice.DXGI | 3.9.0 | MIT | the headset-less mock OpenXR runtime (`src/Kettle.XrMock`, checks only; not shipped) |
-| StbTrueTypeSharp (stb_truetype) | 1.26.13 | MIT / public domain | UI: font outlines, glyph rasterising and distance fields |
+| StbTrueTypeSharp (stb_truetype) | 1.26.13 | MIT / public domain | UI: font outlines (the MSDF generator reads them), glyph rasterising; single-channel distance fields for the TextMesh Pro stand-in |
 | HarfBuzzSharp (+ HarfBuzzSharp.NativeAssets.Win32, HarfBuzz) | 15.0.0.100 | MIT (bindings), Old MIT (HarfBuzz) | UI: text shaping (kerning, ligatures, scripts) |
 
 ## Code and formats learned from
@@ -27,6 +27,10 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
   `CommonStrings.cs` was rebuilt from that documented layout.
 - **Unity API names and behaviour** (`src/UnityCompat`): reimplemented from Unity's public documentation and from
   how Bards uses them. No Unity source (UnityCsReference, URP, Core RP, NGO) is copied.
+- **Multi-channel distance fields for UI text** (`src/Kettle.UI/Text/Msdf.cs`): written for Kettle from the method
+  in Viktor Chlumský's master's thesis "Shape Decomposition for Multi-channel Distance Fields" (Czech Technical
+  University, 2015): edge colouring at corners, per-channel pseudo-distance, median. No msdfgen source was read or
+  copied; the fill sign, overlap handling and clash correction are Kettle's own.
 - **URP stand-in includes** (`src/Kettle.Shaders/Include`): written for Kettle to the same function and variable names
   Bards' shaders call; not copied from URP.
 

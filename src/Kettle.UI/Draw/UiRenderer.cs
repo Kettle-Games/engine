@@ -264,22 +264,22 @@ namespace Kettle.UI
             if (atlasTex == null || atlasTex.Width != a.Size)
             {
                 atlasTex?.Dispose();
-                atlasTex = GpuTexture.Create(gpu, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8_UNORM, a.Size, a.Size, 1, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+                atlasTex = GpuTexture.Create(gpu, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, a.Size, a.Size, 1, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
                 a.Texture = atlasTex;
                 a.MarkAllDirty();
             }
             if (a.DirtyY1 <= a.DirtyY0) return;
             int y0 = a.DirtyY0, rows = a.DirtyY1 - a.DirtyY0;
-            uint size = (uint)(rows * a.Size);
+            uint size = (uint)(rows * a.Size * 4);
             if (atlasTransfer == null || atlasTransferSize < size)
             {
                 if (atlasTransfer != null) SDL_ReleaseGPUTransferBuffer(gpu.Handle, atlasTransfer);
-                atlasTransferSize = Math.Max(size, (uint)(a.Size * 64));
+                atlasTransferSize = Math.Max(size, (uint)(a.Size * 4 * 64));
                 var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = atlasTransferSize };
                 atlasTransfer = SDL_CreateGPUTransferBuffer(gpu.Handle, &tci);
             }
             byte* p = (byte*)SDL_MapGPUTransferBuffer(gpu.Handle, atlasTransfer, true);
-            new ReadOnlySpan<byte>(a.Pixels, y0 * a.Size, (int)size).CopyTo(new Span<byte>(p, (int)size));
+            new ReadOnlySpan<byte>(a.Pixels, y0 * a.Size * 4, (int)size).CopyTo(new Span<byte>(p, (int)size));
             SDL_UnmapGPUTransferBuffer(gpu.Handle, atlasTransfer);
             var copy = SDL_BeginGPUCopyPass(cmd);
             var srcInfo = new SDL_GPUTextureTransferInfo { transfer_buffer = atlasTransfer, offset = 0, pixels_per_row = (uint)a.Size, rows_per_layer = (uint)rows };

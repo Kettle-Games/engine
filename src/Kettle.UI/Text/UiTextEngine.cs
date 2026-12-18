@@ -107,6 +107,9 @@ namespace Kettle.UI
         public float RasterMaxSize = 30f;
         /// <summary>Coverage contrast for rasterised text (compensates for blending in linear light; 1 = none).</summary>
         public float RasterGamma = 1.35f;
+        /// <summary>Comparison / debugging: draw distance-field text from the true-distance channel alone (a plain
+        /// single-channel SDF, corners rounded) instead of the multi-channel median.</summary>
+        public bool TrueDistanceOnly;
         public int Frame { get; private set; }
         public int CacheCount => cache.Count;
 
@@ -469,12 +472,12 @@ namespace Kettle.UI
                     float sx = canvas.ToScreenX(lx + g.X), sy = canvas.ToScreenY(y + g.Y);
                     if (sdf)
                     {
-                        if (g.Slot < 0 || g.SlotGen != gen || g.SlotMode != 255) { g.Slot = Atlas.Sdf(font, g.GlyphId); g.SlotGen = Atlas.Generation; g.SlotMode = 255; gen = Atlas.Generation; }
+                        if (g.Slot < 0 || g.SlotGen != gen || g.SlotMode != 255) { g.Slot = Atlas.Msdf(font, g.GlyphId); g.SlotGen = Atlas.Generation; g.SlotMode = 255; gen = Atlas.Generation; }
                         var a = Atlas[g.Slot];
                         if (a.W == 0) continue;
                         float x0 = sx + a.OffX * k, y0 = sy + a.OffY * k;
                         canvas.GlyphScreen(x0, y0, x0 + a.W * k, y0 + a.H * k, new Vector4(a.X * inv, a.Y * inv, (a.X + a.W) * inv, (a.Y + a.H) * inv),
-                            color, true, GlyphAtlas.SdfTexelsPerUnit, outline * s, outlineColor, soft * s);
+                            color, true, new Vector4(GlyphAtlas.MsdfTexelsPerUnit, GlyphAtlas.TrueTexelsPerUnit, TrueDistanceOnly ? 1 : 0, 0), outline * s, outlineColor, soft * s);
                     }
                     else
                     {
@@ -487,7 +490,7 @@ namespace Kettle.UI
                         if (a.W == 0) continue;
                         float x0 = fx + a.OffX, y0 = MathF.Round(sy) + a.OffY;
                         canvas.GlyphScreen(x0, y0, x0 + a.W, y0 + a.H, new Vector4(a.X * inv, a.Y * inv, (a.X + a.W) * inv, (a.Y + a.H) * inv),
-                            color, false, RasterGamma, 0, 0, 0);
+                            color, false, new Vector4(RasterGamma, 0, 0, 0), 0, 0, 0);
                     }
                 }
             }

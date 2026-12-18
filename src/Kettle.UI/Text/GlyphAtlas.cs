@@ -14,23 +14,36 @@ namespace Kettle.UI
         public bool Sdf;
     }
 
-    /// <summary>A dynamic single-channel glyph atlas (R8): small text as plain coverage rasterised at its exact pixel
-    /// size (four horizontal sub-pixel positions), large or outlined text as a signed distance field made once at a
-    /// base size. Cells are packed on shelves; when full the atlas starts over (generation bump) and glyphs are made
-    /// again as they're drawn. The renderer uploads the changed rows.</summary>
+    /// <summary>A dynamic glyph atlas (RGBA8): small text as plain coverage rasterised at its exact pixel size (four
+    /// horizontal sub-pixel positions; coverage in every channel), large, outlined or scaled text as a multi-channel
+    /// signed distance field made once at a base size (MTSDF: median of RGB = the sharp-cornered edge, A = the true
+    /// distance for outlines and soft effects; see <see cref="MsdfGenerator"/>). Cells are packed on shelves; when full
+    /// the atlas starts over (generation bump) and glyphs are made again as they're drawn. The renderer uploads the
+    /// changed rows.</summary>
     public sealed unsafe class GlyphAtlas
     {
         public readonly int Size;
+        /// <summary>RGBA8, Size × Size.</summary>
         public readonly byte[] Pixels;
         public int DirtyY0, DirtyY1;
         public GpuTexture Texture;   // set by the renderer
         public int Generation { get; private set; }
         public const float SdfBaseSize = 48f;
         public const int SdfPadding = 8;
-        public const float SdfPixelDistScale = 128f / SdfPadding;   // atlas value units per base pixel
-        /// <summary>Atlas texels per unit of sampled value (what the shader multiplies by).</summary>
-        public const float SdfTexelsPerUnit = 255f / SdfPixelDistScale;
+        /// <summary>Atlas texels per unit of sampled value, colour channels (what the shader multiplies the median by).</summary>
+        public const float MsdfTexelsPerUnit = 2 * MsdfGenerator.RangeRgb;
+        /// <summary>Atlas texels per unit of sampled value, alpha (true distance).</summary>
+        public const float TrueTexelsPerUnit = 2 * MsdfGenerator.RangeTrue;
         public const int SubpixelSteps = 4;
+
+        readonly MsdfGenerator msdf = new MsdfGenerator();
+        byte[] coverage = new byte[64 * 64];
+        /// <summary>Distance-field glyphs generated, and the time spent (since construction).</summary>
+        public int MsdfGlyphs { get; private set; }
+        public double MsdfMilliseconds { get; private set; }
+        public double MsdfMaxMilliseconds { get; private set; }
+        /// <summary>Texels the MSDF clash correction replaced with the true distance (since construction).</summary>
+        public long MsdfCorrectedTexels => msdf.CorrectedTexels;
 
         struct Shelf { public int Y, H, X; }
         readonly List<Shelf> shelves = new List<Shelf>();
@@ -42,7 +55,7 @@ namespace Kettle.UI
         public GlyphAtlas(int size = 2048)
         {
             Size = size;
-            Pixels = new byte[size * size];
+            Pixels = new byte[size * size * 4];
             DirtyY0 = size; DirtyY1 = 0;
         }
 
@@ -68,33 +81,73 @@ namespace Kettle.UI
             if (w > 0 && h > 0)
             {
                 if (!Allocate(w, h, out int ax, out int ay)) return Overflow(font, glyph, pixelSize, subpixel, sdf: false);
-                fixed (byte* p = &Pixels[ay * Size + ax])
-                    StbTrueType.stbtt_MakeGlyphBitmapSubpixel(font.Info, p, w, h, Size, scale, scale, shift, 0, glyph);
+                if (coverage.Length < w * h) coverage = new byte[w * h * 2];
+                fixed (byte* c = coverage)
+                {
+                    StbTrueType.stbtt_MakeGlyphBitmapSubpixel(font.Info, c, w, h, w, scale, scale, shift, 0, glyph);
+                    fixed (byte* px = Pixels)
+                        for (int y = 0; y < h; y++)
+                        {
+                            uint* row = (uint*)(px + ((ay + y) * Size + ax) * 4);
+                            byte* src = c + y * w;
+                            for (int x = 0; x < w; x++) row[x] = src[x] * 0x01010101u;
+                        }
+                }
                 g.X = (short)ax; g.Y = (short)ay; g.W = (short)w; g.H = (short)h;
                 Dirty(ay, h);
             }
             return Add(key, g);
         }
 
-        /// <summary>Distance-field glyph at the base size (one cell serves every display size).</summary>
-        public int Sdf(UiFont font, int glyph)
+        /// <summary>Multi-channel distance-field glyph at the base size (one cell serves every display size).</summary>
+        public int Msdf(UiFont font, int glyph)
         {
             ulong key = Key(font, glyph, 0, 255);
             if (lookup.TryGetValue(key, out int slot)) return slot;
             float scale = font.ScaleFor(SdfBaseSize);
-            int w, h, xo, yo;
-            byte* sdf = StbTrueType.stbtt_GetGlyphSDF(font.Info, scale, glyph, SdfPadding, 128, SdfPixelDistScale, &w, &h, &xo, &yo);
-            var g = new AtlasGlyph { OffX = xo, OffY = yo, Sdf = true };
-            if (sdf != null && w > 0 && h > 0)
+            int x0, y0, x1, y1;
+            StbTrueType.stbtt_GetGlyphBitmapBox(font.Info, glyph, scale, scale, &x0, &y0, &x1, &y1);
+            var g = new AtlasGlyph { Sdf = true };
+            if (x1 > x0 && y1 > y0)
             {
-                if (!Allocate(w, h, out int ax, out int ay)) { StbTrueType.stbtt_FreeSDF(sdf, null); return Overflow(font, glyph, 0, 0, sdf: true); }
-                for (int y = 0; y < h; y++)
-                    new ReadOnlySpan<byte>(sdf + y * w, w).CopyTo(new Span<byte>(Pixels, (ay + y) * Size + ax, w));
-                g.X = (short)ax; g.Y = (short)ay; g.W = (short)w; g.H = (short)h;
-                Dirty(ay, h);
+                int ox = x0 - SdfPadding, oy = y0 - SdfPadding;
+                int w = x1 - x0 + 2 * SdfPadding, h = y1 - y0 + 2 * SdfPadding;
+                if (!Allocate(w, h, out int ax, out int ay)) return Overflow(font, glyph, 0, 0, sdf: true);
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                bool made;
+                fixed (byte* px = &Pixels[(ay * Size + ax) * 4])
+                    made = msdf.Generate(font, glyph, scale, ox, oy, w, h, px, Size * 4);
+                double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+                MsdfGlyphs++; MsdfMilliseconds += ms; MsdfMaxMilliseconds = Math.Max(MsdfMaxMilliseconds, ms);
+                if (made)
+                {
+                    g.OffX = ox; g.OffY = oy;
+                    g.X = (short)ax; g.Y = (short)ay; g.W = (short)w; g.H = (short)h;
+                    Dirty(ay, h);
+                }
             }
-            if (sdf != null) StbTrueType.stbtt_FreeSDF(sdf, null);
             return Add(key, g);
+        }
+
+        /// <summary>Measuring: makes a glyph's distance field <paramref name="reps"/> times into a scratch buffer (the
+        /// atlas is untouched) and returns the fastest time in milliseconds.</summary>
+        public double TimeMsdf(UiFont font, int glyph, int reps)
+        {
+            float scale = font.ScaleFor(SdfBaseSize);
+            int x0, y0, x1, y1;
+            StbTrueType.stbtt_GetGlyphBitmapBox(font.Info, glyph, scale, scale, &x0, &y0, &x1, &y1);
+            if (x1 <= x0 || y1 <= y0) return 0;
+            int w = x1 - x0 + 2 * SdfPadding, h = y1 - y0 + 2 * SdfPadding;
+            var buf = new byte[w * h * 4];
+            double best = double.MaxValue;
+            fixed (byte* p = buf)
+                for (int i = 0; i < reps; i++)
+                {
+                    long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                    msdf.Generate(font, glyph, scale, x0 - SdfPadding, y0 - SdfPadding, w, h, p, w * 4);
+                    best = Math.Min(best, System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+                }
+            return best;
         }
 
         int Add(ulong key, in AtlasGlyph g)
@@ -112,7 +165,7 @@ namespace Kettle.UI
             Log.Info($"UI glyph atlas full ({glyphs.Count} glyphs): starting over");
             Clear();
             overflowDepth++;
-            int r = sdf ? Sdf(font, glyph) : Raster(font, glyph, px, sub);
+            int r = sdf ? Msdf(font, glyph) : Raster(font, glyph, px, sub);
             overflowDepth--;
             return r;
         }
