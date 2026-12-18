@@ -25,7 +25,7 @@ namespace Bards.Host
     /// (landmarks, muses, flower fields, lakes, music zones, the spawn) move to their new places, and a landmark whose
     /// knobs changed is rebuilt with Bards' LandmarkBuilder.
     /// </summary>
-    static class PlanEditor
+    static partial class PlanEditor
     {
         const string PlanAsset = "Assets/World/Overworld.json";
         static string original, text;
@@ -61,6 +61,7 @@ namespace Bards.Host
             WorldRegen.BeforeSwap += BeforeSwap;
             WorldRegen.AfterSwap += AfterSwap;
             EditCommands.Savers.Add(new Saver());
+            InstallFeatures();
             var previous = EditScript.Extension;
             EditScript.Extension = (op, c) => Command(op, c) || (previous?.Invoke(op, c) ?? false);
             PlayerLoop.EarlyUpdate += Startup;
@@ -286,6 +287,7 @@ namespace Bards.Host
             ImGui.EndChild();
 
             if (selected != null) Knobs(selected);
+            FeaturesSection();
             ImGui.End();
         }
 
@@ -409,6 +411,7 @@ namespace Bards.Host
         static bool SceneTool(bool overUi)
         {
             if (!showWindow || !showHandles || !Load() || layoutError != null) return false;
+            if (FeatureSceneTool(overUi)) return true;
             var dl = ImGui.GetBackgroundDrawList();
             var io = ImGui.GetIO();
             float s = EditorApp.Scale;
@@ -448,7 +451,7 @@ namespace Bards.Host
             // press on a handle selects it; dragging a movable one moves it over the ground
             if (!overUi && hover != null && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
             {
-                Select(hover); pressed = true; pressAt = mouse;
+                Select(hover); selectedFeature = null; pressed = true; pressAt = mouse;
             }
             if (pressed && dragging == null && selected != null && selected.Movable && ImGui.IsMouseDown(ImGuiMouseButton.Left) && (mouse - pressAt).Length() > 4 * s)
             {
@@ -809,6 +812,8 @@ namespace Bards.Host
 
         static bool Command(string op, JsonElement c)
         {
+            if (op == null) return false;
+            if (op.StartsWith("feature-", StringComparison.Ordinal)) return FeatureCommand(op, c);
             if (!op.StartsWith("plan-", StringComparison.Ordinal)) return false;
             if (!Load()) { Log.Warn("world plan: no plan"); return true; }
             string S(string k) => c.TryGetProperty(k, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText()) : null;

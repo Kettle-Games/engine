@@ -62,6 +62,9 @@ namespace Bards.Host
 
         /// <summary>The plan to generate from, when the editor holds an edited one (T4); null = the plan file.</summary>
         public static Func<string> PlanText;
+        /// <summary>The engine's own shapes and lines (T5), snapshotted on the main thread when a run starts: what they add to
+        /// the laid-out plan (shapes, roads, rivers, landmarks), and what they do to the ground right after the early shapes.</summary>
+        public static Func<(Action<WorldPlan, WorldOps> AfterLayout, Action<WorldResult> AfterEarlyShapes)> Features;
         /// <summary>Raised on the main thread with the new world, before its heights replace the terrain's and after.</summary>
         public static event Action<WorldResult, TerrainSculptor> BeforeSwap, AfterSwap;
         public static bool Ready => ready;
@@ -152,6 +155,7 @@ namespace Bards.Host
             int mapRes = worldMap && worldMap.Image ? worldMap.Image.width : 0;
             int res = s.Resolution;
             float spacing = s.SampleSpacing;
+            var features = Features?.Invoke() ?? default;
             cancel = new CancellationTokenSource();
             var token = cancel.Token;
             int run = ++runs;
@@ -160,7 +164,7 @@ namespace Bards.Host
             {
                 var sw = Stopwatch.StartNew();
                 var plan = WorldPlan.Parse(json);
-                var r = Generate(plan, strokes, token);
+                var r = Generate(plan, strokes, features.AfterLayout, features.AfterEarlyShapes, token);
                 if (r.n != res) throw new InvalidOperationException($"the plan makes a {r.n}² world, the terrain is {res}²: not swapped");
                 var result = new Result { R = r, Sculptor = s, Settled = new HashSet<TerrainStroke>(), GenerateMs = sw.ElapsedMilliseconds };
                 foreach (var (st, _) in strokes) result.Settled.Add(st);
@@ -377,7 +381,8 @@ namespace Bards.Host
         // ------------------------------------------------------------------ the worker: Bards' generator, landform inserted
 
         /// <summary>WorldGenerator.Generate, stage for stage, with the landform strokes added after the early shapes.</summary>
-        static WorldResult Generate(WorldPlan plan, List<(TerrainStroke Stroke, float Opacity)> landform, CancellationToken token)
+        static WorldResult Generate(WorldPlan plan, List<(TerrainStroke Stroke, float Opacity)> landform,
+            Action<WorldPlan, WorldOps> afterLayout, Action<WorldResult> afterEarlyShapes, CancellationToken token)
         {
             Action<string, float> progress = (s, f) => token.ThrowIfCancellationRequested();
             var ops = new WorldOps();
@@ -389,6 +394,7 @@ namespace Bards.Host
             for (int k = 0; k < r.roadEdge.Length; k++) { r.roadEdge[k] = float.PositiveInfinity; r.roadId[k] = -1; }
 
             WorldCompiler.Layout(plan, ops, r.warnings);
+            afterLayout?.Invoke(plan, ops);
             var baseNoise = new WorldNoise(plan.seed);
             var roll = new NoiseSpec { amplitude = plan.field.roll, scale = plan.field.rollScale, octaves = 4 };
             Parallel.For(0, r.n, i =>
@@ -398,6 +404,7 @@ namespace Bards.Host
             });
 
             applyShapes(r, "early", 0.05f, 0.37f, progress);
+            afterEarlyShapes?.Invoke(r);
             // ---- the landform stage (the engine's): sculpted ground before water and roads
             if (landform.Count > 0)
             {

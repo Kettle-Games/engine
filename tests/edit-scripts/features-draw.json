@@ -1,0 +1,8 @@
+{ "commands": [
+  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [14] },
+  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
+  { "f": 10, "do": "editor", "open": "true" },
+  { "f": 11, "do": "plan-window", "open": "true" },
+  { "f": 140, "do": "terrain-regen" },
+  { "f": 141, "do": "feature-report" }
+] }

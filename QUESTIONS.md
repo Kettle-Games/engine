@@ -163,3 +163,18 @@ now follows URP's documented order and colour science. These parts are my readin
   Open World in Unity, because making new materials is editor code. Places added to or removed from the plan likewise
   need Unity's Generate Open World for their objects. The ground, roads, rivers, props and maps follow in Kettle.
 - **The castle (hub) has no handle:** it is the origin everything else is measured from.
+
+## Terrain T5: shapes and lines (judgement calls, 2026-12-18)
+- **Where they live:** a file of their own beside the plan (`Overworld.features.json` in the edit layer), not new
+  sections in Overworld.json, so Bards' plan stays exactly what WorldCompiler reads. They're added to the laid-out plan
+  (after `WorldCompiler.Layout`), so Bards' generator rasterises, routes and carves them with its own rules.
+- **Stamps add to the ground** (op "add") rather than set it, so a mountain dropped on a slope keeps the slope under it.
+  Their starting sizes are mine (mountain r 220 m / 160 m, mesa r 55 m / 32 m with 7 m terraces, crater r 60 m / 14 m
+  deep with a 9 m rim, ...). All are knobs.
+- **Rivers follow Bards' rule that water runs downhill:** a drawn river starts in the water nearest its first point and
+  ends in a lower water within 150 m of its last point, else runs on downhill as a stream. Drawn the wrong way between
+  two waters, it is reversed. A river that can't run (no lower water) is dropped with Bards' own warning in the log.
+- **Cliffs** raise the ground on the right of the drawn direction (a step `edge` m wide, reaching `reach` m out and
+  fading). Bards has no one-sided shape, so this one is the engine's.
+- **Walls** are Bards' ruined walls in ~14 m pieces along the line, materials borrowed from the walls Generate Open World
+  built. They're rebuilt every regeneration under `Generated World/Kettle Features`, not saved into the scene.
