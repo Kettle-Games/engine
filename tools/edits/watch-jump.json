@@ -1,0 +1,7 @@
+{ "commands": [
+  { "f": 140, "do": "track", "component": "PlayerController" },
+  { "f": 140, "do": "log", "asset": "Assets/Tuning/Player/Player Movement.asset", "field": "jumpHeight" },
+  { "f": 260, "do": "report" },
+  { "f": 500, "do": "log", "asset": "Assets/Tuning/Player/Player Movement.asset", "field": "jumpHeight" },
+  { "f": 640, "do": "report" }
+] }

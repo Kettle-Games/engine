@@ -57,6 +57,7 @@ namespace Kettle.Compat.Loading
                 if (c == null) continue;
                 compByFileId[d.FileId] = c;
                 Objects[d.FileId] = c;
+                if (!asPrefab) Editing.SceneSources.Own(c, AssetPath, d.FileId);
                 toFill.Add((d, c));
             }
             // 2. GameObjects
@@ -81,6 +82,7 @@ namespace Kettle.Compat.Loading
                 go.layerValue = b.GetInt("m_Layer", 0);
                 go.tagValue = b.GetString("m_TagString", "Untagged");
                 go.sourceInfo = new SourceInfo { AssetPath = AssetPath, FileId = d.FileId, File = File };
+                if (!asPrefab) { Editing.SceneSources.Own(go, AssetPath, d.FileId);}
                 foreach (var c in others) { go.AttachComponent(c); if (!asPrefab) ObjectRegistry.Register(c); }
                 Objects[d.FileId] = go;
             }
@@ -95,7 +97,11 @@ namespace Kettle.Compat.Loading
                 var map = new Cloner.Map();
                 var root = Cloner.CloneTemplate(tpl.Root, map, asPrefab);
                 foreach (var kv in tpl.Loader.Objects)
-                    if (map.TryGetValue(kv.Value, out var clone)) Objects[(d.FileId ^ kv.Key) & FileIdMask] = clone;
+                    if (map.TryGetValue(kv.Value, out var clone))
+                    {
+                        Objects[(d.FileId ^ kv.Key) & FileIdMask] = clone;
+                        if (!asPrefab) Editing.SceneSources.InInstance(clone, AssetPath, d.FileId, src.Guid, kv.Key);
+                    }
                 instances.Add((d, tpl, map, root));
             }
             // stripped docs: explicit mapping (same ids, but be safe)

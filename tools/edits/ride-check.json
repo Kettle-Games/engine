@@ -1,0 +1,70 @@
+{
+ "commands": [
+  {
+   "f": 130,
+   "do": "call",
+   "component": "PlayerInteractor",
+   "method": "get_Current"
+  },
+  {
+   "f": 145,
+   "do": "call",
+   "component": "PlayerInteractor",
+   "method": "get_Current"
+  },
+  {
+   "f": 160,
+   "do": "call",
+   "component": "PlayerInteractor",
+   "method": "get_Current"
+  },
+  {
+   "f": 175,
+   "do": "call",
+   "component": "PlayerInteractor",
+   "method": "get_Current"
+  },
+  {
+   "f": 190,
+   "do": "call",
+   "component": "PlayerInteractor",
+   "method": "get_Current"
+  },
+  {
+   "f": 205,
+   "do": "call",
+   "component": "PlayerInteractor",
+   "method": "get_Current"
+  },
+  {
+   "f": 220,
+   "do": "call",
+   "component": "PlayerInteractor",
+   "method": "get_Current"
+  },
+  {
+   "f": 235,
+   "do": "call",
+   "component": "PlayerInteractor",
+   "method": "get_Current"
+  },
+  {
+   "f": 250,
+   "do": "call",
+   "component": "PlayerInteractor",
+   "method": "get_Current"
+  },
+  {
+   "f": 280,
+   "do": "call",
+   "component": "HorseRider",
+   "method": "get_Horse"
+  },
+  {
+   "f": 400,
+   "do": "call",
+   "component": "HorseRider",
+   "method": "get_Horse"
+  }
+ ]
+}

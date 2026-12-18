@@ -1,0 +1,10 @@
+{ "commands": [
+  { "f": 150, "do": "call", "component": "SoundFontSynth", "method": "NoteOn", "args": [60, 100] },
+  { "f": 190, "do": "call", "component": "SoundFontSynth", "method": "NoteOff", "args": [60] },
+  { "f": 240, "do": "call", "component": "SoundFontSynth", "method": "NoteOn", "args": [69, 100] },
+  { "f": 280, "do": "call", "component": "SoundFontSynth", "method": "NoteOff", "args": [69] },
+  { "f": 330, "do": "call", "component": "SoundFontSynth", "method": "NoteOn", "args": [72, 100] },
+  { "f": 370, "do": "call", "component": "SoundFontSynth", "method": "NoteOff", "args": [72] },
+  { "f": 420, "do": "call", "component": "SoundFontSynth", "method": "NoteOn", "args": [55, 100] },
+  { "f": 460, "do": "call", "component": "SoundFontSynth", "method": "NoteOff", "args": [55] }
+] }

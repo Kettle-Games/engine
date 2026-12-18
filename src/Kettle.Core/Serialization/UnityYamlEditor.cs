@@ -103,6 +103,16 @@ namespace Kettle.Serialization
             Insert(mapping.End, sb.ToString());
         }
 
+        /// <summary>Appends items (block YAML at column 0, each starting with "- ") to a sequence. An empty flow
+        /// sequence ("[]") becomes a block sequence.</summary>
+        public void AppendToSequence(YamlNode sequence, string itemsYaml)
+        {
+            if (!sequence.IsSequence) throw new InvalidOperationException("AppendToSequence needs a sequence");
+            if (sequence.IsFlow || sequence.Count == 0) { ReplaceValue(sequence, itemsYaml); return; }
+            int col = sequence.Indent;
+            Insert(sequence.End, NL + Reindent(itemsYaml, col));
+        }
+
         /// <summary>Removes a key and its value (whole lines for block mappings).</summary>
         public bool RemoveKey(YamlNode mapping, string key)
         {

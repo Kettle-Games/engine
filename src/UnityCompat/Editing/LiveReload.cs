@@ -24,6 +24,10 @@ namespace Kettle.Compat.Editing
         static readonly Stopwatch clock = Stopwatch.StartNew();
         const long SettleMs = 250;   // editors write a file in several steps
         public static int Reloads { get; private set; }
+        static readonly Dictionary<string, long> ownWrites = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The editor is about to write this file itself: the change it causes isn't reloaded (the objects already hold it).</summary>
+        public static void OwnWrite(string assetPath) { lock (ownWrites) ownWrites[assetPath] = clock.ElapsedMilliseconds; }
 
         public static void Start()
         {
@@ -65,7 +69,13 @@ namespace Kettle.Compat.Editing
             while (changed.TryDequeue(out var p)) pending[p] = now;
             ready.Clear();
             foreach (var kv in pending) if (now - kv.Value >= SettleMs) ready.Add(kv.Key);
-            foreach (var p in ready) { pending.Remove(p); Reload(p); }
+            foreach (var p in ready)
+            {
+                pending.Remove(p);
+                bool own;
+                lock (ownWrites) own = ownWrites.TryGetValue(p, out long at) && now - at < 3000;
+                if (!own) Reload(p);
+            }
         }
 
         /// <summary>Reads `assetPath` again (from the edit layer when it has a copy) into the loaded objects of that file.</summary>

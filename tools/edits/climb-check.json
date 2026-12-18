@@ -1,0 +1,73 @@
+{
+ "commands": [
+  {
+   "f": 150,
+   "do": "track",
+   "component": "PlayerController"
+  },
+  {
+   "f": 240,
+   "do": "call",
+   "component": "ClimbState",
+   "method": "get_Current"
+  },
+  {
+   "f": 270,
+   "do": "call",
+   "component": "ClimbState",
+   "method": "get_Current"
+  },
+  {
+   "f": 300,
+   "do": "call",
+   "component": "ClimbState",
+   "method": "get_Current"
+  },
+  {
+   "f": 330,
+   "do": "call",
+   "component": "ClimbState",
+   "method": "get_Current"
+  },
+  {
+   "f": 360,
+   "do": "call",
+   "component": "ClimbState",
+   "method": "get_Current"
+  },
+  {
+   "f": 390,
+   "do": "call",
+   "component": "ClimbState",
+   "method": "get_Current"
+  },
+  {
+   "f": 420,
+   "do": "call",
+   "component": "ClimbState",
+   "method": "get_Current"
+  },
+  {
+   "f": 450,
+   "do": "call",
+   "component": "ClimbState",
+   "method": "get_Current"
+  },
+  {
+   "f": 480,
+   "do": "call",
+   "component": "ClimbState",
+   "method": "get_Current"
+  },
+  {
+   "f": 510,
+   "do": "call",
+   "component": "ClimbState",
+   "method": "get_Current"
+  },
+  {
+   "f": 500,
+   "do": "report"
+  }
+ ]
+}

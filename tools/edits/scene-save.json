@@ -1,0 +1,9 @@
+{ "commands": [
+  { "f": 60, "do": "log", "object": "Well", "component": "Transform", "field": "m_LocalPosition" },
+  { "f": 61, "do": "set", "object": "Well", "component": "Transform", "field": "m_LocalPosition", "value": "1,2,3" },
+  { "f": 62, "do": "set", "object": "Well", "component": "GameObject", "field": "m_Name", "value": "Well Edited" },
+  { "f": 63, "do": "log", "object": "Crow of Knell 1", "component": "Transform", "field": "m_LocalPosition" },
+  { "f": 64, "do": "set", "object": "Crow of Knell 1", "component": "Transform", "field": "m_LocalPosition", "value": "10,20,30" },
+  { "f": 65, "do": "set", "object": "Crow of Knell 1", "component": "Transform", "field": "m_LocalScale", "value": "2,2,2" },
+  { "f": 66, "do": "save" }
+] }

@@ -17,7 +17,9 @@ namespace Kettle.Compat.Editing
     /// "report" logs the highest and lowest height since then.</summary>
     public static class EditScript
     {
-        sealed class Command { public int F; public string Do, Asset, Field, Value, Component, Object, Method; public string[] Args; }
+        sealed class Command { public int F; public string Do, Asset, Field, Value, Component, Object, Method; public string[] Args; public JsonElement Raw; }
+        /// <summary>Commands this file doesn't know go here first (the in-game editor adds "editor" commands); true = handled.</summary>
+        public static Func<string, JsonElement, bool> Extension;
         static readonly List<Command> commands = new List<Command>();
         static int next;
         static Transform tracked;
@@ -35,7 +37,7 @@ namespace Kettle.Compat.Editing
                     commands.Add(new Command
                     {
                         F = c.GetProperty("f").GetInt32(), Do = S("do"), Asset = S("asset"), Field = S("field"), Value = S("value"),
-                        Component = S("component"), Object = S("object"), Method = S("method"),
+                        Component = S("component"), Object = S("object"), Method = S("method"), Raw = c.Clone(),
                         Args = c.TryGetProperty("args", out var a) && a.ValueKind == JsonValueKind.Array ? Array.ConvertAll(ToArray(a), x => x.ValueKind == JsonValueKind.String ? x.GetString() : x.GetRawText()) : Array.Empty<string>(),
                     });
                 }
@@ -67,18 +69,18 @@ namespace Kettle.Compat.Editing
                 {
                     case "set":
                     {
-                        var o = AssetLoader.LoadMain(c.Asset, typeof(Object));
-                        if (o == null) { Log.Warn($"edit script: no asset {c.Asset}"); return; }
+                        var o = Target(c);
+                        if (o == null) { Log.Warn($"edit script: no {c.Asset ?? c.Object} {c.Component}"); return; }
                         if (EditCommands.Set(o, c.Field, c.Value)) Log.Info($"edit script: {o.name}.{c.Field} = {EditCommands.Get(o, c.Field)}");
                         break;
                     }
                     case "log":
                     {
-                        var o = AssetLoader.LoadMain(c.Asset, typeof(Object));
+                        var o = Target(c);
                         Log.Info($"edit script: frame {Time.frameCount}: {o?.name}.{c.Field} is {(o != null ? EditCommands.Get(o, c.Field) : null)}");
                         break;
                     }
-                    case "save": EditCommands.SaveAll(); break;
+                    case "save": { var w = EditCommands.SaveAll(); Log.Info($"edit script: saved {w.Count} file(s)"); break; }
                     case "undo": Log.Info($"edit script: undo {(EditCommands.Undo() ? "done" : "(nothing)")}"); break;
                     case "redo": Log.Info($"edit script: redo {(EditCommands.Redo() ? "done" : "(nothing)")}"); break;
                     case "track":
@@ -91,7 +93,7 @@ namespace Kettle.Compat.Editing
                         if (tracked != null) minY = maxY = tracked.position.y;
                         break;
                     case "call": Call(c); break;
-                    default: Log.Warn($"edit script: unknown command '{c.Do}'"); break;
+                    default: if (Extension == null || !Extension(c.Do, c.Raw)) Log.Warn($"edit script: unknown command '{c.Do}'"); break;
                 }
             }
             catch (Exception e) { Log.Exception(e, "edit script " + c.Do); }
@@ -126,6 +128,18 @@ namespace Kettle.Compat.Editing
             if (typeof(Object).IsAssignableFrom(type)) return AssetLoader.LoadMain(text, type);
             if (type.IsEnum) return Enum.Parse(type, text, true);
             return Convert.ChangeType(text, type, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>The object a set/log names: an asset ("asset"), or a scene object ("object": a GameObject.Find path) and
+        /// optionally one of its components ("component": a type name; "Transform", "GameObject").</summary>
+        static Object Target(Command c)
+        {
+            if (c.Asset != null) return AssetLoader.LoadMain(c.Asset, typeof(Object));
+            var go = c.Object != null ? GameObject.Find(c.Object) : null;
+            if (go == null) return null;
+            if (c.Component == null || c.Component == "GameObject") return go;
+            foreach (var comp in go.GetComponents<Component>()) if (comp.GetType().Name == c.Component) return comp;
+            return null;
         }
 
         static Transform Find(Command c)
