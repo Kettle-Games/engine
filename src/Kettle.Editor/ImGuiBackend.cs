@@ -94,7 +94,7 @@ float4 ps(VOut i) : SV_Target {
         public static bool HasIcons;
         static GCHandle iconRanges, textRanges;
 
-        static string FindFont(string[] names)
+        internal static string FindFont(string[] names)
         {
             if (names == null) return null;
             string[] dirs = { Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "/System/Library/Fonts", "/usr/share/fonts/truetype/dejavu" };

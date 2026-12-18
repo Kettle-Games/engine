@@ -36,8 +36,24 @@ namespace Kettle.UI
             if (PointerCount >= MaxPointers) return;
             Pointers[PointerCount++] = new UiPointer { Id = id, X = x, Y = y, Down = down, ScrollY = scrollY };
         }
-        public void ClearButtons() { Up = Down = Left = Right = Submit = Cancel = Next = Previous = false; ScrollY = 0; }
+        public void ClearButtons() { Up = Down = Left = Right = Submit = Cancel = Next = Previous = false; ScrollY = 0; Array.Clear(KeysDown); Ctrl = Shift = false; TextLength = 0; }
+
+        // ---- for text fields (held states, like the directions; the field makes its own edges and repeat)
+        /// <summary>Editing keys held now (arrows here are the real arrow keys, never WASD or a stick).</summary>
+        public readonly bool[] KeysDown = new bool[(int)UiKey.Count];
+        public bool Ctrl, Shift;
+        /// <summary>Text typed this frame (UTF-16).</summary>
+        public readonly char[] Text = new char[128];
+        public int TextLength;
+        public void AddText(ReadOnlySpan<char> s) { int n = Math.Min(s.Length, Text.Length - TextLength); s.Slice(0, n).CopyTo(Text.AsSpan(TextLength)); TextLength += n; }
+        /// <summary>The system clipboard (the host sets these; the defaults keep a private one).</summary>
+        public static Func<string> GetClipboard = () => clip;
+        public static Action<string> SetClipboard = s => clip = s;
+        static string clip = "";
     }
+
+    /// <summary>The keys a text field understands.</summary>
+    public enum UiKey : byte { Backspace, Delete, Left, Right, Home, End, Enter, Escape, Up, Down, A, C, V, X, Count }
 
     /// <summary>Maps Kettle.Input's InputHub (mouse, keyboard, every gamepad) into a <see cref="UiInput"/>.
     /// Call once per frame after the hub's EndFrame. The canvas may be scaled relative to the window.</summary>
@@ -66,6 +82,7 @@ namespace Kettle.UI
             bool shift = keys[LShift] || keys[RShift];
             input.Next = keys[Tab] && !shift;
             input.Previous = keys[Tab] && shift;
+            ReadTextKeys(input);
             bool keyUsed = InputHub.Keys.AnyPressed;
             bool padUsed = false;
             foreach (var pad in InputHub.Gamepads)
@@ -94,5 +111,22 @@ namespace Kettle.UI
             navDevice = input.NavDevice;
         }
         static bool navDevice;
+
+        /// <summary>Just the text-editing part: typed text, the editing keys, Ctrl and Shift (a host that feeds pointers
+        /// itself, like the editor, calls this alone so WASD and Space don't navigate).</summary>
+        public static void ReadTextKeys(UiInput input)
+        {
+            var k = InputHub.Keys.Down;
+            var d = input.KeysDown;
+            d[(int)UiKey.Backspace] = k[42]; d[(int)UiKey.Delete] = k[76];
+            d[(int)UiKey.Left] = k[80]; d[(int)UiKey.Right] = k[79]; d[(int)UiKey.Up] = k[82]; d[(int)UiKey.Down] = k[81];
+            d[(int)UiKey.Home] = k[74]; d[(int)UiKey.End] = k[77];
+            d[(int)UiKey.Enter] = k[40] || k[88]; d[(int)UiKey.Escape] = k[41];
+            d[(int)UiKey.A] = k[4]; d[(int)UiKey.C] = k[6]; d[(int)UiKey.V] = k[25]; d[(int)UiKey.X] = k[27];
+            input.Ctrl = k[224] || k[228];
+            input.Shift = k[225] || k[229];
+            input.TextLength = 0;
+            input.AddText(InputHub.Text.AsSpan(0, InputHub.TextLength));
+        }
     }
 }

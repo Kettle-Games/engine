@@ -430,3 +430,11 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - **"That one" means the thing**: voice and agents' pointing now resolves to the nearest object up the hierarchy with a game script (the Horse, not `Horse/Horse Visual/Body/Torso/Body`). A mouse click still picks the mesh, as before.
 - **Live mode is on while you talk** (push-to-talk held, or always listening) and for five seconds after an answer. In Edit the caption replaces the voice toasts; in Play they stay toasts.
 - Not done: the editor on Kettle.UI (step 9, needs Kettle.UI's widgets to cover the inspector), gamepad focus across panels, the kettle mark's steam (there's no kettle mark in the corner yet).
+
+## Editor look: step 9, the editor on Kettle.UI — first slice (judgement calls, 2026-12-18)
+
+- **Chrome first, panels later.** The resting chrome (pills, command bar, toasts, captions) moved; the panels (inspector, hierarchy, history, jobs, terrain, frame, UI inspector, World plan) are still ImGui. Moving them needs Kettle.UI equivalents of the inspector's controls (drag numbers, sliders, colour pickers, tree views, popups), which is the next slice. Menus and tooltips opened from the chrome are ImGui popups until then.
+- **Two UI systems in one frame.** The chrome is drawn after the frost and before ImGui, so panels and popups sit above it. A panel over the chrome takes the pointer (ImGui's hover from the last frame); the chrome under the pointer keeps it from the scene and the panels.
+- **The chrome reads ImGui's pointer** (display pixels, the VR ray included) rather than InputHub directly, so both systems agree on where the pointer is. Once the panels move, the chrome feeds Kettle.UI from InputHub alone.
+- **Ctrl K in Play still lets the game see the K press** on the frame the bar opens (as in E6); Bards binds nothing to K that showed up. The key that closes the bar is held from the game until it is let go.
+- **The pixel replays didn't need re-aiming:** the pill keeps its old place and sizes.

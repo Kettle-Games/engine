@@ -40,7 +40,8 @@ namespace Kettle.UI
             frameDt = dt;
             CancelPressed = false;
             foreach (var kv in nodes) { var n = kv.Value; n.Hovered = false; n.Pressed = false; }
-            if (input == null) return;
+            pointerPressed = false; pointerPressHit = null;
+            if (input == null) { TextKeys(null, dt); return; }
             NavMode = input.NavDevice;
 
             // ---- pointers
@@ -58,6 +59,7 @@ namespace Kettle.UI
                 if (p.Down && !ps.WasDown)
                 {
                     ps.Press = hit; ps.PressX = p.X; ps.PressY = p.Y; ps.Dragging = false;
+                    NotePointerPress(hit, p.X);
                     ps.Scroll = ScrollAncestor(hit) ?? scrollUnder;
                 }
                 else if (p.Down && ps.WasDown)
@@ -124,6 +126,8 @@ namespace Kettle.UI
             if (input.Submit && submitArmed && focused != null) focused.Pressed = true;
             if (input.Cancel && !prevCancel) CancelPressed = true;
             prevSubmit = input.Submit; prevCancel = input.Cancel;
+
+            TextKeys(input, dt);
 
             // ---- analogue scroll of the focused element's scroll view
             if (input.ScrollY != 0 && focused != null)

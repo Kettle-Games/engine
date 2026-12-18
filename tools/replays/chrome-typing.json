@@ -1,0 +1,15 @@
+{ "kettleInput": 1, "events": [
+  { "f": 60, "type": "key", "key": "leftCtrl", "down": true },
+  { "f": 61, "type": "key", "key": "k", "frames": 2 },
+  { "f": 64, "type": "key", "key": "leftCtrl", "down": false },
+  { "f": 66, "type": "text", "text": "jump hx" },
+  { "f": 66, "type": "key", "key": "w", "frames": 12 },
+  { "f": 70, "type": "key", "key": "backspace", "frames": 2 },
+  { "f": 75, "type": "key", "key": "downArrow", "frames": 2 },
+  { "f": 95, "type": "key", "key": "enter", "frames": 2 },
+  { "f": 170, "type": "key", "key": "leftCtrl", "down": true },
+  { "f": 171, "type": "key", "key": "k", "frames": 2 },
+  { "f": 174, "type": "key", "key": "leftCtrl", "down": false },
+  { "f": 176, "type": "text", "text": "horse" },
+  { "f": 200, "type": "key", "key": "escape", "frames": 2 },
+  { "f": 230, "type": "end" } ] }

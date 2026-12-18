@@ -34,203 +34,6 @@ namespace Kettle.Editor
         }
         static float Smooth(float t) => t * t * (3 - 2 * t);
 
-        // ------------------------------------------------------------------ top pill
-
-        static void TopPill()
-        {
-            var io = ImGui.GetIO();
-            var t = Theme.Current;
-            float s = Scale;
-            ImGui.SetNextWindowPos(new Vector2(io.DisplaySize.X * 0.5f, 20 * s), ImGuiCond.Always, new Vector2(0.5f, 0));
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 8) * s);
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, t.PanelRadius * s);
-            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(10, 6) * s);
-            bool vis = ImGui.Begin("##toppill", ChromeFlags);
-            ImGui.PopStyleVar(3);
-            if (vis)
-            {
-                var p = ImGui.GetWindowPos(); var sz = ImGui.GetWindowSize();
-                Frost.Panel(ImGui.GetWindowDrawList(), p, p + sz, t.PanelRadius * s);
-                topPillBottom = p.Y + sz.Y;
-
-                // Play | Edit
-                int seg = Segmented("mode", Open ? 1 : 0, "Play", "Edit");
-                if (seg == 0) SetMode(false);
-
-                // live dot: the game runs (click pauses), amber when paused
-                ImGui.SameLine();
-                bool paused = PlayerLoop.Paused;
-                var dotCol = paused ? t.Waiting : t.Live;
-                var cp = ImGui.GetCursorScreenPos();
-                float h = ImGui.GetFrameHeight();
-                string live = paused ? "Paused" : "Live";
-                var lsz = new Vector2(ImGui.CalcTextSize(live).X + 22 * s, h);
-                if (ImGui.InvisibleButton("##live", lsz)) PlayerLoop.Paused = !paused;
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip(paused ? "Paused: click to run (Step in the menu)" : "The game is running: click to pause");
-                var dl = ImGui.GetWindowDrawList();
-                float pulse = paused ? 1f : 0.75f + 0.25f * MathF.Sin(Time.realtimeSinceStartup * 3f);
-                dl.AddCircleFilled(cp + new Vector2(7 * s, h * 0.5f), 7 * s * pulse, Theme.U32(Theme.WithAlpha(dotCol, 0.3f)));
-                dl.AddCircleFilled(cp + new Vector2(7 * s, h * 0.5f), 4 * s, Theme.U32(dotCol));
-                dl.AddText(cp + new Vector2(18 * s, (h - ImGui.GetTextLineHeight()) * 0.5f), Theme.U32(t.Text), live);
-
-                WorkspaceChip();
-
-                // command bar
-                ImGui.SameLine();
-                CommandBar();
-
-                // unsaved changes
-                int dirty = EditCommands.DirtyCount;
-                if (dirty > 0)
-                {
-                    ImGui.SameLine();
-                    if (Chip($"{dirty} unsaved", t.Waiting)) Save();
-                    if (ImGui.IsItemHovered()) ImGui.SetTooltip("Save into the edit layer (Ctrl+S)");
-                }
-
-                // everything else: the menu
-                ImGui.SameLine();
-                if (IconButton("##menu", Icon.More, h)) ImGui.OpenPopup("##mainmenu");
-                if (ImGui.IsItemHovered() && !ImGui.IsPopupOpen("##mainmenu")) ImGui.SetTooltip("Menu");
-                ImGui.SetNextWindowPos(new Vector2(p.X + sz.X, p.Y + sz.Y + 6 * s), ImGuiCond.Always, new Vector2(1, 0));
-                if (ImGui.BeginPopup("##mainmenu")) { MenuContents(); ImGui.EndPopup(); }
-            }
-            ImGui.End();
-        }
-
-        /// <summary>A pill of segments; returns the index clicked this frame, or -1.</summary>
-        static int Segmented(string id, int active, params string[] labels)
-        {
-            var t = Theme.Current;
-            float s = Scale, h = ImGui.GetFrameHeight();
-            var dl = ImGui.GetWindowDrawList();
-            var start = ImGui.GetCursorScreenPos();
-            float pad = 14 * s, total = 0;
-            for (int i = 0; i < labels.Length; i++) total += ImGui.CalcTextSize(labels[i]).X + pad * 2;
-            dl.AddRectFilled(start, start + new Vector2(total, h), Theme.U32(t.Control), h * 0.5f);
-            int clicked = -1;
-            float x = start.X;
-            for (int i = 0; i < labels.Length; i++)
-            {
-                float w = ImGui.CalcTextSize(labels[i]).X + pad * 2;
-                ImGui.SetCursorScreenPos(new Vector2(x, start.Y));
-                if (ImGui.InvisibleButton("##" + id + i, new Vector2(w, h))) clicked = i;
-                bool hov = ImGui.IsItemHovered();
-                var a = new Vector2(x, start.Y); var b = new Vector2(x + w, start.Y + h);
-                if (i == active) dl.AddRectFilled(a + new Vector2(2, 2) * s, b - new Vector2(2, 2) * s, Theme.U32(t.ControlActive), h * 0.5f);
-                else if (hov) dl.AddRectFilled(a + new Vector2(2, 2) * s, b - new Vector2(2, 2) * s, Theme.U32(t.ControlHover), h * 0.5f);
-                var ts = ImGui.CalcTextSize(labels[i]);
-                if (i == active) ImGui.PushFont(ImGuiBackend.BoldFont);
-                dl.AddText(new Vector2(x + (w - ts.X) * 0.5f, start.Y + (h - ImGui.GetTextLineHeight()) * 0.5f), Theme.U32(i == active ? t.TextOnLight : t.Text), labels[i]);
-                if (i == active) ImGui.PopFont();
-                x += w;
-            }
-            ImGui.SetCursorScreenPos(start);
-            ImGui.Dummy(new Vector2(total, h));
-            return clicked == active ? -1 : clicked;
-        }
-
-        /// <summary>A small rounded chip with a coloured dot; true when clicked.</summary>
-        static bool Chip(string text, Vector4 dot)
-        {
-            var t = Theme.Current;
-            float s = Scale, h = ImGui.GetFrameHeight();
-            var p = ImGui.GetCursorScreenPos();
-            var size = new Vector2(ImGui.CalcTextSize(text).X + 28 * s, h);
-            bool r = ImGui.InvisibleButton("##chip" + text, size);
-            var dl = ImGui.GetWindowDrawList();
-            dl.AddRectFilled(p, p + size, Theme.U32(ImGui.IsItemHovered() ? t.ControlHover : t.Control), h * 0.5f);
-            dl.AddCircleFilled(p + new Vector2(12 * s, h * 0.5f), 3.5f * s, Theme.U32(dot));
-            dl.AddText(p + new Vector2(20 * s, (h - ImGui.GetTextLineHeight()) * 0.5f), Theme.U32(t.Text), text);
-            return r;
-        }
-
-        static bool IconButton(string id, Icon icon, float size, bool active = false, string tip = null)
-        {
-            var t = Theme.Current;
-            var p = ImGui.GetCursorScreenPos();
-            bool r = ImGui.InvisibleButton(id, new Vector2(size, size));
-            bool hov = ImGui.IsItemHovered();
-            var dl = ImGui.GetWindowDrawList();
-            float rad = Math.Min(t.ControlRadius * Scale * 1.15f, size * 0.5f);
-            if (active) dl.AddRectFilled(p, p + new Vector2(size), Theme.U32(t.ControlActive), rad);
-            else if (hov) dl.AddRectFilled(p, p + new Vector2(size), Theme.U32(t.ControlHover), rad);
-            Icons.Draw(dl, icon, p + new Vector2(size * 0.5f), size * 0.42f, Theme.U32(active ? t.TextOnLight : t.Text));
-            if (hov && tip != null) ImGui.SetTooltip(tip);
-            return r;
-        }
-
-        // ------------------------------------------------------------------ tool pill
-
-        static void ToolPill()
-        {
-            var io = ImGui.GetIO();
-            var t = Theme.Current;
-            float s = Scale, b = 42 * s;
-            ImGui.SetNextWindowPos(new Vector2(io.DisplaySize.X * 0.5f, io.DisplaySize.Y - 20 * s), ImGuiCond.Always, new Vector2(0.5f, 1));
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6, 6) * s);
-            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4, 4) * s);
-            bool vis = ImGui.Begin("##toolpill", ChromeFlags);
-            ImGui.PopStyleVar(2);
-            if (vis)
-            {
-                var p = ImGui.GetWindowPos();
-                var dl = ImGui.GetWindowDrawList();
-                Frost.Panel(dl, p, p + ImGui.GetWindowSize(), t.PanelRadius * s);
-                bool objectTools = !terrainMode;
-                // the workspace decides which tools are offered (E8)
-                bool first = true;
-                void Next() { if (!first) ImGui.SameLine(); first = false; }
-                if (Offers("select")) { Next(); if (IconButton("##tsel", Icon.Select, b, objectTools && gizmo == GizmoMode.Select, "Select (Q)")) { SetTerrainMode(false); gizmo = GizmoMode.Select; } }
-                if (Offers("move")) { Next(); if (IconButton("##tmove", Icon.Move, b, objectTools && gizmo == GizmoMode.Move, "Move (W)")) { SetTerrainMode(false); gizmo = GizmoMode.Move; } }
-                if (Offers("rotate")) { Next(); if (IconButton("##trot", Icon.Rotate, b, objectTools && gizmo == GizmoMode.Rotate, "Rotate (E)")) { SetTerrainMode(false); gizmo = GizmoMode.Rotate; } }
-                if (Offers("scale")) { Next(); if (IconButton("##tscale", Icon.Scale, b, objectTools && gizmo == GizmoMode.Scale, "Scale (R)")) { SetTerrainMode(false); gizmo = GizmoMode.Scale; } }
-                bool terrainTools = Offers("sculpt") || Offers("paint");
-                if (terrainTools && !first)
-                {
-                    ImGui.SameLine();
-                    var c = ImGui.GetCursorScreenPos();
-                    dl.AddLine(c + new Vector2(2 * s, b * 0.22f), c + new Vector2(2 * s, b * 0.78f), Theme.U32(t.Separator), 1f);
-                    ImGui.Dummy(new Vector2(4 * s, b));
-                }
-                if (Offers("sculpt"))
-                {
-                    Next();
-                    bool sculpt = terrainMode && Brush != null && Brush.Tool != TerrainTool.Paint && Brush.Tool != TerrainTool.Scatter;
-                    if (IconButton("##tsculpt", Icon.Sculpt, b, sculpt, "Sculpt the terrain (T)"))
-                    {
-                        SetTerrainMode(true);
-                        if (Brush != null && !sculpt) Brush.Tool = TerrainTool.Raise;
-                    }
-                }
-                if (Offers("paint"))
-                {
-                    Next();
-                    bool paint = terrainMode && Brush != null && Brush.Tool == TerrainTool.Paint;
-                    if (IconButton("##tpaint", Icon.Paint, b, paint, "Paint the ground"))
-                    {
-                        SetTerrainMode(true);
-                        if (Brush != null) Brush.Tool = TerrainTool.Paint;
-                    }
-                }
-                foreach (var (name, glyph, active, pick) in HostTools)
-                {
-                    if (!Offers(name)) continue;
-                    Next();
-                    var at = ImGui.GetCursorScreenPos();
-                    bool on = active();
-                    if (ImGui.InvisibleButton("##host" + name, new Vector2(b, b))) pick();
-                    bool hov = ImGui.IsItemHovered();
-                    if (on) dl.AddRectFilled(at, at + new Vector2(b), Theme.U32(t.ControlActive), t.ControlRadius * s * 1.15f);
-                    else if (hov) dl.AddRectFilled(at, at + new Vector2(b), Theme.U32(t.ControlHover), t.ControlRadius * s * 1.15f);
-                    var gs = ImGui.CalcTextSize(glyph);
-                    dl.AddText(at + (new Vector2(b) - gs) * 0.5f, Theme.U32(on ? t.TextOnLight : t.Text), glyph);
-                    if (hov) ImGui.SetTooltip(name);
-                }
-            }
-            ImGui.End();
-        }
-
         // ------------------------------------------------------------------ hierarchy edge, key hints
 
         static void HierarchyEdge()
@@ -272,7 +75,7 @@ namespace Kettle.Editor
 
         // ------------------------------------------------------------------ toasts
 
-        struct Toast { public string Text; public float Born; public int Count; }
+        struct Toast { public string Text, Shown; public float Born; public int Count; }
         static readonly List<Toast> toasts = new List<Toast>();
         const float ToastLife = 3f;
 
@@ -281,8 +84,8 @@ namespace Kettle.Editor
         public static void Notify(string text)
         {
             float now = Time.realtimeSinceStartup;
-            if (toasts.Count > 0 && toasts[^1].Text == text) { var last = toasts[^1]; last.Born = now; last.Count++; toasts[^1] = last; return; }
-            toasts.Add(new Toast { Text = text, Born = now, Count = 1 });
+            if (toasts.Count > 0 && toasts[^1].Text == text) { var last = toasts[^1]; last.Born = now; last.Count++; last.Shown = $"{text}  ×{last.Count}"; toasts[^1] = last; return; }
+            toasts.Add(new Toast { Text = text, Shown = text, Born = now, Count = 1 });
             if (toasts.Count > 5) toasts.RemoveAt(0);
         }
 
@@ -300,31 +103,5 @@ namespace Kettle.Editor
             "m_IsActive" => "on/off", "m_Name" => "name", "m_Enabled" => "on/off",
             _ => Nice(path),
         };
-
-        static void Toasts()
-        {
-            float now = Time.realtimeSinceStartup;
-            for (int i = toasts.Count - 1; i >= 0; i--) if (now - toasts[i].Born > ToastLife) toasts.RemoveAt(i);
-            var io = ImGui.GetIO();
-            var t = Theme.Current;
-            float s = Scale;
-            var dl = ImGui.GetForegroundDrawList();
-            float y = io.DisplaySize.Y - 26 * s;
-            // the newest is lowest; each a small frost pill that fades in its last 0.6 s
-            for (int i = toasts.Count - 1; i >= 0; i--)
-            {
-                var to = toasts[i];
-                float age = now - to.Born, a = Mathf.Clamp01((ToastLife - age) / 0.6f) * Mathf.Clamp01(age / 0.12f);
-                string text = to.Count > 1 ? $"{to.Text}  ×{to.Count}" : to.Text;
-                var ts = ImGui.CalcTextSize(text);
-                float h = ts.Y + 12 * s;
-                float left = LeftDockRight;
-                var min = new Vector2(left + 24 * s, y - h); var max = min + new Vector2(ts.X + 34 * s, h);
-                dl.AddRectFilled(min, max, Theme.U32(Theme.WithAlpha(t.PanelSolid, 0.85f * a)), h * 0.5f);
-                dl.AddCircleFilled(min + new Vector2(13 * s, h * 0.5f), 3.5f * s, Theme.U32(Theme.WithAlpha(t.Accent, a)));
-                dl.AddText(min + new Vector2(23 * s, 6 * s), Theme.U32(Theme.WithAlpha(t.Text, a)), text);
-                y -= h + 6 * s;
-            }
-        }
     }
 }

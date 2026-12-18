@@ -131,15 +131,22 @@ namespace Kettle.Editor
             }
             ui.NewFrame(Time.unscaledDeltaTime, true);
             var io = ImGui.GetIO();
+            bool chromeOn = EnsureChrome();
             try
             {
+                if (chromeOn)
+                {
+                    // the chrome (Kettle.UI) first: under the pointer it keeps the mouse from the scene and the panels;
+                    // a panel over it (ImGui's hover, from last frame) keeps the mouse from it
+                    BeginChrome(io.DisplaySize, io.MousePos, io.MouseDown[0], io.MouseWheel, io.WantCaptureMouse, edit: true);
+                    if (chromeHover) io.WantCaptureMouse = true;
+                    if (chrome.Ui.TextEditing) { io.WantTextInput = true; io.WantCaptureKeyboard = true; }
+                }
                 UpdateContext(io);
                 UpdateLive();
                 LivePointer();
                 Shortcuts(io);
                 WorkspaceKeys(io);
-                TopPill();
-                ToolPill();
                 HierarchyEdge();
                 Layout();
                 HierarchyWindow();
@@ -152,10 +159,10 @@ namespace Kettle.Editor
                 HostWindows?.Invoke();
                 if (!inVr) SceneTools(io);   // gizmos and screen picking need the desktop view; in VR the ray picks
                 if (!inVr) KeyHints();
-                Toasts();
-                if (!LiveCaption()) StatusLine();
+                ChromePopups();
             }
             catch (Exception e) { Log.Exception(e, "editor"); }
+            if (chromeOn) try { EndChrome(); } catch (Exception e) { Log.Exception(e, "editor chrome"); chromeFailed = true; chrome = null; }
             // who gets the input this frame
             bool overUi = io.WantCaptureMouse;
             if (inVr && vrScreen != null) vrScreen.PassThrough = !overUi;   // the ray goes on into the world where no window is
@@ -171,25 +178,33 @@ namespace Kettle.Editor
 
         static bool playUi;   // Play mode drawing its little UI this frame (the Ctrl K bar, toasts)
 
-        /// <summary>Play has no editor UI, but Ctrl K opens the command bar over the game and toasts still show.</summary>
+        /// <summary>Play has no editor UI, but Ctrl K opens the command bar over the game and toasts still show: the
+        /// chrome alone, on Kettle.UI (ImGui doesn't run in Play).</summary>
+        static bool closingHold;
+
         static void PlayUi()
         {
             var k = InputHub.Keys;
-            if (k.Pressed[14] && (k.Down[224] || k.Down[228]) && !inVr) { playBar = true; commandOpen = true; commandFocus = true; }   // Ctrl K
-            playUi = (playBar || toasts.Count > 0) && !inVr;
+            bool ctrlK = k.Pressed[14] && (k.Down[224] || k.Down[228]);
+            // the key that closed the bar (Esc, Enter) stays the bar's until it's let go, so the game doesn't see it pressed
+            if (closingHold && !(k.Down[41] || k.Down[40] || k.Down[88])) { closingHold = false; InputHub.GameKeyboardBlocked = false; }
+            bool wasActive = playBar || (chrome != null && chrome.Ui.TextEditing);
+            playUi = (playBar || ctrlK || toasts.Count > 0) && !inVr;
             if (!playUi) return;
-            if (!EnsureUi()) { playUi = false; return; }
-            ui.DisplayOverride = null; ui.UseVrPointer = false;
-            ui.NewFrame(Time.unscaledDeltaTime, true);
-            var io = ImGui.GetIO();
+            if (!EnsureChrome()) { playUi = false; return; }
+            var gpu = HostSystems.Gpu;
+            bool pointer = !InputHub.CursorLocked || playBar;
             try
             {
-                if (playBar) { PlayCommandBar(); if (!commandOpen && !commandFocus) playBar = false; }
-                Toasts();
+                BeginChrome(new Vector2(gpu.Width, gpu.Height), pointer ? new Vector2(InputHub.MouseX, InputHub.MouseY) : new Vector2(-1e6f),
+                    InputHub.MouseButtons.Down[(int)MouseButton.Left], InputHub.ScrollY, false, edit: false);
+                EndChrome();
             }
             catch (Exception e) { Log.Exception(e, "editor (play)"); playBar = false; }
-            InputHub.GameKeyboardBlocked = playBar || io.WantTextInput;
-            InputHub.GameMouseBlocked = playBar && io.WantCaptureMouse;
+            bool editing = chrome != null && chrome.Ui.TextEditing;
+            if (wasActive && !playBar && !editing) closingHold = true;
+            InputHub.GameKeyboardBlocked = playBar || editing || closingHold;
+            InputHub.GameMouseBlocked = playBar && chromeHover;
             InputHub.CursorOverride = playBar;
             InputHub.OverrideLocked = false;
             InputHub.OverrideVisible = true;
@@ -197,23 +212,26 @@ namespace Kettle.Editor
 
         static void OnOverlay(Kettle.Render.GpuDevice gpu)
         {
-            if ((!Open && !playUi) || ui == null) return;
-            if (ImGui.GetCurrentContext() == IntPtr.Zero) return;
             if (!Open)
             {
-                try { Frost.Prepare(gpu, RenderBridge.Instance.Renderer.Uploads, ui, true); ui.Render(); }
+                // Play: just the chrome (the Ctrl K bar, toasts), on Kettle.UI
+                if (!playUi) return;
+                try { RenderChrome(gpu.Backbuffer); }
                 catch (Exception e) { Log.Exception(e, "editor draw (play)"); playBar = false; playUi = false; }
                 return;
             }
+            if (ui == null || ImGui.GetCurrentContext() == IntPtr.Zero) return;
             try
             {
                 if (!inVr) DrawOutlines(gpu);
                 Frost.Prepare(gpu, RenderBridge.Instance.Renderer.Uploads, ui, !inVr || vrScreen == null);
-                if (!inVr || vrScreen == null) { ui.Render(); return; }
+                // the chrome under the panels (panels and their popups win where they overlap)
+                if (!inVr || vrScreen == null) { RenderChrome(gpu.Backbuffer); ui.Render(); return; }
                 if (!ui.Prepare()) return;
                 var target = RenderBridge.Instance?.Res.RenderTarget(vrScreen.Texture);
-                if (target != null) ui.Draw(target, true, transparent: true);
+                if (target != null) { ui.Draw(target, true, transparent: true); RenderChrome(target); }
                 ui.Draw(gpu.Backbuffer, false);   // the mirror shows it too
+                RenderChrome(gpu.Backbuffer);
             }
             catch (Exception e) { Log.Exception(e, "editor draw"); SetMode(false); }
         }
@@ -375,21 +393,6 @@ namespace Kettle.Editor
         }
 
         static string GizmoName() => terrainMode ? $"Terrain: {Brush?.Tool} {Brush?.Radius:0.#} m (T)" : gizmo switch { GizmoMode.Rotate => "Rotate (E)", GizmoMode.Scale => "Scale (R)", _ => "Move (W)" } + (localAxes ? " local" : " global");
-
-        static void StatusLine()
-        {
-            if (string.IsNullOrEmpty(status) || Time.realtimeSinceStartup > statusUntil) return;
-            var io = ImGui.GetIO();
-            var size = ImGui.CalcTextSize(status);
-            // a pill above the tool pill, fading out
-            var t = Theme.Current;
-            float a = Mathf.Clamp01((statusUntil - Time.realtimeSinceStartup) / 0.6f);
-            var pos = new Vector2((io.DisplaySize.X - size.X) * 0.5f, io.DisplaySize.Y - size.Y - (20 + 54 + 22) * Scale);
-            var dl = ImGui.GetForegroundDrawList();
-            float h = size.Y + 14 * Scale;
-            dl.AddRectFilled(pos - new Vector2(14, 7) * Scale, pos + size + new Vector2(14, 7) * Scale, Theme.U32(Theme.WithAlpha(t.PanelSolid, 0.85f * a)), h * 0.5f);
-            dl.AddText(pos, Theme.U32(Theme.WithAlpha(t.Text, a)), status);
-        }
 
         static bool showHierarchy, showInspector = true;   // the hierarchy is on demand (H, or the left edge)
         static float panelTop => topPillBottom > 0 ? topPillBottom + 14 * Scale : 80 * Scale;

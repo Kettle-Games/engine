@@ -1,0 +1,4 @@
+{ "commands": [
+  { "f": 30, "do": "editor", "open": "true" },
+  { "f": 150, "do": "editor", "mode": "play" }
+] }

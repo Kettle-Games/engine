@@ -33,6 +33,14 @@ namespace Kettle.UI
             else { try { Text.Add(UiFontFamily.SystemSans(bold: true)); } catch (Exception e) { Log.Warn("UI: no bold system font: " + e.Message); } }
             Renderer = new UiRenderer(gpu, uploads, Text);
             Ui = new Ui(Text);
+            UseSystemClipboard();
+        }
+
+        /// <summary>Text fields copy and paste through SDL's clipboard (the system's).</summary>
+        public static void UseSystemClipboard()
+        {
+            UiInput.GetClipboard = () => { try { return SDL3.SDL_HasClipboardText() ? SDL3.SDL_GetClipboardText() ?? "" : ""; } catch { return ""; } };
+            UiInput.SetClipboard = s => { try { SDL3.SDL_SetClipboardText(s ?? ""); } catch { } };
         }
 
         /// <summary>Starts the frame for a target of the given pixel size; scale = target pixels per UI unit (UI scale,

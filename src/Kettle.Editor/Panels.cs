@@ -318,21 +318,6 @@ namespace Kettle.Editor
 
         // ------------------------------------------------------------------ the switcher
 
-        /// <summary>The workspace chip in the top pill (only when the project has more than one).</summary>
-        static void WorkspaceChip()
-        {
-            if (Workspaces.Count < 2) return;
-            ImGui.SameLine();
-            if (Chip(CurrentWorkspace.Name, Theme.Current.TextDim)) ImGui.OpenPopup("##workspaces");
-            if (ImGui.IsItemHovered() && !ImGui.IsPopupOpen("##workspaces")) ImGui.SetTooltip("Workspace: what's offered (Ctrl 1–9)");
-            if (ImGui.BeginPopup("##workspaces"))
-            {
-                for (int i = 0; i < Workspaces.Count; i++)
-                    if (ImGui.MenuItem(Workspaces[i].Name, i < 9 ? $"Ctrl+{i + 1}" : null, Workspaces[i] == CurrentWorkspace)) UseWorkspace(Workspaces[i].Name);
-                ImGui.EndPopup();
-            }
-        }
-
         static void WorkspaceKeys(ImGuiIOPtr io)
         {
             if (!io.KeyCtrl || io.WantTextInput) return;

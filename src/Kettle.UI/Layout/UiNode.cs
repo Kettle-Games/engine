@@ -78,7 +78,7 @@ namespace Kettle.UI
         public bool HasVisual;
 
         public bool IsFocusable => !Disabled && (Kind == UiKind.Button || (Style != null && Style.Focusable));
-        public bool IsInteractive => !Disabled && Style != null && !Style.PointerTransparent && (IsFocusable || Style.Scroll != UiScroll.None);
+        public bool IsInteractive => !Disabled && Style != null && !Style.PointerTransparent && (IsFocusable || Style.Scroll != UiScroll.None || Drawable is UiTextBuffer);
     }
 
     /// <summary>What a custom-drawn element gets.</summary>

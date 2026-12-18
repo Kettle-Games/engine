@@ -102,35 +102,33 @@ namespace Kettle.Editor
             dl.AddText(at, Theme.U32(t.Text), name);
         }
 
-        /// <summary>The words as you say them, then what was understood and what happened: above the tools.</summary>
-        static bool LiveCaption()
+        /// <summary>The words as you say them, then what was understood and what happened: above the tools (the chrome's
+        /// overlay draws it, on Kettle.UI).</summary>
+        static bool LiveCaptionUi(Kettle.UI.UiCanvas cv, Kettle.UI.UiRect screen, float time)
         {
             if (!LiveOn) return false;
-            var io = ImGui.GetIO();
             var t = Theme.Current;
-            float s = Scale, now = Time.realtimeSinceStartup;
+            float now = Time.realtimeSinceStartup;
             bool hearing = Voice.Listening && !string.IsNullOrEmpty(Voice.Partial);
             bool answered = liveAnswer != null && now - liveAnswerAt < 5f;
             string said = hearing ? Voice.Partial : answered ? liveHeard : Voice.Listening ? "Listening…" : Voice.Mode == VoiceMode.AlwaysListening ? "Listening — say what you'd like" : null;
             if (said == null) return false;
             string reply = !hearing && answered ? liveAnswer : null;
             float a = answered && !hearing && !Voice.Listening ? Mathf.Clamp01((liveAnswerAt + 5f - now) / 0.6f) : 1f;
-            var dl = ImGui.GetForegroundDrawList();
-            var ss = ImGui.CalcTextSize(said);
-            var rs = reply != null ? ImGui.CalcTextSize(reply) : Vector2.Zero;
-            float w = Math.Max(ss.X, rs.X) + 26 * s, lh = ImGui.GetTextLineHeightWithSpacing();
-            float h = (reply != null ? lh * 2 : lh) + 14 * s;
-            var max = new Vector2((io.DisplaySize.X + w) * 0.5f + 9 * s, io.DisplaySize.Y - (20 + 54 + 14) * s);
-            var min = new Vector2(max.X - w - 18 * s, max.Y - h);
-            dl.AddRectFilled(min, max, Theme.U32(Theme.WithAlpha(t.PanelSolid, 0.88f * a)), 14 * s);
+            var te = cv.TextEngine;
+            var ts = look.OverlayText;
+            var ss = te.Shape(said, ts, 0);
+            var rs = reply != null ? te.Shape(reply, ts, 0) : null;
+            float lh = ss.Height + 4;
+            float w = Math.Max(ss.Width, rs?.Width ?? 0) + 44;
+            float h = (reply != null ? lh * 2 : lh) + 14;
+            var r = new Kettle.UI.UiRect(screen.CenterX - w * 0.5f, screen.Bottom - (20 + 54 + 14) - h, w, h);
+            cv.RoundRect(r, 14, Col(Theme.WithAlpha(t.PanelSolid, 0.88f * a)));
             // the dot breathes while listening
             float pulse = Voice.Listening ? 0.6f + 0.4f * MathF.Sin(now * 6f) : 1f;
-            var dot = new Vector2(min.X + 16 * s, min.Y + 7 * s + lh * 0.5f);
-            dl.AddCircleFilled(dot, 4.5f * s, Theme.U32(Theme.WithAlpha(t.Live, pulse * a)));
-            var tp = new Vector2(min.X + 28 * s, min.Y + 7 * s + (lh - ss.Y) * 0.5f);
-            dl.AddText(tp, Theme.U32(Theme.WithAlpha(hearing ? t.Text : t.TextDim, a)), said);
-            if (reply != null)
-                dl.AddText(tp + new Vector2(0, lh), Theme.U32(Theme.WithAlpha(liveOk ? t.Text : t.Waiting, a)), reply);
+            cv.Circle(r.X + 16, r.Y + 7 + lh * 0.5f, 4.5f, Col(Theme.WithAlpha(t.Live, pulse * a)));
+            cv.Text(ss, r.X + 28, MathF.Round(r.Y + 9), ts, Col(Theme.WithAlpha(hearing ? t.Text : t.TextDim, a)));
+            if (rs != null) cv.Text(rs, r.X + 28, MathF.Round(r.Y + 9 + lh), ts, Col(Theme.WithAlpha(liveOk ? t.Text : t.Waiting, a)));
             return true;
         }
     }

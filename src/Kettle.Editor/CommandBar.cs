@@ -33,174 +33,29 @@ namespace Kettle.Editor
             public int Score;
             public Action Run;
             public bool Fill;   // Enter puts Label into the bar to finish (a command that needs arguments)
+            public string Rich, RichQuery;   // the label with its matched letters lit (Kettle.UI rich text), for that query
         }
 
-        static byte[] commandBuf = new byte[256];
         static bool commandOpen, commandFocus, commandForced;
         static int commandPick;
         static string commandLast;
-        static int commandGen;
-        static readonly List<byte[]> commandIds = new List<byte[]>();
         static readonly List<Hit> commandHits = new List<Hit>();
         static readonly List<Hit> recent = new List<Hit>();
         const int PerGroup = 4, MaxHits = 14;
 
-        static readonly byte[] DefaultHint = System.Text.Encoding.UTF8.GetBytes("Find, do, or say it…\0");
-
-        static void CommandBar(float width = 300)
-        {
-            var t = Theme.Current;
-            float s = Scale, h = ImGui.GetFrameHeight();
-            ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, h * 0.5f);
-            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(14 * s, ImGui.GetStyle().FramePadding.Y));
-            ImGui.SetNextItemWidth(width * s);
-            var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll;
-            if (commandFocus) { ImGui.SetKeyboardFocusHere(); commandFocus = false; }
-            bool enter;
-            // while listening the hint shows what is being heard (M12: voice and typing share this box)
-            byte[] hintBytes = Voice.Listening ? System.Text.Encoding.UTF8.GetBytes("Listening… " + (Voice.Partial ?? "") + "\0") : null;
-            unsafe { fixed (byte* hint = hintBytes ?? DefaultHint) fixed (byte* lbl = CommandId()) fixed (byte* buf = commandBuf) enter = ImGuiNative.igInputTextWithHint(lbl, hint, buf, (uint)commandBuf.Length, flags, null, null) != 0; }
-            bool active = ImGui.IsItemActive();
-            var fmin = ImGui.GetItemRectMin(); var fmax = ImGui.GetItemRectMax();
-            ImGui.PopStyleVar(2);
-            // the mic: lit and pulsing while listening; a click turns always-listening on or off
-            var mic = new Vector2(fmax.X - h * 0.5f - 2 * s, (fmin.Y + fmax.Y) * 0.5f);
-            var mdl = ImGui.GetWindowDrawList();
-            if (Voice.Listening)
-            {
-                float pulse = 0.5f + 0.5f * MathF.Sin(Time.realtimeSinceStartup * 6f);
-                mdl.AddCircleFilled(mic, h * (0.42f + 0.08f * pulse), Theme.U32(Theme.WithAlpha(t.Live, 0.25f + 0.2f * pulse)));
-            }
-            Icons.Draw(mdl, Icon.Mic, mic, h * 0.32f, Theme.U32(Voice.Listening ? t.Live : t.TextDim));
-            var mouse = ImGui.GetIO().MousePos;
-            if (Vector2.Distance(mouse, mic) < h * 0.5f)
-            {
-                ImGui.SetTooltip(Voice.Provider == null ? "Voice: no speech provider yet; type a sentence and press Enter" : Voice.Mode == VoiceMode.AlwaysListening ? "Listening: click to stop (V pushes to talk)" : "Hold V to talk, or click to keep listening");
-                if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && Voice.Provider != null)
-                    Voice.SetMode(Voice.Mode == VoiceMode.AlwaysListening ? VoiceMode.PushToTalk : VoiceMode.AlwaysListening);
-            }
-            if (ImGui.IsKeyPressed(ImGuiKey.K) && ImGui.GetIO().KeyCtrl) { ImGui.SetKeyboardFocusHere(-1); commandOpen = true; }
-
-            string text = CommandText();
-            if (active || enter || commandForced)
-            {
-                if (active) commandOpen = true;
-                if (text != commandLast || commandHits.Count == 0) { commandLast = text; FindCommands(text); }
-            }
-            if (active && ImGui.IsKeyPressed(ImGuiKey.Escape)) { CloseCommand(); return; }
-            if (active && ImGui.IsKeyPressed(ImGuiKey.DownArrow)) commandPick = Math.Min(commandPick + 1, commandHits.Count - 1);
-            if (active && ImGui.IsKeyPressed(ImGuiKey.UpArrow)) commandPick = Math.Max(commandPick - 1, 0);
-            if (enter && commandHits.Count > 0) { RunCommand(Math.Clamp(commandPick, 0, commandHits.Count - 1)); return; }
-            if (enter && text.Length > 0) { CloseCommand(); Voice.Submit(text, "typed"); return; }
-            if (!commandOpen || commandHits.Count == 0) return;
-            DrawHits(fmin, fmax);
-            if (!active && !commandForced && !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) commandOpen = false;
-        }
-
-        static void DrawHits(Vector2 fmin, Vector2 fmax)
-        {
-            var t = Theme.Current;
-            float s = Scale, w = Math.Max(fmax.X - fmin.X, 470 * s);
-            ImGui.SetNextWindowPos(new Vector2((fmin.X + fmax.X) * 0.5f, fmax.Y + 10 * s), ImGuiCond.Always, new Vector2(0.5f, 0));
-            ImGui.SetNextWindowSize(new Vector2(w, 0));
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 8) * s);
-            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4, 2) * s);
-            if (ImGui.Begin("##commandhits", ChromeFlags | ImGuiWindowFlags.Tooltip))
-            {
-                var p = ImGui.GetWindowPos();
-                var dl = ImGui.GetWindowDrawList();
-                Frost.Panel(dl, p, p + ImGui.GetWindowSize(), t.ControlRadius * 1.4f * s, t.PanelBright);
-                string q = CommandText();
-                HitGroup? group = null;
-                for (int i = 0; i < commandHits.Count; i++)
-                {
-                    var hit = commandHits[i];
-                    if (hit.Group != group)
-                    {
-                        // the group's name, small and quiet
-                        if (group != null) ImGui.Dummy(new Vector2(0, 4 * s));
-                        group = hit.Group;
-                        ImGui.PushStyleColor(ImGuiCol.Text, t.TextDim);
-                        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 6 * s);
-                        ImGui.TextUnformatted(GroupNames[(int)hit.Group].ToUpperInvariant());
-                        ImGui.PopStyleColor();
-                    }
-                    bool sel = i == commandPick;
-                    var rp = ImGui.GetCursorScreenPos();
-                    float rh = ImGui.GetTextLineHeight() + 8 * s, rw = ImGui.GetContentRegionAvail().X;
-                    if (ImGui.InvisibleButton("##hit" + i, new Vector2(rw, rh))) { RunCommand(i); break; }
-                    bool hov = ImGui.IsItemHovered();
-                    if (hov && ImGui.GetIO().MouseDelta.LengthSquared() > 0) commandPick = i;
-                    if (sel || hov) dl.AddRectFilled(rp, rp + new Vector2(rw, rh), Theme.U32(sel ? t.ControlActive with { W = 0.16f } : t.ControlHover), t.ControlRadius * s);
-                    if (sel) dl.AddRectFilled(rp + new Vector2(2 * s, 4 * s), rp + new Vector2(5 * s, rh - 4 * s), Theme.U32(t.Accent), 2 * s);
-                    var tp = rp + new Vector2(10 * s, 4 * s);
-                    DrawMatched(dl, tp, hit.Label, hit.Group == HitGroup.Recent || hit.Group == HitGroup.Ask ? "" : q, t);
-                    if (!string.IsNullOrEmpty(hit.Detail))
-                    {
-                        string d = hit.Detail;
-                        float maxD = rw * 0.45f;
-                        while (d.Length > 4 && ImGui.CalcTextSize(d).X > maxD) d = d.Substring(0, d.Length - 2);
-                        if (d != hit.Detail) d += "…";
-                        dl.AddText(rp + new Vector2(rw - ImGui.CalcTextSize(d).X - 10 * s, 4 * s), Theme.U32(t.TextDim), d);
-                    }
-                }
-                // what the keys do, at the foot
-                ImGui.Dummy(new Vector2(0, 2 * s));
-                ImGui.PushStyleColor(ImGuiCol.Text, Theme.WithAlpha(t.TextDim, 0.7f));
-                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 6 * s);
-                ImGui.TextUnformatted("↑↓ pick · Enter run · Esc close");
-                ImGui.PopStyleColor();
-            }
-            ImGui.End();
-            ImGui.PopStyleVar(2);
-        }
-
-        /// <summary>The label with the letters that matched the query in the accent colour.</summary>
-        static void DrawMatched(ImDrawListPtr dl, Vector2 at, string label, string q, Theme t)
-        {
-            uint normal = Theme.U32(t.Text), lit = Theme.U32(t.Accent);
-            if (q.Length == 0) { dl.AddText(at, normal, label); return; }
-            Span<bool> mark = label.Length <= 256 ? stackalloc bool[label.Length] : new bool[label.Length];
-            Matches(label, q, mark);
-            int i = 0;
-            var x = at;
-            while (i < label.Length)
-            {
-                int j = i;
-                while (j < label.Length && mark[j] == mark[i]) j++;
-                var part = label.Substring(i, j - i);
-                dl.AddText(x, mark[i] ? lit : normal, part);
-                x.X += ImGui.CalcTextSize(part).X;
-                i = j;
-            }
-        }
-
-        static byte[] CommandId()
-        {
-            while (commandIds.Count <= commandGen % 8) commandIds.Add(System.Text.Encoding.UTF8.GetBytes($"##command{commandIds.Count}\0"));
-            return commandIds[commandGen % 8];
-        }
-
-        static string CommandText()
-        {
-            int n = Array.IndexOf(commandBuf, (byte)0);
-            return System.Text.Encoding.UTF8.GetString(commandBuf, 0, n < 0 ? commandBuf.Length : n).Trim();
-        }
+        static string CommandText() => commandText.Text.Trim();
 
         static void SetCommandText(string s)
         {
-            Array.Clear(commandBuf);
-            var b = System.Text.Encoding.UTF8.GetBytes(s);
-            Array.Copy(b, commandBuf, Math.Min(b.Length, commandBuf.Length - 1));
+            commandText.Set(s);
             commandLast = null;
-            commandGen++;   // a new widget id: the box shows this text, not what ImGui held for the old one
         }
 
         static void CloseCommand()
         {
-            Array.Clear(commandBuf);
+            commandText.Clear();
             commandOpen = commandForced = false; commandPick = 0; commandHits.Clear(); commandLast = null;
-            commandGen++;
+            chrome?.Ui.StopEditing();
             playBar = false;
         }
 
@@ -540,27 +395,7 @@ namespace Kettle.Editor
 
         // ------------------------------------------------------------------ in Play
 
+        /// <summary>Play mode shows the bar alone at the top (Ctrl K), over the game (NativeChrome draws it).</summary>
         static bool playBar;
-
-        /// <summary>Play mode's command bar: Ctrl K shows it alone at the top, over the game (docs/EditorLook.md: the bar
-        /// and voice work in Play too); Esc or running something closes it.</summary>
-        static void PlayCommandBar()
-        {
-            var io = ImGui.GetIO();
-            var t = Theme.Current;
-            float s = Scale;
-            ImGui.SetNextWindowPos(new Vector2(io.DisplaySize.X * 0.5f, 20 * s), ImGuiCond.Always, new Vector2(0.5f, 0));
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 8) * s);
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, t.PanelRadius * s);
-            bool vis = ImGui.Begin("##playbar", ChromeFlags);
-            ImGui.PopStyleVar(2);
-            if (vis)
-            {
-                var p = ImGui.GetWindowPos();
-                Frost.Panel(ImGui.GetWindowDrawList(), p, p + ImGui.GetWindowSize(), t.PanelRadius * s);
-                CommandBar(420);
-            }
-            ImGui.End();
-        }
     }
 }
