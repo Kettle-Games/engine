@@ -57,6 +57,8 @@ namespace Kettle.Compat
                 if (o != null && o.Extra.TryGetValue("msaa", out var msaa) && int.TryParse(msaa, out var ms)) bridge.MsaaOverride = ms;
                 if (o != null && o.Extra.TryGetValue("min-pixels", out var mp) && float.TryParse(mp, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mpv)) bridge.MinPixelsOverride = mpv;
                 HostSystems.RenderFrame += _ => bridge.Frame();
+                NativeUi.Install();
+                PerfHud.Install(o);
                 HostSystems.OnShutdown += () => { HostSystems.Gpu.WaitIdle(); bridge.Dispose(); };
             }
 
