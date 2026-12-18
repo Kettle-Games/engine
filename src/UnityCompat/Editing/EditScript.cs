@@ -137,6 +137,12 @@ namespace Kettle.Compat.Editing
             if (r.TryGetProperty("tool", out var tool)) b.Tool = Enum.Parse<TerrainTool>(tool.GetString(), true);
             b.Radius = F("radius", b.Radius); b.Strength = F("strength", b.Strength); b.Hardness = F("hardness", b.Hardness);
             b.LayerIndex = (int)F("layer", b.LayerIndex);
+            if (r.TryGetProperty("paint", out var pn))
+            {
+                var name = pn.GetString();
+                foreach (var e in TerrainEdits.Palette) if (string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) { b.Color = e.Hex; b.ColorName = e.Name; }
+            }
+            if (r.TryGetProperty("color", out var col)) { b.Color = col.GetString(); b.ColorName = null; }
             Vector3 origin = default;
             if (r.TryGetProperty("relative", out var rel) && rel.GetBoolean())
             {

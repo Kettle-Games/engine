@@ -28,6 +28,27 @@ namespace Kettle.Compat.Editing
         public readonly TerrainBrush Brush;
 
         public bool Dirty => dirty;
+
+        /// <summary>Ground colours by name for the paint tool: Overworld.json's "palette" (read only), else a few defaults.</summary>
+        public static readonly List<(string Name, string Hex)> Palette = new List<(string, string)>();
+        static void LoadPalette()
+        {
+            Palette.Clear();
+            try
+            {
+                var db = AssetLoader.Db;
+                string plan = db != null ? Path.Combine(db.EditRoot ?? db.ProjectRoot, "Assets/World/Overworld.json") : null;
+                if (plan != null && !File.Exists(plan)) plan = Path.Combine(db.ProjectRoot, "Assets/World/Overworld.json");
+                if (plan != null && File.Exists(plan))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(plan), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                    if (doc.RootElement.TryGetProperty("palette", out var pal))
+                        foreach (var p in pal.EnumerateObject()) if (p.Value.ValueKind == JsonValueKind.String) Palette.Add((p.Name, p.Value.GetString()));
+                }
+            }
+            catch (Exception e) { Log.Warn("terrain edits: palette: " + e.Message); }
+            if (Palette.Count == 0) { Palette.Add(("Grass", "#5e9c4a")); Palette.Add(("Dirt", "#8c6a48")); Palette.Add(("Rock", "#7d7a76")); }
+        }
         public string LoadedFrom { get; private set; }
 
         public static void Install(EngineOptions o)
@@ -35,6 +56,7 @@ namespace Kettle.Compat.Editing
             if (Instance != null) return;
             Instance = new TerrainEdits();
             Instance.Load();
+            LoadPalette();
             EditCommands.Savers.Add(Instance);
             PlayerLoop.EarlyUpdate += Instance.Attach;
         }
@@ -178,6 +200,14 @@ namespace Kettle.Compat.Editing
         internal void StrokeDone(TerrainSculptor s, TerrainEditLayer l, TerrainStroke st, TerrainSculptor.Patch before)
         {
             dirty = true;
+            if (st.Tool == TerrainTool.Paint)
+            {
+                var rect = TerrainSculptor.PaintArea(st);
+                EditCommands.Push($"Terrain paint {st.Paint ?? st.Color} ({st.Dabs.Count} dabs)",
+                    () => { l.Strokes.Remove(st); s.Repaint(rect); dirty = true; },
+                    () => { l.Strokes.Add(st); s.Repaint(rect); dirty = true; });
+                return;
+            }
             var patch = before;
             EditCommands.Push($"Terrain {st.Tool.ToString().ToLowerInvariant()} ({st.Dabs.Count} dabs)",
                 () =>

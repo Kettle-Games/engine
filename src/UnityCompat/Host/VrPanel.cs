@@ -43,7 +43,7 @@ namespace Kettle.Compat
 
         static UiStyle MakeButton(UiColor bg) => new UiStyle
         {
-            Padding = new UiEdges(12, 8), Radius = 10, Background = bg, Focusable = true, Width = UiSize.Grow(),
+            Padding = new UiEdges(6, 8), Radius = 10, Background = bg, Focusable = true, Width = UiSize.Grow(),
             AlignItems = UiAlign.Center, Justify = UiJustify.Center,
             Text = new UiTextStyle { Size = 17, Color = UiColor.White, Align = UiTextAlign.Center },
             Hover = new UiStateStyle { Background = UiColor.Rgba(0.45f, 0.70f, 1f, 0.55f) },
@@ -126,7 +126,7 @@ namespace Kettle.Compat
             sys.Renderer.Render(gpu.Cmd, target, ui.Canvas, clear: true, clearColor: UiColor.Rgba(0.07f, 0.09f, 0.11f, 1f));
         }
 
-        static readonly string[] toolNames = { "Raise", "Lower", "Smooth", "Flatten" };
+        static readonly string[] toolNames = { "Raise", "Lower", "Smooth", "Flatten", "Paint" };
         static string radiusText = "", strengthText = "", statusText = "";
         static float shownRadius = -1, shownStrength = -1; static int shownStrokes = -1; static bool shownDirty;
 
@@ -138,7 +138,7 @@ namespace Kettle.Compat
             u.Begin("panel", root);
             u.Label("title", VrTools.Sculpting ? "Sculpt" : "Sculpt (off — X turns it on)", title);
             u.Begin("tools", row);
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < toolNames.Length; i++)
                 if (u.Button("tool", i, toolNames[i], (int)b.Tool == i ? buttonOn : button)) { b.Tool = (TerrainTool)i; Log.Info("VR panel: " + b.Tool); }
             u.End();
 

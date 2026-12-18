@@ -34,11 +34,28 @@ namespace Kettle.Editor
             ToolButton(b, TerrainTool.Raise, "Raise"); ImGui.SameLine();
             ToolButton(b, TerrainTool.Lower, "Lower"); ImGui.SameLine();
             ToolButton(b, TerrainTool.Smooth, "Smooth"); ImGui.SameLine();
-            ToolButton(b, TerrainTool.Flatten, "Flatten");
+            ToolButton(b, TerrainTool.Flatten, "Flatten"); ImGui.SameLine();
+            ToolButton(b, TerrainTool.Paint, "Paint");
             ImGui.SliderFloat("Radius", ref b.Radius, 1f, 120f, "%.1f m", ImGuiSliderFlags.Logarithmic);
             bool add = b.Tool == TerrainTool.Raise || b.Tool == TerrainTool.Lower;
+            if (!add) b.Strength = Math.Min(b.Strength, 1f);
             ImGui.SliderFloat("Strength", ref b.Strength, add ? 0.01f : 0.02f, add ? 3f : 1f, add ? "%.2f m/dab" : "%.2f", add ? ImGuiSliderFlags.Logarithmic : 0);
             ImGui.SliderFloat("Hardness", ref b.Hardness, 0f, 1f);
+            if (b.Tool == TerrainTool.Paint)
+            {
+                // Bards' ground palette (Overworld.json), as swatches
+                var pal = TerrainEdits.Palette;
+                for (int i = 0; i < pal.Count; i++)
+                {
+                    if (i % 7 != 0) ImGui.SameLine();
+                    var c = Hex(pal[i].Hex);
+                    bool sel = pal[i].Hex == b.Color;
+                    if (sel) ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 2.5f * Scale);
+                    if (ImGui.ColorButton(pal[i].Name + "##sw" + i, c, ImGuiColorEditFlags.NoAlpha, new NV2(24 * Scale, 24 * Scale))) { b.Color = pal[i].Hex; b.ColorName = pal[i].Name; }
+                    if (sel) ImGui.PopStyleVar();
+                }
+                ImGui.TextDisabled("Painting: " + b.ColorName);
+            }
             ImGui.TextDisabled("LMB paint · Shift invert · Ctrl smooth · [ ] radius");
 
             var t = brushTerrain ? brushTerrain : Terrain.activeTerrain;
@@ -76,6 +93,12 @@ namespace Kettle.Editor
                 ImGui.TextDisabled(TerrainEdits.Instance.LoadedFrom != null ? "from " + System.IO.Path.GetFileName(TerrainEdits.Instance.LoadedFrom) : "saved to Overworld.edits.json (Ctrl+S)");
             }
             ImGui.End();
+        }
+
+        static NV4 Hex(string h)
+        {
+            uint v = h != null && h.Length >= 7 && uint.TryParse(h.AsSpan(1, 6), System.Globalization.NumberStyles.HexNumber, null, out var x) ? x : 0x808080;
+            return new NV4((v >> 16 & 255) / 255f, (v >> 8 & 255) / 255f, (v & 255) / 255f, 1f);
         }
 
         static void ToolButton(TerrainBrush b, TerrainTool tool, string label)
@@ -132,7 +155,7 @@ namespace Kettle.Editor
                 }
                 if (n > 2) dl.AddPolyline(ref ring[0], n, col, ImDrawFlags.Closed, thick);
             }
-            uint col = b.Tool switch { TerrainTool.Lower => 0xFF5A78FFu, TerrainTool.Smooth => 0xFFFFD27Au, TerrainTool.Flatten => 0xFF7AF0B4u, _ => 0xFF7AE6FFu };
+            uint col = b.Tool switch { TerrainTool.Lower => 0xFF5A78FFu, TerrainTool.Smooth => 0xFFFFD27Au, TerrainTool.Flatten => 0xFF7AF0B4u, TerrainTool.Paint => 0xFFFFFFFFu, _ => 0xFF7AE6FFu };
             Circle(b.Radius, col, 2.5f * Scale);
             if (b.Hardness > 0.02f && b.Hardness < 0.98f) Circle(b.Radius * b.Hardness, col & 0x80FFFFFFu, 1.5f * Scale);
             if (Project(brushPoint, out var c)) dl.AddCircleFilled(c, 3 * Scale, col);

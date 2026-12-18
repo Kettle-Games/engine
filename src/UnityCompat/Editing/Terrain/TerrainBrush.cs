@@ -13,6 +13,8 @@ namespace Kettle.Compat.Editing
     {
         public TerrainTool Tool = TerrainTool.Raise;
         public float Radius = 12f, Strength = 0.3f, Hardness = 0.3f;
+        /// <summary>Paint: the colour ("#rrggbb") and its palette name.</summary>
+        public string Color = "#5e9c4a", ColorName = "Grass";
         /// <summary>Spacing between dabs, as a fraction of the radius.</summary>
         public float Spacing = 0.25f;
         /// <summary>Dabs per second while the brush is held still (an airbrush: holding keeps building). 0 = only by distance.</summary>
@@ -105,6 +107,7 @@ namespace Kettle.Compat.Editing
             {
                 Tool = Tool, Radius = Round(Radius), Strength = Round(Strength), Hardness = Round(Hardness),
                 Target = Tool == TerrainTool.Flatten ? Round(active.HeightAt(local.x, local.z)) : 0,
+                Color = Tool == TerrainTool.Paint ? Color : null, Paint = Tool == TerrainTool.Paint ? ColorName : null,
             };
             active.BeginStroke();
             strokeTerrain = t; planeY = worldPoint.y;

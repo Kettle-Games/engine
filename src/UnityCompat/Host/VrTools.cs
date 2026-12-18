@@ -125,7 +125,7 @@ namespace Kettle.Compat
             float dt = Math.Max(1e-4f, Time.unscaledDeltaTime), scale = RenderBridge.XrRigScale;
             // stick: radius up/down, a flick left/right cycles the tool
             if (Math.Abs(r.Stick.Y) > 0.2f) b.Radius = Mathf.Clamp(b.Radius * (1f + r.Stick.Y * 1.5f * dt), 0.5f, 400f);
-            if (Math.Abs(r.Stick.X) > 0.7f) { if (!stickFlicked) { stickFlicked = true; b.Tool = (TerrainTool)(((int)b.Tool + (r.Stick.X > 0 ? 1 : 3)) % 4); Log.Info("VR tools: " + b.Tool); } }
+            if (Math.Abs(r.Stick.X) > 0.7f) { if (!stickFlicked) { stickFlicked = true; b.Tool = (TerrainTool)(((int)b.Tool + (r.Stick.X > 0 ? 1 : 4)) % 5); Log.Info("VR tools: " + b.Tool); } }
             else if (Math.Abs(r.Stick.X) < 0.3f) stickFlicked = false;
 
             var rig = Rig;
@@ -165,7 +165,7 @@ namespace Kettle.Compat
         static void Show(Vector3 from, Vector3 to, bool hit, Vector3 point, TerrainBrush b, float scale)
         {
             ring ??= Line("VR Brush", true);
-            var col = b.Tool switch { TerrainTool.Lower => new Color(1f, 0.47f, 0.35f), TerrainTool.Smooth => new Color(0.48f, 0.82f, 1f), TerrainTool.Flatten => new Color(0.7f, 0.94f, 0.48f), _ => new Color(1f, 0.9f, 0.48f) };
+            var col = b.Tool switch { TerrainTool.Lower => new Color(1f, 0.47f, 0.35f), TerrainTool.Smooth => new Color(0.48f, 0.82f, 1f), TerrainTool.Flatten => new Color(0.7f, 0.94f, 0.48f), TerrainTool.Paint => new Color(1f, 1f, 1f), _ => new Color(1f, 0.9f, 0.48f) };
             ShowRay(from, to, col, scale);
             ring.gameObject.SetActive(hit);
             if (!hit) return;
