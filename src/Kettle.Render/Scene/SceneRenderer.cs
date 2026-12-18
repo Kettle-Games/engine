@@ -451,7 +451,6 @@ namespace Kettle.Render
         {
             if (overlayStencil != null && overlayStencil.Width == w && overlayStencil.Height == h) return overlayStencil;
             overlayStencil?.Dispose();
-            ssao?.Dispose();
             var fmt = SDL_GPUTextureSupportsFormat(Dev.Handle, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
                 ? SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT : SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
             overlayStencil = GpuTexture.Create(Dev, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, fmt, w, h, 1, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
@@ -489,6 +488,7 @@ namespace Kettle.Render
             var tf = new TargetFormats { Color0 = target.Format, ColorCount = 1, Depth = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID, Samples = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
             var ct = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
             var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
+            drawSerial++;   // a new pass binds nothing: don't skip the pipeline/buffer binds of the last RenderToTarget
             SetViewport(pass, target.Width, target.Height);
             var sub = shader.SubShaders[0];
             for (int pi = 0; pi < sub.Passes.Count; pi++)
