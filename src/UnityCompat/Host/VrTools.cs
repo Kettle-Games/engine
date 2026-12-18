@@ -35,6 +35,7 @@ namespace Kettle.Compat
             if (xr == null) return;
             Sculpting = o != null && o.Extra.ContainsKey("vr-sculpt");
             HostSystems.AfterFrame += Tick;
+            VrPanel.Install();
             Log.Info($"VR tools: squeeze to grab the world, X toggles sculpting{(Sculpting ? " (on)" : "")}");
         }
 
@@ -55,6 +56,23 @@ namespace Kettle.Compat
                 var head = Rig.MultiplyPoint3x4(new Vector3(xr.Head.Position.X, xr.Head.Position.Y, -xr.Head.Position.Z));
                 var t = Terrain.activeTerrain;
                 Log.Info($"VR debug f{Time.frameCount}: rig {RenderBridge.XrRigPosition} scale {RenderBridge.XrRigScale:0.00} free {RenderBridge.XrRigFree}, head {head} ground {(t ? t.SampleHeight(head) + t.GetPosition().y : 0):0.0}, R trig {R.Trigger:0.00} sq {R.Squeeze:0.00} aim {R.AimPosition} L sq {L.Squeeze:0.00}");
+            }
+            // the wrist panel over the left hand; the right ray points at it before it sculpts
+            var rig = Rig;
+            var hu = XrMath.ToUnity(xr.Head.Position);
+            var headWorld = rig.MultiplyPoint3x4(new Vector3(hu.X, hu.Y, hu.Z));
+            VrPanel.Place(L.GripValid ? rig.MultiplyPoint3x4(V(L.GripPosition)) : (Vector3?)null, headWorld, RenderBridge.XrRigScale);
+            if (R.AimValid)
+            {
+                var origin = rig.MultiplyPoint3x4(V(R.AimPosition));
+                var dir = rig.MultiplyVector(Q(R.AimRotation) * Vector3.forward).normalized;
+                if (VrPanel.Point(new Ray(origin, dir), R.Trigger > 0.5f, out float pd))
+                {
+                    TerrainEdits.Instance?.Brush.End();
+                    ShowRay(origin, origin + dir * pd, new Color(0.55f, 0.8f, 1f), RenderBridge.XrRigScale);
+                    if (ring) ring.gameObject.SetActive(false);
+                    return;
+                }
             }
             if (Sculpting) Sculpt(input, ref R); else { TerrainEdits.Instance?.Brush.End(); Hide(); }
         }
@@ -146,14 +164,9 @@ namespace Kettle.Compat
 
         static void Show(Vector3 from, Vector3 to, bool hit, Vector3 point, TerrainBrush b, float scale)
         {
-            ray ??= Line("VR Pointer", false);
             ring ??= Line("VR Brush", true);
             var col = b.Tool switch { TerrainTool.Lower => new Color(1f, 0.47f, 0.35f), TerrainTool.Smooth => new Color(0.48f, 0.82f, 1f), TerrainTool.Flatten => new Color(0.7f, 0.94f, 0.48f), _ => new Color(1f, 0.9f, 0.48f) };
-            ray.gameObject.SetActive(true);
-            rayPts[0] = from; rayPts[1] = to;
-            ray.positionCount = 2; ray.SetPositions(rayPts);
-            ray.startWidth = 0.006f * scale; ray.endWidth = 0.02f * scale;
-            ray.startColor = new Color(col.r, col.g, col.b, 0.9f); ray.endColor = new Color(col.r, col.g, col.b, 0.4f);
+            ShowRay(from, to, col, scale);
             ring.gameObject.SetActive(hit);
             if (!hit) return;
             var t = lastTerrain ? lastTerrain : Terrain.activeTerrain;
@@ -167,6 +180,16 @@ namespace Kettle.Compat
             ring.positionCount = ringPts.Length; ring.SetPositions(ringPts);
             ring.startWidth = ring.endWidth = Math.Max(0.15f, b.Radius * 0.02f);
             ring.startColor = ring.endColor = col;
+        }
+
+        static void ShowRay(Vector3 from, Vector3 to, Color col, float scale)
+        {
+            ray ??= Line("VR Pointer", false);
+            ray.gameObject.SetActive(true);
+            rayPts[0] = from; rayPts[1] = to;
+            ray.positionCount = 2; ray.SetPositions(rayPts);
+            ray.startWidth = 0.004f * scale; ray.endWidth = 0.012f * scale;
+            ray.startColor = new Color(col.r, col.g, col.b, 0.9f); ray.endColor = new Color(col.r, col.g, col.b, 0.5f);
         }
 
         static void Hide()
