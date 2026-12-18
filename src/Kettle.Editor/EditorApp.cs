@@ -64,6 +64,7 @@ namespace Kettle.Editor
             HostSystems.Overlay += OnOverlay;
             EditScript.Extension += Command;
             EditCommands.Changed += OnChanged;
+            InstallM12();
             VrTools.ToggleEditor = () => { SetMode(!Open); if (Open) vrScreen?.Show(true, recentre: true); };
             VrTools.WorldClick = ray => { if (Open) { var go = Pick(ray); Select(go); Flash(go != null ? "Selected " + go.name : "Nothing there"); } };
             Log.Info($"editor: F1 toggles it{(Open ? " (open from the start)" : "")}");
@@ -128,12 +129,15 @@ namespace Kettle.Editor
             var io = ImGui.GetIO();
             try
             {
+                UpdateContext(io);
                 Shortcuts(io);
                 TopPill();
                 ToolPill();
                 HierarchyEdge();
                 Layout();
                 HierarchyWindow();
+                HistoryWindow();
+                JobsWindow();
                 InspectorWindow();
                 TerrainWindow();
                 UiInspectorWindow();
@@ -181,6 +185,7 @@ namespace Kettle.Editor
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.S, false)) Save();
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Z, false)) { if (io.KeyShift) Redo(); else Undo(); }
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Y, false)) Redo();
+            if (ctrl && ImGui.IsKeyPressed(ImGuiKey.H, false)) showHistory = !showHistory;
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.D, false) && Selected) DuplicateSelected();
             if (!ctrl && ImGui.IsKeyPressed(ImGuiKey.Delete, false) && Selected && !GameInput) DeleteSelected();
             if (!flying && !ctrl)
@@ -296,6 +301,17 @@ namespace Kettle.Editor
                 }
                 ImGui.Separator();
                 if (ImGui.MenuItem("Hierarchy", "H", showHierarchy)) showHierarchy = !showHierarchy;
+                if (ImGui.MenuItem("History and checkpoints", "Ctrl+H", showHistory)) showHistory = !showHistory;
+                if (ImGui.MenuItem("Jobs (background agents)", null, showJobs)) showJobs = !showJobs;
+                if (ImGui.BeginMenu("Voice"))
+                {
+                    if (Voice.Provider == null) ImGui.TextDisabled("No speech provider yet: type sentences into the bar");
+                    else ImGui.TextDisabled(Voice.Provider.Name);
+                    if (ImGui.MenuItem("Push to talk (hold V)", null, Voice.Mode == VoiceMode.PushToTalk)) Voice.SetMode(VoiceMode.PushToTalk);
+                    if (ImGui.MenuItem("Always listening", null, Voice.Mode == VoiceMode.AlwaysListening)) Voice.SetMode(VoiceMode.AlwaysListening);
+                    if (ImGui.MenuItem("Off", null, Voice.Mode == VoiceMode.Off)) Voice.SetMode(VoiceMode.Off);
+                    ImGui.EndMenu();
+                }
                 if (ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
                 if (ImGui.MenuItem("UI inspector", null, showUiInspector)) showUiInspector = !showUiInspector;
                 if (ImGui.BeginMenu("Theme"))
@@ -349,6 +365,8 @@ namespace Kettle.Editor
             if (S("mode") is string md) SetMode(md == "edit");
             if (S("theme") is string thn) Theme.Use(thn);
             if (S("hierarchy") is string hs) showHierarchy = hs == "true";
+            if (S("history") is string hy) showHistory = hy == "true";
+            if (S("jobs") is string jb) showJobs = jb == "true";
             if (S("handles") is string hst) Handles = hst switch { "always" => HandleStyle.Always, "keys" => HandleStyle.Keys, _ => HandleStyle.NearCursor };
             if (S("drag") is string dg && Selected)
             {

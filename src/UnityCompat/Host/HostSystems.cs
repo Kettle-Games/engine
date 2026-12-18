@@ -50,13 +50,17 @@ namespace Kettle.Compat
         public static void Frame(GpuDevice gpu, float dt, string screenshot)
         {
             dt *= TimeScale;
+            long t0 = FrameTimes.Now();
             BeforeFrame?.Invoke();
             gpu.BeginFrame();
             PlayerLoop.Render = () => RenderFrame?.Invoke(gpu);
             PlayerLoop.Frame(dt);
             Overlay?.Invoke(gpu);
+            long tg = FrameTimes.Now();
             gpu.EndFrame(screenshot);
+            FrameTimes.Add(FrameTimes.Section.GpuSubmit, tg);
             AfterFrame?.Invoke();
+            FrameTimes.EndFrame(t0);
         }
 
         public static void Shutdown()

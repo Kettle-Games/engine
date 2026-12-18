@@ -30,6 +30,135 @@ namespace Kettle.Compat.Editing
             // a custom step (terrain strokes): its own undo and redo
             public string Name;
             public Action UndoAction, RedoAction;
+            public FeedEntry Entry;
+        }
+
+        // ------------------------------------------------------------------ who, the feed, checkpoints (M12)
+
+        /// <summary>Who is editing: "mouse" (the editor's panels and handles, the default), "vr", "script", "agent",
+        /// "voice", "typed"… Set for a stretch of code with <c>using (EditCommands.As("agent")) { … }</c>.</summary>
+        public static string Who { get; private set; } = "mouse";
+        public readonly struct WhoScope : IDisposable
+        {
+            readonly string previous;
+            internal WhoScope(string previous) { this.previous = previous; }
+            public void Dispose() => Who = previous ?? "mouse";
+        }
+        public static WhoScope As(string who) { var s = new WhoScope(Who); Who = string.IsNullOrEmpty(who) ? "mouse" : who; return s; }
+
+        /// <summary>One line of the change feed: an edit (kind "edit"), an undo / redo / revert of one, a checkpoint or a
+        /// save; who made it, what it was, which file it goes to, and whether it has since been undone or reverted.</summary>
+        public sealed class FeedEntry
+        {
+            public int Id;
+            public string Kind, Who, Label, File, Old, New;
+            public int Frame;
+            public float Time;
+            /// <summary>For undo / redo / revert entries: the edit acted on.</summary>
+            public int Of;
+            /// <summary>An edit that is currently undone, or was reverted.</summary>
+            public bool Undone, Reverted;
+            public override string ToString() => $"#{Id} {Kind} by {Who}: {Label}{(File != null ? " → " + File : "")}{(Undone ? " (undone)" : "")}{(Reverted ? " (reverted)" : "")}";
+        }
+        static readonly List<FeedEntry> feed = new List<FeedEntry>();
+        static int nextId = 1;
+        /// <summary>Everything that happened, oldest first.</summary>
+        public static IReadOnlyList<FeedEntry> Feed => feed;
+        public static event Action<FeedEntry> FeedAdded;
+
+        static FeedEntry AddFeed(string kind, string label, Object target = null, object old = null, object @new = null, int of = 0)
+        {
+            var e = new FeedEntry
+            {
+                Id = nextId++, Kind = kind, Who = Who, Label = label, Frame = UnityEngine.Time.frameCount, Time = UnityEngine.Time.realtimeSinceStartup,
+                File = target != null ? SaveTarget(target) : null, Old = Short(old), New = Short(@new), Of = of,
+            };
+            feed.Add(e);
+            try { FeedAdded?.Invoke(e); } catch (Exception ex) { Log.Exception(ex, "edit: feed listener"); }
+            return e;
+        }
+
+        static string Short(object v)
+        {
+            if (v == null) return null;
+            string s = v switch { float f => f.ToString("0.###", CultureInfo.InvariantCulture), Vector3 p => $"{p.x:0.##}, {p.y:0.##}, {p.z:0.##}",
+                Quaternion q => Math.Abs(q.eulerAngles.x) < 0.01f && Math.Abs(q.eulerAngles.z) < 0.01f ? $"turn {q.eulerAngles.y:0.#}°" : $"{q.eulerAngles.x:0.#}°, {q.eulerAngles.y:0.#}°, {q.eulerAngles.z:0.#}°", Object o => o ? o.name : "none", IList l => $"{l.Count} items", _ => v.ToString() };
+            return s.Length > 60 ? s.Substring(0, 57) + "…" : s;
+        }
+
+        static void Added(Change c) { c.Entry = AddFeed("edit", Label(c), c.Target, c.Old, c.New); }
+
+        /// <summary>The edit with this feed id, reverted on its own: later changes to other things stay. A value is set
+        /// back to what it was before (refused when a later edit changed the same value: revert that one first); a
+        /// custom step runs its own undo. The revert is itself a new step (undoable) and a feed entry.</summary>
+        public static bool Revert(int id, out string why)
+        {
+            why = null;
+            int at = undo.FindIndex(c => c.Entry != null && c.Entry.Id == id);
+            if (at < 0) { why = redo.Exists(c => c.Entry?.Id == id) ? "it's undone already" : $"no edit #{id} in the history"; return false; }
+            var c = undo[at];
+            if (c.Entry.Reverted) { why = "reverted already"; return false; }
+            if (at == undo.Count - 1) { Undo(); c.Entry.Reverted = true; return true; }
+            if (c.UndoAction == null)
+            {
+                for (int i = at + 1; i < undo.Count; i++)
+                    if (undo[i].Target == c.Target && undo[i].Path != null && (undo[i].Path == c.Path || undo[i].Path.StartsWith(c.Path + ".") || c.Path.StartsWith(undo[i].Path + ".")))
+                    { why = $"#{undo[i].Entry?.Id} by {undo[i].Entry?.Who} changed the same value later"; return false; }
+                if (!c.Target) { why = "its object is gone"; return false; }
+                if (!TryResolve(c.Target, c.Path, out var acc)) { why = "its value can't be found"; return false; }
+                var now = acc.Get();
+                acc.Set(c.Old);
+                var r = new Change { Target = c.Target, Path = c.Path, Old = now, New = c.Old };
+                undo.Add(r); redo.Clear();
+                r.Entry = AddFeed("revert", "revert " + Label(c), c.Target, now, c.Old, c.Entry.Id);
+                MarkDirty(c.Target, c.Path); LiveReload.CallOnValidate(c.Target); Changed?.Invoke(c.Target, c.Path);
+            }
+            else
+            {
+                try { c.UndoAction(); } catch (Exception e) { why = e.Message; Log.Exception(e, "edit: revert " + c.Name); return false; }
+                var r = new Change { Name = "revert " + c.Name, UndoAction = c.RedoAction, RedoAction = c.UndoAction };
+                undo.Add(r); redo.Clear();
+                r.Entry = AddFeed("revert", r.Name, null, null, null, c.Entry.Id);
+                Changed?.Invoke(null, "structure");
+            }
+            c.Entry.Reverted = true;
+            return true;
+        }
+
+        /// <summary>A line in the feed that isn't an edit (a rollback, a job landing…).</summary>
+        public static FeedEntry Note(string label, string detail = null) { var e = AddFeed("note", label); e.New = detail; return e; }
+
+        /// <summary>A named point in the undo history.</summary>
+        public sealed class Checkpoint { public string Name; public int Position; public int FeedId; public int Frame; internal object Anchor; }
+        static readonly List<Checkpoint> checkpoints = new List<Checkpoint>();
+        public static IReadOnlyList<Checkpoint> Checkpoints => checkpoints;
+
+        /// <summary>Marks the history as it is now with a name (a second checkpoint of the same name replaces the first).</summary>
+        public static Checkpoint MarkCheckpoint(string name)
+        {
+            checkpoints.RemoveAll(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+            var e = AddFeed("checkpoint", name);
+            var cp = new Checkpoint { Name = name, Position = undo.Count, FeedId = e.Id, Frame = e.Frame, Anchor = undo.Count > 0 ? undo[^1] : null };
+            checkpoints.Add(cp);
+            return cp;
+        }
+
+        public static Checkpoint FindCheckpoint(string name) => checkpoints.Find(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>Undoes (or redoes) to a checkpoint. False when the history no longer holds it (it was undone past and
+        /// then replaced by new edits).</summary>
+        public static bool GoToCheckpoint(string name, out string why)
+        {
+            why = null;
+            var cp = FindCheckpoint(name);
+            if (cp == null) { why = $"no checkpoint '{name}'"; return false; }
+            var anchor = cp.Anchor as Change;
+            bool reachable = anchor == null || undo.Contains(anchor) || redo.Contains(anchor);
+            if (!reachable) { why = "the history since it was replaced"; return false; }
+            if (anchor == null || undo.Contains(anchor)) while (undo.Count > 0 && undo[^1] != anchor) Undo();
+            else while ((undo.Count == 0 || undo[^1] != anchor) && redo.Count > 0) Redo();
+            AddFeed("goto", "back to " + cp.Name);
+            return true;
         }
 
         /// <summary>Something saved alongside the serialized changes (terrain strokes): counted in <see cref="DirtyCount"/>
@@ -45,8 +174,10 @@ namespace Kettle.Compat.Editing
         /// <summary>Adds an undo step for a change made outside the serialized fields (it has been done already).</summary>
         public static void Push(string label, Action undoAction, Action redoAction)
         {
-            undo.Add(new Change { Name = label, UndoAction = undoAction, RedoAction = redoAction });
+            var c = new Change { Name = label, UndoAction = undoAction, RedoAction = redoAction };
+            undo.Add(c);
             redo.Clear();
+            Added(c);
         }
 
         static readonly List<Change> undo = new List<Change>(), redo = new List<Change>();
@@ -60,7 +191,15 @@ namespace Kettle.Compat.Editing
         }
         public static string UndoLabel => undo.Count > 0 ? Label(undo[^1]) : null;
         public static string RedoLabel => redo.Count > 0 ? Label(redo[^1]) : null;
-        static string Label(Change c) => c.Name ?? $"{c.Target?.name}.{c.Path}";
+        static string Label(Change c) => c.Name ?? $"{(c.Target is Component k && k ? (k is Transform ? k.gameObject.name : k.gameObject.name + " " + k.GetType().Name) : c.Target?.name)} · {NicePath(c.Path)}";
+
+        /// <summary>A path as people say it: m_LocalPosition → position, m_IsActive → on/off.</summary>
+        public static string NicePath(string path) => path switch
+        {
+            "m_LocalPosition" => "position", "m_LocalRotation" => "rotation", "m_LocalScale" => "size",
+            "m_IsActive" => "on/off", "m_Name" => "name", "m_Enabled" => "on/off", null => "",
+            _ => path.StartsWith("m_") ? path.Substring(2) : path,
+        };
         /// <summary>Raised after any change, undo or redo (target, path).</summary>
         public static event Action<Object, string> Changed;
         internal static void RaiseChanged(Object o, string path) => Changed?.Invoke(o, path);
@@ -85,8 +224,8 @@ namespace Kettle.Compat.Editing
             var old = acc.Get();
             if (Equals(old, value)) return true;
             acc.Set(value);
-            if (merge && undo.Count > 0 && undo[^1].Target == target && undo[^1].Path == path) undo[^1].New = value;
-            else undo.Add(new Change { Target = target, Path = path, Old = old, New = value });
+            if (merge && undo.Count > 0 && undo[^1].Target == target && undo[^1].Path == path) { undo[^1].New = value; if (undo[^1].Entry != null) undo[^1].Entry.New = Short(value); }
+            else { var c = new Change { Target = target, Path = path, Old = old, New = value }; undo.Add(c); Added(c); }
             redo.Clear();
             MarkDirty(target, path);
             LiveReload.CallOnValidate(target);
@@ -99,7 +238,8 @@ namespace Kettle.Compat.Editing
         {
             if (Equals(old, value) || !TryResolve(target, path, out var acc)) return;
             acc.Set(value);
-            undo.Add(new Change { Target = target, Path = path, Old = old, New = value });
+            var c = new Change { Target = target, Path = path, Old = old, New = value };
+            undo.Add(c); Added(c);
             redo.Clear();
             MarkDirty(target, path);
             LiveReload.CallOnValidate(target);
@@ -228,6 +368,8 @@ namespace Kettle.Compat.Editing
                 Changed?.Invoke(c.Target, c.Path);
             }
             to.Add(c);
+            if (c.Entry != null) c.Entry.Undone = from == undo;
+            AddFeed(from == undo ? "undo" : "redo", (from == undo ? "undo " : "redo ") + Label(c), c.Target, null, null, c.Entry?.Id ?? 0);
             return true;
         }
 
@@ -283,6 +425,7 @@ namespace Kettle.Compat.Editing
                 try { var path = sv.Save(); if (path != null) written.Add(path); }
                 catch (Exception e) { Log.Exception(e, "edit: saving " + sv.GetType().Name); }
             }
+            if (written.Count > 0) AddFeed("save", "saved " + string.Join(", ", written.ConvertAll(System.IO.Path.GetFileName)));
             return written;
         }
 

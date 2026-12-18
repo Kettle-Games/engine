@@ -163,6 +163,8 @@ namespace Kettle.Editor
 
         // ------------------------------------------------------------------ command bar
 
+        static readonly byte[] DefaultHint = System.Text.Encoding.UTF8.GetBytes("Find, do, or say it…\0");
+
         static void CommandBar()
         {
             var t = Theme.Current;
@@ -172,12 +174,28 @@ namespace Kettle.Editor
             ImGui.SetNextItemWidth(300 * s);
             var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll;
             bool enter;
-            unsafe { fixed (byte* hint = "Find, do, or say it…\0"u8) fixed (byte* lbl = "##command\0"u8) fixed (byte* buf = commandBuf) enter = ImGuiNative.igInputTextWithHint(lbl, hint, buf, (uint)commandBuf.Length, flags, null, null) != 0; }
+            // while listening the hint shows what is being heard (M12: voice and typing share this box)
+            byte[] hintBytes = Voice.Listening ? System.Text.Encoding.UTF8.GetBytes("Listening… " + (Voice.Partial ?? "") + "\0") : null;
+            unsafe { fixed (byte* hint = hintBytes ?? DefaultHint) fixed (byte* lbl = "##command\0"u8) fixed (byte* buf = commandBuf) enter = ImGuiNative.igInputTextWithHint(lbl, hint, buf, (uint)commandBuf.Length, flags, null, null) != 0; }
             bool active = ImGui.IsItemActive();
             var fmin = ImGui.GetItemRectMin(); var fmax = ImGui.GetItemRectMax();
             ImGui.PopStyleVar(2);
-            // the mic: voice comes in through the same box (M12); for now it shows where it will be
-            Icons.Draw(ImGui.GetWindowDrawList(), Icon.Mic, new Vector2(fmax.X - h * 0.5f - 2 * s, (fmin.Y + fmax.Y) * 0.5f), h * 0.32f, Theme.U32(t.TextDim));
+            // the mic: lit and pulsing while listening; a click turns always-listening on or off
+            var mic = new Vector2(fmax.X - h * 0.5f - 2 * s, (fmin.Y + fmax.Y) * 0.5f);
+            var mdl = ImGui.GetWindowDrawList();
+            if (Voice.Listening)
+            {
+                float pulse = 0.5f + 0.5f * MathF.Sin(Time.realtimeSinceStartup * 6f);
+                mdl.AddCircleFilled(mic, h * (0.42f + 0.08f * pulse), Theme.U32(Theme.WithAlpha(t.Live, 0.25f + 0.2f * pulse)));
+            }
+            Icons.Draw(mdl, Icon.Mic, mic, h * 0.32f, Theme.U32(Voice.Listening ? t.Live : t.TextDim));
+            var mouse = ImGui.GetIO().MousePos;
+            if (Vector2.Distance(mouse, mic) < h * 0.5f)
+            {
+                ImGui.SetTooltip(Voice.Provider == null ? "Voice: no speech provider yet; type a sentence and press Enter" : Voice.Mode == VoiceMode.AlwaysListening ? "Listening: click to stop (V pushes to talk)" : "Hold V to talk, or click to keep listening");
+                if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && Voice.Provider != null)
+                    Voice.SetMode(Voice.Mode == VoiceMode.AlwaysListening ? VoiceMode.PushToTalk : VoiceMode.AlwaysListening);
+            }
             if (ImGui.IsKeyPressed(ImGuiKey.K) && ImGui.GetIO().KeyCtrl) ImGui.SetKeyboardFocusHere(-1);
 
             string text = CommandText();
@@ -185,6 +203,7 @@ namespace Kettle.Editor
             if (active && ImGui.IsKeyPressed(ImGuiKey.DownArrow)) commandPick = Math.Min(commandPick + 1, commandHits.Count - 1);
             if (active && ImGui.IsKeyPressed(ImGuiKey.UpArrow)) commandPick = Math.Max(commandPick - 1, 0);
             if (enter && commandHits.Count > 0) { RunCommand(Math.Clamp(commandPick, 0, commandHits.Count - 1)); return; }
+            if (enter && text.Length > 0) { Array.Clear(commandBuf); commandOpen = false; Voice.Submit(text, "typed"); return; }
             if (!commandOpen || text.Length == 0 || commandHits.Count == 0) return;
             // the list under the bar
             ImGui.SetNextWindowPos(new Vector2(fmin.X, fmax.Y + 10 * s));
@@ -227,6 +246,8 @@ namespace Kettle.Editor
             commandHits.Clear();
             if (q.Length == 0) { commandPick = 0; return; }
             void Cmd(string label, string detail, Action a) { if (label.Contains(q, StringComparison.OrdinalIgnoreCase) && commandHits.Count < 9) commandHits.Add((label, detail, a)); }
+            // a sentence ("move it up 2 metres") or a command line ("set Horse Rigidbody.m_Mass 300") goes first
+            if (q.Contains(' ') && Intents.ToCommand(q) is string line) { var said = q; commandHits.Add(("Do: " + q, line.Length > 34 ? line.Substring(0, 33) + "…" : line, () => Voice.Submit(said, "typed"))); }
             Cmd("Save", "Ctrl+S", Save);
             Cmd("Undo", "Ctrl+Z", Undo);
             Cmd("Redo", "Ctrl+Y", Redo);
@@ -400,7 +421,8 @@ namespace Kettle.Editor
                 string text = to.Count > 1 ? $"{to.Text}  ×{to.Count}" : to.Text;
                 var ts = ImGui.CalcTextSize(text);
                 float h = ts.Y + 12 * s;
-                var min = new Vector2((hierT > 0 ? 20 * s + 300 * s * Smooth(hierT) : 0) + 24 * s, y - h); var max = min + new Vector2(ts.X + 34 * s, h);
+                float left = Math.Max(hierT > 0 ? 20 * s + 300 * s * Smooth(hierT) : 0, Math.Max(histT, jobsT) > 0 ? LeftColumnX + 360 * s * Smooth(Math.Max(histT, jobsT)) : 0);
+                var min = new Vector2(left + 24 * s, y - h); var max = min + new Vector2(ts.X + 34 * s, h);
                 dl.AddRectFilled(min, max, Theme.U32(Theme.WithAlpha(t.PanelSolid, 0.85f * a)), h * 0.5f);
                 dl.AddCircleFilled(min + new Vector2(13 * s, h * 0.5f), 3.5f * s, Theme.U32(Theme.WithAlpha(t.Accent, a)));
                 dl.AddText(min + new Vector2(23 * s, 6 * s), Theme.U32(Theme.WithAlpha(t.Text, a)), text);

@@ -25,6 +25,7 @@ namespace Kettle.Compat.Editing
             TerrainEdits.Install(o);
             if (o == null || !o.Extra.ContainsKey("no-watch")) LiveReload.Start();
             if (o != null && o.Extra.TryGetValue("edit-script", out var script)) EditScript.Start(script);
+            Commands.WatchInbox(o != null && o.Extra.TryGetValue("inbox", out var inbox) ? inbox : Environment.GetEnvironmentVariable("KETTLE_INBOX"));
         }
     }
 }

@@ -213,8 +213,12 @@ namespace Kettle.Compat
                     try
                     {
                         AllocProfile.Run("BeforeFixedUpdate hooks", BeforeFixedUpdate);
+                        long tf = FrameTimes.Now();
                         Run(fixedUpdate);
+                        FrameTimes.Add(FrameTimes.Section.FixedScripts, tf);
+                        tf = FrameTimes.Now();
                         AllocProfile.Run("physics step", PhysicsStep);
+                        FrameTimes.Add(FrameTimes.Section.Physics, tf);
                         AllocProfile.Run("AfterPhysics hooks", AfterPhysics);
                         AllocProfile.Run("fixed coroutines", tickFixed);
                     }
@@ -225,16 +229,22 @@ namespace Kettle.Compat
 
             HotReload.Tick();
             AllocProfile.Run("EarlyUpdate hooks", EarlyUpdate);
+            long tu = FrameTimes.Now();
             Run(update);
             AllocProfile.Run("coroutines", tickUpdate);
+            FrameTimes.Add(FrameTimes.Section.Scripts, tu);
             AllocProfile.Run("Invoke", Invoker.Tick);
             FlushDestroys();
             RunStarts();
             AllocProfile.Run("PreLateUpdate hooks", PreLateUpdate);
+            tu = FrameTimes.Now();
             Run(lateUpdate);
+            FrameTimes.Add(FrameTimes.Section.LateScripts, tu);
             FlushDestroys();
             AllocProfile.Run("onBeforeRender", Application.RaiseBeforeRender);
+            tu = FrameTimes.Now();
             AllocProfile.Run("render", Render);
+            FrameTimes.Add(FrameTimes.Section.Render, tu);
             AllocProfile.Run("end-of-frame coroutines", tickEnd);
             AllocProfile.Run("EndOfFrame hooks", EndOfFrame);
             FlushDestroys();

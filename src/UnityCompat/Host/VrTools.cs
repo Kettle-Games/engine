@@ -107,6 +107,7 @@ namespace Kettle.Compat
                 var origin = rig.MultiplyPoint3x4(V(R.AimPosition));
                 var dir = rig.MultiplyVector(Q(R.AimRotation) * Vector3.forward).normalized;
                 var aim = new Ray(origin, dir);
+                Kettle.Compat.Editing.EditContext.SetPointer(aim, "vr");   // "this" and "over there" follow the right hand
                 if (VrPanel.Point(aim, rightDown, out float pd))
                 {
                     TerrainEdits.Instance?.Brush.End();

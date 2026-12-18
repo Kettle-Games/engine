@@ -384,3 +384,21 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - Library details the subagent chose, all checked by AnimCheck: the first state added is the default; transitions to
   the state already playing are ignored; any-state transitions are the only ones that interrupt a fade; during a
   crossfade events fire from both states and root motion is weighted; TwoBoneIK ignores non-uniform scale.
+
+## M12 live editing by voice and agents (judgement calls, 2026-12-18)
+
+- **Commands are text lines** (`set Horse Rigidbody.m_Mass 300`), the same for every client, so an agent, a script, voice
+  and the command bar share one path and one log. Objects by name are the first match (exact, then case-insensitive,
+  then prefix); say if you'd rather have stable ids in the protocol.
+- **Agents talk through an inbox folder** (`--inbox`, `KETTLE_INBOX`) rather than a socket: no port, nothing listening on
+  the network, easy to inspect. A local socket can come later if latency matters.
+- **Revert one change** is allowed when no later edit touched the same value; otherwise it is refused with who changed
+  it. Custom steps (terrain strokes, structure) revert by running their own undo, which assumes later steps don't
+  depend on them.
+- **Safe edits** watch 30 frames; the default limit is 2× the frame time before the edit plus 4 ms, and any exception
+  logged in that time counts. Errors from unrelated game code in that window would also roll an edit back.
+- **Voice**: no speech recogniser ships (no paid keys, nothing downloaded); a scripted stub proves the path. A local
+  recogniser (e.g. whisper.cpp, MIT) would plug into `IVoiceProvider`. Push-to-talk is V while in Edit (not typing).
+  The sentence grammar is small and fixed; a language model can stand behind the same `Intents.ToCommand` later.
+- **Jobs** are JSON files agents keep up to date, read once a second; the panel shows up to three screenshots per job.
+- Who's colours: people in the text colour, agents blue, voice/typed green, scripts dim, VR amber, safety red.

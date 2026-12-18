@@ -1,0 +1,15 @@
+{ "commands": [
+  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [14] },
+  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
+  { "f": 60, "do": "editor", "mode": "edit", "history": "true", "jobs": "true" },
+  { "f": 61, "do": "editor", "fly": "0,7,-9,0,22" },
+  { "f": 62, "do": "jobs", "folder": "tests/jobs" },
+  { "f": 64, "do": "voice", "provider": "scripted", "mode": "push", "phrases": ["select the horse", "move it up 2 metres", "checkpoint voice test"] },
+  { "f": 70, "do": "voice", "talk": true },
+  { "f": 230, "do": "voice", "talk": false },
+  { "f": 232, "do": "voice", "mode": "always", "phrases": ["what's near it", "turn it around", "go back to voice test"] },
+  { "f": 400, "do": "voice", "mode": "off" },
+  { "f": 402, "do": "say", "text": "how's the frame rate" },
+  { "f": 404, "do": "say", "text": "fly me to the moon" },
+  { "f": 406, "do": "run", "line": "feed 12" }
+] }

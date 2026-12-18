@@ -63,10 +63,23 @@ namespace Kettle.Compat.Editing
 
         static void Run(Command c)
         {
+            using var who = EditCommands.As(c.Raw.TryGetProperty("who", out var wv) ? wv.GetString() : "script");
             try
             {
                 switch (c.Do)
                 {
+                    // M12: a command line, a sentence (typed or spoken), the voice provider, the jobs folder
+                    case "run": Commands.Run(c.Raw.GetProperty("line").GetString(), EditCommands.Who); break;
+                    case "say": Voice.Submit(c.Raw.GetProperty("text").GetString(), c.Raw.TryGetProperty("who", out _) ? EditCommands.Who : "typed"); break;
+                    case "voice":
+                    {
+                        if (c.Raw.TryGetProperty("provider", out var pv) && pv.GetString() == "scripted" && Voice.Provider is not ScriptedVoice) Voice.Use(new ScriptedVoice());
+                        if (c.Raw.TryGetProperty("mode", out var mv)) Voice.SetMode(mv.GetString() switch { "always" => VoiceMode.AlwaysListening, "off" => VoiceMode.Off, _ => VoiceMode.PushToTalk });
+                        if (c.Raw.TryGetProperty("phrases", out var ph) && Voice.Provider is ScriptedVoice sv) foreach (var x in ph.EnumerateArray()) sv.Say(x.GetString());
+                        if (c.Raw.TryGetProperty("talk", out var tv2)) Voice.Talk(tv2.ValueKind == JsonValueKind.True);
+                        break;
+                    }
+                    case "jobs": Jobs.Use(c.Raw.GetProperty("folder").GetString()); Log.Info($"edit script: jobs from {Jobs.Folder}: {Jobs.List.Count}"); break;
                     case "static":
                     {
                         // tests only: a game type's static field, in memory (e.g. Bards' debug mode without its PlayerPrefs)
