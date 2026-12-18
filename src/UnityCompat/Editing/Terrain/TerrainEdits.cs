@@ -19,6 +19,9 @@ namespace Kettle.Compat.Editing
     public sealed class TerrainEdits : EditCommands.ISaver
     {
         public static string FilePath = "Assets/World/Overworld.edits.json";
+        /// <summary>The stage new layers get: "landform" once a host can regenerate the world (roads route over sculpted
+        /// ground), else "finish" (on top of the baked terrain).</summary>
+        public static string DefaultStage = "finish";
         public static TerrainEdits Instance { get; private set; }
 
         TerrainEditFile file = new TerrainEditFile();
@@ -28,6 +31,13 @@ namespace Kettle.Compat.Editing
         public readonly TerrainBrush Brush;
 
         public bool Dirty => dirty;
+
+        /// <summary>Raised when what the landform stage holds may have changed (a landform stroke made, undone or redone, a
+        /// landform layer shown, hidden, faded, moved, added or deleted, or terrains attached with landform strokes): the
+        /// host regenerates the world (T3). Argument: the terrain's sculptor.</summary>
+        public static event Action<TerrainSculptor> LandformChanged;
+        static void Landform(TerrainSculptor s, TerrainEditLayer l = null) { if (s != null && (l == null || l.Stage == "landform")) LandformChanged?.Invoke(s); }
+        public static bool HasLandform(TerrainSculptor s) { foreach (var l in s.Set.Layers) if (l.Stage == "landform" && l.Strokes.Count > 0) return true; return false; }
 
         /// <summary>Ground colours by name for the paint tool: Overworld.json's "palette" (read only), else a few defaults.</summary>
         public static readonly List<(string Name, string Hex)> Palette = new List<(string, string)>();
@@ -133,7 +143,7 @@ namespace Kettle.Compat.Editing
             if (!terrain) { Terrain.GetActiveTerrains(scan); foreach (var t in scan) if (t && t.terrainData == d) { terrain = t; break; } }
             string key = KeyOf(d);
             if (!file.Terrains.TryGetValue(key, out var set)) file.Terrains[key] = set = new TerrainEditSet();
-            if (set.Layers.Count == 0) set.Layers.Add(new TerrainEditLayer { Name = "Sculpt" });
+            if (set.Layers.Count == 0) set.Layers.Add(new TerrainEditLayer { Name = "Sculpt", Stage = DefaultStage });
             var t0 = System.Diagnostics.Stopwatch.StartNew();
             s = new TerrainSculptor(d, key, set) { Terrain = terrain };
             sculptors[d] = s;
@@ -141,6 +151,7 @@ namespace Kettle.Compat.Editing
             {
                 s.Rebuild();
                 Log.Info($"terrain edits: applied {s.StrokeCount} stroke(s) in {set.Layers.Count} layer(s) to {key} ({t0.ElapsedMilliseconds} ms), heights {s.Checksum():x16}");
+                if (HasLandform(s)) Landform(s);
             }
             return s;
         }
@@ -152,24 +163,25 @@ namespace Kettle.Compat.Editing
         public void SetLayerVisible(TerrainSculptor s, TerrainEditLayer l, bool visible)
         {
             if (l.Visible == visible) return;
-            l.Visible = visible; s.Rebuild(); dirty = true;
+            l.Visible = visible; s.Rebuild(); dirty = true; Landform(s, l);
             EditCommands.Push($"{(visible ? "Show" : "Hide")} terrain layer {l.Name}",
-                () => { l.Visible = !visible; s.Rebuild(); dirty = true; },
-                () => { l.Visible = visible; s.Rebuild(); dirty = true; });
+                () => { l.Visible = !visible; s.Rebuild(); dirty = true; Landform(s, l); },
+                () => { l.Visible = visible; s.Rebuild(); dirty = true; Landform(s, l); });
         }
 
         public void SetLayerOpacity(TerrainSculptor s, TerrainEditLayer l, float from, float to)
         {
             l.Opacity = to; s.Rebuild(); dirty = true;
             if (from == to) return;
+            Landform(s, l);
             EditCommands.Push($"Terrain layer {l.Name} opacity",
-                () => { l.Opacity = from; s.Rebuild(); dirty = true; },
-                () => { l.Opacity = to; s.Rebuild(); dirty = true; });
+                () => { l.Opacity = from; s.Rebuild(); dirty = true; Landform(s, l); },
+                () => { l.Opacity = to; s.Rebuild(); dirty = true; Landform(s, l); });
         }
 
         public TerrainEditLayer AddLayer(TerrainSculptor s, string name)
         {
-            var l = new TerrainEditLayer { Name = name };
+            var l = new TerrainEditLayer { Name = name, Stage = DefaultStage };
             s.Set.Layers.Add(l); dirty = true;
             EditCommands.Push("Add terrain layer " + name,
                 () => { s.Set.Layers.Remove(l); s.Rebuild(); dirty = true; },
@@ -181,17 +193,17 @@ namespace Kettle.Compat.Editing
         {
             int i = s.Set.Layers.IndexOf(l);
             if (i < 0) return;
-            s.Set.Layers.RemoveAt(i); s.Rebuild(); dirty = true;
+            s.Set.Layers.RemoveAt(i); s.Rebuild(); dirty = true; Landform(s, l);
             EditCommands.Push("Delete terrain layer " + l.Name,
-                () => { s.Set.Layers.Insert(Math.Min(i, s.Set.Layers.Count), l); s.Rebuild(); dirty = true; },
-                () => { s.Set.Layers.Remove(l); s.Rebuild(); dirty = true; });
+                () => { s.Set.Layers.Insert(Math.Min(i, s.Set.Layers.Count), l); s.Rebuild(); dirty = true; Landform(s, l); },
+                () => { s.Set.Layers.Remove(l); s.Rebuild(); dirty = true; Landform(s, l); });
         }
 
         public void MoveLayer(TerrainSculptor s, TerrainEditLayer l, int delta)
         {
             int i = s.Set.Layers.IndexOf(l), j = i + delta;
             if (i < 0 || j < 0 || j >= s.Set.Layers.Count) return;
-            void Swap(int a, int b) { s.Set.Layers.RemoveAt(a); s.Set.Layers.Insert(b, l); s.Rebuild(); dirty = true; }
+            void Swap(int a, int b) { s.Set.Layers.RemoveAt(a); s.Set.Layers.Insert(b, l); s.Rebuild(); dirty = true; Landform(s, l); }
             Swap(i, j);
             EditCommands.Push("Reorder terrain layer " + l.Name, () => Swap(j, i), () => Swap(i, j));
         }
@@ -216,6 +228,7 @@ namespace Kettle.Compat.Editing
                 return;
             }
             var patch = before;
+            Landform(s, l);
             EditCommands.Push($"Terrain {st.Tool.ToString().ToLowerInvariant()} ({st.Dabs.Count} dabs)",
                 () =>
                 {
@@ -224,12 +237,14 @@ namespace Kettle.Compat.Editing
                     // with a layer that isn't visible the stroke never changed anything
                     if (l.Visible) s.Restore(patch);
                     dirty = true;
+                    Landform(s, l);
                 },
                 () =>
                 {
                     l.Strokes.Add(st);
                     if (l.Visible) patch = s.Reapply(st, l.Opacity);
                     dirty = true;
+                    Landform(s, l);
                 });
         }
 

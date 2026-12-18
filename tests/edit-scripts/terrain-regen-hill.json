@@ -1,0 +1,7 @@
+{ "commands": [
+  { "f": 200, "do": "track", "component": "PlayerController" },
+  { "f": 210, "do": "sculpt", "relative": true, "tool": "raise", "radius": 45, "strength": 0.25, "hardness": 0.2,
+    "path": [[-45,75],[0,80],[45,75]], "repeat": 10 },
+  { "f": 260, "do": "terrain-regen" },
+  { "f": 330, "do": "report" }
+] }

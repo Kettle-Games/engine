@@ -38,10 +38,20 @@ namespace Kettle.Compat.Editing
             s = sculptor;
             origin = terrain.GetPosition();
             var size = sculptor.Data.size;
+            this.baseHeight = baseHeight;
             foreach (var scene in SceneRegistry.Loaded)
                 foreach (var root in scene.Roots)
                     if (root) Visit(root.transform, size, baseHeight, terrain.transform);
             FindScatter(size, baseHeight);
+        }
+
+        readonly Func<float, float, float> baseHeight;
+
+        /// <summary>The scene's scatter fields were replaced (a regenerated world): read them again against the new base.</summary>
+        public void ResetScatter()
+        {
+            fields.Clear(); scatter.Clear(); scatterBuckets.Clear();
+            FindScatter(s.Data.size, baseHeight);
         }
 
         void FindScatter(Vector3 size, Func<float, float, float> baseHeight)

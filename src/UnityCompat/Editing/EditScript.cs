@@ -96,7 +96,7 @@ namespace Kettle.Compat.Editing
                     case "redo": Log.Info($"edit script: redo {(EditCommands.Redo() ? "done" : "(nothing)")}"); break;
                     case "track":
                         tracked = Find(c);
-                        if (tracked != null) { minY = maxY = tracked.position.y; Log.Info($"edit script: tracking '{tracked.name}' from y {maxY:0.000}"); }
+                        if (tracked != null) { minY = maxY = tracked.position.y; Log.Info($"edit script: tracking '{tracked.name}' from {tracked.position}"); }
                         else Log.Warn("edit script: nothing to track");
                         break;
                     case "report":

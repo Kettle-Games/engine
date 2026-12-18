@@ -115,3 +115,11 @@ One thing on Bards' side, not changed: `PlayerNameplate` puts the name at head j
 value 0.1125) + `headGap` 0.25, but the drawn head reaches 0.1 + 0.225 above the joint and the hat sits above that, so
 the name is half inside the hat (Unity draws it the same way). Using `rig.HeadSurfaceRadius` plus the hat's height there
 would lift it clear, if you want that.
+
+## Terrain T3: regenerating the world in the engine (judgement calls, 2026-12-18)
+
+- **Generate is mirrored, not called.** `WorldGenerator.Generate` is a single call with no hook between the early shapes and the water. So `hosts/Bards/World/WorldRegen.cs` repeats its stage sequence and calls the private stages through delegates. I left Bards untouched. If Bards changes Generate, the engine logs a warning (it checks Generate's IL size, 1272 bytes today). The clean fix is a hook on the Bards side (`WorldGenerator.Generate(plan, Action<WorldResult> afterEarlyShapes)`), which would need your OK for a Bards branch.
+- **What is rebuilt live:** heights, ground colour, road mask, grass, mist, the players' map, the Props scatter list, the river ribbons and their WaterBody points, and the RoadNetwork. **What is not:** landmarks (they stay where they were baked), lake meshes, zones, ground fog volumes, and prop kinds the baked world didn't have (building their meshes is editor code; a log line names them). Saving the regenerated maps to PNGs is also left out, because the edit layer keeps strokes, not bakes.
+- **New layers are landform by default** (roads re-route over them). A finish layer still sits on top of everything; it's chosen per layer.
+- **Debounce:** 0.6 s after the last landform change. A newer change cancels a running regeneration.
+- **8–14 s a run** on this machine. I didn't try to make the generator incremental; that would mean changing Bards.
