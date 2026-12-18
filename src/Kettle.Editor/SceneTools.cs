@@ -37,6 +37,7 @@ namespace Kettle.Editor
             var dl = ImGui.GetBackgroundDrawList();
             var mouse = io.MousePos;
             bool overUi = io.WantCaptureMouse && dragAxis < 0;
+            if (terrainMode) { TerrainSceneTool(io, dl, overUi); return; }
 
             int hot = -1;
             if (Selected && Selected.transform)

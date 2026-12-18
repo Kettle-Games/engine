@@ -1,0 +1,56 @@
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+namespace Kettle.Compat.Editing
+{
+    /// <summary>Sculpting tools (docs/TerrainEditor.md, T1).</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public enum TerrainTool { Raise, Lower, Smooth, Flatten }
+
+    /// <summary>One brush stamp: terrain-local metres (x, z from the terrain's corner) and pressure 0..1.</summary>
+    public struct TerrainDab
+    {
+        public float X { get; set; }
+        public float Z { get; set; }
+        public float P { get; set; }
+    }
+
+    /// <summary>A stroke is vector data, never pixels: re-rasterised on load at whatever resolution the terrain has.</summary>
+    public sealed class TerrainStroke
+    {
+        public TerrainTool Tool { get; set; }
+        /// <summary>Brush radius in metres.</summary>
+        public float Radius { get; set; } = 12f;
+        /// <summary>Raise/lower: metres per dab at full pressure. Smooth/flatten: blend per dab (0..1).</summary>
+        public float Strength { get; set; } = 0.25f;
+        /// <summary>0 = soft all the way from the centre, 1 = a hard disc.</summary>
+        public float Hardness { get; set; } = 0.3f;
+        /// <summary>Flatten: the height (metres above the terrain origin) picked at the stroke's start.</summary>
+        public float Target { get; set; }
+        public List<TerrainDab> Dabs { get; set; } = new List<TerrainDab>();
+    }
+
+    public sealed class TerrainEditLayer
+    {
+        public string Name { get; set; } = "Layer";
+        public bool Visible { get; set; } = true;
+        /// <summary>Scales every stroke's effect (0..1): fade a layer instead of repainting it.</summary>
+        public float Opacity { get; set; } = 1f;
+        /// <summary>Where in Bards' pipeline the layer applies. Only "finish" (on top of the baked terrain) exists until the
+        /// generator can re-run in the engine (T3); "landform" is kept for then.</summary>
+        public string Stage { get; set; } = "finish";
+        public List<TerrainStroke> Strokes { get; set; } = new List<TerrainStroke>();
+    }
+
+    public sealed class TerrainEditSet
+    {
+        public List<TerrainEditLayer> Layers { get; set; } = new List<TerrainEditLayer>();
+    }
+
+    /// <summary>The file: edits per terrain, keyed by the TerrainData asset's path.</summary>
+    public sealed class TerrainEditFile
+    {
+        public int Version { get; set; } = 1;
+        public Dictionary<string, TerrainEditSet> Terrains { get; set; } = new Dictionary<string, TerrainEditSet>();
+    }
+}

@@ -1,0 +1,8 @@
+{ "commands": [
+  { "f": 200, "do": "track", "component": "PlayerController" },
+  { "f": 260, "do": "report" },
+  { "f": 261, "do": "terrain-layer", "layer": 0, "visible": false },
+  { "f": 330, "do": "report" },
+  { "f": 331, "do": "undo" },
+  { "f": 400, "do": "report" }
+] }

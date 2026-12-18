@@ -67,3 +67,17 @@ The test screen is ready to try: `dotnet run --project tools/UISheet -- all` wri
    map circle (custom shader + stencil) are drawn by Bards' own scripts; porting them means editing Bards on a branch.
    Decided meanwhile: the uGUI/TMP compat keeps drawing Bards' screens with Bards' own TMP materials (pixel-faithful to
    Unity), and new screens use the native UI. Say the word and I'll port the wheels on a Bards branch first.
+
+## Terrain editor T1 — what I need from you
+Try it: `dotnet run --project hosts/Bards -- --editor --scene Assets/Overworld.unity`, F1, then T. Paint on the ground;
+Ctrl+S writes `edits/bards/Assets/World/Overworld.edits.json`; Ctrl+Z undoes strokes and layer changes.
+Decided meanwhile (the safer option each time):
+- Strokes apply **on top of the baked terrain** ("finish" stage). Landform-stage strokes that roads and rivers route
+  around need Bards' generator re-running inside the engine (T3); the field is in the file already.
+- **CPU brushes**, not GPU: a dab costs well under a millisecond at Bards' resolution, so the GPU path waits until a
+  brush is too slow.
+- Heights stay inside the terrain's height range (0..600 m), as Unity's TerrainData stores them normalised.
+- Strokes on a lower layer are drawn live on top of the current ground; for smooth and flatten, the reloaded result can
+  differ slightly from what you saw if a higher layer also touched the spot (raise and lower add, so they never differ).
+Taste questions: brush feel (default radius 12 m, 0.3 m per dab, spacing a quarter radius), the default falloff, the
+hotkeys, and whether the editor's one undo stack (strokes mixed with property edits) is what you want.

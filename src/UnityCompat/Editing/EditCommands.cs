@@ -27,6 +27,26 @@ namespace Kettle.Compat.Editing
             public Object Target;
             public string Path;
             public object Old, New;
+            // a custom step (terrain strokes): its own undo and redo
+            public string Name;
+            public Action UndoAction, RedoAction;
+        }
+
+        /// <summary>Something saved alongside the serialized changes (terrain strokes): counted in <see cref="DirtyCount"/>
+        /// while it has unsaved changes, written by <see cref="SaveAll"/>.</summary>
+        public interface ISaver
+        {
+            bool Dirty { get; }
+            /// <summary>Writes the changes; returns the file written, or null.</summary>
+            string Save();
+        }
+        public static readonly List<ISaver> Savers = new List<ISaver>();
+
+        /// <summary>Adds an undo step for a change made outside the serialized fields (it has been done already).</summary>
+        public static void Push(string label, Action undoAction, Action redoAction)
+        {
+            undo.Add(new Change { Name = label, UndoAction = undoAction, RedoAction = redoAction });
+            redo.Clear();
         }
 
         static readonly List<Change> undo = new List<Change>(), redo = new List<Change>();
@@ -34,10 +54,13 @@ namespace Kettle.Compat.Editing
         public static int UndoCount => undo.Count;
         public static int RedoCount => redo.Count;
         /// <summary>Objects with changes not yet saved.</summary>
-        public static int DirtyCount => dirty.Count;
+        public static int DirtyCount
+        {
+            get { int n = dirty.Count; for (int i = 0; i < Savers.Count; i++) if (Savers[i].Dirty) n++; return n; }
+        }
         public static string UndoLabel => undo.Count > 0 ? Label(undo[^1]) : null;
         public static string RedoLabel => redo.Count > 0 ? Label(redo[^1]) : null;
-        static string Label(Change c) => $"{c.Target?.name}.{c.Path}";
+        static string Label(Change c) => c.Name ?? $"{c.Target?.name}.{c.Path}";
         /// <summary>Raised after any change, undo or redo (target, path).</summary>
         public static event Action<Object, string> Changed;
 
@@ -88,7 +111,12 @@ namespace Kettle.Compat.Editing
         {
             if (from.Count == 0) return false;
             var c = from[^1]; from.RemoveAt(from.Count - 1);
-            if (c.Target && TryResolve(c.Target, c.Path, out var acc))
+            if (c.UndoAction != null)
+            {
+                try { (from == undo ? c.UndoAction : c.RedoAction)(); }
+                catch (Exception e) { Log.Exception(e, "edit: " + c.Name); }
+            }
+            else if (c.Target && TryResolve(c.Target, c.Path, out var acc))
             {
                 acc.Set(pick(c)); MarkDirty(c.Target, c.Path); LiveReload.CallOnValidate(c.Target);
                 Changed?.Invoke(c.Target, c.Path);
@@ -141,6 +169,12 @@ namespace Kettle.Compat.Editing
                     if (path != null) written.Add(path);
                 }
                 catch (Exception e) { Log.Exception(e, "edit: saving " + kv.Key); }
+            }
+            foreach (var sv in Savers)
+            {
+                if (!sv.Dirty) continue;
+                try { var path = sv.Save(); if (path != null) written.Add(path); }
+                catch (Exception e) { Log.Exception(e, "edit: saving " + sv.GetType().Name); }
             }
             return written;
         }

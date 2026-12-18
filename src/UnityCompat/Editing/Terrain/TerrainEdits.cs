@@ -1,0 +1,238 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Kettle.Compat.Loading;
+using UnityEngine;
+
+namespace Kettle.Compat.Editing
+{
+    /// <summary>
+    /// Terrain edits (docs/TerrainEditor.md, T1): stroke layers per terrain in one JSON file in the edit layer
+    /// (`edits/bards/Assets/World/Overworld.edits.json`; Bards' own copy, if it ever has one, is read when the edit layer
+    /// has none). Terrains with strokes get them applied when they first appear; the brush makes new strokes; undo and
+    /// save go through <see cref="EditCommands"/> like every other edit.
+    /// </summary>
+    public sealed class TerrainEdits : EditCommands.ISaver
+    {
+        public static string FilePath = "Assets/World/Overworld.edits.json";
+        public static TerrainEdits Instance { get; private set; }
+
+        TerrainEditFile file = new TerrainEditFile();
+        readonly Dictionary<TerrainData, TerrainSculptor> sculptors = new Dictionary<TerrainData, TerrainSculptor>();
+        readonly List<Terrain> scan = new List<Terrain>();
+        bool dirty;
+        public readonly TerrainBrush Brush;
+
+        public bool Dirty => dirty;
+        public string LoadedFrom { get; private set; }
+
+        public static void Install(EngineOptions o)
+        {
+            if (Instance != null) return;
+            Instance = new TerrainEdits();
+            Instance.Load();
+            EditCommands.Savers.Add(Instance);
+            PlayerLoop.EarlyUpdate += Instance.Attach;
+        }
+
+        TerrainEdits() { Brush = new TerrainBrush(this); }
+
+        // ------------------------------------------------------------------ file
+
+        static readonly JsonSerializerOptions Json = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true,
+            Converters = { new DabsConverter() },
+        };
+
+        void Load()
+        {
+            var db = AssetLoader.Db;
+            if (db == null) return;
+            string edited = db.EditRoot != null ? Path.Combine(db.EditRoot, FilePath) : null;
+            string own = Path.Combine(db.ProjectRoot, FilePath);
+            string path = edited != null && File.Exists(edited) ? edited : File.Exists(own) ? own : null;
+            if (path == null) return;
+            try
+            {
+                file = JsonSerializer.Deserialize<TerrainEditFile>(File.ReadAllText(path), Json) ?? new TerrainEditFile();
+                LoadedFrom = path;
+                int strokes = 0; foreach (var t in file.Terrains.Values) foreach (var l in t.Layers) strokes += l.Strokes.Count;
+                Log.Info($"terrain edits: {strokes} stroke(s) on {file.Terrains.Count} terrain(s) from {path}");
+            }
+            catch (Exception e) { Log.Exception(e, "terrain edits " + path); file = new TerrainEditFile(); }
+        }
+
+        public string Save()
+        {
+            var db = AssetLoader.Db;
+            if (db?.EditRoot == null) { Log.Warn("terrain edits: no edit layer (--edits none), not saved"); return null; }
+            string path = Path.Combine(db.EditRoot, FilePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, JsonSerializer.Serialize(file, Json) + "\n");
+            dirty = false;
+            var sums = new System.Text.StringBuilder();
+            foreach (var s in sculptors.Values) if (s != null) sums.Append($" {s.Key} heights {s.Checksum():x16}");
+            Log.Info($"terrain edits: saved {path}{sums}");
+            return path;
+        }
+
+        // ------------------------------------------------------------------ terrains
+
+        static string KeyOf(TerrainData d)
+        {
+            if (AssetLoader.TryFindRef(d, out var guid, out _) && AssetLoader.Db?.GetPath(guid) is string p) return p;
+            return "runtime:" + d.name;
+        }
+
+        /// <summary>Applies saved strokes to terrains as they appear (a few list checks a frame).</summary>
+        void Attach()
+        {
+            if (file.Terrains.Count == 0) return;
+            Terrain.GetActiveTerrains(scan);
+            for (int i = 0; i < scan.Count; i++)
+            {
+                var d = scan[i] ? scan[i].terrainData : null;
+                if (d == null || sculptors.ContainsKey(d)) continue;
+                if (file.Terrains.ContainsKey(KeyOf(d))) For(d);
+                else sculptors[d] = null;   // nothing saved for it; made on first use
+            }
+        }
+
+        /// <summary>The sculptor for a terrain (created, with its saved strokes applied, on first use).</summary>
+        public TerrainSculptor For(TerrainData d)
+        {
+            if (d == null) return null;
+            if (sculptors.TryGetValue(d, out var s) && s != null) return s;
+            string key = KeyOf(d);
+            if (!file.Terrains.TryGetValue(key, out var set)) file.Terrains[key] = set = new TerrainEditSet();
+            if (set.Layers.Count == 0) set.Layers.Add(new TerrainEditLayer { Name = "Sculpt" });
+            var t0 = System.Diagnostics.Stopwatch.StartNew();
+            s = new TerrainSculptor(d, key, set);
+            sculptors[d] = s;
+            if (s.StrokeCount > 0)
+            {
+                s.Rebuild();
+                Log.Info($"terrain edits: applied {s.StrokeCount} stroke(s) in {set.Layers.Count} layer(s) to {key} ({t0.ElapsedMilliseconds} ms), heights {s.Checksum():x16}");
+            }
+            return s;
+        }
+
+        internal void MarkDirty() => dirty = true;
+
+        // ------------------------------------------------------------------ layer commands (undoable)
+
+        public void SetLayerVisible(TerrainSculptor s, TerrainEditLayer l, bool visible)
+        {
+            if (l.Visible == visible) return;
+            l.Visible = visible; s.Rebuild(); dirty = true;
+            EditCommands.Push($"{(visible ? "Show" : "Hide")} terrain layer {l.Name}",
+                () => { l.Visible = !visible; s.Rebuild(); dirty = true; },
+                () => { l.Visible = visible; s.Rebuild(); dirty = true; });
+        }
+
+        public void SetLayerOpacity(TerrainSculptor s, TerrainEditLayer l, float from, float to)
+        {
+            l.Opacity = to; s.Rebuild(); dirty = true;
+            if (from == to) return;
+            EditCommands.Push($"Terrain layer {l.Name} opacity",
+                () => { l.Opacity = from; s.Rebuild(); dirty = true; },
+                () => { l.Opacity = to; s.Rebuild(); dirty = true; });
+        }
+
+        public TerrainEditLayer AddLayer(TerrainSculptor s, string name)
+        {
+            var l = new TerrainEditLayer { Name = name };
+            s.Set.Layers.Add(l); dirty = true;
+            EditCommands.Push("Add terrain layer " + name,
+                () => { s.Set.Layers.Remove(l); s.Rebuild(); dirty = true; },
+                () => { s.Set.Layers.Add(l); s.Rebuild(); dirty = true; });
+            return l;
+        }
+
+        public void DeleteLayer(TerrainSculptor s, TerrainEditLayer l)
+        {
+            int i = s.Set.Layers.IndexOf(l);
+            if (i < 0) return;
+            s.Set.Layers.RemoveAt(i); s.Rebuild(); dirty = true;
+            EditCommands.Push("Delete terrain layer " + l.Name,
+                () => { s.Set.Layers.Insert(Math.Min(i, s.Set.Layers.Count), l); s.Rebuild(); dirty = true; },
+                () => { s.Set.Layers.Remove(l); s.Rebuild(); dirty = true; });
+        }
+
+        public void MoveLayer(TerrainSculptor s, TerrainEditLayer l, int delta)
+        {
+            int i = s.Set.Layers.IndexOf(l), j = i + delta;
+            if (i < 0 || j < 0 || j >= s.Set.Layers.Count) return;
+            void Swap(int a, int b) { s.Set.Layers.RemoveAt(a); s.Set.Layers.Insert(b, l); s.Rebuild(); dirty = true; }
+            Swap(i, j);
+            EditCommands.Push("Reorder terrain layer " + l.Name, () => Swap(j, i), () => Swap(i, j));
+        }
+
+        /// <summary>Records a finished stroke (already applied) as an undo step.</summary>
+        internal void StrokeDone(TerrainSculptor s, TerrainEditLayer l, TerrainStroke st, TerrainSculptor.Patch before)
+        {
+            dirty = true;
+            var patch = before;
+            EditCommands.Push($"Terrain {st.Tool.ToString().ToLowerInvariant()} ({st.Dabs.Count} dabs)",
+                () =>
+                {
+                    l.Strokes.Remove(st);
+                    // the patch is exact while this stroke was the last change there (undo runs newest first);
+                    // with a layer that isn't visible the stroke never changed anything
+                    if (l.Visible) s.Restore(patch);
+                    dirty = true;
+                },
+                () =>
+                {
+                    l.Strokes.Add(st);
+                    if (l.Visible) patch = s.Reapply(st, l.Opacity);
+                    dirty = true;
+                });
+        }
+
+        // ------------------------------------------------------------------ JSON: a stroke's dabs on one line
+
+        sealed class DabsConverter : JsonConverter<List<TerrainDab>>
+        {
+            public override List<TerrainDab> Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+            {
+                var list = new List<TerrainDab>();
+                if (r.TokenType != JsonTokenType.StartArray) throw new JsonException("dabs: expected an array");
+                while (r.Read() && r.TokenType != JsonTokenType.EndArray)
+                {
+                    if (r.TokenType != JsonTokenType.StartArray) throw new JsonException("dab: expected [x, z, pressure]");
+                    var d = new TerrainDab { P = 1 };
+                    int k = 0;
+                    while (r.Read() && r.TokenType != JsonTokenType.EndArray)
+                    {
+                        float v = r.GetSingle();
+                        if (k == 0) d.X = v; else if (k == 1) d.Z = v; else if (k == 2) d.P = v;
+                        k++;
+                    }
+                    list.Add(d);
+                }
+                return list;
+            }
+
+            public override void Write(Utf8JsonWriter w, List<TerrainDab> v, JsonSerializerOptions o)
+            {
+                var sb = new StringBuilder(v.Count * 20 + 2);
+                sb.Append('[');
+                for (int i = 0; i < v.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append('[').Append(v[i].X.ToString("0.###", CultureInfo.InvariantCulture)).Append(',')
+                      .Append(v[i].Z.ToString("0.###", CultureInfo.InvariantCulture)).Append(',')
+                      .Append(v[i].P.ToString("0.###", CultureInfo.InvariantCulture)).Append(']');
+                }
+                sb.Append(']');
+                w.WriteRawValue(sb.ToString(), skipInputValidation: true);
+            }
+        }
+    }
+}

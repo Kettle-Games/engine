@@ -75,6 +75,7 @@ namespace Kettle.Editor
                 Layout();
                 HierarchyWindow();
                 InspectorWindow();
+                TerrainWindow();
                 SceneTools(io);
                 StatusLine();
             }
@@ -108,6 +109,7 @@ namespace Kettle.Editor
                 if (ImGui.IsKeyPressed(ImGuiKey.E, false) && !GameInput) gizmo = GizmoMode.Rotate;
                 if (ImGui.IsKeyPressed(ImGuiKey.R, false) && !GameInput) gizmo = GizmoMode.Scale;
                 if (ImGui.IsKeyPressed(ImGuiKey.F, false) && !GameInput) FrameSelected();
+                if (ImGui.IsKeyPressed(ImGuiKey.T, false) && !GameInput) SetTerrainMode(!terrainMode);
                 if (ImGui.IsKeyPressed(ImGuiKey.Escape, false)) Select(null);
             }
         }
@@ -162,6 +164,8 @@ namespace Kettle.Editor
                 ImGui.Separator();
                 if (ImGui.MenuItem("Hierarchy", null, showHierarchy)) showHierarchy = !showHierarchy;
                 if (ImGui.MenuItem("Inspector", null, showInspector)) showInspector = !showInspector;
+                ImGui.Separator();
+                if (ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
                 ImGui.EndMenu();
             }
             ImGui.Separator();
@@ -186,7 +190,7 @@ namespace Kettle.Editor
             ImGui.EndMainMenuBar();
         }
 
-        static string GizmoName() => gizmo switch { GizmoMode.Rotate => "Rotate (E)", GizmoMode.Scale => "Scale (R)", _ => "Move (W)" } + (localAxes ? " local" : " global");
+        static string GizmoName() => terrainMode ? $"Terrain: {Brush?.Tool} {Brush?.Radius:0.#} m (T)" : gizmo switch { GizmoMode.Rotate => "Rotate (E)", GizmoMode.Scale => "Scale (R)", _ => "Move (W)" } + (localAxes ? " local" : " global");
 
         static void StatusLine()
         {
@@ -235,8 +239,19 @@ namespace Kettle.Editor
             if (S("frame") == "true") FrameSelected();
             if (S("gizmo") is string g) gizmo = g == "rotate" ? GizmoMode.Rotate : g == "scale" ? GizmoMode.Scale : GizmoMode.Move;
             if (S("expand") is string ex) expandComponent = ex;
+            if (S("terrain") is string tm) SetTerrainMode(tm != "false");
+            if (S("brush-at") is string ba) { var q = Array.ConvertAll(ba.Split(','), x => float.Parse(x, CultureInfo.InvariantCulture)); forcedBrushScreen = new System.Numerics.Vector2(q[0], q[1]); }
+            if (S("brush-radius") is string br && Brush != null) Brush.Radius = float.Parse(br, CultureInfo.InvariantCulture);
             if (S("save") == "true") Save();
             return true;
+        }
+
+        static void SetTerrainMode(bool on)
+        {
+            if (on && TerrainEdits.Instance == null) { Flash("Terrain edits are off (no edit layer)"); return; }
+            terrainMode = on; showTerrain |= on;
+            if (!on) Brush?.End();
+            Flash(on ? "Terrain sculpting (T leaves)" : "");
         }
 
         static GameObject FindByName(string name)

@@ -93,6 +93,8 @@ namespace Kettle.Compat.Editing
                         if (tracked != null) minY = maxY = tracked.position.y;
                         break;
                     case "call": Call(c); break;
+                    case "sculpt": Sculpt(c); break;
+                    case "terrain-layer": TerrainLayer(c); break;
                     default: if (Extension == null || !Extension(c.Do, c.Raw)) Log.Warn($"edit script: unknown command '{c.Do}'"); break;
                 }
             }
@@ -120,6 +122,65 @@ namespace Kettle.Compat.Editing
                 return;
             }
             Log.Warn($"edit script: no {c.Component}.{c.Method} taking {c.Args.Length} argument(s)");
+        }
+
+        // "sculpt": a brush stroke along "path" ([[x, z], ...], world metres; relative to the tracked/"component" object
+        // with "relative": true), straight down onto the terrain; "tool", "radius", "strength", "hardness", "layer",
+        // "repeat" (the path drawn that many times as one stroke)
+        static void Sculpt(Command c)
+        {
+            var te = TerrainEdits.Instance;
+            if (te == null) { Log.Warn("edit script: terrain edits are off"); return; }
+            var r = c.Raw;
+            float F(string k, float d) => r.TryGetProperty(k, out var v) ? v.GetSingle() : d;
+            var b = te.Brush;
+            if (r.TryGetProperty("tool", out var tool)) b.Tool = Enum.Parse<TerrainTool>(tool.GetString(), true);
+            b.Radius = F("radius", b.Radius); b.Strength = F("strength", b.Strength); b.Hardness = F("hardness", b.Hardness);
+            b.LayerIndex = (int)F("layer", b.LayerIndex);
+            Vector3 origin = default;
+            if (r.TryGetProperty("relative", out var rel) && rel.GetBoolean())
+            {
+                var t = c.Component != null || c.Object != null ? Find(c) : tracked;
+                if (t == null) { Log.Warn("edit script: sculpt relative to nothing"); return; }
+                origin = t.position;
+            }
+            var pts = new List<Vector3>();
+            foreach (var p in r.GetProperty("path").EnumerateArray())
+            {
+                var a = ToArray(p);
+                pts.Add(new Vector3(origin.x + a[0].GetSingle(), 0, origin.z + a[1].GetSingle()));
+            }
+            int repeat = Math.Max(1, (int)F("repeat", 1));
+            bool started = false; Terrain terrain = null;
+            for (int k = 0; k < repeat; k++)
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    var ray = new Ray(new Vector3(pts[i].x, 5000f, pts[i].z), Vector3.down);
+                    if (!TerrainBrush.Hit(ray, out var t, out var hit, 10000f)) continue;
+                    if (!started) { b.Begin(t, hit); started = true; terrain = t; }
+                    else b.Move(t, hit);
+                }
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            b.End();
+            if (!started) { Log.Warn("edit script: sculpt path missed every terrain"); return; }
+            Log.Info($"edit script: frame {Time.frameCount}: {b.Tool} stroke on '{terrain.name}' ({te.Brush.Active?.StrokeCount} strokes on it now)");
+        }
+
+        // "terrain-layer": "layer" index, "visible" / "opacity" / "add" (a name)
+        static void TerrainLayer(Command c)
+        {
+            var te = TerrainEdits.Instance;
+            var t = Terrain.activeTerrain;
+            if (te == null || t == null) { Log.Warn("edit script: no terrain to edit"); return; }
+            var s = te.For(t.terrainData);
+            var r = c.Raw;
+            if (r.TryGetProperty("add", out var add)) { te.AddLayer(s, add.GetString()); Log.Info($"edit script: added terrain layer '{add.GetString()}'"); return; }
+            int i = r.TryGetProperty("layer", out var li) ? li.GetInt32() : 0;
+            if (i < 0 || i >= s.Set.Layers.Count) { Log.Warn($"edit script: no terrain layer {i}"); return; }
+            var l = s.Set.Layers[i];
+            if (r.TryGetProperty("visible", out var vis)) te.SetLayerVisible(s, l, vis.GetBoolean());
+            if (r.TryGetProperty("opacity", out var op)) te.SetLayerOpacity(s, l, l.Opacity, op.GetSingle());
+            Log.Info($"edit script: terrain layer '{l.Name}' visible {l.Visible}, opacity {l.Opacity}");
         }
 
         // an "Assets/…" argument for an Object parameter loads that asset; enums by name; the rest by Convert

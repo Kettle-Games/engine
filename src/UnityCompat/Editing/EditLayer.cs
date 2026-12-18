@@ -22,6 +22,7 @@ namespace Kettle.Compat.Editing
                 foreach (var p in db.AssetPaths) if (db.IsEdited(p)) { n++; Log.Info($"edit layer: {p} is read from {Path.Combine(db.EditRoot, p)}"); }
                 Log.Info($"edit layer: {db.EditRoot} ({n} edited file{(n == 1 ? "" : "s")})");
             }
+            TerrainEdits.Install(o);
             if (o == null || !o.Extra.ContainsKey("no-watch")) LiveReload.Start();
             if (o != null && o.Extra.TryGetValue("edit-script", out var script)) EditScript.Start(script);
         }

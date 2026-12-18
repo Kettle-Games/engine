@@ -1,0 +1,141 @@
+using System;
+using ImGuiNET;
+using Kettle.Compat.Editing;
+using UnityEngine;
+using NV2 = System.Numerics.Vector2;
+using NV4 = System.Numerics.Vector4;
+
+namespace Kettle.Editor
+{
+    /// <summary>Terrain sculpting in the editor (docs/TerrainEditor.md, T1): a window with the tool, brush and layers, and
+    /// the brush in the scene view (left drag paints; Shift inverts raise/lower; Ctrl smooths; [ ] change the radius).
+    /// The brush itself is <see cref="TerrainBrush"/>, which VR and scripts drive the same way.</summary>
+    public static partial class EditorApp
+    {
+        static bool terrainMode, showTerrain = true;
+        static bool brushHit;
+        static Vector3 brushPoint;
+        static Terrain brushTerrain;
+        static NV2? forcedBrushScreen;   // headless shots: where the brush is shown
+        static float opacityDragFrom = -1;
+        static readonly NV2[] ring = new NV2[64];
+
+        static TerrainBrush Brush => TerrainEdits.Instance?.Brush;
+
+        static void TerrainWindow()
+        {
+            if (!terrainMode || !showTerrain || Brush == null) return;
+            var b = Brush;
+            var io = ImGui.GetIO();
+            ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X - 330 * Scale, menuHeight + 420 * Scale), ImGuiCond.FirstUseEver);
+            ImGui.SetNextWindowSize(new NV2(320 * Scale, 360 * Scale), ImGuiCond.FirstUseEver);
+            if (!ImGui.Begin("Terrain", ref showTerrain)) { ImGui.End(); return; }
+
+            ToolButton(b, TerrainTool.Raise, "Raise"); ImGui.SameLine();
+            ToolButton(b, TerrainTool.Lower, "Lower"); ImGui.SameLine();
+            ToolButton(b, TerrainTool.Smooth, "Smooth"); ImGui.SameLine();
+            ToolButton(b, TerrainTool.Flatten, "Flatten");
+            ImGui.SliderFloat("Radius", ref b.Radius, 1f, 120f, "%.1f m", ImGuiSliderFlags.Logarithmic);
+            bool add = b.Tool == TerrainTool.Raise || b.Tool == TerrainTool.Lower;
+            ImGui.SliderFloat("Strength", ref b.Strength, add ? 0.01f : 0.02f, add ? 3f : 1f, add ? "%.2f m/dab" : "%.2f", add ? ImGuiSliderFlags.Logarithmic : 0);
+            ImGui.SliderFloat("Hardness", ref b.Hardness, 0f, 1f);
+            ImGui.TextDisabled("LMB paint · Shift invert · Ctrl smooth · [ ] radius");
+
+            var t = brushTerrain ? brushTerrain : Terrain.activeTerrain;
+            var s = t ? TerrainEdits.Instance.For(t.terrainData) : null;
+            if (s != null)
+            {
+                ImGui.SeparatorText($"Layers · {t.name}");
+                var layers = s.Set.Layers;
+                b.LayerIndex = Math.Clamp(b.LayerIndex, 0, layers.Count - 1);
+                for (int i = layers.Count - 1; i >= 0; i--)   // top layer first, like an image editor
+                {
+                    var l = layers[i];
+                    ImGui.PushID(i);
+                    bool vis = l.Visible;
+                    if (ImGui.Checkbox("##vis", ref vis)) TerrainEdits.Instance.SetLayerVisible(s, l, vis);
+                    ImGui.SameLine();
+                    if (ImGui.Selectable($"{l.Name}  ({l.Strokes.Count} strokes)", b.LayerIndex == i, 0, new NV2(170 * Scale, 0))) b.LayerIndex = i;
+                    ImGui.SameLine();
+                    float op = l.Opacity;
+                    ImGui.SetNextItemWidth(60 * Scale);
+                    if (ImGui.SliderFloat("##op", ref op, 0, 1, "%.2f")) { if (opacityDragFrom < 0) opacityDragFrom = l.Opacity; l.Opacity = op; s.Rebuild(); }
+                    if (ImGui.IsItemDeactivatedAfterEdit() && opacityDragFrom >= 0) { TerrainEdits.Instance.SetLayerOpacity(s, l, opacityDragFrom, l.Opacity); opacityDragFrom = -1; }
+                    ImGui.PopID();
+                }
+                if (ImGui.Button("Add layer")) { TerrainEdits.Instance.AddLayer(s, "Layer " + (layers.Count + 1)); b.LayerIndex = layers.Count - 1; }
+                ImGui.SameLine();
+                ImGui.BeginDisabled(layers.Count <= 1);
+                if (ImGui.Button("Delete")) TerrainEdits.Instance.DeleteLayer(s, layers[b.LayerIndex]);
+                ImGui.EndDisabled();
+                ImGui.SameLine();
+                if (ImGui.ArrowButton("##up", ImGuiDir.Up) && b.LayerIndex < layers.Count - 1) { TerrainEdits.Instance.MoveLayer(s, layers[b.LayerIndex], 1); b.LayerIndex++; }
+                ImGui.SameLine();
+                if (ImGui.ArrowButton("##down", ImGuiDir.Down) && b.LayerIndex > 0) { TerrainEdits.Instance.MoveLayer(s, layers[b.LayerIndex], -1); b.LayerIndex--; }
+                ImGui.TextDisabled($"{s.Resolution}² samples · {s.SampleSpacing:0.00} m apart");
+                ImGui.TextDisabled(TerrainEdits.Instance.LoadedFrom != null ? "from " + System.IO.Path.GetFileName(TerrainEdits.Instance.LoadedFrom) : "saved to Overworld.edits.json (Ctrl+S)");
+            }
+            ImGui.End();
+        }
+
+        static void ToolButton(TerrainBrush b, TerrainTool tool, string label)
+        {
+            bool on = b.Tool == tool;
+            if (on) ImGui.PushStyleColor(ImGuiCol.Button, new NV4(0.26f, 0.52f, 0.86f, 1f));
+            if (ImGui.Button(label)) b.Tool = tool;
+            if (on) ImGui.PopStyleColor();
+        }
+
+        /// <summary>The brush in the scene view (instead of picking and gizmos while terrain mode is on).</summary>
+        static void TerrainSceneTool(ImGuiIOPtr io, ImDrawListPtr dl, bool overUi)
+        {
+            var b = Brush;
+            if (b == null) return;
+            if (!io.WantTextInput)
+            {
+                if (ImGui.IsKeyPressed(ImGuiKey.LeftBracket)) b.Radius = Math.Max(1f, b.Radius / 1.15f);
+                if (ImGui.IsKeyPressed(ImGuiKey.RightBracket)) b.Radius = Math.Min(200f, b.Radius * 1.15f);
+            }
+            var mouse = forcedBrushScreen ?? io.MousePos;
+            brushHit = (!overUi || b.Stroking || forcedBrushScreen != null) && TerrainBrush.Hit(MouseRay(mouse), out brushTerrain, out brushPoint);
+            if (!brushHit) { if (b.Stroking && !ImGui.IsMouseDown(ImGuiMouseButton.Left)) b.End(); return; }
+
+            var baseTool = b.Tool;
+            if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !overUi)
+            {
+                if (io.KeyCtrl) b.Tool = TerrainTool.Smooth;
+                else if (io.KeyShift && b.Tool == TerrainTool.Raise) b.Tool = TerrainTool.Lower;
+                else if (io.KeyShift && b.Tool == TerrainTool.Lower) b.Tool = TerrainTool.Raise;
+                b.Begin(brushTerrain, brushPoint, 1f);
+                b.Tool = baseTool;
+            }
+            else if (b.Stroking)
+            {
+                if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) b.Move(brushTerrain, brushPoint, 1f);
+                else b.End();
+            }
+            DrawBrush(dl, b);
+        }
+
+        static void DrawBrush(ImDrawListPtr dl, TerrainBrush b)
+        {
+            var t = brushTerrain; var d = t.terrainData; var o = t.GetPosition(); var size = d.size;
+            void Circle(float radius, uint col, float thick)
+            {
+                int n = 0;
+                for (int i = 0; i < ring.Length; i++)
+                {
+                    float a = i * MathF.PI * 2 / ring.Length;
+                    float x = brushPoint.x + MathF.Cos(a) * radius, z = brushPoint.z + MathF.Sin(a) * radius;
+                    float y = o.y + d.GetInterpolatedHeight((x - o.x) / size.x, (z - o.z) / size.z) + 0.15f;
+                    if (Project(new Vector3(x, y, z), out var sp)) ring[n++] = sp;
+                }
+                if (n > 2) dl.AddPolyline(ref ring[0], n, col, ImDrawFlags.Closed, thick);
+            }
+            uint col = b.Tool switch { TerrainTool.Lower => 0xFF5A78FFu, TerrainTool.Smooth => 0xFFFFD27Au, TerrainTool.Flatten => 0xFF7AF0B4u, _ => 0xFF7AE6FFu };
+            Circle(b.Radius, col, 2.5f * Scale);
+            if (b.Hardness > 0.02f && b.Hardness < 0.98f) Circle(b.Radius * b.Hardness, col & 0x80FFFFFFu, 1.5f * Scale);
+            if (Project(brushPoint, out var c)) dl.AddCircleFilled(c, 3 * Scale, col);
+        }
+    }
+}

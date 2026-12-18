@@ -1,0 +1,133 @@
+using System;
+using UnityEngine;
+
+namespace Kettle.Compat.Editing
+{
+    /// <summary>
+    /// The sculpting brush, independent of the input device: anything that can make a ray (the editor's mouse, a VR
+    /// controller, a script) calls <see cref="Hit"/>, then <see cref="Begin"/> / <see cref="Move"/> / <see cref="End"/>
+    /// with a pressure (pen pressure, trigger travel, 1 for a mouse). Dabs are laid along the path every quarter radius
+    /// and rounded to millimetres, so what is drawn live is exactly what the file replays.
+    /// </summary>
+    public sealed class TerrainBrush
+    {
+        public TerrainTool Tool = TerrainTool.Raise;
+        public float Radius = 12f, Strength = 0.3f, Hardness = 0.3f;
+        /// <summary>Spacing between dabs, as a fraction of the radius.</summary>
+        public float Spacing = 0.25f;
+        /// <summary>Index of the layer new strokes go into (clamped to the terrain's layers).</summary>
+        public int LayerIndex;
+
+        readonly TerrainEdits edits;
+        TerrainSculptor active;
+        TerrainEditLayer layer;
+        TerrainStroke stroke;
+        Vector3 lastLocal;
+        float carry;
+
+        internal TerrainBrush(TerrainEdits e) { edits = e; }
+
+        public bool Stroking => stroke != null;
+        public TerrainSculptor Active => active;
+
+        /// <summary>Where a world ray first meets an active terrain (marching the heightfield, then bisecting).</summary>
+        public static bool Hit(Ray ray, out Terrain terrain, out Vector3 point, float maxDistance = 4000f)
+        {
+            terrain = null; point = default;
+            float best = maxDistance;
+            foreach (var t in Terrain.activeTerrains)
+            {
+                var d = t ? t.terrainData : null;
+                if (d == null) continue;
+                if (MarchTerrain(t, d, ray, best, out float dist)) { best = dist; terrain = t; point = ray.GetPoint(dist); }
+            }
+            return terrain != null;
+        }
+
+        static bool MarchTerrain(Terrain t, TerrainData d, Ray ray, float maxDist, out float dist)
+        {
+            dist = 0;
+            var o = t.GetPosition(); var size = d.size;
+            float step = Math.Max(0.25f, size.x / (d.heightmapResolution - 1));
+            float Above(float s)
+            {
+                var p = ray.GetPoint(s);
+                float nx = (p.x - o.x) / size.x, nz = (p.z - o.z) / size.z;
+                if (nx < 0 || nx > 1 || nz < 0 || nz > 1) return float.NaN;
+                return p.y - o.y - d.GetInterpolatedHeight(nx, nz);
+            }
+            float prevS = 0, prev = Above(0);
+            for (float s = step; s <= maxDist; s += step)
+            {
+                float a = Above(s);
+                if (!float.IsNaN(a) && !float.IsNaN(prev) && prev > 0 && a <= 0)
+                {
+                    float lo = prevS, hi = s;
+                    for (int i = 0; i < 12; i++) { float m = (lo + hi) * 0.5f; if (Above(m) > 0) lo = m; else hi = m; }
+                    dist = hi;
+                    return true;
+                }
+                if (!float.IsNaN(a) && float.IsNaN(prev) && a <= 0) { dist = s; return true; }   // entered from the side, below ground
+                prev = a; prevS = s;
+                if (s > 64 * step) step *= 1.0f + 0.002f;   // coarser far away
+            }
+            return false;
+        }
+
+        /// <summary>Starts a stroke at a world point on a terrain.</summary>
+        public void Begin(Terrain t, Vector3 worldPoint, float pressure = 1f)
+        {
+            End();
+            active = edits.For(t.terrainData);
+            if (active == null) return;
+            var layers = active.Set.Layers;
+            LayerIndex = Math.Clamp(LayerIndex, 0, layers.Count - 1);
+            layer = layers[LayerIndex];
+            var local = worldPoint - t.GetPosition();
+            stroke = new TerrainStroke
+            {
+                Tool = Tool, Radius = Round(Radius), Strength = Round(Strength), Hardness = Round(Hardness),
+                Target = Tool == TerrainTool.Flatten ? Round(active.HeightAt(local.x, local.z)) : 0,
+            };
+            active.BeginStroke();
+            lastLocal = local; carry = 0;
+            AddDab(local, pressure);
+        }
+
+        /// <summary>Continues the stroke to a new point, laying dabs along the way.</summary>
+        public void Move(Terrain t, Vector3 worldPoint, float pressure = 1f)
+        {
+            if (stroke == null || t == null || t.terrainData != active.Data) return;
+            var local = worldPoint - t.GetPosition();
+            var a = new Vector2(lastLocal.x, lastLocal.z); var b = new Vector2(local.x, local.z);
+            float len = Vector2.Distance(a, b), spacing = Math.Max(0.05f, stroke.Radius * Spacing);
+            float s = spacing - carry;
+            while (s <= len)
+            {
+                var p = Vector2.Lerp(a, b, s / Math.Max(1e-5f, len));
+                AddDab(new Vector3(p.x, 0, p.y), pressure);
+                s += spacing;
+            }
+            carry = len - (s - spacing);
+            lastLocal = local;
+        }
+
+        public void End()
+        {
+            if (stroke == null) return;
+            var patch = active.EndStroke();
+            layer.Strokes.Add(stroke);
+            edits.StrokeDone(active, layer, stroke, patch);
+            stroke = null; layer = null;
+        }
+
+        void AddDab(Vector3 local, float pressure)
+        {
+            var d = new TerrainDab { X = Round(local.x), Z = Round(local.z), P = MathF.Round(Math.Clamp(pressure, 0, 1), 3) };
+            stroke.Dabs.Add(d);
+            if (layer.Visible) active.Dab(stroke, d, layer.Opacity);
+        }
+
+        static float Round(float v) => MathF.Round(v, 3);
+    }
+}
