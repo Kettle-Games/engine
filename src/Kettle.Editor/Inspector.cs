@@ -31,7 +31,7 @@ namespace Kettle.Editor
             float w = 440 * Scale;
             ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X - w, panelTop), ImGuiCond.FirstUseEver);
             ImGui.SetNextWindowSize(new NV2(w, io.DisplaySize.Y - panelTop), ImGuiCond.FirstUseEver);
-            if (!ImGui.Begin("Inspector", ref showInspector)) { ImGui.End(); return; }
+            if (!Frost.BeginPanel("Inspector", ref showInspector)) { ImGui.End(); return; }
             ImGui.PushItemWidth(-190 * Scale);
             if (Selected) GameObjectInspector(Selected);
             else if (SelectedAsset) AssetInspector(SelectedAsset);

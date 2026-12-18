@@ -17,6 +17,11 @@ namespace Kettle.Editor
         static bool localAxes;
         static bool freeCamera, flying;
         static Vector3 camPos; static float camYaw, camPitch, camSpeed = 12f;
+        /// <summary>The orbit pivot's distance ahead of the camera (Alt-drag orbits it, scroll dollies toward it, F sets it).</summary>
+        static float orbitDist = 12f;
+        static bool orbiting, panning;
+        // Play: the camera eases from where it flew back to the game camera, then hands over
+        static bool returning; static float returnT; static Vector3 returnFrom; static float returnYaw0, returnPitch0;
         static float[] savedPose, pose = new float[5];
 
         // drag state
@@ -48,7 +53,7 @@ namespace Kettle.Editor
                 DrawGizmo(dl, hot);
             }
             // press: a handle starts a drag; empty world starts a click (select on release if it didn't move)
-            if (!overUi && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            if (!overUi && !io.KeyAlt && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
             {
                 if (hot >= 0 && Selected) BeginDrag(hot, mouse);
                 else { pressOnScene = true; pressAt = mouse; }
@@ -84,7 +89,7 @@ namespace Kettle.Editor
         static void LeaveFreeCamera()
         {
             if (!freeCamera) return;
-            freeCamera = flying = false;
+            freeCamera = flying = orbiting = panning = returning = false;
             if (RenderBridge.Instance != null) RenderBridge.Instance.DebugPose = savedPose;
         }
 
@@ -96,12 +101,44 @@ namespace Kettle.Editor
 
         static Quaternion CamRotation => Quaternion.Euler(camPitch, camYaw, 0);
 
+        /// <summary>Unity's scene-view controls: right-drag looks and WASD/QE fly while it's held (Shift faster, the wheel
+        /// sets the speed); Alt+left-drag orbits the pivot; middle-drag pans; the wheel alone dollies toward the pivot.</summary>
         static void FlyCamera(ImGuiIOPtr io)
         {
-            // hold the right button over the world to look and fly (WASD, Q/E down/up, Shift faster, wheel = speed)
-            if (!flying && ImGui.IsMouseClicked(ImGuiMouseButton.Right) && !io.WantCaptureMouse) flying = true;
+            bool overUi = io.WantCaptureMouse && !flying && !orbiting && !panning;
+            if (!flying && !orbiting && !panning && !overUi)
+            {
+                if (ImGui.IsMouseClicked(ImGuiMouseButton.Right)) flying = true;
+                else if (io.KeyAlt && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) orbiting = true;
+                else if (ImGui.IsMouseClicked(ImGuiMouseButton.Middle)) panning = true;
+            }
             if (flying && !InputHub.MouseButtons.Down[1]) flying = false;
-            if (!flying) { ApplyCamera(); return; }
+            if (orbiting && !InputHub.MouseButtons.Down[0]) orbiting = false;
+            if (panning && !InputHub.MouseButtons.Down[2]) panning = false;
+            if (orbiting)
+            {
+                var pivot = camPos + CamRotation * Vector3.forward * orbitDist;
+                camYaw += InputHub.MouseDeltaX * 0.25f;
+                camPitch = Mathf.Clamp(camPitch + InputHub.MouseDeltaY * 0.25f, -89f, 89f);
+                camPos = pivot - CamRotation * Vector3.forward * orbitDist;
+                ApplyCamera(); return;
+            }
+            if (panning)
+            {
+                float pk = Mathf.Max(0.002f, orbitDist * 0.0016f);
+                camPos += CamRotation * new Vector3(-InputHub.MouseDeltaX * pk, InputHub.MouseDeltaY * pk, 0);
+                ApplyCamera(); return;
+            }
+            if (!flying)
+            {
+                if (InputHub.ScrollY != 0 && !overUi)
+                {
+                    float step = Mathf.Max(0.25f, orbitDist * 0.15f) * InputHub.ScrollY;
+                    camPos += CamRotation * Vector3.forward * step;
+                    orbitDist = Mathf.Max(0.5f, orbitDist - step);
+                }
+                ApplyCamera(); return;
+            }
             camYaw += InputHub.MouseDeltaX * 0.15f;
             camPitch = Mathf.Clamp(camPitch + InputHub.MouseDeltaY * 0.15f, -89f, 89f);
             if (InputHub.ScrollY != 0) camSpeed = Mathf.Clamp(camSpeed * (InputHub.ScrollY > 0 ? 1.25f : 0.8f), 1f, 400f);
@@ -123,8 +160,33 @@ namespace Kettle.Editor
             float r = Mathf.Max(1f, b.extents.magnitude);
             EnterFreeCamera();
             var fwd = CamRotation * Vector3.forward;
-            camPos = b.center - fwd * (r * 2.2f + 1f);
+            orbitDist = r * 2.2f + 1f;
+            camPos = b.center - fwd * orbitDist;
             ApplyCamera();
+        }
+
+        /// <summary>Back to Play: start easing the flown camera to the game camera (or let go at once if there is none).</summary>
+        static void BeginReturn()
+        {
+            flying = orbiting = panning = false;
+            if (!freeCamera) return;
+            returning = true; returnT = 0; returnFrom = camPos; returnYaw0 = camYaw; returnPitch0 = camPitch;
+        }
+
+        /// <summary>One step of the ease back (Play): to where the game camera is now, 0.45 s, smoothstep.</summary>
+        static void StepReturn()
+        {
+            var cam = Camera.main;
+            if (!returning || cam == null || RenderBridge.Instance == null) { returning = false; LeaveFreeCamera(); return; }
+            returnT = Mathf.Min(1f, returnT + Time.unscaledDeltaTime / 0.45f);
+            float t = returnT * returnT * (3 - 2 * returnT);
+            var fwd = cam.transform.forward;
+            float yaw = Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg, pitch = -Mathf.Asin(Mathf.Clamp(fwd.y, -1f, 1f)) * Mathf.Rad2Deg;
+            camPos = Vector3.Lerp(returnFrom, cam.transform.position, t);
+            camYaw = returnYaw0 + Mathf.DeltaAngle(returnYaw0, yaw) * t;
+            camPitch = Mathf.Lerp(returnPitch0, pitch, t);
+            ApplyCamera();
+            if (returnT >= 1f) { returning = false; LeaveFreeCamera(); }
         }
 
         /// <summary>Moves the editor camera to look at a world point from `distance` metres, keeping its heading (hosts:

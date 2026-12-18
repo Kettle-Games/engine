@@ -32,7 +32,7 @@ namespace Kettle.Editor
             var io = ImGui.GetIO();
             ImGui.SetNextWindowPos(new Vector2(0, panelTop), ImGuiCond.FirstUseEver);
             ImGui.SetNextWindowSize(new Vector2(320 * Scale, io.DisplaySize.Y - panelTop), ImGuiCond.FirstUseEver);
-            if (!ImGui.Begin("Hierarchy", ref showHierarchy)) { ImGui.End(); return; }
+            if (!Frost.BeginPanel("Hierarchy", ref showHierarchy)) { ImGui.End(); return; }
             if (ImGui.BeginTabBar("htabs"))
             {
                 if (ImGui.BeginTabItem("Scene")) { hierarchyTab = 0; SceneTree(); ImGui.EndTabItem(); }

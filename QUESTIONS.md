@@ -330,3 +330,14 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 >   engine is designed for games in general** (`docs/Core.md`): nothing in `src/Kettle.*` names Bards, and what only
 >   one game needs lives in that game or an optional module. Engine code stays small, fast and ours.
 
+## Editor look: E1–E2 (judgement calls, 2026-12-18)
+
+- **Fonts are the system's, not Inter / JetBrains Mono.** Neither is on NuGet and I may not download, so the themes ask
+  for Segoe UI Variable / Segoe UI (text), Segoe UI Bold (titles), Cascadia Mono / Consolas (numbers) and Segoe Fluent
+  Icons (icons). If you drop Inter and JetBrains Mono `.ttf` files somewhere, put their paths first in a theme's `fonts`.
+- **The frost tint is stronger than the mockups' `.42`** (`.65`): the mockups blend in sRGB like CSS, Kettle blends in
+  linear light, where the same alpha reads much lighter. Saturation boost 1.25 rather than 1.4 for the same reason.
+- **Themes live in `src/Kettle.Editor/Themes`** and are copied beside the binaries; the source copy is used when it is
+  there, so editing a shipped theme shows live. `KETTLE_EDITOR_THEMES` points elsewhere.
+- **Edit mode hides the game's HUD** (compass, banners) while the free camera is on; "Edit with the game camera" keeps it.
+

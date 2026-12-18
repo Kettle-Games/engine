@@ -22,7 +22,13 @@ struct VOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 col : TEXC
 float3 ToLinear(float3 c) { return select(c <= 0.04045, c / 12.92, pow((c + 0.055) / 1.055, 2.4)); }
 VOut vs(VIn i) { VOut o; o.pos = mul(proj, float4(i.pos, 0, 1)); o.uv = i.uv; o.col = float4(ToLinear(i.col.rgb), i.col.a); return o; }
 Texture2D tex : register(t0, space2); SamplerState smp : register(s0, space2);
-float4 ps(VOut i) : SV_Target { float4 t = tex.Sample(smp, i.uv); return float4(ToLinear(t.rgb), t.a) * i.col; }";
+cbuffer P : register(b0, space3) { float4 texMode; };   // x: 1 = the texture is already linear (the frost backdrop); y: saturation
+float4 ps(VOut i) : SV_Target {
+    float4 t = tex.Sample(smp, i.uv);
+    float3 c = texMode.x > 0.5 ? t.rgb : ToLinear(t.rgb);
+    if (texMode.x > 0.5) { float l = dot(c, float3(0.2126, 0.7152, 0.0722)); c = max(l + (c - l) * texMode.y, 0); }
+    return float4(c, t.a) * i.col;
+}";
 
         readonly GpuDevice gpu;
         readonly GpuPipeline pipeline;
@@ -48,11 +54,11 @@ float4 ps(VOut i) : SV_Target { float4 t = tex.Sample(smp, i.uv); return float4(
             io.BackendFlags |= ImGuiBackendFlags.RendererHasVtxOffset;
             io.ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard;
             io.NativePtr->IniFilename = null;   // layout isn't saved next to the game
-            LoadFont(io, scale);
-            Style(scale);
+            LoadFonts(io, scale);
+            Theme.Current.ApplyStyle(scale);
 
             vs = new GpuShader(gpu, BuiltinShaders.Compile(Shader, "vs", false, "imgui"), false, "vs", 0, 1);
-            ps = new GpuShader(gpu, BuiltinShaders.Compile(Shader, "ps", true, "imgui"), true, "ps", 1, 0);
+            ps = new GpuShader(gpu, BuiltinShaders.Compile(Shader, "ps", true, "imgui"), true, "ps", 1, 1);
             var layout = new VertexLayout
             {
                 Attributes = new[]
@@ -82,36 +88,69 @@ float4 ps(VOut i) : SV_Target { float4 t = tex.Sample(smp, i.uv); return float4(
             BuildFontTexture(io);
         }
 
-        static void LoadFont(ImGuiIOPtr io, float scale)
+        /// <summary>The editor's faces (from the theme): UI text, bold for titles, mono for numbers and paths, and an icon
+        /// face (Segoe Fluent Icons / MDL2 on Windows; codepoints in <see cref="Icons"/>). Missing faces fall back to the UI one.</summary>
+        public static ImFontPtr UiFont, BoldFont, MonoFont, IconFont, BigFont;
+        public static bool HasIcons;
+        static GCHandle iconRanges;
+
+        static string FindFont(string[] names)
         {
-            // a clear UI face if the system has one (Windows: Segoe UI); else ImGui's own pixel font
-            string[] candidates = { @"C:\Windows\Fonts\segoeui.ttf", "/System/Library/Fonts/SFNS.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" };
-            foreach (var f in candidates)
-                if (File.Exists(f)) { io.Fonts.AddFontFromFileTTF(f, MathF.Round(16 * scale)); return; }
-            var cfg = ImGuiNative.ImFontConfig_ImFontConfig();
-            cfg->SizePixels = MathF.Round(13 * scale);
-            io.Fonts.AddFontDefault(cfg);
-            ImGuiNative.ImFontConfig_destroy(cfg);
+            if (names == null) return null;
+            string[] dirs = { Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "/System/Library/Fonts", "/usr/share/fonts/truetype/dejavu" };
+            foreach (var n in names)
+            {
+                if (Path.IsPathRooted(n) && File.Exists(n)) return n;
+                foreach (var d in dirs) { if (string.IsNullOrEmpty(d)) continue; var p = Path.Combine(d, n); if (File.Exists(p)) return p; }
+            }
+            return null;
         }
 
-        static void Style(float scale)
+        static void LoadFonts(ImGuiIOPtr io, float scale)
         {
-            ImGui.StyleColorsDark();
-            var s = ImGui.GetStyle();
-            s.WindowRounding = 4; s.FrameRounding = 3; s.GrabRounding = 3; s.TabRounding = 3; s.ScrollbarRounding = 4;
-            s.WindowBorderSize = 1; s.FrameBorderSize = 0;
-            s.ItemSpacing = new Vector2(6, 4); s.FramePadding = new Vector2(5, 3); s.IndentSpacing = 14;
-            var c = s.Colors;
-            c[(int)ImGuiCol.WindowBg] = new Vector4(0.09f, 0.10f, 0.12f, 0.94f);
-            c[(int)ImGuiCol.TitleBg] = new Vector4(0.12f, 0.14f, 0.18f, 1f);
-            c[(int)ImGuiCol.TitleBgActive] = new Vector4(0.16f, 0.22f, 0.32f, 1f);
-            c[(int)ImGuiCol.Header] = new Vector4(0.20f, 0.30f, 0.45f, 0.55f);
-            c[(int)ImGuiCol.HeaderHovered] = new Vector4(0.26f, 0.40f, 0.60f, 0.80f);
-            c[(int)ImGuiCol.HeaderActive] = new Vector4(0.28f, 0.45f, 0.70f, 1f);
-            c[(int)ImGuiCol.FrameBg] = new Vector4(0.16f, 0.18f, 0.22f, 1f);
-            c[(int)ImGuiCol.MenuBarBg] = new Vector4(0.11f, 0.12f, 0.15f, 1f);
-            s.ScaleAllSizes(scale);
+            var t = Theme.Current;
+            io.Fonts.Clear();
+            ImFontPtr Add(string[] names, float px, ushort* ranges = null)
+            {
+                var f = FindFont(names);
+                if (f == null) return default;
+                return ranges != null ? io.Fonts.AddFontFromFileTTF(f, MathF.Round(px * scale), null, (IntPtr)ranges) : io.Fonts.AddFontFromFileTTF(f, MathF.Round(px * scale));
+            }
+            UiFont = Add(t.UiFonts, t.FontSize);
+            if (UiFont.NativePtr == null)
+            {
+                var cfg = ImGuiNative.ImFontConfig_ImFontConfig();
+                cfg->SizePixels = MathF.Round(13 * scale);
+                UiFont = io.Fonts.AddFontDefault(cfg);
+                ImGuiNative.ImFontConfig_destroy(cfg);
+            }
+            BoldFont = Add(t.BoldFonts, t.FontSize); if (BoldFont.NativePtr == null) BoldFont = UiFont;
+            BigFont = Add(t.BoldFonts, t.FontSize * 1.3f); if (BigFont.NativePtr == null) BigFont = BoldFont;
+            MonoFont = Add(t.MonoFonts, t.MonoSize); if (MonoFont.NativePtr == null) MonoFont = UiFont;
+            if (!iconRanges.IsAllocated) iconRanges = GCHandle.Alloc(new ushort[] { 0xE700, 0xF8FF, 0 }, GCHandleType.Pinned);
+            IconFont = Add(t.IconFonts, t.FontSize * 1.15f, (ushort*)iconRanges.AddrOfPinnedObject());
+            HasIcons = IconFont.NativePtr != null;
+            if (!HasIcons) IconFont = UiFont;
         }
+
+        /// <summary>Rebuilds the font atlas for the current theme (its faces or sizes changed). Between frames only.</summary>
+        public void RebuildFonts()
+        {
+            ImGui.SetCurrentContext(Context);
+            var io = ImGui.GetIO();
+            gpu.WaitIdle();
+            fontTexture?.Dispose(); fontTexture = null;
+            LoadFonts(io, Scale);
+            BuildFontTexture(io);
+        }
+
+        /// <summary>Marks a registered texture as linear (sampled as it is, not decoded from sRGB) with a saturation boost:
+        /// the frost backdrop.</summary>
+        public void SetLinear(IntPtr id, float saturate) { linearIds[id] = saturate; }
+        readonly Dictionary<IntPtr, float> linearIds = new Dictionary<IntPtr, float>();
+
+        /// <summary>Points a registered id at another texture (the frost backdrop is recreated on resize).</summary>
+        public void Update(IntPtr id, GpuTexture t) { textures[id] = t; }
 
         void BuildFontTexture(ImGuiIOPtr io)
         {
@@ -270,6 +309,8 @@ float4 ps(VOut i) : SV_Target { float4 t = tex.Sample(smp, i.uv); return float4(
                         bound = pc.TextureId;
                         var tsb = new SDL_GPUTextureSamplerBinding { texture = tex.Handle, sampler = sampler };
                         SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
+                        var mode = linearIds.TryGetValue(bound, out var sat) ? new Vector4(1, sat, 0, 0) : Vector4.Zero;
+                        SDL_PushGPUFragmentUniformData(cmd, 0, (nint)(&mode), (uint)sizeof(Vector4));
                     }
                     SDL_DrawGPUIndexedPrimitives(pass, pc.ElemCount, 1, (uint)(gi + (int)pc.IdxOffset), gv + (int)pc.VtxOffset, 0);
                 }

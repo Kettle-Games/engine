@@ -19,7 +19,26 @@ namespace Kettle.Editor
     /// into the edit layer). Nothing runs (and nothing is allocated) while it is closed.</summary>
     public static partial class EditorApp
     {
+        /// <summary>Edit mode (the editor's panels, the free camera); false is Play (just the game). F1 flips them and the
+        /// game keeps running in both (docs/EditorLook.md, "Two modes").</summary>
         public static bool Open;
+        /// <summary>Edit keeps the game's own camera instead of flying a free one (tuning a HUD, framing).</summary>
+        public static bool EditWithGameCamera;
+
+        /// <summary>Switches Play and Edit. Edit starts the free camera where the game camera is; Play eases it back.</summary>
+        public static void SetMode(bool edit)
+        {
+            if (edit == Open) return;
+            Open = edit;
+            if (edit)
+            {
+                returning = false;
+                if (!EditWithGameCamera && !VrTools.Running && RenderBridge.Instance != null) EnterFreeCamera();
+                Flash("Edit · F1 to play");
+            }
+            else { BeginReturn(); Flash(""); }
+            Log.Info("editor: " + (edit ? "Edit" : "Play"));
+        }
         /// <summary>Mouse and keys go to the game (the panels still take what they hover).</summary>
         public static bool GameInput;
         static ImGuiBackend ui;
@@ -37,15 +56,21 @@ namespace Kettle.Editor
         {
             Kettle.Compat.HotReload.Applied += _ => { fieldCache.Clear(); Flash($"Code reloaded (#{Kettle.Compat.HotReload.Count})"); };
             options = o;
-            Open = o.Extra.ContainsKey("editor");
+            startInEdit = o.Extra.ContainsKey("editor");
+            Theme.Changed += () => themeDirty = true;
+            Theme.Use(o.Extra.TryGetValue("editor-theme", out var th) && !string.IsNullOrEmpty(th) ? th : "Frost");
+            Theme.FontsChanged = false;   // the backend builds its fonts from the theme when it starts
             HostSystems.BeforeGameInput += OnInput;
             HostSystems.Overlay += OnOverlay;
             EditScript.Extension += Command;
             EditCommands.Changed += (_, _) => { };
-            VrTools.ToggleEditor = () => { Open = !Open; if (Open) vrScreen?.Show(true, recentre: true); };
+            VrTools.ToggleEditor = () => { SetMode(!Open); if (Open) vrScreen?.Show(true, recentre: true); };
             VrTools.WorldClick = ray => { if (Open) { var go = Pick(ray); Select(go); Flash(go != null ? "Selected " + go.name : "Nothing there"); } };
             Log.Info($"editor: F1 toggles it{(Open ? " (open from the start)" : "")}");
         }
+
+        static bool startInEdit;
+        static bool themeDirty;
 
         static bool EnsureUi()
         {
@@ -61,14 +86,24 @@ namespace Kettle.Editor
 
         static void OnInput()
         {
-            if (InputHub.Keys.Pressed[58]) { Open = !Open; Flash(Open ? "Editor open (F1 closes)" : ""); }   // F1
+            if (startInEdit && RenderBridge.Instance != null && Camera.main != null) { startInEdit = false; SetMode(true); }
+            if (InputHub.Keys.Pressed[58]) SetMode(!Open);   // F1
             if (!Open)
             {
-                if (InputHub.CursorOverride) { InputHub.CursorOverride = false; InputHub.GameMouseBlocked = InputHub.GameKeyboardBlocked = false; LeaveFreeCamera(); }
+                if (InputHub.CursorOverride) { InputHub.CursorOverride = false; InputHub.GameMouseBlocked = InputHub.GameKeyboardBlocked = false; }
+                if (returning) StepReturn(); else if (freeCamera) LeaveFreeCamera();
+                RenderBridge.HideGameUi = returning;
                 if (vrScreen != null && vrScreen.Visible) vrScreen.Show(false);
                 return;
             }
             if (!EnsureUi()) return;
+            Theme.Poll(Time.realtimeSinceStartup);
+            if (themeDirty)
+            {
+                themeDirty = false;
+                if (Theme.FontsChanged) { Theme.FontsChanged = false; ui.RebuildFonts(); }
+                Theme.Current.ApplyStyle(Scale);
+            }
             if (InputHub.Keys.Pressed[59]) GameInput = !GameInput;   // F2
             // in VR the editor is a floating screen: it lays out at the screen's size and the right controller is its mouse
             inVr = VrTools.Running;
@@ -101,9 +136,12 @@ namespace Kettle.Editor
             // who gets the input this frame
             bool overUi = io.WantCaptureMouse;
             if (inVr && vrScreen != null) vrScreen.PassThrough = !overUi;   // the ray goes on into the world where no window is
-            InputHub.GameMouseBlocked = !GameInput || overUi || flying;
-            InputHub.GameKeyboardBlocked = io.WantTextInput || flying || (!GameInput && io.WantCaptureKeyboard);
-            InputHub.CursorOverride = !GameInput || flying;
+            RenderBridge.HideGameUi = freeCamera;   // the scene view shows the world, not the game's HUD
+            bool camDrag = flying || orbiting || panning;
+            InputHub.GameMouseBlocked = !GameInput || overUi || camDrag;
+            // in Edit with the free camera the keys are the editor's (WASD flies); the game gets them with F2 (game input)
+            InputHub.GameKeyboardBlocked = io.WantTextInput || camDrag || (!GameInput && (io.WantCaptureKeyboard || freeCamera));
+            InputHub.CursorOverride = !GameInput || camDrag;
             InputHub.OverrideLocked = flying;
             InputHub.OverrideVisible = !flying;
         }
@@ -114,13 +152,14 @@ namespace Kettle.Editor
             if (ImGui.GetCurrentContext() == IntPtr.Zero) return;
             try
             {
+                Frost.Prepare(gpu, RenderBridge.Instance.Renderer.Uploads, ui, !inVr || vrScreen == null);
                 if (!inVr || vrScreen == null) { ui.Render(); return; }
                 if (!ui.Prepare()) return;
                 var target = RenderBridge.Instance?.Res.RenderTarget(vrScreen.Texture);
                 if (target != null) ui.Draw(target, true, transparent: true);
                 ui.Draw(gpu.Backbuffer, false);   // the mirror shows it too
             }
-            catch (Exception e) { Log.Exception(e, "editor draw"); Open = false; }
+            catch (Exception e) { Log.Exception(e, "editor draw"); SetMode(false); }
         }
 
         static void Shortcuts(ImGuiIOPtr io)
@@ -185,6 +224,7 @@ namespace Kettle.Editor
         {
             if (!ImGui.BeginMainMenuBar()) return;
             menuHeight = ImGui.GetWindowSize().Y;
+            { var dl = ImGui.GetWindowDrawList(); var p = ImGui.GetWindowPos(); Frost.Panel(dl, p, p + ImGui.GetWindowSize(), 0, shadow: false); }
             if (ImGui.BeginMenu("File"))
             {
                 if (ImGui.MenuItem("Save", "Ctrl+S", false, EditCommands.DirtyCount > 0)) Save();
@@ -195,7 +235,12 @@ namespace Kettle.Editor
                     else { Log.Info($"editor: reloading {active.path}"); UnityEngine.SceneManagement.SceneManager.LoadScene(active.path); }
                 }
                 ImGui.Separator();
-                if (ImGui.MenuItem("Close editor", "F1")) Open = false;
+                if (ImGui.MenuItem("Play", "F1")) SetMode(false);
+                if (ImGui.MenuItem("Edit with the game camera", null, EditWithGameCamera))
+                {
+                    EditWithGameCamera = !EditWithGameCamera;
+                    if (EditWithGameCamera) LeaveFreeCamera(); else EnterFreeCamera();
+                }
                 ImGui.EndMenu();
             }
             if (ImGui.BeginMenu("Edit"))
@@ -219,6 +264,12 @@ namespace Kettle.Editor
                 ImGui.Separator();
                 if (ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
                 if (ImGui.MenuItem("UI inspector", null, showUiInspector)) showUiInspector = !showUiInspector;
+                if (ImGui.BeginMenu("Theme"))
+                {
+                    foreach (var name in Theme.Available())
+                        if (ImGui.MenuItem(name, null, Theme.Current.File != null && System.IO.Path.GetFileNameWithoutExtension(Theme.Current.File) == name)) Theme.Use(name);
+                    ImGui.EndMenu();
+                }
                 HostViewMenu?.Invoke();
                 ImGui.EndMenu();
             }
@@ -274,7 +325,28 @@ namespace Kettle.Editor
         {
             if (op != "editor") return false;
             string S(string k) => c.TryGetProperty(k, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText()) : null;
-            if (S("open") is string o) Open = o != "false";
+            if (S("open") is string o) SetMode(o != "false");
+            if (S("mode") is string md) SetMode(md == "edit");
+            if (S("theme") is string thn) Theme.Use(thn);
+            if (S("game-camera") is string gc) { EditWithGameCamera = gc == "true"; if (Open) { if (EditWithGameCamera) LeaveFreeCamera(); else EnterFreeCamera(); } }
+            if (S("fly") is string fl)
+            {
+                // a scripted flight: "dx,dy,dz[,dyaw,dpitch]" in the camera's own axes (what WASD/QE and a right-drag do)
+                var q = Array.ConvertAll(fl.Split(','), x => float.Parse(x, CultureInfo.InvariantCulture));
+                EnterFreeCamera();
+                camYaw += q.Length > 3 ? q[3] : 0; camPitch = Mathf.Clamp(camPitch + (q.Length > 4 ? q[4] : 0), -89f, 89f);
+                camPos += CamRotation * new UnityEngine.Vector3(q[0], q[1], q[2]);
+                ApplyCamera();
+            }
+            if (S("orbit") is string ob)
+            {
+                var q = Array.ConvertAll(ob.Split(','), x => float.Parse(x, CultureInfo.InvariantCulture));
+                EnterFreeCamera();
+                var pivot = camPos + CamRotation * UnityEngine.Vector3.forward * orbitDist;
+                camYaw += q[0]; camPitch = Mathf.Clamp(camPitch + (q.Length > 1 ? q[1] : 0), -89f, 89f);
+                camPos = pivot - CamRotation * UnityEngine.Vector3.forward * orbitDist;
+                ApplyCamera();
+            }
             if (S("game-input") is string gi) GameInput = gi == "true";
             if (S("select") is string sel)
             {

@@ -29,7 +29,7 @@ namespace Kettle.Editor
             var io = ImGui.GetIO();
             ImGui.SetNextWindowPos(new NV2(io.DisplaySize.X - 330 * Scale, menuHeight + 420 * Scale), ImGuiCond.FirstUseEver);
             ImGui.SetNextWindowSize(new NV2(320 * Scale, 360 * Scale), ImGuiCond.FirstUseEver);
-            if (!ImGui.Begin("Terrain", ref showTerrain)) { ImGui.End(); return; }
+            if (!Frost.BeginPanel("Terrain", ref showTerrain)) { ImGui.End(); return; }
 
             var tools = TerrainBrush.Tools;
             for (int i = 0; i < tools.Length; i++)

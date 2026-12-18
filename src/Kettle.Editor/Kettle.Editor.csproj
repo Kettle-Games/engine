@@ -6,6 +6,10 @@
     <ProjectReference Include="..\Kettle.Core\Kettle.Core.csproj" />
     <ProjectReference Include="..\Kettle.Render\Kettle.Render.csproj" />
     <ProjectReference Include="..\Kettle.Input\Kettle.Input.csproj" />
+    <ProjectReference Include="..\Kettle.UI\Kettle.UI.csproj" />
     <ProjectReference Include="..\UnityCompat\UnityCompat.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Themes\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="Themes" />
   </ItemGroup>
 </Project>

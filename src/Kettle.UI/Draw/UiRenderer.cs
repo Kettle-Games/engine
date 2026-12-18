@@ -298,6 +298,10 @@ namespace Kettle.UI
 
         struct BlurUniforms { public Vector2 Texel; public float Offset, Pad; }
 
+        /// <summary>Blurs a sampleable texture (the backbuffer as it is now) with the backdrop chain and returns the result
+        /// (half resolution, RGBA16F, values as the source holds them). Valid until the next blur. The editor's frost.</summary>
+        public GpuTexture BlurOf(SDL_GPUCommandBuffer* cmd, GpuTexture source) { BlurBackdrop(cmd, source); return upTex[0]; }
+
         void BlurBackdrop(SDL_GPUCommandBuffer* cmd, GpuTexture target)
         {
             EnsureBlur(target.Width, target.Height);

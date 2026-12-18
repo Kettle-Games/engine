@@ -24,8 +24,12 @@ namespace Kettle.Compat
         static readonly int UiTextureWidth = PropertyIds.Get("_TextureWidth"), UiTextureHeight = PropertyIds.Get("_TextureHeight");
         bool uiMaskWarned, uiStencilLogged;
 
+        /// <summary>The game's screen-space UI is left out (the editor's scene view: Edit with the free camera).</summary>
+        public static bool HideGameUi;
+
         void RenderUI()
         {
+            if (HideGameUi) return;
             var overlay = UIWorld.Overlay;
             if (overlay.Count == 0) return;
             if (!UiLegacy)
