@@ -392,7 +392,9 @@ namespace Kettle.Compat
                     mesh = OwnedMesh(r);
                     sr.BuildMesh(mesh);
                     break;
-                case LineRenderer lr: mesh = OwnedMesh(r); lr.BuildMesh(mesh, camPos, camFwd); worldSpace = true; break;
+                case LineRenderer lr:
+                    if (wheelSink && TryWheelLine(lr)) return;   // U6: drawn through Kettle.UI (WheelLines.cs)
+                    mesh = OwnedMesh(r); lr.BuildMesh(mesh, camPos, camFwd); worldSpace = true; break;
                 case TrailRenderer tr: mesh = OwnedMesh(r); tr.BuildMesh(mesh, camPos, camFwd); worldSpace = true; break;
                 case ParticleSystemRenderer pr: mesh = OwnedMesh(r); pr.BuildMesh(mesh, camPos, camFwd, camUp, tanHalf); worldSpace = true; break;
                 default: return;

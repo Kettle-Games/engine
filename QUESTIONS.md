@@ -64,10 +64,8 @@ The test screen is ready to try: `dotnet run --project tools/UISheet -- all` wri
 3. **Fixed sizes never shrink** (unlike CSS): "fixed" means fixed in game UI. Right?
 4. **FreeType (hinting for small text) and msdfgen (sharper big text)?** Both permissive, both native binaries from
    NuGet; not added yet.
-5. **U6 and "M8 on the new renderer" need Bards changes.** Bards' wheels (LineRenderers on an overlay camera) and the
-   map circle (custom shader + stencil) are drawn by Bards' own scripts; porting them means editing Bards on a branch.
-   Decided meanwhile: the uGUI/TMP compat keeps drawing Bards' screens with Bards' own TMP materials (pixel-faithful to
-   Unity), and new screens use the native UI. Say the word and I'll port the wheels on a Bards branch first.
+5. ~~**U6 and "M8 on the new renderer" need Bards changes.**~~ Done engine-side instead, without touching Bards: see
+   "uGUI/TMP and the wheels through Kettle.UI" below.
 
 ## Terrain editor T1 — what I need from you
 Try it: `dotnet run --project hosts/Bards -- --editor --scene Assets/Overworld.unity`, F1, then T. Paint on the ground;
@@ -212,3 +210,51 @@ now follows URP's documented order and colour science. These parts are my readin
   with much less code. Say if you want the in-process reload.
 - **The snapshot holds the scene and the player's position and heading only.** Editor state, time of day, the
   horse and so on start fresh. It's only used if it's under two minutes old.
+
+## uGUI/TMP and the wheels through Kettle.UI (judgement calls, 2026-12-18)
+- **How uGUI reaches Kettle.UI:** each screen-space canvas's batches become Kettle.UI instances in draw order. A uGUI
+  quad whose two triangles form a parallelogram (positions, uv and colours) is one instance; any other triangle is one
+  instance of its own. So sliced, filled, tiled and radial-filled images, RawImage uv rects and TMP glyphs all keep
+  exactly the geometry Bards' scripts build. Raycasting is untouched (it never depended on drawing).
+- **TMP text** is drawn from Bards' own TMP atlas with the font material's face, outline, underlay, weight and scale
+  ratios, using TextMeshPro's documented formulas. The ramp is scaled like TMP's vertex shader does: sqrt(2) times the
+  screen pixels per atlas texel for upright text. Without that factor, text came out visibly softer than the old path.
+  Materials with UNDERLAY_INNER, BEVEL or GLOW, and the Surface/SSD shaders, keep the old path (Bards uses none).
+- **Image textures are sampled as they are:** sRGB textures decode in hardware and UNORM ones are taken as linear data,
+  as the old path did. Kettle.UI's own `Image()` decodes sRGB-in-UNORM by default, so that is a separate mesh mode.
+  Image samplers now read mips (max LOD was 0): the map's badges and cursor were aliased without them.
+- **Masks:** RectMask2D becomes an anti-aliased rect clip, its softness a faded edge. A uGUI Mask becomes a clip when
+  its graphic is a rectangle (no sprite, or an opaque one) or a circle. A circle means a disc sprite on a square rect:
+  the sprite's alpha is sampled once on a 24x24 grid, opaque inside 0.9 R and clear outside 1.1 R. Bards' map Mask is
+  one of these, so the map's text is now cut by an anti-aliased circle. A Mask of any other shape keeps the stencil
+  path for its whole outermost mask subtree, still drawn in place in the order. Masks are not rotated anywhere in Bards;
+  a rotated one falls back.
+- **The map circle** (Bards/UI Map Circle) is a soft circular clip from `_BardsMapCircle`, the same falloff as Bards'
+  shader: (R - r) / soft + 0.5.
+- **GlassPanel** (Bards/UI Glass) becomes Kettle.UI glass, with saturation, brightness, grain, opacity, refraction and
+  refraction width from UiStyle.frost's globals. Kettle.UI blurs what is on screen at that point: the world plus the UI
+  already drawn under the pane. So `_BardsGlassUnder` (GlassUnderlay's colour, which Bards adds by hand because its
+  grab is the world alone) is not added a second time. The rim light is not drawn; UiStyle.frost has it at 0.
+- **Anything unrecognised keeps the old path in place:** another material on a canvas, a stencil without a known mask.
+  The renderer interleaves Kettle.UI ranges with scene-renderer runs, and logs each such material once
+  (`UI: '<material>' (<shader>) has no Kettle.UI equivalent`). Bards' current screens log none.
+- **World-space canvases and 3D text (nameplates) stay on the old path.** They draw inside the camera's transparent
+  pass, depth-tested against the scene, before post. Kettle.UI has no depth test and draws on the final image, so
+  moving them means a depth-tested Kettle.UI pipeline inside the scene renderer. The scene renderer is being changed
+  for XR stereo right now, so that move is left for after.
+- **Wheels (U6), engine-side rather than on a Bards branch:** while the overlay camera's draws are collected, a
+  LineRenderer with Bards/Overlay Line or Bards/Glass Line, flat in its own plane (TransformZ, local space), with
+  constant width and colour, and whose plane faces the camera squarely (local space reaches the screen as a
+  similarity), becomes one Kettle.UI shape:
+  - a glass wedge becomes a glass arc stroke from its `_GlassArc`;
+  - the glass cursor becomes an arc of aperture 0, a dot;
+  - points on a circle become an arc stroke with round caps (or a ring sector when numCapVertices is 0);
+  - two points become a round-capped line (the plain cursor dot).
+  These shapes sort with the overlay camera's other draws by the same queue/distance key. A tilted wheel or another
+  renderer draws as before. No Bards change was needed, so Bards in Unity is untouched. Only the frosted wheels were
+  seen in the headless replays; the plain (non-frosted) wheel path is written to the same rules but unchecked on screen.
+- **Switch:** the new path is the default. `--ui legacy` or `KETTLE_UI=legacy` draws all uGUI/TMP and the wheels the
+  old way.
+- **Crash fixes found on the way (already committed):** RenderToTarget didn't rebind its pipeline after a pass break
+  (glass feature blits). OverlayStencil disposed SSAO's target when it resized the overlay stencil. Both crashed as
+  soon as glass or a uGUI mask was on screen.

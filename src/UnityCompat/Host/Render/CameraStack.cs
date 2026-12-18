@@ -32,13 +32,27 @@ namespace Kettle.Compat
                     var ov = SetupView(oc, oextra);
                     if (ov == null) continue;
                     Renderer.Draws.Clear();
+                    wheelLines.Clear();
+                    // U6 (WheelLines.cs): the wheels' LineRenderers are drawn through Kettle.UI
+                    wheelView = ov; wheelW = baseView.Target?.Width ?? gpu.Width; wheelH = baseView.Target?.Height ?? gpu.Height;
+                    wheelSink = !UiLegacy;
                     CollectDraws(oc, ov);
-                    SortStack(ov);
+                    wheelSink = false;
                     var viewProj = ov.View * ov.Projection;   // Numerics order: view then projection
-                    Renderer.RenderOverlay(stackItems, viewProj, baseView.Target);
+                    if (wheelLines.Count > 0)
+                    {
+                        long a0 = AllocProfile.On ? AllocProfile.Now() : 0;
+                        RenderStackMixed(ov, viewProj, baseView.Target);
+                        if (AllocProfile.On) AllocProfile.Add("render: wheels through Kettle.UI", null, a0);
+                    }
+                    else
+                    {
+                        SortStack(ov);
+                        Renderer.RenderOverlay(stackItems, viewProj, baseView.Target);
+                    }
                 }
                 catch (Exception e) { Log.Exception(e, "overlay camera " + oc.name); }
-                finally { Renderer.Draws.Clear(); RenderCallbacks.RaiseEndCameraRendering(oc); }
+                finally { wheelSink = false; Renderer.Draws.Clear(); RenderCallbacks.RaiseEndCameraRendering(oc); }
             }
         }
 

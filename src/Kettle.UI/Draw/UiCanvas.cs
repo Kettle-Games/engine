@@ -22,18 +22,23 @@ namespace Kettle.UI
         public Vector4 Rect;      // centre x, y, half w, h
         public Vector4 Radii;     // tl, tr, br, bl
         public Vector4 Feather;   // l, t, r, b fade widths (0 = a crisp anti-aliased edge)
-        public uint Parent; uint p0, p1, p2;
+        public uint Parent; public float Soft; uint p1, p2;   // Soft: edge ramp width (0 = one pixel)
         public const int Size = 64;
         public const uint None = 0xFFFFFFFF;
     }
 
     internal static class ShapeKind
     {
-        public const uint RoundRect = 0, Arc = 1, Line = 2, Shadow = 3, Glyph = 4, Image = 5, Glass = 6;
+        public const uint RoundRect = 0, Arc = 1, Line = 2, Shadow = 3, Glyph = 4, Image = 5, Glass = 6, Mesh = 7;
         public const uint GradientShift = 8;
-        public const uint DecodeSrgb = 1 << 10;   // image: texture holds sRGB values in a UNORM format
+        public const uint DecodeSrgb = 1 << 10;   // image, mesh: texture holds sRGB values in a UNORM format
         public const uint GlyphSdf = 1 << 11;     // glyph: the atlas cell is a multi-channel distance field (else coverage)
-        public const uint Premultiplied = 1 << 12; // image: premultiplied alpha (a canvas rendered to a texture)
+        public const uint Premultiplied = 1 << 12; // image, mesh: premultiplied alpha (a canvas rendered to a texture)
+        public const uint Parallelogram = 1 << 13; // mesh: a second triangle completes the parallelogram p1 + p2 - p0
+        public const uint Bold = 1 << 14;          // mesh (TMP SDF): the font material's bold weight
+        public const uint ArcStroke = 1 << 15;     // arc, glass: a round-capped stroke along an arc
+        public const uint Untextured = 1 << 16;    // mesh: no texture (white); joins any texture run
+        public const uint MeshSdf = 1 << 17;       // mesh: the texture is a TextMeshPro distance-field atlas (Extra = style)
     }
 
     /// <summary>A frame's worth of UI drawing: shapes, text, images, glass and shape clips, recorded as instances and
@@ -44,10 +49,13 @@ namespace Kettle.UI
     {
         internal ShapeData[] Shapes = new ShapeData[1024];
         internal GpuTexture[] Textures = new GpuTexture[1024];   // image texture per shape (null = none)
+        internal UiSampler[] Samplers = new UiSampler[1024];      // how that texture is sampled
         internal int Count;
         internal ClipData[] Clips = new ClipData[64];
         internal int ClipCount;
         internal int FirstGlass = -1;
+        internal UiSdfStyle[] SdfStyles = new UiSdfStyle[8];
+        internal int SdfStyleCount;
 
         public float Width { get; private set; }
         public float Height { get; private set; }
@@ -78,7 +86,7 @@ namespace Kettle.UI
             if (scale <= 0) scale = 1;
             BaseScale = scale;
             Width = width * scale; Height = height * scale;
-            Count = 0; ClipCount = 0; FirstGlass = -1;
+            Count = 0; ClipCount = 0; FirstGlass = -1; SdfStyleCount = 0;
             clipDepth = 0; currentClip = ClipData.None;
             currentBounds = new UiRect(-1e6f, -1e6f, 2e6f, 2e6f);
             xfDepth = 0; xf = new Xf { S = scale, Opacity = 1 };
@@ -114,7 +122,11 @@ namespace Kettle.UI
 
         /// <summary>Clips everything drawn until <see cref="PopClip"/> to a (rounded) rectangle, anti-aliased, with
         /// optional faded edges (feather widths per side). Clips nest (intersect).</summary>
-        public void PushClip(UiRect r, UiCorners radii = default, UiEdges feather = default)
+        public void PushClip(UiRect r, UiCorners radii = default, UiEdges feather = default) => PushClip(r, radii, feather, 0f);
+
+        /// <summary><see cref="PushClip(UiRect, UiCorners, UiEdges)"/> with a soft edge: the clip's edge ramps over
+        /// <paramref name="soft"/> canvas units (centred on it) instead of one pixel.</summary>
+        public void PushClip(UiRect r, UiCorners radii, UiEdges feather, float soft)
         {
             if (ClipCount == Clips.Length) Array.Resize(ref Clips, Clips.Length * 2);
             float s = xf.S;
@@ -124,6 +136,7 @@ namespace Kettle.UI
             float maxR = MathF.Min(w, h) * 0.5f;
             c.Radii = new Vector4(MathF.Min(radii.TL * s, maxR), MathF.Min(radii.TR * s, maxR), MathF.Min(radii.BR * s, maxR), MathF.Min(radii.BL * s, maxR));
             c.Feather = new Vector4(feather.L * s, feather.T * s, feather.R * s, feather.B * s);
+            c.Soft = MathF.Max(0, soft * s);
             c.Parent = currentClip;
             clipStack[clipDepth] = currentClip;
             clipBounds[clipDepth] = currentBounds;
@@ -134,6 +147,13 @@ namespace Kettle.UI
 
         public void PushClipCircle(float cx, float cy, float r, float feather = 0) =>
             PushClip(new UiRect(cx - r, cy - r, 2 * r, 2 * r), r, feather);
+
+        /// <summary>A circular clip whose edge ramps over <paramref name="soft"/> canvas units, centred on the radius.</summary>
+        public void PushClipCircleSoft(float cx, float cy, float r, float soft) =>
+            PushClip(new UiRect(cx - r, cy - r, 2 * r, 2 * r), r, default, soft);
+
+        /// <summary>Clips pushed and not yet popped.</summary>
+        public int ClipDepth => clipDepth;
 
         public void PopClip()
         {
@@ -152,8 +172,9 @@ namespace Kettle.UI
             float bx0 = b.X - 1, by0 = b.Y - 1, bx1 = b.Right + 1, by1 = b.Bottom + 1;
             if (x1 <= bx0 || y1 <= by0 || x0 >= bx1 || y0 >= by1 || x1 <= x0 || y1 <= y0) { culled = true; return ref Scratch; }
             culled = false;
-            if (Count == Shapes.Length) { Array.Resize(ref Shapes, Count * 2); Array.Resize(ref Textures, Count * 2); }
+            if (Count == Shapes.Length) { Array.Resize(ref Shapes, Count * 2); Array.Resize(ref Textures, Count * 2); Array.Resize(ref Samplers, Count * 2); }
             Textures[Count] = tex;
+            Samplers[Count] = UiSampler.LinearClamp;
             ref var s = ref Shapes[Count++];
             s = default;
             s.Rect = new Vector4(MathF.Max(x0, bx0), MathF.Max(y0, by0), MathF.Min(x1, bx1), MathF.Min(y1, by1));
@@ -237,6 +258,88 @@ namespace Kettle.UI
             if (closed && n > 2) Line(points[n - 1].X, points[n - 1].Y, points[0].X, points[0].Y, thickness, paint, cap);
         }
 
+        /// <summary>A stroke of the given thickness along a circular arc, with round caps (an aperture of 0 is a dot).
+        /// Angles in degrees, 0 = up, clockwise; the stroke runs from start to end clockwise.</summary>
+        public void ArcStroke(float cx, float cy, float radius, float startDeg, float endDeg, float thickness, UiPaint paint, float soft = 0)
+        {
+            float s = xf.S, x = TX(cx), y = TY(cy), r = radius * s, hw = thickness * 0.5f * s, pad = r + hw + 1 + soft * s;
+            ref var d = ref Add(x - pad, y - pad, x + pad, y + pad, ShapeKind.Arc | ShapeKind.ArcStroke, out bool culled);
+            if (culled) return;
+            if (endDeg < startDeg) (startDeg, endDeg) = (endDeg, startDeg);
+            float mid = (startDeg + endDeg) * 0.5f * MathF.PI / 180f, half = MathF.Min(MathF.PI, (endDeg - startDeg) * 0.5f * MathF.PI / 180f);
+            d.A = new Vector4(x, y, r, hw);
+            d.B = new Vector4(mid, half, 0, 0);
+            SetPaint(ref d, paint);
+            d.Soft = soft * s;
+        }
+
+        /// <summary>Frosted glass in the shape of an arc stroke (see <see cref="ArcStroke"/>): a radial wheel's wedge.
+        /// <paramref name="bendWidth"/>: how far in from the edge the refraction reaches (0 = 3 × refraction).</summary>
+        public void GlassArcStroke(float cx, float cy, float radius, float startDeg, float endDeg, float thickness, in UiGlass g, float bendWidth = 0)
+        {
+            float s = xf.S, x = TX(cx), y = TY(cy), r = radius * s, hw = thickness * 0.5f * s, pad = r + hw + 1;
+            ref var d = ref Add(x - pad, y - pad, x + pad, y + pad, ShapeKind.Glass | ShapeKind.ArcStroke, out bool culled);
+            if (culled) return;
+            if (FirstGlass < 0) FirstGlass = Count - 1;
+            if (endDeg < startDeg) (startDeg, endDeg) = (endDeg, startDeg);
+            float mid = (startDeg + endDeg) * 0.5f * MathF.PI / 180f, half = MathF.Min(MathF.PI, (endDeg - startDeg) * 0.5f * MathF.PI / 180f);
+            d.A = new Vector4(x, y, r, hw);
+            d.B = new Vector4(mid, half, 0, 0);
+            d.C = new Vector4(g.Saturation, g.Brightness, g.Grain, g.Refraction * s);
+            d.Col0 = g.Tint.Packed;
+            d.Col1 = (uint)Math.Clamp(xf.Opacity * (g.Opacity > 0 ? g.Opacity : 1f) * 255f + 0.5f, 0f, 255f);
+            d.Soft = Time;
+            d.Extra = BitConverter.SingleToUInt32Bits(bendWidth * s);
+        }
+
+        // ------------------------------------------------------------------ meshes (uGUI / TextMeshPro geometry)
+
+        /// <summary>Adds a TextMeshPro distance-field look for <see cref="MeshTriangle"/>/<see cref="MeshParallelogram"/>
+        /// in <see cref="UiMeshMode.TmpSdf"/> mode; returns its index (valid until the next <see cref="Begin"/>).</summary>
+        public int AddSdfStyle(in UiSdfStyle style)
+        {
+            if (SdfStyleCount == SdfStyles.Length) Array.Resize(ref SdfStyles, SdfStyles.Length * 2);
+            SdfStyles[SdfStyleCount] = style;
+            return SdfStyleCount++;
+        }
+
+        /// <summary>A textured triangle with per-vertex uv and colour (null texture = white).</summary>
+        public void MeshTriangle(GpuTexture texture, in UiVertex v0, in UiVertex v1, in UiVertex v2, UiMeshMode mode = UiMeshMode.Texture, int sdfStyle = 0, bool bold = false, UiSampler sampler = UiSampler.LinearClamp)
+            => MeshShape(texture, v0, v1, v2, false, mode, sdfStyle, bold, sampler);
+
+        /// <summary>A textured parallelogram: the triangle (v0, v1, v2) and its completion v1 + v2 - v0, every attribute
+        /// interpolated affinely (exactly what two triangles of a uGUI quad give when the quad is a parallelogram).</summary>
+        public void MeshParallelogram(GpuTexture texture, in UiVertex v0, in UiVertex v1, in UiVertex v2, UiMeshMode mode = UiMeshMode.Texture, int sdfStyle = 0, bool bold = false, UiSampler sampler = UiSampler.LinearClamp)
+            => MeshShape(texture, v0, v1, v2, true, mode, sdfStyle, bold, sampler);
+
+        void MeshShape(GpuTexture texture, in UiVertex v0, in UiVertex v1, in UiVertex v2, bool para, UiMeshMode mode, int sdfStyle, bool bold, UiSampler sampler)
+        {
+            float x0 = TX(v0.Position.X), y0 = TY(v0.Position.Y), x1 = TX(v1.Position.X), y1 = TY(v1.Position.Y), x2 = TX(v2.Position.X), y2 = TY(v2.Position.Y);
+            float minX = MathF.Min(x0, MathF.Min(x1, x2)), maxX = MathF.Max(x0, MathF.Max(x1, x2));
+            float minY = MathF.Min(y0, MathF.Min(y1, y2)), maxY = MathF.Max(y0, MathF.Max(y1, y2));
+            if (para) { float x3 = x1 + x2 - x0, y3 = y1 + y2 - y0; minX = MathF.Min(minX, x3); maxX = MathF.Max(maxX, x3); minY = MathF.Min(minY, y3); maxY = MathF.Max(maxY, y3); }
+            var b = currentBounds;
+            if (maxX <= b.X - 1 || maxY <= b.Y - 1 || minX >= b.Right + 1 || minY >= b.Bottom + 1) return;
+            if (Count == Shapes.Length) { Array.Resize(ref Shapes, Count * 2); Array.Resize(ref Textures, Count * 2); Array.Resize(ref Samplers, Count * 2); }
+            Textures[Count] = texture;
+            Samplers[Count] = sampler;
+            ref var d = ref Shapes[Count++];
+            d = default;
+            uint kind = ShapeKind.Mesh | (para ? ShapeKind.Parallelogram : 0);
+            if (texture == null) kind |= ShapeKind.Untextured;
+            if (mode == UiMeshMode.TmpSdf) kind |= ShapeKind.MeshSdf | (bold ? ShapeKind.Bold : 0);
+            else if (mode == UiMeshMode.TextureDecodeSrgb) kind |= ShapeKind.DecodeSrgb;
+            else if (mode == UiMeshMode.Premultiplied) kind |= ShapeKind.Premultiplied;
+            d.Kind = kind;
+            d.Clip = currentClip;
+            d.Rect = new Vector4(minX, minY, maxX, maxY);
+            d.A = new Vector4(x0, y0, x1, y1);
+            d.B = new Vector4(x2, y2, v0.Uv.X, v0.Uv.Y);
+            d.C = new Vector4(v1.Uv.X, v1.Uv.Y, v2.Uv.X, v2.Uv.Y);
+            d.Col0 = Col(v0.Color); d.Col1 = Col(v1.Color); d.ColB = Col(v2.Color);
+            d.Extra = (uint)Math.Max(0, sdfStyle);
+        }
+
         /// <summary>A soft drop shadow of a rounded rectangle, closed form (a Gaussian blur of the shape, no blur pass).
         /// <paramref name="blur"/> is the Gaussian sigma in pixels; spread grows the shape first.</summary>
         public void Shadow(UiRect r, float radius, float blur, UiColor color, float offsetX = 0, float offsetY = 0, float spread = 0)
@@ -256,6 +359,10 @@ namespace Kettle.UI
         /// <paramref name="premultiplied"/>: the texture's colour is premultiplied by alpha (true for a canvas rendered
         /// offscreen with <see cref="UiRenderer.Render"/>). RGBA8 UNORM textures are taken to hold sRGB values.</summary>
         public void Image(GpuTexture texture, UiRect r, UiColor tint, UiCorners radii = default, Vector4? uv = null, float border = 0, UiColor borderColor = default, bool premultiplied = false)
+            => Image(texture, r, tint, radii, uv, border, borderColor, premultiplied, UiSampler.LinearClamp);
+
+        /// <summary><see cref="Image(GpuTexture, UiRect, UiColor, UiCorners, Vector4?, float, UiColor, bool)"/> with a sampler.</summary>
+        public void Image(GpuTexture texture, UiRect r, UiColor tint, UiCorners radii, Vector4? uv, float border, UiColor borderColor, bool premultiplied, UiSampler sampler)
         {
             if (texture == null) return;
             float s = xf.S, x = TX(r.X), y = TY(r.Y), w = r.W * s, h = r.H * s;
@@ -267,13 +374,18 @@ namespace Kettle.UI
             float m = MathF.Min(w, h) * 0.5f;
             d.B = new Vector4(MathF.Min(radii.TL * s, m), MathF.Min(radii.TR * s, m), MathF.Min(radii.BR * s, m), MathF.Min(radii.BL * s, m));
             d.C = uv ?? new Vector4(0, 0, 1, 1);
+            Samplers[Count - 1] = sampler;
             d.Col0 = Col(tint);
             d.Border = border * s; d.ColB = Col(borderColor);
         }
 
         /// <summary>A frosted-glass pane: the scene behind (everything drawn before the first glass shape this frame)
         /// blurred and adjusted, with an optional light border.</summary>
-        public void Glass(UiRect r, UiCorners radii, in UiGlass g, float border = 0, UiColor borderColor = default)
+        public void Glass(UiRect r, UiCorners radii, in UiGlass g, float border = 0, UiColor borderColor = default) => Glass(r, radii, g, border, borderColor, 0f);
+
+        /// <summary><see cref="Glass(UiRect, UiCorners, in UiGlass, float, UiColor)"/>; <paramref name="bendWidth"/>: how far in
+        /// from the edge the refraction reaches (0 = 3 × refraction).</summary>
+        public void Glass(UiRect r, UiCorners radii, in UiGlass g, float border, UiColor borderColor, float bendWidth)
         {
             float s = xf.S, x = TX(r.X), y = TY(r.Y), w = r.W * s, h = r.H * s;
             ref var d = ref Add(x - 1, y - 1, x + w + 1, y + h + 1, ShapeKind.Glass, out bool culled);
@@ -284,9 +396,10 @@ namespace Kettle.UI
             d.B = new Vector4(MathF.Min(radii.TL * s, m), MathF.Min(radii.TR * s, m), MathF.Min(radii.BR * s, m), MathF.Min(radii.BL * s, m));
             d.C = new Vector4(g.Saturation, g.Brightness, g.Grain, g.Refraction * s);
             d.Col0 = g.Tint.Packed;
-            d.Col1 = (uint)(xf.Opacity * 255f);   // glass opacity
+            d.Col1 = (uint)Math.Clamp(xf.Opacity * (g.Opacity > 0 ? g.Opacity : 1f) * 255f + 0.5f, 0f, 255f);   // glass opacity
             d.Border = border * s; d.ColB = Col(borderColor);
             d.Soft = Time;
+            d.Extra = BitConverter.SingleToUInt32Bits(bendWidth * s);
         }
 
         // ------------------------------------------------------------------ text

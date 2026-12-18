@@ -24,7 +24,8 @@ namespace Kettle.UI
         readonly Dictionary<SDL_GPUTextureFormat, GpuPipeline> pipelines = new Dictionary<SDL_GPUTextureFormat, GpuPipeline>();
         GpuPipeline blurDownPipe, blurUpPipe;
         readonly SDL_GPUSampler* linear;
-        GpuBuffer shapeBuf, clipBuf;
+        readonly IntPtr[] samplers = new IntPtr[6];   // per UiSampler, made on first use
+        GpuBuffer shapeBuf, clipBuf, styleBuf;
         readonly GpuTexture white;
         GpuTexture atlasTex;
         // backdrop blur chain
@@ -50,7 +51,7 @@ namespace Kettle.UI
             this.gpu = gpu; this.uploads = uploads; this.text = text;
             string src = ReadResource("Ui.hlsl"), blur = ReadResource("UiBlur.hlsl");
             vs = new GpuShader(gpu, BuiltinShaders.Compile(src, "vs", false, "ui"), false, "vs", 0, 1, storageBuffers: 1);
-            ps = new GpuShader(gpu, BuiltinShaders.Compile(src, "ps", true, "ui"), true, "ps", 3, 1, storageBuffers: 2);
+            ps = new GpuShader(gpu, BuiltinShaders.Compile(src, "ps", true, "ui"), true, "ps", 3, 1, storageBuffers: 3);
             blurVs = new GpuShader(gpu, BuiltinShaders.Compile(blur, "vs", false, "uiblur"), false, "vs", 0, 0);
             blurDown = new GpuShader(gpu, BuiltinShaders.Compile(blur, "down", true, "uiblur"), true, "down", 1, 1);
             blurUp = new GpuShader(gpu, BuiltinShaders.Compile(blur, "up", true, "uiblur"), true, "up", 1, 1);
@@ -61,11 +62,12 @@ namespace Kettle.UI
                 address_mode_u = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
                 address_mode_v = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
                 address_mode_w = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                max_lod = 1000,   // a mipmapped image drawn small reads its smaller mips (sprites, uGUI images)
             };
             linear = SDL_CreateGPUSampler(gpu.Handle, &sci);
             white = GpuTexture.Create(gpu, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 1, 1, 1, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
             white.Upload(new byte[] { 255, 255, 255, 255 });
-            EnsureBuffers(4096, 256);
+            EnsureBuffers(4096, 256, 8);
         }
 
         static string ReadResource(string name)
@@ -92,8 +94,14 @@ namespace Kettle.UI
             return p;
         }
 
-        void EnsureBuffers(int shapes, int clips)
+        void EnsureBuffers(int shapes, int clips, int styles)
         {
+            if (styleBuf == null || styleBuf.Size < styles * UiSdfStyle.Size)
+            {
+                styleBuf?.Dispose();
+                int n = Math.Max(styles, (styleBuf?.Size ?? 0) / UiSdfStyle.Size * 2);
+                styleBuf = new GpuBuffer(gpu, SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, n * UiSdfStyle.Size);
+            }
             if (shapeBuf == null || shapeBuf.Size < shapes * ShapeData.Size)
             {
                 shapeBuf?.Dispose();
@@ -138,11 +146,7 @@ namespace Kettle.UI
         {
             DrawCalls = 0; RenderPasses = 0; BlurPasses = 0; Instances = canvas.Count;
             if (canvas.Count == 0 && !clear) return;
-            EnsureBuffers(canvas.Count, Math.Max(1, canvas.ClipCount));
-            if (canvas.Count > 0) uploads.Upload<ShapeData>(shapeBuf, new ReadOnlySpan<ShapeData>(canvas.Shapes, 0, canvas.Count));
-            if (canvas.ClipCount > 0) uploads.Upload<ClipData>(clipBuf, new ReadOnlySpan<ClipData>(canvas.Clips, 0, canvas.ClipCount));
-            uploads.Flush(cmd);
-            UploadAtlas(cmd);
+            Upload(cmd, canvas);
 
             var proj = Ortho(canvas.Width > 0 ? canvas.Width : target.Width, canvas.Height > 0 ? canvas.Height : target.Height);
             int split = canvas.FirstGlass >= 0 ? canvas.FirstGlass : canvas.Count;
@@ -154,6 +158,41 @@ namespace Kettle.UI
                 BlurBackdrop(cmd, target);
                 pass = BeginPass(cmd, target, false, default);
                 DrawRange(cmd, pass, target, canvas, split, canvas.Count, ref proj, true);
+                SDL_EndGPURenderPass(pass);
+            }
+        }
+
+        /// <summary>Uploads the canvas' shapes, clips and styles (and any new glyphs) for <see cref="RenderRange"/>. Outside
+        /// any render or copy pass; once per frame per canvas (the buffers are shared by every range drawn after it).</summary>
+        public void Upload(SDL_GPUCommandBuffer* cmd, UiCanvas canvas)
+        {
+            EnsureBuffers(canvas.Count, Math.Max(1, canvas.ClipCount), Math.Max(1, canvas.SdfStyleCount));
+            if (canvas.Count > 0) uploads.Upload<ShapeData>(shapeBuf, new ReadOnlySpan<ShapeData>(canvas.Shapes, 0, canvas.Count));
+            if (canvas.ClipCount > 0) uploads.Upload<ClipData>(clipBuf, new ReadOnlySpan<ClipData>(canvas.Clips, 0, canvas.ClipCount));
+            if (canvas.SdfStyleCount > 0) uploads.Upload<UiSdfStyle>(styleBuf, new ReadOnlySpan<UiSdfStyle>(canvas.SdfStyles, 0, canvas.SdfStyleCount));
+            uploads.Flush(cmd);
+            UploadAtlas(cmd);
+        }
+
+        /// <summary>Draws shapes [from, to) of a canvas already <see cref="Upload"/>ed this frame onto target, which may
+        /// have been drawn on in between (other renderers' draws interleave with ranges). Glass in the range splits it
+        /// at its first glass shape: the target as it is then is blurred for every glass shape after it in the range.
+        /// <paramref name="viewProj"/>: canvas to clip space (null = the canvas stretched over the target).</summary>
+        public void RenderRange(SDL_GPUCommandBuffer* cmd, GpuTexture target, UiCanvas canvas, int from, int to, Matrix4x4? viewProj = null)
+        {
+            DrawCalls = 0; RenderPasses = 0; BlurPasses = 0; Instances = Math.Max(0, to - from);
+            if (to <= from) return;
+            var proj = viewProj ?? Ortho(canvas.Width > 0 ? canvas.Width : target.Width, canvas.Height > 0 ? canvas.Height : target.Height);
+            int split = to;
+            for (int i = from; i < to; i++) if ((canvas.Shapes[i].Kind & 255u) == ShapeKind.Glass) { split = i; break; }
+            var pass = BeginPass(cmd, target, false, default);
+            DrawRange(cmd, pass, target, canvas, from, split, ref proj, false);
+            SDL_EndGPURenderPass(pass);
+            if (split < to)
+            {
+                BlurBackdrop(cmd, target);
+                pass = BeginPass(cmd, target, false, default);
+                DrawRange(cmd, pass, target, canvas, split, to, ref proj, true);
                 SDL_EndGPURenderPass(pass);
             }
         }
@@ -191,8 +230,8 @@ namespace Kettle.UI
             SDL_SetGPUViewport(pass, &vp);
             var sb = shapeBuf.Handle;
             SDL_BindGPUVertexStorageBuffers(pass, 0, &sb, 1);
-            var fsb = stackalloc SDL_GPUBuffer*[2] { shapeBuf.Handle, clipBuf.Handle };
-            SDL_BindGPUFragmentStorageBuffers(pass, 0, fsb, 2);
+            var fsb = stackalloc SDL_GPUBuffer*[3] { shapeBuf.Handle, clipBuf.Handle, styleBuf.Handle };
+            SDL_BindGPUFragmentStorageBuffers(pass, 0, fsb, 3);
             var atlas = text?.Atlas.Texture ?? white;
             var samplers = stackalloc SDL_GPUTextureSamplerBinding[3];
             samplers[0] = new SDL_GPUTextureSamplerBinding { texture = atlas.Handle, sampler = linear };
@@ -203,16 +242,18 @@ namespace Kettle.UI
             SDL_PushGPUFragmentUniformData(cmd, 0, (nint)(&pu), (uint)sizeof(PixelUniforms));
 
             var textures = canvas.Textures;
+            var smp = canvas.Samplers;
             GpuTexture bound = null;
+            UiSampler boundSmp = UiSampler.LinearClamp;
             int runStart = from;
             for (int i = from; i < to; i++)
             {
                 // an image shape needs its texture; other shapes don't care, so they join whatever run they're in
                 var t = textures[i];
-                if (t == null || t == bound) continue;
-                if (bound == null) { bound = t; BindImage(pass, t); continue; }
+                if (t == null || (t == bound && smp[i] == boundSmp)) continue;
+                if (bound == null) { bound = t; boundSmp = smp[i]; BindImage(pass, t, boundSmp); continue; }
                 Draw(cmd, pass, ref proj, runStart, i);
-                runStart = i; bound = t; BindImage(pass, t);
+                runStart = i; bound = t; boundSmp = smp[i]; BindImage(pass, t, boundSmp);
             }
             Draw(cmd, pass, ref proj, runStart, to);
         }
@@ -226,10 +267,33 @@ namespace Kettle.UI
             DrawCalls++;
         }
 
-        void BindImage(SDL_GPURenderPass* pass, GpuTexture t)
+        void BindImage(SDL_GPURenderPass* pass, GpuTexture t, UiSampler s)
         {
-            var b = new SDL_GPUTextureSamplerBinding { texture = (t ?? white).Handle, sampler = linear };
+            var b = new SDL_GPUTextureSamplerBinding { texture = (t ?? white).Handle, sampler = Sampler(s) };
             SDL_BindGPUFragmentSamplers(pass, 2, &b, 1);
+        }
+
+        SDL_GPUSampler* Sampler(UiSampler s)
+        {
+            if (s == UiSampler.LinearClamp) return linear;
+            ref var p = ref samplers[(int)s];
+            if (p == IntPtr.Zero)
+            {
+                bool point = s >= UiSampler.PointClamp;
+                int wrap = (int)s % 3;
+                var mode = wrap == 1 ? SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_REPEAT
+                    : wrap == 2 ? SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_MIRRORED_REPEAT : SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+                var f = point ? SDL_GPUFilter.SDL_GPU_FILTER_NEAREST : SDL_GPUFilter.SDL_GPU_FILTER_LINEAR;
+                var sci = new SDL_GPUSamplerCreateInfo
+                {
+                    min_filter = f, mag_filter = f,
+                    mipmap_mode = point ? SDL_GPUSamplerMipmapMode.SDL_GPU_SAMPLERMIPMAPMODE_NEAREST : SDL_GPUSamplerMipmapMode.SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
+                    address_mode_u = mode, address_mode_v = mode, address_mode_w = mode,
+                    max_lod = 1000,
+                };
+                p = (IntPtr)SDL_CreateGPUSampler(gpu.Handle, &sci);
+            }
+            return (SDL_GPUSampler*)p;
         }
 
         struct BlurUniforms { public Vector2 Texel; public float Offset, Pad; }
@@ -295,11 +359,12 @@ namespace Kettle.UI
             foreach (var p in pipelines.Values) p.Dispose();
             blurDownPipe?.Dispose(); blurUpPipe?.Dispose();
             vs.Dispose(); ps.Dispose(); blurVs.Dispose(); blurDown.Dispose(); blurUp.Dispose();
-            shapeBuf?.Dispose(); clipBuf?.Dispose(); white.Dispose(); atlasTex?.Dispose();
+            shapeBuf?.Dispose(); clipBuf?.Dispose(); styleBuf?.Dispose(); white.Dispose(); atlasTex?.Dispose();
             foreach (var t in down) t?.Dispose();
             foreach (var t in upTex) t?.Dispose();
             if (atlasTransfer != null) SDL_ReleaseGPUTransferBuffer(gpu.Handle, atlasTransfer);
             if (linear != null) SDL_ReleaseGPUSampler(gpu.Handle, linear);
+            for (int i = 0; i < samplers.Length; i++) if (samplers[i] != IntPtr.Zero) SDL_ReleaseGPUSampler(gpu.Handle, (SDL_GPUSampler*)samplers[i]);
         }
     }
 }
