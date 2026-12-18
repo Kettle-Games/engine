@@ -12,7 +12,8 @@ using Kettle.Shaders;
 // enables; --sweep also compiles each keyword of every group on top of those.
 // --builtin: Kettle's own stand-ins for Unity's built-in/URP shaders (ShaderBuiltin/) instead, always
 // swept, plus each pass with every material feature on; also checks the name/GUID/fileID lookups.
-// Usage: ShaderCheck [projectRoot] [--filter text] [--sweep] [--builtin] [--no-cache] [--keep-source] [--verbose] [--dump]
+// --stereo: the instanced-stereo variants (XR) instead, with their vertex/fragment linkage checked.
+// Usage: ShaderCheck [projectRoot] [--filter text] [--sweep] [--builtin] [--stereo] [--no-cache] [--keep-source] [--verbose] [--dump]
 static class Program
 {
     static readonly string[] RendererKeywords = { "_MAIN_LIGHT_SHADOWS_CASCADE", "_SHADOWS_SOFT", "FOG_LINEAR", "INSTANCING_ON" };
@@ -21,7 +22,7 @@ static class Program
     {
         string root = @"C:\Projects\bards";
         string filter = null;
-        bool noCache = false, keepSource = false, verbose = false, sweep = false, dump = false, builtin = false;
+        bool noCache = false, keepSource = false, verbose = false, sweep = false, dump = false, builtin = false, stereo = false;
         for (int i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -33,6 +34,7 @@ static class Program
                 case "--sweep": sweep = true; break;
                 case "--dump": dump = true; break;
                 case "--builtin": builtin = true; break;
+                case "--stereo": stereo = true; break;
                 default: root = args[i]; break;
             }
         }
@@ -98,7 +100,7 @@ static class Program
             var sb = new StringBuilder();
             try
             {
-                var v = compiler.Compile(shader, pass, keywords);
+                var v = compiler.Compile(shader, pass, keywords, stereo);
                 ok[i] = true;
                 sb.Append($"OK   {label} {{{string.Join(" ", v.Keywords)}}} {v.CompileMilliseconds:0} ms{(v.FromCache ? " (cache)" : "")}\n");
                 sb.Append($"       VS: {v.Vertex.Summary()}\n");

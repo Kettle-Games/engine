@@ -89,6 +89,21 @@ computed in the shader from it (affine inverse). Copy `Matrix4x4` storage (colum
 in: 4 float4 per instance = the 4 columns. Entry points: `VsEntry` is always `kettle_vertex`
 (a wrapper doing the remap), `PsEntry` the shader's fragment function.
 
+**Instanced stereo variant** (`ShaderCompiler.Compile(..., stereo: true)`, defines
+`UNITY_STEREO_INSTANCING_ENABLED`): one draw renders both eyes into a double-wide target (left eye
+in the left half). Draw with twice the instances; the eye is `SV_InstanceID & 1` (Unity's convention), and
+since the instance stream still steps once per instance it must hold each instance twice in a row
+(a0 a0 a1 a1 ...; single-view passes read the same buffer with stride 128). `kettle_vertex` sets `kettle_StereoEye`, runs the
+shader's vertex function (which sees `unity_MatrixV/P/VP...` and `_WorldSpaceCameraPos` of its eye,
+from the `kettle_Stereo*[2]` arrays in KettleFrame), moves clip x into the eye's half
+(`x/2 -/+ w/2`) and clips at the middle with `SV_ClipDistance0`. The eye goes to the pixel shader as
+a flat `KETTLE_STEREO_EYE` varying, first in both signatures so it lands in the same register (the
+compiler checks the linkage by reflection). `PsEntry` is then `kettle_fragment`, which sets the eye
+and moves `SV_Position` back into the eye's own pixels. Shaders see one eye throughout; only
+`_CameraDepthTexture`/`_CameraOpaqueTexture` hold both eyes, read through `SampleSceneDepth` etc.
+(`KETTLE_STEREO_SCREEN_UV`, `KETTLE_STEREO_PIXEL`). A shader that reads `SV_InstanceID` itself has no
+stereo variant (compile error), and the renderer draws it once per eye.
+
 ## Matrices and conventions
 
 - Matrices are uploaded as `System.Numerics`/Unity `Matrix4x4` **column-major storage**, untransposed

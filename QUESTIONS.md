@@ -178,3 +178,31 @@ now follows URP's documented order and colour science. These parts are my readin
   fading). Bards has no one-sided shape, so this one is the engine's.
 - **Walls** are Bards' ruined walls in ~14 m pieces along the line, materials borrowed from the walls Generate Open World
   built. They're rebuilt every regeneration under `Generated World/Kettle Features`, not saved into the scene.
+
+## XR instanced stereo (judgement calls, 2026-12-18)
+- **Side by side, not a two-layer array.** SDL3's D3D12 backend makes one RTV/DSV per array slice and picks the slice
+  per render pass, so a draw can't choose its layer with `SV_RenderTargetArrayIndex` (whether the GPU reports
+  `VPAndRTArrayIndexFromAnyShaderFeedingRasterizer` doesn't matter). Both eyes instead go into one double-wide target:
+  the vertex wrapper squeezes each eye's clip x into its half and `SV_ClipDistance0` clips at the middle, so each half
+  gets exactly the per-eye path's pixels. A layered target would need SDL to grow multi-slice RTVs (or a raw D3D12 path).
+- **Eye = `SV_InstanceID & 1`** (Unity's convention), so GPU-instanced data is uploaded twice interleaved (a0 a0 a1
+  a1 ...) and single-view passes (shadows, per-eye fallback) read the same buffer with a 128-byte stride.
+- **Measured on a hot laptop:** the frame times swing 2× between 300-frame windows, so I ran instanced and per-eye
+  alternately three times each and compared medians; the draw counts and image diffs are exact.
+- **Shaders see one eye.** The fragment wrapper moves `SV_Position` back by one eye width for the right eye, so
+  `_ScreenParams`, `GetNormalizedScreenSpaceUV` and pixel coordinates are per eye. Only the camera depth/opaque
+  textures are double-wide; `SampleSceneDepth/Color` and `LoadSceneDepth/Color` map into them.
+- **What isn't instanced:** shadows are drawn once (fitted to the left eye, as before); light culling, sorting and the
+  additional-light list come from the left eye / the midpoint of the eyes; culling keeps what either eye sees.
+  Renderer features and post run per eye after each half is copied into the eye's own targets, as before. SSAO runs
+  once on the wide image, each half as its own image.
+- **The fallback:** a shader without a stereo variant (one that reads `SV_InstanceID` itself, or whose eye varying
+  won't link) is drawn once per eye inside the same pass (warned once in the log), with that eye's camera, its own
+  copies of the camera depth/opaque textures and `kettle_ViewportX` taken off `SV_Position` by
+  `GetNormalizedScreenSpaceUV`/`LoadSceneDepth`. Drawing everything that way (`KETTLE_STEREO_FORCE_PER_EYE=1`) matches
+  the per-eye path in the left eye; in the right eye a shader that divides `SV_Position` by `_ScaledScreenParams`
+  itself (Bards' ground fog does) reads its screen textures one eye width off. Nothing in the Overworld needs the
+  fallback today (0 items), so I left it there.
+- **Switch:** `--xr-stereo per-eye` or `KETTLE_XR_STEREO=per-eye` puts back the old path (also used when two eyes
+  would be wider than 16384). `KETTLE_STEREO_FORCE_PER_EYE=1|opaque|transparent` keeps the wide target but draws those
+  items per eye (debugging); `KETTLE_NO_SSAO=1` turns SSAO off (debugging). The shader cache version was bumped (rewriter output changed).

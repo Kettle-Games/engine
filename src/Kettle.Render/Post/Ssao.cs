@@ -34,27 +34,35 @@ namespace Kettle.Render
 cbuffer P : register(b0, space3) { float4 _Texel; float4 _Proj; float4 _ZBuffer; float4 _P; float4 _P2; };
 struct VOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 float Eye(float d) { return 1.0 / (_ZBuffer.z * d + _ZBuffer.w); }
+// instanced stereo (_P2.z = 1): the images hold both eyes side by side; each half is worked as its own image.
+// Local: the UV within the pixel's eye (and which eye); Tex: a UV within that eye -> the texture's UV, clamped to the
+// eye's half as a clamp-to-edge sampler would clamp at an image's edges (_P2.w = half a texel of one eye).
+static float kSide;
+float2 Local(float2 uv) { if (_P2.z > 0) { kSide = uv.x >= 0.5 ? 1 : 0; uv.x = uv.x * 2 - kSide; } return uv; }
+float2 Tex(float2 l) { return _P2.z > 0 ? float2((clamp(l.x, _P2.w, 1 - _P2.w) + kSide) * 0.5, l.y) : l; }
 ";
-        // _Texel: full-res depth texel (xy) and size (zw); _Proj: 1/P00, 1/P11, P00, P11;
-        // _P: radius, intensity, falloff distance, sample count; _P2.xy: AO target size
+        // _Texel: full-res depth texel (xy) and size (zw), of one eye in stereo; _Proj: 1/P00, 1/P11, P00, P11;
+        // _P: radius, intensity, falloff distance, sample count; _P2.xy: AO target size, z: stereo, w: see Tex
         const string Ao = Common + @"
 Texture2D _Depth : register(t0, space2); SamplerState _DepthS : register(s0, space2);
-float RawAt(float2 uv) { return _Depth.SampleLevel(_DepthS, uv, 0).r; }
+float RawAt(float2 uv) { return _Depth.SampleLevel(_DepthS, Tex(uv), 0).r; }
 float3 PosAt(float2 uv, float eye) { return float3((uv.x * 2 - 1) * _Proj.x, (1 - uv.y * 2) * _Proj.y, 1) * eye; }
 float3 PosUV(float2 uv) { return PosAt(uv, Eye(RawAt(uv))); }
 float4 ps(VOut i) : SV_Target {
-    float raw = RawAt(i.uv);
+    float2 uv = Local(i.uv);
+    float2 px = i.pos.xy - float2(kSide * _P2.x * 0.5, 0);   // the pixel within its eye (the noise pattern per eye)
+    float raw = RawAt(uv);
     if (raw <= 1e-7) return float4(1, 60000, 0, 1);
     float eye = Eye(raw);
-    float3 p = PosAt(i.uv, eye);
+    float3 p = PosAt(uv, eye);
     // normal from the closer neighbour on each axis (no smearing across silhouettes)
     float2 t = _Texel.xy;
-    float3 r = PosUV(i.uv + float2(t.x, 0)) - p, l = p - PosUV(i.uv - float2(t.x, 0));
-    float3 u = PosUV(i.uv - float2(0, t.y)) - p, d = p - PosUV(i.uv + float2(0, t.y));
+    float3 r = PosUV(uv + float2(t.x, 0)) - p, l = p - PosUV(uv - float2(t.x, 0));
+    float3 u = PosUV(uv - float2(0, t.y)) - p, d = p - PosUV(uv + float2(0, t.y));
     float3 dx = abs(r.z) < abs(l.z) ? r : l, dy = abs(u.z) < abs(d.z) ? u : d;
     float3 n = normalize(cross(dy, dx));
     if (dot(n, p) > 0) n = -n;
-    float noise = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
+    float noise = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
     int count = (int)_P.w;
     float radius = _P.x, acc = 0;
     [loop] for (int k = 0; k < count; k++)
@@ -81,12 +89,13 @@ float4 ps(VOut i) : SV_Target {
         const string Blur = Common + @"
 Texture2D _Ao : register(t0, space2); SamplerState _AoS : register(s0, space2);
 float4 ps(VOut i) : SV_Target {
-    float2 c = _Ao.SampleLevel(_AoS, i.uv, 0).rg;
+    float2 uv = Local(i.uv);
+    float2 c = _Ao.SampleLevel(_AoS, Tex(uv), 0).rg;
     float sum = c.r * 2, w = 2;
     [unroll] for (int k = -2; k <= 2; k++)
     {
         if (k == 0) continue;
-        float2 s = _Ao.SampleLevel(_AoS, i.uv + _Texel.xy * k, 0).rg;
+        float2 s = _Ao.SampleLevel(_AoS, Tex(uv + _Texel.xy * k), 0).rg;
         float ww = exp(-abs(s.g - c.g) / max(c.g * 0.05, 0.01)) * (k == 1 || k == -1 ? 1.0 : 0.5);
         sum += s.r * ww; w += ww;
     }
@@ -95,7 +104,7 @@ float4 ps(VOut i) : SV_Target {
         // multiply onto the colour (blend DstColor × Zero)
         const string Apply = Common + @"
 Texture2D _Ao : register(t0, space2); SamplerState _AoS : register(s0, space2);
-float4 ps(VOut i) : SV_Target { float a = _Ao.SampleLevel(_AoS, i.uv, 0).r; return float4(a, a, a, 1); }";
+float4 ps(VOut i) : SV_Target { float a = _Ao.SampleLevel(_AoS, Tex(Local(i.uv)), 0).r; return float4(a, a, a, 1); }";
 
         public Ssao(GpuDevice dev, SDL_GPUTextureFormat colorFormat)
         {
@@ -128,8 +137,9 @@ float4 ps(VOut i) : SV_Target { float a = _Ao.SampleLevel(_AoS, i.uv, 0).r; retu
         }
 
         /// <summary>Computes AO from `depth` (the camera's depth buffer, reversed Z) and multiplies it onto `color`.
-        /// `projection` is the camera's GL projection; zBufferParams are Unity's _ZBufferParams for it.</summary>
-        public void Run(SDL_GPUCommandBuffer* cmd, GpuTexture depth, GpuTexture color, Matrix4x4 projection, Vector4 zBufferParams, in SsaoSettings s)
+        /// `projection` is the camera's GL projection; zBufferParams are Unity's _ZBufferParams for it.
+        /// `stereo`: depth and colour hold two eyes side by side (instanced stereo); each half is its own image.</summary>
+        public void Run(SDL_GPUCommandBuffer* cmd, GpuTexture depth, GpuTexture color, Matrix4x4 projection, Vector4 zBufferParams, in SsaoSettings s, bool stereo = false)
         {
             int div = s.Downsample ? 2 : 1;
             int w = Math.Max(1, color.Width / div), h = Math.Max(1, color.Height / div);
@@ -140,16 +150,19 @@ float4 ps(VOut i) : SV_Target { float a = _Ao.SampleLevel(_AoS, i.uv, 0).r; retu
                 aoB = GpuTexture.CreateTarget(dev, w, h, AoFormat, sampled: true, name: "SSAO B");
             }
             float p00 = projection.M11, p11 = projection.M22;
+            int eyes = stereo ? 2 : 1;
+            int dw = depth.Width / eyes, aw = w / eyes;   // one eye's widths
             var p = new Params
             {
-                Texel = new Vector4(1f / depth.Width, 1f / depth.Height, depth.Width, depth.Height),
+                Texel = new Vector4(1f / dw, 1f / depth.Height, dw, depth.Height),
                 Proj = new Vector4(1f / p00, 1f / p11, p00, p11),
                 ZBuffer = zBufferParams,
                 P = new Vector4(Math.Max(0.01f, s.Radius), s.Intensity, s.Falloff, Math.Clamp(s.Samples, 2, 16)),
-                P2 = new Vector4(w, h, 0, 0),
+                P2 = new Vector4(w, h, stereo ? 1 : 0, 0.5f / dw),
             };
             Pass(cmd, aoA, aoPipe, depth, pointClamp, p);
-            p.Texel = new Vector4(1f / w, 0, 0, 0); Pass(cmd, aoB, blurPipe, aoA, pointClamp, p);
+            p.P2.W = 0.5f / aw;
+            p.Texel = new Vector4(1f / aw, 0, 0, 0); Pass(cmd, aoB, blurPipe, aoA, pointClamp, p);
             p.Texel = new Vector4(0, 1f / h, 0, 0); Pass(cmd, aoA, blurPipe, aoB, pointClamp, p);
             Pass(cmd, color, applyPipe, aoA, linearClamp, p, load: true);
         }

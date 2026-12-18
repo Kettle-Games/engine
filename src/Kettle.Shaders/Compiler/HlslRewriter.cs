@@ -41,6 +41,9 @@ namespace Kettle.Shaders
     {
         public const string SamplerSuffix = "_KSampler";
         public const string VertexWrapper = "kettle_vertex";
+        public const string FragmentWrapper = "kettle_fragment";
+        /// <summary>Instanced stereo: the flat varying that carries the eye from the vertex to the fragment wrapper.</summary>
+        public const string StereoEyeSemantic = "KETTLE_STEREO_EYE";
 
         static readonly HashSet<string> TextureTypes = new() { "Texture1D", "Texture1DArray", "Texture2D", "Texture2DArray", "Texture3D", "TextureCube", "TextureCubeArray", "Texture2DMS", "Texture2DMSArray" };
         static readonly HashSet<string> SamplerTypes = new() { "SamplerState", "SamplerComparisonState", "sampler", "sampler_state" };
@@ -77,7 +80,7 @@ namespace Kettle.Shaders
         readonly HlslTokens T;
         readonly ShaderStage stage;
         readonly string entry;
-        readonly bool instancing;
+        readonly bool instancing, stereo;
         readonly ISet<string> keep;
         readonly RewriteResult result = new();
         readonly int texSpace, cbSpace;
@@ -92,20 +95,21 @@ namespace Kettle.Shaders
         readonly HashSet<int> declarationNameTokens = new();
         int resourceOrder;
 
-        HlslRewriter(string text, ShaderStage stage, string entry, bool instancing, ISet<string> keep)
+        HlslRewriter(string text, ShaderStage stage, string entry, bool instancing, bool stereo, ISet<string> keep)
         {
             T = new HlslTokens(text);
             this.stage = stage;
             this.entry = entry;
             this.instancing = instancing;
+            this.stereo = stereo;
             this.keep = keep;
             texSpace = stage == ShaderStage.Vertex ? 0 : 2;
             cbSpace = stage == ShaderStage.Vertex ? 1 : 3;
         }
 
-        public static RewriteResult Rewrite(string preprocessed, ShaderStage stage, string entry, bool instancing, ISet<string> keep = null)
+        public static RewriteResult Rewrite(string preprocessed, ShaderStage stage, string entry, bool instancing, ISet<string> keep = null, bool stereo = false)
         {
-            var r = new HlslRewriter(preprocessed, stage, entry, instancing, keep);
+            var r = new HlslRewriter(preprocessed, stage, entry, instancing, stereo, keep);
             r.Run();
             return r.result;
         }
@@ -485,6 +489,8 @@ namespace Kettle.Shaders
             var paramTexts = new List<string>();
             var names = new List<string>();
             var remapped = new HashSet<string>();
+            var outs = new List<(string name, string sem, List<string> types)>();
+            bool readsInstanceId = false;
             foreach (var (ps, pe) in SplitParams(f.ParenOpen, f.ParenClose))
             {
                 bool isOut = false;
@@ -502,10 +508,17 @@ namespace Kettle.Shaders
                 {
                     string sem = RemapSemantic(T[colon + 1], out bool bad);
                     if (bad) result.Errors.Add($"vertex input semantic '{T[colon + 1]}' is not in Kettle's vertex layout");
+                    if (sem.Equals("SV_InstanceID", StringComparison.OrdinalIgnoreCase)) readsInstanceId = true;
                     text = T.Join(ps, colon) + " " + sem;
                 }
                 else text = T.Join(ps, pe);
                 paramTexts.Add(text);
+                if (isOut)
+                {
+                    var types = new List<string>();
+                    for (int q = ps; q < nameIdx; q++) if (T.IsIdent(q)) types.Add(T[q]);
+                    outs.Add((T[nameIdx], colon > 0 ? T[colon + 1] : null, types));
+                }
 
                 // A struct taken as input: remap its members' semantics in place.
                 for (int q = ps; q < nameIdx; q++)
@@ -516,6 +529,7 @@ namespace Kettle.Shaders
                                 string sem = RemapSemantic(T[m + 1], out bool bad);
                                 if (bad) result.Errors.Add($"vertex input semantic '{T[m + 1]}' ({T[q]}.{T[m - 1]}) is not in Kettle's vertex layout");
                                 else if (sem != T[m + 1]) T.Replace(m + 1, sem);
+                                if (sem.Equals("SV_InstanceID", StringComparison.OrdinalIgnoreCase)) readsInstanceId = true;
                             }
             }
 
@@ -528,6 +542,7 @@ namespace Kettle.Shaders
             bool inst = instancing && HasIdent("kettle_SetupInstanceMatrix");
             if (inst)
                 for (int c = 0; c < 4; c++) paramTexts.Add($"float4 kettle_instance{c} : TEXCOORD{ShaderConventions.InstanceLocation0 + c}");
+            if (stereo) { WrapVertexStereo(paramTexts, names, outs, retType.ToString().Trim(), retSem, inst, readsInstanceId); return; }
             var sb = new StringBuilder();
             sb.Append("\n// Kettle: vertex entry wrapper (vertex layout remap, instance stream)\n");
             sb.Append(retType).Append(VertexWrapper).Append('(').Append(string.Join(", ", paramTexts)).Append(')').Append(retSem).Append("\n{\n");
@@ -537,6 +552,64 @@ namespace Kettle.Shaders
             result.Entry = VertexWrapper;
         }
 
+        static bool IsSvPosition(string sem) => sem != null && sem.Equals("SV_POSITION", StringComparison.OrdinalIgnoreCase);
+        // a vertex output written as POSITION is the clip position too (DXC takes the old name)
+        static bool IsClipPosition(string sem) => IsSvPosition(sem) || (sem != null && (sem.Equals("POSITION", StringComparison.OrdinalIgnoreCase) || sem.Equals("POSITION0", StringComparison.OrdinalIgnoreCase)));
+
+        /// <summary>The member of struct <paramref name="type"/> written as SV_POSITION, or null.</summary>
+        string PositionMember(string type)
+        {
+            if (!structs.TryGetValue(type, out var body)) return null;
+            for (int m = body.open + 1; m < body.close; m++)
+                if (T[m] == ":" && IsClipPosition(T[m + 1]) && T.IsIdent(m - 1)) return T[m - 1];
+            return null;
+        }
+
+        /// <summary>Instanced stereo (see KettleInput.hlsl): the wrapper takes SV_InstanceID, sets the eye (instance &amp; 1)
+        /// before the shader's vertex function runs, then moves its clip position into the eye's half of the double-wide
+        /// target, clips at the middle (SV_ClipDistance0) and passes the eye on as a flat varying for the fragment
+        /// wrapper. Outputs go through out parameters, the eye first (so it packs into the first register in both stages,
+        /// whatever the fragment shader leaves out), then the shader's own, then the clip distance.</summary>
+        void WrapVertexStereo(List<string> paramTexts, List<string> names, List<(string name, string sem, List<string> types)> outs,
+            string ret, string retSem, bool inst, bool readsInstanceId)
+        {
+            result.Entry = VertexWrapper;
+            if (readsInstanceId) { result.Errors.Add("stereo: the vertex shader reads SV_InstanceID itself"); return; }
+            if (!HasIdent("kettle_StereoEye")) { result.Errors.Add("stereo: the shader doesn't include Kettle's KettleInput.hlsl"); return; }
+            bool returns = ret != "void";
+            string pos = null;
+            if (returns)
+            {
+                string sem = retSem.Trim().TrimStart(':').Trim();
+                pos = IsClipPosition(sem) ? "kettle_out" : PositionMember(ret) is string m ? "kettle_out." + m : null;
+            }
+            else
+                foreach (var o in outs)
+                {
+                    if (IsClipPosition(o.sem)) pos = o.name;
+                    else foreach (var t in o.types) if (PositionMember(t) is string m) { pos = o.name + "." + m; break; }
+                    if (pos != null) break;
+                }
+            if (pos == null) { result.Errors.Add("stereo: no SV_POSITION output found"); return; }
+
+            var all = new List<string> { $"out nointerpolation uint kettle_eyeOut : {StereoEyeSemantic}" };
+            all.AddRange(paramTexts);
+            all.Add("uint kettle_instanceID : SV_InstanceID");
+            if (returns) all.Add($"out {ret} kettle_out{retSem}");
+            all.Add("out float kettle_clip : SV_ClipDistance0");
+            var sb = new StringBuilder();
+            sb.Append("\n// Kettle: vertex entry wrapper (vertex layout remap, instance stream, instanced stereo)\n");
+            sb.Append("void ").Append(VertexWrapper).Append('(').Append(string.Join(", ", all)).Append(")\n{\n");
+            sb.Append("    kettle_StereoEye = kettle_instanceID & 1u;\n");
+            if (inst) sb.Append("    kettle_SetupInstanceMatrix(kettle_instance0, kettle_instance1, kettle_instance2, kettle_instance3);\n");
+            sb.Append("    ").Append(returns ? "kettle_out = " : "").Append(entry).Append('(').Append(string.Join(", ", names)).Append(");\n");
+            sb.Append("    float4 kettle_p = ").Append(pos).Append(";\n");
+            sb.Append("    kettle_clip = kettle_StereoEye == 0u ? kettle_p.w - kettle_p.x : kettle_p.w + kettle_p.x;\n");
+            sb.Append("    ").Append(pos).Append(".x = kettle_p.x * 0.5 + (kettle_StereoEye == 0u ? -0.5 : 0.5) * kettle_p.w;\n");
+            sb.Append("    kettle_eyeOut = kettle_StereoEye;\n}\n");
+            wrapper = sb.ToString();
+        }
+
         void FixFragmentEntry()
         {
             result.Entry = entry;
@@ -544,6 +617,51 @@ namespace Kettle.Shaders
             if (f == null) { result.Errors.Add($"fragment entry point '{entry}' not found"); return; }
             if (T[f.ParenClose + 1] == ":" && (T[f.ParenClose + 2].Equals("COLOR", StringComparison.OrdinalIgnoreCase) || T[f.ParenClose + 2].Equals("COLOR0", StringComparison.OrdinalIgnoreCase)))
                 T.Replace(f.ParenClose + 2, "SV_Target");
+            if (stereo) WrapFragmentStereo(f);
+        }
+
+        /// <summary>Instanced stereo: a fragment wrapper that takes the eye (the flat varying the vertex wrapper writes) as its
+        /// first input, sets kettle_StereoEye, moves SV_Position back into the eye's own pixels (the right eye draws one
+        /// eye width on, in the double-wide target) and calls the shader's fragment function.</summary>
+        void WrapFragmentStereo(FunctionDecl f)
+        {
+            if (!HasIdent("kettle_StereoEye")) { result.Errors.Add("stereo: the shader doesn't include Kettle's KettleInput.hlsl"); return; }
+            var texts = new List<string> { $"nointerpolation uint kettle_eyeIn : {StereoEyeSemantic}" };
+            var names = new List<string>();
+            var positions = new List<string>();
+            foreach (var (ps, pe) in SplitParams(f.ParenOpen, f.ParenClose))
+            {
+                int colon = -1;
+                bool isOut = false;
+                for (int q = ps; q <= pe; q++)
+                {
+                    if (T[q] == "out" || T[q] == "inout") isOut = true;
+                    if (T[q] == ":" && colon < 0) colon = q;
+                }
+                int nameIdx = colon > 0 ? colon - 1 : pe;
+                while (T[nameIdx] == "]") nameIdx = MatchBack(nameIdx) - 1;
+                names.Add(T[nameIdx]);
+                texts.Add(T.Join(ps, pe));
+                if (isOut) continue;
+                if (colon > 0 && (IsSvPosition(T[colon + 1]) || T[colon + 1].Equals("VPOS", StringComparison.OrdinalIgnoreCase))) positions.Add(T[nameIdx]);
+                else for (int q = ps; q < nameIdx; q++) if (T.IsIdent(q) && PositionMember(T[q]) is string m) { positions.Add(T[nameIdx] + "." + m); break; }
+            }
+            int ret0 = f.Start;
+            while (T[ret0] == "[") ret0 = T.Match(ret0) + 1;
+            var retType = new StringBuilder();
+            for (int q = ret0; q < f.NameIdx; q++) if (T[q] != "inline" && T[q] != "static") retType.Append(T[q]).Append(' ');
+            string ret = retType.ToString().Trim();
+            string retSem = T[f.ParenClose + 1] == ":" ? " : " + T.Join(f.ParenClose + 2, f.BodyOpen - 1) : "";
+            // (FixFragmentEntry's COLOR → SV_Target edit isn't visible to Join, which reads the original tokens)
+            if (retSem.Equals(" : COLOR", StringComparison.OrdinalIgnoreCase) || retSem.Equals(" : COLOR0", StringComparison.OrdinalIgnoreCase)) retSem = " : SV_Target";
+            var sb = new StringBuilder();
+            sb.Append("\n// Kettle: fragment entry wrapper (instanced stereo: the eye)\n");
+            sb.Append(ret).Append(' ').Append(FragmentWrapper).Append('(').Append(string.Join(", ", texts)).Append(')').Append(retSem).Append("\n{\n");
+            sb.Append("    kettle_StereoEye = kettle_eyeIn;\n");
+            foreach (var pos in positions) sb.Append("    ").Append(pos).Append(".x -= kettle_StereoEye * _ScreenParams.x;\n");
+            sb.Append("    ").Append(ret == "void" ? "" : "return ").Append(entry).Append('(').Append(string.Join(", ", names)).Append(");\n}\n");
+            wrapper = sb.ToString();
+            result.Entry = FragmentWrapper;
         }
 
         List<(int, int)> SplitParams(int open, int close)

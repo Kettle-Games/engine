@@ -57,6 +57,9 @@ namespace Kettle.Shaders
         public List<VertexInputInfo> VertexInputs = new();
         /// <summary>Anything else DXC reported (storage buffers etc.: not expected).</summary>
         public List<string> OtherResources = new();
+        /// <summary>Vertex outputs / fragment inputs as DXC packed them (filled when compiled, not cached: the stereo
+        /// variants' linkage is checked from them).</summary>
+        public List<SignatureElement> Varyings = new();
 
         /// <summary>For SDL_GPUShaderCreateInfo.num_samplers (= sampled textures = samplers).</summary>
         public int NumSamplers => MaxSlot(Textures) + 1;
@@ -203,6 +206,13 @@ namespace Kettle.Shaders
         public SamplerFilter Filter;
         public SamplerWrap Wrap;
         public override string ToString() => $"t{Slot} {Name} {Dimension}{(IsShadow ? " shadow" : "")}{(SamplerName != null ? " " + SamplerName : "")}";
+    }
+
+    /// <summary>One element of a stage's varying signature (register = the row DXC packed it into).</summary>
+    public sealed class SignatureElement
+    {
+        public string Semantic; public int Index, Register, SystemValue; public byte Mask;
+        public override string ToString() => $"{Semantic}{Index} v{Register}.{Mask:x}";
     }
 
     public sealed class VertexInputInfo

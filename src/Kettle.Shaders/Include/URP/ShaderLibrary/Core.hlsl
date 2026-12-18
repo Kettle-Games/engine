@@ -253,8 +253,8 @@ VertexNormalInputs GetVertexNormalInputs(float3 normalOS, float4 tangentOS)
 }
 
 // ---- screen and depth --------------------------------------------------------------------------
-// From SV_Position (pixels, top-left origin) to 0..1 screen UV.
-float2 GetNormalizedScreenSpaceUV(float2 positionCS) { return positionCS / _ScaledScreenParams.xy; }
+// From SV_Position (pixels, top-left origin) to 0..1 screen UV (of the viewport: kettle_ViewportX is its left edge).
+float2 GetNormalizedScreenSpaceUV(float2 positionCS) { return float2(positionCS.x - kettle_ViewportX, positionCS.y) / _ScaledScreenParams.xy; }
 float2 GetNormalizedScreenSpaceUV(float4 positionCS) { return GetNormalizedScreenSpaceUV(positionCS.xy); }
 
 // Clip-space position of a screen UV (top-left origin) and a raw depth.

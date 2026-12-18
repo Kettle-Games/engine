@@ -37,7 +37,7 @@ namespace Kettle.Shaders
     /// compiles with DXC (SM 6.0, HLSL 2021, -O3), reflects, caches. Thread-safe (one DXC per thread).</summary>
     public sealed class ShaderCompiler : IDisposable
     {
-        const string Version = "kettle-shaders-1"; // bump to invalidate the cache
+        const string Version = "kettle-shaders-6"; // bump to invalidate the cache (also when HlslRewriter changes: its output isn't in the key)
         const string Profile = "6_0";
         static readonly System.Text.RegularExpressions.Regex LineDirective = new(@"^\s*#line[^\n]*", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.Compiled);
 
@@ -94,8 +94,10 @@ namespace Kettle.Shaders
         // ---- compile --------------------------------------------------------------------
 
         /// <summary>Compile <paramref name="pass"/> with the given enabled keywords (global + material;
-        /// keywords the pass doesn't declare are ignored). Throws <see cref="ShaderCompileException"/>.</summary>
-        public CompiledVariant Compile(ShaderAsset shader, ShaderPass pass, IEnumerable<string> enabledKeywords)
+        /// keywords the pass doesn't declare are ignored). Throws <see cref="ShaderCompileException"/>.
+        /// <paramref name="stereo"/>: the instanced-stereo variant (both eyes in one draw, see KettleInput.hlsl):
+        /// UNITY_STEREO_INSTANCING_ENABLED is defined in both stages and both entry points are wrapped.</summary>
+        public CompiledVariant Compile(ShaderAsset shader, ShaderPass pass, IEnumerable<string> enabledKeywords, bool stereo = false)
         {
             if (pass.UsePass != null) throw new ShaderCompileException(shader.Name, pass.ToString(), "-", "UsePass must be resolved to the referenced pass first");
             if (!pass.HasProgram) throw new ShaderCompileException(shader.Name, pass.ToString(), "-", pass.Unsupported ?? "pass has no program");
@@ -109,13 +111,13 @@ namespace Kettle.Shaders
             string source = BuildSource(pass);
             var session = dxc.Value;
 
-            string vsText = Preprocess(session, shader, pass, source, vsKeywords, ShaderStage.Vertex, projectRoot);
-            string psText = Preprocess(session, shader, pass, source, psKeywords, ShaderStage.Fragment, projectRoot);
+            string vsText = Preprocess(session, shader, pass, source, vsKeywords, ShaderStage.Vertex, projectRoot, stereo);
+            string psText = Preprocess(session, shader, pass, source, psKeywords, ShaderStage.Fragment, projectRoot, stereo);
             bool instancing = vsKeywords.Contains("INSTANCING_ON");
 
             // Cache key: everything that decides the output.
             // (#line paths differ between programs' output folders; they don't change the DXIL.)
-            string key = Hash(Version + "\0" + Profile + "\0" + pass.VertexEntry + "\0" + pass.FragmentEntry + "\0" + instancing + "\0"
+            string key = Hash(Version + "\0" + Profile + "\0" + pass.VertexEntry + "\0" + pass.FragmentEntry + "\0" + instancing + "\0" + (stereo ? "stereo\0" : "")
                 + LineDirective.Replace(vsText, "") + "\0" + LineDirective.Replace(psText, ""));
             var allKeywords = new SortedSet<string>(vsKeywords, StringComparer.Ordinal);
             allKeywords.UnionWith(psKeywords);
@@ -138,8 +140,9 @@ namespace Kettle.Shaders
 
             var warnings = new StringBuilder();
             var variant = new CompiledVariant { Keywords = new List<string>(allKeywords).ToArray() };
-            CompileStage(session, shader, pass, vsText, ShaderStage.Vertex, pass.VertexEntry, instancing, variant, warnings, key);
-            CompileStage(session, shader, pass, psText, ShaderStage.Fragment, pass.FragmentEntry, instancing, variant, warnings, key);
+            CompileStage(session, shader, pass, vsText, ShaderStage.Vertex, pass.VertexEntry, instancing, stereo, variant, warnings, key);
+            CompileStage(session, shader, pass, psText, ShaderStage.Fragment, pass.FragmentEntry, instancing, stereo, variant, warnings, key);
+            if (stereo) CheckLinkage(shader, pass, variant);
             variant.Warnings = warnings.ToString();
             variant.CompileMilliseconds = sw.Elapsed.TotalMilliseconds;
 
@@ -161,7 +164,7 @@ namespace Kettle.Shaders
             return variant;
         }
 
-        void CompileStage(DxcSession session, ShaderAsset shader, ShaderPass pass, string text, ShaderStage stage, string entry, bool instancing,
+        void CompileStage(DxcSession session, ShaderAsset shader, ShaderPass pass, string text, ShaderStage stage, string entry, bool instancing, bool stereo,
             CompiledVariant variant, StringBuilder warnings, string key)
         {
             string stageName = stage == ShaderStage.Vertex ? "vertex" : "fragment";
@@ -169,7 +172,7 @@ namespace Kettle.Shaders
             HashSet<string> keep = null;
             for (int attempt = 0; ; attempt++)
             {
-                var rw = HlslRewriter.Rewrite(text, stage, entry, instancing, keep);
+                var rw = HlslRewriter.Rewrite(text, stage, entry, instancing, keep, stereo);
                 if (rw.Errors.Count > 0) throw new ShaderCompileException(shader.Name, pass.ToString(), stageName, string.Join("\n", rw.Errors));
                 if (options.KeepSource && cacheDir != null)
                 {
@@ -222,6 +225,25 @@ namespace Kettle.Shaders
             }
         }
 
+        /// <summary>The stereo wrappers append the eye to the shader's own varyings; D3D12 links the stages by register, so
+        /// every fragment input that comes from the vertex shader (the eye included) must sit where the vertex shader
+        /// wrote it. A variant that doesn't is refused (the renderer then draws that shader once per eye).</summary>
+        static void CheckLinkage(ShaderAsset shader, ShaderPass pass, CompiledVariant v)
+        {
+            foreach (var input in v.Fragment.Varyings)
+            {
+                var output = v.Vertex.Varyings.Find(o => string.Equals(o.Semantic, input.Semantic, StringComparison.OrdinalIgnoreCase) && o.Index == input.Index);
+                if (output == null)
+                {
+                    // values the rasterizer makes (SV_IsFrontFace, SV_SampleIndex, SV_PrimitiveID...) aren't linked
+                    if (input.SystemValue != 0 && input.SystemValue != 1) continue;
+                    throw new ShaderCompileException(shader.Name, pass.ToString(), "stereo", $"fragment input {input} has no vertex output");
+                }
+                if (output.Register != input.Register || (input.Mask & ~output.Mask) != 0)
+                    throw new ShaderCompileException(shader.Name, pass.ToString(), "stereo", $"fragment input {input} doesn't line up with vertex output {output}");
+            }
+        }
+
         static bool Gappy(StageReflection refl, RewriteResult rw)
         {
             int texCount = 0, maxTex = -1;
@@ -261,10 +283,11 @@ namespace Kettle.Shaders
             return string.Join("\n", lines);
         }
 
-        string Preprocess(DxcSession session, ShaderAsset shader, ShaderPass pass, string source, List<string> keywords, ShaderStage stage, string projectRoot)
+        string Preprocess(DxcSession session, ShaderAsset shader, ShaderPass pass, string source, List<string> keywords, ShaderStage stage, string projectRoot, bool stereo)
         {
             var defines = new List<string>();
             foreach (var k in keywords) defines.Add(k + "=1");
+            if (stereo) defines.Add("UNITY_STEREO_INSTANCING_ENABLED=1");
             defines.Add(stage == ShaderStage.Vertex ? "SHADER_STAGE_VERTEX=1" : "SHADER_STAGE_FRAGMENT=1");
             string text = session.Preprocess(source, shader.Path, defines.ToArray(), req => ResolveInclude(req, projectRoot), out string errors);
             if (text == null) throw new ShaderCompileException(shader.Name, pass.ToString(), stage == ShaderStage.Vertex ? "vertex" : "fragment", Trim(errors));

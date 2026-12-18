@@ -17,6 +17,8 @@ namespace Kettle.Render
         public GpuShader Vs, Ps;
         public StagePlan VsPlan, PsPlan;
         public bool Instanced;
+        /// <summary>The instanced-stereo variant: draw it with twice the instances (eye = SV_InstanceID &amp; 1).</summary>
+        public bool Stereo;
 
         public void Dispose() { Vs?.Dispose(); Ps?.Dispose(); }
     }
