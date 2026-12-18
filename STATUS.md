@@ -158,6 +158,14 @@ Our stand-ins for Unity's built-in shaders (URP Lit opaque/transparent/metal, Un
 ![built-in shaders](docs/status/builtin-shaders.png)
 
 ## Known gaps and next steps
+**Where the editor work stopped (2026-12-18, fa2db0a, all committed, nothing in progress):** E8's move onto
+Kettle.UI has the chrome (slice 1) and the menus and tooltips (slice 2, `EditorMenu`) done. Next is slice 3: the
+panels (inspector, hierarchy, activity, jobs, frame time, terrain, UI inspector) and their own popups, still ImGui in
+src/Kettle.Editor (Inspector.cs, Hierarchy.cs, History.cs, TerrainTool.cs, Cards.cs, Panels.cs…); a scrolling list
+and form controls in Kettle.UI come first. `main-kgnoj1` is merged up to 281f634; take later commits only when the
+Coordinator says. Open for the user in QUESTIONS.md: a Kettle-native lifecycle API, a `restart` command, the six
+Unity shots for S4.
+
 `logs/latest.log` lists what the engine skipped as `not yet:` lines. After a menu → Play Offline run, these are:
 - Nothing but serialized fields: the last runtime one, TMP glyph U+25CB, is now drawn from the dynamic fallback.
 - **About 135 serialized fields of Unity's own components:** TMP, Camera, Light and URP camera/light data. These
