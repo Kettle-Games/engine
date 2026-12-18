@@ -20,7 +20,7 @@ $log = Get-Content "$Edits/logs-save/latest.log"
 Check (@($log | Select-String "Exception").Count -eq 0) "no exceptions while sculpting"
 $file = Join-Path $Edits "Assets/World/Overworld.edits.json"
 Check (Test-Path $file) "saved where the project's world settings say (Assets/World/Overworld.edits.json)"
-Check (@($log | Select-String "clearing roads in").Count -gt 0) "paint found the project's road mask (world.roadMask)"
+Check (@($log | Select-String "clearing 1 linked mask").Count -gt 0) "paint found the road mask the Bards plugin links"
 $saved = ($log | Select-String "terrain edits: saved .* heights ([0-9a-f]{16})" | Select-Object -Last 1).Matches.Groups[1].Value
 
 # 2. load it again

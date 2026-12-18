@@ -9,7 +9,7 @@ namespace Kettle.Compat.Editing
 
     /// <summary>
     /// Terrain overlays (docs/TerrainEditor.md, Views): slope bands, height bands and contour lines over the ground around
-    /// the brush. The terrain draws through Bards' own shader, so the overlay is a separate patch — a grid mesh draped on
+    /// the brush. The terrain draws through the project's own shader, so the overlay is a separate patch — a grid mesh draped on
     /// the heightfield a little above it, wearing a texture computed here one texel per height sample, drawn with
     /// Sprites/Default (alpha-blended, no depth write). Rebuilt only when the focus moves far, the heights change or the
     /// mode changes; nothing per frame otherwise.

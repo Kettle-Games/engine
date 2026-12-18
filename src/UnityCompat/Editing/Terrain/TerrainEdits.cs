@@ -17,7 +17,7 @@ namespace Kettle.Compat.Editing
     public sealed class TerrainEdits : EditCommands.ISaver
     {
         public static string FilePath => WorldSettings.Current.Edits;
-        /// <summary>The stage new layers get: "landform" once a host can regenerate the world (roads route over sculpted
+        /// <summary>The stage new layers get: "landform" once a host can regenerate the world (its generator builds on sculpted
         /// ground), else "finish" (on top of the baked terrain).</summary>
         public static string DefaultStage = "finish";
         public static TerrainEdits Instance { get; private set; }

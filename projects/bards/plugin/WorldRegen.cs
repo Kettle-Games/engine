@@ -151,7 +151,8 @@ namespace Bards.Host
                 if (l.Stage == "landform" && l.Visible && l.Opacity > 0)
                     foreach (var st in l.Strokes) if (HeightRaster.Shapes(st.Tool)) strokes.Add((st, l.Opacity));
             FindTargets();
-            var sizes = s.PaintSizes;
+            var linked = s.LinkedMaps;
+            var sizes = (colour: s.ColourMap ? s.ColourMap.width : 0, mask: linked.Count > 0 && linked[0] ? linked[0].width : 0);
             int grassRes = grassMap ? grassMap.width : 0, mistRes = mistMap ? mistMap.width : 0;
             int mapRes = worldMap && worldMap.Image ? worldMap.Image.width : 0;
             int res = s.Resolution;
@@ -218,7 +219,6 @@ namespace Bards.Host
             {
                 Compare("grass", grassMap, x.Grass, x.GrassRes); Compare("mist", mistMap, x.Mist, x.MistRes);
                 Compare("map", worldMap ? worldMap.Image : null, x.Map, x.MapRes);
-                var (cs, ms) = x.Sculptor.PaintSizes;
                 Compare("ground", x.Sculptor.Data.terrainLayers[0].diffuseTexture as Texture2D, x.Colour, x.ColourRes);
                 if (x.Map != null)
                 {
@@ -264,7 +264,7 @@ namespace Bards.Host
                 foreach (var kv in cells) Log.Info($"regen debug: cell x {kv.Key.Item1 * 100}..{kv.Key.Item1 * 100 + 100}, z {kv.Key.Item2 * 100}..{kv.Key.Item2 * 100 + 100}: {kv.Value.n} samples, up to {kv.Value.max:0.###} m");
             }
             try { BeforeSwap?.Invoke(r, x.Sculptor); } catch (Exception e) { Log.Exception(e, "world regen: before swap"); }
-            x.Sculptor.SwapBase(r.heights, x.Settled, ToPixels(x.Colour, x.ColourRes), ToPixels(x.Mask, x.MaskRes), scattered);
+            x.Sculptor.SwapBase(r.heights, x.Settled, ToPixels(x.Colour, x.ColourRes), new[] { ToPixels(x.Mask, x.MaskRes) }, scattered);
             try { AfterSwap?.Invoke(r, x.Sculptor); } catch (Exception e) { Log.Exception(e, "world regen: after swap"); }
             foreach (var w in r.warnings) Log.Info("world regen: Bards says: " + w);
             Log.Info($"world regen #{runs}: settled ({x.Settled.Count} landform stroke(s); generate {x.GenerateMs} ms, bake {x.BakeMs} ms, swap {sw.ElapsedMilliseconds} ms; " +

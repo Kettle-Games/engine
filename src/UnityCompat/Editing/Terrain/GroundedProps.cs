@@ -21,14 +21,9 @@ namespace Kettle.Compat.Editing
         readonly Vector3 origin;
         public int Count => props.Count + scatter.Count;
 
-        // Bards' ScatterField (trees, rocks, flowers drawn instanced from a list of structs): the instances on the ground,
-        // reached by reflection (a game type) and rebuilt with the field's own Rebuild() — the documented way to change
-        // instances from code. Its colliders are built once on Awake and stay where they were.
-        sealed class Field
-        {
-            public MonoBehaviour Behaviour; public System.Collections.IList List; public System.Reflection.FieldInfo Position;
-            public System.Reflection.MethodInfo Rebuild; public Transform T; public bool Dirty;
-        }
+        // the scene's scatter sets (IScatterSet: instanced trees, rocks, flowers): the instances on the ground ride it too,
+        // and each set redraws (Apply) at most once a frame
+        sealed class Field { public IScatterSet Set; public bool Dirty; }
         readonly struct ScatterRef { public readonly int Field, Index; public readonly float X, Z, BaseY, BaseGround; public ScatterRef(int f, int i, float x, float z, float y, float g) { Field = f; Index = i; X = x; Z = z; BaseY = y; BaseGround = g; } }
         readonly List<Field> fields = new List<Field>();
         readonly List<ScatterRef> scatter = new List<ScatterRef>();
@@ -57,21 +52,14 @@ namespace Kettle.Compat.Editing
 
         void FindScatter(Vector3 size, Func<float, float, float> baseHeight)
         {
-            foreach (var mb in PlayerLoop.AllScripts)
+            foreach (var set in ScatterSets.Find())
             {
-                if (mb == null || mb.GetType().Name != WorldSettings.Current.Scatter) continue;
-                var t = mb.GetType();
-                var lf = t.GetField("instances"); var rb = t.GetMethod("Rebuild", Type.EmptyTypes);
-                if (lf == null || rb == null || !(lf.GetValue(mb) is System.Collections.IList list) || list.Count == 0) continue;
-                var pf = list[0].GetType().GetField("position");
-                if (pf == null || pf.FieldType != typeof(Vector3)) continue;
+                if (set.Count == 0) continue;
                 int fi = fields.Count;
-                var field = new Field { Behaviour = mb, List = list, Position = pf, Rebuild = rb, T = mb.transform };
-                fields.Add(field);
-                for (int i = 0; i < list.Count; i++)
+                fields.Add(new Field { Set = set });
+                for (int i = 0, n = set.Count; i < n; i++)
                 {
-                    var local = (Vector3)pf.GetValue(list[i]);
-                    var w = field.T.TransformPoint(local);
+                    var w = set.PositionOf(i);
                     float lx = w.x - origin.x, lz = w.z - origin.z;
                     if (lx < 0 || lz < 0 || lx > size.x || lz > size.z) continue;
                     float g = baseHeight(lx, lz) + origin.y;
@@ -154,20 +142,17 @@ namespace Kettle.Compat.Editing
         void RebuildDirty()
         {
             foreach (var f in fields)
-                if (f.Dirty && f.Behaviour) { f.Dirty = false; try { f.Rebuild.Invoke(f.Behaviour, null); } catch (Exception e) { Log.Exception(e, "ScatterField.Rebuild"); } }
+                if (f.Dirty && f.Set.Alive) { f.Dirty = false; try { f.Set.Apply(); } catch (Exception e) { Log.Exception(e, "scatter set"); } }
         }
 
         void MoveScatter(in ScatterRef r)
         {
             var f = fields[r.Field];
-            if (r.Index >= f.List.Count) return;
+            if (!f.Set.Alive || r.Index >= f.Set.Count) return;
             float y = r.BaseY + (s.HeightAt(r.X, r.Z) + origin.y - r.BaseGround);
-            var boxed = f.List[r.Index];
-            var local = (Vector3)f.Position.GetValue(boxed);
-            var w = f.T.TransformPoint(local);
+            var w = f.Set.PositionOf(r.Index);
             if (Math.Abs(w.y - y) < 1e-4f) return;
-            f.Position.SetValue(boxed, f.T.InverseTransformPoint(new Vector3(w.x, y, w.z)));
-            f.List[r.Index] = boxed;
+            f.Set.SetPosition(r.Index, new Vector3(w.x, y, w.z));
             f.Dirty = true;
         }
 

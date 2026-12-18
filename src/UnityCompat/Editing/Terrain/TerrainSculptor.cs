@@ -44,7 +44,7 @@ namespace Kettle.Compat.Editing
 
         GroundedProps props;
         TerrainScatter scatter;
-        /// <summary>The scatter brush's view of the scene's ScatterFields (made on first use).</summary>
+        /// <summary>The scatter brush's view of the scene's scatter sets (made on first use).</summary>
         public TerrainScatter Scatter => scatter ??= new TerrainScatter(this);
 
         /// <summary>The scatter fields back to generated, then every visible scatter stroke again (undo, redo).</summary>
@@ -110,19 +110,21 @@ namespace Kettle.Compat.Editing
 
         /// <summary>
         /// Swaps in a regenerated world: new base heights (holding <paramref name="settledStrokes"/>, the landform strokes
-        /// it was generated with), new unpainted colour map and road mask (null = keep), then everything else again on top
-        /// (finish strokes, landform strokes made since, paint, scatter) and the whole terrain written.
-        /// <paramref name="scatterRebuilt"/>: the scene's scatter fields were replaced (they get re-read, and the objects
-        /// riding the ground re-measured).
+        /// it was generated with), a new unpainted colour map and linked masks (<see cref="LinkedMaps"/>' order; null =
+        /// keep), then everything else again on top (finish strokes, landform strokes made since, paint, scatter) and the
+        /// whole terrain written. <paramref name="scatterRebuilt"/>: the scene's scatter sets were replaced (they get
+        /// re-read, and the objects riding the ground re-measured).
         /// </summary>
-        public void SwapBase(float[] heights, HashSet<TerrainStroke> settledStrokes, Color32[] colourBase, Color32[] maskBase, bool scatterRebuilt)
+        public void SwapBase(float[] heights, HashSet<TerrainStroke> settledStrokes, Color32[] colourBase, IReadOnlyList<Color32[]> linkedBases, bool scatterRebuilt)
         {
             if (heights.Length != baseH.Length) throw new ArgumentException($"regenerated heights are {heights.Length} samples, the terrain {baseH.Length}");
             Array.Copy(heights, baseH, baseH.Length);
             settled = settledStrokes;
             EnsurePaint();
             if (colourBase != null && colour != null && colourBase.Length == colour.Base.Length) colour.Base = colourBase;
-            if (maskBase != null && mask != null && maskBase.Length == mask.Base.Length) mask.Base = maskBase;
+            if (linkedBases != null)
+                for (int i = 0; i < linkedBases.Count && i < links.Count; i++)
+                    if (linkedBases[i] != null && linkedBases[i].Length == links[i].Base.Length) links[i].Base = linkedBases[i];
             if (scatterRebuilt) { scatter = null; props?.ResetScatter(); }
             Rebuild();
         }
@@ -139,16 +141,29 @@ namespace Kettle.Compat.Editing
             props.Relocate(t, lx, lz, world.y, HeightAt(lx, lz) + o.y);
         }
 
-        /// <summary>The colour map's and road mask's sizes (the regenerator bakes them at these), 0 when absent.</summary>
-        public (int colour, int mask) PaintSizes { get { EnsurePaint(); return (colour?.Tex.width ?? 0, mask?.Tex.width ?? 0); } }
+        /// <summary>The colour map paint recolours (a generator bakes at its size), null when the terrain has none.</summary>
+        public Texture2D ColourMap { get { EnsurePaint(); return colour?.Tex; } }
+        /// <summary>The masks paint clears (<see cref="PaintLinks"/>), in a fixed order.</summary>
+        public IReadOnlyList<Texture2D> LinkedMaps { get { EnsurePaint(); var l = new List<Texture2D>(links.Count); foreach (var m in links) l.Add(m.Tex); return l; } }
 
         // ------------------------------------------------------------------ paint (T5): the baked ground colour map
 
-        // A paint stroke recolours the terrain layer's colour map (e.g. a generated ground colour map over the whole terrain) and
-        // takes roads off the ground under it: the project's road mask (world "roadMask", a behaviour's texture: R = signed
-        // distance to a road's edge, 255 = far outside), which the paint pushes towards "far".
-        sealed class PaintMap { public Texture2D Tex; public Color32[] Base; public bool Dirty; public bool IsMask; }
-        PaintMap colour, mask;
+        // A paint stroke recolours the terrain layer's colour map (layer 0's diffuse texture covering the whole terrain,
+        // e.g. a generated ground colour map), and pushes each linked mask (PaintLinks: anything painting the ground
+        // should take away, such as roads or decals drawn from a mask) towards its cleared value.
+        sealed class PaintMap { public Texture2D Tex; public Color32[] Base; public bool Dirty; public int Channel = -1; public byte Cleared; }
+
+        /// <summary>A texture whose <see cref="Channel"/> (0..3 = r, g, b, a) paint strokes push towards <see cref="Cleared"/>.</summary>
+        public readonly struct PaintLink
+        {
+            public readonly Texture2D Texture; public readonly int Channel; public readonly byte Cleared;
+            public PaintLink(Texture2D texture, int channel, byte cleared) { Texture = texture; Channel = channel; Cleared = cleared; }
+        }
+        /// <summary>Each gives the masks a paint stroke clears on this terrain (a plugin registers them).</summary>
+        public static readonly List<Func<TerrainSculptor, IEnumerable<PaintLink>>> PaintLinks = new List<Func<TerrainSculptor, IEnumerable<PaintLink>>>();
+
+        PaintMap colour;
+        readonly List<PaintMap> links = new List<PaintMap>();
         bool paintHooked, paintTried;
 
         bool EnsurePaint()
@@ -160,16 +175,17 @@ namespace Kettle.Compat.Editing
             var g = layers.Length > 0 ? layers[0]?.diffuseTexture as Texture2D : null;
             if (g == null || g.Pixels32 == null) { Log.Warn("terrain edits: the terrain has no colour map to paint"); return false; }
             colour = new PaintMap { Tex = g, Base = (Color32[])g.Pixels32.Clone() };
-            string rm = WorldSettings.Current.RoadMask;
-            int dot = rm?.LastIndexOf('.') ?? -1;
-            string rmType = dot > 0 ? rm.Substring(0, dot) : null, rmField = dot > 0 ? rm.Substring(dot + 1) : null;
-            if (rmType != null) foreach (var mb in PlayerLoop.AllScripts)
+            foreach (var provider in PaintLinks)
             {
-                if (mb == null || mb.GetType().Name != rmType) continue;
-                var f = mb.GetType().GetField(rmField, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
-                if (f?.GetValue(mb) is Texture2D m && m.Pixels32 != null) { mask = new PaintMap { Tex = m, Base = (Color32[])m.Pixels32.Clone(), IsMask = true }; break; }
+                try
+                {
+                    foreach (var l in provider(this))
+                        if (l.Texture != null && l.Texture.Pixels32 != null && (uint)l.Channel < 4)
+                            links.Add(new PaintMap { Tex = l.Texture, Base = (Color32[])l.Texture.Pixels32.Clone(), Channel = l.Channel, Cleared = l.Cleared });
+                }
+                catch (Exception e) { Log.Exception(e, "terrain paint links"); }
             }
-            Log.Info($"terrain edits: painting {g.name} ({g.width}x{g.height}){(mask != null ? $" and clearing roads in {mask.Tex.name}" : "")}");
+            Log.Info($"terrain edits: painting {g.name} ({g.width}x{g.height}){(links.Count > 0 ? $" and clearing {links.Count} linked mask(s)" : "")}");
             return true;
         }
 
@@ -212,7 +228,7 @@ namespace Kettle.Compat.Editing
             }
         }
 
-        System.Collections.Generic.IEnumerable<PaintMap> Maps() { if (colour != null) yield return colour; if (mask != null) yield return mask; }
+        IEnumerable<PaintMap> Maps() { if (colour != null) yield return colour; foreach (var m in links) yield return m; }
 
         void PaintDab(TerrainStroke s, TerrainDab d, float opacity, Rect clip)
         {
@@ -224,7 +240,7 @@ namespace Kettle.Compat.Editing
             area.xMax = Math.Min(clip.xMax, d.X + r); area.yMax = Math.Min(clip.yMax, d.Z + r);
             if (area.width <= 0 || area.height <= 0) return;
             PaintInto(colour, area, d, r, hard, k, cr, cg, cb);
-            if (mask != null) PaintInto(mask, area, d, r, hard, k, 0, 0, 0);
+            foreach (var m in links) PaintInto(m, area, d, r, hard, k, 0, 0, 0);
         }
 
         void PaintInto(PaintMap m, Rect area, TerrainDab d, float r, float hard, float k, byte cr, byte cg, byte cb)
@@ -247,7 +263,12 @@ namespace Kettle.Compat.Editing
                     float wt = Falloff(MathF.Sqrt(dx * dx + dz * dz) * inv, hard) * k;
                     if (wt <= 0) continue;
                     ref var c = ref px[y * w + x];
-                    if (m.IsMask) { c.r = (byte)Math.Clamp(c.r + (255f - c.r) * wt + 0.5f, 0, 255); continue; }
+                    if (m.Channel >= 0)
+                    {
+                        ref byte ch = ref m.Channel == 0 ? ref c.r : ref m.Channel == 1 ? ref c.g : ref m.Channel == 2 ? ref c.b : ref c.a;
+                        ch = (byte)Math.Clamp(ch + (m.Cleared - ch) * wt + 0.5f, 0, 255);
+                        continue;
+                    }
                     // a little per-pixel variation, fixed by position, so painted ground isn't flat
                     uint hsh = (uint)(x * 73856093) ^ (uint)(y * 19349663); hsh ^= hsh >> 13; hsh *= 0x5bd1e995; hsh ^= hsh >> 15;
                     float v = 0.93f + 0.14f * (hsh & 1023) / 1023f;

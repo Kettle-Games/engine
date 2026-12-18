@@ -42,7 +42,7 @@ namespace Kettle.World
         /// <summary>Paint: the ground colour ("#rrggbb", sRGB) and, for reading the file, its palette name.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Color { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Paint { get; set; }
-        /// <summary>Scatter / erase: the ScatterField kind ("" or null = erase any) and instances per 100 m² at full strength.</summary>
+        /// <summary>Scatter / erase: the scatter set's kind by name ("" or null = erase any) and instances per 100 m² at full strength.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Kind { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float Density { get; set; }
         public List<TerrainDab> Dabs { get; set; } = new List<TerrainDab>();

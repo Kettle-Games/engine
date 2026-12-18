@@ -1,26 +1,22 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
 using Kettle.World;
 using UnityEngine;
 
 namespace Kettle.Compat.Editing
 {
     /// <summary>
-    /// The scatter brush (T5) over Bards' ScatterField: Scatter strokes add instances of one kind inside the brush, Erase
-    /// strokes hide the instances under it (scale 0, so the field's list keeps its order and everything indexing it —
-    /// the props that ride the ground — stays valid). Placement is a pure function of the dab (hashed positions, yaws and
-    /// scales), so a saved stroke replays the same trees. Undo, redo and layer changes rebuild the field's list from the
-    /// generated instances plus every visible scatter stroke. The field's own Rebuild() redraws it, at most once a frame;
-    /// colliders (built by the field on Awake) don't follow.
+    /// The scatter brush (T5) over the scene's scatter sets (<see cref="IScatterSet"/>, from <see cref="ScatterSets"/>):
+    /// Scatter strokes add instances of one kind inside the brush, Erase strokes hide the instances under it (scale 0, so
+    /// the set keeps its order and everything indexing it stays valid). Placement is a pure function of the dab (hashed
+    /// positions, yaws and scales), so a saved stroke replays the same props. Undo, redo and layer changes rebuild each
+    /// set from its first instances plus every visible scatter stroke. A set redraws (Apply) at most once a frame.
     /// </summary>
     public sealed class TerrainScatter
     {
         sealed class Field
         {
-            public MonoBehaviour Behaviour; public IList List; public Type InstanceType; public MethodInfo Rebuild; public Transform T;
-            public FieldInfo Kind, Position, Rotation, Scale;
+            public IScatterSet Set;
             public List<string> Kinds = new List<string>();
             public int BaseCount; public float[] BaseScale; public float[] KindScale;
             public bool Dirty;
@@ -29,44 +25,32 @@ namespace Kettle.Compat.Editing
         readonly TerrainSculptor s;
         readonly List<Field> fields = new List<Field>();
         bool hooked;
-        /// <summary>The kinds the brush can place, across the scene's fields.</summary>
+        /// <summary>The kinds the brush can place, across the scene's sets.</summary>
         public static readonly List<string> Kinds = new List<string>();
 
         public TerrainScatter(TerrainSculptor sculptor)
         {
             s = sculptor;
-            foreach (var mb in PlayerLoop.AllScripts)
+            foreach (var set in ScatterSets.Find())
             {
-                if (mb == null || mb.GetType().Name != WorldSettings.Current.Scatter) continue;
-                var t = mb.GetType();
-                if (!(t.GetField("instances")?.GetValue(mb) is IList list)) continue;
-                var it = list.GetType().IsGenericType ? list.GetType().GetGenericArguments()[0] : null;
-                var rb = t.GetMethod("Rebuild", Type.EmptyTypes);
-                if (it == null || rb == null) continue;
-                var f = new Field
-                {
-                    Behaviour = mb, List = list, InstanceType = it, Rebuild = rb, T = mb.transform,
-                    Kind = it.GetField("kind"), Position = it.GetField("position"), Rotation = it.GetField("rotation"), Scale = it.GetField("scale"),
-                };
-                if (f.Kind == null || f.Position == null || f.Rotation == null || f.Scale == null) continue;
-                if (t.GetField("kinds")?.GetValue(mb) is IList kinds)
-                    foreach (var k in kinds) f.Kinds.Add(k?.GetType().GetField("name")?.GetValue(k) as string ?? "");
-                f.BaseCount = list.Count;
-                f.BaseScale = new float[list.Count];
+                var f = new Field { Set = set };
+                foreach (var k in set.Kinds) f.Kinds.Add(k ?? "");
+                int n = set.Count;
+                f.BaseCount = n;
+                f.BaseScale = new float[n];
                 var sum = new float[f.Kinds.Count]; var cnt = new int[f.Kinds.Count];
-                for (int i = 0; i < list.Count; i++)
+                for (int i = 0; i < n; i++)
                 {
-                    var inst = list[i];
-                    f.BaseScale[i] = (float)f.Scale.GetValue(inst);
-                    int k = (int)f.Kind.GetValue(inst);
+                    f.BaseScale[i] = set.ScaleOf(i);
+                    int k = set.KindOf(i);
                     if ((uint)k < (uint)sum.Length) { sum[k] += f.BaseScale[i]; cnt[k]++; }
                 }
                 f.KindScale = new float[f.Kinds.Count];
                 for (int k = 0; k < sum.Length; k++) f.KindScale[k] = cnt[k] > 0 ? sum[k] / cnt[k] : 1f;
                 fields.Add(f);
-                foreach (var n in f.Kinds) if (n.Length > 0 && !Kinds.Contains(n)) Kinds.Add(n);
+                foreach (var name in f.Kinds) if (name.Length > 0 && !Kinds.Contains(name)) Kinds.Add(name);
             }
-            if (fields.Count > 0) Log.Info($"terrain edits: scatter brush over {fields.Count} field(s), {Kinds.Count} kind(s)");
+            if (fields.Count > 0) Log.Info($"terrain edits: scatter brush over {fields.Count} set(s), {Kinds.Count} kind(s)");
         }
 
         public bool Any => fields.Count > 0;
@@ -76,14 +60,10 @@ namespace Kettle.Compat.Editing
         {
             foreach (var f in fields)
             {
-                while (f.List.Count > f.BaseCount) f.List.RemoveAt(f.List.Count - 1);
-                for (int i = 0; i < f.BaseCount; i++)
-                {
-                    var inst = f.List[i];
-                    if ((float)f.Scale.GetValue(inst) == f.BaseScale[i]) continue;
-                    f.Scale.SetValue(inst, f.BaseScale[i]);
-                    f.List[i] = inst;
-                }
+                if (!f.Set.Alive) continue;
+                if (f.Set.Count > f.BaseCount) f.Set.Truncate(f.BaseCount);
+                for (int i = 0; i < f.BaseCount && i < f.Set.Count; i++)
+                    if (f.Set.ScaleOf(i) != f.BaseScale[i]) f.Set.SetScale(i, f.BaseScale[i]);
                 MarkDirty(f);
             }
         }
@@ -108,16 +88,15 @@ namespace Kettle.Compat.Editing
                 {
                     int only = string.IsNullOrEmpty(st.Kind) ? -1 : f.Kinds.IndexOf(st.Kind);
                     if (!string.IsNullOrEmpty(st.Kind) && only < 0) continue;
-                    for (int i = 0; i < f.List.Count; i++)
+                    if (!f.Set.Alive) continue;
+                    for (int i = 0, n = f.Set.Count; i < n; i++)
                     {
-                        var inst = f.List[i];
-                        if (only >= 0 && (int)f.Kind.GetValue(inst) != only) continue;
-                        if ((float)f.Scale.GetValue(inst) == 0f) continue;
-                        var w = f.T.TransformPoint((Vector3)f.Position.GetValue(inst));
+                        if (only >= 0 && f.Set.KindOf(i) != only) continue;
+                        if (f.Set.ScaleOf(i) == 0f) continue;
+                        var w = f.Set.PositionOf(i);
                         float dx = w.x - origin.x - d.X, dz = w.z - origin.z - d.Z;
                         if (dx * dx + dz * dz > r * r) continue;
-                        f.Scale.SetValue(inst, 0f);
-                        f.List[i] = inst;
+                        f.Set.SetScale(i, 0f);
                         MarkDirty(f);
                     }
                 }
@@ -125,7 +104,7 @@ namespace Kettle.Compat.Editing
             }
             // Scatter: instances per 100 m² at full strength, spread over the dabs (spacing a quarter radius ≈ 4 dabs a disc)
             Field into = null; int kind = -1;
-            foreach (var f in fields) { kind = f.Kinds.IndexOf(st.Kind ?? ""); if (kind >= 0) { into = f; break; } }
+            foreach (var f in fields) { if (!f.Set.Alive) continue; kind = f.Kinds.IndexOf(st.Kind ?? ""); if (kind >= 0) { into = f; break; } }
             if (into == null) return;
             float area = MathF.PI * r * r;
             float want = Math.Max(0, st.Density) * area / 100f * Math.Clamp(st.Strength, 0, 1) * Math.Clamp(d.P, 0, 1) * Math.Clamp(opacity, 0, 1) * 0.25f;
@@ -145,12 +124,7 @@ namespace Kettle.Compat.Editing
                 float gx = (s.HeightAt(lx + e, lz) - s.HeightAt(lx - e, lz)) / (2 * e), gz = (s.HeightAt(lx, lz + e) - s.HeightAt(lx, lz - e)) / (2 * e);
                 if (gx * gx + gz * gz > 1f) continue;   // steeper than 45°
                 var world = new Vector3(origin.x + lx, origin.y + y, origin.z + lz);
-                var inst = Activator.CreateInstance(into.InstanceType);
-                into.Kind.SetValue(inst, kind);
-                into.Position.SetValue(inst, into.T.InverseTransformPoint(world));
-                into.Rotation.SetValue(inst, Quaternion.Euler(0f, U(Hash(h, 3)) * 360f, 0f));
-                into.Scale.SetValue(inst, into.KindScale[kind] * (0.8f + 0.4f * U(Hash(h, 4))));
-                into.List.Add(inst);
+                into.Set.Add(kind, world, Quaternion.Euler(0f, U(Hash(h, 3)) * 360f, 0f), into.KindScale[kind] * (0.8f + 0.4f * U(Hash(h, 4))));
                 MarkDirty(into);
             }
         }
@@ -164,7 +138,7 @@ namespace Kettle.Compat.Editing
         void Flush()
         {
             foreach (var f in fields)
-                if (f.Dirty && f.Behaviour) { f.Dirty = false; try { f.Rebuild.Invoke(f.Behaviour, null); } catch (Exception e) { Log.Exception(e, "ScatterField.Rebuild"); } }
+                if (f.Dirty && f.Set.Alive) { f.Dirty = false; try { f.Set.Apply(); } catch (Exception e) { Log.Exception(e, "scatter set"); } }
         }
     }
 }
