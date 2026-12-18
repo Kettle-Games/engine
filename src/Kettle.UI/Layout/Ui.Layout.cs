@@ -113,7 +113,6 @@ namespace Kettle.UI
                 float b = Base(c, x, inner);
                 SetSize(c, x, b);
                 used += b; count++;
-                frozen[0] = false;
             }
             if (count == 0) return;
             float gaps = s.Gap * (count - 1);
@@ -158,7 +157,6 @@ namespace Kettle.UI
                 }
             }
         }
-        readonly bool[] frozen = new bool[1];
         static bool AtMax(UiNode c, bool x) { float m = MaxOf(c, x); return m > 0 && GetSize(c, x) >= m - 0.01f; }
 
         /// <summary>Sizes flow children across the parent's cross axis (stretch, %, fit clamped to the space).</summary>
