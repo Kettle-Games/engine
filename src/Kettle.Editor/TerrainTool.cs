@@ -41,6 +41,16 @@ namespace Kettle.Editor
             if (!add) b.Strength = Math.Min(b.Strength, 1f);
             ImGui.SliderFloat("Strength", ref b.Strength, add ? 0.01f : 0.02f, add ? 3f : 1f, add ? "%.2f m/dab" : "%.2f", add ? ImGuiSliderFlags.Logarithmic : 0);
             ImGui.SliderFloat("Hardness", ref b.Hardness, 0f, 1f);
+            // overlays (slope, height bands, contours) around the brush
+            var om = TerrainOverlay.Mode;
+            bool slope = (om & TerrainOverlayMode.Slope) != 0, height = (om & TerrainOverlayMode.Height) != 0, contours = (om & TerrainOverlayMode.Contours) != 0;
+            ImGui.TextDisabled("Overlay"); ImGui.SameLine();
+            if (ImGui.Checkbox("Slope", ref slope)) { if (slope) height = false; }
+            ImGui.SameLine();
+            if (ImGui.Checkbox("Height", ref height)) { if (height) slope = false; }
+            ImGui.SameLine();
+            ImGui.Checkbox("Contours", ref contours);
+            TerrainOverlay.Mode = (slope ? TerrainOverlayMode.Slope : 0) | (height ? TerrainOverlayMode.Height : 0) | (contours ? TerrainOverlayMode.Contours : 0);
             if (b.Tool == TerrainTool.Paint)
             {
                 // Bards' ground palette (Overworld.json), as swatches
@@ -121,6 +131,7 @@ namespace Kettle.Editor
             }
             var mouse = forcedBrushScreen ?? io.MousePos;
             brushHit = (!overUi || b.Stroking || forcedBrushScreen != null) && b.Aim(MouseRay(mouse), out brushTerrain, out brushPoint);
+            if (brushHit) TerrainOverlay.Focus = brushPoint;
             if (!brushHit) { if (b.Stroking && !ImGui.IsMouseDown(ImGuiMouseButton.Left)) b.End(); return; }
 
             var baseTool = b.Tool;

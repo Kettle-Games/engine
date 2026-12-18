@@ -137,6 +137,7 @@ namespace Kettle.Compat
             if (TerrainBrush.Hit(new Ray(grip + Vector3.up * 1000f, Vector3.down), out var tDown, out var below, 2000f) && grip.y - below.y < 0.12f * scale)
             { hit = true; t = tDown; point = below; }
             else hit = b.Aim(new Ray(origin, dir), out t, out point, 3000f * Math.Max(1f, scale));
+            if (hit) TerrainOverlay.Focus = point;
 
             float pressure = r.Trigger;
             if (hit && pressure > 0.05f)

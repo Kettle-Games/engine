@@ -95,6 +95,19 @@ namespace Kettle.Compat.Editing
                     case "call": Call(c); break;
                     case "sculpt": Sculpt(c); break;
                     case "terrain-layer": TerrainLayer(c); break;
+                    case "terrain-overlay":
+                    {
+                        var m = TerrainOverlayMode.Off;
+                        var spec = c.Raw.TryGetProperty("mode", out var mv) ? mv.GetString() ?? "" : "";
+                        foreach (var part in spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                            if (Enum.TryParse<TerrainOverlayMode>(part, true, out var one)) m |= one;
+                        if (c.Raw.TryGetProperty("contour", out var cs)) TerrainOverlay.ContourStep = cs.GetSingle();
+                        if (c.Raw.TryGetProperty("at", out var at) && at.GetArrayLength() >= 3)
+                            TerrainOverlay.Focus = new Vector3(at[0].GetSingle(), at[1].GetSingle(), at[2].GetSingle());
+                        TerrainOverlay.Mode = m;
+                        Log.Info($"edit script: frame {c.F}: terrain overlay {m}");
+                        break;
+                    }
                     default: if (Extension == null || !Extension(c.Do, c.Raw)) Log.Warn($"edit script: unknown command '{c.Do}'"); break;
                 }
             }
