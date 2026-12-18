@@ -360,7 +360,7 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - **New behaviour goes into the edit layer** (`edits/bards/Assets/Scripts/Kettle New/Name.cs` plus a .meta with a
   fresh GUID), because Bards' folder is never written. `hosts/Bards/Game/Assembly-CSharp.csproj` compiles that folder
   too. A new class can't be loaded into a running .NET process without a rebuild, so it arrives with the next
-  rebuild under `tools/watch.ps1` (the session resumes where it was); it isn't added to the selection automatically
+  rebuild under `projects/bards/tools/watch.ps1` (the session resumes where it was); it isn't added to the selection automatically
   yet. Moving a finished script into Bards is your call (on a branch).
 - **The new-behaviour template** turns its object at 45°/s with one tooltip'd field, so it visibly does something.
 - **"Open script" opens the .cs with Windows' default app** for that file type.
@@ -467,7 +467,7 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 ## Projects and `kettle` (G1, judgement calls, 2026-12-18)
 
 - **Bards' project file lives in the engine repo** (`projects/bards/kettle.project.json`), because Bards' repo can't be changed; it points at `C:/Projects/bards` as its Unity folder. If Bards should carry its own project file, that's one small file on a branch of Bards (your call).
-- **hosts/Bards stays** as a thin development host (the generic host with Bards compiled in): CLAUDE.md's check command and `tools/watch.ps1` (dotnet watch, hot reload) use it. `kettle run projects/bards` does the same by building Bards' code first and loading it.
+- **hosts/Bards stays** as a thin development host (the generic host with Bards compiled in): CLAUDE.md's check command and `projects/bards/tools/watch.ps1` (dotnet watch, hot reload) use it. `kettle run projects/bards` does the same by building Bards' code first and loading it.
 - **The plug-in references Bards' game assembly** (the world plan types live in Bards' scripts).
 - **Hot reload under `kettle run`:** decided in G2: `kettle edit` on a project with script folders runs it under `dotnet watch` (a generated host project in `.kettle/host` referencing the engine and the scripts, like hosts/Bards), so saved scripts apply to the running game; `kettle run` and builds load the built assembly. It needs the .NET SDK, which building scripts needs anyway.
 
@@ -491,7 +491,7 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 ## Uploading to Steam and CI (S3, 2026-12-18)
 
 - **The one command** (after installing steamcmd to C:\steamcmd and logging in once with `C:\steamcmd\steamcmd.exe +login <account> +quit`):
-  `powershell -ExecutionPolicy Bypass -File tools/steam-upload.ps1 -User <account>` is the dry run (Preview); add `-Upload` to upload to the "kettle" beta branch (`-Branch name` for another; "default" and "public" are refused). The branch has to exist in Steamworks first (SteamPipe > Builds > beta branches). The dry run hasn't run here: steamcmd isn't installed on this machine and needs your login.
+  `powershell -ExecutionPolicy Bypass -File tools/steam-upload.ps1 -User <account> -Project projects/bards` is the dry run (Preview); add `-Upload` to upload to the "kettle" beta branch (`-Branch name` for another; "default" and "public" are refused). The branch has to exist in Steamworks first (SteamPipe > Builds > beta branches). The dry run hasn't run here: steamcmd isn't installed on this machine and needs your login.
 - **Proposed CI change (not made; Bards' repo is yours):** a second job in `.github/workflows/build-pc.yml` beside the Unity one, on a Windows runner:
   1. check out Bards and the Kettle engine side by side (the engine repo isn't on GitHub yet, so this waits for you to publish it);
   2. Unity's package cache doesn't exist on a fresh runner, so the job either restores Steamworks.NET (the git package Bards' manifest names) into `Library/PackageCache`, or the game builds without Steam;

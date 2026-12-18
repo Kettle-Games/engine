@@ -1,9 +1,9 @@
 # Kettle.World check: the terrain tools read the project's world settings, and a sculpt saved with every tool loads
 # back to exactly the same heights.
-#   powershell -ExecutionPolicy Bypass -File tools/check-world.ps1 [-Edits <scratch folder>]
+#   powershell -ExecutionPolicy Bypass -File projects/bards/tools/check-world.ps1 [-Edits <scratch folder>]
 param([string]$Edits = (Join-Path ([System.IO.Path]::GetTempPath()) "kettle-world-check"))
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $PSScriptRoot
+$root = (Resolve-Path (Join-Path $PSScriptRoot "../../..")).Path
 Set-Location $root
 dotnet build hosts/Bards -v q -nologo | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "build failed" }

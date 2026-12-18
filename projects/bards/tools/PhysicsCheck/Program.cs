@@ -7,7 +7,7 @@ using Debug = UnityEngine.Debug;
 using Object = UnityEngine.Object;
 
 // Builds small scenes with the compat object model and checks the physics against Unity/PhysX behaviour.
-// Usage: dotnet run --project tools/PhysicsCheck [-- C:\Projects\bards]
+// Usage: dotnet run --project projects/bards/tools/PhysicsCheck [-- C:\Projects\bards]
 static class P
 {
     static int fails, checks;

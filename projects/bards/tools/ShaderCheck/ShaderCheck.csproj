@@ -3,6 +3,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Kettle.Shaders\Kettle.Shaders.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Kettle.Shaders\Kettle.Shaders.csproj" />
   </ItemGroup>
 </Project>

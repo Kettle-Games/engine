@@ -122,7 +122,7 @@ brush ghost and a world regenerator). A project tells the tools its files in `ke
 (`edits` defaults to `Assets/World/Terrain.edits.json`; without `palette` the paint tool has three plain colours;
 without `scatter` / `roadMask` those brushes find nothing to change.) The binding to the compatibility layer's
 `Terrain` (the sculptor, the brush, overlays, scatter and props riding the ground) stays in
-`src/UnityCompat/Editing/Terrain`. Check: `tools/check-world.ps1` (WORLD OK).
+`src/UnityCompat/Editing/Terrain`. Check: `projects/bards/tools/check-world.ps1` (WORLD OK).
 
 ## Milestones
 

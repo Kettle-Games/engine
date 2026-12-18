@@ -10,8 +10,8 @@ layer (`Collider`, `Rigidbody`, `Physics`, `PhysicsSystems`) is in `src/UnityCom
 - Object layers: bits 0-4 are the Unity layer, then 32 = trigger, 64 = moving, 128 = no collision.
   Two broad-phase layers, static and moving.
 
-`tools/PhysicsCheck` builds small scenes through the compat layer and checks the results against Unity's
-documented behaviour (`dotnet run --project tools/PhysicsCheck`).
+`projects/bards/tools/PhysicsCheck` builds small scenes through the compat layer and checks the results against Unity's
+documented behaviour (`dotnet run --project projects/bards/tools/PhysicsCheck`).
 
 ## Deliberate differences from Unity (PhysX)
 

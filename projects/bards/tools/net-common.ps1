@@ -1,7 +1,7 @@
-# Shared by tools/net-local.ps1 and tools/net-rejoin.ps1 (dot-sourced): build, start Bards processes with their own
+# Shared by projects/bards/tools/net-local.ps1 and projects/bards/tools/net-rejoin.ps1 (dot-sourced): build, start Bards processes with their own
 # log folders (logs/net/<name>/latest.log, via --log-dir), wait for log lines, summarize the logs.
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $PSScriptRoot
+$root = (Resolve-Path (Join-Path $PSScriptRoot "../../..")).Path
 Set-Location $root
 
 function Build-Bards {

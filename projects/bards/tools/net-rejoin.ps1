@@ -1,5 +1,5 @@
 # Leaving and rejoining, with Bards as host + clients in headless processes on this machine (127.0.0.1 only).
-#   powershell -ExecutionPolicy Bypass -File tools/net-rejoin.ps1 [-Port 7792] [-ChecksOnly]
+#   powershell -ExecutionPolicy Bypass -File projects/bards/tools/net-rejoin.ps1 [-Port 7792] [-ChecksOnly]
 # 1. client1 and client2 join the host.
 # 2. client1 presses Leave (--net-leave-at: Bards' SessionController.Leave, a clean disconnect back to the Menu).
 #    The host and client2 must despawn its player.
@@ -17,11 +17,11 @@ param(
 if (-not $ChecksOnly) {
     Build-Bards
 
-    $hostProc = Start-Bards "host" @("--size", $Size, "--frames", 12000, "--replay", "tools/replays/net-host.json",
+    $hostProc = Start-Bards "host" @("--size", $Size, "--frames", 12000, "--replay", "projects/bards/tests/replays/net-host.json",
         "--net-host", $Port, "--net-quit-when-alone", "--net-status", 150)
     Wait-Log "host" "\[net-status\] frame 300 " 120 $hostProc
 
-    $join = @("--size", $Size, "--replay", "tools/replays/net-client.json", "--net-join", "127.0.0.1:$Port", "--net-status", 150)
+    $join = @("--size", $Size, "--replay", "projects/bards/tests/replays/net-client.json", "--net-join", "127.0.0.1:$Port", "--net-status", 150)
     $c1 = Start-Bards "client1" ($join + @("--frames", 4200, "--net-leave-at", 900, "--net-rejoin-at", 1500,
         "--shot", "docs/status/net-rejoin-client1.png", "--shot-at", 4100))
     Wait-Log "client1" "\[Netcode\] Approved as client" 60 $c1

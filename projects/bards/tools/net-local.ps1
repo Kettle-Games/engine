@@ -1,11 +1,11 @@
 # Bards as a host + N clients, each a headless process on this machine (127.0.0.1 only, no firewall prompt).
-#   powershell -ExecutionPolicy Bypass -File tools/net-local.ps1 [-Clients 2] [-Port 7791] [-HostFrames 4500] [-ClientFrames 2400] [-ChecksOnly]
+#   powershell -ExecutionPolicy Bypass -File projects/bards/tools/net-local.ps1 [-Clients 2] [-Port 7791] [-HostFrames 4500] [-ClientFrames 2400] [-ChecksOnly]
 # The host goes through Bards' Create Room, each client through Join Room (engine options --net-host / --net-join,
 # see src/UnityCompat/Net/NetCommandLine.cs): client 1 with the address, the others with the room code the host
-# logged. Replays: tools/replays/net-host.json, net-client.json (client 1), net-client2.json (the others).
+# logged. Replays: projects/bards/tests/replays/net-host.json, net-client.json (client 1), net-client2.json (the others).
 # Logs: logs/net/host/latest.log, logs/net/client1/latest.log, logs/net/client2/latest.log, ...
 # Screenshots: docs/status/net-host.png, net-client-start.png, net-client.png (client 1), net-client2.png, ...
-# Leaving and rejoining: tools/net-rejoin.ps1.
+# Leaving and rejoining: projects/bards/tools/net-rejoin.ps1.
 param(
     [int]$Clients = 2,
     [int]$Port = 7791,
@@ -19,7 +19,7 @@ $procs = @()
 if (-not $ChecksOnly) {
     Build-Bards
 
-    $hostProc = Start-Bards "host" @("--size", $Size, "--frames", $HostFrames, "--replay", "tools/replays/net-host.json",
+    $hostProc = Start-Bards "host" @("--size", $Size, "--frames", $HostFrames, "--replay", "projects/bards/tests/replays/net-host.json",
         "--net-host", $Port, "--net-quit-when-alone", "--net-status", 150, "--shot", "docs/status/net-host.png", "--shot-at", 2000)
 
     # Join once the host has run the game scene for a while (status line at frame 300): its first frames there take
@@ -30,7 +30,7 @@ if (-not $ChecksOnly) {
 
     for ($i = 1; $i -le $Clients; $i++) {
         $shot = if ($i -eq 1) { "docs/status/net-client.png" } else { "docs/status/net-client$i.png" }
-        $replay = if ($i -eq 1) { "tools/replays/net-client.json" } else { "tools/replays/net-client2.json" }
+        $replay = if ($i -eq 1) { "projects/bards/tests/replays/net-client.json" } else { "projects/bards/tests/replays/net-client2.json" }
         $join = if ($i -eq 1) { "127.0.0.1:$Port" } else { $code }
         $cargs = @("--size", $Size, "--frames", $ClientFrames, "--replay", $replay,
             "--net-join", $join, "--net-status", 150, "--shot", $shot, "--shot-at", ($ClientFrames - 100))

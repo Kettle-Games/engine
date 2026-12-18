@@ -8,7 +8,7 @@ using UnityEngine;
 namespace Kettle.Compat
 {
     /// <summary>
-    /// .NET hot reload (PLAN.md decision 6): run the game with <c>tools/watch.ps1</c> (<c>dotnet watch</c>) and an edit to
+    /// .NET hot reload (PLAN.md decision 6): run the game with <c>projects/bards/tools/watch.ps1</c> (<c>dotnet watch</c>) and an edit to
     /// a method body in Bards' scripts or the engine applies to the running game. The runtime calls this after each
     /// update: reflection caches are dropped, scripts that gained an Update start running, and the editor is told.
     /// A change .NET can't apply in place ("rude edit": a new class field layout, a changed signature) restarts the

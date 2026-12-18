@@ -1,6 +1,6 @@
 # Uploads a Kettle build to a Steam beta branch with steamcmd.
 #
-#   powershell -ExecutionPolicy Bypass -File tools/steam-upload.ps1 -User <steam account> [-Branch kettle] [-Build <folder>] [-Upload]
+#   powershell -ExecutionPolicy Bypass -File tools/steam-upload.ps1 -User <steam account> -Project <project folder> [-Branch kettle] [-Build <folder>] [-Upload]
 #
 # Without -Upload it's a dry run: steamcmd checks the build ("Preview" "1") and uploads nothing.
 # It never asks for or stores a password. Log into steamcmd once yourself first (Steam Guard asks for a code once):
@@ -14,7 +14,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$User,
     [string]$Branch = "kettle",
-    [string]$Project = "projects/bards",
+    [Parameter(Mandatory = $true)][string]$Project,
     [string]$Build,
     [string]$SteamCmd,
     [switch]$Upload

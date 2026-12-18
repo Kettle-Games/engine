@@ -158,11 +158,11 @@ ShaderAsset BuiltinShaderLibrary.ForReference(guid, fileId);            // any m
 ShaderAsset BuiltinShaderLibrary.ErrorShader; IEnumerable<string> Names; string Directory;
 ```
 
-`dotnet run --project tools/ShaderCheck -- --builtin` compiles every pass of them (swept, plus all
+`dotnet run --project projects/bards/tools/ShaderCheck -- --builtin` compiles every pass of them (swept, plus all
 material features on) and checks the lookups; `tools/BuiltinShaderPreview` renders them.
 
 ## Cache
 
 `<engine root>/.cache/shaders/<sha256>.bin`, keyed by compiler version, profile, entry points and
-the preprocessed source of both stages (so any include change invalidates). `tools/ShaderCheck`
-compiles every pass of every Bards shader: `dotnet run --project tools/ShaderCheck [-- --sweep]`.
+the preprocessed source of both stages (so any include change invalidates). `projects/bards/tools/ShaderCheck`
+compiles every pass of every Bards shader: `dotnet run --project projects/bards/tools/ShaderCheck [-- --sweep]`.

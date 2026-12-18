@@ -18,7 +18,7 @@ a missing field returns a node with `IsMissing`), `Array` (`node[i]`), `Primitiv
 (`Data`: `byte[]`, `short[]`, `float[]` …, `As<T>()` reinterprets same-size types). PPtrs are structs
 with `m_FileID` (0 = this file, n = `Externals[n-1]`, whose `Guid` matches the `.meta` guid) and
 `m_PathID` (the object's local ID). Fields with meta flag `0x4000` align the stream to 4 bytes.
-`tools/BinaryAssetCheck` dumps the Bards terrain files and checks every object reads exactly its
+`projects/bards/tools/BinaryAssetCheck` dumps the Bards terrain files and checks every object reads exactly its
 `ByteSize`.
 
 ## TerrainData (class 156)
