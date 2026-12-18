@@ -44,6 +44,7 @@ namespace Kettle.Convert
         public string Error;
         public double Ms;
         public bool Font;
+        public bool Vendored;       // a Unity package file the project uses, copied in (converted)
     }
 
     static class Program
@@ -54,6 +55,7 @@ namespace Kettle.Convert
         {
             public string Root, Out, Report, PackageCache;
             public bool Apply, Delete, Force, Verify;
+            public string Bench;
         }
 
         static int Main(string[] args)
@@ -86,6 +88,7 @@ namespace Kettle.Convert
                     case "--out": o.Out = Next(); break;
                     case "--report": o.Report = Next(); break;
                     case "--package-cache": o.PackageCache = Next(); break;
+                    case "--bench": o.Bench = Next(); break;
                     case "-h": case "--help": return null;
                     default:
                         if (a.StartsWith("--")) throw new ArgumentException("unknown option " + a);
@@ -103,8 +106,37 @@ namespace Kettle.Convert
 
         // ================================================================== run
 
+        // --bench <file>: times parsing the Unity file and reading its Kettle form (in memory, nothing written)
+        static int Bench(Options o)
+        {
+            string path = Path.IsPathRooted(o.Bench) ? o.Bench : Path.Combine(o.Root, o.Bench);
+            var db = new AssetDatabase(o.Root);
+            KettleFiles.AssetPathOfGuid = db.GetPath;
+            byte[] bytes = File.ReadAllBytes(path);
+            var sidecars = new Dictionary<string, byte[]>();
+            var ctx = new FormatContext { AssetPathOfGuid = db.GetPath, SidecarBase = Path.GetFileNameWithoutExtension(path), WriteSidecar = (n, b) => sidecars[n] = b };
+            var unity = UnityYaml.Parse(bytes, path);
+            byte[] json = Utf8.GetBytes(DocumentWriter.Write(unity, KettleFormat.KindForPath(path), ctx));
+            var rctx = new FormatContext { AssetPathOfGuid = db.GetPath, ReadSidecar = n => sidecars[n] };
+            for (int run = 0; run < 3; run++)
+            {
+                var sw = Stopwatch.StartNew();
+                UnityYaml.Parse(bytes, path);
+                double yamlMs = sw.Elapsed.TotalMilliseconds;
+                sw.Restart();
+                DocumentWriter.Write(unity, KettleFormat.KindForPath(path), new FormatContext { AssetPathOfGuid = db.GetPath });
+                double writeMs = sw.Elapsed.TotalMilliseconds;
+                sw.Restart();
+                DocumentReader.Read(json, path, rctx);
+                double readMs = sw.Elapsed.TotalMilliseconds;
+                Console.WriteLine($"{Path.GetFileName(path)}: Unity YAML {bytes.Length / 1024} KB parse {yamlMs:F0} ms | Kettle {json.Length / 1024} KB write {writeMs:F0} ms, read {readMs:F0} ms");
+            }
+            return 0;
+        }
+
         static int Run(Options o)
         {
+            if (o.Bench != null) return Bench(o);
             var total = Stopwatch.StartNew();
             if (!Directory.Exists(Path.Combine(o.Root, "Assets"))) { Console.Error.WriteLine($"{o.Root}: no Assets/ folder"); return 2; }
             bool inPlace = o.Apply && o.Out == null;
@@ -172,6 +204,32 @@ namespace Kettle.Convert
             }
             Parallel.ForEach(conv, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, it => ConvertFile(it, db, ScriptName, o.Verify, refGuids));
             foreach (var it in items.Where(i => i.Action == Action.Already)) CollectRefsOfKettleFile(it, refGuids, problems);
+            // Unity package data the project uses (URP's default materials...): the engine reads their content, so they
+            // come into the project under the same asset path, converted. Scripts, shaders and textures of packages stay IDs only.
+            var vendoredPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (true)
+            {
+                var batch = new List<FileItem>();
+                foreach (var g in refGuids.Keys.ToList())
+                {
+                    string path = db.GetPath(g);
+                    if (path == null || !cachePaths.Contains(path) || vendoredPaths.Contains(path)) continue;
+                    if (!IsUnityNativeExtension(Path.GetExtension(path))) continue;
+                    string full = db.GetProjectPath(g);
+                    if (full == null || !File.Exists(full) || !UnityYaml.HasYamlHeader(ReadHead(full, 16))) continue;
+                    vendoredPaths.Add(path);
+                    batch.Add(new FileItem
+                    {
+                        Rel = path, Full = full, Size = new FileInfo(full).Length, Action = Action.Convert, Kind = KettleFormat.KindForPath(path),
+                        What = "package asset " + Path.GetExtension(path).ToLowerInvariant(), Vendored = true,
+                        Note = "copied in from Unity's package cache (the project uses it); the package's licence applies: review",
+                    });
+                }
+                if (batch.Count == 0) break;
+                Parallel.ForEach(batch, it => ConvertFile(it, db, ScriptName, o.Verify, refGuids));
+                items.AddRange(batch);
+                conv.AddRange(batch);
+            }
             double convMs = sw.Elapsed.TotalMilliseconds;
 
             // ---- project settings
@@ -181,7 +239,7 @@ namespace Kettle.Convert
 
             // ---- asset index (every meta of the project + the package files that are referenced)
             sw.Restart();
-            var index = BuildIndex(o, db, cachePaths, oldIndex, refGuids, problems, out var indexInfo);
+            var index = BuildIndex(o, db, cachePaths, vendoredPaths, oldIndex, refGuids, problems, out var indexInfo);
             int indexMismatches = o.Verify ? VerifyIndex(index.bytes, db, cachePaths, oldIndex, index.sources, problems, out indexInfo.Diffs) : 0;
             double indexMs = sw.Elapsed.TotalMilliseconds;
 
@@ -323,6 +381,17 @@ namespace Kettle.Convert
                 var di = new DirectoryInfo(d);
                 string prefix = "Packages/" + di.Name + "/";
                 int assets = db.AssetPaths.Count(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                if (di.LinkTarget == null)
+                {
+                    int kettle = 0, other = 0;
+                    foreach (var f in Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
+                    {
+                        if (!KettleFiles.IsKettle(ReadHead(f, 64))) { if (!f.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) other++; continue; }
+                        kettle++;
+                        items.Add(new FileItem { Rel = Rel(o.Root, f), Full = f, Size = new FileInfo(f).Length, Action = Action.Already, What = "Kettle file", Kind = KindOf(f), Note = "package file copied in by an earlier run", Vendored = true });
+                    }
+                    if (kettle > 0 && other == 0) continue;   // only files an earlier run copied in
+                }
                 items.Add(new FileItem
                 {
                     Rel = prefix, Full = d, IsDirectory = true, Action = Action.Review, What = "embedded package",
@@ -521,25 +590,41 @@ namespace Kettle.Convert
 
         sealed class IndexInfo
         {
-            public int Assets, Folders, Packages, External, WithSettings;
+            public int Assets, Folders, Packages, External, Vendored, WithSettings;
             public List<string> Diffs = new List<string>();
             public Dictionary<string, int> DroppedKeys = new Dictionary<string, int>(StringComparer.Ordinal);
             public Dictionary<string, int> Importers = new Dictionary<string, int>(StringComparer.Ordinal);
             public List<(string guid, int refs)> Dangling = new List<(string, int)>();
-            public int ExternalReferenced;
         }
 
-        static (byte[] bytes, List<AssetIndex.Source> sources) BuildIndex(Options o, AssetDatabase db, HashSet<string> cachePaths,
+        static (byte[] bytes, List<AssetIndex.Source> sources) BuildIndex(Options o, AssetDatabase db, HashSet<string> cachePaths, HashSet<string> vendoredPaths,
             Dictionary<string, AssetIndexEntry> oldIndex, ConcurrentDictionary<string, int> refGuids, List<string> problems, out IndexInfo info)
         {
             var inf = info = new IndexInfo();
             var sources = new List<AssetIndex.Source>();
             var ctx = new FormatContext { AssetPathOfGuid = db.GetPath };
+            // references inside the kept import settings (a ScriptedImporter's script) count as used too; a package file
+            // the project uses can name another one, so this repeats until nothing new turns up
+            bool IsExternal(string g, string path) => (cachePaths.Contains(path) && !vendoredPaths.Contains(path)) || (oldIndex.TryGetValue(g, out var oe) && oe.External);
+            var scanned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (bool more = true; more;)
+            {
+                more = false;
+                foreach (var g in db.Guids.ToList())
+                {
+                    if (scanned.Contains(g) || (IsExternal(g, db.GetPath(g)) && !refGuids.ContainsKey(g))) continue;
+                    scanned.Add(g);
+                    var imp = AssetIndex.ImporterOf(db.GetMeta(g), out string type);
+                    if (imp == null) continue;
+                    int before = refGuids.Count;
+                    foreach (var (key, _) in AssetIndex.KeptSettings(type, imp, ctx)) CollectRefs(imp[key], refGuids);
+                    if (refGuids.Count != before) more = true;
+                }
+            }
             foreach (var g in db.Guids.ToList())
             {
                 string path = db.GetPath(g);
-                bool fromCache = cachePaths.Contains(path);
-                bool external = fromCache || (oldIndex.TryGetValue(g, out var old) && old.External);
+                bool external = IsExternal(g, path);
                 if (external && !refGuids.ContainsKey(g)) continue;   // package files: only the ones the project references
                 var meta = db.GetMeta(g);
                 var s = new AssetIndex.Source { Path = path, Guid = g, External = external, Meta = meta };
@@ -548,6 +633,7 @@ namespace Kettle.Convert
                 type ??= "DefaultImporter";
                 info.Importers[type] = info.Importers.GetValueOrDefault(type) + 1;
                 if (external) info.External++;
+                else if (vendoredPaths.Contains(path)) info.Vendored++;
                 else if (AssetIndex.IsFolder(meta)) info.Folders++;
                 else if (path.StartsWith("Packages/", StringComparison.Ordinal)) info.Packages++;
                 else info.Assets++;
@@ -556,7 +642,7 @@ namespace Kettle.Convert
             }
             foreach (var kv in refGuids)
             {
-                if (db.Contains(kv.Key)) { if (cachePaths.Contains(db.GetPath(kv.Key))) info.ExternalReferenced++; continue; }
+                if (db.Contains(kv.Key)) continue;
                 info.Dangling.Add((kv.Key, kv.Value));
             }
             info.Dangling.Sort((a, b) => b.refs.CompareTo(a.refs));
@@ -612,7 +698,8 @@ namespace Kettle.Convert
             foreach (var it in items)
             {
                 if (it.IsDirectory) continue;
-                bool assets = it.Rel.StartsWith("Assets/", StringComparison.Ordinal);
+                bool assets = it.Rel.StartsWith("Assets/", StringComparison.Ordinal) || it.Vendored
+                              || (it.Action == Action.Already && it.Rel.StartsWith("Packages/", StringComparison.Ordinal));
                 if (it.Action == Action.Convert && it.Output != null && assets)
                 {
                     Put(it.Rel, it.Output);
@@ -631,6 +718,22 @@ namespace Kettle.Convert
                     written.Add(it.Rel);
                 }
             }
+            // a converted copy also gets the embedded packages as they are (they keep their .meta files)
+            if (!inPlace)
+                foreach (var it in items.Where(i => i.IsDirectory && i.What == "embedded package"))
+                    foreach (var f in Directory.EnumerateFiles(it.Full, "*", SearchOption.AllDirectories))
+                    {
+                        string rel = Rel(o.Root, f);
+                        if (items.Any(i => i.Rel == rel)) continue;
+                        string full = Path.Combine(target, rel.Replace('/', Path.DirectorySeparatorChar));
+                        Guard.CheckWrite(full, allowed);
+                        Directory.CreateDirectory(Path.GetDirectoryName(full));
+                        var src = new FileInfo(f);
+                        var dst = new FileInfo(full);
+                        if (dst.Exists && dst.Length == src.Length && dst.LastWriteTimeUtc == src.LastWriteTimeUtc) continue;
+                        File.Copy(f, full, true);
+                        written.Add(rel);
+                    }
             Put(KettleFormat.AssetIndexFileName, index);
             if (settings.bytes != null) Put(KettleFormat.ProjectFileName, settings.bytes);
         }
@@ -677,7 +780,7 @@ namespace Kettle.Convert
             int bad = 0;
             foreach (var it in items)
             {
-                if (it.Action != Action.Convert || it.Output == null || !it.Rel.StartsWith("Assets/")) continue;
+                if (it.Action != Action.Convert || it.Output == null || !(it.Rel.StartsWith("Assets/") || it.Vendored)) continue;
                 string full = Path.Combine(target, it.Rel.Replace('/', Path.DirectorySeparatorChar));
                 try
                 {
@@ -795,7 +898,7 @@ namespace Kettle.Convert
                 // ---- asset IDs
                 var ix = r.Index;
                 sb.Append($"## Asset IDs → `{KettleFormat.AssetIndexFileName}`\n\n");
-                sb.Append($"- {ix.Assets} assets and {ix.Folders} folders from `Assets/`, {ix.Packages} from embedded packages, {ix.External} package files the project references but that live in Unity's package cache (kept as IDs only, `external`).\n");
+                sb.Append($"- {ix.Assets} assets and {ix.Folders} folders from `Assets/`, {ix.Packages} from embedded packages, {ix.Vendored} Unity package data files copied into the project (converted, same path), {ix.External} package files the project references that stay in Unity's package cache (scripts, shaders, textures Kettle provides itself: kept as IDs only, `external`).\n");
                 sb.Append($"- {ix.WithSettings} entries keep import settings. Importers: {string.Join(", ", ix.Importers.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}"))}.\n");
                 if (ix.Dangling.Count > 0)
                     sb.Append($"- {ix.Dangling.Count} referenced GUIDs resolve to no file (already missing in the Unity project; references stay as they are): " +
