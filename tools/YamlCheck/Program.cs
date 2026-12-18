@@ -21,7 +21,7 @@ static class Program
 
     static int Main(string[] args)
     {
-        string root = args.Length > 0 ? args[0] : @"C:\Projects\bards";
+        string root = args.Length > 0 ? args[0] : Environment.GetEnvironmentVariable("KETTLE_BARDS") ?? @"C:\Projects\bards";
         Console.WriteLine($"YamlCheck: {root}");
 
         // ---- asset database

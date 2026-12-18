@@ -3,6 +3,7 @@
   <PropertyGroup>
     <!-- the Unity folder: from `kettle` (KettleUnityRoot, the project file's compat root), else Bards' usual place -->
     <BardsRoot Condition="'$(BardsRoot)' == ''">$(KettleUnityRoot)</BardsRoot>
+    <BardsRoot Condition="'$(BardsRoot)' == '' and '$(KETTLE_BARDS)' != ''">$(KETTLE_BARDS)</BardsRoot>
     <BardsRoot Condition="'$(BardsRoot)' == ''">C:\Projects\bards</BardsRoot>
     <KettleEdits Condition="'$(KettleEdits)' == ''">$(MSBuildThisFileDirectory)..\..\..\edits\bards</KettleEdits>
     <AssemblyName>Assembly-CSharp</AssemblyName>
@@ -16,13 +17,18 @@
     <SteamworksDir Condition="Exists('$(BardsRoot)\Library\PackageCache')">$([System.IO.Directory]::GetDirectories('$(BardsRoot)\Library\PackageCache', 'com.rlabrecque.steamworks.net@*'))</SteamworksDir>
     <DefineConstants Condition="'$(SteamworksDir)' != ''">$(DefineConstants);STEAMWORKS_WIN;STEAMWORKS_X64</DefineConstants>
     <DefineConstants Condition="'$(SteamworksDir)' == ''">$(DefineConstants);DISABLESTEAMWORKS</DefineConstants>
+    <!-- com.kettle.inputicons: embedded in Packages/ (older Bards), else the git package Unity fetched into its package
+         cache (Kettle-Games/core, locked in Packages/packages-lock.json), else a checkout of Kettle-Games/core (KETTLE_CORE) -->
+    <InputIconsDir Condition="Exists('$(BardsRoot)\Packages\com.kettle.inputicons')">$(BardsRoot)\Packages\com.kettle.inputicons</InputIconsDir>
+    <InputIconsDir Condition="'$(InputIconsDir)' == '' and Exists('$(BardsRoot)\Library\PackageCache')">$([System.IO.Directory]::GetDirectories('$(BardsRoot)\Library\PackageCache', 'com.kettle.inputicons@*'))</InputIconsDir>
+    <InputIconsDir Condition="'$(InputIconsDir)' == '' and '$(KETTLE_CORE)' != ''">$(KETTLE_CORE)\com.kettle.inputicons</InputIconsDir>
     <NoWarn>$(NoWarn);CS0618;CS0612;CS0067;CS0108;CS0114;CS0162;CS0168;CS0219;CS0252;CS0253;CS0414;CS0649;CS0169;CS1998;CS4014;CS8632;CS0659;CS0661;CS0660;CS0109</NoWarn>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(BardsRoot)\Assets\Scripts\**\*.cs" Exclude="$(BardsRoot)\Assets\Scripts\**\Editor\**\*.cs" LinkBase="Bards" />
-    <Compile Include="$(BardsRoot)\Packages\com.kettle.inputicons\Scripts\*.cs" LinkBase="InputIcons" />
+    <Compile Include="$(InputIconsDir)\Scripts\*.cs" Condition="'$(InputIconsDir)' != ''" LinkBase="InputIcons" />
     <Compile Include="$(SteamworksDir)\Runtime\**\*.cs" Condition="'$(SteamworksDir)' != ''" LinkBase="Steamworks" />
     <!-- behaviours made in Kettle's editor ("New behaviour…"): they live in the edit layer, never in Bards -->
     <Compile Include="$(KettleEdits)\Assets\Scripts\**\*.cs" Condition="Exists('$(KettleEdits)\Assets\Scripts')" LinkBase="Edits" />

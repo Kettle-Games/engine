@@ -36,7 +36,7 @@ static class P
 
     static int Main(string[] args)
     {
-        string bards = args.Length > 0 ? args[0] : @"C:\Projects\bards";
+        string bards = args.Length > 0 ? args[0] : Environment.GetEnvironmentVariable("KETTLE_BARDS") ?? @"C:\Projects\bards";
         Engine.ProjectRoot = bards;
         PhysicsSystems.Init();
         PhysicsMeshSource.Get = m => meshes[m];
