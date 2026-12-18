@@ -76,13 +76,14 @@ namespace Kettle.Editor
 
         /// <summary>A frosted editor panel: an ImGui window without ImGui's title bar, its background drawn by
         /// <see cref="Panel"/>, its title in the bold face with a close button. End it with ImGui.End() as usual.</summary>
-        public static bool BeginPanel(string name, ref bool open, ImGuiWindowFlags flags = 0, string subtitle = null)
+        public static bool BeginPanel(string name, ref bool open, ImGuiWindowFlags flags = 0, string subtitle = null, bool titled = true)
         {
             bool visible = ImGui.Begin(name, ref open, flags | ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoCollapse);
             if (!visible) return false;
             var dl = ImGui.GetWindowDrawList();
             var p = ImGui.GetWindowPos();
             Panel(dl, p, p + ImGui.GetWindowSize(), ImGui.GetStyle().WindowRounding);
+            if (!titled) return true;   // the panel draws its own header (the inspector: the object's name)
             int hash = name.IndexOf("##", StringComparison.Ordinal);
             var title = hash >= 0 ? name.Substring(0, hash) : name;
             ImGui.PushFont(ImGuiBackend.BoldFont);

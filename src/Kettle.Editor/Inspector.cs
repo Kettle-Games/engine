@@ -35,7 +35,7 @@ namespace Kettle.Editor
             ImGui.SetNextWindowSize(new NV2(w, io.DisplaySize.Y - panelTop - 20 * Scale), ImGuiCond.Always);
             ImGui.PushStyleVar(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * k);
             bool open = true;
-            bool vis = Frost.BeginPanel("Inspector", ref open, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize);
+            bool vis = Frost.BeginPanel("Inspector", ref open, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize, titled: !Selected);
             ImGui.PopStyleVar();
             if (!open) { Select(null); SelectedAsset = null; }
             if (!vis) { ImGui.End(); return; }
@@ -48,6 +48,7 @@ namespace Kettle.Editor
                 ImGui.TextWrapped("Click an object in the world or in the hierarchy. Assets (tuning profiles, tables) are in the hierarchy's Assets tab.");
             }
             ImGui.PopItemWidth();
+            NewBehaviourPopup();
             ImGui.End();
         }
 
@@ -60,62 +61,15 @@ namespace Kettle.Editor
 
         static void GameObjectInspector(GameObject go)
         {
-            bool active = go.activeSelf;
-            if (ImGui.Checkbox("##active", ref active)) EditCommands.Set(go, "m_IsActive", active);
-            ImGui.SameLine();
-            string name = go.name;
-            ImGui.SetNextItemWidth(-1);
-            if (ImGui.InputText("##name", ref name, 256)) EditCommands.Set(go, "m_Name", name, merge: !ImGui.IsItemActivated());
-            ImGui.TextDisabled($"Layer {LayerMask.LayerToName(go.layer)}   Tag {go.tag}");
-            SaveTargetLine(go);
-            ImGui.Separator();
-
-            var t = go.transform;
-            if (ImGui.CollapsingHeader("Transform", ImGuiTreeNodeFlags.DefaultOpen))
-            {
-                ImGui.PushID("transform");
-                var p = N(t.localPosition);
-                if (ImGui.DragFloat3("Position", ref p, 0.05f)) EditCommands.Set(t, "m_LocalPosition", U(p), merge: !ImGui.IsItemActivated());
-                if (eulerFor != t || !eulerActive) { eulerEdit = N(t.localEulerAngles); eulerFor = t; }
-                var e = eulerEdit;
-                if (ImGui.DragFloat3("Rotation", ref e, 0.5f)) { eulerEdit = e; EditCommands.Set(t, "m_LocalRotation", Quaternion.Euler(U(e)), merge: !ImGui.IsItemActivated()); }
-                eulerActive = ImGui.IsItemActive();
-                var s = N(t.localScale);
-                if (ImGui.DragFloat3("Scale", ref s, 0.02f)) EditCommands.Set(t, "m_LocalScale", U(s), merge: !ImGui.IsItemActivated());
-                ImGui.TextDisabled($"World {t.position.x:0.##}, {t.position.y:0.##}, {t.position.z:0.##}");
-                ImGui.PopID();
-            }
-
+            InspectorHeader(go);
+            TransformCard(go.transform);
             components.Clear();
             go.GetComponents(components);
             for (int i = 0; i < components.Count; i++)
             {
                 var c = components[i];
                 if (c == null || c is Transform) continue;
-                ImGui.PushID(i);
-                var type = c.GetType();
-                bool engine = type.Assembly == typeof(Object).Assembly;
-                if (expandComponent != null && type.Name == expandComponent) ImGui.SetNextItemOpen(true);
-                var hflags = ImGuiTreeNodeFlags.AllowOverlap | (engine ? 0 : ImGuiTreeNodeFlags.DefaultOpen);
-                bool open = ImGui.CollapsingHeader(Nice(type.Name) + "##h", hflags);
-                if (ImGui.BeginPopupContextItem("comp"))
-                {
-                    if (ImGui.MenuItem("Remove component", null, false, Structure.Writable(c) || !SceneSources.TryGet(c, out _)))
-                    { if (Structure.RemoveComponent(c)) Status($"Removed {Nice(type.Name)} (Ctrl+Z brings it back)"); else Status(Structure.Refusal(go, true) ?? "Can't remove that"); }
-                    ImGui.EndPopup();
-                }
-                if (c is Behaviour b)
-                {
-                    ImGui.SameLine(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 24 * Scale);
-                    bool en = b.enabled;
-                    if (ImGui.Checkbox("##en", ref en)) EditCommands.Set(b, "m_Enabled", en);
-                }
-                if (open)
-                {
-                    if (!engine) { RoleLine(type); Fields(c, c, type, "", 0); }
-                    else EngineComponent(c);
-                }
-                ImGui.PopID();
+                ComponentCard(go, c, i);
             }
             ImGui.Spacing();
             AddComponentButton(go);
@@ -126,13 +80,24 @@ namespace Kettle.Editor
 
         static void AddComponentButton(GameObject go)
         {
-            float w = Math.Min(260 * Scale, ImGui.GetContentRegionAvail().X);
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (ImGui.GetContentRegionAvail().X - w) * 0.5f);
-            if (ImGui.Button("Add component", new NV2(w, 0)) || forceAddComponent) { forceAddComponent = false; addFilter = ""; ImGui.OpenPopup("add"); }
-            ImGui.SetNextWindowSize(new NV2(340 * Scale, 380 * Scale), ImGuiCond.Appearing);
-            ImGui.PushStyleColor(ImGuiCol.PopupBg, new NV4(0.10f, 0.11f, 0.13f, 1f));
+            var th = Theme.Current;
+            // a white pill: the one bright control on the panel
+            float w = ImGui.GetContentRegionAvail().X;
+            ImGui.PushStyleColor(ImGuiCol.Button, th.ControlActive);
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new NV4(1, 1, 1, 1));
+            ImGui.PushStyleColor(ImGuiCol.ButtonActive, th.Accent);
+            ImGui.PushStyleColor(ImGuiCol.Text, th.TextOnLight);
+            ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, ImGui.GetFrameHeight());
+            ImGui.PushFont(ImGuiBackend.BoldFont);
+            bool pressed = ImGui.Button("+  Add behaviour", new NV2(w, ImGui.GetFrameHeight() * 1.25f));
+            ImGui.PopFont();
+            ImGui.PopStyleVar();
+            ImGui.PopStyleColor(4);
+            if (pressed || forceAddComponent) { forceAddComponent = false; addFilter = ""; ImGui.OpenPopup("add"); }
+            var bmin = ImGui.GetItemRectMin();
+            ImGui.SetNextWindowPos(new NV2(bmin.X, bmin.Y - 8 * Scale), ImGuiCond.Appearing, new NV2(0, 1));
+            ImGui.SetNextWindowSize(new NV2(w, 420 * Scale), ImGuiCond.Appearing);
             bool open = ImGui.BeginPopup("add");
-            ImGui.PopStyleColor();
             if (!open) return;
             if (addable == null)
             {
@@ -144,26 +109,67 @@ namespace Kettle.Editor
                     foreach (var t in ts)
                         if (typeof(MonoBehaviour).IsAssignableFrom(t) && !t.IsAbstract && !t.IsGenericTypeDefinition && Kettle.Compat.Loading.ScriptTypes.GuidOf(t) != null) addable.Add(t);
                 }
-                addable.AddRange(new[] { typeof(Light), typeof(Camera), typeof(MeshFilter), typeof(MeshRenderer), typeof(BoxCollider), typeof(SphereCollider), typeof(CapsuleCollider), typeof(MeshCollider), typeof(Rigidbody), typeof(AudioSource) });
                 addable.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+                engineAddable.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
             }
             if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
             ImGui.SetNextItemWidth(-1);
-            ImGui.InputTextWithHint("##f", "Search components", ref addFilter, 64);
-            ImGui.BeginChild("types");
-            foreach (var t in addable)
+            ImGui.InputTextWithHint("##f", "Search behaviours", ref addFilter, 64);
+            ImGui.BeginChild("types", new NV2(0, -ImGui.GetFrameHeightWithSpacing() - 4 * Scale));
+            AddGroup(go, "This game", addable);
+            AddGroup(go, "Engine", engineAddable);
+            ImGui.EndChild();
+            ImGui.Separator();
+            if (ImGui.Selectable("New behaviour…")) { newBehaviourName = addFilter.Length > 0 ? addFilter : "NewBehaviour"; ImGui.CloseCurrentPopup(); ImGui.OpenPopup("newbehaviour"); newBehaviourOpen = true; }
+            ImGui.EndPopup();
+        }
+
+        static readonly List<Type> engineAddable = new List<Type> { typeof(Light), typeof(Camera), typeof(MeshFilter), typeof(MeshRenderer), typeof(BoxCollider), typeof(SphereCollider), typeof(CapsuleCollider), typeof(MeshCollider), typeof(Rigidbody), typeof(AudioSource) };
+        static string newBehaviourName = "NewBehaviour";
+        static bool newBehaviourOpen;
+
+        static void AddGroup(GameObject go, string title, List<Type> types)
+        {
+            bool header = false;
+            foreach (var t in types)
             {
                 string n = Nice(t.Name);
                 if (addFilter.Length > 0 && !n.Contains(addFilter, StringComparison.OrdinalIgnoreCase) && !t.Name.Contains(addFilter, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!header) { header = true; ImGui.Spacing(); ImGui.TextDisabled(title); }
                 if (ImGui.Selectable(n))
                 {
                     var c = Structure.AddComponent(go, t);
                     Status(c ? $"Added {n}" : Structure.Refusal(go, true) ?? $"Can't add {n}");
+                    if (c) cardOpen[c.GetInstanceID()] = true;
                     ImGui.CloseCurrentPopup();
                 }
                 if (ImGui.IsItemHovered() && t.Namespace != null) ImGui.SetTooltip(t.FullName);
             }
-            ImGui.EndChild();
+        }
+
+        /// <summary>"New behaviour…": a name, then a C# file from a template in the edit layer's scripts.</summary>
+        static void NewBehaviourPopup()
+        {
+            if (newBehaviourOpen) { ImGui.OpenPopup("newbehaviour"); newBehaviourOpen = false; }
+            ImGui.SetNextWindowSize(new NV2(360 * Scale, 0));
+            if (!ImGui.BeginPopupModal("newbehaviour", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize)) return;
+            ImGui.PushFont(ImGuiBackend.BoldFont); ImGui.TextUnformatted("New behaviour"); ImGui.PopFont();
+            ImGui.TextDisabled("A C# script from a template, in the edit layer's Scripts folder.");
+            if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+            ImGui.SetNextItemWidth(-1);
+            bool enter = ImGui.InputText("##nbname", ref newBehaviourName, 64, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CharsNoBlank);
+            string cls = NewScripts.ClassName(newBehaviourName);
+            ImGui.TextDisabled(cls != null ? $"class {cls} : MonoBehaviour" : "Letters and digits, starting with a letter");
+            ImGui.BeginDisabled(cls == null);
+            if (ImGui.Button("Create", new NV2(120 * Scale, 0)) || (enter && cls != null))
+            {
+                var r = NewScripts.Create(cls, Selected);
+                Status(r);
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.EndDisabled();
+            ImGui.SameLine();
+            if (ImGui.Button("Cancel", new NV2(120 * Scale, 0)) || ImGui.IsKeyPressed(ImGuiKey.Escape)) ImGui.CloseCurrentPopup();
             ImGui.EndPopup();
         }
 

@@ -1,0 +1,5 @@
+{ "commands": [
+  { "f": 30, "do": "editor", "mode": "edit" },
+  { "f": 40, "do": "editor", "new-behaviour": "spin slowly" },
+  { "f": 41, "do": "editor", "new-behaviour": "spin slowly" }
+] }

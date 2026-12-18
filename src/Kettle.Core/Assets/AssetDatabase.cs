@@ -201,7 +201,23 @@ namespace Kettle.Assets
             {
                 string rel = Path.GetRelativePath(EditRoot, f).Replace('\\', '/');
                 if (byPath.ContainsKey(rel)) edited.Add(rel);
+                else if (rel.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) AddNew(f);
             }
+        }
+
+        /// <summary>Indexes an asset that exists only in the edit layer (a script made in the editor), by its .meta. Its
+        /// own GUID must not clash with the project's. Returns its asset path, or null.</summary>
+        public string AddNew(string metaFile)
+        {
+            if (EditRoot == null || !File.Exists(metaFile)) return null;
+            string guid = ReadGuid(metaFile);
+            string rel = Path.GetRelativePath(EditRoot, metaFile).Replace('\\', '/');
+            rel = rel.Substring(0, rel.Length - ".meta".Length);
+            if (guid == null || byPath.ContainsKey(rel)) return null;
+            var e = new Entry { Guid = guid, AssetPath = rel, MetaFile = Path.GetFullPath(metaFile) };
+            if (!byGuid.TryAdd(guid, e)) { problems.Add($"duplicate guid {guid}: {rel} and {byGuid[guid].AssetPath}"); return null; }
+            byPath[rel] = e;
+            return rel;
         }
 
         /// <summary>Whether `assetPath` has a copy in the edit layer.</summary>

@@ -367,6 +367,7 @@ namespace Kettle.Editor
                 else tr.position = dragStartPos + new UnityEngine.Vector3(q[0], q[1], q[2]);
             }
             if (S("drop") == "true" && dragAxis >= 0) EndDrag();
+            if (S("new-behaviour") is string nb) { var cls = NewScripts.ClassName(nb); Log.Info("editor: " + (cls != null ? NewScripts.Create(cls, Selected) : $"'{nb}' is not a class name")); }
             if (S("tool") is string tl) { switch (tl) { case "select": gizmo = GizmoMode.Select; break; case "move": gizmo = GizmoMode.Move; break; case "rotate": gizmo = GizmoMode.Rotate; break; case "scale": gizmo = GizmoMode.Scale; break; } }
             if (S("game-camera") is string gc) { EditWithGameCamera = gc == "true"; if (Open) { if (EditWithGameCamera) LeaveFreeCamera(); else EnterFreeCamera(); } }
             if (S("fly") is string fl)

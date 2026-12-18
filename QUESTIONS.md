@@ -354,3 +354,14 @@ wording you could paste in place of the "Only what Bards uses" bullet:
 - **Ground drag keeps the height** the object started at (it slides on its own level, not onto the terrain);
   snapping to the ground is a later option.
 
+## Editor look: E5 (judgement calls, 2026-12-18)
+
+- **Cards start folded** (a one-line summary each); a card you open stays open while the object lives.
+- **New behaviour goes into the edit layer** (`edits/bards/Assets/Scripts/Kettle New/Name.cs` plus a .meta with a
+  fresh GUID), because Bards' folder is never written. `hosts/Bards/Game/Assembly-CSharp.csproj` compiles that folder
+  too. A new class can't be loaded into a running .NET process without a rebuild, so it arrives with the next
+  rebuild under `tools/watch.ps1` (the session resumes where it was); it isn't added to the selection automatically
+  yet. Moving a finished script into Bards is your call (on a branch).
+- **The new-behaviour template** turns its object at 45°/s with one tooltip'd field, so it visibly does something.
+- **"Open script" opens the .cs with Windows' default app** for that file type.
+

@@ -2,6 +2,7 @@
   <!-- Bards' runtime scripts, compiled in place from the Unity project against UnityCompat. -->
   <PropertyGroup>
     <BardsRoot Condition="'$(BardsRoot)' == ''">C:\Projects\bards</BardsRoot>
+    <KettleEdits Condition="'$(KettleEdits)' == ''">$(MSBuildThisFileDirectory)..\..\..\edits\bards</KettleEdits>
     <AssemblyName>Assembly-CSharp</AssemblyName>
     <RootNamespace></RootNamespace>
     <LangVersion>9.0</LangVersion>
@@ -13,6 +14,8 @@
   <ItemGroup>
     <Compile Include="$(BardsRoot)\Assets\Scripts\**\*.cs" Exclude="$(BardsRoot)\Assets\Scripts\**\Editor\**\*.cs" LinkBase="Bards" />
     <Compile Include="$(BardsRoot)\Packages\com.kettle.inputicons\Scripts\*.cs" LinkBase="InputIcons" />
+    <!-- behaviours made in Kettle's editor ("New behaviour…"): they live in the edit layer, never in Bards -->
+    <Compile Include="$(KettleEdits)\Assets\Scripts\**\*.cs" Condition="Exists('$(KettleEdits)\Assets\Scripts')" LinkBase="Edits" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\UnityCompat\UnityCompat.csproj" />
