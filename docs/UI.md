@@ -97,7 +97,8 @@ outlines, or msdfgen (MIT). The layout and the shape renderer are ours: small, a
 - **U3** The tree, diffing by ID, flexbox layout, anchors; styles from data; transitions.
 - **U4** Focus and input: spatial navigation, scopes, mouse, touch, gamepad, several pointers.
 - **U5** Frosted glass as a style; world-space and VR panels.
-- **U6** Port Bards' wheels and map circle to it; the in-game UI inspector.
+- **U6** Port Bards' wheels and map circle to it; the in-game UI inspector. (Done engine-side: the compat layer draws
+  uGUI/TMP, the map circle and the wheels' LineRenderers through Kettle.UI without changing Bards; see STATUS.md.)
 
 ## For the user to try first
 

@@ -28,7 +28,13 @@ namespace Kettle.Compat
         {
             var overlay = UIWorld.Overlay;
             if (overlay.Count == 0) return;
-            if (!UiLegacy) { RenderUIKettle(); return; }
+            if (!UiLegacy)
+            {
+                long a0 = AllocProfile.On ? AllocProfile.Now() : 0;
+                RenderUIKettle();
+                if (AllocProfile.On) AllocProfile.Add("render: uGUI through Kettle.UI", null, a0);
+                return;
+            }
             if (!EnsureUiDefault()) return;
             uiItems.Clear();
             int w = gpu.Width, h = gpu.Height;

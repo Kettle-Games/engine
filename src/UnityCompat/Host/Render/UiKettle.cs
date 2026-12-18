@@ -39,6 +39,14 @@ namespace Kettle.Compat
         bool segNative = true;
         int segFrom;
         readonly HashSet<string> kuiLegacyLogged = new HashSet<string>();
+        int kuiSeen;   // bits: 1 glass, 2 rect mask, 4 circle mask, 8 map circle, 16 stencil fallback
+
+        void Seen(int bit, string what)
+        {
+            if ((kuiSeen & bit) != 0) return;
+            kuiSeen |= bit;
+            Log.Info("UI: first " + what);
+        }
 
         enum MatKind : byte { Legacy, Texture, TmpSdf, MapCircle, Glass }
 
@@ -50,13 +58,7 @@ namespace Kettle.Compat
         void RenderUIKettle()
         {
             var overlay = UIWorld.Overlay;
-            if (kui == null)
-            {
-                try { kui = new UiRenderer(gpu, Renderer.Uploads, null); }
-                catch (Exception e) { Log.Exception(e, "UI: Kettle.UI renderer (falling back to the legacy path)"); UiLegacy = true; return; }
-                Log.Info("UI: uGUI/TMP draw through Kettle.UI (--ui legacy for the old path)");
-            }
-            if (!EnsureUiDefault()) return;
+            if (!EnsureKui() || !EnsureUiDefault()) return;
             int w = gpu.Width, h = gpu.Height;
             kuiCanvas.Begin(w, h, 1f);
             kuiCanvas.Time = UnityEngine.Time.unscaledTime;
@@ -77,6 +79,17 @@ namespace Kettle.Compat
                 if (!projSet) { legacyProj = Matrix4x4.Ortho(0, w, 0, h, -1000, 1000); projSet = true; }
                 Renderer.RenderOverlay(kuiRun, GpuResources.M(legacyProj));
             }
+        }
+
+        /// <summary>The Kettle.UI renderer for uGUI and the wheels (false = unavailable: the legacy path from now on).</summary>
+        bool EnsureKui()
+        {
+            if (kui != null) return true;
+            if (UiLegacy) return false;
+            try { kui = new UiRenderer(gpu, Renderer.Uploads, null); }
+            catch (Exception e) { Log.Exception(e, "UI: Kettle.UI renderer (falling back to the legacy path)"); UiLegacy = true; return false; }
+            Log.Info("UI: uGUI/TMP and the radial wheels draw through Kettle.UI (--ui legacy for the old path)");
+            return true;
         }
 
         void Segment(bool native)
@@ -109,6 +122,7 @@ namespace Kettle.Compat
                 var kind = BatchKind(d, b);
                 if (kind == MatKind.Legacy)
                 {
+                    if (b.mask >= 0 && (kuiSeen & 16) == 0) Seen(16, $"mask of another shape on '{d.canvas?.name}': its subtree keeps the stencil path");
                     Segment(false);
                     gm ??= UiMesh(d);
                     AddBatchItem(d, bi, gm, m, GpuResources.M(m), default, default, uiItems, w, h, true);
@@ -129,6 +143,7 @@ namespace Kettle.Compat
                     var c = Shader.GetGlobalVector(MapCircleId);
                     if (c.z > 0)
                     {
+                        Seen(8, "map circle as a soft circular clip");
                         var p = m.MultiplyPoint3x4(new Vector3(c.x, c.y, 0));
                         float s = Scale(m);
                         kuiCanvas.PushClipCircleSoft(p.x, h - p.y, c.z * s, Mathf.Max(1e-3f, c.w) * s);
@@ -158,8 +173,8 @@ namespace Kettle.Compat
             var mk = d.masks[mask];
             int n = PushMaskClips(d, mk.parent, m, h);
             var r = ScreenRect(m, mk.rect, h);
-            if (mk.shape == UIMaskShape.Circle) kuiCanvas.PushClipCircle(r.CenterX, r.CenterY, Mathf.Min(r.W, r.H) * 0.5f);
-            else kuiCanvas.PushClip(r);
+            if (mk.shape == UIMaskShape.Circle) { Seen(4, "circular Mask as a circle clip"); kuiCanvas.PushClipCircle(r.CenterX, r.CenterY, Mathf.Min(r.W, r.H) * 0.5f); }
+            else { Seen(2, "rectangular Mask as a rect clip"); kuiCanvas.PushClip(r); }
             return n + 1;
         }
 
@@ -320,6 +335,7 @@ namespace Kettle.Compat
             var look = Shader.GetGlobalVector(GlassLookId);    // saturation, brightness, grain, opacity
             var shape = Shader.GetGlobalVector(GlassShapeId);  // corner radius, rim width, refraction (screen heights), refraction width
             bool ready = Shader.GetGlobalFloat(GlassReadyId) > 0.5f;
+            Seen(1, "GlassPanel as Kettle.UI glass");
             float s = Scale(m);
             var verts = d.vertices; var idx = d.indices;
             int end = b.indexStart + b.indexCount;
