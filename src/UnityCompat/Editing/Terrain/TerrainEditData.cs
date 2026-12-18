@@ -5,7 +5,7 @@ namespace Kettle.Compat.Editing
 {
     /// <summary>Sculpting tools (docs/TerrainEditor.md, T1).</summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
-    public enum TerrainTool { Raise, Lower, Smooth, Flatten, Paint }
+    public enum TerrainTool { Raise, Lower, Smooth, Flatten, Paint, Scatter, Erase }
 
     /// <summary>One brush stamp: terrain-local metres (x, z from the terrain's corner) and pressure 0..1.</summary>
     public struct TerrainDab
@@ -30,6 +30,9 @@ namespace Kettle.Compat.Editing
         /// <summary>Paint: the ground colour ("#rrggbb", sRGB) and, for reading the file, its palette name.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Color { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Paint { get; set; }
+        /// <summary>Scatter / erase: the ScatterField kind ("" or null = erase any) and instances per 100 m² at full strength.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Kind { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float Density { get; set; }
         public List<TerrainDab> Dabs { get; set; } = new List<TerrainDab>();
     }
 

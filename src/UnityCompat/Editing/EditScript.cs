@@ -156,6 +156,9 @@ namespace Kettle.Compat.Editing
                 foreach (var e in TerrainEdits.Palette) if (string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) { b.Color = e.Hex; b.ColorName = e.Name; }
             }
             if (r.TryGetProperty("color", out var col)) { b.Color = col.GetString(); b.ColorName = null; }
+            if (r.TryGetProperty("kind", out var kd)) b.Kind = kd.GetString() ?? "";
+            else if (b.Tool == TerrainTool.Erase) b.Kind = "";   // an erase that names no kind takes everything
+            b.Density = F("density", b.Density);
             Vector3 origin = default;
             if (r.TryGetProperty("relative", out var rel) && rel.GetBoolean())
             {

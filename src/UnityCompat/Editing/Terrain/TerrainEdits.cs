@@ -200,6 +200,13 @@ namespace Kettle.Compat.Editing
         internal void StrokeDone(TerrainSculptor s, TerrainEditLayer l, TerrainStroke st, TerrainSculptor.Patch before)
         {
             dirty = true;
+            if (st.Tool == TerrainTool.Scatter || st.Tool == TerrainTool.Erase)
+            {
+                EditCommands.Push($"Terrain {st.Tool.ToString().ToLowerInvariant()} {st.Kind} ({st.Dabs.Count} dabs)",
+                    () => { l.Strokes.Remove(st); s.Rescatter(); dirty = true; },
+                    () => { l.Strokes.Add(st); s.Rescatter(); dirty = true; });
+                return;
+            }
             if (st.Tool == TerrainTool.Paint)
             {
                 var rect = TerrainSculptor.PaintArea(st);

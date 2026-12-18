@@ -36,6 +36,8 @@ namespace Kettle.Editor
             ToolButton(b, TerrainTool.Smooth, "Smooth"); ImGui.SameLine();
             ToolButton(b, TerrainTool.Flatten, "Flatten"); ImGui.SameLine();
             ToolButton(b, TerrainTool.Paint, "Paint");
+            ToolButton(b, TerrainTool.Scatter, "Scatter"); ImGui.SameLine();
+            ToolButton(b, TerrainTool.Erase, "Erase");
             ImGui.SliderFloat("Radius", ref b.Radius, 1f, 120f, "%.1f m", ImGuiSliderFlags.Logarithmic);
             bool add = b.Tool == TerrainTool.Raise || b.Tool == TerrainTool.Lower;
             if (!add) b.Strength = Math.Min(b.Strength, 1f);
@@ -65,6 +67,20 @@ namespace Kettle.Editor
                     if (sel) ImGui.PopStyleVar();
                 }
                 ImGui.TextDisabled("Painting: " + b.ColorName);
+            }
+            if (b.Tool == TerrainTool.Scatter || b.Tool == TerrainTool.Erase)
+            {
+                // the kinds Bards' ScatterField knows (found when the terrain is first edited)
+                var kinds = TerrainScatter.Kinds;
+                if (kinds.Count == 0 && Terrain.activeTerrain) TerrainEdits.Instance?.For(Terrain.activeTerrain.terrainData)?.Scatter.ToString();
+                string label = string.IsNullOrEmpty(b.Kind) ? (b.Tool == TerrainTool.Erase ? "(any)" : "(pick one)") : b.Kind;
+                if (ImGui.BeginCombo("Kind", label))
+                {
+                    if (b.Tool == TerrainTool.Erase && ImGui.Selectable("(any)", string.IsNullOrEmpty(b.Kind))) b.Kind = "";
+                    foreach (var k in kinds) if (ImGui.Selectable(k, k == b.Kind)) b.Kind = k;
+                    ImGui.EndCombo();
+                }
+                if (b.Tool == TerrainTool.Scatter) ImGui.SliderFloat("Density", ref b.Density, 0.1f, 20f, "%.1f per 100 m²", ImGuiSliderFlags.Logarithmic);
             }
             ImGui.TextDisabled("LMB paint · Shift invert · Ctrl smooth · [ ] radius");
 

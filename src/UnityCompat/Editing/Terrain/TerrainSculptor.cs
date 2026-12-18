@@ -40,6 +40,22 @@ namespace Kettle.Compat.Editing
         }
 
         GroundedProps props;
+        TerrainScatter scatter;
+        /// <summary>The scatter brush's view of the scene's ScatterFields (made on first use).</summary>
+        public TerrainScatter Scatter => scatter ??= new TerrainScatter(this);
+
+        /// <summary>The scatter fields back to generated, then every visible scatter stroke again (undo, redo).</summary>
+        public void Rescatter()
+        {
+            Scatter.Reset();
+            foreach (var layer in Set.Layers)
+            {
+                if (!layer.Visible || layer.Opacity <= 0) continue;
+                foreach (var st in layer.Strokes)
+                    if (st.Tool == TerrainTool.Scatter || st.Tool == TerrainTool.Erase)
+                        for (int d = 0; d < st.Dabs.Count; d++) scatter.Dab(st, st.Dabs[d], layer.Opacity);
+            }
+        }
         /// <summary>Objects that ride the ground (made on the first write, when the scene is in place).</summary>
         public int GroundedCount => props?.Count ?? 0;
         public Terrain Terrain;
@@ -74,6 +90,7 @@ namespace Kettle.Compat.Editing
         {
             Array.Copy(baseH, work, work.Length);
             foreach (var m in Maps()) { Array.Copy(m.Base, m.Tex.Pixels32, m.Base.Length); MarkPaint(m); }
+            scatter?.Reset();
             foreach (var layer in Set.Layers)
             {
                 if (!layer.Visible || layer.Opacity <= 0) continue;
@@ -295,6 +312,12 @@ namespace Kettle.Compat.Editing
 
         void ApplyDab(TerrainStroke s, TerrainDab d, float opacity, out RectInt rect)
         {
+            if (s.Tool == TerrainTool.Scatter || s.Tool == TerrainTool.Erase)
+            {
+                rect = default;
+                (scatter ??= new TerrainScatter(this)).Dab(s, d, opacity);
+                return;
+            }
             if (s.Tool == TerrainTool.Paint)
             {
                 rect = default;
