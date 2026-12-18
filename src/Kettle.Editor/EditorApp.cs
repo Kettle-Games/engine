@@ -287,6 +287,15 @@ namespace Kettle.Editor
             if (S("terrain") is string tm) SetTerrainMode(tm != "false");
             if (S("brush-at") is string ba) { var q = Array.ConvertAll(ba.Split(','), x => float.Parse(x, CultureInfo.InvariantCulture)); forcedBrushScreen = new System.Numerics.Vector2(q[0], q[1]); }
             if (S("brush-radius") is string br && Brush != null) Brush.Radius = float.Parse(br, CultureInfo.InvariantCulture);
+            if (S("brush-tool") is string bt && Brush != null) Brush.Tool = Enum.Parse<TerrainTool>(bt, true);
+            if (S("brush-strength") is string bs && Brush != null) Brush.Strength = float.Parse(bs, CultureInfo.InvariantCulture);
+            if (S("wheel") is string wh)
+            {
+                // the tool wheel shown open at a screen point ("x,y" or "false"), "wheel-hover" lighting a tool
+                forcedWheel = wh != "false";
+                if (forcedWheel) { var q = Array.ConvertAll(wh.Split(','), x => float.Parse(x, CultureInfo.InvariantCulture)); wheelOpen = true; wheelCentre = new System.Numerics.Vector2(q[0], q[1]); }
+            }
+            if (S("wheel-hover") is string wv) wheelHover = Array.IndexOf(TerrainBrush.Tools, Enum.Parse<TerrainTool>(wv, true));
             if (S("ui-inspector") is string uin) showUiInspector = uin != "false";
             if (S("ui-pick") is string up)
             {

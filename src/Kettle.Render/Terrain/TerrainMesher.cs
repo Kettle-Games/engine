@@ -15,6 +15,7 @@ namespace Kettle.Render
         public const int LodCount = 4;
         public static float[] LodDistances = { 120, 300, 700, float.MaxValue };
         public int MaxBuildsPerFrame = 24;
+        static readonly bool debug = Environment.GetEnvironmentVariable("KETTLE_TERRAIN_DEBUG") == "1";
 
         public readonly GpuDevice Dev;
         public int Resolution;            // samples per side (2^n + 1)
@@ -125,6 +126,7 @@ namespace Kettle.Render
                     if (builds < MaxBuildsPerFrame || !HasAny(c)) { mesh = c.Lods[lod] = Build(c, lod); builds++; }
                     else mesh = AnyLod(c);
                 }
+                if (debug && d < 150) Log.Info($"terrain chunk {c.Cx},{c.Cz} lod {lod} d {d:0} y {c.MinY:0}..{c.MaxY:0} mesh {(mesh == null ? "none" : mesh.SubMeshes[0].IndexCount.ToString())}");
                 if (mesh == null) continue;
                 var item = template;
                 item.Mesh = mesh; item.SubMesh = 0; item.World = world; item.WorldInverse = inv;

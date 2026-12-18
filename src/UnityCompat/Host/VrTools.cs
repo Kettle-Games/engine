@@ -212,7 +212,7 @@ namespace Kettle.Compat
         static void Show(Vector3 from, Vector3 to, bool hit, Vector3 point, TerrainBrush b, float scale)
         {
             ring ??= Line("VR Brush", true);
-            var col = b.Tool switch { TerrainTool.Lower => new Color(1f, 0.47f, 0.35f), TerrainTool.Smooth => new Color(0.48f, 0.82f, 1f), TerrainTool.Flatten => new Color(0.7f, 0.94f, 0.48f), TerrainTool.Paint => new Color(1f, 1f, 1f), _ => new Color(1f, 0.9f, 0.48f) };
+            var col = TerrainBrush.ColorOf(b.Tool);
             ShowRay(from, to, col, scale);
             ring.gameObject.SetActive(hit);
             if (!hit) return;

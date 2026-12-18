@@ -150,7 +150,7 @@ namespace Kettle.Compat.Editing
 
         // "sculpt": a brush stroke along "path" ([[x, z], ...], world metres; relative to the tracked/"component" object
         // with "relative": true), straight down onto the terrain; "tool", "radius", "strength", "hardness", "layer",
-        // "repeat" (the path drawn that many times as one stroke)
+        // "repeat" (the path drawn that many times as one stroke); "step" (terrace), "scale" (roughen), "source" ([x, z], clone)
         static void Sculpt(Command c)
         {
             var te = TerrainEdits.Instance;
@@ -170,6 +170,7 @@ namespace Kettle.Compat.Editing
             if (r.TryGetProperty("kind", out var kd)) b.Kind = kd.GetString() ?? "";
             else if (b.Tool == TerrainTool.Erase) b.Kind = "";   // an erase that names no kind takes everything
             b.Density = F("density", b.Density);
+            b.TerraceStep = F("step", b.TerraceStep); b.RoughScale = F("scale", b.RoughScale);
             Vector3 origin = default;
             if (r.TryGetProperty("relative", out var rel) && rel.GetBoolean())
             {
@@ -183,6 +184,7 @@ namespace Kettle.Compat.Editing
                 var a = ToArray(p);
                 pts.Add(new Vector3(origin.x + a[0].GetSingle(), 0, origin.z + a[1].GetSingle()));
             }
+            if (r.TryGetProperty("source", out var srcE)) { var a = ToArray(srcE); b.CloneSource = new Vector3(origin.x + a[0].GetSingle(), 0, origin.z + a[1].GetSingle()); }
             int repeat = Math.Max(1, (int)F("repeat", 1));
             bool started = false; Terrain terrain = null;
             for (int k = 0; k < repeat; k++)

@@ -684,6 +684,9 @@ namespace Bards.Host
                             float h = H(x, z), band = (h % 10f) < 0.6f ? 0.85f : 1f;   // 10 m contours
                             int k = (i * N + j) * 4;
                             px[k] = (byte)(255 * sh * band); px[k + 1] = (byte)(255 * sh * band); px[k + 2] = (byte)(255 * sh * band); px[k + 3] = 255;
+                            // terrain holes (cave mouths) in blue
+                            var td = sc.Terrain.terrainData; int hr = td.heightmapResolution - 1;
+                            if (td.IsHole((int)((x - o.x) / td.size.x * hr), (int)((z - o.z) / td.size.z * hr))) { px[k] = 40; px[k + 1] = 80; px[k + 2] = 255; }
                         }
                     foreach (var f2 in features.Features)
                         foreach (var p in f2.Points)

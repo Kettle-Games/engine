@@ -31,18 +31,22 @@ namespace Kettle.Editor
             ImGui.SetNextWindowSize(new NV2(320 * Scale, 360 * Scale), ImGuiCond.FirstUseEver);
             if (!ImGui.Begin("Terrain", ref showTerrain)) { ImGui.End(); return; }
 
-            ToolButton(b, TerrainTool.Raise, "Raise"); ImGui.SameLine();
-            ToolButton(b, TerrainTool.Lower, "Lower"); ImGui.SameLine();
-            ToolButton(b, TerrainTool.Smooth, "Smooth"); ImGui.SameLine();
-            ToolButton(b, TerrainTool.Flatten, "Flatten"); ImGui.SameLine();
-            ToolButton(b, TerrainTool.Paint, "Paint");
-            ToolButton(b, TerrainTool.Scatter, "Scatter"); ImGui.SameLine();
-            ToolButton(b, TerrainTool.Erase, "Erase");
+            var tools = TerrainBrush.Tools;
+            for (int i = 0; i < tools.Length; i++)
+            {
+                if (i % 4 != 0) ImGui.SameLine();
+                ToolButton(b, tools[i], TerrainBrush.Name(tools[i]));
+            }
+            ImGui.TextDisabled(TerrainBrush.Hint(b.Tool));
             ImGui.SliderFloat("Radius", ref b.Radius, 1f, 120f, "%.1f m", ImGuiSliderFlags.Logarithmic);
-            bool add = b.Tool == TerrainTool.Raise || b.Tool == TerrainTool.Lower;
+            bool add = HeightRaster.Additive(b.Tool);
             if (!add) b.Strength = Math.Min(b.Strength, 1f);
             ImGui.SliderFloat("Strength", ref b.Strength, add ? 0.01f : 0.02f, add ? 3f : 1f, add ? "%.2f m/dab" : "%.2f", add ? ImGuiSliderFlags.Logarithmic : 0);
             ImGui.SliderFloat("Hardness", ref b.Hardness, 0f, 1f);
+            if (b.Tool == TerrainTool.Terrace) ImGui.SliderFloat("Step", ref b.TerraceStep, 0.5f, 30f, "%.1f m", ImGuiSliderFlags.Logarithmic);
+            if (b.Tool == TerrainTool.Roughen) ImGui.SliderFloat("Scale", ref b.RoughScale, 1f, 60f, "%.1f m", ImGuiSliderFlags.Logarithmic);
+            if (b.Tool == TerrainTool.Clone)
+                ImGui.TextDisabled(b.CloneSource is Vector3 cs ? $"Source ({cs.x:0}, {cs.z:0}) · Alt+click sets it" : "Alt+click the ground to set the source");
             // overlays (slope, height bands, contours) around the brush
             var om = TerrainOverlay.Mode;
             bool slope = (om & TerrainOverlayMode.Slope) != 0, height = (om & TerrainOverlayMode.Height) != 0, contours = (om & TerrainOverlayMode.Contours) != 0;
@@ -82,7 +86,7 @@ namespace Kettle.Editor
                 }
                 if (b.Tool == TerrainTool.Scatter) ImGui.SliderFloat("Density", ref b.Density, 0.1f, 20f, "%.1f per 100 m²", ImGuiSliderFlags.Logarithmic);
             }
-            ImGui.TextDisabled("LMB paint · Shift invert · Ctrl smooth · [ ] radius");
+            ImGui.TextDisabled("LMB paint · Shift invert · Ctrl smooth · [ ] radius · hold Tab: tool wheel");
 
             var t = brushTerrain ? brushTerrain : Terrain.activeTerrain;
             var s = t ? TerrainEdits.Instance.For(t.terrainData) : null;
@@ -130,9 +134,10 @@ namespace Kettle.Editor
         static void ToolButton(TerrainBrush b, TerrainTool tool, string label)
         {
             bool on = b.Tool == tool;
-            if (on) ImGui.PushStyleColor(ImGuiCol.Button, new NV4(0.26f, 0.52f, 0.86f, 1f));
-            if (ImGui.Button(label)) b.Tool = tool;
-            if (on) ImGui.PopStyleColor();
+            ImGui.PushStyleColor(ImGuiCol.Button, on ? new NV4(0.26f, 0.52f, 0.86f, 1f) : new NV4(0.20f, 0.22f, 0.26f, 1f));
+            if (ImGui.Button(label, new NV2(68 * Scale, 0))) b.Tool = tool;
+            ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(TerrainBrush.Hint(tool));
         }
 
         /// <summary>The brush in the scene view (instead of picking and gizmos while terrain mode is on).</summary>
@@ -145,13 +150,18 @@ namespace Kettle.Editor
                 if (ImGui.IsKeyPressed(ImGuiKey.LeftBracket)) b.Radius = Math.Max(1f, b.Radius / 1.15f);
                 if (ImGui.IsKeyPressed(ImGuiKey.RightBracket)) b.Radius = Math.Min(200f, b.Radius * 1.15f);
             }
+            if (ToolWheel(io, dl, b)) return;
             var mouse = forcedBrushScreen ?? io.MousePos;
             brushHit = (!overUi || b.Stroking || forcedBrushScreen != null) && b.Aim(MouseRay(mouse), out brushTerrain, out brushPoint);
             if (brushHit) TerrainOverlay.Focus = brushPoint;
             if (!brushHit) { if (b.Stroking && !ImGui.IsMouseDown(ImGuiMouseButton.Left)) b.End(); return; }
 
             var baseTool = b.Tool;
-            if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !overUi)
+            if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !overUi && io.KeyAlt && b.Tool == TerrainTool.Clone)
+            {
+                b.CloneSource = brushPoint; Flash($"Clone source at ({brushPoint.x:0}, {brushPoint.z:0})");
+            }
+            else if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !overUi)
             {
                 if (io.KeyCtrl) b.Tool = TerrainTool.Smooth;
                 else if (io.KeyShift && b.Tool == TerrainTool.Raise) b.Tool = TerrainTool.Lower;
@@ -182,7 +192,20 @@ namespace Kettle.Editor
                 }
                 if (n > 2) dl.AddPolyline(ref ring[0], n, col, ImDrawFlags.Closed, thick);
             }
-            uint col = b.Tool switch { TerrainTool.Lower => 0xFF5A78FFu, TerrainTool.Smooth => 0xFFFFD27Au, TerrainTool.Flatten => 0xFF7AF0B4u, TerrainTool.Paint => 0xFFFFFFFFu, _ => 0xFF7AE6FFu };
+            var cc = TerrainBrush.ColorOf(b.Tool);
+            uint col = 0xFF000000u | (uint)(cc.b * 255) << 16 | (uint)(cc.g * 255) << 8 | (uint)(cc.r * 255);
+            if (!b.Stroking) Ghost(dl, b, col);
+            if (b.Tool == TerrainTool.Clone)
+            {
+                // where it copies from: the source while choosing, or its offset from the stroke's start
+                var src = b.CloneSource ?? brushPoint + new Vector3(b.Radius * 2.5f, 0, 0);
+                if (Project(new Vector3(src.x, o.y + d.GetInterpolatedHeight((src.x - o.x) / size.x, (src.z - o.z) / size.z) + 0.2f, src.z), out var sp))
+                {
+                    dl.AddCircle(sp, 7 * Scale, col, 0, 2 * Scale);
+                    dl.AddLine(sp - new NV2(10 * Scale, 0), sp + new NV2(10 * Scale, 0), col, 1.5f * Scale);
+                    dl.AddLine(sp - new NV2(0, 10 * Scale), sp + new NV2(0, 10 * Scale), col, 1.5f * Scale);
+                }
+            }
             Circle(b.Radius, col, 2.5f * Scale);
             if (b.Hardness > 0.02f && b.Hardness < 0.98f) Circle(b.Radius * b.Hardness, col & 0x80FFFFFFu, 1.5f * Scale);
             if (Project(brushPoint, out var c)) dl.AddCircleFilled(c, 3 * Scale, col);

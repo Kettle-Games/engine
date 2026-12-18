@@ -178,3 +178,15 @@ now follows URP's documented order and colour science. These parts are my readin
   fading). Bards has no one-sided shape, so this one is the engine's.
 - **Walls** are Bards' ruined walls in ~14 m pieces along the line, materials borrowed from the walls Generate Open World
   built. They're rebuilt every regeneration under `Generated World/Kettle Features`, not saved into the scene.
+
+## Terrain tools: the rest of the brushes (judgement calls, 2026-12-18)
+- **Strength means two things**: metres per dab for raise, lower and roughen; a 0..1 blend for the others (as before).
+- **Grab** stores each pull (dx, dz) in its dabs, so a replay pulls exactly the same way. Held still, it does nothing
+  (no airbrush build-up).
+- **Clone** keeps the source's offset from the stroke's start, like an image editor's clone brush. With no source set
+  (Alt+click), it copies from 2.5 radii east.
+- **Erode** is my own small droplet erosion (pick-up and deposit over a 5-sample disc) plus a thermal slump past
+  ~38°, applied per dab inside the brush. It isn't Unity's or a GPU erosion: CPU, local, deterministic. If you want
+  longer rivers of erosion, say so (a wider pass after the stroke is the next step).
+- **The tool wheel opens on Tab** in terrain mode (hold, aim, let go), since Bards' radial menus belong to the game,
+  not the editor.

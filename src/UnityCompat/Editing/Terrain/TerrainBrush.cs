@@ -11,6 +11,47 @@ namespace Kettle.Compat.Editing
     /// </summary>
     public sealed class TerrainBrush
     {
+        /// <summary>Every tool in the order the tool wheels (desktop and VR) and the Terrain window show them.</summary>
+        public static readonly TerrainTool[] Tools =
+        {
+            TerrainTool.Raise, TerrainTool.Lower, TerrainTool.Smooth, TerrainTool.Flatten, TerrainTool.Terrace, TerrainTool.Roughen, TerrainTool.Sharpen,
+            TerrainTool.Relax, TerrainTool.Grab, TerrainTool.Clone, TerrainTool.Erode, TerrainTool.Paint, TerrainTool.Scatter, TerrainTool.Erase,
+        };
+
+        static readonly string[] names = Enum.GetNames(typeof(TerrainTool));
+        public static string Name(TerrainTool t) => (uint)t < (uint)names.Length ? names[(int)t] : "?";
+
+        /// <summary>A short line on what the tool does, for tooltips and the wheel's centre.</summary>
+        public static string Hint(TerrainTool t) => t switch
+        {
+            TerrainTool.Raise => "Builds the ground up (Shift lowers)",
+            TerrainTool.Lower => "Digs the ground down (Shift raises)",
+            TerrainTool.Smooth => "Evens out bumps (Ctrl with any tool)",
+            TerrainTool.Flatten => "Levels to the height where the stroke starts",
+            TerrainTool.Terrace => "Steps the slope into flat treads",
+            TerrainTool.Roughen => "Adds bumpy noise at the chosen scale",
+            TerrainTool.Sharpen => "Pinches crests and gullies sharper",
+            TerrainTool.Relax => "Takes off small jaggies, keeps the shapes",
+            TerrainTool.Grab => "Takes the ground under the brush and pulls it",
+            TerrainTool.Clone => "Copies ground from the source (Alt+click sets it)",
+            TerrainTool.Erode => "Water and slumping wear the slope down",
+            TerrainTool.Paint => "Paints a ground colour",
+            TerrainTool.Scatter => "Places props of a kind",
+            _ => "Removes props",
+        };
+
+        /// <summary>The brush colour each tool shows in the scene (RGB).</summary>
+        public static UnityEngine.Color ColorOf(TerrainTool t) => t switch
+        {
+            TerrainTool.Lower => new UnityEngine.Color(1f, 0.47f, 0.35f), TerrainTool.Smooth => new UnityEngine.Color(0.48f, 0.82f, 1f),
+            TerrainTool.Flatten => new UnityEngine.Color(0.7f, 0.94f, 0.48f), TerrainTool.Terrace => new UnityEngine.Color(0.95f, 0.78f, 0.45f),
+            TerrainTool.Roughen => new UnityEngine.Color(0.85f, 0.6f, 0.95f), TerrainTool.Sharpen => new UnityEngine.Color(1f, 0.85f, 0.3f),
+            TerrainTool.Relax => new UnityEngine.Color(0.6f, 0.95f, 0.9f), TerrainTool.Grab => new UnityEngine.Color(1f, 0.62f, 0.2f),
+            TerrainTool.Clone => new UnityEngine.Color(0.55f, 0.7f, 1f), TerrainTool.Erode => new UnityEngine.Color(0.75f, 0.6f, 0.45f),
+            TerrainTool.Paint => UnityEngine.Color.white, TerrainTool.Scatter => new UnityEngine.Color(0.5f, 0.9f, 0.5f), TerrainTool.Erase => new UnityEngine.Color(1f, 0.4f, 0.6f),
+            _ => new UnityEngine.Color(1f, 0.9f, 0.48f),
+        };
+
         public TerrainTool Tool = TerrainTool.Raise;
         public float Radius = 12f, Strength = 0.3f, Hardness = 0.3f;
         /// <summary>Paint: the colour ("#rrggbb") and its palette name.</summary>
@@ -18,6 +59,10 @@ namespace Kettle.Compat.Editing
         /// <summary>Scatter / erase: the kind ("" erases any) and instances per 100 m².</summary>
         public string Kind = "";
         public float Density = 1f;
+        /// <summary>Terrace: the step height (m). Roughen: the noise's feature size (m).</summary>
+        public float TerraceStep = 4f, RoughScale = 6f;
+        /// <summary>Clone: the world point the ground is copied from, set before the stroke (null = not set).</summary>
+        public Vector3? CloneSource;
         /// <summary>Spacing between dabs, as a fraction of the radius.</summary>
         public float Spacing = 0.25f;
         /// <summary>Dabs per second while the brush is held still (an airbrush: holding keeps building). 0 = only by distance.</summary>
@@ -113,10 +158,17 @@ namespace Kettle.Compat.Editing
                 Color = Tool == TerrainTool.Paint ? Color : null, Paint = Tool == TerrainTool.Paint ? ColorName : null,
                 Kind = Tool == TerrainTool.Scatter || Tool == TerrainTool.Erase ? Kind ?? "" : null,
                 Density = Tool == TerrainTool.Scatter ? Density : 0,
+                Step = Tool == TerrainTool.Terrace ? Round(TerraceStep) : Tool == TerrainTool.Roughen ? Round(RoughScale) : 0,
             };
+            if (Tool == TerrainTool.Clone)
+            {
+                // the source keeps its offset from the stroke's start (a cloning brush, like an image editor's)
+                var src = CloneSource ?? worldPoint + new Vector3(Radius * 2.5f, 0, 0);
+                stroke.OffsetX = Round(src.x - worldPoint.x); stroke.OffsetZ = Round(src.z - worldPoint.z);
+            }
             active.BeginStroke();
             strokeTerrain = t; planeY = worldPoint.y;
-            lastLocal = local; carry = 0; idle = 0;
+            lastLocal = local; carry = 0; idle = 0; grabFrom = local;
             AddDab(local, pressure);
         }
 
@@ -156,9 +208,19 @@ namespace Kettle.Compat.Editing
             stroke = null; layer = null; strokeTerrain = null;
         }
 
+        Vector3 grabFrom;
+
         void AddDab(Vector3 local, float pressure)
         {
             var d = new TerrainDab { X = Round(local.x), Z = Round(local.z), P = MathF.Round(Math.Clamp(pressure, 0, 1), 3) };
+            if (stroke.Tool == TerrainTool.Grab)
+            {
+                // a grab dab is a pull, from where the brush was to where it is; held still, nothing moves
+                float dx = Round(local.x - grabFrom.x), dz = Round(local.z - grabFrom.z);
+                if (dx == 0 && dz == 0 && stroke.Dabs.Count > 0) return;
+                d = new TerrainDab { X = Round(grabFrom.x), Z = Round(grabFrom.z), P = d.P, DX = dx, DZ = dz };
+                grabFrom = local;
+            }
             stroke.Dabs.Add(d);
             if (layer.Visible) active.Dab(stroke, d, layer.Opacity);
         }

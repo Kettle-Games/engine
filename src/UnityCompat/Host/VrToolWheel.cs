@@ -16,7 +16,7 @@ namespace Kettle.Compat
     static class VrToolWheel
     {
         const float Size = 320f, PixelScale = 2f, WorldWidth = 0.2f;
-        static readonly TerrainTool[] tools = { TerrainTool.Raise, TerrainTool.Lower, TerrainTool.Smooth, TerrainTool.Flatten, TerrainTool.Paint, TerrainTool.Scatter, TerrainTool.Erase };
+        static readonly TerrainTool[] tools = TerrainBrush.Tools;
         static Ui ui;
         static RenderTexture rt;
         static GameObject quad;
@@ -51,12 +51,12 @@ namespace Kettle.Compat
             for (int i = 0; i < tools.Length; i++)
             {
                 // labels at the middle of each wedge: angle 0 = up, clockwise (as the wedges)
-                float a = i * (MathF.PI * 2 / tools.Length), r = 0.33f;
+                float a = i * (MathF.PI * 2 / tools.Length), r = 0.355f;
                 labels[i] = new UiStyle
                 {
                     Position = UiPosition.Anchored, Pivot = new System.Numerics.Vector2(0.5f, 0.5f),
                     Anchor = new System.Numerics.Vector2(0.5f + r * MathF.Sin(a), 0.5f - r * MathF.Cos(a)),
-                    Text = new UiTextStyle { Size = 19, Color = UiColor.White, Align = UiTextAlign.Center },
+                    Text = new UiTextStyle { Size = 13, Color = UiColor.White, Align = UiTextAlign.Center },
                 };
             }
             HostSystems.Overlay += Render;
@@ -134,7 +134,7 @@ namespace Kettle.Compat
                 ui.Begin("wheel", root);
                 ui.Custom("wedges", -1, root, wedges);
                 for (int i = 0; i < tools.Length; i++) ui.Label("tool", i, ToolName(tools[i]), labels[i]);
-                ui.Label("centre", hovered >= 0 ? "let go" : "tools", centre);
+                ui.Label("centre", hovered >= 0 ? ToolName(tools[hovered]) : "tools", centre);
                 ui.End();
             }
             catch (Exception e) { Log.Exception(e, "VR tool wheel"); }
@@ -142,10 +142,6 @@ namespace Kettle.Compat
             sys.Renderer.Render(gpu.Cmd, target, ui.Canvas, clear: true, clearColor: UiColor.Rgba(0, 0, 0, 0));
         }
 
-        static string ToolName(TerrainTool t) => t switch
-        {
-            TerrainTool.Raise => "Raise", TerrainTool.Lower => "Lower", TerrainTool.Smooth => "Smooth", TerrainTool.Flatten => "Flatten",
-            TerrainTool.Paint => "Paint", TerrainTool.Scatter => "Scatter", _ => "Erase",
-        };
+        static string ToolName(TerrainTool t) => TerrainBrush.Name(t);
     }
 }

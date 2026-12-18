@@ -3,9 +3,9 @@ using System.Text.Json.Serialization;
 
 namespace Kettle.Compat.Editing
 {
-    /// <summary>Sculpting tools (docs/TerrainEditor.md, T1).</summary>
+    /// <summary>Sculpting tools (docs/TerrainEditor.md "Tools"). New ones go at the end (files store the names anyway).</summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
-    public enum TerrainTool { Raise, Lower, Smooth, Flatten, Paint, Scatter, Erase }
+    public enum TerrainTool { Raise, Lower, Smooth, Flatten, Paint, Scatter, Erase, Terrace, Roughen, Sharpen, Relax, Grab, Clone, Erode }
 
     /// <summary>One brush stamp: terrain-local metres (x, z from the terrain's corner) and pressure 0..1.</summary>
     public struct TerrainDab
@@ -13,6 +13,9 @@ namespace Kettle.Compat.Editing
         public float X { get; set; }
         public float Z { get; set; }
         public float P { get; set; }
+        /// <summary>Grab: how far the ground under the brush is pulled by this dab (metres, from the previous dab).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float DX { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float DZ { get; set; }
     }
 
     /// <summary>A stroke is vector data, never pixels: re-rasterised on load at whatever resolution the terrain has.</summary>
@@ -27,6 +30,11 @@ namespace Kettle.Compat.Editing
         public float Hardness { get; set; } = 0.3f;
         /// <summary>Flatten: the height (metres above the terrain origin) picked at the stroke's start.</summary>
         public float Target { get; set; }
+        /// <summary>Terrace: the height of a step (m). Roughen: the noise's feature size (m).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float Step { get; set; }
+        /// <summary>Clone: where the ground is copied from, as an offset from each dab (metres).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float OffsetX { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float OffsetZ { get; set; }
         /// <summary>Paint: the ground colour ("#rrggbb", sRGB) and, for reading the file, its palette name.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Color { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Paint { get; set; }
