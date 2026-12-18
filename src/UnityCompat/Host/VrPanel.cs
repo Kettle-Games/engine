@@ -91,7 +91,7 @@ namespace Kettle.Compat
             rt = new RenderTexture((int)(W * PixelScale), (int)(H * PixelScale), 0, UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB) { name = "VR Panel", filterMode = FilterMode.Trilinear };
             rt.useMipMap = false;
             // a 1x1 quad facing -z (its front is seen looking along +z)
-            quad = new GameObject("VR Panel");
+            quad = new GameObject("VR Panel") { hideFlags = HideFlags.HideAndDontSave };
             UnityEngine.Object.DontDestroyOnLoad(quad);
             var mesh = new Mesh { name = "VR Panel" };
             mesh.vertices = new[] { new UVector3(-0.5f, -0.5f, 0), new UVector3(0.5f, -0.5f, 0), new UVector3(-0.5f, 0.5f, 0), new UVector3(0.5f, 0.5f, 0) };
@@ -161,6 +161,7 @@ namespace Kettle.Compat
             if (u.Button("undo", "Undo", button)) { EditCommands.Undo(); Log.Info("VR panel: undo"); }
             if (u.Button("redo", "Redo", button)) EditCommands.Redo();
             if (u.Button("save", "Save", button)) { var w = EditCommands.SaveAll(); Log.Info($"VR panel: saved {w.Count} file(s)"); }
+            if (VrTools.ToggleEditor != null && u.Button("editor", "Editor", button)) { VrTools.ToggleEditor(); Log.Info("VR panel: editor"); }
             u.End();
 
             int strokes = b.Active?.StrokeCount ?? 0;

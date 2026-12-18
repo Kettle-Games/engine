@@ -58,7 +58,8 @@ namespace Kettle.Editor
                 {
                     ImGui.PushID(scene.Handle);
                     var flags = ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.SpanAvailWidth;
-                    bool open = ImGui.CollapsingHeader($"{scene.Name}  ({scene.Roots.Count})", flags);
+                    int shown = 0; foreach (var r in scene.Roots) if (r != null && (r.hideFlags & HideFlags.HideInHierarchy) == 0) shown++;
+                    bool open = ImGui.CollapsingHeader($"{scene.Name}  ({shown})", flags);
                     if (open)
                         for (int i = 0; i < scene.Roots.Count; i++) Node(scene.Roots[i]);
                     ImGui.PopID();
@@ -69,7 +70,7 @@ namespace Kettle.Editor
 
         static void Node(GameObject go)
         {
-            if (go == null) return;
+            if (go == null || (go.hideFlags & HideFlags.HideInHierarchy) != 0) return;
             var t = go.transform;
             int n = t.childCount;
             var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.OpenOnDoubleClick | ImGuiTreeNodeFlags.SpanAvailWidth;

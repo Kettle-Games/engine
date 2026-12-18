@@ -103,7 +103,7 @@ namespace Kettle.Compat
         {
             if (quad) return;
             rt = new RenderTexture((int)(Size * PixelScale), (int)(Size * PixelScale), 0, UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB) { name = "VR Tool Wheel", filterMode = FilterMode.Trilinear };
-            quad = new GameObject("VR Tool Wheel");
+            quad = new GameObject("VR Tool Wheel") { hideFlags = HideFlags.HideAndDontSave };
             UnityEngine.Object.DontDestroyOnLoad(quad);
             var mesh = new Mesh { name = "VR Tool Wheel" };
             mesh.vertices = new[] { new UVector3(-0.5f, -0.5f, 0), new UVector3(0.5f, -0.5f, 0), new UVector3(-0.5f, 0.5f, 0), new UVector3(0.5f, 0.5f, 0) };

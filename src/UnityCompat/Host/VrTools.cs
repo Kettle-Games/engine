@@ -41,6 +41,24 @@ namespace Kettle.Compat
 
         static Vector3 V(System.Numerics.Vector3 v) => new Vector3(v.X, v.Y, v.Z);
         static Quaternion Q(System.Numerics.Quaternion q) => new Quaternion(q.X, q.Y, q.Z, q.W);
+        /// <summary>True while an XR session runs (the editor then draws onto a <see cref="VrScreen"/>).</summary>
+        public static bool Running => xr != null && xr.Running;
+        /// <summary>Set by the editor: what the wrist panel's Editor button does.</summary>
+        public static Action ToggleEditor;
+        /// <summary>Set by the editor: the right trigger pressed on the world (not on a panel) while sculpting is off.</summary>
+        public static Action<Ray> WorldClick;
+        /// <summary>The head in the rig's space (tracking space, Unity axes).</summary>
+        public static bool HeadLocal(out Vector3 position, out Quaternion rotation)
+        {
+            position = default; rotation = Quaternion.identity;
+            if (xr == null) return false;
+            var p = XrMath.ToUnity(xr.Head.Position); var q = XrMath.ToUnity(xr.Head.Orientation);
+            position = new Vector3(p.X, p.Y, p.Z); rotation = new Quaternion(q.X, q.Y, q.Z, q.W);
+            return true;
+        }
+        static bool rightWasDown;
+        static bool AnyScreen() { foreach (var s in VrScreen.All) if (s.Visible) return true; return false; }
+
         static Matrix4x4 Rig => Matrix4x4.TRS(RenderBridge.XrRigPosition, RenderBridge.XrRigRotation, Vector3.one * RenderBridge.XrRigScale);
 
         static void Tick()
@@ -64,15 +82,40 @@ namespace Kettle.Compat
             // the tool wheel on the left stick (sculpting only); the wrist panel steps aside while it's open
             bool wheel = Sculpting && L.GripValid && VrToolWheel.Update(ref L, input, rig.MultiplyPoint3x4(V(L.GripPosition)), headWorld, RenderBridge.XrRigScale);
             VrPanel.Place(L.GripValid && !wheel ? rig.MultiplyPoint3x4(V(L.GripPosition)) : (Vector3?)null, headWorld, RenderBridge.XrRigScale);
+            foreach (var sc in VrScreen.All) { sc.Follow(rig, RenderBridge.XrRigScale); sc.PointerOn = sc.PointerDown = false; sc.Scroll = 0; }
+            bool rightDown = R.Trigger > 0.5f, rightPressed = rightDown && !rightWasDown;
+            rightWasDown = rightDown;
             if (R.AimValid)
             {
                 var origin = rig.MultiplyPoint3x4(V(R.AimPosition));
                 var dir = rig.MultiplyVector(Q(R.AimRotation) * Vector3.forward).normalized;
-                if (VrPanel.Point(new Ray(origin, dir), R.Trigger > 0.5f, out float pd))
+                var aim = new Ray(origin, dir);
+                if (VrPanel.Point(aim, rightDown, out float pd))
                 {
                     TerrainEdits.Instance?.Brush.End();
                     ShowRay(origin, origin + dir * pd, new Color(0.55f, 0.8f, 1f), RenderBridge.XrRigScale);
                     if (ring) ring.gameObject.SetActive(false);
+                    return;
+                }
+                // floating screens (the editor): the nearest one the ray meets takes it
+                VrScreen near = null; float nd = float.MaxValue, nx = 0, ny = 0;
+                foreach (var sc in VrScreen.All)
+                    if (sc.Hit(aim, out float d, out float x, out float y) && d < nd) { near = sc; nd = d; nx = x; ny = y; }
+                if (near != null) { near.PointerOn = true; near.PointerDown = rightDown; near.PointerX = nx; near.PointerY = ny; }
+                if (near != null && !near.PassThrough)
+                {
+                    near.Scroll = Math.Abs(R.Stick.Y) > 0.2f ? R.Stick.Y * 0.25f : 0;
+                    TerrainEdits.Instance?.Brush.End();
+                    ShowRay(origin, origin + dir * nd, new Color(0.55f, 0.8f, 1f), RenderBridge.XrRigScale);
+                    if (ring) ring.gameObject.SetActive(false);
+                    return;
+                }
+                if (!Sculpting && WorldClick != null && AnyScreen())
+                {
+                    // the editor is up: the ray picks objects in the world
+                    TerrainEdits.Instance?.Brush.End(); Hide();
+                    ShowRay(origin, origin + dir * (25f * RenderBridge.XrRigScale), new Color(1f, 1f, 1f, 0.8f), RenderBridge.XrRigScale);
+                    if (rightPressed) WorldClick(aim);
                     return;
                 }
             }
@@ -157,7 +200,7 @@ namespace Kettle.Compat
 
         static LineRenderer Line(string name, bool loop)
         {
-            var go = new GameObject(name);
+            var go = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave };
             UnityEngine.Object.DontDestroyOnLoad(go);
             var lr = go.AddComponent<LineRenderer>();
             lr.useWorldSpace = true; lr.loop = loop;

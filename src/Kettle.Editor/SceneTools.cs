@@ -358,9 +358,10 @@ namespace Kettle.Editor
         // ------------------------------------------------------------------ picking
 
         /// <summary>The object whose mesh the mouse ray hits first (bounds, then triangles).</summary>
-        static GameObject Pick(NV2 mouse)
+        static GameObject Pick(NV2 mouse) => Pick(MouseRay(mouse));
+
+        static GameObject Pick(Ray ray)
         {
-            var ray = MouseRay(mouse);
             float best = float.MaxValue;
             GameObject hit = null;
             var list = RenderWorld.Renderers;
@@ -368,7 +369,7 @@ namespace Kettle.Editor
             {
                 var r = list[i];
                 if (!r || !r.enabled || !r.gameObject.activeInHierarchy) continue;
-                if (r is ParticleSystemRenderer) continue;
+                if (r is ParticleSystemRenderer || r is LineRenderer || (r.gameObject.hideFlags & HideFlags.HideInHierarchy) != 0) continue;
                 var pb = PickBounds(r);
                 if (pb.extents.sqrMagnitude > 250000f) continue;
                 if (!pb.IntersectRay(ray, out float bd) || bd > best) continue;

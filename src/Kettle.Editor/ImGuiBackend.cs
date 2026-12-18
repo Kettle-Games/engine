@@ -135,19 +135,39 @@ float4 ps(VOut i) : SV_Target { float4 t = tex.Sample(smp, i.uv); return float4(
         // ------------------------------------------------------------------ input
 
         /// <summary>Feeds this frame's input (from the hub) and starts an ImGui frame.</summary>
+        /// <summary>When set, ImGui lays out for this size instead of the window's (a VR screen).</summary>
+        public Vector2? DisplayOverride;
+        /// <summary>When true, the mouse comes from <see cref="VrPointerOn"/>/<see cref="VrPointer"/>/<see cref="VrDown"/> (a
+        /// controller ray on a VR screen) instead of the hub; the keyboard still comes from the hub.</summary>
+        public bool UseVrPointer, VrPointerOn, VrDown;
+        public Vector2 VrPointer;
+        public float VrScroll;
+        bool vrWasDown;
+
         public void NewFrame(float dt, bool acceptInput)
         {
             ImGui.SetCurrentContext(Context);
             var io = ImGui.GetIO();
-            io.DisplaySize = new Vector2(gpu.Width, gpu.Height);
+            io.DisplaySize = DisplayOverride ?? new Vector2(gpu.Width, gpu.Height);
             io.DisplayFramebufferScale = Vector2.One;
             io.DeltaTime = dt > 0 ? dt : 1f / 60f;
             if (acceptInput)
             {
-                io.AddMousePosEvent(InputHub.MouseX, InputHub.MouseY);
-                var mb = InputHub.MouseButtons;
-                for (int b = 0; b < 3; b++) if (mb.Pressed[b] || mb.Released[b] || mb.Down[b] != io.MouseDown[b]) io.AddMouseButtonEvent(b, mb.Down[b]);
-                if (InputHub.ScrollX != 0 || InputHub.ScrollY != 0) io.AddMouseWheelEvent(InputHub.ScrollX, InputHub.ScrollY);
+                if (UseVrPointer)
+                {
+                    if (VrPointerOn) io.AddMousePosEvent(VrPointer.X, VrPointer.Y); else io.AddMousePosEvent(-float.MaxValue, -float.MaxValue);
+                    bool vrDown = VrPointerOn && VrDown;
+                    if (vrDown != vrWasDown) { vrWasDown = vrDown; io.AddMouseButtonEvent(0, vrDown); }
+                    if (VrScroll != 0) io.AddMouseWheelEvent(0, VrScroll);
+                }
+                else
+                {
+                    if (vrWasDown) { vrWasDown = false; io.AddMouseButtonEvent(0, false); }
+                    io.AddMousePosEvent(InputHub.MouseX, InputHub.MouseY);
+                    var mb = InputHub.MouseButtons;
+                    for (int b = 0; b < 3; b++) if (mb.Pressed[b] || mb.Released[b] || mb.Down[b] != io.MouseDown[b]) io.AddMouseButtonEvent(b, mb.Down[b]);
+                    if (InputHub.ScrollX != 0 || InputHub.ScrollY != 0) io.AddMouseWheelEvent(InputHub.ScrollX, InputHub.ScrollY);
+                }
                 var down = InputHub.Keys.Down;
                 foreach (var (sc, key) in KeyMap)
                     if (down[sc] != keyState[sc]) { keyState[sc] = down[sc]; io.AddKeyEvent(key, down[sc]); }
@@ -185,12 +205,15 @@ float4 ps(VOut i) : SV_Target { float4 t = tex.Sample(smp, i.uv); return float4(
         // ------------------------------------------------------------------ draw
 
         /// <summary>Ends the ImGui frame and draws it onto the backbuffer (call between the game's frame and present).</summary>
-        public void Render()
+        public void Render() { if (Prepare()) Draw(gpu.Backbuffer, false); }
+
+        /// <summary>Ends the ImGui frame and uploads its geometry; then <see cref="Draw"/> it into one or more targets.</summary>
+        public bool Prepare()
         {
             ImGui.SetCurrentContext(Context);
             ImGui.Render();
             var dd = ImGui.GetDrawData();
-            if (dd.CmdListsCount == 0 || dd.TotalVtxCount == 0) return;
+            if (dd.CmdListsCount == 0 || dd.TotalVtxCount == 0) return false;
             int vbytes = dd.TotalVtxCount * sizeof(ImDrawVert), ibytes = dd.TotalIdxCount * sizeof(ushort);
             if (vb == null || vb.Size < vbytes) { vb?.Dispose(); vb = new GpuBuffer(gpu, SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_VERTEX, Math.Max(vbytes * 3 / 2, 1 << 16)); }
             if (ib == null || ib.Size < ibytes) { ib?.Dispose(); ib = new GpuBuffer(gpu, SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_INDEX, Math.Max(ibytes * 3 / 2, 1 << 15)); }
@@ -202,14 +225,20 @@ float4 ps(VOut i) : SV_Target { float4 t = tex.Sample(smp, i.uv); return float4(
                 uploads.Upload(ib, new ReadOnlySpan<ushort>((void*)cl.IdxBuffer.Data, cl.IdxBuffer.Size), io);
                 vo += cl.VtxBuffer.Size * sizeof(ImDrawVert); io += cl.IdxBuffer.Size * sizeof(ushort);
             }
-            var cmd = gpu.Cmd;
-            uploads.Flush(cmd);
+            uploads.Flush(gpu.Cmd);
+            return true;
+        }
 
-            var target = gpu.Backbuffer;
-            var ct = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
+        /// <summary>Draws the prepared frame into an sRGB RGBA8 target (the backbuffer, or a VR screen with <paramref name="clear"/>).</summary>
+        public void Draw(GpuTexture target, bool clear, bool transparent = false)
+        {
+            var dd = ImGui.GetDrawData();
+            var cmd = gpu.Cmd;
+            var ct = new SDL_GPUColorTargetInfo { texture = target.Handle, load_op = clear ? SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR : SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE,
+                clear_color = transparent ? default : new SDL_FColor { r = 0.035f, g = 0.04f, b = 0.05f, a = 1f } };
             var pass = SDL_BeginGPURenderPass(cmd, &ct, 1, null);
             SDL_BindGPUGraphicsPipeline(pass, pipeline.Handle);
-            var vp = new SDL_GPUViewport { x = 0, y = 0, w = target.Width, h = target.Height, min_depth = 0, max_depth = 1 };
+            var vp = new SDL_GPUViewport { x = 0, y = 0, w = dd.DisplaySize.X, h = dd.DisplaySize.Y, min_depth = 0, max_depth = 1 };
             SDL_SetGPUViewport(pass, &vp);
             float L = dd.DisplayPos.X, R = L + dd.DisplaySize.X, T = dd.DisplayPos.Y, B = T + dd.DisplaySize.Y;
             var proj = new Matrix4x4(

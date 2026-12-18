@@ -41,6 +41,8 @@ namespace Kettle.Editor
             HostSystems.Overlay += OnOverlay;
             EditScript.Extension += Command;
             EditCommands.Changed += (_, _) => { };
+            VrTools.ToggleEditor = () => { Open = !Open; if (Open) vrScreen?.Show(true, recentre: true); };
+            VrTools.WorldClick = ray => { if (Open) { var go = Pick(ray); Select(go); Flash(go != null ? "Selected " + go.name : "Nothing there"); } };
             Log.Info($"editor: F1 toggles it{(Open ? " (open from the start)" : "")}");
         }
 
@@ -62,10 +64,23 @@ namespace Kettle.Editor
             if (!Open)
             {
                 if (InputHub.CursorOverride) { InputHub.CursorOverride = false; InputHub.GameMouseBlocked = InputHub.GameKeyboardBlocked = false; LeaveFreeCamera(); }
+                if (vrScreen != null && vrScreen.Visible) vrScreen.Show(false);
                 return;
             }
             if (!EnsureUi()) return;
             if (InputHub.Keys.Pressed[59]) GameInput = !GameInput;   // F2
+            // in VR the editor is a floating screen: it lays out at the screen's size and the right controller is its mouse
+            inVr = VrTools.Running;
+            if (inVr)
+            {
+                vrScreen ??= new VrScreen("VR Editor", VrScreenW, VrScreenH, 1.4f, transparent: true);
+                if (!vrScreen.Visible) vrScreen.Show(true);
+                ui.DisplayOverride = new System.Numerics.Vector2(VrScreenW, VrScreenH);
+                ui.UseVrPointer = true;
+                ui.VrPointerOn = vrScreen.PointerOn; ui.VrDown = vrScreen.PointerDown;
+                ui.VrPointer = new System.Numerics.Vector2(vrScreen.PointerX, vrScreen.PointerY); ui.VrScroll = vrScreen.Scroll;
+            }
+            else { ui.DisplayOverride = null; ui.UseVrPointer = false; }
             ui.NewFrame(Time.unscaledDeltaTime, true);
             var io = ImGui.GetIO();
             try
@@ -77,12 +92,13 @@ namespace Kettle.Editor
                 InspectorWindow();
                 TerrainWindow();
                 UiInspectorWindow();
-                SceneTools(io);
+                if (!inVr) SceneTools(io);   // gizmos and screen picking need the desktop view; in VR the ray picks
                 StatusLine();
             }
             catch (Exception e) { Log.Exception(e, "editor"); }
             // who gets the input this frame
             bool overUi = io.WantCaptureMouse;
+            if (inVr && vrScreen != null) vrScreen.PassThrough = !overUi;   // the ray goes on into the world where no window is
             InputHub.GameMouseBlocked = !GameInput || overUi || flying;
             InputHub.GameKeyboardBlocked = io.WantTextInput || flying || (!GameInput && io.WantCaptureKeyboard);
             InputHub.CursorOverride = !GameInput || flying;
@@ -94,7 +110,15 @@ namespace Kettle.Editor
         {
             if (!Open || ui == null) return;
             if (ImGui.GetCurrentContext() == IntPtr.Zero) return;
-            try { ui.Render(); } catch (Exception e) { Log.Exception(e, "editor draw"); Open = false; }
+            try
+            {
+                if (!inVr || vrScreen == null) { ui.Render(); return; }
+                if (!ui.Prepare()) return;
+                var target = RenderBridge.Instance?.Res.RenderTarget(vrScreen.Texture);
+                if (target != null) ui.Draw(target, true, transparent: true);
+                ui.Draw(gpu.Backbuffer, false);   // the mirror shows it too
+            }
+            catch (Exception e) { Log.Exception(e, "editor draw"); Open = false; }
         }
 
         static void Shortcuts(ImGuiIOPtr io)
@@ -135,6 +159,9 @@ namespace Kettle.Editor
         // ------------------------------------------------------------------ menu bar
 
         static float menuHeight;
+        const int VrScreenW = 1120, VrScreenH = 700;
+        static VrScreen vrScreen;
+        static bool inVr;
 
         static void MenuBar()
         {
