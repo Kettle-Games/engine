@@ -49,6 +49,29 @@ namespace Kettle.UI
         public bool Has(int codepoint) => GlyphIndex(codepoint) != 0;
         public float ScaleFor(float pixelSize) => pixelSize / UnitsPerEm;
 
+        /// <summary>A glyph's horizontal advance in pixels at <paramref name="scale"/> (pixels per font unit).</summary>
+        public float Advance(int glyph, float scale)
+        {
+            int adv, lsb;
+            StbTrueType.stbtt_GetGlyphHMetrics(Info, glyph, &adv, &lsb);
+            return adv * scale;
+        }
+
+        /// <summary>A signed distance field of one glyph (rows top-down, <paramref name="padding"/> texels of border; the
+        /// edge reads <paramref name="onEdge"/>, inside is higher by <paramref name="perPixel"/> a texel). Offsets are
+        /// from the pen position to the bitmap's top-left, y down. Null for an empty glyph (a space).</summary>
+        public byte[] Sdf(int glyph, float scale, int padding, byte onEdge, float perPixel, out int width, out int height, out int xOffset, out int yOffset)
+        {
+            int w, h, xo, yo;
+            byte* p = StbTrueType.stbtt_GetGlyphSDF(Info, scale, glyph, padding, onEdge, perPixel, &w, &h, &xo, &yo);
+            width = w; height = h; xOffset = xo; yOffset = yo;
+            if (p == null || w <= 0 || h <= 0) { if (p != null) StbTrueType.stbtt_FreeSDF(p, null); return null; }
+            var a = new byte[w * h];
+            new ReadOnlySpan<byte>(p, w * h).CopyTo(a);
+            StbTrueType.stbtt_FreeSDF(p, null);
+            return a;
+        }
+
         public void Dispose()
         {
             Hb.Dispose(); hbFace.Dispose(); blob.Dispose();

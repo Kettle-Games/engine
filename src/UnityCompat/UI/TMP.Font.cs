@@ -218,6 +218,8 @@ namespace TMPro
         [SerializeField] internal TMP_FontFeatureTable m_FontFeatureTable = new TMP_FontFeatureTable();
         [SerializeField] internal List<TMP_FontAsset> m_FallbackFontAssetTable = new List<TMP_FontAsset>();
         [SerializeField] internal bool m_IsMultiAtlasTexturesEnabled;
+        [SerializeField] internal List<GlyphRect> m_FreeGlyphRects = new List<GlyphRect>();
+        [SerializeField] internal string m_SourceFontFileGUID;
         public float normalStyle = 0;
         public float normalSpacingOffset = 0;
         public float boldStyle = 0.75f;
@@ -320,8 +322,107 @@ namespace TMPro
                     // a fallback with another atlas can't share this draw; only same-atlas fallbacks would work
                     if (fb != null && fb != this && fb.atlasTexture == atlasTexture && ((ITextFont)fb).TryGetGlyph(unicode, out glyph)) return true;
                 }
+            if (TryAddFromDynamicFallback(unicode) && m_CharacterLookup.TryGetValue(unicode, out _)) return ((ITextFont)this).TryGetGlyph(unicode, out glyph);
             glyph = default;
             return false;
+        }
+
+        // ---- characters from a dynamic fallback, drawn into this atlas -------------------------------------------------
+        // TMP draws a fallback font's characters with that font's own atlas and material (a second mesh). Here a character
+        // missing from a static atlas is instead rasterised from a dynamic fallback's source font straight into free space
+        // in this atlas (the asset's m_FreeGlyphRects), as the same kind of distance field, so it draws with the rest.
+
+        [NonSerialized] HashSet<uint> m_Unavailable;
+        [NonSerialized] static Dictionary<string, Kettle.UI.UiFont> s_SourceFonts;
+        [NonSerialized] static uint s_NextDynamicGlyph = 0x7F000000;
+
+        bool TryAddFromDynamicFallback(uint unicode)
+        {
+            m_Unavailable ??= new HashSet<uint>();
+            if (m_Unavailable.Contains(unicode)) return false;
+            m_Unavailable.Add(unicode);
+            var atlas = atlasTexture;
+            if (atlas == null || atlas.Pixels32 == null || m_FreeGlyphRects == null || m_FreeGlyphRects.Count == 0) return false;
+            var source = FindSourceFont(this, unicode, 0);
+            if (source == null) return false;
+            int gi = source.GlyphIndex((int)unicode);
+            float size = m_FaceInfo.pointSize > 0 ? m_FaceInfo.pointSize : 86f;
+            float scale = source.ScaleFor(size);
+            int pad = Math.Max(1, m_AtlasPadding);
+            float gradient = (material != null && material.HasProperty("_GradientScale")) ? material.GetFloat("_GradientScale") : pad + 1;
+            var sdf = source.Sdf(gi, scale, pad, 128, 255f / (2f * gradient), out int w, out int h, out int xo, out int yo);
+            var g = new Glyph { m_Index = s_NextDynamicGlyph++, m_Scale = 1f, m_AtlasIndex = 0 };
+            g.m_Metrics = new UnityEngine.TextCore.GlyphMetrics(0, 0, 0, 0, source.Advance(gi, scale));
+            if (sdf != null)
+            {
+                if (!Allocate(w, h, out int ax, out int ay)) { Log.NotYet($"TMP glyph U+{unicode:X4}: no room left in {name}'s atlas"); return false; }
+                var px = atlas.Pixels32; int aw = atlas.width;
+                for (int j = 0; j < h; j++)
+                {
+                    int row = (ay + h - 1 - j) * aw + ax;   // stb rows run top-down; the atlas is bottom-up
+                    for (int i = 0; i < w; i++) px[row + i] = new Color32(255, 255, 255, sdf[j * w + i]);
+                }
+                atlas.Apply(false);
+                g.m_GlyphRect = new GlyphRect(ax + pad, ay + pad, w - 2 * pad, h - 2 * pad);
+                g.m_Metrics = new UnityEngine.TextCore.GlyphMetrics(w - 2 * pad, h - 2 * pad, xo + pad, -(yo + pad), source.Advance(gi, scale));
+            }
+            m_GlyphTable.Add(g); m_GlyphLookup[g.m_Index] = g;
+            var c = new TMP_Character(unicode, g);
+            m_CharacterTable.Add(c); m_CharacterLookup[unicode] = c;
+            Log.Info($"TMP: U+{unicode:X4} added to {name}'s atlas from {source.Name}");
+            return true;
+        }
+
+        static Kettle.UI.UiFont FindSourceFont(TMP_FontAsset a, uint unicode, int depth)
+        {
+            if (a == null || depth > 4 || a.m_FallbackFontAssetTable == null) return null;
+            foreach (var fb in a.m_FallbackFontAssetTable)
+            {
+                if (fb == null || fb == a) continue;
+                if (fb.m_AtlasPopulationMode == AtlasPopulationMode.Dynamic && !string.IsNullOrEmpty(fb.m_SourceFontFileGUID))
+                {
+                    var f = LoadSource(fb.m_SourceFontFileGUID);
+                    if (f != null && f.Has((int)unicode)) return f;
+                }
+                var deeper = FindSourceFont(fb, unicode, depth + 1);
+                if (deeper != null) return deeper;
+            }
+            return null;
+        }
+
+        static Kettle.UI.UiFont LoadSource(string guid)
+        {
+            s_SourceFonts ??= new Dictionary<string, Kettle.UI.UiFont>();
+            if (s_SourceFonts.TryGetValue(guid, out var f)) return f;
+            try
+            {
+                var path = Kettle.Compat.Loading.AssetLoader.Db?.GetFullPath(guid);
+                f = path != null && System.IO.File.Exists(path) ? new Kettle.UI.UiFont(path) : null;
+            }
+            catch (Exception e) { Log.Warn($"TMP: source font {guid}: {e.Message}"); f = null; }
+            s_SourceFonts[guid] = f;
+            return f;
+        }
+
+        /// <summary>The smallest free rectangle that fits, cut guillotine-style (the rest stays free).</summary>
+        bool Allocate(int w, int h, out int x, out int y)
+        {
+            x = y = 0;
+            int best = -1; long bestArea = long.MaxValue;
+            for (int i = 0; i < m_FreeGlyphRects.Count; i++)
+            {
+                var r = m_FreeGlyphRects[i];
+                if (r.m_Width < w || r.m_Height < h) continue;
+                long area = (long)r.m_Width * r.m_Height;
+                if (area < bestArea) { bestArea = area; best = i; }
+            }
+            if (best < 0) return false;
+            var f = m_FreeGlyphRects[best];
+            m_FreeGlyphRects.RemoveAt(best);
+            x = f.m_X; y = f.m_Y;
+            if (f.m_Width - w > 0) m_FreeGlyphRects.Add(new GlyphRect(f.m_X + w, f.m_Y, f.m_Width - w, h));
+            if (f.m_Height - h > 0) m_FreeGlyphRects.Add(new GlyphRect(f.m_X, f.m_Y + h, f.m_Width, f.m_Height - h));
+            return true;
         }
 
         float ITextFont.GetKerning(uint firstGlyph, uint secondGlyph)

@@ -67,6 +67,17 @@ namespace Kettle.Compat.Editing
             {
                 switch (c.Do)
                 {
+                    case "static":
+                    {
+                        // tests only: a game type's static field, in memory (e.g. Bards' debug mode without its PlayerPrefs)
+                        var tn = c.Raw.TryGetProperty("type", out var tv) ? tv.GetString() : null;
+                        var type = tn != null ? TypeCache.FindType(tn) : null;
+                        var f = type?.GetField(c.Field ?? "", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                        if (f == null) { Log.Warn($"edit script: no static {tn}.{c.Field}"); return; }
+                        f.SetValue(null, Convert.ChangeType(c.Value, f.FieldType, System.Globalization.CultureInfo.InvariantCulture));
+                        Log.Info($"edit script: {tn}.{c.Field} = {f.GetValue(null)}");
+                        break;
+                    }
                     case "set":
                     {
                         var o = Target(c);
