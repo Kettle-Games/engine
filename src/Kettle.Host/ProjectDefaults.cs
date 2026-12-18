@@ -32,6 +32,9 @@ namespace Kettle.Hosting
         {
             try
             {
+                if (!Kettle.Compat.Product.FromUnitySettings) { Kettle.Compat.Product.Name = p.Setting("title", p.Name); Kettle.Compat.Product.Version = p.Version; }
+                if (p.Setting("company") is string company) Kettle.Compat.Product.Company = company;
+                if (p.Setting("identifier") is string id) Kettle.Compat.Product.Identifier = id; Log.Info($"product: {Kettle.Compat.Product.Name} {Kettle.Compat.Product.Version} ({Kettle.Compat.Product.Id})");
                 if (Num(p, "fixedTimestep") is float dt && dt > 0) Time.fixedDeltaTime = dt;
                 if (p.Settings.TryGetValue("quality", out var q) && q.ValueKind == JsonValueKind.Object) Quality(q, o);
                 if (p.Setting("input") is string input) Input(input);

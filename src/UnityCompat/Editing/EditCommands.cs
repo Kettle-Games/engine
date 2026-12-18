@@ -132,7 +132,7 @@ namespace Kettle.Compat.Editing
                 var r = new Change { Target = c.Target, Path = c.Path, Old = now, New = c.Old };
                 undo.Add(r); redo.Clear();
                 r.Entry = AddFeed("revert", "revert " + Label(c), c.Target, now, c.Old, c.Entry.Id);
-                MarkDirty(c.Target, c.Path); LiveReload.CallOnValidate(c.Target); Changed?.Invoke(c.Target, c.Path);
+                MarkDirty(c.Target, c.Path, c.Old); LiveReload.CallOnValidate(c.Target); Changed?.Invoke(c.Target, c.Path);
             }
             else
             {
@@ -261,7 +261,7 @@ namespace Kettle.Compat.Editing
             if (merge && undo.Count > 0 && undo[^1].Target == target && undo[^1].Path == path) { undo[^1].New = value; if (undo[^1].Entry != null) undo[^1].Entry.New = Short(value); }
             else { var c = new Change { Target = target, Path = path, Old = old, New = value }; undo.Add(c); Added(c); }
             redo.Clear();
-            MarkDirty(target, path);
+            MarkDirty(target, path, value);
             LiveReload.CallOnValidate(target);
             Changed?.Invoke(target, path);
             return true;
@@ -275,7 +275,7 @@ namespace Kettle.Compat.Editing
             var c = new Change { Target = target, Path = path, Old = old, New = value };
             undo.Add(c); Added(c);
             redo.Clear();
-            MarkDirty(target, path);
+            MarkDirty(target, path, value);
             LiveReload.CallOnValidate(target);
             Changed?.Invoke(target, path);
         }
@@ -398,7 +398,8 @@ namespace Kettle.Compat.Editing
             }
             else if (c.Target && TryResolve(c.Target, c.Path, out var acc))
             {
-                acc.Set(pick(c)); MarkDirty(c.Target, c.Path); LiveReload.CallOnValidate(c.Target);
+                var v = pick(c);
+                acc.Set(v); MarkDirty(c.Target, c.Path, v); LiveReload.CallOnValidate(c.Target);
                 Changed?.Invoke(c.Target, c.Path);
             }
             to.Add(c);
@@ -407,11 +408,227 @@ namespace Kettle.Compat.Editing
             return true;
         }
 
-        static void MarkDirty(Object o, string path)
+        static void MarkDirty(Object o, string path, object value)
         {
             if (!dirty.TryGetValue(o, out var set)) dirty[o] = set = new HashSet<string>(StringComparer.Ordinal);
             set.Add(path);
+            SetAuthored(o, path, value);
         }
+
+        // ------------------------------------------------------------------ authored and live (milestone A)
+        //
+        // A command writes the authored value (what the files hold, plus edits not yet saved) and the live value follows.
+        // Game code writes only the live value. Save writes the authored values, so a script that moved, turned or
+        // retuned something at run time never ends up in a file, even on a field the user also edited.
+
+        static readonly Dictionary<Object, Dictionary<string, object>> authored = new Dictionary<Object, Dictionary<string, object>>();
+        static readonly Dictionary<(Object, string), object> fileValues = new Dictionary<(Object, string), object>();
+        static readonly object Unknown = new object();
+
+        static void SetAuthored(Object o, string path, object value)
+        {
+            if (!authored.TryGetValue(o, out var map)) authored[o] = map = new Dictionary<string, object>(StringComparer.Ordinal);
+            // an edit of a whole list or class stands for the values inside it
+            List<string> inside = null;
+            foreach (var k in map.Keys) if (k.StartsWith(path + ".", StringComparison.Ordinal) || k.StartsWith(path + "[", StringComparison.Ordinal)) (inside ??= new List<string>()).Add(k);
+            if (inside != null) foreach (var k in inside) map.Remove(k);
+            map[path] = Snapshot(value, value?.GetType());
+        }
+
+        /// <summary>A copy that game code can't change behind the editor's back (lists and classes are copied deep).</summary>
+        static object Snapshot(object v, Type t) => v == null || t == null || t.IsValueType || v is string || v is Object ? v : Clone(v, t);
+
+        /// <summary>The value an edit gave this field (still standing, saved or not), or false when it was never edited
+        /// in this session (its authored value is then the file's: <see cref="TryGetAuthored"/>).</summary>
+        public static bool TryGetEdited(Object target, string path, out object value)
+        {
+            value = null;
+            if (target == null || !authored.TryGetValue(target, out var map)) return false;
+            if (map.TryGetValue(path, out value)) { value = Snapshot(value, value?.GetType()); return true; }
+            // a value inside an edited list or class
+            foreach (var kv in map)
+                if (path.StartsWith(kv.Key + ".", StringComparison.Ordinal) || path.StartsWith(kv.Key + "[", StringComparison.Ordinal))
+                {
+                    object cur = kv.Value;
+                    string rest = path.Substring(kv.Key.Length);
+                    if (rest.StartsWith("[", StringComparison.Ordinal))
+                    {
+                        int close = rest.IndexOf(']');
+                        if (close < 0 || !int.TryParse(rest.AsSpan(1, close - 1), NumberStyles.Integer, Inv, out int i0)) return false;
+                        cur = cur is IList l0 && i0 < l0.Count ? l0[i0] : null;
+                        rest = rest.Substring(close + 1);
+                    }
+                    rest = rest.TrimStart('.');
+                    if (rest.Length > 0)
+                        foreach (var (name, index) in Split(rest))
+                        {
+                            if (cur == null) return false;
+                            var f = FindField(cur.GetType(), name); if (f == null) return false;
+                            cur = f.GetValue(cur);
+                            if (index >= 0) cur = cur is IList l && index < l.Count ? l[index] : null;
+                        }
+                    value = Snapshot(cur, cur?.GetType());
+                    return true;
+                }
+            return false;
+        }
+
+        /// <summary>The authored value of a field: what an edit set it to, else what its file says. False when neither is
+        /// known (a field the file doesn't hold, an object made at run time, an object inside a prefab instance that was
+        /// never edited, or a reference to another object in the same file).</summary>
+        public static bool TryGetAuthored(Object target, string path, out object value)
+        {
+            if (TryGetEdited(target, path, out value)) return true;
+            if (!TryResolve(target, path, out var acc)) return false;
+            if (!fileValues.TryGetValue((target, path), out value))
+            {
+                value = ReadFileValue(target, path, acc.Type) ?? Unknown;
+                fileValues[(target, path)] = value;
+            }
+            if (value == Unknown) { value = null; return false; }
+            value = Snapshot(value, value?.GetType());
+            return true;
+        }
+
+        /// <summary>Whether the live value differs from the authored one (false when the authored value isn't known).</summary>
+        public static bool LiveDiffers(Object target, string path)
+        {
+            if (!TryGetAuthored(target, path, out var a) || !TryResolve(target, path, out var acc)) return false;
+            return !SameValue(a, acc.Get(), acc.Type);
+        }
+
+        static bool SameValue(object a, object b, Type t)
+        {
+            if (Equals(a, b)) return true;
+            if (a is Vector3 va && b is Vector3 vb) return (va - vb).sqrMagnitude < 1e-10f;
+            if (a is Quaternion qa && b is Quaternion qb) return Mathf.Abs(Quaternion.Dot(qa, qb)) > 0.999999f;
+            if (a is float fa && b is float fb) return Mathf.Abs(fa - fb) <= 1e-6f * Mathf.Max(1f, Mathf.Abs(fa));
+            if (a is IList la && b is IList lb)
+            {
+                if (la.Count != lb.Count) return false;
+                var et = ElementType(t);
+                for (int i = 0; i < la.Count; i++) if (!SameValue(la[i], lb[i], et)) return false;
+                return true;
+            }
+            if (a == null || b == null || a.GetType() != b.GetType() || a.GetType().IsValueType || a is Object || a is string) return false;
+            foreach (var f in SerializedFieldsOf(a.GetType())) if (!SameValue(f.GetValue(a), f.GetValue(b), f.FieldType)) return false;
+            return true;
+        }
+
+        /// <summary>Puts the live value back to the authored one. Not an edit (the authored value doesn't change, so
+        /// there is nothing to undo or save); it goes into the feed.</summary>
+        public static bool ResetToAuthored(Object target, string path, bool note = true)
+        {
+            if (!TryGetAuthored(target, path, out var a) || !TryResolve(target, path, out var acc)) return false;
+            if (SameValue(a, acc.Get(), acc.Type)) return true;
+            acc.Set(a);
+            LiveReload.CallOnValidate(target);
+            Changed?.Invoke(target, path);
+            if (note) AddFeed("reset", "reset " + Label(new Change { Target = target, Path = path }) + " to authored", target, null, a);
+            return true;
+        }
+
+        /// <summary>Puts back every value of a GameObject and its components whose authored value is known and differs
+        /// from the live one (with `children`, the whole hierarchy under it). Returns how many values changed.</summary>
+        public static int ResetObjectToAuthored(GameObject go, bool children = false)
+        {
+            if (go == null) return 0;
+            int n = 0;
+            var paths = new List<string>();
+            foreach (var target in TargetsOf(go))
+            {
+                AuthoredPaths(target, paths);
+                foreach (var path in paths) if (LiveDiffers(target, path) && ResetToAuthored(target, path, note: false)) n++;
+            }
+            if (children) foreach (Transform c in go.transform) n += ResetObjectToAuthored(c.gameObject, true);
+            return n;
+        }
+
+        /// <summary>The values that differ from their authored ones on a GameObject and its components (path, target).</summary>
+        public static void LiveDifferences(GameObject go, List<(Object target, string path)> into)
+        {
+            into.Clear();
+            if (go == null) return;
+            var paths = new List<string>();
+            foreach (var target in TargetsOf(go))
+            {
+                AuthoredPaths(target, paths);
+                foreach (var path in paths) if (LiveDiffers(target, path)) into.Add((target, path));
+            }
+        }
+
+        static IEnumerable<Object> TargetsOf(GameObject go)
+        {
+            yield return go;
+            foreach (var c in go.GetComponents<Component>()) if (c != null) yield return c;
+        }
+
+        /// <summary>The paths whose authored value can be known: the edited ones and the top-level keys of the object's
+        /// document in its file that name a serialized value.</summary>
+        static void AuthoredPaths(Object target, List<string> into)
+        {
+            into.Clear();
+            if (authored.TryGetValue(target, out var map)) into.AddRange(map.Keys);
+            var doc = FileDocument(target);
+            if (doc?.Root == null || !doc.Root.IsMapping) return;
+            foreach (var key in doc.Root.Keys)
+                if (!into.Contains(key) && key != "m_GameObject" && key != "m_Script" && key != "m_Children" && key != "m_Father" && key != "m_Component"
+                    && key != "m_PrefabInstance" && key != "m_PrefabAsset" && key != "m_CorrespondingSourceObject" && key != "m_ObjectHideFlags"
+                    && TryResolve(target, key, out _))
+                    into.Add(key);
+        }
+
+        static readonly Dictionary<string, UnityYamlFile> fileCache = new Dictionary<string, UnityYamlFile>(StringComparer.OrdinalIgnoreCase);
+
+        static UnityYamlDocument FileDocument(Object target)
+        {
+            var db = AssetLoader.Db;
+            if (db == null || target == null) return null;
+            string assetPath; long fileId;
+            if (AssetLoader.TryFindRef(target, out var guid, out fileId)) assetPath = db.GetPath(guid);
+            else if (SceneSources.TryGet(target, out var s) && !s.InPrefabInstance) { assetPath = s.ScenePath; fileId = s.FileId; }
+            else return null;
+            if (assetPath == null || !db.TryGetGuid(assetPath, out var g)) return null;
+            string full = db.GetFullPath(g);
+            if (!fileCache.TryGetValue(full, out var file))
+            {
+                try { file = UnityYamlFile.Load(full); } catch (Exception) { file = null; }
+                fileCache[full] = file;
+            }
+            return file?[fileId];
+        }
+
+        /// <summary>The value its file holds for this field (the edit layer's copy if there is one), or null when the file
+        /// doesn't say or the type holds references (those resolve only while loading).</summary>
+        static object ReadFileValue(Object target, string path, Type type)
+        {
+            if (HoldsReferences(type, 0)) return null;
+            var doc = FileDocument(target);
+            if (doc?.Root == null) return null;
+            YamlNode node = doc.Root;
+            foreach (var (name, index) in Split(path))
+            {
+                node = node[name];
+                if (node != null && index >= 0) node = node.IsSequence && index < node.Count ? node[index] : null;
+                if (node == null) return null;
+            }
+            try { return YamlValues.Convert(node, type, (r, t) => null); }
+            catch (Exception) { return null; }
+        }
+
+        static bool HoldsReferences(Type t, int depth)
+        {
+            if (t == null || depth > 6) return true;
+            if (typeof(Object).IsAssignableFrom(t)) return true;
+            if (t.IsPrimitive || t.IsEnum || t == typeof(string)) return false;
+            if (t.IsArray || IsList(t)) return HoldsReferences(ElementType(t), depth + 1);
+            if (t.Namespace == "UnityEngine") return false;
+            foreach (var f in SerializedFieldsOf(t)) if (HoldsReferences(f.FieldType, depth + 1)) return true;
+            return false;
+        }
+
+        /// <summary>Forgets what was read from files (a file changed on disk, or a save rewrote it).</summary>
+        public static void ForgetFileValues() { fileValues.Clear(); fileCache.Clear(); }
 
         /// <summary>Whether a change to this object can be saved, and where it would go.</summary>
         public static string SaveTarget(Object o)
@@ -459,6 +676,7 @@ namespace Kettle.Compat.Editing
                 try { var path = sv.Save(); if (path != null) written.Add(path); }
                 catch (Exception e) { Log.Exception(e, "edit: saving " + sv.GetType().Name); }
             }
+            if (written.Count > 0) ForgetFileValues();
             if (written.Count > 0) AddFeed("save", "saved " + string.Join(", ", written.ConvertAll(System.IO.Path.GetFileName)));
             return written;
         }
@@ -484,7 +702,8 @@ namespace Kettle.Compat.Editing
                 {
                     if (Covered(path, paths)) continue;   // a whole list or class above it is written instead
                     if (!TryResolve(p.Obj, path, out var acc)) continue;
-                    string yaml = FormatAny(acc.Get(), acc.Type, assetPath);
+                    // the authored value (what the command set), not whatever game code has done to it since
+                    string yaml = FormatAny(TryGetEdited(p.Obj, path, out var av) ? av : acc.Get(), acc.Type, assetPath);
                     if (yaml == null) { Log.NotYet($"saving a {acc.Type.Name} value ({path})"); continue; }
                     var keys = Split(path);
                     YamlNode node = doc.Root;
@@ -614,7 +833,7 @@ namespace Kettle.Compat.Editing
             {
                 if (!TryResolve(p.Obj, path, out var acc)) continue;
                 leaves.Clear();
-                if (!Leaves(ModPath(path), acc.Get(), leaves)) { Log.NotYet($"saving a {acc.Type.Name} override ({path})"); continue; }
+                if (!Leaves(ModPath(path), TryGetEdited(p.Obj, path, out var av) ? av : acc.Get(), leaves)) { Log.NotYet($"saving a {acc.Type.Name} override ({path})"); continue; }
                 foreach (var (lp, lv) in leaves)
                 {
                     YamlNode found = null;

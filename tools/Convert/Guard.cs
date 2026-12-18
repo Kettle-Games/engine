@@ -19,6 +19,7 @@ namespace Kettle.Convert
         static List<string> Roots()
         {
             var l = new List<string> { @"C:\Projects\bards" };
+            if (Environment.GetEnvironmentVariable("KETTLE_BARDS") is string kb && kb.Length > 0) l.Add(kb);
             string extra = Environment.GetEnvironmentVariable("KETTLE_CONVERT_PROTECT");
             if (!string.IsNullOrEmpty(extra))
                 foreach (var p in extra.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) l.Add(Path.GetFullPath(p));

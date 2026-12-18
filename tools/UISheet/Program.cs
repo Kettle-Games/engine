@@ -51,7 +51,7 @@ namespace Kettle.UISheet
 
         static string FindLiberation()
         {
-            string p = Path.Combine(Environment.GetEnvironmentVariable("BARDS_ROOT") ?? @"C:\Projects\bards", "Assets", "TextMesh Pro", "Fonts", "LiberationSans.ttf");
+            string p = Path.Combine(Environment.GetEnvironmentVariable("BARDS_ROOT") ?? Environment.GetEnvironmentVariable("KETTLE_BARDS") ?? @"C:\Projects\bards", "Assets", "TextMesh Pro", "Fonts", "LiberationSans.ttf");
             return File.Exists(p) ? p : null;
         }
     }

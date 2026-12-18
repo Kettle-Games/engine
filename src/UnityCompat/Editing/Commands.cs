@@ -226,6 +226,51 @@ namespace Kettle.Compat.Editing
                 var go = Obj(a[0]); EditContext.Select(go);
                 return $"selected {EditContext.Path(go.transform)}";
             });
+            Register("authored", "authored <object> <Component.field>", "the saved (authored) value beside the live one", a =>
+            {
+                Need(a, 2, "authored <object> <Component.field>");
+                var go = Obj(a[0]); var (t, p) = Target(go, a[1]);
+                string live = Format(EditCommands.Get(t, p));
+                if (!EditCommands.TryGetAuthored(t, p, out var av)) return $"{go.name} {a[1]}: live {live}, authored not known";
+                return EditCommands.LiveDiffers(t, p) ? $"{go.name} {a[1]}: authored {Format(av)}, live {live}" : $"{go.name} {a[1]} = {live} (authored and live)";
+            });
+            Register("live", "live <object>", "the values game code has changed from the authored ones", a =>
+            {
+                Need(a, 1, "live <object>");
+                var go = Obj(a[0]);
+                var diffs = new List<(UnityEngine.Object, string)>();
+                EditCommands.LiveDifferences(go, diffs);
+                if (diffs.Count == 0) return $"{go.name}: live matches authored";
+                var sb = new StringBuilder();
+                foreach (var (t, p) in diffs)
+                {
+                    EditCommands.TryGetAuthored(t, p, out var av);
+                    sb.Append(go.name).Append(' ').Append(t is GameObject ? "" : t.GetType().Name + ".").Append(p).Append(": authored ").Append(Format(av)).Append(", live ").Append(Format(EditCommands.Get(t, p))).Append('\n');
+                }
+                return sb.ToString().TrimEnd();
+            });
+            Register("reset", "reset <object> [Component.field] | reset scene", "puts live values back to the authored ones (not an edit: nothing to save)", a =>
+            {
+                Need(a, 1, "reset <object> [Component.field] | reset scene");
+                if (a.Length == 1 && string.Equals(a[0], "scene", StringComparison.OrdinalIgnoreCase))
+                {
+                    int total = 0;
+                    foreach (var root in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects()) total += EditCommands.ResetObjectToAuthored(root, children: true);
+                    EditCommands.Note($"reset the scene to authored ({total} values)");
+                    return $"scene: {total} values back to authored";
+                }
+                var go = Obj(a[0]);
+                if (a.Length >= 2)
+                {
+                    var (t, p) = Target(go, a[1]);
+                    if (!EditCommands.TryGetAuthored(t, p, out _)) return No + $"the authored value of {a[1]} isn't known";
+                    EditCommands.ResetToAuthored(t, p);
+                    return $"{go.name} {a[1]} = {Format(EditCommands.Get(t, p))} (authored)";
+                }
+                int n = EditCommands.ResetObjectToAuthored(go);
+                EditCommands.Note($"reset {go.name} to authored ({n} values)");
+                return $"{go.name}: {n} values back to authored";
+            });
             Register("undo", "undo", "undoes the last edit", a => EditCommands.Undo() ? "undone: " + (EditCommands.RedoLabel ?? "") : No + "nothing to undo");
             Register("redo", "redo", "redoes", a => EditCommands.Redo() ? "redone: " + (EditCommands.UndoLabel ?? "") : No + "nothing to redo");
             Register("save", "save", "saves every changed file into the edit layer", a => { var w = EditCommands.SaveAll(); return w.Count > 0 ? "saved " + string.Join(", ", w.ConvertAll(Path.GetFileName)) : "nothing to save"; });

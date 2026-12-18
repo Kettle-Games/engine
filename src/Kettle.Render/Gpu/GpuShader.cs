@@ -21,7 +21,7 @@ namespace Kettle.Render
                 var ci = new SDL_GPUShaderCreateInfo
                 {
                     code = code, code_size = (UIntPtr)dxil.Length, entrypoint = e,
-                    format = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL,
+                    format = device.ShaderFormat,
                     stage = fragment ? SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX,
                     num_samplers = (uint)samplers, num_uniform_buffers = (uint)uniformBuffers,
                     num_storage_buffers = (uint)storageBuffers, num_storage_textures = (uint)storageTextures,

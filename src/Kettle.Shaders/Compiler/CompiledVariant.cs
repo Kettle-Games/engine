@@ -8,6 +8,8 @@ namespace Kettle.Shaders
     /// renderer needs to bind it.</summary>
     public sealed class CompiledVariant
     {
+        /// <summary>The stages' bytecode for the device: DXIL, or SPIR-V when <see cref="ShaderTarget.Current"/> says so
+        /// (the names are older than the Vulkan backend).</summary>
         public byte[] VertexDxil, FragmentDxil;
         public StageReflection Vertex = new(), Fragment = new();
         /// <summary>Entry points inside the DXIL (the vertex one is our wrapper).</summary>

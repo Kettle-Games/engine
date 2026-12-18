@@ -37,7 +37,7 @@ namespace Kettle.Shaders
     /// compiles with DXC (SM 6.0, HLSL 2021, -O3), reflects, caches. Thread-safe (one DXC per thread).</summary>
     public sealed class ShaderCompiler : IDisposable
     {
-        const string Version = "kettle-shaders-6"; // bump to invalidate the cache (also when HlslRewriter changes: its output isn't in the key)
+        const string Version = "kettle-shaders-7"; // bump to invalidate the cache (also when HlslRewriter changes: its output isn't in the key)
         const string Profile = "6_0";
         static readonly System.Text.RegularExpressions.Regex LineDirective = new(@"^\s*#line[^\n]*", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.Compiled);
 
@@ -59,6 +59,7 @@ namespace Kettle.Shaders
                 if (root != null) cacheDir = Path.Combine(root, ".cache", "shaders");
             }
             if (!this.options.UseCache) cacheDir = null;
+            if (Environment.GetEnvironmentVariable("KETTLE_SHADER_SOURCE") == "1") this.options.KeepSource = true;
         }
 
         public string IncludeDirectory => includeDir;
@@ -117,7 +118,7 @@ namespace Kettle.Shaders
 
             // Cache key: everything that decides the output.
             // (#line paths differ between programs' output folders; they don't change the DXIL.)
-            string key = Hash(Version + "\0" + Profile + "\0" + pass.VertexEntry + "\0" + pass.FragmentEntry + "\0" + instancing + "\0" + (stereo ? "stereo\0" : "")
+            string key = Hash(Version + "\0" + Profile + "\0" + ShaderTarget.Current + "\0" + pass.VertexEntry + "\0" + pass.FragmentEntry + "\0" + instancing + "\0" + (stereo ? "stereo\0" : "")
                 + LineDirective.Replace(vsText, "") + "\0" + LineDirective.Replace(psText, ""));
             var allKeywords = new SortedSet<string>(vsKeywords, StringComparer.Ordinal);
             allKeywords.UnionWith(psKeywords);
@@ -143,6 +144,13 @@ namespace Kettle.Shaders
             CompileStage(session, shader, pass, vsText, ShaderStage.Vertex, pass.VertexEntry, instancing, stereo, variant, warnings, key);
             CompileStage(session, shader, pass, psText, ShaderStage.Fragment, pass.FragmentEntry, instancing, stereo, variant, warnings, key);
             if (stereo) CheckLinkage(shader, pass, variant);
+            if (ShaderTarget.Current == ShaderBytecode.Spirv)
+            {
+                // Vulkan links the stages by location: the fragment inputs move to where the vertex shader wrote them.
+                var vsIo = Spirv.ReadIo(variant.VertexDxil);
+                variant.VertexDxil = Spirv.Link(variant.VertexDxil, vertex: true);
+                variant.FragmentDxil = Spirv.Link(variant.FragmentDxil, vertex: false, vsIo.Outputs);
+            }
             variant.Warnings = warnings.ToString();
             variant.CompileMilliseconds = sw.Elapsed.TotalMilliseconds;
 
@@ -220,6 +228,15 @@ namespace Kettle.Shaders
                 string w2 = Trim(errors);
                 if (w2.Length > 0) warnings.Append(stageName).Append(": ").Append(w2).Append('\n');
 
+                if (ShaderTarget.Current == ShaderBytecode.Spirv)
+                {
+                    // DXIL above gave the reflection (same registers); the device takes SPIR-V of the same source.
+                    if (!session.CompileSpirv(rw.Source, shader.Path, rw.Entry, profile, out var spv, out string spvErrors))
+                        throw new ShaderCompileException(shader.Name, pass.ToString(), stageName + " (SPIR-V)", Trim(spvErrors));
+                    if (options.KeepSource && cacheDir != null)
+                        File.WriteAllBytes(Path.Combine(cacheDir, "source", key + "." + stageName + ".spv"), spv);
+                    dxil = spv;
+                }
                 if (stage == ShaderStage.Vertex) { variant.VertexDxil = dxil; variant.Vertex = refl; variant.VsEntry = rw.Entry; }
                 else { variant.FragmentDxil = dxil; variant.Fragment = refl; variant.PsEntry = rw.Entry; }
                 return;

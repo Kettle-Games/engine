@@ -51,13 +51,24 @@ namespace Kettle.Compat
                 var build = Kettle.Formats.ProjectSettingsFile.Load(root, "EditorBuildSettings")?.Documents[0].Root["m_Scenes"];
                 SceneManager.BuildScenes.Clear();
                 if (build != null) for (int i = 0; i < build.Count; i++) if (build[i].GetInt("enabled", 1) != 0) SceneManager.BuildScenes.Add(build[i].GetString("path", ""));
+                var player = Kettle.Formats.ProjectSettingsFile.Load(root, "ProjectSettings")?.Documents[0].Root;
+                if (player != null)
+                {
+                    string S(string k) { var v = player.GetString(k, null); return string.IsNullOrWhiteSpace(v) ? null : v; }
+                    if (S("productName") is string pn) { Product.Name = pn; Product.FromUnitySettings = true; }
+                    Product.Company = S("companyName") ?? Product.Company;
+                    Product.Version = S("bundleVersion") ?? Product.Version;
+                    // Unity's template id ("com.Unity-Technologies...") is a placeholder, not the game's
+                    var id = player["applicationIdentifier"]?["Standalone"]?.Value;
+                    if (!string.IsNullOrWhiteSpace(id) && !id.Contains("Unity-Technologies")) Product.Identifier = id;
+                }
                 var time = Kettle.Formats.ProjectSettingsFile.Load(root, "TimeManager")?.Documents[0].Root;
                 if (time != null)
                 {
                     Time.fixedDeltaTime = time.GetFloat("Fixed Timestep", 0.02f);
                     Time.maximumDeltaTime = time.GetFloat("Maximum Allowed Timestep", 1f / 3);
                 }
-                Log.Info($"Project: {SceneManager.BuildScenes.Count} build scenes, fixed dt {Time.fixedDeltaTime}");
+                Log.Info($"Project: {(Product.FromUnitySettings ? Product.Name + ", " : "")}{SceneManager.BuildScenes.Count} build scenes, fixed dt {Time.fixedDeltaTime}");
             }
             catch (Exception e) { Log.Exception(e, "reading ProjectSettings"); }
         }

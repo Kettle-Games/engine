@@ -8,7 +8,7 @@ function Build-Bards {
     dotnet build hosts/Bards -v q -nologo | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
     # Run the built executable itself (not `dotnet run`): one process per player, so a kill really drops the player.
-    $script:BardsExe = Get-ChildItem hosts/Bards/bin -Recurse -Filter Bards.exe | Sort-Object LastWriteTime | Select-Object -Last 1 -ExpandProperty FullName
+    $script:BardsExe = Get-ChildItem hosts/Bards/bin -Recurse -Filter $(if ($IsLinux) { "Bards" } else { "Bards.exe" }) | Where-Object { -not $_.PSIsContainer } | Sort-Object LastWriteTime | Select-Object -Last 1 -ExpandProperty FullName
     if (-not $script:BardsExe) { throw "Bards.exe not found under hosts/Bards/bin" }
 }
 

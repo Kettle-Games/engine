@@ -56,10 +56,10 @@ namespace UnityEngine
         public static int targetFrameRate { get; set; } = -1;
         public static RuntimePlatform platform => RuntimePlatform.WindowsPlayer;
         public static string unityVersion => "6000.3.0f1";
-        public static string version => "0.0.0";
-        public static string productName => "Bards";
-        public static string companyName => "Kettle";
-        public static string identifier => "com.kettle.bards";
+        public static string version => Kettle.Compat.Product.Version;
+        public static string productName => Kettle.Compat.Product.Name;
+        public static string companyName => Kettle.Compat.Product.Company;
+        public static string identifier => Kettle.Compat.Product.Id;
         public static SystemLanguage systemLanguage => SystemLanguage.English;
         public static NetworkReachability internetReachability => NetworkReachability.ReachableViaLocalAreaNetwork;
         public static ThreadPriority backgroundLoadingPriority { get; set; } = ThreadPriority.Normal;

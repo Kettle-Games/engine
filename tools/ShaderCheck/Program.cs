@@ -20,7 +20,7 @@ static class Program
 
     static int Main(string[] args)
     {
-        string root = @"C:\Projects\bards";
+        string root = Environment.GetEnvironmentVariable("KETTLE_BARDS") ?? @"C:\Projects\bards";
         string filter = null;
         bool noCache = false, keepSource = false, verbose = false, sweep = false, dump = false, builtin = false, stereo = false;
         for (int i = 0; i < args.Length; i++)

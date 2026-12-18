@@ -80,7 +80,7 @@ namespace Kettle.Compat.Editing
                 pending.Remove(p);
                 bool own;
                 lock (ownWrites) own = ownWrites.TryGetValue(p, out long at) && now - at < 3000;
-                if (!own) { lastTarget = null; int n = Reload(p); Recorded(p, n); }
+                if (!own) { lastTarget = null; EditCommands.ForgetFileValues(); int n = Reload(p); Recorded(p, n); }
             }
         }
 

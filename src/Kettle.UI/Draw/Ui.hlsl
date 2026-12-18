@@ -34,7 +34,7 @@ struct SdfStyle
 };
 
 StructuredBuffer<Shape> vshapes : register(t0, space0);
-cbuffer VU : register(b0, space1) { float4x4 viewProj; uint baseInstance; uint3 vpad; };
+cbuffer VU : register(b0, space1) { float4x4 viewProj; uint baseInstance, vpad0, vpad1, vpad2; };
 
 struct VOut
 {

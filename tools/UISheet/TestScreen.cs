@@ -32,7 +32,7 @@ namespace Kettle.UISheet
             for (int i = 0; i < Numbers.Length; i++) Numbers[i] = (i + 1).ToString();
             string stylePath = Path.Combine(AppContext.BaseDirectory, "test-screen.styles.json");
             var sheet = UiStyleSheet.Load(stylePath);
-            var map = LoadTexture(gpu, Path.Combine(Environment.GetEnvironmentVariable("BARDS_ROOT") ?? @"C:\Projects\bards", "Assets", "World", "Overworld Map.png"));
+            var map = LoadTexture(gpu, Path.Combine(Environment.GetEnvironmentVariable("BARDS_ROOT") ?? Environment.GetEnvironmentVariable("KETTLE_BARDS") ?? @"C:\Projects\bards", "Assets", "World", "Overworld Map.png"));
             var ui = new Ui(ctx.Text, ctx.Canvas);
             var screen = new Screen(sheet, map);
             var input = new UiInput();

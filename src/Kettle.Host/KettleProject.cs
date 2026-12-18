@@ -27,6 +27,16 @@ namespace Kettle.Hosting
         public List<string> Scenes = new List<string>();
         /// <summary>The Unity project read in place (absolute), or null.</summary>
         public string UnityRoot;
+        /// <summary>"root" as written in the file, e.g. "${KETTLE_BARDS:-C:/Projects/bards}": saved back as it was while
+        /// <see cref="UnityRoot"/> is still what it resolved to.</summary>
+        string unityRootSpec, unityRootResolved;
+
+        /// <summary>Expands ${NAME} and ${NAME:-default} from the environment (an unset or empty NAME takes the default).</summary>
+        public static string ExpandEnv(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"\$\{(\w+)(?::-([^}]*))?\}", m =>
+        {
+            string v = Environment.GetEnvironmentVariable(m.Groups[1].Value);
+            return string.IsNullOrEmpty(v) ? m.Groups[2].Value : v;
+        });
         /// <summary>The game's code: a built assembly…</summary>
         public AssemblyRef Game;
         /// <summary>…or folders of scripts compiled together (relative to the project).</summary>
@@ -80,7 +90,7 @@ namespace Kettle.Hosting
             if (r.TryGetProperty("compat", out var compat) && compat.TryGetProperty("unity", out var unity))
             {
                 var root = Str(unity, "root");
-                if (root != null) p.UnityRoot = p.Resolve(root);
+                if (root != null) { p.UnityRoot = p.unityRootResolved = p.Resolve(ExpandEnv(root)); p.unityRootSpec = root; }
             }
             if (r.TryGetProperty("game", out var g)) p.Game = Ref(g);
             if (r.TryGetProperty("scripts", out var scripts)) foreach (var s in scripts.EnumerateArray()) p.Scripts.Add(s.GetString());
@@ -150,7 +160,7 @@ namespace Kettle.Hosting
             if (UnityRoot != null)
             {
                 w.WriteStartObject("compat"); w.WriteStartObject("unity");
-                w.WriteString("root", shipped ? "Content" : Rel(UnityRoot));
+                w.WriteString("root", shipped ? "Content" : unityRootSpec != null && UnityRoot == unityRootResolved ? unityRootSpec : Rel(UnityRoot));
                 w.WriteEndObject(); w.WriteEndObject();
             }
             if (Game != null) WriteRef(w, "game", Game, shipped);

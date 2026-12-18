@@ -59,7 +59,7 @@ namespace Kettle.Editor
         {
             Kettle.Compat.HotReload.Applied += _ => { fieldCache.Clear(); Flash($"Code reloaded (#{Kettle.Compat.HotReload.Count})"); };
             options = o;
-            startInEdit = o.Extra.ContainsKey("editor");
+            startInEdit = o.EditorOpen || o.Extra.ContainsKey("editor");
             Theme.Changed += () => themeDirty = true;
             Theme.Use(o.Extra.TryGetValue("editor-theme", out var th) && !string.IsNullOrEmpty(th) ? th : "Frost");
             Theme.FontsChanged = false;   // the backend builds its fonts from the theme when it starts
@@ -94,7 +94,8 @@ namespace Kettle.Editor
 
         static void OnInput()
         {
-            if (startInEdit && RenderBridge.Instance != null && Camera.main != null) { startInEdit = false; SetMode(true); }
+            // after the first rendered frame, so the free camera starts where the game camera looked (not at the origin)
+            if (startInEdit && RenderBridge.Instance != null && Camera.main != null && RenderBridge.Instance.ScreenCamera != null) { startInEdit = false; SetMode(true); }
             if (InputHub.Keys.Pressed[58]) SetMode(!Open);   // F1
             if (!Open)
             {

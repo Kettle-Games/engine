@@ -24,7 +24,7 @@ static class Program
     {
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        string root = args.Length > 0 ? args[0] : @"C:\Projects\bards";
+        string root = args.Length > 0 ? args[0] : Environment.GetEnvironmentVariable("KETTLE_BARDS") ?? @"C:\Projects\bards";
         Log.Echo = false;
         var warnings = new List<string>();
         Log.Logged += (lvl, msg) => { if (lvl != LogLevel.Info) lock (warnings) warnings.Add(msg); };

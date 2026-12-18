@@ -11,7 +11,7 @@ using Kettle.Serialization.Binary;
 // and a summary (heightmap, splat maps, prototypes, bounds, holes).
 static class Program
 {
-    const string Bards = @"C:\Projects\bards";
+    static readonly string Bards = Environment.GetEnvironmentVariable("KETTLE_BARDS") ?? @"C:\Projects\bards";
 
     static int Main(string[] args)
     {

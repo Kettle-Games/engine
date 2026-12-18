@@ -1,12 +1,12 @@
 # G2 check: `kettle new` makes a project that plays, and the editor saves into it in Kettle's format.
 #   powershell -ExecutionPolicy Bypass -File tools/check-new.ps1 [-Folder <empty or new folder>]
-param([string]$Folder = (Join-Path $env:TEMP "kettle-new-check"))
+param([string]$Folder = (Join-Path ([System.IO.Path]::GetTempPath()) "kettle-new-check"))
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 dotnet build hosts/Kettle -v q -nologo | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
-$kettle = "hosts/Kettle/bin/Debug/net10.0/win-x64/kettle.exe"
+$kettle = if ($IsLinux) { "hosts/Kettle/bin/Debug/net10.0/linux-x64/kettle" } else { "hosts/Kettle/bin/Debug/net10.0/win-x64/kettle.exe" }
 if (Test-Path $Folder) { Remove-Item -Recurse -Force $Folder }
 $fails = 0
 function Check($ok, $what) { if ($ok) { Write-Host "ok   $what" } else { Write-Host "FAIL $what"; $script:fails++ } }

@@ -118,7 +118,7 @@ namespace Kettle.UI
             string win = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
             if (string.IsNullOrEmpty(win)) win = @"C:\Windows\Fonts";
             string P(string f) => System.IO.Path.Combine(win, f);
-            var latin = new List<string> { P(bold ? "segoeuib.ttf" : "segoeui.ttf"), "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" };
+            var latin = new List<string> { P(bold ? "segoeuib.ttf" : "segoeui.ttf"), bold ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" : "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" };
             if (extraLatin != null) latin.Add(extraLatin);
             var jp = new[] { P(bold ? "YuGothB.ttc" : "YuGothM.ttc"), P("meiryo.ttc"), P("msgothic.ttc"), P("NotoSansJP-VF.ttf"), "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc" };
             var symbols = new[] { P("seguisym.ttf") };

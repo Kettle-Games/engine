@@ -34,12 +34,12 @@ namespace Kettle.Compat
             HostSystems.AfterPump += () =>
             {
                 InputHub.EndFrame();
-                if (HostSystems.Gpu?.Window == null) { InputHub.WindowWidth = HostSystems.Gpu?.Width ?? o.Width; InputHub.WindowHeight = HostSystems.Gpu?.Height ?? o.Height; }
+                if (HostSystems.Gpu == null || HostSystems.Gpu.Window == null) { InputHub.WindowWidth = HostSystems.Gpu?.Width ?? o.Width; InputHub.WindowHeight = HostSystems.Gpu?.Height ?? o.Height; }
                 HostSystems.RaiseBeforeGameInput();
                 UnityEngine.InputSystem.InputSystem.KettleUpdate();
             };
             // after scripts: cursor lock/visibility, relative mouse, text input, window size
-            HostSystems.AfterFrame += () => { if (HostSystems.Gpu?.Window != null) InputHub.ApplyToWindow(HostSystems.Gpu.Window); };
+            HostSystems.AfterFrame += () => { if (HostSystems.Gpu != null && HostSystems.Gpu.Window != null) InputHub.ApplyToWindow(HostSystems.Gpu.Window); };
             if (HostSystems.Gpu != null && !HostSystems.Gpu.Headless) InputHub.InitGamepads();
             AssetLoader.Importers[".inputactions"] = r =>
             {

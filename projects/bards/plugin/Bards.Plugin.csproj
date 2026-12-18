@@ -5,6 +5,7 @@
   <PropertyGroup>
     <AssemblyName>Bards.Plugin</AssemblyName>
     <BardsRoot Condition="'$(BardsRoot)' == ''">$(KettleUnityRoot)</BardsRoot>
+    <BardsRoot Condition="'$(BardsRoot)' == '' and '$(KETTLE_BARDS)' != ''">$(KETTLE_BARDS)</BardsRoot>
     <BardsRoot Condition="'$(BardsRoot)' == ''">C:\Projects\bards</BardsRoot>
     <!-- Steam rooms when the game is built with Steamworks.NET (see ../game/Assembly-CSharp.csproj) -->
     <SteamworksDir Condition="Exists('$(BardsRoot)\Library\PackageCache')">$([System.IO.Directory]::GetDirectories('$(BardsRoot)\Library\PackageCache', 'com.rlabrecque.steamworks.net@*'))</SteamworksDir>
