@@ -98,6 +98,7 @@ namespace Kettle.Editor
             var ws = CurrentWorkspace;
             if (ws == null) return true;
             if (ws.Panels != null && Array.IndexOf(ws.Panels, id) >= 0 || ws.Tools != null && Array.IndexOf(ws.Tools, id) >= 0) return true;
+            if (id == "Activity" && ws.Panels != null && Array.IndexOf(ws.Panels, "History") >= 0) return true;   // its old name
             return PanelById(id) != null ? ws.Panels == null : ws.Tools == null;
         }
 
@@ -199,6 +200,7 @@ namespace Kettle.Editor
 
         static PanelDef PanelById(string id)
         {
+            if (id == "History") id = "Activity";   // its name before the one activity feed (saved workspaces, hosts)
             for (int i = 0; i < panelDefs.Count; i++) if (panelDefs[i].Id == id) return panelDefs[i];
             return null;
         }
@@ -418,7 +420,7 @@ namespace Kettle.Editor
         static void RegisterEditorPanels()
         {
             RegisterPanel("Hierarchy", PanelDock.Left, 300, () => showHierarchy || hierPeek, v => { showHierarchy = v; if (!v) hierPeek = false; }, weight: 1.2f);
-            RegisterPanel("History", PanelDock.Left, 360, () => showHistory, v => showHistory = v);
+            RegisterPanel("Activity", PanelDock.Left, 360, () => showHistory, v => showHistory = v);
             RegisterPanel("Jobs", PanelDock.Left, 360, () => showJobs, v => showJobs = v, weight: 0.8f);
             RegisterPanel("Inspector", PanelDock.Right, 350, () => (Selected || SelectedAsset) && !terrainMode, v => { if (!v) { Select(null); SelectedAsset = null; } }, weight: 1.6f, pinnable: false);
             RegisterPanel("Terrain", PanelDock.Right, 330, () => terrainMode && showTerrain && Brush != null, v => showTerrain = v, autoHeight: true, pinnable: false);

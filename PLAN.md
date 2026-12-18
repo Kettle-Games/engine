@@ -236,10 +236,10 @@ the boards and an edit-script check.
   commands, the hierarchy rooted at the scene) ✅ 2026-12-18. Still to plan: a project window (browse and change
   assets, Unity's Project window in Kettle's look); the hierarchy's Assets tab is the start of it.
 
-**M12 — Live editing by voice and agents (docs/Vision.md, "What the engine needs").** General features; an AI is one
+**M12 — Live editing by agents (docs/Vision.md, "What the engine needs").** General features; an AI is one
 client among the mouse, VR hands and scripts. Each gets a headless check (an edit script or a replay).
 1. **The command layer made total.** Every edit is a named, undoable, saved command with a who (mouse, VR, script,
-   agent, voice); nothing edits state around it.
+   agent, command bar, disk, peer); nothing edits state around it.
 2. **The change feed.** A live stream of what changed, by whom, in which file, each with a revert.
 3. **The undo timeline with checkpoints.** Named checkpoints, going back to one, and reverting one change while
    keeping later unrelated ones.
@@ -250,9 +250,11 @@ client among the mouse, VR hands and scripts. Each gets a headless check (an edi
 6. **Safe live edits with rollback.** An edit that throws, or drops the frame rate past a limit, is reported and
    rolled back; the game keeps running.
 7. **The jobs panel.** Background agents' work in progress, their branches and what landed, with screenshots.
-8. **Pluggable voice input.** A provider interface with push-to-talk and always-listening modes and a visible
-   listening indicator; a stub provider (scripted phrases) and a text box that goes down the same path. No paid
-   API keys.
+8. ~~Pluggable voice input~~ — built, then removed with the sentence grammar (2026-12-18, the user's call): the engine
+   doesn't parse language. In its place, **one activity feed for every source** (the mouse, the command bar, an
+   agent or the inbox, a script, a file changed on disk or by git, a hot reload, a peer): who, what, when, revert, a
+   click that selects and frames, toasts at rest, filters by source, the target outlined a moment. ✅ check:
+   `activity-feed` (a mouse drag, an inbox file and a file changed on disk all land in the feed).
 
 **M13 — Animation (`Kettle.Animation`, core).** Skinned meshes driven by clips; blending, a state machine with
 transitions and parameters, events, root motion, simple two-bone IK, curves and tweens. Bards poses its characters in

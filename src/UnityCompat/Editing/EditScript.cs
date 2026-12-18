@@ -68,15 +68,32 @@ namespace Kettle.Compat.Editing
             {
                 switch (c.Do)
                 {
-                    // M12: a command line, a sentence (typed or spoken), the voice provider, the jobs folder
+                    // M12: a command line (any client: an agent, a script), the jobs folder
                     case "run": Commands.Run(c.Raw.GetProperty("line").GetString(), EditCommands.Who); break;
-                    case "say": Voice.Submit(c.Raw.GetProperty("text").GetString(), c.Raw.TryGetProperty("who", out _) ? EditCommands.Who : "typed"); break;
-                    case "voice":
+                    case "write":
                     {
-                        if (c.Raw.TryGetProperty("provider", out var pv) && pv.GetString() == "scripted" && Voice.Provider is not ScriptedVoice) Voice.Use(new ScriptedVoice());
-                        if (c.Raw.TryGetProperty("mode", out var mv)) Voice.SetMode(mv.GetString() switch { "always" => VoiceMode.AlwaysListening, "off" => VoiceMode.Off, _ => VoiceMode.PushToTalk });
-                        if (c.Raw.TryGetProperty("phrases", out var ph) && Voice.Provider is ScriptedVoice sv) foreach (var x in ph.EnumerateArray()) sv.Say(x.GetString());
-                        if (c.Raw.TryGetProperty("talk", out var tv2)) Voice.Talk(tv2.ValueKind == JsonValueKind.True);
+                        // tests only, as if from outside: a file into the agents' inbox ("to": "inbox"), or an asset's copy
+                        // in the edit layer with one field's line changed ("asset", "field", "value") for the file watcher
+                        if (c.Raw.TryGetProperty("to", out var to) && to.GetString() == "inbox")
+                        {
+                            var dir = Commands.InboxFolder;
+                            if (dir == null) { Log.Warn("edit script: no inbox (--inbox)"); return; }
+                            var name = c.Raw.GetProperty("name").GetString();
+                            File.WriteAllText(Path.Combine(dir, Path.GetFileName(name) + ".part"), c.Raw.GetProperty("text").GetString());
+                            File.Move(Path.Combine(dir, Path.GetFileName(name) + ".part"), Path.Combine(dir, Path.GetFileName(name)), true);
+                            Log.Info($"edit script: wrote {name} into the inbox");
+                        }
+                        else if (c.Asset != null)
+                        {
+                            var db = AssetLoader.Db;
+                            if (db?.EditRoot == null || !db.TryGetGuid(c.Asset, out var guid)) { Log.Warn("edit script: write needs an edit layer and an asset"); return; }
+                            var text = File.ReadAllText(db.GetFullPath(guid));
+                            text = System.Text.RegularExpressions.Regex.Replace(text, @"(?m)^(\s*" + System.Text.RegularExpressions.Regex.Escape(c.Field) + @":).*$", "$1 " + c.Value);
+                            var dest = Path.Combine(db.EditRoot, c.Asset);
+                            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                            File.WriteAllText(dest, text);
+                            Log.Info($"edit script: wrote {c.Asset} ({c.Field}: {c.Value}) into the edit layer, as from outside");
+                        }
                         break;
                     }
                     case "jobs": Jobs.Use(c.Raw.GetProperty("folder").GetString()); Log.Info($"edit script: jobs from {Jobs.Folder}: {Jobs.List.Count}"); break;

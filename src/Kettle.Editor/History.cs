@@ -7,13 +7,14 @@ using ImGuiNET;
 using Kettle.Compat;
 using Kettle.Compat.Editing;
 using UnityEngine;
+using Object = UnityEngine.Object;
 using Vector2 = System.Numerics.Vector2;
 using Vector4 = System.Numerics.Vector4;
 
 namespace Kettle.Editor
 {
-    // M12 in the editor: the change feed with the undo timeline and its checkpoints (History), the background jobs
-    // (Jobs), the context hooks and the voice indicator
+    // M12 in the editor: the activity feed with the undo timeline and its checkpoints (Activity: every change, whoever
+    // or whatever made it, filtered by source), the background jobs (Jobs) and the context hooks
     public static partial class EditorApp
     {
         static bool showHistory, showJobs;
@@ -21,23 +22,19 @@ namespace Kettle.Editor
         static string checkpointName = "";
         static readonly Dictionary<string, (IntPtr id, float aspect)> thumbs = new Dictionary<string, (IntPtr, float)>();
 
-        /// <summary>A who's colour: people in the text colour, agents blue, voice green, scripts dim, safety red.</summary>
-        static Vector4 WhoColor(string who) => who switch
-        {
-            "agent" => Theme.Current.Agent, "voice" or "typed" => Theme.Current.Live, "safety" => Theme.Current.Danger,
-            "script" => Theme.Current.TextDim, "vr" => Theme.Current.Waiting, _ => Theme.Current.Text,
-        };
+        /// <summary>Which sources the Activity panel shows (a bit per ActivitySource; all by default).</summary>
+        static int activityFilter = ~0;
 
         static float LeftColumnX => Math.Max(20 * Scale, LeftDockRight + 14 * Scale);
 
         static void HistoryWindow()
         {
-            histT = PanelT("History");
+            histT = PanelT("Activity");
             if (histT <= 0) return;
             var io = ImGui.GetIO();
             float s = Scale;
             bool open = true;
-            bool vis = BeginDockPanel("History", ref open, $"{EditCommands.UndoCount} steps · {EditCommands.Checkpoints.Count} checkpoints");
+            bool vis = BeginDockPanel("Activity", ref open, $"{EditCommands.Feed.Count} changes · {EditCommands.UndoCount} steps · {EditCommands.Checkpoints.Count} checkpoints");
             if (!open) showHistory = false;
             if (!vis) { ImGui.End(); return; }
             Timeline();
@@ -50,11 +47,29 @@ namespace Kettle.Editor
                 var n = string.IsNullOrWhiteSpace(checkpointName) ? $"checkpoint {EditCommands.Checkpoints.Count + 1}" : checkpointName.Trim();
                 Commands.Run($"checkpoint {n}", "mouse"); checkpointName = "";
             }
+            // filters by source: a chip each (click shows only that one; click it again for all)
             ImGui.Separator();
+            for (int k = 0; k < ActivitySourceNames.Length; k++)
+            {
+                float bw = ImGui.CalcTextSize(ActivitySourceNames[k]).X + ImGui.GetStyle().FramePadding.X * 2;
+                if (k > 0) { ImGui.SameLine(0, 4 * s); if (ImGui.GetContentRegionAvail().X < bw) ImGui.NewLine(); }
+                bool on = (activityFilter & (1 << k)) != 0, all = activityFilter == ~0;
+                var col = k switch { 0 => Theme.Current.Text, 1 => Theme.Current.Accent, 2 => Theme.Current.Agent, 3 => Theme.Current.TextDim, 4 => Theme.Current.Waiting, 5 => Theme.Current.Live, _ => Theme.Current.Danger };
+                ImGui.PushStyleColor(ImGuiCol.Text, on && !all ? Theme.Current.TextOnLight : Theme.Current.Text);
+                ImGui.PushStyleColor(ImGuiCol.Button, on && !all ? Theme.WithAlpha(col, 0.95f) : Theme.Current.Control);
+                if (ImGui.SmallButton(ActivitySourceNames[k])) activityFilter = all || !on ? 1 << k : ~0;
+                ImGui.PopStyleColor(2);
+            }
+            ImGui.Spacing();
             ImGui.BeginChild("feed");
             var feed = EditCommands.Feed;
-            if (feed.Count == 0) ImGui.TextDisabled("Nothing has changed yet. Every edit — by hand, VR, a script, voice or an agent — shows here.");
-            for (int i = feed.Count - 1; i >= 0 && i >= feed.Count - 200; i--) FeedRow(feed[i]);
+            if (feed.Count == 0) ImGui.TextDisabled("Nothing has changed yet. Every change — by hand, the command bar, an agent, a script, a file changed on disk or a peer — shows here.");
+            int shown = 0;
+            for (int i = feed.Count - 1; i >= 0 && shown < 200; i--)
+            {
+                if ((activityFilter & (1 << (int)SourceOf(feed[i].Who))) == 0) continue;
+                FeedRow(feed[i]); shown++;
+            }
             ImGui.EndChild();
             ImGui.End();
         }
@@ -117,6 +132,11 @@ namespace Kettle.Editor
             ImGui.TextUnformatted(label);
             ImGui.PopTextWrapPos();
             ImGui.PopStyleColor();
+            if (e.Target && ImGui.IsItemHovered())
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                if (ImGui.IsItemClicked()) ShowTarget(e.Target);
+            }
             if (undone && e.Kind == "edit")
             {
                 var a = ImGui.GetItemRectMin(); var b = ImGui.GetItemRectMax();
@@ -138,6 +158,14 @@ namespace Kettle.Editor
             ImGui.TextDisabled(meta);
             ImGui.Spacing();
             ImGui.PopID();
+        }
+
+        /// <summary>A feed entry's click: an object in the world is selected and framed, an asset opens in the inspector.</summary>
+        static void ShowTarget(Object target)
+        {
+            var go = target is Component c ? c.gameObject : target as GameObject;
+            if (go && go.scene.IsValid()) { Select(go); FrameSelected(); return; }
+            if (target is ScriptableObject so) Inspect(so);
         }
 
         static string Ago(float time)
@@ -268,6 +296,7 @@ namespace Kettle.Editor
             {
                 if (a.Length == 0) return Commands.No + "show what?";
                 var name = string.Join(" ", a);
+                if (string.Equals(name, "history", StringComparison.OrdinalIgnoreCase)) name = "Activity";
                 var p = panelDefs.Find(x => string.Equals(x.Id, name, StringComparison.OrdinalIgnoreCase)) ?? panelDefs.Find(x => x.Id.StartsWith(name, StringComparison.OrdinalIgnoreCase));
                 if (p == null || p.Show == null) return Commands.No + $"no panel '{name}'";
                 p.Show(true);
@@ -287,14 +316,6 @@ namespace Kettle.Editor
                 if (said.Length > 60) said = said.Substring(0, 58) + "…";
                 Notify($"#{a.Id}: {said}");
             };
-            Voice.Answered += (who, sentence, cmd, answer) =>
-            {
-                if (who != "typed" && Open) return;   // in Edit, live mode's caption says it (E8)
-                bool ok = !answer.StartsWith(Commands.No);
-                var said = ok ? answer : answer.Substring(Commands.No.Length);
-                if (said.Length > 64) said = said.Substring(0, 62) + "…";
-                Notify($"“{sentence}” → {said}");
-            };
             SafeEdits.Finished += (line, result) => { if (result != "kept") Notify("Rolled back: " + result.Replace("rolled back: ", "")); };
             Jobs.Install();
             Jobs.Changed += () => { };
@@ -309,13 +330,6 @@ namespace Kettle.Editor
                 if (!io.WantCaptureMouse && io.MousePos.X >= 0) EditContext.SetPointer(MouseRay(io.MousePos), "mouse");
                 else if (EditContext.PointerSource == "mouse") EditContext.ClearPointer();
             }
-            // push-to-talk: hold V in Edit (not while typing)
-            if (Voice.Mode == VoiceMode.PushToTalk && Voice.Provider != null && !GameInput && !io.WantTextInput)
-            {
-                bool down = ImGui.IsKeyDown(ImGuiKey.V) && !io.KeyCtrl;
-                if (down != talkHeld) { talkHeld = down; Voice.Talk(down); }
-            }
         }
-        static bool talkHeld;
     }
 }

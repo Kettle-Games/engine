@@ -80,8 +80,38 @@ namespace Kettle.Compat.Editing
                 pending.Remove(p);
                 bool own;
                 lock (ownWrites) own = ownWrites.TryGetValue(p, out long at) && now - at < 3000;
-                if (!own) Reload(p);
+                if (!own) { lastTarget = null; int n = Reload(p); Recorded(p, n); }
             }
+        }
+
+        static Object lastTarget;
+
+        /// <summary>Every file that changed on disk goes into the change feed (who: "git" right after a pull, a checkout or
+        /// a merge in the project's repository, else "disk"), with what it reloaded.</summary>
+        static void Recorded(string assetPath, int n)
+        {
+            string name = Path.GetFileName(assetPath);
+            bool scene = assetPath.EndsWith(".unity", StringComparison.OrdinalIgnoreCase);
+            string label = scene && UnityEngine.SceneManagement.SceneManager.GetActiveScene().path == assetPath ? name + " changed on disk (reload the scene to see it)"
+                : n > 0 ? name + " changed on disk, reloaded" : name + " changed on disk";
+            try { EditCommands.Record("file", ChangedBy(), label, assetPath, lastTarget); }
+            catch (Exception e) { Log.Exception(e, "live reload: feed"); }
+        }
+
+        /// <summary>"git" when the project's repository just moved (HEAD, ORIG_HEAD or FETCH_HEAD written in the last 20 s).</summary>
+        static string ChangedBy()
+        {
+            var root = AssetLoader.Db?.ProjectRoot;
+            if (root == null) return "disk";
+            var git = Path.Combine(root, ".git");
+            if (!Directory.Exists(git)) return "disk";
+            var now = DateTime.UtcNow;
+            foreach (var f in new[] { "HEAD", "ORIG_HEAD", "FETCH_HEAD" })
+            {
+                var p = Path.Combine(git, f);
+                if (File.Exists(p) && (now - File.GetLastWriteTimeUtc(p)).TotalSeconds < 20) return "git";
+            }
+            return "disk";
         }
 
         /// <summary>Reads `assetPath` again (from the edit layer when it has a copy) into the loaded objects of that file.</summary>
@@ -116,6 +146,7 @@ namespace Kettle.Compat.Editing
                     if (!AssetLoader.TryGetCached(guid, doc.FileId, out var o) || o is not ScriptableObject so) continue;
                     Object Resolve(ObjectRef x, Type t) => x.IsLocal ? AssetLoader.Load(guid, x.FileId, t) : AssetLoader.Load(x, t);
                     YamlValues.ApplyMapping(so, doc.Root, Resolve);
+                    lastTarget ??= so;
                     AssetLoader.AfterFill?.Invoke(so);
                     CallOnValidate(so);
                     n++;

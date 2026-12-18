@@ -66,7 +66,7 @@ namespace Kettle.Editor
             EditCommands.Changed += OnChanged;
             InstallM12();
             RegisterEditorPanels();
-            InstallLive();
+            InstallActivity();
             InstallScenes();
             VrTools.ToggleEditor = () => { SetMode(!Open); if (Open) vrScreen?.Show(true, recentre: true); };
             VrTools.WorldClick = ray => { if (Open) { var go = Pick(ray); Select(go); Flash(go != null ? "Selected " + go.name : "Nothing there"); } };
@@ -144,8 +144,7 @@ namespace Kettle.Editor
                     if (chrome.Ui.TextEditing) { io.WantTextInput = true; io.WantCaptureKeyboard = true; }
                 }
                 UpdateContext(io);
-                UpdateLive();
-                LivePointer();
+                UpdateActivity();
                 Shortcuts(io);
                 WorkspaceKeys(io);
                 HierarchyEdge();
@@ -244,7 +243,7 @@ namespace Kettle.Editor
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.S, false)) Save();
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Z, false)) { if (io.KeyShift) Redo(); else Undo(); }
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Y, false)) Redo();
-            if (ctrl && ImGui.IsKeyPressed(ImGuiKey.H, false) && Offers("History")) showHistory = !showHistory;
+            if (ctrl && ImGui.IsKeyPressed(ImGuiKey.H, false) && Offers("Activity")) showHistory = !showHistory;
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.D, false) && Selected) DuplicateSelected();
             if (!ctrl && ImGui.IsKeyPressed(ImGuiKey.Delete, false) && Selected && !GameInput) DeleteSelected();
             if (!flying && !ctrl)
@@ -366,18 +365,9 @@ namespace Kettle.Editor
                     ImGui.EndMenu();
                 }
                 if (Offers("Hierarchy") && ImGui.MenuItem("Hierarchy", "H", showHierarchy)) showHierarchy = !showHierarchy;
-                if (Offers("History") && ImGui.MenuItem("History and checkpoints", "Ctrl+H", showHistory)) showHistory = !showHistory;
+                if (Offers("Activity") && ImGui.MenuItem("Activity and checkpoints", "Ctrl+H", showHistory)) showHistory = !showHistory;
                 if (Offers("Jobs") && ImGui.MenuItem("Jobs (background agents)", null, showJobs)) showJobs = !showJobs;
                 if (Offers("Frame") && ImGui.MenuItem("Frame time", null, showFrame)) showFrame = !showFrame;
-                if (ImGui.BeginMenu("Voice"))
-                {
-                    if (Voice.Provider == null) ImGui.TextDisabled("No speech provider yet: type sentences into the bar");
-                    else ImGui.TextDisabled(Voice.Provider.Name);
-                    if (ImGui.MenuItem("Push to talk (hold V)", null, Voice.Mode == VoiceMode.PushToTalk)) Voice.SetMode(VoiceMode.PushToTalk);
-                    if (ImGui.MenuItem("Always listening", null, Voice.Mode == VoiceMode.AlwaysListening)) Voice.SetMode(VoiceMode.AlwaysListening);
-                    if (ImGui.MenuItem("Off", null, Voice.Mode == VoiceMode.Off)) Voice.SetMode(VoiceMode.Off);
-                    ImGui.EndMenu();
-                }
                 if ((Offers("sculpt") || Offers("paint")) && ImGui.MenuItem("Terrain sculpting", "T", terrainMode)) SetTerrainMode(!terrainMode);
                 if (Offers("UI inspector") && ImGui.MenuItem("UI inspector", null, showUiInspector)) showUiInspector = !showUiInspector;
                 if (ImGui.BeginMenu("Theme"))
@@ -418,7 +408,7 @@ namespace Kettle.Editor
             if (S("mode") is string md) SetMode(md == "edit");
             if (S("theme") is string thn) Theme.Use(thn);
             if (S("hierarchy") is string hs) showHierarchy = hs == "true";
-            if (S("history") is string hy) showHistory = hy == "true";
+            if ((S("activity") ?? S("history")) is string hy) showHistory = hy == "true";
             if (S("jobs") is string jb) showJobs = jb == "true";
             if (S("handles") is string hst) Handles = hst switch { "always" => HandleStyle.Always, "keys" => HandleStyle.Keys, _ => HandleStyle.NearCursor };
             if (S("drag") is string dg && Selected)

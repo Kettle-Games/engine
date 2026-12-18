@@ -61,9 +61,9 @@ because the game never stops, edits are commands that apply live and save, every
 and the AI can see the frame.
 
 **Two speeds, both first-class:**
-- **Live.** Voice (or typing) in, small, instant, reversible edits out, while you play: tuning,
-  placing, shaping, feel. Each change is visible within a moment and undoable by voice ("undo
-  that", "go back to before the hills").
+- **Live.** Words in (to an AI, which runs commands), small, instant, reversible edits out,
+  while you play: tuning, placing, shaping, feel. Each change is visible within a moment in the
+  activity feed and undoable ("undo that", "go back to before the hills").
 - **Background.** Bigger jobs handed off to come back to later, like a new system, a whole
   region or a refactor. This is how the engine itself was built.
 
@@ -82,8 +82,13 @@ and the AI can see the frame.
   rolled back. The game keeps running.
 - **A jobs panel.** Background agents' work in progress, their branches and what landed, with
   screenshots, next to the live view.
-- **Voice in.** A pluggable speech input (provider later; the user's choice). Push-to-talk and
-  always-listening modes, with a visible indicator whenever it is listening.
+- **No language on the engine's side.** The engine doesn't parse sentences or listen to speech.
+  An AI (or any agent) turns words into the same commands everyone uses, through the command
+  layer, the inbox and the queries; words the command bar doesn't match go to the agents as an
+  ask, as typed. (A built-in voice provider and a fixed sentence grammar were tried and removed,
+  2026-12-18: the user's call.)
+- **One activity feed.** Whatever made a change (the mouse, the command bar, an agent, a script,
+  a file changed on disk, a peer) shows in the same feed, with its target outlined a moment.
 
 None of this replaces the editor UI. The editor stays fully usable by hand, and the AI is another
 way to drive the same commands.

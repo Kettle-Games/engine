@@ -302,7 +302,7 @@ namespace Kettle.Editor
         static void DrawOutlines(Kettle.Render.GpuDevice gpu)
         {
             if (inVr || terrainMode || outlineFailed) return;
-            if (!Selected && !livePointed) return;
+            if (!Selected && !flashTarget) return;
             var bridge = RenderBridge.Instance;
             if (bridge == null) return;
             try
@@ -311,12 +311,14 @@ namespace Kettle.Editor
                 var viewProj = bridge.ScreenProjection * bridge.ScreenWorldToCamera;
                 var t = Theme.Current;
                 float s = Scale;
-                // live mode: what you're pointing at, in live green (thinner, no glow) — "this", "that one"
-                if (livePointed && livePointed != Selected)
+                // the activity feed: what was just changed, outlined a moment in its source's colour, whoever changed it
+                float fa = FlashAlpha;
+                if (flashTarget && fa > 0 && flashTarget != Selected)
                 {
-                    CollectRenderers(livePointed, pointedRenderers, ref pointedRenderersFor, ref pointedRenderersFrame);
+                    CollectRenderers(flashTarget, pointedRenderers, ref pointedRenderersFor, ref pointedRenderersFrame);
+                    var fc = Linear(flashColor); fc.W *= fa;
                     if (Gather(bridge, pointedRenderers, UnityEngine.Matrix4x4.identity, out var pr))
-                        outline.Draw(gpu.Backbuffer, outlineItems, viewProj, Linear(t.Live), 1.6f * s, 2f * s, pr);
+                        outline.Draw(gpu.Backbuffer, outlineItems, viewProj, fc, 1.8f * s, 3f * s * fa, pr);
                 }
                 if (!Selected) return;
                 CollectRenderers();

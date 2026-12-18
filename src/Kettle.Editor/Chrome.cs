@@ -75,26 +75,28 @@ namespace Kettle.Editor
 
         // ------------------------------------------------------------------ toasts
 
-        struct Toast { public string Text, Shown; public float Born; public int Count; }
+        struct Toast { public string Text, Shown; public float Born; public int Count; public System.Numerics.Vector4 Color; }
         static readonly List<Toast> toasts = new List<Toast>();
         const float ToastLife = 3f;
 
         /// <summary>A short note that fades (a change made, by whom): the newest at the bottom, the same note again
         /// refreshes the one shown.</summary>
-        public static void Notify(string text)
+        public static void Notify(string text) => Notify(text, Theme.Current.Accent);
+
+        /// <summary>A toast with its source's colour (the activity feed's).</summary>
+        public static void Notify(string text, System.Numerics.Vector4 color)
         {
             float now = Time.realtimeSinceStartup;
             if (toasts.Count > 0 && toasts[^1].Text == text) { var last = toasts[^1]; last.Born = now; last.Count++; last.Shown = $"{text}  ×{last.Count}"; toasts[^1] = last; return; }
-            toasts.Add(new Toast { Text = text, Shown = text, Born = now, Count = 1 });
+            toasts.Add(new Toast { Text = text, Shown = text, Born = now, Count = 1, Color = color });
             if (toasts.Count > 5) toasts.RemoveAt(0);
         }
 
         static void OnChanged(Object o, string path)
         {
-            if (!Open) return;
-            string who = o is Component c ? (c.gameObject != null ? c.gameObject.name : c.GetType().Name) : o != null ? o.name : "";
-            if (who.Length == 0) { Notify(path == "structure" ? "Objects added or removed" : NicePath(path ?? "")); return; }
-            Notify(string.IsNullOrEmpty(path) ? who : $"{who} · {NicePath(path)}");
+            // the activity feed toasts every change now (Activity.cs); structure changes have no feed line of their own
+            if (!Open || path != "structure") return;
+            Notify("Objects added or removed");
         }
 
         static string NicePath(string path) => path switch

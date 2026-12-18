@@ -25,7 +25,8 @@ namespace Kettle.Editor
         static UiSystem chrome;
         static bool chromeFailed, chromeLookDirty = true, chromeDeclared;
         static ChromeLook look;
-        static readonly UiTextBuffer commandText = new UiTextBuffer { Hint = "Find, do, or say it…", MaxLength = 255 };
+        static readonly UiTextBuffer commandText = new UiTextBuffer { Hint = CommandHint, MaxLength = 255 };
+        const string CommandHint = "Find, do, or ask…";
         static UiRect topRect, toolRect, hitsRect, fieldRect;
         static bool chromeHover;
         static string chromeTip;
@@ -34,7 +35,7 @@ namespace Kettle.Editor
         static readonly ChromeOverlay overlay = new ChromeOverlay();
         static readonly Dot liveDot = new Dot { Pulse = true }, workspaceDot = new Dot(), unsavedDot = new Dot();
         static readonly Chevron chevron = new Chevron();
-        static readonly IconDraw menuIcon = new IconDraw { Icon = Icon.More }, micIcon = new IconDraw { Icon = Icon.Mic, Mic = true };
+        static readonly IconDraw menuIcon = new IconDraw { Icon = Icon.More };
         static readonly IconDraw[] toolIcons =
         {
             new IconDraw { Icon = Icon.Select }, new IconDraw { Icon = Icon.Move }, new IconDraw { Icon = Icon.Rotate },
@@ -195,15 +196,8 @@ namespace Kettle.Editor
             var t = Theme.Current;
             if (look.CmdBox.Width.Value != width) { look.CmdBox.Width = width; look.CmdBox.Changed(); }
             ui.Begin("command", look.CmdBox);
-            // while listening the hint shows what is being heard (voice and typing share this box)
-            commandText.Hint = Voice.Listening ? ListeningHint() : "Find, do, or say it…";
             commandText.CaretColor = Col(t.Text); commandText.HintColor = Col(Theme.WithAlpha(t.TextDim, 0.9f)); commandText.SelectionColor = Col(Theme.WithAlpha(t.Accent, 0.35f));
             var r = ui.TextField("field", commandText, look.CmdField);
-            micIcon.Active = Voice.Listening;
-            if (ui.Custom("mic", -1, look.Mic, micIcon) && Voice.Provider != null)
-                Voice.SetMode(Voice.Mode == VoiceMode.AlwaysListening ? VoiceMode.PushToTalk : VoiceMode.AlwaysListening);
-            if (ui.State.Hovered)
-                chromeTip = Voice.Provider == null ? "Voice: no speech provider yet; type a sentence and press Enter" : Voice.Mode == VoiceMode.AlwaysListening ? "Listening: click to stop (V pushes to talk)" : "Hold V to talk, or click to keep listening";
             ui.End();
             fieldRect = ui.State.Rect;
 
@@ -217,17 +211,10 @@ namespace Kettle.Editor
             if (r.Down) commandPick = Math.Min(commandPick + 1, commandHits.Count - 1);
             if (r.Up) commandPick = Math.Max(commandPick - 1, 0);
             if (r.Submitted && commandHits.Count > 0) { RunCommand(Math.Clamp(commandPick, 0, commandHits.Count - 1)); return; }
-            if (r.Submitted && text.Length > 0) { CloseCommand(); Voice.Submit(text, "typed"); return; }
+            // nothing matched: the words go to the agents as an ask, as they are (no parsing on our side)
+            if (r.Submitted && text.Length > 0) { CloseCommand(); var a = Asks.Post(text, "typed"); Notify($"Asked #{a.Id}: the answer shows here and in Activity"); return; }
             // a press anywhere but the bar and its list closes the list
             if (!r.Editing && !commandForced && commandOpen && InputHub.MouseButtons.Pressed[(int)MouseButton.Left] && !chromeHover) commandOpen = false;
-        }
-
-        static string listeningHint, listeningFor;
-        static string ListeningHint()
-        {
-            var p = Voice.Partial ?? "";
-            if (!ReferenceEquals(p, listeningFor)) { listeningFor = p; listeningHint = "Listening… " + p; }
-            return listeningHint;
         }
 
         /// <summary>The bar's results under it: grouped, the letters that matched lit, the keys at the foot.</summary>
@@ -391,20 +378,22 @@ namespace Kettle.Editor
             for (int i = toasts.Count - 1; i >= 0; i--) if (now - toasts[i].Born > ToastLife) toasts.RemoveAt(i);
             float y = screen.Bottom - 26;
             float left = (Open ? LeftDockRight / Scale : 0) + 24;
+            // never under the tool pill: wrap before it
+            float maxW = toolRect.W > 0 && toolRect.X > left ? Math.Max(160, toolRect.X - 16 - left - 34) : 560;
             for (int i = toasts.Count - 1; i >= 0; i--)
             {
                 var to = toasts[i];
                 float age = now - to.Born, a = Mathf.Clamp01((ToastLife - age) / 0.6f) * Mathf.Clamp01(age / 0.12f);
-                var shaped = te.Shape(to.Shown, ts, 0);
+                var shaped = te.Shape(to.Shown, ts, maxW);
                 float h = shaped.Height + 12;
                 var r = new UiRect(left, y - h, shaped.Width + 34, h);
-                cv.RoundRect(r, h * 0.5f, Col(Theme.WithAlpha(t.PanelSolid, 0.85f * a)));
-                cv.Circle(r.X + 13, r.Y + h * 0.5f, 3.5f, Col(Theme.WithAlpha(t.Accent, a)));
+                cv.RoundRect(r, Math.Min(h * 0.5f, 15), Col(Theme.WithAlpha(t.PanelSolid, 0.85f * a)));
+                cv.Circle(r.X + 13, r.Y + Math.Min(h * 0.5f, 15), 3.5f, Col(Theme.WithAlpha(to.Color.W > 0 ? to.Color : t.Accent, a)));
                 cv.Text(shaped, r.X + 23, MathF.Round(r.Y + 6), ts, Col(Theme.WithAlpha(t.Text, a)));
                 y -= h + 6;
             }
             if (!Open) return;
-            if (!LiveCaptionUi(cv, screen, time)) StatusLineUi(cv, screen);
+            StatusLineUi(cv, screen);
         }
 
         static void StatusLineUi(UiCanvas cv, UiRect screen)

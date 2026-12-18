@@ -142,19 +142,13 @@ namespace Kettle.Editor
                 int sc = Score(label, q);
                 if (sc > 0) found.Add(new Hit { Group = HitGroup.Do, Label = label, Detail = keys, Score = sc + 5, Run = a });
             }
-            // a sentence ("move it up 2 metres") or a command line ("set Horse Rigidbody.m_Mass 300") goes first
-            if (q.IndexOf(' ') > 0 && Intents.ToCommand(q) is string line)
-            {
-                var said = q;
-                found.Add(new Hit { Group = HitGroup.Do, Label = q, Detail = line, Score = 1000, Run = () => Voice.Submit(said, "typed") });
-            }
             Act("Save", "Ctrl+S", Save);
             Act("Undo", "Ctrl+Z", Undo);
             Act("Redo", "Ctrl+Y", Redo);
             Act(PlayerLoop.Paused ? "Resume the game" : "Pause the game", "click Live", () => PlayerLoop.Paused = !PlayerLoop.Paused);
             Act(Open ? "Play" : "Edit", "F1", () => SetMode(!Open));
             if (Offers("Hierarchy")) Act("Show the hierarchy", "H", () => { if (!Open) SetMode(true); showHierarchy = true; });
-            if (Offers("History")) Act("Show the history", "Ctrl+H", () => { if (!Open) SetMode(true); showHistory = true; });
+            if (Offers("Activity")) Act("Show the activity", "Ctrl+H", () => { if (!Open) SetMode(true); showHistory = true; });
             if (Offers("Jobs")) Act("Show the jobs", null, () => { if (!Open) SetMode(true); showJobs = true; });
             if (Offers("Frame")) Act("Show the frame time", null, () => { if (!Open) SetMode(true); showFrame = true; });
             if (Offers("sculpt")) Act("Sculpt the terrain", "T", () => { if (!Open) SetMode(true); SetTerrainMode(true); });

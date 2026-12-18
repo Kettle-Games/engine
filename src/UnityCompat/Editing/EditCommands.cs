@@ -149,6 +149,19 @@ namespace Kettle.Compat.Editing
         /// <summary>A line in the feed that isn't an edit (a rollback, a job landing…).</summary>
         public static FeedEntry Note(string label, string detail = null) { var e = AddFeed("note", label); e.New = detail; return e; }
 
+        /// <summary>A change made outside the editor's commands, into the same feed: a file changed on disk ("disk", or
+        /// "git" right after a pull or checkout), a code reload ("hot reload"), a networked peer ("peer:name"). Kind
+        /// "file", "code" or "peer"; `target` is what it changed when that's loaded (an asset), for the feed's click.</summary>
+        public static FeedEntry Record(string kind, string who, string label, string file = null, Object target = null, string detail = null)
+        {
+            using (As(who))
+            {
+                var e = AddFeed(kind, label);
+                e.File = file; e.Target = target; e.New = detail;
+                return e;
+            }
+        }
+
         /// <summary>A named point in the undo history.</summary>
         public sealed class Checkpoint { public string Name; public int Position; public int FeedId; public int Frame; internal object Anchor; }
         static readonly List<Checkpoint> checkpoints = new List<Checkpoint>();

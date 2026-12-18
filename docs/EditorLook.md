@@ -75,9 +75,8 @@ One key switches between them (F1 by default, remappable; also a gamepad chord a
 The game keeps running in both. Both are full screen.
 
 - **Play.** You're just playing. No editor UI at all: game input, the game's camera, the game's
-  HUD. The command bar still opens with Ctrl K, and voice still works if live mode is on, so you
-  can say "make the jump higher" mid-jump without leaving play. A change still shows as a brief
-  toast, then fades.
+  HUD. The command bar still opens with Ctrl K, so you can find a value or run a command
+  mid-jump without leaving play. A change still shows as a brief toast, then fades.
 - **Edit.** The scene view. The camera leaves the player and flies freely: right-drag to look,
   WASD/QE to fly, Alt-drag to orbit, F to frame the selection, scroll to dolly. These are Unity's
   controls, so your hands already know them. Click picks things in the world; gizmos move,
@@ -141,16 +140,23 @@ The game keeps running in both. Both are full screen.
 - **The inspector shows the asset.** Values live on profiles, so the panel shows the profile and
   who shares it ("used by 4 bards"). A dot means changed from the default. Sliders mark the
   default and use the designer's range. Each value keeps its history: what it was, who changed
-  it (mouse, VR hand, voice, agent) and when, with one click to put it back. Filter with /.
-- **Changes and timeline.** A change feed lists every edit as it lands. The timeline has named
-  checkpoints ("before the hills"), and you can go back to any of them.
+  it (mouse, VR hand, command bar, agent, a file changed on disk) and when, with one click to put
+  it back. Filter with /.
+- **One activity feed.** Every change lands in the same feed, whatever made it: the mouse and
+  keys, the command bar, an agent (or the inbox), a script, a file changed on disk (an asset or
+  the world plan edited outside, a hot reload, a git pull) or a networked peer. Each line says who
+  or what made it, what changed (object → component → value, or the file) and when, with a
+  revert where one is possible and a click that selects and frames the target. At rest it is
+  brief toasts with the source's colour; opened (Ctrl H), the Activity panel has the full list
+  with filters by source and the timeline. A change with a target in the world briefly outlines
+  it in the source's colour, whoever made it. Agents get no special path: they run the same
+  commands and show in the same feed.
+- **Timeline.** Named checkpoints ("before the hills"), and you can go back to any of them.
 - **Tools.** A slim rail; Q W E R for select, move, rotate and scale (Unity's keys). Tool wheels
   on a gamepad and in VR. While a tool runs, its keys show near the cursor.
 - **Selection.** A copper outline and a name tag on the object, with what it's doing now
   ("Horse 0 · trotting").
-- **Live mode** (talking). Your words appear as you say them, and what you're pointing at is
-  outlined in the world. Edits stream into the feed, "no, back" undoes, and background jobs sit
-  in their own panel.
+- **Jobs.** Background agents' work sits in its own panel, which comes up when a job starts.
 - **Gamepad and VR.** Every panel is reachable with a pad, using one focus model for every
   panel. In VR the same panels float in space (M10).
 
@@ -179,6 +185,7 @@ The game keeps running in both. Both are full screen.
    history, filter, drawn previews for the first few kinds (curve, arc, colour ramp, footfalls).
 6. The change feed and the timeline (shared with M12).
 7. Floating and docking panels, plus workspaces.
-8. Live mode's overlays (with M12).
+8. One activity feed for every source (it replaced live mode's overlays when voice and the
+   sentence grammar were taken out).
 9. Move the editor from ImGui onto Kettle.UI once U-milestones allow, so the editor and games
    share one UI system.

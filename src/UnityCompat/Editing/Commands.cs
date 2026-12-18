@@ -285,6 +285,8 @@ namespace Kettle.Compat.Editing
 
         static string inbox;
         static float nextPoll;
+        /// <summary>The inbox folder being watched, or null.</summary>
+        public static string InboxFolder => inbox;
 
         /// <summary>Watches a folder (KETTLE_INBOX): each <c>*.txt</c> dropped there is run line by line as "agent" (or the
         /// who on a first line "who: name"), and the answers are written beside it as <c>*.out</c>; the .txt is then
