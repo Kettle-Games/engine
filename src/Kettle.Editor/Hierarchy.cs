@@ -60,6 +60,11 @@ namespace Kettle.Editor
                     var flags = ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.SpanAvailWidth;
                     int shown = 0; foreach (var r in scene.Roots) if (r != null && (r.hideFlags & HideFlags.HideInHierarchy) == 0) shown++;
                     bool open = ImGui.CollapsingHeader($"{scene.Name}  ({shown})", flags);
+                    if (ImGui.BeginPopupContextItem("scene"))
+                    {
+                        if (ImGui.MenuItem("Create empty")) CreateEmpty(null);
+                        ImGui.EndPopup();
+                    }
                     if (open)
                         for (int i = 0; i < scene.Roots.Count; i++) Node(scene.Roots[i]);
                     ImGui.PopID();
@@ -93,6 +98,10 @@ namespace Kettle.Editor
             {
                 if (ImGui.MenuItem(go.activeSelf ? "Deactivate" : "Activate")) EditCommands.Set(go, "m_IsActive", !go.activeSelf);
                 if (ImGui.MenuItem("Frame")) { Select(go); FrameSelected(); }
+                ImGui.Separator();
+                if (ImGui.MenuItem("Create empty child")) CreateEmpty(go.transform);
+                if (ImGui.MenuItem("Duplicate", "Ctrl+D")) { Select(go); DuplicateSelected(); }
+                if (ImGui.MenuItem("Delete", "Del")) { Select(go); DeleteSelected(); }
                 ImGui.EndPopup();
             }
             if (open && n > 0)
@@ -172,5 +181,28 @@ namespace Kettle.Editor
             if (lastType != null && open) ImGui.TreePop();
             ImGui.EndChild();
         }
+    
+        // ------------------------------------------------------------------ adding and removing objects
+
+        static void CreateEmpty(Transform parent)
+        {
+            var go = Structure.CreateEmpty(parent);
+            if (go) { Select(go); Status($"Created {go.name}"); }
+        }
+
+        static void DuplicateSelected()
+        {
+            var go = Structure.Duplicate(Selected);
+            if (go) { Select(go); Status($"Duplicated as {go.name}"); }
+            else Status(Structure.Refusal(Selected, false) ?? "Can't duplicate that");
+        }
+
+        static void DeleteSelected()
+        {
+            var go = Selected;
+            if (Structure.Delete(go)) { Select(null); Status($"Deleted {go.name} (Ctrl+Z brings it back)"); }
+            else Status(Structure.Refusal(go, false) ?? "Can't delete that");
+        }
     }
+
 }

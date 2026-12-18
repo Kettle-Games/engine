@@ -35,6 +35,28 @@ namespace Kettle.Compat.Loading
             }
         }
 
+        static Dictionary<Type, string> guidOf;
+
+        /// <summary>The script GUID of a MonoBehaviour / ScriptableObject type (its .cs file, named like the class), or null.</summary>
+        public static string GuidOf(Type t)
+        {
+            if (guidOf == null)
+            {
+                guidOf = new Dictionary<Type, string>();
+                foreach (var kv in byGuid) if (kv.Value != null && !guidOf.ContainsKey(kv.Value)) guidOf[kv.Value] = kv.Key;
+            }
+            if (guidOf.TryGetValue(t, out var g)) return g;
+            var db = AssetLoader.Db;
+            if (db == null) return null;
+            foreach (var path in db.AssetPaths)
+            {
+                if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || Path.GetFileNameWithoutExtension(path) != t.Name) continue;
+                if (db.TryGetGuid(path, out var cand) && Resolve(cand) == t) { g = cand; break; }
+            }
+            guidOf[t] = g;
+            return g;
+        }
+
         public static Type Resolve(string guid)
         {
             if (guid == null) return null;

@@ -1,0 +1,10 @@
+{ "commands": [
+  { "f": 30, "do": "editor", "select": "Kettle Lamp" },
+  { "f": 31, "do": "editor", "select": "Kettle Lamp/Lamp Child" },
+  { "f": 32, "do": "editor", "select": "Chamber Light (1)" },
+  { "f": 33, "do": "editor", "select": "Player Spawn" },
+  { "f": 34, "do": "editor", "select": "Horse" },
+  { "f": 35, "do": "log", "object": "Kettle Lamp", "component": "Light", "field": "m_Intensity" },
+  { "f": 36, "do": "log", "object": "Ground Detail", "component": "GroundDetail", "field": "m_Enabled" },
+  { "f": 40, "do": "editor", "open": "true", "select": "Kettle Lamp", "expand": "Light" }
+] }

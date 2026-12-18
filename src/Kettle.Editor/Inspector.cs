@@ -16,7 +16,8 @@ namespace Kettle.Editor
     public static partial class EditorApp
     {
         static string expandComponent;
-        static string fieldPath, forceOpenList, forcePick;   // scripts: a list shown open, a reference field's picker shown
+        static string fieldPath, forceOpenList, forcePick;
+        static bool forceAddComponent;   // scripts: a list shown open, a reference field's picker shown
         static readonly Dictionary<Type, FieldInfo[]> fieldCache = new Dictionary<Type, FieldInfo[]>();
         static readonly Dictionary<string, string> niceNames = new Dictionary<string, string>();
         static readonly List<Component> components = new List<Component>();
@@ -90,6 +91,12 @@ namespace Kettle.Editor
                 if (expandComponent != null && type.Name == expandComponent) ImGui.SetNextItemOpen(true);
                 var hflags = ImGuiTreeNodeFlags.AllowOverlap | (engine ? 0 : ImGuiTreeNodeFlags.DefaultOpen);
                 bool open = ImGui.CollapsingHeader(Nice(type.Name) + "##h", hflags);
+                if (ImGui.BeginPopupContextItem("comp"))
+                {
+                    if (ImGui.MenuItem("Remove component", null, false, Structure.Writable(c) || !SceneSources.TryGet(c, out _)))
+                    { if (Structure.RemoveComponent(c)) Status($"Removed {Nice(type.Name)} (Ctrl+Z brings it back)"); else Status(Structure.Refusal(go, true) ?? "Can't remove that"); }
+                    ImGui.EndPopup();
+                }
                 if (c is Behaviour b)
                 {
                     ImGui.SameLine(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 24 * Scale);
@@ -103,6 +110,54 @@ namespace Kettle.Editor
                 }
                 ImGui.PopID();
             }
+            ImGui.Spacing();
+            AddComponentButton(go);
+        }
+
+        static string addFilter = "";
+        static List<Type> addable;
+
+        static void AddComponentButton(GameObject go)
+        {
+            float w = Math.Min(260 * Scale, ImGui.GetContentRegionAvail().X);
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (ImGui.GetContentRegionAvail().X - w) * 0.5f);
+            if (ImGui.Button("Add component", new NV2(w, 0)) || forceAddComponent) { forceAddComponent = false; addFilter = ""; ImGui.OpenPopup("add"); }
+            ImGui.SetNextWindowSize(new NV2(340 * Scale, 380 * Scale), ImGuiCond.Appearing);
+            ImGui.PushStyleColor(ImGuiCol.PopupBg, new NV4(0.10f, 0.11f, 0.13f, 1f));
+            bool open = ImGui.BeginPopup("add");
+            ImGui.PopStyleColor();
+            if (!open) return;
+            if (addable == null)
+            {
+                addable = new List<Type>();
+                foreach (var asm in Kettle.Compat.TypeCache.GameAssemblies)
+                {
+                    Type[] ts;
+                    try { ts = asm.GetTypes(); } catch (ReflectionTypeLoadException e) { ts = Array.FindAll(e.Types, x => x != null); }
+                    foreach (var t in ts)
+                        if (typeof(MonoBehaviour).IsAssignableFrom(t) && !t.IsAbstract && !t.IsGenericTypeDefinition && Kettle.Compat.Loading.ScriptTypes.GuidOf(t) != null) addable.Add(t);
+                }
+                addable.AddRange(new[] { typeof(Light), typeof(Camera), typeof(MeshFilter), typeof(MeshRenderer), typeof(BoxCollider), typeof(SphereCollider), typeof(CapsuleCollider), typeof(MeshCollider), typeof(Rigidbody), typeof(AudioSource) });
+                addable.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+            }
+            if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+            ImGui.SetNextItemWidth(-1);
+            ImGui.InputTextWithHint("##f", "Search components", ref addFilter, 64);
+            ImGui.BeginChild("types");
+            foreach (var t in addable)
+            {
+                string n = Nice(t.Name);
+                if (addFilter.Length > 0 && !n.Contains(addFilter, StringComparison.OrdinalIgnoreCase) && !t.Name.Contains(addFilter, StringComparison.OrdinalIgnoreCase)) continue;
+                if (ImGui.Selectable(n))
+                {
+                    var c = Structure.AddComponent(go, t);
+                    Status(c ? $"Added {n}" : Structure.Refusal(go, true) ?? $"Can't add {n}");
+                    ImGui.CloseCurrentPopup();
+                }
+                if (ImGui.IsItemHovered() && t.Namespace != null) ImGui.SetTooltip(t.FullName);
+            }
+            ImGui.EndChild();
+            ImGui.EndPopup();
         }
 
         static void AssetInspector(Object a)

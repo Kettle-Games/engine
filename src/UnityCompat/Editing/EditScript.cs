@@ -85,6 +85,45 @@ namespace Kettle.Compat.Editing
                         if (EditCommands.Set(o, c.Field, c.Value)) Log.Info($"edit script: {o.name}.{c.Field} = {EditCommands.Get(o, c.Field)}");
                         break;
                     }
+                    case "create":
+                    {
+                        // {"do":"create","parent":"Path/To/Parent","name":"Lamp","at":"x,y,z"} (no parent: a scene root)
+                        var parentPath = c.Raw.TryGetProperty("parent", out var pv) ? pv.GetString() : null;
+                        var parent = parentPath != null ? GameObject.Find(parentPath)?.transform : null;
+                        if (parentPath != null && parent == null) { Log.Warn($"edit script: no {parentPath}"); return; }
+                        var go = Structure.CreateEmpty(parent, c.Raw.TryGetProperty("name", out var nv) ? nv.GetString() : "GameObject");
+                        if (go != null && c.Raw.TryGetProperty("at", out var av) && EditCommands.TryParse(av.GetString(), typeof(Vector3), out var at)) go.transform.position = (Vector3)at;
+                        Log.Info($"edit script: created {(go != null ? go.name : "(refused)")}");
+                        break;
+                    }
+                    case "duplicate":
+                    case "delete":
+                    {
+                        var go = c.Object != null ? GameObject.Find(c.Object) : null;
+                        if (go == null) { Log.Warn($"edit script: no {c.Object}"); return; }
+                        if (c.Do == "delete") Log.Info($"edit script: delete {c.Object}: {(Structure.Delete(go) ? "done" : "refused")}");
+                        else { var d = Structure.Duplicate(go); Log.Info($"edit script: duplicated {c.Object} as {(d != null ? d.name : "(refused)")}"); }
+                        break;
+                    }
+                    case "add-component":
+                    case "remove-component":
+                    {
+                        var go = c.Object != null ? GameObject.Find(c.Object) : null;
+                        if (go == null) { Log.Warn($"edit script: no {c.Object}"); return; }
+                        string tn = c.Raw.TryGetProperty("type", out var tv) ? tv.GetString() : c.Component;
+                        if (c.Do == "add-component")
+                        {
+                            var type = TypeCache.FindType(tn) ?? typeof(Object).Assembly.GetType("UnityEngine." + tn);
+                            if (type == null) { Log.Warn($"edit script: no component type {tn}"); return; }
+                            Log.Info($"edit script: add {tn} to {go.name}: {(Structure.AddComponent(go, type) != null ? "done" : "refused")}");
+                        }
+                        else
+                        {
+                            var comp = Array.Find(go.GetComponents<Component>(), x => x != null && x.GetType().Name == tn);
+                            Log.Info($"edit script: remove {tn} from {go.name}: {(comp != null && Structure.RemoveComponent(comp) ? "done" : "refused")}");
+                        }
+                        break;
+                    }
                     case "list-add":
                     case "list-remove":
                     {

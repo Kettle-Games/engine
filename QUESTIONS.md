@@ -265,3 +265,12 @@ now follows URP's documented order and colour science. These parts are my readin
   says so, and File > Reload scene does it (refused while there are unsaved edits).
 - **Texture reload replaces the pixels in place.** Sprites cut from a texture keep their old rectangles if the image
   changes size. It isn't checked on screen yet; the material and shader reloads are.
+
+## Adding and removing objects and components (judgement calls)
+
+- **Delete hides until Save.** A deleted object is deactivated and hidden from the hierarchy, so undo brings it back exactly as it was (scripts keep their state). Save removes it from the file. An undo after that Save writes it back as a new object (new fileIDs), which is what Unity does too.
+- **Inside prefab instances: refused for now.** Adding a child or component to an object that came from a prefab, or deleting one of its inner objects, needs Unity's `m_AddedGameObjects` / `m_RemovedComponents` overrides. Deleting or duplicating a whole prefab instance (its root) works. Tell me if you need the inner ones.
+- **Duplicating a prefab instance root** writes the copy as plain objects, not as a second PrefabInstance (it unpacks it). Simpler and safe; it loses the link to the prefab. Worth changing if you duplicate prefabs in the editor a lot.
+- **What Add component offers**: Bards' MonoBehaviours that have their own `.cs` file (Unity needs the script GUID) and the engine components the inspector can edit (Light, Camera, MeshFilter/Renderer, the colliders, Rigidbody, AudioSource). Others aren't listed because Save couldn't write them.
+- **New objects are written with Unity's defaults** for the keys the engine doesn't model (layer, tag, static flags 0, `m_ConstrainProportionsScale: 0`). Unity reads such files and fills in anything else.
+

@@ -63,6 +63,11 @@ namespace Kettle.Compat.Editing
         static string Label(Change c) => c.Name ?? $"{c.Target?.name}.{c.Path}";
         /// <summary>Raised after any change, undo or redo (target, path).</summary>
         public static event Action<Object, string> Changed;
+        internal static void RaiseChanged(Object o, string path) => Changed?.Invoke(o, path);
+        /// <summary>Raised first thing in <see cref="SaveAll"/> (objects added or removed are written before field changes).</summary>
+        public static event Action BeforeSave;
+        /// <summary>A value as Unity YAML (lists and classes as block YAML), or null if it can't be written into `file`.</summary>
+        public static string FormatValue(object v, Type t, string file) => FormatAny(v, t, file);
 
         /// <summary>Sets the value at `path` ("jumpHeight", "colors.sky") from text ("3", "0.5,1,0", "true").</summary>
         public static bool Set(Object target, string path, string text)
@@ -248,6 +253,7 @@ namespace Kettle.Compat.Editing
         /// <summary>Writes every changed file into the edit layer. Returns the files written.</summary>
         public static List<string> SaveAll()
         {
+            try { BeforeSave?.Invoke(); } catch (Exception e) { Log.Exception(e, "edit: before save"); }
             var written = new List<string>();
             var byFile = new Dictionary<string, List<Pending>>(StringComparer.OrdinalIgnoreCase);
             var unsaved = new List<Object>();

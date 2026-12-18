@@ -130,6 +130,8 @@ namespace Kettle.Editor
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.S, false)) Save();
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Z, false)) { if (io.KeyShift) Redo(); else Undo(); }
             if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Y, false)) Redo();
+            if (ctrl && ImGui.IsKeyPressed(ImGuiKey.D, false) && Selected) DuplicateSelected();
+            if (!ctrl && ImGui.IsKeyPressed(ImGuiKey.Delete, false) && Selected && !GameInput) DeleteSelected();
             if (!flying && !ctrl)
             {
                 if (ImGui.IsKeyPressed(ImGuiKey.W, false) && !GameInput) gizmo = GizmoMode.Move;
@@ -292,6 +294,7 @@ namespace Kettle.Editor
             if (S("gizmo") is string g) gizmo = g == "rotate" ? GizmoMode.Rotate : g == "scale" ? GizmoMode.Scale : GizmoMode.Move;
             if (S("expand") is string ex) expandComponent = ex;
             if (S("open-list") is string ol) forceOpenList = ol;
+            if (S("add-component-menu") == "true") forceAddComponent = true;
             if (S("pick") is string pk) forcePick = pk;
             if (S("pick-filter") is string pf) pickerFilter = pf;
             if (S("terrain") is string tm) SetTerrainMode(tm != "false");

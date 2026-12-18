@@ -26,6 +26,7 @@ namespace Kettle.Compat.Editing
             if (table.TryGetValue(o, out _)) return;   // a stripped/added document already named it
             table.Add(o, new SceneSource { ScenePath = scenePath, InstanceDoc = instanceDoc, SourceGuid = sourceGuid, SourceFileId = sourceFileId });
         }
+        public static void Forget(Object o) { if (o is not null) table.Remove(o); }
         public static bool TryGet(Object o, out SceneSource s) { s = null; return o is not null && table.TryGetValue(o, out s); }
     }
 }
