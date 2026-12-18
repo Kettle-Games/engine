@@ -149,7 +149,7 @@ Nobody can run Unity during this work, so these are written from the documented 
   the sat-vs-sat curve (Bards' vibrance), Neutral tonemap. Checked against two Unity sunset screenshots:
   [sunset-match.png](docs/status/sunset-match.png) (Unity left, Kettle right). Also: bloom (threshold knee, 6-level chain, scatter),
   Gaussian DoF (half-res 9-tap separable blur; URP's max radius 0.5–1.5 mapped to ~3–9 px at 1080p).
-- **Lighting:** ambient trilight → L0+L1 spherical harmonics (no reflection probes); additional lights picked per camera
+- **Lighting:** ambient trilight → an L2 spherical-harmonics probe (cosine-convolved) (no reflection probes); additional lights picked per camera
   (8 nearest), not per object; no additional-light shadows.
 - **Shadows:** 4 cascades in a 2×2 atlas with bounding-sphere fitting and texel snapping; URP bias scaled by the
   soft-shadow kernel (2.5).

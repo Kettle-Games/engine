@@ -644,13 +644,23 @@ namespace Kettle.Render
             }
             F.SetVector("unity_FogParams", fogP);
             F.SetVector("unity_FogColor", L.FogColor);
-            // ambient as L0 + L1(y) spherical harmonics from the trilight gradient
-            var amb = (L.AmbientSky + L.AmbientEquator * 2 + L.AmbientGround) * 0.25f * L.AmbientIntensity;
-            var dy = (L.AmbientSky - L.AmbientGround) * 0.5f * L.AmbientIntensity;
-            F.SetVector("unity_SHAr", new Vector4(0, dy.X, 0, amb.X));
-            F.SetVector("unity_SHAg", new Vector4(0, dy.Y, 0, amb.Y));
-            F.SetVector("unity_SHAb", new Vector4(0, dy.Z, 0, amb.Z));
-            F.SetVector("unity_SHBr", Vector4.Zero); F.SetVector("unity_SHBg", Vector4.Zero); F.SetVector("unity_SHBb", Vector4.Zero); F.SetVector("unity_SHC", Vector4.Zero);
+            // Ambient probe from the trilight gradient, as an environment that blends linearly in the normal's height
+            // (equator → sky above, equator → ground below): projected onto zonal harmonics up to L2 (c0, c1·y,
+            // c2·P2(y)), convolved with the cosine lobe (1, 2/3, 1/4) into irradiance, and packed Unity's way: the y²
+            // term is rewritten as (1 − z² − (x² − y²)) / 2 for the SHB z² slot and SHC.
+            var sky = L.AmbientSky * L.AmbientIntensity; var eq = L.AmbientEquator * L.AmbientIntensity; var gr = L.AmbientGround * L.AmbientIntensity;
+            var c0 = (sky + eq * 2 + gr) * 0.25f;
+            var c1 = (sky - gr) * 0.5f;
+            var c2 = (sky + gr - eq * 2) * (5f / 16f);
+            var lin = c1 * (2f / 3f);
+            var k = c2 * (3f / 8f);                       // y² coefficient of the convolved L2 term
+            var amb = c0 - c2 * (1f / 8f) + k * 0.5f;     // its constant part, plus y²'s
+            F.SetVector("unity_SHAr", new Vector4(0, lin.X, 0, amb.X));
+            F.SetVector("unity_SHAg", new Vector4(0, lin.Y, 0, amb.Y));
+            F.SetVector("unity_SHAb", new Vector4(0, lin.Z, 0, amb.Z));
+            F.SetVector("unity_SHBr", new Vector4(0, 0, -k.X * 0.5f, 0)); F.SetVector("unity_SHBg", new Vector4(0, 0, -k.Y * 0.5f, 0)); F.SetVector("unity_SHBb", new Vector4(0, 0, -k.Z * 0.5f, 0));
+            F.SetVector("unity_SHC", new Vector4(-k.X * 0.5f, -k.Y * 0.5f, -k.Z * 0.5f, 0));
+            amb = c0;                                     // the probe's average, for _GlossyEnvironmentColor
             F.SetVector("_GlossyEnvironmentColor", amb);
             F.SetVector("unity_AmbientSky", L.AmbientSky); F.SetVector("unity_AmbientEquator", L.AmbientEquator); F.SetVector("unity_AmbientGround", L.AmbientGround);
             SetAdditionalLights(v.Position);

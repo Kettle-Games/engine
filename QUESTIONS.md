@@ -144,6 +144,9 @@ now follows URP's documented order and colour science. These parts are my readin
   neutral 0.5 grey stays neutral.
 - **Vibrance:** Bards' ColorCurves sat-vs-sat curve, sampled to 16 points, × 2 on HSV saturation of the linear colour.
 - **Contrast:** in ARRI LogC around its mid grey.
+- **Ambient:** the trilight is treated as an environment blending linearly in height (equator→sky, equator→ground),
+  projected to SH up to L2 and cosine-convolved, the way an ambient probe is. Up-facing surfaces get a little less
+  ambient than before (about 2% darker grass).
 - Still different: Unity's sunlit grass tips are a touch brighter and higher in contrast at the lowest sun, and its
   shadows keep a little more blue. I couldn't separate that from the hour and place not quite matching. A Unity shot
   with a known hour and camera (DayNightCycle's hour, the camera position and heading) would settle it.
