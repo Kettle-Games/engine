@@ -1,0 +1,304 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using Kettle.Audio;
+using Kettle.Render;
+
+namespace Kettle.Capture;
+
+/// <summary>How an offline render is made.</summary>
+public sealed class RenderSettings
+{
+    public int Width = 1280, Height = 720;
+    /// <summary>Pictures are drawn this many times larger in each direction and filtered down.</summary>
+    public int Supersample = 1;
+    /// <summary>Frames to run when there is no shot list.</summary>
+    public int Frames = 300;
+    /// <summary>"all", or "no-ui" (the game without the editor's or game's overlay).</summary>
+    public string Layers = "all";
+    public bool Video = true;
+    /// <summary>Also write every frame as a PNG (masters).</summary>
+    public bool Pictures;
+    /// <summary>"mp4" to encode the Y4M and WAV masters with an installed ffmpeg (an outside tool), or null.</summary>
+    public string Encode;
+    /// <summary>A camera path for the whole render (no shot list).</summary>
+    public CameraPath Camera;
+}
+
+/// <summary>Where a render came from: written into its manifest.</summary>
+public sealed class RenderSource
+{
+    public string Project, Commit, Scene, Recording, RecordingHash;
+    public int RecordingFrames;
+    public IReadOnlyDictionary<string, int> Marks;
+    public ulong Seed;
+}
+
+/// <summary>What one output (the render, or one shot) came to, with its checks.</summary>
+public sealed class OutputReport
+{
+    public string Name, Video, Sound, Encoded, PicturesFolder;
+    public int From, To, Frames, Expected, Black, LongestStill;
+    public double LoudnessLufs = double.NegativeInfinity, PeakDb = double.NegativeInfinity;
+    public long Samples, ExpectedSamples;
+    public bool InSync => Samples == ExpectedSamples;
+    public bool Ok => Frames == Expected && Black == 0 && InSync && Problems.Count == 0;
+    public readonly List<string> Problems = new();
+    /// <summary>Things worth knowing that don't fail the render (no encoder installed, …).</summary>
+    public readonly List<string> Notes = new();
+}
+
+/// <summary>
+/// Renders a game offline: frame by frame at the fixed step, so any size, supersampling and camera can be used and
+/// sound is rendered in lockstep (exactly one frame's samples per picture). Writes the masters (Y4M video, WAV sound,
+/// optional PNGs), a manifest of what it came from, and checks every output for dropped and black frames, loudness
+/// and A/V sync. The host owns the runtime, scene, renderer (sized Width×Supersample by Height×Supersample) and
+/// audio; it replays a recording through the runtime's input feed.
+/// </summary>
+public sealed class OfflineRender
+{
+    readonly Runtime runtime;
+    readonly Func<LiveScene> scene;
+    readonly SceneRenderer renderer;
+    readonly AudioSystem audio;
+    readonly RenderSettings s;
+    readonly string outDir;
+
+    public OfflineRender(Runtime runtime, Func<LiveScene> scene, SceneRenderer renderer, AudioSystem audio, RenderSettings settings, string outDir)
+    {
+        this.runtime = runtime; this.scene = scene; this.renderer = renderer; this.audio = audio; s = settings; this.outDir = outDir;
+        if (renderer.Width != s.Width * s.Supersample || renderer.Height != s.Height * s.Supersample)
+            throw new ArgumentException($"the renderer is {renderer.Width}x{renderer.Height}; this render needs {s.Width * s.Supersample}x{s.Height * s.Supersample}");
+        if (s.Layers is not ("all" or "no-ui")) throw new ArgumentException($"layers \"{s.Layers}\": all or no-ui");
+    }
+
+    sealed class Output
+    {
+        public OutputReport Report;
+        public ShotList.Shot Shot;
+        public Y4mWriter Video;
+        public float LastLuma;
+        public ulong LastPrint;
+        public int Still;
+    }
+
+    /// <summary>Runs the game and renders. With a shot list, each shot is its own output (frames From..To-1, its
+    /// own camera); otherwise one output of <see cref="RenderSettings.Frames"/> frames.</summary>
+    public List<OutputReport> Run(RenderSource source, ShotList shots = null)
+    {
+        Directory.CreateDirectory(outDir);
+        var clock = Stopwatch.StartNew();
+        var outputs = new List<Output>();
+        if (shots == null || shots.Shots.Count == 0)
+            outputs.Add(new Output { Report = new OutputReport { Name = "render", From = 0, To = s.Frames }, Shot = new ShotList.Shot { Name = "render", From = 0, To = s.Frames, Path = s.Camera } });
+        else
+            foreach (var shot in shots.Shots) outputs.Add(new Output { Report = new OutputReport { Name = shot.Name, From = shot.From, To = shot.To }, Shot = shot });
+        int total = outputs.Max(o => o.Shot.To);
+        foreach (var o in outputs)
+        {
+            o.Report.Expected = o.Shot.To - o.Shot.From;
+            if (s.Video) { o.Report.Video = o.Report.Name + ".y4m"; o.Video = new Y4mWriter(Path.Combine(outDir, o.Report.Video), s.Width, s.Height, Fps); }
+            if (s.Pictures) { o.Report.PicturesFolder = o.Report.Name; Directory.CreateDirectory(Path.Combine(outDir, o.Report.Name)); }
+        }
+        var big = new byte[renderer.Width * renderer.Height * 4];
+        var small = s.Supersample == 1 ? big : new byte[s.Width * s.Height * 4];
+        var overlay = renderer.Overlay;
+        if (s.Layers == "no-ui") renderer.Overlay = null;
+        long startSamples = audio?.CapturedFrames ?? 0;
+        try
+        {
+            for (int f = 0; f < total; f++)
+            {
+                runtime.Tick(0);
+                var live = scene() ?? throw new InvalidOperationException("no scene is running");
+                foreach (var o in outputs)
+                {
+                    if (f < o.Shot.From || f >= o.Shot.To) continue;
+                    if (o.Shot.Path != null)
+                    {
+                        var pose = o.Shot.Path.At(f - o.Shot.From);
+                        renderer.SetCamera(pose.Position, pose.Rotation, pose.Fov);
+                    }
+                    else renderer.UseSceneCamera();
+                    renderer.RenderAndRead(live, big);
+                    if (s.Supersample > 1) Pictures.Downsample(big, s.Width, s.Height, s.Supersample, small);
+                    Take(o, small, f);
+                }
+            }
+        }
+        finally
+        {
+            renderer.Overlay = overlay;
+            renderer.UseSceneCamera();
+            foreach (var o in outputs) o.Video?.Dispose();
+        }
+        int spf = audio == null ? 0 : (int)Math.Round(audio.SampleRate / (double)Fps);
+        foreach (var o in outputs)
+        {
+            var r = o.Report;
+            if (o.Video != null && o.Video.Frames != r.Frames) r.Problems.Add($"video has {o.Video.Frames} frames, {r.Frames} were rendered");
+            if (r.Frames != r.Expected) r.Problems.Add($"dropped {r.Expected - r.Frames} frames");
+            if (r.Black > 0) r.Problems.Add($"{r.Black} black frames");
+            if (audio != null)
+            {
+                long from = startSamples + (long)r.From * spf, to = startSamples + (long)r.To * spf;
+                var all = audio.Captured;
+                int ch = 2;
+                long have = Math.Max(0, Math.Min(to, all.Length / ch) - from);
+                var part = all.Slice((int)(from * ch), (int)(have * ch));
+                r.Samples = have;
+                r.ExpectedSamples = to - from;
+                r.Sound = r.Name + ".wav";
+                Wav.Write(Path.Combine(outDir, r.Sound), part, ch, audio.SampleRate, 32);
+                r.LoudnessLufs = Loudness.Integrated(part, ch, audio.SampleRate);
+                r.PeakDb = Loudness.PeakDb(part);
+                if (!r.InSync) r.Problems.Add($"sound is {r.Samples} samples for {r.ExpectedSamples} of pictures");
+                if (r.PeakDb > 0) r.Problems.Add($"sound clips (peak {r.PeakDb:F1} dBFS)");
+            }
+            if (s.Encode == "mp4" && r.Video != null)
+            {
+                string mp4 = r.Name + ".mp4";
+                var (ok, why) = Encoder.Mp4(Path.Combine(outDir, r.Video), r.Sound == null ? null : Path.Combine(outDir, r.Sound), Path.Combine(outDir, mp4));
+                if (ok) r.Encoded = mp4;
+                else if (Encoder.FindFfmpeg() == null) r.Notes.Add(why);   // not a fault of the render: the masters stand
+                else r.Problems.Add(why);
+            }
+        }
+        WriteManifest(source, outputs.Select(o => o.Report).ToList(), clock.Elapsed.TotalSeconds);
+        return outputs.Select(o => o.Report).ToList();
+    }
+
+    public int Fps => (int)Math.Round(1 / runtime.FrameStep);
+
+    void Take(Output o, byte[] rgba, int frame)
+    {
+        var r = o.Report;
+        int n = s.Width * s.Height * 4;
+        var pic = rgba.AsSpan(0, n);
+        float luma = Pictures.MeanLuma(pic);
+        if (luma < 2f) r.Black++;
+        ulong print = Pictures.Fingerprint(pic);
+        o.Still = r.Frames > 0 && print == o.LastPrint ? o.Still + 1 : 0;
+        r.LongestStill = Math.Max(r.LongestStill, o.Still + 1);
+        o.LastPrint = print; o.LastLuma = luma;
+        o.Video?.Write(pic);
+        if (s.Pictures) Kettle.Platform.GpuDevice.WritePng(Path.Combine(outDir, r.PicturesFolder, (frame - r.From).ToString("D5", CultureInfo.InvariantCulture) + ".png"), rgba[..n], s.Width, s.Height);
+        r.Frames++;
+    }
+
+    void WriteManifest(RenderSource src, List<OutputReport> reports, double seconds)
+    {
+        using var fs = File.Create(Path.Combine(outDir, "manifest.json"));
+        using var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true });
+        w.WriteStartObject();
+        w.WriteString("kettle", "render");
+        w.WriteNumber("version", 1);
+        w.WriteString("project", src?.Project);
+        w.WriteString("commit", src?.Commit);
+        w.WriteString("scene", src?.Scene);
+        w.WriteString("seed", (src?.Seed ?? 0).ToString("x16", CultureInfo.InvariantCulture));
+        if (src?.Recording != null)
+        {
+            w.WriteStartObject("recording");
+            w.WriteString("file", src.Recording);
+            w.WriteString("sha256", src.RecordingHash);
+            w.WriteNumber("frames", src.RecordingFrames);
+            if (src.Marks is { Count: > 0 })
+            {
+                w.WriteStartObject("marks");
+                foreach (var (k, v) in src.Marks) w.WriteNumber(k, v);
+                w.WriteEndObject();
+            }
+            w.WriteEndObject();
+        }
+        w.WriteStartObject("settings");
+        w.WriteString("size", $"{s.Width}x{s.Height}");
+        w.WriteNumber("fps", Fps);
+        w.WriteNumber("supersample", s.Supersample);
+        w.WriteString("layers", s.Layers);
+        w.WriteString("camera", s.Camera?.Name);
+        w.WriteString("encode", s.Encode);
+        w.WriteEndObject();
+        w.WriteStartArray("outputs");
+        foreach (var r in reports)
+        {
+            w.WriteStartObject();
+            w.WriteString("name", r.Name);
+            w.WriteNumber("from", r.From); w.WriteNumber("to", r.To);
+            if (r.Video != null) w.WriteString("video", r.Video);
+            if (r.Sound != null) w.WriteString("sound", r.Sound);
+            if (r.Encoded != null) w.WriteString("encoded", r.Encoded);
+            if (r.PicturesFolder != null) w.WriteString("pictures", r.PicturesFolder);
+            w.WriteStartObject("checks");
+            w.WriteNumber("frames", r.Frames);
+            w.WriteNumber("expected", r.Expected);
+            w.WriteNumber("black", r.Black);
+            w.WriteNumber("longestStill", r.LongestStill);
+            if (r.Sound != null)
+            {
+                w.WriteNumber("samples", r.Samples);
+                w.WriteNumber("expectedSamples", r.ExpectedSamples);
+                if (double.IsFinite(r.LoudnessLufs)) w.WriteNumber("loudnessLufs", Math.Round(r.LoudnessLufs, 2)); else w.WriteNull("loudnessLufs");
+                if (double.IsFinite(r.PeakDb)) w.WriteNumber("peakDb", Math.Round(r.PeakDb, 2)); else w.WriteNull("peakDb");
+                w.WriteBoolean("inSync", r.InSync);
+            }
+            w.WriteBoolean("ok", r.Ok && r.Problems.Count == 0);
+            w.WriteStartArray("problems");
+            foreach (var p in r.Problems) w.WriteStringValue(p);
+            w.WriteEndArray();
+            if (r.Notes.Count > 0)
+            {
+                w.WriteStartArray("notes");
+                foreach (var n in r.Notes) w.WriteStringValue(n);
+                w.WriteEndArray();
+            }
+            w.WriteEndObject();
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteNumber("seconds", Math.Round(seconds, 2));
+        w.WriteEndObject();
+    }
+}
+
+/// <summary>Encoding with an ffmpeg the user installed (never shipped with the engine): found on PATH or in
+/// KETTLE_FFMPEG. Without one, the Y4M and WAV masters are the result.</summary>
+public static class Encoder
+{
+    public static string FindFfmpeg()
+    {
+        string env = Environment.GetEnvironmentVariable("KETTLE_FFMPEG");
+        if (!string.IsNullOrEmpty(env) && File.Exists(env)) return env;
+        string exe = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string p = Path.Combine(dir, exe);
+            if (File.Exists(p)) return p;
+        }
+        return null;
+    }
+
+    /// <summary>H.264 (or MPEG-4 part 2 if this ffmpeg has no H.264 encoder) and AAC in MP4.</summary>
+    public static (bool ok, string why) Mp4(string y4m, string wav, string mp4)
+    {
+        string ffmpeg = FindFfmpeg();
+        if (ffmpeg == null) return (false, "no ffmpeg installed: the Y4M and WAV masters are the result");
+        foreach (var video in new[] { new[] { "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18" }, new[] { "-c:v", "mpeg4", "-q:v", "3" } })
+        {
+            var psi = new ProcessStartInfo(ffmpeg) { RedirectStandardError = true, RedirectStandardOutput = true };
+            foreach (var a in new[] { "-y", "-loglevel", "error", "-i", y4m }) psi.ArgumentList.Add(a);
+            if (wav != null) { psi.ArgumentList.Add("-i"); psi.ArgumentList.Add(wav); }
+            foreach (var a in video) psi.ArgumentList.Add(a);
+            if (wav != null) foreach (var a in new[] { "-c:a", "aac", "-b:a", "192k" }) psi.ArgumentList.Add(a);
+            psi.ArgumentList.Add(mp4);
+            using var p = Process.Start(psi)!;
+            var err = p.StandardError.ReadToEndAsync();
+            p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            if (p.ExitCode == 0) return (true, null);
+            if (!err.Result.Contains("libx264", StringComparison.Ordinal) && !err.Result.Contains("Unknown encoder", StringComparison.Ordinal))
+                return (false, "ffmpeg: " + err.Result.Trim());
+        }
+        return (false, "ffmpeg has no usable video encoder");
+    }
+}

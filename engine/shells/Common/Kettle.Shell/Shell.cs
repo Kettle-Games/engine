@@ -1,0 +1,107 @@
+using System.Numerics;
+using Kettle.Kernel;
+using Kettle.Render;
+using Kettle.UI;
+
+namespace Kettle.Shells;
+
+// the shell's own rectangle, not Unity's Kettle.Rect
+using Rect = Kettle.UI.Rect;
+
+/// <summary>Editing keys pressed this frame (the platform's TextInput.Keys, bit for bit).</summary>
+[Flags]
+public enum ShellKeys
+{
+    None = 0, Enter = 1, Escape = 2, Backspace = 4, Delete = 8, Tab = 16, Left = 32, Right = 64, Up = 128, Down = 256,
+    Home = 512, End = 1024, Z = 2048, Y = 4096, S = 8192, A = 16384, Ctrl = 1 << 20, Shift = 1 << 21,
+}
+
+/// <summary>Keys the scene view reads while held (flying, Alt for orbit and zoom) or pressed (F frames).</summary>
+[Flags]
+public enum ViewKeys
+{
+    None = 0, W = 1, A = 2, S = 4, D = 8, Q = 16, E = 32, Shift = 64, Alt = 128, Ctrl = 256, F = 512, R = 1024,
+    // the shell's own keys (tapped): panels H, I, P; Ctrl K search, Ctrl Shift N add, X local/world, T rect,
+    // F1 play/edit, F2 pause
+    H = 1 << 11, I = 1 << 12, P = 1 << 13, K = 1 << 14, N = 1 << 15, X = 1 << 16, T = 1 << 17, F1 = 1 << 18, F2 = 1 << 19,
+}
+
+/// <summary>The pointer and keyboard this frame, from the window or from a script. Positions are in points.</summary>
+public struct ShellInput
+{
+    public Vector2 Pointer;
+    /// <summary>The left button: pressed or released this frame, held now.</summary>
+    public bool Pressed, Released, Held;
+    public bool RightHeld, MiddleHeld;
+    /// <summary>How far the pointer moved since the last frame, in points.</summary>
+    public Vector2 Delta;
+    public float Wheel;
+    /// <summary>Seconds since the last frame (0: a sixtieth).</summary>
+    public float Dt;
+    /// <summary>View keys held now, and pressed this frame.</summary>
+    public ViewKeys Down, Hit;
+    /// <summary>Characters typed this frame (null when none).</summary>
+    public string Typed;
+    public ShellKeys Keys;
+
+    public readonly bool Key(ShellKeys k) => (Keys & k) == k;
+    public readonly bool Is(ViewKeys k) => (Down & k) == k;
+    public readonly bool Tapped(ViewKeys k) => (Hit & k) == k;
+}
+
+/// <summary>An editor shell: a way of looking at and editing the game. It holds no game state (only how it looks: the
+/// view, the chosen tool), reads the kernel, and changes things only by sending the kernel command lines. Switching
+/// shells is throwing one away and making another.</summary>
+public interface IShell : IDisposable
+{
+    string Name { get; }
+    /// <summary>Lays out, handles <paramref name="input"/> (sending commands), draws into the canvas and sets the
+    /// renderer's view.</summary>
+    void Frame(in ShellInput input, UiCanvas canvas, SceneRenderer renderer);
+    /// <summary>Where the widget with this label was last drawn (for scripted clicks), or null.</summary>
+    Rect? Find(string label);
+    /// <summary>The world point under a screen point in the shell's main view, if it has one.</summary>
+    Vector3? WorldAt(Vector2 screen);
+    /// <summary>The screen point of a world point in the main view, if it has one.</summary>
+    Vector2? ScreenOf(Vector3 world);
+    /// <summary>The main view's rectangle (points), as last laid out.</summary>
+    Rect ViewRect { get; }
+    /// <summary>The main view's camera, if it has one.</summary>
+    SceneCamera Camera { get; }
+    /// <summary>The lines this shell sent the kernel.</summary>
+    CommandSender Commands { get; }
+    /// <summary>Every panel up (<see cref="PanelMode.All"/>), or only what's needed (<see cref="PanelMode.Focus"/>).</summary>
+    PanelMode Panels { get; set; }
+}
+
+/// <summary>Sends command lines for a shell (as <see cref="Who.Mouse"/>, or the command bar's) and keeps what it sent and what came
+/// back, so a session's clicks can be replayed as plain commands.</summary>
+public sealed class CommandSender
+{
+    readonly Kettle.Kernel.Kernel kernel;
+    public readonly List<string> Sent = new();
+    public string LastAnswer { get; private set; } = "";
+    public bool LastOk { get; private set; } = true;
+
+    public CommandSender(Kettle.Kernel.Kernel kernel) { this.kernel = kernel; }
+
+    public bool Send(string line) => Send(line, Who.Mouse);
+
+    /// <summary>Shows a refusal the shell decided on itself (nothing was sent).</summary>
+    public void LastRefusal(string why) { LastAnswer = why; LastOk = false; Refused?.Invoke(why); }
+
+    /// <summary>Raised with the reason whenever a line is refused (or the shell refuses something itself): focus mode
+    /// shows it as an amber toast.</summary>
+    public event Action<string> Refused;
+
+    /// <summary>A line typed into the shell's command bar goes as <see cref="Who.Bar"/>.</summary>
+    public bool Send(string line, Who who)
+    {
+        var a = kernel.Run(line, who);
+        LastAnswer = a.Text;
+        LastOk = a.Ok;
+        if (a.Ok) Sent.Add(line);
+        else { Log.Warn($"shell: `{line}` refused: {a.Text}"); Refused?.Invoke(a.Text); }
+        return a.Ok;
+    }
+}

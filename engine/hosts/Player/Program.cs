@@ -1,0 +1,373 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using Kettle;
+using Kettle.Platform;
+using Kettle.Render;
+
+// kettle-player: runs a built game from the content folder beside it. No editor code is in this program.
+// Opens a window and plays; or headless: --frames N runs N frames, --shot x.png renders and saves the last one,
+// --dump state.json writes the live state, --wav sound.wav writes what it heard (rendered in step with the frames).
+// --record-input FILE keeps every frame's input (F8 marks a moment for shot lists); --replay-input FILE plays one back
+// (with --deterministic, the same run). --xr plays in a headset through the system's OpenXR runtime. The window opens as build.json beside it says (the target's resolution,
+// windowed or fullscreen); --windowed and --fullscreen override it. The log also goes to player.log in the per-user
+// folder (Application.persistentDataPath), the last run's to player-prev.log; the install folder is never written.
+#if KETTLE_IOS
+return IosApp.Run(args);   // hosts/PlayerIos: UIKit owns the main thread, SDL starts the game from it
+#elif !KETTLE_ANDROID      // hosts/PlayerAndroid: SDL's activity starts the game (Player.Run) on its own thread
+return Player.Run(args);
+#endif
+
+static class Player
+{
+    public static int Run(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        if (args.Contains("--version")) { Console.WriteLine($"kettle-player {KettleInfo.Version} {PlatformInfo.Describe()}"); return 0; }
+        string content = ArgValue(args, "--content") ?? Beside("content");
+        try
+        {
+            var project = Project.Load(content);
+            Application.productName = project.Name;
+            LogToUserFolder();
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("crashed: " + e.ExceptionObject);
+            Log.Info($"kettle-player {KettleInfo.Version}: {project.Name} on {PlatformInfo.Describe()}");
+            if (args.Length > 0) Log.Info("arguments: " + string.Join(' ', args));
+            if (args.Contains("--profile") || Environment.GetEnvironmentVariable("KETTLE_PROFILE") == "1")
+                Log.Info(Profiler.Start(out var noTracy) ? "profiling: Tracy is listening (open Tracy's viewer and connect)" : "not yet: profiling here (" + noTracy + ")");
+            var runtime = new Runtime { Deterministic = args.Contains("--deterministic") };
+            RenderModule.Register(runtime.Types);
+            bool physics = Kettle.Physics.PhysicsModule.Available;
+            Kettle.Physics.PhysicsModule.Register(runtime, simulate: physics, projectRoot: project.Root);
+            if (!physics) Log.Warn("not yet: physics on " + PlatformInfo.Target + " (no Jolt library for it); bodies stay where they are");
+            var net = Kettle.Net.NetModule.Register(runtime);
+            Kettle.Animation.AnimationModule.Register(runtime);
+            Application.streamingAssetsPath = Path.Combine(project.Root, "StreamingAssets");
+            Kettle.Terrain.TerrainModule.Register(runtime, project.Root);
+            int inputAssets = Kettle.InputSystem.InputActionAsset.LoadAll(project.Root);   // Unity .inputactions the converter brought over
+            if (inputAssets > 0) Log.Info($"input: {inputAssets} action asset(s)");
+            var gameUi = Kettle.GameUI.GameUiModule.Register(runtime);
+            var xrRig = Kettle.XR.XrModule.Register(runtime);
+            string shot = ArgValue(args, "--shot");
+            bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null;
+            using var audio = Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: headless);
+            var recording = ArgValue(args, "--replay-input") is { } replay ? InputRecording.Load(replay) : null;
+            if (recording != null) recording.Play();
+            else if (ArgValue(args, "--record-input") != null) recording = InputRecording.Record();
+            int types = runtime.Types.Register(typeof(Player).Assembly);
+            runtime.WatchStatics(typeof(Player).Assembly);
+            runtime.FindPrefab = path => File.Exists(Path.Combine(project.Root, path)) ? SceneFormat.Load(Path.Combine(project.Root, path)) : null;
+            runtime.ReadFile = path => File.Exists(Path.Combine(project.Root, path)) ? File.ReadAllBytes(Path.Combine(project.Root, path)) : null;
+            Resources.Loader = runtime.Resource;
+            runtime.FindScene = name =>
+            {
+                string path = project.Scenes.FirstOrDefault(p => p == name || Runtime.SceneName(p) == name);
+                return path == null ? null : (path, SceneFormat.Load(Path.Combine(project.Root, path)));
+            };
+            var (resolution, window, qualityName) = BuildSettings();
+            qualityName = ArgValue(args, "--quality") ?? qualityName;
+            var quality = RenderQuality.High;
+            if (qualityName != null && !SceneRenderer.TryParseQuality(qualityName, out quality)) { Log.Warn($"quality \"{qualityName}\" isn't low, medium, high or ultra: high"); quality = RenderQuality.High; }
+            QualitySettings.SetQualityLevel((int)quality);   // before the game starts, so it sees its level
+            runtime.Boot(MakeGame(project.Game));
+            int onLoad = runtime.InitializeOnLoad(typeof(Player).Assembly);
+            if (onLoad > 0) Log.Info($"{onLoad} RuntimeInitializeOnLoadMethod method(s)");
+            LiveScene scene = null;
+            if (project.StartScene != null)
+                scene = runtime.Load(SceneFormat.Load(Path.Combine(project.Root, project.StartScene)), project.StartScene);
+            Log.Info($"startup: {sw.Elapsed.TotalMilliseconds:F1} ms ({types} script types, {scene?.Count ?? 0} objects)");
+            if (!StartNetwork(args, net, project)) return 1;
+
+            var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : resolution ?? "1600x900"));
+            bool fullscreen = args.Contains("--fullscreen") || (window == "fullscreen" && !args.Contains("--windowed"));
+            string shaders = Path.Combine(project.Root, "shaders");
+            if (args.Contains("--xr"))
+            {
+                int code = RunXr(project, runtime, xrRig, scene, shaders, int.Parse(ArgValue(args, "--frames") ?? "0"), quality);
+                audio.Dispose();
+                net.Shutdown();
+                return code;
+            }
+            if (headless)
+            {
+                int frames = int.Parse(ArgValue(args, "--frames") ?? "1");
+                bool realtime = args.Contains("--realtime") || net.IsConnected;
+                GpuDevice device = null;
+                SceneRenderer renderer = null;
+                if (shot != null)
+                {
+                    device = new GpuDevice(headless: true, w, h, project.Name);
+                    Log.Info($"GPU: {device.Driver} ({device.Adapter})");
+                    renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), w, h) { ContentRoot = project.Root, Quality = quality };
+                }
+                gameUi.Width = w; gameUi.Height = h; Screen.width = w; Screen.height = h;
+                Kettle.GameUI.GameUiOverlay uiOverlay = null;
+                var clock = Stopwatch.StartNew();
+                double last = 0;
+                // --click "Label"[@frame]: presses the game's button with that text at that frame (60 by default)
+                string click = ArgValue(args, "--click");
+                int clickAt = 60;
+                if (click != null && click.LastIndexOf('@') is int at and > 0 && int.TryParse(click[(at + 1)..], out int f)) { clickAt = f; click = click[..at]; }
+                for (int i = 0; i < frames; i++)
+                {
+                    if (click != null && i == clickAt)
+                        Log.Info(Kettle.GameUI.Selectable.ClickLabelled(click) ? $"clicked \"{click}\" at frame {i}" : $"no button reads \"{click}\" at frame {i}");
+                    double now = clock.Elapsed.TotalSeconds;
+                    runtime.Tick(now - last);
+                    last = now;
+                    if (renderer != null) DrawGameUi(gameUi, renderer, ref uiOverlay);
+                    if (renderer != null && runtime.ActiveScene != null && i < frames - 1) renderer.Render(runtime.ActiveScene);
+                    Profiler.Frame();
+                    // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
+                    if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
+                }
+                // the shot is the last of --frames (a host's, before it waits alone: its players are still there)
+                if (renderer != null && runtime.ActiveScene != null)
+                {
+                    GpuDevice.WritePng(shot, renderer.RenderAndRead(runtime.ActiveScene), w, h);
+                    Log.Info("shot → " + shot);
+                }
+                // --until-alone: a host keeps playing until every player has left (or a minute passes)
+                if (net.IsServer && args.Contains("--until-alone"))
+                    net.WaitAlone(60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; });
+                // --until-still [seconds]: a player keeps playing until no networked object has moved for that long (1.5 s
+                // by default), or a minute passes
+                if (net.IsClient && !net.IsServer && args.Contains("--until-still"))
+                    Log.Info(net.WaitStill(double.TryParse(ArgValue(args, "--until-still"), System.Globalization.CultureInfo.InvariantCulture, out double quiet) ? quiet : 1.5, 60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; })
+                        ? "net: everyone has stopped" : "net: still moving after a minute");
+                Log.Info($"{frames} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
+                if (ArgValue(args, "--dump") is { } dump && runtime.ActiveScene != null) { File.WriteAllText(dump, SceneFormat.Write(runtime.ActiveScene.Dump())); Log.Info("state → " + dump); }
+                if (ArgValue(args, "--wav") is { } wav) { audio.WriteWav(wav); Log.Info($"sound → {wav} ({audio.CapturedFrames} samples)"); }
+                audio.Dispose();
+                uiOverlay?.Dispose();
+                renderer?.Dispose();
+                device?.Dispose();
+            }
+            else
+            {
+                using var device = new GpuDevice(headless: false, w, h, project.Name, fullscreen);
+                using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height) { ContentRoot = project.Root, Quality = quality };
+                using var uiOverlay = new GameUiLayer();
+                var windowRequests = new WindowRequests(device, renderer, fullscreen);
+                var clock = Stopwatch.StartNew();
+                double last = 0;
+                while (!Application.QuitRequested && device.Pump())
+                {
+                    if (recording == null || !recording.Playing) InputDevices.Read();
+                    gameUi.Width = device.Width; gameUi.Height = device.Height; Screen.width = device.Width; Screen.height = device.Height;
+                    gameUi.ReadWindow();
+                    if (Keyboard.Pressed(Keyboard.Key.F8) && recording is { Playing: false }) Log.Info($"mark {recording.Mark()} at frame {runtime.Frame}");
+                    double now = clock.Elapsed.TotalSeconds;
+                    runtime.Tick(now - last);
+                    last = now;
+                    windowRequests.Apply();
+                    renderer.Resize(device.Width, device.Height);
+                    DrawGameUi(gameUi, renderer, ref uiOverlay.Overlay);
+                    if (runtime.ActiveScene != null) renderer.Render(runtime.ActiveScene);
+                    Profiler.Frame();
+                    // Application.targetFrameRate: wait out the rest of the frame
+                    if (Application.targetFrameRate > 0)
+                        while (clock.Elapsed.TotalSeconds < now + 1.0 / Application.targetFrameRate) Thread.Sleep(1);
+                }
+                Application.NotifyQuitting();
+                audio.Dispose();   // before the window closes SDL
+            }
+            net.Shutdown();
+            PlayerPrefs.Save();   // as Unity does on a clean quit
+            if (ArgValue(args, "--record-input") is { } rec && recording != null && !recording.Playing) { recording.Stop(); recording.Save(rec); Log.Info($"input → {rec} ({recording.Frames} frames)"); }
+            return 0;
+        }
+        catch (Exception e) when (e is IOException or FormatException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            Log.Error(e.Message);
+            return 1;
+        }
+    }
+
+    /// <summary>--xr: the game in a headset. SDL makes the GPU device for the system's OpenXR runtime; both eyes are
+    /// drawn at the runtime's size each frame, paced by the headset, until the runtime ends the session. With
+    /// <paramref name="frames"/>, the player asks to leave after that many frames in the headset (checks).</summary>
+    static int RunXr(Project project, Runtime runtime, Kettle.XR.XrRig rig, LiveScene scene, string shaders, int frames, RenderQuality quality)
+    {
+        var request = new Kettle.Platform.Xr.XrDeviceRequest { AppName = project.Name, Log = Log.Info };
+        GpuDevice made = null;
+        try { made = new GpuDevice(headless: true, 64, 64, project.Name, xr: request); }
+        catch (InvalidOperationException e) { Log.Error("XR: " + e.Message); }
+        if (made == null || request.Instance == 0)
+        {
+            made?.Dispose();
+            Log.Error("XR: no OpenXR runtime answered (is the headset's runtime installed and set as the active one?)");
+            return 1;
+        }
+        using var device = made;
+        using var session = Kettle.Platform.Xr.XrSession.Create(device, request);
+        using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight) { ContentRoot = project.Root, Quality = quality };
+        rig.Session = session;
+        var clock = Stopwatch.StartNew();
+        double last = 0;
+        while (!session.ExitRequested && device.Pump())
+        {
+            InputDevices.Read();
+            rig.BeforeFrame();
+            double now = clock.Elapsed.TotalSeconds;
+            runtime.Tick(now - last);
+            last = now;
+            rig.RenderEyes(renderer, scene);
+            if (frames > 0 && session.FramesSubmitted == frames) session.RequestExit();
+        }
+        rig.Session = null;
+        Log.Info($"XR: {session.FramesSubmitted} frames in the headset");
+        return 0;
+    }
+
+    /// <summary>The game UI's overlay, made the first frame a script declares UI (a game without UI never loads a font
+    /// or its shader).</summary>
+    static void DrawGameUi(Kettle.GameUI.GameUiSystem ui, SceneRenderer renderer, ref Kettle.GameUI.GameUiOverlay overlay)
+    {
+        if (overlay != null || ui.Canvas == null) return;
+        overlay = new Kettle.GameUI.GameUiOverlay(renderer.Device, renderer.Shaders, ui.Text, ui.Canvas);
+        ui.Drawer.Textures = overlay.Resolve;
+        renderer.Overlay = overlay;
+    }
+
+    sealed class GameUiLayer : IDisposable
+    {
+        public Kettle.GameUI.GameUiOverlay Overlay;
+        public void Dispose() => Overlay?.Dispose();
+    }
+
+    /// <summary>--host [PORT] opens a room (--players N waits for N others first); --join HOST:PORT or --room CODE joins
+    /// one. With --steam the room goes through Steam (its relay; --join takes the room's code or the host's Steam id),
+    /// which needs Steam running and the game's steam_api library beside it. Each machine gets the project's netPlayer
+    /// prefab as its own player.</summary>
+    static bool StartNetwork(string[] args, Kettle.Net.NetworkSession net, Project project)
+    {
+        if (ArgValue(args, "--room") is { } code)
+        {
+            if (!Kettle.Net.RoomCode.TryDecode(code, out string lanHost, out int lanPort)) { Log.Error($"net: \"{code}\" isn't a room code"); return false; }
+            args = [.. args, "--join", lanHost + ":" + lanPort.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+        }
+        bool host = args.Contains("--host"), join = ArgValue(args, "--join") != null;
+        if (!host && !join) return true;
+        var cache = new Dictionary<string, SceneData>();
+        net.Prefabs = path => cache.TryGetValue(path, out var d) ? d
+            : cache[path] = File.Exists(Path.Combine(project.Root, path)) ? SceneFormat.Load(Path.Combine(project.Root, path)) : null;
+        net.PlayerPrefab = project.NetPlayer;
+        Kettle.Net.IPeerTransport via = null;
+        bool steamed = args.Contains("--steam");
+        if (steamed)
+        {
+#if KETTLE_MOBILE
+            Log.Error("net: no Steam on " + PlatformInfo.Target);   // Steam has no mobile build
+            return false;
+#else
+            var steam = Kettle.Net.Steam.SteamworksNetworking.TryStart(out string why);
+            if (steam == null) { Log.Error("net: no Steam: " + why); return false; }
+            via = new Kettle.Net.Steam.SteamTransport(steam);
+#endif
+        }
+        // --net-sim RTT[,LOSS%[,JITTER]]: play over a bad network (this end delays and drops what it sends)
+        if (ArgValue(args, "--net-sim") is { } simText)
+        {
+            var sim = Kettle.Net.NetSimulation.Parse(simText);
+            sim.Seed = Environment.ProcessId;
+            via = new Kettle.Net.SimulatedTransport(via ?? new Kettle.Net.UdpTransport(), sim);
+            Log.Info("net: simulating " + sim);
+        }
+        net.HostLeft += why => Log.Info($"net: {why}; playing on alone");
+        if (host)
+        {
+            string p = ArgValue(args, "--host");
+            int port = p != null && int.TryParse(p, out int n) ? n : Kettle.Net.RoomCode.DefaultPort;
+            if (!net.Host(port, via: via)) { Log.Error("net: " + net.Ended); return false; }
+            if (steamed)
+            {
+                var until = DateTime.UtcNow.AddSeconds(10);
+                while (net.RoomCode == null && DateTime.UtcNow < until) { net.Poll(); Thread.Sleep(10); }
+                Log.Info(net.RoomCode != null ? $"net: hosting through Steam, room code {net.RoomCode}" : "net: hosting through Steam (no room code yet: Steam hasn't opened the lobby)");
+            }
+            else Log.Info($"net: hosting on port {net.Port}, room code {net.RoomCode}");
+            if (ArgValue(args, "--players") is { } want && int.TryParse(want, out int players) && !net.WaitPlayers(players, 60))
+            {
+                Log.Error($"net: {net.Clients.Count} of {players} players joined in a minute");
+                return false;
+            }
+            return true;
+        }
+        string at = ArgValue(args, "--join");
+        if (steamed)
+        {
+            if (!net.Join(at, 0, via) || !net.WaitJoined(30)) { Log.Error($"net: couldn't join {at} through Steam{(net.Ended != null ? ": " + net.Ended : "")}"); return false; }
+            return true;
+        }
+        int colon = at.LastIndexOf(':');
+        string address = colon > 0 ? at[..colon] : at;
+        int joinPort = colon > 0 && int.TryParse(at[(colon + 1)..], out int jp) ? jp : Kettle.Net.RoomCode.DefaultPort;
+        if (!net.Join(address, joinPort, via) || !net.WaitJoined(30))
+        {
+            Log.Error($"net: couldn't join {address}:{joinPort}{(net.Ended != null ? ": " + net.Ended : "")}");
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>player.log in the per-user folder; the last run's kept as player-prev.log. Without a writable home
+    /// the game still plays, logging to the console only.</summary>
+    static void LogToUserFolder()
+    {
+        try
+        {
+            string log = Path.Combine(Application.persistentDataPath, "player.log");
+            if (File.Exists(log)) File.Move(log, Path.Combine(Application.persistentDataPath, "player-prev.log"), overwrite: true);
+            Log.ToFile(log);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine("no log file: " + e.Message); }
+    }
+
+    /// <summary>Where the game's files are when they aren't beside the program (Android: copied out of the APK).</summary>
+    public static string Home;
+
+    /// <summary>A file or folder the build put beside the program: next to it, or in a Mac app's Contents/Resources.</summary>
+    static string Beside(string name)
+    {
+        if (Home != null) return Path.Combine(Home, name);
+        string here = Path.Combine(AppContext.BaseDirectory, name);
+        if (File.Exists(here) || Directory.Exists(here)) return here;
+        string resources = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources", name));
+        return File.Exists(resources) || Directory.Exists(resources) ? resources : here;
+    }
+
+    /// <summary>The target's window settings from build.json beside the program (none when run unbuilt).</summary>
+    static (string resolution, string window, string quality) BuildSettings()
+    {
+        string file = Beside("build.json");
+        if (!File.Exists(file)) return (null, null, null);
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+        var root = doc.RootElement;
+        string Get(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+        string res = Get("resolution");
+        return (res != null && res.Contains('x') ? res : null, Get("window"), Get("quality"));
+    }
+
+    /// <summary>The project's Game class, compiled into this program with the game's scripts.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "the player's own assembly is rooted")]
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "the player's own assembly is rooted")]
+    static Game MakeGame(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        var t = typeof(Player).Assembly.GetTypes().FirstOrDefault(x => x.Name == name && typeof(Game).IsAssignableFrom(x));
+        if (t == null) { Log.Warn($"game class {name} isn't in this build"); return null; }
+        return (Game)Activator.CreateInstance(t);
+    }
+
+    static (int, int) Size(string s)
+    {
+        var parts = s.Split('x');
+        return (int.Parse(parts[0]), int.Parse(parts[1]));
+    }
+
+    static string ArgValue(string[] a, string name)
+    {
+        int i = Array.IndexOf(a, name);
+        return i >= 0 && i + 1 < a.Length ? a[i + 1] : null;
+    }
+}

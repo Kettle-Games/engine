@@ -1,0 +1,16 @@
+{
+  "kettle": "project",
+  "version": 2,
+  "name": "Meadow",
+  "start": "scenes/meadow.scene.json",
+  "scenes": ["scenes/meadow.scene.json"],
+  "scripts": "scripts",
+  "game": "MeadowGame",
+  "player": "Player",
+  "prefabs": "prefabs",
+  "netPlayer": "prefabs/hero.prefab.json",
+  "shells": ["Level"],
+  "targets": {
+    "steamdeck": {"quality": "medium", "resolution": "1280x800"}
+  }
+}

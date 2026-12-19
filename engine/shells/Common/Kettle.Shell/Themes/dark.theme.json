@@ -1,0 +1,33 @@
+// Dark: the editor's first look. Solid panels docked edge to edge. Every theme starts from these values.
+{
+  "kettle": "theme",
+  "version": 1,
+  "name": "Dark",
+  "colors": {
+    "panel": "#1E2126",
+    "panelEdge": "#383D47",
+    "button": "#2E333C",
+    "buttonHover": "#3D444F",
+    "field": "#14171C",
+    "tabStrip": "#171A1D",
+    "accent": "#4D8CFF",
+    "onAccent": "#FFFFFF",
+    "selection": "#4D8CFF73",
+    "text": "#E6E8EB",
+    "dim": "#99A3AD",
+    "good": "#73D180",
+    "warn": "#FFB359",
+    "error": "#FF7373",
+    "agent": "#6BA8FF",
+    "grid": "#FFFFFF12",
+    "axisX": "#FF666680",
+    "axisZ": "#6699FF80",
+    "marker": "#FFFFFF47",
+    "hover": "#FFFFFF59"
+  },
+  "type": { "fonts": ["segoeui.ttf", "DejaVuSans.ttf"], "size": 15, "large": 22 },
+  "row": 26, "pad": 8, "gap": 4,
+  "margin": 0, "radius": 0, "controlRadius": 0,
+  "glass": 1, "shadowSize": 0,
+  "motion": 0.15
+}

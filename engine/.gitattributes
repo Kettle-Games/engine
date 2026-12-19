@@ -1,0 +1,5 @@
+# Kettle's text files are LF on every OS: saved scenes are compared byte for byte, and the writer writes LF.
+* text=auto eol=lf
+*.png binary
+*.spv binary
+*.dxil binary

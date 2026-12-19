@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- kettle-player: what ships. Runtime and platform layers only, compiled ahead of time (NativeAOT) when published.
+       The pipeline publishes it per target with the game's scripts compiled in (KettleGameScripts) and the target's
+       defines (KettleDefines, e.g. KETTLE_LINUX). -->
+  <PropertyGroup>
+    <KettleLayer>host-player</KettleLayer>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>kettle-player</AssemblyName>
+    <RootNamespace>Kettle.Player</RootNamespace>
+    <RuntimeIdentifier>$(KettleRid)</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(KettleGameScripts)' != ''">
+    <Compile Include="$(KettleGameScripts)/**/*.cs" />
+    <!-- the game's list and array types, kept for ahead-of-time code (made by the build: Kettle.Pipeline.AotKeep) -->
+    <Compile Include="$(KettleGameKeep)" Condition="'$(KettleGameKeep)' != ''" />
+  </ItemGroup>
+  <!-- the game's plugin libraries (KettleGamePlugins: a Unity game's Newtonsoft.Json, MeltySynth...) -->
+  <ItemGroup Condition="'$(KettleGamePlugins)' != ''">
+    <Reference Include="$(KettleGamePlugins)/*.dll" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- the game's behaviours are found by reflection: keep every type and field of this assembly ahead of time -->
+    <TrimmerRootAssembly Include="kettle-player" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Tracy's client stays out of what ships (a loaded client listens on a port, and it needs glibc 2.38):
+         `kettle build -p KettleProfile=true`, or the editor, profiles -->
+    <PackageReference Include="Tracy-CSharp" ExcludeAssets="all" Condition="'$(KettleProfile)' != 'true'" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../modules/Physics/Kettle.Physics/Kettle.Physics.csproj" />
+    <ProjectReference Include="../../modules/Audio/Kettle.Audio/Kettle.Audio.csproj" />
+    <ProjectReference Include="../../modules/Input/Kettle.Input/Kettle.Input.csproj" />
+    <ProjectReference Include="../../modules/Net/Kettle.Net/Kettle.Net.csproj" />
+    <ProjectReference Include="../../modules/Net/Kettle.Net.Steam/Kettle.Net.Steam.csproj" />
+    <ProjectReference Include="../../modules/Animation/Kettle.Animation/Kettle.Animation.csproj" />
+    <ProjectReference Include="../../modules/Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
+    <ProjectReference Include="../../modules/GameUI/Kettle.GameUI/Kettle.GameUI.csproj" />
+    <ProjectReference Include="../../modules/XR/Kettle.XR/Kettle.XR.csproj" />
+  </ItemGroup>
+</Project>

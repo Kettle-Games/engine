@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <KettleLayer>runtime</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../platform/Kettle.Platform/Kettle.Platform.csproj" />
+    <PackageReference Include="StbImageSharp" />
+  </ItemGroup>
+</Project>

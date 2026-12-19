@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Kernel",
+  "layer": "kernel",
+  "assembly": "Kettle.Kernel",
+  "depends": ["Core"],
+  "checks": ["layers", "scene-format", "commands", "refusals", "groups-and-timeline", "files", "crash-recovery", "recording", "posted-lines", "scene-merge", "changes-git", "live-sessions", "live-sessions-files", "live-sessions-limit", "live-sessions-lfs-locks", "live-sessions-tcp"],
+  "budget": {"assemblyKB": 512}
+}

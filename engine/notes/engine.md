@@ -1,0 +1,133 @@
+# Engine session notes (milestone 13: Bards moving over)
+
+New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are still in ../STATUS.md and
+../QUESTIONS.md ("Bards port choices").
+
+## Status
+
+- **Data assets and pictures come over** (`unity-assets`). A field that names a ScriptableObject `.asset`, a
+  picture or a sprite now loads it. So do `Resources.Load` and Bards' design assets: UI Style, UI Text, HUD Layout,
+  World Settings, Songbirds, Performance and so on. In the converted project:
+  - a data asset is a Kettle asset document at its Unity path (`{"kettle": "asset", "type", "fields"}`);
+  - a picture is copied to its own path (other formats become PNG), with `<picture>.sprite.json` holding its
+    sprite's pixels per unit, pivot and border;
+  - `resources.json` names what Resources folders hold.
+
+  The runtime loads each asset once (`Runtime.Asset`, `ReadFile` set by the host), with the fields of the
+  `[Serializable]` classes nested in it. A behaviour's fields can now be such classes, pictures, sprites and data
+  assets. Unity's 0/1 flags and numbered enums read as bool and enum. Images and RawImages bring their sprite or
+  texture over. Packages that Bards takes from git are found in Unity's package cache, or in the folders
+  `KETTLE_UNITY_PACKAGES` names (`/home/user/core` gives the input glyphs' Kenney sprites). For Bards: 140 data assets,
+  10 pictures named in fields, and 18 Resources entries; with the core packages, 242 pictures.
+
+- Smaller Bards names: Unity's `m[i]` on a Matrix4x4 (a new rewrite kind, `indexer`, to `m.Element(i)`), `Debug.Log` in
+  a class with its own `Log` method (written `Kettle.Log`), and `SystemInfo` (the GPU API from the player). Bards:
+  356 of 405 scripts clean, 283 errors left.
+
+- **Bards' display settings on Kettle** (replacement `games/Bards/replacements/Menu/DisplaySettings.cs`, a clean
+  rewrite). The Settings tab's window mode, resolution, vertical sync, frame cap and field of view work as before.
+  Render scale and anti-aliasing now go to `QualitySettings.renderScale` and `.antiAliasing`, which the player hands
+  to the renderer. A quality level sets both; what the game sets after is kept until the level changes. The player
+  now sets the quality level before the game starts, so the game sees it. Window mode and size are saved in
+  PlayerPrefs (Unity kept them itself). The editor-only restore on quitting is gone: no play mode. Bards: 357 of 405
+  scripts clean, 278 errors left.
+- Fixed strings have `CopyFromTruncated` (Bards' journal, songs and trail sync use it), and
+  `using UnityEngine.Rendering.Universal` becomes `Kettle.Render`. Bards: 358 of 405 scripts clean, 270 errors left.
+
+- **Frosted glass in the game UI** (`gameui-glass`, picture `docs/status/m13-glass.png`). A graphic with
+  `Graphic.frost` set is drawn as a glass pane. It shows the renderer's blurred picture of the scene, under
+  `Canvas.frostUnderlay` (a screen's dark backdrop), tinted by the graphic's colour. The overlay asks the renderer for
+  the backdrop only while glass is on the canvas. Bards' GlassPanel is a clean-rewrite replacement that sets it from
+  UiStyle.frost; GlassBackdropFeature (URP's blur) is dropped by the port plan.
+- A RawImage shows a camera's RenderTexture. The game UI keeps its own GPU copies of textures and leaves
+  `Texture2D.gpu` to the renderer, as the render lane asked.
+- DontDestroyOnLoad: kept objects move (as whole trees, at the next point between phases) into a scene called
+  "DontDestroyOnLoad" that Single loads leave alone; it isn't counted by sceneCount or GetSceneAt and isn't the active
+  scene. `SceneManager.MoveGameObjectToScene` moves a root to another loaded scene. Objects made before any scene
+  loads land there too. Only the active scene is drawn, so a kept renderer isn't shown (none of Bards' kept objects
+  draws).
+- Rewrite rules: a new `generic` kind (a type argument, `$T` in the template). `GetComponent<NetworkManager>()` in a
+  behaviour becomes `NetworkManager.Singleton`; `networkManager.GetComponent<T>()` finds the scene's one T.
+- Bards' SessionController is a clean-rewrite replacement on Kettle.Net: no Unity Services or Relay; a room code is
+  the host's LAN address and port (RoomCode). Joining counts as connected once the host's room arrives.
+- A converted project names its rewritten scripts (`"scripts": "scripts"`), so a build compiles them in. Before
+  this, a built Bards ran its scenes with none of its scripts.
+- Ahead of time, a built player kept a registered behaviour's own saved private fields but not its base classes', so
+  TMP text and Selectable's interactable read as missing. GameUI now keeps them (DynamicDependency), and the
+  trim-kept-fields check lists any Kettle base class that would need the same.
+- A built player keeps the game's list and array types for ahead-of-time code: the build reads the scripts' fields
+  with Roslyn and compiles a generated `KettleAotKeep` file in with them (pipeline `AotKeep`; Linux, iOS and Android
+  players). Without it, a built Bards crashed loading its first data asset (`List<Song>` had no constructor). Lists
+  of a private nested type can't be named from outside, so they aren't kept (Bards has 60); the build log counts them.
+- The converter's script check now compiles with the player's implicit usings (one list, `Project.ScriptUsings`), so
+  it counts what the player build sees. A bare `Object` (UnityEngine's) is ambiguous there with System's; a rule
+  makes it `Kettle.Object`.
+- Saved fields are read as their scripts declare them (the converter indexes every script's field declarations,
+  syntax only): Unity's hex-packed primitive arrays (`wheelNotes: 2400…`, and "" for an empty one) become lists,
+  nested [Serializable] objects included. LayerMasks saved with a serializedVersion become numbers. A Quaternion field
+  takes Unity's four numbers as well as Kettle's Euler degrees. Netcode's inspector-only field isn't brought over.
+- A built game's pictures are KTX2; Core now reads one kept as RGBA8 (the `built-pictures` check). A compressed one
+  (BC7 or ASTC) has no CPU pixels: the render lane's cooker needs to keep script-loaded pictures RGBA8 (asked).
+- `AddComponent` honours `[RequireComponent]` as Unity's does: what a behaviour needs is added first. GameUI's
+  graphics, canvases, masks, layouts and scroll views require a RectTransform, so `new GameObject` then
+  `AddComponent<Image>()` has a RectTransform at once. Bards' GameMenu threw in Awake without it.
+- A script that throws logs its innermost stack frames under the problem (the problem's text stays one line).
+- `bards-play` (slow): bards-convert's output played with its own scripts, as the player runs it; the menu, 120 frames.
+  Its problems go to play-problems.txt in that folder. Now: 0 scripts throw; what's left is fields with nowhere to
+  go (Netcode's NetworkTransform settings, editor-only ones, Material fields).
+  It then presses Play Offline: the session controller loads the Overworld (3606 objects), 120 more frames, 0 scripts
+  throw. The Overworld's only problems left: Graphics.Blit (render lane), DayNightCycle's editor-only debugKeys, and
+  no microphone (headless).
+- TextMesh Pro's world text keeps its MeshRenderer (the converter writes it; TextMeshPro requires one), so scripts that
+  hide a nameplate through `GetComponent<Renderer>()` find it.
+- Fields a script declares as `string` keep their scalars as text (ComposerTuning's count-in words `1, 2, Ready, Go`).
+- The converter copies Assets/StreamingAssets (Bards' 25 sound fonts and 27 MIDI files, 142 MB) into the project's
+  StreamingAssets, skipping unchanged files; builds ship that folder uncooked.
+- A .mat a script's field names (43 in Bards: RadialMenu's segments, the generated foliage) is written at its own path
+  as the render lane's Kettle material document: shader name (from the .shader file, or "Shader Graphs/…"), queue,
+  keywords, colours, floats, textures with their tiling.
+- The built (ahead-of-time) Bards plays into the Overworld: `./Bards --frames 150 --click "Play Offline@30" --shot x.png`
+  (the player's new `--click "Label"[@frame]` presses the button whose text reads Label). The player, the horse, the
+  castle and the compass draw; 147 problems, none a script throwing (docs/status/m13-bards-built-overworld.png).
+  The white blades over the meadow are GrassField's `Graphics.RenderMeshInstanced` with Bards' own "Bards/Grass"
+  shader, which Kettle draws as plain lit white (render lane, asked).
+- bards-play then holds W for two seconds (`Kettle.Platform.Keyboard.Hold`, read as the keyboard by both input
+  layers): the bard walks 6.6 m over the terrain at its 3.5 m/s pace. Two physics fixes got it there:
+  - Unity's compound bodies: a Rigidbody takes the colliders of the objects under it (down to any with a body of
+    their own), placed where they sit; `attachedRigidbody` finds it. Bards' player keeps its body on "Player View"
+    and its box on a child.
+  - The converter keeps a Rigidbody's damping (Unity 6's names and the old ones), frozen axes (the player's frozen
+    turning), interpolation and continuous sweep.
+- Ahead-of-time keeping reads only saved fields (public or [SerializeField]): Bards' build keeps 90 list and array
+  types and leaves none out. The rewriter makes private nested [Serializable] types and enums internal (13 in Bards)
+  so the keep file can name lists of them. Headless, the built Overworld steps 150 frames in about a second.
+- Converted LineRenderers name their materials (Bards' "Overlay Line") in `m_Materials` once Kettle's Renderer saves
+  that field (render lane, asked); until then the report lists them.
+- CapsuleCollider.direction: capsules lie along X or Z as Unity's do (Bards' horse), for bodies, queries, bounds and
+  closest points.
+- Bards after the latest merges: 404 of 404 scripts compile clean, with the player's usings.
+- Bards after the net lane's batch: 398 of 404 scripts clean, 16 errors left, all render or net names: MusicClock's
+  `ServerTime`, PlayerController's `NetworkConfig`, SlotPreviews' studio camera, GroundFog's Blit and SetIndices,
+  three Atmosphere members, and BardOutfit setting a skinned mesh's bounds.
+
+## Questions
+
+- A sprite that is one of a sheet's (Unity's Multiple sprite mode) isn't brought over: only whole-picture sprites.
+  Bards' only sheet is TextMesh Pro's emoji.
+- Data assets' own sub-objects (objects inside the same `.asset`) aren't brought over: their fields read null. Bards'
+  design assets have none.
+- The editor (hosts/Editor, the editor lane's folder) doesn't set `Runtime.ReadFile` or `Resources.Loader` yet, so
+  assets load in the player only. It's a two-line change, routed through the Coordinator.
+- Anti-aliasing: Kettle's is temporal, so Bards' 2×/4×/8× choices all mean "on". The menu's labels are unchanged
+  (the menu is ported as is). A render scale above 1 (Bards offers 125% and 150%) draws at 100%: the renderer takes
+  0.5 to 1.
+- Bards' glass wedges on the radial menus (BardsGlassLine, drawn by an overlay camera in the world) aren't frosted
+  yet: they're 3D meshes, not UI.
+- The game UI's texture copies stay until the overlay is disposed, even after their Texture2D is destroyed. Bards
+  makes few UI textures, so this is fine for now.
+- Rooms are LAN or forwarded-port only (no relay), so playing across the internet needs a port forward until a relay
+  or Steam transport goes under NetworkManager.Transport. The room codes stay the same either way.
+- A list of a private nested type (60 in Bards) can't be kept for ahead-of-time code, so a built player can't make
+  one from a file. The safer fix is a converter rule making such nested types internal; not done yet.
+- A script field of type Material (RadialMenu's segmentMaterial, SongbirdRig's bodyMaterial) naming a `.mat` isn't
+  read yet: Material is the render lane's, and Core has no way for a module to add an asset type. Asked.

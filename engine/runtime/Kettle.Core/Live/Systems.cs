@@ -1,0 +1,46 @@
+namespace Kettle;
+
+/// <summary>A module's part of the loop (physics, audio): one per runtime, called at fixed points of each frame.
+/// Components find theirs with <see cref="Runtime.System{T}"/>. Calls must not allocate.</summary>
+public interface IRuntimeSystem
+{
+    /// <summary>At the start of each frame that runs, after Start and before the fixed steps and Update (UI input is
+    /// handled here, as Unity's EventSystem does before scripts' Update).</summary>
+    void FrameStart(float dt) { }
+    /// <summary>After every behaviour's FixedUpdate, once per fixed step (physics steps here, as in Unity).</summary>
+    void FixedStep(float dt) { }
+    /// <summary>After LateUpdate, once per frame that ran (audio follows its listener and sources here).</summary>
+    void FrameEnd(float dt) { }
+    /// <summary>A command wrote a live field, or moved an object to a new parent (field "parent"). Scripts' own writes
+    /// aren't reported.</summary>
+    void FieldWritten(Behaviour b, string field) { }
+    /// <summary>A scene left the runtime (its components were already disabled and destroyed).</summary>
+    void SceneUnloaded(LiveScene scene) { }
+}
+
+public sealed partial class Runtime
+{
+    readonly List<IRuntimeSystem> systems = new();
+
+    public IReadOnlyList<IRuntimeSystem> Systems => systems;
+
+    /// <summary>Adds a module's system (once per type).</summary>
+    public T Add<T>(T system) where T : class, IRuntimeSystem
+    {
+        var had = System<T>();
+        if (had != null) return had;
+        systems.Add(system);
+        return system;
+    }
+
+    internal void Written(Behaviour b, string field)
+    {
+        for (int i = 0; i < systems.Count; i++) systems[i].FieldWritten(b, field);
+    }
+
+    public T System<T>() where T : class, IRuntimeSystem
+    {
+        for (int i = 0; i < systems.Count; i++) if (systems[i] is T t) return t;
+        return null;
+    }
+}

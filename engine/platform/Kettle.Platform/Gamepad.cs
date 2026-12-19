@@ -1,0 +1,93 @@
+using SDL;
+using static SDL.SDL3;
+
+namespace Kettle.Platform;
+
+/// <summary>The first connected gamepad (SDL's standard layout: Xbox names, south = A). Opened when it connects,
+/// read once a frame by the Input module. With no gamepad subsystem (headless, a box without one) everything reads 0.</summary>
+public static unsafe class Gamepad
+{
+    public enum Axis { LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger }
+    public enum Button { South, East, West, North, Back, Start, LeftShoulder, RightShoulder, DpadUp, DpadDown, DpadLeft, DpadRight, LeftStick, RightStick }
+
+    static SDL_Gamepad* pad;
+    static SDL_JoystickID padId;
+    static bool started;
+
+    public static bool Connected => pad != null;
+
+    /// <summary>Who made the pad, for its button prompts: a Switch pad's A is its east button.</summary>
+    public enum Make { Xbox, PlayStation, Switch, Steam, Other }
+
+    /// <summary>The connected pad's make (Xbox with none connected).</summary>
+    public static Make Kind
+    {
+        get
+        {
+            if (pad == null) return Make.Xbox;
+            return SDL_GetGamepadType(pad) switch
+            {
+                SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOX360 or SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOXONE => Make.Xbox,
+                SDL_GamepadType.SDL_GAMEPAD_TYPE_PS3 or SDL_GamepadType.SDL_GAMEPAD_TYPE_PS4 or SDL_GamepadType.SDL_GAMEPAD_TYPE_PS5 => Make.PlayStation,
+                SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT
+                    or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR => Make.Switch,
+                SDL_GamepadType.SDL_GAMEPAD_TYPE_STEAM => Make.Steam,
+                _ => Make.Other,
+            };
+        }
+    }
+
+    /// <summary>Starts SDL's gamepad subsystem; the window does this. Fails soft.</summary>
+    public static void Start()
+    {
+        if (started) return;
+        started = true;
+        if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_GAMEPAD)) { started = false; return; }
+        int n;
+        var ids = SDL_GetGamepads(&n);
+        if (ids != null && n > 0) Open(ids[0]);
+        if (ids != null) SDL_free(ids);
+    }
+
+    static void Open(SDL_JoystickID id)
+    {
+        if (pad != null) return;
+        pad = SDL_OpenGamepad(id);
+        if (pad != null) padId = id;
+    }
+
+    internal static void Event(SDL_Event* e)
+    {
+        if (!started) return;
+        if (e->Type == SDL_EventType.SDL_EVENT_GAMEPAD_ADDED) Open(e->gdevice.which);
+        else if (e->Type == SDL_EventType.SDL_EVENT_GAMEPAD_REMOVED && pad != null && e->gdevice.which == padId)
+        {
+            SDL_CloseGamepad(pad);
+            pad = null;
+        }
+    }
+
+    /// <summary>-1..1 (sticks, Y down is positive as SDL reports it) or 0..1 (triggers).</summary>
+    public static float Read(Axis a)
+    {
+        if (pad == null) return 0;
+        short v = SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)(int)a);
+        return Math.Clamp(v / 32767f, -1f, 1f);
+    }
+
+    public static bool Down(Button b)
+    {
+        if (pad == null) return false;
+        var sdl = b switch
+        {
+            Button.South => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_SOUTH, Button.East => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_EAST,
+            Button.West => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_WEST, Button.North => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_NORTH,
+            Button.Back => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_BACK, Button.Start => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_START,
+            Button.LeftShoulder => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, Button.RightShoulder => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+            Button.DpadUp => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_UP, Button.DpadDown => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+            Button.DpadLeft => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_LEFT, Button.DpadRight => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+            Button.LeftStick => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_LEFT_STICK, _ => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+        };
+        return SDL_GetGamepadButton(pad, sdl);
+    }
+}

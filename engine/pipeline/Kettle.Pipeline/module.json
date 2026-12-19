@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Pipeline",
+  "layer": "pipeline",
+  "assembly": "Kettle.Pipeline",
+  "depends": ["Core"],
+  "checks": ["targets", "content-cache", "build-two-targets", "binary-needs", "ship-clean-folder", "hot-reload"],
+  "budget": {"assemblyKB": 256}
+}

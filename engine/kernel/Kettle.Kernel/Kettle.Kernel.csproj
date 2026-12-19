@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <KettleLayer>kernel</KettleLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
+  </ItemGroup>
+</Project>

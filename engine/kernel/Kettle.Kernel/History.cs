@@ -1,0 +1,105 @@
+namespace Kettle.Kernel;
+
+public enum EntryKind { Do, Undo, Redo, Revert, Back, Checkpoint, Context, Playback, Shared }
+
+/// <summary>One step in the timeline: who did what, the command, and the command that undoes it.</summary>
+public sealed class Entry
+{
+    public long Seq;
+    public EntryKind Kind;
+    public Who Who;
+    public string Label;
+    public Command Forward, Inverse;
+    public IReadOnlyList<Delta> Deltas = Array.Empty<Delta>();
+    public long Of;                  // for Undo/Redo/Revert: the entry it acts on
+    public DateTime Time;
+    public long Frame;
+    public bool Undone, Reverted;
+    public HashSet<string> Keys;     // what it touched (see Delta.Key)
+
+    public override string ToString() => $"#{Seq} {Kind.ToString().ToLowerInvariant()} {Who.ToString().ToLowerInvariant()}: {Label}{(Undone ? " (undone)" : "")}{(Reverted ? " (reverted)" : "")}";
+}
+
+/// <summary>
+/// The undo timeline. Every applied command is an entry; undo and redo walk the stack; named checkpoints mark a place
+/// to go back to; revert undoes one entry while keeping later ones, refused when a later entry touched what it touched.
+/// </summary>
+public sealed class History
+{
+    public readonly List<Entry> Timeline = new();
+    readonly List<Entry> undo = new(), redo = new();
+    readonly Dictionary<string, long> checkpoints = new();   // name → seq of the entry on top of the stack (0 = empty)
+    long nextSeq = 1;
+
+    public IReadOnlyList<Entry> UndoStack => undo;
+    public IReadOnlyList<Entry> RedoStack => redo;
+    public bool CanUndo => undo.Count > 0;
+    public bool CanRedo => redo.Count > 0;
+    public IReadOnlyDictionary<string, long> Checkpoints => checkpoints;
+
+    internal Entry NewEntry(EntryKind kind, Who who, string label) => new() { Seq = nextSeq++, Kind = kind, Who = who, Label = label, Time = DateTime.UtcNow };
+
+    internal void Pushed(Entry e) { undo.Add(e); redo.Clear(); Timeline.Add(e); }
+    internal Entry PopUndo() { var e = undo[^1]; undo.RemoveAt(undo.Count - 1); e.Undone = true; redo.Add(e); return e; }
+    internal Entry PopRedo() { var e = redo[^1]; redo.RemoveAt(redo.Count - 1); e.Undone = false; undo.Add(e); return e; }
+    internal void Record(Entry e) => Timeline.Add(e);
+
+    public Entry Find(long seq) => Timeline.FirstOrDefault(e => e.Seq == seq);
+
+    public void Mark(string name) => checkpoints[name] = undo.Count == 0 ? 0 : undo[^1].Seq;
+
+    /// <summary>How many undos reach checkpoint <paramref name="name"/>, or -1 with the reason.</summary>
+    public int StepsBackTo(string name, out string why)
+    {
+        why = null;
+        if (!checkpoints.TryGetValue(name, out long seq)) { why = $"no checkpoint \"{name}\""; return -1; }
+        if (seq == 0) return undo.Count;
+        int i = undo.FindLastIndex(e => e.Seq == seq);
+        if (i < 0) { why = $"checkpoint \"{name}\" is no longer on the undo stack (its entry was undone)"; return -1; }
+        return undo.Count - 1 - i;
+    }
+
+    /// <summary>The later entries that touched what <paramref name="e"/> touched (reverting it alone would break them).</summary>
+    public List<Entry> Dependents(Entry e)
+    {
+        var list = new List<Entry>();
+        int i = undo.IndexOf(e);
+        for (int j = i + 1; j < undo.Count; j++)
+        {
+            var later = undo[j];
+            if (later.Keys.Any(k => e.Keys.Any(k2 => Delta.Overlaps(k, k2)))) list.Add(later);
+        }
+        return list;
+    }
+}
+
+/// <summary>A live stream of everything that changed, by whom: the shared truth between the user, every shell and every
+/// agent. Keeps the most recent entries for clients that join late.</summary>
+public sealed class ChangeFeed
+{
+    public const int Keep = 1000;
+    readonly Queue<Entry> recent = new();
+    public event Action<Entry> Changed;
+
+    public IEnumerable<Entry> Recent => recent;
+
+    internal void Publish(Entry e)
+    {
+        recent.Enqueue(e);
+        while (recent.Count > Keep) recent.Dequeue();
+        Changed?.Invoke(e);
+    }
+}
+
+/// <summary>What is selected, hovered and pointed at, in the kernel (never in a shell), so every client resolves
+/// "this", "that one" and "over there", and switching shells loses nothing.</summary>
+public sealed class Selection
+{
+    public readonly List<ObjectId> Selected = new();
+    public ObjectId Hovered;
+    public System.Numerics.Vector3? Pointed;
+    public string Scene;
+
+    public override string ToString()
+        => $"selected [{string.Join(", ", Selected)}], hovered {(Hovered.IsNone ? "none" : Hovered.ToString())}, pointed {(Pointed is { } p ? $"({p.X}, {p.Y}, {p.Z})" : "none")}";
+}

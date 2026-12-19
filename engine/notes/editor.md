@@ -1,0 +1,261 @@
+# Editor lane notes
+
+The editor lane's status and questions from 19 Dec on (earlier ones are in STATUS.md's "Editor lane" section and
+QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
+
+## Status
+
+**The new editor shell, step 3: History, with nothing to save.**
+- The clock beside search opens *History · scene*, newest first under TODAY, YESTERDAY or a date.
+  - Each row says who did it and what: "You moved Oak 2 m", "You changed color #6B4A2B → #D98A4E" with "Oak › Shape"
+    under it, "Agent added Rock", and when ("just now", "6 min", "18:02"). Rows come from the kernel's own history
+    timeline; undone and reverted steps drop out.
+  - People are You (copper), Agent (blue), Someone (a peer, until the net lane's names arrive) and A file (changes
+    read from disk). Each has an avatar.
+  - Earlier days fold into one row: "You and 1 other made 86 changes".
+- **Name this version** becomes a field; Enter sends `checkpoint "name"`. A named version shows as a band ("named by
+  you · 20 min").
+- **Choosing a row** outlines in copper what has changed since then, and the foot says "Restore takes back N
+  changes". **Restore** sends `back "name"` for a named version, otherwise that many `undo`s. A click elsewhere
+  closes History and the preview.
+- Check `editor-shell` names a version, moves and scales the Oak as you and as the agent, reads the rows, chooses
+  the version, restores the Oak to (3, 0, 2), and folds yesterday into a day row.
+- The UI font now has › as well.
+
+![History](../docs/status/editor/shell-history.png)
+
+**The new editor shell, step 2: Tools in the pill, and adding objects.**
+- **The tool pill's +** opens *Tools in the pill* above it.
+  - Groups: Transform (Select, Move, Rotate, Scale, Rect), With a selection (Local/World, Snap), View (Frame
+    selection, Measure) and From this game. A host adds its own tools there with `PillTools(gameTools)`; the
+    studio's `GameTool` event fires when one is chosen. Meadow has none.
+  - Each tool has its key and a switch. Drag the dotted handle to reorder within a group. Reset restores the default.
+  - The choice is kept in editor.json, under `"pill": {"default": [...]}`, as ids in order with "-" before one that's
+    off. There is one workspace ("default") until workspaces exist.
+  - Rect and Measure aren't built yet: choosing either shows "not yet" and logs a `not yet:` line. Frame selection
+    frames the selection.
+- **The hierarchy's +** (also Ctrl Shift N) opens the add menu beside the hierarchy.
+  - It starts with a filter and says where the object goes ("Adds inside Oak, in front of the camera").
+  - Basic: Empty, Cube, Sphere, Plane, Light, Camera, Sound. These are Shape, Light, Camera and AudioSource
+    components.
+  - From this project: the three prefabs used most in the scene (an object named like the prefab counts as a use),
+    then *All N prefabs…*, which opens the project window at their folder.
+  - The new object goes inside the selection, where the view's centre meets the ground (or 6 m ahead), and is
+    selected. Up, Down and Enter work as in search.
+- A press that closes a menu does nothing else, so it no longer deselects. A focused empty field shows its hint.
+- Screenshots: [tools](../docs/status/editor/shell-tools.png), [add](../docs/status/editor/shell-add.png).
+
+**The new editor shell, step 1 (docs/EditorLook.md "The shell (decided 2026-12-19)").** The studio's focus mode now
+has the mockups' resting layout. Check `editor-shell` lays it out at 1280 × 720 against the boards and drives it.
+
+![At rest](../docs/status/editor/shell-rest.png)
+
+- **Top left:** the scene selector (the open scene's name and ▾) with search and History.
+  - The scene list has a filter, then the build list, then the project's other scenes, then *New scene…*. New scene
+    writes an empty `scenes/New scene.scene.json` with `file create` and opens it.
+  - Search (Ctrl K) is the command bar's new home. Results come in three groups: objects in this scene (Enter
+    selects and frames), assets (scenes open, other files show in the project window) and Do (pause, restart, from
+    start, undo, the panels, top-down…). Words with a space run as a command. Up and Down move the pick.
+  - History opens the existing History panel for now; the no-saving redesign (named versions, preview, Restore) is
+    a later step.
+- **Top centre:** the mode pill: Play | Edit, Pause (F2), Restart (Ctrl R, restarts the scene). Play shows only the
+  game through its own camera. The mode pill slides back while the pointer is at the top, and F1 returns to Edit.
+- **Bottom centre:** the tool pill: Select (Q, picking without handles), Move (W), Rotate (E), Scale (R) and +.
+  Local/World (X) and Snap join it while something is selected.
+  - Local turns the handles to the selection's own axes.
+  - Snap moves in quarter metres, turns in 15° and scales in tenths, as Ctrl held does.
+  - The + menu (Tools in the pill) is a later step.
+- **Edges:** the panels' tabs (Hierarchy left, Inspector right, Project bottom left), each with an icon, its name
+  turned on its side and a chevron pointing in. H, I and P toggle them. An open panel has a chevron in its header
+  back to its edge, and its tab goes away.
+  - The inspector still slides in on a selection; its chevron puts it away until the next selection.
+  - The project window docks along the bottom; the hierarchy and inspector stop above it and the tool pill moves up
+    to sit above it.
+- **Hints** at the bottom right: "right-drag look · WASD fly · F frame", "F1 back to play".
+- Gone from focus mode: the Live dot, the command field, Save, Undo/Redo and the panel switches in the pill.
+- **New pieces underneath:**
+  - Icons drawn as strokes (`Icons.cs`, ours).
+  - Turned text (`UiCanvas.TextTurned`).
+  - The UI font now bakes Latin-1 and … → ← — • as well as ASCII. "·" used to draw as "?".
+  - `Widgets.Focus`/`Draft` (search as you type; a field focused by a click doesn't commit on that same press).
+  - Panels with their own radius.
+  - New view keys: H I P K N X T F1 F2. The window reads them by scancode; `hotkey ctrl+k` in a script taps them.
+- **Allocations:** a steady frame at rest is 0 B. It used to be 32 B: the pick list's `TrueForAll(id => …)` made a
+  closure on every call, in both shells. That is now a loop.
+- **Size:** Kettle.Shell grew to 107 KB, so its budget went from 96 to 128 KB.
+- The level shell still has the old top pill; the new shell is the studio's (the editor's) for now.
+
+Screenshots: [selected](../docs/status/editor/shell-selected.png), [panels](../docs/status/editor/shell-panels.png),
+[scenes](../docs/status/editor/shell-scenes.png), [search](../docs/status/editor/shell-search.png),
+[play](../docs/status/editor/shell-play.png).
+
+**Component on/off switch.** Every inspector card but Transform has a switch before its name (Unity's tick).
+Switching it off sends `set <obj>.<Comp>.enabled false`; switching it on sends `clear <obj>.<Comp>.enabled`, since a
+missing key means on, so the file stays clean. An off component's name is dimmed, and its folded summary starts with
+"off". `enabled` is never shown as a field row. The `editor-inspector` check covers it.
+
+**A scene the size of a real game.** Check `editor-big-scene` writes a 3,032-object scene (30 areas × 10 blocks
+× 9 props, three deep, each prop with a Shape, a Collider and a script-like component) and opens it in both shells.
+- Studio hierarchy:
+  - It keeps a flat list of the open rows, rebuilt only when the scene, the fold state or the search changes. Only
+    the rows on screen are drawn, so thousands of rows cost what a screenful does.
+  - Scenes over 300 objects start folded, as Unity's does; smaller ones start open as before.
+  - Selecting an object (in the view, by command, or from another client) opens its parents and scrolls its row into
+    view.
+  - A search field finds objects by name across the whole scene, showing each one's parent path on the right.
+- Picking: every object's world place and size is worked out once per change to the scene, not every frame. The hover
+  pick over 3,000 objects went from about 10 ms to under 0.1 ms. Lock outlines now come from the session's lock list,
+  so the shell no longer asks every object.
+- Inspector: its model (addresses, widget ids, formatted values, summaries) is built when the selection or the scene
+  changes, and a frame only draws it. The studio frame went from 46 KB a frame to under 0.5 KB with all panels, and
+  0–0.1 KB in focus mode.
+- Project window and level shell: their file, prefab and pick lists are cached the same way.
+- Measured at 3,032 objects (the shell's own frame: layout, hover pick, drawing into the canvas): level 0.25–0.41 ms
+  and 0.2–2.6 KB a frame; studio 0.26–0.71 ms and 0–0.4 KB a frame. The check's budget is 8 ms and 4 KB per frame for
+  every shell and panel mode, idle and with a selection. The check also covers the hierarchy starting folded, the
+  selection being revealed, searching for "Prop 5" (300 found, click one to select it) and picking a prop in the view.
+
+**Thumbnails in the project window.** The studio's project window shows a folder's files as tiles, and each
+model, material, texture and prefab has a picture. The level shell's prefab buttons show the same pictures.
+- Each picture is made once, off-screen. A 128-pixel renderer of its own draws a private stage scene: a sun, a grey
+  backdrop and the asset at a three-quarter view, framed to its bounds. It runs in its own runtime, so no game code
+  or script sees it; a prefab keeps only its Transform, Shape and Model components. A material is drawn on a sphere,
+  using its color, metallic, roughness or smoothness, and emissive keys. A texture is the image fitted into the
+  square. One picture is made a frame, when it is first asked for.
+- Pictures are cached on disk in `.kettle/cache/thumbs/` under a hash of the file's bytes (plus a version), so the
+  next session reads them back and draws nothing. Editing a file makes its picture again; a file touched with the
+  same bytes doesn't. The window watches the project folder for changes.
+- They are drawn from a colour atlas in the UI overlay (8×8 tiles of 128 px, the least recently shown tile reused).
+  `ui.hlsl` samples it for any quad whose u is 2 or more; everything else draws as before. The SPIR-V was re-cooked
+  with `kettle shaders`. Showing a made picture allocates nothing.
+- Shots: `docs/status/editor/studio-thumbnails.png`, `docs/status/editor/level-thumbnails.png`.
+- Check `editor-thumbnails` covers it: one of each kind is made once and shows the right colours. The overlay draws a
+  tile in colour over the scene. Only a changed file is made again. The next session reads all four from the cache.
+  A project tile picks its file.
+
+**Frost's blurred glass.** The UI overlay implements the render lane's `IBackdropOverlay`. While the canvas has
+glass on it (Frost's panels), the renderer blurs the picture, and `ui.hlsl` draws each panel as that blur with the
+panel's colour laid over it by the panel's alpha. The rounded edges still fade out against the sharp scene. A theme
+without glass (Dark) asks for no blur, so the blur passes cost nothing there. The panel's alpha travels in the
+glass quads' u coordinate (64 steps), since the vertex colour's alpha is also the edge fade. Without a blur (no
+renderer), glass is the plain fill it was. Shot: `docs/status/editor/studio-frost-blur.png`. Check
+`editor-frost-blur`: under glass the sharpest step down a column of Meadow goes from 126 to 4, the sky and the
+ground still show through, the scene beside the panel is unchanged, and the blur passes go when the glass does.
+
+**What a click selects (both shells, Unity's rule).** The view finds the deepest object under the pointer. A click
+selects the outermost unit holding it: a placed prefab's root (an object carrying `"prefab"`), else the object right
+under a scene section (a root that only groups, like World), else the root itself. Clicking again where the selection
+already holds the hit goes one level deeper, and after the hit it goes back out to the unit. Alt-click (press and let
+go without moving; Alt-drag still orbits) picks the deepest object directly. The level shell now picks at any depth;
+its grid still marks only units. In the level shell, pressing on the selected unit still drags it, and the step
+deeper happens only on a click without a drag. In the studio, a click on the move gizmo's middle square counts as a
+click on the object. The studio's hover box shows the unit. Erase removes the unit. Check `editor-picking`;
+`editor-big-scene` now clicks three times to reach a prop.
+
+**Polish.** In the studio inspector, the "add component" label no longer overlaps the last field. Its field shows a
+hint ("a type, such as Light or Collider"). Cards leave out the settings a component inherits from an engine base class
+(a Shape's sorting layers and light probes) unless the file sets them. A game script's own base classes still show.
+The level shell's inspector writes values plainly ("cylinder", "1, 4, 1", "on" rather than raw JSON). It builds those
+lines once per change instead of every frame. `editor-inspector` covers both.
+
+The History panel in both shells now uses plain words, the same as the toasts ("Oak - position 2, 0, 2 -> 1, 0, 3",
+"Undid: …", "Checkpoint: …"). A change from someone else or from an agent starts with "peer:" or "agent:", so it
+survives the cut in a narrow panel. The rows are built when the timeline moves, not every frame. An empty timeline
+says what will appear there. Empty fields show a dim hint: the checkpoint name and message, the console's command bar
+("help lists them") and the focus pill. The studio inspector with nothing selected says how to select something.
+Check `shell-locks` reads both shells' rows.
+
+The Changes panel wraps a long message (such as "this project isn't in a git repository (or git isn't installed)")
+instead of cutting it off (`Lines.Wrap`, built once per message and width). The studio's gizmo handles rest at 40%
+strength rather than 18% when the pointer is far away, so they can be seen on the green ground before you reach for them.
+
+**Smaller requests.** The editor host now sets `runtime.ReadFile` and `Resources.Loader` as the player does (check
+`editor-assets`). `kettle convert-unity --packages <dir>[;<dir>]` names folders that hold git-sourced packages
+(check `convert-unity-packages`).
+
+**A converted Unity project in the studio (M13).** Check `editor-converted-project` builds a small Unity-shaped game:
+the yard of `unity-scene`, plus a Menu scene listed first in the build. The menu's script has a scene name, a
+`[Range]` number, a Sprite field, a Material field and a private `[SerializeField]`; there is also a lamp prefab
+instance. The check runs `kettle convert-unity` on it and opens the result.
+- The studio opens at the start scene. When a project has more than one scene, they appear as tabs above the
+  hierarchy, and clicking one opens it.
+- The converted script's fields appear on its card. A text field that names a project file (a sprite, a material, a
+  prefab) shows that file's picture; clicking the picture shows the file in the Project window.
+- The editor host now sets `runtime.FindScene` as the player does, so `SceneManager.LoadScene("Yard")` works in the
+  editor.
+- `Session.FollowGame` keeps the editor and the game on the same scene. When the game loads another of the project's
+  scenes, the editor opens that scene, so the hierarchy, inspector and view follow it. When the editor opens a scene,
+  that scene is loaded live in place of the game's.
+- **From start** on the studio's top bar plays the game from the project's start scene (the menu), as the built game
+  starts.
+- Pictures: `docs/status/editor/studio-converted-menu.png` (the menu's script card, with the sprite shown in the
+  project) and `studio-converted-yard.png` (after the menu loaded the yard).
+
+**Big scenes.** Check `editor-huge-scene` generates 21,042 objects (40 areas × 25 blocks × 20 props, each prop with a
+Shape, a Collider and a script). Numbers on this container (Debug build, llvmpipe, a busy machine):
+
+| | |
+|---|---|
+| kernel opens the scene | 1.1–2.5 s |
+| live load | 90–220 ms |
+| game tick, no scripts registered | 3.3–3.8 ms |
+| revealing a deep selection in the hierarchy | ~1 ms |
+| hierarchy search "Prop 5" (1000 rows) | ~9 ms, once |
+| a click in the view (pick) | 0.4 ms, was 18 ms |
+| an edit, then a frame with the pointer over the view | 0.1 + 0.7 ms, was 0.1 + 49 ms |
+| shell frame, both shells, both panel modes, pointer moving, idle or selected | 0.25–0.7 ms, 0–1.7 KB |
+
+Picking used to cost this much because selecting adds a timeline entry, and the pick lists (studio and level) were
+remade from the whole scene on every entry. `Lines.Changes` now tells real edits from selection and hovering. A move
+(the end of a drag) updates only the moved object and what it carries. The studio's pick list is now in runs of 32 in
+hierarchy order, each with a bounding box, so a pick tests only the runs under the pointer. The check makes sure that
+selecting doesn't remake the list. `editor-big-scene` (3,000 objects) shares the per-frame budget part (8 ms, 4 KB),
+with the pointer now moving.
+
+## Questions
+
+- **New shell, History preview.** EditorLook says choosing a row shows "the scene as it was". For now it outlines what
+  has changed since then and leaves the scene as it is. Showing the past would take a kernel read-only view of the
+  scene at a history seq (or undo, then redo, when the preview closes). Kernel lane: is a "view at #seq" wanted?
+- **New shell, History names.** A peer's change shows as "Someone" until the net lane says how to get a person's
+  name and colour for an entry.
+- **New shell, Restart.** The mode pill's Restart (Ctrl R) restarts the open scene, as the old Restart did. *Play from
+  the start* (the first scene in the build) is in search's Do list. Should Restart mean the whole game instead?
+- **New shell, Play.** EditorLook says Play shows no editor UI at all. The mode pill slides back in while the pointer
+  is at the top, so a mouse can return without knowing F1. Say if Play should show nothing at all.
+- **Material fields in scripts.** The runtime doesn't take a `Material` field: "no public field look (saved value kept,
+  not used)". The converter writes the field as `"Assets/Materials/Gold.mat"`, but doesn't bring the .mat over as a
+  file. Engine lane: should a material field load the converted material, as Sprite fields do?
+- **Fog after LoadScene.** The yard shows its fog when it's the start scene. It doesn't seem to show when the menu
+  loads it by name. Not checked closely; engine/render.
+- **Shadow streaks outside the cascades.** Where a shadow cascade doesn't reach (here, the part of the window under the
+  docked panels), `SunShadow` in lit.hlsli clamps the shadow-map UV and draws long dark wedges. They show through the
+  frosted bottom panel on the converted yard. Returning "lit" when `s.xy` falls outside the tile would fix it. Render
+  lane's file, so I left it.
+- **Opening a 21k-object scene takes 1–2.5 s** in the kernel. That's fine for now, but Bards' Overworld will be
+  bigger.
+- The editor follows the game's LoadScene by opening that scene in the kernel. It doesn't follow additive loads,
+  because only the active scene is followed. Unity shows every loaded scene in its hierarchy. Fine for Bards' menu →
+  level flow; revisit if Bards loads scenes additively.
+
+- Switching a component back on clears the key rather than saving `"enabled": true`, so the file goes back to
+  exactly what it was. If the converter or a game needs an explicit `true`, it's a one-word change.
+- The level shell shows and picks only roots and their children (it was made for Meadow's flat layout). Bards'
+  deeper overworld objects can be picked in the studio. Should the level shell pick at any depth (the nearest
+  object on the grid), or stay at prefab level?
+- Studio hierarchy fold state and search are per session; neither is saved yet.
+- Thumbnails: `GpuFrame.UploadRows` uploads with `cycle: true`. When the texture is still in use, SDL gives a fresh
+  texture that holds only the rows just uploaded, so a partial upload loses the rest. The pictures atlas works around
+  this by uploading the whole atlas (4 MB) when a tile changes, at most once a frame and only while pictures are being
+  made. GameUI's glyph atlas uses partial uploads too, so it may lose glyphs the same way. A platform fix: cycle only
+  when the whole texture is uploaded.
+- Thumbnails: a prefab's picture is keyed on its own bytes only. If a model it uses changes, the picture isn't made
+  again until the prefab changes or the cache is cleared.
+- Thumbnails: metallic materials come out dark (black with a highlight), because the renderer has no environment
+  reflections yet. Should the stage get a reflection probe once the renderer has one?
+- Material files (`.mat.json`) have no format yet; nothing in the engine reads them. The picture reads `color` (or
+  `baseColor`, `_Color`), `metallic`, `roughness` (or `smoothness`) and `emissive`. Change it once the format is settled.
+- Picking: nothing in the data marks a placed prefab's root yet. `place` copies the prefab and the Unity converter
+  expands instances, so neither keeps the link. `Picking` already treats an object with a top-level `"prefab": "<path>"`
+  key as an instance root. If the kernel's `place` and the converter wrote that key, picking would follow Unity
+  exactly, and later prefab overrides could use it. Until then the unit is the object under a section.

@@ -256,10 +256,11 @@ the boards and an edit-script check.
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
   under a light tint that darkens over bright scenes; no hard borders; one accent (copper) for selected/changed/yours,
   live green, agent blue, waiting amber. The current panels move onto it. This step gets most of the look.
-- **E3 Show only what's needed.** At rest, Edit shows a top pill (Play/Edit, live dot, command bar) and a tool pill.
-  The inspector slides in on selection and away on deselect; the hierarchy appears on demand (a key, the command bar,
-  the left edge); a tool's options show only while it's in use; each change is a toast that fades, with the full feed
-  on demand.
+- **E3 Show only what's needed.** At rest, Edit shows the scene selector (with search, Ctrl K, and History) at the
+  top left, the mode pill (Play | Edit, Pause, Restart) at the top centre, a slim tool pill at the bottom and the
+  panels' edge tabs; nothing to save (every change is kept as it's made). The inspector slides in on selection and away
+  on deselect; the hierarchy and project window open from their tabs (H, P) or search; a tool's options show only
+  while it's in use; each change is a toast that fades, with the full History on demand.
 - **E4 Selecting and moving.** Click selects: an outline, a name tag, a pivot dot with a ring on the ground that drags
   the thing along what it stands on. Shift-click adds, a drag box selects many, Esc deselects. Handles show one of
   three ways, a setting: fade in near the cursor (default), W/E/R pinned (Unity), or G/R/S modal with X/Y/Z locks
@@ -277,9 +278,7 @@ the boards and an edit-script check.
   mode (2026-12-18; the feed and timeline came with M12). The move onto Kettle.UI is its own piece: 🔨 its first slice
   (2026-12-18) moved the chrome — the top pill, the command bar and its results, the tool pill, toasts, the status
   line and live mode's caption — onto Kettle.UI (Kettle.UI gained a text field for it); Play needs no ImGui now. The
-  second slice (2026-12-18) moved the chrome's menus and tooltips: the ⋯ menu, the scenes and workspace dropdowns
-  are `EditorMenu` (immediate-mode menus on Kettle.UI, drawn over the panels). The panels (and their own popups)
-  are still ImGui and move next. Scenes (a dropdown beside Play/Edit, `scene` / `new-scene`
+  panels, menus and tooltips are still ImGui and move next. Scenes (a dropdown beside Play/Edit, `scene` / `new-scene`
   commands, the hierarchy rooted at the scene) ✅ 2026-12-18. Still to plan: a project window (browse and change
   assets, Unity's Project window in Kettle's look); the hierarchy's Assets tab is the start of it.
 

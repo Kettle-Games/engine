@@ -1,0 +1,36 @@
+# Physics, input and sound in Meadow: a ball rolls down a ramp, the hero walks up onto a rock and stands on it, jumps
+# off, and its jump and landing sounds play in order.
+#   kettle --headless --project games/Meadow --script checks/physics.kcmd
+
+begin "a rock, a ramp, a ball and a hero"
+place prefabs/rock.prefab.json in World at (2, 0, -3) as Rock
+create Ramp in World with Shape mesh=cube color=#B08A5A Collider
+set World/Ramp.Transform.localPosition (-5, 1, 3)
+set World/Ramp.Transform.localRotation (0, 0, 20)
+set World/Ramp.Transform.localScale (6, 0.2, 2)
+create Ball with Shape mesh=sphere color=#3A7BD5 Collider shape=sphere Rigidbody mass=2
+set Ball.Transform.localPosition (-3, 3.5, 3)
+create Hero with Shape mesh=capsule color=#D04A3A Hero speed=4 AudioSource playOnAwake=false
+set Hero.Transform.localPosition (-1, 1, -3)
+end
+frames 1
+shot 1-start.png
+
+# walk right onto the rock (its stone's top is 0.525 m up) and stop on it
+hold Horizontal 1
+frames 45
+release Horizontal
+frames 5
+expect live Hero.Transform.localPosition ~= (2, 1.525, -3)
+dump 2-on-the-rock.json
+shot 2-on-the-rock.png
+
+# jump forward off it: one jump, one landing on the ground
+hold Vertical 1
+press Jump
+frames 20
+release Vertical
+frames 60
+dump 3-landed.json
+shot 3-landed.png
+wav sound.wav

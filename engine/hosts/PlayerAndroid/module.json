@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "PlayerAndroid",
+  "layer": "host-player",
+  "assembly": "kettle-player",
+  "depends": ["Core", "Render", "Physics", "Audio", "Input", "Net", "Animation", "Terrain", "GameUI", "XR"],
+  "checks": ["android-emulator"],
+  "budget": {"playerKB": 65536}
+}

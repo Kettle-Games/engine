@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Capture",
+  "layer": "module",
+  "assembly": "Kettle.Capture",
+  "depends": ["Audio", "Core", "Platform", "Render"],
+  "checks": ["capture-measures", "capture-sync", "capture-replay", "scene-pictures"],
+  "budget": {"assemblyKB": 128}
+}

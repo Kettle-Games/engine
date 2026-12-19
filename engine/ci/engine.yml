@@ -1,0 +1,127 @@
+# The engine's CI. Lives in engine/ci/; the Coordinator places it in .github/workflows/ (outside this lane).
+# The repo is public, so standard runners are free: it runs on every push to `next` and the lane branches.
+# Started by hand (workflow_dispatch), the inputs choose which jobs run. Going over a budget fails like a test.
+name: engine
+on:
+  push:
+    branches: [next, editor, render, net]
+  workflow_dispatch:
+    inputs:
+      linux:
+        description: Linux checks
+        type: boolean
+        default: true
+      windows:
+        description: Windows checks
+        type: boolean
+        default: true
+      android:
+        description: Android emulator check
+        type: boolean
+        default: true
+
+# A newer push to a lane branch cancels the run still going on an older one; on `next` every merge runs to the end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/next' && github.sha || '' }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    if: github.event_name == 'push' || inputs.linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Native tools (NativeAOT linker, software Vulkan for screenshots)
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev mesa-vulkan-drivers monado-service libopenxr-loader1
+      - run: dotnet build engine/Kettle.slnx
+      - name: Checks (all, slow included)
+        run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
+      - name: Build every target this runner can build
+        run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --all --out build
+      - uses: actions/upload-artifact@v4
+        with: { name: meadow-linux, path: build }
+
+  windows:
+    if: github.event_name == 'push' || inputs.windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet build engine/Kettle.slnx
+      - name: Checks (all, slow included)
+        run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
+      - name: Build the windows target
+        run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target windows --out build
+      - uses: actions/upload-artifact@v4
+        with: { name: meadow-windows, path: build }
+
+  android:
+    if: github.event_name == 'push' || inputs.android
+    runs-on: ubuntu-24.04
+    steps:
+      # the runner's 14 GB fill up with the Android workload, the build and the system image (the emulator then
+      # can't start), so drop toolchains this job never uses: Haskell, Swift, CodeQL, Boost, PowerShell, Miniconda,
+      # browsers and Docker's cached images. Java, the Android SDK and .NET stay.
+      - name: Room on the disk
+        run: |
+          df -h /
+          sudo rm -rf /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            /usr/local/share/powershell /usr/share/miniconda /opt/microsoft /opt/google /usr/local/share/chromium \
+            /usr/local/lib/node_modules /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby
+          docker image prune -af > /dev/null || true
+          df -h /
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: The .NET Android workload, and the SDK parts it asks for
+        run: |
+          dotnet workload install android
+          dotnet build engine/hosts/PlayerAndroid -t:InstallAndroidDependencies -p:AndroidSdkDirectory=$ANDROID_HOME -p:AcceptAndroidSDKLicenses=True
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Native tools (shader compiler's needs)
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: dotnet build engine/Kettle.slnx
+      - name: Meadow on an Android emulator
+        run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow android-emulator
+      - name: Build the android and quest targets
+        run: |
+          dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target android --out build/android --pack
+          dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target quest --out build/quest --pack
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: meadow-android, path: build }
+
+  # Milestone 11: a pull request that changes a game's scenes gets one comment listing each changed scene's changes in
+  # plain words, linking to this run (updated on each push); the before-and-after pictures are the run's
+  # scene-pictures artifact and the job summary says the same. Not for pull requests from forks, whose token can't
+  # write comments.
+  pictures:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, pull-requests: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Software Vulkan for the pictures
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: dotnet build engine/Kettle.slnx
+      - name: Before-and-after pictures, summed up on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.number }}
+          BASE: ${{ github.base_ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUT: scene-pictures
+        run: engine/ci/pr-pictures.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: scene-pictures, path: scene-pictures, if-no-files-found: ignore }

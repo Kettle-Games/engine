@@ -1,0 +1,431 @@
+using System.Globalization;
+
+namespace Kettle.Kernel;
+
+/// <summary>
+/// One person's side of a shared session: their own kernel (their own copy of the project, their own game), joined
+/// to a <see cref="SessionServer"/>. Their edits apply at once and go to the server; edits that landed first are
+/// slipped in underneath them (their pending edits are taken off, the others' applied, theirs put back on top), so
+/// everyone ends in the server's order. Undo and redo go to the server and take back only this person's edits.
+/// </summary>
+public sealed class SessionClient : IDisposable
+{
+    public readonly Kernel Kernel;
+    /// <summary>Who this is in the session (an invite with a name decides it).</summary>
+    public string Name { get; private set; }
+    public Role Role { get; private set; }
+    readonly string[] folders;
+    readonly string token, instance = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
+    IWire wire;
+
+    /// <summary>Makes a new link to the server (on another thread). When set, a dropped link is redialled by itself
+    /// (after 0.25 s, doubling to 5 s) and the client catches up: the edits it missed come in and its own offline
+    /// edits go out on top.</summary>
+    public Func<IWire> Redial;
+    Task<IWire> dialing;
+    long nextDial, heard, beatSent;
+    int dialDelay;
+    bool leaving, everWelcomed;
+    /// <summary>Links made again after a drop.</summary>
+    public int Reconnects { get; private set; }
+    /// <summary>Why the last redial failed (null once one works).</summary>
+    public string DialError { get; private set; }
+    /// <summary>How long the server may stay silent before the link is taken as dropped (it answers each beat).</summary>
+    public int SilenceMs = 20000;
+    public int BeatMs = 2000;
+    /// <summary>The project the server holds, from its welcome.</summary>
+    public string Project { get; private set; }
+
+    // Waits: a file command, which changes the disk; it applies here only once it comes back in its place (so files
+    // aren't taken off and put back each time someone else's edit slips in underneath)
+    sealed class Pending { public long Id; public Command Command, Inverse; public string Label; public bool Applied, Waits; }
+    readonly List<Pending> pending = new();
+    long nextId;
+
+    /// <summary>The last number in the shared order this kernel has applied.</summary>
+    public long Seq { get; private set; } = -1;
+    public bool Welcomed { get; private set; }
+    public int PendingCount => pending.Count;
+    /// <summary>Refusals and notices from the server, oldest first (the host shows and clears them).</summary>
+    public readonly List<string> Messages = new();
+    public readonly Dictionary<string, (Role role, bool online, int edits)> People = new();
+    public readonly Dictionary<string, Value> Presence = new();
+    public readonly Dictionary<ObjectId, string> Locks = new();
+    /// <summary>The session's checkpoints: name → the place in the shared order it was set at.</summary>
+    public readonly Dictionary<string, long> Checkpoints = new();
+    /// <summary>Hard locks on files (Git LFS): path → who holds it.</summary>
+    public readonly Dictionary<string, string> FileLocks = new();
+    public string Ended { get; private set; }
+    long pingSent, pongGot;
+
+    public SessionClient(Kernel kernel, IWire wire, string name, Role role = Role.Editor, string[] folders = null, string token = null)
+    {
+        Kernel = kernel; Name = name; Role = role; this.folders = folders ?? Array.Empty<string>(); this.token = token;
+        Kernel.Through = Run;   // shells, scripts and the command bar all go through the session
+        Kernel.Session = this;
+        Connect(wire);
+    }
+
+    /// <summary>(Re)connects: says hello with what it has, and after the welcome resends what's still pending.</summary>
+    public void Connect(IWire w)
+    {
+        wire?.Dispose();
+        wire = w;
+        Welcomed = false;
+        heard = beatSent = Environment.TickCount64;
+        var hello = new List<(string, Value)> { ("name", Value.Of(Name)), ("role", Value.Of(Role.ToString().ToLowerInvariant())), ("instance", Value.Of(instance)) };
+        if (token != null) hello.Add(("token", Value.Of(token)));
+        if (folders.Length > 0) hello.Add(("folders", Value.Array(folders.Select(Value.Of))));
+        if (Seq >= 0) hello.Add(("since", Value.Of(Seq)));
+        wire.Send(SessionServer.Msg("hello", hello.ToArray()));
+    }
+
+    public bool Connected => wire != null && wire.Open && Ended == null;
+    /// <summary>The link dropped and is being made again (edits made meanwhile wait and go out once back).</summary>
+    public bool Offline => Ended == null && !leaving && (wire == null || !wire.Open);
+
+    // ---- this person's lines ----
+
+    /// <summary>Runs a command-language line in the session: edits apply here at once and go to the server; undo and
+    /// redo go to the server; saving saves here (and, for owners and editors, the shared project).</summary>
+    public Answer Run(string line, Who who)
+    {
+        string verb = line.TrimStart().Split(' ', 2)[0];
+        switch (verb)
+        {
+            case "undo" or "redo":
+                if (line.Trim() != verb) return Answer.No(verb + " takes nothing in a shared session");
+                if (!Connected) return Answer.No($"offline: {verb} needs the session (reconnecting)");
+                wire.Send(SessionServer.Msg(verb));
+                return Answer.Yes($"{verb} sent (yours only)");
+            case "checkpoint" or "back":
+            {
+                string name = line.TrimStart()[verb.Length..].Trim();
+                if (name.Length >= 2 && name[0] == '"' && name[^1] == '"') name = name[1..^1];
+                if (name.Length == 0) return Answer.No($"{verb} takes a checkpoint's name");
+                if (Role == Role.Viewer) return Answer.No("viewers don't edit");
+                if (!Connected) return Answer.No($"offline: {verb} needs the session (reconnecting)");
+                wire.Send(SessionServer.Msg(verb, ("name", Value.Of(name))));
+                return Answer.Yes(verb == "back" ? $"back to \"{name}\" sent (your edits since it only)" : $"checkpoint \"{name}\" sent (for everyone)");
+            }
+            case "file" when line.TrimStart().Split(' ', 3) is [_, "lock" or "unlock", _]:
+                return LockFile(line.TrimStart().Split(' ', 3));
+            case "revert":
+            {
+                string t = line.TrimStart()[verb.Length..].Trim().TrimStart('#');
+                if (!long.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out long seq)) return Answer.No("revert takes an edit's number in the session (#12)");
+                if (Role == Role.Viewer) return Answer.No("viewers don't edit");
+                if (!Connected) return Answer.No("offline: revert needs the session (reconnecting)");
+                wire.Send(SessionServer.Msg("revert", ("seq", Value.Of(seq))));
+                return Answer.Yes($"revert #{seq} sent");
+            }
+            case "save":
+            {
+                if (line.Trim() != "save") break;   // `save checkpoint` is git's
+                int n = Kernel.Save();
+                if (Role is Role.Owner or Role.Editor) wire.Send(SessionServer.Msg("save"));
+                return Answer.Yes($"saved {n} file{(n == 1 ? "" : "s")} here" + (Role is Role.Owner or Role.Editor ? "; the shared project too" : ""));
+            }
+        }
+        if (Role == Role.Viewer && IsEdit(verb)) return Answer.No("viewers don't edit");
+        int before = Kernel.History.Timeline.Count;
+        var a = Kernel.RunHere(line, who);
+        for (int i = before; i < Kernel.History.Timeline.Count; i++)
+        {
+            var e = Kernel.History.Timeline[i];
+            if (e.Kind != EntryKind.Do) continue;
+            var p = new Pending { Id = ++nextId, Command = e.Forward, Inverse = e.Inverse, Label = e.Label, Applied = true };
+            if (SessionServer.TouchesFiles(e.Forward))
+            {
+                // off again until it comes back in its place
+                Kernel.ApplyShared(e.Inverse, Who.Peer, "(waits) " + e.Label, timeline: false);
+                SaveFiles();
+                p.Applied = false; p.Waits = true;
+            }
+            pending.Add(p);
+            Send(p);
+        }
+        if (verb is "select") Present();
+        return a;
+    }
+
+    /// <summary><c>file lock PATH</c> / <c>file unlock PATH</c>: a hard lock through Git LFS in this copy (this person's
+    /// own credentials), then shared with the session.</summary>
+    Answer LockFile(string[] words)
+    {
+        bool on = words[1] == "lock";
+        string path = words[2].Trim();
+        if (path.Length >= 2 && path[0] == '"' && path[^1] == '"') path = path[1..^1];
+        if (Role == Role.Viewer) return Answer.No("viewers don't lock");
+        if (!Connected) return Answer.No($"offline: file {words[1]} needs the session (reconnecting)");
+        string root = Kernel.Workspace.Root;
+        if (root == null) return Answer.No("this copy has no folder");
+        FileLocks.TryGetValue(path, out string holder);
+        if (on)
+        {
+            if (holder != null && holder != Name) return Answer.No($"{path} is locked by {holder} (Git LFS)");
+            if (!SessionLocks.Lockable(root, path)) return Answer.No($"{path} isn't in Git LFS: only binary files lock (text files merge); see .gitattributes");
+            if (holder == null && SessionLocks.Lock(root, path) is { } why) return Answer.No($"git lfs lock {path}: {why}");
+        }
+        else
+        {
+            if (holder == null) return Answer.No($"{path} isn't locked");
+            if (holder != Name && Role != Role.Owner) return Answer.No($"{path} is {holder}'s lock");
+            if (holder == Name && SessionLocks.Unlock(root, path) is { } why) return Answer.No($"git lfs unlock {path}: {why}");
+        }
+        wire.Send(SessionServer.Msg("filelock", ("path", Value.Of(path)), ("on", Value.Of(on))));
+        return Answer.Yes(on ? $"locked {path} (Git LFS): nobody else can change it until you unlock it" : $"unlocked {path}");
+    }
+
+    static bool IsEdit(string verb) => verb is "create" or "place" or "delete" or "rename" or "active" or "reparent" or "add" or "remove" or "set" or "clear" or "begin" or "end" or "file";
+
+    /// <summary>After a file command: saves, as a kernel does on its own (the index stays in step with the disk).</summary>
+    void SaveFiles() { if (Kernel.Workspace.Root != null) Kernel.Save(); }
+
+    void Send(Pending p) => wire.Send(SessionServer.Msg("op", ("id", Value.Of(p.Id)), ("label", Value.Of(p.Label)), ("cmd", p.Command.ToValue())));
+
+    /// <summary>Shares what this person has selected, where their camera is and whom they follow.</summary>
+    public void Present(Value camera = null, string follow = null)
+        => wire.Send(SessionServer.Msg("presence", ("selection", Value.Array(Kernel.Selection.Selected.Select(id => Value.Of(id.ToString())))),
+            ("camera", camera ?? Value.Null), ("follow", Value.Of(follow))));
+
+    /// <summary>A soft lock while dragging or typing: others' edits to the object are refused until unlocked.</summary>
+    public void Lock(ObjectId id) => wire.Send(SessionServer.Msg("lock", ("object", Value.Of(id.ToString()))));
+    public void Unlock(ObjectId id) => wire.Send(SessionServer.Msg("unlock", ("object", Value.Of(id.ToString()))));
+
+    /// <summary>Asks the server to answer once it has handled everything sent so far.</summary>
+    public long Ping() { wire.Send(SessionServer.Msg("ping", ("n", Value.Of(++pingSent)))); return pingSent; }
+    /// <summary>True once the server has answered every ping and nothing of ours is waiting for its place.</summary>
+    public bool Settled => Welcomed && pongGot == pingSent && pending.Count == 0;
+
+    public void Leave() { leaving = true; wire?.Send(SessionServer.Msg("bye")); wire?.Dispose(); }
+
+    /// <summary>Drops the link as a network fault would (checks), without saying bye.</summary>
+    public void Drop() => wire?.Dispose();
+
+    // ---- the server's messages ----
+
+    public int Pump()
+    {
+        int n = 0;
+        long now = Environment.TickCount64;
+        while (wire != null && wire.TryReceive(out var m)) { n++; heard = now; Handle(m); }
+        if (Ended != null || leaving || wire == null) return n;
+        if (!wire.Open && !everWelcomed)
+        {
+            // never got in: no point redialling (a secure session closes a plain link, or one without a valid invite)
+            Ended = token == null ? "the server closed the link before welcoming us (a secure session needs an invite: --token)" : "the server closed the link before welcoming us";
+            Messages.Add(Ended);
+            return n;
+        }
+        if (wire.Open)
+        {
+            if (now - heard > SilenceMs) { Messages.Add($"the server was silent for {SilenceMs / 1000} s: reconnecting"); wire.Dispose(); }
+            else if (now - beatSent >= BeatMs) { beatSent = now; wire.Send(Beat); }
+        }
+        if (!wire.Open && Redial != null) n += Redialling(now);
+        return n;
+    }
+
+    static readonly Value Beat = SessionServer.Msg("beat");
+
+    int Redialling(long now)
+    {
+        if (dialing == null)
+        {
+            if (now < nextDial) return 0;
+            if (dialDelay == 0) Messages.Add("the link to the session dropped: reconnecting");
+            var redial = Redial;
+            dialing = Task.Run(redial);
+            return 0;
+        }
+        if (!dialing.IsCompleted) return 0;
+        var d = dialing;
+        dialing = null;
+        if (d.IsCompletedSuccessfully && d.Result != null)
+        {
+            Reconnects++;
+            dialDelay = 0;
+            DialError = null;
+            Connect(d.Result);
+            return 1;
+        }
+        DialError = d.Exception?.InnerException?.Message ?? "no link";
+        dialDelay = Math.Clamp(dialDelay * 2, 250, 5000);
+        nextDial = now + dialDelay;
+        return 0;
+    }
+
+    void Handle(Value m)
+    {
+        switch (SessionServer.S(m, "t"))
+        {
+            case "welcome": Welcome(m); break;
+            case "op": Op(m); break;
+            case "refused":
+            {
+                long id = (long)m.Get("id").AsNumber;
+                string why = SessionServer.S(m, "why");
+                Messages.Add("refused: " + why);
+                int i = pending.FindIndex(p => p.Id == id);
+                if (i >= 0) Underneath(() => pending.RemoveAt(i));
+                break;
+            }
+            case "people":
+                People.Clear();
+                foreach (var p in m.Get("people").Items)
+                    People[p.Get("person").AsString] = (Enum.Parse<Role>(p.Get("role").AsString, true), p.Get("online").AsBool, (int)p.Get("edits").AsNumber);
+                break;
+            case "presence": Presence[m.Get("person").AsString] = m; break;
+            case "locks":
+                Locks.Clear();
+                foreach (var (k, v) in m.Get("locks").Members) Locks[ObjectId.Parse(k)] = v.AsString;
+                break;
+            case "checkpoint":
+                Checkpoints[m.Get("name").AsString] = (long)m.Get("seq").AsNumber;
+                Messages.Add($"{m.Get("by").AsString} set checkpoint \"{m.Get("name").AsString}\"");
+                break;
+            case "filelocks":
+                FileLocks.Clear();
+                foreach (var (k, v) in m.Get("locks").Members) FileLocks[k] = v.AsString;
+                break;
+            case "saved": Messages.Add($"{m.Get("by").AsString} saved the shared project"); break;
+            case "beat": break;
+            case "pong": pongGot = Math.Max(pongGot, (long)m.Get("n").AsNumber); break;
+            case "bye": Ended = SessionServer.S(m, "why") ?? "the session ended"; Messages.Add(Ended); break;
+        }
+    }
+
+    void Welcome(Value m)
+    {
+        Role = Enum.Parse<Role>(m.Get("role").AsString, true);
+        if (m.Get("name") is { Kind: ValueKind.String } named) Name = named.AsString;
+        if (m.Get("project") is { Kind: ValueKind.String } project) Project = project.AsString;
+        long lastId = (long)m.Get("lastId").AsNumber;
+        if (m.Get("checkpoints") is { Kind: ValueKind.Object } cps)
+        {
+            Checkpoints.Clear();
+            foreach (var (name, at) in cps.Members) Checkpoints[name] = (long)at.AsNumber;
+        }
+        if (m.Get("scenes") is { Kind: ValueKind.Object } scenes)
+        {
+            // the saved data as the session has it now, under whatever is still pending here
+            Underneath(() =>
+            {
+                if (m.Get("files") is { Kind: ValueKind.Array } files) SyncFiles(files);
+                foreach (var (path, text) in scenes.Members)
+                {
+                    if (!Kernel.Workspace.Scenes.ContainsKey(path)) Kernel.Workspace.Open(path);
+                    SceneDiff.Apply(Kernel, path, SceneFormat.Read(text.AsString, path), Who.Peer, "join the session");
+                }
+            });
+            Seq = (long)m.Get("seq").AsNumber;
+        }
+        // edits of ours the server already has come back in the catch-up as ours; the rest are sent again
+        if (m.Get("ops") is { Kind: ValueKind.Array } ops) foreach (var o in ops.Items) Op(o);
+        else Seq = (long)m.Get("seq").AsNumber;
+        Welcomed = everWelcomed = true;
+        foreach (var p in pending) if (p.Id > lastId) Send(p);
+        // a ping that went out on the old link may never be answered: ask again (the answer covers all before it)
+        if (pongGot < pingSent) wire.Send(SessionServer.Msg("ping", ("n", Value.Of(pingSent))));
+    }
+
+    void Op(Value m)
+    {
+        long seq = (long)m.Get("seq").AsNumber;
+        if (seq <= Seq) return;
+        string by = m.Get("by").AsString;
+        long id = (long)m.Get("id").AsNumber;
+        if (by == Name && id > 0)
+        {
+            // ours, in its place: everything before it is already underneath
+            int i = pending.FindIndex(p => p.Id == id);
+            if (i == 0 && pending[0].Applied) { pending.RemoveAt(0); Seq = seq; return; }
+            if (i >= 0) { Underneath(() => { pending.RemoveAt(i); Apply(m, by); }); Seq = seq; return; }
+        }
+        Underneath(() => Apply(m, by));
+        Seq = seq;
+    }
+
+    void Apply(Value m, string by)
+    {
+        var cmd = Command.FromValue(m.Get("cmd"));
+        string label = $"{by}: {SessionServer.S(m, "label")}";
+        try { Kernel.ApplyShared(cmd, Who.Peer, label); }
+        catch (CommandError e) { Messages.Add($"out of step: \"{label}\" didn't apply here ({e.Message})"); }
+        if (SessionServer.TouchesFiles(cmd)) SaveFiles();
+    }
+
+    /// <summary>Joining with a snapshot: makes the files the session's file commands changed match the server's (made,
+    /// moved, rewritten, relabelled or deleted here), keeping their IDs.</summary>
+    void SyncFiles(Value files)
+    {
+        var w = Kernel.Workspace;
+        var kept = new HashSet<ObjectId>();
+        foreach (var f in files.Items) if (f.Get("exists").AsBool) kept.Add(ObjectId.Parse(f.Get("id").AsString));
+        foreach (var f in files.Items)
+        {
+            string path = f.Get("path").AsString;
+            try
+            {
+                var there = w.Files.Get(path);
+                if (!f.Get("exists").AsBool)
+                {
+                    if (there != null && !kept.Contains(there.Id)) Join(new DeleteFile(path));
+                    continue;
+                }
+                var id = ObjectId.Parse(f.Get("id").AsString);
+                byte[] bytes = Convert.FromBase64String(f.Get("bytes").AsString);
+                var labels = f.Get("labels").Items.Select(x => x.AsString).ToList();
+                if (there != null && there.Id != id) { Join(new DeleteFile(path)); there = null; }   // another file sits there
+                var mine = w.Files.Get(id);
+                if (mine != null && mine.Path != path) { Join(new MoveFile(mine.Path, path)); }
+                mine = w.Files.Get(id);
+                if (mine == null) { Join(new CreateFile(path, bytes, id, labels)); continue; }
+                if (!File.ReadAllBytes(w.Abs(path)).AsSpan().SequenceEqual(bytes)) { Join(new DeleteFile(path)); Join(new CreateFile(path, bytes, id, labels)); continue; }
+                if (!mine.Labels.SequenceEqual(labels)) Join(new LabelFile(path, labels));
+            }
+            catch (Exception e) when (e is CommandError or IOException or FormatException) { Messages.Add($"out of step: {path} didn't match the session's ({e.Message})"); }
+        }
+        SaveFiles();
+    }
+
+    void Join(Command c) => Kernel.ApplyShared(c, Who.Peer, "join the session: " + c.Describe(Kernel.Workspace));
+
+    /// <summary>Takes this person's pending edits off, runs <paramref name="change"/>, and puts them back on top
+    /// (an edit that no longer applies stays off until the server says what became of it).</summary>
+    void Underneath(Action change)
+    {
+        for (int i = pending.Count - 1; i >= 0; i--)
+        {
+            var p = pending[i];
+            if (!p.Applied) continue;
+            Kernel.ApplyShared(p.Inverse, Who.Peer, "(under) " + p.Label, timeline: false);
+            p.Applied = false;
+        }
+        change();
+        foreach (var p in pending)
+        {
+            if (p.Waits) continue;
+            try
+            {
+                var e = Kernel.ApplyShared(p.Command, Who.Peer, "(over) " + p.Label, timeline: false);
+                p.Inverse = e.Inverse;
+                p.Applied = true;
+            }
+            catch (CommandError) { p.Applied = false; }
+        }
+    }
+
+    public string Describe() => string.Create(CultureInfo.InvariantCulture,
+        $"{Name} ({Role.ToString().ToLowerInvariant()}): at {Seq}, {pending.Count} pending, {People.Count(p => p.Value.online)} here, {Locks.Count} locks");
+
+    public void Dispose()
+    {
+        if (Kernel.Through == (Func<string, Who, Answer>)Run) Kernel.Through = null;
+        if (Kernel.Session == this) Kernel.Session = null;
+        leaving = true;
+        wire?.Dispose();
+        if (dialing is { IsCompletedSuccessfully: true, Result: { } late }) late.Dispose();
+    }
+}

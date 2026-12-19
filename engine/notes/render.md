@@ -1,0 +1,172 @@
+# Render lane notes
+
+New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinned meshes, HDR output) are in
+../STATUS.md (milestone 4) and ../QUESTIONS.md ("Render lane").
+
+## Status
+
+**Bards' render API** (render lane, 2026-12-19): Unity's names and meanings, each with a no-screen check.
+
+![Overlay camera (green, its own layer) over the main camera's red cube](../docs/status/render/cameras.png)
+![What the texture camera drew](../docs/status/render/cameras-texture.png)
+![A sprite](../docs/status/render/sprite.png)
+![The picture and its blurred quarter-size backdrop](../docs/status/render/backdrop.png)
+
+- `RenderPipelineManager.begin/endContextRendering`, `begin/endCameraRendering` (with `ScriptableRenderContext`):
+  begin runs before the scene is gathered (what a handler moves shows that frame); a throwing handler is logged.
+  `render-callbacks`.
+- `Graphics.RenderMesh` / `RenderMeshInstanced` (matrices, or structs with the matrix first) with `RenderParams`
+  (material, property block, camera, layer, shadows): drawn by every render of that game frame, then dropped. Opaque
+  instances draw by GPU instancing (below). `render-graphics`.
+- `MaterialPropertyBlock`/`Material`: `SetMatrix`, float/vector/matrix arrays, `HasColor/HasFloat/HasVector/HasInt/
+  HasMatrix`. `unity-property-blocks`.
+- `Camera`: `orthographic`/`orthographicSize`, `cullingMask` (honoured, saved), `clearFlags`, `allowHDR/MSAA`,
+  `targetTexture`, `pixelWidth/Height`; URP's `UniversalAdditionalCameraData` (`renderType`, `cameraStack`) and
+  `CameraRenderType`: overlay cameras in a base camera's stack draw their layers on top. `RenderTexture`
+  (`RenderTextureFormat`, `GetTemporary`, `Create/Release`): a camera with a target texture draws into it through a
+  renderer of its own. `render-cameras`.
+- `Light.type` (`LightType`), `Light.shadows` (`LightShadows`); the saved bool is now `castShadows` (old scenes'
+  `shadows` still read). `unity-lights`.
+- `BlendMode` (blend factors) and `RenderQueue`; a material past `GeometryLast` draws see-through. `Shader.isSupported`.
+  `unity-render-enums`.
+- `Renderer.sortingOrder` (see-through meshes, sprites and particles sort by it first), `sortingLayerID/Name`,
+  `lightProbeUsage`, `reflectionProbeUsage`, `isVisible`; `SpriteRenderer` (sprite, colour, flips, size), unlit and
+  blended with the billboards. `unity-renderers`.
+- `VolumeComponent` (the effects' base, `active`), `VolumeProfile` (`Add/Has/TryGet/Remove`), `Volume.sharedProfile`
+  and `profile`; `TextureCurve`/`TextureCurveParameter` (kept, CPU-evaluated). `unity-volumes`.
+- A quarter-size blurred copy of the finished picture for frosted UI: an overlay implementing `IBackdropOverlay`
+  (`WantsBackdrop`) gets it each frame in `SetBackdrop` before drawing; the passes exist only while wanted, in SDR and
+  HDR. The UI shaders sampling it (at `-uv - 1` where uv < 0) are the UI lanes' side. `render-backdrop`.
+
+**Compressed textures** (render lane, 2026-12-19): builds cook textures for the target's GPUs.
+
+![RGBA8, BC7+BC5, ASTC (decoded on the CPU here) and BC decoded on the CPU](../docs/status/render/texture-compression.png)
+![BC7+BC5 against RGBA8, difference ×8](../docs/status/render/texture-compression-diff.png)
+
+- "bc" targets (Windows, Linux, Steam Deck, macOS): BC7 for colour and data textures (sRGB kept), BC5 for normal maps
+  (any material's normal texture); the lit shader rebuilds z when a normal map samples blue as 0. "astc" targets (iOS,
+  Android, Quest): ASTC 4×4 from our own small encoder (one partition, 8-bit endpoints; 3-bit weights for opaque
+  blocks, 2-bit with alpha). Anything else ("basis" for the web, or `textures` overridden in the project) and any size
+  that isn't a multiple of 4 stays RGBA8. A quarter of RGBA8's size (BC7/ASTC 4×4: 1 byte a texel).
+- KTX2 carries them (Vulkan formats 141, 145/146, 157/158). The cache key changes with the family
+  (`ktx2-bc-mips-1`, `kmodel-2-bc-1`...): `Cookers.Register` has a target-aware overload taking the target's
+  `Textures` (pipeline hook), and the hosts register `RenderCookers.ForTargets()`.
+- A GPU without the cooked format gets the texture decoded on the CPU at load (with a warning): BC7 and BC5 fully,
+  ASTC in the two modes we write. `GpuDevice.SupportsFormat` asks SDL once per format.
+- Look unchanged: on lavapipe the BC picture is 0.17/255 off RGBA8 on average (0 pixels more than 24 off), ASTC 0.65
+  (0.29 %). Kettle's BC decoder matches BCnEncoder's; its ASTC blocks decode the same in an independent decoder.
+  `texture-compression`, `render-texture-compression`.
+
+**GPU instancing** (render lane, 2026-12-19): `Graphics.RenderMeshInstanced` (Bards' grass, flowers and props).
+
+![4096 instanced grass blades, each its own green](../docs/status/render/instancing.png)
+
+- Several opaque copies of a mesh draw as GPU instances: each copy's matrix (three columns) and tint go into one list
+  a frame, streamed with the frame's uploads; groups of 256 copies are one draw each with bounds round them, so shadow
+  cascades skip the groups outside them. Normals come from the matrix's cofactors (right under any scale).
+- A per-instance `_BaseColor` (or `_Color`) vector array in the property block tints each copy (taken at the call, as
+  Unity does). See-through copies are still drawn one by one, to sort. `SceneRenderer.Instancing = false` draws every
+  copy on its own (same picture).
+- 4096 blades on lavapipe at 640×360: 51 draws (124 shadow) and 78 ms a frame instanced, against 4131 draws (14716
+  shadow) and 437 ms one by one; the pictures are identical; 0 B a frame. `render-instancing`.
+
+**LODGroup** (render lane, 2026-12-19): Unity's levels of detail.
+
+![A LOD group at its middle level](../docs/status/render/lods.png)
+
+- `LODGroup` (`SetLODs/GetLODs`, `lodCount`, `ForceLOD`, `RecalculateBounds`, `size`, `localReferencePoint`,
+  `fadeMode`) and `LOD` (`screenRelativeTransitionHeight`, `renderers`). Each camera picks the first level the group
+  still fills (its size on screen over the screen's height × `QualitySettings.lodBias`, at least
+  `QualitySettings.maximumLODLevel`); other levels' renderers aren't gathered, nor drawn into shadows. Past the last
+  level nothing is drawn; a group switched off draws every level. No cross-fade. 0 B a frame. `unity-lods`.
+
+**GPU time per pass** (render lane, 2026-12-19): for profiling Bards' look against its budget.
+
+- `SceneRenderer.GpuTimings` (or `KETTLE_GPU_TIMINGS=1`) submits the frame's uploads and then each render-graph pass
+  on its own and waits for it, timing each on the GPU (SDL's GPU API has no timestamp queries, so this stalls: a
+  profiling mode, not for shipping). `GpuPassTimes(list)` reads the last frame's times; with the profiler on they are
+  also "gpu ms <pass>" plots in Tracy. Same picture, 0 B a frame. `render-gpu-timings`.
+- The valley at 960×540 on lavapipe: forward 22.6 ms, post 15.9, shadows 9.7, bloom 4.6, depth of field ~8 (of 73).
+
+**Bards' remaining render names** (render lane, 2026-12-19): the compile errors SlotPreviews, GroundFog, Atmosphere
+and BardOutfit had.
+
+- `UniversalAdditionalCameraData.requiresDepthTexture/requiresColorTexture/antialiasing/antialiasingQuality`
+  (`AntialiasingMode`, `AntialiasingQuality`), `Light.cullingMask` and `DepthOfField.highQualitySampling` are all
+  kept for scripts.
+- `Camera.Render()` draws a camera, even a switched-off one, into its target texture once. It happens with the next
+  frame, not during the call.
+- `Graphics.Blit` copies nothing yet: it logs "not yet" once.
+- `SystemInfo.SupportsRenderTextureFormat/SupportsTextureFormat` are a C# 14 extension on Kettle.Core's SystemInfo.
+- `Mesh.SetIndices` with `MeshTopology`: quads become triangles. Lines and points are kept but not drawn yet.
+- `ColorCurves` is kept; no effect draws it. `VolumeProfile.Add<T>` no longer needs `new()`.
+- `Renderer.localBounds` has a setter (`ResetLocalBounds` undoes it).
+- Check: `unity-render-odds`. `render-cameras` covers `Camera.Render`.
+
+**HDR off by default** (render lane, 2026-12-19, the Coordinator's call): the screen gets the SDR picture Bards
+has in Unity unless HDR is asked for. Users can flip it: `KETTLE_HDR=auto` (HDR10 or scRGB when the screen is in HDR),
+`hdr10`, `scrgb`, or `SceneRenderer.Hdr` from a setting. `render-hdr` checks the default.
+
+**Material assets** (render lane, 2026-12-19): a script's `Material` field names a material file by path
+(RadialMenu.segmentMaterial, SongbirdRig.bodyMaterial). `MaterialFile` is the format: a Kettle document with shader,
+render queue, keywords, sRGB colours, floats, vectors and texture paths. The Render module adds its loader to
+`Runtime.AssetLoaders`. A Unity YAML .mat at the path warns ("the converter writes Kettle material documents"); the
+converter (engine lane) writes them with `MaterialFile.Write`. `unity-render-odds`.
+
+**Shadows past the cascades** (render lane, 2026-12-19, from the editor lane's note): `SunShadow` clamped the
+shadow-map UV to the cascade's tile, so a point outside it read the tile's edge texels and drew long dark wedges.
+Now a point outside its tile (or the tile's depth range) counts as lit, fading in over 8 texels inside the edge. The
+case that really does it: an overlay camera, which draws with the main view's cascades (it gets no shadows of its own
+yet). A sweep of 48 Studio views on the converted yard and 60 random editor-style views never left a tile, so the
+dark shape under the yard's bottom panel looks like the ground's near corner through the frosted glass, not a shadow.
+`render-shadow-edges` (four editor views, an overlay looking back behind the main camera, the oak still casting).
+Picture: docs/status/render/shadow-edges.png.
+
+## Questions
+
+### Bards' render API (19 Dec)
+- Overlay cameras draw into the base camera's frame with their depth squeezed in front (Unity clears depth between
+  them). They're lit by the base camera's light clusters (a point light may be missed on them), TAA reprojects them
+  with the base camera's motion, and lines, particles and sprites aren't drawn by overlays yet.
+- A camera's `RenderTexture` is drawn as 8-bit sRGB, tone mapped, whatever `RenderTextureFormat` says. Nothing samples
+  it yet: `RenderTexture.gpuTexture` is the picture for the game UI's `RawImage` to bind (its lane's hook). Each texture camera
+  has its own renderer (its own pipelines and models): fine for a minimap or a portrait, not for dozens.
+- `Camera.clearFlags` Depth and Nothing on the base camera clear to the background colour; Skybox is the background
+  colour too (no skybox yet).
+- `Kettle.Render.BlendMode` (Unity's blend factors) shares its name with `Kettle.Platform.BlendMode`: engine code that
+  imports both namespaces names the platform one in full (GameUiOverlay.cs and UiOverlay.cs do now).
+- The converter (engine lane) has no rule for `using UnityEngine.Rendering.Universal` yet: mapping it to
+  `Kettle.Render` brings in `UniversalAdditionalCameraData`, `CameraRenderType` and the volume types. It could also
+  write `castShadows` instead of `shadows` for lights (both read).
+- `Texture2D.gpu` is one cache slot shared by every renderer and the game UI. The renderer now only reuses a texture
+  it made and clears the slot when it's disposed (a freed texture was being drawn by the next renderer: a crash in the
+  full check run). `GameUiOverlay.Texture` reuses and disposes whatever is in the slot; it should do the same.
+- Per-parameter override flags of volume effects
+  aren't kept (an active effect overrides all its settings); `TextureCurve` has no colour-curves effect behind it.
+
+### Compressed textures (19 Dec)
+- Lavapipe has no ASTC, so ASTC is checked through the CPU decoder (and once against an independent decoder); a real
+  phone or Quest should show the same picture. Worth one look on a device.
+- Compressed: textures inside .glb and .kmodel files (the Unity converter's models, so Bards' mesh textures). Loose
+  .png/.jpg stay RGBA8 KTX2 for every target (Coordinator, 19 Dec): scripts read them on the CPU as `Texture2D` and
+  `Sprite` (Bards' Menu UI), and Kettle.Core reads only RGBA8 KTX2. Compressing UI sprites waits for a GPU-side sprite
+  path.
+- ASTC normal maps keep three channels (33 dB on the bump test against BC5's 47); a two-channel ASTC mode would
+  close that if normals look soft on phones.
+- BC7 encoding uses BCnEncoder's Balanced quality: cooking is slower than before (seconds for a 2K texture), cached by
+  the content cache as before.
+
+### GPU instancing and LODs (19 Dec)
+- The converter (engine lane) doesn't map Unity's serialised LODGroup yet: `m_LODs` (each `screenRelativeHeight`,
+  `fadeTransitionWidth`, `renderers[].renderer`), `m_LocalReferencePoint`, `m_Size` go to `lods`
+  (`screenRelativeTransitionHeight`, `fadeTransitionWidth`, `renderers`), `localReferencePoint`, `size`.
+- `QualitySettings.lodBias` and `maximumLODLevel` were added in Kettle.Core (engine lane's file, two properties).
+- LOD cross-fades (`fadeMode` CrossFade, `LODFadeMode.SpeedTree`) switch at once; an overlay camera draws the levels
+  the base camera chose.
+- Instancing takes opaque copies only, and the property block's `_BaseColor`/`_Color` arrays only; other per-instance
+  arrays a shader of Bards' might read (wind phase, say) aren't passed on yet.
+
+### Bards' remaining names (19 Dec)
+- GroundFog's `Graphics.Blit` with its own material can't run (Unity shaders): the fog it builds is missing until
+  Bards' ground-fog shader is rewritten in HLSL here (M3 list: ground fog).
+- `Camera.Render` is a frame late: a script that reads the texture right after the call sees last frame's picture.

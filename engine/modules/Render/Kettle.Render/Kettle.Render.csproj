@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Render module's runtime part: components (Shape, Light, Camera), meshes, the render graph and the
+       renderer. Shaders (Shaders/*.hlsl) are cooked by the pipeline; this assembly only loads bytecode. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Shell",
+  "layer": "shell",
+  "assembly": "Kettle.Shell",
+  "depends": ["Core", "Kernel", "Render", "UI"],
+  "checks": ["level-shell", "scene-camera", "editor-themes", "editor-focus", "editor-shell", "editor-gizmos", "editor-inspector", "editor-big-scene", "editor-thumbnails", "editor-frost-blur", "editor-picking", "editor-huge-scene"],
+  "budget": {"assemblyKB": 128}
+}

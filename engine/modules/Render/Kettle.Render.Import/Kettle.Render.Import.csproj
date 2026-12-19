@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Render module's editor part: imports glTF models and images into Kettle's own formats (.kmodel, KTX2).
+       The editor and the build use it; the player never loads it (it reads only the cooked files). -->
+  <PropertyGroup>
+    <KettleLayer>module-kernel</KettleLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../Kettle.Render/Kettle.Render.csproj" />
+    <PackageReference Include="SharpGLTF.Core" />
+    <PackageReference Include="StbImageSharp" />
+    <PackageReference Include="BCnEncoder.Net" />
+  </ItemGroup>
+</Project>

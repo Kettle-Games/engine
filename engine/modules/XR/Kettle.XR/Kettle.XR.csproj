@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The XR module: a headset through OpenXR (the platform's XrSession, carried over from main), an XR Origin
+       component whose Head and hands follow the tracking, both eyes drawn by the renderer, and controllers fed into
+       the runtime's input names. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
+  </ItemGroup>
+</Project>

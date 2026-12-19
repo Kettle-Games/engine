@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Audio",
+  "layer": "module",
+  "assembly": "Kettle.Audio",
+  "depends": ["Core", "Platform"],
+  "checks": ["audio-order", "audio-oneshot", "audio-wav", "audio-live"],
+  "budget": {"assemblyKB": 128}
+}

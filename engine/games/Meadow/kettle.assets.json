@@ -1,0 +1,22 @@
+{
+  "kettle": "assets",
+  "version": 2,
+  "assets": {
+    "checks/level.kcmd": {"id": "3f377fa6af108123"},
+    "checks/physics.kcmd": {"id": "c54a173fec7b6bf0"},
+    "checks/reload.kcmd": {"id": "309cc99819e9dee3"},
+    "checks/shape.kcmd": {"id": "7c283ccf201d293e"},
+    "checks/studio.kcmd": {"id": "b02b0e590d861c82"},
+    "prefabs/fence.prefab.json": {"id": "84795786508943be"},
+    "prefabs/hero.prefab.json": {"id": "dac368ae61fdcbad"},
+    "prefabs/lamp.prefab.json": {"id": "fa29ba25c0f7f3f6"},
+    "prefabs/pine.prefab.json": {"id": "b52aa2beffa6f27c"},
+    "prefabs/rock.prefab.json": {"id": "518da4eaec51a6d7"},
+    "scenes/meadow.scene.json": {"id": "d2976053d3dda76e"},
+    "scripts/Hero.cs": {"id": "1a822ece91df2c33"},
+    "scripts/NetPlayer.cs": {"id": "cfd614ee58041c7a"},
+    "scripts/Walker.cs": {"id": "e31a38cfd58f32f1"},
+    "sounds/jump.wav": {"id": "5d21a0673cb6b419"},
+    "sounds/land.wav": {"id": "7496549309860329"}
+  }
+}

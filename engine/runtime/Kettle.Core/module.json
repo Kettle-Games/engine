@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Core",
+  "layer": "runtime",
+  "assembly": "Kettle.Core",
+  "depends": ["Platform"],
+  "checks": ["layers", "project", "live-and-saved", "phases", "playback", "deterministic", "sectioned-loading", "loop-allocations", "frame-time", "hot-reload"],
+  "budget": {"assemblyKB": 512, "frameMs": 1.0, "frameObjects": 1000}
+}

@@ -1,0 +1,4 @@
+{
+  "drop": ["Assets/Scripts/SoundGym/", "Assets/Scripts/Menu/Glass/GlassBackdropFeature.cs"],
+  "replacements": "replacements"
+}

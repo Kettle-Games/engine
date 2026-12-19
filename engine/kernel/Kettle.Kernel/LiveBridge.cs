@@ -1,0 +1,250 @@
+namespace Kettle.Kernel;
+
+/// <summary>
+/// Makes the running game follow the saved data: every feed entry's deltas become live calls at once (then
+/// <c>OnFieldChanged</c>). The other way never happens: nothing the game does reaches the saved data. Also the
+/// playback commands: pause, resume, step, speed, reset (field, object, scene), restart game, bookmarks, and the
+/// diff between live and saved.
+/// </summary>
+public sealed class LiveBridge
+{
+    public readonly Kernel Kernel;
+    public readonly Runtime Runtime;
+    /// <summary>What the last applied entry left to say (fields only read at startup).</summary>
+    public readonly List<string> Notes = new();
+    readonly Dictionary<string, Bookmark> bookmarks = new();
+
+    sealed class Bookmark
+    {
+        public long Frame;
+        public readonly Dictionary<string, (string savedText, SceneData live, ulong random)> Scenes = new();
+    }
+
+    public LiveBridge(Kernel kernel, Runtime runtime)
+    {
+        Kernel = kernel; Runtime = runtime;
+        kernel.Live = this;
+        kernel.Feed.Changed += Follow;
+    }
+
+    SceneData Saved(string scene) => Kernel.Workspace.Scene(scene).Data;
+
+    /// <summary>Builds the live scene for an open saved scene (default: the active one).</summary>
+    public LiveScene Start(string scene = null)
+    {
+        scene ??= Kernel.ActiveScene;
+        return Runtime.Scene(scene) ?? Runtime.Load(Saved(scene), scene);
+    }
+
+    public LiveScene Active => Runtime.Scene(Kernel.ActiveScene);
+
+    // ---- following the feed ----
+
+    void Follow(Entry e)
+    {
+        if (e.Kind is EntryKind.Context or EntryKind.Checkpoint or EntryKind.Back or EntryKind.Playback) return;   // Back's undos came one by one
+        Notes.Clear();
+        foreach (var d in e.Deltas) Apply(d);
+    }
+
+    void Apply(Delta d)
+    {
+        var live = Runtime.Scene(d.Scene);
+        if (live == null) return;
+        var saved = Saved(d.Scene);
+        var o = saved.Get(d.Object);
+        var e = live.Find(d.Object);
+        switch (d.Kind)
+        {
+            case DeltaKind.ObjectCreated:
+                if (o == null || e != null) return;
+                live.Instantiate(o, LiveIndex(live, saved, o));
+                break;
+            case DeltaKind.ObjectDeleted:
+                if (e != null) live.Destroy(e);
+                break;
+            case DeltaKind.ObjectRenamed:
+                if (e != null && o != null) e.name = o.Name;
+                break;
+            case DeltaKind.ObjectActive:
+                if (e != null && o != null) e.SetActive(o.Active);
+                break;
+            case DeltaKind.ObjectMoved:
+                if (e != null && o != null) live.Reparent(e, o.Parent.IsNone ? null : live.Find(o.Parent), LiveIndex(live, saved, o));
+                break;
+            case DeltaKind.ComponentAdded:
+            {
+                var c = o?.GetComponent(d.Component);
+                if (e != null && c != null && e.GetComponent(d.Component) == null) live.AddSaved(e, c);
+                break;
+            }
+            case DeltaKind.ComponentRemoved:
+            {
+                var b = e?.GetComponent(d.Component);
+                if (b != null) live.Destroy(b);
+                break;
+            }
+            case DeltaKind.FieldSet:
+            {
+                var b = e?.GetComponent(d.Component);
+                if (b == null) return;
+                try
+                {
+                    if (!live.Write(b, d.Field, d.New, notify: true))
+                        Notes.Add($"{b}.{d.Field} is only read at startup: `reset {saved.PathOf(d.Object)}` to see it");
+                }
+                catch (FormatException ex) { Notes.Add($"live: {ex.Message}"); }
+                break;
+            }
+        }
+    }
+
+    /// <summary>Where a saved object goes among its live siblings: after the live sibling saved just before it.</summary>
+    static int LiveIndex(LiveScene live, SceneData saved, ObjectData o)
+    {
+        var siblings = saved.SiblingsOf(o.Parent);
+        int i = siblings.IndexOf(o.Id);
+        if (i <= 0) return 0;
+        var before = live.Find(siblings[i - 1]);
+        if (before == null) return -1;
+        var list = before.parent == null ? live.roots : before.parent.children;
+        return list.IndexOf(before) + 1;
+    }
+
+    // ---- playback ----
+
+    public void Pause(Who who) { Runtime.Paused = true; Kernel.Playback(who, "pause"); }
+    public void Resume(Who who) { Runtime.Paused = false; Kernel.Playback(who, "resume"); }
+
+    public void Step(int frames, Who who)
+    {
+        if (frames < 1) throw new CommandError("step takes a number of frames (1 or more)");
+        Runtime.Step(frames);
+        Kernel.Playback(who, $"step {frames}");
+    }
+
+    public void Speed(float speed, Who who)
+    {
+        if (!(speed > 0 && speed <= 100)) throw new CommandError("speed takes a number above 0 (1 = normal, 0.25 = slow motion)");
+        Runtime.Speed = speed;
+        Kernel.Playback(who, "speed " + speed.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    LiveScene NeedLive(string scene) => Runtime.Scene(scene) ?? throw new CommandError($"{scene} isn't running");
+
+    /// <summary>A live field back to its saved value (OnFieldChanged runs).</summary>
+    public void ResetField(string scene, ObjectId obj, ObjectId component, string field, Who who)
+    {
+        var live = NeedLive(scene);
+        var b = live.Component(obj, component) ?? throw new CommandError("that component isn't live");
+        var c = Saved(scene).Get(obj).GetComponent(component);
+        live.Write(b, field, c.Get(field), notify: true);
+        Kernel.Playback(who, $"reset {Saved(scene).PathOf(obj)}.{c.Type}.{field}");
+    }
+
+    /// <summary>`reset Oak`: the live object rebuilt from saved data; Awake and Start run again.</summary>
+    public void ResetObject(string scene, ObjectId obj, Who who)
+    {
+        NeedLive(scene).Rebuild(Saved(scene), obj);
+        Kernel.Playback(who, "reset " + Saved(scene).PathOf(obj));
+    }
+
+    public LiveScene RestartScene(string scene, Who who)
+    {
+        var s = Runtime.Restart(NeedLive(scene), Saved(scene));
+        Kernel.Playback(who, "restart scene");
+        return s;
+    }
+
+    /// <summary>"Play from here": the scene restarts from its saved data, the player object is put at
+    /// <paramref name="at"/> (live only), and the game runs.</summary>
+    public Entity PlayFrom(string scene, string player, System.Numerics.Vector3 at, Who who)
+    {
+        var s = Runtime.Restart(NeedLive(scene), Saved(scene));
+        var e = s.Find(player) ?? throw new CommandError($"no {player} in {scene} to play from here (set \"player\" in the project)");
+        e.transform.position = at;
+        Runtime.Paused = false;
+        Kernel.Playback(who, $"play from ({Num(at.X)}, {Num(at.Y)}, {Num(at.Z)})");
+        return e;
+    }
+
+    static string Num(float f) => f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+    public void RestartGame(Who who)
+    {
+        Runtime.RestartGame(Saved);
+        Kernel.Playback(who, "restart game");
+    }
+
+    /// <summary>Remembers this live moment: every live scene's state and random numbers, and the saved data as it is.</summary>
+    public void SetBookmark(string name, Who who)
+    {
+        var b = new Bookmark { Frame = Runtime.Frame };
+        foreach (var s in Runtime.Scenes)
+            b.Scenes[s.path] = (SceneFormat.Write(Saved(s.path)), s.Dump(), s.random.State);
+        bookmarks[name] = b;
+        Kernel.Playback(who, $"bookmark \"{name}\"");
+    }
+
+    /// <summary>Back to a bookmark's live moment, with every saved edit made since then applied on top. Private
+    /// fields come back as Awake and Start set them (only authorable fields are remembered).</summary>
+    public int Jump(string name, Who who)
+    {
+        if (!bookmarks.TryGetValue(name, out var b)) throw new CommandError($"no bookmark \"{name}\" (bookmarks: {string.Join(", ", bookmarks.Keys)})");
+        int edits = 0;
+        foreach (var (path, (savedText, dump, random)) in b.Scenes)
+        {
+            var live = Runtime.Scene(path);
+            if (live == null) continue;
+            live = Runtime.Restart(live, dump);
+            live.StartNow();
+            foreach (var o in dump.Objects)
+            {
+                var e = live.Find(o.Id);
+                foreach (var c in o.Components)
+                {
+                    var comp = e?.GetComponent(c.Id);
+                    if (comp == null) continue;
+                    foreach (var f in c.Fields) live.Write(comp, f.Key, f.Value, notify: false);
+                }
+            }
+            live.random.State = random;
+            edits += Replay(live, SceneFormat.Read(savedText, path), Saved(path));
+        }
+        Kernel.Playback(who, $"jump \"{name}\" ({edits} saved edit{(edits == 1 ? "" : "s")} since)");
+        return edits;
+    }
+
+    /// <summary>Applies to the live scene what changed in saved data between two states.</summary>
+    static int Replay(LiveScene live, SceneData then, SceneData now)
+    {
+        int n = 0;
+        foreach (var o in then.Objects.ToList())
+            if (!now.Contains(o.Id) && live.Find(o.Id) is { } gone) { live.Destroy(gone); n++; }
+        foreach (var o in now.DepthFirst())
+        {
+            var was = then.Get(o.Id);
+            var e = live.Find(o.Id);
+            if (was == null) { if (e == null) { live.Instantiate(o); n++; } continue; }
+            if (e == null) continue;
+            if (was.Name != o.Name) { e.name = o.Name; n++; }
+            if (was.Parent != o.Parent) { live.Reparent(e, o.Parent.IsNone ? null : live.Find(o.Parent)); n++; }
+            foreach (var c in was.Components)
+                if (o.GetComponent(c.Id) == null && e.GetComponent(c.Id) is { } removed) { live.Destroy(removed); n++; }
+            foreach (var c in o.Components)
+            {
+                var wc = was.GetComponent(c.Id);
+                var lb = e.GetComponent(c.Id);
+                if (wc == null) { if (lb == null) { live.AddSaved(e, c); n++; } continue; }
+                if (lb == null) continue;
+                foreach (var f in c.Fields)
+                    if (!Value.Same(wc.Get(f.Key), f.Value)) { live.Write(lb, f.Key, f.Value, notify: true); n++; }
+                foreach (var f in wc.Fields)
+                    if (c.Get(f.Key) == null) { live.Write(lb, f.Key, null, notify: true); n++; }
+            }
+        }
+        return n;
+    }
+
+    public List<FieldDiff> Diff(string scene) => NeedLive(scene).Diff(Saved(scene));
+}

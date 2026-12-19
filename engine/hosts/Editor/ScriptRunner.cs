@@ -1,0 +1,382 @@
+using System.Globalization;
+using Kettle;
+using Kettle.Kernel;
+using Kettle.Platform;
+
+/// <summary>Runs a <c>.kcmd</c> script against a session. Every line is a command-language line for the kernel
+/// (`create`, `set`, `save`, `expect` …) except these, which the host handles:
+/// <code>
+/// frames N               run N frames (also: wait N)
+/// hold NAME [VALUE]      hold an axis at VALUE (default 1) or a button down, until released
+/// release NAME|all       let go
+/// press NAME             press a button for one frame
+/// shot FILE              screenshot of the active scene (into the output folder)
+/// dump FILE              the live state of the active scene, as a scene file
+/// shell level|studio|none switch the editor shell (nothing else changes)
+/// type TEXT              type into the text field that has the keyboard (click one first)
+/// key NAME[+NAME]        press editing keys: enter, escape, backspace, tab, delete, ctrl+z, ctrl+s …
+/// drag LABEL by DX DY    press on a widget or handle (e.g. "move x"), move, release · drag at X Y to X Y
+/// orbit by DX DY         the scene view's camera: Alt + left-drag from the view's middle (orbit the pivot);
+/// look|pan|zoom by DX DY   right-drag (look), middle-drag (pan), Alt + right-drag (zoom)
+/// fly KEYS FRAMES        right button held with view keys (w+a+shift …) held for FRAMES frames
+/// wheel N [fly]          the wheel over the view (with "fly": while the right button is held, the fly speed)
+/// frame                  press F (frame the selection) and let the move finish
+/// hover LABEL | at X Y   rest the pointer there for 30 frames (handles fade in near the selection)
+/// theme NAME|FILE        use an editor theme (frost, dark, or a .theme.json file)
+/// panels focus|all       only what's needed (a top pill, the inspector on selection, toasts), or every panel
+/// click LABEL            click a shell's widget by its label (Pine, Select, x +, …)
+/// click cell X Z         click the shell's view at a world point
+/// click at X Y           click at a screen point (pixels)
+/// reload                 compile the scripts again and swap them in (a compile error keeps the old code)
+/// write FILE <<END … END  write a project file (lines up to END) — for scripts that change code
+/// wav FILE               the sound so far (headless sessions render it in step with the frames)
+/// snapshot FILE          the kernel's state (history, selection, saved and live scene) as JSON
+/// sync                   (shared session) wait until the server has handled everything sent so far
+/// await N                (shared session) wait until the shared order reaches edit N
+/// capture start FILE     capture the view from now on (async readback; FILE.y4m in the output folder)
+/// capture stop           finish the capture
+/// render replay FILE [frames N] [size WxH] [supersample N] [camera FILE] [layers no-ui] [mp4] [to DIR]
+///                        render a recorded run offline (`kettle render`, a separate program) into DIR
+/// build TARGET|all [pack] [to DIR]
+///                        build the project as saved for a target (or every one this machine builds), optionally packed
+/// render shotlist FILE replay FILE [size WxH] [supersample N] [mp4] [to DIR]
+///                        render a shot list's shots of a recorded run
+/// # …                    a comment
+/// </code>
+/// Stops at the first refused line. Input lines change only the live game, never the saved data.</summary>
+sealed class ScriptRunner
+{
+    readonly Session s;
+    readonly ShellHost shells;
+    readonly string[] lines;
+    readonly string output;
+    int next;
+    public int Line => next;
+    public string Failure { get; private set; }
+    public int Commands { get; private set; }
+    public int Frames { get; private set; }
+    public readonly List<string> Written = new();
+
+    public ScriptRunner(Session session, ShellHost shells, string[] lines, string output)
+    {
+        s = session; this.shells = shells; this.lines = lines; this.output = output;
+        Input.Clear();
+    }
+
+    public bool Done => next >= lines.Length || Failure != null;
+
+    /// <summary>Runs lines until a <c>wait</c> (returns its frame count) or the end (returns 0).</summary>
+    public int Advance()
+    {
+        while (!Done)
+        {
+            int number = next + 1;
+            string line = lines[next++].Trim();
+            if (line.Length == 0 || line[0] == '#') continue;
+            try
+            {
+                int wait = Host(line);
+                if (wait >= 0) { if (wait > 0) { Frames += wait; return wait; } continue; }
+                var a = s.Run(line, Who.Script);
+                Commands++;
+                if (a.Text.Length > 0) Console.WriteLine($"{number,4}  {line}\n      {a}");
+                if (!a.Ok) Failure = $"line {number}: `{line}` was refused: {a.Text}";
+            }
+            catch (Exception e) when (e is FormatException or IOException or InvalidOperationException or ArgumentException)
+            {
+                Failure = $"line {number}: `{line}`: {e.Message}";
+            }
+        }
+        return 0;
+    }
+
+    /// <summary>A host line: returns the frames to wait (0 for none), or -1 if the line is for the kernel.</summary>
+    int Host(string line)
+    {
+        var w = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        switch (w[0])
+        {
+            case "frames":
+            case "wait":
+                if (w.Length != 2 || !int.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 1)
+                    throw new FormatException(w[0] + " takes a number of frames (1 or more)");
+                return n;
+            case "hold":
+            {
+                if (w.Length is < 2 or > 3) throw new FormatException("hold NAME [VALUE]");
+                float v = w.Length == 3 ? float.Parse(w[2], CultureInfo.InvariantCulture) : 1;
+                Input.SetAxis(w[1], v);
+                Input.SetButton(w[1], v != 0);
+                return 0;
+            }
+            case "release":
+                if (w.Length != 2) throw new FormatException("release NAME|all");
+                if (w[1] == "all") Input.Clear(); else { Input.SetAxis(w[1], 0); Input.SetButton(w[1], false); }
+                return 0;
+            case "press":
+                if (w.Length != 2) throw new FormatException("press NAME");
+                Input.Tap(w[1]);
+                return 0;
+            case "shot":
+            {
+                if (w.Length != 2) throw new FormatException("shot FILE");
+                var scene = s.Live.Active ?? throw new InvalidOperationException("no scene is running");
+                if (s.Renderer == null) throw new InvalidOperationException("no renderer (run without --no-render)");
+                string path = Out(w[1]);
+                shells.Frame(new Kettle.Shells.ShellInput { Pointer = shells.Resting });
+                GpuDevice.WritePng(path, s.Renderer.RenderAndRead(scene), s.Device.Width, s.Device.Height);
+                Console.WriteLine($"      shot → {path} (frame {s.Runtime.Frame})");
+                return 0;
+            }
+            case "dump":
+            {
+                if (w.Length != 2) throw new FormatException("dump FILE");
+                var scene = s.Live.Active ?? throw new InvalidOperationException("no scene is running");
+                string path = Out(w[1]);
+                File.WriteAllText(path, SceneFormat.Write(scene.Dump()));
+                Console.WriteLine($"      state → {path} (frame {s.Runtime.Frame})");
+                return 0;
+            }
+            case "wav":
+            {
+                if (w.Length != 2) throw new FormatException("wav FILE");
+                var audio = s.Runtime.System<Kettle.Audio.AudioSystem>() ?? throw new InvalidOperationException("no audio");
+                string path = Out(w[1]);
+                audio.WriteWav(path);
+                Console.WriteLine($"      sound → {path} ({audio.CapturedFrames} samples, frame {s.Runtime.Frame})");
+                return 0;
+            }
+            case "shell":
+                if (w.Length != 2) throw new FormatException("shell level|studio|none");
+                shells.Switch(w[1]);
+                return 0;
+            case "click":
+            {
+                if (w.Length < 2) throw new FormatException("click LABEL | click cell X Z | click at X Y");
+                System.Numerics.Vector2 at;
+                if (w[1] == "cell" && w.Length == 4)
+                    at = shells.Current?.ScreenOf(new System.Numerics.Vector3(F(w[2]), 0, F(w[3]))) ?? throw new InvalidOperationException("this shell has no view");
+                else if (w[1] == "at" && w.Length == 4) at = new(F(w[2]), F(w[3]));
+                else at = shells.Locate(line[(line.IndexOf(' ') + 1)..].Trim().Trim('"'));
+                shells.Click(at);
+                Console.WriteLine($"      click ({at.X:0}, {at.Y:0})");
+                return 0;
+            }
+            case "type":
+            {
+                // type TEXT: what's after the word, quotes taken off, typed in one frame
+                string text = line[(line.IndexOf("type", StringComparison.Ordinal) + 4)..].Trim();
+                if (text.Length >= 2 && text[0] == '"' && text[^1] == '"') text = text[1..^1];
+                shells.Type(text);
+                Console.WriteLine($"      typed \"{text}\"");
+                return 0;
+            }
+            case "key":
+            {
+                if (w.Length != 2) throw new FormatException("key NAME[+NAME…] (enter, escape, backspace, tab, delete, ctrl+z, ctrl+s …)");
+                var keys = Kettle.Shells.ShellKeys.None;
+                foreach (var part in w[1].Split('+'))
+                    keys |= Enum.TryParse<Kettle.Shells.ShellKeys>(part, true, out var k1) ? k1
+                        : part.Equals("ctrl", StringComparison.OrdinalIgnoreCase) ? Kettle.Shells.ShellKeys.Ctrl
+                        : throw new FormatException("no key " + part);
+                shells.Key(keys);
+                Console.WriteLine("      key " + w[1]);
+                return 0;
+            }
+            case "fly":
+            {
+                if (w.Length != 3) throw new FormatException("fly KEYS FRAMES (keys: w a s d q e shift, joined with +)");
+                var keys = Kettle.Shells.ViewKeys.None;
+                foreach (var part in w[1].Split('+'))
+                    keys |= Enum.TryParse<Kettle.Shells.ViewKeys>(part, true, out var vk) ? vk : throw new FormatException("no view key " + part);
+                shells.Fly(keys, int.Parse(w[2], CultureInfo.InvariantCulture));
+                Console.WriteLine($"      fly {w[1]} {w[2]}");
+                return 0;
+            }
+            case "wheel":
+                if (w.Length is < 2 or > 3) throw new FormatException("wheel N [fly]");
+                shells.Wheel(F(w[1]), rightHeld: w.Length == 3 && w[2] == "fly");
+                return 0;
+            case "frame":
+                shells.Tap(Kettle.Shells.ViewKeys.F);
+                return 0;
+            case "hotkey":
+            {
+                // hotkey KEY[+KEY…]: the shell's keys tapped once (h, i, p, ctrl+k, f1, f2, q, w, e, r, x …)
+                if (w.Length != 2) throw new FormatException("hotkey KEY[+KEY…] (h, i, p, ctrl+k, ctrl+shift+n, f1, f2, q, w, e, r, x)");
+                var keys = Kettle.Shells.ViewKeys.None;
+                foreach (var part in w[1].Split('+'))
+                    keys |= Enum.TryParse<Kettle.Shells.ViewKeys>(part, true, out var vk) ? vk : throw new FormatException("no key " + part);
+                shells.Tap(keys);
+                Console.WriteLine("      hotkey " + w[1]);
+                return 0;
+            }
+            case "hover":
+            {
+                // hover LABEL · hover at X Y: the pointer rests there (then `shot` shows what hovering shows)
+                var at = w.Length == 4 && w[1] == "at" ? new System.Numerics.Vector2(F(w[2]), F(w[3]))
+                    : w.Length >= 2 ? shells.Locate(line[(line.IndexOf(' ') + 1)..].Trim().Trim('"')) : throw new FormatException("hover LABEL | hover at X Y");
+                shells.Hover(at);
+                return 0;
+            }
+            case "panels":
+                if (w.Length != 2) throw new FormatException("panels focus|all");
+                shells.Panels = Kettle.Shells.EditorSettings.ParsePanels(w[1]);
+                return 0;
+            case "theme":
+                if (w.Length != 2) throw new FormatException("theme frost|dark|FILE");
+                shells.UseTheme(w[1].Trim('"'));
+                return 0;
+            case "drag" or "orbit" or "look" or "pan" or "zoom":
+            {
+                // drag LABEL by DX DY · drag at X Y to X Y · orbit|look|pan|zoom by DX DY (the view's camera)
+                System.Numerics.Vector2 from, to;
+                int by = Array.IndexOf(w, "by");
+                if (w[0] != "drag")
+                {
+                    if (by != 1 || w.Length != 4) throw new FormatException(w[0] + " by DX DY");
+                    from = shells.ViewCentre();
+                    to = from + new System.Numerics.Vector2(F(w[2]), F(w[3]));
+                    var (button, hold) = w[0] switch
+                    {
+                        "orbit" => (ShellHost.Button.Left, Kettle.Shells.ViewKeys.Alt),
+                        "look" => (ShellHost.Button.Right, Kettle.Shells.ViewKeys.None),
+                        "pan" => (ShellHost.Button.Middle, Kettle.Shells.ViewKeys.None),
+                        _ => (ShellHost.Button.Right, Kettle.Shells.ViewKeys.Alt),
+                    };
+                    shells.Drag(from, to, button, hold);
+                    Console.WriteLine($"      {w[0]} ({from.X:0}, {from.Y:0}) → ({to.X:0}, {to.Y:0})");
+                    return 0;
+                }
+                else if (w.Length == 7 && w[1] == "at" && w[4] == "to") { from = new(F(w[2]), F(w[3])); to = new(F(w[5]), F(w[6])); }
+                else if (by > 1 && by == w.Length - 3)
+                {
+                    from = shells.Locate(string.Join(' ', w[1..by]).Trim('"'));
+                    to = from + new System.Numerics.Vector2(F(w[by + 1]), F(w[by + 2]));
+                }
+                else throw new FormatException("drag LABEL by DX DY | drag at X Y to X Y");
+                shells.Drag(from, to);
+                Console.WriteLine($"      {w[0]} ({from.X:0}, {from.Y:0}) → ({to.X:0}, {to.Y:0})");
+                return 0;
+            }
+            case "reload":
+            {
+                if (w.Length != 1) throw new FormatException("reload");
+                var r = s.ReloadScripts();
+                Console.WriteLine(r == null ? $"      reload: compile errors, old code kept: {string.Join("; ", s.ScriptHost?.Errors ?? Array.Empty<string>())}"
+                                            : $"      reload: generation {s.ScriptHost.Generation}, {r}");
+                return 0;
+            }
+            case "write":
+            {
+                if (w.Length != 3 || !w[2].StartsWith("<<", StringComparison.Ordinal)) throw new FormatException("write FILE <<END, then lines, then END");
+                string end = w[2][2..];
+                var text = new System.Text.StringBuilder();
+                while (next < lines.Length && lines[next].Trim() != end) text.Append(lines[next++]).Append('\n');
+                if (next >= lines.Length) throw new FormatException($"write: no {end} line");
+                next++;
+                string path = Path.GetFullPath(Path.Combine(s.Project.Root, w[1]));
+                if (!path.StartsWith(s.Project.Root, StringComparison.Ordinal)) throw new ArgumentException("write stays inside the project");
+                File.WriteAllText(path, text.ToString());
+                Console.WriteLine($"      wrote {w[1]}");
+                return 0;
+            }
+            case "snapshot":
+            {
+                if (w.Length != 2) throw new FormatException("snapshot FILE");
+                string path = Out(w[1]);
+                File.WriteAllText(path, Snapshot());
+                Console.WriteLine($"      snapshot → {path}");
+                return 0;
+            }
+            case "sync":
+                if (w.Length != 1) throw new FormatException("sync");
+                s.Sync();
+                Console.WriteLine($"      in sync at edit {s.Client?.Seq ?? 0}");
+                return 0;
+            case "await":
+                if (w.Length != 2 || !long.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long upTo)) throw new FormatException("await N (an edit number in the shared order)");
+                s.Await(upTo);
+                Console.WriteLine($"      at edit {s.Client.Seq}");
+                return 0;
+            case "capture":
+            {
+                if (w.Length == 3 && w[1] == "start") { Console.WriteLine("      capture → " + s.StartCapture(Out(w[2]))); return 0; }
+                if (w.Length == 2 && w[1] == "stop") { Console.WriteLine("      capture: " + s.StopCapture()); return 0; }
+                throw new FormatException("capture start FILE | capture stop");
+            }
+            case "render" when w.Length >= 3 && w[1] is "replay" or "shotlist":
+            {
+                var args = new List<string> { "render", "--project", s.Project.Root };
+                args.Add(w[1] == "replay" ? "--replay" : "--shots"); args.Add(Path.GetFullPath(Path.Combine(s.Project.Root, w[2])));
+                string to = null;
+                for (int i = 3; i < w.Length; i++)
+                {
+                    string Next() => i + 1 < w.Length ? w[++i] : throw new FormatException($"render: {w[i]} needs a value");
+                    switch (w[i])
+                    {
+                        case "frames": args.Add("--frames"); args.Add(Next()); break;
+                        case "size": args.Add("--size"); args.Add(Next()); break;
+                        case "supersample": args.Add("--supersample"); args.Add(Next()); break;
+                        case "layers": args.Add("--layers"); args.Add(Next()); break;
+                        case "camera": args.Add("--camera"); args.Add(Path.GetFullPath(Path.Combine(s.Project.Root, Next()))); break;
+                        case "replay": args.Add("--replay"); args.Add(Path.GetFullPath(Path.Combine(s.Project.Root, Next()))); break;
+                        case "mp4": args.Add("--mp4"); break;
+                        case "pictures": args.Add("--pictures"); break;
+                        case "to": to = Next(); break;
+                        default: throw new FormatException($"render: unknown \"{w[i]}\"");
+                    }
+                }
+                string dir = Out(Path.Combine(to ?? Path.GetFileNameWithoutExtension(w[2]), "manifest.json"));
+                args.Add("--out"); args.Add(Path.GetDirectoryName(dir));
+                var (code, text) = Cli.Self(args.ToArray());
+                foreach (var l in text.Split('\n', StringSplitOptions.RemoveEmptyEntries)) Console.WriteLine("      " + l);
+                if (code != 0) throw new InvalidOperationException($"render {w[1]} failed (exit {code})");
+                return 0;
+            }
+            case "build" when w.Length >= 2:
+            {
+                // build TARGET|all [pack] [to DIR]: the shipped folder (and archive) of the project as it's saved now
+                bool pack = w.Contains("pack");
+                int to = Array.IndexOf(w, "to");
+                string root = to > 0 && to + 1 < w.Length ? Path.GetFullPath(Path.Combine(s.Project.Root, w[to + 1])) : Path.Combine(s.Project.Root, "build");
+                var names = w[1] == "all"
+                    ? Kettle.Pipeline.Targets.Defaults.Where(t => t.Ready && t.BuildOn.Contains(Kettle.Pipeline.Targets.HostOs)).Select(t => t.Name).ToArray()
+                    : new[] { w[1] };
+                foreach (var name in names)
+                {
+                    var r = Kettle.Pipeline.Builder.Build(Project.Load(s.Project.Root), name, Path.Combine(root, name), pack: pack);
+                    Console.WriteLine($"      built {name}: {Path.GetFileName(r.Player)}, {r.Files} files in {r.Time.TotalSeconds:F1} s → {r.Output}" + (r.Archive != null ? $"; packed → {r.Archive}" : ""));
+                }
+                return 0;
+            }
+            default: return -1;
+        }
+    }
+
+    static float F(string t) => float.Parse(t, CultureInfo.InvariantCulture);
+
+    /// <summary>What a shell switch must not change: the timeline, the selection, the saved and the live scene.</summary>
+    string Snapshot()
+    {
+        var k = s.Kernel;
+        var o = new System.Text.Json.Nodes.JsonObject
+        {
+            ["history"] = new System.Text.Json.Nodes.JsonArray(k.History.Timeline.Select(e => (System.Text.Json.Nodes.JsonNode)e.ToString()).ToArray()),
+            ["selection"] = k.Selection.ToString(),
+            ["frame"] = s.Runtime.Frame,
+            ["paused"] = s.Runtime.Paused,
+            ["saved"] = k.ActiveScene == null ? null : SceneFormat.Write(k.Scene),
+            ["live"] = s.Live.Active == null ? null : SceneFormat.Write(s.Live.Active.Dump()),
+        };
+        return o.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+    }
+
+    string Out(string file)
+    {
+        string path = Path.GetFullPath(Path.Combine(output, file));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Written.Add(path);
+        return path;
+    }
+}

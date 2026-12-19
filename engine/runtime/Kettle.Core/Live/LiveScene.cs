@@ -1,0 +1,612 @@
+namespace Kettle;
+
+enum Phase { Awake, OnEnable, Start, FixedUpdate, Update, LateUpdate, OnDisable, OnDestroy, OnFieldChanged }
+
+/// <summary>
+/// A running scene, built from saved data and then changed only by scripts (live) or by the live bridge (commands).
+/// It knows nothing about "saved": dumping it never writes a file, and nothing a script does reaches the saved data.
+/// Phases run in [Order], then scene order; nothing here allocates per frame.
+/// </summary>
+public sealed partial class LiveScene
+{
+    public readonly Runtime runtime;
+    public readonly string path;
+    public string name;
+    public readonly SceneRandom random;
+    public readonly List<Entity> roots = new();
+    readonly Dictionary<ObjectId, Entity> entities = new();
+
+    readonly List<Behaviour> behaviours = new();   // sorted by (order, seq)
+    readonly List<Behaviour> added = new();        // made during a phase; joins at the end of it
+    readonly List<Behaviour> toStart = new();
+    int destroyedCount;
+    long nextSeq;
+    bool inPhase;
+
+    internal LiveScene(Runtime runtime, string path, string name, ulong seed)
+    {
+        this.runtime = runtime; this.path = path; this.name = name;
+        random = new SceneRandom(seed);
+    }
+
+    public int Count => entities.Count;
+    public IEnumerable<Entity> Entities => entities.Values;
+    /// <summary>The top-level entities, in order (Unity's GetRootGameObjects).</summary>
+    public Entity[] GetRootGameObjects() => roots.ToArray();
+    /// <summary>Fills <paramref name="into"/> with the top-level entities (no allocation once it's big enough).</summary>
+    public void GetRootGameObjects(List<Entity> into) { into.Clear(); into.AddRange(roots); }
+    public int rootCount => roots.Count;
+    public Entity Find(ObjectId id) => entities.TryGetValue(id, out var e) ? e : null;
+
+    public Entity Find(string path)
+    {
+        Entity at = null;
+        foreach (var part in path.Split('/'))
+        {
+            var list = at == null ? roots : at.children;
+            at = null;
+            foreach (var e in list) if (e.name == part) { at = e; break; }
+            if (at == null) return null;
+        }
+        return at;
+    }
+
+    // ---- building from saved data ----
+
+    /// <summary>Builds every object of <paramref name="data"/>, then runs Awake and OnEnable; Start runs at the next
+    /// frame.</summary>
+    internal void Build(SceneData data)
+    {
+        var made = new List<(Entity, ObjectData)>(data.Count);
+        foreach (var o in data.DepthFirst()) made.Add((Make(o), o));
+        Finish(made);
+    }
+
+    internal Entity Make(ObjectData o, int index = -1)
+    {
+        var parent = o.Parent.IsNone ? null : Find(o.Parent);
+        var e = new Entity(o.Id, o.Name) { scene = this, selfActive = o.Active, layerValue = o.Layer };
+        entities[o.Id] = e;
+        Attach(e, parent, index);
+        foreach (var c in o.Components) MakeComponent(e, c);
+        if (e.transform == null) AddBehaviour(e, new Transform(), ObjectId.New(), null, null, lifecycle: false);
+        return e;
+    }
+
+    internal Behaviour MakeComponent(Entity e, ComponentData c)
+    {
+        var type = runtime.Types.Get(c.Type);
+        Behaviour b;
+        if (type == null) b = new DataComponent { typeName = c.Type };
+        else b = type.Create();
+        b.type = type;
+        return AddBehaviour(e, b, c.Id, c.Name, null, lifecycle: false);
+    }
+
+    /// <summary>Sets saved fields (after every object exists, so references resolve), then Awake and OnEnable.</summary>
+    internal void Finish(List<(Entity e, ObjectData o)> made)
+    {
+        foreach (var (e, o) in made)
+            foreach (var c in o.Components) { var b = e.GetComponent(c.Id); if (b != null) ApplySaved(b, c); }
+        // objects switched off get Awake when they're first switched on, as in Unity
+        foreach (var (e, _) in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) Call(e.components[i], Phase.Awake);
+        foreach (var (e, _) in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) { var b = e.components[i]; if (b.enabled && !b.faulted && !b.destroyed) Call(b, Phase.OnEnable); }
+    }
+
+    /// <summary>A component saved switched off (Unity's unticked component) has <c>"enabled": false</c> among its
+    /// fields; absent, it's on.</summary>
+    public const string EnabledKey = "enabled";
+
+    /// <summary>Every saved field onto the live behaviour (fields the file doesn't mention keep the code's default).</summary>
+    internal void ApplySaved(Behaviour b, ComponentData c)
+    {
+        if (b is DataComponent d) { d.fields.Clear(); d.fields.AddRange(c.Fields); return; }
+        foreach (var f in c.Fields)
+        {
+            var binding = b.type.Field(f.Key);
+            if (binding == null && f.Key == EnabledKey) { b.enabled = f.Value.Kind != ValueKind.Bool || f.Value.AsBool; continue; }
+            if (binding == null) { runtime.Warn($"{b}: no public field \"{f.Key}\" (saved value kept, not used)"); continue; }
+            try { binding.Set(b, f.Value, b.type.Default(f.Key)); }
+            catch (FormatException ex) { runtime.Warn($"{b}: {ex.Message}"); }
+        }
+    }
+
+    internal Behaviour AddBehaviour(Entity e, Behaviour b, ObjectId id, string componentName, ComponentData data, bool lifecycle = true)
+    {
+        if (b is Transform replacement && e.transform != null && e.transform != replacement)
+            return e.transform.GetType() == b.GetType() ? e.transform : ReplaceTransform(e, replacement, id);
+        b.entity = e;
+        b.componentId = id;
+        b.componentName = componentName;
+        b.type ??= runtime.Types.Of(b.GetType());
+        b.order = b.type?.Order ?? 0;
+        b.seq = nextSeq++;
+        e.components.Add(b);
+        if (b is Transform t && e.transform == null) e.transform = t;
+        if (inPhase) added.Add(b); else InsertSorted(b);
+        if (data != null) ApplySaved(b, data);
+        if (lifecycle && e.hierarchyActive)
+        {
+            Call(b, Phase.Awake);
+            if (b.enabled && !b.faulted) Call(b, Phase.OnEnable);
+        }
+        return b;
+    }
+
+    // Unity turns an object's Transform into a RectTransform when one is added: it takes the old one's place and values
+    Behaviour ReplaceTransform(Entity e, Transform t, ObjectId id)
+    {
+        var old = e.transform;
+        t.entity = e;
+        t.componentId = id;
+        t.type ??= runtime.Types.Of(t.GetType());
+        t.order = old.order;
+        t.seq = old.seq;
+        t.localPosition = old.localPosition; t.localRotation = old.localRotation; t.localScale = old.localScale;
+        int at = e.components.IndexOf(old);
+        e.components[at < 0 ? 0 : at] = t;
+        int bi = behaviours.IndexOf(old);
+        if (bi >= 0) behaviours[bi] = t;
+        toStart.Remove(old);
+        e.transform = t;
+        old.destroyed = true;
+        return t;
+    }
+
+    void InsertSorted(Behaviour b)
+    {
+        int lo = 0, hi = behaviours.Count;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >> 1;
+            var m = behaviours[mid];
+            if (m.order < b.order || (m.order == b.order && m.seq < b.seq)) lo = mid + 1; else hi = mid;
+        }
+        behaviours.Insert(lo, b);
+        toStart.Add(b);
+    }
+
+    static void Attach(Entity e, Entity parent, int index)
+    {
+        e.parent = parent;
+        e.hierarchyActive = e.selfActive && (parent?.hierarchyActive ?? true);
+        var list = parent == null ? e.scene.roots : parent.children;
+        if (index < 0 || index > list.Count) list.Add(e); else list.Insert(index, e);
+    }
+
+    // ---- live changes (scripts and the live bridge) ----
+
+    /// <summary>A script's new object: live only, never saved.</summary>
+    public Entity Spawn(string name, Entity parent = null) => Join(new Entity(ObjectId.New(), name), parent);
+
+    /// <summary>Takes in an object made by a script (a new one has no scene yet).</summary>
+    internal Entity Join(Entity e, Entity parent = null)
+    {
+        e.scene = this; e.spawned = true;
+        entities[e.id] = e;
+        Attach(e, parent, -1);
+        AddBehaviour(e, new Transform(), ObjectId.New(), null, null);
+        return e;
+    }
+
+    /// <summary>A script's new object with these components added in order (Unity's <c>new GameObject(name,
+    /// typeof(A), typeof(B))</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "the game's behaviour types are rooted in the player build")]
+    public Entity Spawn(string name, params Type[] components)
+    {
+        var e = Spawn(name);
+        foreach (var t in components) e.AddComponent(t);
+        return e;
+    }
+
+    /// <summary>Unity's Instantiate on a live object (see <see cref="Cloning"/>): a copy of <paramref name="source"/>
+    /// and its children under <paramref name="parent"/>, awake and enabled.</summary>
+    public Entity Clone(Entity source, Entity parent = null, bool worldPositionStays = false, System.Numerics.Vector3? position = null, System.Numerics.Quaternion rotation = default)
+        => Cloning.Clone(this, source, parent, worldPositionStays, position, position == null ? System.Numerics.Quaternion.Identity : rotation);
+
+    /// <summary>A script's object made with no components yet (not even a Transform) and no lifecycle run.</summary>
+    internal Entity Adopt(string name, Entity parent, bool active, int layer)
+    {
+        var e = new Entity(ObjectId.New(), name) { scene = this, spawned = true, selfActive = active, layerValue = layer };
+        entities[e.id] = e;
+        Attach(e, parent, -1);
+        return e;
+    }
+
+    /// <summary>Awake, then OnEnable, for every behaviour of these objects that is switched on (Unity's order for a
+    /// batch: all Awakes first).</summary>
+    internal void Wake(List<Entity> made)
+    {
+        foreach (var e in made) if (e.transform == null) AddBehaviour(e, new Transform(), ObjectId.New(), null, null, lifecycle: false);
+        foreach (var e in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) Call(e.components[i], Phase.Awake);
+        foreach (var e in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) { var b = e.components[i]; if (b.enabled && !b.faulted && !b.destroyed) Call(b, Phase.OnEnable); }
+    }
+
+    /// <summary>One saved object, built live with its lifecycle (the live bridge, after a create command).</summary>
+    public Entity Instantiate(ObjectData o, int index = -1)
+    {
+        var e = Make(o, index);
+        Finish(new List<(Entity, ObjectData)> { (e, o) });
+        return e;
+    }
+
+    /// <summary>A prefab's objects built live as a script's (never saved), with every object and component ID passed
+    /// through <paramref name="ids"/> (the network module gives each copy the same IDs on every machine). The first
+    /// root is placed at <paramref name="position"/> before Awake, and returned.</summary>
+    public Entity SpawnPrefab(SceneData prefab, Func<ObjectId, ObjectId> ids, System.Numerics.Vector3 position)
+    {
+        var made = new List<(Entity, ObjectData)>(prefab.Count);
+        foreach (var src in prefab.DepthFirst())
+        {
+            var o = new ObjectData { Id = ids(src.Id), Name = src.Name, Parent = src.Parent.IsNone ? ObjectId.None : ids(src.Parent) };
+            o.Active = src.Active;
+            o.Layer = src.Layer;
+            foreach (var c in src.Components)
+            {
+                var copy = new ComponentData { Id = ids(c.Id), Type = c.Type, Name = c.Name };
+                copy.Fields.AddRange(c.Fields);
+                o.Components.Add(copy);
+            }
+            var e = Make(o);
+            e.spawned = true;
+            made.Add((e, o));
+        }
+        if (made.Count == 0) return null;
+        var root = made[0].Item1;
+        root.transform.localPosition = position;
+        Finish(made);
+        // the saved localPosition was applied in Finish: place it again
+        root.transform.localPosition = position;
+        return root;
+    }
+
+    /// <summary>A saved component added to a live object (the live bridge): fields, Awake, OnEnable; Start next frame.</summary>
+    public Behaviour AddSaved(Entity e, ComponentData c)
+    {
+        var b = MakeComponent(e, c);
+        ApplySaved(b, c);
+        Call(b, Phase.Awake);
+        if (b.enabled && !b.faulted) Call(b, Phase.OnEnable);
+        return b;
+    }
+
+    /// <summary>`reset Oak`: the live object (and its children) thrown away and built again from saved data, with
+    /// Awake and OnEnable; Start next frame.</summary>
+    public Entity Rebuild(SceneData saved, ObjectId id)
+    {
+        var o = saved.Get(id) ?? throw new KeyNotFoundException($"no saved object {id}");
+        var old = Find(id);
+        int index = -1;
+        if (old != null)
+        {
+            var list = old.parent == null ? roots : old.parent.children;
+            index = list.IndexOf(old);
+            Destroy(old);
+        }
+        var made = new List<(Entity, ObjectData)>();
+        void Add(ObjectData x, int at)
+        {
+            made.Add((Make(x, at), x));
+            foreach (var ch in x.Children) Add(saved.Get(ch), -1);
+        }
+        Add(o, index);
+        Finish(made);
+        return Find(id);
+    }
+
+    /// <summary>Runs Start now for behaviours waiting for it (bookmark jumps, so restored values aren't overwritten
+    /// by Start on the next frame).</summary>
+    public void StartNow() => StartPending();
+
+    public void Destroy(Entity e)
+    {
+        if (e.destroyed) return;
+        for (int i = e.children.Count - 1; i >= 0; i--) Destroy(e.children[i]);
+        for (int i = 0; i < e.components.Count; i++) DestroyBehaviour(e.components[i], detach: false);
+        e.destroyed = true;
+        entities.Remove(e.id);
+        (e.parent == null ? roots : e.parent.children).Remove(e);
+    }
+
+    public void Destroy(Behaviour b) => DestroyBehaviour(b, detach: true);
+
+    /// <summary>Unity's Destroy of anything else (a mesh, a material made in code): nothing to do, the collector takes
+    /// it once nothing holds it.</summary>
+    public void Destroy(object thing)
+    {
+        if (thing is Entity e) Destroy(e);
+        else if (thing is Behaviour b) Destroy(b);
+    }
+
+    /// <summary>Unity's Scene.IsValid: true while the scene is loaded in its runtime.</summary>
+    public bool IsValid() => runtime.Scenes.Contains(this);
+
+    void DestroyBehaviour(Behaviour b, bool detach)
+    {
+        if (b.destroyed) return;
+        if (b.awake && b.enabled && !b.faulted && b.entity.hierarchyActive) Call(b, Phase.OnDisable);
+        if (b.awake) Call(b, Phase.OnDestroy);
+        b.destroyed = true;
+        destroyedCount++;
+        if (detach) b.entity.components.Remove(b);
+    }
+
+    public void Reparent(Entity e, Entity parent, int index = -1)
+    {
+        (e.parent == null ? roots : e.parent.children).Remove(e);
+        bool was = e.hierarchyActive;
+        Attach(e, parent, index);
+        if (was != e.hierarchyActive) { e.hierarchyActive = was; ActiveChanged(e); }
+        if (e.transform != null) runtime.Written(e.transform, "parent");
+    }
+
+    /// <summary>An object was switched on or off (or moved under a parent that is): its subtree's behaviours get Awake
+    /// (the first time), OnEnable or OnDisable, top down, as in Unity.</summary>
+    internal void ActiveChanged(Entity e) => Propagate(e, e.parent?.hierarchyActive ?? true);
+
+    void Propagate(Entity e, bool parentActive)
+    {
+        bool now = e.selfActive && parentActive;
+        if (now == e.hierarchyActive) return;
+        e.hierarchyActive = now;
+        var cs = e.components;
+        for (int i = 0; i < cs.Count; i++)
+        {
+            var b = cs[i];
+            if (b.destroyed || b.faulted) continue;
+            if (now)
+            {
+                if (!b.awake) Call(b, Phase.Awake);
+                if (b.enabled && !b.faulted && e.hierarchyActive) Call(b, Phase.OnEnable);
+            }
+            else if (b.awake && b.enabled) Call(b, Phase.OnDisable);
+        }
+        for (int i = 0; i < e.children.Count; i++) Propagate(e.children[i], now);
+    }
+
+    internal void EnabledChanged(Behaviour b)
+    {
+        if (!b.awake || b.destroyed || b.faulted || !b.entity.hierarchyActive) return;
+        Call(b, b.enabled ? Phase.OnEnable : Phase.OnDisable);
+    }
+
+    // ---- fields ----
+
+    public Behaviour Component(ObjectId obj, ObjectId component) => Find(obj)?.GetComponent(component);
+
+    /// <summary>A live field as a value (what `live Oak.Collider.size` answers).</summary>
+    public Value Read(Behaviour b, string field)
+    {
+        if (b is DataComponent d) return d.Get(field);
+        var binding = b.type?.Field(field) ?? throw new KeyNotFoundException($"{b} has no field \"{field}\"");
+        return binding.Get(b);
+    }
+
+    /// <summary>Sets a live field from a value (null = the code's default) and, when <paramref name="notify"/>, runs
+    /// OnFieldChanged. Returns false if the field is only read at startup.</summary>
+    public bool Write(Behaviour b, string field, Value v, bool notify)
+    {
+        if (b is DataComponent d) { d.Set(field, v); return true; }
+        var binding = b.type?.Field(field);
+        if (binding == null && field == EnabledKey) { b.enabled = v == null || v.Kind != ValueKind.Bool || v.AsBool; return true; }
+        if (binding == null) { runtime.Warn($"{b}: no public field \"{field}\""); return true; }
+        binding.Set(b, v, b.type.Default(field));
+        runtime.Written(b, field);
+        if (notify && b.awake && !b.destroyed && !b.faulted) Call(b, Phase.OnFieldChanged, field);
+        return !binding.StartupOnly;
+    }
+
+    /// <summary>The live scene as scene data: every object (spawned ones too) with every authorable field's live value.
+    /// For state dumps and bookmarks; never saved over the scene file.</summary>
+    public SceneData Dump()
+    {
+        var s = new SceneData { Name = name };
+        foreach (var r in roots) DumpEntity(s, r);
+        return s;
+    }
+
+    void DumpEntity(SceneData s, Entity e)
+    {
+        var o = new ObjectData { Id = e.id, Name = e.name, Parent = e.parent?.id ?? ObjectId.None };
+        foreach (var b in e.components)
+        {
+            if (b.destroyed) continue;
+            var c = new ComponentData { Id = b.componentId, Type = b.TypeName, Name = b.componentName };
+            if (b is DataComponent d) c.Fields.AddRange(d.fields);
+            else if (b.type != null) foreach (var f in b.type.Fields) c.Fields.Add(new(f.Name, f.Get(b)));
+            o.Components.Add(c);
+        }
+        s.Insert(o, -1);
+        foreach (var ch in e.children) DumpEntity(s, ch);
+    }
+
+    /// <summary>Fields where live differs from saved: what scripts changed since the objects were built.</summary>
+    public List<FieldDiff> Diff(SceneData saved)
+    {
+        var list = new List<FieldDiff>();
+        foreach (var o in saved.DepthFirst())
+        {
+            var e = Find(o.Id);
+            if (e == null) { list.Add(new FieldDiff(o.Id, saved.PathOf(o.Id), null, null, "(object)", Value.Of("saved"), Value.Of("not live"))); continue; }
+            foreach (var c in o.Components)
+            {
+                var b = e.GetComponent(c.Id);
+                if (b == null) { list.Add(new FieldDiff(o.Id, saved.PathOf(o.Id), c.Type, c.Id, "(component)", Value.Of("saved"), Value.Of("not live"))); continue; }
+                if (b is DataComponent d)
+                {
+                    foreach (var f in c.Fields) if (!FieldBinding.Same(f.Value, d.Get(f.Key))) list.Add(new FieldDiff(o.Id, saved.PathOf(o.Id), c.Type, c.Id, f.Key, f.Value, d.Get(f.Key)));
+                    continue;
+                }
+                foreach (var f in b.type.Fields)
+                {
+                    var sv = c.Get(f.Name) ?? FieldBinding.ToValue(b.type.Default(f.Name), f.FieldType);
+                    var lv = f.Get(b);
+                    if (!FieldBinding.Same(sv, lv)) list.Add(new FieldDiff(o.Id, saved.PathOf(o.Id), c.Type, c.Id, f.Name, sv, lv));
+                }
+            }
+        }
+        foreach (var e in entities.Values)
+            if (e.spawned && !e.destroyed) list.Add(new FieldDiff(e.id, e.path, null, null, "(object)", Value.Of("not saved"), Value.Of("spawned")));
+        return list;
+    }
+
+    // ---- phases ----
+
+    internal void StartPending()
+    {
+        if (toStart.Count == 0) return;
+        // Start in phase order too: [Order], then scene order (insertion sort: short list, no allocation)
+        for (int i = 1; i < toStart.Count; i++)
+        {
+            var x = toStart[i];
+            int j = i - 1;
+            while (j >= 0 && (toStart[j].order > x.order || (toStart[j].order == x.order && toStart[j].seq > x.seq))) { toStart[j + 1] = toStart[j]; j--; }
+            toStart[j + 1] = x;
+        }
+        inPhase = true;
+        for (int i = 0; i < toStart.Count; i++)
+        {
+            var b = toStart[i];
+            if (b.started || b.destroyed || b.faulted || !b.awake || !b.enabled || !b.entity.hierarchyActive) continue;
+            b.started = true;
+            Call(b, Phase.Start);
+        }
+        inPhase = false;
+        // keep the ones that couldn't start yet (disabled): they start when enabled
+        int keep = 0;
+        for (int i = 0; i < toStart.Count; i++) if (!toStart[i].started && !toStart[i].destroyed) toStart[keep++] = toStart[i];
+        toStart.RemoveRange(keep, toStart.Count - keep);
+        JoinAdded();
+    }
+
+    internal void Run(Phase phase)
+    {
+        inPhase = true;
+        int n = behaviours.Count;
+        for (int i = 0; i < n; i++)
+        {
+            var b = behaviours[i];
+            if (b.destroyed || b.faulted || !b.enabled || !b.started || !b.entity.hierarchyActive) continue;
+            Call(b, phase);
+        }
+        inPhase = false;
+        JoinAdded();
+    }
+
+    void JoinAdded()
+    {
+        if (added.Count == 0) return;
+        for (int i = 0; i < added.Count; i++) InsertSorted(added[i]);
+        added.Clear();
+    }
+
+    /// <summary>Hot reload: each old instance in the map is replaced by its new one, wherever it is kept.</summary>
+    internal void Swap(Dictionary<object, object> map)
+    {
+        static void In(List<Behaviour> list, Dictionary<object, object> map)
+        {
+            for (int i = 0; i < list.Count; i++) if (map.TryGetValue(list[i], out var n)) list[i] = (Behaviour)n;
+        }
+        In(behaviours, map); In(added, map); In(toStart, map);
+        StopSwappedCoroutines(map);
+        foreach (var e in entities.Values)
+        {
+            In(e.components, map);
+            if (e.transform != null && map.TryGetValue(e.transform, out var t)) e.transform = (Transform)t;
+        }
+    }
+
+    /// <summary>Hot reload: [Order] may have changed.</summary>
+    internal void Resort()
+    {
+        behaviours.Sort((a, b) => a.order != b.order ? a.order.CompareTo(b.order) : a.seq.CompareTo(b.seq));
+    }
+
+    readonly List<(object thing, double at)> destroyLater = new();
+
+    /// <summary>Destroys an object or component once <paramref name="seconds"/> of game time have passed.</summary>
+    public void DestroyLater(object thing, float seconds) => destroyLater.Add((thing, runtime.Seconds + seconds));
+
+    internal void EndFrame()
+    {
+        for (int i = destroyLater.Count - 1; i >= 0; i--)
+            if (destroyLater[i].at <= runtime.Seconds)
+            {
+                var thing = destroyLater[i].thing;
+                destroyLater.RemoveAt(i);
+                Destroy(thing);
+            }
+        if (destroyedCount == 0) return;
+        behaviours.RemoveAll(IsDestroyed);
+        foreach (var e in entities.Values) e.components.RemoveAll(IsDestroyed);
+        destroyedCount = 0;
+    }
+
+    static readonly Predicate<Behaviour> IsDestroyed = b => b.destroyed;
+
+    void Call(Behaviour b, Phase phase, string field = null)
+    {
+        try
+        {
+            switch (phase)
+            {
+                case Phase.Awake: if (b.awake) return; b.awake = true; b.OnValidate(); b.Awake(); break;
+                case Phase.OnEnable: b.OnEnable(); break;
+                case Phase.Start: b.Start(); break;
+                case Phase.FixedUpdate: b.FixedUpdate(); break;
+                case Phase.Update: b.Update(); break;
+                case Phase.LateUpdate: b.LateUpdate(); break;
+                case Phase.OnDisable: b.OnDisable(); break;
+                case Phase.OnDestroy: b.OnDestroy(); break;
+                case Phase.OnFieldChanged: b.OnFieldChanged(field); b.OnValidate(); break;
+            }
+        }
+        catch (Exception ex)
+        {
+            b.faulted = true;
+            runtime.Fault(b, phase.ToString(), ex);
+        }
+    }
+}
+
+public sealed record FieldDiff(ObjectId Object, string Path, string Type, ObjectId? Component, string Field, Value Saved, Value Live)
+{
+    public override string ToString() => $"{Path}{(Type != null ? "." + Type : "")}{(Field.StartsWith('(') ? " " + Field : "." + Field)}: saved {Saved?.ToJson()}, live {Live?.ToJson()}";
+}
+
+/// <summary>A scene's own random numbers: seeded, so deterministic mode replays exactly. xorshift64*; no allocation.</summary>
+public sealed class SceneRandom
+{
+    ulong s;
+    public SceneRandom(ulong seed) { Seed(seed); }
+    public void Seed(ulong seed) { s = seed == 0 ? 0x9E3779B97F4A7C15UL : seed; }
+    /// <summary>The generator's state, for bookmarks.</summary>
+    public ulong State { get => s; set => s = value == 0 ? 0x9E3779B97F4A7C15UL : value; }
+    public ulong Next() { s ^= s >> 12; s ^= s << 25; s ^= s >> 27; return s * 2685821657736338717UL; }
+    /// <summary>In [0, 1).</summary>
+    public float value => (Next() >> 40) * (1f / (1 << 24));
+    public float Range(float min, float max) => min + (max - min) * value;
+    /// <summary>In [min, max).</summary>
+    public int Range(int min, int max) => max <= min ? min : min + (int)(Next() % (ulong)(max - min));
+    /// <summary>A point in the unit circle, evenly spread.</summary>
+    public System.Numerics.Vector2 insideUnitCircle
+    {
+        get { float a = value * MathF.Tau, r = MathF.Sqrt(value); return new(r * MathF.Cos(a), r * MathF.Sin(a)); }
+    }
+    /// <summary>A point on the unit sphere, evenly spread.</summary>
+    public System.Numerics.Vector3 onUnitSphere
+    {
+        get { float z = value * 2 - 1, a = value * MathF.Tau, r = MathF.Sqrt(MathF.Max(0, 1 - z * z)); return new(r * MathF.Cos(a), r * MathF.Sin(a), z); }
+    }
+    /// <summary>A point in the unit sphere, evenly spread.</summary>
+    public System.Numerics.Vector3 insideUnitSphere => onUnitSphere * MathF.Cbrt(value);
+    /// <summary>A rotation, evenly spread.</summary>
+    public System.Numerics.Quaternion rotationUniform
+    {
+        get
+        {
+            float u = value, v = value * MathF.Tau, w = value * MathF.Tau, a = MathF.Sqrt(1 - u), b = MathF.Sqrt(u);
+            return new(a * MathF.Sin(v), a * MathF.Cos(v), b * MathF.Sin(w), b * MathF.Cos(w));
+        }
+    }
+}

@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "XR",
+  "layer": "module",
+  "assembly": "Kettle.XR",
+  "depends": ["Core", "Render"],
+  "checks": ["xr-rig", "xr-session", "xr-monado"],
+  "budget": {"assemblyKB": 64}
+}

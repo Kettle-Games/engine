@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Milestone 13: reads a Unity project in place (YAML scenes, prefabs, materials and mesh assets) and converts it
+       into a Kettle project. Editor side only; it never writes to the Unity project. -->
+  <PropertyGroup>
+    <KettleLayer>module-kernel</KettleLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
+    <ProjectReference Include="../../Physics/Kettle.Physics/Kettle.Physics.csproj" />
+    <ProjectReference Include="../../GameUI/Kettle.GameUI/Kettle.GameUI.csproj" />
+    <ProjectReference Include="../../Audio/Kettle.Audio/Kettle.Audio.csproj" />
+    <PackageReference Include="StbImageSharp" />
+    <PackageReference Include="StbImageWriteSharp" />
+    <PackageReference Include="System.IO.Hashing" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Newtonsoft.Json" />
+    <EmbeddedResource Include="rewrite-rules.json" LogicalName="Kettle.Unity.Import.rewrite-rules.json" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "RenderImport",
+  "layer": "module-kernel",
+  "assembly": "Kettle.Render.Import",
+  "depends": ["Render", "Core"],
+  "checks": ["model-import", "render-models"],
+  "budget": {"assemblyKB": 64}
+}

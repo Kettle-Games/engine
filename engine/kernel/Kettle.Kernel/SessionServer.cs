@@ -1,0 +1,523 @@
+using System.Globalization;
+
+namespace Kettle.Kernel;
+
+/// <summary>What a person in a shared session may do.</summary>
+public enum Role { Owner, Editor, Viewer, Agent }
+
+/// <summary>
+/// A shared editing session (<c>kettle serve</c>): holds the project and puts everyone's edits in one order. Each edit
+/// gets the next number and goes to everyone, its sender included, who applies it in that order. The last write to a
+/// property wins; an edit that can't apply where it lands is refused with a message. Undo is per person: it takes
+/// back that person's latest edit, and is refused when someone else has since changed the same thing. Presence
+/// (selection, camera, who you follow) and soft locks are shared; only saved data is (each person runs their own
+/// game). Messages are JSON objects with a "t" (type); see <see cref="SessionClient"/> for the other side.
+/// </summary>
+public sealed class SessionServer : IDisposable
+{
+    public const int DefaultPort = 7777;
+    public readonly Kernel Kernel;
+    /// <summary>The name that joins as owner (the first to join if none).</summary>
+    public string OwnerName;
+    /// <summary>When set, joining needs an invite token, and the role (and name, if the invite has one) come from it.
+    /// Null: names and roles are taken on trust (loopback sessions).</summary>
+    public SessionInvites Invites;
+    /// <summary>How long a link may stay silent before the person is taken as gone (clients beat every 2 s).</summary>
+    public int SilenceMs = 20000;
+    /// <summary>How long a new connection has to say hello.</summary>
+    public int HelloMs = 15000;
+    /// <summary>Wrong invites an address may send in a row before it has to wait (secure sessions).</summary>
+    public int FreeTries = 3;
+    /// <summary>The first wait after those; each wrong invite after it doubles the wait, up to <see cref="MaxWaitMs"/>.</summary>
+    public int FirstWaitMs = 1000, MaxWaitMs = 5 * 60 * 1000;
+    /// <summary>The time in milliseconds (checks set their own).</summary>
+    public Func<long> Clock = () => Environment.TickCount64;
+
+    // wrong invites in a row per address, and until when it's turned away
+    readonly Dictionary<string, (int wrong, long until)> strikes = new();
+    /// <summary>Connections turned away at once because their address sent too many wrong invites.</summary>
+    public int Throttled { get; private set; }
+
+    public sealed class Person
+    {
+        public string Id, Name;
+        public Role Role;
+        public string[] Folders = Array.Empty<string>();
+        public string Invite;        // the invite they joined with (secure sessions): only it can come back as them
+        internal string Instance;    // the client program's own id: the same client reconnecting replaces its old link
+        internal long Heard;         // when their last message arrived
+        internal IWire Wire;
+        public bool Online => Wire != null;
+        internal readonly List<Op> Undo = new(), Redo = new();
+        public Value Presence = Value.Null;
+        public long LastId;          // the last op id received from them (resends after a reconnect are skipped)
+        public int Edits;
+    }
+
+    /// <summary>One edit in the shared order.</summary>
+    public sealed class Op
+    {
+        public long Seq;
+        public Person By;
+        public long Id;               // the sender's own number for it (-1 for undo and redo)
+        public string Label;          // as shown: "set Oak.Shape.color", "undo set Oak.Shape.color"
+        public string Name;           // what it is about, without undo/redo
+        public Entry Entry;
+        public bool TakenBack;        // undone (by its person)
+        public Op UndoOf;             // for an undo: the op it took back
+    }
+
+    readonly List<Person> people = new();
+    readonly List<(IWire wire, long since)> waiting = new();   // connected, no hello yet
+    readonly List<Op> ops = new();
+    readonly Dictionary<ObjectId, Person> locks = new();
+    readonly Dictionary<string, long> checkpoints = new();
+    readonly SortedDictionary<string, Person> fileLocks = new(StringComparer.Ordinal);   // hard locks (Git LFS), by path
+    /// <summary>Who holds each file's hard lock (taken with Git LFS in their own copy; see <see cref="SessionLocks"/>).</summary>
+    public IReadOnlyDictionary<string, Person> FileLocks => fileLocks;               // name → the last op before it
+    readonly SortedSet<string> filesTouched = new(StringComparer.Ordinal); // paths file commands changed (late joiners get them)
+    /// <summary>Shared checkpoints: each name is the place in the order (the last op's number) it was set at.</summary>
+    public IReadOnlyDictionary<string, long> Checkpoints => checkpoints;
+    public long Seq { get; private set; }
+    public IReadOnlyList<Person> People => people;
+    public IReadOnlyList<Op> Ops => ops;
+    public int Refused { get; private set; }
+    /// <summary>Connections sent away at hello (a wrong invite, a name already here).</summary>
+    public int TurnedAway { get; private set; }
+    public event Action<string> Said;
+
+    public SessionServer(Kernel kernel, string owner = null) { Kernel = kernel; OwnerName = owner; }
+
+    /// <summary>A new connection; it says hello next.</summary>
+    public void Connect(IWire wire)
+    {
+        if (Invites != null && Waiting(wire) is long ms and > 0)
+        {
+            Throttled++;
+            wire.Send(Msg("bye", ("why", Value.Of($"too many wrong invites from your address: try again in {(ms + 999) / 1000} s"))));
+            wire.Dispose();
+            return;
+        }
+        waiting.Add((wire, Environment.TickCount64));
+    }
+
+    static string AddressOf(IWire w) => (w as IRemoteWire)?.Remote ?? "this machine";
+
+    /// <summary>How long this wire's address must still wait (0: it may try).</summary>
+    long Waiting(IWire w) => strikes.TryGetValue(AddressOf(w), out var s) ? Math.Max(0, s.until - Clock()) : 0;
+
+    /// <summary>A wrong invite from this wire's address: past the free tries, the address waits, twice as long each time.</summary>
+    void Strike(IWire w)
+    {
+        string at = AddressOf(w);
+        var (wrong, _) = strikes.GetValueOrDefault(at);
+        wrong++;
+        long wait = wrong <= FreeTries ? 0 : Math.Min(MaxWaitMs, (long)FirstWaitMs << Math.Min(20, wrong - FreeTries - 1));
+        strikes[at] = (wrong, wait > 0 ? Clock() + wait : 0);
+        Tell(wait > 0
+            ? $"refused a wrong invite from {at} ({wrong} in a row): it waits {wait / 1000.0:0.#} s before trying again"
+            : $"refused a wrong invite from {at} ({wrong} in a row)");
+    }
+
+    /// <summary>Handles every message that has arrived. Returns how many.</summary>
+    public int Pump()
+    {
+        int n = 0;
+        long now = Environment.TickCount64;
+        for (int i = waiting.Count - 1; i >= 0; i--)
+        {
+            var (w, since) = waiting[i];
+            if (!w.TryReceive(out var m))
+            {
+                if (!w.Open || now - since > HelloMs) { w.Dispose(); waiting.RemoveAt(i); }
+                continue;
+            }
+            n++;
+            waiting.RemoveAt(i);
+            if (S(m, "t") == "hello") Hello(w, m);
+            else { w.Send(Msg("bye", ("why", Value.Of("say hello first")))); w.Dispose(); }
+        }
+        foreach (var p in people.ToList())
+        {
+            if (p.Wire == null) continue;
+            while (p.Wire != null && p.Wire.TryReceive(out var m)) { n++; p.Heard = now; Handle(p, m); }
+            if (p.Wire != null && !p.Wire.Open) Left(p, "connection lost");
+            else if (p.Wire != null && now - p.Heard > SilenceMs) Left(p, "silent for " + SilenceMs / 1000 + " s");
+        }
+        return n;
+    }
+
+    // ---- joining ----
+
+    void Bye(IWire w, string why) { TurnedAway++; w.Send(Msg("bye", ("why", Value.Of(why)))); w.Dispose(); }
+
+    void Hello(IWire w, Value m)
+    {
+        string name = S(m, "name"), instance = S(m, "instance");
+        Role role;
+        SessionInvite invite = null;
+        string[] folders = m.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : Array.Empty<string>();
+        if (Invites != null)
+        {
+            invite = Invites.Find(S(m, "token"));
+            if (Waiting(w) is long ms and > 0) { Throttled++; Bye(w, $"too many wrong invites from your address: try again in {(ms + 999) / 1000} s"); return; }
+            if (invite == null) { Strike(w); Bye(w, "that invite isn't valid here (wrong or revoked): ask the owner for a new one"); return; }
+            strikes.Remove(AddressOf(w));    // a good invite: its address starts afresh
+            role = invite.Role;
+            if (invite.Name != null) name = invite.Name;
+            folders = invite.Folders;
+        }
+        else if (!Enum.TryParse<Role>(S(m, "role") ?? "editor", ignoreCase: true, out role)) role = Role.Editor;
+        if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsWhiteSpace)) { Bye(w, "a name is one word"); return; }
+        var p = people.FirstOrDefault(x => x.Name == name);
+        if (p != null && invite != null && p.Invite != null && p.Invite != invite.Id) { Bye(w, $"{name} joined with another invite"); return; }
+        if (p != null && p.Online)
+        {
+            // the same client coming back over a new link (the old one died without us noticing): the new one wins
+            if (instance == null || p.Instance != instance) { Bye(w, name + " is already here"); return; }
+            p.Wire.Dispose();
+            p.Wire = null;
+        }
+        if (invite == null)
+        {
+            OwnerName ??= name;
+            if (role == Role.Owner && name != OwnerName) role = Role.Editor;
+            if (name == OwnerName) role = Role.Owner;
+        }
+        if (p == null)
+        {
+            p = new Person { Id = name, Name = name };
+            people.Add(p);
+        }
+        p.Role = role;
+        p.Invite = invite?.Id;
+        p.Instance = instance;
+        p.Heard = Environment.TickCount64;
+        p.Folders = folders.Select(x => x.TrimEnd('/') + "/").ToArray();
+        if (role == Role.Agent && p.Folders.Length == 0) p.Folders = new[] { "" };
+        p.Wire = w;
+        // catching up: the ops after what they have, if we still have them; else the saved data as it is now
+        long since = m.Get("since") is { Kind: ValueKind.Number } s ? (long)s.AsNumber : -1;
+        var welcome = new List<(string, Value)>
+        {
+            ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("seq", Value.Of(Seq)),
+            ("lastId", Value.Of(p.LastId)), ("name", Value.Of(p.Name)), ("project", Value.Of(Kernel.Project?.Name)),
+        };
+        welcome.Add(("checkpoints", Value.Object(checkpoints.Select(c => new KeyValuePair<string, Value>(c.Key, Value.Of(c.Value))).ToList())));
+        if (since >= 0 && since <= Seq)
+            welcome.Add(("ops", Value.Array(ops.Where(o => o.Seq > since).Select(OpMessage))));
+        else
+        {
+            welcome.Add(("files", FilesNow()));
+            welcome.Add(("scenes", Value.Object(Kernel.Workspace.Scenes.Values.Select(d => new KeyValuePair<string, Value>(d.Path, Value.Of(SceneFormat.Write(d.Data, Kernel.Workspace.Files.PathOf)))).ToList())));
+        }
+        w.Send(Msg("welcome", welcome.ToArray()));
+        Tell($"{p.Name} joined as {p.Role.ToString().ToLowerInvariant()}");
+        SendPeople();
+        SendLocks();
+        SendFileLocks();
+    }
+
+    void Left(Person p, string why)
+    {
+        p.Wire?.Dispose();
+        p.Wire = null;
+        foreach (var k in locks.Where(x => x.Value == p).Select(x => x.Key).ToList()) locks.Remove(k);
+        Tell($"{p.Name} left ({why})");
+        SendPeople();
+        SendLocks();
+    }
+
+    // ---- messages ----
+
+    void Handle(Person p, Value m)
+    {
+        switch (S(m, "t"))
+        {
+            case "op": Edit(p, m); break;
+            case "undo": UndoRedo(p, undo: true); break;
+            case "redo": UndoRedo(p, undo: false); break;
+            case "checkpoint": Checkpoint(p, m); break;
+            case "back": Back(p, m); break;
+            case "revert": Revert(p, m); break;
+            case "presence":
+                p.Presence = m;
+                Broadcast(Msg("presence", ("person", Value.Of(p.Id)), ("selection", m.Get("selection") ?? Value.Null), ("camera", m.Get("camera") ?? Value.Null), ("follow", m.Get("follow") ?? Value.Null)));
+                break;
+            case "filelock": FileLock(p, m); break;
+            case "lock": Lock(p, m, true); break;
+            case "unlock": Lock(p, m, false); break;
+            case "save":
+                if (p.Role is Role.Viewer or Role.Agent) { p.Wire.Send(Msg("refused", ("id", Value.Of(-1)), ("why", Value.Of("only owners and editors save the shared project")))); break; }
+                int files = Kernel.Save();
+                Broadcast(Msg("saved", ("seq", Value.Of(Seq)), ("by", Value.Of(p.Id)), ("files", Value.Of(files))));
+                break;
+            case "beat": p.Wire.Send(Beat); break;
+            case "ping": p.Wire.Send(Msg("pong", ("n", m.Get("n") ?? Value.Null), ("seq", Value.Of(Seq)))); break;
+            case "bye": Left(p, "said bye"); break;
+            default: p.Wire.Send(Msg("refused", ("id", Value.Of(-1)), ("why", Value.Of($"unknown message \"{S(m, "t")}\"")))); break;
+        }
+    }
+
+    void Refuse(Person p, long id, string why)
+    {
+        Refused++;
+        p.Wire?.Send(Msg("refused", ("id", Value.Of(id)), ("why", Value.Of(why))));
+    }
+
+    void Edit(Person p, Value m)
+    {
+        long id = (long)m.Get("id").AsNumber;
+        if (id <= p.LastId) return;                  // a resend after a reconnect: already in the order
+        p.LastId = id;
+        string label = S(m, "label") ?? "edit";
+        if (p.Role == Role.Viewer) { Refuse(p, id, "viewers don't edit"); return; }
+        Command cmd;
+        try { cmd = Command.FromValue(m.Get("cmd")); }
+        catch (Exception x) when (x is FormatException or InvalidOperationException or KeyNotFoundException) { Refuse(p, id, "unreadable edit: " + x.Message); return; }
+        Entry e;
+        try { e = Kernel.ApplyShared(cmd, Who.Peer, $"{p.Name}: {label}"); }
+        catch (CommandError ce) { Refuse(p, id, $"\"{label}\" can't apply: {ce.Message}"); return; }
+        string why = Allowed(p, e);
+        if (why != null)
+        {
+            Kernel.ApplyShared(e.Inverse, Who.Peer, "refused: " + label, timeline: false);
+            Refuse(p, id, why);
+            return;
+        }
+        AfterApply(e);
+        var op = new Op { Seq = ++Seq, By = p, Id = id, Label = label, Name = label, Entry = e };
+        ops.Add(op);
+        p.Undo.Add(op); p.Redo.Clear();
+        p.Edits++;
+        Broadcast(OpMessage(op));
+    }
+
+    /// <summary>Why this person may not make this edit (null if they may): another's lock, or an agent's folders.</summary>
+    string Allowed(Person p, Entry e)
+    {
+        foreach (var d in e.Deltas)
+        {
+            if (!d.Object.IsNone && locks.TryGetValue(d.Object, out var holder) && holder != p)
+                return $"{Kernel.Workspace.Scenes.GetValueOrDefault(d.Scene)?.Data.PathOf(d.Object) ?? d.Object.ToString()} is being edited by {holder.Name}";
+            if (p.Role == Role.Agent && d.Scene != null && !p.Folders.Any(f => d.Scene.StartsWith(f, StringComparison.Ordinal)))
+                return $"{p.Name} may only edit in {string.Join(", ", p.Folders)}";
+            if (IsFile(d) && (LockedByOther(p, d.Path) ?? LockedByOther(p, d.OldPath)) is { } locked)
+                return locked;
+            if (p.Role == Role.Agent && IsFile(d) && !(In(p, d.Path) && (d.OldPath == null || In(p, d.OldPath))))
+                return $"{p.Name} may only change files in {string.Join(", ", p.Folders)}";
+        }
+        return null;
+    }
+
+    string LockedByOther(Person p, string path) => path != null && fileLocks.TryGetValue(path, out var holder) && holder != p
+        ? $"{path} is locked by {holder.Name} (Git LFS)" : null;
+
+    /// <summary>A person took (or gave back) a file's hard lock in their own copy; the session shares it and refuses
+    /// others' file commands on it. Locks stay when their holder leaves: they live in Git LFS.</summary>
+    void FileLock(Person p, Value m)
+    {
+        string path = S(m, "path");
+        bool on = m.Get("on") is { Kind: ValueKind.Bool } b && b.AsBool;
+        if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers don't lock"); return; }
+        if (string.IsNullOrEmpty(path)) { Refuse(p, -1, "which file?"); return; }
+        fileLocks.TryGetValue(path, out var holder);
+        if (on)
+        {
+            if (holder != null && holder != p) { Refuse(p, -1, $"{path} is locked by {holder.Name} (Git LFS)"); return; }
+            fileLocks[path] = p;
+            Tell($"{p.Name} locked {path}");
+        }
+        else
+        {
+            if (holder != p && !(holder != null && p.Role == Role.Owner)) { Refuse(p, -1, holder == null ? $"{path} isn't locked" : $"{path} is {holder.Name}'s lock"); return; }
+            fileLocks.Remove(path);
+            Tell($"{p.Name} unlocked {path}");
+        }
+        SendFileLocks();
+    }
+
+    static bool In(Person p, string path) => p.Folders.Any(f => path.StartsWith(f, StringComparison.Ordinal));
+    static bool IsFile(Delta d) => d.Kind is DeltaKind.FileCreated or DeltaKind.FileDeleted or DeltaKind.FileMoved;
+    static bool Overlap(Op a, Op b) => a.Entry.Keys.Any(k => b.Entry.Keys.Any(k2 => Delta.Overlaps(k, k2)));
+    internal static bool TouchesFiles(Command c) => Touches(c, x => x.Op.StartsWith("file-", StringComparison.Ordinal));
+
+    /// <summary>File commands change the disk at once: the server saves right after (as a kernel does on its own, which
+    /// keeps the index in step with the disk), and remembers the paths so late joiners get those files.</summary>
+    void AfterApply(Entry e)
+    {
+        bool files = false;
+        foreach (var d in e.Deltas)
+        {
+            if (!IsFile(d)) continue;
+            files = true;
+            filesTouched.Add(d.Path);
+            if (d.OldPath != null) filesTouched.Add(d.OldPath);
+        }
+        if (files && Kernel.Workspace.Root != null) Kernel.Save();
+    }
+
+    /// <summary>The files the session's file commands changed, as they are now (for a joiner who gets a snapshot).</summary>
+    Value FilesNow()
+    {
+        var w = Kernel.Workspace;
+        return Value.Array(filesTouched.Select(path => w.Files.Get(path) is { } f
+            ? Value.Object(("path", Value.Of(path)), ("exists", Value.Of(true)), ("id", Value.Of(f.Id.ToString())),
+                ("labels", Value.Array(f.Labels.Select(Value.Of))), ("bytes", Value.Of(Convert.ToBase64String(File.ReadAllBytes(w.Abs(path))))))
+            : Value.Object(("path", Value.Of(path)), ("exists", Value.Of(false)))));
+    }
+
+    static bool Touches(Command c, Func<Command, bool> what) => what(c) || (c is Group g && g.Commands.Any(x => Touches(x, what)));
+
+    void UndoRedo(Person p, bool undo)
+    {
+        var stack = undo ? p.Undo : p.Redo;
+        if (stack.Count == 0) { Refuse(p, -1, undo ? "nothing of yours to undo" : "nothing of yours to redo"); return; }
+        var target = stack[^1];
+        // refused when someone else has since changed what it changed (an undo never takes back another's edit)
+        var later = ops.Where(o => o.Seq > target.Seq && o.By != p && !o.TakenBack && o.Entry.Keys.Any(k => target.Entry.Keys.Any(k2 => Delta.Overlaps(k, k2)))).ToList();
+        if (later.Count > 0)
+        {
+            Refuse(p, -1, $"can't {(undo ? "undo" : "redo")} \"{target.Name}\": {string.Join(", ", later.Select(o => o.By.Name).Distinct())} changed the same thing since");
+            return;
+        }
+        Entry e;
+        string label = (undo ? "undo " : "redo ") + target.Name;
+        try { e = Kernel.ApplyShared(target.Entry.Inverse, Who.Peer, $"{p.Name}: {label}"); }
+        catch (CommandError ce) { Refuse(p, -1, $"can't {(undo ? "undo" : "redo")} \"{target.Name}\": {ce.Message}"); return; }
+        AfterApply(e);
+        stack.RemoveAt(stack.Count - 1);
+        target.TakenBack = true;
+        // the op that undoes is itself what redo takes back (and the op that redoes, what undo takes back)
+        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = target.Name, Entry = e, UndoOf = target };
+        ops.Add(op);
+        (undo ? p.Redo : p.Undo).Add(op);
+        Broadcast(OpMessage(op));
+    }
+
+    // ---- checkpoints, back and revert ----
+
+    /// <summary>A named place in the shared order, for everyone. Setting a name again moves it.</summary>
+    void Checkpoint(Person p, Value m)
+    {
+        string name = S(m, "name");
+        if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers don't set checkpoints"); return; }
+        if (string.IsNullOrWhiteSpace(name)) { Refuse(p, -1, "a checkpoint needs a name"); return; }
+        checkpoints[name] = Seq;
+        Tell($"{p.Name} set checkpoint \"{name}\" at #{Seq}");
+        Broadcast(Msg("checkpoint", ("name", Value.Of(name)), ("seq", Value.Of(Seq)), ("by", Value.Of(p.Id))));
+    }
+
+    /// <summary>Takes back every edit of this person's since the checkpoint, as one op (one redo puts them all back).
+    /// Like undo it never takes back another's edit, and is refused when someone else has since changed the same thing.</summary>
+    void Back(Person p, Value m)
+    {
+        string name = S(m, "name");
+        if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers don't edit"); return; }
+        if (name == null || !checkpoints.TryGetValue(name, out long at)) { Refuse(p, -1, $"no checkpoint \"{name}\" in this session"); return; }
+        int from = p.Undo.FindIndex(o => o.Seq > at);      // the stack is in order, so the rest are all after it
+        if (from < 0) { Refuse(p, -1, $"nothing of yours to take back since \"{name}\""); return; }
+        var targets = p.Undo.GetRange(from, p.Undo.Count - from);
+        var later = ops.Where(o => o.By != p && !o.TakenBack && targets.Any(t => o.Seq > t.Seq && Overlap(o, t))).ToList();
+        if (later.Count > 0)
+        {
+            Refuse(p, -1, $"can't go back to \"{name}\": {string.Join(", ", later.Select(o => o.By.Name).Distinct())} changed the same thing since");
+            return;
+        }
+        var inverses = new List<Command>(targets.Count);
+        for (int i = targets.Count - 1; i >= 0; i--) inverses.Add(targets[i].Entry.Inverse);
+        string label = $"back to \"{name}\"";
+        Entry e;
+        try { e = Kernel.ApplyShared(new Group(label, inverses), Who.Peer, $"{p.Name}: {label}"); }
+        catch (CommandError ce) { Refuse(p, -1, $"can't go back to \"{name}\": {ce.Message}"); return; }
+        AfterApply(e);
+        p.Undo.RemoveRange(from, targets.Count);
+        foreach (var t in targets) t.TakenBack = true;
+        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = $"{label} ({targets.Count} edit{(targets.Count == 1 ? "" : "s")})", Name = label, Entry = e, UndoOf = targets[^1] };
+        ops.Add(op);
+        p.Redo.Add(op);
+        Broadcast(OpMessage(op));
+    }
+
+    /// <summary>Takes back one earlier op (by its number in the shared order) and keeps the later ones, as a new op that
+    /// undo takes back. Yours, or anyone's for the owner; refused when a later op changed the same thing.</summary>
+    void Revert(Person p, Value m)
+    {
+        long seq = m.Get("seq") is { Kind: ValueKind.Number } n ? (long)n.AsNumber : -1;
+        if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers don't edit"); return; }
+        var target = ops.FirstOrDefault(o => o.Seq == seq);
+        if (target == null) { Refuse(p, -1, $"#{seq} isn't an edit in this session"); return; }
+        var author = target.By;
+        if (author != p && p.Role != Role.Owner) { Refuse(p, -1, $"#{seq} is {author.Name}'s: only they or the owner revert it"); return; }
+        int at = author.Undo.IndexOf(target);
+        if (at < 0) { Refuse(p, -1, $"#{seq} isn't in effect (it was undone or reverted)"); return; }
+        var later = ops.Where(o => o.Seq > seq && !o.TakenBack && Overlap(o, target)).ToList();
+        if (later.Count > 0)
+        {
+            Refuse(p, -1, $"#{seq} can't be reverted alone: later edit{(later.Count == 1 ? "" : "s")} {string.Join(", ", later.Select(o => "#" + o.Seq))} changed the same thing");
+            return;
+        }
+        string label = $"revert #{seq} ({target.Name})";
+        Entry e;
+        try { e = Kernel.ApplyShared(target.Entry.Inverse, Who.Peer, $"{p.Name}: {label}"); }
+        catch (CommandError ce) { Refuse(p, -1, $"can't revert #{seq}: {ce.Message}"); return; }
+        AfterApply(e);
+        author.Undo.RemoveAt(at);
+        target.TakenBack = true;
+        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = label, Entry = e, UndoOf = target };
+        ops.Add(op);
+        p.Undo.Add(op); p.Redo.Clear();
+        p.Edits++;
+        Broadcast(OpMessage(op));
+    }
+
+    void Lock(Person p, Value m, bool on)
+    {
+        var id = ObjectId.Parse(m.Get("object").AsString);
+        if (on)
+        {
+            if (p.Role is Role.Viewer) { Refuse(p, -1, "viewers don't lock"); return; }
+            if (locks.TryGetValue(id, out var holder) && holder != p) { Refuse(p, -1, $"already being edited by {holder.Name}"); return; }
+            locks[id] = p;
+        }
+        else if (locks.TryGetValue(id, out var holder) && holder == p) locks.Remove(id);
+        SendLocks();
+    }
+
+    // ---- sending ----
+
+    static readonly Value Beat = Msg("beat");
+
+    static Value OpMessage(Op o) => Msg("op", ("seq", Value.Of(o.Seq)), ("by", Value.Of(o.By.Id)), ("id", Value.Of(o.Id)),
+        ("label", Value.Of(o.Label)), ("cmd", o.Entry.Forward.ToValue()));
+
+    void SendPeople() => Broadcast(Msg("people", ("people", Value.Array(people.Select(p => Value.Object(
+        ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("online", Value.Of(p.Online)), ("edits", Value.Of(p.Edits))))))));
+
+    void SendLocks() => Broadcast(Msg("locks", ("locks", Value.Object(locks.Select(l => new KeyValuePair<string, Value>(l.Key.ToString(), Value.Of(l.Value.Id))).ToList()))));
+
+    void SendFileLocks() => Broadcast(Msg("filelocks", ("locks", Value.Object(fileLocks.Select(l => new KeyValuePair<string, Value>(l.Key, Value.Of(l.Value.Id))).ToList()))));
+
+    void Broadcast(Value m) { foreach (var p in people) p.Wire?.Send(m); }
+
+    void Tell(string s) => Said?.Invoke(s);
+
+    internal static Value Msg(string type, params (string, Value)[] fields)
+    {
+        var all = new (string, Value)[fields.Length + 1];
+        all[0] = ("t", Value.Of(type));
+        fields.CopyTo(all, 1);
+        return Value.Object(all);
+    }
+
+    internal static string S(Value m, string key) => m.Get(key) is { Kind: ValueKind.String } v ? v.AsString : null;
+
+    public string Describe() => string.Create(CultureInfo.InvariantCulture,
+        $"{Seq} edits in order, {people.Count(p => p.Online)} here ({string.Join(", ", people.Where(p => p.Online).Select(p => $"{p.Name} {p.Role.ToString().ToLowerInvariant()}"))}), {locks.Count} locks, {Refused} refused");
+
+    public void Dispose()
+    {
+        foreach (var p in people) { p.Wire?.Send(Msg("bye", ("why", Value.Of("the session ended")))); p.Wire?.Dispose(); p.Wire = null; }
+        foreach (var (w, _) in waiting) w.Dispose();
+    }
+}

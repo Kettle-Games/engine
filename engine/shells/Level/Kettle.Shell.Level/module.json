@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Level",
+  "layer": "shell",
+  "assembly": "Kettle.Shell.Level",
+  "depends": ["Core", "Kernel", "Render", "UI", "Shell"],
+  "checks": ["level-shell"],
+  "budget": {"assemblyKB": 96}
+}

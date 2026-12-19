@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Physics",
+  "layer": "module",
+  "assembly": "Kettle.Physics",
+  "depends": ["Core"],
+  "checks": ["physics-ball", "meadow-physics"],
+  "budget": {"assemblyKB": 128}
+}

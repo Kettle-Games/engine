@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- kettle-player for Android phones, tablets and Quest headsets (as a flat window until XR comes in milestone 12b):
+       the same program as hosts/Player (its Program.cs), as an Android app compiled ahead of time. Needs the .NET
+       Android workload and an Android SDK, so it isn't in Kettle.slnx: the pipeline publishes it for the android and
+       quest targets with a staged folder (KettleBundle: build.json, files.txt and the game's cooked files in content/)
+       put in the APK's assets, which the app copies out on its first start. -->
+  <PropertyGroup>
+    <KettleLayer>host-player</KettleLayer>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>kettle-player</AssemblyName>
+    <RootNamespace>Kettle.Player</RootNamespace>
+    <!-- SDL 3 needs Android 7 (API 24) for Vulkan -->
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Mono's full ahead-of-time compile: NativeAOT for Android is still experimental in .NET 10 -->
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidLinkMode>SdkOnly</AndroidLinkMode>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <!-- arm64 for phones and Quest; x64 too for Chromebooks and the emulator, unless KettleArm64Only (quest) -->
+    <RuntimeIdentifiers Condition="'$(KettleArm64Only)' == 'true'">android-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifiers Condition="'$(KettleArm64Only)' != 'true'">android-arm64;android-x64</RuntimeIdentifiers>
+    <ApplicationTitle Condition="'$(KettleGameName)' != ''">$(KettleGameName)</ApplicationTitle>
+    <ApplicationTitle Condition="'$(KettleGameName)' == ''">Kettle</ApplicationTitle>
+    <ApplicationId Condition="'$(KettleBundleId)' != ''">$(KettleBundleId)</ApplicationId>
+    <ApplicationId Condition="'$(KettleBundleId)' == ''">games.kettle.player</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <DefineConstants>$(DefineConstants);KETTLE_ANDROID;KETTLE_MOBILE</DefineConstants>
+    <NoWarn>$(NoWarn);CA1416;XA4218</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Player/*.cs" />
+    <!-- the Android SDK's implicit usings would make Application ambiguous with Kettle's -->
+    <Using Remove="Android.App" />
+    <Using Remove="Android.Widget" />
+    <Using Remove="Android.OS.Bundle" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KettleGameScripts)' != ''">
+    <Compile Include="$(KettleGameScripts)/**/*.cs" />
+    <!-- the game's list and array types, kept for ahead-of-time code (made by the build: Kettle.Pipeline.AotKeep) -->
+    <Compile Include="$(KettleGameKeep)" Condition="'$(KettleGameKeep)' != ''" />
+  </ItemGroup>
+  <!-- the game's plugin libraries (KettleGamePlugins: a Unity game's Newtonsoft.Json, MeltySynth...) -->
+  <ItemGroup Condition="'$(KettleGamePlugins)' != ''">
+    <Reference Include="$(KettleGamePlugins)/*.dll" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KettleBundle)' != ''">
+    <AndroidAsset Include="$(KettleBundle)/**/*" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <TrimmerRootAssembly Include="kettle-player" RootMode="All" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../modules/Physics/Kettle.Physics/Kettle.Physics.csproj" />
+    <ProjectReference Include="../../modules/Audio/Kettle.Audio/Kettle.Audio.csproj" />
+    <ProjectReference Include="../../modules/Input/Kettle.Input/Kettle.Input.csproj" />
+    <ProjectReference Include="../../modules/Net/Kettle.Net/Kettle.Net.csproj" />
+    <ProjectReference Include="../../modules/Animation/Kettle.Animation/Kettle.Animation.csproj" />
+    <ProjectReference Include="../../modules/Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
+    <ProjectReference Include="../../modules/GameUI/Kettle.GameUI/Kettle.GameUI.csproj" />
+    <ProjectReference Include="../../modules/XR/Kettle.XR/Kettle.XR.csproj" />
+  </ItemGroup>
+</Project>

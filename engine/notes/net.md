@@ -1,0 +1,292 @@
+# Networking lane notes (branch `net`)
+
+New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are in ../STATUS.md ("Live sessions beyond
+one machine", "Online play over Steam", "Netcode on a bad network") and ../QUESTIONS.md.
+
+## Status
+
+### NetworkTransform's settings, and players' start spots (19 Dec)
+
+**NGO NetworkTransform's inspector settings** are fields of Kettle's `NetworkTransform` (so a game's
+`ClientNetworkTransform` loads from a converted scene with no "no public field" warnings), under Unity's names.
+Honoured:
+- `SyncPositionX/Y/Z`, `SyncRotAngleX/Y/Z`: followers take only those axes (rotation by Euler angle) and keep their own
+  value on the others.
+- `Interpolate`: off, followers jump to each pose (Kettle's `smoothing` still sets how; `Interpolate` off wins).
+- `InLocalSpace`: poses are `localPosition`/`localRotation`, sent and applied in the parent's space.
+- `PositionThreshold` (m), `RotAngleThreshold` (degrees): the mover sends once it has moved or turned past them since
+  the last pose sent. The pose it comes to rest at is still sent exactly, once and reliably. Kettle's defaults are 0
+  (any change); a converted scene brings Unity's.
+- `AuthorityMode`: Server makes it host-moved; Owner (Kettle's default, unlike Unity's) leaves it to `ownerAuthority`.
+  A game's override of `OnIsServerAuthoritative` (ClientNetworkTransform) still wins, as in Unity.
+
+Accepted but not used yet: `SyncScaleX/Y/Z` and `ScaleThreshold` (Kettle doesn't send scale), `UseHalfFloatPrecision`,
+`UseQuaternionSynchronization`, `UseQuaternionCompression` (always full floats and whole quaternions),
+`SlerpPosition`, `SwitchTransformSpaceWhenParented`, `TickSyncChildren`, `UseUnreliableDeltas`,
+`Position/Rotation/ScaleInterpolationType` and `…MaxInterpolationTime` (one way of gliding, `interpolationDelay`).
+The converter (`UnityConverterUi.cs`, outside this lane) copies these settings for the package's own NetworkTransform.
+Check: `netcode-transform-settings`.
+
+**Start spots.** A player's object now stands on its client number's spot (`PlayerStart + PlayerSpacing × id`), not
+in the order players finished loading. That order was what made net-meadow-4 flaky on CI: players 1 and 2 finished
+loading the other way round, so they swapped start spots, and player 1 ended 2 m from where the check expected. It
+wasn't the timing of the walk. If a spot is taken (a rejoin), or an id is over 15, the player gets the first free spot.
+net-audit checks the spots.
+
+net-meadow-4 also failed on Windows CI: player 1 stopped after its fixed 360 frames while player 3, which had joined
+later because process start-up is slow there, was still in the air. Players now take `--until-still [seconds]`
+(`NetworkSession.WaitStill`): after their `--frames`, they keep playing until no networked object has moved for that
+long, or a minute passes. In the check, player 1 waits for 1.5 s with nothing moving and the others for 4 s, so player
+1 still leaves first. It passes with players joining 2 s apart. The flag is in `hosts/Player/Program.cs`, the engine's
+file: 5 lines beside `--until-alone`.
+
+### Four players: nothing allocated a frame, and the bytes each one costs (19 Dec)
+
+Slow check `net-audit` (`checks/Kettle.Checks/NetAuditChecks.cs`): a host and three players in one process over
+plain UDP on loopback, 60 frames a second, every pawn walking all the time (so every `NetworkTransform` sends at its
+30 a second) and the host bumping a `NetworkVariable<int>` on every pawn twice a second; also a once-a-second clock.
+After a 10 s warm-up it measures 5 s (300 frames):
+
+- **Allocations: 0 B on the main thread and 0 B in the whole process** (`GC.GetTotalAllocatedBytes(precise)`, which
+  takes in LiteNetLib's logic and receive threads). The check fails on any main-thread byte, and on more than 2 KiB in
+  the process.
+- Warming matters: after only 2 s the process still made ~300–900 B a second, all on LiteNetLib's threads. That is its
+  packet pool growing to the most packets ever in flight, and pooled packets first used for a small send getting a
+  full-size buffer when next used to receive; it settles within 10 s and stays at 0. Our side (the `NetWriter` pool,
+  `Simulation`'s pool) is warm after the first frames. This is very probably what net-predict's 2–80 B a frame is too
+  (it warms for only 60 frames, and per OS); I left its budget as it is.
+- `UdpTransport` now counts: `PayloadBytesSent` (what the game handed it) and LiteNetLib's statistics
+  (`WireBytesSent`, `WirePacketsSent`, `WireBytesReceived`: its headers, acks and pings included; not UDP/IP's 28 B).
+
+Bytes a second (Linux, loopback; the same on every run to 0.1 KiB/s):
+
+| | sends (payload) | sends (on the wire) | packets/s | with UDP/IPv4 headers | receives |
+|---|---|---|---|---|---|
+| host | 13.8 KiB/s | 14.6 KiB/s | 187 | 19.7 KiB/s (~160 kbit/s) | 4.7 KiB/s |
+| each player | 1.5 KiB/s | 1.6 KiB/s | 34 | 2.5 KiB/s (~20 kbit/s) | 4.9 KiB/s |
+
+So a moving player costs ~1.5 KiB/s up, and the host sends each player ~4.6 KiB/s (the three others' poses). It is
+nearly all poses: a pose is 50 B (message 1, net ID 8, mover 4, kind 1, time 8, position 12, rotation 16) at 30 a
+second. A player's upload grows by nothing with more players; the host's grows with the square of them (n·(n−1)
+poses), which at 4 players is ~160 kbit/s up, well inside any home connection, and Steam relays the same bytes.
+
+Not done, if it is ever needed (it isn't for 4 players): a pose could be ~20 B (net ID and mover as varints, the time
+as a float since the clock's start or a tick, rotation as smallest-three in 4 B), and the host could put every pose
+for one player into one packet a frame (LiteNetLib already merges some: 62 packets a second per player for 90 poses).
+
+### Hard locks on binary files through Git LFS (19 Dec)
+
+`file lock PATH` and `file unlock PATH` in a session. `kernel/Kettle.Kernel/SessionLocks.cs` holds the git side;
+SessionServer and SessionClient share the locks.
+- **Locking:** the person's client runs `git lfs lock` in its own copy, so the lock is held on the LFS server under
+  that person's git credentials. Outside the session, too, LFS refuses others' pushes of that file. Then the session
+  shares it (`FileLocks` on the server and on every client), and the server refuses others' file commands on that
+  path: move, delete, label, or a create over it.
+- **Who may lock:** only files Git LFS tracks lock (binary assets; text files merge). Viewers don't lock.
+- **Unlocking:** the holder unlocks. The owner can clear someone else's lock from the session, but not from LFS
+  (that's `git lfs unlock --force` with their own rights).
+- **Leaving:** locks stay when their holder leaves, because they live in Git LFS.
+- **Check `live-sessions-lfs-locks`:** the real `git lfs` against a small in-check LFS locking server, which tells
+  people apart by a header their git sends.
+  - ada's lock lands on the server and in the session.
+  - bo's move of the file and his own lock are refused, both by the session and by LFS itself.
+  - A scene doesn't lock.
+  - Once unlocked, bo's move goes through.
+  - The check skips with "not yet here" when git-lfs isn't installed.
+
+### 8c's "Not yet", as it stands (19 Dec)
+
+- ~~File commands in a session~~: done (live-sessions-files).
+- ~~`checkpoint`/`back`/`revert` in a session~~: done (live-sessions-files).
+- ~~A limit on wrong invites~~: done (live-sessions-limit, below).
+- ~~Hard locks through LFS (`git lfs lock`) for binary files~~: done (live-sessions-lfs-locks, below).
+- The panels (who's here, their selections and cameras in the view, following someone): the editor lane's
+  milestone 11.
+
+### Wrong invites wait, per address (19 Dec)
+
+`kettle serve` (SessionServer) counts wrong invites from each address. The first 3 in a row are refused as usual.
+After that the address must wait before it may try again: 1 s, then twice as long after each further wrong
+invite, up to 5 minutes. While it waits, even a good invite from that address is turned away, at once and without
+reading it. Other addresses aren't held up. A good invite clears the address's count. Each refusal is logged with
+its address and count, and so is the wait when one starts.
+- This applies to secure sessions only; plain loopback sessions have no invites.
+- The TCP and TLS wires now report the other end's address (`IRemoteWire`). The limits are settable:
+  `FreeTries`, `FirstWaitMs`, `MaxWaitMs`.
+- Check `live-sessions-limit`: an injected clock, two addresses, the wait doubling, the 5-minute cap and a clean
+  slate after a good invite.
+
+### Milestone 12b's bar with the built player: join Meadow by room code (19 Dec)
+
+Check `net-meadow-room` (slow).
+- The built player hosts Meadow and prints its room code. A second built player joins with `--room CODE`.
+- Each walks, and each sees the other's hero exactly where it stopped: the host's 2 m left, the joiner's 4 m right.
+- The joiner leaves cleanly: exit code 0, the host logs where its hero was, and nobody reports the host gone.
+- A picture from each side, both showing the two heroes in the same places:
+  [host](../docs/status/net/meadow-host.png), [joiner](../docs/status/net/meadow-joiner.png).
+- Outside this lane: `hosts/Player/Program.cs` now takes `--shot` at the last of `--frames`, before a host waits
+  alone with `--until-alone`. Before, the host's picture came after its players had left.
+
+### Unity's network clock: ServerTime and NetworkConfig (19 Dec)
+
+The last two Bards compile errors outside render: MusicClock's `NetworkManager.ServerTime.Time` and
+PlayerController's `NetworkManager.NetworkConfig.TickRate`. Both are in `NetworkManager.cs`.
+- `NetworkTime`, Unity's struct: `Time`, `TimeAsFloat`, `Tick`, `TickOffset`, `FixedTime`, `FixedTimeAsFloat`,
+  `FixedDeltaTime` and `TickRate`, plus adding seconds.
+- `NetworkConfig.TickRate`: Unity's default is 30. It only counts the clock's ticks; Kettle sends poses at each
+  NetworkTransform's own rate.
+- `ServerTime` is the host's game clock:
+  - on the host, its own;
+  - on a player, an estimate. The host sends its clock once a second and when the player joins. Each reading,
+    plus half the round trip, eases the player's offset, or replaces it when it's more than 0.25 s off.
+  - offline, this machine's game time.
+- `LocalTime` is the player's server time plus a round trip. On the host it equals server time.
+- Wire key `kettle-net-5` (new message: Clock).
+- Check `netcode-time`: the host runs 3 s ahead of the player, over a 100 ms round trip. The player reads the
+  host's clock to within about 25 ms, and its clock doesn't run back.
+
+### Room codes for the menu, any connection (19 Dec)
+
+The engine session's Bards `SessionController` (games/Bards/replacements/Network) already makes LAN rooms with codes
+from the menu. It encodes and decodes LAN codes itself, so a Steam room (whose code comes from its lobby, a moment after
+hosting starts) wouldn't show or join. `NetworkManager` now has one way for both (Kettle's additions, beside
+`Address`/`Port`/`Transport`):
+- `RoomCode`: the code to show. A host's is known at once on a LAN; through Steam it turns non-null when the lobby
+  opens. A player's is the code it joined. Null offline.
+- `JoinRoom(code)`: through `Transport` when one is set (Steam finds the lobby by code), else a LAN code or a typed
+  `a.b.c.d[:port]`. Spaces, dashes and lower case are fine. False, with `DisconnectReason`, for a bad code.
+- Check `netcode-rooms`: a LAN room joined by a typed address, a bad code refused, and a Steam room (loopback Steam)
+  joined by a loosely typed code.
+- Suggested to the engine session: `SessionController` can use these two calls (and read `RoomCode` until it's set)
+  so the same menu works when `Transport` is Steam.
+
+### Predicted movement for host-moved objects (19 Dec)
+
+`modules/Net/Kettle.Net/Prediction.cs`: `PredictedMovement<TInput>`, a NetworkBehaviour for an object whose
+`NetworkTransform` the host moves (`ownerAuthority: false`). A game overrides `ReadInput()` (the owner's input for a
+step) and `Simulate(in input, dt)` (one fixed step; it may use only the input, the transform, `Velocity` and `dt`).
+- **The owner** runs each input at once, keeps the last 64, and sends each input to the host together with the 4
+  before it (`inputRedundancy`), unreliably.
+- **The host** runs the owner's inputs in step order, one per fixed step, or up to 3 when more than 4 are waiting.
+  It sends the result back to the owner with the step it reached; its `NetworkTransform` sends the poses on to
+  everyone as before. An input that is lost for good (3 later ones are already in) is replaced by the one before it.
+- **Reconciling:** if the host's result for a step differs from what the owner predicted (by more than `tolerance`,
+  1 mm), the owner takes the host's state and runs its later inputs again on top. `Corrections` counts these. The
+  host's poses don't move the owner's copy; other players interpolate them as usual.
+- The host's own object, and every object offline, just runs its input each step.
+- Nothing allocates per step. Wire key `kettle-net-4` (new messages Input and State).
+- **Check `net-predict`:** a host and two players, over a 100 ms round trip with 5% loss and jitter.
+  - The owner moves on its first frame, while the host's copy hasn't heard yet.
+  - A run, a jump and a turn: everyone ends within 0.1 mm of the owner, with no corrections (redundancy covered
+    every loss).
+  - A shove only the host applies is corrected on the owner.
+  - The host's own runner moves at once and the players see it.
+  - Under 64 B a frame for three machines.
+  - One-off runs (not in the check): at 40% loss, still 0 inputs lost for good. With no redundancy at 30% loss, 27
+    inputs were lost for good, 2 corrections were needed, and everyone still converged.
+- `Simulation.cs` keeps its own buffers for held packets. With many packets in flight, the shared pool's per-thread
+  cache overflowed and allocated.
+- **Not yet:** smoothing a correction (the owner jumps to the corrected place, which is the right place); other
+  objects in the owner's predicted world (it predicts only its own); physics bodies (`Simulate` moves the transform
+  itself). Bards moves its heroes owner-side (`ClientNetworkTransform`), so it doesn't need this today.
+
+### File commands, checkpoints, back and revert in a live session (19 Dec)
+
+8c's other "not yet". `kernel/Kettle.Kernel/SessionServer.cs` and `SessionClient.cs`; check `live-sessions-files`
+(no screen, in memory).
+- **File commands** (`file create/move/rename/duplicate/delete/label`) go through the shared order like any edit. The
+  server and every copy change their disk and save the index right after, as a kernel does alone. Viewers can't; an
+  agent only inside its folders (both the old and the new path of a move). Undo takes them back per person.
+- A file command **waits for its place** before it touches your disk (an ordinary edit shows at once). So a second file
+  command on a file whose first is still on its way is refused here ("no file …"); wait for the first to come back.
+  Two people making one path at once: the first in the order wins, the other is refused.
+- **A late joiner** (one who gets the snapshot, not the missed ops) gets every file the session's file commands
+  touched as the server has it now: made, moved, rewritten, relabelled or deleted on their copy, with the same IDs.
+  Someone reconnecting gets the ops they missed, file commands included.
+- **`checkpoint NAME`** is shared: a name for a place in the order, known to everyone (`SessionClient.Checkpoints`,
+  and in the welcome). Setting a name again moves it.
+- **`back NAME`** takes back *your* edits since the checkpoint, as one op; one `redo` puts them all back. Like undo,
+  it never takes back someone else's edit and is refused when someone else changed the same thing since.
+- **`revert #N`** (N is the op's number in the shared order) takes back one earlier op and keeps the later ones, as a
+  new op that `undo` takes back. Your own ops, or anyone's for the owner; refused when a later op changed the same
+  thing.
+- Outside this lane's files: `kernel/Kettle.Kernel/module.json` lists the new check.
+
+### Job 4: Bards' Netcode API (19 Dec)
+
+Unity Netcode's names and meanings in `modules/Net/Kettle.Net`, enough for what Bards uses. A Unity-style script
+goes through the converter and runs on a host and two players over UDP in one process. There is one no-screen check
+per part, all on loopback:
+
+| Part | Kettle | Check |
+|---|---|---|
+| `NetworkManager.Singleton`, `IsHost/IsServer/IsClient/IsListening/IsConnectedClient`, `LocalClientId`, `ConnectedClientsIds` (on players too), `ConnectedClients`, `OnClientConnectedCallback/OnClientDisconnectCallback`, `OnServerStarted/OnClientStarted/…Stopped`, `SpawnManager` (`SpawnedObjects`, `GetPlayerNetworkObject`, `GetLocalPlayerObject`), `StartHost/StartClient/Shutdown/DisconnectClient` | `NetworkManager.cs`: one per runtime, over `NetworkSession` (`session.Manager`); `Singleton` is `Runtime.Current`'s | `netcode-manager` |
+| `NetworkObject`: `NetworkObjectId`, `OwnerClientId` (ulong), `IsPlayerObject`, `IsOwnedByServer`, `IsSceneObject`, `Spawn`, `SpawnWithOwnership`, `SpawnAsPlayerObject`, `Despawn`, `ChangeOwnership`, `RemoveOwnership`, `DontDestroyWithOwner`; an Instantiated copy waits for Spawn; behaviours on child objects count | `Components.cs` | `netcode-manager`, `netcode-transform` |
+| `NetworkBehaviour`: `OwnerClientId` (now ulong), `NetworkManager`, `IsOwnedByServer`, `OnGainedOwnership/OnLostOwnership/OnOwnershipChanged` | `Components.cs` | `netcode-transform` |
+| `[Rpc(SendTo.X, Delivery = RpcDelivery.Unreliable, RequireOwnership = …)]`, `RpcParams` (`Receive.SenderClientId`, `Send.Target`), `RpcTarget` (fixed kinds); every `SendTo` but per-client lists | `Rpc.cs`, and the converter's `NetcodeRpcs.cs` | `netcode-rpc` |
+| `NetworkList<T>`, `NetworkListEvent<T>` (Add, Insert, Remove, RemoveAt, Value, Clear), host- or owner-written | `NetworkList.cs` | `netcode-list` |
+| `INetworkSerializable`, `BufferSerializer<T>`, `IReaderWriter`, `SerializeValue` (unmanaged values, strings, arrays, nested serializables) | `Serialization.cs` | `netcode-serialize` |
+| `NetworkTransform` subclassable: a game's `ClientNetworkTransform` (`OnIsServerAuthoritative() => false`); `AuthorityMode`, `Interpolate`, `CanCommitToTransform`, `Teleport` | `Components.cs` | `netcode-transform` |
+| `NetworkSceneManager.LoadScene` (host), `OnSceneEvent` with `SceneEventType` (Load, LoadComplete, LoadEventCompleted with `ClientsThatCompleted`, Synchronize, SynchronizeComplete), a late joiner loading the host's scene first | `NetworkManager.cs`, `NetworkSession.cs` | `netcode-scenes` |
+
+**How [Rpc] works without Unity's IL post-processor.** After its other rewrites, the converter gives each `[Rpc]`
+method a first line and its class a receiver:
+
+```csharp
+[Rpc(SendTo.Server)]
+void RingRpc(int times, RpcParams rpcParams = default)
+{
+    if (!__RpcSend(__RpcBegin(nameof(RingRpc))?.Arg(times), ref rpcParams)) return;
+    ...
+}
+static void __Rpc_RingRpc(global::Kettle.Net.NetworkBehaviour __self, global::Kettle.Net.NetReader __args, ulong __sender)
+{
+    global::Kettle.Net.RpcArgs.Arg(__args, out int times);
+    ((Bell)__self).RingRpc(times, new global::Kettle.Net.RpcParams { Receive = new global::Kettle.Net.RpcReceiveParams { SenderClientId = __sender } });
+}
+```
+
+The call goes to its targets, and a player's call goes by way of the host. The host checks `RequireOwnership` and
+puts the real sender in. The body runs on the caller at once only when the caller is a target. Calls are found by the
+hash of the method's name. Bards' 4 `SendTo.NotMe` calls need nothing special: NotMe means "everyone but the caller",
+as in Unity. One RPC a frame costs 5 B a frame.
+
+**The join, Unity's way.** Hello, then Welcome, which names the host's scene. The player loads that scene if it isn't
+there, then sends Ready. The host sends the room (objects, poses, variables), then Synced with the client list. Then
+OnClientConnectedCallback runs on both sides, and SynchronizeComplete. A player loading a scene holds what arrives
+meanwhile and handles it once the scene is there. The wire key is now `kettle-net-3`.
+
+**Changed meanings, for Kettle's own games.** `NetworkBehaviour.OwnerClientId` is a `ulong` now (Unity's type). The
+Kettle-style `NetworkObject.ownerClientId` (int) and `netId` are unchanged. `WaitJoined` also waits for the room to
+arrive (`Synced`).
+
+**Outside this lane's folders** (named in the commit):
+- `modules/Unity/Kettle.Unity.Import`: `NetcodeRpcs.cs` (new) and its call at the end of `ScriptRewriter.Rewrite`.
+- A using rule `Unity.Netcode.Components` → `Kettle.Net` (rewrite-rules.json).
+- Netcode's NetworkObject and NetworkTransform package components map to Kettle's (UnityConverterUi.cs). No
+  check covers this yet: `bards-convert` will, when it runs where Bards is.
+
+## Questions
+
+- **Unlocking a file with uncommitted changes.** Git LFS won't unlock one unless forced. In a session the
+  changes have already gone to everyone through the session, so the holder's unlock forces it (only ever for their
+  own lock). The alternative is to make people commit before unlocking. That's safer for a lone LFS user, but in a
+  session it would leave locks stuck.
+
+- **`back` in a session takes back only your own edits.** A whole-room "back to the checkpoint for everyone" would
+  undo other people's work without asking. If it's wanted, it should be the owner's, with everyone told first.
+
+- **Spawned objects and a Single network scene load.** NGO moves spawned objects (`destroyWithScene: false`, players
+  among them) into the next scene. In Kettle they go with the scene. Bards' way (spawn the heroes on
+  LoadEventCompleted, or on connect) works; carrying objects across a load waits for Kettle to move an object between
+  scenes.
+- **An RPC without a session** runs its body where this machine would be a target. Offline, this machine is the host,
+  the owner and everyone, so Server/Owner/Everyone run and NotMe doesn't. Unity logs and does nothing. I chose this
+  for a single-player Bards that never hosts. If Bards always hosts, even alone, it makes no difference.
+- **Not yet:** `RpcTarget.Single/Group` (per-client target lists), `DeferLocal` (runs at once), overloaded RPCs (only
+  the first of a name is networked), `NetworkVariable<T>` of a managed `T` (unmanaged only, as before), `StartServer`
+  without a player (it hosts), NetworkManager's own scene component (Kettle's manager is the session's; the converter
+  still reports Unity's as left behind).
+- **NetworkManager's address and port.** Unity sets these on UnityTransport (`SetConnectionData`). Kettle has
+  `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
+  session's bootstrap rewrite picks one.

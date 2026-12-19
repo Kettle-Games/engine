@@ -1,0 +1,270 @@
+using System.Numerics;
+using Kettle;
+using Kettle.Shells;
+using Kettle.Shells.Level;
+using Kettle.Shells.Studio;
+using Kettle.UI;
+
+/// <summary>The editor's current shell (or none), its canvas and overlay. Switching throws the shell away and makes
+/// the new one from the kernel: shells hold no game state, so nothing else changes.</summary>
+sealed class ShellHost : IDisposable
+{
+    readonly Session s;
+    UiOverlay overlay;
+    UiCanvas canvas;
+    readonly List<string> sentBefore = new();
+    public IShell Current { get; private set; }
+    public static readonly string[] Names = { "level", "studio", "none" };
+    /// <summary>The UI scale in force (pixels per point).</summary>
+    public float Scale { get; private set; } = 1;
+    public UiCanvas Canvas => canvas;
+    /// <summary>The project window's pictures (null without a renderer).</summary>
+    public Thumbnails Thumbnails { get; private set; }
+
+    public ShellHost(Session session, float scale = 1)
+    {
+        s = session;
+        Scale = Math.Clamp(scale, 0.5f, 4);
+    }
+
+    int bakedTheme = -1;
+
+    UiFont Bake(float scale)
+    {
+        bakedTheme = Theme.Version;
+        return Theme.BakeFont(scale);
+    }
+
+    /// <summary>Uses a theme (a built-in name or a .theme.json file): its font is baked on the next frame.</summary>
+    public void UseTheme(string nameOrPath)
+    {
+        var t = ThemeData.Load(nameOrPath);
+        Theme.Use(t);
+        themeFile = t.Source.StartsWith("builtin:", StringComparison.Ordinal) ? null : t.Source;
+        themeStamp = themeFile == null ? default : File.GetLastWriteTimeUtc(themeFile);
+        Log.Info($"theme {t.Name} ({t.Source})");
+    }
+
+    string themeFile;
+    DateTime themeStamp;
+
+    /// <summary>A theme file edited while the editor runs is read again (call now and then, not every frame).
+    /// A broken edit keeps the theme in force and says why.</summary>
+    public void WatchTheme()
+    {
+        if (themeFile == null || !File.Exists(themeFile)) return;
+        var stamp = File.GetLastWriteTimeUtc(themeFile);
+        if (stamp == themeStamp) return;
+        themeStamp = stamp;
+        try { Theme.Use(ThemeData.Load(themeFile)); Log.Info("theme reloaded: " + themeFile); }
+        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or IOException or InvalidOperationException)
+        {
+            Log.Warn($"theme not reloaded: {e.Message}");
+        }
+    }
+
+    void Rebake()
+    {
+        var font = Bake(Scale);
+        if (overlay != null) overlay.SetFont(font, Scale);
+        else canvas.SetFont(font, Scale);
+    }
+
+    /// <summary>The canvas and overlay, made when the first shell needs them.</summary>
+    void Ready()
+    {
+        if (canvas != null) return;
+        var font = Bake(Scale);
+        if (s.Renderer != null)
+        {
+            overlay = new UiOverlay(s.Device, s.Shaders, font);
+            canvas = overlay.Canvas;
+            Thumbnails = new Thumbnails(s.Project.Root, overlay, s.Device, s.Shaders, s.Renderer.ModelLoader,
+                (bytes, name) => Kettle.Render.Import.GltfImport.Image(bytes, name), watch: !s.Runtime.Deterministic);
+            canvas.Pictures = Thumbnails;
+        }
+        else
+        {
+            canvas = new UiCanvas(font, Scale);
+            canvas.Begin((int)(1280 * Scale), (int)(720 * Scale));
+        }
+        Log.Info($"ui scale {Scale:0.##}");
+    }
+
+    /// <summary>A new UI scale (the display's changed, or the user's setting): the font is baked again for it, once.
+    /// The same scale again does nothing, so the window loop can call this every frame.</summary>
+    public void SetScale(float scale)
+    {
+        scale = Math.Clamp(scale, 0.5f, 4);
+        if (MathF.Abs(scale - Scale) < 0.005f) return;
+        Scale = scale;
+        if (canvas == null) return;
+        Rebake();
+        Log.Info($"ui scale {scale:0.##}");
+    }
+
+    PanelMode panels = PanelMode.All;
+
+    /// <summary>The user's editor settings (the tool pill is kept there); null: none kept.</summary>
+    public EditorSettings Settings;
+    /// <summary>The workspace whose tool pill is in use (workspaces come later; one for now).</summary>
+    public const string Workspace = "default";
+
+    /// <summary>Every panel up, or only what's needed; kept across shell switches.</summary>
+    public PanelMode Panels
+    {
+        get => panels;
+        set { panels = value; if (Current != null) Current.Panels = value; }
+    }
+
+    public void Switch(string name)
+    {
+        if (Current != null) sentBefore.AddRange(Current.Commands.Sent);
+        Current?.Dispose();
+        if (name != "none") Ready();
+        Current = name switch
+        {
+            "level" => new LevelShell(s.Kernel),
+            "studio" => new StudioShell(s.Kernel),
+            "none" => null,
+            _ => throw new ArgumentException($"no shell \"{name}\" (shells: {string.Join(", ", Names)})"),
+        };
+        if (Current != null) Current.Panels = panels;
+        if (Current is StudioShell studio && Settings != null)
+        {
+            // the tool pill as the user left it, saved again when they change it
+            if (Settings.Pills.TryGetValue(Workspace, out var pill)) studio.Tools.Load(pill);
+            studio.Tools.Changed += () =>
+            {
+                Settings.Pills[Workspace] = studio.Tools.Save();
+                if (Settings.Path == null) return;
+                try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+            };
+        }
+        if (s.Renderer != null)
+        {
+            s.Renderer.Overlay = Current == null ? null : overlay;
+            if (Current == null) s.Renderer.UseSceneCamera();
+        }
+        Log.Info("shell: " + name);
+    }
+
+    /// <summary>Every command line the shells sent this session, in order.</summary>
+    public IEnumerable<string> Sent => Current != null ? sentBefore.Concat(Current.Commands.Sent) : sentBefore;
+
+    public void Frame(in ShellInput input)
+    {
+        if (Current == null) return;
+        if (bakedTheme != Theme.Version) Rebake();   // the theme changed: once, not per frame
+        // a scripted frame with no time is one fixed step (headless runs tick at 60 Hz), so slides and toasts move
+        var step = input;
+        if (step.Dt <= 0) step.Dt = 1 / 60f;
+        Thumbnails?.Pump();
+        Current.Frame(step, canvas, s.Renderer);
+    }
+
+    /// <summary>A click (press and release in one frame) at a screen point, then a quiet frame.</summary>
+    public void Click(Vector2 at)
+    {
+        Resting = new(-1, -1);
+        if (Current == null) throw new InvalidOperationException("no shell to click in (run `shell level` or `shell studio` first)");
+        Frame(new ShellInput { Pointer = at });
+        Frame(new ShellInput { Pointer = at, Pressed = true, Released = true });
+        Frame(new ShellInput { Pointer = at });
+    }
+
+    /// <summary>Typing: the text arrives in one frame, as the window would give it.</summary>
+    public void Type(string text)
+    {
+        if (Current == null) throw new InvalidOperationException("no shell to type in");
+        Frame(new ShellInput { Pointer = new(-1, -1), Typed = text });
+    }
+
+    /// <summary>Editing keys pressed in one frame (enter, escape, backspace, tab, delete, ctrl+z …).</summary>
+    public void Key(ShellKeys keys)
+    {
+        if (Current == null) throw new InvalidOperationException("no shell to press keys in");
+        Frame(new ShellInput { Pointer = new(-1, -1), Keys = keys });
+    }
+
+    public enum Button { Left, Right, Middle }
+
+    /// <summary>A drag: press <paramref name="button"/> at <paramref name="from"/>, move in steps, release at
+    /// <paramref name="to"/>, with <paramref name="hold"/> keys held throughout (Alt for orbit and zoom).</summary>
+    public void Drag(Vector2 from, Vector2 to, Button button = Button.Left, ViewKeys hold = ViewKeys.None, int steps = 8)
+    {
+        Resting = new(-1, -1);
+        if (Current == null) throw new InvalidOperationException("no shell to drag in");
+        bool left = button == Button.Left, right = button == Button.Right, middle = button == Button.Middle;
+        Frame(new ShellInput { Pointer = from, Down = hold });
+        Frame(new ShellInput { Pointer = from, Pressed = left, Held = left, RightHeld = right, MiddleHeld = middle, Down = hold });
+        var last = from;
+        for (int i = 1; i <= steps; i++)
+        {
+            var p = Vector2.Lerp(from, to, i / (float)steps);
+            Frame(new ShellInput { Pointer = p, Held = left, RightHeld = right, MiddleHeld = middle, Delta = p - last, Down = hold });
+            last = p;
+        }
+        Frame(new ShellInput { Pointer = to, Released = left, Down = hold });
+        Frame(new ShellInput { Pointer = to });
+    }
+
+    /// <summary>Flying: the right button held at the view's middle with <paramref name="keys"/> held for
+    /// <paramref name="frames"/> frames (a sixtieth of a second each).</summary>
+    public void Fly(ViewKeys keys, int frames)
+    {
+        var at = ViewCentre();
+        Frame(new ShellInput { Pointer = at });
+        for (int i = 0; i < frames; i++) Frame(new ShellInput { Pointer = at, RightHeld = true, Down = keys, Dt = 1 / 60f });
+        Frame(new ShellInput { Pointer = at });
+    }
+
+    /// <summary>The wheel turned <paramref name="notches"/> over the view's middle (with the right button: fly speed).</summary>
+    public void Wheel(float notches, bool rightHeld = false)
+    {
+        var at = ViewCentre();
+        Frame(new ShellInput { Pointer = at, RightHeld = rightHeld });
+        Frame(new ShellInput { Pointer = at, RightHeld = rightHeld, Wheel = notches });
+        Frame(new ShellInput { Pointer = at });
+    }
+
+    /// <summary>View keys pressed for one frame (F frames the selection), then frames for the move to finish.</summary>
+    public void Tap(ViewKeys keys, int frames = 20)
+    {
+        var at = new Vector2(-1, -1);
+        Frame(new ShellInput { Pointer = at, Down = keys, Hit = keys });
+        for (int i = 0; i < frames; i++) Frame(new ShellInput { Pointer = at, Dt = 1 / 60f });
+    }
+
+    /// <summary>Where the pointer rests for a screenshot: set by <see cref="Hover"/>, off screen after anything else.</summary>
+    public Vector2 Resting { get; private set; } = new(-1, -1);
+
+    /// <summary>The pointer resting at a screen point for some frames (handles fade in near the selection).</summary>
+    public void Hover(Vector2 at, int frames = 30)
+    {
+        Resting = at;
+        for (int i = 0; i < frames; i++) Frame(new ShellInput { Pointer = at, Dt = 1 / 60f });
+    }
+
+    public Vector2 ViewCentre()
+    {
+        if (Current == null) throw new InvalidOperationException("no shell");
+        Frame(new ShellInput { Pointer = new(-1, -1) });
+        return Current.ViewRect.Center;
+    }
+
+    public Vector2 Locate(string label)
+    {
+        if (Current == null) throw new InvalidOperationException("no shell to click in (run `shell level` or `shell studio` first)");
+        Frame(new ShellInput { Pointer = new(-1, -1) });
+        return (Current.Find(label) ?? throw new ArgumentException($"no \"{label}\" in the {Current.Name} shell")).Center;
+    }
+
+    public void Dispose()
+    {
+        Current?.Dispose();
+        if (s.Renderer != null) s.Renderer.Overlay = null;
+        Thumbnails?.Dispose();
+        overlay?.Dispose();
+    }
+}

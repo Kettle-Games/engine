@@ -1,0 +1,50 @@
+namespace Kettle.Render;
+
+/// <summary>How much the renderer does: a target's profile picks one (build.json "quality"), and a player can be
+/// started with <c>--quality</c>. Tiers change settings and add or drop passes; the shaders are the same.</summary>
+public enum RenderQuality { Low, Medium, High, Ultra }
+
+public sealed partial class SceneRenderer
+{
+    RenderQuality quality = RenderQuality.High;
+
+    /// <summary>The tier. Setting it sets the shadow, bloom and blur settings below (change them after to tune);
+    /// the frame's passes change on the next frame.</summary>
+    public RenderQuality Quality
+    {
+        get => quality;
+        set { quality = value; ApplyQuality(value); }
+    }
+
+    void ApplyQuality(RenderQuality q)
+    {
+        switch (q)
+        {
+            case RenderQuality.Low:
+                // phones and the web: one shadow cascade, one tap, no bloom, blur or TAA, drawn at 2/3 size
+                ShadowCascades = 1; ShadowResolution = 1024; ShadowDistance = 35; ShadowFilter = 0;
+                BloomLevels = 0; AllowDepthOfField = false; TemporalAntialiasing = false;
+                RenderScale = 0.67f;   // FSR's quality preset
+                break;
+            case RenderQuality.Medium:
+                // handhelds, Quest and newer phones
+                ShadowCascades = 2; ShadowResolution = 1024; ShadowDistance = 50; ShadowFilter = 1;
+                BloomLevels = 4; AllowDepthOfField = true; TemporalAntialiasing = true;
+                RenderScale = 0.77f;   // FSR's ultra quality preset
+                break;
+            case RenderQuality.High:
+                ShadowCascades = 4; ShadowResolution = 1024; ShadowDistance = 60; ShadowFilter = 1;
+                BloomLevels = 6; AllowDepthOfField = true; TemporalAntialiasing = true;
+                RenderScale = 1;
+                break;
+            default:
+                ShadowCascades = 4; ShadowResolution = 2048; ShadowDistance = 100; ShadowFilter = 2;
+                BloomLevels = 7; AllowDepthOfField = true; TemporalAntialiasing = true;
+                RenderScale = 1;
+                break;
+        }
+    }
+
+    /// <summary>"low", "medium", "high" or "ultra" (any case).</summary>
+    public static bool TryParseQuality(string s, out RenderQuality q) => Enum.TryParse(s, ignoreCase: true, out q) && Enum.IsDefined(q);
+}

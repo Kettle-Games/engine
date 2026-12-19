@@ -1,0 +1,24 @@
+<Project>
+  <!-- Every library version is pinned here. An update is its own small change, with the checks proving nothing broke. -->
+  <PropertyGroup>
+    <!-- named once: the iOS player embeds the package's SDL3.xcframework by path -->
+    <KettleSdlVersion>2026.1217.0</KettleSdlVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="ppy.SDL3-CS" Version="$(KettleSdlVersion)" />
+    <PackageVersion Include="Vortice.Dxc" Version="3.9.0" />
+    <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
+    <PackageVersion Include="JoltPhysicsSharp" Version="2.30.0" />
+    <PackageVersion Include="LiteNetLib" Version="2.1.5" />
+    <PackageVersion Include="Steamworks.NET" Version="2024.8.0" />
+    <PackageVersion Include="StbImageWriteSharp" Version="1.16.7" />
+    <PackageVersion Include="Tracy-CSharp" Version="0.13.1" />
+    <PackageVersion Include="StbImageSharp" Version="2.30.16" />
+    <PackageVersion Include="BCnEncoder.Net" Version="2.3.0" />
+    <PackageVersion Include="SharpGLTF.Core" Version="1.0.7" />
+    <PackageVersion Include="StbTrueTypeSharp" Version="1.26.13" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <PackageVersion Include="System.IO.Hashing" Version="10.0.0" />
+    <PackageVersion Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Animation module: clips (glTF-style keyframe tracks), curves, easing, tweens, a state machine with
+       crossfades, events and root motion, two-bone IK, and the Animator component that plays it on an object's
+       children. Carried over from main's Kettle.Animation. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+  </ItemGroup>
+</Project>

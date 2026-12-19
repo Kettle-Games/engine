@@ -1,0 +1,15 @@
+{
+  "kettle": "scene",
+  "version": 2,
+  "name": "Rock",
+  "objects": [
+    {"$id": "5072656630000001", "name": "Rock", "components": [
+      {"$type": "Transform", "$id": "5072656631000001"}
+    ]},
+    {"$id": "5072656630000002", "name": "Stone", "parent": {"$ref": "5072656630000001", "path": "Rock"}, "components": [
+      {"$type": "Transform", "$id": "5072656631000002", "localPosition": [0, 0.25, 0], "localScale": [0.9, 0.55, 0.75]},
+      {"$type": "Shape", "$id": "5072656631000003", "mesh": "sphere", "color": "#8E8E86", "roughness": 0.9},
+      {"$type": "Collider", "$id": "5072656631000004"}
+    ]}
+  ]
+}

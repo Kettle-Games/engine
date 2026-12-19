@@ -1,0 +1,19 @@
+{
+  "kettle": "scene",
+  "version": 2,
+  "name": "Lamp",
+  "objects": [
+    {"$id": "5072656630000031", "name": "Lamp", "components": [
+      {"$type": "Transform", "$id": "5072656631000031"}
+    ]},
+    {"$id": "5072656630000032", "name": "Post", "parent": {"$ref": "5072656630000031", "path": "Lamp"}, "components": [
+      {"$type": "Transform", "$id": "5072656631000032", "localPosition": [0, 0.9, 0], "localScale": [0.12, 0.9, 0.12]},
+      {"$type": "Shape", "$id": "5072656631000033", "mesh": "cylinder", "color": "#3A3A40", "metallic": 0.6}
+    ]},
+    {"$id": "5072656630000033", "name": "Glow", "parent": {"$ref": "5072656630000031", "path": "Lamp"}, "components": [
+      {"$type": "Transform", "$id": "5072656631000034", "localPosition": [0, 1.95, 0], "localScale": [0.35, 0.35, 0.35]},
+      {"$type": "Shape", "$id": "5072656631000035", "mesh": "sphere", "color": "#FFE6A0", "emissive": "#FFD27A"},
+      {"$type": "Light", "$id": "5072656631000036", "kind": "point", "color": "#FFD9A0", "intensity": 2, "range": 6}
+    ]}
+  ]
+}

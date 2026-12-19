@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Net module: rooms over UDP (LiteNetLib), objects synced from host to players, owner-moved transforms,
+       network variables and RPCs. The host is the authority; a player owns what it steers. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <PackageReference Include="LiteNetLib" />
+  </ItemGroup>
+</Project>
