@@ -70,6 +70,16 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
 - 4096 blades on lavapipe at 640×360: 51 draws (124 shadow) and 78 ms a frame instanced, against 4131 draws (14716
   shadow) and 437 ms one by one; the pictures are identical; 0 B a frame. `render-instancing`.
 
+**LODGroup** (render lane, 2026-12-19): Unity's levels of detail.
+
+![A LOD group at its middle level](../docs/status/render/lods.png)
+
+- `LODGroup` (`SetLODs/GetLODs`, `lodCount`, `ForceLOD`, `RecalculateBounds`, `size`, `localReferencePoint`,
+  `fadeMode`) and `LOD` (`screenRelativeTransitionHeight`, `renderers`). Each camera picks the first level the group
+  still fills (its size on screen over the screen's height × `QualitySettings.lodBias`, at least
+  `QualitySettings.maximumLODLevel`); other levels' renderers aren't gathered, nor drawn into shadows. Past the last
+  level nothing is drawn; a group switched off draws every level. No cross-fade. 0 B a frame. `unity-lods`.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
@@ -102,3 +112,13 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
   close that if normals look soft on phones.
 - BC7 encoding uses BCnEncoder's Balanced quality: cooking is slower than before (seconds for a 2K texture), cached by
   the content cache as before.
+
+### GPU instancing and LODs (19 Dec)
+- The converter (engine lane) doesn't map Unity's serialised LODGroup yet: `m_LODs` (each `screenRelativeHeight`,
+  `fadeTransitionWidth`, `renderers[].renderer`), `m_LocalReferencePoint`, `m_Size` go to `lods`
+  (`screenRelativeTransitionHeight`, `fadeTransitionWidth`, `renderers`), `localReferencePoint`, `size`.
+- `QualitySettings.lodBias` and `maximumLODLevel` were added in Kettle.Core (engine lane's file, two properties).
+- LOD cross-fades (`fadeMode` CrossFade, `LODFadeMode.SpeedTree`) switch at once; an overlay camera draws the levels
+  the base camera chose.
+- Instancing takes opaque copies only, and the property block's `_BaseColor`/`_Color` arrays only; other per-instance
+  arrays a shader of Bards' might read (wind phase, say) aren't passed on yet.

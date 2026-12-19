@@ -383,6 +383,7 @@ public sealed partial class SceneRenderer : IDisposable
         if (!forTexture) RenderPipelineManager.BeginContext(drawnCameras);
         for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.BeginCamera(drawnCameras[i]);
         gatherMask = cam?.cullingMask ?? -1;
+        LodView(cam);
         for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
         DrawQueued(cam);
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
@@ -560,10 +561,18 @@ public sealed partial class SceneRenderer : IDisposable
         var world = e.transform.localMatrix * parent;
         var cs = e.components;
         bool seen = (gatherMask & (1 << e.layer)) != 0;
+        // levels of detail first: they decide which renderers here and below are drawn
+        if (!drawsOnly)
+            for (int i = 0; i < cs.Count; i++)
+                if (cs[i] is LODGroup g)
+                {
+                    if (g.isDestroyed || !g.enabled) g.Show();
+                    else g.Choose(world, lodEye, lodFocal, lodOrthographic);
+                }
         for (int i = 0; i < cs.Count; i++)
         {
             var b = cs[i];
-            if (b.isDestroyed || !b.enabled || b is Renderer { forceRenderingOff: true }) continue;
+            if (b.isDestroyed || !b.enabled || b is Renderer { forceRenderingOff: true } or Renderer { lodHidden: true }) continue;
             if (b is Renderer ? !seen : drawsOnly) continue;   // a layer the camera doesn't see; an overlay takes only renderers
             if (drawsOnly && b is IFacesView) continue;
             var renderer = b as Renderer;
@@ -583,6 +592,22 @@ public sealed partial class SceneRenderer : IDisposable
         }
         gatherOrder = 0;
         for (int i = 0; i < e.children.Count; i++) Gather(e.children[i], world);
+    }
+
+    // what LODGroups measure against: the eye, and the projection's focal scale
+    Vector3 lodEye;
+    float lodFocal;
+    bool lodOrthographic;
+
+    void LodView(Camera cam)
+    {
+        Matrix4x4 proj = customView ? projectionOverride
+            : shotCamera ? Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(shotFov * MathF.PI / 180, (float)Width / Height, 0.1f, 1000)
+            : cam != null ? cam.Projection((float)Width / Height)
+            : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(MathF.PI / 3, (float)Width / Height, 0.1f, 1000);
+        lodEye = customView ? eyeOverride : shotCamera ? shotEye : cam != null ? cam.transform.localToWorldMatrix.Translation : new Vector3(0, 1, -10);
+        lodFocal = proj.M22 / 2;
+        lodOrthographic = MathF.Abs(proj.M44 - 1) < 1e-6f;
     }
 
     void AddDraw(Shape s, in Matrix4x4 world)

@@ -242,6 +242,102 @@ static class RenderApiChecks
         Note.Add($"{blades.Length} blades: {batchedDraws} draws ({batchedShadows} shadow) and {inst:F1} ms a frame instanced, {singleDraws} draws ({singleShadows} shadow) and {one:F1} ms one by one (lavapipe, {Wi}x{Hi}); {mean:F2}/255 apart; 0 B");
     }
 
+
+    [Check("unity-lods", Order = 41)]
+    static void Lods()
+    {
+        var (rr, r, scene) = Valley();
+        using var _ = rr;
+        var tree = scene.Spawn("Tree");
+        tree.transform.position = new Vector3(0, 1.2f, -5);
+        var levels = new[] { ("Near", Color.red, -1.2f), ("Mid", Color.blue, 0f), ("Far", Color.green, 1.2f) };
+        var renderers = new Renderer[3];
+        for (int i = 0; i < 3; i++)
+        {
+            var e = scene.Spawn(levels[i].Item1);
+            e.transform.SetParent(tree.transform, false);
+            e.transform.localPosition = new Vector3(levels[i].Item3, 0, 0);
+            var s = e.AddComponent<Shape>();
+            s.color = levels[i].Item2;
+            renderers[i] = s;
+        }
+        var group = tree.AddComponent<LODGroup>();
+        group.SetLODs(new[] { new LOD(0.3f, new[] { renderers[0] }), new LOD(0.1f, new[] { renderers[1] }), new LOD(0.02f, new[] { renderers[2] }) });
+        group.RecalculateBounds();
+        Expect.That(Math.Abs(group.size - 3.4f) < 0.01f && group.localReferencePoint.Length() < 0.01f, $"RecalculateBounds: size {group.size}, centre {group.localReferencePoint}");
+        Expect.That(group.lodCount == 3 && group.GetLODs()[1].renderers[0] == renderers[1] && group.GetLODs()[2].screenRelativeTransitionHeight == 0.02f, "GetLODs gives back what SetLODs took");
+        group.size = 1;
+
+        tree.SetActive(false);
+        var empty = rr.RenderAndRead(scene);
+        tree.SetActive(true);
+        (int red, int blue, int green) Seen()
+        {
+            r.Step();
+            var px = rr.RenderAndRead(scene);
+            int rd = 0, bl = 0, gr = 0;
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    var c = Px(px, x, y);
+                    if (c == Px(empty, x, y)) continue;
+                    if (Red(c)) rd++; else if (Blue(c)) bl++; else if (Green(c)) gr++;
+                }
+            return (rd, bl, gr);
+        }
+        string Show((int red, int blue, int green) c) => $"red {c.red}, blue {c.blue}, green {c.green}";
+        var at = new List<string>();
+        void Expecting(float z, int level, string why)
+        {
+            tree.transform.position = new Vector3(0, 1.2f, z);
+            var c = Seen();
+            bool ok = level switch
+            {
+                0 => c.red > 0 && c.blue == 0 && c.green == 0,
+                1 => c.blue > 0 && c.red == 0 && c.green == 0,
+                2 => c.green > 0 && c.red == 0 && c.blue == 0,
+                _ => c.red == 0 && c.blue == 0 && c.green == 0,
+            };
+            Expect.That(ok, $"{why} (z {z}): want level {level}, see {Show(c)}");
+            at.Add($"{Vector3.Distance(new Vector3(0, 1.2f, z), new Vector3(0, 1.7f, -10)):F0} m → {(level < 0 ? "none" : "LOD" + level)}");
+        }
+        Expecting(-8, 0, "close: the detailed level");
+        Expecting(-5, 1, "further: the middle level");
+        Expecting(15, 2, "far: the last level");
+        Expecting(80, -1, "past the last level: nothing");
+        group.ForceLOD(0);
+        Expecting(15, 0, "ForceLOD(0) draws the detailed level far away");
+        group.ForceLOD(-1);
+        QualitySettings.lodBias = 4;
+        try { Expecting(-5, 0, "lodBias 4 keeps detail further away"); }
+        finally { QualitySettings.lodBias = 1; }
+        QualitySettings.maximumLODLevel = 1;
+        try { Expecting(-8, 1, "maximumLODLevel 1 skips the detailed level"); }
+        finally { QualitySettings.maximumLODLevel = 0; }
+        group.enabled = false;
+        tree.transform.position = new Vector3(0, 1.2f, -5);
+        var all = Seen();
+        Expect.That(all.red > 0 && all.blue > 0 && all.green > 0, $"a group switched off draws every level: {Show(all)}");
+        group.enabled = true;
+
+        // moving between levels allocates nothing
+        var into = new byte[W * H * 4];
+        long bytes = 0;
+        for (int f = 0; f < 25; f++)
+        {
+            r.Step();
+            tree.transform.position = new Vector3(0, 1.2f, f % 2 == 0 ? -8 : 15);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            rr.RenderAndRead(scene, into);
+            if (f >= 5) bytes += GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Expect.Equal(0L, bytes, "bytes allocated over 20 frames switching levels");
+        tree.transform.position = new Vector3(0, 1.2f, -5);
+        r.Step();
+        GpuDevice.WritePng(Paths.Of("docs/status/render/lods.png"), rr.RenderAndRead(scene), W, H);
+        Note.Add($"LODGroup: {string.Join(", ", at)}; ForceLOD, lodBias, maximumLODLevel, off draws all; 0 B over 20 frames");
+    }
+
     static int Count(byte[] px) { int n = 0; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (Red(Px(px, x, y))) n++; return n; }
 
     [Check("unity-property-blocks", Order = 41)]
