@@ -163,9 +163,13 @@ public sealed class ScriptRewriter
         return trees.ToDictionary(t => t.FilePath, t => t.GetText().ToString(), StringComparer.Ordinal);
     }
 
+    /// <summary>The scripts as the player and the editor compile them: with Kettle's implicit usings, so a name that
+    /// only clashes there (UnityEngine's Object against System's) shows up here and a rule can fix it.</summary>
     public static CSharpCompilation Compile(IEnumerable<SyntaxTree> trees, IEnumerable<MetadataReference> refs) =>
-        CSharpCompilation.Create("Game", trees, refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+        CSharpCompilation.Create("Game", trees.Append(UsingsTree), refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
             allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
+
+    static readonly SyntaxTree UsingsTree = CSharpSyntaxTree.ParseText(Kettle.Project.ScriptUsings, ParseOptions, path: "usings.g.cs");
 
     static List<MetadataReference> cachedRefs;
 
@@ -351,10 +355,12 @@ public sealed class ScriptRewriter
         if (CollectNamespace(model, id, edits)) return;
         if (id.Parent is QualifiedNameSyntax qn && qn.Left == id && qn.Parent is not UsingDirectiveSyntax && qn.Parent is not QualifiedNameSyntax) { CollectPrefix(model, qn, id, edits); return; }
         if (id.Parent is MemberAccessExpressionSyntax pa && pa.Expression == id) CollectPrefix(model, pa, id, edits);
-        if (Binds(model.GetSymbolInfo(id))) return;
+        var info = model.GetSymbolInfo(id);
         string name = id.Identifier.Text;
         var type = Rules.FirstOrDefault(r => r.Kind == "type" && r.From == name);
-        if (type != null) { edits[id] = new Edit(type, "type"); return; }
+        // a type rule also settles a name that's ambiguous (UnityEngine's Object, now Kettle's, against System's)
+        if (type != null && (!Binds(info) || info.CandidateReason == CandidateReason.Ambiguous)) { edits[id] = new Edit(type, "type"); return; }
+        if (Binds(info)) return;
         var invocation = id.Parent is InvocationExpressionSyntax inv && inv.Expression == id ? inv : null;
         var rule = Rules.FirstOrDefault(r => r.Kind == "inherited" && r.From == name && Fits(r, invocation, model, id));
         if (rule == null || !InBehaviour(model, id)) return;
@@ -570,6 +576,8 @@ public sealed class ScriptRewriter
         if (edit.Kind == "type")
         {
             var id = (IdentifierNameSyntax)rewritten;
+            if (edit.Rule.To.Contains('.'))   // a qualified name (Kettle.Object), parsed so it binds as one
+                return SyntaxFactory.ParseName(edit.Rule.To).WithLeadingTrivia(id.GetLeadingTrivia()).WithTrailingTrivia(id.GetTrailingTrivia());
             return id.WithIdentifier(SyntaxFactory.Identifier(id.Identifier.LeadingTrivia, edit.Rule.To, id.Identifier.TrailingTrivia));
         }
 

@@ -629,7 +629,7 @@ static class Cli
             Console.WriteLine($"{scene} → {path}: {data.Count} objects ({sw.ElapsedMilliseconds} ms)");
         }
         string name = Arg(args, "--name") ?? new DirectoryInfo(project.Root).Name;
-        conv.WriteProject(name, written);
+        conv.WriteProject(name, written, scripts: true);
         Console.WriteLine($"{conv.Report.SkippedCount} things left behind; see {Path.Combine(conv.Out, "convert-report.md")}");
         var scripts = Kettle.Unity.Import.ScriptInventory.Read(project.Root);
         var kettleApi = Kettle.Unity.Import.ScriptInventory.GameAssemblies();

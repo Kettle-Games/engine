@@ -50,6 +50,18 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   behaviour becomes `NetworkManager.Singleton`; `networkManager.GetComponent<T>()` finds the scene's one T.
 - Bards' SessionController is a clean-rewrite replacement on Kettle.Net: no Unity Services or Relay; a room code is
   the host's LAN address and port (RoomCode). Joining counts as connected once the host's room arrives.
+- A converted project names its rewritten scripts (`"scripts": "scripts"`), so a build compiles them in. Before
+  this, a built Bards ran its scenes with none of its scripts.
+- Ahead of time, a built player kept a registered behaviour's own saved private fields but not its base classes', so
+  TMP text and Selectable's interactable read as missing. GameUI now keeps them (DynamicDependency), and the
+  trim-kept-fields check lists any Kettle base class that would need the same.
+- A built player keeps the game's list and array types for ahead-of-time code: the build reads the scripts' fields
+  with Roslyn and compiles a generated `KettleAotKeep` file in with them (pipeline `AotKeep`; Linux, iOS and Android
+  players). Without it, a built Bards crashed loading its first data asset (`List<Song>` had no constructor). Lists
+  of a private nested type can't be named from outside, so they aren't kept (Bards has 60); the build log counts them.
+- The converter's script check now compiles with the player's implicit usings (one list, `Project.ScriptUsings`), so
+  it counts what the player build sees. A bare `Object` (UnityEngine's) is ambiguous there with System's; a rule
+  makes it `Kettle.Object`.
 - Bards after the net lane's batch: 398 of 404 scripts clean, 16 errors left, all render or net names: MusicClock's
   `ServerTime`, PlayerController's `NetworkConfig`, SlotPreviews' studio camera, GroundFog's Blit and SetIndices,
   three Atmosphere members, and BardOutfit setting a skinned mesh's bounds.
@@ -71,3 +83,5 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   makes few UI textures, so this is fine for now.
 - Rooms are LAN or forwarded-port only (no relay), so playing across the internet needs a port forward until a relay
   or Steam transport goes under NetworkManager.Transport. The room codes stay the same either way.
+- A list of a private nested type (60 in Bards) can't be kept for ahead-of-time code, so a built player can't make
+  one from a file. The safer fix is a converter rule making such nested types internal; not done yet.

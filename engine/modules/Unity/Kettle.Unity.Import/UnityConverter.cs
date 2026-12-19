@@ -165,8 +165,10 @@ public sealed partial class UnityConverter
         return cx.Scene;
     }
 
-    /// <summary>Writes kettle.project.json (starting in the first scene) and the conversion report.</summary>
-    public void WriteProject(string name, IReadOnlyList<string> scenes)
+    /// <summary>Writes kettle.project.json (starting in the first scene) and the conversion report. With
+    /// <paramref name="scripts"/>, the project's scripts are the rewritten ones in scripts/ (ScriptRewriter writes them),
+    /// so a build compiles them in.</summary>
+    public void WriteProject(string name, IReadOnlyList<string> scenes, bool scripts = false)
     {
         Directory.CreateDirectory(Out);
         ConvertReferencedPrefabs();
@@ -179,6 +181,7 @@ public sealed partial class UnityConverter
         sb.Append("  \"scenes\": [").Append(string.Join(", ", scenes.Select(s => $"\"{s}\""))).Append("],\n");
         int plugins = UnityPlugins.Copy(Project.Root, Out);
         if (plugins > 0) { sb.Append("  \"plugins\": \"plugins\",\n"); Report.Count("plugin library", plugins); }
+        if (scripts) sb.Append("  \"scripts\": \"scripts\",\n");
         sb.Append("  \"shells\": [\"Level\"]\n}\n");
         File.WriteAllText(Path.Combine(Out, "kettle.project.json"), sb.ToString());
         Report.Notes.Insert(0, $"Converted from `{Project.Root}` ({Project.AssetCount} assets indexed). Made by `kettle convert-unity`; the Unity project is only read.");

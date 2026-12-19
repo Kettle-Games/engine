@@ -277,7 +277,7 @@ public sealed class ComponentType
     readonly Func<Behaviour> make;
     readonly Dictionary<string, object> defaults = new();
 
-    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "a behaviour's base classes are in the game or in Kettle, both rooted in the player build")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "a base class's private fields: the game's are rooted in the player build, and Kettle's are kept by DynamicDependency where they're registered (the trim-kept-fields check)")]
     internal ComponentType(string name, [DynamicallyAccessedMembers(Members)] Type type, Func<Behaviour> make)
     {
         Name = name; Type = type; this.make = make;

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 
 namespace Kettle.GameUI
@@ -125,6 +126,14 @@ namespace Kettle.GameUI
     {
         /// <summary>Adds the game UI to a runtime (once); the host draws <see cref="GameUiSystem.Canvas"/> with a
         /// <see cref="GameUiOverlay"/>.</summary>
+        // A base class's saved private fields ([SerializeField]) are only kept ahead of time if named here: trimming
+        // keeps a registered type's own private fields, not its base classes'. The trim-kept-fields check lists any
+        // class that needs it.
+        [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, typeof(TMP_Text))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, typeof(Selectable))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, typeof(Scrollbar))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, typeof(ScrollRect))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, typeof(TMP_InputField))]
         public static GameUiSystem Register(Runtime runtime, Func<UiTextEngine> text = null)
         {
             var s = runtime.Add(new GameUiSystem(text));

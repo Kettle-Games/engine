@@ -690,10 +690,11 @@ static class UnityChecks
         var conv = new UnityConverter(project, outDir);
         var written = new List<string>();
         foreach (var s in project.BuildScenes()) { conv.ConvertScene(s, out var w); written.Add(w); }
-        conv.WriteProject("Bards", written);
+        conv.WriteProject("Bards", written, scripts: true);
         double convertMs = sw.Elapsed.TotalMilliseconds;
         Expect.Equal(head, Git(bards, "status --porcelain"), "Bards' working tree unchanged");
         Expect.That(written.Contains("scenes/Overworld.scene.json"), "Overworld converted");
+        Expect.Equal("scripts", Kettle.Project.Load(Path.Combine(outDir, "kettle.project.json")).Scripts, "the project compiles the rewritten scripts in");
         Expect.That(conv.Report.Converted.GetValueOrDefault("model written") > 50, "meshes brought over as models");
         Expect.That(conv.Report.Converted.GetValueOrDefault("data asset") > 15 && File.Exists(Path.Combine(outDir, "resources.json")),
             "Bards' design assets (its Resources folder and those fields name) brought over");

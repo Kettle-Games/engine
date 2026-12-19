@@ -26,7 +26,7 @@ public static class ScriptCompiler
         var options = new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: defines);
         var trees = files.Select(f => CSharpSyntaxTree.ParseText(SourceText.From(File.ReadAllText(f), System.Text.Encoding.UTF8), options, f)).ToList();
         // the same implicit usings as the player build
-        trees.Add(CSharpSyntaxTree.ParseText(SourceText.From("global using System; global using System.IO; global using System.Collections.Generic; global using System.Linq; global using System.Threading; global using System.Threading.Tasks;", System.Text.Encoding.UTF8), options, "usings.g.cs"));
+        trees.Add(CSharpSyntaxTree.ParseText(SourceText.From(Kettle.Project.ScriptUsings, System.Text.Encoding.UTF8), options, "usings.g.cs"));
 
         var refs = Framework().Concat(references).Distinct(StringComparer.Ordinal).Select(p => MetadataReference.CreateFromFile(p));
         var compilation = CSharpCompilation.Create(name, trees, refs, new CSharpCompilationOptions(
@@ -63,7 +63,7 @@ public static class ScriptCompiler
     static ImmutableArray<string> framework;
 
     /// <summary>The framework assemblies the editor itself runs on (the same ones the scripts will load against).</summary>
-    static ImmutableArray<string> Framework()
+    internal static ImmutableArray<string> Framework()
     {
         if (!framework.IsDefault) return framework;
         string tpa = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "";
