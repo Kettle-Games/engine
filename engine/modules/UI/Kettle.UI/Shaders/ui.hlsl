@@ -69,6 +69,21 @@ float3 ToLinear(float3 s)
     return select(s <= 0.04045, s / 12.92, pow((s + 0.055) / 1.055, 2.4));
 }
 
+// Glass you can always read: the tint follows the light behind it. A dark panel (light words on it) keeps its
+// mix at or under luminance 0.14, so white text stays above 5:1 however bright the scene; a light panel (dark
+// words) keeps it at or over 0.26. The blur is wide and smooth, so the tint changes gently across a panel. Over
+// a scene that already reads, or with a mid-grey tint, the panel's own tint stands; the most it rises to is 0.9.
+float Luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+float Readable(float3 behind, float3 panel, float tint)
+{
+    float lb = Luma(behind), lp = Luma(panel);
+    float need = lp < 0.12
+        ? (lb > 0.14 ? (lb - 0.14) / (lb - lp) : 0)
+        : lp > 0.3 ? (lb < 0.26 ? (0.26 - lb) / (lp - lb) : 0) : 0;   // a mid-grey tint has no side to keep to
+    return tint > 0 ? max(tint, min(need, 0.9)) : 0;
+}
+
 float4 PSMain(VSOut i) : SV_Target0
 {
     if (i.uv.x >= 2)
@@ -84,7 +99,8 @@ float4 PSMain(VSOut i) : SV_Target0
         float tint = q / 63;
         float3 behind = Backdrop.SampleLevel(BackdropSampler, at, 0).rgb;   // linear already
         float cover = tint > 0 ? saturate(i.color.a / tint) : step(0.001, i.color.a);
-        return float4(lerp(behind, ToLinear(i.color.rgb), tint), cover);
+        float3 panel = ToLinear(i.color.rgb);
+        return float4(lerp(behind, panel, Readable(behind, panel, tint)), cover);
     }
     float coverage = Atlas.Sample(AtlasSampler, i.uv).r;
     return float4(ToLinear(i.color.rgb), i.color.a * coverage);

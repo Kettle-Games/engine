@@ -5,6 +5,18 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 7: glass you can always read.** (`docs/status/editor/r4-glass-meadow.png`, `r4-glass-bright.png`)
+- Frost's panels sit at a .5 tint (was .64), and the tint rises with the light behind each pixel: `ui.hlsl`'s
+  `Readable` lifts the mix of panel and blurred scene to luminance 0.14 or lower, so white text keeps 5:1 over
+  anything (5.3:1 at worst over Meadow and over pure white), capped at .9 so the scene still shows. A light panel
+  (dark words) keeps its mix at 0.26 or over; a mid-grey tint isn't touched. Over a dark scene the panel keeps
+  its own tint exactly.
+- Simplification: it adapts per pixel from the quarter-res blur rather than per panel, and there is no 0.25 s
+  easing: the blur is wide and smooth, so the tint changes gently across a panel, and it follows the scene as fast
+  as the scene changes. Per-panel easing would need the shader to know the panel and keep state; not yet.
+- Check `editor-glass-readable`: Frost's tint over Meadow, a white scene (4.5:1 to 7:1: it rises as far as it
+  must and no further) and a dark one (the plain mix).
+
 **Round 4, step 6: the tool pill's second row.** (`docs/status/editor/r4-pill-second-row.png`, `r4-pill-tools.png`)
 - The pill has a maximum width of 520 pt (`FocusChrome.PillMaxW`). Past it, the tools after Transform's (View, From
   this game) go to a second row above the first. The pill grows taller, not wider; toasts sit above it whatever its
