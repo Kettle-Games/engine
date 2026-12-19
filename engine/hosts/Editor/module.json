@@ -5,6 +5,6 @@
   "layer": "host-editor",
   "assembly": "kettle",
   "depends": ["Core", "Render", "RenderImport", "UnityImport", "Physics", "Audio", "Input", "Net", "Animation", "Terrain", "GameUI", "XR", "UI", "Capture", "Kernel", "Pipeline", "Shell", "Level", "Studio"],
-  "checks": ["build-two-targets", "meadow", "level-shell", "editor-reload", "changes-git", "capture-replay", "live-sessions-tcp", "editor-assets"],
+  "checks": ["build-two-targets", "meadow", "level-shell", "editor-reload", "changes-git", "capture-replay", "live-sessions-tcp", "editor-assets", "editor-converted-project"],
   "budget": {"assemblyKB": 256}
 }

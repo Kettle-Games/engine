@@ -32,6 +32,8 @@ public sealed class StudioShell : IShell
     public bool PinLeft, PinRight, PinBottom;
     Rect leftShown;
     public Toasts Toasts => chrome.Toasts;
+    static readonly string[] TopButtonsPlay = { "Pause", "Step", "Restart", "From start", "Undo", "Redo", "Save" };
+    static readonly string[] TopButtonsPaused = { "Resume", "Step", "Restart", "From start", "Undo", "Redo", "Save" };
     static readonly string[] PillButtonsPlay = { "Pause", "Step", "Restart", "Undo", "Redo", "Save" };
     static readonly string[] PillButtonsPaused = { "Resume", "Step", "Restart", "Undo", "Redo", "Save" };
     static readonly string[] PillSwitches = { "Hierarchy", "Project", "Inspector" };
@@ -259,27 +261,77 @@ public sealed class StudioShell : IShell
     readonly Dictionary<ObjectId, Matrix4x4> worlds = new();
 
     /// <summary>Objects the view picks: anything at most 6 m across (grounds and suns are picked in the hierarchy).</summary>
+    readonly Dictionary<ObjectId, int> pickAt = new();
+    readonly List<ObjectId> pickMoved = new();
+    /// <summary>How often the view's pick list was made from the whole scene (checks see that selecting and moving
+    /// don't remake it).</summary>
+    public int PickRebuilds { get; private set; }
+    readonly Stack<ObjectId> pickStack = new();
+
     void RefreshPicks()
     {
         var scene = k.ActiveScene == null ? null : k.Scene;
-        int seen = k.History.Timeline.Count;
-        if (ReferenceEquals(scene, pickScene) && seen == pickSeen) return;
-        pickScene = scene; pickSeen = seen; pickCount = 0;
+        var change = Lines.Changes(k, k.ActiveScene, ref pickSeen, pickMoved);
+        if (ReferenceEquals(scene, pickScene))
+        {
+            if (change == SceneChange.Nothing) return;
+            // a move (a drag's end): only the moved objects and what they carry, not the whole scene
+            if (change == SceneChange.Moves && pickMoved.TrueForAll(id => Repose(scene, id))) return;
+        }
+        pickScene = scene; pickCount = 0;
+        PickRebuilds++;
+        pickAt.Clear();
         if (scene == null) return;
         worlds.Clear();
         foreach (var o in scene.DepthFirst())   // parents come before their children
         {
             var world = Placement.Local(o) * (o.Parent.IsNone || !worlds.TryGetValue(o.Parent, out var pw) ? Matrix4x4.Identity : pw);
             worlds[o.Id] = world;
-            if (o.GetComponent("Light") is { } l && l.Get("kind")?.ToJson() == "\"directional\"") continue;
-            if (o.GetComponent("Camera") != null) continue;
-            float size = MathF.Max(new Vector3(world.M11, world.M12, world.M13).Length(), MathF.Max(new Vector3(world.M21, world.M22, world.M23).Length(), new Vector3(world.M31, world.M32, world.M33).Length()));
-            if (size > 6) continue;
+            if (!Pickable(o, world, out float radius)) continue;
             int depth = 0;
             for (var p = o.Parent; !p.IsNone; p = scene.Get(p).Parent) depth++;
             if (pickCount == picks.Length) Array.Resize(ref picks, Math.Max(64, picks.Length * 2));
-            picks[pickCount++] = (o.Id, world.Translation, Math.Clamp(size * 0.6f, 0.35f, 3), depth);
+            pickAt[o.Id] = pickCount;
+            picks[pickCount++] = (o.Id, world.Translation, radius, depth);
         }
+        BoundChunks();
+    }
+
+    /// <summary>Whether the view picks an object (not a sun or a camera, at most 6 m across), and its pick radius.</summary>
+    static bool Pickable(ObjectData o, in Matrix4x4 world, out float radius)
+    {
+        radius = 0;
+        if (o.GetComponent("Light") is { } l && l.Get("kind")?.ToJson() == "\"directional\"") return false;
+        if (o.GetComponent("Camera") != null) return false;
+        float size = MathF.Max(new Vector3(world.M11, world.M12, world.M13).Length(), MathF.Max(new Vector3(world.M21, world.M22, world.M23).Length(), new Vector3(world.M31, world.M32, world.M33).Length()));
+        if (size > 6) return false;
+        radius = Math.Clamp(size * 0.6f, 0.35f, 3);
+        return true;
+    }
+
+    /// <summary>Follows a moved object and everything under it; false when the whole list must be made again (an
+    /// object that starts or stops being pickable, or one the list doesn't know).</summary>
+    bool Repose(SceneData scene, ObjectId id)
+    {
+        if (!worlds.ContainsKey(id) || !scene.Contains(id)) return false;
+        pickStack.Clear();
+        pickStack.Push(id);
+        while (pickStack.Count > 0)
+        {
+            var o = scene.Get(pickStack.Pop());
+            var world = Placement.Local(o) * (o.Parent.IsNone || !worlds.TryGetValue(o.Parent, out var pw) ? Matrix4x4.Identity : pw);
+            worlds[o.Id] = world;
+            bool pickable = Pickable(o, world, out float radius);
+            if (pickAt.TryGetValue(o.Id, out int i))
+            {
+                if (!pickable) return false;
+                picks[i] = (o.Id, world.Translation, radius, picks[i].depth);
+                BoundChunk(i / PickChunk);
+            }
+            else if (pickable) return false;
+            foreach (var child in o.Children) pickStack.Push(child);
+        }
+        return true;
     }
 
     Vector2 altFrom = new(-1, -1);
@@ -301,20 +353,63 @@ public sealed class StudioShell : IShell
     {
         RefreshPicks();
         var (from, dir) = Ray(screen);
+        static float Inv(float d) => 1 / (MathF.Abs(d) < 1e-8f ? 1e-8f : d);   // no infinities into the slab test
+        var inv = new Vector3(Inv(dir.X), Inv(dir.Y), Inv(dir.Z));
         var best = ObjectId.None;
         float bestT = float.MaxValue;
         int bestDepth = -1;
-        for (int i = 0; i < pickCount; i++)
+        // whole chunks the ray misses (or meets only past the best hit) are skipped: a big scene costs what's under the pointer
+        for (int ch = 0, chunks = (pickCount + PickChunk - 1) / PickChunk; ch < chunks; ch++)
         {
-            var (id, at, radius, depth) = picks[i];
-            var m = from - at;
-            float b = Vector3.Dot(m, dir), c = m.LengthSquared() - radius * radius, disc = b * b - c;
-            if (disc < 0) continue;
-            float t = -b - MathF.Sqrt(disc);
-            if (t < 0) continue;
-            if (t < bestT - 0.05f || (t < bestT + 0.05f && depth > bestDepth)) { best = id; bestT = t; bestDepth = depth; }
+            if (!RayMeetsBox(from, inv, chunkMin[ch], chunkMax[ch], out float near) || near > bestT + 0.05f) continue;
+            for (int i = ch * PickChunk, end = Math.Min(pickCount, i + PickChunk); i < end; i++)
+            {
+                var (id, at, radius, depth) = picks[i];
+                var m = from - at;
+                float b = Vector3.Dot(m, dir), c = m.LengthSquared() - radius * radius, disc = b * b - c;
+                if (disc < 0) continue;
+                float t = -b - MathF.Sqrt(disc);
+                if (t < 0) continue;
+                if (t < bestT - 0.05f || (t < bestT + 0.05f && depth > bestDepth)) { best = id; bestT = t; bestDepth = depth; }
+            }
         }
         return best;
+    }
+
+    // the picks in runs of PickChunk (in hierarchy order, so a run is mostly one place) with the box round each
+    const int PickChunk = 32;
+    Vector3[] chunkMin = Array.Empty<Vector3>(), chunkMax = Array.Empty<Vector3>();
+
+    void BoundChunk(int ch)
+    {
+        var lo = new Vector3(float.MaxValue);
+        var hi = new Vector3(float.MinValue);
+        for (int i = ch * PickChunk, end = Math.Min(pickCount, i + PickChunk); i < end; i++)
+        {
+            var r = new Vector3(picks[i].radius);
+            lo = Vector3.Min(lo, picks[i].at - r);
+            hi = Vector3.Max(hi, picks[i].at + r);
+        }
+        chunkMin[ch] = lo; chunkMax[ch] = hi;
+    }
+
+    void BoundChunks()
+    {
+        int chunks = (pickCount + PickChunk - 1) / PickChunk;
+        if (chunkMin.Length < chunks) { chunkMin = new Vector3[chunks * 2]; chunkMax = new Vector3[chunks * 2]; }
+        for (int ch = 0; ch < chunks; ch++) BoundChunk(ch);
+    }
+
+    /// <summary>The slab test: whether the ray meets the box, and how far along it first does (0 when it starts inside).</summary>
+    static bool RayMeetsBox(Vector3 from, Vector3 inv, Vector3 lo, Vector3 hi, out float near)
+    {
+        var t1 = (lo - from) * inv;
+        var t2 = (hi - from) * inv;
+        var tmin = Vector3.Min(t1, t2);
+        var tmax = Vector3.Max(t1, t2);
+        near = MathF.Max(MathF.Max(tmin.X, tmin.Y), MathF.Max(tmin.Z, 0));
+        float far = MathF.Min(MathF.Min(tmax.X, tmax.Y), tmax.Z);
+        return near <= far;
     }
 
     /// <summary>The screen box around an object's unit cube (its Transform's scale), or null when behind the camera.</summary>
@@ -605,6 +700,21 @@ public sealed class StudioShell : IShell
 
     // ---- panels ----
 
+    /// <summary>Plays the game from the project's first scene (a converted game's menu), as the built game starts:
+    /// the editor opens that scene and the game restarts in it.</summary>
+    public void PlayFromStart()
+    {
+        string start = k.Project?.StartScene;
+        if (start == null) { Commands.Send("restart game"); return; }
+        if (k.ActiveScene != start) Commands.Send("open " + Lines.Quote(start));
+        Commands.Send("restart game");
+        Commands.Send("resume");
+    }
+
+    // the project's scenes as tabs over the hierarchy (names made once)
+    string[] sceneTabs;
+    IReadOnlyList<string> sceneTabsOf;
+
     void TopBar(Rect r)
     {
         ui.Panel(r);
@@ -613,17 +723,18 @@ public sealed class StudioShell : IShell
         tx += c.Text(tx, ui.TextY(r, TextSize.Large), Lines.Short(k.Project?.Name ?? "Kettle", 12), Theme.Text, TextSize.Large) + 10;
         c.Text(tx, ui.TextY(r), "studio", Theme.Dim);
         bool paused = k.Live?.Runtime.Paused ?? true;
-        string[] labels = { paused ? "Resume" : "Pause", "Step", "Restart", "Undo", "Redo", "Save" };
-        switch (ui.Buttons(new Rect(r.X + 190, r.Y + 7, 520, 26), labels))
+        var labels = paused ? TopButtonsPaused : TopButtonsPlay;
+        switch (ui.Buttons(new Rect(r.X + 190, r.Y + 7, 610, 26), labels))
         {
             case 0: Commands.Send(paused ? "resume" : "pause"); break;
             case 1: Commands.Send("step"); break;
             case 2: Commands.Send("restart scene"); break;
-            case 3: Commands.Send("undo"); break;
-            case 4: Commands.Send("redo"); break;
-            case 5: Commands.Send("save"); break;
+            case 3: PlayFromStart(); break;
+            case 4: Commands.Send("undo"); break;
+            case 5: Commands.Send("redo"); break;
+            case 6: Commands.Send("save"); break;
         }
-        float x = r.X + 730, ty = ui.TextY(r);
+        float x = r.X + 820, ty = ui.TextY(r);
         long frame = k.Live?.Runtime.Frame ?? k.Frame;
         x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
         if (k.Session is { } s) x += c.Text(x, ty, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
@@ -667,9 +778,9 @@ public sealed class StudioShell : IShell
     void RefreshTree()
     {
         var scene = k.Scene;
-        int seen = k.History.Timeline.Count;
-        if (ReferenceEquals(scene, treeScene) && seen == treeSeen && openVersion == treeOpenSeen && search == treeSearch) return;
-        treeScene = scene; treeSeen = seen; treeOpenSeen = openVersion; treeSearch = search;
+        bool edited = Lines.Edited(k, ref treeSeen);
+        if (ReferenceEquals(scene, treeScene) && !edited && openVersion == treeOpenSeen && search == treeSearch) return;
+        treeScene = scene; treeOpenSeen = openVersion; treeSearch = search;
         treeRows.Clear();
         if (search.Length > 0)
         {
@@ -716,13 +827,24 @@ public sealed class StudioShell : IShell
         if (ui.Button(new Rect(head.Right - 80, head.Y, 80, head.H), "+ Object", id: "new object") && k.ActiveScene != null)
             Commands.Send("create Object" + (Pivot != Vector3.Zero ? $" with Transform localPosition={Lines.V(Round(Pivot))}" : ""));
         area = rest.TakeTop(Theme.Gap).rest;
+        // the project's scenes: the open one marked, a click opens another (the game follows)
+        var scenes = k.Project?.Scenes;
+        if (scenes is { Count: > 1 })
+        {
+            if (!ReferenceEquals(sceneTabsOf, scenes)) { sceneTabsOf = scenes; sceneTabs = scenes.Select(Kettle.Runtime.SceneName).ToArray(); }
+            int open = -1;
+            for (int i = 0; i < scenes.Count; i++) if (scenes[i] == k.ActiveScene) open = i;
+            var (tabs, below) = area.TakeTop(Theme.Row);
+            area = below.TakeTop(Theme.Gap).rest;
+            int chosen = ui.Tabs(tabs, sceneTabs, open, "scene ");
+            if (chosen != open && chosen >= 0) Commands.Send("open " + Lines.Quote(scenes[chosen]));
+        }
         if (k.ActiveScene == null) return;
         // search by name
         var (searchRow, list) = area.TakeTop(Theme.Row);
         area = list.TakeTop(Theme.Gap).rest;
-        if (ui.TextField(searchRow, "hierarchy search", search, out var typed)) { search = typed.Trim(); ui.ScrollTo("hierarchy", 0); }
+        if (ui.TextField(searchRow, "hierarchy search", search, out var typed, "search objects")) { search = typed.Trim(); ui.ScrollTo("hierarchy", 0); }
         var c = ui.Canvas;
-        if (search.Length == 0 && !ui.Typing) c.Text(searchRow.X + 8, ui.TextY(searchRow), "search objects", Theme.Dim with { a = Theme.Dim.a * 0.7f });
         Reveal(area);
         RefreshTree();
         var scene = k.Scene;
@@ -899,6 +1021,7 @@ public sealed class StudioShell : IShell
         public CardField F;
         public Value Value;
         public string Id, Address, ResetId, ClearCommand, ShortName, Text;
+        public string Asset, PingId;         // a text field naming one of the project's files (a sprite, a material)
         public string[] PartIds, PartText;   // a vector's three numbers
         public Vector3 Vector;
     }
@@ -950,7 +1073,11 @@ public sealed class StudioShell : IShell
                     fm.PartText = new[] { Lines.N(v.X), Lines.N(v.Y), Lines.N(v.Z) };
                 }
                 else if (value.Kind == ValueKind.Number) fm.Text = Lines.N((float)value.AsNumber);
-                else if (value.Kind == ValueKind.String) fm.Text = value.AsString;
+                else if (value.Kind == ValueKind.String)
+                {
+                    fm.Text = value.AsString;
+                    if (IsProjectFile(fm.Text)) { fm.Asset = fm.Text; fm.PingId = "show " + label + "." + f.name; }
+                }
                 else if (value.IsRef) fm.Text = "-> " + (value.RefPath ?? value.RefId.ToString());
                 else if (value.Kind != ValueKind.Bool) fm.Text = value.ToJson();
                 card.Fields.Add(fm);
@@ -1147,8 +1274,35 @@ public sealed class StudioShell : IShell
             ui.Canvas.Clip(was);
             return;
         }
+        if (f.Asset != null)
+        {
+            // the file's picture: a click shows it in the project window
+            var pic = new Rect(r.X, r.Y, r.H, r.H);
+            Theme.DrawControl(ui.Canvas, pic, Theme.Button);
+            ui.Canvas.Picture(pic.Inset(2), f.Asset, Color.white);
+            ui.Place(f.PingId, pic);
+            if (ui.Clicked(pic)) ShowFile(f.Asset);
+            r = new Rect(r.X + r.H + Theme.Gap, r.Y, r.W - r.H - Theme.Gap, r.H);
+        }
         if (ui.TextField(r, f.Id, f.Text, out var text))
             Commands.Send($"set {f.Address} {(value.Kind == ValueKind.String ? "\"" + text.Replace("\"", "'") + "\"" : text)}");
+    }
+
+    /// <summary>Whether a text value names a file in the project (an asset field: a sprite, a material, a prefab).</summary>
+    bool IsProjectFile(string text)
+    {
+        if (text.Length < 3 || text.IndexOf('.') < 0 || text.IndexOf('\n') >= 0) return false;
+        foreach (var e in k.Workspace.Files.All) if (e.Path == text) return true;
+        return false;
+    }
+
+    /// <summary>Shows a file in the project window: its folder open, the file picked, the Project tab in front.</summary>
+    public void ShowFile(string path)
+    {
+        int slash = path.LastIndexOf('/');
+        Folder = slash < 0 ? "" : path[..slash];
+        File = path;
+        BottomTab = 0;
     }
 
     void FileInspector(Rect area)
