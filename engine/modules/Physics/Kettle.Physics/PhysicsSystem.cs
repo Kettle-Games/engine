@@ -111,8 +111,11 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
                 case ColliderShape.Sphere: return QueryShapes.Sphere(0.5f * size.X * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z)));
                 case ColliderShape.Capsule:
                 {
-                    float r = 0.5f * size.X * MathF.Max(scale.X, scale.Z);
-                    return QueryShapes.CapsuleY(MathF.Max(0, 0.5f * size.Y * scale.Y - r), r);
+                    c.CapsuleSize(scale, out float half, out float r);
+                    var turn = c.ShapeTurn;
+                    if (turn == Quaternion.Identity) return QueryShapes.CapsuleY(half, r);
+                    owned = true;   // a lying capsule: turned in a shape of its own, let go after the query
+                    return Shapes.Place(QueryShapes.CapsuleY(half, r), Vector3.Zero, turn);   // the cached capsule inside
                 }
                 default: return QueryShapes.Box(0.5f * size * scale);
             }
@@ -217,11 +220,11 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
             if (c.ignoring != null) WatchIgnores();
             var s = ShapeOf(c, scale);
             p.shapes.Add(s);
-            compound.Add((s, c.center * scale, Quaternion.Identity));
+            compound.Add((s, c.center * scale, c.ShapeTurn));
         }
         if (compound.Count == 1)
         {
-            shape = Shapes.Place(compound[0].Item1, compound[0].Item2, Quaternion.Identity);
+            shape = Shapes.Place(compound[0].Item1, compound[0].Item2, compound[0].Item3);
             if (shape != compound[0].Item1) p.shapes.Add(shape);
         }
         else
@@ -282,8 +285,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
                 return Shapes.Sphere(0.5f * size.X * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z)));
             case ColliderShape.Capsule:
             {
-                float r = 0.5f * size.X * MathF.Max(scale.X, scale.Z);
-                float half = MathF.Max(0, 0.5f * size.Y * scale.Y - r);
+                c.CapsuleSize(scale, out float half, out float r);
                 return Shapes.CapsuleY(half, r);
             }
             default:

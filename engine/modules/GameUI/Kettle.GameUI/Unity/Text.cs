@@ -180,7 +180,9 @@ public abstract class TMP_Text : Graphic
 /// <summary>TextMesh Pro's UI text.</summary>
 public sealed class TextMeshProUGUI : TMP_Text { }
 
-/// <summary>TextMesh Pro's text in the world. Kept for code that makes it; it isn't drawn yet.</summary>
+/// <summary>TextMesh Pro's text in the world. Kept for code that makes it; it isn't drawn yet. Its object has a
+/// MeshRenderer, as in Unity, which scripts switch on and off to show it.</summary>
+[RequireComponent(typeof(Kettle.Render.MeshRenderer))]
 public sealed class TextMeshPro : TMP_Text
 {
     /// <summary>Draw order among world-space renderers.</summary>

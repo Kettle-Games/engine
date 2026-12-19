@@ -182,6 +182,8 @@ public sealed partial class UnityConverter
         int plugins = UnityPlugins.Copy(Project.Root, Out);
         if (plugins > 0) { sb.Append("  \"plugins\": \"plugins\",\n"); Report.Count("plugin library", plugins); }
         if (scripts) sb.Append("  \"scripts\": \"scripts\",\n");
+        int streaming = UnityPlugins.CopyStreamingAssets(Project.Root, Out);
+        if (streaming > 0) Report.Count("streaming asset (copied as is)", streaming);
         sb.Append("  \"shells\": [\"Level\"]\n}\n");
         File.WriteAllText(Path.Combine(Out, "kettle.project.json"), sb.ToString());
         Report.Notes.Insert(0, $"Converted from `{Project.Root}` ({Project.AssetCount} assets indexed). Made by `kettle convert-unity`; the Unity project is only read.");
@@ -253,10 +255,25 @@ public sealed partial class UnityConverter
 
     void MeshRenderer(Context cx, UnityObject go, UnityObject renderer, ObjectData o, List<ObjectData> extra)
     {
-        if (renderer.Body["m_Enabled"]?.Int(1) == 0) { Report.Skip("MeshRenderer", "switched off"); return; }
         UnityObject filter = null;
+        bool text = false;
         if (go.Body["m_Component"] is YSeq comps)
-            foreach (var c in comps.Items) if (cx.A.Resolve(UnityRef.Of(c["component"])) is { ClassId: 33 } f) filter = f;
+            foreach (var c in comps.Items)
+                switch (cx.A.Resolve(UnityRef.Of(c["component"])))
+                {
+                    case { ClassId: 33 } f: filter = f; break;
+                    case { ClassId: 114 } m when PackageClass(m.Body) == "TMPro.TextMeshPro": text = true; break;
+                }
+        if (text)
+        {
+            // TextMesh Pro's world text draws through its object's renderer, which scripts switch on and off
+            var tr = new ComponentData { Type = "MeshRenderer", Id = Id(cx, renderer.FileId, 0) };
+            if (renderer.Body["m_Enabled"]?.Int(1) == 0) tr.Fields.Add(new(LiveScene.EnabledKey, Value.False));
+            o.Components.Add(tr);
+            Report.Count("MeshRenderer (TextMesh Pro's)");
+            return;
+        }
+        if (renderer.Body["m_Enabled"]?.Int(1) == 0) { Report.Skip("MeshRenderer", "switched off"); return; }
         var meshRef = UnityRef.Of(filter?.Body["m_Mesh"]);
         if (meshRef.IsNone) { Report.Skip("MeshRenderer", "no mesh"); return; }
         var mats = new List<UnityRef>();
@@ -531,6 +548,7 @@ public sealed partial class UnityConverter
         switch (n)
         {
             case YScalar s:
+                if (holds == "string") return Value.Of(s.Value ?? "");   // declared text that reads as a number ("1")
                 if (double.TryParse(s.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && s.Value.Length > 0 && !s.Value.StartsWith('+')) return Value.Number(s.Value);
                 return Value.Of(s.Value);
             case YSeq q:

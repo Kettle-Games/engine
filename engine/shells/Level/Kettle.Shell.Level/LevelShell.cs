@@ -243,14 +243,45 @@ public sealed partial class LevelShell : IShell
     int pickSeen = -1;
     object pickScene;
 
+    readonly Dictionary<ObjectId, int> pickableAt = new();
+    readonly List<ObjectId> pickMoved = new();
+    readonly Stack<ObjectId> pickStack = new();
+
     List<(ObjectId id, Vector3 pos, int depth)> Pickable(SceneData scene)
     {
-        int seen = k.History.Timeline.Count;
-        if (ReferenceEquals(scene, pickScene) && seen == pickSeen) return pickable;
-        pickScene = scene; pickSeen = seen;
+        var change = Lines.Changes(k, k.ActiveScene, ref pickSeen, pickMoved);
+        if (ReferenceEquals(scene, pickScene))
+        {
+            if (change == SceneChange.Nothing) return pickable;
+            // a move: only the moved objects and what they carry
+            if (change == SceneChange.Moves && pickMoved.TrueForAll(id => Repose(scene, id))) return pickable;
+        }
+        pickScene = scene;
         pickable.Clear();
-        pickable.AddRange(PickableNow(scene));
+        pickableAt.Clear();
+        foreach (var p in PickableNow(scene)) { pickableAt[p.id] = pickable.Count; pickable.Add(p); }
         return pickable;
+    }
+
+    /// <summary>Follows a moved object and everything under it; false when the list must be made again.</summary>
+    bool Repose(SceneData scene, ObjectId id)
+    {
+        if (!scene.Contains(id)) return false;
+        pickStack.Clear();
+        pickStack.Push(id);
+        while (pickStack.Count > 0)
+        {
+            var o = scene.Get(pickStack.Pop());
+            bool small = Small(o);
+            if (pickableAt.TryGetValue(o.Id, out int i))
+            {
+                if (!small) return false;
+                pickable[i] = (o.Id, SavedWorld(scene, o.Id), pickable[i].depth);
+            }
+            else if (small) return false;
+            foreach (var child in o.Children) pickStack.Push(child);
+        }
+        return true;
     }
 
     /// <summary>Objects the grid picks, at any depth (a click selects the unit holding them: see <see cref="Picking"/>),

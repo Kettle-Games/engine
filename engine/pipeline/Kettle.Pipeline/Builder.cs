@@ -566,7 +566,12 @@ public static class Cookers
         lock (byExtension) byExtension[extension] = new Cooker(settings, cook);
     }
 
-    static Cooker Find(string path) { lock (byExtension) return byExtension.GetValueOrDefault(Path.GetExtension(path)); }
+    /// <summary>No cooker for files under a top <c>StreamingAssets</c> folder: the game reads those itself, byte for byte.</summary>
+    static Cooker Find(string path)
+    {
+        if (path.Replace('\\', '/').StartsWith("StreamingAssets/", StringComparison.Ordinal)) return null;
+        lock (byExtension) return byExtension.GetValueOrDefault(Path.GetExtension(path));
+    }
 
     public static string Settings(string relativePath, TargetProfile target) => Find(relativePath)?.Settings(target?.Textures) ?? "copy";
 

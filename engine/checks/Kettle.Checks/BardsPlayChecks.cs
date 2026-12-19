@@ -31,19 +31,19 @@ static class BardsPlayChecks
         var log = new List<string>();   // the problems with the stack frames the runtime logs beside them
         Action<string, string> written = (level, line) => { lock (log) log.Add(line); };
         Log.Written += written;
-        try { Play(project, root, scripts, log, out int types, out int objects, out var problems); Report(types, objects, problems, log, root); }
+        try { Play(project, root, scripts, log, out int types, out int objects, out int worldObjects, out int worldProblems, out var problems); Report(types, objects, worldObjects, worldProblems, problems, log, root); }
         finally { Log.Written -= written; }
     }
 
-    static void Report(int types, int objects, IReadOnlyList<string> problems, List<string> log, string root)
+    static void Report(int types, int objects, int worldObjects, int worldProblems, IReadOnlyList<string> problems, List<string> log, string root)
     {
         var faults = problems.Where(p => p.Contains(" threw in ")).ToList();
         lock (log) File.WriteAllLines(Path.Combine(root, "play-problems.txt"), log.Where(l => !l.Contains(": CS0")));
-        Note.Add($"{types} script types; the menu: {objects} objects, {problems.Count} problems ({faults.Count} scripts threw), listed in play-problems.txt");
+        Note.Add($"{types} script types; the menu: {objects} objects; Play Offline: the Overworld, {worldObjects} objects; {problems.Count} problems ({worldProblems} in the Overworld; {faults.Count} scripts threw), listed in play-problems.txt");
         foreach (var f in faults.Take(3)) Note.Add(f);
     }
 
-    static void Play(Kettle.Project project, string root, Assembly scripts, List<string> log, out int types, out int objects, out IReadOnlyList<string> problems)
+    static void Play(Kettle.Project project, string root, Assembly scripts, List<string> log, out int types, out int objects, out int worldObjects, out int worldProblems, out IReadOnlyList<string> problems)
     {
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
@@ -54,7 +54,15 @@ static class BardsPlayChecks
         Kettle.InputSystem.InputActionAsset.LoadAll(root);
         var ui = Kettle.GameUI.GameUiModule.Register(r, GameUiChecks.Text);
         ui.Width = 1280; ui.Height = 720;
-        Kettle.Audio.AudioModule.Register(r.Types);
+        using var audio = Kettle.Audio.AudioModule.Register(r, root, offline: true);   // as the headless player does
+        string streaming = Application.streamingAssetsPath;
+        Application.streamingAssetsPath = Path.Combine(root, "StreamingAssets");
+        try { Run(project, root, scripts, log, r, out types, out objects, out worldObjects, out worldProblems, out problems); }
+        finally { Application.streamingAssetsPath = streaming; }
+    }
+
+    static void Run(Kettle.Project project, string root, Assembly scripts, List<string> log, Runtime r, out int types, out int objects, out int worldObjects, out int worldProblems, out IReadOnlyList<string> problems)
+    {
         types = r.Types.Register(scripts);
         r.ReadFile = path => File.Exists(Path.Combine(root, path)) ? File.ReadAllBytes(Path.Combine(root, path)) : null;
         r.FindPrefab = path => File.Exists(Path.Combine(root, path)) ? SceneFormat.Load(Path.Combine(root, path)) : null;
@@ -69,6 +77,20 @@ static class BardsPlayChecks
         var menu = r.Load(SceneFormat.Load(Path.Combine(root, project.StartScene)), project.StartScene);
         for (int i = 0; i < 120; i++) r.Step();
         objects = menu.Count;
+        int menuProblems = r.Problems.Count;
+        lock (log) log.Add("---- Play Offline: the Overworld ----");
+
+        // Play Offline, as the menu's button does: the session controller loads the game scene with no session
+        var session = r.Scenes.SelectMany(sc => sc.Entities).Select(e => e.GetComponents<Behaviour>().FirstOrDefault(b => b.GetType().Name == "SessionController"))
+            .FirstOrDefault(b => b != null);
+        Expect.That(session != null, "the menu has a SessionController");
+        session.GetType().GetMethod("PlayOffline")!.Invoke(session, [null]);
+        for (int i = 0; i < 10 && SceneManager.GetActiveScene()?.name != "Overworld"; i++) r.Step();
+        var world = SceneManager.GetActiveScene();
+        Expect.Equal("Overworld", world?.name, "Play Offline loads the Overworld");
+        for (int i = 0; i < 120; i++) r.Step();
+        worldObjects = world.Count;
         problems = r.Problems.ToList();
+        worldProblems = problems.Count - menuProblems;
     }
 }
