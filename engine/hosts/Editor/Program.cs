@@ -62,6 +62,7 @@ static class Cli
                                                  (default HEAD and the files on disk), and the changes in plain words
         kettle render [--project <folder>] [--replay <file.input>] [--shots <file.shots>] [--frames N] [--size WxH]
                       [--supersample N] [--camera <file.camera>] [--layers all|no-ui] [--pictures] [--mp4] [--out <folder>]
+                      [--quality low|medium|high|ultra]
                                                  render a recorded run offline (fixed step, sound in lockstep): Y4M + WAV
                                                  masters, a manifest, and checks for dropped/black frames, loudness, sync
         kettle shaders                           rewrite the SPIR-V kept beside each engine shader (a Mac reads it: DXC
@@ -110,6 +111,8 @@ static class Cli
         string outDir = Path.GetFullPath(Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "renders",
             Path.GetFileNameWithoutExtension(shotsFile ?? replay ?? session.Kernel.ActiveScene ?? "render")));
         session.OpenRenderer(headless: true, w * settings.Supersample, h * settings.Supersample);
+        if (Arg(args, "--quality") is { } q)
+            session.Renderer.Quality = Kettle.Render.Renderer.TryParseQuality(q, out var tier) ? tier : throw new ArgumentException("--quality low, medium, high or ultra");
         var source = new Kettle.Capture.RenderSource
         {
             Project = session.Project.Name,

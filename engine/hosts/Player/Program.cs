@@ -57,13 +57,16 @@ static class Player
             Log.Info($"startup: {sw.Elapsed.TotalMilliseconds:F1} ms ({types} script types, {scene?.Count ?? 0} objects)");
             if (!StartNetwork(args, net, project)) return 1;
 
-            var (resolution, window) = BuildSettings();
+            var (resolution, window, qualityName) = BuildSettings();
+            qualityName = ArgValue(args, "--quality") ?? qualityName;
+            var quality = RenderQuality.High;
+            if (qualityName != null && !Renderer.TryParseQuality(qualityName, out quality)) { Log.Warn($"quality \"{qualityName}\" isn't low, medium, high or ultra: high"); quality = RenderQuality.High; }
             var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : resolution ?? "1600x900"));
             bool fullscreen = args.Contains("--fullscreen") || (window == "fullscreen" && !args.Contains("--windowed"));
             string shaders = Path.Combine(project.Root, "shaders");
             if (args.Contains("--xr"))
             {
-                int code = RunXr(project, runtime, xrRig, scene, shaders, int.Parse(ArgValue(args, "--frames") ?? "0"));
+                int code = RunXr(project, runtime, xrRig, scene, shaders, int.Parse(ArgValue(args, "--frames") ?? "0"), quality);
                 audio.Dispose();
                 net.Shutdown();
                 return code;
@@ -78,7 +81,7 @@ static class Player
                 {
                     device = new GpuDevice(headless: true, w, h, project.Name);
                     Log.Info($"GPU: {device.Driver} ({device.Adapter})");
-                    renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), w, h) { ContentRoot = project.Root };
+                    renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), w, h) { ContentRoot = project.Root, Quality = quality };
                 }
                 gameUi.Width = w; gameUi.Height = h;
                 Kettle.GameUI.GameUiOverlay uiOverlay = null;
@@ -113,7 +116,7 @@ static class Player
             else
             {
                 using var device = new GpuDevice(headless: false, w, h, project.Name, fullscreen);
-                using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height) { ContentRoot = project.Root };
+                using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height) { ContentRoot = project.Root, Quality = quality };
                 using var uiOverlay = new GameUiLayer();
                 var clock = Stopwatch.StartNew();
                 double last = 0;
@@ -146,7 +149,7 @@ static class Player
     /// <summary>--xr: the game in a headset. SDL makes the GPU device for the system's OpenXR runtime; both eyes are
     /// drawn at the runtime's size each frame, paced by the headset, until the runtime ends the session. With
     /// <paramref name="frames"/>, the player asks to leave after that many frames in the headset (checks).</summary>
-    static int RunXr(Project project, Runtime runtime, Kettle.XR.XrRig rig, LiveScene scene, string shaders, int frames)
+    static int RunXr(Project project, Runtime runtime, Kettle.XR.XrRig rig, LiveScene scene, string shaders, int frames, RenderQuality quality)
     {
         var request = new Kettle.Platform.Xr.XrDeviceRequest { AppName = project.Name, Log = Log.Info };
         GpuDevice made = null;
@@ -160,7 +163,7 @@ static class Player
         }
         using var device = made;
         using var session = Kettle.Platform.Xr.XrSession.Create(device, request);
-        using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight) { ContentRoot = project.Root };
+        using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight) { ContentRoot = project.Root, Quality = quality };
         rig.Session = session;
         var clock = Stopwatch.StartNew();
         double last = 0;
@@ -256,15 +259,15 @@ static class Player
     }
 
     /// <summary>The target's window settings from build.json beside the program (none when run unbuilt).</summary>
-    static (string resolution, string window) BuildSettings()
+    static (string resolution, string window, string quality) BuildSettings()
     {
         string file = Beside("build.json");
-        if (!File.Exists(file)) return (null, null);
+        if (!File.Exists(file)) return (null, null, null);
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
         var root = doc.RootElement;
         string Get(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
         string res = Get("resolution");
-        return (res != null && res.Contains('x') ? res : null, Get("window"));
+        return (res != null && res.Contains('x') ? res : null, Get("window"), Get("quality"));
     }
 
     /// <summary>The project's Game class, compiled into this program with the game's scripts.</summary>

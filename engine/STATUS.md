@@ -190,9 +190,20 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
   a local box is whole inside, half at half its blend distance). 41 ms a frame with everything on, 0 bytes.
 - The Meadow golden picture was stored again (the dither changes every pixel a little).
 
+**Quality tiers** (2026-12-19)
+
+![The valley at low, medium (top), high and ultra (bottom)](docs/status/m4-tiers.png)
+
+- `Renderer.Quality`: low (1 shadow cascade, 1 tap, no bloom or blur), medium (2 cascades, 4 bloom levels, blur),
+  high (4 cascades, 6 levels; the default) and ultra (2048² cascade tiles to 100 m, 5×5 filter, 7 levels). Setting
+  it sets the knobs, which stay public for tuning; the frame's passes change on the next frame.
+- The player takes the tier from its target (build.json `quality`: steamdeck, phones and Quest are medium) or
+  `--quality`; `kettle render --quality` too.
+- `render-quality`: each tier has its passes and draws with 0 bytes a frame (about 40 ms low, 70–90 ms the others
+  at 960×540 on lavapipe, which is too noisy to rank them).
+
 **Not yet**
-- Quality tiers,
-  TAA/FSR, HDR output, Tracy. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
+- TAA/FSR, HDR output, Tracy. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
 - The window path is written but can't be seen here (no display); it's the same renderer as the shots.
 
 ## Alongside: consoles and web research ✅ (2026-12-19)
