@@ -21,7 +21,7 @@ public sealed partial class SceneRenderer
     float paperWhite = 200, peak = 1000;
     bool warnedCapture;
 
-    /// <summary>HDR output: <see cref="HdrMode.Auto"/> unless <c>KETTLE_HDR</c> (off, hdr10, scrgb, auto) says otherwise.
+    /// <summary>HDR output: <see cref="HdrMode.Off"/> unless <c>KETTLE_HDR</c> (auto, hdr10, scrgb, off) or a setting asks for it.
     /// A choice the window can't show falls back to SDR with a warning; with no window (headless) a chosen encoding is
     /// still made, for checks and offline pictures, into <see cref="HdrOutput"/>.</summary>
     public HdrMode Hdr { get => hdrMode; set { hdrMode = value; ChooseOutput(); } }
@@ -48,7 +48,8 @@ public sealed partial class SceneRenderer
         "off" or "0" or "sdr" => HdrMode.Off,
         "hdr10" or "pq" => HdrMode.Hdr10,
         "scrgb" => HdrMode.ScRgb,
-        _ => HdrMode.Auto,
+        "auto" or "on" or "1" => HdrMode.Auto,
+        _ => HdrMode.Off,   // the default: the SDR picture Bards has in Unity (HDR is opt-in)
     };
 
     void CreateHdrPipelines()
