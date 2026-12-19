@@ -140,6 +140,13 @@ Unity's and URP's shaders, sprites, UI, particles and Bards/Grass count as run. 
 **Renderer.m_Materials**: a renderer's materials are a saved field under Unity's name (asset paths, `Material[]`),
 internal so reflection on LineRenderer finds it, and kept ahead of time. `unity-render-odds` loads one.
 
+**LOD cross-fade** (render lane, 2026-12-19): with `LODFadeMode.CrossFade`, a level's `fadeTransitionWidth` (its
+share of the level's range of screen heights, at the far end) cross-fades it with the next level, or with nothing
+past the last one. The two levels draw complementary pixels of a screen-space dither (interleaved gradient noise).
+While they fade, only the outgoing level casts shadows. The fade follows the size on screen. `animateCrossFading`
+(Unity's fade over time) does the same for now. `unity-lods` checks that the shares are complementary and that the
+last level thins out. Picture: docs/status/render/lod-crossfade.png.
+
 ## Questions
 
 ### Bards' render API (19 Dec)

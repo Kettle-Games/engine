@@ -116,7 +116,7 @@ public sealed partial class SceneRenderer : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
-    [StructLayout(LayoutKind.Sequential)] struct MaterialUniforms { public Vector4 BaseColor, Emissive, Params, Params2; }
+    [StructLayout(LayoutKind.Sequential)] struct MaterialUniforms { public Vector4 BaseColor, Emissive, Params, Params2; }   // Params2: x occlusion strength, y LOD fade
     [StructLayout(LayoutKind.Sequential)] struct PointLightData { public Vector4 PositionRange, Color, Spot; }   // Color.w, Spot.w: cone offset and scale
     [StructLayout(LayoutKind.Sequential)] struct FrameData
     {
@@ -604,6 +604,12 @@ public sealed partial class SceneRenderer : IDisposable
                 case IDrawsMeshes m: m.Draw(this, world); break;
                 case IFacesView f: facing.Add((f, world)); break;
             }
+            if (renderer != null && renderer.lodFade != 0)
+                for (int k = first; k < drawCount; k++)
+                {
+                    draws[k].Material.Params2.Y = renderer.lodFade;
+                    if (renderer.lodFade < 0) draws[k].CastsShadows = false;   // the level fading out casts them
+                }
             if (renderer != null && (drawCount > first || b is IFacesView)) gathered.Add((renderer, first, drawCount));
         }
         gatherOrder = 0;
