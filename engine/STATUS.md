@@ -1025,10 +1025,17 @@ new macOS runner, which had been building for linux-x64).
     `loadState`, `rolloffMode` (linear and logarithmic), `mute`, `PlayClipAtPoint`, `AudioLowPassFilter` (a resonant
     two-pole low-pass), the static `AudioListener.volume`, and `AudioSettings` (`outputSampleRate`, `dspTime`,
     `GetDSPBufferSize`, `GetConfiguration`, `OnAudioConfigurationChanged`). Nothing allocates a frame.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,579 rewrites in about 36 s; afterwards 266 of 404 scripts compile
-  clean against Kettle and 1,226 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 590 of the 1,197 Unity names the scripts use, covering 86% of uses (42% before). The
-  largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), particles, `LineRenderer`,
+  - `LineRenderer`, as Bards draws its characters' limbs, the horse's legs and reins and the destination column:
+    points in world or object space, `widthCurve` × `widthMultiplier` along the length (`startWidth`/`endWidth`),
+    `loop`, facing the camera (`LineAlignment.View`, built once the frame's view is known) or the object's Z, drawn
+    lit with its material and property block, casting shadows or not. Its mesh is rebuilt only when the points, width
+    or view change, and meshes made in code that change again are now streamed into their buffers with the frame
+    (with room to grow) instead of new buffers and a wait: 0 bytes a frame for a line bending every frame.
+    `TrailRenderer` exists as a type (Bards only tests for it).
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,579 rewrites in about 36 s; afterwards 268 of 404 scripts compile
+  clean against Kettle and 1,186 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 610 of the 1,197 Unity names the scripts use, covering 86% of uses (42% before). The
+  largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), particles,
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
   the Bards clone. What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
@@ -1071,6 +1078,10 @@ new macOS runner, which had been building for linux-x64).
   the middle of min and max distance, logarithmic 1/6 at 6 m, linear silence past max; a 500 Hz low-pass takes an
   8 kHz tone to 0.001 and keeps 200 Hz; a throwing filter is switched off and the rest plays on; `PlayClipAtPoint`
   plays at its distance and its object goes when the clip ends.
+- `unity-lines`: a 0.5 m line 5 m away is 24 pixels thick; a width curve tapers it; a View line still faces a
+  camera straight above it, a TransformZ one is edge-on there; object-space points move with the object; the point
+  API; a line bending every frame under a moving camera allocates nothing over 60 frames; a destroyed line draws
+  nothing. ![a bending line](docs/status/m13-lines.png)
 - `physics-ball` now also covers the NonAlloc queries (each collider once), a collider's world bounds, and layers:
   Ignore Raycast left out by default, masks picking a layer, a script moving an object between layers.
 - `unity-ui`: a HUD built as Bards builds its own (`new GameObject(name, typeof(Canvas), typeof(CanvasScaler))`, then

@@ -369,3 +369,7 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - Unity audio: `OnAudioFilterRead` is found on the source's object when its component list changes. One-shots don't go through the filters. `AudioSettings.Reset` keeps the
   mixer as it is (returns true) and `OnAudioConfigurationChanged` never fires; `AudioListener.pause` is kept but the
   sound pauses with the runtime. `Microphone` (Bards' voice chat) isn't done yet: it needs SDL3's recording device.
+- `LineRenderer` colours: Kettle's meshes have no vertex colours yet, so a line is drawn in its gradient's colour
+  halfway along (times its material); Bards' destination column fades to clear at the top in Unity and is evenly
+  half-faded here. Caps and corners (`numCapVertices`, `numCornerVertices`) are square; `textureMode` is always
+  Stretch. Vertex colours in the mesh format would fix the first (and Mesh.colors, which are averaged per sub-mesh).

@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 590 under the same name (49%), covering 86% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 610 under the same name (51%), covering 86% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -130,7 +130,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Terrain` | 34 | ✓ |
 | `AudioClip` | 33 | ✓ |
 | `QueryTriggerInteraction` | 33 | ✓ |
-| `LineRenderer` | 32 |  |
+| `LineRenderer` | 32 | ✓ |
 | `TextWrappingModes` | 29 | ✓ |
 | `AudioSource` | 28 | ✓ |
 | `FixedString512Bytes` | 27 | ✓ |
@@ -196,7 +196,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Graphics` | 6 |  |
 | `InputDevice` | 6 | ✓ |
 | `InputFamilies` | 6 |  |
-| `LineAlignment` | 6 |  |
+| `LineAlignment` | 6 | ✓ |
 | `NetworkList<>` | 6 |  |
 | `NetworkObject` | 6 | ✓ |
 | `Parallel` | 6 |  |
@@ -243,7 +243,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Gamepad` | 3 | ✓ |
 | `InputSystemUIInputModule` | 3 | ✓ |
 | `Keyboard` | 3 | ✓ |
-| `LineTextureMode` | 3 |  |
+| `LineTextureMode` | 3 | ✓ |
 | `MeshCollider` | 3 |  |
 | `MissingMemberHandling` | 3 |  |
 | `NetworkListEvent<>` | 3 |  |
@@ -477,9 +477,9 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `InputSystem.ListEnabledActions` | 3 | ✓ |
 | `LightShadows.None` | 3 |  |
 | `LightType.Directional` | 3 |  |
-| `LineAlignment.TransformZ` | 3 |  |
-| `LineAlignment.View` | 3 |  |
-| `LineTextureMode.Stretch` | 3 |  |
+| `LineAlignment.TransformZ` | 3 | ✓ |
+| `LineAlignment.View` | 3 | ✓ |
+| `LineTextureMode.Stretch` | 3 | ✓ |
 | `Mathf.Floor` | 3 | ✓ |
 | `MissingMemberHandling.Ignore` | 3 |  |
 | `Netcode.NetworkManager` | 3 |  |
@@ -609,13 +609,13 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `MultiplyPoint3x4` | 15 | ✓ |
 | `extents` | 14 | ✓ |
 | `localToWorldMatrix` | 14 | ✓ |
-| `startColor` | 14 |  |
+| `startColor` | 14 | ✓ |
 | `RecalculateBounds` | 13 | ✓ |
 | `SetTexture` | 13 |  |
 | `blocksRaycasts` | 13 | ✓ |
 | `overflowMode` | 13 | ✓ |
 | `playOnAwake` | 13 | ✓ |
-| `positionCount` | 13 |  |
+| `positionCount` | 13 | ✓ |
 | `SetInt` | 12 | ✓ |
 | `eulerAngles` | 12 | ✓ |
 | `navigation` | 12 | ✓ |
@@ -647,17 +647,17 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `SampleHeight` | 8 | ✓ |
 | `SetVertices` | 8 | ✓ |
 | `isTrigger` | 8 |  |
-| `widthMultiplier` | 8 |  |
+| `widthMultiplier` | 8 | ✓ |
 | `RecalculateNormals` | 7 | ✓ |
 | `SetSelectedGameObject` | 7 | ✓ |
 | `childAlignment` | 7 | ✓ |
 | `rigidbody` | 7 | ✓ |
-| `useWorldSpace` | 7 |  |
+| `useWorldSpace` | 7 | ✓ |
 | `AddBinding` | 6 | ✓ |
 | `InverseTransformVector` | 6 | ✓ |
 | `MarkDynamic` | 6 | ✓ |
 | `PreferredSize` | 6 | ✓ |
-| `SetPosition` | 6 |  |
+| `SetPosition` | 6 | ✓ |
 | `cullingMask` | 6 | ✓ |
 | `heightmapTexture` | 6 |  |
 | `minDistance` | 6 | ✓ |
@@ -668,7 +668,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `lightProbeUsage` | 5 |  |
 | `materialTemplate` | 5 |  |
 | `mousePosition` | 5 |  |
-| `numCapVertices` | 5 |  |
+| `numCapVertices` | 5 | ✓ |
 | `preserveAspect` | 5 | ✓ |
 | `rolloffMode` | 5 | ✓ |
 | `simulationSpace` | 5 |  |
@@ -684,7 +684,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `SetKeys` | 4 | ✓ |
 | `SetMatrix` | 4 | ✓ |
 | `SetOverrideTag` | 4 | ✓ |
-| `SetPositions` | 4 |  |
+| `SetPositions` | 4 | ✓ |
 | `Sliced` | 4 | ✓ |
 | `TryGetComponent` | 4 |  |
 | `TryGetComponent<>` | 4 |  |
@@ -723,7 +723,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `collisionDetectionMode` | 3 |  |
 | `currentSelectedGameObject` | 3 | ✓ |
 | `dopplerLevel` | 3 | ✓ |
-| `endWidth` | 3 |  |
+| `endWidth` | 3 | ✓ |
 | `fullScreenMode` | 3 |  |
 | `green` | 3 | ✓ |
 | `handleRect` | 3 | ✓ |
@@ -731,13 +731,13 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `isPressed` | 3 | ✓ |
 | `isReadable` | 3 |  |
 | `msaaSampleCount` | 3 |  |
-| `numCornerVertices` | 3 |  |
+| `numCornerVertices` | 3 | ✓ |
 | `pixelsPerUnitMultiplier` | 3 | ✓ |
 | `preferredWidth` | 3 | ✓ |
 | `red` | 3 | ✓ |
 | `renderType` | 3 |  |
-| `startWidth` | 3 |  |
-| `textureMode` | 3 |  |
+| `startWidth` | 3 | ✓ |
+| `textureMode` | 3 | ✓ |
 | `useGravity` | 3 | ✓ |
 
 223 more used fewer than 3 times.
@@ -765,7 +765,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-7,579 rewrites by 79 rules. Compiled against Kettle afterwards: 266 of 404 scripts compile clean; 1,226 errors are left by hand.
+7,588 rewrites by 79 rules. Compiled against Kettle afterwards: 268 of 404 scripts compile clean; 1,186 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -775,7 +775,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `Vector3.up` | 532 |
 | `.z on Vector3/Vector4/Quaternion` | 465 |
 | `using UnityEngine` | 350 |
-| `.gameObject on Behaviour` | 327 |
+| `.gameObject on Behaviour` | 336 |
 | `.normalized on Vector3` | 308 |
 | `GameObject → Entity` | 243 |
 | `Vector3.zero` | 219 |
@@ -856,7 +856,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 GUILayout` | 182 |
 | `CS0103 GUI` | 59 |
 | `CS0246 ParticleSystem` | 32 |
-| `CS0246 LineRenderer` | 32 |
 | `CS0103 NetworkManager` | 20 |
 | `CS0103 RenderPipelineManager` | 16 |
 | `CS0103 RenderSettings` | 16 |
@@ -890,7 +889,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 Graphics` | 6 |
 | `CS0103 FindFirstObjectByType` | 6 |
 | `CS0103 ParticleSystemStopBehavior` | 6 |
-| `CS0103 LineAlignment` | 6 |
 | `CS0117 Application.targetFrameRate` | 6 |
 | `CS0103 GUIUtility` | 6 |
 | `CS0103 InputFamilies` | 6 |
@@ -933,14 +931,16 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 ParticleSystemScalingMode` | 4 |
 | `CS0103 ParticleSystemRenderMode` | 4 |
 | `CS0234 RenderQueue` | 4 |
+| `CS1061 Material.mainTexture` | 4 |
+| `CS1503 float, Vector2` | 4 |
 
-256 more kinds, 407 errors.
+253 more kinds, 397 errors.
 
 | Error code | Count |
 |---|---|
-| CS0103 | 556 |
-| CS0246 | 298 |
-| CS1061 | 195 |
+| CS0103 | 547 |
+| CS0246 | 265 |
+| CS1061 | 197 |
 | CS0117 | 63 |
 | CS1503 | 30 |
 | CS0311 | 24 |

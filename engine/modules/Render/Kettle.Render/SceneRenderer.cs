@@ -199,6 +199,7 @@ public sealed partial class SceneRenderer : IDisposable
         Prepare(scene);
         var frame = Device.BeginFrame();
         UploadLights(frame);
+        UploadMeshes(frame);
         Overlay?.Upload(frame);
         using (executeZone.Begin()) graph.Execute(frame);
         using (presentZone.Begin()) Device.EndFrame(Output, readback);
@@ -211,6 +212,7 @@ public sealed partial class SceneRenderer : IDisposable
         Prepare(scene);
         var frame = Device.BeginFrame();
         UploadLights(frame);
+        UploadMeshes(frame);
         Overlay?.Upload(frame);
         using (executeZone.Begin()) graph.Execute(frame);
         using (presentZone.Begin()) Device.EndFrameAndRead(Output, into);
@@ -222,17 +224,53 @@ public sealed partial class SceneRenderer : IDisposable
         Prepare(scene);
         var frame = Device.BeginFrame();
         UploadLights(frame);
+        UploadMeshes(frame);
         Overlay?.Upload(frame);
         graph.Execute(frame);
         return Device.EndFrameAndRead(Output);
     }
 
+    // meshes made in code that changed this frame, streamed in with the frame's other uploads
+    readonly List<(Mesh mesh, MeshData data)> streamed = new();
+
+    void UploadMeshes(GpuFrame frame)
+    {
+        foreach (var (m, d) in streamed)
+        {
+            if (m.Vertices == null) continue;   // forgotten since
+            frame.Upload<Vertex>(m.Vertices, CollectionsMarshal.AsSpan(d.Vertices));
+            frame.Upload<uint>(m.Indices, CollectionsMarshal.AsSpan(d.Indices));
+        }
+        streamed.Clear();
+    }
+
     Mesh Upload(MeshData d, Mesh m)
     {
-        m.Vertices?.Dispose(); m.Indices?.Dispose();
         m.Name = d.Name; m.IndexCount = d.Indices.Count; m.Version = d.Version;
         m.Sphere = Bounds(d);
-        m.SubMeshes = d.SubMeshes.Count > 0 ? d.SubMeshes.ToArray() : new[] { new SubMesh { FirstIndex = 0, IndexCount = d.Indices.Count } };
+        if (d.SubMeshes.Count == 0) { if (m.SubMeshes is not { Length: 1 }) m.SubMeshes = new SubMesh[1]; m.SubMeshes[0] = new SubMesh { FirstIndex = 0, IndexCount = d.Indices.Count }; }
+        else
+        {
+            if (m.SubMeshes == null || m.SubMeshes.Length != d.SubMeshes.Count) m.SubMeshes = new SubMesh[d.SubMeshes.Count];
+            d.SubMeshes.CopyTo(m.SubMeshes);
+        }
+        // changed again (a line, a cape): stream it into the buffers it has when it fits, with room to grow
+        if (m.Vertices != null && d.Vertices.Count * Vertex.Stride <= m.Vertices.Size && d.Indices.Count * 4 <= m.Indices.Size)
+        {
+            bool queued = false;
+            for (int i = 0; i < streamed.Count && !queued; i++) queued = ReferenceEquals(streamed[i].mesh, m);
+            if (!queued) streamed.Add((m, d));
+            return m;
+        }
+        bool again = m.Vertices != null;
+        m.Vertices?.Dispose(); m.Indices?.Dispose();
+        if (again)
+        {
+            m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count * 3 / 2) * Vertex.Stride, d.Name);
+            m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count * 3 / 2) * 4, d.Name);
+            streamed.Add((m, d));
+            return m;
+        }
         m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count) * Vertex.Stride, d.Name);
         m.Vertices.UploadNow<Vertex>(CollectionsMarshal.AsSpan(d.Vertices));
         m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count) * 4, d.Name);
@@ -296,6 +334,8 @@ public sealed partial class SceneRenderer : IDisposable
     // ---- gathering the scene (no allocation) ----
 
     Matrix4x4 viewProjection;
+    // drawn once the view is known (lines facing the camera)
+    readonly List<(IFacesView what, Matrix4x4 world)> facing = new();
 
     static readonly Zone prepareZone = Profiler.Zone("render prepare"), executeZone = Profiler.Zone("render passes"), presentZone = Profiler.Zone("render present");
     static readonly Plot drawsPlot = Profiler.Plot("draws"), lightsPlot = Profiler.Plot("point lights"), shadowPlot = Profiler.Plot("shadow draws");
@@ -307,6 +347,7 @@ public sealed partial class SceneRenderer : IDisposable
         drawCount = 0; pointCount = 0; sunShadows = 0;
         frameData = default;
         cameras.Clear();
+        facing.Clear();
         for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
 
         Camera cam = null;
@@ -319,6 +360,7 @@ public sealed partial class SceneRenderer : IDisposable
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(camPos), out var view);
         var proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov, (float)Width / Height, cam?.near ?? 0.1f, cam?.far ?? 1000);
         if (customView) camPos = eyeOverride;
+        for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
         var finalProj = customView ? projectionOverride : proj;
         var finalView = customView ? viewOverride : view;
         clipNear = -finalProj.M43 / finalProj.M33;
@@ -480,6 +522,7 @@ public sealed partial class SceneRenderer : IDisposable
                 case Camera c: cameras.Add(c); break;
                 case Volume v: AddVolume(v, world); break;
                 case IDrawsMeshes m: m.Draw(this, world); break;
+                case IFacesView f: facing.Add((f, world)); break;
             }
         }
         for (int i = 0; i < e.children.Count; i++) Gather(e.children[i], world);

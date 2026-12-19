@@ -1,0 +1,244 @@
+using System.Numerics;
+
+namespace Kettle.Render;
+
+/// <summary>Which way a <see cref="LineRenderer"/>'s strip faces (Unity's LineAlignment).</summary>
+public enum LineAlignment { View, TransformZ }
+
+/// <summary>How a line's texture runs along it (Unity's LineTextureMode). Kept; UVs are always stretched.</summary>
+public enum LineTextureMode { Stretch, Tile, DistributePerSegment, RepeatPerSegment, Static }
+
+/// <summary>A component the renderer draws once it knows where the view is (lines that face the camera).</summary>
+public interface IFacesView
+{
+    /// <summary>Called after the scene is gathered, with the view's position in world space.</summary>
+    void Draw(SceneRenderer renderer, in Matrix4x4 world, Vector3 eye);
+}
+
+/// <summary>
+/// A strip through points (Unity's LineRenderer): its width from <see cref="widthCurve"/> × <see cref="widthMultiplier"/>
+/// along its length, facing the camera (<see cref="LineAlignment.View"/>) or its object's Z axis. Drawn with its
+/// material like a mesh, lit. Its mesh is rebuilt only when the points, the width or the view change; nothing allocates
+/// once its point count is set.
+/// </summary>
+public sealed class LineRenderer : Renderer, IFacesView
+{
+    Vector3[] points = new Vector3[2];
+    int count = 2;
+    bool casts = true;
+    internal override bool CastsShadows { get => casts; set => casts = value; }
+
+    /// <summary>Points in world space (true, Unity's default) or in the object's space.</summary>
+    public bool useWorldSpace = true;
+    /// <summary>Joins the last point back to the first.</summary>
+    public bool loop;
+    public LineAlignment alignment = LineAlignment.View;
+    public LineTextureMode textureMode = LineTextureMode.Stretch;
+    /// <summary>Kept: caps and corners are square here.</summary>
+    public int numCapVertices, numCornerVertices;
+    public bool generateLightingData;
+    public float widthMultiplier = 1;
+    public AnimationCurve widthCurve = new(new Keyframe(0, 1), new Keyframe(1, 1));
+    /// <summary>The colour along the line. Kettle's meshes have no vertex colours yet, so the line is drawn in the
+    /// colour halfway along, times its material.</summary>
+    public Gradient colorGradient = new();
+
+    public int positionCount
+    {
+        get => count;
+        set
+        {
+            value = Math.Max(0, value);
+            if (value > points.Length) Array.Resize(ref points, Math.Max(value, points.Length * 2));
+            if (value != count) { count = value; dirty = true; }
+        }
+    }
+
+    public float startWidth
+    {
+        get => widthCurve.Evaluate(0) * widthMultiplier;
+        set => SetWidths(value, endWidth);
+    }
+    public float endWidth
+    {
+        get => widthCurve.Evaluate(1) * widthMultiplier;
+        set => SetWidths(startWidth, value);
+    }
+
+    void SetWidths(float start, float end)
+    {
+        widthMultiplier = 1;
+        widthCurve = new AnimationCurve(new Keyframe(0, start), new Keyframe(1, end));
+    }
+
+    public Color startColor
+    {
+        get => colorGradient.Evaluate(0);
+        set => SetColors(value, endColor);
+    }
+    public Color endColor
+    {
+        get => colorGradient.Evaluate(1);
+        set => SetColors(startColor, value);
+    }
+
+    void SetColors(Color start, Color end) => colorGradient.SetKeys(
+        [new GradientColorKey(start, 0), new GradientColorKey(end, 1)], [new GradientAlphaKey(start.a, 0), new GradientAlphaKey(end.a, 1)]);
+
+    public void SetPosition(int index, Vector3 position)
+    {
+        if ((uint)index >= (uint)count) throw new ArgumentOutOfRangeException(nameof(index), $"{this}: point {index} of {count}");
+        if (points[index] != position) { points[index] = position; dirty = true; }
+    }
+
+    public Vector3 GetPosition(int index) => points[index];
+
+    /// <summary>Sets the first <see cref="positionCount"/> points (as in Unity, the count isn't changed).</summary>
+    public void SetPositions(Vector3[] positions)
+    {
+        int n = Math.Min(count, positions?.Length ?? 0);
+        for (int i = 0; i < n; i++) points[i] = positions[i];
+        dirty = true;
+    }
+
+    /// <summary>Copies the points into <paramref name="positions"/>; returns how many.</summary>
+    public int GetPositions(Vector3[] positions)
+    {
+        int n = Math.Min(count, positions.Length);
+        Array.Copy(points, positions, n);
+        return n;
+    }
+
+    public override Bounds localBounds
+    {
+        get
+        {
+            if (count == 0) return default;
+            var b = new Bounds(points[0], Vector3.Zero);
+            for (int i = 1; i < count; i++) b.Encapsulate(points[i]);
+            float w = widthMultiplier * MaxWidth() / 2;
+            b.Expand(w * 2);
+            if (!useWorldSpace) return b;
+            // world points: the box in the object's space
+            Matrix4x4.Invert(transform.localToWorldMatrix, out var toLocal);
+            var lb = new Bounds(Vector3.Transform(b.center, toLocal), Vector3.Zero);
+            var e = b.extents;
+            for (int i = 0; i < 8; i++)
+                lb.Encapsulate(Vector3.Transform(b.center + new Vector3((i & 1) != 0 ? e.X : -e.X, (i & 2) != 0 ? e.Y : -e.Y, (i & 4) != 0 ? e.Z : -e.Z), toLocal));
+            return lb;
+        }
+    }
+
+    float MaxWidth()
+    {
+        float m = 0;
+        for (int i = 0; i < widthCurve.length; i++) m = MathF.Max(m, widthCurve[i].value);
+        return m;
+    }
+
+    // ---- the mesh ----
+
+    readonly MeshData mesh = new("line");
+    bool dirty = true;
+    Vector3 builtEye, builtForward;
+    float builtMultiplier;
+    AnimationCurve builtCurve;
+    Matrix4x4 builtWorld;
+    LineAlignment builtAlignment;
+    bool builtLoop, builtWorldSpace;
+    SceneRenderer drawnBy;
+
+    void IFacesView.Draw(SceneRenderer renderer, in Matrix4x4 world, Vector3 eye)
+    {
+        if (count < 2) return;
+        drawnBy = renderer;
+        var drawWorld = useWorldSpace ? Matrix4x4.Identity : world;
+        Vector3 localEye = eye, forward = Vector3.UnitZ;
+        if (!useWorldSpace && Matrix4x4.Invert(world, out var toLocal)) localEye = Vector3.Transform(eye, toLocal);
+        if (alignment == LineAlignment.TransformZ)
+        {
+            forward = Vector3.Normalize(new Vector3(world.M31, world.M32, world.M33));
+            if (!useWorldSpace) forward = Vector3.UnitZ;
+        }
+        bool viewMoved = alignment == LineAlignment.View ? localEye != builtEye : forward != builtForward;
+        if (dirty || viewMoved || builtAlignment != alignment || builtLoop != loop || builtWorldSpace != useWorldSpace || builtMultiplier != widthMultiplier || !ReferenceEquals(builtCurve, widthCurve) || (useWorldSpace && builtWorld != world))
+        {
+            Build(localEye, forward);
+            builtEye = localEye; builtForward = forward; builtMultiplier = widthMultiplier; builtCurve = widthCurve; builtWorld = world;
+            builtAlignment = alignment; builtLoop = loop; builtWorldSpace = useWorldSpace;
+            dirty = false;
+        }
+        Color color = colorGradient.Evaluate(0.5f), emissive = Color.black;
+        float metallic = 0, roughness = 0.5f;
+        if (HasInputs)
+        {
+            Color m = Color.white;
+            Inputs(0, ref m, ref emissive, ref metallic, ref roughness);
+            color = new Color(color.r * m.r, color.g * m.g, color.b * m.b, color.a * m.a);
+        }
+        renderer.DrawMesh(mesh, 0, drawWorld, color, emissive, metallic, roughness, casts);
+    }
+
+    /// <summary>Two vertices a point, either side of the line; quads between them, facing the view (or Z).</summary>
+    void Build(Vector3 eye, Vector3 forward)
+    {
+        var verts = mesh.Vertices;
+        var idx = mesh.Indices;
+        verts.Clear(); idx.Clear();
+        if (mesh.SubMeshes.Count == 0) mesh.SubMeshes.Add(default);
+        int n = count + (loop ? 1 : 0);
+        float total = 0;
+        for (int i = 1; i < n; i++) total += Vector3.Distance(P(i - 1), P(i));
+        float along = 0;
+        for (int i = 0; i < n; i++)
+        {
+            var p = P(i);
+            if (i > 0) along += Vector3.Distance(P(i - 1), p);
+            var prev = i > 0 ? P(i - 1) : loop ? P(count - 1) : p;
+            var next = i < n - 1 ? P(i + 1) : loop ? P(1) : p;
+            var dir = next - prev;
+            dir = dir.LengthSquared() > 1e-12f ? Vector3.Normalize(dir) : Vector3.UnitY;
+            var facing = alignment == LineAlignment.View ? eye - p : -forward;
+            var side = Vector3.Cross(dir, facing);
+            if (side.LengthSquared() < 1e-12f) side = Vector3.Cross(dir, MathF.Abs(dir.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX);
+            side = Vector3.Normalize(side);
+            var normal = Vector3.Normalize(Vector3.Cross(side, dir));   // toward the view, across the strip
+            if (Vector3.Dot(normal, facing) < 0) normal = -normal;
+            float t = total > 0 ? along / total : 0;
+            float w = widthCurve.Evaluate(t) * widthMultiplier * 0.5f;
+            verts.Add(new Vertex(p - side * w, normal, new Vector2(t, 0)));
+            verts.Add(new Vertex(p + side * w, normal, new Vector2(t, 1)));
+            if (i == 0) continue;
+            int a = (i - 1) * 2, b = i * 2;
+            Tri(a, b, a + 1, normal);
+            Tri(a + 1, b, b + 1, normal);
+            if (alignment == LineAlignment.TransformZ) { Tri(a, a + 1, b, -normal); Tri(a + 1, b + 1, b, -normal); }   // both sides
+        }
+        var s = mesh.SubMeshes[0];
+        s.FirstIndex = 0; s.IndexCount = idx.Count; s.Material = 0;
+        mesh.SubMeshes[0] = s;
+        mesh.Version++;
+
+        Vector3 P(int i) => points[i >= count ? i - count : i];
+    }
+
+    /// <summary>A triangle wound clockwise seen from the side <paramref name="outward"/> points to.</summary>
+    void Tri(int a, int b, int c, Vector3 outward)
+    {
+        var v = mesh.Vertices;
+        var n = Vector3.Cross(v[b].Position - v[a].Position, v[c].Position - v[a].Position);
+        if (Vector3.Dot(n, outward) < 0) (b, c) = (c, b);
+        mesh.Indices.Add((uint)a); mesh.Indices.Add((uint)b); mesh.Indices.Add((uint)c);
+    }
+
+    protected override void OnDestroy() => drawnBy?.Forget(mesh);
+}
+
+/// <summary>Unity's TrailRenderer, as far as Bards uses it: a type its renderer loops skip. It draws nothing yet.</summary>
+public sealed class TrailRenderer : Renderer
+{
+    internal override bool CastsShadows { get; set; }
+    public float time = 5, widthMultiplier = 1;
+    public bool emitting = true;
+    public void Clear() { }
+}

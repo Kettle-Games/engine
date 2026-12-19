@@ -308,6 +308,8 @@ public static class RenderModule
         types.Register<Shape>();
         types.Register<MeshFilter>();
         types.Register<MeshRenderer>();
+        types.Register<LineRenderer>();
+        types.Register<TrailRenderer>();
         types.Register<Model>();
         types.Register<Light>();
         types.Register<Camera>();
