@@ -41,4 +41,17 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: meadow-windows, path: build }
 
-  # macos (macos, ios) joins at milestone 10. Signing keys will be repository secrets, never files.
+  # Milestone 10. Signing keys will be repository secrets, never files.
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet build engine/Kettle.slnx
+      - name: Checks (all, slow included)
+        run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
+      - name: Build the macos target
+        run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target macos --out build
+      - uses: actions/upload-artifact@v4
+        with: { name: meadow-macos, path: build }
