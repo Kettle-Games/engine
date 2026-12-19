@@ -179,7 +179,7 @@ public sealed partial class StudioShell : IShell
     static readonly (string, string, Icon)[] SearchActions =
     {
         ("Pause or resume", "!pause", Icon.Pause), ("Restart the scene", "restart scene", Icon.Restart),
-        ("Play from the start", "!from start", Icon.Play), ("Undo", "undo", Icon.ChevronLeft), ("Redo", "redo", Icon.ChevronRight),
+        ("Play from the start", "!from start", Icon.Play), ("Undo yours", "!undo", Icon.ChevronLeft), ("Redo yours", "!redo", Icon.ChevronRight),
         ("Show hierarchy", "!hierarchy", Icon.Hierarchy), ("Show inspector", "!inspector", Icon.Inspector), ("Show project", "!project", Icon.Project),
         ("Show console", "!console", Icon.Project), ("Show changes", "!changes", Icon.Clock),
         ("Top-down view", "!top-down", Icon.Frame), ("Frame selection", "!frame", Icon.Frame), ("Name this version", "!checkpoint", Icon.Pin),
@@ -671,6 +671,8 @@ public sealed partial class StudioShell : IShell
             case "!inspector": PinRight = true; inspectorAway = false; break;
             case "!project": PinBottom = true; BottomTab = 0; break;
             case "!console": ToggleConsole(true); break;
+            case "!undo": UndoMine(redo: false); break;
+            case "!redo": UndoMine(redo: true); break;
             case "!changes": PinBottom = true; BottomTab = 2; break;
             case "!top-down": Camera.TopDown = !Camera.TopDown; break;
             case "!frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
@@ -695,8 +697,8 @@ public sealed partial class StudioShell : IShell
 
     void Shortcuts(in ShellInput input)
     {
-        if (input.Key(ShellKeys.Ctrl | ShellKeys.Z)) Commands.Send(input.Key(ShellKeys.Shift) ? "redo" : "undo");
-        else if (input.Key(ShellKeys.Ctrl | ShellKeys.Y)) Commands.Send("redo");
+        if (input.Key(ShellKeys.Ctrl | ShellKeys.Z)) UndoMine(redo: input.Key(ShellKeys.Shift));
+        else if (input.Key(ShellKeys.Ctrl | ShellKeys.Y)) UndoMine(redo: true);
         else if (input.Key(ShellKeys.Ctrl | ShellKeys.S)) Commands.Send("save");
         else if (input.Key(ShellKeys.Delete) && Selected() is { IsNone: false } id) Commands.Send("delete " + Ref(id));
     }
@@ -1357,8 +1359,8 @@ public sealed partial class StudioShell : IShell
             case 1: Commands.Send("step"); break;
             case 2: Commands.Send("restart scene"); break;
             case 3: PlayFromStart(); break;
-            case 4: Commands.Send("undo"); break;
-            case 5: Commands.Send("redo"); break;
+            case 4: UndoMine(redo: false); break;
+            case 5: UndoMine(redo: true); break;
             case 6: Commands.Send("save"); break;
         }
         float x = r.X + 820, ty = ui.TextY(r);

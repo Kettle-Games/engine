@@ -139,6 +139,19 @@ sealed class ScriptRunner
         var w = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
         switch (w[0])
         {
+            case "as" when w.Length >= 3 && w[1] is "agent" or "me":
+            {
+                // as agent LINE · as me LINE: a kernel line made by an agent, or by you at this machine (the mouse)
+                string rest = line.TrimStart()[2..].TrimStart()[w[1].Length..].Trim();
+                var a = s.Run(rest, w[1] == "agent" ? Who.Agent : Who.Mouse);
+                Console.WriteLine($"      as {w[1]}: {a}");
+                if (!a.Ok) throw new InvalidOperationException($"`{rest}` was refused: {a.Text}");
+                return 0;
+            }
+            case "undo" or "redo" when w.Length == 2 && w[1] == "mine" && shells.Current is Kettle.Shells.Studio.StudioShell studio:
+                studio.UndoMine(redo: w[0] == "redo");   // as Ctrl Z / Ctrl Shift Z: with the studio's toasts
+                Console.WriteLine($"      {line}: {studio.Toasts.Latest}");
+                return 0;
             case "frames":
             case "wait":
                 if (w.Length != 2 || !int.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 1)
