@@ -211,6 +211,22 @@ public sealed class ScriptRewriter
                 list.Add(nu);
             }
         }
+        // UnityEngine.RequireComponent, TMPro.TextMeshPro written out in full where the file has no using: the prefix
+        // rule strips the namespace, so the file gets that namespace's usings
+        foreach (var q in root.DescendantNodes().OfType<QualifiedNameSyntax>().Concat<SyntaxNode>(root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()))
+        {
+            if (q.Parent is QualifiedNameSyntax or MemberAccessExpressionSyntax || q.Ancestors().Any(a => a is UsingDirectiveSyntax)) continue;
+            string text = q.ToString();
+            var rule = Rules.Where(r => r.Kind == "using" && text.StartsWith(r.From + ".", StringComparison.Ordinal)).MaxBy(r => r.From.Length);
+            if (rule == null || have.Contains(rule.From)) continue;
+            have.Add(rule.From);
+            foreach (var ns in rule.Usings)
+                if (have.Add(ns))
+                {
+                    list.Add(SyntaxFactory.UsingDirective(SyntaxFactory.ParseName(" " + ns)).WithTrailingTrivia(SyntaxFactory.EndOfLine("\n")));
+                    changed = true;
+                }
+        }
         if (!changed) return tree;
         return tree.WithRootAndOptions(root.WithUsings(SyntaxFactory.List(list)), tree.Options);
     }
@@ -277,7 +293,10 @@ public sealed class ScriptRewriter
             var type = model.GetTypeInfo(ma.Expression).Type;
             if (type == null || type is IErrorTypeSymbol) return;
             var names = new HashSet<string>(StringComparer.Ordinal);
-            for (var bt = type; bt != null; bt = bt.BaseType) names.Add(bt.Name);
+            // a type parameter (T where T : Component) has its constraints' members
+            var roots = type is ITypeParameterSymbol tp ? tp.ConstraintTypes.ToList() : [type];
+            foreach (var root in roots)
+                for (var bt = root; bt != null; bt = bt.BaseType) names.Add(bt.Name);
             rule = Rules.FirstOrDefault(r => r.Kind == "member" && r.From == name && r.On.Any(names.Contains) && Fits(r, invocation, model, ma));
         }
         if (rule == null) return;

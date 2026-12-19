@@ -147,7 +147,7 @@ public sealed class Image : Graphic
 /// <summary>A texture drawn whole or by a UV rectangle (Unity's RawImage).</summary>
 public sealed class RawImage : Graphic
 {
-    public Texture2D texture { get; set; }
+    public Texture texture { get; set; }
     public Rect uvRect = new(0, 0, 1, 1);
     public override Texture mainTexture => texture;
 
@@ -155,7 +155,7 @@ public sealed class RawImage : Graphic
     {
         var tint = Ui(color, alpha);
         if (!tint.IsVisible) return;
-        var tex = texture != null ? drawer.Texture(texture) : null;
+        var tex = texture is Texture2D t2 ? drawer.Texture(t2) : null; // a render texture draws once the render lane has them
         if (tex == null) { canvas.Rect(r, tint); return; }
         canvas.Image(tex, r, tint, default, new Vector4(uvRect.x, 1 - uvRect.y - uvRect.height, uvRect.x + uvRect.width, 1 - uvRect.y));
     }

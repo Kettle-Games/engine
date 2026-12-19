@@ -1279,14 +1279,17 @@ Quest headset aren't tried yet)
   `RectTransformUtility`, `TMP_Settings`. The converter brings scroll views, scrollbars, grids, masks and input
   fields over. Not yet: the caret and selection drawn, dragging a scroll view's content, mesh effects on images and
   text.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside; SoundGym's 2 dropped): 7,480 rewrites; afterwards 337
-  of 402 scripts compile clean against Kettle and 348 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 741 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
-  largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Netcode (`NetworkManager`, `NetworkObject`),
-  `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
-  the Bards clone. What's
-  left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
-  System, `HideFlags`, `Gizmos`, layers, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
+- Bards' button prompts: Kettle-Games/core's `InputFamilies` and `InputGlyphs` as replacements in the port plan
+  (`games/Bards/replacements/`, now in git), on Kettle's input. The pad's make comes from SDL (`Gamepad.make`), and its
+  face buttons are named for it ("Cross" on a PlayStation pad). Also: `GetBindingIndexForControl` (rebinding a
+  composite part now works), `InputControl.valueType`, `InputActionReference.asset`, `IsFirstLayoutBasedOnSecond`,
+  `TerrainData.bounds` and `terrainLayers`, `Microphone` (no devices yet), mixer groups (carried), `isStatic`, and
+  `UnityEngine.X` and `TMPro.X` written in full in a file with no usings.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside; SoundGym's 2 dropped): 7,490 rewrites; afterwards 354
+  of 405 scripts compile clean against Kettle and 285 errors are left by hand (from 17,906 with the rewrite alone).
+  Kettle has 823 of the 1,197 Unity names the scripts use, covering 88% of uses. What's left is mostly other lanes':
+  Netcode and Unity Services (session bootstrap, a planned rewrite), render-pipeline hooks, render textures, sprites
+  in the world, skinned meshes and volumes. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
 - Roslyn moved to 5.0.0, which reads C# 14 extension members.
 - Netcode, closer to Unity's: `OnNetworkSpawn` (before Start) and `OnNetworkDespawn`, `IsSpawned`, `IsHost`, and
   network variables with read and write permissions (`new(0, NetworkVariableReadPermission.Everyone,
