@@ -766,8 +766,6 @@ static class EditorChecks
         Note.Add($"{k.Scene.Count} objects: hierarchy folded, reveal, search, pick; every shell and mode under 8 ms and 4 KB a frame");
     }
 
-    // ---- kettle convert-unity --port ----
-
     // ---- the project window's pictures ----
 
     [Check("editor-thumbnails", Order = 59)]
@@ -899,6 +897,58 @@ static class EditorChecks
         Note.Add("prefabs, materials, models and textures drawn once off-screen, kept by content hash, shown from an atlas tile");
     }
 
+    // ---- the editor host reads assets as the player does ----
+
+    [Check("editor-assets", Slow = true, Order = 62)]
+    static void EditorAssets()
+    {
+        // a data asset found through Resources.Load by a script, in the editor program (the player already reads them)
+        string dir = Paths.Scratch("editor-assets");
+        KernelChecks.CopyMeadow(dir);
+        File.WriteAllText(Path.Combine(dir, "scripts", "Probe.cs"), """
+            using Kettle;
+            public class Tuning : ScriptableObject { public float speed; }
+            public class Probe : Behaviour
+            {
+                protected override void Start()
+                {
+                    var t = Resources.Load<Tuning>("Tuning");
+                    Log.Info("probe: tuning " + (t == null ? "missing" : t.speed.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                }
+            }
+            """);
+        Directory.CreateDirectory(Path.Combine(dir, "data"));
+        File.WriteAllText(Path.Combine(dir, "resources.json"), """{ "kettle": "resources", "names": { "Tuning": "data/tuning.asset.json" } }""");
+        File.WriteAllText(Path.Combine(dir, "data", "tuning.asset.json"), """{ "kettle": "asset", "version": 1, "type": "Tuning", "fields": { "speed": 7.5 } }""");
+        File.WriteAllText(Path.Combine(dir, "probe.kcmd"), "create Probe with Probe\nframes 3\n");
+        var (code, text) = MeadowChecks.Kettle("--headless", "--project", dir, "--script", "probe.kcmd", "--no-render");
+        Expect.Equal(0, code, "kettle --script probe.kcmd\n" + text);
+        Expect.That(text.Contains("probe: tuning 7.5"), "Resources.Load finds the data asset in the editor:\n" + text);
+        Note.Add("the editor reads project files for assets and Resources.Load");
+    }
+
+    // ---- kettle convert-unity --port and --packages ----
+
+    [Check("convert-unity-packages", Order = 63)]
+    static void ConvertPackages()
+    {
+        // a git-sourced package Unity's cache doesn't hold, found in a folder given as --packages would give it
+        string root = Paths.Scratch("packages-unity"), pkgs = Paths.Scratch("packages-dirs"), other = Paths.Scratch("packages-other");
+        UnityChecks.MakeProject(root);
+        Directory.CreateDirectory(Path.Combine(root, "Packages"));
+        File.WriteAllText(Path.Combine(root, "Packages", "manifest.json"), """{ "dependencies": { "com.example.tool": "https://example.invalid/tool.git", "com.unity.ugui": "1.0.0" } }""");
+        string pkg = Path.Combine(pkgs, "com.example.tool");
+        Directory.CreateDirectory(Path.Combine(pkg, "Runtime"));
+        File.WriteAllText(Path.Combine(pkg, "package.json"), """{ "name": "com.example.tool" }""");
+        File.WriteAllText(Path.Combine(pkg, "Runtime", "Tool.cs"), "public class Tool {}\n");
+        File.WriteAllText(Path.Combine(pkg, "Runtime", "Tool.cs.meta"), "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n");
+        const string guid = "0123456789abcdef0123456789abcdef";
+        Expect.Equal(null, new Kettle.Unity.Import.UnityProject(root).PathOf(guid), "without the folder, the package isn't found");
+        var project = new Kettle.Unity.Import.UnityProject(root, new[] { other, pkgs });
+        Expect.Equal("Packages/com.example.tool/Runtime/Tool.cs", project.PathOf(guid), "found in the second folder named");
+        Note.Add("--packages folders searched for git-sourced packages");
+    }
+
     [Check("convert-unity-port", Slow = true, Order = 48)]
     static void ConvertWithPort()
     {
@@ -910,7 +960,8 @@ static class EditorChecks
         File.WriteAllText(Path.Combine(port, "replacements", "Spinner.cs"),
             "using Kettle;\npublic class Spinner : Behaviour { public float speed; public Vector3 axis; public Color tint; public Entity target; public string[] tags; // ported by hand\n}\n");
         File.WriteAllText(Path.Combine(port, "replacements", "Extra.cs"), "public static class Extra { public const int Answer = 42; }\n");
-        var (code, text) = MeadowChecks.Kettle("convert-unity", "--from", root, "--out", outDir, "--name", "Yard", "--port", port);
+        var (code, text) = MeadowChecks.Kettle("convert-unity", "--from", root, "--out", outDir, "--name", "Yard", "--port", port,
+            "--packages", Paths.Scratch("port-packages-a") + ";" + Paths.Scratch("port-packages-b"));   // takes the option (the yard needs none)
         Expect.Equal(0, code, "kettle convert-unity --port\n" + text);
         Expect.That(text.Contains("1 replaced, 1 added by the port plan"), "the plan was applied:\n" + text);
         var scripts = Directory.GetFiles(Path.Combine(outDir, "scripts"), "*.cs", SearchOption.AllDirectories);
