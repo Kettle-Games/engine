@@ -16,6 +16,7 @@ public sealed class RectOffset
 }
 
 /// <summary>Overrides the sizes a layout group gives its object (Unity's LayoutElement); −1 leaves one to the content.</summary>
+[RequireComponent(typeof(RectTransform))]
 public sealed class LayoutElement : Behaviour
 {
     public bool ignoreLayout;
@@ -24,6 +25,7 @@ public sealed class LayoutElement : Behaviour
 }
 
 /// <summary>Sets its object's size to its content's (Unity's ContentSizeFitter).</summary>
+[RequireComponent(typeof(RectTransform))]
 public sealed class ContentSizeFitter : Behaviour
 {
     public enum FitMode { Unconstrained, MinSize, PreferredSize }
@@ -41,6 +43,7 @@ public static class LayoutRebuilder
 
 /// <summary>Places its children (Unity's LayoutGroup): the canvas calls it before laying them out, and it drives
 /// their RectTransforms (anchored to the top left, as Unity's does).</summary>
+[RequireComponent(typeof(RectTransform))]
 public abstract class LayoutGroup : Behaviour
 {
     public RectOffset padding { get => pad; set => pad = value ?? new RectOffset(); }

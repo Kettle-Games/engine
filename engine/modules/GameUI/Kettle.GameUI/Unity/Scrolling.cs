@@ -95,6 +95,7 @@ public class Scrollbar : Selectable
 /// scrollbars, kept inside it (Clamped and Elastic both clamp here), with scrollbars sized to the view and hidden
 /// while everything fits (AutoHide). The pointer dragging the content itself isn't done yet.
 /// </summary>
+[RequireComponent(typeof(RectTransform))]
 public class ScrollRect : Behaviour
 {
     public enum MovementType { Unrestricted, Elastic, Clamped }

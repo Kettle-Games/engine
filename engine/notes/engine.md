@@ -68,6 +68,13 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   takes Unity's four numbers as well as Kettle's Euler degrees. Netcode's inspector-only field isn't brought over.
 - A built game's pictures are KTX2; Core now reads one kept as RGBA8 (the `built-pictures` check). A compressed one
   (BC7 or ASTC) has no CPU pixels: the render lane's cooker needs to keep script-loaded pictures RGBA8 (asked).
+- `AddComponent` honours `[RequireComponent]` as Unity's does: what a behaviour needs is added first. GameUI's
+  graphics, canvases, masks, layouts and scroll views require a RectTransform, so `new GameObject` then
+  `AddComponent<Image>()` has a RectTransform at once. Bards' GameMenu threw in Awake without it.
+- A script that throws logs its innermost stack frames under the problem (the problem's text stays one line).
+- `bards-play` (slow): bards-convert's output played with its own scripts, as the player runs it; the menu, 120 frames.
+  Its problems go to play-problems.txt in that folder. Now: 0 scripts throw; what's left is fields with nowhere to
+  go (Netcode's NetworkTransform settings, editor-only ones, Material fields).
 - Bards after the latest merges: 404 of 404 scripts compile clean, with the player's usings.
 - Bards after the net lane's batch: 398 of 404 scripts clean, 16 errors left, all render or net names: MusicClock's
   `ServerTime`, PlayerController's `NetworkConfig`, SlotPreviews' studio camera, GroundFog's Blit and SetIndices,

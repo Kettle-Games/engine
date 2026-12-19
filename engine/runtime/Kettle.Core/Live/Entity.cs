@@ -85,8 +85,35 @@ public sealed class Entity : Object
     public T[] GetComponentsInChildren<T>() where T : Behaviour { var l = new List<T>(); GetComponentsInChildren(l); return l.ToArray(); }
     public T[] GetComponentsInParent<T>() where T : Behaviour { var l = new List<T>(); GetComponentsInParent(l); return l.ToArray(); }
 
-    /// <summary>Adds a live-only component (a script's; never saved).</summary>
-    public T AddComponent<T>() where T : Behaviour, new() => (T)scene.AddBehaviour(this, new T(), ObjectId.New(), null, null);
+    /// <summary>Adds a live-only component (a script's; never saved), after what it requires.</summary>
+    public T AddComponent<T>() where T : Behaviour, new()
+    {
+        AddRequired(typeof(T), 0);
+        return (T)scene.AddBehaviour(this, new T(), ObjectId.New(), null, null);
+    }
+
+    // Unity's [RequireComponent], as AddComponent honours it: each behaviour a type needs (and isn't here yet) is added
+    // first, so a UI graphic's RectTransform has taken the Transform's place by the time the graphic is there
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "a required type is a registered one (made by its ComponentType) or the game's, rooted in the player build")]
+    void AddRequired(Type type, int depth)
+    {
+        if (depth > 8) return;
+        foreach (var attribute in type.GetCustomAttributes(typeof(RequireComponentAttribute), inherit: true))
+        {
+            var need = (RequireComponentAttribute)attribute;
+            Require(need.m_Type0, depth); Require(need.m_Type1, depth); Require(need.m_Type2, depth);
+        }
+    }
+
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "as AddRequired")]
+    void Require(Type t, int depth)
+    {
+        if (t == null || t.IsAbstract || !typeof(Behaviour).IsAssignableFrom(t) || t.IsInstanceOfType(transform)) return;
+        for (int i = 0; i < components.Count; i++) if (t.IsInstanceOfType(components[i]) && !components[i].destroyed) return;
+        AddRequired(t, depth + 1);
+        var made = scene.runtime.Types.Of(t)?.Create() ?? (Behaviour)Activator.CreateInstance(t)!;
+        scene.AddBehaviour(this, made, ObjectId.New(), null, null);
+    }
 
     /// <summary>Unity's untyped form: <paramref name="type"/> must be a behaviour with a parameterless constructor. A
     /// Transform is already there, so asking for one gives it back; a RectTransform takes its place.</summary>
@@ -95,6 +122,7 @@ public sealed class Entity : Object
         if (type.IsInstanceOfType(transform)) return transform;
         if (!typeof(Behaviour).IsAssignableFrom(type) || type.IsAbstract)
             throw new ArgumentException($"{type.Name} isn't a behaviour that can be added", nameof(type));
+        AddRequired(type, 0);
         return scene.AddBehaviour(this, (Behaviour)Activator.CreateInstance(type)!, ObjectId.New(), null, null);
     }
 
