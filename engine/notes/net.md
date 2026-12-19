@@ -5,6 +5,39 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### 8c's "Not yet", as it stands (19 Dec)
+
+- ~~File commands in a session~~: done (live-sessions-files).
+- ~~`checkpoint`/`back`/`revert` in a session~~: done (live-sessions-files).
+- ~~A limit on wrong invites~~: done (live-sessions-limit, below).
+- Hard locks through LFS (`git lfs lock`) for binary files: next.
+- The panels (who's here, their selections and cameras in the view, following someone): the editor lane's
+  milestone 11.
+
+### Wrong invites wait, per address (19 Dec)
+
+`kettle serve` (SessionServer) counts wrong invites from each address. The first 3 in a row are refused as usual.
+After that the address must wait before it may try again: 1 s, then twice as long after each further wrong
+invite, up to 5 minutes. While it waits, even a good invite from that address is turned away, at once and without
+reading it. Other addresses aren't held up. A good invite clears the address's count. Each refusal is logged with
+its address and count, and so is the wait when one starts.
+- This applies to secure sessions only; plain loopback sessions have no invites.
+- The TCP and TLS wires now report the other end's address (`IRemoteWire`). The limits are settable:
+  `FreeTries`, `FirstWaitMs`, `MaxWaitMs`.
+- Check `live-sessions-limit`: an injected clock, two addresses, the wait doubling, the 5-minute cap and a clean
+  slate after a good invite.
+
+### Milestone 12b's bar with the built player: join Meadow by room code (19 Dec)
+
+Check `net-meadow-room` (slow).
+- The built player hosts Meadow and prints its room code. A second built player joins with `--room CODE`.
+- Each walks, and each sees the other's hero exactly where it stopped: the host's 2 m left, the joiner's 4 m right.
+- The joiner leaves cleanly: exit code 0, the host logs where its hero was, and nobody reports the host gone.
+- A picture from each side, both showing the two heroes in the same places:
+  [host](../docs/status/net/meadow-host.png), [joiner](../docs/status/net/meadow-joiner.png).
+- Outside this lane: `hosts/Player/Program.cs` now takes `--shot` at the last of `--frames`, before a host waits
+  alone with `--until-alone`. Before, the host's picture came after its players had left.
+
 ### Unity's network clock: ServerTime and NetworkConfig (19 Dec)
 
 The last two Bards compile errors outside render: MusicClock's `NetworkManager.ServerTime.Time` and
