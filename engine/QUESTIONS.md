@@ -381,5 +381,9 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - `RenderSettings.skybox` and `sun` are kept, not drawn: the sky is the camera's clear colour and the sun the first
   directional light. Ambient's equator colour isn't used (Kettle's ambient is sky and ground).
 - `Application.isFocused` stays true: the player doesn't pass on window focus yet.
-- Android CI got as far as Meadow loading on the emulator, then the activity was paused and stopped before its first
-  frame; the check now wakes the emulator and puts its lock screen away first (the likely cause).
+- Android CI: the activity had been paused and stopped before its first frame on the emulator; waking it and putting
+  its lock screen away first fixed it (green).
+- Particles are unlit squares (no Stretch, Mesh or Vertical modes yet: Stretch and Vertical draw as squares, Mesh
+  as nothing different); `maxParticleSize` (a share of the screen) isn't applied; bursts, sub-emitters, collision,
+  trails, texture-sheet animation and colouring by the shape's texture aren't there. Mesh and Box shells emit from
+  the volume. Bards' smoke and weather should read; sparks that stretch will look round.

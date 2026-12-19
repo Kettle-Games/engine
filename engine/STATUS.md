@@ -704,9 +704,9 @@ new macOS runner, which had been building for linux-x64).
 - `android-emulator` check: builds the APK and checks its libraries, shaders and scenes. Then it boots a headless
   emulator (KVM), installs the APK, plays 60 frames with a picture, and reads the picture back. It falls back to no
   picture if the emulator's GPU can't run SDL's.
-- CI `android` job (placed by the Coordinator). Its last run got through the APK's resources and stopped at the
-  trimmer (`RootMode`, now fixed). **CI is paused**: GitHub stopped starting jobs because the account's Actions
-  spending limit was reached, so the fix hasn't run.
+- CI `android` job (placed by the Coordinator): **green** since the check wakes the emulator and puts its lock
+  screen away before playing (the activity had been paused and stopped before its first frame). The APK builds,
+  installs, plays Meadow and draws a picture on the emulator.
 - This machine can't fetch the Android SDK (Google's host isn't allowed), so the Android C# is compiled here against
   a stub SDK and everything past that is proved on CI.
 
@@ -1042,10 +1042,20 @@ new macOS runner, which had been building for linux-x64).
     `Quit`, `quitting`, `focusChanged`, `isEditor`; `Rigidbody.interpolation` (kept); and Unity's static searches
     (`FindFirstObjectByType`, `FindAnyObjectByType`, `FindObjectsByType`, `FindObjectOfType`) over the running game's
     scenes in scene order, from a behaviour or as `Object.Find…`.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,579 rewrites in about 36 s; afterwards 276 of 404 scripts compile
-  clean against Kettle and 1,024 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 659 of the 1,197 Unity names the scripts use, covering 87% of uses (42% before). The
-  largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), particles,
+  - `ParticleSystem` for Bards' smoke, sparks, dust and weather: Unity's modules as windows onto the system (`main`,
+    `emission`, `shape`, `velocityOverLifetime`, `sizeOverLifetime`, `colorOverLifetime`, `rotationOverLifetime`,
+    `noise`, `limitVelocityOverLifetime`), `MinMaxCurve` and `MinMaxGradient` (constant, two constants, curve,
+    gradient), emission over time, shapes (sphere, hemisphere, cone, box, circle, edge), gravity, drag, value noise,
+    local or world simulation, `Play`/`Pause`/`Stop`/`Clear`/`IsAlive`, and `Emit(count)` and `Emit(EmitParams,
+    count)`. Random numbers come from the scene's seeded generator. Its `ParticleSystemRenderer` (added with it) draws
+    the particles as squares facing the camera (or lying flat), with the material's main texture and colour, unlit and
+    blended after the see-through surfaces, fogged, sorted by distance if asked. That is a new billboard pass in the
+    renderer (`DrawBillboards`, open to other modules): one vertex buffer streamed each frame. 0 bytes a frame for a
+    300-particle plume simulated and drawn.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,477 rewrites in about 38 s; afterwards 280 of 404 scripts compile
+  clean against Kettle and 952 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 706 of the 1,197 Unity names the scripts use, covering 87% of uses (42% before). The
+  largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Unity's `Object` as a base type,
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
   the Bards clone. What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
@@ -1095,6 +1105,10 @@ new macOS runner, which had been building for linux-x64).
 - `unity-odds`: RenderSettings fog paints the ground and goes again when switched off, a red ambient reddens it;
   `Override`; the built-in meshes' sizes and winding; textures kept through copies; TerrainData's Unity names;
   Application's; the static searches (first in scene order, switched-off objects left out unless asked).
+- `unity-particles`: 30 a second for a second is 30 particles, levelling off at 60 with 2 s lives; Stop lets them
+  finish, Stop-and-clear and `maxParticles`; a 1 m particle 5 m away is 50 pixels; local space moves with its object,
+  world space stays; gravity; size and colour over the particle's life; a soft texture; a smoke plume over the meadow
+  allocates nothing over 60 frames; a destroyed system draws nothing. ![smoke](docs/status/m13-particles.png)
 - `physics-ball` now also covers the NonAlloc queries (each collider once), a collider's world bounds, and layers:
   Ignore Raycast left out by default, masks picking a layer, a script moving an object between layers.
 - `unity-ui`: a HUD built as Bards builds its own (`new GameObject(name, typeof(Canvas), typeof(CanvasScaler))`, then

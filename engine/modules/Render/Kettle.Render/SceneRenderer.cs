@@ -138,6 +138,7 @@ public sealed partial class SceneRenderer : IDisposable
         CreatePostPipelines();
         CreateTaaPipelines();
         CreateUpscalePipelines();
+        CreateParticles();
         using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
             shadowCaster = device.CreatePipeline(new PipelineDesc
@@ -200,6 +201,7 @@ public sealed partial class SceneRenderer : IDisposable
         var frame = Device.BeginFrame();
         UploadLights(frame);
         UploadMeshes(frame);
+        UploadParticles(frame);
         Overlay?.Upload(frame);
         using (executeZone.Begin()) graph.Execute(frame);
         using (presentZone.Begin()) Device.EndFrame(Output, readback);
@@ -213,6 +215,7 @@ public sealed partial class SceneRenderer : IDisposable
         var frame = Device.BeginFrame();
         UploadLights(frame);
         UploadMeshes(frame);
+        UploadParticles(frame);
         Overlay?.Upload(frame);
         using (executeZone.Begin()) graph.Execute(frame);
         using (presentZone.Begin()) Device.EndFrameAndRead(Output, into);
@@ -225,6 +228,7 @@ public sealed partial class SceneRenderer : IDisposable
         var frame = Device.BeginFrame();
         UploadLights(frame);
         UploadMeshes(frame);
+        UploadParticles(frame);
         Overlay?.Upload(frame);
         graph.Execute(frame);
         return Device.EndFrameAndRead(Output);
@@ -360,7 +364,6 @@ public sealed partial class SceneRenderer : IDisposable
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(camPos), out var view);
         var proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov, (float)Width / Height, cam?.near ?? 0.1f, cam?.far ?? 1000);
         if (customView) camPos = eyeOverride;
-        for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
         var finalProj = customView ? projectionOverride : proj;
         var finalView = customView ? viewOverride : view;
         clipNear = -finalProj.M43 / finalProj.M33;
@@ -369,6 +372,9 @@ public sealed partial class SceneRenderer : IDisposable
         // culling, shadows and clusters use the true view; draws are nudged by TAA's jitter
         viewProjection = unjittered = finalView * finalProj;
         var drawViewProjection = finalView * Jitter(finalProj);
+        // what faces the camera is built now that the view is known (lines, particles)
+        BeginBillboards(finalView, drawViewProjection, camPos);
+        for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
         PrepareTaa();
         var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
         var bgLinear = Linear(bg);
@@ -677,6 +683,7 @@ public sealed partial class SceneRenderer : IDisposable
             if (draws[i].Pipeline < 2) DrawOne(pass, ref draws[i], ref boundMesh, ref boundPipeline, ref boundMaterial);
         for (int k = 0; k < blendCount; k++)
             DrawOne(pass, ref draws[blendOrder[k]], ref boundMesh, ref boundPipeline, ref boundMaterial);
+        DrawParticles(pass);
     }
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
@@ -748,6 +755,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposePost();
         DisposeTaa();
         DisposeUpscale();
+        DisposeParticles();
     }
 }
 
