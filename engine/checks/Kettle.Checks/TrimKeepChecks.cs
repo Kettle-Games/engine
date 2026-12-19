@@ -57,6 +57,7 @@ static class TrimKeepChecks
                 public Dictionary<string, List<int>> byName;
                 [Serializable] class Page { public int n; }
                 [SerializeField] List<Page> pages;
+                List<(int, string)> scratch = new();   // the script's own working list: made by its code, not kept
             }
             public class Pool<T> : Behaviour { public List<T> items; }
             """);
@@ -66,7 +67,8 @@ static class TrimKeepChecks
         foreach (var t in new[] { "global::System.Collections.Generic.List<global::Song>", "float[]", "global::Kettle.Render.Mesh[]",
                      "global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.List<int>>", "global::System.Collections.Generic.List<int>" })
             Expect.That(text.Contains("Keep<" + t + ">();"), $"{t} kept: {text}");
-        Expect.That(!text.Contains("List<T>") && !text.Contains("Page"), "open generics and private nested types aren't named: " + text);
+        Expect.That(!text.Contains("List<T>") && !text.Contains("Page") && !text.Contains("(int, string)"),
+            "open generics, private nested types and fields that aren't saved aren't named: " + text);
         Expect.Equal(1, skipped, "the private nested type's list counted as not kept");
         // and it compiles beside the scripts, as the player build compiles it
         var r = Kettle.Pipeline.ScriptCompiler.Compile(Path.Combine(dir, "scripts"), "KeepCheck",

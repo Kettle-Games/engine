@@ -200,6 +200,17 @@ sealed class ScriptRunner
             case "frame":
                 shells.Tap(Kettle.Shells.ViewKeys.F);
                 return 0;
+            case "hotkey":
+            {
+                // hotkey KEY[+KEY…]: the shell's keys tapped once (h, i, p, ctrl+k, f1, f2, q, w, e, r, x …)
+                if (w.Length != 2) throw new FormatException("hotkey KEY[+KEY…] (h, i, p, ctrl+k, ctrl+shift+n, f1, f2, q, w, e, r, x)");
+                var keys = Kettle.Shells.ViewKeys.None;
+                foreach (var part in w[1].Split('+'))
+                    keys |= Enum.TryParse<Kettle.Shells.ViewKeys>(part, true, out var vk) ? vk : throw new FormatException("no key " + part);
+                shells.Tap(keys);
+                Console.WriteLine("      hotkey " + w[1]);
+                return 0;
+            }
             case "hover":
             {
                 // hover LABEL · hover at X Y: the pointer rests there (then `shot` shows what hovering shows)

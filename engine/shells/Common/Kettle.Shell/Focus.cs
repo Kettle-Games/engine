@@ -212,7 +212,7 @@ public sealed class Toasts : IDisposable
 
 /// <summary>What a shell in <see cref="PanelMode.Focus"/> shares: the resting top pill (the live dot, the shell's
 /// buttons, a command field and the panel switches), the panels' slides and the change toasts.</summary>
-public sealed class FocusChrome : IDisposable
+public sealed partial class FocusChrome : IDisposable
 {
     readonly K k;
     readonly CommandSender commands;

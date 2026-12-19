@@ -113,6 +113,15 @@ render queue, keywords, sRGB colours, floats, vectors and texture paths. The Ren
 `Runtime.AssetLoaders`. A Unity YAML .mat at the path warns ("the converter writes Kettle material documents"); the
 converter (engine lane) writes them with `MaterialFile.Write`. `unity-render-odds`.
 
+**Shadows past the cascades** (render lane, 2026-12-19, from the editor lane's note): `SunShadow` clamped the
+shadow-map UV to the cascade's tile, so a point outside it read the tile's edge texels and drew long dark wedges.
+Now a point outside its tile (or the tile's depth range) counts as lit, fading in over 8 texels inside the edge. The
+case that really does it: an overlay camera, which draws with the main view's cascades (it gets no shadows of its own
+yet). A sweep of 48 Studio views on the converted yard and 60 random editor-style views never left a tile, so the
+dark shape under the yard's bottom panel looks like the ground's near corner through the frosted glass, not a shadow.
+`render-shadow-edges` (four editor views, an overlay looking back behind the main camera, the oak still casting).
+Picture: docs/status/render/shadow-edges.png.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
