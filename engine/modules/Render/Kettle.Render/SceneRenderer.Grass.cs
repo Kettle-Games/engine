@@ -75,7 +75,7 @@ public sealed partial class SceneRenderer
             grassCount++;
             grassLastMaterial = material; grassLastVersion = material.version;
         }
-        var ground = GrassGround(material.GetTexture(GroundTexId) as Texture2D);
+        var ground = Textured(material.GetTexture(GroundTexId) as Texture2D);
         int first = drawCount;
         DrawMeshInstanced(mesh.Data, subMesh, worlds, default, Color.white, Color.black, 0, 1, castShadows: false, twoSided: true);
         for (int i = first; i < drawCount; i++)
@@ -88,7 +88,8 @@ public sealed partial class SceneRenderer
         grassTufts += worlds.Length;
     }
 
-    GpuMaterial GrassGround(Texture2D t)
+    /// <summary>A texture as a material's base colour (the rest plain): the grass's ground, the foliage's atlas.</summary>
+    GpuMaterial Textured(Texture2D t)
     {
         var tex = t == null ? white : ResolveTexture(t);
         if (grassGrounds.TryGetValue(tex, out var m)) return m;

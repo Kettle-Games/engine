@@ -7,7 +7,7 @@ using Kettle.Render;
 // kettle-player: runs a built game from the content folder beside it. No editor code is in this program.
 // Opens a window and plays; or headless: --frames N runs N frames, --shot x.png renders and saves the last one,
 // --dump state.json writes the live state, --wav sound.wav writes what it heard (rendered in step with the frames).
-// --record-input FILE keeps every frame's input (F8 marks a moment for shot lists); --replay-input FILE plays one back
+// --look "x,y,z>x,y,z" takes the shot from that eye toward that point. --record-input FILE keeps every frame's input (F8 marks a moment for shot lists); --replay-input FILE plays one back
 // (with --deterministic, the same run). --xr plays in a headset through the system's OpenXR runtime. The window opens as build.json beside it says (the target's resolution,
 // windowed or fullscreen); --windowed and --fullscreen override it. The log also goes to player.log in the per-user
 // folder (Application.persistentDataPath), the last run's to player-prev.log; the install folder is never written.
@@ -127,6 +127,8 @@ static class Player
                 // the shot is the last of --frames (a host's, before it waits alone: its players are still there)
                 if (renderer != null && runtime.ActiveScene != null)
                 {
+                    // --look "x,y,z>x,y,z": the shot from that eye toward that point (60° tall), not the game's camera
+                    if (LookArg(ArgValue(args, "--look")) is var (eye, toward)) renderer.SetCamera(eye, toward, 60);
                     GpuDevice.WritePng(shot, renderer.RenderAndRead(runtime.ActiveScene), w, h);
                     Log.Info("shot → " + shot);
                 }
@@ -377,6 +379,25 @@ static class Player
         name = name.Trim().ToLowerInvariant();
         int key = name == "space" ? 44 : name.Length == 1 && name[0] is >= 'a' and <= 'z' ? 4 + (name[0] - 'a') : 0;
         return (key, from, to);
+    }
+
+    static (System.Numerics.Vector3 eye, System.Numerics.Quaternion toward)? LookArg(string arg)
+    {
+        if (arg == null || arg.Split('>') is not [var e, var t] || !Point(e, out var eye) || !Point(t, out var target)) return null;
+        var d = target - eye;
+        if (d.LengthSquared() < 1e-8f) return null;
+        // the rotation that turns +Z to d with +Y up (yaw, then pitch)
+        float yaw = MathF.Atan2(d.X, d.Z), pitch = -MathF.Atan2(d.Y, MathF.Sqrt(d.X * d.X + d.Z * d.Z));
+        return (eye, System.Numerics.Quaternion.CreateFromYawPitchRoll(yaw, pitch, 0));
+
+        static bool Point(string text, out System.Numerics.Vector3 p)
+        {
+            p = default;
+            var c = text.Split(',');
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (c.Length != 3 || !float.TryParse(c[0], inv, out p.X) || !float.TryParse(c[1], inv, out p.Y) || !float.TryParse(c[2], inv, out p.Z)) return false;
+            return true;
+        }
     }
 
     static string ArgValue(string[] a, string name)

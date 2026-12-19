@@ -196,10 +196,11 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         found.Clear();
         if (rb == null && OwnerOf(e) is { } owner)
         {
-            // Unity's compound bodies: colliders under an object with a rigidbody are part of its body
+            // Unity's compound bodies: colliders under an object with a rigidbody are part of its body. The owner
+            // rebuilds when one here is on and not in it yet, or is in it and now off.
             e.GetComponents(found);
             foreach (var c in found)
-                if (c.isActiveAndEnabled && PartOf(c) == null) { Dirty(owner); break; }
+                if (c.isActiveAndEnabled != (PartOf(c) != null)) { Dirty(owner); break; }
             found.Clear();
             return;
         }
