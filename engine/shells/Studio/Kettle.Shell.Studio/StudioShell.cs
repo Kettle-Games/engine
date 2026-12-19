@@ -200,6 +200,7 @@ public sealed partial class StudioShell : IShell
         float m = FocusChrome.Margin, below = m + FocusChrome.Head + PanelGap;
         view = new Rect(0, 0, screenW, screenH);
         People.Sync();
+        if (inviteWaiting && People.Link != null) Invite();
         editingNow = default;
         // Escape closes an open menu first (its own field too), then the library
         bool escaped = false;
@@ -393,10 +394,21 @@ public sealed partial class StudioShell : IShell
     /// <summary>Invite: copies the session's link (once a host gives one).</summary>
     void Invite()
     {
+        if (People.Link == null && k.Session is { Role: Role.Owner } owner)
+        {
+            // an owner in a secure session asks it for an invite; the link is copied once it comes
+            owner.RequestInvite();
+            inviteWaiting = true;
+            chrome.Toasts.Say("Making a link to invite someone...");
+            return;
+        }
+        inviteWaiting = false;
         if (People.Link == null) { NotYet("invite links"); return; }
         Clipboard?.Invoke(People.Link);
         chrome.Toasts.Say("Link copied: anyone with it can join and edit");
     }
+
+    bool inviteWaiting;
 
     /// <summary>Puts text on the system clipboard (the host sets it).</summary>
     public Action<string> Clipboard;
@@ -979,10 +991,18 @@ public sealed partial class StudioShell : IShell
             if (!p.Online || p.Scene != null && p.Scene != k.ActiveScene) continue;
             if (p.Agent)
             {
-                // its area: round everything it has in hand
+                // its area: what it said it works on (objects, or a box in the world), else round everything it has in hand
                 Rect area = default;
                 bool any = false;
-                foreach (var a in p.Selection)
+                if (p.HasBox)
+                    for (int corner = 0; corner < 8; corner++)
+                    {
+                        var w = new Vector3((corner & 1) == 0 ? p.BoxMin.X : p.BoxMax.X, (corner & 2) == 0 ? p.BoxMin.Y : p.BoxMax.Y, (corner & 4) == 0 ? p.BoxMin.Z : p.BoxMax.Z);
+                        if (ScreenOf(w) is not { } sc) continue;
+                        var pt = new Rect(sc.X, sc.Y, 0, 0);
+                        area = any ? Union(area, pt) : pt; any = true;
+                    }
+                foreach (var a in p.Area.Count > 0 ? p.Area : p.Selection)
                     if (k.Scene.Contains(a) && ScreenBox(a) is { } ab) { area = any ? Union(area, ab) : ab; any = true; }
                 if (any)
                 {
@@ -1030,7 +1050,11 @@ public sealed partial class StudioShell : IShell
         ui.Place("stop agent", stop);
         c.RoundFill(stop, 9, new Color(1, 1, 1, stop.Contains(ui.Input.Pointer) ? 0.24f : 0.14f));
         c.Text(stop.X + (stop.W - c.Measure("Stop")) / 2, ui.TextY(stop), "Stop", Theme.Text);
-        if (ui.Clicked(stop)) NotYet("stopping an agent");
+        if (ui.Clicked(stop))
+        {
+            if (k.Session is { Role: Role.Owner } s) { s.Stop(p.Name); chrome.Toasts.Say($"Stopped {p.Name}"); }
+            else NotYet("stopping an agent (owners stop agents)");
+        }
     }
 
     // ---- clicks and drags in the view ----

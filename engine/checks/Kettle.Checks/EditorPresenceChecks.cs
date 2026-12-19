@@ -58,6 +58,18 @@ static partial class EditorChecks
         Expect.That(people.SelectedBy(oak) == miraP && people.EditingAt(oak, transform, "localPosition") == miraP, "who has the Oak, who's editing its position");
         Expect.Equal("Oak · Mira", miraP.SelectionTag(oak, "Oak"), "her tag in the world");
         Expect.That(people.LineOf(miraP).EndsWith("· moving", StringComparison.Ordinal), $"her line in the menu ({people.LineOf(miraP)})");
+        // the same through Present's own members (an older editor's, above, ride inside "camera"); an agent may name the
+        // component by its type
+        mira.Present(Value.Object(("pivot", Value.Of(new Vector3(3, 0, 2))), ("yaw", Value.Of(120)), ("pitch", Value.Of(40)), ("distance", Value.Of(9))),
+            pointer: Value.Of(new Vector3(1, 0, 1)), editing: SessionClient.Editing(oak, "Transform", "localScale"), scene: k.ActiveScene, mode: "edit", doing: "scaling");
+        room.Settle();
+        Run(5);
+        Expect.That(miraP.Pointer == new Vector3(1, 0, 1) && miraP.Doing == "scaling" && !miraP.Playing && people.EditingAt(oak, transform, "localScale") == miraP && miraP.HasView,
+            "Present's pointer, editing (by type), mode and doing");
+        mira.Present(Value.Object(("pivot", Value.Of(new Vector3(3, 0, 2))), ("yaw", Value.Of(120)), ("pitch", Value.Of(40)), ("distance", Value.Of(9))),
+            pointer: Value.Of(new Vector3(2, 0, 4)), editing: SessionClient.Editing(oak, transform.ToString(), "localPosition"), scene: k.ActiveScene, mode: "edit", doing: "moving");
+        room.Settle();
+        Run(5);
 
         // ---- follow: your camera takes hers until you stop (Stop, Esc or moving it yourself) ----
         Click("person Mira");
@@ -73,6 +85,8 @@ static partial class EditorChecks
         var mine = mira.Presence["Andrew"];
         Expect.That(mine.Get("selection").Items.Any(v => v.AsString == k.Selection.Selected[0].ToString()), "Mira sees your selection");
         Expect.That(mine.Get("camera").Get("pivot") is { Kind: ValueKind.Array }, "and your camera: " + mine.ToJson());
+        Expect.That(mine.Get("mode")?.AsString == "edit" && mine.Get("scene")?.AsString == k.ActiveScene && mine.Get("camera").Get("pointer") == null,
+            "through Present's own members (mode, scene), not inside the camera: " + mine.ToJson());
 
         // ---- her change comes with Put back; History names her ----
         var before = Pos(k, oak);
@@ -93,6 +107,21 @@ static partial class EditorChecks
         room.Settle();
         Run(5);
         Expect.That(helper.Selection.Count == 2 && helper.Doing == "scattering flowers" && Shown("stop agent"), "the agent's area and its bar");
+        agent.Kernel.Run("select none", Who.Check);
+        agent.Present(area: Value.Object(("min", Value.Vector(-2, 0, -2)), ("max", Value.Vector(2, 2, 2))), scene: k.ActiveScene, mode: "edit",
+            doing: "scattering flowers", progress: 0.62);
+        room.Settle();
+        Run(5);
+        Expect.That(helper.HasBox && helper.BoxMax == new Vector3(2, 2, 2) && helper.Selection.Count == 0 && MathF.Abs(helper.Progress - 0.62f) < 1e-4f && Shown("stop agent"),
+            "an agent's area as a box in the world, with its bar");
+        agent.Present(area: Value.Array(Value.Of(oak.ToString())), scene: k.ActiveScene, doing: "scattering flowers", progress: 0.7);
+        room.Settle();
+        Run(5);
+        Expect.That(!helper.HasBox && helper.Area.Count == 1 && helper.Area[0] == oak && Shown("stop agent"), "or as the objects it works on");
+        Click("stop agent");
+        room.Settle();
+        Run(5);
+        Expect.That(!helper.Online && !Shown("stop agent"), $"Stop sends the agent away (you're {k.Session.Role})");
 
         // ---- someone leaving drops their marks ----
         mira.Leave();

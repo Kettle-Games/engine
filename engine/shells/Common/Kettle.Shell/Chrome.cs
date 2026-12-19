@@ -199,7 +199,8 @@ public sealed partial class FocusChrome
     {
         var c = ui.Canvas;
         int shown = Math.Min(4, people.All.Count);
-        const float r = 12, step = 17;
+        // four faces sit a little smaller, so the corner keeps its gap before Pause
+        float r = shown >= 3 ? 10.5f : 12, step = shown >= 3 ? 15 : 17;
         var group = new Rect(x - 2, cy - r - 2, 2 * r + (shown - 1) * step + 4, 2 * r + 4);
         ui.Place("people", group);
         bool hover = group.Contains(ui.Input.Pointer);
