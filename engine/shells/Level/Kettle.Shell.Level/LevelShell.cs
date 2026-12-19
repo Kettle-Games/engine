@@ -38,6 +38,8 @@ public sealed partial class LevelShell : IShell
     public int RightTab;                 // inspector, changes, history
     static readonly string[] RightTabs = { "Inspector", "Changes", "History" };
     readonly HistoryPanel history;
+    /// <summary>The History panel (checks read its rows).</summary>
+    public HistoryPanel History => history;
     readonly ChangesPanel changes;
     // focus mode: the right panel slides in on a selection (or pinned from the pill)
     public PanelMode Panels { get; set; }

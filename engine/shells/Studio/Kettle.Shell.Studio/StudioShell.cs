@@ -21,6 +21,8 @@ public sealed class StudioShell : IShell
     public CommandSender Commands { get; }
     readonly Widgets ui = new();
     readonly HistoryPanel history;
+    /// <summary>The History panel (checks read its rows).</summary>
+    public HistoryPanel History => history;
     readonly ChangesPanel changesPanel;
     // focus mode: the hierarchy shows when asked for (the pill, or the pointer at the left edge), the inspector
     // slides in on a selection or a chosen file, the project window and console open from the pill
@@ -1152,7 +1154,13 @@ public sealed class StudioShell : IShell
     void FileInspector(Rect area)
     {
         var c = ui.Canvas;
-        if (File == null) { c.Text(area.X, area.Y + 4, "Nothing selected", Theme.Dim); return; }
+        if (File == null)
+        {
+            c.Text(area.X, area.Y + 4, "Nothing selected", Theme.Dim);
+            c.Text(area.X, area.Y + 24, "Click an object in the scene or the hierarchy,", Theme.Dim);
+            c.Text(area.X, area.Y + 42, "or a file in the project.", Theme.Dim);
+            return;
+        }
         var e = k.Workspace.Files.All.FirstOrDefault(f => f.Path == File);
         if (e == null) { File = null; return; }
         c.Text(area.X, area.Y, Path.GetFileName(e.Path), Theme.Text, TextSize.Large);
@@ -1304,7 +1312,7 @@ public sealed class StudioShell : IShell
         var c = ui.Canvas;
         var (barRow, lines) = area.TakeBottom(Theme.Row);
         lines = lines.TakeBottom(lines.H - Theme.Gap).bottom;
-        if (ui.TextField(barRow, "command bar", bar, out var line))
+        if (ui.TextField(barRow, "command bar", bar, out var line, "type a command (help lists them)"))
         {
             bar = "";
             if (line.Trim().Length > 0)

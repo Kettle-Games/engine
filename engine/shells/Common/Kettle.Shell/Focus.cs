@@ -269,7 +269,7 @@ public sealed class FocusChrome : IDisposable
             x += bw + gap;
         }
         x += 6;
-        if (ui.TextField(new Rect(x, row.Y, field, row.H), "pill command", bar, out var line))
+        if (ui.TextField(new Rect(x, row.Y, field, row.H), "pill command", bar, out var line, "type a command"))
         {
             bar = "";
             Run(line);

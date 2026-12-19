@@ -152,6 +152,10 @@ static class StudioChecks
         var theirs = bo.Kernel.History.Timeline.LastOrDefault(e => e.Kind == EntryKind.Shared && e.Label.Contains("Oak")) ?? throw new CheckFailed("bo's timeline has no shared move");
         Expect.That(studio.Find("entry #" + mine.Seq) != null, "the studio's History panel lists the move");
         Expect.That(level.Find("entry #" + theirs.Seq) != null, "the level shell's History panel lists ada's move: " + theirs);
+        Expect.That(studio.History.RowText(mine.Seq) is { } myRow && myRow.StartsWith("Oak - position ", StringComparison.Ordinal) && !myRow.Contains("Transform"),
+            "the studio's History row is in plain words: " + studio.History.RowText(mine.Seq));
+        Expect.That(level.History.RowText(theirs.Seq) is { } row2 && row2.StartsWith("peer: Oak - position ", StringComparison.Ordinal),
+            "the level shell's row says it came from someone else: " + level.History.RowText(theirs.Seq));
         Note.Add($"ada's drag locked the oak for bo's level shell and moved it in one command: {moved[0]}");
     }
 
