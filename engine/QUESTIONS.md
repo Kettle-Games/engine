@@ -429,6 +429,11 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   replacement), session bootstrap (SessionController, GameScenes, NetworkManager setup on Kettle sessions; per-object
   sync stays compat), voice chat (later, on a platform microphone; no voice until then), Core's Registry, the
   HitchRecorder and editor-only code.
+- **IgnoreCollision** is checked per contact in Jolt's contact validation, which JoltPhysicsSharp calls into managed
+  code; it is switched on from the first IgnoreCollision only (Bards' caravan, while hitched). If that shows up in a
+  profile, a Jolt group filter per hitched set is the cheaper way.
+- **QualitySettings' levels** are Kettle's four render tiers (Low, Medium, High, Ultra), not Bards' two Unity levels
+  (Mobile, PC). Bards already drops a saved level at startup, so only the settings screen's names differ.
 - `kettle convert-unity` (hosts/Editor, the editor lane's folder) doesn't take the port plan yet. Only `bards-convert`
   applies it. Wiring it in is a one-line `--port <dir>` option, routed through the Coordinator.
 

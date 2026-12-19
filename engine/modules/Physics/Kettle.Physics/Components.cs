@@ -21,6 +21,8 @@ public class Collider : Behaviour
     public void Rebuild() => system?.Dirty(entity);
 
     public ColliderShape shape = ColliderShape.Box;
+    /// <summary>Colliders this one passes through (<see cref="Physics.IgnoreCollision"/>); null for none.</summary>
+    internal List<Collider> ignoring;
     public Vector3 size = Vector3.One;
     public Vector3 center;
     public float friction = 0.6f;
@@ -405,7 +407,8 @@ public struct RaycastHit
 /// differs, and only once they are.</summary>
 public enum QueryTriggerInteraction { UseGlobal, Ignore, Collide }
 
-public static class Physics
+/// <summary>Unity's Physics: queries against the running game's world, and its settings.</summary>
+public static partial class Physics
 {
     public const float Infinity = 20000f;
     /// <summary>Layer 2, "Ignore Raycast": left out of queries by default, as in Unity.</summary>

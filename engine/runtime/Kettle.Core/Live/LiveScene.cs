@@ -31,6 +31,11 @@ public sealed partial class LiveScene
 
     public int Count => entities.Count;
     public IEnumerable<Entity> Entities => entities.Values;
+    /// <summary>The top-level entities, in order (Unity's GetRootGameObjects).</summary>
+    public Entity[] GetRootGameObjects() => roots.ToArray();
+    /// <summary>Fills <paramref name="into"/> with the top-level entities (no allocation once it's big enough).</summary>
+    public void GetRootGameObjects(List<Entity> into) { into.Clear(); into.AddRange(roots); }
+    public int rootCount => roots.Count;
     public Entity Find(ObjectId id) => entities.TryGetValue(id, out var e) ? e : null;
 
     public Entity Find(string path)
