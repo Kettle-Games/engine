@@ -11,7 +11,7 @@ added when the milestone that uses it starts, and its licence is re-checked then
 | Vortice.Dxc (C# bindings) + DirectXShaderCompiler (native) | 3.9.0 | MIT (bindings), LLVM Release License / Apache-2.0 with LLVM exception (DXC) | compiling HLSL to SPIR-V and DXIL (pipeline and editor only; never in the player) | 4 |
 | Vortice.SpirvCross + Vortice.SPIRV (C# bindings) + SPIRV-Cross (native) | 1.7.0 / 1.0.7 | MIT (bindings), Apache-2.0 (SPIRV-Cross) | translating SPIR-V to Metal Shading Language (pipeline and editor only; never in the player) | 10 |
 | StbImageWriteSharp | 1.16.7 | public domain / MIT | writing PNG screenshots | 4 |
-| StbImageSharp | 2.30.16 | public domain / MIT | reading PNG and JPEG images (model and texture import, golden-picture checks) | 4 |
+| StbImageSharp | 2.30.16 | public domain / MIT | reading PNG and JPEG images (model and texture import, pictures loaded at run time, golden-picture checks) | 4 |
 | SharpGLTF.Core | 1.0.7 | MIT | reading glTF (.glb) models in the editor and build (the Render module's import part; never in the player) | 4 |
 | StbTrueTypeSharp | 1.26.13 | public domain / MIT | baking font atlases for the UI | 6 |
 | Microsoft.CodeAnalysis.CSharp (Roslyn) | 5.0.0 | MIT | compiling a game's scripts in the editor, and the Unity converter's script inventory and rewriter (editor side only; never in the player) | 5 |
