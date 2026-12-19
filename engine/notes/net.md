@@ -5,6 +5,23 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Presence for the editor's shell (19 Dec)
+
+The editor lane asked for the presence API behind the new shell's avatars, follow camera, edit rings, agent areas,
+History and Invite. In `SessionClient` (a person's id is their name throughout):
+- `People`: name → (role, online, edits). Agent = `Role.Agent`. `Folders`: name → the scene path prefixes an agent may
+  edit (empty: everywhere). Initials and colour are left to the shell (a stable hash of the name).
+- `Present(camera, follow, pointer, editing, area)` sends this person's selection with whatever is given. Everyone's
+  lands in `Presence`: name → {selection, camera, follow, pointer, editing, area}, passed on as sent (the shapes are the
+  editor's). `SessionClient.Editing(object, component, field)` makes the `editing` value. Someone who joins later gets
+  everyone's latest at once.
+- `MadeBy(Entry)`: who made a `Who.Peer` history entry.
+- `RequestInvite(role, name, folders)`: owners only, in a secure session (kettle serve). The answer lands in
+  `Invites` as "kettle join ADDRESS TOKEN", with `Address` set by the app to what it dialled. Otherwise
+  `Messages` gets "no invite: why".
+- Already there: `Lock`/`Unlock` and `Locks` (soft locks while dragging or typing), and `FileLocks`.
+Check: `live-sessions-presence`.
+
 ### macOS allocations: LiteNetLib's pools filled up front (19 Dec)
 
 engine-apple failed net-audit (280 B on the main thread over 300 frames) and net-predict (168 B a frame). Both came
