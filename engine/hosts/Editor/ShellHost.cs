@@ -25,7 +25,48 @@ sealed class ShellHost : IDisposable
         Scale = Math.Clamp(scale, 0.5f, 4);
     }
 
-    UiFont Bake(float scale) => UiFont.LoadSystem(Theme.TextNormal, Theme.TextLarge, scale);
+    int bakedTheme = -1;
+
+    UiFont Bake(float scale)
+    {
+        bakedTheme = Theme.Version;
+        return Theme.BakeFont(scale);
+    }
+
+    /// <summary>Uses a theme (a built-in name or a .theme.json file): its font is baked on the next frame.</summary>
+    public void UseTheme(string nameOrPath)
+    {
+        var t = ThemeData.Load(nameOrPath);
+        Theme.Use(t);
+        themeFile = t.Source.StartsWith("builtin:", StringComparison.Ordinal) ? null : t.Source;
+        themeStamp = themeFile == null ? default : File.GetLastWriteTimeUtc(themeFile);
+        Log.Info($"theme {t.Name} ({t.Source})");
+    }
+
+    string themeFile;
+    DateTime themeStamp;
+
+    /// <summary>A theme file edited while the editor runs is read again (call now and then, not every frame).
+    /// A broken edit keeps the theme in force and says why.</summary>
+    public void WatchTheme()
+    {
+        if (themeFile == null || !File.Exists(themeFile)) return;
+        var stamp = File.GetLastWriteTimeUtc(themeFile);
+        if (stamp == themeStamp) return;
+        themeStamp = stamp;
+        try { Theme.Use(ThemeData.Load(themeFile)); Log.Info("theme reloaded: " + themeFile); }
+        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or IOException or InvalidOperationException)
+        {
+            Log.Warn($"theme not reloaded: {e.Message}");
+        }
+    }
+
+    void Rebake()
+    {
+        var font = Bake(Scale);
+        if (overlay != null) overlay.SetFont(font, Scale);
+        else canvas.SetFont(font, Scale);
+    }
 
     /// <summary>The canvas and overlay, made when the first shell needs them.</summary>
     void Ready()
@@ -53,9 +94,7 @@ sealed class ShellHost : IDisposable
         if (MathF.Abs(scale - Scale) < 0.005f) return;
         Scale = scale;
         if (canvas == null) return;
-        var font = Bake(scale);
-        if (overlay != null) overlay.SetFont(font, scale);
-        else canvas.SetFont(font, scale);
+        Rebake();
         Log.Info($"ui scale {scale:0.##}");
     }
 
@@ -82,7 +121,12 @@ sealed class ShellHost : IDisposable
     /// <summary>Every command line the shells sent this session, in order.</summary>
     public IEnumerable<string> Sent => Current != null ? sentBefore.Concat(Current.Commands.Sent) : sentBefore;
 
-    public void Frame(in ShellInput input) => Current?.Frame(input, canvas, s.Renderer);
+    public void Frame(in ShellInput input)
+    {
+        if (Current == null) return;
+        if (bakedTheme != Theme.Version) Rebake();   // the theme changed: once, not per frame
+        Current.Frame(input, canvas, s.Renderer);
+    }
 
     /// <summary>A click (press and release in one frame) at a screen point, then a quiet frame.</summary>
     public void Click(Vector2 at)

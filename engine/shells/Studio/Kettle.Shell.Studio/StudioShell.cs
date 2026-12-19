@@ -74,6 +74,19 @@ public sealed class StudioShell : IShell
     public Rect? Find(string label) => ui.Find(label);
     public Rect ViewRect => view;
 
+    /// <summary>A panel's tab row and the body below it: across the top (Dark), or inset in the rounded panel (Frost).</summary>
+    (Rect tabs, Rect body) TabRow(Rect r)
+    {
+        if (Theme.Margin <= 0)
+        {
+            var (t, rest) = r.TakeTop(Theme.Row);
+            ui.Canvas.Fill(t, Theme.TabStrip);
+            return (t, rest);
+        }
+        float p = Theme.Pad * 0.6f;
+        return (new Rect(r.X + p, r.Y + p, Math.Max(0, r.W - 2 * p), Theme.Row), r.Below(Theme.Row + p, 0));
+    }
+
     // ---- the frame ----
 
     public void Frame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
@@ -82,12 +95,18 @@ public sealed class StudioShell : IShell
         screenW = c.Width;    // points: the canvas's layout space, whatever the UI scale
         screenH = c.Height;
         ui.Begin(c, input);
-        var all = new Rect(0, 0, screenW, screenH);
-        var (top, rest) = all.TakeTop(40);
-        var (right, main) = rest.TakeRight(310);
-        var (bottom, upper) = main.TakeBottom(Math.Min(240, main.H * 0.4f));
-        var (left, viewRect) = upper.TakeLeft(230);
-        view = viewRect;
+        // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
+        float m = Theme.Margin;
+        var all = new Rect(0, 0, screenW, screenH).Inset(m);
+        var top = all.TakeTop(40).top;
+        var rest = all.Below(40, m);
+        var right = rest.TakeRight(310).right;
+        var main = new Rect(rest.X, rest.Y, Math.Max(0, rest.W - 310 - m), rest.H);
+        float bh = Math.Min(240, main.H * 0.4f);
+        var bottom = main.TakeBottom(bh).bottom;
+        var upper = new Rect(main.X, main.Y, main.W, Math.Max(0, main.H - bh - m));
+        var left = upper.TakeLeft(230).left;
+        view = new Rect(upper.X + 230 + m, upper.Y, Math.Max(0, upper.W - 230 - m), upper.H);
 
         // the camera (Unity's scene view controls): view state, never commands
         if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
@@ -124,6 +143,8 @@ public sealed class StudioShell : IShell
     void ViewToggle()
     {
         var r = new Rect(view.Right - 112, view.Y + 8, 104, 24);
+        // it sits on the world, so it gets the panels' glass under it (legible over sky or grass)
+        if (Theme.Margin > 0) Theme.DrawControl(ui.Canvas, r, Theme.Panel);
         if (ui.Button(r, Camera.TopDown ? "Perspective" : "Top-down", id: "view mode")) Camera.TopDown = !Camera.TopDown;
     }
 
@@ -204,7 +225,7 @@ public sealed class StudioShell : IShell
                 c.Text(lb.X, lb.Y - 18, $"{o.Name}: {by}", Theme.Warn);
             }
         if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && PickAt(input.Pointer) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
-            c.Outline(hb, new Color(1, 1, 1, 0.35f), 1);
+            c.Outline(hb, Theme.Hover, 1);
         var id = Selected();
         if (!id.IsNone)
         {
@@ -296,8 +317,9 @@ public sealed class StudioShell : IShell
     {
         ui.Panel(r);
         var c = ui.Canvas;
-        c.Text(r.X + 12, r.Y + 9, k.Project?.Name ?? "Kettle", Theme.Text, TextSize.Large);
-        c.Text(r.X + 120, r.Y + 13, "studio", Theme.Dim);
+        float tx = r.X + 12 + Theme.Current.Radius / 2;
+        tx += c.Text(tx, ui.TextY(r, TextSize.Large), Lines.Short(k.Project?.Name ?? "Kettle", 12), Theme.Text, TextSize.Large) + 10;
+        c.Text(tx, ui.TextY(r), "studio", Theme.Dim);
         bool paused = k.Live?.Runtime.Paused ?? true;
         string[] labels = { paused ? "Resume" : "Pause", "Step", "Restart", "Undo", "Redo", "Save" };
         switch (ui.Buttons(new Rect(r.X + 190, r.Y + 7, 520, 26), labels))
@@ -309,12 +331,12 @@ public sealed class StudioShell : IShell
             case 4: Commands.Send("redo"); break;
             case 5: Commands.Send("save"); break;
         }
-        float x = r.X + 730;
+        float x = r.X + 730, ty = ui.TextY(r);
         long frame = k.Live?.Runtime.Frame ?? k.Frame;
-        x += c.Text(x, r.Y + 13, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
-        if (k.Session is { } s) x += c.Text(x, r.Y + 13, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
+        x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
+        if (k.Session is { } s) x += c.Text(x, ty, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
         if (Commands.LastAnswer.Length > 0)
-            c.Text(x, r.Y + 13, Lines.Short(Commands.LastAnswer.Replace('\n', ' '), Math.Max(8, (int)((r.Right - x) / 7))), Commands.LastOk ? Theme.Good : Theme.Warn);
+            c.Text(x, ty, Lines.Short(Commands.LastAnswer.Replace('\n', ' '), Math.Max(8, (int)((r.Right - x) / 7))), Commands.LastOk ? Theme.Good : Theme.Warn);
     }
 
     void Hierarchy(Rect r)
@@ -355,14 +377,14 @@ public sealed class StudioShell : IShell
         ui.EndScroll(area, "hierarchy", y - top);
     }
 
-    void c_EdgeRight(Rect r) => ui.Canvas.Fill(new Rect(r.Right - 1, r.Y, 1, r.H), Theme.PanelEdge);
+    void c_EdgeRight(Rect r) { if (Theme.Margin <= 0) ui.Canvas.Fill(new Rect(r.Right - 1, r.Y, 1, r.H), Theme.PanelEdge); }
 
     static Vector3 Round(Vector3 v) => new(MathF.Round(v.X, 2), MathF.Round(v.Y, 2), MathF.Round(v.Z, 2));
 
     void Inspector(Rect r)
     {
         ui.Panel(r);
-        ui.Canvas.Fill(new Rect(r.X, r.Y, 1, r.H), Theme.PanelEdge);
+        if (Theme.Margin <= 0) ui.Canvas.Fill(new Rect(r.X, r.Y, 1, r.H), Theme.PanelEdge);
         var c = ui.Canvas;
         var area = r.Inset(Theme.Pad);
         ui.Heading(ref area, "Inspector");
@@ -385,7 +407,7 @@ public sealed class StudioShell : IShell
         }
         var (parentRow, rest3) = area.TakeTop(Theme.Row);
         area = rest3.TakeTop(Theme.Gap).rest;
-        c.Text(parentRow.X, parentRow.Y + 5, "parent", Theme.Dim);
+        c.Text(parentRow.X, ui.TextY(parentRow), "parent", Theme.Dim);
         string parent = o.Parent.IsNone ? "root" : k.Scene.PathOf(o.Parent);
         if (ui.TextField(new Rect(parentRow.X + 70, parentRow.Y, parentRow.W - 70, parentRow.H), "inspector parent", parent, out var newParent) && newParent.Trim().Length > 0)
             Commands.Send($"reparent {me} {(newParent.Trim() == "root" ? "root" : Lines.Quote(newParent.Trim()))}");
@@ -411,15 +433,15 @@ public sealed class StudioShell : IShell
             string label = comp.Type + (index > 0 ? $"[{index}]" : "");
             var head = new Rect(list.X, y, list.W - 6, 22);
             y += 24;
-            c.Fill(head, Theme.Button);
-            c.Text(head.X + 6, head.Y + 3, comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type, Theme.Text);
+            Theme.DrawControl(c, head, Theme.Button);
+            c.Text(head.X + 6 + Theme.Current.ControlRadius / 2, ui.TextY(head), comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type, Theme.Text);
             if (comp.Type != "Transform" && ui.Button(new Rect(head.Right - 22, head.Y, 22, head.H), "x", id: "remove " + label)) Commands.Send("remove " + address);
             foreach (var (field, value) in comp.Fields.ToArray())
             {
                 var row = new Rect(list.X, y, list.W - 6, Theme.Row - 2);
                 y += Theme.Row;
                 if (row.Bottom < list.Y || row.Y > list.Bottom) continue;
-                c.Text(row.X + 4, row.Y + 4, Lines.Short(field, 14), Theme.Dim);
+                c.Text(row.X + 4, ui.TextY(row), Lines.Short(field, 14), Theme.Dim);
                 var edit = new Rect(row.X + 108, row.Y, row.W - 108, row.H);
                 Field(edit, $"field {label}.{field}", $"{address}.{field}", value);
             }
@@ -483,9 +505,8 @@ public sealed class StudioShell : IShell
     void Bottom(Rect r)
     {
         ui.Panel(r);
-        ui.Canvas.Fill(new Rect(r.X, r.Y, r.W, 1), Theme.PanelEdge);
-        var (tabs, body) = r.TakeTop(Theme.Row);
-        ui.Canvas.Fill(tabs, new Color(0.09f, 0.1f, 0.115f, 1));
+        if (Theme.Margin <= 0) ui.Canvas.Fill(new Rect(r.X, r.Y, r.W, 1), Theme.PanelEdge);
+        var (tabs, body) = TabRow(r);
         BottomTab = ui.Tabs(tabs, BottomTabs, BottomTab);
         var area = body.Inset(Theme.Pad);
         switch (BottomTab)
@@ -584,7 +605,7 @@ public sealed class StudioShell : IShell
         for (int i = from; i < shown.Length; i++, y += h)
         {
             var (level, text) = shown[i];
-            var color = level == "error" ? new Color(1, 0.45f, 0.45f, 1) : level == "warn" ? Theme.Warn : text.StartsWith("> ", StringComparison.Ordinal) ? Theme.Accent : Theme.Text;
+            var color = level == "error" ? Theme.Error : level == "warn" ? Theme.Warn : text.StartsWith("> ", StringComparison.Ordinal) ? Theme.Accent : Theme.Text;
             c.Text(lines.X + 4, y, Lines.Short(text.Replace('\n', ' '), (int)(lines.W / 7)), color);
         }
     }

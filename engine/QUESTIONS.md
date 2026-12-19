@@ -416,3 +416,12 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   relative mouse mode from the platform; the cursor can leave the window mid-look for now.
 - Q and E fly straight down and up (world up), not along the camera's tilted up. Alt + right-drag zooms in when
   dragged right or up. Both are guesses at Unity's feel; easy to flip.
+- Frost wants the renderer's blur under its panels (EditorLook: "the renderer's own blur"). The overlay can't
+  sample the picture it draws over. Smallest hook that would do it: the renderer keeps a quarter-size blurred copy of
+  the finished picture when an overlay asks (`IOverlay.WantsBackdrop`) and passes it to `Draw`; the UI shader then
+  samples it under panels. That's in modules/Render (the engine lane's), so Frost ships as a tint for now.
+- Inter (and JetBrains Mono, which EditorLook names) are under the SIL Open Font License, which isn't on the
+  permissive list in CLAUDE.md, so they aren't bundled: Frost uses Inter when it's installed, else the system font.
+  Bundling them needs the user's OK.
+- The `level-shell` and `both-shells` checks expected the panels to be a solid dark colour; they now check that the
+  panel darkens what's under it, which holds for both themes.

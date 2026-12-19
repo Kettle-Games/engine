@@ -737,6 +737,44 @@ The editor's own work, in the order the user asked for it. Folders: `shells/`, `
   command; Alt + right-drag zooms by e^±0.5 for 100 points; a wheel notch dollies 13%; F centres the oak; top-down
   zooms at the pointer and pans with the right button; a plain click still picks.
 
+**3. Themes as data, and Frost ✅**
+- A theme is a file (`*.theme.json`): colours, type (font files tried in order, sizes in points), row, pad, gap,
+  margin, panel and control radii, glass (how solid panels are), shadow and motion. A theme names a `base` and changes
+  only what differs, so a user theme can be three lines. Built in: **Frost** (the default) and **Dark** (the solid
+  docked look from before, pixel for pixel). Chosen with `--theme frost|dark|<file>`, `"theme"` in `editor.json`,
+  or the script line `theme`. A theme file edited while the editor runs is read again (a broken edit keeps the theme
+  in force and says why); a theme change re-bakes the font once.
+- Frost follows docs/EditorLook.md: the game fills the window and the panels float over it 12 pt from the edge and
+  from each other; a see-through dark tint (`#141A18` at 64%), 16 pt radius, a soft shadow and a faint highlight on
+  the top edge, no hard borders; rounded 10 pt controls; white 13 pt text with a soft shadow; kettle copper `#E8894A`
+  for what's selected or on, live green `#6BD39A`, amber for waiting. Inter is used when it's installed (it isn't
+  bundled), else Segoe UI or DejaVu Sans.
+- The canvas gained rounded fills with a one-pixel smoothed edge (and wide soft edges for shadows), filled quads, and
+  text shadows; a steady Frost frame allocates nothing.
+- Both shells stay on the small Kettle.UI module.
+- Check `editor-themes`: Frost is the default with EditorLook's tokens (copper, live green, 13 pt, 16/10 pt radii,
+  floating, glass, shadowed text, 4 pt grid); Dark is solid and docked; a user theme over Frost changes only what it
+  names; a bad colour, an out-of-range glass and an unknown theme are refused with the reason; both shells in both
+  themes lay out with nothing clipped (Frost's top bar floats, Dark's is docked); 200 Frost frames allocate 0 B.
+  `ui-scale` now runs every scale in both themes. `level-shell` and `both-shells` check that the panels darken what's
+  under them (solid or glass) instead of expecting a solid dark colour.
+
+Level and studio in Frost at 1× and 2×, and in Dark:
+
+![Level shell, Frost, 1x](docs/status/editor/level-frost-1x.png)
+![Studio shell, Frost, 1x](docs/status/editor/studio-frost-1x.png)
+![Level shell, Frost, 2x](docs/status/editor/level-frost-2x.png)
+![Studio shell, Frost, 2x](docs/status/editor/studio-frost-2x.png)
+![Level shell, Dark, 1x](docs/status/editor/level-dark-1x.png)
+![Studio shell, Dark, 1x](docs/status/editor/studio-dark-1x.png)
+
+**Not yet (editor)**
+- Frost's panels don't blur the world under them: the renderer has no blur the overlay can sample (see
+  QUESTIONS.md). The tint is a little stronger than the doc's .35 to keep text legible meanwhile, and it doesn't
+  darken itself over bright scenes yet.
+- Show-only-what's-needed (the resting pill, the inspector sliding in on selection, hierarchy on demand, toasts),
+  the command bar, gizmos beyond move, Daylight and High Contrast themes: the next editor jobs.
+
 ## Milestone 12: Android and Quest (done on the emulator, 2026-12-19)
 
 **Done** (proved on CI's emulator: `android-emulator` passed in 339 s, run 50504202454; a real phone and the

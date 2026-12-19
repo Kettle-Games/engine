@@ -74,15 +74,18 @@ public sealed class UiCanvas
     }
 
     void Quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud, Vector4 color)
+        => Quad(a, b, c, d, ua, ub, uc, ud, color, color, color, color);
+
+    void Quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud, Vector4 ca, Vector4 cb, Vector4 cc, Vector4 cd)
     {
         if (vertexCount + 6 > vertices.Length) Array.Resize(ref vertices, vertices.Length * 2);
         var v = vertices.AsSpan(vertexCount, 6);
-        v[0] = new UiVertex { Position = a, Uv = ua, Color = color };
-        v[1] = new UiVertex { Position = b, Uv = ub, Color = color };
-        v[2] = new UiVertex { Position = c, Uv = uc, Color = color };
-        v[3] = new UiVertex { Position = a, Uv = ua, Color = color };
-        v[4] = new UiVertex { Position = c, Uv = uc, Color = color };
-        v[5] = new UiVertex { Position = d, Uv = ud, Color = color };
+        v[0] = new UiVertex { Position = a, Uv = ua, Color = ca };
+        v[1] = new UiVertex { Position = b, Uv = ub, Color = cb };
+        v[2] = new UiVertex { Position = c, Uv = uc, Color = cc };
+        v[3] = new UiVertex { Position = a, Uv = ua, Color = ca };
+        v[4] = new UiVertex { Position = c, Uv = uc, Color = cc };
+        v[5] = new UiVertex { Position = d, Uv = ud, Color = cd };
         vertexCount += 6;
         batches[batchCount - 1].Count += 6;
     }
@@ -103,6 +106,74 @@ public sealed class UiCanvas
         var w = WhitePoint;
         Quad(a, b, c, d, w, w, w, w, V(color));
     }
+
+    const int CornerSteps = 8;
+    static readonly Vector2[] Arc = MakeArc();
+    static Vector2[] MakeArc()
+    {
+        // a quarter circle from pointing left (-1, 0) to pointing up (0, -1)
+        var a = new Vector2[CornerSteps + 1];
+        for (int i = 0; i <= CornerSteps; i++)
+        {
+            float t = MathF.PI / 2 * i / CornerSteps;
+            a[i] = new Vector2(-MathF.Cos(t), -MathF.Sin(t));
+        }
+        return a;
+    }
+
+    /// <summary>A rounded rectangle, its edge smoothed over one pixel. <paramref name="feather"/> (points) widens
+    /// the fade to transparent outside it: a soft shadow.</summary>
+    public void RoundFill(Rect r, float radius, Color color, float feather = 0)
+    {
+        radius = MathF.Max(0, MathF.Min(radius, MathF.Min(r.W, r.H) / 2));
+        float aa = 1 / Scale, fade = MathF.Max(feather, aa);
+        // the inside shrinks by half the fade, so the colour's edge sits on the rectangle's edge
+        float shrink = feather > 0 ? 0 : aa / 2;
+        var inner = new Rect(r.X + shrink, r.Y + shrink, MathF.Max(0, r.W - 2 * shrink), MathF.Max(0, r.H - 2 * shrink));
+        float rad = MathF.Max(0, radius - shrink);
+        var w = WhitePoint;
+        var solid = V(color);
+        var clear = solid with { W = 0 };
+        // the middle: a cross of two rectangles
+        Quad(new(inner.X + rad, inner.Y), new(inner.Right - rad, inner.Y), new(inner.Right - rad, inner.Bottom), new(inner.X + rad, inner.Bottom), w, w, w, w, solid);
+        if (rad > 0)
+        {
+            Quad(new(inner.X, inner.Y + rad), new(inner.X + rad, inner.Y + rad), new(inner.X + rad, inner.Bottom - rad), new(inner.X, inner.Bottom - rad), w, w, w, w, solid);
+            Quad(new(inner.Right - rad, inner.Y + rad), new(inner.Right, inner.Y + rad), new(inner.Right, inner.Bottom - rad), new(inner.Right - rad, inner.Bottom - rad), w, w, w, w, solid);
+        }
+        // the edges' fades
+        Quad(new(inner.X + rad, inner.Y - fade), new(inner.Right - rad, inner.Y - fade), new(inner.Right - rad, inner.Y), new(inner.X + rad, inner.Y), w, w, w, w, clear, clear, solid, solid);
+        Quad(new(inner.X + rad, inner.Bottom), new(inner.Right - rad, inner.Bottom), new(inner.Right - rad, inner.Bottom + fade), new(inner.X + rad, inner.Bottom + fade), w, w, w, w, solid, solid, clear, clear);
+        Quad(new(inner.X - fade, inner.Y + rad), new(inner.X, inner.Y + rad), new(inner.X, inner.Bottom - rad), new(inner.X - fade, inner.Bottom - rad), w, w, w, w, clear, solid, solid, clear);
+        Quad(new(inner.Right, inner.Y + rad), new(inner.Right + fade, inner.Y + rad), new(inner.Right + fade, inner.Bottom - rad), new(inner.Right, inner.Bottom - rad), w, w, w, w, solid, clear, clear, solid);
+        // the corners: a fan and its fade, each a run of quads
+        Span<Vector2> centres = stackalloc Vector2[4];
+        centres[0] = new(inner.X + rad, inner.Y + rad); centres[1] = new(inner.Right - rad, inner.Y + rad);
+        centres[2] = new(inner.Right - rad, inner.Bottom - rad); centres[3] = new(inner.X + rad, inner.Bottom - rad);
+        for (int corner = 0; corner < 4; corner++)
+        {
+            var c = centres[corner];
+            for (int i = 0; i < CornerSteps; i++)
+            {
+                var d0 = Turn(Arc[i], corner); var d1 = Turn(Arc[i + 1], corner);
+                var p0 = c + d0 * rad; var p1 = c + d1 * rad;
+                if (rad > 0) Quad(c, p0, p1, p1, w, w, w, w, solid);
+                Quad(p0, p0 + d0 * fade, p1 + d1 * fade, p1, w, w, w, w, solid, clear, clear, solid);
+            }
+        }
+    }
+
+    /// <summary>A direction of the top-left corner's arc turned to corner 0..3 (clockwise from top left).</summary>
+    static Vector2 Turn(Vector2 d, int corner) => corner switch
+    {
+        0 => d,
+        1 => new Vector2(-d.Y, d.X),
+        2 => -d,
+        _ => new Vector2(d.Y, -d.X),
+    };
+
+    /// <summary>When its alpha is above 0, text gets this shadow, a point below it (legible over any picture).</summary>
+    public Color TextShadow;
 
     public void Outline(Rect r, Color color, float thickness = 1)
     {
@@ -129,6 +200,23 @@ public sealed class UiCanvas
         // glyphs start on whole pixels, so they stay as sharp as they were baked
         float s = Scale;
         float pen = MathF.Round(x * s) / s, baseline = MathF.Round((y + Font.Ascent(size)) * s) / s;
+        if (TextShadow.a > 0)
+        {
+            // every shadow first, so no shadow falls on a letter
+            var sc = V(TextShadow) with { W = TextShadow.a * color.a };
+            float sp = pen, sb = baseline + MathF.Max(1, MathF.Round(s)) / s;
+            foreach (char ch in text)
+            {
+                ref readonly var g = ref Font.Get(ch, size);
+                if (g.W > 0)
+                {
+                    float gx = sp + g.X, gy = sb + g.Y;
+                    Quad(new(gx, gy), new(gx + g.W, gy), new(gx + g.W, gy + g.H), new(gx, gy + g.H),
+                         new(g.U0, g.V0), new(g.U1, g.V0), new(g.U1, g.V1), new(g.U0, g.V1), sc);
+                }
+                sp += g.Advance;
+            }
+        }
         var c = V(color);
         foreach (char ch in text)
         {

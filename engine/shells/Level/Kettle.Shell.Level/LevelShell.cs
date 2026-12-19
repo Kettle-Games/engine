@@ -54,18 +54,36 @@ public sealed partial class LevelShell : IShell
     public Rect? Find(string label) => ui.Find(label);
     public Rect ViewRect => view;
 
+    /// <summary>A panel's tab row and the body below it: across the top (Dark), or inset in the rounded panel (Frost).</summary>
+    (Rect tabs, Rect body) TabRow(Rect r)
+    {
+        if (Theme.Margin <= 0)
+        {
+            var (t, rest) = r.TakeTop(Theme.Row);
+            ui.Canvas.Fill(t, Theme.TabStrip);
+            return (t, rest);
+        }
+        float p = Theme.Pad * 0.6f;
+        return (new Rect(r.X + p, r.Y + p, Math.Max(0, r.W - 2 * p), Theme.Row), r.Below(Theme.Row + p, 0));
+    }
+
     // ---- the frame ----
 
     public void Frame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
         c.Begin(renderer?.Width ?? c.PixelWidth, renderer?.Height ?? c.PixelHeight);
         ui.Begin(c, input);
-        var all = new Rect(0, 0, c.Width, c.Height);
-        var (top, rest) = all.TakeTop(40);
-        var (status, middle) = (new Rect(rest.X, rest.Bottom - 26, rest.W, 26), new Rect(rest.X, rest.Y, rest.W, rest.H - 26));
-        var (left, centre) = middle.TakeLeft(190);
-        var (right, viewRect) = centre.TakeRight(300);
-        view = viewRect;
+        // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
+        float m = Theme.Margin;
+        var all = new Rect(0, 0, c.Width, c.Height).Inset(m);
+        var top = all.TakeTop(40).top;
+        var rest = all.Below(40, m);
+        var status = rest.TakeBottom(26).bottom;
+        var middle = new Rect(rest.X, rest.Y, rest.W, Math.Max(0, rest.H - 26 - m));
+        var left = middle.TakeLeft(190).left;
+        var centre = new Rect(middle.X + 190 + m, middle.Y, Math.Max(0, middle.W - 190 - m), middle.H);
+        var right = centre.TakeRight(300).right;
+        view = new Rect(centre.X, centre.Y, Math.Max(0, centre.W - 300 - m), centre.H);
 
         // the camera first (under the panels): view state, never commands
         if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
@@ -87,6 +105,8 @@ public sealed partial class LevelShell : IShell
     void ViewToggle()
     {
         var r = new Rect(view.Right - 112, view.Y + 8, 104, 24);
+        // it sits on the world, so it gets the panels' glass under it (legible over sky or grass)
+        if (Theme.Margin > 0) Theme.DrawControl(ui.Canvas, r, Theme.Panel);
         if (ui.Button(r, Camera.TopDown ? "Perspective" : "Top-down", id: "view mode")) Camera.TopDown = !Camera.TopDown;
     }
 
@@ -284,8 +304,9 @@ public sealed partial class LevelShell : IShell
     {
         ui.Panel(r);
         var c = ui.Canvas;
-        c.Text(r.X + 12, r.Y + 9, k.Project?.Name ?? "Kettle", Theme.Text, TextSize.Large);
-        c.Text(r.X + 120, r.Y + 13, "level", Theme.Dim);
+        float tx = r.X + 12 + Theme.Current.Radius / 2;
+        tx += c.Text(tx, ui.TextY(r, TextSize.Large), Lines.Short(k.Project?.Name ?? "Kettle", 12), Theme.Text, TextSize.Large) + 10;
+        c.Text(tx, ui.TextY(r), "level", Theme.Dim);
         var live = k.Live;
         bool paused = live?.Runtime.Paused ?? true;
         var row = new Rect(r.X + 190, r.Y + 7, 470, 26);
@@ -330,8 +351,7 @@ public sealed partial class LevelShell : IShell
     void RightPanel(Rect r)
     {
         ui.Panel(r);
-        var (tabs, body) = r.TakeTop(Theme.Row);
-        ui.Canvas.Fill(tabs, new Color(0.09f, 0.1f, 0.115f, 1));
+        var (tabs, body) = TabRow(r);
         RightTab = ui.Tabs(tabs, RightTabs, RightTab);
         switch (RightTab)
         {
@@ -403,16 +423,16 @@ public sealed partial class LevelShell : IShell
     {
         ui.Panel(r);
         var c = ui.Canvas;
-        float x = r.X + 10;
+        float x = r.X + 10 + Theme.Current.Radius / 2, ty = ui.TextY(r);
         long frame = k.Live?.Runtime.Frame ?? k.Frame;
-        x += c.Text(x, r.Y + 5, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 16;
+        x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 16;
         if (view.Contains(input.Pointer) && WorldAt(input.Pointer) is { } under)
         {
             var cell = Snap(under);
-            x += c.Text(x, r.Y + 5, $"cell ({cell.X.ToString("0.##", CultureInfo.InvariantCulture)}, {cell.Z.ToString("0.##", CultureInfo.InvariantCulture)})", Theme.Dim) + 16;
+            x += c.Text(x, ty, $"cell ({cell.X.ToString("0.##", CultureInfo.InvariantCulture)}, {cell.Z.ToString("0.##", CultureInfo.InvariantCulture)})", Theme.Dim) + 16;
         }
         if (Commands.LastAnswer.Length > 0)
-            c.Text(x, r.Y + 5, Commands.LastAnswer.Length > 90 ? Commands.LastAnswer[..90] : Commands.LastAnswer, Commands.LastOk ? Theme.Good : Theme.Warn);
+            c.Text(x, ty, Commands.LastAnswer.Length > 90 ? Commands.LastAnswer[..90] : Commands.LastAnswer, Commands.LastOk ? Theme.Good : Theme.Warn);
     }
 
     // ---- helpers ----

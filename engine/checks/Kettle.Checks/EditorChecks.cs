@@ -31,7 +31,7 @@ static class EditorChecks
 
     static UiCanvas CanvasAt(float scale, out UiFont font)
     {
-        font = UiFont.LoadSystem(Theme.TextNormal, Theme.TextLarge, scale);
+        font = Theme.BakeFont(scale);
         var c = new UiCanvas(font, scale) { RecordOverflows = true };
         c.Begin((int)MathF.Round(1280 * scale), (int)MathF.Round(720 * scale));
         return c;
@@ -45,42 +45,11 @@ static class EditorChecks
         Expect.That(k.Run("select World/Oak", Who.Check).Ok, "select the oak");
         string[] levelLabels = { "Select", "Pine", "Undo", "Save", "tab Inspector", "tab History", "x +", "turn -", "grid 2", "Delete" };
         string[] studioLabels = { "Save", "Step", "new object", "hierarchy World/Oak", "tab Console", "inspector name", "inspector parent", "add component", "inspector delete" };
-        Dictionary<string, Rect> levelAt1 = null, studioAt1 = null;
-        float measureAt1 = 0;
-        foreach (float scale in new[] { 1f, 1.5f, 2f })
+        try
         {
-            var c = CanvasAt(scale, out var font);
-            Expect.Equal(1280f, c.Width, $"{scale}x: the canvas is 1280 points wide");
-            if (font != null)
-            {
-                Expect.Equal(Theme.TextNormal, font.Size(TextSize.Normal), $"{scale}x: text is {Theme.TextNormal} pt");
-                Expect.That(MathF.Abs(font.Size(TextSize.Normal) * font.Scale - Theme.TextNormal * scale) < 0.01f, $"{scale}x: baked at {Theme.TextNormal * scale} px");
-                // the same word is the same width in points (to a pixel), so its pixels grow with the scale
-                float m = c.Measure("Hierarchy and Inspector");
-                if (scale == 1) measureAt1 = m;
-                else Expect.That(MathF.Abs(m - measureAt1) <= 2, $"{scale}x: a line measures {m} pt, {measureAt1} at 1x");
-            }
-
-            var level = new LevelShell(k);
-            var levelRects = Layout(level, c, levelLabels, scale, () => { for (int t = 0; t < 3; t++) { level.RightTab = t; level.Frame(Idle, c, null); Fits(c, $"level {scale}x tab {t}"); } level.RightTab = 0; });
-            var studio = new StudioShell(k);
-            var studioRects = Layout(studio, c, studioLabels, scale, () => { for (int t = 0; t < 4; t++) { studio.BottomTab = t; studio.Frame(Idle, c, null); Fits(c, $"studio {scale}x tab {t}"); } studio.BottomTab = 0; });
-            studio.Dispose();
-
-            // laid out in points: every widget is where it was at 1x (to a point: text widths round to pixels); in pixels,
-            // it is scale times as big
-            if (scale == 1) { levelAt1 = levelRects; studioAt1 = studioRects; }
-            else
-            {
-                Same(levelAt1, levelRects, $"level {scale}x");
-                Same(studioAt1, studioRects, $"studio {scale}x");
-            }
-            // clips are in points, inside the canvas (the overlay scales them to pixels)
-            foreach (var b in c.Batches)
-                Expect.That(b.Clip.X >= -0.01f && b.Clip.Y >= -0.01f && b.Clip.Right <= c.Width + 0.01f && b.Clip.Bottom <= c.Height + 0.01f,
-                    $"{scale}x: a clip {b.Clip} leaves the {c.Width}x{c.Height} pt canvas");
-            Expect.Equal((int)MathF.Round(1280 * scale), c.PixelWidth, $"{scale}x: pixel width");
+            foreach (var theme in ThemeData.BuiltIn) { Theme.Use(ThemeData.Load(theme)); Scales(k, levelLabels, studioLabels, theme); }
         }
+        finally { Theme.Use(ThemeData.Load("frost")); }
 
         // the clip test itself: a label too wide for its button counts
         var probe = CanvasAt(1, out var probeFont);
@@ -99,7 +68,48 @@ static class EditorChecks
         settings.UiScale = 1.25f;
         settings.Save();
         Expect.Equal<float?>(1.25f, EditorSettings.Load(file).UiScale, "a saved scale reads back");
-        Note.Add($"both shells at 1x, 1.5x and 2x: {levelLabels.Length + studioLabels.Length} widgets in the same place in points, nothing clipped");
+        Note.Add($"both shells in Frost and Dark at 1x, 1.5x and 2x: {levelLabels.Length + studioLabels.Length} widgets in the same place in points, nothing clipped");
+    }
+
+    static void Scales(Kernel.Kernel k, string[] levelLabels, string[] studioLabels, string theme)
+    {
+        Dictionary<string, Rect> levelAt1 = null, studioAt1 = null;
+        float measureAt1 = 0;
+        foreach (float scale in new[] { 1f, 1.5f, 2f })
+        {
+            var c = CanvasAt(scale, out var font);
+            Expect.Equal(1280f, c.Width, $"{theme} {scale}x: the canvas is 1280 points wide");
+            if (font != null)
+            {
+                Expect.Equal(Theme.TextNormal, font.Size(TextSize.Normal), $"{theme} {scale}x: text is {Theme.TextNormal} pt");
+                Expect.That(MathF.Abs(font.Size(TextSize.Normal) * font.Scale - Theme.TextNormal * scale) < 0.01f, $"{theme} {scale}x: baked at {Theme.TextNormal * scale} px");
+                // the same word is the same width in points (to a pixel), so its pixels grow with the scale
+                float m = c.Measure("Hierarchy and Inspector");
+                if (scale == 1) measureAt1 = m;
+                else Expect.That(MathF.Abs(m - measureAt1) <= 2, $"{theme} {scale}x: a line measures {m} pt, {measureAt1} at 1x");
+            }
+
+            var level = new LevelShell(k);
+            var levelRects = Layout(level, c, levelLabels, scale, () => { for (int t = 0; t < 3; t++) { level.RightTab = t; level.Frame(Idle, c, null); Fits(c, $"{theme} level {scale}x tab {t}"); } level.RightTab = 0; });
+            var studio = new StudioShell(k);
+            var studioRects = Layout(studio, c, studioLabels, scale, () => { for (int t = 0; t < 4; t++) { studio.BottomTab = t; studio.Frame(Idle, c, null); Fits(c, $"{theme} studio {scale}x tab {t}"); } studio.BottomTab = 0; });
+            studio.Dispose();
+
+            // laid out in points: every widget is where it was at 1x (to a point: text widths round to pixels); in pixels,
+            // it is scale times as big
+            if (scale == 1) { levelAt1 = levelRects; studioAt1 = studioRects; }
+            else
+            {
+                Same(levelAt1, levelRects, $"{theme} level {scale}x");
+                Same(studioAt1, studioRects, $"{theme} studio {scale}x");
+            }
+            // clips are in points, inside the canvas (the overlay scales them to pixels)
+            foreach (var b in c.Batches)
+                Expect.That(b.Clip.X >= -0.01f && b.Clip.Y >= -0.01f && b.Clip.Right <= c.Width + 0.01f && b.Clip.Bottom <= c.Height + 0.01f,
+                    $"{theme} {scale}x: a clip {b.Clip} leaves the {c.Width}x{c.Height} pt canvas");
+            Expect.Equal((int)MathF.Round(1280 * scale), c.PixelWidth, $"{theme} {scale}x: pixel width");
+        }
+
     }
 
     static Dictionary<string, Rect> Layout(IShell shell, UiCanvas c, string[] labels, float scale, Action allTabs)
@@ -266,5 +276,74 @@ static class EditorChecks
             shell.Dispose();
         }
         Note.Add("look, fly (W/Shift/Q, wheel speed), pan, Alt orbit, Alt zoom, dolly, F frame and top-down, in both shells");
+    }
+
+    // ---- themes ----
+
+    [Check("editor-themes", Order = 54)]
+    static void Themes()
+    {
+        // Frost is the default and carries docs/EditorLook.md's tokens; Dark is the solid look from before
+        var frost = ThemeData.Load("frost");
+        Expect.Equal("Frost", frost.Name, "the default theme");
+        Expect.Equal("Frost", Theme.Current.Name, "Frost is in force unless something else is chosen");
+        Expect.Equal(ThemeData.ParseColor("#E8894A", "accent"), frost.Accent, "Frost's accent is kettle copper");
+        Expect.Equal(ThemeData.ParseColor("#6BD39A", "good"), frost.Good, "live green");
+        Expect.That(frost.TextNormal == 13 && frost.Radius == 16 && frost.ControlRadius == 10, "13 pt type, 16 pt panels, 10 pt controls");
+        Expect.That(frost.Margin > 0 && frost.Glass < 1 && frost.Glass > 0 && frost.TextShadow.a > 0 && frost.Highlight.a > 0,
+            "Frost's panels float (a margin), are see-through glass, light their top edge, and its text has a shadow");
+        Expect.That(frost.Row % 2 == 0 && frost.Gap % 4 == 0 && frost.Margin % 4 == 0, "spacing on the 4 pt grid");
+        var dark = ThemeData.Load("dark");
+        Expect.That(dark.Margin == 0 && dark.Radius == 0 && dark.Glass == 1 && dark.TextNormal == 15, "Dark is solid, square and docked, at 15 pt");
+
+        // a user's theme: three lines on top of Frost; bad values are refused with the reason
+        string dir = Paths.Scratch("themes");
+        string mine = Path.Combine(dir, "mine.theme.json");
+        File.WriteAllText(mine, """{ "kettle": "theme", "version": 1, "name": "Mine", "base": "frost", "colors": { "accent": "#6AA8FF" }, "glass": 0.9 }""");
+        var t = ThemeData.Load(mine);
+        Expect.That(t.Name == "Mine" && t.Accent == ThemeData.ParseColor("#6AA8FF", "a") && t.Glass == 0.9f && t.Radius == 16, "a user theme changes only what it names");
+        File.WriteAllText(mine, """{ "kettle": "theme", "version": 1, "colors": { "accent": "copper" } }""");
+        Expect.Throws<FormatException>(() => ThemeData.Load(mine), "a colour that isn't one", "isn't a colour");
+        File.WriteAllText(mine, """{ "kettle": "theme", "version": 1, "glass": 3 }""");
+        Expect.Throws<FormatException>(() => ThemeData.Load(mine), "glass out of range", "outside");
+        Expect.Throws<FileNotFoundException>(() => ThemeData.Load("no-such-theme"), "an unknown theme", "frost");
+
+        // Frost's drawing (rounded glass, shadows, shadowed text) allocates nothing in a steady frame
+        var canvas = CanvasAt(2, out _);
+        canvas.TextShadow = frost.TextShadow;
+        void Draw()
+        {
+            canvas.Begin(2560, 1440);
+            Theme.DrawPanel(canvas, new Rect(12, 12, 300, 500));
+            Theme.DrawControl(canvas, new Rect(24, 40, 120, 26), frost.Button);
+            canvas.Text(30, 44, "Frosted", frost.Text);
+        }
+        for (int i = 0; i < 10; i++) Draw();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) Draw();
+        Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a steady Frost panel allocates nothing");
+
+        // both shells in both themes: Frost's panels float clear of the window's edge, Dark's are docked to it
+        using var rig = new Rig("themes-shells");
+        try
+        {
+            foreach (var name in ThemeData.BuiltIn)
+            {
+                Theme.Use(ThemeData.Load(name));
+                var c = CanvasAt(1, out _);
+                foreach (var shell in new IShell[] { new LevelShell(rig.K), new StudioShell(rig.K) })
+                {
+                    shell.Frame(Idle, c, null);
+                    shell.Frame(Idle, c, null);
+                    Fits(c, $"{name} {shell.Name}");
+                    var save = shell.Find("Save")!.Value;
+                    float m = Theme.Margin;
+                    Expect.That(name == "frost" ? save.Y >= m && shell.ViewRect.X > 190 + m : save.Y < 12, $"{name} {shell.Name}: the top bar {(m > 0 ? "floats" : "is docked")} (Save at {save})");
+                    shell.Dispose();
+                }
+            }
+        }
+        finally { Theme.Use(ThemeData.Load("frost")); }
+        Note.Add("Frost (default) and Dark built in; a user theme overrides only what it names; bad values refused");
     }
 }

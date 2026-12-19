@@ -45,11 +45,12 @@ static class Cli
 
     static void Help() => Console.WriteLine("""
         kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|studio|none] [--out <folder>] [--size WxH] [--no-render]
-               [--ui-scale auto|1.5|150%]
+               [--ui-scale auto|1.5|150%] [--theme frost|dark|<file.theme.json>]
                                                  open the project and run it live; with --headless the script
                                                  drives it (frames at a fixed step) and the program exits at its end.
                                                  The UI follows the display's scale unless --ui-scale or "uiScale"
-                                                 in the user's editor.json (see EditorSettings) says otherwise
+                                                 in the user's editor.json (see EditorSettings) says otherwise; the
+                                                 theme is Frost unless --theme or "theme" in editor.json names another
         kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack] [--simulator]
                                                  a folder that runs on a clean machine (symbols beside it, in
                                                  <folder>.symbols); --pack also makes Name-target.zip / .tar.gz / .ipa / .apk;
@@ -377,6 +378,8 @@ static class Cli
         var settings = headless ? new Kettle.Shells.EditorSettings() : Kettle.Shells.EditorSettings.Load();
         float? uiScale = Arg(args, "--ui-scale") is { } scaleArg ? Kettle.Shells.EditorSettings.ParseScale(scaleArg) : settings.UiScale;
         using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
+        // the theme: --theme, else the user's setting, else Frost
+        shells.UseTheme(Arg(args, "--theme") ?? settings.Theme ?? "frost");
         shells.Switch(Arg(args, "--shell") ?? (headless ? "none" : "level"));
         var runner = scriptPath == null ? null : new ScriptRunner(session, shells, File.ReadAllLines(scriptPath), output);
         var idle = new Kettle.Shells.ShellInput { Pointer = new(-1, -1) };
@@ -415,6 +418,7 @@ static class Cli
             Vector2 Pointer() => Kettle.Platform.Mouse.Position * device.PixelDensity / shells.Scale;
             var pointer = Pointer();
             var viewKeys = Kettle.Shells.ViewKeys.None;
+            int themeTick = 0;
             device.StartTextInput();
             while (device.Pump())
             {
@@ -427,6 +431,7 @@ static class Cli
                     try { settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
                 }
                 shells.SetScale(uiScale ?? device.DisplayScale);   // a no-op unless it changed
+                if (++themeTick % 30 == 0) shells.WatchTheme();      // a theme file edited live
                 var p = Pointer();
                 var viewKeysWas = viewKeys;
                 viewKeys = ViewKeysDown();
