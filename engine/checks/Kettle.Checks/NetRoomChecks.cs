@@ -10,6 +10,16 @@ static class NetRoomChecks
     [Check("netcode-rooms", Order = 73)]
     static void Rooms()
     {
+        // codes: every private LAN address on the default port fits Bards' 6-character join field; others are longer
+        foreach (var (ip, port, chars) in new[] { ("192.168.1.20", 7777, 6), ("10.4.200.7", 7777, 6), ("172.16.0.1", 7777, 6), ("172.31.255.254", 7777, 6),
+            ("10.255.255.255", 7777, 6), ("127.0.0.1", 7777, 6), ("172.32.0.1", 7777, 7), ("8.8.8.8", 7777, 7), ("10.0.0.2", 7778, 10) })
+        {
+            string coded = RoomCode.Encode(System.Net.IPAddress.Parse(ip), port);
+            Expect.Equal(chars, coded.Length, $"{ip}:{port} is {chars} characters ({coded})");
+            Expect.That(RoomCode.TryDecode(coded, out string back, out int backPort) && back == ip && backPort == port, $"{coded} decodes to {ip}:{port} ({back}:{backPort})");
+            Expect.That(RoomCode.TryDecode(coded.ToLowerInvariant().Insert(3, " "), out back, out _) && back == ip, $"{coded} typed in lower case with a space");
+        }
+
         // a LAN room: the host's code holds its address and port; a typed address works too
         var (a, host) = NetChecks.Machine();
         var (b, bo) = NetChecks.Machine();

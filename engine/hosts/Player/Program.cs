@@ -103,27 +103,42 @@ static class Player
                 Kettle.GameUI.GameUiOverlay uiOverlay = null;
                 var clock = Stopwatch.StartNew();
                 double last = 0;
-                // --click "Label"[@frame]: presses the game's button with that text at that frame (60 by default)
-                string click = ArgValue(args, "--click");
-                int clickAt = 60;
-                if (click != null && click.LastIndexOf('@') is int at and > 0 && int.TryParse(click[(at + 1)..], out int f)) { clickAt = f; click = click[..at]; }
+                // --click "Label"[@frame]: presses the game's button with that text at that frame (60 by default); may be
+                // given more than once. --type "TEXT"[@frame]: types into the focused text field, as keys would.
+                var clicks = FrameArgs(args, "--click", 60);
+                var typings = FrameArgs(args, "--type", 60);
                 // --hold "w@60-180": holds a key (a letter, or space) from one frame to another, as if pressed
                 var (holdKey, holdFrom, holdTo) = HoldArg(ArgValue(args, "--hold"));
-                for (int i = 0; i < frames; i++)
+                // --after-players N: --frames counts from when N others are in the room (a game that hosts from its own
+                // menu), or from two minutes on if they don't come. --shot-only: frames are played but only the shot is
+                // drawn (a software GPU can take most of a second over a big scene).
+                int afterPlayers = ArgValue(args, "--after-players") is { } ap && int.TryParse(ap, out int apn) ? apn : 0;
+                bool shotOnly = args.Contains("--shot-only");
+                int end = afterPlayers > 0 ? int.MaxValue : frames;
+                for (int i = 0; i < end; i++)
                 {
+                    if (end == int.MaxValue && (net.Clients.Count >= afterPlayers || clock.Elapsed.TotalSeconds > 120))
+                    {
+                        end = i + frames;
+                        Log.Info(net.Clients.Count >= afterPlayers ? $"net: {net.Clients.Count} other player(s) in at frame {i}; {frames} frames more"
+                            : $"net: {net.Clients.Count} of {afterPlayers} other players came in two minutes; {frames} frames more");
+                    }
                     if (holdKey > 0 && (i == holdFrom || i == holdTo)) { Keyboard.Hold(holdKey, i == holdFrom); Log.Info($"{(i == holdFrom ? "holding" : "let go of")} key {holdKey} at frame {i}"); }
-                    if (click != null && i == clickAt)
-                        Log.Info(Kettle.GameUI.Selectable.ClickLabelled(click) ? $"clicked \"{click}\" at frame {i}" : $"no button reads \"{click}\" at frame {i}");
+                    foreach (var (click, at) in clicks)
+                        if (i == at) Log.Info(Kettle.GameUI.Selectable.ClickLabelled(click) ? $"clicked \"{click}\" at frame {i}" : $"no button reads \"{click}\" at frame {i}");
+                    foreach (var (typed, at) in typings)
+                        if (i == at) Log.Info(Kettle.GameUI.TMP_InputField.TypeInFocused(typed) ? $"typed \"{typed}\" at frame {i}" : $"no text field to type \"{typed}\" in at frame {i}");
                     if (holdKey > 0) InputDevices.Read();   // the held key, read as the keyboard
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;
                     if (renderer != null) DrawGameUi(gameUi, renderer, ref uiOverlay);
-                    if (renderer != null && runtime.ActiveScene != null && i < frames - 1) renderer.Render(runtime.ActiveScene);
+                    if (renderer != null && runtime.ActiveScene != null && i < end - 1 && !shotOnly) renderer.Render(runtime.ActiveScene);
                     Profiler.Frame();
                     // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
                     if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
                 }
+                if (runtime.ActiveScene != null) Log.Info("in scene " + runtime.ActiveScene.name);
                 // the shot is the last of --frames (a host's, before it waits alone: its players are still there)
                 if (renderer != null && runtime.ActiveScene != null)
                 {
@@ -138,7 +153,7 @@ static class Player
                 if (net.IsClient && !net.IsServer && args.Contains("--until-still"))
                     Log.Info(net.WaitStill(double.TryParse(ArgValue(args, "--until-still"), System.Globalization.CultureInfo.InvariantCulture, out double quiet) ? quiet : 1.5, 60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; })
                         ? "net: everyone has stopped" : "net: still moving after a minute");
-                Log.Info($"{frames} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
+                Log.Info($"{(afterPlayers > 0 ? end : frames)} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
                 if (ArgValue(args, "--dump") is { } dump && runtime.ActiveScene != null) { File.WriteAllText(dump, SceneFormat.Write(runtime.ActiveScene.Dump())); Log.Info("state → " + dump); }
                 if (ArgValue(args, "--wav") is { } wav) { audio.WriteWav(wav); Log.Info($"sound → {wav} ({audio.CapturedFrames} samples)"); }
                 audio.Dispose();
@@ -377,6 +392,20 @@ static class Player
         name = name.Trim().ToLowerInvariant();
         int key = name == "space" ? 44 : name.Length == 1 && name[0] is >= 'a' and <= 'z' ? 4 + (name[0] - 'a') : 0;
         return (key, from, to);
+    }
+
+    /// <summary>Every "TEXT[@frame]" given after <paramref name="name"/>, with its frame (<paramref name="frame"/> when none).</summary>
+    static List<(string text, int frame)> FrameArgs(string[] a, string name, int frame)
+    {
+        var found = new List<(string, int)>();
+        for (int i = 0; i + 1 < a.Length; i++)
+        {
+            if (a[i] != name) continue;
+            string v = a[i + 1];
+            if (v.LastIndexOf('@') is int at and > 0 && int.TryParse(v[(at + 1)..], out int f)) found.Add((v[..at], f));
+            else found.Add((v, frame));
+        }
+        return found;
     }
 
     static string ArgValue(string[] a, string name)

@@ -28,7 +28,10 @@ static class NetChecks
         {"$type": "Transform", "$id": "7061776e01000001"},
         {"$type": "NetworkObject", "$id": "7061776e01000002"},
         {"$type": "NetworkTransform", "$id": "7061776e01000003", "smoothing": 0},
-        {"$type": "Scorer", "$id": "7061776e01000004"}
+        {"$type": "Scorer", "$id": "7061776e01000004", "body": {"$ref": "7061776e00000002", "path": "Pawn/Body"}}
+      ]},
+      {"$id": "7061776e00000002", "name": "Body", "parent": {"$ref": "7061776e00000001", "path": "Pawn"}, "components": [
+        {"$type": "Transform", "$id": "7061776e02000001"}
       ]}
     ]}
     """;
@@ -42,6 +45,7 @@ static class NetChecks
         public NetworkVariable<int> mood = new(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         public NetworkVariable<FixedString64Bytes> title = new("");
         public int heard, cheers, pings, spawned, despawned, startedAfterSpawn;
+        public Transform body;   // the pawn's own child: each copy's names its own
         public override void OnNetworkSpawn() => spawned++;
         public override void OnNetworkDespawn() => despawned++;
         protected override void Start() { if (spawned == 1 && IsSpawned) startedAfterSpawn++; }
@@ -98,6 +102,13 @@ static class NetChecks
             var gate = b.Scenes[0].Find("Gate").GetComponent<NetworkObject>();
             Expect.Equal(a.Scenes[0].Find("Gate").GetComponent<NetworkObject>().netId, gate.netId, "a scene's networked object has the same ID everywhere");
             Expect.That(!gate.IsOwner && gate.ownerClientId == 0, "the host owns the scene's objects");
+            // a field naming the prefab's own child names each copy's own (not the prefab's ID, which finds nothing)
+            foreach (var (who, s) in new[] { ("host", host), ("player", player) })
+                foreach (var o in s.Objects.Values.Where(o => o.prefab != null))
+                {
+                    var body = o.entity.GetComponent<Scorer>().body;
+                    Expect.That(body != null && body.entity.parent == o.entity, $"on the {who}, player {o.ownerClientId}'s pawn names its own body ({body?.entity.parent?.name ?? "none"})");
+                }
 
             // the player moves what it owns; the host (and nobody else) follows
             var mine = Own(player);
@@ -257,10 +268,15 @@ static class NetChecks
 
     /// <summary>A built player as its own process; it's named by its input file (a.input: "player a").</summary>
     internal static Machine2 Start(string exe, string dir, params string[] args)
+        => Start(exe, dir, args.Contains("--host") ? "host" : Path.GetFileNameWithoutExtension(args[Array.IndexOf(args, "--replay-input") + 1]), null, args);
+
+    /// <summary>A built player as its own process, named <paramref name="who"/> ("host" is "the host"), with
+    /// <paramref name="env"/> added to its environment.</summary>
+    internal static Machine2 Start(string exe, string dir, string who, IReadOnlyDictionary<string, string> env, params string[] args)
     {
         var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var x in args) psi.ArgumentList.Add(x);
-        string who = args.Contains("--host") ? "host" : Path.GetFileNameWithoutExtension(args[Array.IndexOf(args, "--replay-input") + 1]);
+        if (env != null) foreach (var (k, v) in env) psi.Environment[k] = v;
         string data = Path.Combine(dir, "user-data-" + who);
         psi.Environment["XDG_DATA_HOME"] = data;
         if (OperatingSystem.IsWindows()) psi.Environment["LOCALAPPDATA"] = data;

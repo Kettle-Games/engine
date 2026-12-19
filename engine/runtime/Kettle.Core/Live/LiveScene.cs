@@ -236,6 +236,10 @@ public sealed partial class LiveScene
     public Entity SpawnPrefab(SceneData prefab, Func<ObjectId, ObjectId> ids, System.Numerics.Vector3 position)
     {
         var made = new List<(Entity, ObjectData)>(prefab.Count);
+        // the prefab's own objects and components: a field naming one of them names the copy's (a player's controller
+        // and its own body's collider), not the prefab's ID (which would find nothing, or another copy)
+        var own = new HashSet<ObjectId>();
+        foreach (var src in prefab.DepthFirst()) { own.Add(src.Id); foreach (var c in src.Components) own.Add(c.Id); }
         foreach (var src in prefab.DepthFirst())
         {
             var o = new ObjectData { Id = ids(src.Id), Name = src.Name, Parent = src.Parent.IsNone ? ObjectId.None : ids(src.Parent) };
@@ -244,7 +248,7 @@ public sealed partial class LiveScene
             foreach (var c in src.Components)
             {
                 var copy = new ComponentData { Id = ids(c.Id), Type = c.Type, Name = c.Name };
-                copy.Fields.AddRange(c.Fields);
+                foreach (var f in c.Fields) copy.Fields.Add(new(f.Key, Follow(f.Value, own, ids)));
                 o.Components.Add(copy);
             }
             var e = Make(o);
@@ -258,6 +262,29 @@ public sealed partial class LiveScene
         // the saved localPosition was applied in Finish: place it again
         root.transform.localPosition = position;
         return root;
+    }
+
+    /// <summary><paramref name="v"/> with every reference to one of <paramref name="own"/> passed through
+    /// <paramref name="ids"/>, in arrays and objects too; the same value when there's none.</summary>
+    static Value Follow(Value v, HashSet<ObjectId> own, Func<ObjectId, ObjectId> ids)
+    {
+        if (v == null) return null;
+        if (v.IsRef) return own.Contains(v.RefId) ? Value.Ref(ids(v.RefId), v.RefPath) : v;
+        if (v.Kind is not (ValueKind.Array or ValueKind.Object) || v.IsAsset) return v;
+        Value[] changed = null;
+        for (int i = 0; i < v.Count; i++)
+        {
+            var was = v[i];
+            var now = Follow(was, own, ids);
+            if (ReferenceEquals(now, was) && changed == null) continue;
+            if (changed == null) { changed = new Value[v.Count]; for (int j = 0; j < i; j++) changed[j] = v[j]; }
+            changed[i] = now;
+        }
+        if (changed == null) return v;
+        if (v.Kind == ValueKind.Array) return Value.Array(changed);
+        var members = new KeyValuePair<string, Value>[v.Count];
+        for (int i = 0; i < v.Count; i++) members[i] = new(v.KeyAt(i), changed[i]);
+        return Value.Object(members);
     }
 
     /// <summary>A saved component added to a live object (the live bridge): fields, Awake, OnEnable; Start next frame.</summary>

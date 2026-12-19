@@ -158,6 +158,24 @@ public class TMP_InputField : Selectable
         if (Edge(input, UiKey.End, dt, false)) caret = text.Length;
     }
 
+    /// <summary>Types <paramref name="typed"/> into the focused text field (else the first active one, focusing it),
+    /// through its validation and limit, as keys would: for scripted runs of a built game (the player's
+    /// <c>--type</c>). False when there's none to type in.</summary>
+    public static bool TypeInFocused(string typed)
+    {
+        TMP_InputField first = null;
+        foreach (var s in allSelectables.ToArray())
+            if (s is TMP_InputField f && f.isActiveAndEnabled && f.IsInteractable() && !f.readOnly)
+            {
+                if (f.focused) { f.Insert(typed); return true; }
+                first ??= f;
+            }
+        if (first == null) return false;
+        first.ActivateInputField();
+        first.Insert(typed);
+        return true;
+    }
+
     void Insert(string typed)
     {
         var s = text;

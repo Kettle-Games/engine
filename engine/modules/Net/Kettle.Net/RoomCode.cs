@@ -7,8 +7,9 @@ namespace Kettle.Net
 {
     /// <summary>
     /// Short room codes for direct (LAN / port-forwarded) play: the host's IPv4 address and port packed into
-    /// Crockford base-32 (no I, L, O, U; those are read as 1, 1, 0, V when typed). 192.168.x.y on the default
-    /// port is 6 characters, any IPv4 on the default port 7, anything else 10. A plain "a.b.c.d[:port]" also
+    /// Crockford base-32 (no I, L, O, U; those are read as 1, 1, 0, V when typed). A private LAN address (192.168.x.y,
+    /// 10.x.y.z, 172.16-31.x.y, or this machine's 127.x.y.z) on the default port is 6 characters (what Bards' join field takes), any other IPv4 on
+    /// the default port 7, anything else 10. A plain "a.b.c.d[:port]" also
     /// decodes, for typing an address directly.
     /// </summary>
     public static class RoomCode
@@ -22,6 +23,10 @@ namespace Kettle.Net
             ulong ip = ((ulong)b[0] << 24) | ((ulong)b[1] << 16) | ((ulong)b[2] << 8) | b[3];
             ulong value; int minChars;
             if (port == DefaultPort && b[0] == 192 && b[1] == 168) { value = ((ip & 0xFFFF) << 2) | 0; minChars = 6; }
+            // the other private ranges: which one (2 bits) and the address's last 24 bits, 28 bits in all
+            else if (port == DefaultPort && b[0] == 10) { value = ((((ip & 0xFFFFFF) << 2) | 0) << 2) | 3; minChars = 6; }
+            else if (port == DefaultPort && b[0] == 172 && (b[1] & 0xF0) == 16) { value = ((((ip & 0xFFFFFF) << 2) | 1) << 2) | 3; minChars = 6; }
+            else if (port == DefaultPort && b[0] == 127) { value = ((((ip & 0xFFFFFF) << 2) | 2) << 2) | 3; minChars = 6; }   // this machine
             else if (port == DefaultPort) { value = (ip << 2) | 1; minChars = 7; }
             else { value = (((ip << 16) | (uint)(port & 0xFFFF)) << 2) | 2; minChars = 10; }
             var chars = new char[13];
@@ -62,15 +67,28 @@ namespace Kettle.Net
                 case 0: ip = 0xC0A80000u | (uint)(value & 0xFFFF); if (value >> 16 != 0) return false; break;
                 case 1: if (value >> 32 != 0) return false; ip = (uint)value; break;
                 case 2: if (value >> 48 != 0) return false; port = (int)(value & 0xFFFF); ip = (uint)(value >> 16); break;
-                default: return false;
+                default:
+                    if (value >> 26 != 0) return false;
+                    uint low = (uint)(value >> 2);
+                    switch (value & 3)
+                    {
+                        case 0: ip = 0x0A000000u | low; break;
+                        case 1: if ((low >> 20) != 1) return false; ip = 0xAC000000u | low; break;
+                        case 2: ip = 0x7F000000u | low; break;
+                        default: return false;
+                    }
+                    break;
             }
             address = $"{ip >> 24}.{(ip >> 16) & 255}.{(ip >> 8) & 255}.{ip & 255}";
             return true;
         }
 
-        /// <summary>The address other machines on the LAN reach this one at (private IPv4 with a gateway preferred), or loopback.</summary>
+        /// <summary>The address other machines on the LAN reach this one at (private IPv4 with a gateway preferred), or loopback.
+        /// <c>KETTLE_ROOM_ADDRESS</c> names another (a forwarded port's public address, or 127.0.0.1 for players on one
+        /// machine).</summary>
         public static IPAddress LocalLanAddress()
         {
+            if (Environment.GetEnvironmentVariable("KETTLE_ROOM_ADDRESS") is { Length: > 0 } named && IPAddress.TryParse(named, out var given)) return given;
             IPAddress best = null; int bestScore = -1;
             try
             {
