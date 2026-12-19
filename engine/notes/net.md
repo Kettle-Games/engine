@@ -5,6 +5,40 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Four players: nothing allocated a frame, and the bytes each one costs (19 Dec)
+
+Slow check `net-audit` (`checks/Kettle.Checks/NetAuditChecks.cs`): a host and three players in one process over
+plain UDP on loopback, 60 frames a second, every pawn walking all the time (so every `NetworkTransform` sends at its
+30 a second) and the host bumping a `NetworkVariable<int>` on every pawn twice a second; also a once-a-second clock.
+After a 10 s warm-up it measures 5 s (300 frames):
+
+- **Allocations: 0 B on the main thread and 0 B in the whole process** (`GC.GetTotalAllocatedBytes(precise)`, which
+  takes in LiteNetLib's logic and receive threads). The check fails on any main-thread byte, and on more than 2 KiB in
+  the process.
+- Warming matters: after only 2 s the process still made ~300–900 B a second, all on LiteNetLib's threads. That is its
+  packet pool growing to the most packets ever in flight, and pooled packets first used for a small send getting a
+  full-size buffer when next used to receive; it settles within 10 s and stays at 0. Our side (the `NetWriter` pool,
+  `Simulation`'s pool) is warm after the first frames. This is very probably what net-predict's 2–80 B a frame is too
+  (it warms for only 60 frames, and per OS); I left its budget as it is.
+- `UdpTransport` now counts: `PayloadBytesSent` (what the game handed it) and LiteNetLib's statistics
+  (`WireBytesSent`, `WirePacketsSent`, `WireBytesReceived`: its headers, acks and pings included; not UDP/IP's 28 B).
+
+Bytes a second (Linux, loopback; the same on every run to 0.1 KiB/s):
+
+| | sends (payload) | sends (on the wire) | packets/s | with UDP/IPv4 headers | receives |
+|---|---|---|---|---|---|
+| host | 13.8 KiB/s | 14.6 KiB/s | 187 | 19.7 KiB/s (~160 kbit/s) | 4.7 KiB/s |
+| each player | 1.5 KiB/s | 1.6 KiB/s | 34 | 2.5 KiB/s (~20 kbit/s) | 4.9 KiB/s |
+
+So a moving player costs ~1.5 KiB/s up, and the host sends each player ~4.6 KiB/s (the three others' poses). It is
+nearly all poses: a pose is 50 B (message 1, net ID 8, mover 4, kind 1, time 8, position 12, rotation 16) at 30 a
+second. A player's upload grows by nothing with more players; the host's grows with the square of them (n·(n−1)
+poses), which at 4 players is ~160 kbit/s up, well inside any home connection, and Steam relays the same bytes.
+
+Not done, if it is ever needed (it isn't for 4 players): a pose could be ~20 B (net ID and mover as varints, the time
+as a float since the clock's start or a tick, rotation as smallest-three in 4 B), and the host could put every pose
+for one player into one packet a frame (LiteNetLib already merges some: 62 packets a second per player for 90 poses).
+
 ### Hard locks on binary files through Git LFS (19 Dec)
 
 `file lock PATH` and `file unlock PATH` in a session. `kernel/Kettle.Kernel/SessionLocks.cs` holds the git side;
