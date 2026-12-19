@@ -186,7 +186,7 @@ public sealed class HistoryPanel
         }
         float top = ui.BeginScroll(area, "timeline");
         float yy = top;
-        if (rows.Count == 0) c.Text(area.X + 6, top + 3, "No changes yet. Edits show here; Undo steps back.", Theme.Dim);
+        if (rows.Count == 0) c.Text(area.X + 6, top + 3, "No changes yet.", Theme.Dim);
         foreach (var (seq, text, color) in rows)
         {
             var r = new Rect(area.X, yy, area.W - 6, 20);

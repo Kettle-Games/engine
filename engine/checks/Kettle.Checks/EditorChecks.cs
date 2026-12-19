@@ -319,9 +319,16 @@ static class EditorChecks
             canvas.Text(30, 44, "Frosted", frost.Text);
         }
         for (int i = 0; i < 10; i++) Draw();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) Draw();
-        Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a steady Frost panel allocates nothing");
+        // the JIT tiering up mid-run can allocate on this thread, so a real per-frame allocation is one that shows
+        // in every one of three runs
+        long least = long.MaxValue;
+        for (int run = 0; run < 3 && least > 0; run++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) Draw();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Expect.Equal(0L, least, "a steady Frost panel allocates nothing");
 
         // both shells in both themes: Frost's panels float clear of the window's edge, Dark's are docked to it
         using var rig = new Rig("themes-shells");
