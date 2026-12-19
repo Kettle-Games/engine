@@ -12,7 +12,8 @@ static class AppleChecks
     static void IosSimulator()
     {
         if (!OperatingSystem.IsMacOS()) throw new SkipCheck("needs a Mac with Xcode");
-        var (code, list) = Tool("xcrun", 60, "simctl", "list", "devices", "available", "-j");
+        // the first simctl call of a fresh machine starts CoreSimulator, which can take minutes
+        var (code, list) = Tool("xcrun", 600, "simctl", "list", "devices", "available", "-j");
         if (code != 0) throw new SkipCheck("no iOS simulator (xcrun simctl): " + list.Trim());
         var (wl, workloads) = Tool("dotnet", 120, "workload", "list");
         if (wl != 0 || !workloads.Split('\n').Any(l => l.TrimStart().StartsWith("ios ", StringComparison.Ordinal)))
