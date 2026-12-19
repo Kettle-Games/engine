@@ -1177,8 +1177,12 @@ Quest headset aren't tried yet)
     (managed DLLs under Assets, editor folders aside: Bards' MeltySynth) and Newtonsoft.Json when the game uses
     Unity's `com.unity.nuget.newtonsoft-json` package. `unity-convert` compiles a small plugin of its own and calls it
     from the yard's script.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,502 rewrites; afterwards 308 of 404 scripts compile
-  clean against Kettle and 728 errors are left by hand (279 of them in SoundGym, a dev tool) (from 17,906 with the rewrite alone, before the attributes and
+- A game's port plan (`games/<Game>/port.json`, `PortPlan`): scripts dropped from the port and hand-written Kettle
+  replacements that stand in for a game's script, or add an API from a package Kettle lacks. Kept in this repository,
+  never in the game's. Bards' plan drops SoundGym (an IMGUI dev tool); its choices are in QUESTIONS.md ("Bards port
+  choices").
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside; SoundGym's 2 dropped): 7,477 rewrites; afterwards 307
+  of 402 scripts compile clean against Kettle and 449 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
   the rest). Kettle now has 741 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Netcode (`NetworkManager`, `NetworkObject`),
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in

@@ -433,3 +433,23 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   the reserved field `"enabled"`. Sprites, tint colours (`ColorBlock`), layout padding (`RectOffset`) and a line's
   colour and width curve aren't saved field types yet; the simple option was to leave them at their defaults and count
   them in the report.
+
+## Bards port choices
+
+The user's guidance (relayed 2026-12-19): keep the human decisions (gameplay rules, feel, look, content, tuning
+numbers, names players see), not the "how". The visuals, the character controller, the horse, the caravan and most
+systems are the reference and port **faithfully**: the same numbers, timings, camera and look. Only dev tools,
+scaffolding, duplicated code and code that works around Unity are rewritten **cleanly**. The plan lives in
+`games/Bards/port.json`; replacements live in `games/Bards/replacements/`. Each choice is listed here to overrule.
+
+- **SoundGym dropped** (`Assets/Scripts/SoundGym/`, 279 of the compiler errors): an IMGUI sound-testing tool for
+  development. Kettle won't grow IMGUI for it. It can be rebuilt on GameUI if wanted.
+- **Faithful, by default**: Player, Riding (horse, caravan), Climbing, Rig, Environment visuals, World generation,
+  Music/Midi/Songs/Singing, Muses, Interaction, Items, Journal, the Tuning profiles' numbers, the Map and HUD.
+- **Clean rewrite, planned** (not done yet): the settings screens (on Kettle's quality tiers), the menu's frosted
+  glass (a GameUI blur backdrop), input glyphs (Kettle-Games/core's InputGlyphs/InputFamilies as a small Kettle
+  replacement), session bootstrap (SessionController, GameScenes, NetworkManager setup on Kettle sessions; per-object
+  sync stays compat), voice chat (later, on a platform microphone; no voice until then), Core's Registry, the
+  HitchRecorder and editor-only code.
+- `kettle convert-unity` (hosts/Editor, the editor lane's folder) doesn't take the port plan yet. Only `bards-convert`
+  applies it. Wiring it in is a one-line `--port <dir>` option, routed through the Coordinator.
