@@ -40,6 +40,14 @@ public sealed partial class UnityConverter
         ["Unity.Netcode.Components.NetworkTransform"] = "NetworkTransform",
     };
 
+    static readonly string[] NetworkTransformFlags =
+    [
+        "Interpolate", "InLocalSpace", "SyncPositionX", "SyncPositionY", "SyncPositionZ", "SyncRotAngleX", "SyncRotAngleY", "SyncRotAngleZ",
+        "SyncScaleX", "SyncScaleY", "SyncScaleZ", "UseHalfFloatPrecision", "UseQuaternionSynchronization", "UseQuaternionCompression",
+        "SlerpPosition", "SwitchTransformSpaceWhenParented", "TickSyncChildren", "UseUnreliableDeltas",
+    ];
+    static readonly string[] NetworkTransformNumbers = ["PositionThreshold", "RotAngleThreshold", "ScaleThreshold"];
+
     /// <summary>The package class a MonoBehaviour names ("TMPro.TMP_InputField"), or null.</summary>
     static string PackageClass(YNode body)
     {
@@ -72,7 +80,9 @@ public sealed partial class UnityConverter
             case "NetworkTransform":
                 // Unity's is moved by the server unless its AuthorityMode is Owner (Kettle's default is the owner)
                 c.Fields.Add(new("ownerAuthority", Value.Of(b["AuthorityMode"]?.Int() == 1)));
-                if (b["Interpolate"]?.Int(1) == 0) c.Fields.Add(new("smoothing", Value.Of(0.0)));
+                // its settings keep their names (Kettle's NetworkTransform has them; notes/net.md says which it honours)
+                foreach (var k in NetworkTransformFlags) Flag(c, b, k, k);
+                foreach (var k in NetworkTransformNumbers) Num(c, b, k, k);
                 break;
             case "CanvasScaler":
                 Enum<CanvasScaler.ScaleMode>(c, b, "m_UiScaleMode", "uiScaleMode");
