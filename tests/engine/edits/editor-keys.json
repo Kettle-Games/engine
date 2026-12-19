@@ -1,0 +1,30 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "editor",
+   "mode": "edit",
+   "handles": "keys"
+  },
+  {
+   "f": 40,
+   "do": "editor",
+   "fly": "0,7,-9,0,22"
+  },
+  {
+   "f": 60,
+   "do": "editor",
+   "select": "Walker"
+  },
+  {
+   "f": 62,
+   "do": "editor",
+   "fly": "8,-2,6,25,-4"
+  },
+  {
+   "f": 190,
+   "do": "log",
+   "text": "after keys"
+  }
+ ]
+}

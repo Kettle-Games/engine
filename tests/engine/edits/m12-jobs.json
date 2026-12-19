@@ -1,0 +1,20 @@
+{
+ "commands": [
+  {
+   "f": 60,
+   "do": "editor",
+   "mode": "edit",
+   "jobs": "true"
+  },
+  {
+   "f": 61,
+   "do": "editor",
+   "fly": "0,7,-9,0,22"
+  },
+  {
+   "f": 62,
+   "do": "jobs",
+   "folder": "tests/jobs"
+  }
+ ]
+}

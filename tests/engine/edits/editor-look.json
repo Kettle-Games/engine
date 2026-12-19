@@ -1,0 +1,37 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "editor",
+   "mode": "edit"
+  },
+  {
+   "f": 40,
+   "do": "editor",
+   "fly": "0,7,-9,0,22"
+  },
+  {
+   "f": 100,
+   "do": "editor",
+   "select": "Walker"
+  },
+  {
+   "f": 104,
+   "do": "set",
+   "object": "Walker",
+   "component": "Transform",
+   "field": "m_LocalScale",
+   "value": "1.2,1.2,1.2"
+  },
+  {
+   "f": 160,
+   "do": "editor",
+   "hierarchy": "true"
+  },
+  {
+   "f": 200,
+   "do": "editor",
+   "mode": "play"
+  }
+ ]
+}

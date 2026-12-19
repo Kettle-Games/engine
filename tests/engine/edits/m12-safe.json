@@ -1,0 +1,52 @@
+{
+ "commands": [
+  {
+   "f": 100,
+   "do": "run",
+   "who": "agent",
+   "line": "safe add SlowProbe to Walker"
+  },
+  {
+   "f": 170,
+   "do": "run",
+   "who": "agent",
+   "line": "get Walker SlowProbe.busyMs"
+  },
+  {
+   "f": 175,
+   "do": "run",
+   "who": "agent",
+   "line": "safe add ThrowProbe to Walker"
+  },
+  {
+   "f": 240,
+   "do": "run",
+   "who": "agent",
+   "line": "safe move Walker 0,0.5,0"
+  },
+  {
+   "f": 290,
+   "do": "run",
+   "who": "agent",
+   "line": "safe set Walker Rigidbody.m_Mass lots"
+  },
+  {
+   "f": 292,
+   "do": "run",
+   "who": "agent",
+   "line": "query frame"
+  },
+  {
+   "f": 294,
+   "do": "run",
+   "who": "agent",
+   "line": "feed 12"
+  },
+  {
+   "f": 296,
+   "do": "editor",
+   "mode": "edit",
+   "history": "true"
+  }
+ ]
+}

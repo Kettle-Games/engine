@@ -1,0 +1,14 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "editor",
+   "mode": "edit"
+  },
+  {
+   "f": 31,
+   "do": "editor",
+   "history": "true"
+  }
+ ]
+}

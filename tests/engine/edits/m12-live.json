@@ -1,0 +1,146 @@
+{
+ "commands": [
+  {
+   "f": 60,
+   "do": "editor",
+   "mode": "edit",
+   "history": "true"
+  },
+  {
+   "f": 61,
+   "do": "editor",
+   "fly": "0,7,-9,0,22"
+  },
+  {
+   "f": 62,
+   "do": "run",
+   "who": "agent",
+   "line": "select Walker"
+  },
+  {
+   "f": 63,
+   "do": "run",
+   "who": "agent",
+   "line": "frame"
+  },
+  {
+   "f": 64,
+   "do": "run",
+   "who": "agent",
+   "line": "move this 0,1.5,0"
+  },
+  {
+   "f": 66,
+   "do": "run",
+   "who": "typed",
+   "line": "scale this 1.5"
+  },
+  {
+   "f": 68,
+   "do": "run",
+   "line": "checkpoint before turning"
+  },
+  {
+   "f": 70,
+   "do": "run",
+   "who": "script",
+   "line": "turn this 180"
+  },
+  {
+   "f": 72,
+   "do": "run",
+   "who": "agent",
+   "line": "rename Walker Strider"
+  },
+  {
+   "f": 74,
+   "do": "run",
+   "who": "agent",
+   "line": "revert 1"
+  },
+  {
+   "f": 76,
+   "do": "run",
+   "who": "agent",
+   "line": "get this Transform.position"
+  },
+  {
+   "f": 78,
+   "do": "run",
+   "who": "script",
+   "line": "turn this -90"
+  },
+  {
+   "f": 80,
+   "do": "run",
+   "who": "agent",
+   "line": "revert 4"
+  },
+  {
+   "f": 82,
+   "do": "run",
+   "who": "agent",
+   "line": "context"
+  },
+  {
+   "f": 84,
+   "do": "run",
+   "who": "agent",
+   "line": "query near this 8"
+  },
+  {
+   "f": 86,
+   "do": "run",
+   "who": "agent",
+   "line": "query zone this"
+  },
+  {
+   "f": 88,
+   "do": "run",
+   "who": "agent",
+   "line": "query values this"
+  },
+  {
+   "f": 90,
+   "do": "run",
+   "who": "agent",
+   "line": "query frame"
+  },
+  {
+   "f": 92,
+   "do": "run",
+   "who": "agent",
+   "line": "feed 20"
+  },
+  {
+   "f": 200,
+   "do": "run",
+   "who": "agent",
+   "line": "goto before turning"
+  },
+  {
+   "f": 202,
+   "do": "run",
+   "who": "agent",
+   "line": "get this m_Name"
+  },
+  {
+   "f": 204,
+   "do": "run",
+   "who": "agent",
+   "line": "get this Transform.rotation"
+  },
+  {
+   "f": 206,
+   "do": "run",
+   "who": "agent",
+   "line": "get this Transform.scale"
+  },
+  {
+   "f": 208,
+   "do": "run",
+   "who": "agent",
+   "line": "feed 4"
+  }
+ ]
+}

@@ -1,0 +1,106 @@
+{
+ "commands": [
+  {
+   "f": 60,
+   "do": "editor",
+   "mode": "edit"
+  },
+  {
+   "f": 61,
+   "do": "editor",
+   "fly": "0,3,-6,0,12"
+  },
+  {
+   "f": 70,
+   "do": "editor",
+   "command": "jump"
+  },
+  {
+   "f": 100,
+   "do": "editor",
+   "command": "jump height 2.4"
+  },
+  {
+   "f": 101,
+   "do": "editor",
+   "command-enter": "true"
+  },
+  {
+   "f": 102,
+   "do": "log",
+   "asset": "Assets/Tuning/Movement.asset",
+   "field": "jumpHeight"
+  },
+  {
+   "f": 103,
+   "do": "editor",
+   "command": "movement jump height 1.8"
+  },
+  {
+   "f": 104,
+   "do": "editor",
+   "command-enter": "true"
+  },
+  {
+   "f": 105,
+   "do": "log",
+   "asset": "Assets/Tuning/Movement.asset",
+   "field": "jumpHeight"
+  },
+  {
+   "f": 140,
+   "do": "editor",
+   "command": "walk"
+  },
+  {
+   "f": 170,
+   "do": "editor",
+   "command-enter": "true"
+  },
+  {
+   "f": 175,
+   "do": "editor",
+   "command": "rev"
+  },
+  {
+   "f": 176,
+   "do": "editor",
+   "command-enter": "true"
+  },
+  {
+   "f": 177,
+   "do": "editor",
+   "command": ""
+  },
+  {
+   "f": 200,
+   "do": "editor",
+   "command": "make the lamp warmer"
+  },
+  {
+   "f": 230,
+   "do": "editor",
+   "command-enter": "true"
+  },
+  {
+   "f": 250,
+   "do": "editor",
+   "history": "true"
+  },
+  {
+   "f": 380,
+   "do": "editor",
+   "history": "false"
+  },
+  {
+   "f": 381,
+   "do": "editor",
+   "mode": "play"
+  },
+  {
+   "f": 410,
+   "do": "editor",
+   "command": "turn it around"
+  }
+ ]
+}

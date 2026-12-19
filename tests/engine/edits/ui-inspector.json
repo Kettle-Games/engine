@@ -1,0 +1,15 @@
+{
+ "commands": [
+  {
+   "f": 100,
+   "do": "editor",
+   "open": "true",
+   "ui-inspector": "true"
+  },
+  {
+   "f": 200,
+   "do": "editor",
+   "ui-pick": "1500,60"
+  }
+ ]
+}
