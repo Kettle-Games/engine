@@ -68,68 +68,102 @@ buttons and windows is what we're getting away from.
 - Panel: the blurred world, lifted slightly, with a tint of rgba(20,26,24,.35) (raised
   automatically over bright scenes). No hard borders; a faint highlight on the top edge. Radius:
   16 px for panels, 10 px for controls. Spacing on a 4 px grid.
-- One accent, kettle copper (#E8894A), for what's selected, changed or yours. Live green
-  (#6BD39A) means running. Blue means an agent. Amber means waiting on you.
+- One highlight colour, blue (#0D99FF) like Figma's, for what's selected, active or yours: the
+  Play button, the active tool, the selection outline and its tag, the selected hierarchy row
+  and library category. Text and icons on it are white. It is a theme value the user can change
+  (`accent`). Live green (#6BD39A) means running. Amber means waiting on you. Other people and
+  agents each have their own colour (below), also with white text on it.
 
-## The shell (decided 2026-12-19)
+## The shell (decided 2026-12-19, third round)
 
-The user's direction after the second round of mockups. Twelve boards: the panels, the tools,
-adding, history, and editing together. Everything floats over the full-screen game as frost.
+The user's direction after three rounds of mockups
+(https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, page "Round 3 · anchored corners"; round 2
+is kept on its own page for comparison). Figma's proportions: two side panels that grow out of
+two anchored corners, a tool pill at the bottom, and the project as a library you call up.
+Everything floats over the full-screen game as frost, 12 px from the edges; the side panels are
+256 px wide.
 
-- **Top left: the scene selector.** The open scene's name with a chevron (the scene list:
-  the build list, then other scenes, then *New scene…*, with a filter), then a **search** button
-  (Ctrl K: the command bar, now living here; results grouped Objects in this scene, Assets, Do),
-  then a **History** button. No unsaved dot: there is nothing to save (below).
-- **Top centre: the mode pill.** Play | Edit, then **Pause** (F2) and **Restart** (Ctrl R). The
-  old Live dot and the command bar field are gone from it.
-- **Top right: people.** Only when someone else is here: overlapping avatars and a count (a click
-  lists who's here, their mode, scene and what they're doing, with Follow / Go to / Watch), then
-  **Invite**.
-- **Bottom centre: the tool pill.** Select (Q), Move (W), Rotate (E), Scale (R) and a **+**.
-  While something is selected, Local/World (X) and Snap (Ctrl) join it. The **+** opens *Tools in
-  the pill*: a switch per tool, drag to reorder, saved per workspace, Reset. Groups: Transform
-  (Select, Move, Rotate, Scale, Rect), With a selection (Local/World, Snap), View (Frame
-  selection, Measure), From this game (the host's tools: Bards has Sculpt terrain, Paint and
-  scatter, Water). Nothing else lives in the pill: no panel toggles, undo, camera speed or save.
-- **Panels collapse to labelled edge tabs, so it's clear where they live.** Hierarchy: a vertical
-  tab on the left edge (H). Inspector: on the right edge (I). Project: a tab on the bottom edge at
-  the left (P). Each tab has its icon, its name and a chevron pointing in. An open panel has a
-  chevron in its header pointing back to its edge, and its tab goes away.
-- **The project window** opens along the bottom (folders left, assets as a grid, search, import)
-  and the tool pill moves up to sit **above** it. With all three panels open, hierarchy and
-  inspector stop at the project window's top, beside the tool pill.
-- **Adding an object:** a **+** in the hierarchy header (Ctrl Shift N) opens a searchable menu:
+- **Two anchored corners, no separate top bar.** There is no mode pill in the middle any more.
+  - **Top left: the scene corner.** A panel toggle, the open scene's name with a chevron (the
+    scene list: the build list, then other scenes, then *New scene…*, with a filter), **search**
+    (Ctrl K: the command bar; results grouped Objects in this scene, Assets, Do) and **History**.
+    Nothing under it (no project name or object count). Opened (H, or its toggle), the corner
+    grows down into the full-height **scene panel**: the open scenes (with + for a new scene)
+    and the **hierarchy** under them (filter, tree, + to add an object), and what the game keeps
+    between scenes at the bottom.
+  - **Top right: the session corner.** A panel toggle, the people here (overlapping avatars; an
+    invite circle while you're alone), **Pause** (F2), **Restart** (Ctrl R) and **Play** (blue).
+    Nothing under it. Opened (I, its toggle, or selecting something), it grows down into the
+    full-height **inspector**; with nothing selected the inspector shows the scene's own settings
+    (sun, sky, fog, music).
+  - Collapsed, each corner is just its one-line pill: no tabs peeking from the edges.
+- **Bottom centre: the tool pill.** From the left: **Library** (P), then Select (Q), Move (W),
+  Rotate (E), Scale (R). While something is selected, Local/World (X) and Snap (Ctrl) join them.
+  Last, a ▾ opens *Tools in the pill*: a switch per tool, drag to reorder, saved per workspace,
+  Reset (groups: Transform, With a selection, View, From this game: Bards' Sculpt terrain, Paint
+  and scatter, Water). The active tool is blue. Nothing else lives in the pill.
+- **The library is the project, as an overlay.** Library (P) opens a large frosted window over
+  the middle of the game, which dims slightly behind it (Esc closes it). Left: categories with
+  counts (Everything, Prefabs, Models, Materials, Profiles, Sounds and music, Scripts, Scenes)
+  and folders. Middle: assets as large tiles with how often each is used ("used 212×", "not
+  used"), most used first; search, grid/list, New, Import at the top. **Click an asset to edit
+  it right there:** an editor pane opens on the library's right with its fields, where it lives,
+  and what uses it ("Used by 3 in Overworld" as chips that select them); a profile's sliders
+  change the running game live, in Edit and in Play. This is where ScriptableObjects
+  (profiles), materials and other data are edited, without leaving the game. **Drag an asset
+  into the world to place it:** the library steps aside, the asset follows the cursor as a
+  ghost on the ground with a readout of where it will land, release drops it, Esc cancels.
+- **Adding an object:** the **+** in the hierarchy (Ctrl Shift N) opens a searchable menu:
   Basic (Empty, Cube, Sphere, Plane, Light, Camera, Sound) and From this project (the most-used
-  prefabs, then *All prefabs…*, which opens the project window). It says where the object goes
-  ("inside Player, in front of the camera").
+  prefabs, then *All prefabs…*, which opens the library). It says where the object goes
+  ("inside Player, in front of the camera"). The scenes' + makes a new scene.
 - **No saving.** Like Figma: every change is written as it's made (into the edit layer, as today),
   so there's no Save button, no unsaved count and no "save changes?" prompt on switching scenes or
   quitting. Undo (Ctrl Z) covers recent steps and toasts keep *Put back*. **History** (the clock
-  in the scene selector) lists every change to the scene, newest first, by whom (you, a
+  in the scene corner) lists every change to the scene, newest first, by whom (you, a
   bandmate, an agent and what it was asked), older days grouped; *Name this version* pins a
   point; clicking an entry previews the scene as it was, and *Restore* goes back to it.
-- **Editing together, live.** Each person has a colour (yours is copper; agents are blue). Others'
-  cursors carry their name and what they're doing; their selections are outlined in their colour
-  with a name tag; the hierarchy shows small avatars beside what each person has selected; a
-  value someone is editing in the inspector is ringed in their colour with their name. Changes
-  arrive as toasts with *Put back*. Clicking an avatar follows that person's camera (a frame in
-  their colour and "Following Mira's view · Stop (Esc)"). Someone in Play sees edits live.
-  An agent's area of work is outlined dashed in blue with its progress and Stop.
+- **Editing together, live.** Each person has a colour (you: the highlight blue; then pink,
+  teal, violet for an agent…), always with white text on it. Their avatars sit in the session
+  corner. Others' cursors carry their name and what they're doing; their selections are
+  outlined in their colour with a name tag; the hierarchy shows a small avatar beside what each
+  person has selected; a collapsed behaviour card shows the avatar of whoever is in it. **A
+  value someone is editing:** the whole field row (label and input) is highlighted in their
+  colour, a light fill with an outline, and their name sits on a small tab attached to the
+  highlight's top-left edge. The input keeps its size; nothing in the row moves to make room.
+  Changes arrive as toasts with *Put back*. Clicking an avatar follows that person's camera (a
+  frame in their colour and "Following Mira's view · Stop (Esc)"). Someone in Play sees edits
+  live. An agent's area of work is outlined dashed in its colour with its progress and Stop.
 
 ## Two modes: Play and Edit
 
-One key switches between them (F1 by default, remappable; also a gamepad chord and a VR button).
-The game keeps running in both. Both are full screen.
+The game never stops or reboots: it runs the same in both. The modes only decide who gets your
+keyboard, mouse and pad, which camera you look through, and whether the editor's UI is up.
+Switching is instant and loses nothing, so there is no third, in-between state (no Unity-style
+"Esc frees the cursor while still in Play"): to reach the editor, go to Edit, where the game is
+still running exactly where you left it.
 
-- **Play.** You're just playing. No editor UI at all: game input, the game's camera, the game's
-  HUD. The command bar still opens with Ctrl K, so you can find a value or run a command
-  mid-jump without leaving play. A change still shows as a brief toast, then fades.
-- **Edit.** The scene view. The camera leaves the player and flies freely: right-drag to look,
-  WASD/QE to fly, Alt-drag to orbit, F to frame the selection, scroll to dolly. These are Unity's
-  controls, so your hands already know them. Click picks things in the world; gizmos move,
-  rotate and scale them. The editor's panels are available here. The world keeps running (pause
-  is one key), so you see the horse trot while you tune it.
+- **Play** (the blue Play button in the session corner). You're playing: the game's input, the
+  game's camera, the game's HUD; the panels and the tool pill hide. **The session corner stays**,
+  in one state (it doesn't fade or change), as a compact pill: the people here, "Playing",
+  Pause, Restart and an **Edit** button, each with its key shown on it: **`~` Edit**,
+  **F2** Pause, **Ctrl R** Restart. The game owns the mouse in Play, so these are used by their
+  keys; to click, go to Edit. Ctrl K still opens the command bar over the game, and a change
+  still shows as a brief toast.
+- **The Play/Edit key is the key left of 1** (`` ` `` / `~` on a US keyboard), bound by its
+  physical position so it is the same key on every layout. Games rarely use it except for a
+  developer console, and in the editor it belongs to the editor. Remappable. No editor buttons
+  on a gamepad by default (the game owns the whole pad); an optional chord (hold Select + Start)
+  and a VR button can stand in for the key.
+- **Edit.** The scene view. The camera leaves the player and flies freely from where it was:
+  right-drag to look, WASD/QE to fly, Alt-drag to orbit, F to frame the selection, scroll to
+  dolly. These are Unity's controls, so your hands already know them. Click picks things in the
+  world; gizmos move, rotate and scale them. The corners, the tool pill and the library are
+  here. The world keeps running (Pause is one key), so you see the horse trot while you tune it.
 - **Switching back** to Play puts the camera back on the player smoothly, where they are now.
+- **Per person.** When editing together each person is in their own mode: Tomás can be playing,
+  walking the bard, while you edit beside him. Pause and Restart are the session's, so they
+  pause or restart it for everyone, and a toast says who did it.
 - **Edit with the game camera** (a toggle in Edit): keep the play camera but get picking and
   panels. Good for tuning a HUD or framing.
 - **Split** (optional, later): a second view, picture-in-picture, showing the game camera while
@@ -137,12 +171,13 @@ The game keeps running in both. Both are full screen.
 
 ## Show only what's needed
 
-- **Resting Edit view:** the world, the scene selector, the mode pill, the tool pill and the
-  three edge tabs (see The shell). Nothing else.
-- **Select something:** the inspector slides in on the right, showing only that object's fields
+- **Resting Edit view:** the world, the two corner pills and the tool pill (see The shell).
+  Nothing else.
+- **Select something:** the session corner grows into the inspector, showing only that object's fields
   that matter (profile values first; engine plumbing folded away under "More"). Deselect and it
   slides away.
-- **Hierarchy:** collapsed to its left-edge tab until asked for (H, the tab, or the command bar).
+- **Hierarchy:** inside the scene corner, collapsed until asked for (H, its toggle, or the
+  command bar).
   Most of the time you pick in the world or search, not browse a tree.
 - **Tools:** the active tool's options appear beside it only while it's in use. The brush size
   shows while sculpting, and the keys show near the cursor while a tool runs.
@@ -179,7 +214,7 @@ The game keeps running in both. Both are full screen.
 
 ## How it behaves
 
-- **Always live, never saved.** Pause and Restart sit in the mode pill; step and speed are in
+- **Always live, never saved.** Pause and Restart sit in the session corner; step and speed are in
   the command bar. Every change is kept as it's made; History replaces saving (The shell).
 - **One command bar.** Type or talk. It finds anything (a value, an object, a file, an action)
   and takes asks ("make the mist thicker by the pond"). Results come grouped: Values, Objects,
@@ -202,7 +237,7 @@ The game keeps running in both. Both are full screen.
 - **Tools.** The tool pill at the bottom (The shell); Q W E R for select, move, rotate and scale
   (Unity's keys). Tool wheels
   on a gamepad and in VR. While a tool runs, its keys show near the cursor.
-- **Selection.** A copper outline and a name tag on the object, with what it's doing now
+- **Selection.** A blue outline and a name tag (white text on blue) on the object, with what it's doing now
   ("Horse 0 · trotting").
 - **Jobs.** Background agents' work sits in its own panel, which comes up when a job starts.
 - **Gamepad and VR.** Every panel is reachable with a pad, using one focus model for every
@@ -236,7 +271,10 @@ The game keeps running in both. Both are full screen.
    sentence grammar were taken out).
 9. Move the editor from ImGui onto Kettle.UI once U-milestones allow, so the editor and games
    share one UI system.
-10. The 2026-12-19 shell: scene selector with search and History; mode pill with Pause and
-    Restart; the slim tool pill and its *Tools in the pill* menu; edge tabs for collapsed
-    panels; the project window along the bottom with the tool pill above it; + in the hierarchy;
+10. The 2026-12-19 shell (third round): the scene corner growing into the scene panel and
+    hierarchy; the session corner (people, Pause, Restart, Play) growing into the inspector;
+    no top-centre pill and no edge tabs; the tool pill with Library first and *Tools in the
+    pill*; the library overlay (browse, edit assets in place, drag to place); the blue
+    highlight as a theme value; Play keeping a compact session pill with its keys, and `~`
+    (the key left of 1) to switch; + in the hierarchy and the scenes;
     no saving (History, named versions, Restore); presence for editing together.
