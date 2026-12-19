@@ -35,6 +35,27 @@ public sealed class Recipe : ScriptableObject
     protected override void Awake() => awakes++;
 }
 
+/// <summary>A gardener with prefabs in its fields (Bards' flower field and player spawner).</summary>
+public sealed class Gardener : Behaviour
+{
+    public Entity flowerPrefab;
+    public Shape lookPrefab;          // a behaviour on the prefab: the prefab's own
+    public Entity missingPrefab;
+    public readonly List<Entity> planted = new();
+    protected override void Start()
+    {
+        for (int i = 0; i < 3; i++) planted.Add(Instantiate(flowerPrefab, new Vector3(i * 2 - 2, 0, 4), Quaternion.Identity));
+    }
+}
+
+/// <summary>A flower's own script, pointing at its head (inside the prefab).</summary>
+public sealed class Blossom : Behaviour
+{
+    public Entity head;
+    [NonSerialized] public int awakes;
+    protected override void Awake() => awakes++;
+}
+
 /// <summary>Milestone 13: Unity's Object as a base (objects, behaviours and assets share one type, its truth test,
 /// name and instance ID) and Instantiate on live objects and on assets.</summary>
 static class UnityObjectChecks
@@ -185,5 +206,70 @@ static class UnityObjectChecks
         r.Tick(1 / 60.0);
         Expect.That(!copy && original, "destroying the copy leaves the original");
         Note.Add("one Object base, if (thing), names, IDs; Instantiate: children, fields, refs into the copy, Awake, parent and placement; material, mesh, texture, ScriptableObject, particles, lines");
+    }
+
+    const string FlowerPrefab = """
+        {"kettle": "scene", "version": 2, "name": "Flower", "objects": [
+          {"$id": "f100000000000001", "name": "Flower", "components": [
+            {"$type": "Transform", "$id": "f100000000000002"},
+            {"$type": "Shape", "$id": "f100000000000003", "mesh": "cylinder", "color": "#54994C"},
+            {"$type": "Blossom", "$id": "f100000000000004", "head": {"$ref": "f100000000000005", "path": "Flower/Head"}}
+          ]},
+          {"$id": "f100000000000005", "name": "Head", "parent": {"$ref": "f100000000000001", "path": "Flower"}, "components": [
+            {"$type": "Transform", "$id": "f100000000000006", "localPosition": [0, 1.2, 0]},
+            {"$type": "Shape", "$id": "f100000000000007", "mesh": "sphere", "color": "#E05080"}
+          ]}
+        ]}
+        """;
+
+    const string GardenScene = """
+        {"kettle": "scene", "version": 2, "name": "Garden", "objects": [
+          {"$id": "a100000000000001", "name": "Gardener", "components": [
+            {"$type": "Transform", "$id": "a100000000000002"},
+            {"$type": "Gardener", "$id": "a100000000000003",
+              "flowerPrefab": "prefabs/Flower.prefab.json", "lookPrefab": "prefabs/Flower.prefab.json",
+              "missingPrefab": "prefabs/Nowhere.prefab.json"}
+          ]}
+        ]}
+        """;
+
+    [Check("unity-prefabs", Order = 54)]
+    static void Prefabs()
+    {
+        using var rr = RenderChecks.NewRenderer(160, 90);
+        var r = new Runtime { Deterministic = true };
+        RenderModule.Register(r.Types);
+        r.Types.Register<Gardener>();
+        r.Types.Register<Blossom>();
+        int reads = 0;
+        r.FindPrefab = path => { reads++; return path == "prefabs/Flower.prefab.json" ? SceneFormat.Read(FlowerPrefab, path) : null; };
+        var scene = r.Load(SceneFormat.Read(GardenScene, "garden"), "garden");
+        var g = scene.Find("Gardener").GetComponent<Gardener>();
+
+        // the fields hold the prefab as a template: there, set up, asleep, and in no scene that runs
+        Expect.That(g.flowerPrefab != null && g.flowerPrefab.name == "Flower", "a prefab field holds the prefab's root");
+        Expect.That(g.lookPrefab != null && g.lookPrefab.entity == g.flowerPrefab && g.lookPrefab.mesh == "cylinder", "a behaviour-typed prefab field: the root's own");
+        Expect.That(g.missingPrefab == null && r.Problems.Any(p => p.Contains("Nowhere")), "a missing prefab: null, and said once");
+        Expect.Equal(2, reads, "each prefab read once (the second field shared it)");
+        var template = g.flowerPrefab;
+        Expect.That(template.scene != scene && template.scene.holdsPrefabs && !r.Scenes.Contains(template.scene), "the template lives outside the game's scenes");
+        Expect.Equal(0, template.GetComponent<Blossom>().awakes, "and never wakes");
+        Expect.That(template.GetComponent<Blossom>().head == template.children[0], "its own references resolve inside it");
+        Expect.Equal("prefabs/Flower.prefab.json", r.Types.Get("Gardener").Field("flowerPrefab").Get(g).AsString, "saved back as its path");
+
+        // Start plants three copies in the garden
+        rr.RenderAndRead(scene);
+        int before = rr.Draws;
+        r.Tick(1 / 60.0);
+        Expect.Equal(3, g.planted.Count, "three planted");
+        var first = g.planted[0];
+        Expect.That(first.scene == scene && first.name == "Flower(Clone)", "a copy in the active scene, named as Unity names it");
+        Expect.That(Vector3.Distance(first.transform.position, new Vector3(-2, 0, 4)) < 1e-4f, "where it was put");
+        var blossom = first.GetComponent<Blossom>();
+        Expect.That(blossom.awakes == 1 && blossom.head == first.children[0], "awake once, its head reference into the copy");
+        Expect.Equal(3, Kettle.Object.FindObjectsByType<Blossom>(FindObjectsSortMode.None).Length, "the searches see the copies, not the template");
+        rr.RenderAndRead(scene);
+        Expect.Equal(before + 6, rr.Draws, "three stalks and three heads drawn, the template not");
+        Note.Add("prefab fields as templates outside the scenes (asleep, references inside, saved as paths); Instantiate from them into the active scene");
     }
 }

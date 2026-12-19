@@ -1064,6 +1064,11 @@ Quest headset aren't tried yet)
     parent (local placement kept, or world with `instantiateInWorldSpace`), or at a position and rotation. On an
     asset: a material, mesh, texture or ScriptableObject of its own (the last gets Awake). A particle system's copy
     has its settings and no particles; a line's its points.
+  - Prefabs in script fields (`public GameObject playerPrefab`): the converter writes each prefab a script's field
+    names as a Kettle prefab (`prefabs/<its Unity path>.json`, prefabs it names in turn too) and the field as that
+    path. Kettle builds the prefab once per runtime as a template object, in a scene of its own that never runs, draws
+    or is searched (its fields set, nothing awake, as a Unity prefab asset), and `Instantiate` copies it into the
+    active scene. A field typed as a behaviour gets the prefab root's. Bards: its player and flower prefabs.
 - For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,478 rewrites in about 36 s; afterwards 288 of 404 scripts compile
   clean against Kettle and 884 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
   the rest). Kettle now has 713 of the 1,197 Unity names the scripts use, covering 87% of uses (42% before). The
@@ -1122,6 +1127,10 @@ Quest headset aren't tried yet)
   switched-off child and a script (fields, a private one left at its default, a list and a [Serializable] class
   copied, references in and out of the tree, one Awake), placed under a parent or at a position; materials, meshes,
   textures, ScriptableObjects, particle systems and lines copied.
+- `unity-prefabs`: a scene whose script holds a flower prefab in two fields (an object and a behaviour) and a
+  missing one: the template is read once, lives outside the game's scenes, never wakes, keeps its inner references
+  and saves back as its path; Start plants three copies, each awake once with its references into itself, found by
+  the searches and drawn, the template not. `bards-convert` checks the flower prefab is written.
 - `unity-particles`: 30 a second for a second is 30 particles, levelling off at 60 with 2 s lives; Stop lets them
   finish, Stop-and-clear and `maxParticles`; a 1 m particle 5 m away is 50 pixels; local space moves with its object,
   world space stays; gravity; size and colour over the particle's life; a soft texture; a smoke plume over the meadow

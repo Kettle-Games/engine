@@ -95,7 +95,8 @@ public abstract class Object
             if (copy is ScriptableObject s) s.Created();
             return copy;
         }
-        var scene = parent?.scene ?? source.scene ?? SceneManager.GetActiveScene()
+        // a prefab's template is copied into the active scene, as Unity's Instantiate puts a prefab's copy there
+        var scene = parent?.scene ?? (source.scene is { holdsPrefabs: false } own ? own : null) ?? SceneManager.GetActiveScene()
             ?? throw new InvalidOperationException($"Instantiate({source.name}): no scene is loaded");
         var made = scene.Clone(source, parent?.entity, worldStays, position, rotation);
         if (original is not Behaviour wanted) return made;

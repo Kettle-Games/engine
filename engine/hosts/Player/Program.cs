@@ -55,6 +55,7 @@ static class Player
             else if (ArgValue(args, "--record-input") != null) recording = InputRecording.Record();
             int types = runtime.Types.Register(typeof(Player).Assembly);
             runtime.WatchStatics(typeof(Player).Assembly);
+            runtime.FindPrefab = path => File.Exists(Path.Combine(project.Root, path)) ? SceneFormat.Load(Path.Combine(project.Root, path)) : null;
             runtime.FindScene = name =>
             {
                 string path = project.Scenes.FirstOrDefault(p => p == name || Runtime.SceneName(p) == name);

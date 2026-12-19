@@ -45,7 +45,48 @@ public sealed class UnityConverter
     public SceneData ConvertScene(string scenePath, out string written)
     {
         var file = Project.FileAt(scenePath) ?? throw new FileNotFoundException($"{scenePath}: not a text Unity scene", scenePath);
-        var cx = new Context { Scene = new SceneData { Name = Path.GetFileNameWithoutExtension(scenePath) }, Seed = Hash(file.Guid ?? scenePath) };
+        var scene = Convert(file, scenePath);
+        Directory.CreateDirectory(Path.Combine(Out, "scenes"));
+        written = $"scenes/{scene.Name}.scene.json";
+        SceneFormat.Save(scene, Path.Combine(Out, written));
+        Report.Count("scene");
+        return scene;
+    }
+
+    /// <summary>Where a Unity prefab referenced from a script's field is written: its path under prefabs/ (what the
+    /// field holds; Kettle builds it as a template object for Instantiate).</summary>
+    public static string PrefabPath(string unityPath)
+    {
+        string p = unityPath.Replace('\\', '/');
+        if (p.StartsWith("Assets/", StringComparison.Ordinal)) p = p["Assets/".Length..];
+        return "prefabs/" + p + ".json";
+    }
+
+    readonly Queue<string> prefabsToWrite = new();
+    readonly HashSet<string> prefabsAsked = new(StringComparer.Ordinal);
+
+    /// <summary>Writes every prefab that script fields refer to (and those they refer to in turn).</summary>
+    public int ConvertReferencedPrefabs()
+    {
+        int n = 0;
+        while (prefabsToWrite.TryDequeue(out var unityPath))
+        {
+            var file = Project.FileAt(unityPath);
+            if (file == null) { Report.Skip("prefab", $"{unityPath} isn't a text prefab"); continue; }
+            var data = Convert(file, unityPath);
+            string target = Path.Combine(Out, PrefabPath(unityPath));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            SceneFormat.Save(data, target);
+            Report.Count("prefab referenced by a script");
+            n++;
+        }
+        return n;
+    }
+
+    /// <summary>A scene or prefab file's objects as Kettle data.</summary>
+    SceneData Convert(UnityFile file, string unityPath)
+    {
+        var cx = new Context { Scene = new SceneData { Name = Path.GetFileNameWithoutExtension(unityPath) }, Seed = Hash(file.Guid ?? unityPath) };
         cx.A = Assembled.Expand(Project, file, Report, prefabs);
 
         // GameObjects and their transforms
@@ -120,11 +161,6 @@ public sealed class UnityConverter
         foreach (var r in roots) Make(r, ObjectId.None);
 
         foreach (var o in file.Objects) if (o.ClassId == 104) RenderSettings(cx, o);
-
-        Directory.CreateDirectory(Path.Combine(Out, "scenes"));
-        written = $"scenes/{cx.Scene.Name}.scene.json";
-        SceneFormat.Save(cx.Scene, Path.Combine(Out, written));
-        Report.Count("scene");
         return cx.Scene;
     }
 
@@ -132,6 +168,7 @@ public sealed class UnityConverter
     public void WriteProject(string name, IReadOnlyList<string> scenes)
     {
         Directory.CreateDirectory(Out);
+        ConvertReferencedPrefabs();
         var sb = new StringBuilder();
         sb.Append("{\n  \"kettle\": \"project\",\n  \"version\": 2,\n");
         sb.Append($"  \"name\": \"{name}\",\n");
@@ -453,6 +490,11 @@ public sealed class UnityConverter
                     string p = Project.PathOf(r.Guid);
                     if (p != null && p.EndsWith(".inputactions", StringComparison.OrdinalIgnoreCase) && InputActionOf(p, r.FileId) is { } action)
                         return Value.Of(action);
+                    if (p != null && p.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (prefabsAsked.Add(p)) prefabsToWrite.Enqueue(p);
+                        return Value.Of(PrefabPath(p));
+                    }
                     return Value.Of(p == null ? $"unity:{r.Guid}#{r.FileId}" : p);
                 }
                 if (m.Count is 2 or 3 or 4 && m["x"] != null && m["y"] != null)

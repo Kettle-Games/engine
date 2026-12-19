@@ -124,6 +124,7 @@ sealed class Session : IDisposable
             Kettle.GameUI.GameUiModule.Register(runtime);
             Kettle.XR.XrModule.Register(runtime);
             Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: deterministic);
+            runtime.FindPrefab = path => File.Exists(project.PathOf(path)) ? SceneFormat.Load(project.PathOf(path)) : null;
             int types = scripts != null ? runtime.Types.Register(scripts) : 0;
             if (scripts != null) runtime.WatchStatics(scripts);
             runtime.Boot(MakeGame(scripts, project.Game));

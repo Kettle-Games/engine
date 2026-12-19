@@ -7,7 +7,7 @@ enum Phase { Awake, OnEnable, Start, FixedUpdate, Update, LateUpdate, OnDisable,
 /// It knows nothing about "saved": dumping it never writes a file, and nothing a script does reaches the saved data.
 /// Phases run in [Order], then scene order; nothing here allocates per frame.
 /// </summary>
-public sealed class LiveScene
+public sealed partial class LiveScene
 {
     public readonly Runtime runtime;
     public readonly string path;

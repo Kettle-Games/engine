@@ -678,6 +678,8 @@ static class UnityChecks
         Expect.Equal(head, Git(bards, "status --porcelain"), "Bards' working tree unchanged");
         Expect.That(written.Contains("scenes/Overworld.scene.json"), "Overworld converted");
         Expect.That(conv.Report.Converted.GetValueOrDefault("model written") > 50, "meshes brought over as models");
+        var flower = Path.Combine(outDir, "prefabs/Prefabs/Flower.prefab.json");
+        Expect.That(File.Exists(flower) && SceneFormat.Load(flower).Count > 3, "the flower prefab a script field names, written as a Kettle prefab");
 
         var r = Load(outDir, "scenes/Overworld.scene.json", out var scene);
         // Bards puts its player and camera in at run time: look over the world from above its middle
@@ -731,7 +733,7 @@ static class UnityChecks
         File.WriteAllLines(Path.Combine(outDir, "errors.txt"), left.Select(e => e.ToString()));
         Note.Add($"scripts rewritten: {rewriter.Applied.Values.Sum():N0} rewrites in {rsw.Elapsed.TotalSeconds:F1} s; {clean} of {scriptFiles} compile clean; {left.Count:N0} errors left by hand");
         Note.Add($"scripts: {scripts.Files} read, Kettle has {have} of {names} Unity names ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses)");
-        Note.Add($"{written.Count} scenes, {conv.Report.Converted.GetValueOrDefault("object")} objects, {conv.Report.Converted.GetValueOrDefault("model written")} models in {convertMs:F0} ms; {rr.Draws} draws; {conv.Report.SkippedCount} left behind");
+        Note.Add($"{written.Count} scenes, {conv.Report.Converted.GetValueOrDefault("object")} objects, {conv.Report.Converted.GetValueOrDefault("model written")} models, {conv.Report.Converted.GetValueOrDefault("prefab referenced by a script")} prefabs for script fields in {convertMs:F0} ms; {rr.Draws} draws; {conv.Report.SkippedCount} left behind");
     }
 
     static float Median(IEnumerable<float> xs) { var l = xs.OrderBy(x => x).ToList(); return l.Count == 0 ? 0 : l[l.Count / 2]; }

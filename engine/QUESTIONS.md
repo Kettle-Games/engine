@@ -377,9 +377,9 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   copied (it would slow every comparison and hide real nulls); `if (thing)` and `!thing` are, and Bards' own
   `obj == null` checks after Destroy see the object until the field is cleared. `MaterialPropertyBlock` is an Object
   here (it shares its base with Material).
-- `Instantiate` copies a live object. A prefab in a field (Bards' player and wedge prefabs) still needs the converter
-  to write prefab-typed fields and Kettle to keep a prefab as a template object outside the scene; until then those
-  fields are null and Instantiate throws as Unity does on a missing prefab. Which assemblies count as Kettle's own
+- `Instantiate` copies a live object or a prefab template (prefabs named in script fields are converted and read
+  as templates). Prefabs named only by ScriptableObject assets or by `Resources.Load` aren't brought over yet; the
+  report's object and left-behind counts now include the referenced prefabs' contents. Which assemblies count as Kettle's own
   (their components' public properties copied) comes from an assembly mark that runtime/ and modules/ set in their
   Directory.Build.props. Triggers (`Collider.isTrigger`, OnTriggerEnter) are their own piece of work.
 - `RenderSettings.skybox` and `sun` are kept, not drawn: the sky is the camera's clear colour and the sun the first

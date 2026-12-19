@@ -63,12 +63,12 @@ public sealed class FieldBinding
             if (t == typeof(ObjectId)) return ObjectId.Parse(v.AsString);
             if (t == typeof(LayerMask)) return new LayerMask(checked((int)(long)v.AsNumber));
             if (t.IsEnum) return Enum.Parse(t, v.AsString, ignoreCase: true);
-            if (t == typeof(Entity)) return v.IsNull ? null : scene?.Find(v.RefId);
+            if (t == typeof(Entity)) return v.IsNull ? null : v.Kind == ValueKind.String ? scene?.runtime.Prefab(v.AsString) : scene?.Find(v.RefId);
             if (typeof(NamedAsset).IsAssignableFrom(t)) return v.IsNull ? null : MakeNamed(t, v.AsString);
             if (typeof(Behaviour).IsAssignableFrom(t))
             {
                 if (v.IsNull) return null;
-                var e = scene?.Find(v.RefId);
+                var e = v.Kind == ValueKind.String ? scene?.runtime.Prefab(v.AsString) : scene?.Find(v.RefId);
                 if (e == null) return null;
                 foreach (var b in e.components) if (t.IsInstanceOfType(b)) return b;
                 return null;
@@ -110,8 +110,8 @@ public sealed class FieldBinding
             case ObjectId id: return Value.Of(id.ToString());
             case LayerMask m: return Value.Of(m.value);
             case Enum en: return Value.Of(en.ToString());
-            case Entity e: return Value.Ref(e.id, e.path);
-            case Behaviour b: return Value.Ref(b.entity.id, b.entity.path);
+            case Entity e: return e.scene?.PrefabPath(e) is { } prefab ? Value.Of(prefab) : Value.Ref(e.id, e.path);
+            case Behaviour b: return b.entity.scene?.PrefabPath(b.entity) is { } held ? Value.Of(held) : Value.Ref(b.entity.id, b.entity.path);
             case NamedAsset n: return n.assetName == null ? Value.Null : Value.Of(n.assetName);
         }
         return Value.Of(o.ToString());
