@@ -80,6 +80,7 @@ static class AppleChecks
                 if (output.Contains("crashed:")) break;
                 Thread.Sleep(1000);
             }
+            if (!output.Contains("Meadow on ios") || !File.Exists(shot)) output += "\n" + Diagnose(udid);
             Expect.That(output.Contains("Meadow on ios"), $"the player started on iOS (its log: {log})\n{output}");
             Expect.That(File.Exists(shot), $"it drew a picture in {waited.Elapsed.TotalSeconds:F0} s\n{output}");
             string copy = Path.Combine(root, "meadow-ios-simulator.png");
@@ -94,6 +95,19 @@ static class AppleChecks
             Note.Add($"Meadow on {device} through Metal: {img.Width}x{img.Height}, {new FileInfo(r.Archive).Length / 1024} KB zipped{physics}");
         }
         finally { Tool("xcrun", 120, "simctl", "shutdown", udid); }
+    }
+
+    /// <summary>What the simulator saw of the player: its system log lines and its newest crash report.</summary>
+    static string Diagnose(string udid)
+    {
+        var (_, lines) = Tool("xcrun", 120, "simctl", "spawn", udid, "log", "show", "--style", "compact", "--last", "15m",
+            "--predicate", "process == \"kettle-player\" OR eventMessage CONTAINS \"kettle-player\"");
+        var tail = lines.Split('\n').Where(l => l.Length > 0).TakeLast(80);
+        string reports = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Logs", "DiagnosticReports");
+        string crash = Directory.Exists(reports)
+            ? Directory.EnumerateFiles(reports, "kettle-player*").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault() : null;
+        string report = crash == null ? "no crash report" : crash + ":\n" + string.Join("\n", File.ReadLines(crash).Take(120));
+        return "simulator log:\n" + string.Join("\n", tail) + "\n" + report;
     }
 
     static string ReadShared(string path)
