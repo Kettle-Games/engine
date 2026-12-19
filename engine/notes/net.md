@@ -58,7 +58,6 @@ arrive (`Synced`).
 - A using rule `Unity.Netcode.Components` → `Kettle.Net` (rewrite-rules.json).
 - Netcode's NetworkObject and NetworkTransform package components map to Kettle's (UnityConverterUi.cs). No
   check covers this yet: `bards-convert` will, when it runs where Bards is.
-- That assembly's size budget went from 192 to 200 KB.
 
 ## Questions
 
