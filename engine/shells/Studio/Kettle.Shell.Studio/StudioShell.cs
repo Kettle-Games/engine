@@ -1337,7 +1337,30 @@ public sealed class StudioShell : IShell
         public int Depth;
         public bool HasChildren;
         public string Name, Path, Label, WidgetId;
+        public Icon Icon;
     }
+
+    /// <summary>A row's icon in the scene panel: what the object is (a light, a camera, a sound, a shape), a folder for
+    /// a group with nothing on it but its place, else a cube.</summary>
+    static Icon IconOf(ObjectData o)
+    {
+        foreach (var comp in o.Components)
+            switch (comp.Type)
+            {
+                case "Light": return Icon.Light;
+                case "Camera": return Icon.Camera;
+                case "AudioSource": return Icon.Sound;
+                case "Terrain": return Icon.Terrain;
+            }
+        if (o.GetComponent("Shape")?.Get("mesh")?.AsString is { } mesh)
+            return mesh switch { "sphere" => Icon.Sphere, "plane" => Icon.Plane, _ => Icon.Cube };
+        bool bare = true;
+        foreach (var comp in o.Components) if (comp.Type != "Transform") bare = false;
+        return bare && o.Children.Count > 0 ? Icon.Folder : Icon.Cube;
+    }
+
+    /// <summary>A hierarchy row's height: 28 in the scene panel, 22 docked.</summary>
+    float TreeRowH => Panels == PanelMode.Focus ? 28 : 22;
 
     readonly List<TreeRow> treeRows = new();
     readonly HashSet<ObjectId> expanded = new();
@@ -1373,14 +1396,14 @@ public sealed class StudioShell : IShell
             // search: every object whose name has the text, flat, with where it is
             foreach (var o in scene.DepthFirst())
                 if (o.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
-                    treeRows.Add(new TreeRow { Id = o.Id, Depth = 0, Name = o.Name, Label = o.Name });
+                    treeRows.Add(new TreeRow { Id = o.Id, Depth = 0, Name = o.Name, Label = o.Name, Icon = IconOf(o) });
             return;
         }
         void Walk(ObjectId id, int depth)
         {
             var o = scene.Get(id);
             bool open = Open(id);
-            treeRows.Add(new TreeRow { Id = id, Depth = depth, HasChildren = o.Children.Count > 0, Name = o.Name,
+            treeRows.Add(new TreeRow { Id = id, Depth = depth, HasChildren = o.Children.Count > 0, Name = o.Name, Icon = IconOf(o),
                 Label = (o.Children.Count == 0 ? "  " : open ? "- " : "+ ") + o.Name });
             if (open) foreach (var child in o.Children) Walk(child, depth + 1);
         }
@@ -1399,8 +1422,8 @@ public sealed class StudioShell : IShell
         RefreshTree();
         int index = treeRows.FindIndex(t => t.Id == id);
         if (index < 0) return;
-        float y = index * 22, scroll = ui.ScrollOf("hierarchy");
-        if (y < scroll || y + 22 > scroll + area.H) ui.ScrollTo("hierarchy", y - area.H / 2);
+        float rowH = TreeRowH, y = index * rowH, scroll = ui.ScrollOf("hierarchy");
+        if (y < scroll || y + rowH > scroll + area.H) ui.ScrollTo("hierarchy", y - area.H / 2);
     }
 
     void Hierarchy(Rect r)
@@ -1409,18 +1432,7 @@ public sealed class StudioShell : IShell
         if (!focus) { ui.Panel(r); c_EdgeRight(r); }
         var area = r.Inset(Theme.Pad);
         bool add;
-        if (focus)
-        {
-            // inside the scene panel: its title and + (add an object)
-            var title = new Rect(r.X + 8, r.Y + 8, r.W - 16, 32);
-            if (FocusChrome.Section(ui, title, "Hierarchy", "new object", Showing == Menu.Add))
-            {
-                if (Showing == Menu.Add) Showing = Menu.None; else OpenAdd();
-            }
-            add = false;
-            area = new Rect(r.X + 10, title.Bottom + 4, Math.Max(0, r.W - 20), Math.Max(0, r.Bottom - title.Bottom - 4 - 10));
-        }
-        else
+        if (focus) { ScenePanel(r); return; }
         {
             var (head, rest) = area.TakeTop(Theme.Row);
             ui.Canvas.Text(head.X, head.Y + 5, "Hierarchy", Theme.Dim);
@@ -1479,6 +1491,153 @@ public sealed class StudioShell : IShell
         }
         if (search.Length > 0 && treeRows.Count == 0) c.Text(area.X + 4, area.Y + 4, "Nothing called that.", Theme.Dim);
         ui.EndScroll(area, "hierarchy", treeRows.Count * 22);
+    }
+
+    // ---- the scene panel: the scene corner grown down (round 3) ----
+
+    readonly List<(string path, string name, string id, string count)> sceneRows = new();
+    object sceneRowsOf;
+    string sceneRowsActive;
+    int sceneRowsLoaded = -1, sceneRowsEdits = -1;
+    readonly List<(string name, Icon icon)> keptRows = new();
+    int keptSeen = -1;
+    const float PanelRowH = 28;
+
+    /// <summary>The scene panel: Scenes (the build's and the others open, each with its object count; + makes a new
+    /// one), the Hierarchy (+ adds an object; a filter; the tree), and at the bottom what the game keeps between
+    /// scenes.</summary>
+    void ScenePanel(Rect r)
+    {
+        var c = ui.Canvas;
+        float y = r.Y + 6;
+        // Scenes
+        if (FocusChrome.Section(ui, new Rect(r.X + 8, y, r.W - 16, 32), "Scenes", "new scene")) OpenSceneFile("+new");
+        y += 34;
+        RefreshSceneRows();
+        int shownScenes = Math.Min(sceneRows.Count, 6);
+        for (int i = 0; i < shownScenes; i++)
+        {
+            var (path, name, id, count) = sceneRows[i];
+            var row = new Rect(r.X + 6, y, r.W - 12, PanelRowH);
+            bool open = path == k.ActiveScene;
+            ui.Place(id, row);
+            bool hover = row.Contains(ui.Input.Pointer);
+            if (hover) ui.Over(row);
+            if (open) c.RoundFill(row, 8, new Color(1, 1, 1, 0.14f));
+            else if (hover) c.RoundFill(row, 8, new Color(1, 1, 1, 0.08f));
+            Icons.Draw(c, Icon.Layers, new Vector2(row.X + 16, row.Center.Y), 13, Theme.Text);
+            c.Text(row.X + 31, ui.TextY(row), name, Theme.Text);
+            if (count != null) c.Text(row.Right - 10 - c.Measure(count, TextSize.Small), row.Y + MathF.Round((row.H - c.LineHeight(TextSize.Small)) / 2), count, Theme.Dim, TextSize.Small);
+            if (ui.Clicked(row) && !open) OpenSceneFile(path);
+            y += PanelRowH;
+        }
+        y += 6;
+        c.Fill(new Rect(r.X + 10, y, r.W - 20, 1), new Color(1, 1, 1, 0.1f));
+        y += 6;
+        // the Hierarchy
+        if (FocusChrome.Section(ui, new Rect(r.X + 8, y, r.W - 16, 32), "Hierarchy", "new object", Showing == Menu.Add))
+        {
+            if (Showing == Menu.Add) Showing = Menu.None; else OpenAdd();
+        }
+        y += 34;
+        if (k.ActiveScene == null) return;
+        // what the game keeps between scenes, at the bottom
+        RefreshKept();
+        float bottom = r.Bottom - 8;
+        if (keptRows.Count > 0)
+        {
+            float keptTop = bottom - 22 - keptRows.Count * PanelRowH;
+            c.Text(r.X + 16, keptTop + 4, "KEPT BETWEEN SCENES", Theme.Dim, TextSize.Small);
+            float ky = keptTop + 22;
+            foreach (var (name, icon) in keptRows)
+            {
+                Icons.Draw(c, icon, new Vector2(r.X + 22, ky + PanelRowH / 2), 13, Theme.Text);
+                c.Text(r.X + 37, ky + MathF.Round((PanelRowH - c.LineHeight()) / 2), name, Theme.Text);
+                ky += PanelRowH;
+            }
+            bottom = keptTop - 8;
+        }
+        var filterRow = new Rect(r.X + 10, y, r.W - 20, 28);
+        if (ui.TextField(filterRow, "hierarchy search", search, out var typed, "Filter...")) { search = typed.Trim(); ui.ScrollTo("hierarchy", 0); }
+        y = filterRow.Bottom + 4;
+        var area = new Rect(r.X + 6, y, r.W - 12, Math.Max(0, bottom - y));
+        Reveal(area);
+        RefreshTree();
+        var scene = k.Scene;
+        var selected = k.Selection.Selected;
+        float top = ui.BeginScroll(area, "hierarchy");
+        int first = Math.Max(0, (int)((area.Y - top) / PanelRowH));
+        int last = Math.Min(treeRows.Count, first + (int)(area.H / PanelRowH) + 2);
+        var was = c.ClipWithin(area);
+        for (int i = first; i < last; i++)
+        {
+            var t = treeRows[i];
+            if (!scene.Contains(t.Id)) continue;
+            var row = new Rect(area.X, top + i * PanelRowH, area.W - 4, PanelRowH);
+            t.WidgetId ??= "hierarchy " + scene.PathOf(t.Id);
+            ui.Place(t.WidgetId, row);
+            string locked = Lines.LockedBy(k, t.Id);
+            bool on = selected.Contains(t.Id), hover = row.Contains(ui.Input.Pointer);
+            if (hover) ui.Over(row);
+            if (on) c.RoundFill(row, 8, Theme.Accent);
+            else if (hover) c.RoundFill(row, 8, new Color(1, 1, 1, 0.08f));
+            float x = row.X + 6 + t.Depth * 16;
+            var toggle = new Rect(x, row.Y, 14, row.H);
+            if (t.HasChildren && search.Length == 0)
+                Icons.Draw(c, Open(t.Id) ? Icon.ChevronDown : Icon.ChevronRight, toggle.Center, 10, on ? Theme.OnAccent : Theme.Dim);
+            var ink = on ? Theme.OnAccent : locked != null ? Theme.Warn : Theme.Text;
+            Icons.Draw(c, t.Icon, new Vector2(x + 24, row.Center.Y), 13, ink);
+            var shadow = c.TextShadow;
+            if (on) c.TextShadow = default;
+            c.Text(x + 38, ui.TextY(row), t.Name, ink);
+            c.TextShadow = shadow;
+            if (t.HasChildren && search.Length == 0 && ui.Clicked(toggle)) SetOpen(t.Id, !Open(t.Id));
+            else if (ui.Clicked(row) && (selected.Count != 1 || selected[0] != t.Id)) Commands.Send("select " + Ref(t.Id));
+            if (People.Shared && People.SelectedBy(t.Id) is { } by)
+                FocusChrome.Avatar(c, new Vector2(row.Right - 14, row.Center.Y), by, 8);
+            else if (search.Length > 0)
+            {
+                // where a found object is: its parent's path, dim, at the right
+                t.Path ??= scene.Get(t.Id).Parent.IsNone ? "" : scene.PathOf(scene.Get(t.Id).Parent);
+                float pw = c.Measure(t.Path, TextSize.Small);
+                if (pw < row.W - c.Measure(t.Name) - 60) c.Text(row.Right - pw - 8, row.Y + MathF.Round((row.H - c.LineHeight(TextSize.Small)) / 2), t.Path, on ? Theme.OnAccent : Theme.Dim, TextSize.Small);
+            }
+        }
+        c.Clip(was);
+        if (search.Length > 0 && treeRows.Count == 0) c.Text(area.X + 10, area.Y + 4, "Nothing called that.", Theme.Dim);
+        ui.EndScroll(area, "hierarchy", treeRows.Count * PanelRowH);
+    }
+
+    void RefreshSceneRows()
+    {
+        var build = k.Project?.Scenes;
+        int loaded = k.Workspace?.Scenes.Count ?? 0;
+        int edits = k.History.Timeline.Count;
+        if (ReferenceEquals(sceneRowsOf, build) && sceneRowsActive == k.ActiveScene && loaded == sceneRowsLoaded && edits == sceneRowsEdits) return;
+        sceneRowsOf = build; sceneRowsActive = k.ActiveScene; sceneRowsLoaded = loaded; sceneRowsEdits = edits;
+        sceneRows.Clear();
+        void Add(string path)
+        {
+            foreach (var row in sceneRows) if (row.path == path) return;
+            string count = k.Workspace != null && k.Workspace.Scenes.TryGetValue(path, out var doc) ? doc.Data.Count.ToString("N0", CultureInfo.InvariantCulture) : null;
+            sceneRows.Add((path, FocusChrome.SceneTitle(path), "scene " + FocusChrome.SceneTitle(path), count));
+        }
+        if (build != null) foreach (var path in build) Add(path);
+        if (k.Workspace != null) foreach (var path in k.Workspace.Scenes.Keys.OrderBy(p => p, StringComparer.OrdinalIgnoreCase)) Add(path);
+        if (k.ActiveScene != null) Add(k.ActiveScene);
+    }
+
+    /// <summary>The game's kept objects (Unity's DontDestroyOnLoad), read from the running game when its count changes.</summary>
+    void RefreshKept()
+    {
+        var rt = k.Live?.Runtime;
+        Kettle.LiveScene kept = null;
+        if (rt != null) foreach (var sc in rt.Scenes) if (rt.IsPersistent(sc)) kept = sc;
+        int n = kept?.roots.Count ?? 0;
+        if (n == keptSeen) return;
+        keptSeen = n;
+        keptRows.Clear();
+        for (int i = 0; i < n && keptRows.Count < 3; i++) keptRows.Add((kept.roots[i].name, Icon.Cube));
     }
 
     void c_Chevron(Rect r)

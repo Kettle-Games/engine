@@ -128,6 +128,13 @@ static partial class EditorChecks
         Expect.That(Shown("hierarchy World") && At("hierarchy World").X < m + FocusChrome.Corner && At("hierarchy World").Y > m + FocusChrome.Head,
             "H grows the scene corner into the scene panel, the hierarchy under its header");
         Expect.That(At("kettle menu").Y < m + 10 && At("scene panel").Y < m + 10, "the corner's header stays where it was");
+        Expect.That(Shown("scene meadow") && At("scene meadow").Bottom < At("new object").Y && At("new scene").Y < At("scene meadow").Y,
+            "the scene panel: Scenes (with +) above the Hierarchy (with +)");
+        Expect.That(At("hierarchy World").H == 28 && At("hierarchy World/Oak").Y > At("hierarchy World").Y, "the tree in 28-point rows");
+        Click("hierarchy World/Ground");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]) == "World/Ground", "a row selects");
+        k.Run("select World/Oak", Who.Script);
+        Run(5);
         Key(ViewKeys.P);
         Expect.That(Shown("tab Project") && At("tab Project").X > 1280 * 0.1f && At("tab Project").Y > m, "P opens the library over the middle");
         Expect.That(Shown("tool more") && Shown("hierarchy World") && Shown("inspector delete"), "the corners and the tool pill stay");
