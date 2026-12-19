@@ -35,13 +35,16 @@ public static class SceneFormat
         public int UpgradedFrom;
     }
 
-    public static SceneData Load(string path, ReadReport report = null) => Read(File.ReadAllText(path), path, report);
+    public static SceneData Load(string path, ReadReport report = null) => Read(File.ReadAllBytes(path), path, report);
 
     public static SceneData Read(string json, string sourceName = "scene", ReadReport report = null)
+        => Read(Encoding.UTF8.GetBytes(json), sourceName, report);
+
+    public static SceneData Read(ReadOnlySpan<byte> utf8, string sourceName = "scene", ReadReport report = null)
     {
         report ??= new ReadReport();
         Value doc;
-        try { using var d = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip }); doc = Value.FromJson(d.RootElement); }
+        try { doc = Value.ParseUtf8(utf8); }
         catch (JsonException e) { throw new FormatException($"{sourceName}: not valid JSON ({e.Message})"); }
         if (doc.Get("kettle")?.Kind != ValueKind.String || doc.Get("kettle").AsString != "scene")
             throw new FormatException($"{sourceName}: not a Kettle scene (expected \"kettle\": \"scene\")");
@@ -51,51 +54,62 @@ public static class SceneFormat
         var objects = doc.Get("objects");
         if (objects == null || objects.Kind != ValueKind.Array) throw new FormatException($"{sourceName}: no \"objects\" list");
         var seen = new HashSet<ObjectId>();
-        var byPath = new Dictionary<string, ObjectData>();
+        // paths of the objects read so far, made only when an ID needs repairing by its path
+        Dictionary<string, ObjectData> byPath = null;
+        Dictionary<string, ObjectData> Paths()
+        {
+            if (byPath != null) return byPath;
+            byPath = new Dictionary<string, ObjectData>();
+            foreach (var x in scene.Objects) byPath.TryAdd(scene.PathOf(x.Id), x);
+            return byPath;
+        }
+        Func<Dictionary<string, ObjectData>> paths = Paths;
         int index = 0;
         foreach (var ov in objects.Items)
         {
-            string where = $"{sourceName}: objects[{index++}]";
-            if (ov.Kind != ValueKind.Object) throw new FormatException(where + " is not an object");
-            var o = new ObjectData { Id = ReadId(ov.Get("$id"), where + ".$id") };
-            if (!seen.Add(o.Id)) throw new FormatException($"{where}: ID {o.Id} used twice");
+            int at = index++;
+            string Where() => $"{sourceName}: objects[{at}]";
+            if (ov.Kind != ValueKind.Object) throw new FormatException(Where() + " is not an object");
+            var o = new ObjectData { Id = ReadId(ov.Get("$id"), sourceName, at, -1) };
+            if (!seen.Add(o.Id)) throw new FormatException($"{Where()}: ID {o.Id} used twice");
             Value parent = null;
-            foreach (var m in ov.Members)
+            for (int i = 0; i < ov.Count; i++)
             {
+                var m = new KeyValuePair<string, Value>(ov.KeyAt(i), ov[i]);
                 switch (m.Key)
                 {
                     case "$id": break;
                     case "name": o.Name = m.Value.AsString; break;
                     case "parent": parent = m.Value; break;
-                    case "components":
-                        int ci = 0;
-                        foreach (var cv in m.Value.Items) o.Components.Add(ReadComponent(cv, $"{where}.components[{ci++}]", seen));
+                    case "components" when m.Value.Kind == ValueKind.Array:
+                        for (int ci = 0; ci < m.Value.Count; ci++) o.Components.Add(ReadComponent(m.Value[ci], sourceName, at, ci, seen));
                         break;
                     default: o.Extra.Add(m); break;
                 }
             }
             // Objects are depth-first, so the parent is already placed. An unknown parent ID is repaired by its path.
-            if (parent != null) o.Parent = ResolveRef(scene, parent, $"{where} ({o.Name}).parent", report, byPath);
+            if (parent != null) o.Parent = ResolveRef(scene, parent, $"{Where()} ({o.Name}).parent", report, paths);
             scene.Insert(o, -1);
-            byPath.TryAdd(scene.PathOf(o.Id), o);
+            byPath?.TryAdd(scene.PathOf(o.Id), o);
         }
         // References in fields: an unknown ID is repaired by its path (the path itself is refreshed on save).
         foreach (var o in scene.Objects)
             foreach (var c in o.Components)
                 for (int i = 0; i < c.Fields.Count; i++)
                 {
-                    var fixedValue = RepairRefs(scene, c.Fields[i].Value, $"{sourceName}: {o.Name}.{c.Type}.{c.Fields[i].Key}", report, byPath);
+                    var fixedValue = RepairRefs(scene, c.Fields[i].Value, sourceName, o, c, c.Fields[i].Key, report, paths);
                     if (!ReferenceEquals(fixedValue, c.Fields[i].Value)) c.Fields[i] = new(c.Fields[i].Key, fixedValue);
                 }
         return scene;
     }
 
-    static Value RepairRefs(SceneData scene, Value v, string where, ReadReport report, Dictionary<string, ObjectData> byPath)
+    static Value RepairRefs(SceneData scene, Value v, string source, ObjectData o, ComponentData c, string field, ReadReport report, Func<Dictionary<string, ObjectData>> byPath)
     {
         if (v.IsRef)
         {
-            if (scene.Contains(v.RefId) || v.RefPath == null) return v;
-            if (byPath.TryGetValue(v.RefPath, out var found))
+            if (v.RefPath == null || scene.Contains(v.RefId)) return v;
+            string where = $"{source}: {o.Name}.{c.Type}.{field}";
+            if (byPath().TryGetValue(v.RefPath, out var found))
             {
                 report.Repairs.Add($"{where}: unknown ID {v[0].AsString}, repaired by path \"{v.RefPath}\" → {found.Id}");
                 return Value.Ref(found.Id, v.RefPath);
@@ -108,7 +122,7 @@ public static class SceneFormat
             Value[] items = null;
             for (int i = 0; i < v.Count; i++)
             {
-                var x = RepairRefs(scene, v[i], where, report, byPath);
+                var x = RepairRefs(scene, v[i], source, o, c, field, report, byPath);
                 if (!ReferenceEquals(x, v[i])) { items ??= v.Items.ToArray(); items[i] = x; }
             }
             return items == null ? v : Value.Array(items);
@@ -144,13 +158,13 @@ public static class SceneFormat
         return v;
     }
 
-    static ObjectId ResolveRef(SceneData scene, Value r, string where, ReadReport report, Dictionary<string, ObjectData> byPath)
+    static ObjectId ResolveRef(SceneData scene, Value r, string where, ReadReport report, Func<Dictionary<string, ObjectData>> byPath)
     {
         if (!r.IsRef) throw new FormatException($"{where}: expected {{\"$ref\": id, \"path\": …}}, got {r.ToJson()}");
         var id = r.RefId;
         if (scene.Contains(id)) return id;
         string path = r.RefPath;
-        if (path != null && byPath.TryGetValue(path, out var found))
+        if (path != null && byPath().TryGetValue(path, out var found))
         {
             report.Repairs.Add($"{where}: unknown ID {r[0].AsString}, repaired by path \"{path}\" → {found.Id}");
             return found.Id;
@@ -158,33 +172,36 @@ public static class SceneFormat
         throw new FormatException($"{where}: neither the ID {r[0].AsString} nor the path \"{path}\" finds an earlier object (objects are written depth-first)");
     }
 
-    static ComponentData ReadComponent(Value cv, string where, HashSet<ObjectId> seen)
+    static string Where(string source, int obj, int comp) => comp < 0 ? $"{source}: objects[{obj}]" : $"{source}: objects[{obj}].components[{comp}]";
+
+    static ComponentData ReadComponent(Value cv, string source, int obj, int comp, HashSet<ObjectId> seen)
     {
-        if (cv.Kind != ValueKind.Object) throw new FormatException(where + " is not an object");
+        if (cv.Kind != ValueKind.Object) throw new FormatException(Where(source, obj, comp) + " is not an object");
         var c = new ComponentData();
-        foreach (var m in cv.Members)
+        for (int i = 0; i < cv.Count; i++)
         {
-            switch (m.Key)
+            string key = cv.KeyAt(i);
+            switch (key)
             {
-                case "$type": c.Type = m.Value.AsString; break;
-                case "$id": c.Id = ReadId(m.Value, where + ".$id"); break;
-                case "$name": c.Name = m.Value.AsString; break;
+                case "$type": c.Type = cv[i].AsString; break;
+                case "$id": c.Id = ReadId(cv[i], source, obj, comp); break;
+                case "$name": c.Name = cv[i].AsString; break;
                 default:
-                    if (m.Key.StartsWith('$')) throw new FormatException($"{where}: unknown format key {m.Key}");
-                    c.Fields.Add(m);
+                    if (key.StartsWith('$')) throw new FormatException($"{Where(source, obj, comp)}: unknown format key {key}");
+                    c.Fields.Add(new(key, cv[i]));
                     break;
             }
         }
-        if (string.IsNullOrEmpty(c.Type)) throw new FormatException(where + ": no $type");
-        if (c.Id.IsNone) throw new FormatException(where + ": no $id");
-        if (!seen.Add(c.Id)) throw new FormatException($"{where}: ID {c.Id} used twice");
+        if (string.IsNullOrEmpty(c.Type)) throw new FormatException(Where(source, obj, comp) + ": no $type");
+        if (c.Id.IsNone) throw new FormatException(Where(source, obj, comp) + ": no $id");
+        if (!seen.Add(c.Id)) throw new FormatException($"{Where(source, obj, comp)}: ID {c.Id} used twice");
         return c;
     }
 
-    static ObjectId ReadId(Value v, string where)
+    static ObjectId ReadId(Value v, string source, int obj, int comp)
     {
         if (v == null || v.Kind != ValueKind.String || !ObjectId.TryParse(v.AsString, out var id))
-            throw new FormatException($"{where}: expected a 16-hex-digit ID string, got {v?.ToJson() ?? "nothing"}");
+            throw new FormatException($"{Where(source, obj, comp)}.$id: expected a 16-hex-digit ID string, got {v?.ToJson() ?? "nothing"}");
         return id;
     }
 

@@ -113,10 +113,115 @@ public sealed class Value : IEquatable<Value>
         _ => throw new FormatException("unexpected JSON " + e.ValueKind),
     };
 
-    public static Value ParseJson(string json)
+    public static Value ParseJson(string json) => ParseUtf8(Encoding.UTF8.GetBytes(json));
+
+    /// <summary>A UTF-8 JSON document (comments skipped, a byte-order mark allowed) read straight into values, without
+    /// a JsonDocument in between. Member names and short strings repeat a great deal in a scene ("$type",
+    /// "Transform", "0"), so each is made once per document and shared.</summary>
+    public static Value ParseUtf8(ReadOnlySpan<byte> json)
     {
-        using var doc = JsonDocument.Parse(json);
-        return FromJson(doc.RootElement);
+        if (json.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF])) json = json[3..];
+        var r = new Utf8JsonReader(json, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip });
+        if (!r.Read()) throw new JsonException("an empty document");
+        var parser = new Utf8Parser();
+        var v = parser.Read(ref r, 0);
+        if (r.Read()) throw new JsonException($"more after the document's value (at byte {r.TokenStartIndex})");
+        return v;
+    }
+
+    sealed class Utf8Parser
+    {
+        // names, and short strings and numbers as whole values (values are immutable, so equal ones can be one)
+        readonly HashSet<string> pool = new(StringComparer.Ordinal);
+        readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> lookup;
+        readonly Dictionary<string, Value> strings = new(StringComparer.Ordinal), numbers = new(StringComparer.Ordinal);
+        readonly Dictionary<string, Value>.AlternateLookup<ReadOnlySpan<char>> stringLookup, numberLookup;
+        readonly List<List<Value>> values = new();     // a scratch list per depth
+        readonly List<List<string>> names = new();
+        const int Short = 32, Most = 65536;
+
+        public Utf8Parser()
+        {
+            lookup = pool.GetAlternateLookup<ReadOnlySpan<char>>();
+            stringLookup = strings.GetAlternateLookup<ReadOnlySpan<char>>();
+            numberLookup = numbers.GetAlternateLookup<ReadOnlySpan<char>>();
+        }
+
+        string Text(ReadOnlySpan<byte> utf8)
+        {
+            if (utf8.Length > Short) return Encoding.UTF8.GetString(utf8);
+            Span<char> chars = stackalloc char[Short];
+            int n = Encoding.UTF8.GetChars(utf8, chars);
+            if (lookup.TryGetValue(chars[..n], out var known)) return known;
+            var made = new string(chars[..n]);
+            if (pool.Count < Most) pool.Add(made);
+            return made;
+        }
+
+        string Text(ref Utf8JsonReader r) => r.ValueIsEscaped ? r.GetString() : Text(r.ValueSpan);
+
+        Value String(ref Utf8JsonReader r)
+        {
+            if (r.ValueIsEscaped || r.ValueSpan.Length > Short) return new(ValueKind.String, s: r.GetString());
+            Span<char> chars = stackalloc char[Short];
+            int n = Encoding.UTF8.GetChars(r.ValueSpan, chars);
+            if (stringLookup.TryGetValue(chars[..n], out var known)) return known;
+            var v = new Value(ValueKind.String, s: new string(chars[..n]));
+            if (strings.Count < Most) strings[v.s] = v;
+            return v;
+        }
+
+        Value Number(ReadOnlySpan<byte> utf8)
+        {
+            if (utf8.Length > Short) return new(ValueKind.Number, n: double.Parse(utf8, NumberStyles.Float, CultureInfo.InvariantCulture), s: Encoding.UTF8.GetString(utf8));
+            Span<char> chars = stackalloc char[Short];
+            int n = Encoding.UTF8.GetChars(utf8, chars);
+            if (numberLookup.TryGetValue(chars[..n], out var known)) return known;
+            var v = new Value(ValueKind.Number, n: double.Parse(utf8, NumberStyles.Float, CultureInfo.InvariantCulture), s: new string(chars[..n]));
+            if (numbers.Count < Most) numbers[v.s] = v;
+            return v;
+        }
+
+        public Value Read(ref Utf8JsonReader r, int depth)
+        {
+            switch (r.TokenType)
+            {
+                case JsonTokenType.Null: return Null;
+                case JsonTokenType.True: return True;
+                case JsonTokenType.False: return False;
+                case JsonTokenType.Number: return Number(r.ValueSpan);
+                case JsonTokenType.String: return String(ref r);
+                case JsonTokenType.StartArray:
+                {
+                    var list = Scratch(values, depth);
+                    while (r.Read() && r.TokenType != JsonTokenType.EndArray) list.Add(Read(ref r, depth + 1));
+                    var items = list.Count == 0 ? System.Array.Empty<Value>() : list.ToArray();
+                    list.Clear();
+                    return new(ValueKind.Array, items: items);
+                }
+                case JsonTokenType.StartObject:
+                {
+                    var list = Scratch(values, depth);
+                    var keys = Scratch(names, depth);
+                    while (r.Read() && r.TokenType != JsonTokenType.EndObject)
+                    {
+                        keys.Add(Text(ref r));
+                        r.Read();
+                        list.Add(Read(ref r, depth + 1));
+                    }
+                    var v = new Value(ValueKind.Object, keys: keys.ToArray(), items: list.ToArray());
+                    list.Clear(); keys.Clear();
+                    return v;
+                }
+                default: throw new JsonException("unexpected JSON " + r.TokenType);
+            }
+        }
+
+        static List<T> Scratch<T>(List<List<T>> lists, int depth)
+        {
+            while (lists.Count <= depth) lists.Add(new List<T>());
+            return lists[depth];
+        }
     }
 
     /// <summary>Compact JSON on one line, with a space after ':' and ',' (the scene files' style).</summary>
