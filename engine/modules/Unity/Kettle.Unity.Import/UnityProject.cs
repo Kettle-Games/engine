@@ -21,9 +21,12 @@ public sealed class UnityProject
     readonly Dictionary<string, string> pathOf = new(StringComparer.Ordinal);
     readonly Dictionary<string, UnityFile> files = new(StringComparer.Ordinal);
 
-    public UnityProject(string root)
+    /// <param name="packageRoots">Folders holding git-sourced packages by name, searched before
+    /// <see cref="PackagesVariable"/>'s (<c>kettle convert-unity --packages</c>).</param>
+    public UnityProject(string root, IEnumerable<string> packageRoots = null)
     {
         Root = Path.GetFullPath(root);
+        extraRoots = packageRoots?.Where(r => !string.IsNullOrWhiteSpace(r)).Select(Path.GetFullPath).ToArray() ?? Array.Empty<string>();
         if (!Directory.Exists(Path.Combine(Root, "Assets"))) throw new DirectoryNotFoundException($"{root}: not a Unity project (no Assets folder)");
         foreach (var dir in new[] { "Assets", "Packages" })
         {
@@ -48,6 +51,7 @@ public sealed class UnityProject
 
     // "Packages/<name>" → where the package's files are, for packages that aren't in the project's own folder
     readonly Dictionary<string, string> packages = new(StringComparer.Ordinal);
+    readonly string[] extraRoots;
 
     /// <summary>Environment variable: folders holding Unity packages by name (a clone of a package repository), for
     /// packages the project fetches from git and Unity's package cache (Library/PackageCache) doesn't hold.</summary>
@@ -66,7 +70,7 @@ public sealed class UnityProject
             names = doc.RootElement.GetProperty("dependencies").EnumerateObject().Select(p => p.Name).Where(n => !n.StartsWith("com.unity.", StringComparison.Ordinal)).ToList();
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { yield break; }
-        var roots = (Environment.GetEnvironmentVariable(PackagesVariable) ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var roots = extraRoots.Concat((Environment.GetEnvironmentVariable(PackagesVariable) ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)).ToArray();
         string cache = Path.Combine(Root, "Library", "PackageCache");
         foreach (var name in names)
         {

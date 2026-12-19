@@ -1,18 +1,8 @@
 # The engine's Mac and iPhone checks, split from engine.yml because Mac minutes cost ten times more.
-# Runs when a push to `next` touches code the Apple targets depend on most, or by hand (workflow_dispatch);
-# the Coordinator also starts it by hand at the end of each milestone.
+# Runs only when started by hand (workflow_dispatch): the Coordinator starts it at the end of a milestone, or after
+# a change to the platform layer, the player hosts or the renderer that Apple builds depend on.
 name: engine-apple
 on:
-  push:
-    branches: [next]
-    paths:
-      - 'engine/platform/**'
-      - 'engine/hosts/Player/**'
-      - 'engine/hosts/PlayerIos/**'
-      - 'engine/pipeline/**'
-      - 'engine/modules/Render/**'
-      - 'engine/checks/Kettle.Checks/AppleChecks.cs'
-      - '.github/workflows/engine-apple.yml'
   workflow_dispatch:
 
 # A newer push to the same branch cancels the run still going on an older one.

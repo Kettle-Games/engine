@@ -587,8 +587,41 @@ runner; the UI overlay is now made only when a shell is used.
 - Hard locks through LFS (`git lfs lock`) and file commands in a session (both refused for now: change files
   outside the session).
 - The panels: who's here, their selections and cameras in the view, and following someone (milestone 11).
-- Encryption and sign-in: the server listens on loopback unless `--any`. Use it on a trusted network or a tunnel.
+- ~~Encryption and sign-in~~: done in "Live sessions beyond one machine" below.
 - `checkpoint`/`back`/`revert` in a session.
+
+## Live sessions beyond one machine (8c's "not yet", 2026-12-19)
+
+**Works**
+- `kettle serve --listen <addr[:port]>` (or `--any`, or `--secure`): TLS through .NET's `SslStream` (no new library)
+  and sign-in by invite. Plain loopback stays as before (names trusted) when no address is given.
+  - The server makes a self-signed certificate on first use and keeps it, with the invites, in `.kettle/serve/`
+    (git-ignored, owner-only file mode). The first secure run prints an owner's invite.
+  - `kettle invite --role owner|editor|viewer|agent [--name n] [--folders a,b]` prints `kettle join <host> <token>`;
+    `--list` and `--revoke <id>` manage them, also while the server runs. Only a hash of each secret is stored.
+  - A token is `secret.pin`: the pin is part of the certificate's hash, so the client checks it reached the server the
+    invite came from (no certificate authority needed). The role, and the name if the invite has one, come from the
+    token; what the client claims is ignored. A person can only be resumed by the invite they joined with.
+- `kettle join <host[:port]> <token> [--project <copy>] [editor options]` opens your copy joined to the session;
+  `kettle do --join <host> --token <t>` for scripts and agents. A plain client to a TLS server fails at once with a hint.
+- Reconnecting: both sides beat every 2 s and take 20 s of silence as a dropped link. A dropped client redials by itself
+  (0.25 s, doubling to 5 s), the edits it missed come in, and edits made offline go out on top; undo waits for the
+  link. A client coming back while the server still thinks its old link is open replaces that link.
+
+**Checked**
+- `live-sessions-tls` (real sockets on loopback, through a relay that records the bytes and can cut or freeze the link):
+  an owner, an editor and a viewer join by invite, each claiming a different role than the token's and getting the
+  token's; a wrong token and a revoked one are turned away; a token pinned to another certificate is refused by the
+  client; plain TCP fails the handshake; no edit, name or token is readable in the ~24 KB on the wire; a viewer's edit
+  is refused at home and, sent raw, by the server; two clients are cut off while the owner edits and one edits offline,
+  both reconnect and catch up to identical scenes; a silent (frozen) link is noticed from the missing beats and
+  replaced. Passed 6 runs in a row.
+- By hand: `kettle serve --listen 0.0.0.0:7791`, `kettle invite`, `kettle do --join … --token`, and `kettle join`
+  with a headless script, against wrong tokens, a wrong pin and a plain client.
+
+**Not yet**
+- The joiner needs their own copy of the project (git); the session shares saved scenes, not project files.
+- No rate limit on wrong tokens beyond the 128-bit secret; no NAT traversal (forward a port, or use a tunnel/VPN).
 
 ## Milestone 9: ship to PC and Deck (2026-12-19)
 
@@ -960,10 +993,75 @@ Quest headset aren't tried yet)
 - The player is 3611 KB (was 2738 KB), within its budget.
 
 **Not yet** (the rest of 12b)
-- Steam relay, and room codes in a menu (RoomCode is there, unused).
+- ~~Steam relay~~: see "Online play over Steam" below. Room codes in a menu are still to come.
 - Prediction and lag compensation. Movement is owner-authoritative, which suits co-op, not competitive play.
 - RPCs are called by name; a source generator for typed RPCs (main has one) can come later.
 - Nothing of 12b's module list: animation, terrain, the game UI and XR are below.
+
+## Online play over Steam (12b, 2026-12-19)
+
+**Works**
+- `modules/Net/Kettle.Net.Steam` (optional part of Net): `SteamTransport`, an `IPeerTransport` over Steam Networking
+  Sockets, peer to peer through Steam's relay (virtual port 0), so nobody forwards ports or types an address.
+  - Rooms have codes: the host opens a public Steam lobby holding a six-character code (Crockford base 32, as LAN codes
+    are typed: case, O/0, I/L/1, U/V, spaces and dashes are forgiven) and its Steam id; a player looks the code up
+    worldwide and connects to that Steam id. `--join` also takes a Steam id.
+  - The connection key is the first message on a connection; the host drops one with the wrong key. Reliable and
+    unreliable messages keep their kind. Received messages are read in place from Steam's buffers: 0 bytes a frame.
+  - Behind a small `ISteamNetworking` seam: `SteamworksNetworking` is Steam (Steamworks.NET 2024.8.0, MIT, chosen over
+    Facepunch.Steamworks, whose NuGet package is Windows-only, from 2021, and bundles Valve's DLL); `LoopbackSteam` is a
+    stand-in Steam in one process (users, lobbies, connections, callbacks only from `RunCallbacks`) for checks.
+- `kettle-player --host --steam` / `--join <code or Steam id> --steam`. Steam's library is loaded only then, and only if
+  the game ships it: without it the player says "no Steam: Steam's library (steam_api) isn't beside the game".
+- `NetworkSession.RoomCode`: the Steam room's code, or for UDP the LAN code of this machine's address and port (the
+  player logs it when hosting); `kettle-player --room CODE` joins a LAN room by code.
+- NativeAOT: Steamworks.NET reads callbacks with `Marshal.PtrToStructure(ptr, Type)`, which in an AOT build throws for
+  structs whose marshalling the compiler didn't see (tested: the connection-status callback does). The binding roots
+  the three structs it uses, and a test program confirmed the callback then reads. The player is 4.6 MB (budget 8 MB).
+
+**Checked**
+- `net-steam` (against `LoopbackSteam`): a host opens a room; two players find it by code (one typing it loosely) and
+  join; a code nobody hosts and a wrong key are refused; moves both ways, an RPC and a variable; 0 bytes a frame while
+  moving; a player leaving and the host leaving (the other player is told, the lobby closes).
+
+**Needs a real Steam account to prove** (two machines or accounts, Steam running, the game's app id, its steam_api):
+- that lobbies are created, carry their data and are found worldwide by code; that the relay connects two players
+  behind NATs; the message layout read in place (offsets come from Steamworks.NET's struct, checked only at compile
+  time); persona names; that `SteamAPI.Init` succeeds with the app id; Steam's own ping. The loopback stand-in follows
+  Steam's documented behaviour, not Steam.
+
+## Netcode on a bad network (12b, 2026-12-19)
+
+**Works**
+- `SimulatedTransport` wraps any transport with a `NetSimulation`: one-way delay, jitter and loss. A lost unreliable
+  message is gone; a lost reliable one arrives a resend (one round trip) later, still in order. Pooled: 0 bytes a frame.
+  `kettle-player --net-sim 150,5,10` (round trip ms, loss %, jitter ms; each end simulates half the trip).
+- `NetworkTransform` interpolates. Poses carry the mover's clock. Followers keep the newest 16 in a ring and play
+  `interpolationDelay` (0.1 s) behind the newest, a little faster or slower to hold that, jumping only after a stall,
+  never past the newest. A late pose never overrides a newer one. `teleportDistance` (5 m) jumps instead of gliding.
+  `smoothing: 0` still means "jump to each pose" and `interpolationDelay: 0` the old easing.
+- At rest, the mover sends its last pose once more, reliably, so a lost final packet can't leave someone short of
+  where a player stopped.
+- Host leaving: each player gets `HostLeft` with the reason ("the host closed the room", or "stopped answering"). The
+  room's spawned objects go (their OnNetworkDespawn runs), the scene's own stay, and the machine is its own host again,
+  so the game carries on alone or returns to its menu. The player logs "…; playing on alone".
+- `WaitJoined` waits for this machine's own player object too (on a lossy link it can come a resend after the welcome).
+
+**Checked**
+- `net-lossy` (in one process, real UDP): a host and three players, 150 ms round trip, 5% loss, 10 ms jitter. An RPC's
+  round trip takes ~200 ms. Three players walk 4 m/s for a second while calling RPCs. On the host and on a player,
+  the others glide (biggest step 0.080 m a frame against 0.067 m of walking) and never step back. Everyone sees each
+  player exactly where it stopped. All 16 RPCs and every score arrive though ~13 of ~390 sends are lost. 16 bytes a
+  frame for all four machines. When the host leaves, all three players are told, drop the gliders and keep the gate as
+  its own host. Passed 5 runs in a row.
+- `net-meadow-4` (slow; the Meadow player built ahead of time, as four processes, each with `--net-sim 150,5,10`):
+  all join; each walks and jumps (1, 2, 3 times); the host and the first to leave see every hero exactly where it
+  stopped, and every machine hears every jump. Passed 7 runs in a row.
+- All 94 checks pass on Linux with lavapipe (`--slow`).
+
+**Not yet**
+- Host migration: when the host goes, the room ends (cleanly). See QUESTIONS.
+- Prediction and lag compensation (movement stays owner-authoritative).
 
 ## Milestone 12b: animation (2026-12-19)
 

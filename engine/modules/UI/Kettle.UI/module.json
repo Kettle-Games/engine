@@ -5,6 +5,6 @@
   "layer": "module",
   "assembly": "Kettle.UI",
   "depends": ["Core", "Render"],
-  "checks": ["ui-canvas", "ui-scale", "level-shell"],
+  "checks": ["ui-canvas", "ui-scale", "level-shell", "editor-thumbnails", "editor-frost-blur"],
   "budget": {"assemblyKB": 128}
 }

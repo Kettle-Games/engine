@@ -418,6 +418,8 @@ public sealed partial class LevelShell : IShell
             {
                 var (row, rest) = area.TakeTop(Theme.Row);
                 if (ui.Button(row, PrefabName(p), Current == Tool.Place && p == Prefab)) { Prefab = p; Current = Tool.Place; }
+                // its picture at the button's left (once the editor has made it)
+                ui.Canvas.Picture(new Rect(row.X + 3, row.Y + 3, row.H - 6, row.H - 6), p, Color.white);
                 area = rest.TakeTop(Theme.Gap).rest;
             }
         }
