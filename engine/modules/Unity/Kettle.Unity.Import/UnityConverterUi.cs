@@ -61,11 +61,8 @@ public sealed partial class UnityConverter
         var c = BehaviourData(cx, o, co, type);
         switch (type)
         {
-            case "Image": Graphic(c, b, "m_Color"); ImageFields(c, b); break;
-            case "RawImage":
-                Graphic(c, b, "m_Color");
-                if (Some(b["m_Texture"])) Report.Skip("RawImage texture", "textures for UI aren't brought over yet (drawn as its colour)");
-                break;
+            case "Image": Graphic(c, b, "m_Color"); ImageFields(c, b); Picture(cx, c, b, "m_Sprite"); break;
+            case "RawImage": Graphic(c, b, "m_Color"); Picture(cx, c, b, "m_Texture"); break;
             case "TextMeshProUGUI": case "TextMeshPro": Graphic(c, b, "m_fontColor"); TextFields(c, b); break;
             case "Button": case "Toggle": case "Slider": case "Selectable": SelectableFields(cx, c, b); break;
             case "ToggleGroup": Flag(c, b, "m_AllowSwitchOff", "allowSwitchOff"); break;
@@ -231,7 +228,18 @@ public sealed partial class UnityConverter
         Flag(c, b, "m_FillCenter", "fillCenter");
         Flag(c, b, "m_PreserveAspect", "preserveAspect");
         Num(c, b, "m_PixelsPerUnitMultiplier", "pixelsPerUnitMultiplier");
-        if (Some(b["m_Sprite"])) Report.Skip("Image sprite", "sprites aren't brought over yet (drawn as its colour)");
+    }
+
+    // an Image's sprite or a RawImage's texture, as the picture's path (Unity's built-in UI sprites stay out: the
+    // plain colour stands in for them)
+    void Picture(Context cx, ComponentData c, YNode b, string field)
+    {
+        if (!Some(b[field])) return;
+        var r = UnityRef.Of(b[field]);
+        if (r.BuiltIn) { Report.Skip("UI sprite", "Unity's built-in sprite (drawn as its colour)"); return; }
+        var v = FieldValue(cx, b[field]);
+        if (v.Kind == ValueKind.String && !v.AsString.StartsWith("unity:", StringComparison.Ordinal)) c.Fields.Add(new(field, v));
+        else Report.Skip("UI sprite", "its picture isn't in the project (a package's)");
     }
 
     static void TextFields(ComponentData c, YNode b)
@@ -285,7 +293,7 @@ public sealed partial class UnityConverter
             {
                 string to = "audio/" + Path.GetFileName(path);
                 Directory.CreateDirectory(Path.Combine(Out, "audio"));
-                File.Copy(Path.Combine(Project.Root, path), Path.Combine(Out, to), overwrite: true);
+                File.Copy(Project.FullPath(path), Path.Combine(Out, to), overwrite: true);
                 c.Fields.Add(new("clip", Value.Of(to)));
             }
             else Report.Skip("AudioSource clip", path == null ? "not in the project" : $"{Path.GetExtension(path)} clips aren't read yet (WAV only)");

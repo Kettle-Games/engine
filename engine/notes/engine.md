@@ -5,4 +5,26 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Data assets and pictures come over** (`unity-assets`). A field that names a ScriptableObject `.asset`, a
+  picture or a sprite now loads it. So do `Resources.Load` and Bards' design assets: UI Style, UI Text, HUD Layout,
+  World Settings, Songbirds, Performance and so on. In the converted project:
+  - a data asset is a Kettle asset document at its Unity path (`{"kettle": "asset", "type", "fields"}`);
+  - a picture is copied to its own path (other formats become PNG), with `<picture>.sprite.json` holding its
+    sprite's pixels per unit, pivot and border;
+  - `resources.json` names what Resources folders hold.
+
+  The runtime loads each asset once (`Runtime.Asset`, `ReadFile` set by the host), with the fields of the
+  `[Serializable]` classes nested in it. A behaviour's fields can now be such classes, pictures, sprites and data
+  assets. Unity's 0/1 flags and numbered enums read as bool and enum. Images and RawImages bring their sprite or
+  texture over. Packages that Bards takes from git are found in Unity's package cache, or in the folders
+  `KETTLE_UNITY_PACKAGES` names (`/home/user/core` gives the input glyphs' Kenney sprites). For Bards: 140 data assets,
+  10 pictures named in fields, and 18 Resources entries; with the core packages, 242 pictures.
+
 ## Questions
+
+- A sprite that is one of a sheet's (Unity's Multiple sprite mode) isn't brought over: only whole-picture sprites.
+  Bards' only sheet is TextMesh Pro's emoji.
+- Data assets' own sub-objects (objects inside the same `.asset`) aren't brought over: their fields read null. Bards'
+  design assets have none.
+- The editor (hosts/Editor, the editor lane's folder) doesn't set `Runtime.ReadFile` or `Resources.Loader` yet, so
+  assets load in the player only. It's a two-line change, routed through the Coordinator.

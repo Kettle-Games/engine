@@ -56,6 +56,8 @@ static class Player
             int types = runtime.Types.Register(typeof(Player).Assembly);
             runtime.WatchStatics(typeof(Player).Assembly);
             runtime.FindPrefab = path => File.Exists(Path.Combine(project.Root, path)) ? SceneFormat.Load(Path.Combine(project.Root, path)) : null;
+            runtime.ReadFile = path => File.Exists(Path.Combine(project.Root, path)) ? File.ReadAllBytes(Path.Combine(project.Root, path)) : null;
+            Resources.Loader = runtime.Resource;
             runtime.FindScene = name =>
             {
                 string path = project.Scenes.FirstOrDefault(p => p == name || Runtime.SceneName(p) == name);

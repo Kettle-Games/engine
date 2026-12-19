@@ -170,6 +170,8 @@ public sealed partial class UnityConverter
     {
         Directory.CreateDirectory(Out);
         ConvertReferencedPrefabs();
+        ConvertResources();
+        ConvertReferencedAssets();
         var sb = new StringBuilder();
         sb.Append("{\n  \"kettle\": \"project\",\n  \"version\": 2,\n");
         sb.Append($"  \"name\": \"{name}\",\n");
@@ -535,6 +537,7 @@ public sealed partial class UnityConverter
                     if (r.IsNone) return Value.Null;
                     if (r.Local)
                     {
+                        if (cx == null) return Value.Null;   // a data asset's own sub-objects: not brought over
                         var target = cx.A.Resolve(r);
                         if (target == null) return Value.Null;
                         long goId = target.ClassId == 1 ? target.FileId : cx.GameObjectOfComponent.GetValueOrDefault(target.FileId);
@@ -548,6 +551,7 @@ public sealed partial class UnityConverter
                         if (prefabsAsked.Add(p)) prefabsToWrite.Enqueue(p);
                         return Value.Of(PrefabPath(p));
                     }
+                    if (p != null && AssetReference(p, r.FileId) is { } asset) return asset;
                     return Value.Of(p == null ? $"unity:{r.Guid}#{r.FileId}" : p);
                 }
                 if (m.Count is 2 or 3 or 4 && m["x"] != null && m["y"] != null)
@@ -576,7 +580,7 @@ public sealed partial class UnityConverter
             string asset = Path.GetFileNameWithoutExtension(assetPath);
             try
             {
-                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Project.Root, assetPath)));
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Project.FullPath(assetPath)));
                 foreach (var map in doc.RootElement.GetProperty("maps").EnumerateArray())
                     foreach (var a in map.GetProperty("actions").EnumerateArray())
                     {
@@ -586,7 +590,7 @@ public sealed partial class UnityConverter
                     }
                 string dst = Path.Combine(Out, "input", Path.GetFileName(assetPath));
                 Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                File.Copy(Path.Combine(Project.Root, assetPath), dst, overwrite: true);
+                File.Copy(Project.FullPath(assetPath), dst, overwrite: true);
                 Report.Count("input actions asset");
             }
             catch (Exception e) when (e is IOException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
