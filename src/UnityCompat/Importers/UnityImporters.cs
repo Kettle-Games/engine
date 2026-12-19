@@ -24,6 +24,7 @@ namespace Kettle.Compat.Importers
             TextureImporter.Register();
             MeshImporter.Register();
             TerrainImporter.Register();
+            TerrainAssets.Register();
             BuiltinResources.Register();
             SceneSettingsImporter.Register();
         }

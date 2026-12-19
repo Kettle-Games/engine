@@ -596,11 +596,14 @@ namespace Kettle.Compat
             if (!any) m.Holes = null;
         }
 
+        static Material defaultTerrainMaterial;   // Default-Material (Lit), for terrains without a material
+
         void AddTerrain(Terrain t, List<DrawItem> draws, ViewSetup v)
         {
             var st = t.RendererData as TerrainState;
             if (st?.Mesher?.Heights == null) return;
             var mat = t.materialTemplate;
+            if (!mat) mat = defaultTerrainMaterial ??= Kettle.Compat.Importers.BuiltinResources.Get(10303, typeof(Material)) as Material;
             var md = mat ? Res.Material(mat) : null;
             if (md?.Shader == null) return;
             var mode = t.shadowCastingMode;

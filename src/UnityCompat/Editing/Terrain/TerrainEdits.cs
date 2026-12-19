@@ -61,6 +61,35 @@ namespace Kettle.Compat.Editing
             LoadPalette();
             EditCommands.Savers.Add(Instance);
             PlayerLoop.EarlyUpdate += Instance.Attach;
+            Commands.Register("new-terrain", "new-terrain <name> [size] [height] [resolution] [at <point>]",
+                "makes a flat terrain (an asset in Assets/Terrain and an object with Terrain and TerrainCollider), centred on the point or the origin",
+                NewTerrain);
+        }
+
+        static string NewTerrain(string[] a)
+        {
+            if (a.Length < 1) throw new ArgumentException("usage: new-terrain <name> [size] [height] [resolution] [at <point>]");
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            float size = 200, height = 60; int res = 257;
+            var centre = Vector3.zero;
+            for (int i = 1, k = 0; i < a.Length; i++)
+            {
+                if (a[i] == "at" && i + 1 < a.Length) { if (!EditContext.ResolvePoint(a[++i], out centre)) return Commands.No + "no point there"; continue; }
+                if (!float.TryParse(a[i], System.Globalization.NumberStyles.Float, inv, out var v) || v <= 0) return Commands.No + $"'{a[i]}' isn't a positive number";
+                if (k == 0) size = v; else if (k == 1) height = v; else if (k == 2) res = (int)v;
+                k++;
+            }
+            var td = Kettle.Compat.Importers.TerrainAssets.CreateAsset(a[0], res, new Vector3(size, height, size), 0, out var path, out var error);
+            if (td == null) return Commands.No + error;
+            var go = Structure.CreateEmpty(null, td.name);
+            if (go == null) return Commands.No + "refused";
+            go.transform.position = centre - new Vector3(size / 2, 0, size / 2);   // a terrain's origin is its corner
+            var t = Structure.AddComponent(go, typeof(Terrain));
+            var c = Structure.AddComponent(go, typeof(TerrainCollider));
+            if (t == null || c == null) return Commands.No + "refused";
+            EditCommands.Set(t, "m_TerrainData", td);
+            EditCommands.Set(c, "m_TerrainData", td);
+            return $"made {go.name}: {size:0.#} × {size:0.#} m, up to {height:0.#} m, {td.heightmapResolution}² heights, asset {path}";
         }
 
         TerrainEdits() { Brush = new TerrainBrush(this); }

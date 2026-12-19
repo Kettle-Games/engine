@@ -1,7 +1,7 @@
 # The engine's own checks: every edit script in tests/engine/edits runs in the editor on tests/engine-project (a copy
 # of it each time, so saves don't touch the checked-in project), with the replay of the same name from tools/replays
-# when there is one. A script passes when the run exits 0 and logs no exception, no [E] line and no edit-script command
-# that did nothing. Each run leaves its
+# when there is one. A script passes when the run exits 0 and logs no exception, no [E] line, no "not yet"
+# and no edit-script command that did nothing. Each run leaves its
 # log and a screenshot of its last frame in the output folder, to look at.
 # <name>.then.json, if present, runs next on the same project copy (e.g. to load what the first run saved).
 # <name>.expect.txt, if present, lists regular expressions (one per line, # comments) that the logs must contain.
@@ -37,6 +37,9 @@ function Run-Script([string]$script, [string]$work, [string]$tag) {
     $noop = @($clean | Select-String -CaseSensitive "^\[W\] edit script: (unknown command|no |'.*' isn't in)").Count
     $problems = @()
     if ($noop -gt 0) { $problems += "$noop command(s) did nothing" }
+    # the engine project uses only what the engine has: a "not yet" here is a gap to fill (or to take out of the test)
+    $notYet = @($clean | Select-String -CaseSensitive "not yet: ").Count
+    if ($notYet -gt 0) { $problems += "$notYet not-yet line(s)" }
     if ($code -ne 0) { $problems += "exit $code" }
     if ($exc -gt 0) { $problems += "$exc exception line(s)" }
     if ($err -gt 0) { $problems += "$err [E] line(s)" }

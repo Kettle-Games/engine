@@ -1,0 +1,8 @@
+# a flat terrain made in the editor, sculpted, saved, and loaded back with its strokes
+made Hills: 120 × 120 m, up to 40 m, 129² heights, asset Assets/Terrain/Hills\.asset
+Terrace stroke on 'Hills' \(5 strokes on it now\)
+terrain edits: saved .*Assets/Terrain/Hills\.asset heights 0c3811f57a31f301
+# second run: the scene holds the terrain (asset reference saved), the strokes re-apply to the same heights, it draws
+Hills\.m_TerrainData is Hills
+applied 5 stroke\(s\) in 1 layer\(s\) to Assets/Terrain/Hills\.asset .*heights 0c3811f57a31f301
+terrains 1, lights

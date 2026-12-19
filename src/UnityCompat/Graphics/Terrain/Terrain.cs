@@ -339,13 +339,16 @@ namespace UnityEngine
     public sealed partial class Terrain : Behaviour
     {
         static readonly List<Terrain> active = new List<Terrain>();
-        TerrainData data;
+        // saved like Unity's (m_TerrainData, m_MaterialTemplate), so a terrain made in the editor round-trips through the scene
+        [SerializeField] internal TerrainData m_TerrainData;
+        [SerializeField] internal Material m_MaterialTemplate;
         MaterialPropertyBlock splatBlock;
-        public object RendererData;
-        public int version;
+        [NonSerialized] public object RendererData;
+        [NonSerialized] public int version;
 
-        public TerrainData terrainData { get => data; set { data = value; version++; } }
-        public Material materialTemplate { get; set; }
+        public TerrainData terrainData { get => m_TerrainData; set { m_TerrainData = value; version++; } }
+        /// <summary>The terrain's material; null draws with the engine's default material (as a terrain without one would).</summary>
+        public Material materialTemplate { get => m_MaterialTemplate; set { m_MaterialTemplate = value; version++; } }
         public bool drawInstanced { get; set; }
         public float basemapDistance { get; set; } = 1000f;
         public float heightmapPixelError { get; set; } = 5f;
@@ -406,6 +409,7 @@ namespace UnityEngine
         /// <summary>Terrain height (world units above the terrain's origin) under a world point. Like Unity, ignores rotation/scale.</summary>
         public float SampleHeight(Vector3 worldPosition)
         {
+            var data = m_TerrainData;
             if (data == null) return 0f;
             var o = GetPosition(); var s = data.size;
             float nx = s.x > 0 ? (worldPosition.x - o.x) / s.x : 0f;

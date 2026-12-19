@@ -523,7 +523,7 @@ namespace Kettle.Compat.Editing
             { typeof(Light), (108, "Light") }, { typeof(Camera), (20, "Camera") }, { typeof(MeshRenderer), (23, "MeshRenderer") },
             { typeof(MeshFilter), (33, "MeshFilter") }, { typeof(BoxCollider), (65, "BoxCollider") }, { typeof(SphereCollider), (135, "SphereCollider") },
             { typeof(CapsuleCollider), (136, "CapsuleCollider") }, { typeof(MeshCollider), (64, "MeshCollider") }, { typeof(Rigidbody), (54, "Rigidbody") },
-            { typeof(AudioSource), (82, "AudioSource") },
+            { typeof(AudioSource), (82, "AudioSource") }, { typeof(Terrain), (218, "Terrain") }, { typeof(TerrainCollider), (154, "TerrainCollider") },
         };
 
         /// <summary>Components Save can write: scripts, and the engine components listed above.</summary>

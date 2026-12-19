@@ -113,16 +113,32 @@ brush ghost and a world regenerator). A project tells the tools its files in `ke
 ```json
 "world": {
   "edits": "Assets/World/Overworld.edits.json",
-  "palette": "Assets/World/Overworld.json",
-  "scatter": "ScatterField",
-  "roadMask": "GroundDetail.roadMask"
+  "palette": "Assets/World/Overworld.json"
 }
 ```
 
-(`edits` defaults to `Assets/World/Terrain.edits.json`; without `palette` the paint tool has three plain colours;
-without `scatter` / `roadMask` those brushes find nothing to change.) The binding to the compatibility layer's
-`Terrain` (the sculptor, the brush, overlays, scatter and props riding the ground) stays in
-`src/UnityCompat/Editing/Terrain`. Check: `projects/bards/tools/check-world.ps1` (WORLD OK).
+(`edits` defaults to `Assets/Terrain.edits.json`; without `palette` the paint tool has three plain colours.) What else
+a game keeps on its ground is plugged in by the game, not named here: scatter (trees, rocks, grass) as an `IScatterSet`
+in `ScatterSets.Providers`, and masks that paint should clear (a road mask, say) as `TerrainSculptor.PaintLinks`. The
+binding to the compatibility layer's `Terrain` (the sculptor, the brush, overlays, scatter and props riding the ground)
+stays in `src/UnityCompat/Editing/Terrain`.
+
+### Terrains a project owns
+
+Any `Terrain` with a `TerrainData` can be sculpted: Unity's binary TerrainData (`TerrainImporter`), one a game builds
+in code, or a **Kettle terrain asset** (`TerrainAssets`): a small TerrainData document a project authors or the editor
+makes with `new-terrain <name> [size] [height] [resolution] [at <point>]` (the command bar, agents, edit scripts). It
+writes `Assets/Terrain/<name>.asset` and an object with Terrain and TerrainCollider centred on the point:
+
+```json
+{ "$id": 15600000, "$type": "TerrainData", "m_Name": "Hills", "heightmapResolution": 257,
+  "size": {"x": 200, "y": 60, "z": 200}, "baseHeight": 0, "heights": "Hills.r16", "terrainLayers": ["guid:fileId"] }
+```
+
+The asset holds where the ground starts (flat at `baseHeight`, or a 16-bit raw heightmap named by `heights`); the
+sculpting is strokes in the edits file, applied on top, so sculpting never rewrites the asset. A terrain without a
+material draws with the engine's default Lit material. Checks: `tools/check-engine.ps1 -Only terrain-new` (no game
+needed) and, for Bards' generated world, `projects/bards/tools/check-world.ps1` (WORLD OK).
 
 ## Milestones
 

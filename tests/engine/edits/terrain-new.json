@@ -1,0 +1,130 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "delete",
+   "object": "Ground"
+  },
+  {
+   "f": 31,
+   "do": "run",
+   "line": "new-terrain Hills 120 40 129 at 0,0,10"
+  },
+  {
+   "f": 40,
+   "do": "sculpt",
+   "tool": "raise",
+   "radius": 14,
+   "strength": 0.6,
+   "hardness": 0.2,
+   "path": [
+    [
+     0,
+     20
+    ],
+    [
+     3,
+     20
+    ],
+    [
+     0,
+     23
+    ],
+    [
+     -3,
+     20
+    ],
+    [
+     0,
+     17
+    ],
+    [
+     0,
+     20
+    ]
+   ],
+   "repeat": 6
+  },
+  {
+   "f": 41,
+   "do": "sculpt",
+   "tool": "raise",
+   "radius": 9,
+   "strength": 0.5,
+   "path": [
+    [
+     14,
+     26
+    ],
+    [
+     20,
+     30
+    ],
+    [
+     26,
+     28
+    ]
+   ],
+   "repeat": 4
+  },
+  {
+   "f": 42,
+   "do": "sculpt",
+   "tool": "smooth",
+   "radius": 16,
+   "strength": 0.6,
+   "path": [
+    [
+     0,
+     20
+    ],
+    [
+     2,
+     22
+    ]
+   ],
+   "repeat": 3
+  },
+  {
+   "f": 43,
+   "do": "sculpt",
+   "tool": "flatten",
+   "radius": 6,
+   "strength": 0.8,
+   "path": [
+    [
+     -10,
+     8
+    ],
+    [
+     -14,
+     8
+    ]
+   ],
+   "repeat": 3
+  },
+  {
+   "f": 44,
+   "do": "sculpt",
+   "tool": "terrace",
+   "radius": 10,
+   "strength": 0.8,
+   "step": 2,
+   "path": [
+    [
+     -20,
+     25
+    ],
+    [
+     -18,
+     25
+    ]
+   ],
+   "repeat": 6
+  },
+  {
+   "f": 100,
+   "do": "save"
+  }
+ ]
+}

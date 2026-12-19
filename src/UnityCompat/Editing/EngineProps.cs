@@ -79,6 +79,12 @@ namespace Kettle.Compat.Editing
             Add<CapsuleCollider, float>("m_Height", "Height", c => c.height, (c, v) => c.height = v, 0);
             Add<CapsuleCollider, int>("m_Direction", "Direction (0 x, 1 y, 2 z)", c => c.direction, (c, v) => c.direction = v, 0, 2);
             Add<MeshCollider, bool>("m_Convex", "Convex", c => c.convex, (c, v) => c.convex = v);
+            Add<TerrainCollider, TerrainData>("m_TerrainData", "Terrain data", c => c.terrainData, (c, v) => c.terrainData = v);
+
+            Add<Terrain, bool>("m_Enabled", "Drawn", t => t.enabled, (t, v) => t.enabled = v);
+            Add<Terrain, TerrainData>("m_TerrainData", "Terrain data", t => t.terrainData, (t, v) => t.terrainData = v);
+            Add<Terrain, Material>("m_MaterialTemplate", "Material", t => t.materialTemplate, (t, v) => t.materialTemplate = v);
+            Add<Terrain, ShadowCastingMode>("m_ShadowCastingMode", "Cast shadows", t => t.shadowCastingMode, (t, v) => t.shadowCastingMode = v);
 
             Add<Rigidbody, float>("m_Mass", "Mass", r => r.mass, (r, v) => r.mass = v, 0.0001f);
             Add<Rigidbody, float>("m_LinearDamping", "Linear damping", r => r.linearDamping, (r, v) => r.linearDamping = v, 0);
