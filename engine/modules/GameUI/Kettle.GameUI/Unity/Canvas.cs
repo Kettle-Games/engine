@@ -13,6 +13,7 @@ public enum AdditionalCanvasShaderChannels { None = 0, TexCoord1 = 1, TexCoord2 
 /// the game UI declared in code. Root canvases draw by <see cref="sortingOrder"/>. Screen Space Camera draws as an
 /// overlay too; World Space isn't drawn yet.
 /// </summary>
+[RequireComponent(typeof(RectTransform))]
 public sealed class Canvas : Behaviour
 {
     public RenderMode renderMode = RenderMode.ScreenSpaceOverlay;
@@ -56,6 +57,7 @@ public sealed class Canvas : Behaviour
 /// it (a circle, or a pill when it is not square) when the graphic is an Image whose sprite is clear at its corners and solid in the middle (a disc). The graphic
 /// itself is drawn only with <see cref="showMaskGraphic"/>.
 /// </summary>
+[RequireComponent(typeof(RectTransform))]
 public sealed class Mask : Behaviour
 {
     public bool showMaskGraphic = true;
@@ -128,6 +130,7 @@ public static class RectTransformUtility
 }
 
 /// <summary>Sets its canvas's scale from the screen (Unity's CanvasScaler).</summary>
+[RequireComponent(typeof(Canvas))]
 public sealed class CanvasScaler : Behaviour
 {
     public enum ScaleMode { ConstantPixelSize, ScaleWithScreenSize, ConstantPhysicalSize }
@@ -178,12 +181,14 @@ public sealed class CanvasGroup : Behaviour
 }
 
 /// <summary>Clips what's under it to its rectangle (Unity's RectMask2D).</summary>
+[RequireComponent(typeof(RectTransform))]
 public sealed class RectMask2D : Behaviour
 {
     public Vector4 padding;
 }
 
 /// <summary>Unity's pointer input for a canvas. Kept for code that adds it; Unity's UI takes no input here yet.</summary>
+[RequireComponent(typeof(Canvas))]
 public sealed class GraphicRaycaster : Behaviour
 {
     public bool ignoreReversedGraphics = true;
