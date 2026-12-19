@@ -149,6 +149,31 @@ static class NetcodeChecks
     ]}
     """;
 
+    // NGO's inspector settings saved on a game's ClientNetworkTransform, as a converted scene has them
+    const string Cart = """
+    {"kettle": "scene", "version": 2, "name": "Cart", "objects": [
+      {"$id": "6361727400000001", "name": "Cart", "components": [
+        {"$type": "Transform", "$id": "6361727401000001"},
+        {"$type": "NetworkObject", "$id": "6361727401000002"},
+        {"$type": "ClientNetworkTransform", "$id": "6361727401000003", "SyncPositionY": false, "SyncRotAngleX": false, "SyncRotAngleZ": false,
+         "Interpolate": false, "PositionThreshold": 0.5, "RotAngleThreshold": 5, "AuthorityMode": "Server",
+         "SyncScaleX": false, "ScaleThreshold": 0.02, "UseHalfFloatPrecision": true, "UseQuaternionSynchronization": true,
+         "UseQuaternionCompression": true, "SlerpPosition": true, "SwitchTransformSpaceWhenParented": true, "TickSyncChildren": true,
+         "UseUnreliableDeltas": true, "PositionInterpolationType": "SmoothDampening", "PositionMaxInterpolationTime": 0.2}
+      ]}
+    ]}
+    """;
+
+    const string Lantern = """
+    {"kettle": "scene", "version": 2, "name": "Lantern", "objects": [
+      {"$id": "6c616e7400000001", "name": "Lantern", "components": [
+        {"$type": "Transform", "$id": "6c616e7401000001"},
+        {"$type": "NetworkObject", "$id": "6c616e7401000002"},
+        {"$type": "NetworkTransform", "$id": "6c616e7401000003", "InLocalSpace": true, "AuthorityMode": "Server"}
+      ]}
+    ]}
+    """;
+
     static Assembly game;
     static string rewritten;
 
@@ -185,6 +210,8 @@ static class NetcodeChecks
         {
             "hero.prefab.json" => SceneFormat.Read(Hero, "hero"),
             "horse.prefab.json" => SceneFormat.Read(Horse, "horse"),
+            "cart.prefab.json" => SceneFormat.Read(Cart, "cart"),
+            "lantern.prefab.json" => SceneFormat.Read(Lantern, "lantern"),
             _ => null,
         };
         var (path, data) = FindScene(scene)!.Value;
@@ -502,6 +529,64 @@ static class NetcodeChecks
         Expect.That(room.Until(() => horse.IsOwner && room.On(2, horse)?.OwnerClientId == 0 && room.On(2, hero1) == null), "the rider left: the horse stays, the host's again; the rider's hero is gone");
         Expect.That(b0.gained == 1 && horse.IsSpawned, "the host gained it back");
         Note.Add("ClientNetworkTransform (a game's subclass) moved by its owner, ownership changes with the callbacks, a new rider's moves followed exactly, Teleport jumps, DontDestroyWithOwner");
+    }
+
+    /// <summary>NGO NetworkTransform's settings as Bards' converted scenes save them: all accepted; the axes, interpolate
+    /// on/off, thresholds, local space and AuthorityMode honoured.</summary>
+    [Check("netcode-transform-settings", Order = 77)]
+    static void TransformSettings()
+    {
+        using var room = new Room(1);
+        int problems = room.R[0].Problems.Count;
+        var cart = room.R[0].ActiveScene.Clone(room.R[0].Prefab("cart.prefab.json"), position: new Vector3(0, 0, 20), rotation: Quaternion.Identity).GetComponent<NetworkObject>();
+        cart.Spawn();
+        Expect.That(room.Until(() => room.On(1, cart) != null), "the host spawned a cart");
+        var nt = cart.entity.components.OfType<NetworkTransform>().Single();
+        Expect.Equal(problems, room.R[0].Problems.Count, "every setting is a field: " + string.Join("; ", room.R[0].Problems.Skip(problems)));
+        Expect.That(nt.UseHalfFloatPrecision && nt.UseQuaternionCompression && nt.TickSyncChildren && !nt.SyncScaleX && nt.ScaleThreshold == 0.02f
+            && nt.PositionInterpolationType == NetworkTransform.InterpolationTypes.SmoothDampening && nt.PositionMaxInterpolationTime == 0.2f, "and keeps its saved value");
+        // AuthorityMode Server, but the game's subclass says owner (as in Unity, its override wins)
+        Expect.That(!nt.IsServerAuthoritative(), "a ClientNetworkTransform stays owner-moved whatever AuthorityMode says");
+        var seen = room.On(1, cart);
+
+        // only X and Z of the position, only Y of the rotation; no gliding (Interpolate off)
+        cart.transform.position = new Vector3(3, 7, 20);
+        cart.transform.rotation = Euler.ToQuaternion(new Vector3(30, 90, 10));
+        var xs = new List<float>();
+        for (int i = 0; i < 20; i++) { room.Step(); xs.Add(seen.transform.position.X); }
+        Expect.That(Vector3.Distance(seen.transform.position, new Vector3(3, 0, 20)) < 1e-4f, $"the player takes X and Z, keeps its own Y: {seen.transform.position}");
+        var e = Euler.FromQuaternion(seen.transform.rotation);
+        Expect.That(MathF.Abs(e.Y - 90) < 0.01f && MathF.Abs(e.X) < 0.01f && MathF.Abs(e.Z) < 0.01f, $"and only the Y angle: {e}");
+        Expect.That(xs.All(x => x == 0 || x == 3), "Interpolate off: it jumps, no gliding (" + string.Join(" ", xs.Distinct()) + ")");
+
+        // a 0.5 m threshold: a slow walk goes in steps of at least 0.5 m, and where it stops is exact
+        var steps = new List<float>();
+        for (int i = 1; i <= 40; i++)
+        {
+            cart.transform.position = new Vector3(3 + i * 0.05f, 7, 20);
+            room.Step();
+            if (steps.Count == 0 || steps[^1] != seen.transform.position.X) steps.Add(seen.transform.position.X);
+        }
+        room.Settle();
+        float last = seen.transform.position.X;
+        Expect.That(MathF.Abs(last - 5) < 1e-4f, $"it stops exactly where the host's did ({last})");
+        var gaps = steps.Zip(steps.Skip(1), (a, b) => b - a).ToList();
+        Expect.That(gaps.Count >= 2 && gaps.All(g => g > 0.5f - 1e-4f), "PositionThreshold: poses at least 0.5 m apart while moving (" + string.Join(" ", steps.Select(x => x.ToString("F2"))) + ")");
+
+        // InLocalSpace: a lantern hung on the gate moves with each machine's own gate (the host's gate isn't networked)
+        var gate0 = room.R[0].ActiveScene.Find("Gate").transform;
+        gate0.position = new Vector3(0, 0, 50);
+        var lantern = room.R[0].ActiveScene.Clone(room.R[0].Prefab("lantern.prefab.json"), position: Vector3.Zero, rotation: Quaternion.Identity).GetComponent<NetworkObject>();
+        Expect.That(lantern.entity.components.OfType<NetworkTransform>().Single().IsServerAuthoritative(), "AuthorityMode Server: the host moves the lantern");
+        lantern.Spawn();
+        Expect.That(room.Until(() => room.On(1, lantern) != null), "the host spawned a lantern");
+        var lantern1 = room.On(1, lantern);
+        lantern.transform.SetParent(gate0, false);
+        lantern1.transform.SetParent(room.R[1].ActiveScene.Find("Gate").transform, false);
+        lantern.transform.localPosition = new Vector3(1, 2, 0);
+        Expect.That(room.Until(() => Vector3.Distance(lantern1.transform.localPosition, new Vector3(1, 2, 0)) < 1e-4f), $"the player's lantern hangs at the same place on its gate: {lantern1.transform.localPosition}");
+        Expect.That(Near(lantern1, new Vector3(1, 2, 5)) && Near(lantern, new Vector3(1, 2, 50)), $"so in the world it's by each machine's gate: {lantern1.transform.position} and {lantern.transform.position}");
+        Note.Add($"NGO NetworkTransform settings load as fields; axes (X,Z / Y angle), Interpolate off (jumps), PositionThreshold 0.5 (steps {string.Join(" ", gaps.Select(g => g.ToString("F2")))}), exact stop, InLocalSpace, AuthorityMode");
     }
 
     static bool Near(NetworkObject o, Vector3 p) => o != null && Vector3.Distance(o.transform.position, p) < 1e-3f;

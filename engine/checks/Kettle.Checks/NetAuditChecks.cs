@@ -38,6 +38,8 @@ static class NetAuditChecks
             var pawns = sessions.Select(NetChecks.Own).ToArray();
             var scorers = pawns.Select(p => host.Objects[p.netId].entity.GetComponent<NetChecks.Scorer>()).ToArray();
             var starts = pawns.Select(p => p.transform.position).ToArray();
+            for (int i = 0; i < Machines; i++)   // each on its client number's spot, whatever order they loaded in
+                Expect.That(Vector3.Distance(starts[i], host.PlayerStart + host.PlayerSpacing * pawns[i].ownerClientId) < 1e-4f, $"player {pawns[i].ownerClientId} starts on its own spot: {starts[i]}");
 
             // every pawn walks a circle, the host scores each twice a second; paced at 60 frames a second
             int frame = 0;

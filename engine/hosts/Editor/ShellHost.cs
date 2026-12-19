@@ -105,6 +105,11 @@ sealed class ShellHost : IDisposable
 
     PanelMode panels = PanelMode.All;
 
+    /// <summary>The user's editor settings (the tool pill is kept there); null: none kept.</summary>
+    public EditorSettings Settings;
+    /// <summary>The workspace whose tool pill is in use (workspaces come later; one for now).</summary>
+    public const string Workspace = "default";
+
     /// <summary>Every panel up, or only what's needed; kept across shell switches.</summary>
     public PanelMode Panels
     {
@@ -125,6 +130,17 @@ sealed class ShellHost : IDisposable
             _ => throw new ArgumentException($"no shell \"{name}\" (shells: {string.Join(", ", Names)})"),
         };
         if (Current != null) Current.Panels = panels;
+        if (Current is StudioShell studio && Settings != null)
+        {
+            // the tool pill as the user left it, saved again when they change it
+            if (Settings.Pills.TryGetValue(Workspace, out var pill)) studio.Tools.Load(pill);
+            studio.Tools.Changed += () =>
+            {
+                Settings.Pills[Workspace] = studio.Tools.Save();
+                if (Settings.Path == null) return;
+                try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+            };
+        }
         if (s.Renderer != null)
         {
             s.Renderer.Overlay = Current == null ? null : overlay;

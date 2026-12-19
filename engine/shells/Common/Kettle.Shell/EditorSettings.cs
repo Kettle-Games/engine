@@ -17,6 +17,8 @@ public sealed class EditorSettings
     public string Theme;
     /// <summary>"focus" (only what's needed) or "all" (every panel up); null is the default (focus in the window).</summary>
     public PanelMode? Panels;
+    /// <summary>The tool pill's tools per workspace (see <see cref="PillTools.Save"/>); a missing one is the default.</summary>
+    public Dictionary<string, List<string>> Pills = new();
     public string Path { get; private set; }
 
     public static string DefaultPath()
@@ -40,6 +42,9 @@ public sealed class EditorSettings
             s.UiScale = ParseScale(o["uiScale"]?.ToString());
             if (o["theme"] is JsonValue t && t.TryGetValue(out string theme) && theme.Length > 0) s.Theme = theme;
             if (o["panels"] is JsonValue pv && pv.TryGetValue(out string panels)) s.Panels = ParsePanels(panels);
+            if (o["pill"] is JsonObject pills)
+                foreach (var (workspace, list) in pills)
+                    if (list is JsonArray a) s.Pills[workspace] = a.Select(x => x?.ToString()).Where(x => !string.IsNullOrEmpty(x)).ToList();
         }
         catch (Exception e) when (e is JsonException or IOException or FormatException or InvalidOperationException)
         {
@@ -75,6 +80,13 @@ public sealed class EditorSettings
         o["uiScale"] = UiScale is { } v ? JsonValue.Create(v) : JsonValue.Create("auto");
         if (Theme != null) o["theme"] = Theme; else o.Remove("theme");
         if (Panels is { } pm) o["panels"] = pm == PanelMode.Focus ? "focus" : "all"; else o.Remove("panels");
+        if (Pills.Count > 0)
+        {
+            var pills = new JsonObject();
+            foreach (var (workspace, list) in Pills) pills[workspace] = new JsonArray(list.Select(x => (JsonNode)JsonValue.Create(x)).ToArray());
+            o["pill"] = pills;
+        }
+        else o.Remove("pill");
         File.WriteAllText(Path, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
     }
 }

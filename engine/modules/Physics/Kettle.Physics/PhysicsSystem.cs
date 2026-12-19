@@ -92,7 +92,9 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
     {
         if (c.entity == null) return null;
         var table = c.isTrigger ? triggerParts : parts;
-        return table.TryGetValue(c.entity, out var p) && Array.IndexOf(p.colliders, c) >= 0 ? p : null;
+        if (table.TryGetValue(c.entity, out var p) && Array.IndexOf(p.colliders, c) >= 0) return p;
+        // a collider under a rigidbody is part of that body
+        return OwnerOf(c.entity) is { } owner && table.TryGetValue(owner, out p) && Array.IndexOf(p.colliders, c) >= 0 ? p : null;
     }
 
     /// <summary>A collider's shape for a query, its center offset apart: a cached one for boxes, spheres and capsules,
@@ -178,6 +180,8 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
 
     void Drop(Part p)
     {
+        // colliders it took from objects under it are theirs again (or the next body's) when it's rebuilt
+        foreach (var c in p.colliders) if (c.entity != p.entity) Dirty(c.entity);
         World.DestroyBody(p.id);
         foreach (var s in p.shapes) s.Dispose();
         if (p.rb != null && p.rb.body == p) p.rb.body = null;
@@ -188,12 +192,19 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
     {
         Remove(e);
         if (e.destroyed || e.scene == null || !Runtime.Scenes.Contains(e.scene)) return;
+        var rb = BodyOn(e);
         found.Clear();
-        e.GetComponents(found);
-        for (int i = found.Count - 1; i >= 0; i--) if (!found[i].isActiveAndEnabled) found.RemoveAt(i);
+        if (rb == null && OwnerOf(e) is { } owner)
+        {
+            // Unity's compound bodies: colliders under an object with a rigidbody are part of its body
+            e.GetComponents(found);
+            foreach (var c in found)
+                if (c.isActiveAndEnabled && PartOf(c) == null) { Dirty(owner); break; }
+            found.Clear();
+            return;
+        }
+        Gather(e, e, rb != null);
         if (found.Count == 0) return;
-        var rb = e.GetComponent<Rigidbody>();
-        if (rb != null && !rb.isActiveAndEnabled) rb = null;
         solids.Clear(); triggers.Clear();
         foreach (var c in found) (c.isTrigger ? triggers : solids).Add(c);
         _ = World;   // Jolt must be set up before any shape is made
@@ -208,6 +219,44 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         if (triggers.Count > 0) triggerParts[e] = Make(e, triggers, motion == Motion.Static ? Motion.Static : Motion.Kinematic, rb, trigger: true);
     }
 
+    static Rigidbody BodyOn(Entity e) => e.GetComponent<Rigidbody>() is { isActiveAndEnabled: true } rb ? rb : null;
+
+    /// <summary>The nearest object above <paramref name="e"/> with an enabled rigidbody: the body its colliders join.</summary>
+    static Entity OwnerOf(Entity e)
+    {
+        for (var a = e.parent; a != null; a = a.parent) if (BodyOn(a) != null) return a;
+        return null;
+    }
+
+    readonly List<Collider> gathering = new();
+
+    /// <summary>The enabled colliders of <paramref name="e"/> and, for a body, of the objects under it down to any with a
+    /// rigidbody of its own.</summary>
+    void Gather(Entity root, Entity e, bool withChildren)
+    {
+        gathering.Clear();
+        e.GetComponents(gathering);
+        foreach (var c in gathering) if (c.isActiveAndEnabled) found.Add(c);
+        if (!withChildren) return;
+        for (int i = 0; i < e.children.Count; i++)
+        {
+            var child = e.children[i];
+            if (child.destroyed || BodyOn(child) != null) continue;
+            Gather(root, child, true);
+        }
+    }
+
+    /// <summary>Where a collider's shape sits in its body: its centre (and a capsule's turn) on the body's own object,
+    /// or where its object is under the body's; sizes take the collider's own object's scale.</summary>
+    static (Vector3 offset, Quaternion turn, Vector3 scale) Pose(Collider c, Transform body, Vector3 bodyScale)
+    {
+        if (c.entity == body.entity) return (c.center * bodyScale, c.ShapeTurn, bodyScale);
+        var ct = c.transform;
+        var inverse = Quaternion.Inverse(body.rotation);
+        var offset = Vector3.Transform(ct.TransformPoint(c.center) - body.position, inverse);
+        return (offset, Quaternion.Normalize(inverse * ct.rotation * c.ShapeTurn), Vector3.Abs(ct.lossyScale));
+    }
+
     Part Make(Entity e, List<Collider> colliders, Motion motion, Rigidbody rb, bool trigger)
     {
         var t = e.transform;
@@ -218,9 +267,10 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         foreach (var c in p.colliders)
         {
             if (c.ignoring != null) WatchIgnores();
-            var s = ShapeOf(c, scale);
+            var (offset, turn, own) = Pose(c, t, scale);
+            var s = ShapeOf(c, own);
             p.shapes.Add(s);
-            compound.Add((s, c.center * scale, c.ShapeTurn));
+            compound.Add((s, offset, turn));
         }
         if (compound.Count == 1)
         {
@@ -331,7 +381,9 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
 
     public void FieldWritten(Behaviour b, string field)
     {
-        if (b is Transform t && world != null) Moved(t.entity, field == "localScale" || field == "parent");
+        if (b is not Transform t || world == null) return;
+        Moved(t.entity, field == "localScale" || field == "parent");
+        if (OwnerOf(t.entity) is { } owner) Dirty(owner);   // a collider under a body moved within it
     }
 
     /// <summary>A command moved an object: its static bodies (and its children's) follow; a new scale rebuilds them.</summary>

@@ -478,6 +478,10 @@ static class UnityChecks
         sb.Append(Go(500, "Pyramid", 501, 502, 503, 504)).Append(Tr(501, 500, "{x: 2.5, y: 0, z: 0}", scale: "{x: 2, y: 2, z: 2}"));
         sb.Append(Mesh(502, 503, 500, "{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}", "07"));
         sb.Append("--- !u!64 &504\nMeshCollider:\n  m_GameObject: {fileID: 500}\n  m_IsTrigger: 0\n  m_Enabled: 1\n  m_Convex: 1\n  m_Mesh: {fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}\n");
+        // a cart's body: Unity 6's damping names, frozen turning, interpolation, a continuous sweep
+        sb.Append(Go(900, "Cart", 901, 902)).Append(Tr(901, 900, "{x: 0, y: 0.5, z: -3}"));
+        sb.Append("--- !u!54 &902\nRigidbody:\n  m_GameObject: {fileID: 900}\n  serializedVersion: 4\n  m_Mass: 3\n  m_LinearDamping: 0.5\n  m_AngularDamping: 0.2\n"
+            + "  m_UseGravity: 1\n  m_IsKinematic: 0\n  m_Interpolate: 1\n  m_Constraints: 112\n  m_CollisionDetection: 2\n");
         sb.Append(Go(600, "Hidden", 601, 602, 603).Replace("m_IsActive: 1", "m_IsActive: 0\n  m_Layer: 4"));
         sb.Append(Tr(601, 600, "{x: 0, y: 2, z: 3}"));
         sb.Append(Mesh(602, 603, 600, "{fileID: 10207, " + builtIn, "04"));
@@ -617,6 +621,9 @@ static class UnityChecks
         Expect.Equal(2, fields["tags"].Count, "script list field");
         Expect.Equal("Controls:Player/Move", fields["move"].AsString, "an InputActionReference by its action's file ID");
         Expect.That(File.Exists(Path.Combine(outDir, "input", "Controls.inputactions")), "the .inputactions asset copied into input/");
+        var cart = Find("Cart").GetComponent<Kettle.Physics.Rigidbody>();
+        Expect.That(cart is { mass: 3, drag: 0.5f, angularDrag: 0.2f, constraints: Kettle.Physics.RigidbodyConstraints.FreezeRotation, interpolation: Kettle.Physics.RigidbodyInterpolation.Interpolate, continuous: true, isKinematic: false },
+            $"a Rigidbody's damping, frozen axes, interpolation and sweep kept ({cart?.drag}, {cart?.angularDrag}, {cart?.constraints}, {cart?.interpolation}, {cart?.continuous})");
         var ground = Find("Ground");
         Expect.Equal("plane", ground.children[0].GetComponent<Shape>().mesh, "plane under the object");
         Expect.Equal(new Vector3(10, 1, 10), ground.children[0].transform.localScale, "Unity's plane is 10 by 10");

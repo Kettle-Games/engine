@@ -196,23 +196,35 @@ public class NetworkTransform : Behaviour
 
     internal const byte SendMoving = 1, SendRest = 2, SendTeleport = 3;
 
-    // ---- Unity Netcode's names ----
+    // ---- Unity Netcode's names (its inspector settings, as converted scenes save them) ----
 
     public enum AuthorityModes { Server, Owner }
-    /// <summary>Who moves it: the host (Server) or the owner (Owner).</summary>
-    public AuthorityModes AuthorityMode
-    {
-        get => ownerAuthority ? AuthorityModes.Owner : AuthorityModes.Server;
-        set => ownerAuthority = value == AuthorityModes.Owner;
-    }
+    public enum InterpolationTypes { Lerp, SmoothDampening }
+    /// <summary>Who moves it: the host (Server) or the owner (Owner). Either this or <see cref="ownerAuthority"/>
+    /// off makes it host-moved. (Kettle's default is the owner, unlike Unity's.)</summary>
+    public AuthorityModes AuthorityMode = AuthorityModes.Owner;
     /// <summary>Followers glide between poses (on) or jump to each (off).</summary>
-    public bool Interpolate
-    {
-        get => smoothing > 0;
-        set => smoothing = value ? (smoothing > 0 ? smoothing : 15) : 0;
-    }
+    public bool Interpolate = true;
+    /// <summary>Which axes followers take from the mover; an axis off keeps the follower's own value. Rotation goes by
+    /// Euler angle, as in Unity.</summary>
+    public bool SyncPositionX = true, SyncPositionY = true, SyncPositionZ = true;
+    public bool SyncRotAngleX = true, SyncRotAngleY = true, SyncRotAngleZ = true;
+    /// <summary>Poses are sent in the parent's space (localPosition and localRotation) instead of the world's.</summary>
+    public bool InLocalSpace;
+    /// <summary>The mover sends a new pose once it has moved more than this (metres) or turned more than this
+    /// (degrees) since the last one sent. Whatever it is, the pose it stops at is sent exactly.</summary>
+    public float PositionThreshold, RotAngleThreshold;
+    // accepted so converted scenes load; Kettle doesn't use them yet: it doesn't send scale, always sends full-precision
+    // positions and whole quaternions, and glides one way (notes/net.md, "NetworkTransform's settings")
+    public bool SyncScaleX = true, SyncScaleY = true, SyncScaleZ = true;
+    public float ScaleThreshold = 0.01f;
+    public bool UseHalfFloatPrecision, UseQuaternionSynchronization, UseQuaternionCompression, SlerpPosition;
+    public bool SwitchTransformSpaceWhenParented, TickSyncChildren, UseUnreliableDeltas;
+    public InterpolationTypes PositionInterpolationType, RotationInterpolationType, ScaleInterpolationType;
+    public float PositionMaxInterpolationTime = 0.1f, RotationMaxInterpolationTime = 0.1f, ScaleMaxInterpolationTime = 0.1f;
+
     /// <summary>Unity's override point: false makes the owner move it (a ClientNetworkTransform).</summary>
-    protected virtual bool OnIsServerAuthoritative() => !ownerAuthority;
+    protected virtual bool OnIsServerAuthoritative() => !ownerAuthority || AuthorityMode == AuthorityModes.Server;
     /// <summary>Whether this machine moves it.</summary>
     public bool CanCommitToTransform => HasAuthority;
     /// <summary>Unity's: whether the host moves it.</summary>
@@ -256,7 +268,14 @@ public class NetworkTransform : Behaviour
         haveTarget = restSent = false;
         nextSend = 0;
     }
-    bool Interpolating => smoothing > 0 && interpolationDelay > 0;
+    float Smoothing => Interpolate ? smoothing : 0;
+    bool Interpolating => Smoothing > 0 && interpolationDelay > 0;
+
+    /// <summary>The pose as the mover sends it: in the world, or in the parent's space.</summary>
+    internal Vector3 SentPosition => InLocalSpace ? transform.localPosition : transform.position;
+    internal Quaternion SentRotation => InLocalSpace ? transform.localRotation : transform.rotation;
+    bool AllPosition => SyncPositionX && SyncPositionY && SyncPositionZ;
+    bool AllRotation => SyncRotAngleX && SyncRotAngleY && SyncRotAngleZ;
     /// <summary>The mover's time of the newest pose received (followers).</summary>
     internal double NewestTime => count > 0 ? snaps[(first + count - 1) % snaps.Length].T : 0;
 
@@ -264,8 +283,8 @@ public class NetworkTransform : Behaviour
     internal byte Due(double now)
     {
         if (now < nextSend) return 0;
-        var p = transform.position;
-        var r = transform.rotation;
+        var p = SentPosition;
+        var r = SentRotation;
         double interval = 1.0 / Math.Max(1, sendRate);
         if (teleportPending)
         {
@@ -275,18 +294,39 @@ public class NetworkTransform : Behaviour
             lastSentRot = r;
             return SendTeleport;
         }
-        if (nextSend > 0 && Vector3.DistanceSquared(p, lastSentPos) < 1e-8f && MathF.Abs(Quaternion.Dot(r, lastSentRot)) > 0.999999f)
+        bool still = Same(p, r, lastFramePos, lastFrameRot);
+        lastFramePos = p; lastFrameRot = r;
+        if (nextSend > 0 && (Same(p, r, lastSentPos, lastSentRot) || still && !Beyond(p, r)))
         {
+            // unmoved since the last pose sent, or come to rest within the thresholds: the exact pose once, reliably
             if (restSent) return 0;
             restSent = true;
             nextSend = now + interval;
+            lastSentPos = p;
+            lastSentRot = r;
             return SendRest;
         }
+        if (nextSend > 0 && !Beyond(p, r)) return 0;   // moving, but not yet by a threshold
         restSent = false;
         nextSend = now + interval;
         lastSentPos = p;
         lastSentRot = r;
         return SendMoving;
+    }
+
+    Vector3 lastFramePos;
+    Quaternion lastFrameRot = Quaternion.Identity;
+
+    static bool Same(Vector3 p, Quaternion r, Vector3 p2, Quaternion r2)
+        => Vector3.DistanceSquared(p, p2) < 1e-8f && MathF.Abs(Quaternion.Dot(r, r2)) > 0.999999f;
+
+    /// <summary>Moved or turned past a threshold since the last pose sent (no thresholds: any change).</summary>
+    bool Beyond(Vector3 p, Quaternion r)
+    {
+        if (PositionThreshold <= 0 && RotAngleThreshold <= 0) return true;
+        if (Vector3.Distance(p, lastSentPos) > PositionThreshold) return true;
+        float dot = Math.Min(1f, MathF.Abs(Quaternion.Dot(r, lastSentRot)));
+        return 2 * MathF.Acos(dot) * (180 / MathF.PI) > RotAngleThreshold;
     }
 
     /// <summary>A pose from the mover, stamped with its clock. False (and ignored) when it's older than one we have.</summary>
@@ -299,7 +339,7 @@ public class NetworkTransform : Behaviour
             first = 0; count = 1;
             targetPos = pos;
             targetRot = rot;
-            if (!haveTarget || smoothing <= 0 || teleport) { transform.position = pos; transform.rotation = rot; }
+            if (!haveTarget || Smoothing <= 0 || teleport) Place(pos, rot);
             haveTarget = true;
             return true;
         }
@@ -308,8 +348,7 @@ public class NetworkTransform : Behaviour
         {
             first = 0; count = 0;
             playAt = time - interpolationDelay;
-            transform.position = pos;
-            transform.rotation = rot;
+            Place(pos, rot);
         }
         if (count == snaps.Length) { first = (first + 1) % snaps.Length; count--; }
         snaps[(first + count) % snaps.Length] = new Snap { T = time, P = pos, R = rot };
@@ -320,14 +359,13 @@ public class NetworkTransform : Behaviour
 
     protected override void LateUpdate()
     {
-        if (!haveTarget || HasAuthority || predicted || smoothing <= 0) return;
+        if (!haveTarget || HasAuthority || predicted || Smoothing <= 0) return;
         if (!Interpolating)
         {
-            float t = 1 - MathF.Exp(-smoothing * Time.deltaTime);
-            var p = Vector3.Lerp(transform.position, targetPos, t);
+            float t = 1 - MathF.Exp(-Smoothing * Time.deltaTime);
+            var p = Vector3.Lerp(HerePosition, targetPos, t);
             // close enough: land exactly (the last pose of a stopped player)
-            transform.position = Vector3.DistanceSquared(p, targetPos) < 1e-6f ? targetPos : p;
-            transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, t);
+            Place(Vector3.DistanceSquared(p, targetPos) < 1e-6f ? targetPos : p, Quaternion.Slerp(HereRotation, targetRot, t));
             return;
         }
         // play interpolationDelay behind the newest pose: a little faster when behind, slower when ahead, a jump when
@@ -356,7 +394,30 @@ public class NetworkTransform : Behaviour
         Place(a.P, a.R);
     }
 
-    void Place(Vector3 p, Quaternion r) { transform.position = p; transform.rotation = r; }
+    Vector3 HerePosition => InLocalSpace ? transform.localPosition : transform.position;
+    Quaternion HereRotation => InLocalSpace ? transform.localRotation : transform.rotation;
+
+    /// <summary>Puts the object at a pose from the mover, on the synced axes only.</summary>
+    void Place(Vector3 p, Quaternion r)
+    {
+        if (!AllPosition)
+        {
+            var here = HerePosition;
+            if (!SyncPositionX) p.X = here.X;
+            if (!SyncPositionY) p.Y = here.Y;
+            if (!SyncPositionZ) p.Z = here.Z;
+        }
+        if (!AllRotation)
+        {
+            Vector3 want = Euler.FromQuaternion(r), here = Euler.FromQuaternion(HereRotation);
+            if (!SyncRotAngleX) want.X = here.X;
+            if (!SyncRotAngleY) want.Y = here.Y;
+            if (!SyncRotAngleZ) want.Z = here.Z;
+            r = Euler.ToQuaternion(want);
+        }
+        if (InLocalSpace) { transform.localPosition = p; transform.localRotation = r; }
+        else { transform.position = p; transform.rotation = r; }
+    }
 }
 
 /// <summary>Marks an RPC handler that any player may call, not only the object's owner.</summary>

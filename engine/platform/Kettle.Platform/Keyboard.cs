@@ -20,21 +20,29 @@ public static unsafe class Keyboard
         _ => SDL_Scancode.SDL_SCANCODE_ESCAPE,
     };
 
-    public static bool Down(Key k)
-    {
-        int n;
-        var keys = SDL_GetKeyboardState(&n);
-        int i = (int)Code(k);
-        return keys != null && i < n && keys[i];
-    }
+    public static bool Down(Key k) => DownScancode((int)Code(k));
 
-    /// <summary>Whether the key at a USB HID usage code (SDL's scancode: A is 4, Space 44, Left Shift 225) is held.</summary>
+    /// <summary>Whether the key at a USB HID usage code (SDL's scancode: A is 4, W 26, Space 44, Left Shift 225) is
+    /// held, on the keyboard or by <see cref="Hold"/>.</summary>
     public static bool DownScancode(int scancode)
     {
+        if (scancode > 0 && scancode < held.Length && held[scancode]) return true;
         int n;
         var keys = SDL_GetKeyboardState(&n);
         return keys != null && scancode > 0 && scancode < n && keys[scancode];
     }
+
+    static readonly bool[] held = new bool[512];
+
+    /// <summary>Holds a key down (or lets it go) as if pressed, for checks and scripted runs: hosts and games read it as
+    /// the keyboard's own.</summary>
+    public static void Hold(int scancode, bool down)
+    {
+        if (scancode > 0 && scancode < held.Length) held[scancode] = down;
+    }
+
+    /// <summary>Lets go every key <see cref="Hold"/> holds.</summary>
+    public static void ReleaseHeld() => Array.Clear(held);
 
     static readonly bool[] was = new bool[16];
 

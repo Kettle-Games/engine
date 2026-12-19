@@ -5,6 +5,41 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### NetworkTransform's settings, and players' start spots (19 Dec)
+
+**NGO NetworkTransform's inspector settings** are fields of Kettle's `NetworkTransform` (so a game's
+`ClientNetworkTransform` loads from a converted scene with no "no public field" warnings), under Unity's names.
+Honoured:
+- `SyncPositionX/Y/Z`, `SyncRotAngleX/Y/Z`: followers take only those axes (rotation by Euler angle) and keep their own
+  value on the others.
+- `Interpolate`: off, followers jump to each pose (Kettle's `smoothing` still sets how; `Interpolate` off wins).
+- `InLocalSpace`: poses are `localPosition`/`localRotation`, sent and applied in the parent's space.
+- `PositionThreshold` (m), `RotAngleThreshold` (degrees): the mover sends once it has moved or turned past them since
+  the last pose sent. The pose it comes to rest at is still sent exactly, once and reliably. Kettle's defaults are 0
+  (any change); a converted scene brings Unity's.
+- `AuthorityMode`: Server makes it host-moved; Owner (Kettle's default, unlike Unity's) leaves it to `ownerAuthority`.
+  A game's override of `OnIsServerAuthoritative` (ClientNetworkTransform) still wins, as in Unity.
+
+Accepted but not used yet: `SyncScaleX/Y/Z` and `ScaleThreshold` (Kettle doesn't send scale), `UseHalfFloatPrecision`,
+`UseQuaternionSynchronization`, `UseQuaternionCompression` (always full floats and whole quaternions),
+`SlerpPosition`, `SwitchTransformSpaceWhenParented`, `TickSyncChildren`, `UseUnreliableDeltas`,
+`Position/Rotation/ScaleInterpolationType` and `…MaxInterpolationTime` (one way of gliding, `interpolationDelay`).
+The converter (`UnityConverterUi.cs`, outside this lane) copies these settings for the package's own NetworkTransform.
+Check: `netcode-transform-settings`.
+
+**Start spots.** A player's object now stands on its client number's spot (`PlayerStart + PlayerSpacing × id`), not
+in the order players finished loading. That order was what made net-meadow-4 flaky on CI: players 1 and 2 finished
+loading the other way round, so they swapped start spots, and player 1 ended 2 m from where the check expected. It
+wasn't the timing of the walk. If a spot is taken (a rejoin), or an id is over 15, the player gets the first free spot.
+net-audit checks the spots.
+
+net-meadow-4 also failed on Windows CI: player 1 stopped after its fixed 360 frames while player 3, which had joined
+later because process start-up is slow there, was still in the air. Players now take `--until-still [seconds]`
+(`NetworkSession.WaitStill`): after their `--frames`, they keep playing until no networked object has moved for that
+long, or a minute passes. In the check, player 1 waits for 1.5 s with nothing moving and the others for 4 s, so player
+1 still leaves first. It passes with players joining 2 s apart. The flag is in `hosts/Player/Program.cs`, the engine's
+file: 5 lines beside `--until-alone`.
+
 ### Four players: nothing allocated a frame, and the bytes each one costs (19 Dec)
 
 Slow check `net-audit` (`checks/Kettle.Checks/NetAuditChecks.cs`): a host and three players in one process over
