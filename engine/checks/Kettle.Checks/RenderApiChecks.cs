@@ -127,7 +127,7 @@ static class RenderApiChecks
         for (int i = 0; i < row.Length; i++) row[i] = Matrix4x4.CreateScale(0.5f) * Matrix4x4.CreateTranslation(-1.5f + i * 0.75f - 0.75f, 1.2f, -6);
         Graphics.RenderMeshInstanced(red, cube, 0, row, 5, 1);
         px = rr.RenderAndRead(scene);
-        Expect.Equal(before + 5, rr.Draws, "instanceCount 5 from startInstance 1");
+        Expect.That(rr.Draws == before + 1 && rr.Instances == 5, $"instanceCount 5 from startInstance 1: {rr.Instances} copies in {rr.Draws - before} instanced draw");
         int reds = 0;
         for (int x = 0; x < W; x++) if (Red(Px(px, x, (int)(H * 0.62f)))) reds++;
         var structs = new Instance[3];
@@ -136,7 +136,7 @@ static class RenderApiChecks
         Graphics.RenderMeshInstanced(blue, cube, 0, structs);
         px = rr.RenderAndRead(scene);
         GpuDevice.WritePng(Paths.Of("docs/status/render/graphics-rendermesh.png"), px, W, H);
-        Expect.Equal(before + 8, rr.Draws, "and three from structs");
+        Expect.That(rr.Draws == before + 2 && rr.Instances == 8, $"and three from structs: {rr.Instances} copies in {rr.Draws - before} draws");
         Expect.That(Blue(Px(px, W / 2, (int)(H * 0.3f))), $"the struct instances are blue: {Px(px, W / 2, (int)(H * 0.3f))}");
 
         // only for a named camera, and only on layers the camera sees
@@ -166,6 +166,233 @@ static class RenderApiChecks
         }
         Expect.That(bytes <= 1024, $"20 frames of instanced draws allocate {bytes} B");
         Note.Add($"RenderMesh, RenderMeshInstanced (matrices and structs, count and start), per-camera and per-layer; {reds} px of the red row; {bytes} B over 20 frames");
+    }
+
+    [Check("render-instancing", Order = 41)]
+    static void Instancing()
+    {
+        const int Wi = 640, Hi = 360, Side = 64;
+        using var rr = RenderChecks.NewRenderer(Wi, Hi);
+        rr.TemporalAntialiasing = false;
+        var r = new Runtime { Deterministic = true };
+        RenderModule.Register(r.Types);
+        var scene = r.Load(SceneFormat.Read(PostChecks.Valley(false), "valley"), "valley");
+        var cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx") ?? throw new CheckFailed("no built-in cube");
+        // a field of blades: leaning, turned and sized at random, each its own green
+        var rng = new Random(11);
+        var blades = new Matrix4x4[Side * Side];
+        var greens = new Vector4[blades.Length];
+        for (int i = 0; i < blades.Length; i++)
+        {
+            float x = -4 + 8f * (i % Side) / Side + rng.NextSingle() * 0.1f, z = -6 + 8f * (i / Side) / Side + rng.NextSingle() * 0.1f;
+            float h = 0.25f + rng.NextSingle() * 0.35f;
+            blades[i] = Matrix4x4.CreateScale(0.04f, h, 0.025f) * Matrix4x4.CreateTranslation(0, h / 2, 0) * Matrix4x4.CreateRotationZ((rng.NextSingle() - 0.5f) * 0.5f)
+                * Matrix4x4.CreateRotationY(rng.NextSingle() * 6.28f) * Matrix4x4.CreateTranslation(x, 0, z);
+            greens[i] = new Vector4(0.15f + rng.NextSingle() * 0.25f, 0.45f + rng.NextSingle() * 0.4f, 0.05f + rng.NextSingle() * 0.1f, 1);
+        }
+        var props = new MaterialPropertyBlock();
+        props.SetVectorArray("_BaseColor", greens);
+        var grass = new RenderParams(Lit(Color.white)) { matProps = props, shadowCastingMode = ShadowCastingMode.On };
+
+        double Frame(bool instanced, out byte[] px, out int draws, out int shadowDraws)
+        {
+            rr.Instancing = instanced;
+            for (int f = 0; f < 3; f++) { r.Step(); Graphics.RenderMeshInstanced(grass, cube, 0, blades); rr.Render(scene); }
+            rr.Device.WaitIdle();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int f = 0; f < 10; f++) { r.Step(); Graphics.RenderMeshInstanced(grass, cube, 0, blades); rr.Render(scene); }
+            rr.Device.WaitIdle();
+            double ms = sw.Elapsed.TotalMilliseconds / 10;
+            r.Step(); Graphics.RenderMeshInstanced(grass, cube, 0, blades);
+            px = rr.RenderAndRead(scene);
+            draws = rr.Draws; shadowDraws = rr.ShadowDraws;
+            return ms;
+        }
+        double one = Frame(false, out var single, out int singleDraws, out int singleShadows);
+        double inst = Frame(true, out var batched, out int batchedDraws, out int batchedShadows);
+        GpuDevice.WritePng(Paths.Of("docs/status/render/instancing.png"), batched, Wi, Hi);
+        Expect.That(rr.Instances == blades.Length && rr.InstancedDraws == blades.Length / SceneRenderer.InstanceGroup,
+            $"{rr.Instances} copies in {rr.InstancedDraws} instanced draws");
+        Expect.That(batchedDraws < singleDraws - blades.Length + 32, $"draws: {batchedDraws} instanced against {singleDraws} one by one");
+
+        // the same picture: positions, normals (cofactors against the inverse transpose), tints and shadows
+        double sum = 0; int far = 0, green = 0;
+        for (int i = 0; i < batched.Length; i += 4)
+        {
+            int d = Math.Max(Math.Abs(batched[i] - single[i]), Math.Max(Math.Abs(batched[i + 1] - single[i + 1]), Math.Abs(batched[i + 2] - single[i + 2])));
+            sum += d; if (d > 16) far++;
+            if (batched[i + 1] > batched[i] + 20 && batched[i + 1] > batched[i + 2] + 40) green++;
+        }
+        double mean = sum / (Wi * Hi);
+        Expect.That(mean < 0.5 && far < Wi * Hi / 500, $"instanced against one by one: {mean:F2}/255 mean, {far} pixels more than 16 off");
+        Expect.That(green > Wi * Hi / 20, $"the field shows: {green} green pixels");
+
+        // nothing allocated a frame once grown
+        var into = new byte[Wi * Hi * 4];
+        long bytes = 0;
+        for (int f = 0; f < 25; f++)
+        {
+            r.Step();
+            long at = GC.GetAllocatedBytesForCurrentThread();
+            Graphics.RenderMeshInstanced(grass, cube, 0, blades);
+            rr.RenderAndRead(scene, into);
+            if (f >= 5) bytes += GC.GetAllocatedBytesForCurrentThread() - at;
+        }
+        Expect.Equal(0L, bytes, "bytes allocated over 20 frames of 4096 instanced blades");
+        Note.Add($"{blades.Length} blades: {batchedDraws} draws ({batchedShadows} shadow) and {inst:F1} ms a frame instanced, {singleDraws} draws ({singleShadows} shadow) and {one:F1} ms one by one (lavapipe, {Wi}x{Hi}); {mean:F2}/255 apart; 0 B");
+    }
+
+
+    [Check("unity-lods", Order = 41)]
+    static void Lods()
+    {
+        var (rr, r, scene) = Valley();
+        using var _ = rr;
+        var tree = scene.Spawn("Tree");
+        tree.transform.position = new Vector3(0, 1.2f, -5);
+        var levels = new[] { ("Near", Color.red, -1.2f), ("Mid", Color.blue, 0f), ("Far", Color.green, 1.2f) };
+        var renderers = new Renderer[3];
+        for (int i = 0; i < 3; i++)
+        {
+            var e = scene.Spawn(levels[i].Item1);
+            e.transform.SetParent(tree.transform, false);
+            e.transform.localPosition = new Vector3(levels[i].Item3, 0, 0);
+            var s = e.AddComponent<Shape>();
+            s.color = levels[i].Item2;
+            renderers[i] = s;
+        }
+        var group = tree.AddComponent<LODGroup>();
+        group.SetLODs(new[] { new LOD(0.3f, new[] { renderers[0] }), new LOD(0.1f, new[] { renderers[1] }), new LOD(0.02f, new[] { renderers[2] }) });
+        group.RecalculateBounds();
+        Expect.That(Math.Abs(group.size - 3.4f) < 0.01f && group.localReferencePoint.Length() < 0.01f, $"RecalculateBounds: size {group.size}, centre {group.localReferencePoint}");
+        Expect.That(group.lodCount == 3 && group.GetLODs()[1].renderers[0] == renderers[1] && group.GetLODs()[2].screenRelativeTransitionHeight == 0.02f, "GetLODs gives back what SetLODs took");
+        group.size = 1;
+
+        tree.SetActive(false);
+        var empty = rr.RenderAndRead(scene);
+        tree.SetActive(true);
+        (int red, int blue, int green) Seen()
+        {
+            r.Step();
+            var px = rr.RenderAndRead(scene);
+            int rd = 0, bl = 0, gr = 0;
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    var c = Px(px, x, y);
+                    if (c == Px(empty, x, y)) continue;
+                    if (Red(c)) rd++; else if (Blue(c)) bl++; else if (Green(c)) gr++;
+                }
+            return (rd, bl, gr);
+        }
+        string Show((int red, int blue, int green) c) => $"red {c.red}, blue {c.blue}, green {c.green}";
+        var at = new List<string>();
+        void Expecting(float z, int level, string why)
+        {
+            tree.transform.position = new Vector3(0, 1.2f, z);
+            var c = Seen();
+            bool ok = level switch
+            {
+                0 => c.red > 0 && c.blue == 0 && c.green == 0,
+                1 => c.blue > 0 && c.red == 0 && c.green == 0,
+                2 => c.green > 0 && c.red == 0 && c.blue == 0,
+                _ => c.red == 0 && c.blue == 0 && c.green == 0,
+            };
+            Expect.That(ok, $"{why} (z {z}): want level {level}, see {Show(c)}");
+            at.Add($"{Vector3.Distance(new Vector3(0, 1.2f, z), new Vector3(0, 1.7f, -10)):F0} m → {(level < 0 ? "none" : "LOD" + level)}");
+        }
+        Expecting(-8, 0, "close: the detailed level");
+        Expecting(-5, 1, "further: the middle level");
+        Expecting(15, 2, "far: the last level");
+        Expecting(80, -1, "past the last level: nothing");
+        group.ForceLOD(0);
+        Expecting(15, 0, "ForceLOD(0) draws the detailed level far away");
+        group.ForceLOD(-1);
+        QualitySettings.lodBias = 4;
+        try { Expecting(-5, 0, "lodBias 4 keeps detail further away"); }
+        finally { QualitySettings.lodBias = 1; }
+        QualitySettings.maximumLODLevel = 1;
+        try { Expecting(-8, 1, "maximumLODLevel 1 skips the detailed level"); }
+        finally { QualitySettings.maximumLODLevel = 0; }
+        group.enabled = false;
+        tree.transform.position = new Vector3(0, 1.2f, -5);
+        var all = Seen();
+        Expect.That(all.red > 0 && all.blue > 0 && all.green > 0, $"a group switched off draws every level: {Show(all)}");
+        group.enabled = true;
+
+        // moving between levels allocates nothing
+        var into = new byte[W * H * 4];
+        long bytes = 0;
+        for (int f = 0; f < 25; f++)
+        {
+            r.Step();
+            tree.transform.position = new Vector3(0, 1.2f, f % 2 == 0 ? -8 : 15);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            rr.RenderAndRead(scene, into);
+            if (f >= 5) bytes += GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Expect.Equal(0L, bytes, "bytes allocated over 20 frames switching levels");
+        tree.transform.position = new Vector3(0, 1.2f, -5);
+        r.Step();
+        GpuDevice.WritePng(Paths.Of("docs/status/render/lods.png"), rr.RenderAndRead(scene), W, H);
+        Note.Add($"LODGroup: {string.Join(", ", at)}; ForceLOD, lodBias, maximumLODLevel, off draws all; 0 B over 20 frames");
+    }
+
+    [Check("render-gpu-timings", Order = 41)]
+    static void GpuTimings()
+    {
+        const int Wt = 960, Ht = 540;
+        using var rr = RenderChecks.NewRenderer(Wt, Ht);
+        var r = new Runtime { Deterministic = true };
+        RenderModule.Register(r.Types);
+        var scene = r.Load(SceneFormat.Read(PostChecks.Valley(true), "valley"), "valley");
+        var plain = new byte[Wt * Ht * 4];
+        var timed = new byte[Wt * Ht * 4];
+        // the same frames with and without timing: splitting the frame mustn't change the picture
+        for (int f = 0; f < 4; f++) rr.Render(scene);
+        rr.RenderAndRead(scene, plain);
+        rr.GpuTimings = true;
+        var times = new List<(string pass, double ms)>();
+        var sums = new Dictionary<string, double>();
+        rr.Device.WaitIdle();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        const int Frames = 8;
+        for (int f = 0; f < Frames; f++)
+        {
+            rr.Render(scene);
+            rr.GpuPassTimes(times);
+            foreach (var (pass, ms) in times) sums[pass] = sums.GetValueOrDefault(pass) + ms;
+        }
+        rr.Device.WaitIdle();
+        double frameMs = sw.Elapsed.TotalMilliseconds / Frames;
+        rr.GpuTimings = false;
+        for (int f = 0; f < 3; f++) rr.Render(scene);
+        rr.RenderAndRead(scene, plain);
+        rr.GpuTimings = true;
+        for (int f = 0; f < 3; f++) rr.Render(scene);
+        rr.RenderAndRead(scene, timed);
+        int off = 0;
+        for (int i = 0; i < plain.Length; i++) if (Math.Abs(plain[i] - timed[i]) > 1) off++;
+        Expect.Equal(0, off, "bytes different with GPU timing on");
+
+        var passes = rr.Graph.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => !l.StartsWith("(culled)")).Select(l => l[..l.IndexOf(':')]).ToList();
+        Expect.That(passes.All(sums.ContainsKey), $"every kept pass timed: {string.Join(", ", passes.Where(p => !sums.ContainsKey(p)))} missing");
+        Expect.That(sums.Values.All(v => v >= 0) && sums.Where(kv => kv.Key != "uploads").Sum(kv => kv.Value) > 0, "times are measured");
+        double total = sums.Values.Sum() / Frames;
+        Expect.That(total <= frameMs * 1.05 + 1, $"the passes' GPU time ({total:F1} ms) fits in the frame's ({frameMs:F1} ms)");
+
+        // measuring allocates nothing a frame
+        long bytes = 0;
+        for (int f = 0; f < 25; f++)
+        {
+            long at = GC.GetAllocatedBytesForCurrentThread();
+            rr.Render(scene);
+            rr.GpuPassTimes(times);
+            if (f >= 5) bytes += GC.GetAllocatedBytesForCurrentThread() - at;
+        }
+        Expect.Equal(0L, bytes, "bytes allocated over 20 timed frames");
+        var top = sums.OrderByDescending(kv => kv.Value).Take(6).Select(kv => $"{kv.Key} {kv.Value / Frames:F1}");
+        Note.Add($"GPU ms a pass at {Wt}x{Ht} on lavapipe: {string.Join(", ", top)} (of {total:F1} ms; frame {frameMs:F1} ms timed); same picture; 0 B");
     }
 
     static int Count(byte[] px) { int n = 0; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (Red(Px(px, x, y))) n++; return n; }
