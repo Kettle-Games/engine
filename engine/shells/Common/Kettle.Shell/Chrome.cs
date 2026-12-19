@@ -38,7 +38,7 @@ public sealed partial class FocusChrome
     public static readonly Color On = new(1, 1, 1, 0.92f);
     public static readonly Color OnInk = new(0x1d / 255f, 0x26 / 255f, 0x23 / 255f, 1);
     public static readonly Color Separator = new(1, 1, 1, 0.28f);
-    static Color HoverFill => new(1, 1, 1, 0.12f);
+    public static Color HoverFill => new(1, 1, 1, 0.12f);
 
     static float RadiusOf(Rect r) => r.H >= 36 ? 11 : BtnRadius;
 
@@ -281,7 +281,7 @@ public sealed partial class FocusChrome
         return act;
     }
 
-    static float ChipW(UiCanvas c, string key) => MathF.Ceiling(c.Measure(key, TextSize.Small)) + 10;
+    public static float ChipW(UiCanvas c, string key) => MathF.Ceiling(c.Measure(key, TextSize.Small)) + 10;
 
     /// <summary>An icon (and words) with its key on a chip after it.</summary>
     static bool KeyButton(Widgets ui, Rect r, Icon icon, string label, string key, string id, Color chip)

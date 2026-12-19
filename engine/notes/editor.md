@@ -5,6 +5,36 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 3, step 4: the library.**
+- **P (or the pill's Library)** opens a large window over the middle of the game, with the game dimmed behind it.
+  Esc or its × closes it.
+- **The top row** has search ("Search everything in Meadow...", narrowing as you type), grid or list, New and Import.
+  New and Import say "not yet".
+- **The left column** lists the categories with counts: Everything, Prefabs, Models, Materials, Profiles (the
+  project's .json data), Sounds and music, Scripts, Scenes. Under them are the project's top folders.
+- **The middle** shows the assets as tiles with their picture (prefabs, models, materials and textures) or a
+  coloured tile with the kind's icon. Under each: its name and how often it's used, most used first.
+  - A prefab counts as used by the objects in the open scene named after it (Pine, Pine2 …).
+  - Other kinds show their kind. Counting their uses means reading every scene, which is too slow to do for each
+    tile.
+- **Clicking an asset** opens its pane on the right:
+  - Its name, its kind and where it lives.
+  - For a prefab: "Used by N in meadow" with chips that select those objects, and a Place button.
+  - Its fields, read from the file. They're read-only for now (see Questions).
+  - A scene's pane has Open.
+- **Dragging a prefab's tile** into the world places it:
+  - The library steps aside.
+  - A bar at the top says "Placing Rock from the library · release to drop [Esc] cancels".
+  - The tile follows the pointer, with a dashed ring on the ground and a readout of where it lands ("Rock · 1.5, 0,
+    0.3").
+  - Release sends `place "…" in World at (…)` and selects the new object. Esc brings the library back.
+- **The console, Changes and History** (from search) still open in the old tabbed panel in the same place. Round 4
+  moves the console into the tool pill.
+- **The editor's `drag … held`** keeps the button down, so a shot can show a drag under way.
+- **Checks:** editor-shell covers the categories, folders, search, the pane and its chips, list view, drag to place,
+  Esc while placing, and 0 B a frame with the library and a pane open.
+- **Screenshots:** docs/status/editor/r3-library.png, r3-library-edit.png and r3-placing.png.
+
 **Round 3, steps 2 and 3: the scene panel and the inspector; with round 4's quick corrections.**
 - **The scene panel** (H) has these sections:
   - **Scenes** with + (New scene). It lists the build's scenes and the others open in the workspace, each with its
@@ -327,6 +357,12 @@ selecting doesn't remake the list. `editor-big-scene` (3,000 objects) shares the
 with the pointer now moving.
 
 ## Questions
+
+- **Editing an asset's fields in the library needs a kernel command.** The library's pane shows a prefab's,
+  material's or profile's fields read from the file. The kernel has `file create|move|rename|duplicate|delete|label`
+  but nothing that sets one field of a file with undo. Something like `file set "path" Object.Component.field value`,
+  through history, would let the pane edit them (and a profile's sliders change the running game live). That's for
+  the engine lane. Until then the fields are read-only, with a "not yet" line.
 
 - **Presence rides in "camera".** The server rebuilds presence messages with only selection, camera and follow.
   So the shell puts the pointer, doing, editing, playing, scene and progress inside the "camera" object, which the
