@@ -5,6 +5,42 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 3, steps 2 and 3: the scene panel and the inspector; with round 4's quick corrections.**
+- **The scene panel** (H) has these sections:
+  - **Scenes** with + (New scene). It lists the build's scenes and the others open in the workspace, each with its
+    object count when it's loaded. Unloaded scenes show no count; reading a 20k-object file only to count it isn't
+    worth it.
+  - **Hierarchy** with + (the add menu), a "Filter..." field, and the tree in 28-point rows. Rows have ▸/▾ and an
+    icon for what the object is (light, camera, sound, shape, a folder for a bare group). The selected row is
+    blue.
+  - **Kept between scenes** at the bottom, read from the running game's DontDestroyOnLoad scene. It shows only when
+    that scene has something in it.
+- **The inspector** (I, or a selection) is laid out as follows:
+  - The header has the name (click it to rename), × (delete) and the object's switch (`active … on|off`). Under the
+    name: "Bard.prefab · scene › parent".
+  - Transform shows Position (three numbers), Rotation and Scale. Rotation and Scale are a single number while they
+    can be (a turn about Y only; a uniform scale).
+  - Each other component is a card: ▸/▾, its name in words ("Player Movement"), and a monochrome switch. × appears
+    when the pointer is over the header. A folded card shows its one-line summary.
+  - Fields have their names in words, a blue dot when changed, and monochrome switches for true/false fields.
+  - **+ Add component** is at the bottom.
+- **Someone editing a value:** the whole row is lit in their colour, with their name on a small tab at its top left.
+- **Nothing selected:** the scene's name and "Nothing selected · the scene's own settings". It shows what holds them
+  in the scene: the sun (the first directional Light: colour, intensity), a Sky, the Fog component (colour, start,
+  end, density) and the music (a looping AudioSource: clip, volume). Under them: "Click something in the world, or
+  press Ctrl K". Gravity isn't scene data here, so it isn't shown.
+- **Round 4's doc (next 0a3bef5) changed a few round-3 decisions, now followed:**
+  - The highlight is #2270E8.
+  - People are pink #D03A70, teal #0B7F6F and more, each 4.5:1 with white; agents are violet #7C4DEB.
+  - Errors are #D93A3F.
+  - **F1** is the Play/Edit key again (the ~ binding is gone), and the Edit chip in Play reads F1.
+  - The familiar names are back: Rotation, Scale, Add component.
+- Still label-beside-value: round 4's "labels above values" and the rest of round 4 come after round 3's library and
+  presence steps, unless told otherwise.
+- Checks: `editor-shell` now also drives the round-3 inspector: the switch, Scale as one number, folding, Add
+  component, and the scene's settings with nothing selected. Screenshots: docs/status/editor/r3-scene-panel.png,
+  r3-inspector.png and r3-nothing-selected.png (the r3-* shots were retaken in the new colours).
+
 **Round 3 of the shell, step 1: the corners, the tool pill and Play's pill (no green).**
 - **Two anchored corners replace the mode pill and the edge tabs.** Both are 256 wide, 12 from the edges, with a
   48-high header.
@@ -16,16 +52,15 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
   and Snap appear with a selection. ▾ opens *Tools in the pill*.
 - **Library** for now is the old project window, centred over the game with the game dimmed behind it; Esc closes it.
   The round-3 tiles and editing come in a later step.
-- **Play:** the key left of 1 (` / ~, scancode 53) toggles it; F1 does nothing now. In Play only the session corner
-  stays, as one compact pill: faces, ▶ Playing, Pause [F2], Restart [Ctrl R] and a white Edit [~]. The pill is always
-  shown; it no longer slides in at the top.
-- **No green.** The frost accent is #0D99FF, the one highlight. It's used for you, Play, the active tool, the
+- **Play:** F1 toggles it (step 1 briefly used the key left of 1; round 4 went back to F1). In Play only the session
+  corner stays, as one compact pill: faces, ▶ Playing, Pause [F2], Restart [Ctrl R] and a white Edit [F1]. The pill
+  is always shown; it no longer slides in at the top.
+- **No green.** The frost accent is the one highlight (#0D99FF then; #2270E8 since round 4). It's used for you, Play, the active tool, the
   selection and the library button. Switches are monochrome (on: a near-white track with a dark knob; off: a faint
   outlined track). Peer toasts, checkpoints and "OK" answers are white. Avatars and name tags have white text.
 - **The UI font has a third size, `TextSize.Small`** (normal × 0.77, 10 pt in Frost). Avatar initials and key chips
   use it.
-- New icons: Kettle, PanelLeft, PanelRight, Library, Grid and List. A new view key, `ViewKeys.Grave` (kcmd: `hotkey
-  grave`).
+- New icons: Kettle, PanelLeft, PanelRight, Library, Grid and List.
 - The checks `editor-shell`, `editor-focus` and `editor-presence` were rewritten for the corners. Screenshots:
   docs/status/editor/r3-rest.png, r3-both.png, r3-library.png, r3-play.png and r3-together.png.
 - Next: the scene panel (Scenes with counts, "Kept between scenes"), the inspector's round-3 cards, the library

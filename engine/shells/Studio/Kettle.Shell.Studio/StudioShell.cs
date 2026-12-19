@@ -160,7 +160,7 @@ public sealed class StudioShell : IShell
 
     // ---- focus mode: the shell of docs/EditorLook.md "The shell (decided 2026-12-19)" ----
 
-    /// <summary>Play: only the game, through its own camera (the key left of 1, or Edit in the session pill, goes back).</summary>
+    /// <summary>Play: only the game, through its own camera (F1, or Edit in the session pill, goes back).</summary>
     public bool Playing { get; private set; }
     /// <summary>Q: picking only, no handles (W, E and R pick the gizmo's tool).</summary>
     public bool SelectOnly;
@@ -212,8 +212,8 @@ public sealed class StudioShell : IShell
         if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && !ui.Typing) { PinBottom = false; escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
         bool keys = !ui.Typing;
-        // the key left of 1: play or edit; F2: pause; Ctrl R: restart (from anywhere, playing or not)
-        if (keys && input.Tapped(ViewKeys.Grave)) SetPlaying(!Playing, renderer);
+        // F1: play or edit; F2: pause; Ctrl R: restart (from anywhere, playing or not)
+        if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
         if (keys && input.Tapped(ViewKeys.F2)) Pause();
         if (keys && input.Tapped(ViewKeys.R) && input.Is(ViewKeys.Ctrl)) Restart();
         if (keys && input.Tapped(ViewKeys.K) && input.Is(ViewKeys.Ctrl)) { Showing = Menu.Search; chrome.OpenSearch(ui); keys = false; }
@@ -626,7 +626,7 @@ public sealed class StudioShell : IShell
         if (play == Playing) return;
         Playing = play;
         Showing = Menu.None;
-        if (play) { renderer?.UseSceneCamera(); Toasts.Say("Playing · ~ to edit"); }
+        if (play) { renderer?.UseSceneCamera(); Toasts.Say("Playing · F1 to edit"); }
     }
 
     void SearchMenu(Rect under)
@@ -1654,10 +1654,9 @@ public sealed class StudioShell : IShell
 
     void Inspector(Rect r)
     {
+        if (Panels == PanelMode.Focus) { FocusInspector(r); return; }
         var c = ui.Canvas;
         var area = r.Inset(Theme.Pad);
-        if (Panels == PanelMode.Focus) area = new Rect(r.X + 10, r.Y + 10, Math.Max(0, r.W - 20), Math.Max(0, r.H - 20));   // inside the session corner
-        else
         {
             ui.Panel(r);
             if (Theme.Margin <= 0) c.Fill(new Rect(r.X, r.Y, 1, r.H), Theme.PanelEdge);
@@ -1781,6 +1780,297 @@ public sealed class StudioShell : IShell
         if (hoveredField is { } hf) FieldCard(hf.comp, hf.field, hf.tooltip, hf.fallback, hoveredAt, r);
     }
 
+    /// <summary>"walkSpeed" → "Walk speed"; a type's name keeps its capitals ("PlayerMovement" → "Player Movement").</summary>
+    static string Words(string name, bool title)
+    {
+        var sb = new System.Text.StringBuilder(name.Length + 4);
+        for (int i = 0; i < name.Length; i++)
+        {
+            char ch = name[i];
+            if (ch == '_') { if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' '); continue; }
+            bool boundary = i > 0 && char.IsUpper(ch) && (char.IsLower(name[i - 1]) || i + 1 < name.Length && char.IsLower(name[i + 1]) && char.IsUpper(name[i - 1]));
+            if (boundary && sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
+            sb.Append(sb.Length == 0 ? char.ToUpperInvariant(ch) : title || !boundary ? ch : char.ToLowerInvariant(ch));
+        }
+        return sb.ToString();
+    }
+
+    // ---- the inspector, round 3: the session corner grown down ----
+
+    bool addingBehaviour;
+    const float FieldH = 32, LabelW = 76;
+
+    /// <summary>The inspector inside the session corner: the object's name with its switch and where it is; Transform
+    /// (Position, Rotation, Scale); each component as a card (▸/▾, its name and switch; a summary when folded); + Add
+    /// component at the bottom. With nothing selected, the scene's own settings.</summary>
+    void FocusInspector(Rect r)
+    {
+        var c = ui.Canvas;
+        var id = Selected();
+        if (id.IsNone)
+        {
+            if (File != null) FileInspector(new Rect(r.X + 14, r.Y + 12, r.W - 28, r.H - 24));
+            else SceneSettings(r);
+            return;
+        }
+        var o = k.Scene.Get(id);
+        var model = Model(id);
+        string me = model.Me;
+        float x = r.X + 14, w = r.W - 28, y = r.Y + 10;
+        // the name (click to rename), the object's switch, delete
+        var sw = new Rect(r.Right - 14 - 30, y + 2, 30, 17);
+        if (FocusChrome.Switch(ui, sw, "object active", model.Active)) Commands.Send(model.ActiveCommand);
+        var del = new Rect(sw.X - 6 - 24, y - 2, 24, 24);
+        if (FocusChrome.IconButton(ui, del, Icon.Close, "inspector delete")) Commands.Send("delete " + me);
+        var nameRow = new Rect(x - 4, y - 3, del.X - 4 - x + 4, 26);
+        if (ui.Focused == "inspector name")
+        {
+            if (ui.TextField(nameRow, "inspector name", o.Name, out var name) && name.Trim().Length > 0) Commands.Send($"rename {me} {Lines.Quote(name.Trim())}");
+        }
+        else
+        {
+            ui.Place("inspector name", nameRow);
+            var was = c.ClipWithin(nameRow);
+            c.Text(x, y, o.Name, Theme.Text, TextSize.Large);
+            c.Clip(was);
+            if (nameRow.Contains(ui.Input.Pointer)) ui.Over(nameRow);
+            if (ui.Clicked(nameRow)) ui.Focus("inspector name");
+        }
+        y += c.LineHeight(TextSize.Large) + 1;
+        var clip = c.ClipWithin(new Rect(x, y, w, 18));
+        c.Text(x, y, model.Where, Theme.Dim, TextSize.Small);
+        c.Clip(clip);
+        y += c.LineHeight(TextSize.Small) + 2;
+        if (Lines.LockedBy(k, id) is { } lockedBy) { c.Text(x, y, "locked by " + lockedBy, Theme.Warn, TextSize.Small); y += 16; }
+        y += 8;
+        Rule(r, y);
+        // + Add component at the bottom (or its field, once clicked)
+        var addRow = new Rect(r.X + 6, r.Bottom - 6 - 32, r.W - 12, 32);
+        if (addingBehaviour || ui.Focused == "add component")
+        {
+            if (ui.TextField(addRow, "add component", addType, out var type) && type.Trim().Length > 0) { Commands.Send($"add {me} {type.Trim()}"); addingBehaviour = false; }
+            if (ui.Focused != "add component") addingBehaviour = false;
+            if (!ui.Typing && addType.Length == 0) { }
+        }
+        else
+        {
+            ui.Place("add component button", addRow);
+            bool hover = addRow.Contains(ui.Input.Pointer);
+            if (hover) ui.Over(addRow);
+            c.RoundFill(addRow, 10, new Color(1, 1, 1, hover ? 0.16f : 0.09f));
+            float tw = 20 + c.Measure("Add component");
+            float tx = addRow.X + (addRow.W - tw) / 2;
+            Icons.Draw(c, Icon.Plus, new Vector2(tx + 6, addRow.Center.Y), 12, Theme.Text);
+            c.Text(tx + 20, ui.TextY(addRow), "Add component", Theme.Text);
+            if (ui.Clicked(addRow)) { addingBehaviour = true; ui.Focus("add component"); }
+        }
+        // the cards, scrolled
+        var list = new Rect(r.X, y + 1, r.W, Math.Max(0, addRow.Y - 6 - y - 1));
+        float top = ui.BeginScroll(list, "inspector");
+        var was2 = c.ClipWithin(list);
+        float cy = top + 4;
+        foreach (var card in model.Cards)
+        {
+            var comp = card.Comp;
+            bool transform = comp.Type == "Transform";
+            bool open = transform || IsOpen(comp);
+            var head = new Rect(r.X + 6, cy, r.W - 12, 30);
+            if (head.Bottom >= list.Y && head.Y <= list.Bottom)
+            {
+                float hx = head.X + 8;
+                if (!transform)
+                {
+                    Icons.Draw(c, open ? Icon.ChevronDown : Icon.ChevronRight, new Vector2(hx + 4, head.Center.Y), 10, Theme.Dim);
+                    hx += 16;
+                }
+                hx += c.Text(hx, ui.TextY(head), card.Nice, card.On ? Theme.Text : Theme.Dim) + 8;
+                if (People.Shared && People.EditingIn(model.Id, comp.Id) is { } inHere)
+                    FocusChrome.Avatar(c, new Vector2(hx + 6, head.Center.Y), inHere, 8);
+                float right = head.Right - 6;
+                if (card.EnabledId != null)
+                {
+                    var tick = new Rect(right - 26, head.Center.Y - 7.5f, 26, 15);
+                    if (FocusChrome.Switch(ui, tick, card.EnabledId, card.On)) Commands.Send(card.On ? card.OffCommand : card.OnCommand);
+                    right = tick.X - 6;
+                    // remove: only under the pointer, beside the switch
+                    var rm = new Rect(right - 20, head.Center.Y - 10, 20, 20);
+                    if (head.Contains(ui.Input.Pointer) && FocusChrome.IconButton(ui, rm, Icon.Close, card.RemoveId)) Commands.Send("remove " + card.Address);
+                    right = rm.X - 4;
+                }
+                if (!transform)
+                {
+                    var fold = new Rect(head.X, head.Y, right - head.X, head.H);
+                    ui.Place(card.FoldId, fold);
+                    if (fold.Contains(ui.Input.Pointer)) ui.Over(fold);
+                    if (ui.Clicked(fold)) folded[comp.Id] = open;
+                }
+            }
+            cy += 30;
+            if (!open)
+            {
+                var line = c.ClipWithin(new Rect(r.X + 30, cy - 4, r.W - 44, 18));
+                c.Text(r.X + 30, cy - 4, card.Summary, Theme.Dim, TextSize.Small);
+                c.Clip(line);
+                cy += 16;
+            }
+            else
+                foreach (var f in card.Fields)
+                {
+                    var row = new Rect(r.X + 10, cy, r.W - 20, FieldH);
+                    cy += FieldH;
+                    if (f.F.range) cy += 4;
+                    if (row.Bottom < list.Y || row.Y > list.Bottom) continue;
+                    FieldRow(row, model.Id, comp, f);
+                }
+            cy += 8;
+            Rule(r, cy);
+            cy += 4;
+        }
+        c.Clip(was2);
+        ui.EndScroll(list, "inspector", cy - top);
+        if (hoveredField is { } hf) FieldCard(hf.comp, hf.field, hf.tooltip, hf.fallback, hoveredAt, r);
+        hoveredField = null;
+    }
+
+    void Rule(Rect panel, float y) => ui.Canvas.Fill(new Rect(panel.X + 8, y, panel.W - 16, 1), new Color(1, 1, 1, 0.1f));
+
+    /// <summary>One field's row: the changed dot, its name, its value. While someone else edits it, the whole row is
+    /// lit in their colour with their name on a tab at its top left; nothing in the row moves.</summary>
+    void FieldRow(Rect row, ObjectId obj, ComponentData comp, FieldModel f)
+    {
+        var c = ui.Canvas;
+        var edit = new Rect(row.X + LabelW + 8, row.Y + 3, row.W - LabelW - 8, FieldH - 6);
+        if (People.Shared && People.EditingAt(obj, comp.Id, f.F.name) is { } editor)
+        {
+            var lit = new Rect(row.X - 4, row.Y, row.W + 8, row.H);
+            c.RoundFill(lit, 7, editor.Colour with { a = 0.16f });
+            c.Outline(lit, editor.Colour, 1.5f);
+            var tag = editor.EditTag;
+            float tw = FocusChrome.TagWidth(c, tag);
+            var tab = new Rect(lit.X, lit.Y - 16, tw, 16);
+            c.RoundFill(tab, 5, editor.Colour);
+            var shadow = c.TextShadow;
+            c.TextShadow = default;
+            c.Text(tab.X + 7, tab.Y + MathF.Round((tab.H - c.LineHeight(TextSize.Small)) / 2), tag, new Color(1, 1, 1, 1), TextSize.Small);
+            c.TextShadow = shadow;
+        }
+        // the blue dot: changed from the default (click it to put the default back)
+        if (f.F.changed)
+        {
+            var dot = new Rect(row.X - 3, row.Center.Y - 3, 6, 6);
+            c.RoundFill(dot, 3, Theme.Accent);
+            var hit = new Rect(dot.X - 4, dot.Y - 4, 14, 14);
+            ui.Place(f.ResetId, hit);
+            if (ui.Clicked(hit)) Commands.Send(f.ClearCommand);
+        }
+        var nameCell = new Rect(row.X + 6, row.Y, LabelW, row.H);
+        var cut = c.ClipWithin(nameCell);
+        c.Text(nameCell.X, ui.TextY(row), f.Label, f.F.value == null ? Theme.Dim : Theme.Text);
+        c.Clip(cut);
+        if (nameCell.Contains(ui.Input.Pointer) && c.Clipped.Contains(ui.Input.Pointer)) { hoveredField = (comp, f.F.name, f.F.tooltip, f.F.fallback); hoveredAt = nameCell; }
+        if (f.Value.Kind == ValueKind.Bool)
+        {
+            // a monochrome switch, as the cards' own
+            if (FocusChrome.Switch(ui, new Rect(edit.X, edit.Center.Y - 7.5f, 26, 15), f.Id, f.Value.AsBool))
+                Commands.Send($"set {f.Address} {(f.Value.AsBool ? "false" : "true")}");
+        }
+        else if (f.One)
+        {
+            // Rotation and Scale as one number
+            if (ui.TextField(edit, f.Id, f.OneText, out var t) && float.TryParse(t.Trim().TrimEnd('°'), NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
+            {
+                var v = f.Vector;
+                Commands.Send($"set {f.Address} {Lines.V(f.F.name == "localScale" ? new Vector3(n) : v with { Y = n })}");
+            }
+        }
+        else Field(edit, f);
+        if (ui.Focused is { } focused && (focused == f.Id || f.PartIds != null && Array.IndexOf(f.PartIds, focused) >= 0)) editingNow = (comp.Id, f.F.name);
+        if (f.F.range && f.Value.Kind == ValueKind.Number) RangeBar(new Rect(edit.X, edit.Bottom + 1, edit.W, 3), (float)f.Value.AsNumber, f.F.min, f.F.max, f.F.fallback);
+    }
+
+    // ---- nothing selected: the scene's own settings ----
+
+    sealed class SettingsSection
+    {
+        public string Title;
+        public ObjectId Object;
+        public ComponentData Comp;
+        public List<FieldModel> Fields;
+    }
+
+    readonly List<SettingsSection> settings = new();
+    int settingsSeen = -1;
+    object settingsOf;
+    string settingsTitle;
+
+    /// <summary>With nothing selected: the scene's name and its settings, gathered from what holds them in the scene:
+    /// the sun (the first directional light), the fog (a Fog component), the sky, and the music (a looping sound).</summary>
+    void SceneSettings(Rect r)
+    {
+        var c = ui.Canvas;
+        float x = r.X + 14, y = r.Y + 10;
+        RefreshSettings();
+        c.Text(x, y, settingsTitle, Theme.Text, TextSize.Large);
+        y += c.LineHeight(TextSize.Large) + 1;
+        c.Text(x, y, "Nothing selected · the scene's own settings", Theme.Dim, TextSize.Small);
+        y += c.LineHeight(TextSize.Small) + 10;
+        Rule(r, y);
+        y += 6;
+        var hint = "Click something in the world, or press Ctrl K";
+        float bottom = r.Bottom - 30;
+        var list = new Rect(r.X, y, r.W, Math.Max(0, bottom - y));
+        var was = c.ClipWithin(list);
+        foreach (var sec in settings)
+        {
+            c.Text(x, y + 6, sec.Title, Theme.Text);
+            y += 30;
+            foreach (var f in sec.Fields)
+            {
+                var row = new Rect(r.X + 10, y, r.W - 20, FieldH);
+                if (row.Bottom <= list.Bottom) FieldRow(row, sec.Object, sec.Comp, f);
+                y += FieldH;
+            }
+            y += 8;
+            Rule(r, y);
+            y += 6;
+        }
+        if (settings.Count == 0) c.Text(x, y + 4, "This scene has no sun, fog or music yet.", Theme.Dim);
+        c.Clip(was);
+        c.Text(x, r.Bottom - 12 - c.LineHeight(TextSize.Small), hint, Theme.Dim, TextSize.Small);
+    }
+
+    void RefreshSettings()
+    {
+        int seen = k.History.Timeline.Count;
+        if (seen == settingsSeen && ReferenceEquals(settingsOf, k.Scene)) return;
+        settingsSeen = seen; settingsOf = k.Scene;
+        settingsTitle = FocusChrome.SceneTitle(k.ActiveScene);
+        settings.Clear();
+        if (k.ActiveScene == null) return;
+        ObjectData sun = null, fog = null, music = null, sky = null;
+        foreach (var o in k.Scene.DepthFirst())
+        {
+            if (sun == null && o.GetComponent("Light") is { } light && (light.Get("type")?.AsString ?? light.Get("kind")?.AsString ?? "Directional").Equals("Directional", StringComparison.OrdinalIgnoreCase)) sun = o;
+            if (fog == null && o.GetComponent("Fog") != null) fog = o;
+            if (sky == null && o.GetComponent("Sky") != null) sky = o;
+            if (music == null && o.GetComponent("AudioSource") is { } a && a.Get("loop") is { Kind: ValueKind.Bool, AsBool: true }) music = o;
+        }
+        void Add(string title, ObjectData o, string type, params string[] only)
+        {
+            if (o == null) return;
+            var m = Model(o.Id);
+            foreach (var card in m.Cards)
+                if (card.Comp.Type == type)
+                    settings.Add(new SettingsSection { Title = title, Object = o.Id, Comp = card.Comp,
+                        Fields = only.Length == 0 ? card.Fields : card.Fields.Where(f => Array.IndexOf(only, f.F.name) >= 0).ToList() });
+        }
+        Add("Sky and light", sun, "Light", "color", "intensity");
+        Add("Sky", sky, "Sky");
+        Add("Fog", fog, "Fog", "color", "start", "end", "density");
+        Add("Music", music, "AudioSource", "clip", "volume");
+        model = null;   // the inspector's own model is for the selection
+    }
+
     // ---- the inspector's model: every string a frame needs, made when the selection or the scene changes ----
 
     sealed class InspectorModel
@@ -1789,13 +2079,16 @@ public sealed class StudioShell : IShell
         public int Seen;
         public object Scene;
         public string Me, Path, Parent;
+        /// <summary>Round 3's header: "Bard.prefab · Overworld › Player", and the object's switch.</summary>
+        public string Where, ActiveCommand;
+        public bool Active;
         public readonly List<CardModel> Cards = new();
     }
 
     sealed class CardModel
     {
         public ComponentData Comp;
-        public string Address, Title, Summary, FoldId, RemoveId, EnabledId, OffCommand, OnCommand;
+        public string Address, Title, Summary, FoldId, RemoveId, EnabledId, OffCommand, OnCommand, Nice;
         public bool On;
         public readonly List<FieldModel> Fields = new();
         public bool AnyField(string text) { foreach (var f in Fields) if (f.F.name.Contains(text, StringComparison.OrdinalIgnoreCase)) return true; return false; }
@@ -1805,7 +2098,10 @@ public sealed class StudioShell : IShell
     {
         public CardField F;
         public Value Value;
-        public string Id, Address, ResetId, ClearCommand, ShortName, Text;
+        public string Id, Address, ResetId, ClearCommand, ShortName, Text, Label;
+        /// <summary>Rotation and Scale as one number when they can be ("184°", "1"): the text, and whether it applies.</summary>
+        public string OneText;
+        public bool One;
         public string Asset, PingId;         // a text field naming one of the project's files (a sprite, a material)
         public string[] PartIds, PartText;   // a vector's three numbers
         public Vector3 Vector;
@@ -1820,7 +2116,12 @@ public sealed class StudioShell : IShell
         if (model != null && model.Id == id && model.Seen == seen && ReferenceEquals(model.Scene, k.Scene)) return model;
         var o = k.Scene.Get(id);
         var m = new InspectorModel { Id = id, Seen = seen, Scene = k.Scene, Me = Ref(id), Path = k.Scene.PathOf(id),
-            Parent = o.Parent.IsNone ? "root" : k.Scene.PathOf(o.Parent) };
+            Parent = o.Parent.IsNone ? "root" : k.Scene.PathOf(o.Parent), Active = o.Active };
+        m.ActiveCommand = $"active {m.Me} {(o.Active ? "off" : "on")}";
+        string prefab = null;
+        foreach (var x in o.Extra) if (x.Key == "prefab" && x.Value.Kind == ValueKind.String) prefab = x.Value.AsString;
+        if (prefab != null) { prefab = prefab[(prefab.LastIndexOf('/') + 1)..]; if (prefab.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) prefab = prefab[..^5]; }
+        m.Where = (prefab != null ? prefab + " · " : "") + FocusChrome.SceneTitle(k.ActiveScene) + (o.Parent.IsNone ? "" : " › " + k.Scene.Get(o.Parent).Name);
         var index = new Dictionary<string, int>();
         foreach (var comp in o.Components)
         {
@@ -1833,6 +2134,7 @@ public sealed class StudioShell : IShell
             {
                 Comp = comp, Address = address, FoldId = "card " + label,
                 Title = comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type,
+                Nice = Words(comp.Type, true) + (comp.Name != null ? $" \"{comp.Name}\"" : ""),
                 On = comp.Get(LiveScene.EnabledKey) is not { Kind: ValueKind.Bool, AsBool: false },
                 Summary = Summary(comp, fields),
             };
@@ -1850,12 +2152,15 @@ public sealed class StudioShell : IShell
                 {
                     F = f, Value = value, Id = $"field {label}.{f.name}", Address = $"{address}.{f.name}",
                     ResetId = $"reset {label}.{f.name}", ClearCommand = $"clear {address}.{f.name}", ShortName = Lines.Short(f.name, 13),
+                    Label = comp.Type == "Transform" ? f.name switch { "localPosition" => "Position", "localRotation" => "Rotation", "localScale" => "Scale", _ => f.name } : Lines.Short(Words(f.name, false), 16),
                 };
                 if (value.Kind == ValueKind.Array && value.TryVector3(out var v))
                 {
                     fm.Vector = v;
                     fm.PartIds = new[] { fm.Id + ".x", fm.Id + ".y", fm.Id + ".z" };
                     fm.PartText = new[] { Lines.N(v.X), Lines.N(v.Y), Lines.N(v.Z) };
+                    if (comp.Type == "Transform" && f.name == "localRotation" && v.X == 0 && v.Z == 0) { fm.One = true; fm.OneText = Lines.N(v.Y) + "°"; }
+                    if (comp.Type == "Transform" && f.name == "localScale" && v.X == v.Y && v.Y == v.Z) { fm.One = true; fm.OneText = Lines.N(v.X); }
                 }
                 else if (value.Kind == ValueKind.Number) fm.Text = Lines.N((float)value.AsNumber);
                 else if (value.Kind == ValueKind.String)

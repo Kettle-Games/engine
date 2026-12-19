@@ -49,8 +49,9 @@ public sealed class Versions
     // the people's colours: you copper, agents blue, others green
     /// <summary>You: the theme's highlight (blue).</summary>
     public static Color You => Theme.Accent;
-    public static readonly Color AgentBlue = new(0x7A / 255f, 0xA7 / 255f, 0xFF / 255f, 1);
-    public static readonly Color Other = new(0xE8 / 255f, 0x6F / 255f, 0xA8 / 255f, 1);
+    /// <summary>Agents: violet (#7C4DEB, white on it 5.4:1).</summary>
+    public static readonly Color AgentBlue = new(0x7C / 255f, 0x4D / 255f, 0xEB / 255f, 1);
+    public static readonly Color Other = new(0xD0 / 255f, 0x3A / 255f, 0x70 / 255f, 1);
 
     /// <summary>The session's people, for a peer's name and colour (null outside a session).</summary>
     public People People;

@@ -82,7 +82,7 @@ public sealed partial class FocusChrome
 
     public static float WordWidth(UiCanvas c, Icon icon, string label) => (icon != Icon.None ? 20 : 0) + MathF.Ceiling(c.Measure(label));
 
-    /// <summary>A key's name on a small chip ("F2", "Ctrl R", "~").</summary>
+    /// <summary>A key's name on a small chip ("F2", "Ctrl R", "F1").</summary>
     public static float KeyChip(UiCanvas c, float x, float cy, string key, Color ink, Color fill)
     {
         float w = ChipW(c, key);
@@ -238,7 +238,7 @@ public sealed partial class FocusChrome
     }
 
     /// <summary>Play's one pill at the top right (it stays, in one state): the people here, Playing, Pause [F2],
-    /// Restart [Ctrl R] and Edit [~]. The game owns the mouse in Play, so these are mostly used by their keys.</summary>
+    /// Restart [Ctrl R] and Edit [F1]. The game owns the mouse in Play, so these are mostly used by their keys.</summary>
     public SessionAction PlayPill(Widgets ui, float screenW, float m, People people, out Rect pill)
     {
         var c = ui.Canvas;
@@ -248,7 +248,7 @@ public sealed partial class FocusChrome
         string state = paused && k.Live != null ? "Paused" : "Playing";
         float stateW = 12 + 6 + MathF.Ceiling(c.Measure(state));
         float pauseW = 8 + 14 + 6 + ChipW(c, "F2") + 8, restartW = 8 + 14 + 6 + ChipW(c, "Ctrl R") + 8;
-        float editW = 10 + 14 + 6 + MathF.Ceiling(c.Measure("Edit")) + 8 + ChipW(c, "~") + 8;
+        float editW = 10 + 14 + 6 + MathF.Ceiling(c.Measure("Edit")) + 8 + ChipW(c, "F1") + 8;
         float w = 8 + faces + 14 + stateW + 12 + pauseW + 4 + restartW + 10 + editW + CornerPad + 4;
         pill = new Rect(screenW - m - w, m, w, Head);
         ui.Panel(pill, CornerRadius);
@@ -275,7 +275,7 @@ public sealed partial class FocusChrome
         c.TextShadow = default;
         float ex = edit.X + 10 + 14 + 6;
         ex += c.Text(ex, ui.TextY(edit), "Edit", OnInk) + 8;
-        KeyChip(c, ex, cy, "~", OnInk, new Color(0, 0, 0, 0.12f));
+        KeyChip(c, ex, cy, "F1", OnInk, new Color(0, 0, 0, 0.12f));
         c.TextShadow = shadow;
         if (ui.Clicked(edit)) act = SessionAction.Edit;
         return act;

@@ -79,10 +79,10 @@ public sealed class People
     /// <summary>Anyone else here (the pill, cursors and marks show only then).</summary>
     public bool Shared => All.Count > 1;
 
-    // the others' colours, in the order they arrive; agents are blue
+    // the others' colours, in the order they arrive, each at least 4.5:1 with white text; agents are violet
     static readonly Color[] Palette =
     {
-        Hex(0xE86FA8), Hex(0x45C8BE), Hex(0xE3C14B), Hex(0xA98BF0), Hex(0x6BD39A), Hex(0xF08A6C),
+        Hex(0xD03A70), Hex(0x0B7F6F), Hex(0xB4541F), Hex(0x4A6378), Hex(0xA3339B), Hex(0x6B7A1F),
     };
     static Color Hex(int rgb) => new(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 1);
 

@@ -287,7 +287,7 @@ static partial class EditorChecks
         var frost = ThemeData.Load("frost");
         Expect.Equal("Frost", frost.Name, "the default theme");
         Expect.Equal("Frost", Theme.Current.Name, "Frost is in force unless something else is chosen");
-        Expect.Equal(ThemeData.ParseColor("#0D99FF", "accent"), frost.Accent, "Frost's accent is the one highlight, blue");
+        Expect.Equal(ThemeData.ParseColor("#2270E8", "accent"), frost.Accent, "Frost's accent is the one highlight, an accessible blue");
         Expect.Equal(ThemeData.ParseColor("#6BD39A", "good"), frost.Good, "live green");
         Expect.That(frost.TextNormal == 13 && frost.Radius == 16 && frost.ControlRadius == 10, "13 pt type, 16 pt panels, 10 pt controls");
         Expect.That(frost.Margin > 0 && frost.Glass < 1 && frost.Glass > 0 && frost.TextShadow.a > 0 && frost.Highlight.a > 0,

@@ -53,12 +53,49 @@ static partial class EditorChecks
         k.Run("select World/Oak", Who.Script);
         Run(30);
         Expect.That(Shown("inspector delete") && Shown("tool local") && Shown("tool snap"), "a selection: the inspector, and the selection's tools");
-        Expect.That(At("inspector delete").X > 1280 - m - FocusChrome.Corner && At("inspector delete").Bottom > 600 && At("session panel").Y < m + 10,
+        Expect.That(At("add component button").X > 1280 - m - FocusChrome.Corner && At("add component button").Bottom > 680 && At("session panel").Y < m + 10,
             "the inspector runs down from the session corner, its toggle still at the top");
         Click("session panel");
         Expect.That(!Shown("inspector delete") && Shown("play"), "its toggle puts the inspector away for this selection; the corner stays");
         Key(ViewKeys.I);
         Expect.That(Shown("inspector delete"), "I brings it back");
+
+        // ---- the inspector, round 3: name and switch, Transform as Position / Rotation / Scale, cards, + Add component ----
+        var oakData = k.Scene.FindPath("World/Oak");
+        Expect.That(Shown("object active") && Shown("inspector name") && At("inspector name").Y < At("field Transform.localPosition.x").Y,
+            "the header: the name and its switch, above Transform");
+        Expect.That(Shown("field Transform.localRotation") && Shown("field Transform.localScale") && !Shown("field Transform.localScale.x"),
+            "Rotation and Scale as one number each while they can be");
+        Click("object active");
+        Expect.That(!oakData.Active, "the header's switch turns the object off");
+        Click("object active");
+        Expect.That(oakData.Active, "and on");
+        Click("field Transform.localScale");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
+        studio.Frame(rest with { Typed = "1.5" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(5);
+        Expect.That(oakData.GetComponent("Transform").Get("localScale").TryVector3(out var sized) && sized == new Vector3(1.5f),
+            $"Scale sets all three ({oakData.GetComponent("Transform").Get("localScale")?.ToJson()})");
+        k.Run("undo", Who.Script);
+        bool shapeOpen = Shown("field Shape.mesh");
+        Click("card Shape");
+        Expect.That(Shown("field Shape.mesh") != shapeOpen && Shown("enabled Shape"), "a card folds and opens from its title; its switch stays");
+        Click("add component button");
+        Expect.That(studio.Showing == StudioShell.Menu.None && Shown("add component"), "+ Add component opens its field");
+        studio.Frame(rest with { Typed = "Light" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(5);
+        Expect.That(oakData.GetComponent("Light") != null && Shown("add component button"), "typing a component adds it, and the button comes back");
+        k.Run("undo", Who.Script);
+        // nothing selected: the scene's own settings
+        k.Run("select none", Who.Script);
+        Key(ViewKeys.I);
+        Expect.That(Shown("field Light.color") && Shown("field Light.intensity") && !Shown("field Light.range"),
+            "with nothing selected the inspector shows the scene's settings: the sun's colour and strength");
+        Key(ViewKeys.I);
+        k.Run("select World/Oak", Who.Script);
+        Run(30);
 
         // the tools: Q select (no handles), W move; X local; the snap switch
         Key(ViewKeys.Q);
@@ -253,7 +290,7 @@ static partial class EditorChecks
         Run(5);
         Expect.That(studio.Showing == StudioShell.Menu.None && studio.Versions.Chosen == 0, "a click in the world closes it");
 
-        // ---- the session corner: Pause (F2), Restart (Ctrl R), Play; in Play its compact pill, Edit (~) back ----
+        // ---- the session corner: Pause (F2), Restart (Ctrl R), Play; in Play its compact pill, Edit (F1) back ----
         bool paused = k.Live.Runtime.Paused;
         Click("pause");
         Expect.That(k.Live.Runtime.Paused != paused, "the corner's Pause");
@@ -271,14 +308,12 @@ static partial class EditorChecks
         Expect.That(Shown("edit") && Shown("pause") && Shown("restart") && Shown("people") && At("edit").Right <= 1280 - m && At("edit").Y < m + 10,
             "the session corner stays as one compact pill: the people, Pause, Restart, Edit");
         Expect.That(!Shown("invite"), "no invite circle in Play");
-        Key(ViewKeys.Grave);
-        Expect.That(!studio.Playing && Shown("scene panel") && Shown("play"), "the key left of 1 goes back to Edit");
-        Key(ViewKeys.Grave);
+        Key(ViewKeys.F1);
+        Expect.That(!studio.Playing && Shown("scene panel") && Shown("play"), "F1 goes back to Edit");
+        Key(ViewKeys.F1);
         Expect.That(studio.Playing, "and to Play again");
         Click("edit");
         Expect.That(!studio.Playing, "the pill's Edit goes back too");
-        Key(ViewKeys.F1);
-        Expect.That(!studio.Playing, "F1 isn't the key any more");
 
         // ---- a steady frame allocates nothing: at rest, and with a selection and the panels open ----
         k.Run("select none", Who.Script);
