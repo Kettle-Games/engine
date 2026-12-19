@@ -11,6 +11,7 @@ namespace Kettle.Net;
 /// </summary>
 public sealed class NetworkSession : IRuntimeSystem
 {
+    internal static string MessageName(int i) => Enum.IsDefined(typeof(Msg), (byte)i) ? ((Msg)(byte)i).ToString() : i.ToString();
     enum Msg : byte { Hello = 1, Welcome, Spawn, Despawn, Pose, Var, Rpc, Call, Owner, Peer, Ready, Synced, Scene, SceneDone, SceneAll, Input, State, Clock }
 
     public const int ServerClientId = 0;
@@ -253,10 +254,23 @@ public sealed class NetworkSession : IRuntimeSystem
 
     void IRuntimeSystem.FrameEnd(float dt)
     {
-        if (transport == null) return;
+        if (!NetAllocations.On) { FrameEnd(); return; }
+        long before = GC.GetAllocatedBytesForCurrentThread(), handled = NetAllocations.HandledTotal;
+        long polled = FrameEnd();
+        long all = GC.GetAllocatedBytesForCurrentThread() - before, inHandlers = NetAllocations.HandledTotal - handled;
+        NetAllocations.Transport += polled - inHandlers;
+        NetAllocations.Sending += all - polled;
+    }
+
+    /// <summary>The frame's network work; returns what the poll allocated (handlers included), when measuring.</summary>
+    long FrameEnd()
+    {
+        if (transport == null) return 0;
         if (localLoad != null) SceneArrived();
+        long before = NetAllocations.On ? GC.GetAllocatedBytesForCurrentThread() : 0;
         Poll();
-        if (!IsConnected) return;
+        long polled = NetAllocations.On ? GC.GetAllocatedBytesForCurrentThread() - before : 0;
+        if (!IsConnected) return polled;
         double now = runtime.Seconds;
         if (IsServer && now >= nextClock)
         {
@@ -271,6 +285,7 @@ public sealed class NetworkSession : IRuntimeSystem
                 due == NetworkTransform.SendMoving ? NetDelivery.Unreliable : NetDelivery.Reliable);
             for (int i = 0; i < o.behaviours.Count; i++) FlushVariables(o, i);
         }
+        return polled;
     }
 
     void FlushAll()
@@ -466,6 +481,17 @@ public sealed class NetworkSession : IRuntimeSystem
     }
 
     void OnReceived(int from, NetReader r, NetDelivery delivery)
+    {
+        if (!NetAllocations.On || r.Remaining < 1) { Handle(from, r, delivery); return; }
+        int kind = r.RemainingSpan[0] & 31;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Handle(from, r, delivery);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        NetAllocations.Handling[kind] += bytes;
+        NetAllocations.HandledTotal += bytes;
+    }
+
+    void Handle(int from, NetReader r, NetDelivery delivery)
     {
         if (r.Remaining < 1) return;
         // a player loading a scene keeps what comes meanwhile for when the scene is there
