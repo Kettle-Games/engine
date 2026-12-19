@@ -66,24 +66,22 @@ static class AppleChecks
             string shot = Path.Combine(container.Trim(), "Documents", "meadow.png");
             Directory.CreateDirectory(Path.GetDirectoryName(shot)!);
             // simctl hands back as soon as the app starts; the player's log and picture land in its container
-            var (ran, launched) = Tool("xcrun", 300, "simctl", "launch", "--terminate-running-process", udid, id,
-                "--frames", "60", "--shot", shot, "--size", "640x360");
-            Expect.Equal(0, ran, "launched\n" + launched);
             string log = Path.Combine(container.Trim(), "Library", "Application Support", "Meadow", "player.log");
-            string output = "";
-            var waited = Stopwatch.StartNew();
-            var launchedAt = DateTime.UtcNow.AddSeconds(-30);
-            while (waited.Elapsed.TotalSeconds < 300)
-            {
-                output = File.Exists(log) ? ReadShared(log) : "";
-                if (File.Exists(shot) && output.Contains("crashed:") == false && new FileInfo(shot).Length > 0 && waited.Elapsed.TotalSeconds > 2
-                    && (DateTime.UtcNow - File.GetLastWriteTimeUtc(shot)).TotalSeconds > 2) break;
-                if (output.Contains("crashed:") || Crashed(launchedAt)) break;
-                Thread.Sleep(1000);
-            }
-            if (!output.Contains("Meadow on ios") || !File.Exists(shot)) output += "\n" + Diagnose(udid);
+            string output = Play(udid, id, log, "--frames", "60", "--shot", shot, "--size", "640x360");
             Expect.That(output.Contains("Meadow on ios"), $"the player started on iOS (its log: {log})\n{output}");
-            Expect.That(File.Exists(shot), $"it drew a picture in {waited.Elapsed.TotalSeconds:F0} s\n{output}");
+            Expect.That(output.Contains("Meadow loaded with"), $"it loaded the game from the app\n{output}");
+            string physics = output.Contains("not yet: physics") ? "; physics waits for a Jolt build for iOS" : "";
+            if (output.Contains("no GPU device"))
+            {
+                // SDL's Metal back end asks for GPU features a simulator on a virtual Mac (CI) doesn't have; on a Mac's
+                // own simulator or a phone it has them. The game still plays: run it without a picture.
+                string why = output.Split('\n').First(l => l.Contains("no GPU device")).Trim();
+                output = Play(udid, id, log, "--frames", "60");
+                Expect.That(output.Contains("60 frames in"), $"it played 60 frames without a GPU\n{output}");
+                Note.Add($"Meadow played 60 frames on {device}; no picture: {why}{physics}");
+                return;
+            }
+            Expect.That(File.Exists(shot), $"it drew a picture\n{output}");
             string copy = Path.Combine(root, "meadow-ios-simulator.png");
             File.Copy(shot, copy, true);
             var img = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(copy), StbImageSharp.ColorComponents.RedGreenBlue);
@@ -92,10 +90,31 @@ static class AppleChecks
             var ground = Px(img.Width / 2, img.Height * 11 / 12);
             Expect.That(sky.B > sky.R && sky.B > 100, $"sky at the top: {sky}");
             Expect.That(ground.G > ground.B && ground.G > 60, $"meadow at the bottom: {ground}");
-            string physics = output.Contains("not yet: physics") ? "; physics waits for a Jolt build for iOS" : "";
             Note.Add($"Meadow on {device} through Metal: {img.Width}x{img.Height}, {new FileInfo(r.Archive).Length / 1024} KB zipped{physics}");
         }
         finally { Tool("xcrun", 120, "simctl", "shutdown", udid); }
+    }
+
+    /// <summary>Launches the installed player with <paramref name="args"/> and waits (up to 5 minutes) for its log to
+    /// say it finished, failed or crashed; returns the log, with the simulator's view added when it didn't finish.</summary>
+    static string Play(string udid, string id, string log, params string[] args)
+    {
+        if (File.Exists(log)) File.Delete(log);
+        var (ran, launched) = Tool("xcrun", 300, new[] { "simctl", "launch", "--terminate-running-process", udid, id }.Concat(args).ToArray());
+        Expect.Equal(0, ran, "launched\n" + launched);
+        var launchedAt = DateTime.UtcNow.AddSeconds(-30);
+        var waited = Stopwatch.StartNew();
+        string output = "";
+        while (waited.Elapsed.TotalSeconds < 300)
+        {
+            output = File.Exists(log) ? ReadShared(log) : "";
+            if (output.Contains(" frames in ") || output.Contains("error:") || output.Contains("crashed:") || Crashed(launchedAt)) break;
+            Thread.Sleep(1000);
+        }
+        Thread.Sleep(1000);   // the last lines (the picture is written before "frames in")
+        if (File.Exists(log)) output = ReadShared(log);
+        if (!output.Contains(" frames in ") && !output.Contains("no GPU device")) output += $"\n(after {waited.Elapsed.TotalSeconds:F0} s)\n" + Diagnose(udid);
+        return output;
     }
 
     /// <summary>What the simulator saw of the player: its system log lines and its newest crash report.</summary>
