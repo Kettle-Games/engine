@@ -15,6 +15,7 @@ added when the milestone that uses it starts, and its licence is re-checked then
 | StbTrueTypeSharp | 1.26.13 | public domain / MIT | baking font atlases for the UI | 6 |
 | Microsoft.CodeAnalysis.CSharp (Roslyn) | 4.14.0 | MIT | compiling a game's scripts in the editor (pipeline and editor only; never in the player) | 5 |
 | JoltPhysicsSharp (C# bindings) + JoltPhysics.Native (joltc + Jolt Physics) | 2.30.0 / 1.4.0 | MIT (bindings, joltc, Jolt) | rigid bodies, colliders and queries (the Physics module) | 8 |
+| LiteNetLib | 2.1.5 | MIT | UDP rooms for networked games: reliable-ordered and unreliable messages (the Net module; in the player) | 12b |
 
 Copied from main (this repository, not third-party): `pipeline/Kettle.Pipeline/Shaders/DxcNative.cs` (DXC's
 `wchar_t` workaround on Linux/macOS), the headless Vulkan path in `platform/Kettle.Platform/Gpu/GpuDevice.cs`, the Jolt

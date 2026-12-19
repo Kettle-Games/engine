@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Net",
+  "layer": "module",
+  "assembly": "Kettle.Net",
+  "depends": ["Core"],
+  "checks": ["net-messages", "net-meadow"],
+  "budget": {"assemblyKB": 128}
+}

@@ -18,6 +18,9 @@
   <Folder Name="/modules/Input/">
     <Project Path="modules/Input/Kettle.Input/Kettle.Input.csproj" />
   </Folder>
+  <Folder Name="/modules/Net/">
+    <Project Path="modules/Net/Kettle.Net/Kettle.Net.csproj" />
+  </Folder>
   <Folder Name="/modules/Physics/">
     <Project Path="modules/Physics/Kettle.Physics/Kettle.Physics.csproj" />
   </Folder>

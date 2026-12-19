@@ -37,6 +37,7 @@ static class Player
             bool physics = Kettle.Physics.PhysicsModule.Available;
             Kettle.Physics.PhysicsModule.Register(runtime, simulate: physics);
             if (!physics) Log.Warn("not yet: physics on " + PlatformInfo.Target + " (no Jolt library for it); bodies stay where they are");
+            var net = Kettle.Net.NetModule.Register(runtime);
             string shot = ArgValue(args, "--shot");
             bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null;
             using var audio = Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: headless);
@@ -50,6 +51,7 @@ static class Player
             if (project.StartScene != null)
                 scene = runtime.Load(SceneFormat.Load(Path.Combine(project.Root, project.StartScene)), project.StartScene);
             Log.Info($"startup: {sw.Elapsed.TotalMilliseconds:F1} ms ({types} script types, {scene?.Count ?? 0} objects)");
+            if (!StartNetwork(args, net, project)) return 1;
 
             var (resolution, window) = BuildSettings();
             var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : resolution ?? "1600x900"));
@@ -58,6 +60,7 @@ static class Player
             if (headless)
             {
                 int frames = int.Parse(ArgValue(args, "--frames") ?? "1");
+                bool realtime = args.Contains("--realtime") || net.IsConnected;
                 GpuDevice device = null;
                 Renderer renderer = null;
                 if (shot != null)
@@ -74,7 +77,12 @@ static class Player
                     runtime.Tick(now - last);
                     last = now;
                     if (renderer != null && scene != null && i < frames - 1) renderer.Render(scene);
+                    // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
+                    if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
                 }
+                // --until-alone: a host keeps playing until every player has left (or a minute passes)
+                if (net.IsServer && args.Contains("--until-alone"))
+                    net.WaitAlone(60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; });
                 if (renderer != null && scene != null)
                 {
                     GpuDevice.WritePng(shot, renderer.RenderAndRead(scene), w, h);
@@ -105,6 +113,7 @@ static class Player
                 }
                 audio.Dispose();   // before the window closes SDL
             }
+            net.Shutdown();
             if (ArgValue(args, "--record-input") is { } rec && recording != null && !recording.Playing) { recording.Stop(); recording.Save(rec); Log.Info($"input → {rec} ({recording.Frames} frames)"); }
             return 0;
         }
@@ -113,6 +122,41 @@ static class Player
             Log.Error(e.Message);
             return 1;
         }
+    }
+
+    /// <summary>--host [PORT] opens a room (--players N waits for N others first); --join HOST:PORT joins one. Each
+    /// machine gets the project's netPlayer prefab as its own player.</summary>
+    static bool StartNetwork(string[] args, Kettle.Net.NetworkSession net, Project project)
+    {
+        bool host = args.Contains("--host"), join = ArgValue(args, "--join") != null;
+        if (!host && !join) return true;
+        var cache = new Dictionary<string, SceneData>();
+        net.Prefabs = path => cache.TryGetValue(path, out var d) ? d
+            : cache[path] = File.Exists(Path.Combine(project.Root, path)) ? SceneFormat.Load(Path.Combine(project.Root, path)) : null;
+        net.PlayerPrefab = project.NetPlayer;
+        if (host)
+        {
+            string p = ArgValue(args, "--host");
+            int port = p != null && int.TryParse(p, out int n) ? n : Kettle.Net.RoomCode.DefaultPort;
+            if (!net.Host(port)) { Log.Error("net: " + net.Ended); return false; }
+            Log.Info($"net: hosting on port {net.Port}");
+            if (ArgValue(args, "--players") is { } want && int.TryParse(want, out int players) && !net.WaitPlayers(players, 60))
+            {
+                Log.Error($"net: {net.Clients.Count} of {players} players joined in a minute");
+                return false;
+            }
+            return true;
+        }
+        string at = ArgValue(args, "--join");
+        int colon = at.LastIndexOf(':');
+        string address = colon > 0 ? at[..colon] : at;
+        int joinPort = colon > 0 && int.TryParse(at[(colon + 1)..], out int jp) ? jp : Kettle.Net.RoomCode.DefaultPort;
+        if (!net.Join(address, joinPort) || !net.WaitJoined(30))
+        {
+            Log.Error($"net: couldn't join {address}:{joinPort}{(net.Ended != null ? ": " + net.Ended : "")}");
+            return false;
+        }
+        return true;
     }
 
     /// <summary>player.log in the per-user folder; the last run's kept as player-prev.log. Without a writable home

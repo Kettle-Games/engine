@@ -599,3 +599,40 @@ new macOS runner, which had been building for linux-x64).
   spending limit was reached, so the fix hasn't run.
 - This machine can't fetch the Android SDK (Google's host isn't allowed), so the Android C# is compiled here against
   a stub SDK and everything past that is proved on CI.
+
+## Milestone 12b: networking (first of its modules, 2026-12-19)
+
+**Works**
+- `modules/Net`: rooms over UDP (LiteNetLib, MIT; its transport, message buffers and room codes come from main). The
+  host is the authority and a player owns what it steers.
+  - `NetworkSession` hosts or joins. Each machine gets the project's `netPlayer` prefab as its own player, spawned
+    by the host with the same IDs everywhere. When a player leaves, the host removes its objects.
+  - `NetworkObject` makes an object networked. A scene's own networked objects keep their saved ID.
+  - `NetworkTransform`: the owner (or the host) sends the pose; the others follow smoothly.
+  - `NetworkBehaviour`: `IsOwner`, `IsServer`, `IsLocalPlayer`, `OwnerClientId`. It has `NetworkVariable<T>`
+    fields the host writes and everyone sees, with `OnValueChanged`. `ServerRpc("Name")` runs a method on the host
+    (owner only, unless the method is `[AnyoneMayCall]`); `ClientRpc("Name")` runs it everywhere.
+  - Offline (no session), the same scripts act as host and owner of everything, so Meadow still plays alone.
+- `kettle-player --host [PORT] [--players N] [--until-alone]` and `--join HOST:PORT`. A networked headless run goes
+  at the game's pace.
+- Meadow: `prefabs/hero.prefab.json` is a player (Hero, NetworkObject, NetworkTransform, NetPlayer). The hero only
+  steers for its owner. NetPlayer counts jumps: an RPC to the host, a network variable back to everyone.
+
+**Checked** (2 new checks; all pass on Linux):
+- `net-meadow` (the milestone's proof, "two players join Meadow"): three built players as separate processes, a
+  host and two players over UDP, each player driven by its own input file. Both join and see three heroes.
+  - Player 1 walks right to (6, 1, -3) and player 2 forward to (4, 1, -0.33). The host saw each stop exactly
+    there.
+  - Player 1's jump and player 2's two jumps are counted by the host and heard on every machine.
+- `net-messages`: a host and a player in one process over UDP. It covers joining with the room's objects, scene
+  objects with the same ID everywhere, and moves both ways. A move of someone else's object is ignored and an RPC on
+  it refused; `[AnyoneMayCall]` goes through with its argument. It also covers a ClientRpc on both machines, a player
+  unable to write a variable, and leaving.
+  - Moving costs 0 bytes a frame at a game's pace.
+- The player is 3611 KB (was 2738 KB), within its budget.
+
+**Not yet** (the rest of 12b)
+- Steam relay, and room codes in a menu (RoomCode is there, unused).
+- Prediction and lag compensation. Movement is owner-authoritative, which suits co-op, not competitive play.
+- RPCs are called by name; a source generator for typed RPCs (main has one) can come later.
+- The full UI, animation, terrain and XR modules.

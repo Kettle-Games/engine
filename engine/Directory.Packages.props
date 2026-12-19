@@ -9,6 +9,7 @@
     <PackageVersion Include="Vortice.Dxc" Version="3.9.0" />
     <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
     <PackageVersion Include="JoltPhysicsSharp" Version="2.30.0" />
+    <PackageVersion Include="LiteNetLib" Version="2.1.5" />
     <PackageVersion Include="StbImageWriteSharp" Version="1.16.7" />
     <PackageVersion Include="StbImageSharp" Version="2.30.16" />
     <PackageVersion Include="StbTrueTypeSharp" Version="1.26.13" />

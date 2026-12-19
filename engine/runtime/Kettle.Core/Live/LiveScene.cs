@@ -160,6 +160,34 @@ public sealed class LiveScene
         return e;
     }
 
+    /// <summary>A prefab's objects built live as a script's (never saved), with every object and component ID passed
+    /// through <paramref name="ids"/> (the network module gives each copy the same IDs on every machine). The first
+    /// root is placed at <paramref name="position"/> before Awake, and returned.</summary>
+    public Entity SpawnPrefab(SceneData prefab, Func<ObjectId, ObjectId> ids, System.Numerics.Vector3 position)
+    {
+        var made = new List<(Entity, ObjectData)>(prefab.Count);
+        foreach (var src in prefab.DepthFirst())
+        {
+            var o = new ObjectData { Id = ids(src.Id), Name = src.Name, Parent = src.Parent.IsNone ? ObjectId.None : ids(src.Parent) };
+            foreach (var c in src.Components)
+            {
+                var copy = new ComponentData { Id = ids(c.Id), Type = c.Type, Name = c.Name };
+                copy.Fields.AddRange(c.Fields);
+                o.Components.Add(copy);
+            }
+            var e = Make(o);
+            e.spawned = true;
+            made.Add((e, o));
+        }
+        if (made.Count == 0) return null;
+        var root = made[0].Item1;
+        root.transform.localPosition = position;
+        Finish(made);
+        // the saved localPosition was applied in Finish: place it again
+        root.transform.localPosition = position;
+        return root;
+    }
+
     /// <summary>A saved component added to a live object (the live bridge): fields, Awake, OnEnable; Start next frame.</summary>
     public Behaviour AddSaved(Entity e, ComponentData c)
     {

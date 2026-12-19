@@ -1,13 +1,15 @@
 using System.Numerics;
 using Kettle;
 using Kettle.Audio;
+using Kettle.Net;
 using Kettle.Physics;
 
 namespace Meadow;
 
 /// <summary>The character you steer: walks with Horizontal/Vertical, jumps with Jump, stands on whatever collider is
 /// under its feet (the ground, a rock), steps up onto low things and falls off edges. Plays its jump and landing sounds if it
-/// has an AudioSource. Its movement is live only: it never reaches the saved scene.</summary>
+/// has an AudioSource. Its movement is live only: it never reaches the saved scene. In a networked game only its owner
+/// steers it; the others see it move through its NetworkTransform.</summary>
 public sealed class Hero : Behaviour
 {
     public float speed = 4;
@@ -25,6 +27,7 @@ public sealed class Hero : Behaviour
     float rise;
     bool airborne;
     AudioSource audio;
+    NetworkObject net;
 
     /// <summary>Highest point of the current or last jump above where it took off (for checks and the HUD).</summary>
     public float lastJumpPeak { get; private set; }
@@ -32,10 +35,15 @@ public sealed class Hero : Behaviour
     public int landings { get; private set; }
     float takeOff;
 
-    protected override void Start() => audio = GetComponent<AudioSource>();
+    protected override void Start()
+    {
+        audio = GetComponent<AudioSource>();
+        net = GetComponent<NetworkObject>();
+    }
 
     protected override void Update()
     {
+        if (net != null && !net.IsOwner) return;
         float dt = Time.deltaTime;
         var move = new Vector3(Input.GetAxis(Input.Horizontal), 0, Input.GetAxis(Input.Vertical));
         if (move.LengthSquared() > 1) move = Vector3.Normalize(move);

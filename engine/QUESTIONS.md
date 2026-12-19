@@ -202,3 +202,17 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   limit is raised nothing new is proved on CI. The safer choice, if minutes stay tight: run the macos job only when
   Apple-related files change or by hand (`workflow_dispatch`). That's a workflow change for the Coordinator, not
   made yet.
+
+## Networking (2026-12-19)
+
+- Movement is owner-authoritative: a player moves its own character and the host passes the pose on (like Unity's
+  "client network transform"). It's the simplest thing that feels good in co-op; the host can't stop a cheating
+  player. Server-side movement with prediction is a later choice per game (`ownerAuthority: false` already makes the
+  host the mover).
+- RPCs are named methods called through `ServerRpc("Name", args)` and found by reflection, not generated code. That's
+  fine for AOT because a game's scripts are kept whole in the player. Main's RPC source generator could give typed
+  calls later.
+- LiteNetLib allocates a new packet when its pool runs dry, i.e. when frames are stepped much faster than the
+  network thread recycles. At a game's pace a moving player costs 0 bytes a frame (net-messages checks it).
+- The Meadow network player is a separate prefab (`prefabs/hero.prefab.json`, project setting `netPlayer`). The
+  scene's own Player (the walker) stays as it was.

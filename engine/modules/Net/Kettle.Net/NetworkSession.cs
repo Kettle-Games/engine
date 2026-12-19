@@ -1,0 +1,443 @@
+using System.Numerics;
+
+namespace Kettle.Net;
+
+/// <summary>
+/// One machine's part of a networked game: the host (server and a player: client 0) or a player that joined it.
+/// The host is the authority: it spawns objects (one player object per client, from <see cref="PlayerPrefab"/>),
+/// owns variables, and relays what each player moves. A player owns what it steers: its transforms go to the host,
+/// which passes them on. Messages flow at the end of each frame (<see cref="IRuntimeSystem.FrameEnd"/>), from the
+/// main thread; nothing here allocates per frame once warm.
+/// </summary>
+public sealed class NetworkSession : IRuntimeSystem
+{
+    enum Msg : byte { Hello = 1, Welcome, Spawn, Despawn, Pose, Var, Rpc }
+
+    public const int ServerClientId = 0;
+    const string Key = "kettle-net-1";
+
+    readonly Runtime runtime;
+    IPeerTransport transport;
+    readonly Dictionary<ulong, NetworkObject> objects = new();
+    readonly List<int> clients = new();          // remote players' ids (host side)
+    readonly List<NetworkObject> scratch = new();
+    ulong nextNetId = 1;
+
+    /// <summary>Loads a prefab by its path in the game's content (the player host sets it).</summary>
+    public Func<string, SceneData> Prefabs;
+    /// <summary>The prefab each player gets when it joins (the host's own too), or null for none.</summary>
+    public string PlayerPrefab;
+    /// <summary>Where the first player's object goes; each next one stands <see cref="PlayerSpacing"/> further on.</summary>
+    public Vector3 PlayerStart = new(0, 1, -3);
+    public Vector3 PlayerSpacing = new(2, 0, 0);
+
+    public bool IsServer { get; private set; }
+    public bool IsClient { get; private set; }
+    public bool IsHost => IsServer && IsClient;
+    public bool IsConnected => IsServer || ready;
+    public int LocalClientId { get; private set; }
+    public IReadOnlyList<int> Clients => clients;
+    public IReadOnlyDictionary<ulong, NetworkObject> Objects => objects;
+    public int Port => transport?.LocalPort ?? 0;
+    /// <summary>Why the session ended or failed (null while fine).</summary>
+    public string Ended { get; private set; }
+    bool ready;
+
+    public event Action<int> PlayerJoined, PlayerLeft;
+
+    public NetworkSession(Runtime runtime) { this.runtime = runtime; }
+
+    /// <summary>The session of the runtime this behaviour runs in (null offline).</summary>
+    public static NetworkSession Of(Behaviour b) => b.entity?.scene?.runtime.System<NetworkSession>();
+
+    // ---- starting and stopping ----
+
+    /// <summary>Hosts a room on <paramref name="port"/> (0: any free port) and spawns the host's own player.</summary>
+    public bool Host(int port, string address = "0.0.0.0", int maxPlayers = 8, IPeerTransport via = null)
+    {
+        Use(via ?? new UdpTransport());
+        if (!transport.StartServer(address, port, maxPlayers, Key)) { Ended = $"couldn't listen on port {port}"; return false; }
+        IsServer = IsClient = true;
+        LocalClientId = ServerClientId;
+        SpawnPlayer(ServerClientId);
+        return true;
+    }
+
+    /// <summary>Joins a host; <see cref="IsConnected"/> turns true once it has sent the room's objects.</summary>
+    public bool Join(string address, int port, IPeerTransport via = null)
+    {
+        Use(via ?? new UdpTransport());
+        IsClient = true;
+        if (!transport.StartClient(address, port, Key)) { Ended = $"couldn't reach {address}:{port}"; return false; }
+        return true;
+    }
+
+    /// <summary>Polls until joined or <paramref name="seconds"/> pass (a host's start, before the game loop).</summary>
+    public bool WaitJoined(double seconds)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (!ready && Ended == null && DateTime.UtcNow < until) { Poll(); Thread.Sleep(5); }
+        return ready;
+    }
+
+    /// <summary>Polls until <paramref name="players"/> remote players have joined or <paramref name="seconds"/> pass.</summary>
+    public bool WaitPlayers(int players, double seconds)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (clients.Count < players && DateTime.UtcNow < until) { Poll(); Thread.Sleep(5); }
+        return clients.Count >= players;
+    }
+
+    /// <summary>Polls until every remote player has left or <paramref name="seconds"/> pass.</summary>
+    public bool WaitAlone(double seconds, Action tick = null)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (clients.Count > 0 && DateTime.UtcNow < until) { if (tick != null) tick(); else Poll(); Thread.Sleep(5); }
+        return clients.Count == 0;
+    }
+
+    public void Shutdown()
+    {
+        if (transport == null) return;
+        Log.Info("net: " + Describe());
+        transport.Shutdown();
+        transport = null;
+        IsServer = IsClient = ready = false;
+    }
+
+    /// <summary>Every networked object and where it is ("player 1 Hero at (2.0, 1.0, -3.0)"), for logs and checks.</summary>
+    public string Describe()
+    {
+        var parts = new List<string>();
+        foreach (var (id, o) in objects.OrderBy(p => p.Key))
+        {
+            var p = o.transform.position;
+            parts.Add(FormattableString.Invariant($"#{id} {o.name} of player {o.ownerClientId} at ({p.X:F2}, {p.Y:F2}, {p.Z:F2})"));
+        }
+        return $"{(IsHost ? "host" : "player " + LocalClientId)} sees {objects.Count} object(s): {string.Join("; ", parts)}";
+    }
+
+    void Use(IPeerTransport t)
+    {
+        Shutdown();
+        Ended = null;
+        transport = t;
+        t.Connected += OnConnected;
+        t.Disconnected += OnDisconnected;
+        t.Received += OnReceived;
+        t.Failed += e => Log.Warn("net: " + e);
+    }
+
+    // ---- the frame ----
+
+    public void Poll() => transport?.Poll();
+
+    void IRuntimeSystem.FrameEnd(float dt)
+    {
+        if (transport == null) return;
+        Poll();
+        if (!IsConnected) return;
+        double now = runtime.Seconds;
+        foreach (var o in objects.Values)
+        {
+            var t = o.netTransform;
+            if (t != null && t.HasAuthority && t.Due(now)) SendPose(o, exceptClient: -1);
+            for (int i = 0; i < o.behaviours.Count; i++) FlushVariables(o, i);
+        }
+    }
+
+    void IRuntimeSystem.SceneUnloaded(LiveScene scene)
+    {
+        scratch.Clear();
+        foreach (var o in objects.Values) if (o.entity.scene == scene) scratch.Add(o);
+        foreach (var o in scratch) objects.Remove(o.netId);
+    }
+
+    // ---- objects ----
+
+    internal void Register(NetworkObject o)
+    {
+        // a scene's own object: the same ID on every machine, owned by the host
+        if (o.netId == 0) o.netId = o.entity.id.Value;
+        objects[o.netId] = o;
+    }
+
+    internal void Unregister(NetworkObject o)
+    {
+        if (objects.TryGetValue(o.netId, out var had) && had == o) objects.Remove(o.netId);
+    }
+
+    /// <summary>Host only: spawns a prefab for every machine, owned by <paramref name="owner"/>.</summary>
+    public NetworkObject Spawn(string prefab, int owner, Vector3 position)
+    {
+        if (!IsServer) throw new InvalidOperationException("only the host spawns networked objects");
+        var o = Make(nextNetId++, prefab, owner, position, Quaternion.Identity);
+        if (o == null) return null;
+        foreach (int c in clients) SendSpawn(c, o);
+        return o;
+    }
+
+    /// <summary>Host only: removes a spawned object everywhere.</summary>
+    public void Despawn(NetworkObject o)
+    {
+        if (!IsServer) throw new InvalidOperationException("only the host despawns networked objects");
+        var w = NetWriter.Rent();
+        w.WriteByte((byte)Msg.Despawn);
+        w.WriteULong(o.netId);
+        foreach (int c in clients) transport.Send(c, w.Data, w.Length, NetDelivery.Reliable);
+        NetWriter.Return(w);
+        Remove(o);
+    }
+
+    void Remove(NetworkObject o)
+    {
+        objects.Remove(o.netId);
+        if (!o.entity.destroyed) o.entity.scene.Destroy(o.entity);
+    }
+
+    NetworkObject Make(ulong netId, string prefab, int owner, Vector3 position, Quaternion rotation)
+    {
+        var scene = runtime.Scenes.Count > 0 ? runtime.Scenes[0] : null;
+        var data = scene == null ? null : Prefabs?.Invoke(prefab);
+        if (data == null) { Log.Warn($"net: can't spawn {prefab}: {(scene == null ? "no scene" : "no such prefab")}"); return null; }
+        // the same IDs on every machine: the network ID mixed into each saved ID
+        var e = scene.SpawnPrefab(data, id => new ObjectId(Mix(netId, id.Value)), position);
+        e.transform.rotation = rotation;
+        var o = e.GetComponent<NetworkObject>();
+        if (o == null) { Log.Warn($"net: {prefab} has no NetworkObject on its root"); scene.Destroy(e); return null; }
+        objects.Remove(o.netId);
+        o.netId = netId;
+        o.ownerClientId = owner;
+        o.prefab = prefab;
+        objects[netId] = o;
+        return o;
+    }
+
+    static ulong Mix(ulong a, ulong b)
+    {
+        ulong x = a * 0x9E3779B97F4A7C15UL ^ b;
+        x ^= x >> 31; x *= 0xBF58476D1CE4E5B9UL; x ^= x >> 29;
+        return x == 0 ? 1 : x;
+    }
+
+    void SpawnPlayer(int client)
+    {
+        if (PlayerPrefab == null) return;
+        int n = 0;
+        foreach (var o in objects.Values) if (o.prefab == PlayerPrefab) n++;
+        Spawn(PlayerPrefab, client, PlayerStart + PlayerSpacing * n);
+    }
+
+    // ---- connections ----
+
+    void OnConnected(int connection)
+    {
+        if (!IsServer) { Hello(); return; }
+        // the host welcomes a player when its Hello arrives
+    }
+
+    void Hello()
+    {
+        var w = NetWriter.Rent();
+        w.WriteByte((byte)Msg.Hello);
+        transport.Send(0, w.Data, w.Length, NetDelivery.Reliable);
+        NetWriter.Return(w);
+    }
+
+    void OnDisconnected(int connection, string reason)
+    {
+        if (!IsServer)
+        {
+            Ended = "the host went away: " + reason;
+            Log.Warn("net: " + Ended);
+            ready = false;
+            return;
+        }
+        if (!clients.Remove(connection)) return;
+        scratch.Clear();
+        foreach (var o in objects.Values) if (o.ownerClientId == connection) scratch.Add(o);
+        foreach (var o in scratch)
+        {
+            var p = o.transform.position;
+            Log.Info(FormattableString.Invariant($"net: player {connection} left; its {o.name} was at ({p.X:F2}, {p.Y:F2}, {p.Z:F2})"));
+            Despawn(o);
+        }
+        PlayerLeft?.Invoke(connection);
+    }
+
+    void OnReceived(int from, NetReader r, NetDelivery delivery)
+    {
+        if (r.Remaining < 1) return;
+        var msg = (Msg)r.ReadByte();
+        switch (msg)
+        {
+            case Msg.Hello when IsServer:
+                if (clients.Contains(from)) return;
+                clients.Add(from);
+                var w = NetWriter.Rent();
+                w.WriteByte((byte)Msg.Welcome);
+                w.WriteInt(from);
+                transport.Send(from, w.Data, w.Length, NetDelivery.Reliable);
+                NetWriter.Return(w);
+                // what's already in the room: its objects, where they are, and their variables
+                foreach (var o in objects.Values.OrderBy(o => o.netId))
+                {
+                    if (o.prefab != null) SendSpawn(from, o);
+                    else SendPose(o, exceptClient: -1, onlyClient: from);
+                    for (int i = 0; i < o.behaviours.Count; i++) SendVariables(o, i, from, all: true);
+                }
+                Log.Info($"net: player {from} joined");
+                SpawnPlayer(from);
+                PlayerJoined?.Invoke(from);
+                break;
+            case Msg.Welcome when !IsServer:
+                LocalClientId = r.ReadInt();
+                ready = true;
+                Log.Info($"net: joined as player {LocalClientId}");
+                break;
+            case Msg.Spawn when !IsServer:
+            {
+                ulong id = r.ReadULong();
+                int owner = r.ReadInt();
+                string prefab = r.ReadString();
+                var pos = r.ReadUnmanaged<Vector3>();
+                var rot = r.ReadUnmanaged<Quaternion>();
+                if (!objects.ContainsKey(id)) Make(id, prefab, owner, pos, rot);
+                break;
+            }
+            case Msg.Despawn when !IsServer:
+                if (objects.TryGetValue(r.ReadULong(), out var gone)) Remove(gone);
+                break;
+            case Msg.Pose:
+            {
+                ulong id = r.ReadULong();
+                var pos = r.ReadUnmanaged<Vector3>();
+                var rot = r.ReadUnmanaged<Quaternion>();
+                if (!objects.TryGetValue(id, out var o) || o.netTransform == null) return;
+                // a player may move only what it owns
+                if (IsServer && o.ownerClientId != from) return;
+                if (o.netTransform.HasAuthority) return;
+                o.netTransform.Receive(pos, rot);
+                if (IsServer) SendPose(o, exceptClient: from, pos, rot);
+                break;
+            }
+            case Msg.Var when !IsServer:
+            {
+                ulong id = r.ReadULong();
+                int b = r.ReadByte();
+                if (!objects.TryGetValue(id, out var o) || b >= o.behaviours.Count) return;
+                var nb = o.behaviours[b];
+                int n = r.ReadByte();
+                for (int k = 0; k < n; k++)
+                {
+                    int v = r.ReadByte();
+                    if (v >= nb.variables.Count) return;
+                    nb.variables[v].Read(r);
+                }
+                break;
+            }
+            case Msg.Rpc:
+            {
+                ulong id = r.ReadULong();
+                int b = r.ReadByte();
+                bool toServer = r.ReadBool();
+                string name = r.ReadString();
+                if (!objects.TryGetValue(id, out var o) || b >= o.behaviours.Count) return;
+                var nb = o.behaviours[b];
+                if (toServer)
+                {
+                    if (!IsServer) return;
+                    if (nb.RequireOwnership(name) && o.ownerClientId != from) { Log.Warn($"net: player {from} called {name} on {o.name}, which it doesn't own"); return; }
+                    nb.Invoke(name, r, from);
+                }
+                else if (!IsServer) nb.Invoke(name, r, ServerClientId);
+                break;
+            }
+        }
+    }
+
+    // ---- sending ----
+
+    void SendSpawn(int client, NetworkObject o)
+    {
+        var w = NetWriter.Rent();
+        w.WriteByte((byte)Msg.Spawn);
+        w.WriteULong(o.netId);
+        w.WriteInt(o.ownerClientId);
+        w.WriteString(o.prefab);
+        w.WriteUnmanaged(o.transform.position);
+        w.WriteUnmanaged(o.transform.rotation);
+        transport.Send(client, w.Data, w.Length, NetDelivery.Reliable);
+        NetWriter.Return(w);
+    }
+
+    void SendPose(NetworkObject o, int exceptClient, int onlyClient = -1) =>
+        SendPose(o, exceptClient, o.transform.position, o.transform.rotation, onlyClient);
+
+    void SendPose(NetworkObject o, int exceptClient, Vector3 pos, Quaternion rot, int onlyClient = -1)
+    {
+        var w = NetWriter.Rent();
+        w.WriteByte((byte)Msg.Pose);
+        w.WriteULong(o.netId);
+        w.WriteUnmanaged(pos);
+        w.WriteUnmanaged(rot);
+        if (!IsServer) transport.Send(0, w.Data, w.Length, NetDelivery.Unreliable);
+        else if (onlyClient >= 0) transport.Send(onlyClient, w.Data, w.Length, NetDelivery.Reliable);
+        else foreach (int c in clients) if (c != exceptClient && c != o.ownerClientId) transport.Send(c, w.Data, w.Length, NetDelivery.Unreliable);
+        NetWriter.Return(w);
+    }
+
+    void FlushVariables(NetworkObject o, int b)
+    {
+        var nb = o.behaviours[b];
+        if (!nb.anyDirty) return;
+        nb.anyDirty = false;
+        if (IsServer) foreach (int c in clients) SendVariables(o, b, c, all: false);
+        for (int i = 0; i < nb.variables.Count; i++) nb.variables[i].dirty = false;
+    }
+
+    void SendVariables(NetworkObject o, int b, int client, bool all)
+    {
+        var nb = o.behaviours[b];
+        if (nb.variables.Count == 0) return;
+        var w = NetWriter.Rent();
+        w.WriteByte((byte)Msg.Var);
+        w.WriteULong(o.netId);
+        w.WriteByte((byte)b);
+        int countAt = w.Length;
+        w.WriteByte(0);
+        int n = 0;
+        for (int i = 0; i < nb.variables.Count; i++)
+        {
+            if (!all && !nb.variables[i].dirty) continue;
+            w.WriteByte((byte)i);
+            nb.variables[i].Write(w);
+            n++;
+        }
+        w.Data[countAt] = (byte)n;
+        if (n > 0) transport.Send(client, w.Data, w.Length, NetDelivery.Reliable);
+        NetWriter.Return(w);
+    }
+
+    internal void SendRpc(NetworkBehaviour nb, string name, Action<NetWriter> args, bool toServer)
+    {
+        var o = nb.NetworkObject;
+        var w = NetWriter.Rent();
+        w.WriteByte((byte)Msg.Rpc);
+        w.WriteULong(o.netId);
+        w.WriteByte((byte)nb.index);
+        w.WriteBool(toServer);
+        w.WriteString(name);
+        int argsAt = w.Length;
+        args?.Invoke(w);
+        if (toServer) transport.Send(0, w.Data, w.Length, NetDelivery.Reliable);
+        else foreach (int c in clients) transport.Send(c, w.Data, w.Length, NetDelivery.Reliable);
+        // the host runs it too, from the same bytes
+        if (!toServer && IsHost)
+        {
+            var r = new NetReader(w.Data, argsAt, w.Length - argsAt);
+            nb.Invoke(name, r, ServerClientId);
+        }
+        NetWriter.Return(w);
+    }
+}

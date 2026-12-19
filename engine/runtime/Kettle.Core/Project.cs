@@ -18,6 +18,8 @@ public sealed class Project
     public IReadOnlyList<string> Shells { get; private set; } = Array.Empty<string>();
     /// <summary>The object "play from here" puts down (a path in the start scene).</summary>
     public string Player { get; private set; }
+    /// <summary>The prefab each player of a networked game gets as its own (<c>"netPlayer"</c>), or null.</summary>
+    public string NetPlayer { get; private set; }
     /// <summary>The folder of prefab files (<c>*.prefab.json</c>) the level shell offers.</summary>
     public string Prefabs { get; private set; }
     /// <summary>Per-target overrides: target name → setting name → value (as JSON text). Only what the project sets.</summary>
@@ -48,6 +50,7 @@ public sealed class Project
         p.Shells = List(r, "shells");
         p.Player = Str(r, "player");
         p.Prefabs = Str(r, "prefabs");
+        p.NetPlayer = Str(r, "netPlayer");
         var targets = new Dictionary<string, IReadOnlyDictionary<string, string>>();
         if (r.TryGetProperty("targets", out var t) && t.ValueKind == JsonValueKind.Object)
             foreach (var target in t.EnumerateObject())
