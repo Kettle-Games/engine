@@ -106,6 +106,9 @@ public sealed class UnityProject
     }
 
     /// <summary>The asset's path relative to the project ("Assets/…"), or null.</summary>
+    /// <summary>The project's C# scripts (under Assets), relative paths.</summary>
+    public IEnumerable<string> Scripts() => pathOf.Values.Where(p => p.StartsWith("Assets/", StringComparison.Ordinal) && p.EndsWith(".cs", StringComparison.Ordinal));
+
     public string PathOf(string guid) => guid != null && pathOf.TryGetValue(guid, out var p) ? p : null;
     public string FullPath(string relative)
     {

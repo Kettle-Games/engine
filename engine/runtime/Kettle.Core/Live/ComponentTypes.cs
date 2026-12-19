@@ -50,7 +50,8 @@ public sealed class FieldBinding
     /// which may be abstract: its file names the concrete type).</summary>
     internal static bool IsAsset(Type t) =>
         typeof(Texture).IsAssignableFrom(t) || t == typeof(Sprite)
-        || typeof(ScriptableObject).IsAssignableFrom(t) && !typeof(NamedAsset).IsAssignableFrom(t);
+        || typeof(ScriptableObject).IsAssignableFrom(t) && !typeof(NamedAsset).IsAssignableFrom(t)
+        || Runtime.AssetTypes.Exists(a => a.IsAssignableFrom(t));
 
     /// <summary>A game's own [Serializable] class or struct, saved as an object of its fields (Unity's nested data).</summary>
     internal static bool IsSerializable(Type t) =>
@@ -144,7 +145,12 @@ public sealed class FieldBinding
             if (t == typeof(Vector2)) { Need(v, 2); return new Vector2(F(v[0]), F(v[1])); }
             if (t == typeof(Vector3)) { Need(v, 3); return new Vector3(F(v[0]), F(v[1]), F(v[2])); }
             if (t == typeof(Vector4)) { Need(v, 4); return new Vector4(F(v[0]), F(v[1]), F(v[2]), F(v[3])); }
-            if (t == typeof(Quaternion)) { Need(v, 3); return Euler.ToQuaternion(new Vector3(F(v[0]), F(v[1]), F(v[2]))); }
+            if (t == typeof(Quaternion))
+            {
+                // Kettle saves a turn as Euler degrees; four numbers are a quaternion's own (x, y, z, w), as Unity's are
+                if (v.Count == 4) return Quaternion.Normalize(new Quaternion(F(v[0]), F(v[1]), F(v[2]), F(v[3])));
+                Need(v, 3); return Euler.ToQuaternion(new Vector3(F(v[0]), F(v[1]), F(v[2])));
+            }
             if (t == typeof(Color)) return Color.TryParse(v.AsString, out var c) ? c : throw new FormatException($"\"{v.AsString}\" isn't a colour (#RRGGBB)");
             if (t == typeof(ObjectId)) return ObjectId.Parse(v.AsString);
             if (t == typeof(LayerMask)) return new LayerMask(checked((int)(long)v.AsNumber));
