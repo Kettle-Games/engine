@@ -91,6 +91,9 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   castle and the compass draw; 147 problems, none a script throwing (docs/status/m13-bards-built-overworld.png).
   The white blades over the meadow are GrassField's `Graphics.RenderMeshInstanced` with Bards' own "Bards/Grass"
   shader, which Kettle draws as plain lit white (render lane, asked).
+- Ahead-of-time keeping reads only saved fields (public or [SerializeField]): Bards' build keeps 90 list and array
+  types and leaves none out. The rewriter makes private nested [Serializable] types and enums internal (13 in Bards)
+  so the keep file can name lists of them. Headless, the built Overworld steps 150 frames in about a second.
 - Converted LineRenderers name their materials (Bards' "Overlay Line") in `m_Materials` once Kettle's Renderer saves
   that field (render lane, asked); until then the report lists them.
 - CapsuleCollider.direction: capsules lie along X or Z as Unity's do (Bards' horse), for bodies, queries, bounds and

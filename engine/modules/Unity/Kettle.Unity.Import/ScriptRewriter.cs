@@ -133,7 +133,7 @@ public sealed class ScriptRewriter
     /// <summary>Rewrites the files (relative path → text) as one compilation; returns path → new text.</summary>
     public Dictionary<string, string> Rewrite(IReadOnlyDictionary<string, string> files, out IReadOnlyList<Diagnostic> errors)
     {
-        var trees = files.Select(f => RewriteUsings(CSharpSyntaxTree.ParseText(f.Value, ParseOptions, path: f.Key))).ToList();
+        var trees = files.Select(f => OpenNested(RewriteUsings(CSharpSyntaxTree.ParseText(f.Value, ParseOptions, path: f.Key)))).ToList();
         var refs = References().Concat(Plugins.Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))).ToList();
         CSharpCompilation compilation = null;
         for (int pass = 0; ; pass++)
@@ -239,6 +239,50 @@ public sealed class ScriptRewriter
         }
         if (!changed) return tree;
         return tree.WithRootAndOptions(root.WithUsings(SyntaxFactory.List(list)), tree.Options);
+    }
+
+    // ---- nested saved types (by syntax) ----
+
+    /// <summary>A private nested [Serializable] class or struct, or enum, becomes internal: a saved list of it is made
+    /// from a file at run time, which a build made ahead of time can only do for types its keep file can name
+    /// (<c>AotKeep</c>). Nothing outside the scripts can see the difference.</summary>
+    SyntaxTree OpenNested(SyntaxTree tree)
+    {
+        var root = tree.GetRoot();
+        var nested = root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>()
+            .Where(t => t.Parent is TypeDeclarationSyntax && !t.Modifiers.Any(m => m.Kind() is SyntaxKind.PublicKeyword or SyntaxKind.InternalKeyword or SyntaxKind.ProtectedKeyword)
+                && (t is EnumDeclarationSyntax || t is ClassDeclarationSyntax or StructDeclarationSyntax && t.AttributeLists.SelectMany(a => a.Attributes)
+                    .Any(a => a.Name.ToString() is "Serializable" or "System.Serializable" or "SerializableAttribute" or "System.SerializableAttribute")))
+            .ToList();
+        if (nested.Count == 0) return tree;
+        Applied["nested-saved-internal"] = Applied.GetValueOrDefault("nested-saved-internal") + nested.Count;
+        var newRoot = root.ReplaceNodes(nested, (_, t) =>
+        {
+            var mods = t.Modifiers;
+            int at = mods.IndexOf(SyntaxKind.PrivateKeyword);
+            var internalKw = SyntaxFactory.Token(SyntaxKind.InternalKeyword);
+            if (at >= 0) mods = mods.Replace(mods[at], internalKw.WithTriviaFrom(mods[at]));
+            else
+            {
+                // no modifier: "internal " goes before the keyword, after the attributes (keeping their line breaks)
+                var keyword = t switch { ClassDeclarationSyntax c => c.Keyword, StructDeclarationSyntax st => st.Keyword, EnumDeclarationSyntax e => e.EnumKeyword, _ => default };
+                internalKw = internalKw.WithLeadingTrivia(mods.Count > 0 ? mods[0].LeadingTrivia : keyword.LeadingTrivia).WithTrailingTrivia(SyntaxFactory.Space);
+                if (mods.Count > 0) mods = mods.Replace(mods[0], mods[0].WithLeadingTrivia()).Insert(0, internalKw);
+                else
+                {
+                    mods = SyntaxFactory.TokenList(internalKw);
+                    t = t switch
+                    {
+                        ClassDeclarationSyntax c => c.WithKeyword(c.Keyword.WithLeadingTrivia()),
+                        StructDeclarationSyntax st => st.WithKeyword(st.Keyword.WithLeadingTrivia()),
+                        EnumDeclarationSyntax e => e.WithEnumKeyword(e.EnumKeyword.WithLeadingTrivia()),
+                        _ => t,
+                    };
+                }
+            }
+            return t.WithModifiers(mods);
+        });
+        return tree.WithRootAndOptions(newRoot, tree.Options);
     }
 
     // ---- the semantic passes ----
