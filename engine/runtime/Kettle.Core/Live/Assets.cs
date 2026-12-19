@@ -21,6 +21,11 @@ public sealed partial class Runtime
     public delegate object AssetLoader(Runtime runtime, string path, Type type);
     public static readonly List<AssetLoader> AssetLoaders = [LoadPicture, LoadSprite, LoadData];
 
+    /// <summary>Types a saved field may name by an asset's path, beyond Kettle's own (pictures, sprites, data): a
+    /// module adds its type here, with a loader for it, before the game's types are registered (the Render module's
+    /// Material from a converted .mat).</summary>
+    public static readonly List<Type> AssetTypes = [];
+
     readonly Dictionary<(string, Type), object> assets = new();
     /// <summary>The runtime whose data asset is having its fields set (they have no scene to say).</summary>
     [ThreadStatic] internal static Runtime loading;

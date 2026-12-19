@@ -114,14 +114,15 @@ static class Player
                     // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
                     if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
                 }
-                // --until-alone: a host keeps playing until every player has left (or a minute passes)
-                if (net.IsServer && args.Contains("--until-alone"))
-                    net.WaitAlone(60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; });
+                // the shot is the last of --frames (a host's, before it waits alone: its players are still there)
                 if (renderer != null && runtime.ActiveScene != null)
                 {
                     GpuDevice.WritePng(shot, renderer.RenderAndRead(runtime.ActiveScene), w, h);
                     Log.Info("shot → " + shot);
                 }
+                // --until-alone: a host keeps playing until every player has left (or a minute passes)
+                if (net.IsServer && args.Contains("--until-alone"))
+                    net.WaitAlone(60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; });
                 Log.Info($"{frames} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
                 if (ArgValue(args, "--dump") is { } dump && runtime.ActiveScene != null) { File.WriteAllText(dump, SceneFormat.Write(runtime.ActiveScene.Dump())); Log.Info("state → " + dump); }
                 if (ArgValue(args, "--wav") is { } wav) { audio.WriteWav(wav); Log.Info($"sound → {wav} ({audio.CapturedFrames} samples)"); }

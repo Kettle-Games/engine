@@ -1,3 +1,4 @@
+using System.Numerics;
 using Kettle.Render;
 using Kettle.Render.Import;
 
@@ -21,5 +22,35 @@ static class BuiltPictureChecks
         var bc7 = Ktx2.Write(TextureCompression.Compress(GltfImport.Image(png, "shot"), "bc"));
         Expect.Throws<FormatException>(() => Texture2D.Decode(bc7, "shot"), "a BC7 picture is refused", "compressed");
         Note.Add($"{plain.width}×{plain.height} RGBA8 KTX2 reads back the same; BC7 refused");
+    }
+
+    public sealed class Glaze { public string from; }
+    public sealed class Glazed : Behaviour { public Glaze glaze; public Quaternion turn; }
+
+    [Check("module-asset-types", Order = 48)]
+    static void ModuleAssetTypes()
+    {
+        // a module's own type, named by path in a saved field, loads through the module's loader (Material from a .mat)
+        Runtime.AssetTypes.Add(typeof(Glaze));
+        Runtime.AssetLoader loader = (_, path, type) => type == typeof(Glaze) && path.EndsWith(".mat") ? new Glaze { from = path } : null;
+        Runtime.AssetLoaders.Insert(0, loader);
+        try
+        {
+            var r = new Runtime { Deterministic = true };
+            r.Types.Register<Glazed>();
+            var scene = r.Load(SceneFormat.Read("""
+                {"kettle": "scene", "version": 2, "name": "glazes", "objects": [
+                  {"$id": "7163000000000001", "name": "Pot", "components": [
+                    {"$type": "Transform", "$id": "7163000100000001"},
+                    {"$type": "Glazed", "$id": "7163000100000002", "glaze": "Assets/Materials/Blue.mat", "turn": [0, 0.7071068, 0, 0.7071068]}
+                  ]}
+                ]}
+                """, "glazes"), "glazes");
+            var pot = scene.Find(ObjectId.Parse("7163000000000001")).GetComponent<Glazed>();
+            Expect.Equal("Assets/Materials/Blue.mat", pot.glaze?.from, "the field's asset, through the module's loader");
+            var fwd = pot.turn * Vector3.UnitZ;
+            Expect.That(Vector3.Distance(fwd, Vector3.UnitX) < 1e-4f, $"a Quaternion field from Unity's four numbers (90° about Y): {fwd}");
+        }
+        finally { Runtime.AssetTypes.Remove(typeof(Glaze)); Runtime.AssetLoaders.Remove(loader); }
     }
 }

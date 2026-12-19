@@ -157,7 +157,7 @@ public sealed class SessionInvites
 
 /// <summary>A wire over any stream (TLS here): one JSON object a line. A reader thread queues incoming lines,
 /// refusing lines over <see cref="MaxLine"/> bytes; sends are written at once.</summary>
-public sealed class StreamWire : IWire
+public sealed class StreamWire : IWire, IRemoteWire
 {
     readonly Socket socket;
     readonly Stream stream;
@@ -165,12 +165,12 @@ public sealed class StreamWire : IWire
     readonly object writeLock = new();
     volatile bool open = true;
     readonly int maxLine;
-    public readonly string Remote;
+    public string Remote { get; }
 
     public StreamWire(Socket socket, Stream stream, int maxLine = 256 << 20)
     {
         this.socket = socket; this.stream = stream; this.maxLine = maxLine;
-        Remote = socket.RemoteEndPoint?.ToString();
+        Remote = (socket.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? socket.RemoteEndPoint?.ToString();
         new Thread(Read) { IsBackground = true, Name = "kettle wire (tls)" }.Start();
     }
 

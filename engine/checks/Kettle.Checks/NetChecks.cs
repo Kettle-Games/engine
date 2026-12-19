@@ -203,6 +203,45 @@ static class NetChecks
         Note.Add("host + 2 players over UDP as three built players: both joined Meadow, walked, jumped; every machine agrees");
     }
 
+    /// <summary>Milestone 12b's bar as a player sees it: the built player hosts Meadow, a second joins with the room
+    /// code the host printed, each walks and sees the other walk, a picture from each side (docs/status/net/), and the
+    /// joiner leaves cleanly.</summary>
+    [Check("net-meadow-room", Slow = true, Order = 12)]
+    static void JoinMeadowByCode()
+    {
+        string exe = FoundationChecks.BuiltPlayer();
+        if (exe == null) throw new SkipCheck("needs build-two-targets first");
+        string dir = Paths.Scratch("net-meadow-room");
+        string shots = Paths.Of("docs/status/net");
+        Directory.CreateDirectory(shots);
+        string hostShot = Path.Combine(shots, "meadow-host.png"), joinerShot = Path.Combine(shots, "meadow-joiner.png");
+        foreach (var f in new[] { hostShot, joinerShot }) File.Delete(f);
+        // the host walks left for half a second; the joiner right for a second
+        File.WriteAllText(Path.Combine(dir, "host.input"), "kettle-input 1\nnames Horizontal Vertical Jump Fire\n10 Horizontal=-1\n40 Horizontal=0\n");
+        File.WriteAllText(Path.Combine(dir, "a.input"), "kettle-input 1\nnames Horizontal Vertical Jump Fire\n10 Horizontal=1\n70 Horizontal=0\n");
+
+        using var host = Start(exe, dir, "--frames", "150", "--deterministic", "--host", "0", "--players", "1", "--until-alone", "--replay-input", Path.Combine(dir, "host.input"),
+            "--shot", hostShot, "--size", "640x360");
+        var sw = Stopwatch.StartNew();
+        string code = null;
+        while (code == null && sw.Elapsed.TotalSeconds < 30 && !host.Exited) { code = Regex.Match(host.Text, @"room code (\S+)").Groups[1].Value is { Length: > 0 } c ? c : null; Thread.Sleep(20); }
+        Expect.That(code != null, "the host printed its room code\n" + host.Text);
+        Expect.That(RoomCode.TryDecode(code, out _, out _), "it's a room code: " + code);
+        using var a = Start(exe, dir, "--frames", "240", "--deterministic", "--room", code, "--replay-input", Path.Combine(dir, "a.input"), "--shot", joinerShot, "--size", "640x360");
+        foreach (var m in new[] { a, host }) Expect.That(m.Wait(120), $"{m.Name} finished\n{m.Text}");
+        foreach (var m in new[] { a, host }) Expect.Equal(0, m.Code, $"{m.Name} exit code\n{m.Text}");
+
+        Expect.That(a.Text.Contains("joined as player 1"), "the joiner got in by code\n" + a.Text);
+        // each saw the other walk: the host's hero 2 m left of (0, 1, -3), the joiner's 4 m right of (2, 1, -3)
+        Expect.That(Regex.IsMatch(a.Text, @"player 1 sees \d+ object\(s\):.*Hero of player 0 at \(-2\.00, 1\.00, -3\.00\).*Hero of player 1 at \(6\.00, 1\.00, -3\.00\)"),
+            "the joiner saw the host's hero walk, and its own\n" + a.Text);
+        Expect.That(host.Text.Contains("player 1 left; its Hero was at (6.00, 1.00, -3.00)"), "the host saw the joiner walk, and leave\n" + host.Text);
+        Expect.That(!a.Text.Contains("the host went away"), "the joiner left; the host didn't leave it\n" + a.Text);
+        foreach (var f in new[] { hostShot, joinerShot })
+            Expect.That(File.Exists(f) && new FileInfo(f).Length > 10_000, $"a picture from each side: {f}");
+        Note.Add($"built host + a joiner by room code {code}: each saw the other walk; the joiner left cleanly; docs/status/net/meadow-host.png, meadow-joiner.png");
+    }
+
     internal sealed class Machine2 : IDisposable
     {
         public string Name;
