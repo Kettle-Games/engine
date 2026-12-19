@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- kettle-player for iPhone and iPad: the same program as hosts/Player (its Program.cs), as an iOS app compiled
+       ahead of time. Needs a Mac with Xcode and the .NET iOS workload, so it isn't in Kettle.slnx: the pipeline
+       publishes it for the ios target with a staged folder (KettleBundle: build.json and the game's cooked files in
+       content/) put at the top of the app. -->
+  <PropertyGroup>
+    <KettleLayer>host-player</KettleLayer>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>kettle-player</AssemblyName>
+    <RootNamespace>Kettle.Player</RootNamespace>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PublishAot>true</PublishAot>
+    <ApplicationTitle Condition="'$(KettleGameName)' != ''">$(KettleGameName)</ApplicationTitle>
+    <ApplicationTitle Condition="'$(KettleGameName)' == ''">Kettle</ApplicationTitle>
+    <ApplicationId Condition="'$(KettleBundleId)' != ''">$(KettleBundleId)</ApplicationId>
+    <ApplicationId Condition="'$(KettleBundleId)' == ''">games.kettle.player</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <DefineConstants>$(DefineConstants);KETTLE_IOS;KETTLE_MOBILE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Player/Program.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KettleGameScripts)' != ''">
+    <Compile Include="$(KettleGameScripts)/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KettleBundle)' != ''">
+    <BundleResource Include="$(KettleBundle)/**/*" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <TrimmerRootAssembly Include="kettle-player" />
+    <!-- SDL ships an xcframework for iOS (device and simulator); the app embeds it -->
+    <NativeReference Include="$(NuGetPackageRoot)ppy.sdl3-cs/$(KettleSdlVersion)/runtimes/ios/native/SDL3.xcframework" Kind="Framework" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../modules/Physics/Kettle.Physics/Kettle.Physics.csproj" />
+    <ProjectReference Include="../../modules/Audio/Kettle.Audio/Kettle.Audio.csproj" />
+    <ProjectReference Include="../../modules/Input/Kettle.Input/Kettle.Input.csproj" />
+  </ItemGroup>
+</Project>

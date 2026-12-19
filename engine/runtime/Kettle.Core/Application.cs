@@ -14,7 +14,7 @@ public static class Application
         set { product = string.IsNullOrWhiteSpace(value) ? "Kettle" : value; path = null; }
     }
 
-    /// <summary>Windows: %LOCALAPPDATA%\Name. macOS: ~/Library/Application Support/Name. Linux and SteamOS:
+    /// <summary>Windows: %LOCALAPPDATA%\Name. macOS and iOS: ~/Library/Application Support/Name. Linux and SteamOS:
     /// $XDG_DATA_HOME/Name, else ~/.local/share/Name. Created when first asked for.</summary>
     public static string persistentDataPath
     {
@@ -33,7 +33,7 @@ public static class Application
         string Env(string v) => Environment.GetEnvironmentVariable(v) is { Length: > 0 } x ? x : null;
         string home = Env("HOME") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string root = OperatingSystem.IsWindows() ? Env("LOCALAPPDATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
-            : OperatingSystem.IsMacOS() ? Path.Combine(home, "Library", "Application Support")
+            : OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() ? Path.Combine(home, "Library", "Application Support")   // iOS: HOME is the app's container
             : Env("XDG_DATA_HOME") ?? Path.Combine(home, ".local", "share");
         return Path.Combine(root, safe);
     }

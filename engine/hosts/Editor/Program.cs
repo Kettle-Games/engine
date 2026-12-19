@@ -41,9 +41,10 @@ static class Cli
         kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|studio|none] [--out <folder>] [--size WxH] [--no-render]
                                                  open the project and run it live; with --headless the script
                                                  drives it (frames at a fixed step) and the program exits at its end
-        kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack]
+        kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack] [--simulator]
                                                  a folder that runs on a clean machine (symbols beside it, in
-                                                 <folder>.symbols); --pack also makes Name-target.zip / .tar.gz
+                                                 <folder>.symbols); --pack also makes Name-target.zip / .tar.gz / .ipa;
+                                                 --simulator builds ios for the iOS simulator on this Mac
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
@@ -206,11 +207,19 @@ static class Cli
         var project = Project.Load(Arg(args, "--project") ?? ".");
         string outRoot = Arg(args, "--out") ?? Path.Combine(project.Root, "build");
         var names = new List<string>();
-        if (args.Contains("--all")) names.AddRange(Targets.Defaults.Where(t => t.Ready && t.BuildOn.Contains(Targets.HostOs)).Select(t => t.Name));
+        bool simulator = args.Contains("--simulator");
+        bool signing = Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 };
+        if (args.Contains("--all"))
+            foreach (var t in Targets.Defaults.Where(t => t.Ready && t.BuildOn.Contains(Targets.HostOs)))
+            {
+                // a device build needs a signing identity; without one --all leaves ios out
+                if (t.Packaging == "ipa" && !simulator && !signing) { Log.Info($"skipped {t.Name}: no signing identity (KETTLE_IOS_CODESIGN_KEY), and no --simulator"); continue; }
+                names.Add(t.Name);
+            }
         else names.Add(Arg(args, "--target") ?? throw new ArgumentException("build needs --target <name> or --all"));
         foreach (var name in names)
         {
-            var r = Builder.Build(project, name, Path.Combine(outRoot, name), pack: args.Contains("--pack"));
+            var r = Builder.Build(project, name, Path.Combine(outRoot, name), pack: args.Contains("--pack"), simulator: simulator && Targets.Default(name).Packaging == "ipa");
             Log.Info($"built {project.Name} for {name}: {r.Files} files ({r.CacheHits} cached), {Path.GetFileName(r.Player)} {(r.Aot ? "ahead of time" : "JIT")} in {r.Time.TotalSeconds:F1} s → {r.Output}");
             Log.Info($"  needs from the system: {string.Join(", ", r.SystemLibraries)}{(r.Glibc != null ? $" (glibc {r.Glibc})" : "")}; symbols → {r.Symbols}");
             if (r.Archive != null) Log.Info($"  packed → {r.Archive} ({new FileInfo(r.Archive).Length / 1024} KB)");

@@ -1,0 +1,95 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Kettle.Pipeline;
+
+namespace Kettle.Checks;
+
+/// <summary>Milestone 10's iPhone proof, on a Mac: Meadow built for the iOS simulator, installed on a simulated
+/// iPhone, run headless for 60 frames and its picture read back.</summary>
+static class AppleChecks
+{
+    [Check("ios-simulator", Slow = true, Order = 13)]
+    static void IosSimulator()
+    {
+        if (!OperatingSystem.IsMacOS()) throw new SkipCheck("needs a Mac with Xcode");
+        var (code, list) = Tool("xcrun", 60, "simctl", "list", "devices", "available", "-j");
+        if (code != 0) throw new SkipCheck("no iOS simulator (xcrun simctl): " + list.Trim());
+        var (wl, workloads) = Tool("dotnet", 120, "workload", "list");
+        if (wl != 0 || !workloads.Split('\n').Any(l => l.TrimStart().StartsWith("ios ", StringComparison.Ordinal)))
+            throw new SkipCheck("the .NET iOS workload isn't installed (dotnet workload install ios)");
+
+        // a simulated iPhone, from the newest iOS runtime the Mac has
+        string udid = null, device = null;
+        using (var doc = JsonDocument.Parse(list))
+            foreach (var rt in doc.RootElement.GetProperty("devices").EnumerateObject().Where(r => r.Name.Contains("iOS")).OrderByDescending(r => r.Name, StringComparer.Ordinal))
+            {
+                var phone = rt.Value.EnumerateArray().FirstOrDefault(d => d.GetProperty("name").GetString()!.StartsWith("iPhone", StringComparison.Ordinal));
+                if (phone.ValueKind != JsonValueKind.Object) continue;
+                udid = phone.GetProperty("udid").GetString();
+                device = $"{phone.GetProperty("name").GetString()} ({rt.Name[(rt.Name.LastIndexOf('.') + 1)..]})";
+                break;
+            }
+        if (udid == null) throw new SkipCheck("no simulated iPhone available");
+
+        var meadow = Project.Load(Paths.Of("games/Meadow"));
+        string root = Paths.Scratch("ios");
+        var r = Builder.Build(meadow, "ios", Path.Combine(root, "ios"), pack: true, simulator: true);
+        string app = Path.GetDirectoryName(r.Player)!;
+        Expect.Equal("Meadow.app", Path.GetFileName(app), "the app is named after the game");
+        Expect.That(File.Exists(Path.Combine(app, "Info.plist")) && Directory.Exists(Path.Combine(app, "content")) && File.Exists(Path.Combine(app, "build.json")),
+            "the app holds Info.plist, build.json and the game's content");
+        Expect.That(Directory.EnumerateFiles(Path.Combine(app, "content", "shaders"), "*.msl").Count() >= 6, "Metal shaders cooked into the app");
+        Expect.That(r.Archive != null && r.Archive.EndsWith("Meadow-ios-simulator.zip"), "packed: " + r.Archive);
+        string id = PlistString(Path.Combine(app, "Info.plist"), "CFBundleIdentifier") ?? "games.kettle.meadow";
+
+        Tool("xcrun", 300, "simctl", "boot", udid);   // fails harmlessly when already booted
+        var (booted, bootText) = Tool("xcrun", 600, "simctl", "bootstatus", udid, "-b");
+        Expect.Equal(0, booted, "the simulator boots\n" + bootText);
+        try
+        {
+            var (installed, installText) = Tool("xcrun", 300, "simctl", "install", udid, app);
+            Expect.Equal(0, installed, "installed on " + device + "\n" + installText);
+            var (cc, container) = Tool("xcrun", 60, "simctl", "get_app_container", udid, id, "data");
+            Expect.Equal(0, cc, "the app's data folder\n" + container);
+            string shot = Path.Combine(container.Trim(), "Documents", "meadow.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(shot)!);
+            var (ran, output) = Tool("xcrun", 600, "simctl", "launch", "--console", "--terminate-running-process", udid, id,
+                "--frames", "60", "--shot", shot, "--size", "640x360");
+            Expect.That(output.Contains("Meadow on ios"), $"the player started on iOS (exit {ran})\n{output}");
+            Expect.That(File.Exists(shot), $"it drew a picture\n{output}");
+            string copy = Path.Combine(root, "meadow-ios-simulator.png");
+            File.Copy(shot, copy, true);
+            var img = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(copy), StbImageSharp.ColorComponents.RedGreenBlue);
+            (int R, int G, int B) Px(int x, int y) { int i = (y * img.Width + x) * 3; return (img.Data[i], img.Data[i + 1], img.Data[i + 2]); }
+            var sky = Px(img.Width / 2, img.Height / 12);
+            var ground = Px(img.Width / 2, img.Height * 11 / 12);
+            Expect.That(sky.B > sky.R && sky.B > 100, $"sky at the top: {sky}");
+            Expect.That(ground.G > ground.B && ground.G > 60, $"meadow at the bottom: {ground}");
+            string physics = output.Contains("not yet: physics") ? "; physics waits for a Jolt build for iOS" : "";
+            Note.Add($"Meadow on {device} through Metal: {img.Width}x{img.Height}, {new FileInfo(r.Archive).Length / 1024} KB zipped{physics}");
+        }
+        finally { Tool("xcrun", 120, "simctl", "shutdown", udid); }
+    }
+
+    static string PlistString(string plist, string key)
+    {
+        var (code, text) = Tool("/usr/libexec/PlistBuddy", 30, "-c", "Print :" + key, plist);
+        return code == 0 ? text.Trim() : null;
+    }
+
+    static (int code, string output) Tool(string exe, int seconds, params string[] args)
+    {
+        var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        Process p;
+        try { p = Process.Start(psi)!; }
+        catch (System.ComponentModel.Win32Exception e) { return (-1, e.Message); }
+        using (p)
+        {
+            var err = p.StandardError.ReadToEndAsync();
+            var o = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(seconds * 1000)) { p.Kill(true); return (-1, $"{exe} {string.Join(' ', args)}: no answer in {seconds} s\n{o.Result}{err.Result}"); }
+            return (p.ExitCode, o.Result + err.Result);
+        }
+    }
+}

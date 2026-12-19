@@ -1,7 +1,11 @@
 <Project>
   <!-- Every library version is pinned here. An update is its own small change, with the checks proving nothing broke. -->
+  <PropertyGroup>
+    <!-- named once: the iOS player embeds the package's SDL3.xcframework by path -->
+    <KettleSdlVersion>2026.1217.0</KettleSdlVersion>
+  </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="ppy.SDL3-CS" Version="2026.1217.0" />
+    <PackageVersion Include="ppy.SDL3-CS" Version="$(KettleSdlVersion)" />
     <PackageVersion Include="Vortice.Dxc" Version="3.9.0" />
     <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
     <PackageVersion Include="JoltPhysicsSharp" Version="2.30.0" />

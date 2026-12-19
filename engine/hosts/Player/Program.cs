@@ -11,7 +11,11 @@ using Kettle.Render;
 // (with --deterministic, the same run). The window opens as build.json beside it says (the target's resolution,
 // windowed or fullscreen); --windowed and --fullscreen override it. The log also goes to player.log in the per-user
 // folder (Application.persistentDataPath), the last run's to player-prev.log; the install folder is never written.
+#if KETTLE_IOS
+return IosApp.Run(args);   // hosts/PlayerIos: UIKit owns the main thread, SDL starts the game from it
+#else
 return Player.Run(args);
+#endif
 
 static class Player
 {
@@ -29,7 +33,9 @@ static class Player
             Log.Info($"kettle-player {KettleInfo.Version}: {project.Name} on {PlatformInfo.Describe()}");
             var runtime = new Runtime { Deterministic = args.Contains("--deterministic") };
             RenderModule.Register(runtime.Types);
-            Kettle.Physics.PhysicsModule.Register(runtime);
+            bool physics = Kettle.Physics.PhysicsModule.Available;
+            Kettle.Physics.PhysicsModule.Register(runtime, simulate: physics);
+            if (!physics) Log.Warn("not yet: physics on " + PlatformInfo.Target + " (no Jolt library for it); bodies stay where they are");
             string shot = ArgValue(args, "--shot");
             bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null;
             using var audio = Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: headless);

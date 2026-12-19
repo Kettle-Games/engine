@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "PlayerIos",
+  "layer": "host-player",
+  "assembly": "kettle-player",
+  "depends": ["Core", "Render", "Physics", "Audio", "Input"],
+  "checks": ["ios-simulator"],
+  "budget": {"playerKB": 16384}
+}

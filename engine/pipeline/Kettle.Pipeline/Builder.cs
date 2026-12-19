@@ -54,7 +54,8 @@ public static class Builder
         return name.Length == 0 ? "kettle-player" : name;
     }
 
-    public static Result Build(Project project, string targetName, string output, bool publishPlayer = true, bool pack = false)
+    /// <param name="simulator">ios only: build for the iOS simulator on this Mac instead of a device.</param>
+    public static Result Build(Project project, string targetName, string output, bool publishPlayer = true, bool pack = false, bool simulator = false)
     {
         var sw = Stopwatch.StartNew();
         var target = Targets.Resolve(targetName, project);
@@ -67,9 +68,13 @@ public static class Builder
         if (Directory.Exists(symbols)) Directory.Delete(symbols, true);
         // a Mac app is a bundle: the program and its libraries in Contents/MacOS, the game's files in Contents/Resources
         bool app = target.Packaging == "app";
+        // an iOS app is made by the iOS SDK from a staging folder: the game's files go in at the bundle's top
+        bool ios = target.Packaging == "ipa";
+        if (simulator && !ios) throw new ArgumentException($"target {target.Name}: --simulator is for ios");
         string bundle = app ? Path.Combine(output, ProgramName(project.Name) + ".app") : null;
         string home = app ? Path.Combine(bundle, "Contents", "MacOS") : output;
-        string resources = app ? Path.Combine(bundle, "Contents", "Resources") : output;
+        string resources = app ? Path.Combine(bundle, "Contents", "Resources") : ios ? output + ".bundle" : output;
+        if (ios && Directory.Exists(resources)) Directory.Delete(resources, true);
         string content = Path.Combine(resources, "content");
         Directory.CreateDirectory(content);
         Directory.CreateDirectory(home);
@@ -105,7 +110,31 @@ public static class Builder
         }
         result.CacheHits = cache.Hits; result.CacheMisses = cache.Misses;
 
-        if (publishPlayer)
+        if (ios)
+        {
+            // the bundled build.json carries what the player reads (window, resolution); the full one sits beside the app
+            File.WriteAllText(Path.Combine(resources, "build.json"),
+                $"{{\n  \"kettle\": \"build\",\n  \"version\": 1,\n  \"project\": {JsonSerializer.Serialize(project.Name)},\n  \"target\": \"{target.Name}\",\n" +
+                $"  \"resolution\": \"{target.Resolution}\",\n  \"window\": \"{target.Window}\"\n}}\n");
+            if (publishPlayer)
+            {
+                result.Aot = true;
+                string made = PublishIos(target, scripts, resources, output, project, simulator);
+                string named = Path.Combine(output, ProgramName(project.Name) + ".app");
+                if (made != named) Directory.Move(made, named);
+                result.Player = Path.Combine(named, "kettle-player");
+                if (!File.Exists(result.Player)) throw new InvalidOperationException("the iOS app has no kettle-player: " + named);
+                Directory.CreateDirectory(symbols);
+                foreach (string d in Directory.EnumerateDirectories(output, "*.dSYM").ToList()) Directory.Move(d, Path.Combine(symbols, Path.GetFileName(d)));
+                result.Symbols = symbols;
+                var (problems, system, _) = Binaries.CheckFolder(named, windows: false);
+                if (problems.Count > 0) throw new InvalidOperationException($"target {target.Name}: the app wouldn't run on a device:\n  " + string.Join("\n  ", problems));
+                result.SystemLibraries = system;
+            }
+            Directory.Delete(resources, true);
+            resources = output;
+        }
+        else if (publishPlayer)
         {
             result.Aot = true;
             Publish(target, scripts, home);
@@ -139,7 +168,7 @@ public static class Builder
             (result.Player != null ? $"  \"player\": {JsonSerializer.Serialize(Path.GetRelativePath(output, result.Player).Replace('\\', '/'))},\n" : "") +
             (result.Aot ? $"  \"system\": [{string.Join(", ", result.SystemLibraries.Select(l => "\"" + l + "\""))}]," + (result.Glibc != null ? $" \"glibc\": \"{result.Glibc}\"," : "") + "\n" : "") +
             $"  \"aot\": {(result.Aot ? "true" : "false")},\n  \"files\": [\n{files}  ]\n}}\n");
-        if (pack) result.Archive = Pack(output, ProgramName(project.Name), target);
+        if (pack) result.Archive = Pack(output, ProgramName(project.Name), target, simulator);
         result.Time = sw.Elapsed;
         return result;
     }
@@ -201,18 +230,22 @@ public static class Builder
     /// <summary>One archive of the output folder, beside it, holding a single folder named after the game: a .zip for
     /// Windows, a .tar.gz elsewhere (it keeps the program's execute bit). Entries are sorted and dated 2000-01-01, so
     /// the same folder packs to the same bytes.</summary>
-    public static string Pack(string output, string name, TargetProfile target)
+    public static string Pack(string output, string name, TargetProfile target, bool simulator = false)
     {
         string parent = Path.GetDirectoryName(output)!;
-        bool app = target.Packaging == "app";
+        bool ipa = target.Packaging == "ipa";
+        bool app = target.Packaging == "app" || ipa;
         bool zip = app || target.Rid.StartsWith("win", StringComparison.Ordinal);
-        string archive = Path.Combine(parent, $"{name}-{target.Name}{(zip ? ".zip" : ".tar.gz")}");
+        // a device build is an .ipa (the app in Payload/); a simulator build, the app zipped
+        string ext = ipa && !simulator ? ".ipa" : zip ? ".zip" : ".tar.gz";
+        string archive = Path.Combine(parent, $"{name}-{target.Name}{(simulator ? "-simulator" : "")}{ext}");
         if (File.Exists(archive)) File.Delete(archive);
         var when = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
         // a Mac app is the archive's one entry itself (Name.app); other folders go in one named after the game
-        string prefix = app ? "" : name + "/";
-        string program = app ? $"{name}.app/Contents/MacOS/{name}" : name + "/" + name;
+        string prefix = ipa && !simulator ? "Payload/" : app ? "" : name + "/";
+        string program = ipa ? $"{prefix}{name}.app/kettle-player" : app ? $"{name}.app/Contents/MacOS/{name}" : name + "/" + name;
         var files = Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories)
+            .Where(f => !(app && Path.GetDirectoryName(f) == output))   // an app's archive holds the app alone
             .Select(f => (path: f, rel: prefix + Path.GetRelativePath(output, f).Replace('\\', '/'))).OrderBy(f => f.rel, StringComparer.Ordinal).ToList();
         using var stream = File.Create(archive);
         if (zip)
@@ -251,6 +284,67 @@ public static class Builder
             }
         }
         return archive;
+    }
+
+    /// <summary>Publishes the iOS player (hosts/PlayerIos) with the staged files bundled in; returns the .app made.
+    /// Needs a Mac with Xcode and the .NET iOS workload. A device build is signed with the identity the iOS SDK
+    /// finds (KETTLE_IOS_CODESIGN_KEY names one); the simulator needs none.</summary>
+    static string PublishIos(TargetProfile target, string scripts, string staged, string output, Project project, bool simulator)
+    {
+        string engine = EngineRoot();
+        string csproj = Path.Combine(engine, "hosts", "PlayerIos", "Kettle.Player.Ios.csproj");
+        string rid = simulator ? "iossimulator-arm64" : target.Rid;
+        string artifacts = Path.Combine(engine, ".artifacts", "targets", target.Name + (simulator ? "-simulator" : ""));
+        string id = !string.IsNullOrEmpty(target.BundleId) ? target.BundleId
+            : "games.kettle." + new string(ProgramName(project.Name).Where(c => char.IsAsciiLetterOrDigit(c) || c == '-').ToArray()).ToLowerInvariant();
+        var args = new List<string>
+        {
+            "publish", csproj, "-c", "Release", "-r", rid, "-o", output, "--nologo", "-v", "quiet",
+            "-p:KettleDefines=" + string.Join("%3B", target.Defines), "-p:KettleBundle=" + staged,
+            "-p:KettleGameName=" + project.Name, "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
+        };
+        if (simulator) args.Add("-p:BuildIpa=false");
+        if (Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 } key) args.Add("-p:CodesignKey=" + key);
+        if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
+        var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var err = p.StandardError.ReadToEndAsync();
+        string stdout = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new InvalidOperationException($"publishing the iOS player ({rid}) failed:\n{stdout}\n{err.Result}");
+        // the SDK leaves the .app in its own build folder (and, for a device, an .ipa in the output)
+        string made = Directory.EnumerateDirectories(output, "*.app").FirstOrDefault()
+            ?? Directory.EnumerateDirectories(artifacts, "kettle-player.app", SearchOption.AllDirectories).OrderByDescending(Directory.GetLastWriteTimeUtc).FirstOrDefault()
+            ?? throw new InvalidOperationException($"publishing the iOS player made no .app (looked in {output} and {artifacts})");
+        if (Path.GetDirectoryName(made) != output)
+        {
+            string copy = Path.Combine(output, Path.GetFileName(made));
+            CopyFolder(made, copy);
+            made = copy;
+        }
+        foreach (var ipa in Directory.EnumerateFiles(output, "*.ipa").ToList()) File.Delete(ipa); // Pack makes the shipped one
+        return made;
+    }
+
+    static void CopyFolder(string from, string to)
+    {
+        // symlinks inside frameworks are kept as links
+        Directory.CreateDirectory(to);
+        foreach (var d in Directory.EnumerateDirectories(from))
+        {
+            var info = new DirectoryInfo(d);
+            string dst = Path.Combine(to, info.Name);
+            if (info.LinkTarget != null) Directory.CreateSymbolicLink(dst, info.LinkTarget);
+            else CopyFolder(d, dst);
+        }
+        foreach (var f in Directory.EnumerateFiles(from))
+        {
+            var info = new FileInfo(f);
+            string dst = Path.Combine(to, info.Name);
+            if (info.LinkTarget != null) File.CreateSymbolicLink(dst, info.LinkTarget);
+            else File.Copy(f, dst, true);
+        }
     }
 
     static bool IsMachO(string path) => Binaries.IsNative(path) && !path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);

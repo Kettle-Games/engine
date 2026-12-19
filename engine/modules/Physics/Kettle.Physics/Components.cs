@@ -177,10 +177,16 @@ public static class Physics
 /// <summary>Registers the module with a runtime: its components and the system that steps the world.</summary>
 public static class PhysicsModule
 {
-    public static PhysicsSystem Register(Runtime runtime)
+    /// <summary>Registers the components, and with <paramref name="simulate"/> the system (null without it: the
+    /// scene's colliders and bodies load and save, nothing moves).</summary>
+    public static PhysicsSystem Register(Runtime runtime, bool simulate = true)
     {
         runtime.Types.Register<Collider>();
         runtime.Types.Register<Rigidbody>();
-        return runtime.Add(new PhysicsSystem(runtime));
+        return simulate ? runtime.Add(new PhysicsSystem(runtime)) : null;
     }
+
+    /// <summary>Whether Jolt's native library loads here (iOS has no NuGet build of it yet).</summary>
+    public static bool Available =>
+        System.Runtime.InteropServices.NativeLibrary.TryLoad("joltc", typeof(JoltPhysicsSharp.Foundation).Assembly, null, out _);
 }
