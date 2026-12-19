@@ -286,7 +286,8 @@ public static class Builder
         return archive;
     }
 
-    /// <summary>Publishes the iOS player (hosts/PlayerIos) with the staged files bundled in; returns the .app made.
+    /// <summary>Publishes the iOS player (hosts/PlayerIos) with the staged files bundled in (for the simulator, builds
+    /// it: the SDK publishes for devices only); returns the .app made.
     /// Needs a Mac with Xcode and the .NET iOS workload. A device build is signed with the identity the iOS SDK
     /// finds (KETTLE_IOS_CODESIGN_KEY names one); the simulator needs none.</summary>
     static string PublishIos(TargetProfile target, string scripts, string staged, string output, Project project, bool simulator)
@@ -299,11 +300,11 @@ public static class Builder
             : "games.kettle." + new string(ProgramName(project.Name).Where(c => char.IsAsciiLetterOrDigit(c) || c == '-').ToArray()).ToLowerInvariant();
         var args = new List<string>
         {
-            "publish", csproj, "-c", "Release", "-r", rid, "-o", output, "--nologo", "-v", "quiet",
+            // the iOS SDK publishes for devices only: a simulator app is a Release build
+            simulator ? "build" : "publish", csproj, "-c", "Release", "-r", rid, "-o", output, "--nologo", "-v", "quiet",
             "-p:KettleDefines=" + string.Join("%3B", target.Defines), "-p:KettleBundle=" + staged,
             "-p:KettleGameName=" + project.Name, "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
         };
-        if (simulator) args.Add("-p:BuildIpa=false");
         if (Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 } key) args.Add("-p:CodesignKey=" + key);
         if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
