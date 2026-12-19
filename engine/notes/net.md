@@ -391,3 +391,25 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
 - **NetworkManager's address and port.** Unity sets these on UnityTransport (`SetConnectionData`). Kettle has
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
+
+## Followers set off from rest without a jump (19 Dec)
+
+net-lossy began failing on CI about one run in four (a 0.17 m step in one frame, "biggest step 0.170 m"). This was a
+real snap in NetworkTransform's follower playback, not a slow runner. A stopped mover sends one rest pose (reliably)
+and then nothing. When it moved again, the follower had only the rest pose (say t=0.97) and then the first moving
+pose (t=1.63). Its playback had waited at the rest pose, so it was 0.5 s "behind", took the stall rule and jumped to
+newest − delay. That lands 85% of the way along the first segment. It was intermittent because it depended on
+timing and on the first moving pose being lost.
+
+The fix is in `NetworkTransform.Receive`. Rest poses now pass `rest` (from `SendRest`).
+- When the first pose after a rest arrives, the follower adds a hold pose: the rest position, one send interval
+  before it.
+- When the next pose arrives, the speed is known, and the hold is moved back to when the mover really set off: this
+  pose's time minus the distance it had already come divided by the speed. That matters when the first moving pose
+  was lost.
+- Playback holds still, then glides at walking pace.
+
+`SimulatedTransport.DropUnreliable = N` loses the next N unreliable sends. net-lossy now loses each walker's first
+moving pose, so the case runs every time. The old code fails it every time (0.17 m); the new code gives 0.080 m, a
+frame's walk at the 1.2× catch-up. The glide measure is now wall-clock speed (step / wall time between reads,
+limit 1.6 × walking), with the longest frame reported, so a slow CI frame can't pass as a jump or hide one.

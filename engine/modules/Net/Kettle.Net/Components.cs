@@ -249,7 +249,7 @@ public class NetworkTransform : Behaviour
     double nextSend;
     Vector3 lastSentPos, targetPos;
     Quaternion lastSentRot = Quaternion.Identity, targetRot = Quaternion.Identity;
-    bool haveTarget, restSent, teleportPending;
+    bool haveTarget, restSent, teleportPending, resting, holdPending;
     // the owner predicts its own movement (PredictedMovement): the host's poses don't move it here
     internal bool predicted;
     // followers: the newest poses, oldest first (a ring), and where in the mover's time we're playing
@@ -267,7 +267,7 @@ public class NetworkTransform : Behaviour
     internal void OwnerChanged()
     {
         first = count = 0;
-        haveTarget = restSent = false;
+        haveTarget = restSent = resting = holdPending = false;
         nextSend = 0;
     }
     float Smoothing => Interpolate ? smoothing : 0;
@@ -331,10 +331,13 @@ public class NetworkTransform : Behaviour
         return 2 * MathF.Acos(dot) * (180 / MathF.PI) > RotAngleThreshold;
     }
 
-    /// <summary>A pose from the mover, stamped with its clock. False (and ignored) when it's older than one we have.</summary>
-    internal bool Receive(double time, Vector3 pos, Quaternion rot, bool teleport = false)
+    /// <summary>A pose from the mover, stamped with its clock. False (and ignored) when it's older than one we have.
+    /// <paramref name="rest"/>: the mover has stopped there (it sends nothing more until it moves again).</summary>
+    internal bool Receive(double time, Vector3 pos, Quaternion rot, bool teleport = false, bool rest = false)
     {
         if (count > 0 && time <= NewestTime) return false;
+        bool fromRest = resting;
+        resting = rest;
         if (!Interpolating)
         {
             snaps[0] = new Snap { T = time, P = pos, R = rot };
@@ -352,11 +355,39 @@ public class NetworkTransform : Behaviour
             playAt = time - interpolationDelay;
             Place(pos, rot);
         }
-        if (count == snaps.Length) { first = (first + 1) % snaps.Length; count--; }
-        snaps[(first + count) % snaps.Length] = new Snap { T = time, P = pos, R = rot };
-        count++;
+        // moving again after a rest: it stood still until it set off, so the playback holds there rather than gliding
+        // across the whole idle time (or jumping on as if after a stall). Set off: a send interval before this pose for
+        // now; when the next pose gives the speed, back from this pose by the distance it had already come
+        bool refine = holdPending;
+        holdPending = false;
+        if (fromRest && !teleport && count > 0 && time - 1.0 / Math.Max(1, sendRate) > NewestTime)
+        {
+            var still = snaps[(first + count - 1) % snaps.Length];
+            Add(new Snap { T = time - 1.0 / Math.Max(1, sendRate), P = still.P, R = still.R });
+            holdPending = true;
+        }
+        else if (refine && !teleport && !rest && count >= 3)
+        {
+            int n = snaps.Length;
+            ref var hold = ref snaps[(first + count - 2) % n];
+            var a = snaps[(first + count - 1) % n];
+            double before = snaps[(first + count - 3) % n].T, speed = Vector3.Distance(pos, a.P) / (time - a.T);
+            if (speed > 1e-4)
+            {
+                double setOff = a.T - Vector3.Distance(a.P, hold.P) / speed;
+                if (setOff < hold.T) hold.T = Math.Max(setOff, before + (hold.T - before) * 0.001);
+            }
+        }
+        Add(new Snap { T = time, P = pos, R = rot });
         haveTarget = true;
         return true;
+    }
+
+    void Add(Snap s)
+    {
+        if (count == snaps.Length) { first = (first + 1) % snaps.Length; count--; }
+        snaps[(first + count) % snaps.Length] = s;
+        count++;
     }
 
     protected override void LateUpdate()
