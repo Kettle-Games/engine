@@ -164,12 +164,18 @@ float SunShadow(float3 world, float3 n, float3 l)
     float nl = saturate(dot(n, l));
     float3 p = world + n * CascadeTexel[c] * (1.5 + 2 * (1 - nl));
     float3 s = mul(float4(p, 1), ShadowMatrix[c]).xyz;
-    // stay inside this cascade's tile so the filter doesn't read its neighbour
+    // this cascade's tile of the atlas
     float tile = count > 1 ? 0.5 : 1;
     float2 lo = float2(c % 2, c / 2) * tile;
     float texel = ShadowParams.y;
-    float2 uv = clamp(s.xy, lo + texel * 2, lo + tile - texel * 2);
     int r = (int)ShadowParams.z;
+    // past the cascade's tile (or its depth range) nothing was drawn: count it as lit, and fade
+    // in over a few texels at the edge so the filter never reads the neighbouring tile
+    float2 local = (s.xy - lo) / tile;
+    float edge = min(min(local.x, 1 - local.x), min(local.y, 1 - local.y)) * tile / texel - (r + 2);
+    float inside = saturate(edge / 8) * saturate(s.z * 64) * saturate((1 - s.z) * 64);
+    if (inside <= 0) return 1;
+    float2 uv = clamp(s.xy, lo + texel * (r + 2), lo + tile - texel * (r + 2));
     float sum = 0, taps = 0;
     for (int y = -r; y <= r; y++)
         for (int x = -r; x <= r; x++)
@@ -177,7 +183,7 @@ float SunShadow(float3 world, float3 n, float3 l)
             sum += ShadowMap.SampleCmpLevelZero(ShadowSampler, uv + float2(x, y) * texel, s.z);
             taps += 1;
         }
-    float lit = sum / taps;
+    float lit = lerp(1, sum / taps, inside);
     float fade = saturate((end - depth) / (end * 0.1));
     return lerp(1, lerp(1, lit, ShadowParams.w), fade);
 }
