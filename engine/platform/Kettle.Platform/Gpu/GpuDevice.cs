@@ -254,6 +254,12 @@ public sealed unsafe partial class GpuDevice : IDisposable
                      or SDL_EventType.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) ReadScale();
             else { Mouse.Event(&e); Gamepad.Event(&e); TextInput.Event(&e); }
         }
+        bool wantText = textAlways || TextInput.Wanted;
+        if (Window != null && wantText != textOn)
+        {
+            if (wantText) SDL_StartTextInput(Window); else SDL_StopTextInput(Window);
+            textOn = wantText;
+        }
         return open;
     }
 
@@ -271,7 +277,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
     public void WaitIdle() => SDL_WaitForGPUIdle(Handle);
 
     /// <summary>Turns typing on for the window (the editor's text fields; see <see cref="TextInput"/>).</summary>
-    public void StartTextInput() { if (Window != null) SDL_StartTextInput(Window); }
+    public void StartTextInput() { if (Window != null) SDL_StartTextInput(Window); textAlways = textOn = true; }
+    bool textAlways, textOn;
 
     public void Dispose()
     {

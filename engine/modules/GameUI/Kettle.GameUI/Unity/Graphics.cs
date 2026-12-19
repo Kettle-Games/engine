@@ -10,9 +10,19 @@ public abstract class Graphic : Behaviour
     public bool raycastTarget = true;
     public Kettle.Render.Material material { get; set; }
     public RectTransform rectTransform => transform as RectTransform;
+    /// <summary>The nearest canvas above it (itself included), or null.</summary>
+    public Canvas canvas => GetComponentInParent<Canvas>();
+    /// <summary>Its object's CanvasRenderer, if it has one (converted scenes don't keep them).</summary>
+    public CanvasRenderer canvasRenderer => renderer ??= GetComponent<CanvasRenderer>();
+    internal CanvasRenderer renderer;
+    /// <summary>The texture it draws with (null: none, white).</summary>
+    public virtual Texture mainTexture => null;
+    public int depth => -1;
 
-    public void SetAllDirty() { }
-    public void SetVerticesDirty() { }
+    public void SetAllDirty() => dirtyAt++;
+    /// <summary>Its mesh is built again before it is next drawn (a <see cref="MaskableGraphic"/>'s).</summary>
+    public void SetVerticesDirty() => dirtyAt++;
+    internal long dirtyAt;
     public void SetMaterialDirty() { }
     public virtual void SetNativeSize() { }
 
@@ -20,7 +30,16 @@ public abstract class Graphic : Behaviour
 
     /// <summary>A Selectable's state tint (Unity's CanvasRenderer colour), multiplied over <see cref="color"/>.</summary>
     internal Color tint = Color.white;
-    internal UiColor Ui(Color c, float alpha) => UiColor.Rgba(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a * tint.a * alpha);
+    internal UiColor Ui(Color c, float alpha)
+    {
+        var t = tint;
+        if (renderer is { } cr && !cr.isDestroyed)
+        {
+            if (cr.cull) return default;
+            t = new Color(t.r * cr.color.r, t.g * cr.color.g, t.b * cr.color.b, t.a * cr.color.a * cr.alpha);
+        }
+        return UiColor.Rgba(c.r * t.r, c.g * t.g, c.b * t.b, c.a * t.a * alpha);
+    }
     /// <summary>Unity's CrossFadeColor, applied at once.</summary>
     public void CrossFadeColor(Color targetColor, float duration, bool ignoreTimeScale, bool useAlpha) => tint = useAlpha ? targetColor : new Color(targetColor.r, targetColor.g, targetColor.b, tint.a);
     public void CrossFadeAlpha(float alpha, float duration, bool ignoreTimeScale) => tint = new Color(tint.r, tint.g, tint.b, alpha);
@@ -49,6 +68,7 @@ public sealed class Image : Graphic
     public bool fillCenter = true;
     public bool preserveAspect;
     public float pixelsPerUnitMultiplier = 1;
+    public override Texture mainTexture => overrideSprite?.texture;
 
     public override void SetNativeSize()
     {
@@ -129,6 +149,7 @@ public sealed class RawImage : Graphic
 {
     public Texture2D texture { get; set; }
     public Rect uvRect = new(0, 0, 1, 1);
+    public override Texture mainTexture => texture;
 
     internal override void Draw(UiCanvas canvas, UiRect r, float alpha, CanvasDrawer drawer)
     {
@@ -138,4 +159,40 @@ public sealed class RawImage : Graphic
         if (tex == null) { canvas.Rect(r, tint); return; }
         canvas.Image(tex, r, tint, default, new Vector4(uvRect.x, 1 - uvRect.y - uvRect.height, uvRect.x + uvRect.width, 1 - uvRect.y));
     }
+}
+
+/// <summary>Unity's CanvasRenderer: a colour and alpha multiplied over its object's graphics, and <see cref="cull"/> to
+/// hide them. Optional here (the canvas draws graphics without one).</summary>
+public sealed class CanvasRenderer : Behaviour
+{
+    internal Color color = Color.white;
+    internal float alpha = 1;
+    public bool cull { get; set; }
+    public bool cullTransparentMesh { get; set; }
+    public bool hasMoved => false;
+    public int absoluteDepth => -1;
+
+    protected override void Awake()
+    {
+        foreach (var c in entity.components) if (c is Graphic g) g.renderer = this;
+    }
+
+    public void SetColor(Color value) => color = value;
+    public Color GetColor() => color;
+    public void SetAlpha(float value) => alpha = value;
+    public float GetAlpha() => alpha;
+    /// <summary>Its alpha times every CanvasGroup's above it (up to one that ignores its parents).</summary>
+    public float GetInheritedAlpha()
+    {
+        float a = alpha;
+        for (var e = entity; e != null; e = e.parent)
+            foreach (var c in e.components)
+                if (c is CanvasGroup g && g.enabled)
+                {
+                    a *= Math.Clamp(g.alpha, 0, 1);
+                    if (g.ignoreParentGroups) return a;
+                }
+        return a;
+    }
+    public void Clear() { }
 }

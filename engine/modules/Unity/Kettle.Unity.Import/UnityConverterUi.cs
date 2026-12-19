@@ -26,6 +26,11 @@ public sealed partial class UnityConverter
         ["UnityEngine.UI.VerticalLayoutGroup"] = "VerticalLayoutGroup",
         ["UnityEngine.UI.LayoutElement"] = "LayoutElement",
         ["UnityEngine.UI.ContentSizeFitter"] = "ContentSizeFitter",
+        ["UnityEngine.UI.GridLayoutGroup"] = "GridLayoutGroup",
+        ["UnityEngine.UI.ScrollRect"] = "ScrollRect",
+        ["UnityEngine.UI.Scrollbar"] = "Scrollbar",
+        ["UnityEngine.UI.Mask"] = "Mask",
+        ["TMPro.TMP_InputField"] = "TMP_InputField",
         ["TMPro.TextMeshProUGUI"] = "TextMeshProUGUI",
         ["TMPro.TextMeshPro"] = "TextMeshPro",
         ["UnityEngine.EventSystems.EventSystem"] = "EventSystem",
@@ -62,7 +67,7 @@ public sealed partial class UnityConverter
                 if (Some(b["m_Texture"])) Report.Skip("RawImage texture", "textures for UI aren't brought over yet (drawn as its colour)");
                 break;
             case "TextMeshProUGUI": case "TextMeshPro": Graphic(c, b, "m_fontColor"); TextFields(c, b); break;
-            case "Button": case "Toggle": case "Slider": SelectableFields(cx, c, b); break;
+            case "Button": case "Toggle": case "Slider": case "Selectable": SelectableFields(cx, c, b); break;
             case "ToggleGroup": Flag(c, b, "m_AllowSwitchOff", "allowSwitchOff"); break;
             case "CanvasScaler":
                 Enum<CanvasScaler.ScaleMode>(c, b, "m_UiScaleMode", "uiScaleMode");
@@ -101,6 +106,56 @@ public sealed partial class UnityConverter
             case "ContentSizeFitter":
                 Enum<ContentSizeFitter.FitMode>(c, b, "m_HorizontalFit", "horizontalFit");
                 Enum<ContentSizeFitter.FitMode>(c, b, "m_VerticalFit", "verticalFit");
+                break;
+            case "GridLayoutGroup":
+                Enum<TextAnchor>(c, b, "m_ChildAlignment", "childAlignment");
+                Enum<GridLayoutGroup.Corner>(c, b, "m_StartCorner", "startCorner");
+                Enum<GridLayoutGroup.Axis>(c, b, "m_StartAxis", "startAxis");
+                Vec2(c, b, "m_CellSize", "cellSize");
+                Vec2(c, b, "m_Spacing", "spacing");
+                Enum<GridLayoutGroup.Constraint>(c, b, "m_Constraint", "constraint");
+                Int(c, b, "m_ConstraintCount", "constraintCount");
+                if (b["m_Padding"] is { } gpad && (gpad["m_Left"]?.Int() ?? 0) + (gpad["m_Right"]?.Int() ?? 0) + (gpad["m_Top"]?.Int() ?? 0) + (gpad["m_Bottom"]?.Int() ?? 0) != 0)
+                    Report.Skip("layout group padding", "not saved by Kettle yet (none)");
+                break;
+            case "ScrollRect":
+                Ref(cx, c, b, "m_Content", "content");
+                Ref(cx, c, b, "m_Viewport", "m_Viewport");
+                Ref(cx, c, b, "m_HorizontalScrollbar", "m_HorizontalScrollbar");
+                Ref(cx, c, b, "m_VerticalScrollbar", "m_VerticalScrollbar");
+                Flag(c, b, "m_Horizontal", "horizontal");
+                Flag(c, b, "m_Vertical", "vertical");
+                Enum<ScrollRect.MovementType>(c, b, "m_MovementType", "movementType");
+                Num(c, b, "m_Elasticity", "elasticity");
+                Flag(c, b, "m_Inertia", "inertia");
+                Num(c, b, "m_DecelerationRate", "decelerationRate");
+                Num(c, b, "m_ScrollSensitivity", "scrollSensitivity");
+                Enum<ScrollRect.ScrollbarVisibility>(c, b, "m_HorizontalScrollbarVisibility", "horizontalScrollbarVisibility");
+                Enum<ScrollRect.ScrollbarVisibility>(c, b, "m_VerticalScrollbarVisibility", "verticalScrollbarVisibility");
+                Num(c, b, "m_HorizontalScrollbarSpacing", "horizontalScrollbarSpacing");
+                Num(c, b, "m_VerticalScrollbarSpacing", "verticalScrollbarSpacing");
+                break;
+            case "Scrollbar":
+                SelectableFields(cx, c, b);
+                Ref(cx, c, b, "m_HandleRect", "handleRect");
+                Enum<Scrollbar.Direction>(c, b, "m_Direction", "direction");
+                Num(c, b, "m_Value", "m_Value");
+                Num(c, b, "m_Size", "m_Size");
+                Int(c, b, "m_NumberOfSteps", "numberOfSteps");
+                break;
+            case "Mask": Flag(c, b, "m_ShowMaskGraphic", "showMaskGraphic"); break;
+            case "TMP_InputField":
+                SelectableFields(cx, c, b);
+                Ref(cx, c, b, "m_TextViewport", "textViewport");
+                Ref(cx, c, b, "m_TextComponent", "textComponent");
+                Ref(cx, c, b, "m_Placeholder", "placeholder");
+                if (b["m_Text"] is { } typed) c.Fields.Add(new("m_Text", Value.Of(typed.Text ?? "")));
+                Int(c, b, "m_CharacterLimit", "characterLimit");
+                Enum<TMP_InputField.ContentType>(c, b, "m_ContentType", "contentType");
+                Enum<TMP_InputField.LineType>(c, b, "m_LineType", "lineType");
+                Enum<TMP_InputField.CharacterValidation>(c, b, "m_CharacterValidation", "characterValidation");
+                Flag(c, b, "m_ReadOnly", "readOnly");
+                Flag(c, b, "m_RestoreOriginalTextOnEscape", "restoreOriginalTextOnEscape");
                 break;
             case "EventSystem":
                 if (Some(b["m_FirstSelected"])) c.Fields.Add(new("firstSelectedGameObject", FieldValue(cx, b["m_FirstSelected"])));
@@ -199,6 +254,12 @@ public sealed partial class UnityConverter
         Vec4(c, b, "m_margin", "margin");
         Num(c, b, "m_characterSpacing", "characterSpacing");
         Num(c, b, "m_lineSpacing", "lineSpacing");
+    }
+
+    // a reference to another object or component in the scene, when it names one
+    void Ref(Context cx, ComponentData c, YNode b, string unity, string field)
+    {
+        if (Some(b[unity])) c.Fields.Add(new(field, FieldValue(cx, b[unity])));
     }
 
     void SelectableFields(Context cx, ComponentData c, YNode b)

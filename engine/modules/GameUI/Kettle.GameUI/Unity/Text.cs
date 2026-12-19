@@ -28,6 +28,15 @@ public sealed class TMP_FontAsset
     public override string ToString() => $"{name} (TMP_FontAsset)";
 }
 
+/// <summary>TextMesh Pro's project settings: the font new text gets (Kettle's own sans, by name).</summary>
+public static class TMP_Settings
+{
+    public static TMP_FontAsset defaultFontAsset { get; set; } = new() { name = "Kettle Sans" };
+    public static float defaultFontSize { get; set; } = 36;
+    public static bool enableWordWrapping { get; set; } = true;
+    public static bool enableKerning { get; set; } = true;
+}
+
 /// <summary>
 /// Text in a rectangle, with TextMesh Pro's API (written from its documentation), drawn with Kettle's own text
 /// engine and fonts: size, colour, alignment, wrapping, ellipsis, bold and upper/lower case, margins and auto-sizing.
@@ -53,6 +62,8 @@ public abstract class TMP_Text : Graphic
     public float lineSpacing;
     public int maxVisibleCharacters = 99999;
     public TMP_FontAsset font { get; set; }
+    /// <summary>The colour's alpha.</summary>
+    public float alpha { get => color.a; set => color = new Color(color.r, color.g, color.b, value); }
     public Kettle.Render.Material fontSharedMaterial { get; set; }
 
     public void SetText(string value) => text = value;
@@ -172,5 +183,8 @@ public sealed class TextMeshProUGUI : TMP_Text { }
 /// <summary>TextMesh Pro's text in the world. Kept for code that makes it; it isn't drawn yet.</summary>
 public sealed class TextMeshPro : TMP_Text
 {
+    /// <summary>Draw order among world-space renderers.</summary>
+    public int sortingOrder { get; set; }
+    public int sortingLayerID { get; set; }
     internal override void Draw(UiCanvas canvas, UiRect r, float alpha, CanvasDrawer drawer) { }
 }

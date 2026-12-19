@@ -1251,8 +1251,8 @@ Quest headset aren't tried yet)
     (`List<string>`, `Vector3[]`, arrays of references), so scripts' list fields come over. `unity-convert-ui` converts a
     made-up menu and checks its layout, texts, buttons and picture; `bards-convert` draws Bards' main menu as converted
     (its title and three buttons, `docs/status/m13-bards-menu.png`). Not yet: sprites (an Image with one draws its
-    colour), a Selectable's tint colours, layout padding, a line's colour, material and width curve, TMP_InputField,
-    world-space canvases.
+    colour), a Selectable's tint colours, layout padding, a line's colour, material and width curve, world-space
+    canvases.
   - Game plugins: a project's `"plugins"` folder holds managed libraries its scripts use. The editor compiles against
     them and loads them beside the scripts; a player build references them. The converter copies a Unity game's own
     (managed DLLs under Assets, editor folders aside: Bards' MeltySynth) and Newtonsoft.Json when the game uses
@@ -1270,8 +1270,17 @@ Quest headset aren't tried yet)
   `vSyncCount` the swapchain's present mode) and the clipboard (`GUIUtility.systemCopyBuffer`); the player applies
   them each frame, only when they change. Physics: `ComputePenetration` (one collider against another, each at a
   pose given) and `IgnoreCollision` (per collider pair, checked in Jolt's contact validation).
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside; SoundGym's 2 dropped): 7,477 rewrites; afterwards 325
-  of 402 scripts compile clean against Kettle and 406 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+- The rest of Unity's UI that Bards' screens build (`unity-ui-scroll`, ![mesh and mask](docs/status/m13-ui-mesh-mask.png)):
+  `ScrollRect` (the wheel over it, Clamped, scrollbars sized to the view and hidden while all fits), `Scrollbar`
+  (dragged, stepped), `GridLayoutGroup`, `TMP_InputField` (typed while focused, with `onValidateInput`,
+  `characterLimit`, Enter and Escape; the platform types only while a field has focus, which on a Steam Deck raises its
+  keyboard), `MaskableGraphic` with `VertexHelper` (a script's own mesh, as the map trail), `Mask` (its rectangle, or
+  a circle when its sprite is a disc), `BaseMeshEffect`, `CanvasRenderer`, `Canvas.willRenderCanvases`,
+  `RectTransformUtility`, `TMP_Settings`. The converter brings scroll views, scrollbars, grids, masks and input
+  fields over. Not yet: the caret and selection drawn, dragging a scroll view's content, mesh effects on images and
+  text.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside; SoundGym's 2 dropped): 7,480 rewrites; afterwards 337
+  of 402 scripts compile clean against Kettle and 348 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
   the rest). Kettle now has 741 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Netcode (`NetworkManager`, `NetworkObject`),
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
