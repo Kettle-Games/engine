@@ -346,4 +346,26 @@ static class EditorChecks
         finally { Theme.Use(ThemeData.Load("frost")); }
         Note.Add("Frost (default) and Dark built in; a user theme overrides only what it names; bad values refused");
     }
+
+    // ---- kettle convert-unity --port ----
+
+    [Check("convert-unity-port", Slow = true, Order = 48)]
+    static void ConvertWithPort()
+    {
+        // the yard (one script, Spinner) and a port plan beside it: Spinner replaced by a hand-written one, plus a new file
+        string root = Paths.Scratch("port-unity"), outDir = Paths.Scratch("port-out"), port = Paths.Scratch("port-plan");
+        UnityChecks.MakeProject(root);
+        Directory.CreateDirectory(Path.Combine(port, "replacements"));
+        File.WriteAllText(Path.Combine(port, "port.json"), """{ "replacements": "replacements" }""");
+        File.WriteAllText(Path.Combine(port, "replacements", "Spinner.cs"),
+            "using Kettle;\npublic class Spinner : Behaviour { public float speed; public Vector3 axis; public Color tint; public Entity target; public string[] tags; // ported by hand\n}\n");
+        File.WriteAllText(Path.Combine(port, "replacements", "Extra.cs"), "public static class Extra { public const int Answer = 42; }\n");
+        var (code, text) = MeadowChecks.Kettle("convert-unity", "--from", root, "--out", outDir, "--name", "Yard", "--port", port);
+        Expect.Equal(0, code, "kettle convert-unity --port\n" + text);
+        Expect.That(text.Contains("1 replaced, 1 added by the port plan"), "the plan was applied:\n" + text);
+        var scripts = Directory.GetFiles(Path.Combine(outDir, "scripts"), "*.cs", SearchOption.AllDirectories);
+        Expect.That(scripts.Any(f => File.ReadAllText(f).Contains("// ported by hand")), "the hand-written Spinner stands in for the game's");
+        Expect.That(scripts.Any(f => File.ReadAllText(f).Contains("Answer = 42")), "a replacement that matches no script is added");
+        Note.Add("--port: 1 replaced, 1 added");
+    }
 }

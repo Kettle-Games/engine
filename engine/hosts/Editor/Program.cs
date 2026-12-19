@@ -75,12 +75,14 @@ static class Cli
                                                  masters, a manifest, and checks for dropped/black frames, loudness, sync
         kettle shaders                           rewrite the SPIR-V kept beside each engine shader (a Mac reads it: DXC
                                                  doesn't run there); run on Linux or Windows after changing a shader
-        kettle convert-unity --from <unity project> --out <folder> [--scene <Assets/….unity> …] [--name <name>]
+        kettle convert-unity --from <unity project> --out <folder> [--scene <Assets/….unity> …] [--name <name>] [--port <dir>]
                                                  bring a Unity project's scenes over as a Kettle project (the build's
                                                  scenes unless named): objects, transforms, meshes and materials, lights,
                                                  cameras, colliders, fog; game scripts kept as data. Writes
                                                  convert-report.md and scripts-report.md (Unity APIs the scripts
-                                                 use, and which Kettle has) beside it. The Unity project is only read
+                                                 use, and which Kettle has) beside it. The Unity project is only read.
+                                                 --port <dir> applies the port plan in <dir>/port.json (scripts left
+                                                 out, hand-written replacements), e.g. games/Bards
         kettle merge-driver %O %A %B %P          git's merge driver for scenes, prefabs and data (`kettle do "changes setup"`)
         kettle --version
         """);
@@ -554,7 +556,10 @@ static class Cli
         var (names, have, uses, haveUses) = scripts.Coverage(kettleApi);
         Console.WriteLine($"scripts: {scripts.Files} read; Kettle has {have} of {names} Unity names they use ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses)");
         var rewriter = new Kettle.Unity.Import.ScriptRewriter();
-        string rewriteReport = rewriter.RewriteProject(project.Root, conv.Out, out var left, out int scriptFiles);
+        // --port <dir>: the game's port plan (games/<Game>/port.json: scripts dropped, hand-written replacements)
+        var plan = Arg(args, "--port") is { } portDir ? Kettle.Unity.Import.PortPlan.Load(Path.GetFullPath(portDir)) : null;
+        string rewriteReport = rewriter.RewriteProject(project.Root, conv.Out, out var left, out int scriptFiles, plan);
+        if (plan != null) Console.WriteLine(plan);
         File.WriteAllText(Path.Combine(conv.Out, "scripts-report.md"), apiReport + "\n" + rewriteReport);
         Console.WriteLine($"scripts rewritten into {Path.Combine(conv.Out, "scripts")}: {rewriter.Applied.Values.Sum()} rewrites; {left.Count} compiler errors left by hand; see scripts-report.md");
         return 0;
