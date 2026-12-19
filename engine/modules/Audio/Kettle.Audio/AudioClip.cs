@@ -3,26 +3,37 @@ using System.Buffers.Binary;
 namespace Kettle.Audio;
 
 /// <summary>Sound data: interleaved float samples (mono or stereo) at the clip's own rate; the mixer resamples while
-/// it plays. Loaded from WAV files by <see cref="AudioSystem.Clip"/> (cached per path), or made in code. The data
-/// never changes once made, so the mixer thread reads it without locks.</summary>
-public sealed class AudioClip
+/// it plays. Loaded from WAV files by <see cref="AudioSystem.Clip"/> (cached per path, which is the clip's
+/// <see cref="NamedAsset.assetName"/> and what a saved AudioSource keeps), or made in code (Unity's
+/// <see cref="Create(string, int, int, int, bool)"/> and <see cref="SetData"/>). A path alone (<c>clip = "sounds/a.wav"</c>)
+/// is a clip the source loads when it plays. The mixer thread reads the samples without locks: change them with
+/// SetData before playing, as Unity's own scripts do.</summary>
+public sealed class AudioClip : NamedAsset
 {
-    public readonly string name;
-    /// <summary>Interleaved samples, <see cref="channels"/> per frame.</summary>
-    public readonly float[] data;
-    public readonly int channels;
+    /// <summary>Interleaved samples, <see cref="channels"/> per frame (null for a clip known only by its path).</summary>
+    public float[] data { get; private set; }
+    public int channels { get; private set; }
     /// <summary>Sample rate in Hz.</summary>
-    public readonly int frequency;
+    public int frequency { get; private set; }
     /// <summary>Length in sample frames (Unity's name).</summary>
-    public readonly int samples;
+    public int samples { get; private set; }
     /// <summary>Length in seconds.</summary>
-    public float length => samples / (float)frequency;
+    public float length => frequency > 0 ? samples / (float)frequency : 0;
+    public bool loadInBackground => false;
+    public AudioDataLoadState loadState => data != null ? AudioDataLoadState.Loaded : AudioDataLoadState.Unloaded;
+    public bool LoadAudioData() => data != null;
+    public bool UnloadAudioData() => true;
+
+    public AudioClip() { }
 
     AudioClip(string name, float[] data, int channels, int frequency)
     {
         this.name = name; this.data = data; this.channels = channels; this.frequency = frequency;
         samples = data.Length / channels;
     }
+
+    /// <summary>A clip known by its path, loaded by the source that plays it.</summary>
+    public static implicit operator AudioClip(string path) => path == null ? null : new AudioClip { assetName = path, name = Path.GetFileNameWithoutExtension(path) };
 
     /// <summary>A clip from interleaved samples (1 or 2 channels). The array is kept, not copied.</summary>
     public static AudioClip FromSamples(string name, float[] interleaved, int channels, int frequency)
@@ -32,6 +43,31 @@ public sealed class AudioClip
         if (interleaved.Length % channels != 0) throw new ArgumentException("partial frame", nameof(interleaved));
         return new AudioClip(name, interleaved, channels, frequency);
     }
+
+    /// <summary>Unity's AudioClip.Create: a silent clip of <paramref name="lengthSamples"/> frames to fill with
+    /// <see cref="SetData"/> (streamed clips aren't made: <paramref name="stream"/> is ignored).</summary>
+    public static AudioClip Create(string name, int lengthSamples, int channels, int frequency, bool stream)
+        => FromSamples(name, new float[Math.Max(0, lengthSamples) * channels], channels, frequency);
+
+    /// <summary>Copies interleaved samples in from frame <paramref name="offsetSamples"/> (wrapping round, as Unity's).</summary>
+    public bool SetData(float[] values, int offsetSamples)
+    {
+        if (data == null || values == null || data.Length == 0) return false;
+        int at = (int)((long)Math.Max(0, offsetSamples) * channels % data.Length);
+        for (int i = 0; i < values.Length; i++) { data[at] = values[i]; if (++at == data.Length) at = 0; }
+        return true;
+    }
+
+    /// <summary>Copies interleaved samples out from frame <paramref name="offsetSamples"/> (wrapping round).</summary>
+    public bool GetData(float[] values, int offsetSamples)
+    {
+        if (data == null || values == null || data.Length == 0) return false;
+        int at = (int)((long)Math.Max(0, offsetSamples) * channels % data.Length);
+        for (int i = 0; i < values.Length; i++) { values[i] = data[at]; if (++at == data.Length) at = 0; }
+        return true;
+    }
+
+    internal static AudioClip Loaded(AudioClip c, string path) { c.assetName = path; return c; }
 
     /// <summary>A mono sine tone (a built-in test sound).</summary>
     public static AudioClip Tone(float hz, float seconds, int frequency = 48000, float amplitude = 0.5f)
@@ -93,12 +129,14 @@ public sealed class AudioClip
     }
 
     /// <summary>Writes the clip as a WAV file (16-bit PCM or 32-bit float).</summary>
-    public void WriteWav(string path, int bits = 16) => Wav.Write(path, data, channels, frequency, bits);
+    public void WriteWav(string path, int bits = 16) => Wav.Write(path, data ?? [], Math.Max(1, channels), Math.Max(1000, frequency), bits);
 
     public override string ToString() => $"{name} ({samples} frames, {channels} ch, {frequency} Hz)";
 }
 
 /// <summary>WAV writing (the mixer's capture and clips).</summary>
+public enum AudioDataLoadState { Unloaded, Loading, Loaded, Failed }
+
 public static class Wav
 {
     /// <summary>Writes interleaved samples as 16-bit PCM (clamped) or 32-bit float.</summary>

@@ -366,3 +366,6 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - `new Entity(name)` is public now (Unity's `new GameObject`): it makes the object in the active scene. The converter
   still writes `scene.Spawn(name)` inside a behaviour so its objects stay in its own scene; it keeps
   `new GameObject(name) { … }` with an initializer as `new Entity(name) { … }`.
+- Unity audio: `OnAudioFilterRead` is found on the source's object when its component list changes. One-shots don't go through the filters. `AudioSettings.Reset` keeps the
+  mixer as it is (returns true) and `OnAudioConfigurationChanged` never fires; `AudioListener.pause` is kept but the
+  sound pauses with the runtime. `Microphone` (Bards' voice chat) isn't done yet: it needs SDL3's recording device.

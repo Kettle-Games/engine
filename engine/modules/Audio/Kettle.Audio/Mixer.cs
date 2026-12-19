@@ -10,6 +10,9 @@ internal struct VoiceControl
     public bool WantPlaying, Paused, Loop;
     public AudioClip Clip;
     public float Volume, Pitch, SpatialBlend, MinDistance, MaxDistance;
+    public bool Linear;               // linear rolloff (else logarithmic)
+    /// <summary>The source's OnAudioFilterRead methods and filter components, in order; with no clip it generates.</summary>
+    public Action<float[], int> Filter;
     public Vector3 Position;
     public int PlaySerial;            // bumped by Play: the mixer restarts the voice
     public long StartSample;          // the mixer sample to start at; -1 = the next block
@@ -32,6 +35,9 @@ internal sealed class Voice
     public double Pos;
     public long StartSample = -1;
     public float gLL, gLR, gRL, gRR;  // last pan/gain matrix (ramped towards the next)
+    public volatile bool FilterFailed;
+    public bool FilterReported;
+    public string FilterError;
     // ---- mixer -> main ----
     int finishedSerial;
     double posOut;
@@ -91,6 +97,7 @@ internal sealed class Mixer
             if (v.InUse) continue;
             int serial = v.C.PlaySerial;
             v.InUse = true; v.OneShot = false; v.Owner = null; v.Scale = 1;
+            v.FilterFailed = false; v.FilterReported = false; v.FilterError = null;
             v.C = VoiceControl.Default;
             v.C.Active = true;
             v.C.PlaySerial = serial + 1;      // whatever the mixer kept for this slot is stale
@@ -163,7 +170,9 @@ internal sealed class Mixer
 
             var vb = scratch;
             Array.Clear(vb, 0, B * 2);
-            bool ended = c.Clip == null || c.Clip.samples == 0 || RenderClip(v, ref c, vb, offset, B, rate);
+            bool generator = c.Filter != null && !v.FilterFailed;
+            bool ended = c.Clip?.data == null || c.Clip.samples == 0 ? !generator : RenderClip(v, ref c, vb, offset, B, rate);
+            if (generator) RunFilter(v, c.Filter, vb, B);
             Spatialise(v, ref c, ref L, vb, mx, B);
             v.SetPos(v.Pos);
             if (ended) { v.Playing = false; v.SetFinished(c.PlaySerial); }
@@ -176,6 +185,20 @@ internal sealed class Mixer
 
         Volatile.Write(ref samplesMixed, blockStart + B);
         return mx;
+    }
+
+    readonly float[][] filterBuffers = new float[MaxBlock + 1][];
+
+    /// <summary>Hands the voice's block to its filters (Unity's OnAudioFilterRead: an array exactly the block's size,
+    /// interleaved stereo at the mixer's rate), on this thread. A filter that throws is switched off.</summary>
+    void RunFilter(Voice v, Action<float[], int> filter, float[] vb, int B)
+    {
+        if (B == 0) return;
+        var buf = filterBuffers[B] ??= new float[B * Channels];
+        Array.Copy(vb, buf, B * Channels);
+        try { filter(buf, Channels); }
+        catch (Exception e) { v.FilterError = $"{e.GetType().Name}: {e.Message}"; v.FilterFailed = true; return; }
+        Array.Copy(buf, vb, B * Channels);
     }
 
     /// <summary>Reads the clip at its own rate × pitch (linear interpolation). True when it ran off the end.</summary>
@@ -228,7 +251,7 @@ internal sealed class Mixer
             var to = c.Position - L.Position;
             float d = to.Length();
             float min = Math.Max(0.0001f, c.MinDistance), max = Math.Max(min, c.MaxDistance);
-            float att = min / Math.Clamp(d, min, max);
+            float att = c.Linear ? 1 - Math.Clamp((d - min) / Math.Max(1e-4f, max - min), 0, 1) : min / Math.Clamp(d, min, max);
             float pan = d > 1e-4f ? Math.Clamp(Vector3.Dot(to, L.Right) / d, -1f, 1f) : 0f;
             float ang = (pan + 1f) * (MathF.PI / 4f);
             // mono-summed input (both channels feed each side), so the centre gain is 1

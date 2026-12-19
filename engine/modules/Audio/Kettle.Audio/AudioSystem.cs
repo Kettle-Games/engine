@@ -67,7 +67,7 @@ public sealed class AudioSystem : IRuntimeSystem, IDisposable
         if (missing.Contains(path)) return null;
         try
         {
-            c = AudioClip.ReadWav(Path.Combine(ProjectRoot, path));
+            c = AudioClip.Loaded(AudioClip.ReadWav(Path.Combine(ProjectRoot, path)), path);
             clips[path] = c;
             return c;
         }
@@ -153,10 +153,13 @@ public sealed class AudioSystem : IRuntimeSystem, IDisposable
             var s = v.Owner;
             if (s == null || s.isDestroyed) { mixer.Free(v); continue; }
             ref var c = ref v.C;
-            c.Volume = Math.Max(0, s.volume) * v.Scale;
+            c.Volume = s.mute ? 0 : Math.Max(0, s.volume) * v.Scale;
             c.Pitch = s.pitch;
             if (!v.OneShot) c.Loop = s.loop;
             c.SpatialBlend = s.spatialBlend;
+            c.Linear = s.rolloffMode == AudioRolloffMode.Linear;
+            if (!v.OneShot) c.Filter = s.Filters();
+            if (v.FilterFailed && !v.FilterReported) { v.FilterReported = true; Log.Warn($"audio: {s}'s OnAudioFilterRead threw {v.FilterError}; its filters are off until it plays again"); }
             c.MinDistance = s.minDistance;
             c.MaxDistance = s.maxDistance;
             if (s.spatialBlend > 0) c.Position = s.transform.position;

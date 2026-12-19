@@ -1018,11 +1018,18 @@ new macOS runner, which had been building for linux-x64).
     `VerticalLayoutGroup` (padding, spacing, alignment, child control and force-expand, flexible sizes), `LayoutElement`,
     `ContentSizeFitter`, `RectOffset`, `TextAnchor`. `new GameObject(name) { … }` with an initializer is Kettle's
     `new Entity(name)`, made in the active scene. Nothing allocates a frame.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,579 rewrites in about 36 s; afterwards 259 of 404 scripts compile
-  clean against Kettle and 1,281 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 574 of the 1,197 Unity names the scripts use, covering 85% of uses (42% before). The
-  largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), particles, `LineRenderer`, audio
-  settings, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
+  - audio, as Bards' synths and voice chat use it: `OnAudioFilterRead(float[], int)` on any behaviour beside an
+    `AudioSource` runs on the audio thread with Unity's buffer (interleaved stereo at the mixer's rate), skipped while switched off; with no clip,
+    a playing source is a generator (SoundFontSynth's way); a filter that throws is switched off with one warning.
+    `AudioSource.clip` is an `AudioClip` (a path still converts to one), `AudioClip.Create` / `SetData` / `GetData`,
+    `loadState`, `rolloffMode` (linear and logarithmic), `mute`, `PlayClipAtPoint`, `AudioLowPassFilter` (a resonant
+    two-pole low-pass), the static `AudioListener.volume`, and `AudioSettings` (`outputSampleRate`, `dspTime`,
+    `GetDSPBufferSize`, `GetConfiguration`, `OnAudioConfigurationChanged`). Nothing allocates a frame.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,579 rewrites in about 36 s; afterwards 266 of 404 scripts compile
+  clean against Kettle and 1,226 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 590 of the 1,197 Unity names the scripts use, covering 86% of uses (42% before). The
+  largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), particles, `LineRenderer`,
+  `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
   the Bards clone. What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
   System, `HideFlags`, `Gizmos`, layers, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
@@ -1058,6 +1065,12 @@ new macOS runner, which had been building for linux-x64).
   average colour per sub-mesh, `CombineMeshes`), materials and shader globals by name and id, and drawn by a
   `MeshFilter` and `MeshRenderer` added by a script: one draw per sub-mesh, the material's red, a property block's
   green over it, `material` as an own copy, a changed mesh uploaded again, `forceRenderingOff`.
+- `unity-audio`: a clip-less synth written as Bards writes one (rate read in Awake, Play in Start,
+  `OnAudioFilterRead`) sounds at 1 kHz at its amplitude in the offline capture, 0 bytes over 100 frames; mute, a switched-off
+  filter and the listener's volume; a clip made with `AudioClip.Create` and `SetData` plays at 440 Hz; linear rolloff gives half at
+  the middle of min and max distance, logarithmic 1/6 at 6 m, linear silence past max; a 500 Hz low-pass takes an
+  8 kHz tone to 0.001 and keeps 200 Hz; a throwing filter is switched off and the rest plays on; `PlayClipAtPoint`
+  plays at its distance and its object goes when the clip ends.
 - `physics-ball` now also covers the NonAlloc queries (each collider once), a collider's world bounds, and layers:
   Ignore Raycast left out by default, masks picking a layer, a script moving an object between layers.
 - `unity-ui`: a HUD built as Bards builds its own (`new GameObject(name, typeof(Canvas), typeof(CanvasScaler))`, then
