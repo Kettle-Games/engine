@@ -47,7 +47,7 @@ public sealed class UiCanvas
         PixelWidth = pixelWidth; PixelHeight = pixelHeight;
         Width = pixelWidth / Scale; Height = pixelHeight / Scale;
         vertexCount = 0; batchCount = 0;
-        Overflows = 0; FirstOverflow = null;
+        Overflows = 0; FirstOverflow = null; BackdropQuads = 0;
         clip = new Rect(0, 0, Width, Height);
         NewBatch();
     }
@@ -78,7 +78,14 @@ public sealed class UiCanvas
 
     void Quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud, Vector4 ca, Vector4 cb, Vector4 cc, Vector4 cd)
     {
-        if (backdrop) { ua = BackdropUv(a); ub = BackdropUv(b); uc = BackdropUv(c); ud = BackdropUv(d); }
+        if (backdrop)
+        {
+            // the panel's own alpha rides in u (see ui.hlsl), the same at every corner of the fill
+            float q = 2 * MathF.Round(Math.Clamp(backdropTint, 0, 1) * 63);
+            ua = BackdropUv(a) - new Vector2(q, 0); ub = BackdropUv(b) - new Vector2(q, 0);
+            uc = BackdropUv(c) - new Vector2(q, 0); ud = BackdropUv(d) - new Vector2(q, 0);
+            BackdropQuads++;
+        }
         if (vertexCount + 6 > vertices.Length) Array.Resize(ref vertices, vertices.Length * 2);
         var v = vertices.AsSpan(vertexCount, 6);
         v[0] = new UiVertex { Position = a, Uv = ua, Color = ca };
@@ -95,11 +102,14 @@ public sealed class UiCanvas
 
     // ---- the backdrop seam ----
     // A glass fill (a Frost panel) marks its vertices with a texture coordinate below zero that carries where it is
-    // on screen: uv = -(1 + position / size), so -1..-2 across the canvas. The ui shader samples its atlas with a
-    // clamping sampler, so today that reads the atlas's corner texel, which is white: exactly a solid fill. A blurred
-    // copy of the scene (the render lane's quarter-size blur) can later be sampled there by the shader: when uv < 0,
-    // colour = lerp(blur(-uv - 1), colour, alpha). Nothing else changes for the shells.
+    // on screen, uv = -(1 + position / size), so -1..-2 across the canvas, with u further down by twice the panel's
+    // alpha in 64ths. When the renderer hands the overlay its blurred picture, the ui shader draws the panel as that
+    // blur with the panel's colour over it; otherwise its clamping sampler reads the atlas's white corner, which is
+    // exactly a solid fill.
     bool backdrop;
+    float backdropTint;
+    /// <summary>Glass quads drawn this frame (the overlay asks the renderer for its blur while there are any).</summary>
+    public int BackdropQuads { get; private set; }
 
     /// <summary>The backdrop coordinate of a canvas point (see the seam above).</summary>
     public Vector2 BackdropUv(Vector2 p) => new(-1 - p.X / MathF.Max(1, Width), -1 - p.Y / MathF.Max(1, Height));
@@ -133,10 +143,10 @@ public sealed class UiCanvas
     }
 
     /// <summary>A rectangle of glass: a fill marked to show the blurred scene behind it once the renderer offers one
-    /// (see the backdrop seam); until then, a plain fill.</summary>
+    /// (see the backdrop seam), or a plain fill when it has none.</summary>
     public void GlassFill(Rect r, Color color)
     {
-        backdrop = true;
+        backdrop = true; backdropTint = color.a;
         Fill(r, color);
         backdrop = false;
     }
@@ -172,7 +182,7 @@ public sealed class UiCanvas
     /// the fade to transparent outside it: a soft shadow.</summary>
     public void RoundFill(Rect r, float radius, Color color, float feather = 0, bool backdrop = false)
     {
-        this.backdrop = backdrop;
+        this.backdrop = backdrop; backdropTint = color.a;
         try { RoundFillQuads(r, radius, color, feather); } finally { this.backdrop = false; }
     }
 

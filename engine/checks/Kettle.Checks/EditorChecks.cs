@@ -897,6 +897,51 @@ static class EditorChecks
         Note.Add("prefabs, materials, models and textures drawn once off-screen, kept by content hash, shown from an atlas tile");
     }
 
+    // ---- Frost's glass: the blurred scene behind the panels ----
+
+    [Check("editor-frost-blur", Order = 60)]
+    static void FrostBlur()
+    {
+        const int W = 320, H = 180;
+        using var rr = RenderChecks.NewRenderer(W, H);
+        var runtime = new Runtime { Deterministic = true };
+        Kettle.Render.RenderModule.Register(runtime.Types);
+        var scene = runtime.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var sharp = rr.RenderAndRead(scene);
+
+        // a glass panel over the left half: half grey, half whatever is behind it
+        using var overlay = new UiOverlay(rr.Device, rr.Shaders, null);
+        var tint = new Color(0.5f, 0.5f, 0.5f, 0.5f);
+        void Draw() { overlay.Canvas.Begin(W, H); overlay.Canvas.RoundFill(new Rect(0, 0, W / 2, H), 0, tint, backdrop: true); }
+        Draw();
+        Expect.That(overlay.WantsBackdrop, "glass on the canvas asks the renderer for its blur");
+        rr.Overlay = overlay;
+        byte[] glass = null;
+        for (int i = 0; i < 3; i++) { Draw(); glass = rr.RenderAndRead(scene); }   // the graph is rebuilt with the blur on the first
+        Expect.That(rr.Backdrop != null, "the renderer made the blur");
+
+        // the panel's column is the scene, smoothed and halved toward grey: the sharpest step down it is far gentler
+        int Step(byte[] px, int x) { int m = 0; for (int y = 1; y < H; y++) for (int ch = 0; ch < 3; ch++) m = Math.Max(m, Math.Abs(px[(y * W + x) * 4 + ch] - px[((y - 1) * W + x) * 4 + ch])); return m; }
+        int x0 = W / 4;
+        int before = Step(sharp, x0), after = Step(glass, x0);
+        Expect.That(before > 20 && after * 4 < before, $"under glass the scene is blurred: its sharpest step {before} became {after}");
+        // the panel isn't a plain grey fill: what is behind shows through (the sky's blue at the top, the ground's green below)
+        var top = (glass[(4 * W + x0) * 4], glass[(4 * W + x0) * 4 + 2]); var low = (glass[((H - 6) * W + x0) * 4], glass[((H - 6) * W + x0) * 4 + 1]);
+        Expect.That(top.Item2 > top.Item1 + 10 && low.Item2 > low.Item1, $"the scene shows through the glass (top r,b {top}; bottom r,g {low})");
+        // beside the panel the scene is untouched
+        int same = (H / 2 * W + 3 * W / 4) * 4;
+        Expect.That(Math.Abs(glass[same] - sharp[same]) <= 2 && Math.Abs(glass[same + 1] - sharp[same + 1]) <= 2, "outside the glass, the scene as it was");
+
+        // without glass the renderer drops its blur passes again
+        overlay.Canvas.Begin(W, H);
+        overlay.Canvas.Fill(new Rect(0, 0, 10, 10), tint);
+        rr.RenderAndRead(scene);
+        Expect.That(!overlay.WantsBackdrop && rr.Backdrop == null, "no glass: no blur");
+        rr.Overlay = null;
+        runtime.Unload(scene);
+        Note.Add($"Frost panels show the scene blurred (sharpest step {before} -> {after})");
+    }
+
     // ---- the editor host reads assets as the player does ----
 
     [Check("editor-assets", Slow = true, Order = 62)]

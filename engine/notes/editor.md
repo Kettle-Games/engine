@@ -49,6 +49,19 @@ model, material, texture and prefab has a picture. The level shell's prefab butt
   tile in colour over the scene. Only a changed file is made again. The next session reads all four from the cache.
   A project tile picks its file.
 
+**Frost's blurred glass.** The UI overlay implements the render lane's `IBackdropOverlay`. While the canvas has
+glass on it (Frost's panels), the renderer blurs the picture, and `ui.hlsl` draws each panel as that blur with the
+panel's colour laid over it by the panel's alpha. The rounded edges still fade out against the sharp scene. A theme
+without glass (Dark) asks for no blur, so the blur passes cost nothing there. The panel's alpha travels in the
+glass quads' u coordinate (64 steps), since the vertex colour's alpha is also the edge fade. Without a blur (no
+renderer), glass is the plain fill it was. Shot: `docs/status/editor/studio-frost-blur.png`. Check
+`editor-frost-blur`: under glass the sharpest step down a column of Meadow goes from 126 to 4, the sky and the
+ground still show through, the scene beside the panel is unchanged, and the blur passes go when the glass does.
+
+**Smaller requests.** The editor host now sets `runtime.ReadFile` and `Resources.Loader` as the player does (check
+`editor-assets`). `kettle convert-unity --packages <dir>[;<dir>]` names folders that hold git-sourced packages
+(check `convert-unity-packages`).
+
 ## Questions
 
 - Switching a component back on clears the key rather than saving `"enabled": true`, so the file goes back to

@@ -5,7 +5,7 @@ using Kettle.Render;
 namespace Kettle.UI;
 
 /// <summary>Draws a <see cref="UiCanvas"/> over the renderer's picture (the renderer's overlay pass).</summary>
-public sealed class UiOverlay : IOverlay, IDisposable, IPictureAtlas
+public sealed class UiOverlay : IBackdropOverlay, IDisposable, IPictureAtlas
 {
     public readonly UiCanvas Canvas;
     readonly GpuDevice device;
@@ -19,7 +19,7 @@ public sealed class UiOverlay : IOverlay, IDisposable, IPictureAtlas
         this.device = device;
         Canvas = new UiCanvas(font);
         using (var vs = device.CreateShader(shaders("ui", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
-        using (var ps = device.CreateShader(shaders("ui", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 2))
+        using (var ps = device.CreateShader(shaders("ui", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 3))
             pipeline = device.CreatePipeline(new PipelineDesc
             {
                 Name = "ui", Vertex = vs, Fragment = ps,
@@ -32,6 +32,18 @@ public sealed class UiOverlay : IOverlay, IDisposable, IPictureAtlas
         pictures = device.CreateTexture(1, 1, GpuFormat.Rgba8Srgb, stackalloc byte[] { 255, 255, 255, 255 }, "ui pictures (none yet)");
         Canvas.PictureAtlas = this;
     }
+
+    // ---- the blurred scene behind glass panels (Frost) ----
+
+    GpuTexture backdrop;
+    GpuSampler backdropSampler;
+
+    /// <summary>While the canvas has glass on it, the renderer blurs the picture for it (a theme without glass costs
+    /// nothing).</summary>
+    public bool WantsBackdrop => Canvas.BackdropQuads > 0;
+
+    /// <summary>The renderer's blur for this frame, handed over just before <see cref="Draw"/>.</summary>
+    public void SetBackdrop(GpuTexture blurred, GpuSampler sampler) { backdrop = blurred; backdropSampler = sampler; }
 
     // ---- pictures: colour tiles (the editor's thumbnails) in one atlas, drawn by quads whose u is 2 or more ----
 
@@ -115,9 +127,12 @@ public sealed class UiOverlay : IOverlay, IDisposable, IPictureAtlas
         pass.BindVertices(buffer);
         pass.BindFragmentTexture(0, atlas, sampler);
         pass.BindFragmentTexture(1, pictures, sampler);
+        bool blur = backdrop != null;
+        pass.BindFragmentTexture(2, blur ? backdrop : pictures, blur ? backdropSampler : sampler);
+        backdrop = null;   // taken afresh each frame (the renderer's graph may have been rebuilt)
         // the canvas is in points: the shader maps them over the whole target, and clips are scaled to pixels
         float s = Canvas.Scale;
-        pass.VertexUniforms(0, new Vector4(width / s, height / s, 0, 0));
+        pass.VertexUniforms(0, new Vector4(width / s, height / s, blur ? 1 : 0, 0));
         foreach (ref readonly var b in Canvas.Batches)
         {
             if (b.Count == 0) continue;
