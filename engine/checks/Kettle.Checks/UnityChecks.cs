@@ -701,6 +701,12 @@ static class UnityChecks
         Expect.Equal("36,38,45,47,50,42,46,49", string.Join(",", drums.EnumerateArray().Select(e => e.GetInt32())), "Drums' wheel notes unpacked from Unity's hex");
         var mask = JsonDocument.Parse(File.ReadAllText(Path.Combine(outDir, "Assets/Tuning/Player/Player Camera.asset"))).RootElement.GetProperty("fields").GetProperty("collisionMask");
         Expect.Equal(-5, mask.GetInt32(), "the camera's collision mask as a number (every layer but 2)");
+        // a .mat a script's field names, as a Kettle material document at its own path (Bards' foliage shader, its leaf colours)
+        var willow = Path.Combine(outDir, "Assets/World/Generated/Materials/Willow Leaves.mat");
+        Expect.That(File.Exists(willow) && Kettle.Render.MaterialFile.Is(File.ReadAllBytes(willow)), "Willow Leaves.mat written as a Kettle material");
+        var leaves = Kettle.Render.MaterialFile.Read(File.ReadAllBytes(willow), "Willow Leaves");
+        Expect.That(leaves.shader?.name == "Bards/Foliage" && leaves.IsKeywordEnabled("_LEAVES") && leaves.GetColor("_LeafColor0").g > 0.6f,
+            $"its shader, keyword and leaf colour kept ({leaves.shader?.name})");
         Expect.That(conv.Report.Converted.GetValueOrDefault("model written") > 50, "meshes brought over as models");
         Expect.That(conv.Report.Converted.GetValueOrDefault("data asset") > 15 && File.Exists(Path.Combine(outDir, "resources.json")),
             "Bards' design assets (its Resources folder and those fields name) brought over");
