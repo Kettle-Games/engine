@@ -128,13 +128,32 @@ public sealed partial class SceneRenderer
         return lm;
     }
 
+    internal static GpuFormat FormatOf(TextureData t) => t.Encoding switch
+    {
+        TextureEncoding.Bc7 => t.Srgb ? GpuFormat.Bc7Srgb : GpuFormat.Bc7,
+        TextureEncoding.Bc5 => GpuFormat.Bc5,
+        TextureEncoding.Astc4x4 => t.Srgb ? GpuFormat.Astc4x4Srgb : GpuFormat.Astc4x4,
+        _ => t.Srgb ? GpuFormat.Rgba8Srgb : GpuFormat.Rgba8,
+    };
+
+    /// <summary>Set by checks: decode compressed textures on the CPU as if the GPU lacked their format.</summary>
+    public static bool ForceTextureDecode;
+
     LoadedModel Upload(ModelData data, string path)
     {
         var lm = new LoadedModel { Textures = new GpuTexture[data.Textures.Count] };
         for (int i = 0; i < data.Textures.Count; i++)
         {
             var t = data.Textures[i];
-            lm.Textures[i] = Device.CreateTexture(t.Width, t.Height, t.Srgb ? GpuFormat.Rgba8Srgb : GpuFormat.Rgba8, t.Levels, $"{path}#{t.Name}");
+            var format = FormatOf(t);
+            if (format != GpuFormat.Rgba8Srgb && format != GpuFormat.Rgba8 && (ForceTextureDecode || !Device.SupportsFormat(format)))
+            {
+                // a build cooked for other GPUs: decode on the CPU (slower to load, same look)
+                Kettle.Log.Warn($"model {path}: this GPU can't sample {t.Encoding}; decoding {t.Name} to RGBA8");
+                t = TextureDecode.ToRgba8(t);
+                format = FormatOf(t);
+            }
+            lm.Textures[i] = Device.CreateTexture(t.Width, t.Height, format, t.Levels, $"{path}#{t.Name}");
         }
         GpuTexture Tex(int i, GpuTexture fallback) => i >= 0 && i < lm.Textures.Length ? lm.Textures[i] : fallback;
         lm.Materials = new GpuMaterial[data.Materials.Count];

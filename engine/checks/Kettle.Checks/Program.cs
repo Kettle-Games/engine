@@ -5,7 +5,7 @@ using Kettle.Checks;
 // The headless check runner. Usage: Kettle.Checks [name-filter ...] [--slow] [--list]
 // Every check is a static method marked [Check]; it passes unless it throws. Slow checks (builds, GPU) run with --slow.
 bool slow = args.Contains("--slow");
-foreach (var c in Kettle.Render.Import.RenderCookers.All()) Kettle.Pipeline.Cookers.Register(c.Extension, c.Settings, c.Cook);
+foreach (var c in Kettle.Render.Import.RenderCookers.ForTargets()) Kettle.Pipeline.Cookers.Register(c.Extension, c.Settings, c.Cook);
 var filters = args.Where(a => !a.StartsWith("--")).ToArray();
 var checks = typeof(Check).Assembly.GetTypes()
     .SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))

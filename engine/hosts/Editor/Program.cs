@@ -6,7 +6,7 @@ using Kettle.Platform;
 // kettle: the editor program. Opens a project and runs its game live (a window, or headless with a script), or:
 // build, targets, do, new, render, serve, merge-driver (git runs this one).
 // modules' cookers (.glb into .kmodel, images into KTX2) join the pipeline's
-foreach (var c in Kettle.Render.Import.RenderCookers.All()) Kettle.Pipeline.Cookers.Register(c.Extension, c.Settings, c.Cook);
+foreach (var c in Kettle.Render.Import.RenderCookers.ForTargets()) Kettle.Pipeline.Cookers.Register(c.Extension, c.Settings, c.Cook);
 if (Environment.GetEnvironmentVariable("KETTLE_PROFILE") == "1")
     Console.Error.WriteLine(Kettle.Platform.Profiler.Start(out var noTracy) ? "profiling: Tracy is listening" : "profiling: " + noTracy);
 return Cli.Run(args);

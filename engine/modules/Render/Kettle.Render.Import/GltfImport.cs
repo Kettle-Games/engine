@@ -296,16 +296,33 @@ public static class GltfImport
 }
 
 /// <summary>What the Render module cooks in a build: .glb into .kmodel and images into KTX2, each stored at its
-/// source path (references by path keep working). Hosts register these with the pipeline's cookers.</summary>
+/// source path (references by path keep working). Textures are compressed for the target's GPUs (BC7/BC5 for "bc",
+/// ASTC 4×4 for "astc"); other texture families keep RGBA8. Hosts register these with the pipeline's cookers.</summary>
 public static class RenderCookers
 {
     public const string ModelSettings = "kmodel-2", TextureSettings = "ktx2-rgba8-mips-1";
 
+    /// <summary>The cooker settings for a target's texture family: part of the content cache's key.</summary>
+    public static string ModelSettingsFor(string family) => TextureCompression.Compresses(family) ? $"{ModelSettings}-{family}-1" : ModelSettings;
+    public static string TextureSettingsFor(string family) => TextureCompression.Compresses(family) ? $"ktx2-{family}-mips-1" : TextureSettings;
+
+    /// <summary>The cookers without a target (RGBA8 textures).</summary>
     public static IEnumerable<(string Extension, string Settings, Func<string, byte[], byte[]> Cook)> All()
     {
-        yield return (".glb", ModelSettings, (path, src) => ModelFormat.Write(GltfImport.Import(src, Path.GetFileNameWithoutExtension(path))));
+        foreach (var c in ForTargets()) yield return (c.Extension, c.Settings(null), (path, src) => c.Cook(path, src, null));
+    }
+
+    /// <summary>The cookers by the target's texture family (<c>TargetProfile.Textures</c>: "bc", "astc", "basis"...).</summary>
+    public static IEnumerable<(string Extension, Func<string, string> Settings, Func<string, byte[], string, byte[]> Cook)> ForTargets()
+    {
+        yield return (".glb", ModelSettingsFor, (path, src, family) =>
+            ModelFormat.Write(TextureCompression.Compress(GltfImport.Import(src, Path.GetFileNameWithoutExtension(path)), family)));
+        // models already in Kettle's format (the Unity converter writes them) get their textures compressed the same way
+        yield return (".kmodel", f => TextureCompression.Compresses(f) ? $"kmodel-textures-{f}-1" : "copy", (path, src, family) =>
+            TextureCompression.Compresses(family) ? ModelFormat.Write(TextureCompression.Compress(ModelFormat.Read(src, path), family)) : src);
         foreach (var ext in new[] { ".png", ".jpg", ".jpeg" })
-            yield return (ext, TextureSettings, (path, src) => Ktx2.Write(GltfImport.Image(src, Path.GetFileNameWithoutExtension(path))));
+            yield return (ext, TextureSettingsFor, (path, src, family) =>
+                Ktx2.Write(TextureCompression.Compress(GltfImport.Image(src, Path.GetFileNameWithoutExtension(path)), family)));
     }
 
     /// <summary>The editor's model loader: imports the project's .glb directly (no cook step while editing).</summary>
