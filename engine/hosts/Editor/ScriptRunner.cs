@@ -16,6 +16,8 @@ using Kettle.Platform;
 /// click LABEL            click a shell's widget by its label (Pine, Select, x +, …)
 /// click cell X Z         click the shell's view at a world point
 /// click at X Y           click at a screen point (pixels)
+/// reload                 compile the scripts again and swap them in (a compile error keeps the old code)
+/// write FILE <<END … END  write a project file (lines up to END) — for scripts that change code
 /// snapshot FILE          the kernel's state (history, selection, saved and live scene) as JSON
 /// # …                    a comment
 /// </code>
@@ -127,6 +129,28 @@ sealed class ScriptRunner
                 else at = shells.Locate(line[(line.IndexOf(' ') + 1)..].Trim().Trim('"'));
                 shells.Click(at);
                 Console.WriteLine($"      click ({at.X:0}, {at.Y:0})");
+                return 0;
+            }
+            case "reload":
+            {
+                if (w.Length != 1) throw new FormatException("reload");
+                var r = s.ReloadScripts();
+                Console.WriteLine(r == null ? $"      reload: compile errors, old code kept: {string.Join("; ", s.ScriptHost?.Errors ?? Array.Empty<string>())}"
+                                            : $"      reload: generation {s.ScriptHost.Generation}, {r}");
+                return 0;
+            }
+            case "write":
+            {
+                if (w.Length != 3 || !w[2].StartsWith("<<", StringComparison.Ordinal)) throw new FormatException("write FILE <<END, then lines, then END");
+                string end = w[2][2..];
+                var text = new System.Text.StringBuilder();
+                while (next < lines.Length && lines[next].Trim() != end) text.Append(lines[next++]).Append('\n');
+                if (next >= lines.Length) throw new FormatException($"write: no {end} line");
+                next++;
+                string path = Path.GetFullPath(Path.Combine(s.Project.Root, w[1]));
+                if (!path.StartsWith(s.Project.Root, StringComparison.Ordinal)) throw new ArgumentException("write stays inside the project");
+                File.WriteAllText(path, text.ToString());
+                Console.WriteLine($"      wrote {w[1]}");
                 return 0;
             }
             case "snapshot":

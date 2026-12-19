@@ -3,6 +3,7 @@
   "version": 2,
   "assets": {
     "checks/level.kcmd": {"id": "3f377fa6af108123"},
+    "checks/reload.kcmd": {"id": "309cc99819e9dee3"},
     "checks/shape.kcmd": {"id": "7c283ccf201d293e"},
     "prefabs/fence.prefab.json": {"id": "84795786508943be"},
     "prefabs/lamp.prefab.json": {"id": "fa29ba25c0f7f3f6"},

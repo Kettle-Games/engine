@@ -3,9 +3,9 @@
 
 struct VSIn
 {
-    [[vk::location(0)]] float2 position : POSITION;
-    [[vk::location(1)]] float2 uv : TEXCOORD0;
-    [[vk::location(2)]] float4 color : COLOR0;
+    [[vk::location(0)]] float2 position : TEXCOORD0;   // SDL's D3D12 back end names every input TEXCOORDn
+    [[vk::location(1)]] float2 uv : TEXCOORD1;
+    [[vk::location(2)]] float4 color : TEXCOORD2;
 };
 
 struct VSOut

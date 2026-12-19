@@ -9,7 +9,7 @@ namespace Kettle;
 /// them. In deterministic mode every frame is exactly <see cref="FrameStep"/> long whatever the real clock says, so a
 /// recording replays the same. No allocation per frame.
 /// </summary>
-public sealed class Runtime
+public sealed partial class Runtime
 {
     public readonly ComponentTypes Types = new();
     public readonly List<LiveScene> Scenes = new();

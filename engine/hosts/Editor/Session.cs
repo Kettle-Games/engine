@@ -15,15 +15,15 @@ sealed class Session : IDisposable
     public readonly Kernel Kernel;
     public readonly Runtime Runtime;
     public readonly LiveBridge Live;
-    public readonly Assembly Scripts;
+    public Assembly Scripts => ScriptHost?.Assembly;
+    public readonly ScriptHost ScriptHost;
     public GpuDevice Device { get; private set; }
     public Renderer Renderer { get; private set; }
     public Func<string, ShaderStage, byte[]> Shaders { get; private set; }
-    readonly AssemblyLoadContext context;
 
-    Session(Project project, Kernel kernel, Runtime runtime, LiveBridge live, Assembly scripts, AssemblyLoadContext context)
+    Session(Project project, Kernel kernel, Runtime runtime, LiveBridge live, ScriptHost scripts)
     {
-        Project = project; Kernel = kernel; Runtime = runtime; Live = live; Scripts = scripts; this.context = context;
+        Project = project; Kernel = kernel; Runtime = runtime; Live = live; ScriptHost = scripts;
     }
 
     /// <summary>Opens the project, compiles its scripts and starts its first scene. Deterministic sessions run every
@@ -34,7 +34,10 @@ sealed class Session : IDisposable
         var kernel = Kettle.Kernel.Kernel.Open(project.Root);
         try
         {
-            var (scripts, context) = LoadScripts(project);
+            var host = project.Scripts == null ? null : new ScriptHost(project.PathOf(project.Scripts), project.Name + ".Scripts",
+                new[] { typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(PlatformInfo).Assembly }.Select(a => a.Location));
+            var scripts = host?.Load();
+            if (host != null) Log.Info($"compiled {host.Files} script file{(host.Files == 1 ? "" : "s")}");
             var runtime = new Runtime { Deterministic = deterministic };
             RenderModule.Register(runtime.Types);
             int types = scripts != null ? runtime.Types.Register(scripts) : 0;
@@ -43,27 +46,13 @@ sealed class Session : IDisposable
             var live = new LiveBridge(kernel, runtime);
             if (kernel.ActiveScene != null) live.Start();
             Log.Info($"{project.Name}: {types} script types, scene {kernel.ActiveScene ?? "(none)"} with {live.Active?.Count ?? 0} objects");
-            return new Session(project, kernel, runtime, live, scripts, context);
+            return new Session(project, kernel, runtime, live, host);
         }
         catch
         {
             kernel.Dispose();
             throw;
         }
-    }
-
-    static (Assembly, AssemblyLoadContext) LoadScripts(Project project)
-    {
-        if (project.Scripts == null) return (null, null);
-        var refs = new[] { typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(PlatformInfo).Assembly }.Select(a => a.Location);
-        var r = ScriptCompiler.Compile(project.PathOf(project.Scripts), project.Name + ".Scripts", refs, new[] { "KETTLE_EDITOR" });
-        foreach (var w in r.Warnings) Log.Warn(w);
-        if (!r.Ok) throw new InvalidOperationException($"{project.Name}'s scripts don't compile:\n  " + string.Join("\n  ", r.Errors));
-        // a collectible context of its own, so a later generation can replace it (hot reload, milestone 7)
-        var context = new AssemblyLoadContext(project.Name + " scripts", isCollectible: true);
-        var asm = context.LoadFromStream(new MemoryStream(r.Assembly), new MemoryStream(r.Symbols));
-        Log.Info($"compiled {r.Files} script file{(r.Files == 1 ? "" : "s")}");
-        return (asm, context);
     }
 
     static Game MakeGame(Assembly scripts, string name)
@@ -73,6 +62,10 @@ sealed class Session : IDisposable
         if (t == null) { Log.Warn($"game class {name} isn't in the scripts"); return null; }
         return (Game)Activator.CreateInstance(t);
     }
+
+    /// <summary>Hot reload: the scripts compiled again and swapped in under the running game. Null (old code kept)
+    /// if they don't compile.</summary>
+    public SwapReport ReloadScripts() => ScriptHost?.Reload(Runtime);
 
     /// <summary>Makes the GPU device and renderer: a window, or an offscreen target when headless.</summary>
     public void OpenRenderer(bool headless, int width, int height)
@@ -90,6 +83,6 @@ sealed class Session : IDisposable
         Renderer?.Dispose();
         Device?.Dispose();
         Kernel.Dispose();
-        context?.Unload();
+        ScriptHost?.Dispose();
     }
 }

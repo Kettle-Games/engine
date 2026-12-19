@@ -360,6 +360,27 @@ public sealed class LiveScene
         added.Clear();
     }
 
+    /// <summary>Hot reload: each old instance in the map is replaced by its new one, wherever it is kept.</summary>
+    internal void Swap(Dictionary<object, object> map)
+    {
+        static void In(List<Behaviour> list, Dictionary<object, object> map)
+        {
+            for (int i = 0; i < list.Count; i++) if (map.TryGetValue(list[i], out var n)) list[i] = (Behaviour)n;
+        }
+        In(behaviours, map); In(added, map); In(toStart, map);
+        foreach (var e in entities.Values)
+        {
+            In(e.components, map);
+            if (e.transform != null && map.TryGetValue(e.transform, out var t)) e.transform = (Transform)t;
+        }
+    }
+
+    /// <summary>Hot reload: [Order] may have changed.</summary>
+    internal void Resort()
+    {
+        behaviours.Sort((a, b) => a.order != b.order ? a.order.CompareTo(b.order) : a.seq.CompareTo(b.seq));
+    }
+
     internal void EndFrame()
     {
         if (destroyedCount == 0) return;

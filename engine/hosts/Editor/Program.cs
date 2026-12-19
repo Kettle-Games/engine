@@ -121,6 +121,18 @@ static class Cli
         {
             var device = session.Device;
             int waiting = 0;
+            // scripts saved from the IDE reload under the running game (a moment after the last change)
+            long changedAt = 0;
+            using var watcher = session.Project.Scripts == null ? null : new FileSystemWatcher(session.Project.PathOf(session.Project.Scripts), "*.cs")
+            {
+                IncludeSubdirectories = true, EnableRaisingEvents = true,
+            };
+            if (watcher != null)
+            {
+                FileSystemEventHandler changed = (_, _) => Interlocked.Exchange(ref changedAt, Environment.TickCount64);
+                watcher.Changed += changed; watcher.Created += changed; watcher.Deleted += changed;
+                watcher.Renamed += (_, _) => Interlocked.Exchange(ref changedAt, Environment.TickCount64);
+            }
             double last = 0;
             var pointer = Kettle.Platform.Mouse.Position;
             while (device.Pump())
@@ -137,6 +149,9 @@ static class Cli
                     Wheel = Kettle.Platform.Mouse.Wheel,
                 };
                 pointer = p;
+                long at = Interlocked.Read(ref changedAt);
+                if (at != 0 && Environment.TickCount64 - at > 250 && Interlocked.CompareExchange(ref changedAt, 0, at) == at)
+                    session.ReloadScripts();
                 if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
                 if (runner == null || runner.Done) Input.ReadKeyboard();   // the script's input until it ends, then yours
                 double now = clock.Elapsed.TotalSeconds;

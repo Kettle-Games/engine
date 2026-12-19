@@ -1,0 +1,100 @@
+using System.Reflection;
+using System.Runtime.Loader;
+
+namespace Kettle.Pipeline;
+
+/// <summary>A game's scripts in the editor: compiled in memory, each generation in its own collectible load context.
+/// <see cref="Reload"/> compiles the next generation and swaps it in under the running objects; a compile error
+/// keeps the running code.</summary>
+public sealed class ScriptHost : IDisposable
+{
+    readonly string folder, name;
+    readonly string[] references;
+    readonly string[] defines;
+    AssemblyLoadContext context;
+    public Assembly Assembly { get; private set; }
+    public int Generation { get; private set; }
+    /// <summary>The previous generation's load context, to see that it was collected.</summary>
+    public WeakReference Previous { get; private set; }
+    public IReadOnlyList<string> Errors { get; private set; } = Array.Empty<string>();
+    public int Files { get; private set; }
+
+    public ScriptHost(string folder, string name, IEnumerable<string> references, IEnumerable<string> defines = null)
+    {
+        this.folder = folder; this.name = name;
+        this.references = references.ToArray();
+        this.defines = (defines ?? new[] { "KETTLE_EDITOR" }).ToArray();
+    }
+
+    /// <summary>The first generation. Throws if the scripts don't compile (there is nothing to keep running).</summary>
+    public Assembly Load()
+    {
+        var r = Compile();
+        if (!r.Ok) throw new InvalidOperationException($"{name} doesn't compile:\n  " + string.Join("\n  ", r.Errors));
+        (context, Assembly) = Make(r);
+        return Assembly;
+    }
+
+    ScriptCompiler.Result Compile()
+    {
+        var r = ScriptCompiler.Compile(folder, $"{name}.{Generation + 1}", references, defines);
+        Errors = r.Errors;
+        Files = r.Files;
+        foreach (var w in r.Warnings) Log.Warn(w);
+        return r;
+    }
+
+    (AssemblyLoadContext, Assembly) Make(ScriptCompiler.Result r)
+    {
+        Generation++;
+        var c = new AssemblyLoadContext($"{name} {Generation}", isCollectible: true);
+        var a = c.LoadFromStream(new MemoryStream(r.Assembly), new MemoryStream(r.Symbols));
+        return (c, a);
+    }
+
+    /// <summary>Compiles the scripts again and swaps the new code in under <paramref name="runtime"/>'s live objects.
+    /// Returns null and keeps the old code when they don't compile (see <see cref="Errors"/>).</summary>
+    public SwapReport Reload(Runtime runtime)
+    {
+        var r = Compile();
+        if (!r.Ok)
+        {
+            Log.Warn($"{name}: compile errors, the running code stays:\n  " + string.Join("\n  ", r.Errors));
+            return null;
+        }
+        var old = Assembly;
+        var oldContext = context;
+        (context, Assembly) = Make(r);
+        var report = runtime.HotSwap(old, Assembly);
+        Previous = Unload(oldContext);
+        Log.Info($"{name}: generation {Generation} — {report}");
+        return report;
+    }
+
+    // not inlined, so no local here keeps the old context alive
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static WeakReference Unload(AssemblyLoadContext c)
+    {
+        if (c == null) return null;
+        c.Unload();
+        return new WeakReference(c);
+    }
+
+    /// <summary>Whether the previous generation has been collected (runs the collector a few times).</summary>
+    public bool PreviousCollected()
+    {
+        if (Previous == null) return true;
+        for (int i = 0; i < 10 && Previous.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        return !Previous.IsAlive;
+    }
+
+    public void Dispose()
+    {
+        context?.Unload();
+        context = null;
+    }
+}

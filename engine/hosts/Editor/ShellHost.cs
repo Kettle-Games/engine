@@ -9,8 +9,8 @@ using Kettle.UI;
 sealed class ShellHost : IDisposable
 {
     readonly Session s;
-    readonly UiOverlay overlay;
-    readonly UiCanvas canvas;
+    UiOverlay overlay;
+    UiCanvas canvas;
     readonly List<string> sentBefore = new();
     public IShell Current { get; private set; }
     public static readonly string[] Names = { "level", "none" };
@@ -18,6 +18,12 @@ sealed class ShellHost : IDisposable
     public ShellHost(Session session)
     {
         s = session;
+    }
+
+    /// <summary>The canvas and overlay, made when the first shell needs them.</summary>
+    void Ready()
+    {
+        if (canvas != null) return;
         var font = UiFont.LoadSystem();
         if (s.Renderer != null)
         {
@@ -35,6 +41,7 @@ sealed class ShellHost : IDisposable
     {
         if (Current is LevelShell old) sentBefore.AddRange(old.Commands.Sent);
         Current?.Dispose();
+        if (name != "none") Ready();
         Current = name switch
         {
             "level" => new LevelShell(s.Kernel),

@@ -176,6 +176,17 @@ public sealed class ComponentTypes
         return n;
     }
 
+    /// <summary>Drops every type that came from <paramref name="assembly"/> (hot reload, before the new one).</summary>
+    public void Forget(Assembly assembly)
+    {
+        foreach (var t in byType.Keys.Where(t => t.Assembly == assembly).ToList())
+        {
+            var c = byType[t];
+            byType.Remove(t);
+            if (byName.TryGetValue(c.Name, out var named) && named == c) byName.Remove(c.Name);
+        }
+    }
+
     ComponentType Add(ComponentType c)
     {
         byName[c.Name] = c;   // a newer registration (hot reload) replaces the older one

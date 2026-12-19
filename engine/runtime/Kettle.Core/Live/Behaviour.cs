@@ -41,6 +41,8 @@ public abstract class Behaviour
         }
     }
 
+    internal void SetEnabledQuietly(bool on) => _enabled = on;
+
     protected internal virtual void Awake() { }
     protected internal virtual void OnEnable() { }
     protected internal virtual void Start() { }
@@ -147,6 +149,8 @@ public sealed class Transform : Behaviour
     public void Translate(Vector3 by) => position += Vector3.Transform(by, rotation);
     /// <summary>Rotates about the object's own axes (Unity's default, Space.Self).</summary>
     public void Rotate(Vector3 eulerDegrees) => localRotation = Quaternion.Normalize(localRotation * Euler.ToQuaternion(eulerDegrees));
+    public void Rotate(float x, float y, float z) => Rotate(new Vector3(x, y, z));
+    public void Translate(float x, float y, float z) => Translate(new Vector3(x, y, z));
 }
 
 /// <summary>Euler degrees ↔ quaternion in Unity's order (Z, then X, then Y).</summary>

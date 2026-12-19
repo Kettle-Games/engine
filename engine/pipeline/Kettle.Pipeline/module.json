@@ -5,6 +5,6 @@
   "layer": "pipeline",
   "assembly": "Kettle.Pipeline",
   "depends": ["Core"],
-  "checks": ["targets", "content-cache", "build-two-targets"],
+  "checks": ["targets", "content-cache", "build-two-targets", "hot-reload"],
   "budget": {"assemblyKB": 256}
 }

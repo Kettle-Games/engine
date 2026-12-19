@@ -218,3 +218,29 @@ zooms.
   allocation-free.
 - No shadows or outlines in the top-down view; markers are squares at saved positions (live movement isn't marked).
 
+
+## Milestone 7: hot reload (2026-12-19)
+
+**Works**
+- `ScriptHost` (pipeline): compiles the project's scripts in memory into a collectible load context per generation;
+  a reload that fails to compile keeps the running code and reports the errors.
+- `Runtime.HotSwap(from, to)`: every live behaviour of a script type (and the game object) is replaced by one of
+  the new type, with its fields copied by name, its place in the scene, enabled state, start state and order kept;
+  references between swapped behaviours are remapped; types that are gone are destroyed; `OnReloaded` runs on the
+  new behaviours. Old generations unload (the check waits for the collectible context to be collected).
+- Editor: scripts saved while the window is open reload under the running game; script lines `reload` and
+  `write FILE <<END … END` (inside the project only).
+- Meadow `checks/reload.kcmd`: writes a new script, reloads, adds it to the oak, changes its speed twice (one
+  version broken) and checks the oak's turn after each.
+
+**Checked** (2 new checks, all 33 pass on Linux):
+- `hot-reload`: three generations in process; fields carried, references remapped, a removed type destroyed, a
+  broken generation refused, the old generation's context collected.
+- `editor-reload`: the real `kettle` runs `checks/reload.kcmd` on a copy of Meadow.
+
+**Also fixed**: the UI pipeline on D3D12 (vertex inputs must be `TEXCOORDn`), which failed milestone 6 on the Windows
+runner; the UI overlay is now made only when a shell is used.
+
+**Not yet**
+- Statics start fresh after a reload; no state migration hooks beyond `OnReloaded`.
+- Reloading in the shipped player (it has no compiler, by design).

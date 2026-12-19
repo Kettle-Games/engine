@@ -74,3 +74,13 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   a system font and draws no text if none is found.
 - Panels are opaque: alpha-blended panels in linear space let too much of the scene through.
 
+
+## Hot reload (2026-12-19)
+- Each script generation compiles in memory into its own collectible load context. A swap carries instance fields
+  across by name (public and private, base classes too); a field whose type changed, or that holds something from
+  the old generation that has no new counterpart, keeps the new type's default.
+- Statics are not carried over (a new generation starts with fresh statics); the static watch is re-armed.
+- A behaviour whose type is gone is destroyed (OnDestroy from the old code), and a faulted behaviour gets another
+  chance after a swap.
+- A script that doesn't compile keeps the old generation running; the errors go to the feed.
+- The window editor reloads a quarter second after the last `.cs` change under the scripts folder.
