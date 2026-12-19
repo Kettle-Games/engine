@@ -221,8 +221,20 @@ static partial class EditorChecks
         Click(vrows[2].Id);
         Expect.That(studio.Versions.Chosen == vrows[2].Seq && studio.Versions.Since.Contains(k.Scene.FindPath("World/Oak").Id) && studio.Versions.StepsBack == 2,
             "choosing the named version shows what changed since (the Oak, two changes)");
+        var oakThen = studio.Versions.Past?.FindPath("World/Oak")?.GetComponent("Transform").Get("localPosition");
+        Expect.That(oakThen != null && oakThen.TryVector3(out var thenAt) && thenAt == new Vector3(3, 0, 2) && Position(k) == new Vector3(5, 0, 2),
+            "the preview is the scene as it was (the Oak at 3, 0, 2), and the scene is untouched");
+        int entriesBefore = k.History.Timeline.Count;
         Click("restore");
         Expect.That(Position(k) == new Vector3(3, 0, 2), $"Restore goes back to it ({Position(k)})");
+        Expect.That(k.History.Timeline.Count == entriesBefore + 1 && k.History.Timeline[^1].Label == "restored to \"Before the move\"",
+            $"as one new change: {k.History.Timeline[^1]}");
+        Run(3);
+        Expect.That(studio.Versions.Rows[0].Who1 == "You" && studio.Versions.Rows[0].What.StartsWith("restored to", StringComparison.Ordinal),
+            $"History: \"You restored to …\" ({studio.Versions.Rows[0].Who1} {studio.Versions.Rows[0].What})");
+        k.Run("undo", Who.Mouse);
+        Expect.That(Position(k) == new Vector3(5, 0, 2), "one undo takes the restore back");
+        k.Run("redo", Who.Mouse);
         Run(3);
         // earlier days fold into a row each
         studio.Versions.Now = () => DateTime.UtcNow.AddDays(1);

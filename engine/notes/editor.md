@@ -5,6 +5,22 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**History: Restore as one change, and the past in the preview.**
+- **The kernel now has `restore #seq` and `restore "name"`** (kernel/Kettle.Kernel/Restore.cs, `TimeTravel`). Each
+  makes the open scene what it was just after that entry. It's one new undoable entry, labelled `restored to "name"`
+  or `restored to #12 (14:02, …)`, built with `SceneDiff.Apply`.
+  - In a session it's an ordinary edit by whoever restored. Others' edits in between are taken back too, and their
+    undo is untouched. Check `restore-live` covers this with two peers.
+  - `TimeTravel.ViewAt(k, seq)` gives a copy of the scene at #seq. It takes back the later entries in the workspace
+    for a moment, then puts them back; nothing reaches the feed, the game or the history.
+  - Every `Entry` now keeps `Reverse`, the command that takes back its own effect, captured when it applied. This is
+    unlike `Inverse`, which undo and redo recapture.
+  - A later change that touched files stops a restore (refused, with why).
+  - Check `restore` covers views and restores to a checkpoint, to #seq, past a restore, and undo and redo.
+- **History's Restore** sends `restore`, and History shows "You restored to …". It no longer sends undos or `back`.
+- **Choosing a row** shows the past: the copper outlines of what changed, plus a dashed ghost where each object was,
+  with a line to where it is now.
+
 **The new editor shell, step 4: presence.**
 - **Shown only when someone else is here.** It reads the kernel's session (`SessionClient.People` and `.Presence`).
   Checks and screenshot scripts can also add people by hand: the kcmd verb is `person NAME [agent] [select …] [at x y z]
@@ -259,9 +275,10 @@ with the pointer now moving.
   `SessionClient.Seq` at the moment the change arrives, which is right unless two edits land in the same frame.
   Kernel or net lane: could `Entry` keep the session seq for shared entries? Put back is also refused unless you're
   the edit's author or the owner, as the server rules.
-- **New shell, History preview.** EditorLook says choosing a row shows "the scene as it was". For now it outlines what
-  has changed since then and leaves the scene as it is. Showing the past would take a kernel read-only view of the
-  scene at a history seq (or undo, then redo, when the preview closes). Kernel lane: is a "view at #seq" wanted?
+- **History preview draws ghosts, not the past scene itself.** The viewport shows the running game, so the preview
+  draws dashed ghosts where things were (from `TimeTravel.ViewAt`). It doesn't render the past scene.
+- **Named versions in a session.** A checkpoint made in a shared session lives on the server; the client has no
+  timeline entry for it, so History shows no named row there yet. Net lane.
 - **New shell, Restart.** The mode pill's Restart (Ctrl R) restarts the open scene, as the old Restart did. *Play from
   the start* (the first scene in the build) is in search's Do list. Should Restart mean the whole game instead?
 - **New shell, Play.** EditorLook says Play shows no editor UI at all. The mode pill slides back in while the pointer

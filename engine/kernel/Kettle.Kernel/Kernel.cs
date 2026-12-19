@@ -98,7 +98,7 @@ public sealed class Kernel : IDisposable
         if (g.Forward.Count == 0) return null;
         g.Inverse.Reverse();
         var e = History.NewEntry(EntryKind.Do, g.Who, g.Label);
-        e.Forward = new Group(g.Label, g.Forward); e.Inverse = new Group(g.Label, g.Inverse); e.Deltas = g.Deltas; e.Frame = Frame;
+        e.Forward = new Group(g.Label, g.Forward); e.Inverse = new Group(g.Label, g.Inverse); e.Reverse = e.Inverse; e.Deltas = g.Deltas; e.Frame = Frame;
         e.Keys = g.Deltas.Select(d => d.Key).ToHashSet();
         History.Pushed(e);
         Logged(g.Who, g.Label, e.Forward, log: true);
@@ -128,7 +128,7 @@ public sealed class Kernel : IDisposable
             return null;
         }
         var e = History.NewEntry(kind, who, label);
-        e.Forward = command; e.Inverse = inverse; e.Deltas = deltas; e.Of = of; e.Frame = Frame;
+        e.Forward = command; e.Inverse = inverse; e.Reverse = inverse; e.Deltas = deltas; e.Of = of; e.Frame = Frame;
         e.Keys = deltas.Select(d => d.Key).ToHashSet();
         History.Pushed(e);
         Logged(who, label, command, log);
@@ -147,7 +147,7 @@ public sealed class Kernel : IDisposable
         var deltas = new List<Delta>();
         var inverse = command.Apply(Workspace, deltas);
         var e = History.NewEntry(EntryKind.Shared, who, label);
-        e.Forward = command; e.Inverse = inverse; e.Deltas = deltas; e.Frame = Frame;
+        e.Forward = command; e.Inverse = inverse; e.Reverse = inverse; e.Deltas = deltas; e.Frame = Frame;
         e.Keys = deltas.Select(d => d.Key).ToHashSet();
         if (timeline) History.Record(e);
         Logged(who, label, command, log: true);
@@ -180,6 +180,7 @@ public sealed class Kernel : IDisposable
         History.PopUndo();
         target.Forward = redoCommand;    // the same edit, re-captured against the data as it is now
         var e = History.NewEntry(EntryKind.Undo, who, "undo " + target.Label);
+        e.Reverse = redoCommand;
         e.Of = target.Seq; e.Deltas = deltas; e.Frame = Frame; e.Keys = deltas.Select(d => d.Key).ToHashSet();
         History.Record(e);
         Logged(who, e.Label, target.Inverse, log: true);
@@ -197,6 +198,7 @@ public sealed class Kernel : IDisposable
         target.Inverse = target.Forward.Apply(Workspace, deltas);
         History.PopRedo();
         var e = History.NewEntry(EntryKind.Redo, who, "redo " + target.Label);
+        e.Reverse = target.Inverse;
         e.Of = target.Seq; e.Deltas = deltas; e.Frame = Frame; e.Keys = deltas.Select(d => d.Key).ToHashSet();
         History.Record(e);
         Logged(who, e.Label, target.Forward, log: true);
