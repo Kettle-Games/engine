@@ -153,7 +153,7 @@ static class Cli
                 if (at != 0 && Environment.TickCount64 - at > 250 && Interlocked.CompareExchange(ref changedAt, 0, at) == at)
                     session.ReloadScripts();
                 if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
-                if (runner == null || runner.Done) Input.ReadKeyboard();   // the script's input until it ends, then yours
+                if (runner == null || runner.Done) InputDevices.Read();   // the script's input until it ends, then yours
                 double now = clock.Elapsed.TotalSeconds;
                 session.Runtime.Tick(now - last);
                 last = now;

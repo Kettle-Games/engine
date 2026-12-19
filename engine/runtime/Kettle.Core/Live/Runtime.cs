@@ -58,6 +58,7 @@ public sealed partial class Runtime
         for (int i = s.roots.Count - 1; i >= 0; i--) s.Destroy(s.roots[i]);
         s.EndFrame();
         Scenes.Remove(s);
+        for (int i = 0; i < systems.Count; i++) systems[i].SceneUnloaded(s);
     }
 
     /// <summary>Throws the scene's live state away and builds it again from <paramref name="saved"/>.</summary>
@@ -119,8 +120,8 @@ public sealed partial class Runtime
     void RunFrame(float dt, float unscaled)
     {
         Progress();
-        Input.NewFrame();
         Frame++;
+        Input.NewFrame(Frame);
         Seconds += dt;
         Time.frameCount = Frame;
         Time.time = Seconds;
@@ -138,6 +139,7 @@ public sealed partial class Runtime
         while (accumulator >= FixedStep && steps < MaxFixedStepsPerFrame)
         {
             for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.FixedUpdate);
+            for (int i = 0; i < systems.Count; i++) systems[i].FixedStep(FixedStep);
             accumulator -= FixedStep;
             steps++;
         }
@@ -148,6 +150,7 @@ public sealed partial class Runtime
         for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.Update);
         for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.LateUpdate);
         for (int i = 0; i < scenes.Count; i++) scenes[i].EndFrame();
+        for (int i = 0; i < systems.Count; i++) systems[i].FrameEnd(dt);
     }
 
     /// <summary>Moves background loads along: builds the next section of each parsed scene.</summary>

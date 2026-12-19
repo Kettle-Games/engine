@@ -115,6 +115,57 @@ static class MeadowChecks
         return Regex.Replace(text, "\"[0-9a-f]{16}\"", m => map.TryGetValue(m.Value, out int i) ? $"\"id{i}\"" : $"\"id{map[m.Value] = map.Count}\"");
     }
 
+    [Check("meadow-physics", Slow = true, Order = 67)]
+    static void MeadowPhysics()
+    {
+        string dir = Paths.Scratch("meadow-physics");
+        KernelChecks.CopyMeadow(dir);
+        var (code, text) = Kettle("--headless", "--project", dir, "--script", "checks/physics.kcmd", "--size", "640x360");
+        Expect.Equal(0, code, "kettle --script checks/physics.kcmd (the hero stands on the rock)\n" + text);
+        string outDir = Path.Combine(dir, "build", "script", "physics");
+
+        var landed = Dump(outDir, "3-landed.json");
+        var ball = Position(landed, "Ball");
+        Expect.That(ball.X < -6 && MathF.Abs(ball.Y - 0.5f) < 0.02f, $"the ball rolled off the ramp's low end and rests on the ground: {ball}");
+        var hero = Position(landed, "Hero");
+        Expect.That(MathF.Abs(hero.Y - 1) < 1e-3f && hero.Z > -2, $"the hero jumped forward off the rock and landed on the ground: {hero}");
+
+        // the sound: the jump's chirp starts on the frame of the jump, the landing's thud about 50 frames later
+        var clip = global::Kettle.Audio.AudioClip.ReadWav(Path.Combine(outDir, "sound.wav"));
+        Expect.Equal(131 * 800, clip.samples, "131 frames of sound at 800 samples a frame");
+        var bursts = Bursts(clip.data, clip.channels);
+        Expect.Equal(2, bursts.Count, "two sounds: " + string.Join(", ", bursts.Select(b => $"{b.start}..{b.end}")));
+        Expect.That(bursts[0].start - 51 * 800 is >= 0 and < 48, $"the jump sound starts with the jump (frame 52; its fade-in is 2 ms): sample {bursts[0].start}");
+        Expect.That(bursts[1].start > bursts[0].end && bursts[1].start - bursts[0].start is > 45 * 800 and < 56 * 800,
+            $"the landing sound comes after it, when the hero lands: sample {bursts[1].start}");
+        float zJump = Crossings(clip.data, clip.channels, bursts[0].start), zLand = Crossings(clip.data, clip.channels, bursts[1].start);
+        Expect.That(zJump > 2 * zLand, $"the first is the bright chirp, the second the low thud ({zJump:F0} vs {zLand:F0} crossings a second)");
+        Note.Add($"ball rolled to ({ball.X:F1}, {ball.Y:F2}); hero on the rock at 1.525, then on the ground; jump at {bursts[0].start / 800}, landing at {bursts[1].start / 800}");
+    }
+
+    /// <summary>Runs of sound (left channel above 0.01) separated by at least 20 ms of silence.</summary>
+    static List<(int start, int end)> Bursts(float[] data, int channels)
+    {
+        var list = new List<(int, int)>();
+        int n = data.Length / channels, start = -1, quiet = 0;
+        for (int i = 0; i < n; i++)
+        {
+            bool loud = MathF.Abs(data[i * channels]) > 0.01f;
+            if (loud) { if (start < 0) start = i; quiet = 0; }
+            else if (start >= 0 && ++quiet > 960) { list.Add((start, i - quiet)); start = -1; }
+        }
+        if (start >= 0) list.Add((start, n));
+        return list;
+    }
+
+    static float Crossings(float[] data, int channels, int from)
+    {
+        int count = 0, len = 4800;
+        for (int i = from + 1; i < from + len && i * channels < data.Length; i++)
+            if ((data[i * channels] >= 0) != (data[(i - 1) * channels] >= 0)) count++;
+        return count * 48000f / len / 2;
+    }
+
     static SceneData Dump(string dir, string file) => SceneFormat.Read(File.ReadAllText(Path.Combine(dir, file)));
 
     static Vector3 Position(SceneData s, string name)

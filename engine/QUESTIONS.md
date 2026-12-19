@@ -84,3 +84,18 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   chance after a swap.
 - A script that doesn't compile keeps the old generation running; the errors go to the feed.
 - The window editor reloads a quarter second after the last `.cs` change under the scripts folder.
+
+## Physics, input, audio (2026-12-19)
+- One physics world per runtime (Unity's default physics scene), made when the first collider appears. Each object
+  with colliders is one body; colliders on child objects of a Rigidbody are their own static bodies (Unity would make
+  them part of the parent's body). No trigger colliders or collision callbacks yet: Meadow needs none.
+- Static colliders follow commands that move them (and their parents); one a script moves needs a kinematic
+  Rigidbody, as Unity advises. Moving a dynamic body's transform teleports it and keeps its velocity.
+- Meadow's hero is not a physics body: it walks on whatever collider a ray finds under its feet (stepping up to
+  0.6 m, falling off edges) and passes through walls. A character controller with collide-and-slide can come with a
+  game that needs one.
+- Sounds are generated files in `games/Meadow/sounds` (made by us; no licence question). Headless sessions render
+  sound in step with the frames (800 samples a frame at 60 fps); windowed ones play through SDL and run silent with a
+  warning when there's no audio device.
+- Input recordings are text (`kettle-input 1`), changes only. The player takes `--record-input`/`--replay-input`;
+  replay is exact in a deterministic runtime. Gamepads: SDL's standard layout, the first one connected.

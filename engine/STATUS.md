@@ -244,3 +244,42 @@ runner; the UI overlay is now made only when a shell is used.
 **Not yet**
 - Statics start fresh after a reload; no state migration hooks beyond `OnReloaded`.
 - Reloading in the shipped player (it has no compiler, by design).
+
+## Milestone 8: physics, input, audio (2026-12-19)
+
+![the hero on a rock, a ball on the ramp](docs/status/m8-physics.png)
+
+**Works**
+- Physics module (`modules/Physics`): Jolt behind `Collider` (box, sphere, upright capsule; size, centre, friction,
+  bounciness, layer) and `Rigidbody` (mass, gravity, kinematic, drag, continuous; velocity, AddForce/AddTorque with
+  Unity's force modes, sleeping). A system steps the world after FixedUpdate and writes dynamic bodies back to their
+  transforms; queries with Unity's names: `Physics.Raycast`, `SphereCast`, `CheckSphere`, layer masks and the layer
+  collision matrix. The wrapper is main's, trimmed. Steps and queries allocate nothing.
+- Audio module (`modules/Audio`): `AudioSource` (clip by path, volume, pitch, loop, play on awake, 3D blend and
+  distance; Play, PlayDelayed, PlayScheduled, PlayOneShot, Stop, Pause) and `AudioListener`; WAV clips (8–32-bit, float),
+  a software mixer cleaned up from main's, SDL output, and offline rendering in step with the frames for headless
+  runs and capture (`--wav` in the player, `wav FILE` in scripts).
+- Input module (`modules/Input`): gamepads (SDL's standard layout) and the keyboard feed the standard names; input
+  recordings (a small text file of changes) and exact replay; `--record-input`/`--replay-input` in the player.
+- Runtime: modules plug into the loop with `IRuntimeSystem` (after each fixed step, at the end of the frame, when a
+  command writes a field, when a scene leaves).
+- Meadow: the ground and the rock prefab have colliders; the hero stands on whatever is under its feet, steps up
+  onto rocks, falls off them, and plays a jump chirp and a landing thud. `checks/physics.kcmd` builds a ramp, a ball
+  and a hero live, walks the hero onto a rock, jumps it off, and writes pictures, state and the sound.
+
+**Checked** (8 new checks, all 40 pass on Linux):
+- `physics-ball`: a ball dropped on a ramp rolls (spinning) down and rests on the ground, bit for bit the same twice;
+  rays, sweeps and overlaps; a command moves a static collider; a disabled collider is gone; teleporting; restart
+  rebuilds the bodies; 0 bytes over 200 frames.
+- `meadow-physics`: the real `kettle` runs `physics.kcmd`: the hero stands on the rock at 1.525, the ball rests on the
+  ground past the ramp, and the recorded sound has the jump starting on the jump's frame and the landing after it.
+- `audio-order`, `audio-oneshot`, `audio-wav`, `audio-live`: onsets on the exact sample of the frame asked, in order;
+  pitch, volume, loops, stop, 3D falloff; pause and step; WAV round trips; SDL's dummy driver pulls in real time.
+- `input-replay`: a recorded run replays into a fresh game bit for bit through its text file; host input is ignored
+  during replay; playback allocates nothing.
+- The NativeAOT player ships `libjoltc.so` beside it and runs Meadow with physics and sound (2665 KB).
+
+**Not yet**
+- Trigger colliders and collision callbacks; mesh and terrain colliders; joints; a character controller.
+- Audio buses, filters and stems (milestone 8b's capture wants stems).
+- Rebinding input (names are fixed to the standard four plus any a game feeds).

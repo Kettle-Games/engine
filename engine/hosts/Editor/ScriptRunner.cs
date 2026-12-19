@@ -18,6 +18,7 @@ using Kettle.Platform;
 /// click at X Y           click at a screen point (pixels)
 /// reload                 compile the scripts again and swap them in (a compile error keeps the old code)
 /// write FILE <<END … END  write a project file (lines up to END) — for scripts that change code
+/// wav FILE               the sound so far (headless sessions render it in step with the frames)
 /// snapshot FILE          the kernel's state (history, selection, saved and live scene) as JSON
 /// # …                    a comment
 /// </code>
@@ -113,6 +114,15 @@ sealed class ScriptRunner
                 string path = Out(w[1]);
                 File.WriteAllText(path, SceneFormat.Write(scene.Dump()));
                 Console.WriteLine($"      state → {path} (frame {s.Runtime.Frame})");
+                return 0;
+            }
+            case "wav":
+            {
+                if (w.Length != 2) throw new FormatException("wav FILE");
+                var audio = s.Runtime.System<Kettle.Audio.AudioSystem>() ?? throw new InvalidOperationException("no audio");
+                string path = Out(w[1]);
+                audio.WriteWav(path);
+                Console.WriteLine($"      sound → {path} ({audio.CapturedFrames} samples, frame {s.Runtime.Frame})");
                 return 0;
             }
             case "shell":

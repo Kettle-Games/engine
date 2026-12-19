@@ -11,6 +11,9 @@
   <ItemGroup>
     <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
     <ProjectReference Include="../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../modules/Physics/Kettle.Physics/Kettle.Physics.csproj" />
+    <ProjectReference Include="../../modules/Audio/Kettle.Audio/Kettle.Audio.csproj" />
+    <ProjectReference Include="../../modules/Input/Kettle.Input/Kettle.Input.csproj" />
     <ProjectReference Include="../../modules/UI/Kettle.UI/Kettle.UI.csproj" />
     <ProjectReference Include="../../shells/Common/Kettle.Shell/Kettle.Shell.csproj" />
     <ProjectReference Include="../../shells/Level/Kettle.Shell.Level/Kettle.Shell.Level.csproj" />

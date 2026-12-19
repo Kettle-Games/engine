@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Audio module: AudioSource and AudioListener components, a software mixer and the SDL output; renders offline in lockstep with deterministic frames. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../../platform/Kettle.Platform/Kettle.Platform.csproj" />
+  </ItemGroup>
+</Project>

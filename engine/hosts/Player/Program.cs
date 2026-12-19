@@ -6,7 +6,8 @@ using Kettle.Render;
 
 // kettle-player: runs a built game from the content folder beside it. No editor code is in this program.
 // Opens a window and plays; or headless: --frames N runs N frames, --shot x.png renders and saves the last one,
-// --dump state.json writes the live state.
+// --dump state.json writes the live state, --wav sound.wav writes what it heard (rendered in step with the frames).
+// --record-input FILE keeps every frame's input; --replay-input FILE plays one back (with --deterministic, the same run).
 return Player.Run(args);
 
 static class Player
@@ -22,6 +23,13 @@ static class Player
             Log.Info($"kettle-player {KettleInfo.Version}: {project.Name} on {PlatformInfo.Describe()}");
             var runtime = new Runtime { Deterministic = args.Contains("--deterministic") };
             RenderModule.Register(runtime.Types);
+            Kettle.Physics.PhysicsModule.Register(runtime);
+            string shot = ArgValue(args, "--shot");
+            bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null;
+            using var audio = Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: headless);
+            var recording = ArgValue(args, "--replay-input") is { } replay ? InputRecording.Load(replay) : null;
+            if (recording != null) recording.Play();
+            else if (ArgValue(args, "--record-input") != null) recording = InputRecording.Record();
             int types = runtime.Types.Register(typeof(Player).Assembly);
             runtime.WatchStatics(typeof(Player).Assembly);
             runtime.Boot(MakeGame(project.Game));
@@ -30,8 +38,6 @@ static class Player
                 scene = runtime.Load(SceneFormat.Load(Path.Combine(project.Root, project.StartScene)), project.StartScene);
             Log.Info($"startup: {sw.Elapsed.TotalMilliseconds:F1} ms ({types} script types, {scene?.Count ?? 0} objects)");
 
-            string shot = ArgValue(args, "--shot");
-            bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null;
             var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
             string shaders = Path.Combine(project.Root, "shaders");
             if (headless)
@@ -61,6 +67,8 @@ static class Player
                 }
                 Log.Info($"{frames} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
                 if (ArgValue(args, "--dump") is { } dump && scene != null) { File.WriteAllText(dump, SceneFormat.Write(scene.Dump())); Log.Info("state → " + dump); }
+                if (ArgValue(args, "--wav") is { } wav) { audio.WriteWav(wav); Log.Info($"sound → {wav} ({audio.CapturedFrames} samples)"); }
+                audio.Dispose();
                 renderer?.Dispose();
                 device?.Dispose();
             }
@@ -72,14 +80,16 @@ static class Player
                 double last = 0;
                 while (device.Pump())
                 {
-                    Input.ReadKeyboard();
+                    if (recording == null || !recording.Playing) InputDevices.Read();
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;
                     renderer.Resize(device.Width, device.Height);
                     if (scene != null) renderer.Render(scene);
                 }
+                audio.Dispose();   // before the window closes SDL
             }
+            if (ArgValue(args, "--record-input") is { } rec && recording != null && !recording.Playing) { recording.Stop(); recording.Save(rec); Log.Info($"input → {rec} ({recording.Frames} frames)"); }
             return 0;
         }
         catch (Exception e) when (e is IOException or FormatException or InvalidOperationException or UnauthorizedAccessException)

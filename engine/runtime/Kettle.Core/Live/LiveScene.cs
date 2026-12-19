@@ -224,6 +224,7 @@ public sealed class LiveScene
     {
         (e.parent == null ? roots : e.parent.children).Remove(e);
         Attach(e, parent, index);
+        if (e.transform != null) runtime.Written(e.transform, "parent");
     }
 
     internal void EnabledChanged(Behaviour b)
@@ -252,6 +253,7 @@ public sealed class LiveScene
         var binding = b.type?.Field(field);
         if (binding == null) { runtime.Warn($"{b}: no public field \"{field}\""); return true; }
         binding.Set(b, v, b.type.Default(field));
+        runtime.Written(b, field);
         if (notify && b.awake && !b.destroyed && !b.faulted) Call(b, Phase.OnFieldChanged, field);
         return !binding.StartupOnly;
     }

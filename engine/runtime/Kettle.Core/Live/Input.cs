@@ -77,9 +77,28 @@ public static class Input
         Array.Clear(axis); Array.Clear(held); Array.Clear(tapped); Array.Clear(now); Array.Clear(before);
     }
 
+    // ---- recording and replay (the Input module's recorder uses these) ----
+
+    /// <summary>Sees, and may replace, what was fed for a frame just before the frame reads it.</summary>
+    public interface IFeed { void BeforeFrame(long frame); }
+
+    /// <summary>The recorder or player of input, if one is attached.</summary>
+    public static IFeed Feed;
+
+    public static int NameCount => count;
+    public static string NameAt(int slot) => names[slot];
+    public static int SlotOf(string name) => Slot(name);
+
+    /// <summary>What was fed for the coming frame: the axis held and whether the button is down (held or tapped).</summary>
+    public static void Fed(int slot, out float axisValue, out bool down) { axisValue = axis[slot]; down = held[slot] || tapped[slot]; }
+
+    /// <summary>Replaces what was fed for the coming frame (replay).</summary>
+    public static void Set(int slot, float axisValue, bool down) { axis[slot] = axisValue; held[slot] = down; tapped[slot] = false; }
+
     /// <summary>Called by the runtime at the start of each frame, before any phase runs.</summary>
-    internal static void NewFrame()
+    internal static void NewFrame(long frame)
     {
+        Feed?.BeforeFrame(frame);
         for (int i = 0; i < count; i++)
         {
             before[i] = now[i];

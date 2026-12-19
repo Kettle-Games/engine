@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Input",
+  "layer": "module",
+  "assembly": "Kettle.Input",
+  "depends": ["Core", "Platform"],
+  "checks": ["input-replay"],
+  "budget": {"assemblyKB": 64}
+}

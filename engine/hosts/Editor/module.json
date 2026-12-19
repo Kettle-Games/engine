@@ -4,7 +4,7 @@
   "name": "Editor",
   "layer": "host-editor",
   "assembly": "kettle",
-  "depends": ["Core", "Render", "UI", "Kernel", "Pipeline", "Shell", "Level"],
+  "depends": ["Core", "Render", "Physics", "Audio", "Input", "UI", "Kernel", "Pipeline", "Shell", "Level"],
   "checks": ["build-two-targets", "meadow", "level-shell", "editor-reload"],
   "budget": {"assemblyKB": 256}
 }

@@ -40,6 +40,7 @@ public sealed unsafe class GpuDevice : IDisposable
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
             SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | SDL_InitFlags.SDL_INIT_EVENTS)) throw new InvalidOperationException("SDL_Init: " + SDL_GetError());
+        if (!headless) Gamepad.Start();
         bool debug = Environment.GetEnvironmentVariable("KETTLE_GPU_DEBUG") == "1";
         var format = Bytecode switch
         {
@@ -179,7 +180,7 @@ public sealed unsafe class GpuDevice : IDisposable
         while (SDL_PollEvent(&e))
         {
             if (e.Type == SDL_EventType.SDL_EVENT_QUIT || e.Type == SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) open = false;
-            else Mouse.Event(&e);
+            else { Mouse.Event(&e); Gamepad.Event(&e); }
         }
         return open;
     }

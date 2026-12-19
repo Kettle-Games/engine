@@ -16,7 +16,8 @@
     ]},
     {"$id": "4d65616430000004", "name": "Ground", "parent": {"$ref": "4d65616430000003", "path": "World"}, "components": [
       {"$type": "Transform", "$id": "4d65616431000006", "localScale": [40, 1, 40]},
-      {"$type": "Shape", "$id": "4d65616431000007", "mesh": "plane", "color": "#7DB35A"}
+      {"$type": "Shape", "$id": "4d65616431000007", "mesh": "plane", "color": "#7DB35A"},
+      {"$type": "Collider", "$id": "4d6561643100000f", "size": [1, 0.1, 1], "center": [0, -0.05, 0]}
     ]},
     {"$id": "4d65616430000005", "name": "Oak", "parent": {"$ref": "4d65616430000003", "path": "World"}, "components": [
       {"$type": "Transform", "$id": "4d65616431000008", "localPosition": [3, 0, 2]},

@@ -43,6 +43,9 @@ public abstract class Behaviour
 
     internal void SetEnabledQuietly(bool on) => _enabled = on;
 
+    /// <summary>Enabled, awake and not destroyed: getting its phases.</summary>
+    public bool isActiveAndEnabled => _enabled && awake && !destroyed && !faulted;
+
     protected internal virtual void Awake() { }
     protected internal virtual void OnEnable() { }
     protected internal virtual void Start() { }

@@ -35,11 +35,13 @@ sealed class Session : IDisposable
         try
         {
             var host = project.Scripts == null ? null : new ScriptHost(project.PathOf(project.Scripts), project.Name + ".Scripts",
-                new[] { typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(PlatformInfo).Assembly }.Select(a => a.Location));
+                new[] { typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(Kettle.Physics.Collider).Assembly, typeof(Kettle.Audio.AudioSource).Assembly, typeof(InputRecording).Assembly, typeof(PlatformInfo).Assembly }.Select(a => a.Location));
             var scripts = host?.Load();
             if (host != null) Log.Info($"compiled {host.Files} script file{(host.Files == 1 ? "" : "s")}");
             var runtime = new Runtime { Deterministic = deterministic };
             RenderModule.Register(runtime.Types);
+            Kettle.Physics.PhysicsModule.Register(runtime);
+            Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: deterministic);
             int types = scripts != null ? runtime.Types.Register(scripts) : 0;
             if (scripts != null) runtime.WatchStatics(scripts);
             runtime.Boot(MakeGame(scripts, project.Game));
@@ -80,9 +82,11 @@ sealed class Session : IDisposable
 
     public void Dispose()
     {
+        Runtime.System<Kettle.Audio.AudioSystem>()?.Dispose();   // before the device, which shuts SDL down
         Renderer?.Dispose();
         Device?.Dispose();
         Kernel.Dispose();
+        Runtime.System<Kettle.Physics.PhysicsSystem>()?.Dispose();
         ScriptHost?.Dispose();
     }
 }
