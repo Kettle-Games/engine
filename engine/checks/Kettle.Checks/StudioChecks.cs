@@ -53,7 +53,7 @@ static class StudioChecks
         Expect.That(Has("place prefabs/rock.prefab.json"), "the level shell placed the rock");
         Expect.That(sent.Any(l => l.StartsWith("set World/Rock.Transform.localPosition (", StringComparison.Ordinal) && !l.Contains("(4.5, ")), "the studio gizmo moved the rock off its cell");
         Expect.That(Has("rename World/Rock Boulder") && Has("add World/Boulder Collider") && Has("place prefabs/pine.prefab.json"), "the studio renamed, added and placed");
-        Expect.That(Has("rename Object Marker") && sent.Contains("undo") && Has("checkpoint"), "the command bar, ctrl+z and a checkpoint");
+        Expect.That(Has("rename Object Marker") && (sent.Contains("undo") || sent.Contains("undo mine")) && Has("checkpoint"), "the command bar, ctrl+z and a checkpoint");
         Expect.That(sent.Contains("set World/Boulder.Transform.localPosition (4, 0, -6)"), "the level shell nudged what the studio moved");
 
         // the lines alone, replayed on a fresh copy, make the same saved scene

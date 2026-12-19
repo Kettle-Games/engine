@@ -5,6 +5,17 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Fix: `undo mine` in replays.** CI's `both-shells` replays recorded shell lines as a script, and `undo mine` found
+nothing "yours". Now `undo mine` means the asker's own party: the person at this machine for any of their inputs,
+else the same source (`Kernel.SameParty`). Lesson: run the suite with `--slow` before pushing, as CI does.
+
+**Round 4, step 10: solid panels as a theme choice.** (`docs/status/editor/r4-panels-menu.png`, `r4-panels-solid.png`)
+- Kettle menu > Theme > Panels: Glass · Solid (shown for a theme with glass). Solid draws the theme's panels
+  opaque and asks the renderer for no blur (`Theme.SolidPanels`, `ThemeData.Glassy`); it is kept across theme
+  changes and saved in editor.json as `"panelLook": "solid"`. Toasts follow it too, and Dark's square toasts no
+  longer ask for the blur.
+- Checks: `editor-shell` (Solid: opaque, no backdrop quads; Glass back) and `ui-scale` (the setting reads back).
+
 **Round 4, step 9: Restart with Back to before.** (`docs/status/editor/r4-restart.png`, `r4-back-to-before.png`)
 - Kernel: `restart scene|game` first remembers the running world as a bookmark does (`LiveBridge.KeepBefore`,
   `kernel/Kettle.Kernel/LiveRestart.cs`); `back to before` returns to it with the saved edits made since applied

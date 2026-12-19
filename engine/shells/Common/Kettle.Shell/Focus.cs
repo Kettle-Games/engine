@@ -132,8 +132,9 @@ public sealed class Toasts : IDisposable
                 var r = new Rect(MathF.Round(centreX - w / 2), y, w, h);
                 y -= Theme.Gap + 2;
                 var panel = Theme.Panel;
-                if (Theme.Current.Radius > 0) c.RoundFill(r, h / 2, panel with { a = panel.a * alpha }, backdrop: true);
-                else c.GlassFill(r, panel with { a = panel.a * alpha });
+                if (Theme.Current.Radius > 0) c.RoundFill(r, h / 2, panel with { a = panel.a * alpha }, backdrop: Theme.Current.Glassy);
+                else if (Theme.Current.Glassy) c.GlassFill(r, panel with { a = panel.a * alpha });
+                else c.Fill(r, panel with { a = panel.a * alpha });
                 var dot = t.Refusal ? Theme.Warn : Source(t.Who);
                 c.RoundFill(new Rect(r.X + 12, r.Y + h / 2 - 4, 8, 8), 4, dot with { a = dot.a * alpha });
                 c.Text(r.X + 26, ui.TextY(r), t.Text, (t.Refusal ? Theme.Warn : Theme.Text) with { a = alpha });

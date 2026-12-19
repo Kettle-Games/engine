@@ -62,7 +62,11 @@ public sealed class ThemeData
     /// <summary>Seconds a UI motion takes (0: none, as under reduced motion).</summary>
     public float Motion = 0.15f;
 
-    public Color PanelFill => Panel with { a = Panel.a * Glass };
+    /// <summary>Panel colour as drawn: see-through by <see cref="Glass"/>, or opaque when the person chose solid panels
+    /// (<see cref="Theme.SolidPanels"/>).</summary>
+    public Color PanelFill => Panel with { a = Panel.a * (Glassy ? Glass : 1) };
+    /// <summary>Whether panels are see-through glass over the blurred scene: the theme's glass, unless solid was chosen.</summary>
+    public bool Glassy => Glass < 1 && !Theme.SolidPanels;
 
     public static readonly string[] BuiltIn = { "frost", "dark" };
 
@@ -177,6 +181,10 @@ public static class Theme
 
     public static void Use(ThemeData t) { Current = t ?? new ThemeData(); Version++; }
 
+    /// <summary>Kettle menu > Theme > Panels: Solid (docs/EditorLook.md): the theme's glass panels drawn opaque, for
+    /// very busy scenes, slow machines (no blur passes) or taste. Kept across theme changes.</summary>
+    public static bool SolidPanels { get; set; }
+
     public static Color Panel => Current.PanelFill;
     public static Color PanelEdge => Current.PanelEdge;
     public static Color Button => Current.Button;
@@ -232,7 +240,7 @@ public static class Theme
         if (t.Radius <= 0) radius = 0;
         if (t.ShadowSize > 0 && t.Shadow.a > 0)
             c.RoundFill(new Kettle.UI.Rect(r.X, r.Y + t.ShadowSize * 0.35f, r.W, r.H), radius, t.Shadow, t.ShadowSize);
-        bool glass = t.Glass < 1;   // see-through panels ask for the blurred scene behind them (UiCanvas's backdrop seam)
+        bool glass = t.Glassy;   // see-through panels ask for the blurred scene behind them (UiCanvas's backdrop seam)
         if (radius > 0) c.RoundFill(r, radius, t.PanelFill, backdrop: glass);
         else if (glass) c.GlassFill(r, t.PanelFill);
         else c.Fill(r, t.PanelFill);
