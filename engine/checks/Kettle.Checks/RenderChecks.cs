@@ -54,6 +54,18 @@ static class RenderChecks
     {
         var sources = ShaderCompiler.Sources(Paths.Engine);
         Expect.That(sources.ContainsKey("lit") && sources.ContainsKey("tonemap"), "engine shaders found");
+        // SDL's Vulkan back end binds textures as combined image samplers: every fragment texture and sampler says so
+        foreach (var (name, path) in sources)
+        {
+            var lines = File.ReadAllLines(path);
+            for (int li = 0; li < lines.Length; li++)
+            {
+                string line = lines[li];
+                bool marked = lines.Skip(Math.Max(0, li - 3)).Take(Math.Min(li, 3)).Any(l => l.Contains("combinedImageSampler"));
+                if (!marked && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*(Texture2D|SamplerState|SamplerComparisonState)\b.*space2"))
+                    Expect.That(false, $"{name}.hlsl: \"{line.Trim()}\" needs SDL_COMBINED ([[vk::combinedImageSampler]])");
+            }
+        }
         int n = 0;
         if (ShaderCompiler.DxcRuns)
         {

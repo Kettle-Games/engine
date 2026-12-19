@@ -44,19 +44,26 @@ struct PointLight
     float4 color;           // rgb × intensity
 };
 
-Texture2D<float> ShadowMap : register(t0, space2);          // the cascades' tiles, 2×2 when there are several
-SamplerComparisonState ShadowSampler : register(s0, space2);
+// SDL's Vulkan back end binds each texture with its sampler (a combined image sampler at one binding)
+#ifdef __spirv__
+#define SDL_COMBINED [[vk::combinedImageSampler]]
+#else
+#define SDL_COMBINED
+#endif
+
+SDL_COMBINED Texture2D<float> ShadowMap : register(t0, space2);          // the cascades' tiles, 2×2 when there are several
+SDL_COMBINED SamplerComparisonState ShadowSampler : register(s0, space2);
 // the material's textures (white, or a flat normal, when it has none)
-Texture2D BaseColorMap : register(t1, space2);
-SamplerState BaseColorSampler : register(s1, space2);
-Texture2D NormalMap : register(t2, space2);
-SamplerState NormalSampler : register(s2, space2);
-Texture2D MetalRoughMap : register(t3, space2);       // G roughness, B metallic (glTF)
-SamplerState MetalRoughSampler : register(s3, space2);
-Texture2D OcclusionMap : register(t4, space2);        // R
-SamplerState OcclusionSampler : register(s4, space2);
-Texture2D EmissiveMap : register(t5, space2);
-SamplerState EmissiveSampler : register(s5, space2);
+SDL_COMBINED Texture2D BaseColorMap : register(t1, space2);
+SDL_COMBINED SamplerState BaseColorSampler : register(s1, space2);
+SDL_COMBINED Texture2D NormalMap : register(t2, space2);
+SDL_COMBINED SamplerState NormalSampler : register(s2, space2);
+SDL_COMBINED Texture2D MetalRoughMap : register(t3, space2);       // G roughness, B metallic (glTF)
+SDL_COMBINED SamplerState MetalRoughSampler : register(s3, space2);
+SDL_COMBINED Texture2D OcclusionMap : register(t4, space2);        // R
+SDL_COMBINED SamplerState OcclusionSampler : register(s4, space2);
+SDL_COMBINED Texture2D EmissiveMap : register(t5, space2);
+SDL_COMBINED SamplerState EmissiveSampler : register(s5, space2);
 StructuredBuffer<PointLight> Lights : register(t6, space2);
 StructuredBuffer<uint2> Clusters : register(t7, space2);    // per cluster: first entry, count
 StructuredBuffer<uint> ClusterLights : register(t8, space2); // light indices, cluster after cluster

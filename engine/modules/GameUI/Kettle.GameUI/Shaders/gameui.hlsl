@@ -67,12 +67,19 @@ VOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     return o;
 }
 
-Texture2D atlasTex : register(t0, space2);
-Texture2D backdropTex : register(t1, space2);
-Texture2D imageTex : register(t2, space2);
-SamplerState atlasSmp : register(s0, space2);
-SamplerState backdropSmp : register(s1, space2);
-SamplerState imageSmp : register(s2, space2);
+// SDL's Vulkan back end binds each texture with its sampler (a combined image sampler at one binding)
+#ifdef __spirv__
+#define SDL_COMBINED [[vk::combinedImageSampler]]
+#else
+#define SDL_COMBINED
+#endif
+
+SDL_COMBINED Texture2D atlasTex : register(t0, space2);
+SDL_COMBINED Texture2D backdropTex : register(t1, space2);
+SDL_COMBINED Texture2D imageTex : register(t2, space2);
+SDL_COMBINED SamplerState atlasSmp : register(s0, space2);
+SDL_COMBINED SamplerState backdropSmp : register(s1, space2);
+SDL_COMBINED SamplerState imageSmp : register(s2, space2);
 StructuredBuffer<Shape> shapes : register(t3, space2);
 StructuredBuffer<Clip> clips : register(t4, space2);
 StructuredBuffer<SdfStyle> sdfStyles : register(t5, space2);
