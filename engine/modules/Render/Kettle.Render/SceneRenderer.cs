@@ -98,6 +98,7 @@ public sealed partial class SceneRenderer : IDisposable
         public string Name;
         public GpuBuffer Vertices, Indices;
         public GpuBuffer Skin;   // a skinned mesh's bone weights (storage, one SkinVertex a vertex)
+        public GpuBuffer Extras; // its vertex colours and UV channels 1, 2 when it has them (storage, one VertexExtra a vertex)
         public int IndexCount;
         public int Version;
         public Vector4 Sphere;   // bounds in the mesh's own space
@@ -119,6 +120,7 @@ public sealed partial class SceneRenderer : IDisposable
         public int InstanceFirst, InstanceCount;   // instanced: its copies in this frame's instance list (count 0: one)
         public bool OutOfView;   // wholly outside the main camera's view (and past its far plane): not drawn
         public int Grass;        // grass (Bards/Grass): its uniforms in this frame's grass list + 1 (0: not grass)
+        public int Foliage;      // foliage (Bards/Foliage): its uniforms in this frame's foliage list + 1 (0: not foliage)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
@@ -162,6 +164,7 @@ public sealed partial class SceneRenderer : IDisposable
             CreateSkinning(attributes);
             CreateInstancing(attributes);
             CreateGrass(attributes);
+            CreateFoliage(attributes);
         }
         CreatePostPipelines();
         CreateTaaPipelines();
@@ -284,6 +287,7 @@ public sealed partial class SceneRenderer : IDisposable
             frame.Upload<Vertex>(m.Vertices, CollectionsMarshal.AsSpan(d.Vertices));
             frame.Upload<uint>(m.Indices, CollectionsMarshal.AsSpan(d.Indices));
             if (m.Skin != null && d.IsSkinned && d.Skin.Count * SkinVertex.Stride <= m.Skin.Size) frame.Upload<SkinVertex>(m.Skin, CollectionsMarshal.AsSpan(d.Skin));
+            if (m.Extras != null && d.HasExtras && d.Extras.Count * VertexExtra.Stride <= m.Extras.Size) frame.Upload<VertexExtra>(m.Extras, CollectionsMarshal.AsSpan(d.Extras));
         }
         streamed.Clear();
     }
@@ -293,6 +297,7 @@ public sealed partial class SceneRenderer : IDisposable
         m.Name = d.Name; m.IndexCount = d.Indices.Count; m.Version = d.Version;
         m.Sphere = Bounds(d);
         UploadSkin(d, m);
+        UploadExtras(d, m);
         if (d.SubMeshes.Count == 0) { if (m.SubMeshes is not { Length: 1 }) m.SubMeshes = new SubMesh[1]; m.SubMeshes[0] = new SubMesh { FirstIndex = 0, IndexCount = d.Indices.Count }; }
         else
         {
@@ -374,8 +379,8 @@ public sealed partial class SceneRenderer : IDisposable
     {
         if (mesh == null || !meshByData.Remove(mesh, out int index)) return;
         var m = meshes[index];
-        m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose();
-        m.Vertices = m.Indices = m.Skin = null; m.IndexCount = 0;
+        m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Extras?.Dispose();
+        m.Vertices = m.Indices = m.Skin = m.Extras = null; m.IndexCount = 0;
     }
 
     // ---- gathering the scene (no allocation) ----
@@ -396,6 +401,7 @@ public sealed partial class SceneRenderer : IDisposable
         paletteCount = 0; SkinnedDraws = 0;
         instanceCount = 0; InstancedDraws = 0;
         BeginGrass();
+        BeginFoliage();
         frameData = default;
         cameras.Clear();
         facing.Clear();
@@ -429,6 +435,7 @@ public sealed partial class SceneRenderer : IDisposable
         var drawViewProjection = finalView * Jitter(finalProj);
         // what faces the camera is built now that the view is known (lines, particles)
         BeginBillboards(finalView, drawViewProjection, camPos);
+        FoliageView(finalView);
         for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
         PrepareTaa();
         var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
@@ -683,6 +690,7 @@ public sealed partial class SceneRenderer : IDisposable
         d.Skin = 0;
         d.InstanceFirst = d.InstanceCount = 0;
         d.Grass = 0;
+        d.Foliage = 0;
         d.OutOfView = false;
         d.Order = gatherOrder;
         var b = meshes[mesh].Sphere;
@@ -769,14 +777,15 @@ public sealed partial class SceneRenderer : IDisposable
                     float r = d.Sphere.W;
                     if (MathF.Abs(p.X - box.X) > box.Z + r || MathF.Abs(p.Y - box.Y) > box.Z + r || p.Z + r < box.W || p.Z - r > cascadeFar[c]) continue;
                     var m = meshes[d.Mesh];
-                    int skinned = d.Skin != 0 ? 1 : d.InstanceCount > 0 ? 2 : 0;
-                    if (skinned != boundSkinned) { pass.Bind(skinned == 1 ? shadowSkinned : skinned == 2 ? shadowInstanced : shadowCaster); boundSkinned = skinned; }
+                    int skinned = d.Foliage != 0 ? 3 : d.Skin != 0 ? 1 : d.InstanceCount > 0 ? 2 : 0;
+                    if (skinned != boundSkinned) { pass.Bind(skinned == 3 ? foliageShadow : skinned == 1 ? shadowSkinned : skinned == 2 ? shadowInstanced : shadowCaster); boundSkinned = skinned; }
                     if (d.Mesh != bound) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); bound = d.Mesh; }
                     var o = d.Object;
                     o.ViewProjection = cascadeViewProj[c];
                     pass.VertexUniforms(0, o);
                     if (skinned == 1) BindSkin(pass, d);
-                    if (skinned == 2) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
+                    if (skinned == 3) DrawFoliageShadow(pass, d, lightView);
+                    else if (skinned == 2) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
                     else pass.DrawIndexed(d.IndexCount, d.FirstIndex);
                     drawn++;
                 }
@@ -808,11 +817,11 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
-        int pipeline = d.Grass != 0 ? 16 : d.Pipeline + (d.Skin != 0 ? 4 : d.InstanceCount > 0 ? 8 : 0);
+        int pipeline = d.Grass != 0 ? 16 : d.Foliage != 0 ? 17 + (d.Pipeline & 1) : d.Pipeline + (d.Skin != 0 ? 4 : d.InstanceCount > 0 ? 8 : 0);
         if (pipeline != boundPipeline)
         {
             // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
-            pass.Bind(d.Grass != 0 ? grassPipeline : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
+            pass.Bind(d.Grass != 0 ? grassPipeline : d.Foliage != 0 ? foliagePipelines[d.Pipeline & 1] : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
             if (boundPipeline < 0)
             {
                 pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
@@ -829,6 +838,13 @@ public sealed partial class SceneRenderer : IDisposable
         pass.VertexUniforms(0, d.Object);
         if (d.Skin != 0) BindSkin(pass, d);
         if (d.Grass != 0) { BindGrass(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); return; }
+        if (d.Foliage != 0)
+        {
+            BindFoliage(pass, d);
+            pass.FragmentUniforms(1, foliagePixel[d.Foliage - 1]);
+            pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex);
+            return;
+        }
         pass.FragmentUniforms(1, d.Material);
         if (d.InstanceCount > 0) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
         else pass.DrawIndexed(d.IndexCount, d.FirstIndex);
@@ -871,7 +887,7 @@ public sealed partial class SceneRenderer : IDisposable
         Device.WaitIdle();
         graph.Dispose();
         Output.Dispose();
-        foreach (var m in meshes) { m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); }
+        foreach (var m in meshes) { m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Extras?.Dispose(); }
         lightBuffer.Dispose();
         clusterBuffer.Dispose();
         clusterIndexBuffer.Dispose();
@@ -885,6 +901,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeUpscale();
         DisposeParticles();
         DisposeSkinning();
+        DisposeFoliage();
         DisposeInstancing();
         DisposeGrass();
         DisposeHdr();

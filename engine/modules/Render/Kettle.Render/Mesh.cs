@@ -27,6 +27,16 @@ public struct SkinVertex
     public const int Stride = 24;
 }
 
+/// <summary>What a vertex carries besides <see cref="Vertex"/>, for the shaders that read it (Bards' foliage): its
+/// colour (Unity's <c>Mesh.colors</c>, linear as given) and UV channels 1 and 2 (Unity's <c>uv2</c>, <c>uv3</c>; up
+/// to four numbers each). Kept beside the vertices, one per vertex, as the skin is.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct VertexExtra
+{
+    public Vector4 Color, Uv1, Uv2;
+    public const int Stride = 48;
+}
+
 /// <summary>A range of a mesh's indices drawn with one material (glTF's primitive, Unity's sub-mesh).</summary>
 public struct SubMesh
 {
@@ -48,6 +58,9 @@ public sealed class MeshData
     /// space into the bone's, row-vector (System.Numerics) order. Models keep theirs in <see cref="SkinData"/>.</summary>
     public readonly List<Matrix4x4> BindPoses = new();
     public bool IsSkinned => Skin.Count > 0 && Skin.Count == Vertices.Count;
+    /// <summary>Each vertex's colour and UV channels 1 and 2 (one per vertex), or empty when the mesh has none.</summary>
+    public readonly List<VertexExtra> Extras = new();
+    public bool HasExtras => Extras.Count > 0 && Extras.Count == Vertices.Count;
     public MeshData(string name) { Name = name; }
     /// <summary>Bump after changing a mesh made in code, so the renderer uploads it again.</summary>
     public int Version;
