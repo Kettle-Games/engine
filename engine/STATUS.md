@@ -635,4 +635,35 @@ new macOS runner, which had been building for linux-x64).
 - Steam relay, and room codes in a menu (RoomCode is there, unused).
 - Prediction and lag compensation. Movement is owner-authoritative, which suits co-op, not competitive play.
 - RPCs are called by name; a source generator for typed RPCs (main has one) can come later.
-- The full UI, animation, terrain and XR modules.
+- The full UI, terrain and XR modules (animation is below).
+
+## Milestone 12b: animation (2026-12-19)
+
+**Works**
+- `modules/Animation`, carried over from main's Kettle.Animation (it had no Unity in it, so it came over whole):
+  - clips with glTF-style tracks (step, linear, cubic spline), curves with wrap modes, easing, and a pool of tweens;
+  - a state machine with float, bool and trigger parameters, crossfades, exit times, any-state transitions, 1D
+    blend states, clip events and root motion;
+  - two-bone IK, and poses to model and skinning matrices.
+- New: the `Animator` component, Unity-style. The skeleton is its object and every object under it; their transforms
+  when it wakes are the rest pose.
+  - A script builds the states through `Controller`, then calls `SetFloat`, `SetBool`, `SetTrigger`, `Play` and
+    `CrossFade`.
+  - It runs after other scripts' Update, as in Unity. Clip events reach its `Event`.
+  - `applyRootMotion` moves the object along its facing instead of playing the movement on the root bone.
+- The player and editor register it, so game scripts can use it.
+
+**Checked** (2 new checks; all pass on Linux):
+- `animation-clips`: curves, easing, the three track kinds, tweens (delay, loop, cancel, adding during an update),
+  the state machine (crossfade on a float, a trigger used up, exit time, events, 4 m of root motion in 2 s) and IK
+  (the hand reaches its target, bones keep their length). 2000 frames of all of it allocate 0 bytes.
+- `animation-animator`: a saved rig of three objects; the Arm object turns 45° half way through a clip, a clip
+  event reaches the Animator's listeners, and a bool moves it to walk. Root motion moves the rig 2 m in a second and
+  follows the rig's facing. 300 frames allocate 0 bytes.
+- `net-meadow` is now steady: player b starts once player a has joined (numbers go by join order), and both players
+  run with fixed frame times (`--deterministic`; they still go at the game's pace). It passed 10 times in a row.
+- The player is 3632 KB (was 3611 KB).
+
+**Not yet**
+- Skinned meshes: the renderer draws no skinned mesh yet, so the Animator moves objects, not vertices.
+- Clips come from code; a saved clip format and glTF import come with the converter (milestone 13).

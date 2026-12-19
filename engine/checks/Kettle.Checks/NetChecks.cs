@@ -161,8 +161,11 @@ static class NetChecks
         string port = null;
         while (port == null && sw.Elapsed.TotalSeconds < 30 && !host.Exited) { port = Regex.Match(host.Text, @"hosting on port (\d+)").Groups[1].Value is { Length: > 0 } p ? p : null; Thread.Sleep(20); }
         Expect.That(port != null, "the host opened a room\n" + host.Text);
-        using var a = Start(exe, dir, "--frames", "200", "--join", "127.0.0.1:" + port, "--replay-input", Path.Combine(dir, "a.input"));
-        using var b = Start(exe, dir, "--frames", "240", "--join", "127.0.0.1:" + port, "--replay-input", Path.Combine(dir, "b.input"));
+        using var a = Start(exe, dir, "--frames", "200", "--deterministic", "--join", "127.0.0.1:" + port, "--replay-input", Path.Combine(dir, "a.input"));
+        // player numbers go by join order, so let a join first
+        sw.Restart();
+        while (!a.Text.Contains("joined as player") && sw.Elapsed.TotalSeconds < 30 && !a.Exited) Thread.Sleep(10);
+        using var b = Start(exe, dir, "--frames", "240", "--deterministic", "--join", "127.0.0.1:" + port, "--replay-input", Path.Combine(dir, "b.input"));
         foreach (var m in new[] { a, b, host }) Expect.That(m.Wait(90), $"{m.Name} finished\n{m.Text}");
         foreach (var m in new[] { a, b, host }) Expect.Equal(0, m.Code, $"{m.Name} exit code\n{m.Text}");
 

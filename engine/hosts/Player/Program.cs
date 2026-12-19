@@ -38,6 +38,7 @@ static class Player
             Kettle.Physics.PhysicsModule.Register(runtime, simulate: physics);
             if (!physics) Log.Warn("not yet: physics on " + PlatformInfo.Target + " (no Jolt library for it); bodies stay where they are");
             var net = Kettle.Net.NetModule.Register(runtime);
+            Kettle.Animation.AnimationModule.Register(runtime);
             string shot = ArgValue(args, "--shot");
             bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null;
             using var audio = Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: headless);

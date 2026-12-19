@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Animation",
+  "layer": "module",
+  "assembly": "Kettle.Animation",
+  "depends": ["Core"],
+  "checks": ["animation-clips", "animation-animator"],
+  "budget": {"assemblyKB": 96}
+}

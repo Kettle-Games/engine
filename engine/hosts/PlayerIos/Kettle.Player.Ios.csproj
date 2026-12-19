@@ -42,5 +42,6 @@
     <ProjectReference Include="../../modules/Audio/Kettle.Audio/Kettle.Audio.csproj" />
     <ProjectReference Include="../../modules/Input/Kettle.Input/Kettle.Input.csproj" />
     <ProjectReference Include="../../modules/Net/Kettle.Net/Kettle.Net.csproj" />
+    <ProjectReference Include="../../modules/Animation/Kettle.Animation/Kettle.Animation.csproj" />
   </ItemGroup>
 </Project>
