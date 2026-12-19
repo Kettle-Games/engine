@@ -86,6 +86,13 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 - A .mat a script's field names (43 in Bards: RadialMenu's segments, the generated foliage) is written at its own path
   as the render lane's Kettle material document: shader name (from the .shader file, or "Shader Graphs/…"), queue,
   keywords, colours, floats, textures with their tiling.
+- The built (ahead-of-time) Bards plays into the Overworld: `./Bards --frames 150 --click "Play Offline@30" --shot x.png`
+  (the player's new `--click "Label"[@frame]` presses the button whose text reads Label). The player, the horse, the
+  castle and the compass draw; 147 problems, none a script throwing (docs/status/m13-bards-built-overworld.png).
+  The white blades over the meadow are GrassField's `Graphics.RenderMeshInstanced` with Bards' own "Bards/Grass"
+  shader, which Kettle draws as plain lit white (render lane, asked).
+- Converted LineRenderers name their materials (Bards' "Overlay Line") in `m_Materials` once Kettle's Renderer saves
+  that field (render lane, asked); until then the report lists them.
 - CapsuleCollider.direction: capsules lie along X or Z as Unity's do (Bards' horse), for bodies, queries, bounds and
   closest points.
 - Bards after the latest merges: 404 of 404 scripts compile clean, with the player's usings.
