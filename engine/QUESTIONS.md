@@ -436,3 +436,9 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   (Mobile, PC). Bards already drops a saved level at startup, so only the settings screen's names differ.
 - `kettle convert-unity` (hosts/Editor, the editor lane's folder) doesn't take the port plan yet. Only `bards-convert`
   applies it. Wiring it in is a one-line `--port <dir>` option, routed through the Coordinator.
+- **UI, smaller choices** for Bards' screens: a `ScrollRect` scrolls by the wheel and its scrollbars, not by dragging
+  its content (Bards' lists are short and read by mouse or pad); Elastic and Unrestricted clamp like Clamped. A
+  `TMP_InputField` has no drawn caret or selection yet (typing, limits and Enter work). A `Mask` clips to its rect, or
+  to a circle (a pill for non-square rects) when its sprite is a disc; other shapes clip to the rect. `BaseMeshEffect`
+  applies to script-made meshes (`MaskableGraphic`) only, not to images and text. The Input System's scroll wheel is
+  120 per notch, as Unity's, and the UI module divides it back to notches.
