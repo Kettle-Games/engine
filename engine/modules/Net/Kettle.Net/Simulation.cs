@@ -38,7 +38,7 @@ namespace Kettle.Net
         readonly IPeerTransport inner;
         public readonly NetSimulation Sim;
         readonly Random random;
-        readonly PriorityQueue<Held, (double due, long seq)> held = new();
+        readonly PriorityQueue<Held, (double due, long seq)> held = new(256);
         readonly Dictionary<int, double> lastReliable = new();
         readonly Stopwatch clock = Stopwatch.StartNew();
         long seq;
@@ -50,6 +50,8 @@ namespace Kettle.Net
             this.inner = inner;
             Sim = sim;
             random = new Random(sim.Seed);
+            // room for a busy simulated network up front (~0.3 s of a host's sends), so it doesn't grow while playing
+            for (int i = 0; i < 128; i++) free.Push(new byte[512]);
         }
 
         public IPeerTransport Inner => inner;
@@ -103,11 +105,15 @@ namespace Kettle.Net
 
         // held packets' buffers, kept for the next ones (the shared pool's per-thread cache holds too few for a busy
         // simulated network, and allocates past it)
-        readonly Stack<byte[]> free = new();
+        readonly Stack<byte[]> free = new(256);
 
         byte[] Rent(int length)
         {
-            if (free.TryPop(out var b) && b.Length >= length) return b;
+            if (free.TryPop(out var b))
+            {
+                if (b.Length >= length) return b;
+                free.Push(b);   // too small for this one: keep it for a smaller one
+            }
             return new byte[Math.Max(length, 512)];
         }
 

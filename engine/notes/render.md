@@ -147,6 +147,14 @@ While they fade, only the outgoing level casts shadows. The fade follows the siz
 (Unity's fade over time) does the same for now. `unity-lods` checks that the shares are complementary and that the
 last level thins out. Picture: docs/status/render/lod-crossfade.png.
 
+**View culling** (render lane, 2026-12-19): a draw whose bounds lie wholly outside the main camera's view (its
+sides, behind it, past its far plane) is left out of the forward pass. That covers single renderers and each
+instanced group of 256 copies. Bards' ScatterField and GrassField submit per chunk, so their groups are compact
+patches that cull well. Shadows still come from casters outside the view, and overlays aren't culled.
+`SceneRenderer.FrustumCulling` (on) and `CulledDraws`. Check `render-culling`: 240 of 385 draws left out with the
+same picture; a caster behind the camera still shades; 0 B a frame. Bards does its own distance culling (draw and
+shadow distances per kind), so Kettle doesn't add any.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
