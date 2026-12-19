@@ -58,6 +58,8 @@ namespace Kettle.GameUI
             return ui;
         }
 
+        void IRuntimeSystem.FrameStart(float dt) => EventSystem.Process(this, Time.unscaledDeltaTime);
+
         void IRuntimeSystem.FrameEnd(float dt)
         {
             lastDt = dt > 0 ? dt : lastDt;

@@ -21,6 +21,7 @@ static class OnLoadProbe
 
 static class UnitySceneChecks
 {
+    static void Destroy(Entity e) => e.scene.Destroy(e);
     [Check("unity-scenes", Order = 48)]
     static void UnityScenes()
     {
@@ -54,6 +55,10 @@ static class UnitySceneChecks
             // code with no scene of its own makes objects in the active scene, and draws its random numbers there
             var made = OnLoadProbe.Make();
             Expect.That(made.scene == town && town.Find("Made") == made, "a static `new GameObject` lands in the active scene");
+            var flagged = new Entity("Flagged", typeof(Camera)) { hideFlags = HideFlags.DontSave };
+            Expect.That(flagged.scene == town && town.Find("Flagged") == flagged && flagged.GetComponent<Camera>() != null && flagged.transform != null
+                        && flagged.hideFlags == HideFlags.DontSave, "`new Entity(name, types) { hideFlags = … }` as Unity's new GameObject, in the active scene");
+            Destroy(flagged);
             var sum = Vector2.Zero;
             bool inside = true;
             for (int i = 0; i < 2000; i++)

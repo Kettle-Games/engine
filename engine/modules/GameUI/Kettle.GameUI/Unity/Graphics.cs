@@ -18,7 +18,12 @@ public abstract class Graphic : Behaviour
 
     internal abstract void Draw(UiCanvas canvas, UiRect r, float alpha, CanvasDrawer drawer);
 
-    internal static UiColor Ui(Color c, float alpha) => UiColor.Rgba(c.r, c.g, c.b, c.a * alpha);
+    /// <summary>A Selectable's state tint (Unity's CanvasRenderer colour), multiplied over <see cref="color"/>.</summary>
+    internal Color tint = Color.white;
+    internal UiColor Ui(Color c, float alpha) => UiColor.Rgba(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a * tint.a * alpha);
+    /// <summary>Unity's CrossFadeColor, applied at once.</summary>
+    public void CrossFadeColor(Color targetColor, float duration, bool ignoreTimeScale, bool useAlpha) => tint = useAlpha ? targetColor : new Color(targetColor.r, targetColor.g, targetColor.b, tint.a);
+    public void CrossFadeAlpha(float alpha, float duration, bool ignoreTimeScale) => tint = new Color(tint.r, tint.g, tint.b, alpha);
 }
 
 /// <summary>A sprite, or a plain colour without one (Unity's Image): simple, nine-sliced from the sprite's border,

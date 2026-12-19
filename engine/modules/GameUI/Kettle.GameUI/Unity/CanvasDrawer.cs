@@ -13,7 +13,31 @@ public sealed class CanvasDrawer
     readonly GameUiSystem system;
     readonly List<Canvas> roots = new();
     UiFontFamily bold;
-    float rootHeight;
+    float rootHeight, k;
+    // what the pointer can hit, in drawing order (screen pixels from the bottom left)
+    readonly List<(Graphic graphic, Rect rect, Rect clip)> hits = new();
+
+    /// <summary>Draws so far (a Selectable drawn in the latest one is on screen).</summary>
+    internal long Draws { get; private set; }
+
+    /// <summary>The topmost raycast target under a point (screen pixels from the bottom left), as last drawn.</summary>
+    internal Graphic HitTest(Vector2 p)
+    {
+        for (int i = hits.Count - 1; i >= 0; i--)
+        {
+            var (g, r, c) = hits[i];
+            if (Inside(r, p) && Inside(c, p) && !g.isDestroyed && g.isActiveAndEnabled) return g;
+        }
+        return null;
+    }
+
+    static bool Inside(Rect r, Vector2 p) => p.X >= r.x && p.X < r.x + r.width && p.Y >= r.y && p.Y < r.y + r.height;
+    Rect Pixels(Rect r) => new(r.x * k, r.y * k, r.width * k, r.height * k);
+    static Rect Intersect(Rect a, Rect b)
+    {
+        float x0 = MathF.Max(a.x, b.x), y0 = MathF.Max(a.y, b.y), x1 = MathF.Min(a.x + a.width, b.x + b.width), y1 = MathF.Min(a.y + a.height, b.y + b.height);
+        return new Rect(x0, y0, MathF.Max(0, x1 - x0), MathF.Max(0, y1 - y0));
+    }
 
     /// <summary>Makes a GPU texture of a Texture2D (the overlay's <see cref="GameUiOverlay.Resolve"/>); until it is set,
     /// sprites aren't drawn.</summary>
@@ -43,6 +67,9 @@ public sealed class CanvasDrawer
     internal void Draw(UiCanvas canvas, float screenWidth, float screenHeight)
     {
         roots.Clear();
+        hits.Clear();
+        Draws++;
+        EventSystem.ApplyStates(this);
         foreach (var c in Canvas.live)
             if (Mine(c) && c.renderMode != RenderMode.WorldSpace && c.isRootCanvas)
             {
@@ -57,7 +84,7 @@ public sealed class CanvasDrawer
         {
             if (root.entity.transform is not RectTransform rt) continue;
             var scaler = root.GetComponent<CanvasScaler>();
-            float k = scaler != null && scaler.enabled ? scaler.ScaleFor(screen) : root.scaleFactor;
+            k = scaler != null && scaler.enabled ? scaler.ScaleFor(screen) : root.scaleFactor;
             if (k <= 0) k = 1;
             root.scaleFactor = k;
             ReferencePixelsPerUnit = scaler != null ? scaler.referencePixelsPerUnit : root.referencePixelsPerUnit;
@@ -66,48 +93,82 @@ public sealed class CanvasDrawer
             rootHeight = size.Y;
             // canvas units to the UI canvas's units (its pixels over its base scale)
             canvas.PushTransform(k / canvas.BaseScale, 0, 0);
-            Node(canvas, root.entity, rt, new Rect(0, 0, size.X, size.Y), Vector2.One, 1);
+            Node(canvas, root.entity, rt, new Rect(0, 0, size.X, size.Y), Vector2.One, 1, new Rect(0, 0, screen.X, screen.Y), true);
             canvas.PopTransform();
         }
     }
 
     UiRect ToUi(Rect r) => new(r.x, rootHeight - r.y - r.height, r.width, r.height);
 
-    void Node(UiCanvas canvas, Entity e, RectTransform rt, Rect at, Vector2 scale, float alpha)
+    void Node(UiCanvas canvas, Entity e, RectTransform rt, Rect at, Vector2 scale, float alpha, Rect clip, bool blocks)
     {
         rt.drawn = at;
         var cs = e.components;
         for (int i = 0; i < cs.Count; i++)
-            if (cs[i] is CanvasGroup g && g.enabled) alpha = (g.ignoreParentGroups ? 1 : alpha) * Math.Clamp(g.alpha, 0, 1);
+            if (cs[i] is CanvasGroup g && g.enabled)
+            {
+                alpha = (g.ignoreParentGroups ? 1 : alpha) * Math.Clamp(g.alpha, 0, 1);
+                blocks = (g.ignoreParentGroups || blocks) && g.blocksRaycasts;
+            }
+        var pixels = Pixels(at);
+        for (int i = 0; i < cs.Count; i++)
+            if (cs[i] is Selectable sel)
+            {
+                sel.screenRect = Intersect(pixels, clip);
+                sel.drawnBy = this;
+                sel.drawnFrame = alpha > 0 && sel.screenRect.width > 0 && sel.screenRect.height > 0 ? Draws : -1;
+            }
         if (alpha <= 0) return;
         RectMask2D mask = null;
         for (int i = 0; i < cs.Count; i++)
         {
             var c = cs[i];
             if (c.isDestroyed || !c.enabled) continue;
-            if (c is Graphic gr) gr.Draw(canvas, ToUi(at), alpha, this);
+            if (c is Graphic gr)
+            {
+                gr.Draw(canvas, ToUi(at), alpha, this);
+                if (gr.raycastTarget && blocks) hits.Add((gr, pixels, clip));
+            }
             else if (c is RectMask2D m) mask = m;
         }
         if (mask != null)
         {
             var p = mask.padding;
-            canvas.PushClip(ToUi(new Rect(at.x + p.X, at.y + p.Y, MathF.Max(0, at.width - p.X - p.Z), MathF.Max(0, at.height - p.Y - p.W))));
+            var inner = new Rect(at.x + p.X, at.y + p.Y, MathF.Max(0, at.width - p.X - p.Z), MathF.Max(0, at.height - p.Y - p.W));
+            canvas.PushClip(ToUi(inner));
+            clip = Intersect(clip, Pixels(inner));
         }
 
         // children: laid out in this rectangle (relative to this pivot), then placed in canvas space
         var local = rt.rect;
         var pivotAt = new Vector2(at.x, at.y) + rt.pivot * new Vector2(at.width, at.height);
         var parentSize = new Vector2(local.width, local.height);
+        if (LayoutGroup.Enabled<LayoutGroup>(e) is { } group) group.Arrange(e, parentSize);
         for (int i = 0; i < e.children.Count; i++)
         {
             var child = e.children[i];
             if (!child.activeSelf || child.transform is not RectTransform crt) continue;
+            if (LayoutGroup.Enabled<ContentSizeFitter>(child) is { } fit) Fit(child, crt, fit);
             crt.Layout(local);
             var s = scale * new Vector2(crt.localScale.X, crt.localScale.Y);
             var size = crt.Size(parentSize) * s;
             var p = pivotAt + new Vector2(crt.localPosition.X, crt.localPosition.Y) * scale;
-            Node(canvas, child, crt, new Rect(p.X - crt.pivot.X * size.X, p.Y - crt.pivot.Y * size.Y, size.X, size.Y), s, alpha);
+            Node(canvas, child, crt, new Rect(p.X - crt.pivot.X * size.X, p.Y - crt.pivot.Y * size.Y, size.X, size.Y), s, alpha, clip, blocks);
         }
         if (mask != null) canvas.PopClip();
+    }
+
+    static void Fit(Entity e, RectTransform rt, ContentSizeFitter fit)
+    {
+        if (fit.horizontalFit != ContentSizeFitter.FitMode.Unconstrained)
+        {
+            var (min, pref, _) = LayoutGroup.Sizes(e, 0);
+            rt.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, fit.horizontalFit == ContentSizeFitter.FitMode.MinSize ? min : pref);
+        }
+        if (fit.verticalFit != ContentSizeFitter.FitMode.Unconstrained)
+        {
+            var (min, pref, _) = LayoutGroup.Sizes(e, 1);
+            rt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, fit.verticalFit == ContentSizeFitter.FitMode.MinSize ? min : pref);
+        }
     }
 }

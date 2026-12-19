@@ -4,6 +4,9 @@ namespace Kettle;
 /// Components find theirs with <see cref="Runtime.System{T}"/>. Calls must not allocate.</summary>
 public interface IRuntimeSystem
 {
+    /// <summary>At the start of each frame that runs, after Start and before the fixed steps and Update (UI input is
+    /// handled here, as Unity's EventSystem does before scripts' Update).</summary>
+    void FrameStart(float dt) { }
     /// <summary>After every behaviour's FixedUpdate, once per fixed step (physics steps here, as in Unity).</summary>
     void FixedStep(float dt) { }
     /// <summary>After LateUpdate, once per frame that ran (audio follows its listener and sources here).</summary>

@@ -16,6 +16,16 @@ public sealed class Entity
 
     internal Entity(ObjectId id, string name) { this.id = id; this.name = name; }
 
+    /// <summary>Unity's <c>new GameObject(name, typeof(A), …)</c>: a script's object in the running game's active scene
+    /// (<see cref="SceneManager.GetActiveScene"/>); a behaviour usually says <c>scene.Spawn(name)</c> to choose its own.</summary>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "the game's behaviour types are rooted in the player build")]
+    public Entity(string name = "New Game Object", params Type[] components) : this(ObjectId.New(), name)
+    {
+        var s = SceneManager.GetActiveScene() ?? throw new InvalidOperationException($"new Entity(\"{name}\"): no scene is loaded");
+        s.Join(this);
+        foreach (var t in components) AddComponent(t);
+    }
+
     public T GetComponent<T>() where T : Behaviour
     {
         for (int i = 0; i < components.Count; i++) if (components[i] is T t && !t.destroyed) return t;

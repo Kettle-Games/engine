@@ -359,3 +359,10 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   `Runtime.Current`: the runtime that last ran a frame or loaded a scene. Fine for one game per process (the player);
   an editor running several runtimes on one thread switches it as each one ticks. Camera `cullingMask` is kept but
   the renderer still draws every layer.
+- Unity's UI input runs on what the canvases drew the frame before (as Unity raycasts last frame's layout), and state
+  tints change at once (Unity fades them over `fadeDuration`). The GameUI module now depends on the Input module (for
+  `InputSystemUIInputModule`), and its size budget went from 256 to 320 KB for the Unity UI layer; if that's too much,
+  the Unity-named UI could become its own module.
+- `new Entity(name)` is public now (Unity's `new GameObject`): it makes the object in the active scene. The converter
+  still writes `scene.Spawn(name)` inside a behaviour so its objects stay in its own scene; it keeps
+  `new GameObject(name) { … }` with an initializer as `new Entity(name) { … }`.

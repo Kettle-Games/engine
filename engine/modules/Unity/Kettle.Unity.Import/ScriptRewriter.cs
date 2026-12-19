@@ -324,12 +324,13 @@ public sealed class ScriptRewriter
         return true;
     }
 
-    // a constructor Kettle doesn't have: new GameObject("x") → scene.Spawn("x")
+    // a constructor Kettle has differently: new GameObject("x") → scene.Spawn("x") (Kettle's own `new Entity("x")`
+    // goes to the active scene; a behaviour's object belongs in its own). One with an initializer is left to compile.
     void CollectNew(SemanticModel model, ObjectCreationExpressionSyntax oc, Dictionary<SyntaxNode, Edit> edits)
     {
-        if (model.GetSymbolInfo(oc).Symbol != null) return;
-        if (model.GetTypeInfo(oc).Type is not INamedTypeSymbol t || t is IErrorTypeSymbol) return;
-        int n = oc.ArgumentList.Arguments.Count;
+        if (oc.Initializer != null) return;
+        if (model.GetTypeInfo(oc).Type is not INamedTypeSymbol t || t is IErrorTypeSymbol || t.ContainingNamespace?.ToDisplayString() != "Kettle") return;
+        int n = oc.ArgumentList?.Arguments.Count ?? 0;
         var rule = Rules.FirstOrDefault(r => r.Kind == "new" && r.On.Contains(t.Name) && r.Args == n && (!r.InBehaviour || InBehaviour(model, oc)));
         if (rule != null) edits[oc] = new Edit(rule, "new");
     }

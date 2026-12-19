@@ -142,6 +142,7 @@ public sealed partial class Runtime
         Time.fixedDeltaTime = FixedStep;
         var scenes = Scenes;
         for (int i = 0; i < scenes.Count; i++) scenes[i].StartPending();
+        for (int i = 0; i < systems.Count; i++) systems[i].FrameStart(dt);
 
         accumulator += dt;
         int steps = 0;

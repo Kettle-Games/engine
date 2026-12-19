@@ -167,9 +167,12 @@ public sealed class LiveScene
     // ---- live changes (scripts and the live bridge) ----
 
     /// <summary>A script's new object: live only, never saved.</summary>
-    public Entity Spawn(string name, Entity parent = null)
+    public Entity Spawn(string name, Entity parent = null) => Join(new Entity(ObjectId.New(), name), parent);
+
+    /// <summary>Takes in an object made by a script (a new one has no scene yet).</summary>
+    internal Entity Join(Entity e, Entity parent = null)
     {
-        var e = new Entity(ObjectId.New(), name) { scene = this, spawned = true };
+        e.scene = this; e.spawned = true;
         entities[e.id] = e;
         Attach(e, parent, -1);
         AddBehaviour(e, new Transform(), ObjectId.New(), null, null);
