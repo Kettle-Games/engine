@@ -124,6 +124,8 @@ public abstract class Renderer : Behaviour
     internal bool HasInputs => m_Materials.Length > 0 || block != null;
 
     /// <summary>Whether sub-mesh <paramref name="index"/>'s material is drawn see-through (its queue).</summary>
+    internal Material MaterialAt(int index) => index < m_Materials.Length ? m_Materials[index] : m_Materials.Length > 0 ? m_Materials[^1] : null;
+
     internal bool TransparentAt(int index)
     {
         var m = index < m_Materials.Length ? m_Materials[index] : m_Materials.Length > 0 ? m_Materials[^1] : null;
@@ -153,6 +155,7 @@ public sealed class MeshRenderer : Renderer, IDrawsMeshes
         var data = mesh.Data;
         for (int s = 0; s < data.SubMeshes.Count; s++)
         {
+            if (renderer.IsFoliageMaterial(MaterialAt(s))) { renderer.DrawFoliage(data, s, MaterialAt(s), new ReadOnlySpan<Matrix4x4>(in world), casts, default); continue; }
             Color color = Color.white, emissive = Color.black;
             float metallic = 0, roughness = 0.5f;
             Inputs(s, ref color, ref emissive, ref metallic, ref roughness);

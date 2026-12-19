@@ -178,14 +178,22 @@ static class SessionSecureChecks
         // bo selects the oak, looks at it, points at it and edits its position; the agent marks its area
         var oak = bo.Kernel.Scene.FindPath("World/Oak").Id;
         bo.Kernel.Selection.Selected.Add(oak);
-        bo.Present(camera: Value.Vector(0, 2, -6), pointer: Value.Vector(5, 0, 2), editing: SessionClient.Editing(oak, "Transform", "localPosition"));
+        // (a burst: only the latest goes out once the rate allows, and it's what everyone ends with)
+        bo.PresenceEveryMs = 100;
+        for (int i = 0; i < 5; i++) bo.Present(camera: Value.Vector(0, 2, -6), pointer: Value.Vector(i, 0, 2), doing: "moving");
+        bo.Present(camera: Value.Vector(0, 2, -6), pointer: Value.Vector(5, 0, 2), editing: SessionClient.Editing(oak, "Transform", "localPosition"),
+            scene: "scenes/meadow.scene.json", mode: "play", doing: "moving", progress: 0.5);
         scout.Present(area: Value.Object(("min", Value.Vector(-10, 0, -10)), ("max", Value.Vector(10, 5, 10))));
-        room.Until(() => ada.Presence.ContainsKey("bo") && ada.Presence.ContainsKey("scout"), "ada to see bo's and scout's presence");
+        room.Until(() => ada.Presence.ContainsKey("bo") && ada.Presence["bo"].Get("progress").Kind == ValueKind.Number && ada.Presence.ContainsKey("scout"), "ada to see bo's (latest) and scout's presence");
         var seen = ada.Presence["bo"];
         Expect.That(seen.Get("selection").Items.Single().AsString == oak.ToString(), "bo's selection");
         Expect.That(seen.Get("pointer").ToJson() == Value.Vector(5, 0, 2).ToJson() && seen.Get("camera").ToJson() == Value.Vector(0, 2, -6).ToJson(), "bo's pointer and camera");
         Expect.That(seen.Get("editing").Get("field").AsString == "localPosition" && seen.Get("editing").Get("object").AsString == oak.ToString(), "the field bo edits");
         Expect.That(ada.Presence["scout"].Get("area").Get("max").ToJson() == Value.Vector(10, 5, 10).ToJson(), "the agent's area");
+        room.Until(() => ada.Presence["bo"].Get("progress").Kind == ValueKind.Number, "bo's last presence");
+        seen = ada.Presence["bo"];
+        Expect.That(seen.Get("scene").AsString == "scenes/meadow.scene.json" && seen.Get("mode").AsString == "play" && seen.Get("doing").AsString == "moving"
+            && seen.Get("progress").AsNumber == 0.5 && seen.Get("pointer").ToJson() == Value.Vector(5, 0, 2).ToJson(), "scene, mode, doing, progress: the latest of a burst");
         // someone joining later sees where everyone is at once
         var cy = room.Join("cy", room.Direct, room.Invites.Make(Role.Viewer, "cy"));
         room.Until(() => cy.Presence.ContainsKey("bo") && cy.Presence.ContainsKey("scout"), "cy to get everyone's presence on joining");
@@ -195,6 +203,12 @@ static class SessionSecureChecks
         room.Settle("bo's edit");
         var entry = ada.Kernel.History.Timeline.Last(e => e.Who == Who.Peer);
         Expect.Equal("bo", ada.MadeBy(entry), "ada's history knows bo made it");
+        var mine = bo.Kernel.History.Timeline.Last(e => e.Kind == EntryKind.Do);
+        Expect.That(ada.SessionSeqOf(entry) > 0 && ada.SessionSeqOf(entry) == bo.SessionSeqOf(mine) && ada.SessionSeqOf(entry) == room.Server.Seq,
+            $"the session's number for the edit, on both sides ({ada.SessionSeqOf(entry)}, {bo.SessionSeqOf(mine)}, server {room.Server.Seq})");
+        room.Ok("bo", "checkpoint \"tuned\"");
+        room.Until(() => ada.Kernel.History.Timeline.Any(e => e.Kind == EntryKind.Checkpoint && e.Label == "checkpoint \"tuned\""), "the checkpoint on ada's timeline");
+        Expect.That(!cy.Run("restore \"tuned\"", Who.Check).Ok, "a viewer's restore is refused at home");
 
         // an owner asks for an invite; it works; an editor can't ask
         ada.Address = room.Direct;
@@ -202,12 +216,47 @@ static class SessionSecureChecks
         room.Until(() => ada.Invites.Count == 1, "ada's invite");
         string[] line = ada.Invites[0].Split(' ');
         Expect.That(line.Length == 4 && line[0] == "kettle" && line[1] == "join" && line[2] == room.Direct, "an invite line to show: " + ada.Invites[0]);
+        Expect.That(SessionInvites.ParseLink(ada.InviteLinks[0]) == (room.Direct, line[3]), "and a link: " + ada.InviteLinks[0]);
         var dee = room.Join("someone", room.Direct, line[3]);
         Expect.That(dee.Name == "dee" && dee.Role == Role.Viewer, $"the invite lets dee in as a viewer ({dee.Name}, {dee.Role})");
         bo.RequestInvite(Role.Owner);
         room.Until(() => bo.Messages.Any(m => m.StartsWith("no invite:")), "bo's refusal");
         Expect.That(bo.Messages.Last(m => m.StartsWith("no invite:")).Contains("only an owner"), "only an owner invites");
-        Note.Add("people with roles and an agent's folders; selection, camera, pointer, the field being edited and an agent's area, also for a newcomer; who made each shared entry; an owner's invite that works");
+
+        // playing together: Pause and Restart are everyone's; Back to before; one person drives the player
+        var heard = new List<string>();
+        ada.PlayChanged += (action, by, previous) => heard.Add($"{action} {by} {previous}".Trim());
+        bo.Pause();
+        room.Until(() => ada.Paused && cy.Paused, "everyone paused");
+        Expect.Equal("bo", ada.PausedBy, "the toast can say bo paused");
+        bo.Resume();
+        bo.Restart();
+        room.Until(() => ada.Snapshot != null && !ada.Paused, "the restart");
+        string snapshot = ada.Snapshot;
+        ada.BackToBeforeRestart();
+        room.Until(() => heard.Contains("back ada"), "back to before");
+        Expect.That(heard.Take(4).SequenceEqual(["pause bo", "resume bo", "restart bo", "back ada"]) && snapshot == "before restart 1",
+            $"everyone hears pause, resume, restart (snapshot \"{snapshot}\") and back: {string.Join(", ", heard)}");
+        ada.TakeInput();
+        room.Until(() => bo.InputOwner == "ada" && ada.HasInput, "ada drives the player");
+        bo.TakeInput();
+        room.Until(() => ada.InputOwner == "bo", "bo takes over");
+        Expect.That(heard.Contains("take bo ada"), "a take-over names who had it: " + string.Join(", ", heard));
+        cy.TakeInput();
+        room.Until(() => cy.Messages.Any(m => m.Contains("viewers watch")), "cy's refusal");
+        Expect.Equal("bo", ada.InputOwner, "a viewer watches: bo still drives");
+        bo.Leave();
+        room.People.Remove("bo");
+        room.Until(() => ada.InputOwner == null, "bo left: nobody drives");
+
+        // an owner stops the agent: it's sent away and its invite no longer works
+        ada.Stop("scout");
+        room.Until(() => scout.Ended != null, "scout to be stopped");
+        Expect.That(scout.Ended.Contains("ada stopped you"), "scout hears who stopped it: " + scout.Ended);
+        Expect.That(room.Invites.Load().Single(i => i.Name == "scout").Revoked, "and its invite is revoked");
+        dee.Stop("cy");
+        room.Until(() => dee.Messages.Any(m => m.Contains("only an owner stops")), "dee's refusal");
+        Note.Add("people with roles and an agent's folders; selection, camera, pointer, the field being edited and an agent's area, also for a newcomer; who made each shared entry and its session number; checkpoints on every timeline; an owner's invite (line and link) that works; Pause, Restart and Back for everyone; one driver and take-over; an owner stopping an agent");
     }
 
         [Check("live-sessions-tls", Order = 18)]

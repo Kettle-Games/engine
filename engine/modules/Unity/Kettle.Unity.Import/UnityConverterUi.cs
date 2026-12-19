@@ -45,6 +45,7 @@ public sealed partial class UnityConverter
         "Interpolate", "InLocalSpace", "SyncPositionX", "SyncPositionY", "SyncPositionZ", "SyncRotAngleX", "SyncRotAngleY", "SyncRotAngleZ",
         "SyncScaleX", "SyncScaleY", "SyncScaleZ", "UseHalfFloatPrecision", "UseQuaternionSynchronization", "UseQuaternionCompression",
         "SlerpPosition", "SwitchTransformSpaceWhenParented", "TickSyncChildren", "UseUnreliableDeltas",
+        "PositionLerpSmoothing", "RotationLerpSmoothing", "ScaleLerpSmoothing", "AutoOwnerAuthorityTickOffset",
     ];
     static readonly string[] NetworkTransformNumbers = ["PositionThreshold", "RotAngleThreshold", "ScaleThreshold"];
 

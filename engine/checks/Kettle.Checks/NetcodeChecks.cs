@@ -159,7 +159,8 @@ static class NetcodeChecks
          "Interpolate": false, "PositionThreshold": 0.5, "RotAngleThreshold": 5, "AuthorityMode": "Server",
          "SyncScaleX": false, "ScaleThreshold": 0.02, "UseHalfFloatPrecision": true, "UseQuaternionSynchronization": true,
          "UseQuaternionCompression": true, "SlerpPosition": true, "SwitchTransformSpaceWhenParented": true, "TickSyncChildren": true,
-         "UseUnreliableDeltas": true, "PositionInterpolationType": "SmoothDampening", "PositionMaxInterpolationTime": 0.2}
+         "UseUnreliableDeltas": true, "NetworkTransformExpanded": true, "AutoOwnerAuthorityTickOffset": false,
+         "PositionLerpSmoothing": false, "RotationLerpSmoothing": true, "ScaleLerpSmoothing": true, "PositionInterpolationType": "SmoothDampening", "PositionMaxInterpolationTime": 0.2}
       ]}
     ]}
     """;
