@@ -71,8 +71,12 @@ buttons and windows is what we're getting away from.
 - One highlight colour, blue (#0D99FF) like Figma's, for what's selected, active or yours: the
   Play button, the active tool, the selection outline and its tag, the selected hierarchy row
   and library category. Text and icons on it are white. It is a theme value the user can change
-  (`accent`). Live green (#6BD39A) means running. Amber means waiting on you. Other people and
-  agents each have their own colour (below), also with white text on it.
+  (`accent`). Everything else is neutral: white at a few strengths on the frost. **No other UI
+  colour** (no live green): switches are monochrome, on = a near-white track with a dark knob
+  at the right, off = a faint outlined track with a dim knob at the left, so a card full of
+  "on" switches stays quiet and blue keeps meaning one thing. "Playing" is shown with the play
+  icon, not a coloured dot. Amber (waiting on you) and red (danger) stay for warnings only.
+  Other people and agents each have their own colour (below), also with white text on it.
 
 ## The shell (decided 2026-12-19, third round)
 
