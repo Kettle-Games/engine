@@ -248,19 +248,25 @@ Edit with a selection) and 10–13 (selecting, moving, handles, adding a behavio
 https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutral theme and widgets in
 `Kettle.Editor` / `Kettle.UI`, never Bards' UI code or styles. Each step ends with headless screenshots compared with
 the boards and an edit-script check.
-- **E1 Play and Edit modes.** F1 flips them; the game runs in both. Play: no editor UI, the game's camera and input
+- **E1 Play and Edit modes.** The key left of 1 (`~`, bound by position; was F1) flips them; the game runs in both. Play: no editor UI, the game's camera and input
   (Ctrl K and change toasts still work). Edit: a free fly camera with Unity's scene-view controls (right-drag look,
   WASD/QE fly, Shift faster, Alt-drag orbit, F frame the selection, scroll dolly), click to pick, gizmos, panels.
-  Back to Play eases the camera back to the player. "Edit with the game camera" is a toggle.
+  Back to Play eases the camera back to the player. "Edit with the game camera" is a toggle. Play keeps the
+  session corner as one compact pill (people, "Playing", Pause F2, Restart Ctrl R, `~` Edit, keys shown on it).
 - **E2 The theme file and tokens.** One theme data file (colours, radii, spacing, type, glass strength, motion), live
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
-  under a light tint that darkens over bright scenes; no hard borders; one accent (copper) for selected/changed/yours,
-  live green, agent blue, waiting amber. The current panels move onto it. This step gets most of the look.
-- **E3 Show only what's needed.** At rest, Edit shows the scene selector (with search, Ctrl K, and History) at the
-  top left, the mode pill (Play | Edit, Pause, Restart) at the top centre, a slim tool pill at the bottom and the
-  panels' edge tabs; nothing to save (every change is kept as it's made). The inspector slides in on selection and away
-  on deselect; the hierarchy and project window open from their tabs (H, P) or search; a tool's options show only
-  while it's in use; each change is a toast that fades, with the full History on demand.
+  under a light tint that darkens over bright scenes; no hard borders; one highlight (blue, a theme value) for selected/active/yours,
+  otherwise neutral (monochrome switches, no live green); amber and red for warnings only. The current panels move onto it. This step gets most of the look.
+- **E3 Show only what's needed.** (Third round of the shell, 2026-12-19:
+  https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, docs/EditorLook.md "The shell".) Two anchored corners and no
+  top-centre pill: the scene corner at the top left (scene name and list, search Ctrl K, History) grows down into
+  the scene panel and hierarchy (H); the session corner at the top right (people, Pause, Restart, Play) grows down
+  into the inspector (I, or on selection). No edge tabs and no text under the corners. A slim tool pill at the
+  bottom: Library (P), Select, Move, Rotate, Scale, then a ▾ for *Tools in the pill*. The project is the **library**,
+  an overlay: browse, click an asset to edit it in place (profiles, materials, other data), drag it into the world
+  to place it. One highlight colour, blue, white text on it, a theme value. Nothing to save (every change is kept as
+  it's made). A tool's options show only while it's in use; each change is a toast that fades, with the full
+  History on demand.
 - **E4 Selecting and moving.** Click selects: an outline, a name tag, a pivot dot with a ring on the ground that drags
   the thing along what it stands on. Shift-click adds, a drag box selects many, Esc deselects. Handles show one of
   three ways, a setting: fade in near the cursor (default), W/E/R pinned (Unity), or G/R/S modal with X/Y/Z locks

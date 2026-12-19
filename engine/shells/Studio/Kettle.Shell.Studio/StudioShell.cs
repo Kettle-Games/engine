@@ -80,6 +80,7 @@ public sealed class StudioShell : IShell
         history = new HistoryPanel(kernel, Commands);
         changesPanel = new ChangesPanel(kernel, Commands);
         chrome = new FocusChrome(kernel, Commands);
+        Versions = new Versions(kernel, Commands);
         listen = (level, text) =>
         {
             lock (consoleGate)
@@ -306,17 +307,15 @@ public sealed class StudioShell : IShell
             case Menu.Search: SearchMenu(under); break;
             case Menu.Add: AddMenu(leftSlide.Visible ? new Rect(leftShown.Right + PanelGap, below + 12, 0, 0) : under); break;
             case Menu.History:
-            {
-                var r = new Rect(m, below, 420, MathF.Min(460, screenH - below - 60));
-                ui.Panel(r, 20);
-                history.Draw(ui, r.Inset(Theme.Pad));
+                if (!ReferenceEquals(versionsOf, k.ActiveScene)) { versionsOf = k.ActiveScene; versionsTitle = FocusChrome.SceneTitle(k.ActiveScene); }
+                Versions.Draw(ui, new Rect(m, below, 0, 0), screenH - below - 70, versionsTitle);
                 break;
-            }
         }
         // a press outside an open menu closes it
         // a press outside an open menu closes it (and does nothing else: it doesn't deselect)
         if (input.Pressed && Showing is Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
         bool closing = menuClosedAt.X >= 0;
+        if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
         chrome.DrawToasts(ui, input.Dt, screenW, (bottomSlide.Visible ? screenH - bottomIn : screenH) - FocusChrome.Bar - m - 6);
 
@@ -325,6 +324,9 @@ public sealed class StudioShell : IShell
     }
 
     Slide topSlide;
+    /// <summary>History with nothing to save (the clock in the scene selector).</summary>
+    public Versions Versions { get; private set; }
+    string versionsOf, versionsTitle;
 
     // ---- adding an object: the hierarchy's + (Ctrl Shift N) ----
 
@@ -831,6 +833,11 @@ public sealed class StudioShell : IShell
             AimAxes(id);
             if (!NoHandles && ScreenOf(at) is { } o) Handles(c, input, world, at, o, mine);
         }
+        // History's chosen row: what changed since then, outlined in your colour
+        if (Showing == Menu.History && Versions.Chosen != 0)
+            foreach (var since in Versions.Since)
+                if (k.Scene.Contains(since) && ScreenBox(since) is { } box)
+                    c.Outline(box, Kettle.Shells.Versions.You with { a = 0.8f }, 1.5f);
         c.NoClip();
     }
 

@@ -212,6 +212,25 @@ static class PhysicsChecks
                 $"and half its height along Z ({hit.point.Z})");
             Expect.That(MathF.Abs(lc.bounds.size.Z - 4) < 0.01f && MathF.Abs(lc.bounds.size.Y - 0.5f) < 0.01f, $"its bounds lie along Z ({lc.bounds.size})");
             Expect.That(Vector3.Distance(lc.ClosestPoint(new Vector3(-15, 3, 35)), new Vector3(-15, 3, 27)) < 0.01f, "its closest point is at its Z end");
+            // Unity's compound bodies: a rigidbody whose collider is on an object under it (Bards' player: the body on
+            // "Player View", its box on "Capsule Body") falls as one body and lands on its child's box
+            var walker = a.Scene.Spawn("Walker");
+            walker.transform.position = new Vector3(-8, 4, -12);
+            var walkerBody = walker.AddComponent<Rigidbody>();
+            var shell = a.Scene.Spawn("Shell");
+            shell.transform.SetParent(walker.transform, false);
+            shell.transform.localPosition = new Vector3(0, 1, 0);
+            var shellBox = shell.AddComponent<BoxCollider>();
+            shellBox.size = new Vector3(1, 2, 1);
+            for (int i = 0; i < 150; i++) a.Runtime.Tick(0);
+            Expect.That(MathF.Abs(walker.transform.position.Y) < 0.05f && MathF.Abs(shell.transform.position.Y - 1) < 0.05f,
+                $"a body with its box on a child falls and stands on that box ({walker.transform.position.Y:F3})");
+            Expect.That(Phys.Raycast(new Vector3(-8, 10, -12), -Vector3.UnitY, out hit, 100) && hit.collider == shellBox && hit.rigidbody == walkerBody,
+                $"a ray hits the child's box, attached to the parent's body ({hit.collider?.name}, {hit.rigidbody?.name})");
+            walkerBody.linearVelocity = new Vector3(2, 0, 0);
+            for (int i = 0; i < 30; i++) a.Runtime.Tick(0);
+            Expect.That(walker.transform.position.X > -7.9f, $"its velocity moves it against the ground's friction ({walker.transform.position.X:F2})");
+            a.Scene.Destroy(walker);
             a.Scene.Destroy(orb); a.Scene.Destroy(pole); a.Scene.Destroy(crate); a.Scene.Destroy(log);
             a.Runtime.Tick(0);
 

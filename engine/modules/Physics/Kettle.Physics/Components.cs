@@ -131,7 +131,17 @@ public class Collider : Behaviour
     /// <summary>The point of <see cref="bounds"/> nearest <paramref name="position"/>.</summary>
     public Vector3 ClosestPointOnBounds(Vector3 position) => bounds.ClosestPoint(position);
 
-    public Rigidbody attachedRigidbody { get { var r = GetComponent<Rigidbody>(); return r != null && r.isActiveAndEnabled ? r : null; } }
+    /// <summary>The rigidbody whose body this collider is part of: its object's, or the nearest above it (Unity's
+    /// compound bodies), or null.</summary>
+    public Rigidbody attachedRigidbody
+    {
+        get
+        {
+            for (var e = entity; e != null; e = e.parent)
+                if (e.GetComponent<Rigidbody>() is { isActiveAndEnabled: true } r) return r;
+            return null;
+        }
+    }
 }
 
 /// <summary>Unity's BoxCollider: a <see cref="Collider"/> that is a box of <see cref="Collider.size"/>.</summary>

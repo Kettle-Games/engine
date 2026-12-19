@@ -5,6 +5,25 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**The new editor shell, step 3: History, with nothing to save.**
+- The clock beside search opens *History · scene*, newest first under TODAY, YESTERDAY or a date.
+  - Each row says who did it and what: "You moved Oak 2 m", "You changed color #6B4A2B → #D98A4E" with "Oak › Shape"
+    under it, "Agent added Rock", and when ("just now", "6 min", "18:02"). Rows come from the kernel's own history
+    timeline; undone and reverted steps drop out.
+  - People are You (copper), Agent (blue), Someone (a peer, until the net lane's names arrive) and A file (changes
+    read from disk). Each has an avatar.
+  - Earlier days fold into one row: "You and 1 other made 86 changes".
+- **Name this version** becomes a field; Enter sends `checkpoint "name"`. A named version shows as a band ("named by
+  you · 20 min").
+- **Choosing a row** outlines in copper what has changed since then, and the foot says "Restore takes back N
+  changes". **Restore** sends `back "name"` for a named version, otherwise that many `undo`s. A click elsewhere
+  closes History and the preview.
+- Check `editor-shell` names a version, moves and scales the Oak as you and as the agent, reads the rows, chooses
+  the version, restores the Oak to (3, 0, 2), and folds yesterday into a day row.
+- The UI font now has › as well.
+
+![History](../docs/status/editor/shell-history.png)
+
 **The new editor shell, step 2: Tools in the pill, and adding objects.**
 - **The tool pill's +** opens *Tools in the pill* above it.
   - Groups: Transform (Select, Move, Rotate, Scale, Rect), With a selection (Local/World, Snap), View (Frame
@@ -195,6 +214,11 @@ with the pointer now moving.
 
 ## Questions
 
+- **New shell, History preview.** EditorLook says choosing a row shows "the scene as it was". For now it outlines what
+  has changed since then and leaves the scene as it is. Showing the past would take a kernel read-only view of the
+  scene at a history seq (or undo, then redo, when the preview closes). Kernel lane: is a "view at #seq" wanted?
+- **New shell, History names.** A peer's change shows as "Someone" until the net lane says how to get a person's
+  name and colour for an entry.
 - **New shell, Restart.** The mode pill's Restart (Ctrl R) restarts the open scene, as the old Restart did. *Play from
   the start* (the first scene in the build) is in search's Do list. Should Restart mean the whole game instead?
 - **New shell, Play.** EditorLook says Play shows no editor UI at all. The mode pill slides back in while the pointer

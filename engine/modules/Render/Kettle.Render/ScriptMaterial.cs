@@ -71,6 +71,8 @@ public sealed class Shader : Object
     public static Color GetGlobalColor(int id) => GetGlobalVector(id);
     public static Color GetGlobalColor(string name) => GetGlobalVector(PropertyToID(name));
     public static Vector4[] GetGlobalVectorArray(int id) => globalArrays.TryGetValue(id, out var a) ? (Vector4[])a.Clone() : null;
+    /// <summary>The global array as stored (no copy): for the renderer, which only reads it.</summary>
+    internal static Vector4[] GlobalArray(int id) => globalArrays.TryGetValue(id, out var a) ? a : null;
     public static Vector4[] GetGlobalVectorArray(string name) => GetGlobalVectorArray(PropertyToID(name));
 
     public static void EnableKeyword(string keyword) => globalKeywords.Add(keyword);
@@ -154,6 +156,7 @@ public abstract class ShaderProperties : Object
     internal void CopyAll(ShaderProperties from)
     {
         foreach (var kv in from.values) values[kv.Key] = kv.Value;
+        if (from.values.ContainsKey(Shader.BaseColor) || from.values.ContainsKey(Shader.Color_)) ColourSet();
         foreach (var kv in from.textures) textures[kv.Key] = kv.Value;
         foreach (var kv in from.matrices) matrices[kv.Key] = kv.Value;
         foreach (var kv in from.arrays) arrays[kv.Key] = (Array)kv.Value.Clone();
@@ -178,9 +181,10 @@ public abstract class ShaderProperties : Object
     public void SetInt(string name, int value) => SetFloat(Shader.PropertyToID(name), value);
     public void SetInteger(int id, int value) => SetFloat(id, value);
     public void SetInteger(string name, int value) => SetFloat(Shader.PropertyToID(name), value);
-    public void SetVector(int id, Vector4 value) { values[id] = value; version++; }
+    public void SetVector(int id, Vector4 value) { values[id] = value; version++; if (id == Shader.BaseColor || id == Shader.Color_) ColourSet(); }
     public void SetVector(string name, Vector4 value) => SetVector(Shader.PropertyToID(name), value);
-    public void SetColor(int id, Color value) { values[id] = value; version++; }
+    public void SetColor(int id, Color value) { values[id] = value; version++; if (id == Shader.BaseColor || id == Shader.Color_) ColourSet(); }
+    private protected virtual void ColourSet() { }
     public void SetColor(string name, Color value) => SetColor(Shader.PropertyToID(name), value);
 
     public float GetFloat(int id) => values.TryGetValue(id, out var v) ? v.X : 0;
@@ -196,7 +200,7 @@ public abstract class ShaderProperties : Object
 
     /// <summary>Overwrites the lit shader's inputs with what is set here: base colour, metallic, smoothness (as 1 -
     /// roughness) and emission.</summary>
-    internal void Apply(ref Color color, ref Color emissive, ref float metallic, ref float roughness)
+    internal virtual void Apply(ref Color color, ref Color emissive, ref float metallic, ref float roughness)
     {
         if (values.TryGetValue(Shader.BaseColor, out var c) || values.TryGetValue(Shader.Color_, out c)) color = c;
         if (values.TryGetValue(Shader.Metallic, out var m)) metallic = m.X;
@@ -233,6 +237,7 @@ public sealed class Material : ShaderProperties
     {
         shader = source.shader; name = source.name; renderQueue = source.renderQueue; enableInstancing = source.enableInstancing;
         CopyAll(source);
+        colourSet = source.colourSet;
         keywords.UnionWith(source.keywords);
         foreach (var kv in source.tags) tags[kv.Key] = kv.Value;
     }
@@ -241,7 +246,43 @@ public sealed class Material : ShaderProperties
     public Color color
     {
         get => values.TryGetValue(Shader.BaseColor, out var c) || values.TryGetValue(Shader.Color_, out c) ? c : Color.white;
-        set { values[Shader.BaseColor] = value; values[Shader.Color_] = value; version++; }
+        set { values[Shader.BaseColor] = value; values[Shader.Color_] = value; version++; colourSet = true; }
+    }
+
+    // ---- shaders Kettle can't run: drawn with the lit shader, coloured sensibly rather than white ----
+
+    bool colourSet;   // a base colour set by a script or a material file (not the white every material starts with)
+    private protected override void ColourSet() => colourSet = true;
+    static readonly HashSet<string> warned = new(StringComparer.Ordinal);
+
+    /// <summary>Shaders the lit shader stands in for (Unity's and URP's, sprites, UI, particles) or that Kettle draws
+    /// with its own (<c>Bards/Grass</c>).</summary>
+    internal static bool Runs(string shader) => shader == null || shader.Length == 0
+        || shader.StartsWith("Universal Render Pipeline/", StringComparison.Ordinal) || shader.StartsWith("Standard", StringComparison.Ordinal)
+        || shader.StartsWith("Unlit/", StringComparison.Ordinal) || shader.StartsWith("Sprites/", StringComparison.Ordinal)
+        || shader.StartsWith("UI/", StringComparison.Ordinal) || shader.StartsWith("Particles/", StringComparison.Ordinal)
+        || shader.StartsWith("Legacy Shaders/", StringComparison.Ordinal) || shader.StartsWith("Mobile/", StringComparison.Ordinal)
+        || shader.StartsWith("Kettle", StringComparison.Ordinal) || shader.StartsWith("Hidden/", StringComparison.Ordinal)
+        || shader == "Bards/Grass";
+
+    internal override void Apply(ref Color color, ref Color emissive, ref float metallic, ref float roughness)
+    {
+        base.Apply(ref color, ref emissive, ref metallic, ref roughness);
+        var s = shader?.name;
+        if (Runs(s)) return;
+        bool first;
+        lock (warned) first = warned.Add(s);
+        if (first) Log.Info($"not yet: shader \"{s}\" draws with Kettle's lit shader");
+        if (colourSet) return;
+        // no base colour: the first colour it has (a tint, a ground or top colour), else a mid grey
+        color = new Color(0.5f, 0.5f, 0.5f, 1);
+        foreach (var kv in values)
+        {
+            if (kv.Key == Shader.BaseColor) continue;
+            var n = Shader.NameOf(kv.Key);
+            if (n != null && (n.Contains("Color", StringComparison.Ordinal) || n.Contains("Colour", StringComparison.Ordinal) || n.Contains("Tint", StringComparison.Ordinal)))
+            { color = kv.Value; break; }
+        }
     }
 
     /// <summary>The main texture (<c>_BaseMap</c>, or <c>_MainTex</c>).</summary>

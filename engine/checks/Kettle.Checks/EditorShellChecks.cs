@@ -201,12 +201,38 @@ static partial class EditorChecks
         Expect.That(scaleValue != null && scaleValue.TryVector3(out var scale) && scale == new Vector3(2),
             $"words with a space run as a command (sent: {string.Join(" | ", studio.Commands.Sent.TakeLast(3))})");
 
-        // ---- History from the clock ----
+        // ---- History from the clock: nothing to save; every change by whom, named versions, Restore ----
+        k.Run("set World/Oak.Transform.localPosition (3, 0, 2)", Who.Script);
         Click("history");
-        Expect.That(studio.Showing == StudioShell.Menu.History, "the clock opens History");
+        Expect.That(studio.Showing == StudioShell.Menu.History && Shown("name version") && Shown("restore"), "the clock opens History");
+        Click("name version");
+        studio.Frame(rest with { Typed = "Before the move" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(3);
+        Expect.That(k.History.Checkpoints.ContainsKey("Before the move"), "Name this version pins a checkpoint");
+        k.Run("set World/Oak.Transform.localPosition (5, 0, 2)", Who.Mouse);
+        k.Run("set World/Oak.Transform.localScale (1, 3, 1)", Who.Agent);
+        Run(3);
+        var vrows = studio.Versions.Rows;
+        Expect.That(vrows.Count >= 3 && vrows[0].Who1 == "Agent" && vrows[0].What.StartsWith("changed scale", StringComparison.Ordinal)
+                    && vrows[1].Who1 == "You" && vrows[1].What == "moved Oak 2 m" && vrows[2].Kind == Versions.RowKind.Named && vrows[2].What == "Before the move",
+            $"newest first, by whom, in plain words: {string.Join(" | ", vrows.Take(3).Select(r => $"{r.Who1} {r.What} ({r.Where})"))}");
+        Expect.That(vrows[0].When == "just now", "timed: just now");
+        Click(vrows[2].Id);
+        Expect.That(studio.Versions.Chosen == vrows[2].Seq && studio.Versions.Since.Contains(k.Scene.FindPath("World/Oak").Id) && studio.Versions.StepsBack == 2,
+            "choosing the named version shows what changed since (the Oak, two changes)");
+        Click("restore");
+        Expect.That(Position(k) == new Vector3(3, 0, 2), $"Restore goes back to it ({Position(k)})");
+        Run(3);
+        // earlier days fold into a row each
+        studio.Versions.Now = () => DateTime.UtcNow.AddDays(1);
+        Run(3);
+        Expect.That(studio.Versions.Rows.Any(r => r.Kind == Versions.RowKind.Day && r.What.StartsWith("made ", StringComparison.Ordinal)),
+            "yesterday's changes are one row");
+        studio.Versions.Now = () => DateTime.UtcNow;
         d.Click(new Vector2(640, 600));
         Run(5);
-        Expect.That(studio.Showing == StudioShell.Menu.None, "a click in the world closes it");
+        Expect.That(studio.Showing == StudioShell.Menu.None && studio.Versions.Chosen == 0, "a click in the world closes it");
 
         // ---- the mode pill: Pause (F2), Restart, Play and back (F1) ----
         bool paused = k.Live.Runtime.Paused;

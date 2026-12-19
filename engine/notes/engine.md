@@ -91,6 +91,13 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   castle and the compass draw; 147 problems, none a script throwing (docs/status/m13-bards-built-overworld.png).
   The white blades over the meadow are GrassField's `Graphics.RenderMeshInstanced` with Bards' own "Bards/Grass"
   shader, which Kettle draws as plain lit white (render lane, asked).
+- bards-play then holds W for two seconds (`Kettle.Platform.Keyboard.Hold`, read as the keyboard by both input
+  layers): the bard walks 6.6 m over the terrain at its 3.5 m/s pace. Two physics fixes got it there:
+  - Unity's compound bodies: a Rigidbody takes the colliders of the objects under it (down to any with a body of
+    their own), placed where they sit; `attachedRigidbody` finds it. Bards' player keeps its body on "Player View"
+    and its box on a child.
+  - The converter keeps a Rigidbody's damping (Unity 6's names and the old ones), frozen axes (the player's frozen
+    turning), interpolation and continuous sweep.
 - Ahead-of-time keeping reads only saved fields (public or [SerializeField]): Bards' build keeps 90 list and array
   types and leaves none out. The rewriter makes private nested [Serializable] types and enums internal (13 in Bards)
   so the keep file can name lists of them. Headless, the built Overworld steps 150 frames in about a second.
