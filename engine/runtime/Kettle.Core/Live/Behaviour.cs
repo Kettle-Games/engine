@@ -79,6 +79,28 @@ public abstract class Behaviour
     public T[] GetComponentsInChildren<T>() where T : Behaviour => entity.GetComponentsInChildren<T>();
     public T[] GetComponentsInParent<T>() where T : Behaviour => entity.GetComponentsInParent<T>();
 
+    /// <summary>Unity's Destroy: an object (with its children), a component, or data made in code. Usable where there's
+    /// no scene at hand, as Unity's static is.</summary>
+    public static void Destroy(object thing)
+    {
+        switch (thing)
+        {
+            case Entity e: e.scene?.Destroy(e); break;
+            case Behaviour b: b.entity?.scene?.Destroy(b); break;
+            case ScriptableObject s: s.Destroy(); break;
+        }
+    }
+    /// <summary>Destroys after <paramref name="t"/> seconds of game time (at once if t ≤ 0).</summary>
+    public static void Destroy(object thing, float t)
+    {
+        if (t <= 0) { Destroy(thing); return; }
+        var scene = thing switch { Entity e => e.scene, Behaviour b => b.entity?.scene, _ => null };
+        if (scene == null) Destroy(thing);
+        else scene.DestroyLater(thing, t);
+    }
+    public static void DestroyImmediate(object thing) => Destroy(thing);
+    public static void DestroyImmediate(object thing, bool allowDestroyingAssets) => Destroy(thing);
+
     public override string ToString() => $"{entity?.name}.{TypeName}";
 }
 

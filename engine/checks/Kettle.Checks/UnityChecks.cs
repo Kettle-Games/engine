@@ -11,6 +11,15 @@ namespace Kettle.Checks;
 /// <summary>Milestone 13: the Unity converter. A small made-up Unity project checks each piece; Bards itself is
 /// converted and drawn when a clone is at hand (KETTLE_BARDS, a "bards" folder beside the engine's repository, or
 /// C:\Projects\bards). Bards is only ever read.</summary>
+public sealed class DataProbe : ScriptableObject
+{
+    public readonly List<string> calls = new();
+    protected override void Awake() => calls.Add("Awake");
+    protected override void OnEnable() => calls.Add("OnEnable");
+    protected override void OnDisable() => calls.Add("OnDisable");
+    protected override void OnDestroy() => calls.Add("OnDestroy");
+}
+
 public sealed class PrefsProbe : Behaviour
 {
     [Range(0, 10), Tooltip("how fast"), FormerlySerializedAs("pace")] public float speed = 1;
@@ -140,6 +149,45 @@ static class UnityChecks
         var liveLayers = layerRuntime.Load(layerScene, "layers");
         Expect.That(liveLayers.Find("Wet").layer == 4 && liveLayers.IsValid(), "the live object is on its layer; the scene is valid");
         liveLayers.Destroy((object)new Material(Shader.Find("Lit")));   // Unity's Destroy of a material: nothing to do
+
+        // matrices: TRS and MultiplyPoint3x4 agree with a transform; a product applies its right operand first once
+        // the converter has swapped it (System.Numerics' b * a is Unity's a * b)
+        var trsObj = liveLayers.Spawn("TRS");
+        trsObj.transform.localPosition = new Vector3(1, 2, 3);
+        trsObj.transform.localRotation = Quaternion.Euler(10, 70, -20);
+        trsObj.transform.localScale = new Vector3(2, 1, 0.5f);
+        var trs = Matrix4x4.TRS(new Vector3(1, 2, 3), Quaternion.Euler(10, 70, -20), new Vector3(2, 1, 0.5f));
+        var probe = new Vector3(0.3f, -1, 2);
+        Expect.That(Near(trs.MultiplyPoint3x4(probe), trsObj.transform.TransformPoint(probe)) && Near(Matrix4x4.Inverse(trs).MultiplyPoint3x4(trs.MultiplyPoint3x4(probe)), probe),
+            "TRS and MultiplyPoint3x4 match the transform; Inverse undoes it");
+        Expect.That(Near((Matrix4x4.Rotate(Quaternion.Euler(0, 90, 0)) * Matrix4x4.Translate(new Vector3(1, 0, 0))).MultiplyPoint3x4(Vector3.Zero), new Vector3(1, 0, 0)),
+            "rotate then translate (Unity's Translate * Rotate)");
+        var proj = Matrix4x4.Perspective(90, 1, 1, 10).MultiplyPoint(new Vector3(0, 0, -1));
+        Expect.That(MathF.Abs(proj.Z + 1) < 1e-4f && Near(Matrix4x4.Perspective(90, 1, 1, 10).MultiplyPoint(new Vector3(10, 0, -10)), new Vector3(1, 0, 1)),
+            $"Perspective: near plane at depth -1, far corner at (1, 0, 1): {proj}");
+        // Vector3.Slerp turns directions and blends lengths
+        var halfway = Vector3.Slerp(new Vector3(2, 0, 0), new Vector3(0, 0, 4), 0.5f);
+        Expect.That(Near(halfway, new Vector3(3 * MathF.Sqrt(0.5f), 0, 3 * MathF.Sqrt(0.5f))) && Near(Vector3.Slerp(Vector3.UnitX, -Vector3.UnitX, 0.5f).Length() * Vector3.One, Vector3.One),
+            $"Slerp: halfway at 45° with length 3 ({halfway}); opposite directions turn too");
+        // AnimationCurve: through its keys, smooth between, held outside; Gradient blends colour and alpha keys apart
+        var curve = new AnimationCurve(new Keyframe(0, 0), new Keyframe(1, 1));
+        Expect.That(curve.Evaluate(0.5f) == 0.5f && MathF.Abs(curve.Evaluate(0.25f) - 0.15625f) < 1e-5f && curve.Evaluate(-1) == 0 && curve.Evaluate(2) == 1, "flat keys: smoothstep, held outside");
+        Expect.That(MathF.Abs(AnimationCurve.Linear(0, 0, 2, 4).Evaluate(0.5f) - 1) < 1e-5f && curve.AddKey(0.5f, 2) == 1 && curve.length == 3 && curve.keys[1].value == 2, "Linear; AddKey in order");
+        var gradient = new Gradient();
+        gradient.SetKeys(new[] { new GradientColorKey(Color.red, 0), new GradientColorKey(Color.blue, 1) }, new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(0, 0.5f) });
+        var midColor = gradient.Evaluate(0.25f);
+        Expect.That(MathF.Abs(midColor.r - 0.75f) < 1e-5f && MathF.Abs(midColor.b - 0.25f) < 1e-5f && MathF.Abs(midColor.a - 0.5f) < 1e-5f && gradient.Evaluate(0.9f).a == 0, $"Gradient: {midColor}");
+        // ScriptableObject: CreateInstance wakes it, Destroy ends it; Destroy with a delay waits for game time
+        var data = ScriptableObject.CreateInstance<DataProbe>();
+        Behaviour.Destroy(data);
+        Expect.Equal("Awake OnEnable OnDisable OnDestroy", string.Join(" ", data.calls), "ScriptableObject's messages");
+        Expect.That(Resources.Load<DataProbe>("Tuning/None") == null, "Resources.Load without a loader finds nothing");
+        var doomed = liveLayers.Spawn("Doomed");
+        Behaviour.Destroy(doomed, 0.1f);
+        layerRuntime.Step(2);
+        bool stillThere = liveLayers.Find("Doomed") != null;
+        layerRuntime.Step(10);
+        Expect.That(stillThere && liveLayers.Find("Doomed") == null, "Destroy(object, 0.1) waits for 0.1 s of game time");
 
         // PlayerPrefs: kept in memory, written by Save, read back after a reload
         PlayerPrefs.path = Path.Combine(Paths.Scratch("prefs"), "prefs.json");
@@ -442,7 +490,7 @@ static class UnityChecks
     }
 
     // A MonoBehaviour around a rule's "before" statements; the fields give the snippets something to work on.
-    const string Probe = "using UnityEngine;\npublic class Probe : MonoBehaviour\n{\n    public Vector3 v; public Vector2 v2; public Quaternion q; public float f; public Transform other;\n    void Check()\n    {\n%BODY%\n    }\n}\n";
+    const string Probe = "using UnityEngine;\npublic class Probe : MonoBehaviour\n{\n    public Vector3 v; public Vector2 v2; public Quaternion q; public float f; public Transform other; public Matrix4x4 m;\n    void Check()\n    {\n%BODY%\n    }\n}\n";
 
     [Check("unity-rewrite", Order = 45)]
     static void UnityRewrite()
@@ -469,6 +517,14 @@ static class UnityChecks
             ["own.cs"] = "using UnityEngine;\npublic struct Cell { public int x, y; }\npublic class Grid : MonoBehaviour\n{\n    public Cell c;\n    int Sum() => c.x + c.y;\n    public void zero() { }\n    void Use() { zero(); }\n}\n",
         }, out var ownErrors)["own.cs"];
         Expect.That(own.Contains("c.x + c.y") && own.Contains("zero();") && ownErrors.Count == 0, "the game's own names are left alone: " + Squash(own));
+        // Unity's a * b applies b first: products swap once, nested ones too; ScriptableObject's messages become overrides
+        var mats = new ScriptRewriter(rules).Rewrite(new Dictionary<string, string>
+        {
+            ["m.cs"] = "using UnityEngine;\npublic class Mats : MonoBehaviour\n{\n    public Matrix4x4 a, b, c;\n    Matrix4x4 All() => a * b.inverse * c;\n}\n"
+                     + "public class Data : ScriptableObject\n{\n    void OnEnable() { }\n    void Use() { Destroy(this); }\n}\n",
+        }, out var matErrors)["m.cs"];
+        Expect.That(mats.Contains("c * (Matrix4x4.Inverse(b) * a)") && mats.Contains("protected override void OnEnable()") && matErrors.Count == 0,
+            "matrix products swap once; ScriptableObject messages override: " + Squash(mats) + (matErrors.Count > 0 ? " " + matErrors[0] : ""));
         Note.Add($"{rules.Count} rewrite rules, each rewriting its own before into its after and compiling against Kettle");
     }
 

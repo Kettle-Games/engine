@@ -123,8 +123,15 @@ static class PhysicsChecks
             var q = ball.transform.position;
             Expect.That(MathF.Abs(q.X - 5) < 0.05f && MathF.Abs(q.Z - 5) < 0.05f && MathF.Abs(q.Y - 0.5f) < 0.02f, "moving the transform teleports the body; it falls and rests there: " + q);
 
-            // steady stepping allocates nothing
+            // Unity's Rigidbody.position and rotation: set, the body and its transform are there at once
             var rb = ball.GetComponent<Rigidbody>();
+            rb.position = new Vector3(6, 0.5f, 5);
+            rb.rotation = Quaternion.Euler(0, 90, 0);
+            Expect.That(Vector3.Distance(rb.position, new Vector3(6, 0.5f, 5)) < 1e-4f && Vector3.Distance(ball.transform.position, rb.position) < 1e-4f
+                        && MathF.Abs(Quaternion.Dot(rb.rotation, Quaternion.Euler(0, 90, 0))) > 0.9999f, $"Rigidbody.position and rotation: {rb.position}");
+            for (int i = 0; i < 60; i++) a.Runtime.Tick(0);
+
+            // steady stepping allocates nothing
             Expect.That(rb.IsSleeping(), "a ball at rest goes to sleep");
             for (int i = 0; i < 20; i++) { a.Runtime.Tick(0); rb.AddForce(new Vector3(1, 0, 0)); Phys.Raycast(Vector3.UnitY * 5, -Vector3.UnitY, out _); }
             long before = GC.GetAllocatedBytesForCurrentThread();

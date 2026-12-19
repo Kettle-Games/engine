@@ -1,0 +1,64 @@
+namespace Kettle;
+
+/// <summary>
+/// Data made in code or loaded as an asset rather than living on an object (Unity's ScriptableObject). Made with
+/// <see cref="CreateInstance{T}"/>, which calls Awake and OnEnable as Unity's does; <see cref="Behaviour.Destroy(object)"/>
+/// calls OnDisable and OnDestroy.
+/// </summary>
+public abstract class ScriptableObject
+{
+    public string name = "";
+    public HideFlags hideFlags;
+    internal bool destroyed;
+
+    protected internal virtual void Awake() { }
+    protected internal virtual void OnEnable() { }
+    protected internal virtual void OnDisable() { }
+    protected internal virtual void OnDestroy() { }
+    protected internal virtual void OnValidate() { }
+
+    public static T CreateInstance<T>() where T : ScriptableObject => (T)CreateInstance(typeof(T));
+
+    public static ScriptableObject CreateInstance(Type type)
+    {
+        var o = (ScriptableObject)Activator.CreateInstance(type, nonPublic: true)!;
+        o.Awake();
+        o.OnEnable();
+        return o;
+    }
+
+    internal void Destroy()
+    {
+        if (destroyed) return;
+        destroyed = true;
+        OnDisable();
+        OnDestroy();
+    }
+
+    public static void Destroy(object thing) => Behaviour.Destroy(thing);
+    public static void DestroyImmediate(object thing) => Behaviour.Destroy(thing);
+
+    public override string ToString() => $"{name} ({GetType().Name})";
+}
+
+/// <summary>Unity's Resources: assets loaded by name at run time. A game's host sets <see cref="Loader"/> to its
+/// converted assets; without one nothing is found, and code falls back as it would on a missing asset.</summary>
+public static class Resources
+{
+    /// <summary>(path, type) → the asset, or null.</summary>
+    public static Func<string, Type, object> Loader;
+
+    public static T Load<T>(string path) where T : class => Loader?.Invoke(path, typeof(T)) as T;
+    public static object Load(string path, Type type) => Loader?.Invoke(path, type);
+    public static object Load(string path) => Loader?.Invoke(path, typeof(object));
+    public static void UnloadUnusedAssets() { }
+}
+
+/// <summary>The window's size in pixels (Unity's Screen); hosts set it each frame.</summary>
+public static class Screen
+{
+    public static int width { get; set; } = 1280;
+    public static int height { get; set; } = 720;
+    public static float dpi { get; set; } = 96;
+    public static bool fullScreen { get; set; }
+}

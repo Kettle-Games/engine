@@ -85,7 +85,7 @@ static class Player
                     Log.Info($"GPU: {device.Driver} ({device.Adapter})");
                     renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), w, h) { ContentRoot = project.Root, Quality = quality };
                 }
-                gameUi.Width = w; gameUi.Height = h;
+                gameUi.Width = w; gameUi.Height = h; Screen.width = w; Screen.height = h;
                 Kettle.GameUI.GameUiOverlay uiOverlay = null;
                 var clock = Stopwatch.StartNew();
                 double last = 0;
@@ -126,7 +126,7 @@ static class Player
                 while (device.Pump())
                 {
                     if (recording == null || !recording.Playing) InputDevices.Read();
-                    gameUi.Width = device.Width; gameUi.Height = device.Height;
+                    gameUi.Width = device.Width; gameUi.Height = device.Height; Screen.width = device.Width; Screen.height = device.Height;
                     gameUi.ReadWindow();
                     if (Keyboard.Pressed(Keyboard.Key.F8) && recording is { Playing: false }) Log.Info($"mark {recording.Mark()} at frame {runtime.Frame}");
                     double now = clock.Elapsed.TotalSeconds;

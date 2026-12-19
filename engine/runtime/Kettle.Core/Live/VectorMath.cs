@@ -109,8 +109,66 @@ public static class VectorMath
             float z = Mathf.SmoothDamp(current.Z, target.Z, ref currentVelocity.Z, smoothTime, maxSpeed, deltaTime);
             return new Vector3(x, y, z);
         }
+        /// <summary>Turns <paramref name="a"/> towards <paramref name="b"/> as directions (the angle and the length
+        /// move separately), t clamped to 0..1.</summary>
+        public static Vector3 Slerp(Vector3 a, Vector3 b, float t) => SlerpUnclamped(a, b, Math.Clamp(t, 0f, 1f));
+        public static Vector3 SlerpUnclamped(Vector3 a, Vector3 b, float t)
+        {
+            float la = a.Length(), lb = b.Length();
+            if (la < 1e-6f || lb < 1e-6f) return a + (b - a) * t;
+            var na = a / la;
+            var nb = b / lb;
+            float d = Math.Clamp(Vector3.Dot(na, nb), -1f, 1f);
+            float angle = MathF.Acos(d);
+            float length = la + (lb - la) * t;
+            if (angle < 1e-4f) return Vector3.Normalize(na + (nb - na) * t) * length;
+            Vector3 axis;
+            if (d < -0.9999f)
+            {
+                axis = Vector3.Cross(na, MathF.Abs(na.X) < 0.9f ? Vector3.UnitX : Vector3.UnitY);
+                axis = Vector3.Normalize(axis);
+            }
+            else axis = Vector3.Normalize(Vector3.Cross(na, nb));
+            return Vector3.Transform(na, Quaternion.CreateFromAxisAngle(axis, angle * t)) * length;
+        }
         public static Vector3 SmoothDamp(Vector3 current, Vector3 target, ref Vector3 currentVelocity, float smoothTime, float maxSpeed = Mathf.Infinity) =>
             SmoothDamp(current, target, ref currentVelocity, smoothTime, maxSpeed, Time.deltaTime);
+    }
+
+    // Unity's matrices act on column vectors and System.Numerics' on row vectors: the same transform is stored
+    // transposed, and Unity's a * b (b first) is System.Numerics' b * a. The converter swaps the operands of a
+    // matrix product, so these keep System.Numerics' layout: TRS is scale, then rotation, then translation.
+    extension(Matrix4x4)
+    {
+        /// <summary>Scale, then rotation, then translation (Unity's Matrix4x4.TRS).</summary>
+        public static Matrix4x4 TRS(Vector3 position, Quaternion rotation, Vector3 scale) =>
+            Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
+        public static Matrix4x4 Translate(Vector3 vector) => Matrix4x4.CreateTranslation(vector);
+        public static Matrix4x4 Scale(Vector3 vector) => Matrix4x4.CreateScale(vector);
+        public static Matrix4x4 Rotate(Quaternion rotation) => Matrix4x4.CreateFromQuaternion(rotation);
+        /// <summary>The inverse, or all zeros if there's none (Unity's <c>m.inverse</c>).</summary>
+        public static Matrix4x4 Inverse(Matrix4x4 m) => Matrix4x4.Invert(m, out var inv) ? inv : default;
+        /// <summary>Unity's (OpenGL-style) projection: the camera looks down -Z, depth to -1..1; fov in degrees.</summary>
+        public static Matrix4x4 Perspective(float fov, float aspect, float zNear, float zFar)
+        {
+            float f = 1f / MathF.Tan(fov * Mathf.Deg2Rad * 0.5f);
+            return new Matrix4x4(f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (zFar + zNear) / (zNear - zFar), -1, 0, 0, 2 * zFar * zNear / (zNear - zFar), 0);
+        }
+    }
+
+    extension(Matrix4x4 m)
+    {
+        /// <summary>A point through an affine matrix (no projection).</summary>
+        public Vector3 MultiplyPoint3x4(Vector3 point) => Vector3.Transform(point, m);
+        /// <summary>A point through any matrix, projection included (divided by w).</summary>
+        public Vector3 MultiplyPoint(Vector3 point)
+        {
+            var v = Vector4.Transform(new Vector4(point, 1), m);
+            return MathF.Abs(v.W) > 1e-12f ? new Vector3(v.X, v.Y, v.Z) / v.W : new Vector3(v.X, v.Y, v.Z);
+        }
+        /// <summary>A direction: rotation and scale, no translation.</summary>
+        public Vector3 MultiplyVector(Vector3 vector) => Vector3.TransformNormal(vector, m);
+        public Vector3 GetPosition() => m.Translation;
     }
 
     extension(Vector2)

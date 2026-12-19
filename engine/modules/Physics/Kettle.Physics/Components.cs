@@ -99,7 +99,26 @@ public sealed class Rigidbody : Behaviour
         set { if (Live) system.World.Bodies.SetAngularVelocity(Id, value); }
     }
 
-    public Vector3 position => Live ? system.World.Bodies.GetPosition(Id) : transform.position;
+    /// <summary>Where the body is; setting it teleports the body (and its transform) there.</summary>
+    public Vector3 position
+    {
+        get => Live ? system.World.Bodies.GetPosition(Id) : transform.position;
+        set
+        {
+            transform.position = value;
+            if (Live) system.World.Bodies.SetPosition(Id, value, Activation.Activate);
+        }
+    }
+
+    public Quaternion rotation
+    {
+        get => Live ? system.World.Bodies.GetRotation(Id) : transform.rotation;
+        set
+        {
+            transform.rotation = value;
+            if (Live) system.World.Bodies.SetRotation(Id, value, Activation.Activate);
+        }
+    }
 
     public bool IsSleeping() => !Live || !system.World.Bodies.IsActive(Id);
     public void WakeUp() { if (Live) system.World.Bodies.ActivateBody(Id); }

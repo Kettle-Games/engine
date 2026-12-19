@@ -339,3 +339,11 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   the scene than it would in Unity (which blends UI in gamma space by default).
 - `Texture2D` keeps 8-bit RGBA whatever format is asked for, and its GPU copy is made by the game UI only (materials
   don't take textures yet).
+- Unity's `Matrix4x4` is System.Numerics' `Matrix4x4` with Unity's helpers added, not a type of its own. The two
+  store a transform transposed (Unity's act on column vectors), so Unity's `a * b` (b first) is `b * a` here: the
+  converter swaps the operands of every product of two matrices once, nested ones too. Element access (`m.m03`,
+  `m[r, c]`, `GetColumn`) isn't mapped (Bards doesn't use it); if it ever is, row and column swap as well.
+- `Resources.Load` asks a loader the host sets; there is none yet, because the converter doesn't bring
+  ScriptableObject `.asset` files over yet. Bards' design assets (`DesignAsset.Load`) fall back to their classes'
+  defaults until it does. `AnimationCurve` ignores wrap modes and key weights (Bards makes its curves in code and
+  uses neither).

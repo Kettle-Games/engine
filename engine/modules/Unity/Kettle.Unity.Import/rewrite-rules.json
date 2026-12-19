@@ -55,10 +55,6 @@
 
     { "kind": "inherited", "from": "gameObject", "to": "entity",
       "before": "var e = gameObject;", "after": "var e = entity;" },
-    { "kind": "inherited", "from": "Destroy", "args": 1, "to": "scene.Destroy($0)",
-      "before": "Destroy(gameObject);", "after": "scene.Destroy(entity);" },
-    { "kind": "inherited", "from": "DestroyImmediate", "args": 1, "to": "scene.Destroy($0)",
-      "before": "DestroyImmediate(gameObject);", "after": "scene.Destroy(entity);" },
     { "kind": "member", "on": ["Behaviour"], "from": "gameObject", "to": "$self.entity",
       "before": "var e = other.gameObject;", "after": "var e = other.entity;" },
 
@@ -105,6 +101,13 @@
     { "kind": "member", "on": ["Vector2"], "from": "Normalize", "args": 0, "to": "$self = Vector2.NormalizeSafe($self)",
       "before": "v2.Normalize();", "after": "v2 = Vector2.NormalizeSafe(v2);" },
     { "kind": "member", "on": ["Quaternion"], "from": "eulerAngles", "to": "Euler.FromQuaternion($self)", "before": "v = q.eulerAngles;", "after": "v = Euler.FromQuaternion(q);" },
+    { "kind": "operator", "on": ["Matrix4x4"], "from": "*", "to": "swapped",
+      "before": "m = m * Matrix4x4.TRS(v, q, v);", "after": "m = Matrix4x4.TRS(v, q, v) * m;" },
+    { "kind": "operator", "on": ["Matrix4x4"], "from": "*=", "to": "swapped",
+      "before": "m *= Matrix4x4.Translate(v);", "after": "m = Matrix4x4.Translate(v) * m;" },
+    { "kind": "static", "on": ["Matrix4x4"], "from": "identity", "to": "Matrix4x4.Identity", "before": "m = Matrix4x4.identity;", "after": "m = Matrix4x4.Identity;" },
+    { "kind": "member", "on": ["Matrix4x4"], "from": "inverse", "to": "Matrix4x4.Inverse($self)", "before": "m = m.inverse;", "after": "m = Matrix4x4.Inverse(m);" },
+    { "kind": "member", "on": ["Matrix4x4"], "from": "transpose", "to": "Matrix4x4.Transpose($self)", "before": "m = m.transpose;", "after": "m = Matrix4x4.Transpose(m);" },
 
     { "kind": "static", "on": ["Application"], "from": "isPlaying", "to": "true",
       "before": "if (!Application.isPlaying) return;", "after": "if (!true) return;" },

@@ -978,11 +978,19 @@ new macOS runner, which had been building for linux-x64).
     out), drawn with Kettle's fonts. `Texture2D` (pixels set in code, uploaded after `Apply`) and `Sprite.Create`.
     `using UnityEngine.UI` and `using TMPro` become Kettle.GameUI. Drawing it allocates nothing.
     ![Unity's UI made in code over Meadow](docs/status/m13-ui.png)
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,400 rewrites in about 35 s; afterwards 190 of 404 scripts compile
-  clean against Kettle and 2,194 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 418 of the 1,197 Unity names the scripts use, covering 82% of uses (42% before). The
+  - smaller gaps: `Matrix4x4.TRS`, `Translate`, `Scale`, `Rotate`, `Perspective`, `MultiplyPoint3x4`,
+    `MultiplyPoint`, `MultiplyVector`, `m.inverse`, `m.transpose`, `Matrix4x4.identity`; the converter swaps the
+    operands of every matrix product (`a * b` → `b * a`, `m *= b` → `m = b * m`), because System.Numerics' matrices
+    act on row vectors and Unity's on columns. `Vector3.Slerp`, `Rigidbody.position` and `rotation` (settable),
+    `Screen.width`/`height`, `ScriptableObject` (with `CreateInstance`, its messages as overrides), `Resources.Load`
+    (a host-set loader; none yet, so Bards' design assets fall back to their code defaults), `AnimationCurve`,
+    `Keyframe`, `Gradient` and its keys, and Unity's static `Destroy` / `DestroyImmediate` (with a delay too), so
+    static code and ScriptableObjects can call them.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,370 rewrites in about 38 s; afterwards 219 of 404 scripts compile
+  clean against Kettle and 1,933 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 436 of the 1,197 Unity names the scripts use, covering 83% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: Bards' debug panels), the Input System (`InputAction`), particles,
-  `LineRenderer`, `ScriptableObject`, UI buttons and navigation. What's
+  `LineRenderer`, audio settings, UI buttons and navigation. What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
   System, `HideFlags`, `Gizmos`, layers, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
 - Roslyn moved to 5.0.0, which reads C# 14 extension members.

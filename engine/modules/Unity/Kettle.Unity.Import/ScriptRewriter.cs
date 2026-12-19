@@ -26,6 +26,7 @@ public sealed class RewriteRule
         "type" => From + " → " + To,
         "prefix" => From + ".",
         "new" => $"new {string.Join("/", On)}({Args})",
+        "operator" => $"{string.Join("/", On)} {From} {To}",
         _ => Kind,
     };
 
@@ -232,6 +233,12 @@ public sealed class ScriptRewriter
                 case ObjectCreationExpressionSyntax oc when oc.ArgumentList != null && oc.Initializer == null:
                     CollectNew(model, oc, edits);
                     break;
+                case BinaryExpressionSyntax be when !be.HasAnnotation(Swapped):
+                    CollectOperator(model, be, edits);
+                    break;
+                case AssignmentExpressionSyntax ae when !ae.HasAnnotation(Swapped):
+                    CollectOperator(model, ae, edits);
+                    break;
             }
         }
         return edits;
@@ -301,6 +308,32 @@ public sealed class ScriptRewriter
         if (rule != null) edits[oc] = new Edit(rule, "new");
     }
 
+    // Unity's matrices multiply the other way round (a * b applies b first): a product of two System.Numerics
+    // matrices swaps its operands, once (the swapped node is marked so later passes leave it).
+    static readonly SyntaxAnnotation Swapped = new("kettle-swapped");
+
+    void CollectOperator(SemanticModel model, ExpressionSyntax e, Dictionary<SyntaxNode, Edit> edits)
+    {
+        var (op, left, right) = e switch
+        {
+            BinaryExpressionSyntax b => (b.OperatorToken.Text, b.Left, b.Right),
+            AssignmentExpressionSyntax a => (a.OperatorToken.Text, a.Left, a.Right),
+            _ => default,
+        };
+        if (op == null) return;
+        var lt = model.GetTypeInfo(left).Type;
+        var rt = model.GetTypeInfo(right).Type;
+        if (lt == null || rt == null || lt is IErrorTypeSymbol || rt is IErrorTypeSymbol) return;
+        string ns(ITypeSymbol t) => t.ContainingNamespace?.ToDisplayString();
+        var rule = Rules.FirstOrDefault(r => r.Kind == "operator" && r.From == op && r.On.Contains(lt.Name) && r.On.Contains(rt.Name)
+                                             && ns(lt) == "System.Numerics" && ns(rt) == "System.Numerics");
+        if (rule != null) edits[e] = new Edit(rule, "operator");
+    }
+
+    static ExpressionSyntax Operand(ExpressionSyntax e) =>
+        (e is BinaryExpressionSyntax or AssignmentExpressionSyntax or ConditionalExpressionSyntax ? SyntaxFactory.ParenthesizedExpression(e.WithoutTrivia()) : e.WithoutTrivia())
+        .WithAdditionalAnnotations(e.GetAnnotations(Swapped.Kind));
+
     bool Fits(RewriteRule r, InvocationExpressionSyntax invocation, SemanticModel model, SyntaxNode at)
     {
         if (r.Args is int n) { if (invocation == null || invocation.ArgumentList.Arguments.Count != n) return false; }
@@ -308,12 +341,12 @@ public sealed class ScriptRewriter
         return !r.InBehaviour || InBehaviour(model, at);
     }
 
-    static bool InBehaviour(SemanticModel model, SyntaxNode at)
+    static bool InBehaviour(SemanticModel model, SyntaxNode at, string orBase = "Behaviour")
     {
         var cls = at.Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
         if (cls == null || model.GetDeclaredSymbol(cls) is not INamedTypeSymbol t) return false;
         for (var b = t.BaseType; b != null; b = b.BaseType)
-            if (b.Name == "Behaviour" && b.ContainingNamespace?.ToDisplayString() == "Kettle") return true;
+            if ((b.Name == "Behaviour" || b.Name == orBase) && b.ContainingNamespace?.ToDisplayString() == "Kettle") return true;
         return false;
     }
 
@@ -321,7 +354,7 @@ public sealed class ScriptRewriter
     void CollectMessage(SemanticModel model, MethodDeclarationSyntax m, IAssemblySymbol game, Dictionary<SyntaxNode, Edit> edits)
     {
         var rule = Rules.FirstOrDefault(r => r.Kind == "message");
-        if (rule == null || m.Parent is not ClassDeclarationSyntax || !InBehaviour(model, m)) return;
+        if (rule == null || m.Parent is not ClassDeclarationSyntax || !InBehaviour(model, m, "ScriptableObject")) return;
         if (m.ReturnType is not PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.VoidKeyword } || m.TypeParameterList != null) return;
         if (m.Modifiers.Any(SyntaxKind.StaticKeyword) || m.Modifiers.Any(SyntaxKind.NewKeyword) || m.Modifiers.Any(SyntaxKind.AbstractKeyword)) return;
         bool already = m.Modifiers.Any(SyntaxKind.ProtectedKeyword) && m.Modifiers.Any(SyntaxKind.OverrideKeyword) && !m.Modifiers.Any(SyntaxKind.InternalKeyword);
@@ -365,6 +398,21 @@ public sealed class ScriptRewriter
         {
             SyntaxNode right = rewritten switch { QualifiedNameSyntax q => q.Right, MemberAccessExpressionSyntax m => m.Name, _ => rewritten };
             return right.WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
+        }
+        if (edit.Kind == "operator")
+        {
+            // a * b → b * a; m *= b → m = b * m
+            var sp = SyntaxFactory.Space;
+            ExpressionSyntax swapped = rewritten switch
+            {
+                BinaryExpressionSyntax b => b.WithLeft(Operand(b.Right).WithTrailingTrivia(sp)).WithRight(Operand(b.Left)),
+                AssignmentExpressionSyntax a => SyntaxFactory.AssignmentExpression(SyntaxKind.SimpleAssignmentExpression, a.Left.WithoutTrivia().WithTrailingTrivia(sp),
+                    SyntaxFactory.Token(SyntaxKind.EqualsToken).WithTrailingTrivia(sp),
+                    SyntaxFactory.BinaryExpression(SyntaxKind.MultiplyExpression, Operand(a.Right).WithTrailingTrivia(sp),
+                        SyntaxFactory.Token(SyntaxKind.AsteriskToken).WithTrailingTrivia(sp), Operand(a.Left)).WithAdditionalAnnotations(Swapped)),
+                _ => (ExpressionSyntax)rewritten,
+            };
+            return swapped.WithAdditionalAnnotations(Swapped).WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
         }
         if (edit.Kind == "type")
         {

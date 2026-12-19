@@ -483,8 +483,20 @@ public sealed class LiveScene
         behaviours.Sort((a, b) => a.order != b.order ? a.order.CompareTo(b.order) : a.seq.CompareTo(b.seq));
     }
 
+    readonly List<(object thing, double at)> destroyLater = new();
+
+    /// <summary>Destroys an object or component once <paramref name="seconds"/> of game time have passed.</summary>
+    public void DestroyLater(object thing, float seconds) => destroyLater.Add((thing, runtime.Seconds + seconds));
+
     internal void EndFrame()
     {
+        for (int i = destroyLater.Count - 1; i >= 0; i--)
+            if (destroyLater[i].at <= runtime.Seconds)
+            {
+                var thing = destroyLater[i].thing;
+                destroyLater.RemoveAt(i);
+                Destroy(thing);
+            }
         if (destroyedCount == 0) return;
         behaviours.RemoveAll(IsDestroyed);
         foreach (var e in entities.Values) e.components.RemoveAll(IsDestroyed);
