@@ -154,7 +154,7 @@ static partial class EditorChecks
         Run(5);
         Expect.That(At("tool scale").X < At("tool select").X, "dragging Scale above Select puts it first in the pill");
         var saved = studio.Tools.Save();
-        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure", string.Join(",", saved), "the saved order");
+        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure,console", string.Join(",", saved), "the saved order");
         string settingsFile = Path.Combine(Paths.Scratch("shell-settings"), "editor.json");
         var settings = EditorSettings.Load(settingsFile);
         settings.Pills["default"] = saved;
@@ -455,6 +455,74 @@ static partial class EditorChecks
         Expect.That(quit, "Ctrl Q too");
         studio.Quit = null;
 
+        // ---- the console (round 4): the pill's button and count, one toast per error, the window ----
+        Expect.That(Shown("tool console") && At("tool console").X > At("tool scale").X && At("tool console").X < At("tool more").X,
+            "the console's button sits in the pill, before ▾");
+        Expect.Equal(0, studio.ConsoleErrors, "no errors yet");
+        const string fault = "Horse 2.HorseGait threw in Update: NullReferenceException: Object reference not set to an instance of an object.; switched off, the game keeps running";
+        Log.Warn(fault);
+        Log.Info("  at Meadow.HorseGait.Step() in /p/scripts/HorseGait.cs:line 88\n  at Meadow.HorseGait.Update() in /p/scripts/HorseGait.cs:line 41\n  at Kettle.LiveScene.Call(Behaviour b) in /e/LiveScene.cs:line 578");
+        Run(5);
+        Expect.Equal(1, studio.ConsoleErrors, "a script's fault counts on the console's button");
+        Expect.That(Shown("console toast") && At("console toast").Bottom < At("tool console").Y, "and shows one toast above the pill");
+        Expect.Equal("NullReferenceException in HorseGait.Update · line 88 · Horse 2", studio.ConsoleToast?.Summary, "the toast: the exception, where, the line, the object");
+        Click("console toast close");
+        Log.Warn(fault);
+        Run(5);
+        Expect.That(studio.ConsoleToast == null && studio.ConsoleErrors == 2, "a repeat counts but makes no new toast");
+        Log.Error("a lamp's light failed to load");
+        Log.Info("the meadow's wind changed");
+        Key(ViewKeys.C);
+        Expect.That(studio.ConsoleOpen && Shown("console") && studio.ConsoleErrors == 0, "C opens the console window, and the look clears the count");
+        Click("console kind Errors");
+        Expect.That(Shown("console line 0") && Shown("console line 1") && !Shown("console line 2"), "Errors: the fault (its repeat folded) and the error");
+        Click("console line 0");
+        var chosen = studio.ConsoleChosen;
+        Expect.That(chosen?.Exception == "NullReferenceException" && chosen.File == "HorseGait.cs" && chosen.Line == 88 && chosen.First.Count == 2,
+            "choosing it shows the fault: its exception, the game's file and line, 2 of them");
+        Expect.That(Shown("console open") && Shown("console select") && Shown("console stack fold"), "with Open HorseGait.cs:88, Select Horse 2 and the engine's frames folded");
+        Click("console group");
+        Expect.That(!studio.GroupRepeats && Shown("console line 2"), "Group repeats off: the repeat is a line of its own");
+        Click("console group");
+        Click("console kind Errors");
+        Expect.That(studio.ConsoleKind == -1 && Shown("console line 3"), "the kind again: everything");
+        // Select names the object: here the oak
+        Log.Warn("Oak.Walker threw in FixedUpdate: InvalidOperationException: no ground; switched off, the game keeps running");
+        Run(5);
+        studio.ConsoleChosen = null;
+        studio.ConsoleKind = 0;
+        Run(5);
+        for (int i = 0; studio.ConsoleChosen == null && Shown("console line " + i); i++)
+        {
+            Click("console line " + i);
+            if (studio.ConsoleChosen?.Object != "Oak") studio.ConsoleChosen = null;
+        }
+        Click("console select");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == oakId && !studio.ConsoleOpen, "Select Oak selects it and closes the window");
+        studio.ConsoleKind = -1;
+        // Pause on errors: the next fault pauses the running game
+        bool pausedOnError = false;
+        if (k.Live?.Runtime is { } runtime && k.Run("resume", Who.Script).Ok && !runtime.Paused)
+        {
+            studio.PauseOnErrors = true;
+            Log.Warn("Oak.Spinner threw in Update: ArgumentException: too fast; switched off, the game keeps running");
+            Run(3);
+            pausedOnError = runtime.Paused;
+            Expect.That(pausedOnError, "Pause on errors pauses the game on the next fault");
+            studio.PauseOnErrors = false;
+        }
+        Key(ViewKeys.C);
+        Run(30);
+        long bytes0 = Steady(studio, c, rest);
+        Expect.That(bytes0 < 512, $"the console window open: {bytes0} B a frame");
+        Click("console clear");
+        Expect.That(!Shown("console line 0") && studio.ConsoleErrors == 0, "Clear empties it");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
+        Run(5);
+        Expect.That(!studio.ConsoleOpen && !Shown("console"), "Esc closes it");
+        k.Run("select none", Who.Script);
+        if (!pausedOnError) Note.Add("Pause on errors not tried: no running game here");
+
         // ---- a steady frame allocates nothing: at rest, and with a selection and the panels open ----
         k.Run("select none", Who.Script);
         Run(60);
@@ -471,7 +539,7 @@ static partial class EditorChecks
         bytes = Steady(studio, c, rest);
         Expect.That(bytes < 512, $"with the library and an asset's pane open: {bytes} B a frame");
         studio.Dispose();
-        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected and the kettle menu; 0 B at rest");
+        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected, the kettle menu and the console; 0 B at rest");
     }
 
     static Vector3 Position(Kernel.Kernel k)
