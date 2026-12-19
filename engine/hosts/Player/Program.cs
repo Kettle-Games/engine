@@ -54,7 +54,14 @@ static class Player
             else if (ArgValue(args, "--record-input") != null) recording = InputRecording.Record();
             int types = runtime.Types.Register(typeof(Player).Assembly);
             runtime.WatchStatics(typeof(Player).Assembly);
+            runtime.FindScene = name =>
+            {
+                string path = project.Scenes.FirstOrDefault(p => p == name || Runtime.SceneName(p) == name);
+                return path == null ? null : (path, SceneFormat.Load(Path.Combine(project.Root, path)));
+            };
             runtime.Boot(MakeGame(project.Game));
+            int onLoad = runtime.InitializeOnLoad(typeof(Player).Assembly);
+            if (onLoad > 0) Log.Info($"{onLoad} RuntimeInitializeOnLoadMethod method(s)");
             LiveScene scene = null;
             if (project.StartScene != null)
                 scene = runtime.Load(SceneFormat.Load(Path.Combine(project.Root, project.StartScene)), project.StartScene);
@@ -97,7 +104,7 @@ static class Player
                     runtime.Tick(now - last);
                     last = now;
                     if (renderer != null) DrawGameUi(gameUi, renderer, ref uiOverlay);
-                    if (renderer != null && scene != null && i < frames - 1) renderer.Render(scene);
+                    if (renderer != null && runtime.ActiveScene != null && i < frames - 1) renderer.Render(runtime.ActiveScene);
                     Profiler.Frame();
                     // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
                     if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
@@ -105,13 +112,13 @@ static class Player
                 // --until-alone: a host keeps playing until every player has left (or a minute passes)
                 if (net.IsServer && args.Contains("--until-alone"))
                     net.WaitAlone(60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; });
-                if (renderer != null && scene != null)
+                if (renderer != null && runtime.ActiveScene != null)
                 {
-                    GpuDevice.WritePng(shot, renderer.RenderAndRead(scene), w, h);
+                    GpuDevice.WritePng(shot, renderer.RenderAndRead(runtime.ActiveScene), w, h);
                     Log.Info("shot → " + shot);
                 }
                 Log.Info($"{frames} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
-                if (ArgValue(args, "--dump") is { } dump && scene != null) { File.WriteAllText(dump, SceneFormat.Write(scene.Dump())); Log.Info("state → " + dump); }
+                if (ArgValue(args, "--dump") is { } dump && runtime.ActiveScene != null) { File.WriteAllText(dump, SceneFormat.Write(runtime.ActiveScene.Dump())); Log.Info("state → " + dump); }
                 if (ArgValue(args, "--wav") is { } wav) { audio.WriteWav(wav); Log.Info($"sound → {wav} ({audio.CapturedFrames} samples)"); }
                 audio.Dispose();
                 uiOverlay?.Dispose();
@@ -136,7 +143,7 @@ static class Player
                     last = now;
                     renderer.Resize(device.Width, device.Height);
                     DrawGameUi(gameUi, renderer, ref uiOverlay.Overlay);
-                    if (scene != null) renderer.Render(scene);
+                    if (runtime.ActiveScene != null) renderer.Render(runtime.ActiveScene);
                     Profiler.Frame();
                 }
                 audio.Dispose();   // before the window closes SDL

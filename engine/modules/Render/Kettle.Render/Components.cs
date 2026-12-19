@@ -178,6 +178,10 @@ public sealed class Light : Behaviour
     public float shadowStrength = 1;
 }
 
+/// <summary>What a camera draws for (Unity's CameraType); Kettle's cameras are all Game cameras.</summary>
+[Flags] public enum CameraType { Game = 1, SceneView = 2, Preview = 4, VR = 8, Reflection = 16 }
+
+/// <summary>A view into the scene: left-handed, looking down its local +Z as Unity's do.</summary>
 public sealed class Camera : Behaviour
 {
     /// <summary>Vertical field of view in degrees.</summary>
@@ -187,6 +191,113 @@ public sealed class Camera : Behaviour
     public Color background = new(0.56f, 0.72f, 0.91f);
     /// <summary>Lower depth draws first; the highest is the main camera.</summary>
     public int depth;
+    /// <summary>The layers it sees (Unity's culling mask; live only for now: the renderer draws every layer).</summary>
+    [NonSerialized] public int cullingMask = -1;
+
+    public CameraType cameraType => CameraType.Game;
+    /// <summary>Width over height of the screen it draws to.</summary>
+    public float aspect => Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+
+    // the cameras switched on, in every running scene (for Camera.main and allCameras)
+    static readonly List<Camera> on = new();
+    protected override void OnEnable() { if (!on.Contains(this)) on.Add(this); }
+    protected override void OnDisable() => on.Remove(this);
+
+    /// <summary>The switched-on camera with the highest depth in the running game's scenes (what the renderer
+    /// draws from); null if there's none.</summary>
+    public static Camera main
+    {
+        get
+        {
+            Camera best = null;
+            var r = Runtime.Current;
+            for (int i = on.Count - 1; i >= 0; i--)
+            {
+                var c = on[i];
+                if (c.entity == null || !c.scene.IsValid()) { on.RemoveAt(i); continue; }
+                if (r != null && c.scene.runtime != r) continue;
+                if (best == null || c.depth >= best.depth) best = c;
+            }
+            return best;
+        }
+    }
+    public static int allCamerasCount { get { int n = 0; var r = Runtime.Current; foreach (var c in on) if (r == null || c.scene.runtime == r) n++; return n; } }
+    public static Camera[] allCameras { get { var r = Runtime.Current; return on.Where(c => r == null || c.scene.runtime == r).ToArray(); } }
+    public static int GetAllCameras(Camera[] into)
+    {
+        int n = 0; var r = Runtime.Current;
+        foreach (var c in on) if ((r == null || c.scene.runtime == r) && n < into.Length) into[n++] = c;
+        return n;
+    }
+
+    /// <summary>World to view space (the inverse of the camera's place, scale left out).</summary>
+    public Matrix4x4 worldToCameraMatrix
+    {
+        get
+        {
+            Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(transform.rotation) * Matrix4x4.CreateTranslation(transform.position), out var v);
+            return v;
+        }
+    }
+    /// <summary>View to clip space, as Kettle draws it (left-handed, depth 0 to 1).</summary>
+    public Matrix4x4 projectionMatrix => Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov * MathF.PI / 180, aspect, near, far);
+
+    /// <summary>A world point on the screen in pixels from the bottom left, and its distance in front of the camera
+    /// in z (negative behind it), as Unity's.</summary>
+    public Vector3 WorldToScreenPoint(Vector3 world)
+    {
+        var view = Vector3.Transform(world, worldToCameraMatrix);
+        var clip = Vector4.Transform(new Vector4(view, 1), projectionMatrix);
+        float w = MathF.Abs(clip.W) < 1e-6f ? 1e-6f : clip.W;
+        return new Vector3((clip.X / w * 0.5f + 0.5f) * Screen.width, (clip.Y / w * 0.5f + 0.5f) * Screen.height, view.Z);
+    }
+    /// <summary>A world point in 0–1 across the view from the bottom left, z its distance in front.</summary>
+    public Vector3 WorldToViewportPoint(Vector3 world)
+    {
+        var p = WorldToScreenPoint(world);
+        return new Vector3(Screen.width > 0 ? p.X / Screen.width : 0, Screen.height > 0 ? p.Y / Screen.height : 0, p.Z);
+    }
+}
+
+/// <summary>Unity's GeometryUtility: a view's six frustum planes (left, right, bottom, top, near, far; normals
+/// inward) and whether a box touches them.</summary>
+public static class GeometryUtility
+{
+    public static Plane[] CalculateFrustumPlanes(Camera camera) { var p = new Plane[6]; CalculateFrustumPlanes(camera, p); return p; }
+    public static void CalculateFrustumPlanes(Camera camera, Plane[] planes) => Planes(camera.worldToCameraMatrix * camera.projectionMatrix, planes, glDepth: false);
+    /// <summary>From a world-to-clip matrix made with Unity's helpers (Matrix4x4.Perspective: depth −1 to 1).</summary>
+    public static Plane[] CalculateFrustumPlanes(Matrix4x4 worldToProjection) { var p = new Plane[6]; CalculateFrustumPlanes(worldToProjection, p); return p; }
+    public static void CalculateFrustumPlanes(Matrix4x4 worldToProjection, Plane[] planes) => Planes(worldToProjection, planes, glDepth: true);
+
+    static void Planes(Matrix4x4 m, Plane[] planes, bool glDepth)
+    {
+        // row-vector matrices: clip = (p, 1) * m, so a clip coordinate is p against a column of m
+        var c1 = new Vector4(m.M11, m.M21, m.M31, m.M41);
+        var c2 = new Vector4(m.M12, m.M22, m.M32, m.M42);
+        var c3 = new Vector4(m.M13, m.M23, m.M33, m.M43);
+        var c4 = new Vector4(m.M14, m.M24, m.M34, m.M44);
+        planes[0] = Make(c4 + c1); planes[1] = Make(c4 - c1);
+        planes[2] = Make(c4 + c2); planes[3] = Make(c4 - c2);
+        planes[4] = Make(glDepth ? c4 + c3 : c3); planes[5] = Make(c4 - c3);
+    }
+
+    static Plane Make(Vector4 v)
+    {
+        float l = new Vector3(v.X, v.Y, v.Z).Length();
+        return l > 0 ? new Plane(v.X / l, v.Y / l, v.Z / l, v.W / l) : new Plane(0, 0, 0, v.W);
+    }
+
+    /// <summary>True if the box is inside the planes or crosses them (it may still be just outside a corner).</summary>
+    public static bool TestPlanesAABB(Plane[] planes, Bounds bounds)
+    {
+        var e = bounds.extents;
+        foreach (var p in planes)
+        {
+            float r = e.X * MathF.Abs(p.Normal.X) + e.Y * MathF.Abs(p.Normal.Y) + e.Z * MathF.Abs(p.Normal.Z);
+            if (Vector3.Dot(p.Normal, bounds.center) + p.D + r < 0) return false;
+        }
+        return true;
+    }
 }
 
 /// <summary>Registers the module's components with a runtime.</summary>

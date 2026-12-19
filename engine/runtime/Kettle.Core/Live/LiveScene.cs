@@ -550,4 +550,25 @@ public sealed class SceneRandom
     public float Range(float min, float max) => min + (max - min) * value;
     /// <summary>In [min, max).</summary>
     public int Range(int min, int max) => max <= min ? min : min + (int)(Next() % (ulong)(max - min));
+    /// <summary>A point in the unit circle, evenly spread.</summary>
+    public System.Numerics.Vector2 insideUnitCircle
+    {
+        get { float a = value * MathF.Tau, r = MathF.Sqrt(value); return new(r * MathF.Cos(a), r * MathF.Sin(a)); }
+    }
+    /// <summary>A point on the unit sphere, evenly spread.</summary>
+    public System.Numerics.Vector3 onUnitSphere
+    {
+        get { float z = value * 2 - 1, a = value * MathF.Tau, r = MathF.Sqrt(MathF.Max(0, 1 - z * z)); return new(r * MathF.Cos(a), r * MathF.Sin(a), z); }
+    }
+    /// <summary>A point in the unit sphere, evenly spread.</summary>
+    public System.Numerics.Vector3 insideUnitSphere => onUnitSphere * MathF.Cbrt(value);
+    /// <summary>A rotation, evenly spread.</summary>
+    public System.Numerics.Quaternion rotationUniform
+    {
+        get
+        {
+            float u = value, v = value * MathF.Tau, w = value * MathF.Tau, a = MathF.Sqrt(1 - u), b = MathF.Sqrt(u);
+            return new(a * MathF.Sin(v), a * MathF.Cos(v), b * MathF.Sin(w), b * MathF.Cos(w));
+        }
+    }
 }

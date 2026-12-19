@@ -927,7 +927,7 @@ new macOS runner, which had been building for linux-x64).
 - The scripts: `convert-unity` rewrites the game's scripts for Kettle into `<out>/scripts/` and writes
   `scripts-report.md`: an inventory of the Unity APIs they use (which Kettle has, under the same name or a
   counterpart), what the rewrite did, and what still doesn't compile, grouped. The rewrite (Roslyn) follows
-  [rewrite-rules.json](modules/Unity/Kettle.Unity.Import/rewrite-rules.json): 79 rules, each data with its own
+  [rewrite-rules.json](modules/Unity/Kettle.Unity.Import/rewrite-rules.json): 100 rules, each data with its own
   before/after snippet. Usings by name; then, pass by pass, only names the compiler can't bind against Kettle, matched
   on what it knows (`v.x` → `v.X` only where `v` is a vector), so a game's own names are never touched:
   `Vector3.up` → `Vector3.UnitY`, `.magnitude` → `.Length()`, `.normalized` → `Vector3.NormalizeSafe(v)`,
@@ -996,9 +996,20 @@ new macOS runner, which had been building for linux-x64).
     control is an input slot named by its path (`<Gamepad>/leftStick/x`), so recordings, replays and checks drive
     it like any other input. Nothing allocates a frame.
   - `ProfilerMarker` (`Auto()`, `Begin`/`End`) as a Tracy zone; `Unity.Profiling` maps to Kettle.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,503 rewrites in about 36 s; afterwards 249 of 404 scripts compile
-  clean against Kettle and 1,603 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 492 of the 1,197 Unity names the scripts use, covering 84% of uses (42% before). The
+  - code with no scene of its own (statics, ScriptableObjects), as Unity has it: `SceneManager` (the active scene,
+    `SetActiveScene`, `LoadScene` by name at the start of the next frame, Single or Additive, through a reader the host
+    sets; `sceneLoaded`, `sceneUnloaded`, `activeSceneChanged`), Unity's `Scene` is `LiveScene`,
+    `[RuntimeInitializeOnLoadMethod]` in Unity's order (the player calls them before its first scene, AfterSceneLoad
+    once it's in). In a static method `new GameObject` makes the object in the active scene and `Random` draws from
+    its seeded numbers (a behaviour's own code keeps using its scene); `Random.insideUnitCircle`, `insideUnitSphere`,
+    `onUnitSphere`, `rotationUniform`. `Camera.main` (the switched-on camera with the highest depth, the one drawn
+    from), `allCameras`, `aspect`, `cameraType`, `WorldToScreenPoint`, `farClipPlane`/`nearClipPlane`/`fieldOfView`
+    by rule, `GeometryUtility` (frustum planes from a camera or a Unity-style matrix, `TestPlanesAABB`), and sibling
+    order (`SetAsFirstSibling`, `SetAsLastSibling`, `SetSiblingIndex`, `GetSiblingIndex`). The player draws the
+    active scene.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,554 rewrites in about 35 s; afterwards 256 of 404 scripts compile
+  clean against Kettle and 1,436 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 523 of the 1,197 Unity names the scripts use, covering 85% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), particles, `LineRenderer`, audio
   settings, UI buttons and navigation, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
   the Bards clone. What's

@@ -165,6 +165,21 @@ public class Transform : Behaviour
         localScale = new Vector3(ps.X != 0 ? s.X / ps.X : s.X, ps.Y != 0 ? s.Y / ps.Y : s.Y, ps.Z != 0 ? s.Z / ps.Z : s.Z);
     }
 
+    List<Entity> Siblings => entity.parent == null ? scene.roots : entity.parent.children;
+    /// <summary>Its place among its parent's children (or the scene's top objects); UI draws later siblings on top.</summary>
+    public int GetSiblingIndex() => Siblings.IndexOf(entity);
+    public void SetSiblingIndex(int index)
+    {
+        var list = Siblings;
+        int at = list.IndexOf(entity);
+        index = Math.Clamp(index, 0, list.Count - 1);
+        if (at < 0 || at == index) return;
+        list.RemoveAt(at);
+        list.Insert(index, entity);
+    }
+    public void SetAsFirstSibling() => SetSiblingIndex(0);
+    public void SetAsLastSibling() => SetSiblingIndex(int.MaxValue);
+
     /// <summary>Local to parent space.</summary>
     public Matrix4x4 localMatrix => Matrix4x4.CreateScale(localScale) * Matrix4x4.CreateFromQuaternion(localRotation) * Matrix4x4.CreateTranslation(localPosition);
 

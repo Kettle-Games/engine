@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 492 under the same name (41%), covering 84% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 523 under the same name (44%), covering 85% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -156,13 +156,13 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `FixedString64Bytes` | 15 | ✓ |
 | `ParticleSystem` | 15 |  |
 | `GradientAlphaKey` | 13 | ✓ |
-| `SceneManager` | 13 |  |
+| `SceneManager` | 13 | ✓ |
 | `Component` | 12 | ✓ `Behaviour` |
 | `EventSystem` | 12 |  |
 | `InputGlyphs` | 12 |  |
 | `Light` | 12 | ✓ |
 | `TextOverflowModes` | 12 | ✓ |
-| `CameraType` | 11 |  |
+| `CameraType` | 11 | ✓ |
 | `FilterMode` | 11 | ✓ |
 | `InputFamily` | 11 |  |
 | `ContentSizeFitter` | 10 |  |
@@ -184,11 +184,11 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `TextureCurve` | 8 |  |
 | `GUIContent` | 7 |  |
 | `GUIStyle` | 7 |  |
-| `GeometryUtility` | 7 |  |
+| `GeometryUtility` | 7 | ✓ |
 | `Graphic` | 7 | ✓ |
 | `InputSystem` | 7 | ✓ |
 | `LayoutElement` | 7 |  |
-| `RuntimeInitializeLoadType` | 7 |  |
+| `RuntimeInitializeLoadType` | 7 | ✓ |
 | `AnimationCurve` | 6 | ✓ |
 | `CombineInstance` | 6 | ✓ |
 | `Event` | 6 |  |
@@ -224,7 +224,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GraphicRaycaster` | 4 | ✓ |
 | `JToken` | 4 |  |
 | `LightProbeUsage` | 4 |  |
-| `LoadSceneMode` | 4 |  |
+| `LoadSceneMode` | 4 | ✓ |
 | `ParticleSystemRenderMode` | 4 |  |
 | `ParticleSystemScalingMode` | 4 |  |
 | `RequireComponent` | 4 |  |
@@ -376,7 +376,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Selectable.Transition` | 10 |  |
 | `Sprite.Create` | 10 | ✓ |
 | `TMP_Settings.defaultFontAsset` | 10 |  |
-| `Camera.main` | 9 |  |
+| `Camera.main` | 9 | ✓ |
 | `EventSystem.current` | 9 |  |
 | `FilterMode.Bilinear` | 9 | ✓ |
 | `GUILayout.BeginVertical` | 9 |  |
@@ -427,7 +427,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Physics.OverlapBoxNonAlloc` | 5 | ✓ |
 | `PlayerPrefs.GetFloat` | 5 | ✓ |
 | `PlayerPrefs.SetFloat` | 5 | ✓ |
-| `SceneManager.GetActiveScene` | 5 |  |
+| `SceneManager.GetActiveScene` | 5 | ✓ |
 | `Shader.SetGlobalFloat` | 5 | ✓ |
 | `TextAlignmentOptions.TopLeft` | 5 | ✓ |
 | `TextWrappingModes.Normal` | 5 | ✓ |
@@ -439,11 +439,11 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `AudioSettings.dspTime` | 4 |  |
 | `BlendMode.OneMinusSrcAlpha` | 4 |  |
 | `BlendMode.SrcAlpha` | 4 |  |
-| `CameraType.Game` | 4 |  |
+| `CameraType.Game` | 4 | ✓ |
 | `GUILayout.BeginScrollView` | 4 |  |
 | `GUILayout.EndScrollView` | 4 |  |
 | `GUILayout.FlexibleSpace` | 4 |  |
-| `GeometryUtility.TestPlanesAABB` | 4 |  |
+| `GeometryUtility.TestPlanesAABB` | 4 | ✓ |
 | `Graphics.RenderMeshInstanced` | 4 |  |
 | `InputFamily.Keyboard` | 4 |  |
 | `InputFamily.Mouse` | 4 |  |
@@ -455,8 +455,8 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `RenderQueue.Transparent` | 4 |  |
 | `RenderSettings.sun` | 4 |  |
 | `Rendering.RenderQueue` | 4 |  |
-| `RuntimeInitializeLoadType.SubsystemRegistration` | 4 |  |
-| `SceneManager.sceneLoaded` | 4 |  |
+| `RuntimeInitializeLoadType.SubsystemRegistration` | 4 | ✓ |
+| `SceneManager.sceneLoaded` | 4 | ✓ |
 | `SendTo.NotMe` | 4 |  |
 | `ShadowCastingMode.On` | 4 | ✓ |
 | `Terrain.activeTerrains` | 4 |  |
@@ -464,15 +464,15 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `TextAlignmentOptions.BottomLeft` | 4 | ✓ |
 | `TextAnchor.MiddleCenter` | 4 |  |
 | `Texture2D.blackTexture` | 4 | ✓ |
-| `CameraType.Preview` | 3 |  |
-| `CameraType.Reflection` | 3 |  |
+| `CameraType.Preview` | 3 | ✓ |
+| `CameraType.Reflection` | 3 | ✓ |
 | `EventType.MouseDown` | 3 |  |
 | `FixedString4096Bytes.UTF8MaxLengthInBytes` | 3 | ✓ |
 | `FixedString512Bytes.UTF8MaxLengthInBytes` | 3 | ✓ |
 | `GUILayout.Space` | 3 |  |
 | `GUIUtility.keyboardControl` | 3 |  |
 | `GUIUtility.systemCopyBuffer` | 3 |  |
-| `GeometryUtility.CalculateFrustumPlanes` | 3 |  |
+| `GeometryUtility.CalculateFrustumPlanes` | 3 | ✓ |
 | `InputGlyphs.Text` | 3 |  |
 | `InputSystem.ListEnabledActions` | 3 | ✓ |
 | `LightShadows.None` | 3 |  |
@@ -493,8 +493,8 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Random.insideUnitCircle` | 3 |  |
 | `RigidbodyInterpolation.None` | 3 |  |
 | `RpcDelivery.Reliable` | 3 |  |
-| `RuntimeInitializeLoadType.BeforeSceneLoad` | 3 |  |
-| `SceneManager.LoadScene` | 3 |  |
+| `RuntimeInitializeLoadType.BeforeSceneLoad` | 3 | ✓ |
+| `SceneManager.LoadScene` | 3 | ✓ |
 | `Shader.SetGlobalColor` | 3 | ✓ |
 | `Shader.SetGlobalVectorArray` | 3 | ✓ |
 | `TextAlignmentOptions.Top` | 3 | ✓ |
@@ -623,14 +623,14 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `SetTriangles` | 11 | ✓ |
 | `activeControl` | 11 | ✓ |
 | `activeInHierarchy` | 11 | ✓ |
-| `cameraType` | 11 |  |
+| `cameraType` | 11 | ✓ |
 | `childCount` | 11 | ✓ |
 | `sharedMaterials` | 11 | ✓ |
 | `targetGraphic` | 11 |  |
 | `GetBuiltinResource<>` | 10 |  |
 | `GetChild` | 10 | ✓ |
 | `IsServer` | 10 | ✓ |
-| `SetAsLastSibling` | 10 |  |
+| `SetAsLastSibling` | 10 | ✓ |
 | `childControlHeight` | 10 |  |
 | `childControlWidth` | 10 |  |
 | `childForceExpandHeight` | 10 |  |
@@ -658,7 +658,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `MarkDynamic` | 6 | ✓ |
 | `PreferredSize` | 6 |  |
 | `SetPosition` | 6 |  |
-| `cullingMask` | 6 |  |
+| `cullingMask` | 6 | ✓ |
 | `heightmapTexture` | 6 |  |
 | `minDistance` | 6 | ✓ |
 | `performed` | 6 | ✓ |
@@ -713,13 +713,13 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `NetworkObjectId` | 3 | ✓ |
 | `Presets` | 3 |  |
 | `RemovedFromSession` | 3 |  |
-| `SetAsFirstSibling` | 3 |  |
+| `SetAsFirstSibling` | 3 | ✓ |
 | `SetLocalPositionAndRotation` | 3 | ✓ |
 | `SetValueWithoutNotify` | 3 |  |
 | `SpawnedObjects` | 3 |  |
 | `SqrDistance` | 3 | ✓ |
 | `TransformDirection` | 3 | ✓ |
-| `WorldToScreenPoint` | 3 |  |
+| `WorldToScreenPoint` | 3 | ✓ |
 | `collisionDetectionMode` | 3 |  |
 | `currentSelectedGameObject` | 3 |  |
 | `dopplerLevel` | 3 |  |
@@ -765,7 +765,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-7,503 rewrites by 68 rules. Compiled against Kettle afterwards: 249 of 404 scripts compile clean; 1,603 errors are left by hand.
+7,554 rewrites by 76 rules. Compiled against Kettle afterwards: 256 of 404 scripts compile clean; 1,436 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -791,52 +791,60 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `using Unity.Profiling` | 103 |
 | `Vector3.right` | 103 |
 | `gameObject` | 99 |
+| `new Entity(1)` | 84 |
 | `Vector3.down` | 82 |
-| `new Entity(1)` | 81 |
 | `Vector3.one` | 69 |
 | `Vector2.one` | 64 |
 | `Time.unscaledTime` | 50 |
+| `new Entity(2)` | 50 |
 | `using Unity.Netcode` | 46 |
 | `Vector3.back` | 46 |
-| `new Entity(2)` | 46 |
 | `using UnityEngine.Rendering` | 42 |
 | `Debug.LogWarning(2)` | 41 |
 | `DefaultExecutionOrder → Order` | 40 |
-| `UnityEngine.` | 37 |
+| `Random.Range(2)` | 40 |
+| `UnityEngine.` | 36 |
 | `using UnityEngine.InputSystem` | 35 |
 | `using UnityEngine.UI` | 35 |
 | `Quaternion.Slerp(3)` | 34 |
 | `Vector4.zero` | 34 |
-| `Random.Range(2)` | 31 |
 | `using TMPro` | 29 |
 | `using Unity.Collections` | 21 |
 | `Time.frameCount` | 18 |
 | `Matrix4x4 * swapped` | 18 |
 | `new Entity(3)` | 18 |
 | `Time.timeAsDouble` | 17 |
+| `Random.value` | 17 |
 | `.Normalize(0) on Vector3` | 17 |
-| `Random.value` | 14 |
 | `Debug.Log(2)` | 13 |
 | `Component → Behaviour` | 12 |
 | `Debug.LogWarning(1)` | 10 |
+| `.farClipPlane on Camera` | 9 |
 | `.normalized on Vector2` | 8 |
+| `using UnityEngine.SceneManagement` | 7 |
 | `Matrix4x4.identity` | 7 |
 | `.inverse on Matrix4x4` | 6 |
 | `Vector2.Lerp(3)` | 5 |
+| `.fieldOfView on Camera` | 5 |
 | `.w on Vector4/Quaternion` | 5 |
 | `Vector3.left` | 5 |
+| `.nearClipPlane on Camera` | 4 |
 | `new Entity(4)` | 4 |
 | `using UnityEngine.InputSystem.Controls` | 3 |
+| `Scene → LiveScene` | 3 |
+| `Random.insideUnitCircle` | 3 |
 | `using UnityEngine.Serialization` | 2 |
 | `.Normalize(0) on Vector2` | 2 |
 | `using UnityEngine.InputSystem.LowLevel` | 1 |
 | `.normalized on Quaternion` | 1 |
 | `Vector4.one` | 1 |
+| `.backgroundColor on Camera` | 1 |
 | `Debug.LogError(2)` | 1 |
 | `Debug.Log(1)` | 1 |
 | `Debug.LogError(1)` | 1 |
 | `Debug.LogException(1)` | 1 |
 | `.transpose on Matrix4x4` | 1 |
+| `Random.insideUnitSphere` | 1 |
 
 ### Left by hand (compiler errors, grouped)
 
@@ -846,35 +854,28 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 GUI` | 59 |
 | `CS0246 ParticleSystem` | 32 |
 | `CS0246 LineRenderer` | 32 |
-| `CS1729 Entity` | 31 |
 | `CS0103 AudioSettings` | 26 |
 | `CS0246 Button` | 24 |
-| `CS0246 UnityEngine` | 22 |
+| `CS1729 Entity` | 24 |
 | `CS0103 NetworkManager` | 20 |
-| `CS0120 scene` | 19 |
+| `CS0246 UnityEngine` | 16 |
 | `CS0103 RenderPipelineManager` | 16 |
 | `CS0103 RenderSettings` | 16 |
 | `CS1061 float.Override` | 14 |
 | `CS1061 TerrainData.size` | 14 |
-| `CS0103 SceneManager` | 13 |
 | `CS0246 Object` | 12 |
+| `CS0103 InputGlyphs` | 12 |
 | `CS0246 Navigation` | 12 |
 | `CS0103 Navigation` | 12 |
-| `CS0103 InputGlyphs` | 12 |
-| `CS0103 CameraType` | 11 |
 | `CS1061 Material.SetTexture` | 11 |
 | `CS0246 Newtonsoft` | 10 |
-| `CS1061 Camera.cameraType` | 10 |
 | `CS0103 TMP_Settings` | 10 |
 | `CS0103 Selectable` | 10 |
 | `CS0117 Resources.GetBuiltinResource` | 10 |
 | `CS0246 HorizontalLayoutGroup` | 9 |
 | `CS0246 SpriteRenderer` | 9 |
-| `CS1061 Camera.farClipPlane` | 9 |
-| `CS0117 Camera.main` | 9 |
 | `CS0103 EventSystem` | 9 |
 | `CS0103 InputFamily` | 9 |
-| `CS0117 Random.Range` | 9 |
 | `CS0246 ScriptableRenderContext` | 8 |
 | `CS0246 TextureCurve` | 8 |
 | `CS0246 RenderTexture` | 8 |
@@ -887,27 +888,23 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 Microphone` | 8 |
 | `CS0246 LayoutElement` | 7 |
 | `CS0246 GUIStyle` | 7 |
-| `CS0246 RuntimeInitializeOnLoadMethod` | 7 |
-| `CS0103 RuntimeInitializeLoadType` | 7 |
-| `CS0103 GeometryUtility` | 7 |
-| `CS1061 Transform.SetAsLastSibling` | 7 |
 | `CS1503 Entity, Object` | 7 |
 | `CS0200 name` | 7 |
 | `CS0103 GUIContent` | 7 |
 | `CS0246 Selectable` | 6 |
 | `CS0246 NetworkList<>` | 6 |
 | `CS0616 InspirationTagAttribute` | 6 |
-| `CS0103 Graphics` | 6 |
 | `CS1061 TerrainData.heightmapTexture` | 6 |
+| `CS0103 Graphics` | 6 |
 | `CS0117 AudioClip.Create` | 6 |
 | `CS0103 FindFirstObjectByType` | 6 |
 | `CS0103 ParticleSystemStopBehavior` | 6 |
 | `CS0103 LineAlignment` | 6 |
 | `CS0117 Application.targetFrameRate` | 6 |
-| `CS0103 ContentSizeFitter` | 6 |
 | `CS0103 InputFamilies` | 6 |
-| `CS0103 Instantiate` | 6 |
 | `CS0117 Application.streamingAssetsPath` | 6 |
+| `CS0103 Instantiate` | 6 |
+| `CS0103 ContentSizeFitter` | 6 |
 | `CS1061 Collider.isTrigger` | 6 |
 | `CS1061 Rigidbody.interpolation` | 6 |
 | `CS0103 Event` | 6 |
@@ -920,22 +917,33 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 LightType` | 5 |
 | `CS0103 LightShadows` | 5 |
 | `CS1061 Color.Override` | 5 |
+| `CS1061 Terrain.materialTemplate` | 5 |
 | `CS0311 Mesh, T` | 5 |
-| `CS1061 Camera.cullingMask` | 5 |
+| `CS1061 AudioSource.rolloffMode` | 5 |
+| `CS0103 AudioRolloffMode` | 5 |
+| `CS0246 JArray` | 5 |
+| `CS0103 QualitySettings` | 5 |
+| `CS0103 StartCoroutine` | 5 |
+| `CS0103 JsonConvert` | 5 |
+| `CS0103 GUIUtility` | 5 |
+| `CS0103 EventType` | 5 |
+| `CS0103 JTokenType` | 5 |
+| `CS0246 Slider` | 4 |
+| `CS0246 TMP_InputField` | 4 |
 
-315 more kinds, 600 errors.
+283 more kinds, 501 errors.
 
 | Error code | Count |
 |---|---|
-| CS0103 | 676 |
-| CS0246 | 405 |
-| CS1061 | 260 |
-| CS0117 | 95 |
-| CS1729 | 31 |
+| CS0103 | 632 |
+| CS0246 | 387 |
+| CS1061 | 203 |
+| CS0117 | 71 |
 | CS1503 | 31 |
 | CS0311 | 24 |
+| CS1729 | 24 |
 | CS0234 | 20 |
-| CS0120 | 19 |
 | CS0616 | 9 |
 | CS0200 | 9 |
-| CS0029 | 6 |
+| CS0029 | 8 |
+| CS1579 | 4 |

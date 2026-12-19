@@ -355,3 +355,7 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   that repository, or a local packages folder, the same way as Bards' own scripts.
 - The Input System's gamepad is one pad (the first connected); `Gamepad.all` and several local players aren't there
   (Bards doesn't use them). Interactions and processors in `.inputactions` (hold, tap, invert) are read but ignored.
+- Static Unity-style code (`SceneManager`, `Camera.main`, a static `new GameObject`) reaches "the running game" through
+  `Runtime.Current`: the runtime that last ran a frame or loaded a scene. Fine for one game per process (the player);
+  an editor running several runtimes on one thread switches it as each one ticks. Camera `cullingMask` is kept but
+  the renderer still draws every layer.

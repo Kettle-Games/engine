@@ -367,12 +367,27 @@ public sealed class ScriptRewriter
         return !r.InBehaviour || InBehaviour(model, at);
     }
 
+    // in a behaviour's own code, where `scene` and `entity` are there: not in a static member, static local function
+    // or static lambda
     static bool InBehaviour(SemanticModel model, SyntaxNode at, string orBase = "Behaviour")
     {
+        foreach (var up in at.Ancestors())
+        {
+            if (up is ClassDeclarationSyntax) break;
+            var mods = up switch
+            {
+                MemberDeclarationSyntax m => m.Modifiers,
+                LocalFunctionStatementSyntax f => f.Modifiers,
+                AnonymousFunctionExpressionSyntax l => l.Modifiers,
+                _ => default,
+            };
+            if (mods.Any(SyntaxKind.StaticKeyword) || mods.Any(SyntaxKind.ConstKeyword)) return false;
+        }
         var cls = at.Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
         if (cls == null || model.GetDeclaredSymbol(cls) is not INamedTypeSymbol t) return false;
         for (var b = t.BaseType; b != null; b = b.BaseType)
             if ((b.Name == "Behaviour" || b.Name == orBase) && b.ContainingNamespace?.ToDisplayString() == "Kettle") return true;
+            else if (b is IErrorTypeSymbol && b.Name is "MonoBehaviour" or "NetworkBehaviour") return true;   // not rewritten yet
         return false;
     }
 

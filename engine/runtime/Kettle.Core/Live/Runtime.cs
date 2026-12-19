@@ -59,6 +59,7 @@ public sealed partial class Runtime
         s.EndFrame();
         Scenes.Remove(s);
         for (int i = 0; i < systems.Count; i++) systems[i].SceneUnloaded(s);
+        SceneManager.Unloaded(s);
     }
 
     /// <summary>Throws the scene's live state away and builds it again from <paramref name="saved"/>.</summary>
@@ -77,8 +78,10 @@ public sealed partial class Runtime
 
     void Loaded(LiveScene s)
     {
+        Current = this;
         Game?.OnSceneLoaded(s);
         SceneLoaded?.Invoke(s);
+        SceneJoined(s);
     }
 
     /// <summary>A stable seed from the scene's path (FNV-1a), so each scene's random numbers repeat run to run.</summary>
@@ -94,6 +97,7 @@ public sealed partial class Runtime
     public void Boot(Game game)
     {
         Game = game;
+        Current = this;
         if (game == null) return;
         game.runtime = this;
         try { game.Boot(); }
@@ -123,6 +127,8 @@ public sealed partial class Runtime
     void RunFrame(float dt, float unscaled)
     {
         using var zone = frameZone.Begin();
+        Current = this;
+        LoadNamed();
         Progress();
         Frame++;
         Input.NewFrame(Frame);
