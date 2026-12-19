@@ -22,8 +22,9 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   enough to Slang to move later. Tracy has MIT bindings (`Tracy-CSharp`) for milestone 3.
 
 ## Live scenes (2026-12-19)
-- `Transform.position/rotation/scale` are **local** (relative to the parent), as saved. Unity's `position` is world;
-  here that's `worldPosition`. Simpler to keep saved and live names the same; say if Unity's meaning matters more.
+- `Transform` uses Unity's meanings (decided by the user via the Coordinator, 2026-12-19): `localPosition`,
+  `localRotation`, `localScale` are relative to the parent and are the saved fields and command addresses
+  (`Oak.Transform.localPosition`); `position`, `rotation`, `lossyScale` are world space.
 - `step` runs its frames at once (frame length = `FrameStep`, 1/60 s), so a script or check sees the result on the
   next line.
 - Bookmarks remember each live object's authorable fields and the scene's random state; private fields are rebuilt

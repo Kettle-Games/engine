@@ -101,24 +101,24 @@ static class LiveChecks
 
         // a script's movement is live only
         live.Runtime.Step(60);
-        var moved = V(Ok(k, "live Player.Transform.position"));
+        var moved = V(Ok(k, "live Player.Transform.localPosition"));
         Expect.That(Near(moved, new Vector3(0, 0, 4)), $"walked 4 m in a second at speed 4, got {moved}");
-        Expect.Equal("[0, 0, 0]", Ok(k, "get Player.Transform.position"), "saved position untouched");
-        Expect.That(Ok(k, "diff Player").Contains("Player.Transform.position"), "diff shows the walk");
+        Expect.Equal("[0, 0, 0]", Ok(k, "get Player.Transform.localPosition"), "saved position untouched");
+        Expect.That(Ok(k, "diff Player").Contains("Player.Transform.localPosition"), "diff shows the walk");
         Ok(k, "save");
         Expect.Equal(file, File.ReadAllText(Path.Combine(dir, MeadowScene)), "save writes no live state");
 
         // a command's change is saved, and live follows at once
-        Ok(k, "set Player.Transform.position (5, 0, 5)");
-        Expect.Equal("[5, 0, 5]", Ok(k, "live Player.Transform.position"), "live follows a command");
+        Ok(k, "set Player.Transform.localPosition (5, 0, 5)");
+        Expect.Equal("[5, 0, 5]", Ok(k, "live Player.Transform.localPosition"), "live follows a command");
         Ok(k, "set Player.Walker.speed 8");
         Expect.Equal(1, player.GetComponent<Walker>().fieldChanges, "OnFieldChanged ran");
         live.Runtime.Step(30);
-        Expect.That(Near(V(Ok(k, "live Player.Transform.position")), new Vector3(5, 0, 9)), "walks at the new speed");
+        Expect.That(Near(V(Ok(k, "live Player.Transform.localPosition")), new Vector3(5, 0, 9)), "walks at the new speed");
         Ok(k, "undo");
         Expect.Equal("4", Ok(k, "live Player.Walker.speed"), "undo goes live too");
         Ok(k, "save");
-        Expect.That(File.ReadAllText(Path.Combine(dir, MeadowScene)).Contains("\"position\": [5, 0, 5]"), "the command's change is saved");
+        Expect.That(File.ReadAllText(Path.Combine(dir, MeadowScene)).Contains("\"localPosition\": [5, 0, 5]"), "the command's change is saved");
 
         // structure follows: create, add, rename, reparent, remove, delete
         Ok(k, "create Pine in World with Spinner degreesPerSecond=45");
@@ -202,15 +202,15 @@ static class LiveChecks
         Expect.Equal(f + 3, r.Frame, "step runs frames while paused");
         Ok(k, "resume");
         Ok(k, "speed 0.25");
-        var p0 = V(Ok(k, "live Player.Transform.position"));
+        var p0 = V(Ok(k, "live Player.Transform.localPosition"));
         for (int i = 0; i < 60; i++) r.Tick(1 / 60.0);
-        var p1 = V(Ok(k, "live Player.Transform.position"));
+        var p1 = V(Ok(k, "live Player.Transform.localPosition"));
         Expect.That(MathF.Abs(p1.Z - p0.Z - 1f) < 1e-3f, $"quarter speed: 1 m in a second, got {p1.Z - p0.Z}");
         Ok(k, "speed 1");
 
         // reset a field, an object, the scene
-        Ok(k, "reset Player.Transform.position");
-        Expect.Equal("[0, 0, 0]", Ok(k, "live Player.Transform.position"), "field back to saved");
+        Ok(k, "reset Player.Transform.localPosition");
+        Expect.Equal("[0, 0, 0]", Ok(k, "live Player.Transform.localPosition"), "field back to saved");
         Ok(k, "add Camera Journal label=cam");
         r.Step(10);
         var cam = live.Active.Find("Camera");
@@ -237,18 +237,44 @@ static class LiveChecks
 
         // bookmarks: the live moment comes back, with saved edits made since applied
         r.Step(30);
-        var atMark = Ok(k, "live Player.Transform.position");
+        var atMark = Ok(k, "live Player.Transform.localPosition");
         Ok(k, "bookmark boss");
         r.Step(30);
         Ok(k, "set World/Oak.Shape.color #FF0000");
         Ok(k, "create Rock with Spinner");
         Ok(k, "jump boss");
-        Expect.Equal(atMark, Ok(k, "live Player.Transform.position"), "live position as at the bookmark");
+        Expect.Equal(atMark, Ok(k, "live Player.Transform.localPosition"), "live position as at the bookmark");
         Expect.Equal("\"#FF0000\"", Ok(k, "live World/Oak.Shape.color"), "edit since the bookmark applied");
         Expect.That(live.Active.Find("Rock") != null, "object created since the bookmark is live");
         Expect.That(k.History.UndoStack.All(e => e.Kind == EntryKind.Do), "playback never enters the undo timeline");
         Expect.That(k.Feed.Recent.Count(e => e.Kind == EntryKind.Playback) >= 11, "playback is in the feed");
         Note.Add("pause, step, speed, reset field/object/scene, restart game, bookmark/jump");
+    }
+
+    [Check("transform-spaces", Order = 22)]
+    static void TransformSpaces()
+    {
+        // Unity's meanings: local* relative to the parent (and saved); position/rotation/lossyScale in world space
+        var r = new Runtime();
+        var data = SceneFormat.Read(File.ReadAllText(Paths.Of("games/Meadow/" + MeadowScene)), "meadow");
+        var s = r.Load(data, "meadow");
+        var world = s.Find("World").transform;
+        var oak = s.Find("World/Oak").transform;
+        world.localPosition = new Vector3(10, 0, 0);
+        world.localRotation = Euler.ToQuaternion(new Vector3(0, 90, 0));
+        world.localScale = new Vector3(2, 2, 2);
+        Expect.That(Near(oak.localPosition, new Vector3(3, 0, 2)), "local position unchanged by the parent");
+        // (3, 0, 2) scaled by 2 → (6, 0, 4), turned 90° about Y → (4, 0, -6), moved by (10, 0, 0) → (14, 0, -6)
+        Expect.That(Near(oak.position, new Vector3(14, 0, -6)), $"world position {oak.position}");
+        Expect.That(Near(oak.eulerAngles, new Vector3(0, 90, 0)), $"world rotation {oak.eulerAngles}");
+        Expect.That(Near(oak.lossyScale, new Vector3(2, 2, 2)), $"lossy scale {oak.lossyScale}");
+        oak.position = new Vector3(10, 0, 0);
+        Expect.That(Near(oak.localPosition, Vector3.Zero), $"setting the world position sets the local one: {oak.localPosition}");
+        oak.rotation = Quaternion.Identity;
+        Expect.That(Near(oak.localEulerAngles, new Vector3(0, -90, 0)), $"setting the world rotation: local {oak.localEulerAngles}");
+        Expect.That(Near(oak.forward, Vector3.UnitZ), "forward follows the world rotation");
+        Expect.That(s.Find("Player").transform.position == s.Find("Player").transform.localPosition, "a root's world and local agree");
+        Note.Add("local and world spaces as in Unity");
     }
 
     [Check("deterministic", Order = 23)]
@@ -280,7 +306,7 @@ static class LiveChecks
         {
             var o = new ObjectData { Id = ObjectId.New(), Name = "o" + i, Parent = i >= 10 ? data.Roots[rng.Next(10)] : ObjectId.None };
             var t = new ComponentData { Id = ObjectId.New(), Type = "Transform" };
-            t.Set("position", Value.Vector(i, 0, 0));
+            t.Set("localPosition", Value.Vector(i, 0, 0));
             o.Components.Add(t);
             var tag = new ComponentData { Id = ObjectId.New(), Type = "Tag" };   // a type the runtime doesn't know: kept as data
             tag.Set("n", Value.Of(i));

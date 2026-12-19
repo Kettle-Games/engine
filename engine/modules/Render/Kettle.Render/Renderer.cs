@@ -148,7 +148,7 @@ public sealed class Renderer : IDisposable
 
         Camera cam = null;
         for (int i = 0; i < cameras.Count; i++) if (cam == null || cameras[i].depth >= cam.depth) cam = cameras[i];
-        Matrix4x4 camWorld = cam != null ? cam.transform.worldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
+        Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
         var rot = Quaternion.CreateFromRotationMatrix(Normalized(camWorld));
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(camPos), out var view);

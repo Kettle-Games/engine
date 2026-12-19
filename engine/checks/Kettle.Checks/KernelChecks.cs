@@ -103,7 +103,7 @@ static class KernelChecks
             "set Sun.Light.color #ffcc00",
             "set Sun.Light.tags {\"a\": [1, 2], \"b\": \"x\"}",
             "clear Player.Walker.speed",
-            "clear Sun.Transform.rotation",
+            "clear Sun.Transform.localRotation",
         };
         int n = 0;
         foreach (var line in lines)
@@ -167,13 +167,13 @@ static class KernelChecks
 
         // a group is one undo step and one feed entry
         Ok(k, "begin drag oak");
-        Ok(k, "set World/Oak.Transform.position (4, 0, 2)");
-        Ok(k, "set World/Oak.Transform.position (5, 0, 2)");
-        Ok(k, "set World/Oak.Transform.position (6, 0, 2)");
+        Ok(k, "set World/Oak.Transform.localPosition (4, 0, 2)");
+        Ok(k, "set World/Oak.Transform.localPosition (5, 0, 2)");
+        Ok(k, "set World/Oak.Transform.localPosition (6, 0, 2)");
         No(k, "undo", "first");
         Ok(k, "end");
         Expect.Equal(1, feed.Count(e => e.Kind == EntryKind.Do), "one feed entry for the group");
-        Expect.Equal("[6, 0, 2]", Ok(k, "get World/Oak.Transform.position"), "group applied");
+        Expect.Equal("[6, 0, 2]", Ok(k, "get World/Oak.Transform.localPosition"), "group applied");
         Ok(k, "undo");
         Expect.Equal(start, Text(k), "group undone in one step");
         Ok(k, "redo");
@@ -269,7 +269,7 @@ static class KernelChecks
             Ok(k, "rename Player Hero");
             Ok(k, "begin plant");
             Ok(k, "create Pine in World with Shape mesh=cone");
-            Ok(k, "set World/Pine.Transform.position (5, 0, 5)");
+            Ok(k, "set World/Pine.Transform.localPosition (5, 0, 5)");
             Ok(k, "end");
             Ok(k, "set Hero.Walker.speed 7");
             Ok(k, "undo");
@@ -302,7 +302,7 @@ static class KernelChecks
             k.Recorder = new Recorder(rec);
             k.Recorder.Seed(0, MeadowScene, 12345);
             k.Frame = 1; Ok(k, "create Stone in World");
-            k.Frame = 2; Ok(k, "set World/Stone.Transform.scale (2, 2, 2)");
+            k.Frame = 2; Ok(k, "set World/Stone.Transform.localScale (2, 2, 2)");
             k.Recorder.Input(3, Value.Object(("key", Value.Of("space"))));
             k.Frame = 4; Ok(k, "undo");
             k.Frame = 5; Ok(k, "rename Camera Eye");

@@ -159,7 +159,8 @@ static class FoundationChecks
             // the cooked shaders draw a picture in the shipped program
             string shot = Path.Combine(root, name + ".png");
             var (shotCode, shotText) = Run(r.Player, "--frames", "30", "--shot", shot, "--size", "320x180");
-            Expect.That(shotCode == 0 && File.Exists(shot), $"{name}: player screenshot\n{shotText}");
+            if (shotText.Contains("no GPU device")) Note.Add($"{name}: no GPU on this machine, screenshot skipped");
+            else Expect.That(shotCode == 0 && File.Exists(shot), $"{name}: player screenshot\n{shotText}");
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(r.Output, "build.json")));
             Expect.Equal(name, doc.RootElement.GetProperty("target").GetString(), "build.json target");
             Expect.That(doc.RootElement.GetProperty("files").EnumerateArray().Any(f => f.GetProperty("path").GetString() == "kettle.project.json"), "build.json lists the project file");

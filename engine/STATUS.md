@@ -77,8 +77,8 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - `runtime/Kettle.Core/Live`: `Runtime` owns the live scenes and the loop (Start, FixedUpdate at a fixed step,
   Update, LateUpdate); `LiveScene` (entities, behaviours, spawn/destroy/reparent, live reads and writes, dump, diff
   against saved, seeded `random`); `Entity`; `Behaviour` with Unity's phase names plus `OnFieldChanged` and
-  `OnReloaded`; `[Order]`, `[StartupOnly]`, `[LiveOnly]`; `Transform` (position, rotation saved as Euler degrees,
-  scale); `Color`; `Time`; `Game` (Boot, OnSceneLoaded). Public fields are authorable (floats, ints, bools, strings,
+  `OnReloaded`; `[Order]`, `[StartupOnly]`, `[LiveOnly]`; `Transform` with Unity's meanings (`localPosition`,
+  `localRotation` as Euler degrees and `localScale` saved; `position`, `rotation`, `lossyScale` in world space); `Color`; `Time`; `Game` (Boot, OnSceneLoaded). Public fields are authorable (floats, ints, bools, strings,
   vectors, quaternions, colours, enums, object and component references). Types the runtime doesn't know stay live
   as data. A behaviour that throws is reported once and switched off.
 - Live bridge (`kernel/LiveBridge`): every command's deltas go live at once; nothing live reaches the saved data.

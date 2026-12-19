@@ -75,19 +75,22 @@ public sealed class StartupOnlyAttribute : Attribute { }
 [AttributeUsage(AttributeTargets.Field)]
 public sealed class LiveOnlyAttribute : Attribute { }
 
-/// <summary>Position, rotation and scale, relative to the parent. Saved as <c>position</c>, <c>rotation</c> (Euler
-/// degrees, Unity's Z-X-Y order) and <c>scale</c>.</summary>
+/// <summary>Where an object is, with Unity's meanings: <c>localPosition</c>, <c>localRotation</c> and
+/// <c>localScale</c> are relative to the parent and are what's saved (rotation as Euler degrees, Unity's Z-X-Y
+/// order); <c>position</c>, <c>rotation</c> and <c>lossyScale</c> are in world space, worked out from the parents.</summary>
 public sealed class Transform : Behaviour
 {
-    public Vector3 position;
-    public Quaternion rotation = Quaternion.Identity;
-    public Vector3 scale = Vector3.One;
+    public Vector3 localPosition;
+    public Quaternion localRotation = Quaternion.Identity;
+    public Vector3 localScale = Vector3.One;
 
     public Transform parent => entity.parent?.transform;
 
-    public Matrix4x4 localMatrix => Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(position);
+    /// <summary>Local to parent space.</summary>
+    public Matrix4x4 localMatrix => Matrix4x4.CreateScale(localScale) * Matrix4x4.CreateFromQuaternion(localRotation) * Matrix4x4.CreateTranslation(localPosition);
 
-    public Matrix4x4 worldMatrix
+    /// <summary>Local to world space.</summary>
+    public Matrix4x4 localToWorldMatrix
     {
         get
         {
@@ -97,20 +100,53 @@ public sealed class Transform : Behaviour
         }
     }
 
-    public Vector3 worldPosition => worldMatrix.Translation;
+    public Matrix4x4 worldToLocalMatrix { get { Matrix4x4.Invert(localToWorldMatrix, out var inv); return inv; } }
 
-    public Vector3 eulerAngles
+    /// <summary>World-space position.</summary>
+    public Vector3 position
     {
-        get => Euler.FromQuaternion(rotation);
-        set => rotation = Euler.ToQuaternion(value);
+        get => entity.parent == null ? localPosition : localToWorldMatrix.Translation;
+        set
+        {
+            if (entity.parent == null) { localPosition = value; return; }
+            Matrix4x4.Invert(entity.parent.transform.localToWorldMatrix, out var inv);
+            localPosition = Vector3.Transform(value, inv);
+        }
     }
+
+    /// <summary>World-space rotation.</summary>
+    public Quaternion rotation
+    {
+        get
+        {
+            var q = localRotation;
+            for (var p = entity.parent; p != null; p = p.parent) q = p.transform.localRotation * q;
+            return q;
+        }
+        set => localRotation = entity.parent == null ? value : Quaternion.Normalize(Quaternion.Inverse(entity.parent.transform.rotation) * value);
+    }
+
+    /// <summary>World-space scale (approximate under rotated, non-uniform parents, as in Unity).</summary>
+    public Vector3 lossyScale
+    {
+        get
+        {
+            var m = localToWorldMatrix;
+            return new Vector3(new Vector3(m.M11, m.M12, m.M13).Length(), new Vector3(m.M21, m.M22, m.M23).Length(), new Vector3(m.M31, m.M32, m.M33).Length());
+        }
+    }
+
+    public Vector3 eulerAngles { get => Euler.FromQuaternion(rotation); set => rotation = Euler.ToQuaternion(value); }
+    public Vector3 localEulerAngles { get => Euler.FromQuaternion(localRotation); set => localRotation = Euler.ToQuaternion(value); }
 
     public Vector3 forward => Vector3.Transform(Vector3.UnitZ, rotation);
     public Vector3 right => Vector3.Transform(Vector3.UnitX, rotation);
     public Vector3 up => Vector3.Transform(Vector3.UnitY, rotation);
 
-    public void Translate(Vector3 by) => position += by;
-    public void Rotate(Vector3 eulerDegrees) => rotation = Quaternion.Normalize(rotation * Euler.ToQuaternion(eulerDegrees));
+    /// <summary>Moves along the object's own axes (Unity's default, Space.Self).</summary>
+    public void Translate(Vector3 by) => position += Vector3.Transform(by, rotation);
+    /// <summary>Rotates about the object's own axes (Unity's default, Space.Self).</summary>
+    public void Rotate(Vector3 eulerDegrees) => localRotation = Quaternion.Normalize(localRotation * Euler.ToQuaternion(eulerDegrees));
 }
 
 /// <summary>Euler degrees ↔ quaternion in Unity's order (Z, then X, then Y).</summary>
