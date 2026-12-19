@@ -5,6 +5,36 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 4: the console.** (`docs/status/editor/r4-console.png`, `r4-console-toast.png`)
+- **In the tool pill.** A console button (C) sits before ▾, with a red count of errors since the last look.
+  - It's in Tools in the pill under a new group, ALWAYS, so it can be switched off, but it's on by default.
+- **The error toast.** A script's fault while running shows one toast above the pill: "NullReferenceException in
+  HorseGait.Update · line 7 · Oak", with Open and Pause on errors.
+  - The fault is parsed from the runtime's "… threw in …" line and the stack line after it.
+  - A repeat of the same error counts on the button but makes no new toast.
+- **The window** is an overlay like the library, and Esc closes it. It has:
+  - On the left, kinds (Everything, Errors, Warnings, Messages, Changes) and sources (This game, Engine, Agents,
+    People), each with a count.
+  - At the top, search, Pause on errors, Group repeats ("2×") and Clear.
+  - In the middle, the lines (newest at the bottom), with the command field under them.
+  - On the right, the chosen line: the message in full and the stack with the game's frames first and the engine's
+    folded. Then *Open HorseGait.cs:7*, *Select Oak* (selects the object by name and closes the window) and *Ask the
+    agent*.
+- **Where lines come from.**
+  - Changes come from the kernel's feed: an agent's land under Agents, a person's or a kcmd script's under People.
+  - Script faults and the compiler's warnings on the game's scripts are This game; the rest is Engine.
+  - A fault is logged as a warning (the game keeps running) but shown as an error.
+- Pause on errors pauses a running game on the next fault. Opening the window clears the count. `!console` now opens
+  the window.
+- 0 allocations a frame at rest. The window open costs under 512 B a frame: ids, counts and fitted text are made when
+  they change.
+- Not yet:
+  - Open (there's no code editor) and Ask the agent both say "not yet".
+  - Errors in the activity feed.
+  - Lines logged before the shell starts aren't in the window.
+- Check: the `editor-shell` console block covers the button's place, the count, the toast and its summary, repeats,
+  C, the Errors filter, choosing a line, Group repeats, Select, Pause on errors, the steady frame, Clear and Esc.
+
 **Round 4, step 3: the kettle menu.** (`docs/status/editor/r4-kettle-menu.png`, `r4-shortcuts.png`)
 - The kettle button opens a menu under it. At the top are the project's name and its size (files and bytes, counted
   when the menu opens).

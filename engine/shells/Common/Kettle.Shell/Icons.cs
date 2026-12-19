@@ -11,7 +11,7 @@ public enum Icon
     None, Layers, Search, Clock, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Play, Pencil, Pause, Restart,
     Select, Move, Rotate, Scale, Rect, Plus, Globe, Snap, Frame, Measure, Hierarchy, Inspector, Project, Pin, Link,
     Terrain, Brush, Water, Folder, Cube, Sphere, Plane, Light, Camera, Sound, Empty, Close,
-    Kettle, PanelLeft, PanelRight, Library, Grid, List, Sliders, Code, Download, Image, Script,
+    Kettle, PanelLeft, PanelRight, Library, Grid, List, Sliders, Code, Download, Image, Script, Console, Warn, Info,
 }
 
 public static class Icons
@@ -191,6 +191,19 @@ public static class Icons
                 // a page with a folded corner and lines
                 p.Poly(3.5f, 2, 10, 2, 12.5f, 4.5f, 12.5f, 14, 3.5f, 14, close: true);
                 p.L(6, 7, 10, 7); p.L(6, 9.5f, 10, 9.5f); p.L(6, 12, 8.5f, 12);
+                break;
+            case Icon.Console:
+                // a window with a prompt: > and a line
+                p.Poly(1.8f, 3, 14.2f, 3, 14.2f, 13, 1.8f, 13, close: true);
+                p.L(4.5f, 6.2f, 7, 8.2f); p.L(7, 8.2f, 4.5f, 10.2f); p.L(8.5f, 10.4f, 11.5f, 10.4f);
+                break;
+            case Icon.Warn:
+                p.Poly(8, 2.2f, 14.4f, 13.4f, 1.6f, 13.4f, close: true);
+                p.L(8, 6.4f, 8, 9.4f); p.L(8, 11.2f, 8, 11.6f);
+                break;
+            case Icon.Info:
+                p.Circle(8, 8, 6.2f);
+                p.L(8, 7.4f, 8, 11.4f); p.L(8, 4.8f, 8, 5.2f);
                 break;
             case Icon.Folder:
                 p.Poly(1.8f, 3.5f, 6.2f, 3.5f, 7.8f, 5.2f, 14.2f, 5.2f, 14.2f, 12.8f, 1.8f, 12.8f, close: true);

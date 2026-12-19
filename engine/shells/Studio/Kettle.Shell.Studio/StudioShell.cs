@@ -67,11 +67,10 @@ public sealed partial class StudioShell : IShell
     static readonly string[] ToolLabels = { "Move", "Rotate", "Scale" };
     static readonly string[] ToolIds = { "gizmo move", "gizmo rotate", "gizmo scale" };
 
-    // the console: the last lines the log wrote
-    readonly (string level, string text)[] console = new (string, string)[300];
-    int consoleCount, consoleNext;
+    // the console (StudioConsole.cs): what the log wrote and the changes made
     readonly object consoleGate = new();
     readonly Action<string, string> listen;
+    readonly Action<Entry> listenFeed;
 
     public StudioShell(K kernel)
     {
@@ -83,16 +82,10 @@ public sealed partial class StudioShell : IShell
         Versions = new Versions(kernel, Commands);
         People = new People(kernel);
         Versions.People = People;
-        listen = (level, text) =>
-        {
-            lock (consoleGate)
-            {
-                console[consoleNext] = (level, text);
-                consoleNext = (consoleNext + 1) % console.Length;
-                consoleCount = Math.Min(consoleCount + 1, console.Length);
-            }
-        };
+        listen = ConsoleLogged;
         Log.Written += listen;
+        listenFeed = FeedChanged;
+        k.Feed.Changed += listenFeed;
         // start looking at the selection, else the scene's middle
         if (k.ActiveScene != null)
         {
@@ -211,6 +204,7 @@ public sealed partial class StudioShell : IShell
             escaped = true;
         }
         if (!escaped && input.Key(ShellKeys.Escape) && ShortcutsOpen) { ShortcutsOpen = false; escaped = true; }
+        if (!escaped && input.Key(ShellKeys.Escape) && ConsoleOpen && (!ui.Typing || ui.Focused is "console search" or "console command")) { ToggleConsole(false); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && placing != null) { placing = null; escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && (!ui.Typing || ui.Focused == "library search")) { PinBottom = false; ui.Unfocus(); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
@@ -233,6 +227,8 @@ public sealed partial class StudioShell : IShell
             }
             if (Showing == Menu.Search) SearchMenu(new Rect(m, m, 0, 0));
             chrome.DrawToasts(ui, input.Dt, screenW, screenH);
+            ConsoleFrame(input, keys);
+            ErrorToast(input, screenH - m);
             People.Share(Camera, null, null, default, default, null, true);
             return;
         }
@@ -245,7 +241,7 @@ public sealed partial class StudioShell : IShell
         {
             if (input.Tapped(ViewKeys.H)) PinLeft = !PinLeft;
             if (input.Tapped(ViewKeys.I)) SetInspector(!inspectorOpen, selected, ref inspectorOpen);
-            if (input.Tapped(ViewKeys.P)) PinBottom = !PinBottom;
+            if (input.Tapped(ViewKeys.P)) { PinBottom = !PinBottom; ConsoleOpen = false; }
             if (input.Tapped(ViewKeys.Q)) SelectOnly = true;
             if (input.Tapped(ViewKeys.X) && !selected.IsNone) LocalAxes = !LocalAxes;
         }
@@ -304,15 +300,17 @@ public sealed partial class StudioShell : IShell
 
         // the library over the middle, the game dimmed behind it
         if (bottomSlide.Visible) Library(bottomSlide.Eased, input);
+        ConsoleFrame(input, keys);
         if (ShortcutsOpen) ShortcutsWindow();
 
         // the tool pill at the bottom centre
         string tool = chrome.ToolPill(ui, screenW, screenH - m, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
-                                      LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill);
+                                      LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill, Tools.Always, ConsoleErrors, ConsoleOpen);
         if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
         switch (tool)
         {
-            case "library": PinBottom = !PinBottom; break;
+            case "library": PinBottom = !PinBottom; ConsoleOpen = false; break;
+            case "console": ToggleConsole(); break;
             case "select": SelectOnly = true; break;
             case "move": SelectOnly = false; Tool = GizmoTool.Move; break;
             case "rotate": SelectOnly = false; Tool = GizmoTool.Rotate; break;
@@ -359,11 +357,12 @@ public sealed partial class StudioShell : IShell
         if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
         chrome.DrawToasts(ui, input.Dt, screenW, screenH - FocusChrome.Bar - m - 6);
+        ErrorToast(input, toolPill.Y - 10);
         PeerNote(input.Dt, leftSlide.Visible ? left.Right + PanelGap : m, screenH - m);
         People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
                      dragAxis >= 0 ? DragWord : editingNow.field != null ? "editing" : null, Selected(), editingNow.comp, editingNow.field, false);
 
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen) ViewInput(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen && !ConsoleOpen) ViewInput(input);
         AltPick(input);
     }
 
@@ -666,7 +665,7 @@ public sealed partial class StudioShell : IShell
             case "!hierarchy": PinLeft = true; break;
             case "!inspector": PinRight = true; inspectorAway = false; break;
             case "!project": PinBottom = true; BottomTab = 0; break;
-            case "!console": PinBottom = true; BottomTab = 1; break;
+            case "!console": ToggleConsole(true); break;
             case "!changes": PinBottom = true; BottomTab = 2; break;
             case "!top-down": Camera.TopDown = !Camera.TopDown; break;
             case "!frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
@@ -2710,21 +2709,18 @@ public sealed partial class StudioShell : IShell
                 Log.Info(Commands.LastAnswer);
             }
         }
-        (string level, string text)[] shown;
+        // the log's lines (not the changes), newest at the bottom
+        (ConsoleEntry.Kinds kind, string text)[] shown;
         lock (consoleGate)
-        {
-            shown = new (string, string)[consoleCount];
-            for (int i = 0; i < consoleCount; i++) shown[i] = console[(consoleNext - consoleCount + i + console.Length) % console.Length];
-        }
-        // newest at the bottom
+            shown = consoleLog.Where(e => e.Kind != ConsoleEntry.Kinds.Change).TakeLast(60).Select(e => (e.Kind, e.Text)).ToArray();
         float h = 18;
         int fit = (int)(lines.H / h);
         int from = Math.Max(0, shown.Length - fit);
         float y = lines.Bottom - (shown.Length - from) * h;
         for (int i = from; i < shown.Length; i++, y += h)
         {
-            var (level, text) = shown[i];
-            var color = level == "error" ? Theme.Error : level == "warn" ? Theme.Warn : text.StartsWith("> ", StringComparison.Ordinal) ? Theme.Accent : Theme.Text;
+            var (kind, text) = shown[i];
+            var color = kind == ConsoleEntry.Kinds.Error ? Theme.Error : kind == ConsoleEntry.Kinds.Warning ? Theme.Warn : text.StartsWith("> ", StringComparison.Ordinal) ? Theme.Accent : Theme.Text;
             c.Text(lines.X + 4, y, Lines.Short(text.Replace('\n', ' '), (int)(lines.W / 7)), color);
         }
     }
@@ -2734,6 +2730,7 @@ public sealed partial class StudioShell : IShell
     public void Dispose()
     {
         Log.Written -= listen;
+        k.Feed.Changed -= listenFeed;
         chrome.Dispose();
     }
 }

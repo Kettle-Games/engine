@@ -489,11 +489,16 @@ public sealed partial class FocusChrome
 
     // ---- bottom centre: the tool pill ----
 
+    int badgeOf;
+    string badgeText;
+
     /// <summary>The tool pill, centred with its bottom at <paramref name="bottom"/>: Library, then the tools (the one
-    /// in use in the highlight), then, while something is selected, the selection's (Local/World, Snap), then ▾ (Tools
-    /// in the pill). Returns the id clicked ("library", a tool's id, or "more").</summary>
+    /// in use in the highlight), then, while something is selected, the selection's (Local/World, Snap), then the ones
+    /// always there (the console, with its red count of <paramref name="errors"/>), then ▾ (Tools in the pill).
+    /// Returns the id clicked ("library", a tool's id, or "more").</summary>
     public string ToolPill(Widgets ui, float screenW, float bottom, PillTools.Tool[] tools, string current,
-                           PillTools.Tool[] selectionTools, bool local, bool snap, bool menuOpen, bool libraryOpen, out Rect pill)
+                           PillTools.Tool[] selectionTools, bool local, bool snap, bool menuOpen, bool libraryOpen, out Rect pill,
+                           PillTools.Tool[] alwaysTools = null, int errors = 0, bool consoleOpen = false)
     {
         var c = ui.Canvas;
         float libraryW = WordWidth(c, Icon.Library, "Library") + 24;
@@ -501,6 +506,8 @@ public sealed partial class FocusChrome
         float w = BarPad + libraryW + 6 + 1 + 6 + tools.Length * (ToolBtn + 2) - 2;
         for (int i = 0; i < selectionTools.Length; i++) w += (selectionTools[i].Id == "local" ? localW : ToolBtn) + 2;
         if (selectionTools.Length > 0) w += 6 + 1 + 6 - 2;
+        alwaysTools ??= Array.Empty<PillTools.Tool>();
+        if (alwaysTools.Length > 0) w += 4 + 7 + alwaysTools.Length * (ToolBtn + 2);
         w += 6 + 1 + 6 + 30 + BarPad;
         pill = new Rect(MathF.Round((screenW - w) / 2), bottom - Bar, w, Bar);
         ui.Panel(pill, BarRadius);
@@ -528,6 +535,27 @@ public sealed partial class FocusChrome
                     if (IconButton(ui, new Rect(x, y, ToolBtn, ToolBtn), t.Icon, t.WidgetId, lit: t.Id == "snap" && snap)) clicked = t.Id;
                     x += ToolBtn + 2;
                 }
+            }
+        }
+        if (alwaysTools.Length > 0)
+        {
+            x += 4; Rule(c, x, pill); x += 7;
+            foreach (var t in alwaysTools)
+            {
+                var b = new Rect(x, y, ToolBtn, ToolBtn);
+                bool console = t.Id == "console";
+                if (IconButton(ui, b, t.Icon, t.WidgetId, active: console && consoleOpen)) clicked = t.Id;
+                // the console's red count of errors since the last look
+                if (console && errors > 0)
+                {
+                    if (badgeOf != errors) { badgeOf = errors; badgeText = errors > 99 ? "99+" : errors.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+                    string n = badgeText;
+                    float bw = MathF.Max(16, MathF.Ceiling(c.Measure(n, TextSize.Small)) + 8);
+                    var badge = new Rect(b.Right - bw + 5, b.Y - 3, bw, 16);
+                    c.RoundFill(badge, 8, Theme.Error);
+                    c.Text(badge.X + MathF.Round((bw - c.Measure(n, TextSize.Small)) / 2), ui.TextY(badge, TextSize.Small), n, Color.white, TextSize.Small);
+                }
+                x += ToolBtn + 2;
             }
         }
         x += 4; Rule(c, x, pill); x += 7;
