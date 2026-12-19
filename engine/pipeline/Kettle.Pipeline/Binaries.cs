@@ -67,6 +67,7 @@ public static class Binaries
         foreach (string file in files)
         {
             if (!IsNative(file)) continue;
+            if (!windows && file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) continue; // a managed assembly (a Mono app), not native code
             Needs n;
             try { n = Read(file); }
             catch (Exception e) when (e is InvalidOperationException or ArgumentOutOfRangeException or IndexOutOfRangeException)
