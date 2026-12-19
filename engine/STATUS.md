@@ -163,15 +163,19 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - `render-models`: the picture above, with Bards' models read from a clone and never written. It checks the
   checker texture and the blue glass in a close-up, and that drawing allocates 0 bytes a frame.
 
-**Clustered point lights** (2026-12-19)
+**Clustered point and spot lights** (2026-12-19)
 
-![196 point lights on a night square](docs/status/m4-lights.png)
+![196 point lights and 12 spot lamps on a night square](docs/status/m4-lights.png)
 
 - Forward+: the view is cut into 16×9 screen tiles × 24 exponential depth slices. Each frame, every light's
-  sphere is listed in the clusters it touches (on the CPU, into arrays made once), and a surface loops over its own
-  cluster's lights only. `Renderer.ClusteredLights = false` shades every light everywhere, for comparing.
-- `render-lights`: 196 lights; the clustered picture matches every-light shading exactly (worst difference 0),
-  with at most 42 lights in a cluster. 38 ms a frame against 193 ms on lavapipe at 960×540, and 0 bytes a frame.
+  bounding sphere is listed in the clusters it touches (on the CPU, into arrays made once), and a surface loops over
+  its own cluster's lights only. `Renderer.ClusteredLights = false` shades every light everywhere, for comparing.
+- Spot lights (`kind: spot`, Unity's `spotAngle` and `innerSpotAngle`, full angles in degrees) share the point
+  lights' list: glTF's cone falloff, culled by the cone's bounding sphere. No spot shadows yet (Bards has no spots).
+- `render-lights`: 196 point lights and 12 spots; the clustered picture matches every-light shading exactly (worst
+  difference 0), with at most 47 lights in a cluster; 54 ms a frame against 254 ms on lavapipe at 960×540, and 0
+  bytes a frame. A lone spot seen from above is full inside its inner angle (204), fading between the angles (90)
+  and black outside (0).
 
 **Post-processing volumes** (2026-12-19)
 

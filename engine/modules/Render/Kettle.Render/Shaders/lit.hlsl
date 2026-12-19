@@ -41,7 +41,8 @@ VSOut VSMain(VSIn i)
 struct PointLight
 {
     float4 positionRange;   // xyz, range
-    float4 color;           // rgb × intensity
+    float4 color;           // rgb × intensity, w cone offset (1 for point lights)
+    float4 spot;            // xyz the direction it points, w cone scale (0 for point lights)
 };
 
 // SDL's Vulkan back end binds each texture with its sampler (a combined image sampler at one binding)
@@ -156,7 +157,10 @@ float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, fl
     float dist = length(to);
     float fall = saturate(1 - pow(dist / max(p.positionRange.w, 1e-3), 4));
     fall = fall * fall / (dist * dist + 1);
-    return Brdf(n, v, to / max(dist, 1e-4), albedo, metallic, roughness) * p.color.rgb * fall * PI;
+    float3 l = to / max(dist, 1e-4);
+    float cone = saturate(dot(p.spot.xyz, -l) * p.spot.w + p.color.w);
+    fall *= cone * cone;
+    return Brdf(n, v, l, albedo, metallic, roughness) * p.color.rgb * fall * PI;
 }
 
 float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0

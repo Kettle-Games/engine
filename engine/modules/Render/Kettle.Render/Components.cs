@@ -28,15 +28,19 @@ public sealed class Model : Behaviour
     internal object loaded;
 }
 
-public enum LightKind { Directional, Point }
+public enum LightKind { Directional, Point, Spot }
 
 public sealed class Light : Behaviour
 {
     public LightKind kind = LightKind.Point;
     public Color color = Color.white;
     public float intensity = 1;
-    /// <summary>Point lights: the distance where the light reaches zero.</summary>
+    /// <summary>Point and spot lights: the distance where the light reaches zero.</summary>
     public float range = 10;
+    /// <summary>Spot lights: the cone's full angle in degrees, where the light reaches zero.</summary>
+    public float spotAngle = 30;
+    /// <summary>Spot lights: the full angle in degrees inside which the light is at full strength.</summary>
+    public float innerSpotAngle = 21.8f;
     /// <summary>The sun: whether it casts shadows, and how dark they are (0 to 1).</summary>
     public bool shadows = true;
     public float shadowStrength = 1;

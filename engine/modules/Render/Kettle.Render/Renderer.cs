@@ -65,6 +65,7 @@ public sealed partial class Renderer : IDisposable
     Draw[] draws = new Draw[256];
     int drawCount;
     readonly PointLightData[] pointLights = new PointLightData[MaxPointLights];
+    readonly Vector4[] lightBounds = new Vector4[MaxPointLights];   // the sphere each light can reach
     int pointCount;
     FrameData frameData;
     readonly List<Camera> cameras = new();
@@ -97,7 +98,7 @@ public sealed partial class Renderer : IDisposable
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
     [StructLayout(LayoutKind.Sequential)] struct MaterialUniforms { public Vector4 BaseColor, Emissive, Params, Params2; }
-    [StructLayout(LayoutKind.Sequential)] struct PointLightData { public Vector4 PositionRange, Color; }
+    [StructLayout(LayoutKind.Sequential)] struct PointLightData { public Vector4 PositionRange, Color, Spot; }   // Color.w, Spot.w: cone offset and scale
     [StructLayout(LayoutKind.Sequential)] struct FrameData
     {
         public Vector4 CameraPosition, SunDirection, SunColor, Sky, Ground;
@@ -518,7 +519,23 @@ public sealed partial class Renderer : IDisposable
             return;
         }
         if (pointCount == MaxPointLights) return;
-        pointLights[pointCount++] = new PointLightData { PositionRange = new Vector4(world.Translation, l.range), Color = new Vector4(color, 0) };
+        var at = world.Translation;
+        if (l.kind == LightKind.Spot)
+        {
+            // glTF's cone falloff: saturate(cos·scale + offset)², zero at the outer angle, one inside the inner
+            var dir = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitZ, world));
+            float half = Math.Clamp(l.spotAngle, 1, 179) * (MathF.PI / 360);
+            float cosOuter = MathF.Cos(half), cosInner = MathF.Cos(Math.Clamp(l.innerSpotAngle * (MathF.PI / 360), 0, half));
+            float scale = 1 / MathF.Max(cosInner - cosOuter, 1e-4f), offset = -cosOuter * scale;
+            pointLights[pointCount] = new PointLightData { PositionRange = new Vector4(at, l.range), Color = new Vector4(color, offset), Spot = new Vector4(dir, scale) };
+            // the cone's bounding sphere, for the clusters (wide cones: the cap's circle; narrow: the sphere through tip and rim)
+            lightBounds[pointCount++] = half > MathF.PI / 4
+                ? new Vector4(at + dir * (l.range * cosOuter), l.range * MathF.Sin(half))
+                : new Vector4(at + dir * (l.range / (2 * cosOuter)), l.range / (2 * cosOuter));
+            return;
+        }
+        pointLights[pointCount] = new PointLightData { PositionRange = new Vector4(at, l.range), Color = new Vector4(color, 1) };
+        lightBounds[pointCount++] = new Vector4(at, l.range);
     }
 
     static Vector3 Linear(Color c) => new(ToLinear(c.r), ToLinear(c.g), ToLinear(c.b));

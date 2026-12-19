@@ -4,8 +4,8 @@ using Kettle.Platform;
 
 namespace Kettle.Render;
 
-/// <summary>Forward+ point lights: the view is cut into a grid of screen tiles × depth slices (exponential, so near
-/// slices are thin), each light is listed in the clusters its sphere touches, and the surface shader loops over its
+/// <summary>Forward+ point and spot lights: the view is cut into a grid of screen tiles × depth slices (exponential, so near
+/// slices are thin), each light is listed in the clusters its bounding sphere touches, and the surface shader loops over its
 /// own cluster's list only. Assignment runs on the CPU each frame into arrays made once.</summary>
 public sealed partial class Renderer
 {
@@ -58,7 +58,7 @@ public sealed partial class Renderer
         // which tiles and slices each light's sphere can touch
         for (int li = 0; li < pointCount; li++)
         {
-            var pr = pointLights[li].PositionRange;
+            var pr = lightBounds[li];
             var c = new Vector3(pr.X, pr.Y, pr.Z);
             float r = pr.W;
             int at = li * 6;
