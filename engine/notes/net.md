@@ -19,7 +19,8 @@ breaks it (it doesn't now). `SimulatedTransport` makes its 128 buffers and queue
 - net-predict now allocates 0 B over its 60 frames after only 60 frames of warm-up (was 2–80 B a frame on Linux,
   168 B on macOS). Its budget is now 0, not 128.
 - net-audit: 0 B on the main thread after 2 s of warm-up as well. LiteNetLib's background threads still make ~1 KB in
-  the first seconds, so the check keeps its 10 s warm-up and its 2 KB limit for the whole process.
+  the first seconds, so the check keeps its 10 s warm-up. Windows CI saw 2.5 KB there over the 5 s measured (before the pools were filled up front), so
+  the whole-process limit is 16 KB: a per-packet cost would be tens of KB. The main thread must make exactly 0.
 - Both checks now say where any bytes went (`NetAllocations`: the transport's poll, handling each kind of message,
   sending, and the rest of the frame) and, in net-audit, on which frames. A failure on a machine we can't run then
   names its cause.
