@@ -269,3 +269,5 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   close but not identical. Fog is a volume effect (the converter will turn Bards' RenderSettings fog into one); it
   colours surfaces, not the sky, which keeps its camera colour.
 - The composite's dither is still (the same every frame). A moving one is better once TAA can average it away.
+- TAA reprojects by the camera's movement only: there are no per-object motion vectors yet, so a moving object
+  relies on the colour clamp (it can look soft while it moves). Motion vectors come with skinned animation.

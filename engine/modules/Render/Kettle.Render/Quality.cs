@@ -21,22 +21,22 @@ public sealed partial class Renderer
         switch (q)
         {
             case RenderQuality.Low:
-                // phones and the web: one shadow cascade, one tap, no bloom or blur
+                // phones and the web: one shadow cascade, one tap, no bloom, blur or TAA
                 ShadowCascades = 1; ShadowResolution = 1024; ShadowDistance = 35; ShadowFilter = 0;
-                BloomLevels = 0; AllowDepthOfField = false;
+                BloomLevels = 0; AllowDepthOfField = false; TemporalAntialiasing = false;
                 break;
             case RenderQuality.Medium:
                 // handhelds, Quest and newer phones
                 ShadowCascades = 2; ShadowResolution = 1024; ShadowDistance = 50; ShadowFilter = 1;
-                BloomLevels = 4; AllowDepthOfField = true;
+                BloomLevels = 4; AllowDepthOfField = true; TemporalAntialiasing = true;
                 break;
             case RenderQuality.High:
                 ShadowCascades = 4; ShadowResolution = 1024; ShadowDistance = 60; ShadowFilter = 1;
-                BloomLevels = 6; AllowDepthOfField = true;
+                BloomLevels = 6; AllowDepthOfField = true; TemporalAntialiasing = true;
                 break;
             default:
                 ShadowCascades = 4; ShadowResolution = 2048; ShadowDistance = 100; ShadowFilter = 2;
-                BloomLevels = 7; AllowDepthOfField = true;
+                BloomLevels = 7; AllowDepthOfField = true; TemporalAntialiasing = true;
                 break;
         }
     }

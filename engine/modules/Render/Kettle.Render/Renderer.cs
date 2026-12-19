@@ -135,6 +135,7 @@ public sealed partial class Renderer : IDisposable
             }
         }
         CreatePostPipelines();
+        CreateTaaPipelines();
         using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
             shadowCaster = device.CreatePipeline(new PipelineDesc
@@ -161,7 +162,7 @@ public sealed partial class Renderer : IDisposable
         ShadowCascades = Math.Clamp(ShadowCascades, 0, 4);
         ShadowResolution = Math.Clamp(ShadowResolution, 64, 4096);
         appliedCascades = ShadowCascades; appliedResolution = ShadowResolution;
-        BuildGraph(0, false);
+        BuildGraph(0, false, false);
     }
 
     int ShadowAtlasSize => ShadowCascades <= 0 ? 16 : ShadowCascades == 1 ? ShadowResolution : ShadowResolution * 2;
@@ -186,8 +187,7 @@ public sealed partial class Renderer : IDisposable
         Width = width; Height = height;
         Output.Dispose();
         Output = Device.CreateTarget(width, height, GpuFormat.Rgba8Srgb, sampled: true, name: "output");
-        graph.Reimport(output, Output);
-        graph.Compile(output, width, height);
+        BuildGraph(builtBloom, builtDof, builtTaa);   // every texture at the new size, the history forgotten
     }
 
     /// <summary>Draws the scene from its main camera and presents (to the window, if any). With a
@@ -294,12 +294,16 @@ public sealed partial class Renderer : IDisposable
         if (shotCamera) { camPos = shotEye; rot = shotRotation; fov = shotFov * MathF.PI / 180; }
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(camPos), out var view);
         var proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov, (float)Width / Height, cam?.near ?? 0.1f, cam?.far ?? 1000);
-        viewProjection = customView ? viewOverride * projectionOverride : view * proj;
         if (customView) camPos = eyeOverride;
         var finalProj = customView ? projectionOverride : proj;
+        var finalView = customView ? viewOverride : view;
         clipNear = -finalProj.M43 / finalProj.M33;
         clipFar = MathF.Abs(finalProj.M33 - 1) > 1e-6f ? clipNear + clipNear / (finalProj.M33 - 1) : 1e6f;
-        PreparePost(customView ? eyeOverride : camPos);
+        PreparePost(camPos);   // may change the frame's passes
+        // culling, shadows and clusters use the true view; draws are nudged by TAA's jitter
+        viewProjection = unjittered = finalView * finalProj;
+        var drawViewProjection = finalView * Jitter(finalProj);
+        PrepareTaa();
         var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
         var bgLinear = Linear(bg);
         forward.SetClear(new Vector4(bgLinear, 1));
@@ -308,7 +312,7 @@ public sealed partial class Renderer : IDisposable
         frameData.Sky = new Vector4(bgLinear * 0.35f, 0);
         frameData.Ground = new Vector4(new Vector3(0.20f, 0.18f, 0.15f) * 0.35f, 0);
         frameData.LightCount = (uint)pointCount;
-        for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = viewProjection;
+        for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = drawViewProjection;
         SortBlended(camPos);
 
         // the camera as the shadows see it: where it is and which way it looks, whatever made the view
@@ -626,6 +630,7 @@ public sealed partial class Renderer : IDisposable
         foreach (var p in lit) p.Dispose();
         DisposeMaterials();
         DisposePost();
+        DisposeTaa();
     }
 }
 

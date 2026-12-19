@@ -5,6 +5,6 @@
   "layer": "module",
   "assembly": "Kettle.Render",
   "depends": ["Core"],
-  "checks": ["render-graph", "meshes", "render-meadow", "render-shadows", "render-lights", "render-post", "render-quality", "render-allocations", "capture-sync"],
+  "checks": ["render-graph", "meshes", "render-meadow", "render-shadows", "render-lights", "render-post", "render-quality", "render-taa", "render-allocations", "capture-sync"],
   "budget": {"assemblyKB": 256, "frameMs": 50}
 }

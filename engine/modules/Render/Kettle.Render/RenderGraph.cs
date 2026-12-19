@@ -36,6 +36,7 @@ public sealed class RenderGraph : IDisposable
         internal float ClearDepth = 1;
         internal readonly List<Handle> ReadList = new();
         internal Action<GpuPass> Run;
+        internal bool Kept;
         public bool Culled { get; internal set; }
 
         internal Pass(string name) { Name = name; }
@@ -45,6 +46,8 @@ public sealed class RenderGraph : IDisposable
         public Pass WritesDepth(Handle depth, float clear = 1, bool load = false) { Depth = depth; ClearDepth = clear; LoadDepth = load; return this; }
         public Pass Reads(Handle texture) { ReadList.Add(texture); return this; }
         public Pass Execute(Action<GpuPass> run) { Run = run; return this; }
+        /// <summary>Never culled: it writes something kept for the next frame (a history).</summary>
+        public Pass Keep() { Kept = true; return this; }
         /// <summary>Changes the clear colour (a camera's background) without recompiling.</summary>
         public void SetClear(Vector4 c) => ClearColor = c;
     }
@@ -104,7 +107,7 @@ public sealed class RenderGraph : IDisposable
         for (int i = passes.Count - 1; i >= 0; i--)
         {
             var p = passes[i];
-            if (!(p.Color.Valid && needed.Contains(p.Color.Index)) && !(p.Depth.Valid && needed.Contains(p.Depth.Index))) continue;
+            if (!p.Kept && !(p.Color.Valid && needed.Contains(p.Color.Index)) && !(p.Depth.Valid && needed.Contains(p.Depth.Index))) continue;
             p.Culled = false;
             foreach (var r in p.ReadList) needed.Add(r.Index);
             if (p.LoadColor && p.Color.Valid) needed.Add(p.Color.Index);

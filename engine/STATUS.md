@@ -202,8 +202,19 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - `render-quality`: each tier has its passes and draws with 0 bytes a frame (about 40 ms low, 70–90 ms the others
   at 960×540 on lavapipe, which is too noisy to rank them).
 
+**Temporal antialiasing** (2026-12-19)
+
+![Far pillars without (left) and with TAA (right), camera moving, three times bigger](docs/status/m4-taa.png)
+
+- Each frame is drawn a fraction of a pixel off (8 Halton offsets); a `taa` pass blends it into a history kept
+  between frames, found again by reprojecting this frame's depth through last frame's camera (nearest depth of the
+  3×3, so edges carry their history), sampled with a Catmull-Rom filter and kept inside the colours round each pixel
+  now (mean ± 1.25 deviations, within their range). Medium and up turn it on; `Renderer.TemporalAntialiasing`.
+- `render-taa`: against a 4×4 supersampled picture, the jagged edges come 37% closer standing still and 18% closer
+  with the camera sliding; 0 bytes a frame.
+
 **Not yet**
-- TAA/FSR, HDR output, Tracy. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
+- Render scale and FSR upscaling, HDR output, Tracy. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
 - The window path is written but can't be seen here (no display); it's the same renderer as the shots.
 
 ## Alongside: consoles and web research ✅ (2026-12-19)

@@ -56,7 +56,7 @@ public sealed partial class Renderer
 
     /// <summary>The frame's passes for these effects: shadows, forward, then bloom and depth of field when on, the
     /// composite and the overlay. Made again only when which effects run changes (a volume or the quality).</summary>
-    void BuildGraph(int bloomLevels, bool dof)
+    void BuildGraph(int bloomLevels, bool dof, bool taa)
     {
         if (graph != null) { Device.WaitIdle(); graph.Dispose(); }
         builtBloom = bloomLevels; builtDof = dof;
@@ -67,13 +67,14 @@ public sealed partial class Renderer
         shadowMap = graph.Texture("shadows", GpuFormat.Depth32F, ShadowAtlasSize, ShadowAtlasSize);
         graph.AddPass("shadows").WritesDepth(shadowMap).Execute(DrawShadows);
         forward = graph.AddPass("forward").Reads(shadowMap).Writes(hdr).WritesDepth(depth).Execute(DrawForward);
+        var scene = sceneColor = AddTaaPasses(taa);
 
         if (dof)
         {
             dofCoc = graph.Scaled("dof-coc", GpuFormat.Rgba16F, 2);
             dofH = graph.Scaled("dof-across", GpuFormat.Rgba16F, 2);
             dofV = graph.Scaled("dof-down", GpuFormat.Rgba16F, 2);
-            graph.AddPass("dof-coc").Reads(hdr).Reads(depth).Writes(dofCoc).Execute(p => DrawDof(p, hdr, depth, 0));
+            graph.AddPass("dof-coc").Reads(scene).Reads(depth).Writes(dofCoc).Execute(p => DrawDof(p, scene, depth, 0));
             graph.AddPass("dof-across").Reads(dofCoc).Writes(dofH).Execute(p => DrawDof(p, dofCoc, depth, 1));
             graph.AddPass("dof-down").Reads(dofH).Writes(dofV).Execute(p => DrawDof(p, dofH, depth, 2));
         }
@@ -84,7 +85,7 @@ public sealed partial class Renderer
             bloomUp = new RenderGraph.Handle[Math.Max(0, bloomLevels - 1)];
             for (int i = 0; i < bloomLevels; i++) bloomDown[i] = graph.Scaled($"bloom-{i}", GpuFormat.Rgba16F, 2 << i);
             for (int i = 0; i < bloomUp.Length; i++) bloomUp[i] = graph.Scaled($"bloom-up-{i}", GpuFormat.Rgba16F, 2 << i);
-            graph.AddPass("bloom-0").Reads(hdr).Writes(bloomDown[0]).Execute(p => DrawBloom(p, hdr, hdr, 0));
+            graph.AddPass("bloom-0").Reads(scene).Writes(bloomDown[0]).Execute(p => DrawBloom(p, scene, scene, 0));
             for (int i = 1; i < bloomLevels; i++)
             {
                 var from = bloomDown[i - 1];
@@ -100,7 +101,7 @@ public sealed partial class Renderer
         else bloomDown = bloomUp = Array.Empty<RenderGraph.Handle>();
 
         var bloomTop = bloomUp.Length > 0 ? bloomUp[0] : bloomDown.Length > 0 ? bloomDown[0] : RenderGraph.Handle.None;
-        var composite = graph.AddPass("post").Reads(hdr);
+        var composite = graph.AddPass("post").Reads(scene);
         if (bloomTop.Valid) composite.Reads(bloomTop);
         if (dofV.Valid) composite.Reads(dofV).Reads(depth);
         composite.Writes(output).Execute(p => DrawPost(p, bloomTop, dofV));
@@ -131,7 +132,7 @@ public sealed partial class Renderer
         // levels no smaller than a few pixels
         while (wantBloom > 1 && Math.Min(Width, Height) >> wantBloom < 4) wantBloom--;
         bool wantDof = post.DofOn && AllowDepthOfField;
-        if (wantBloom != builtBloom || wantDof != builtDof) BuildGraph(wantBloom, wantDof);
+        if (wantBloom != builtBloom || wantDof != builtDof || TemporalAntialiasing != builtTaa) BuildGraph(wantBloom, wantDof, TemporalAntialiasing);
 
         if (post.Fog != 0 && post.FogAmount > 0)
         {
@@ -204,7 +205,7 @@ public sealed partial class Renderer
     void DrawPost(GpuPass pass, RenderGraph.Handle bloomTop, RenderGraph.Handle dofResult)
     {
         pass.Bind(postPipeline);
-        var h = graph.Get(hdr);
+        var h = graph.Get(sceneColor);
         pass.BindFragmentTexture(0, h, linear);
         pass.BindFragmentTexture(1, bloomTop.Valid ? graph.Get(bloomTop) : h, linear);
         pass.BindFragmentTexture(2, dofResult.Valid ? graph.Get(dofResult) : h, linear);
