@@ -303,10 +303,11 @@ public static class Builder
         var args = new List<string>
         {
             // the iOS SDK publishes for devices only: a simulator app is a Release build
-            simulator ? "build" : "publish", csproj, "-c", "Release", "-r", rid, "-o", output, "--nologo", "-v", "quiet",
+            simulator ? "build" : "publish", csproj, "-c", "Release", "-r", rid, "--nologo", "-v", "quiet",
             "-p:KettleDefines=" + string.Join("%3B", target.Defines), "-p:KettleBundle=" + staged,
             "-p:KettleGameName=" + project.Name, "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
         };
+        if (!simulator) args.AddRange(new[] { "-o", output });   // a device build's .ipa; the .app stays in the build folder
         if (Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 } key) args.Add("-p:CodesignKey=" + key);
         if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
@@ -326,9 +327,12 @@ public static class Builder
         p.WaitForExit();
         if (p.ExitCode != 0) throw new InvalidOperationException($"publishing the iOS player ({rid}) failed:\n{stdout}\n{err.Result}");
         // the SDK leaves the .app in its own build folder (and, for a device, an .ipa in the output)
-        string made = Directory.EnumerateDirectories(output, "*.app").FirstOrDefault()
-            ?? Directory.EnumerateDirectories(artifacts, "kettle-player.app", SearchOption.AllDirectories).OrderByDescending(Directory.GetLastWriteTimeUtc).FirstOrDefault()
-            ?? throw new InvalidOperationException($"publishing the iOS player made no .app (looked in {output} and {artifacts})");
+        // the app with its program in it, newest first (the SDK may also leave a resources-only bundle on the way)
+        var apps = Directory.EnumerateDirectories(artifacts, "*.app", SearchOption.AllDirectories)
+            .Where(a => !a.Contains(".dSYM")).OrderByDescending(Directory.GetLastWriteTimeUtc).ToList();
+        string made = apps.FirstOrDefault(a => BundleExecutable(a) is { } exe && File.Exists(Path.Combine(a, exe)))
+            ?? throw new InvalidOperationException($"publishing the iOS player made no .app with its program in it; found: " +
+                string.Join("; ", apps.Select(a => a + " (" + string.Join(", ", Directory.EnumerateFileSystemEntries(a).Select(Path.GetFileName)) + ")")));
         if (Path.GetDirectoryName(made) != output)
         {
             string copy = Path.Combine(output, Path.GetFileName(made));
