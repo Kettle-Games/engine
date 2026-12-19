@@ -228,7 +228,9 @@ public static class Theme
         var t = Current;
         if (t.ShadowSize > 0 && t.Shadow.a > 0)
             c.RoundFill(new Kettle.UI.Rect(r.X, r.Y + t.ShadowSize * 0.35f, r.W, r.H), t.Radius, t.Shadow, t.ShadowSize);
-        if (t.Radius > 0) c.RoundFill(r, t.Radius, t.PanelFill);
+        bool glass = t.Glass < 1;   // see-through panels ask for the blurred scene behind them (UiCanvas's backdrop seam)
+        if (t.Radius > 0) c.RoundFill(r, t.Radius, t.PanelFill, backdrop: glass);
+        else if (glass) c.GlassFill(r, t.PanelFill);
         else c.Fill(r, t.PanelFill);
         if (t.Highlight.a > 0)
         {

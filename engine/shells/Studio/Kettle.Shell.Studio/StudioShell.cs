@@ -22,6 +22,17 @@ public sealed class StudioShell : IShell
     readonly Widgets ui = new();
     readonly HistoryPanel history;
     readonly ChangesPanel changesPanel;
+    // focus mode: the hierarchy shows when asked for (the pill, or the pointer at the left edge), the inspector
+    // slides in on a selection or a chosen file, the project window and console open from the pill
+    public PanelMode Panels { get; set; }
+    readonly FocusChrome chrome;
+    Slide leftSlide, rightSlide, bottomSlide;
+    public bool PinLeft, PinRight, PinBottom;
+    Rect leftShown;
+    public Toasts Toasts => chrome.Toasts;
+    static readonly string[] PillButtonsPlay = { "Pause", "Step", "Restart", "Undo", "Redo", "Save" };
+    static readonly string[] PillButtonsPaused = { "Resume", "Step", "Restart", "Undo", "Redo", "Save" };
+    static readonly string[] PillSwitches = { "Hierarchy", "Project", "Inspector" };
 
     // view state only
     /// <summary>The scene view's camera (Unity's controls; see <see cref="SceneCamera"/>).</summary>
@@ -53,6 +64,7 @@ public sealed class StudioShell : IShell
         Commands = new CommandSender(kernel);
         history = new HistoryPanel(kernel, Commands);
         changesPanel = new ChangesPanel(kernel, Commands);
+        chrome = new FocusChrome(kernel, Commands);
         listen = (level, text) =>
         {
             lock (consoleGate)
@@ -95,6 +107,7 @@ public sealed class StudioShell : IShell
         screenW = c.Width;    // points: the canvas's layout space, whatever the UI scale
         screenH = c.Height;
         ui.Begin(c, input);
+        if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); ui.End(); return; }
         // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
         float m = Theme.Margin;
         var all = new Rect(0, 0, screenW, screenH).Inset(m);
@@ -122,6 +135,69 @@ public sealed class StudioShell : IShell
         ViewToggle();
         if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
         ui.End();
+    }
+
+    /// <summary>Only what's needed: the world and the top pill at rest; the inspector slides in on a selection or a
+    /// chosen file, the hierarchy when the pointer reaches the left edge (or pinned from the pill), the project window
+    /// and console from the pill; changes come as toasts.</summary>
+    void FocusFrame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
+    {
+        float m = FocusChrome.Margin, below = m + FocusChrome.PillHeight + m;
+        view = new Rect(0, 0, screenW, screenH);
+        bool selected = !Selected().IsNone;
+        var p = input.Pointer;
+        bool atEdge = p.X >= 0 && p.X < 10 && p.Y > below && dragAxis < 0 && !input.RightHeld && !input.MiddleHeld;
+        bool overLeft = leftSlide.Visible && leftShown.Contains(p);
+        leftSlide.Target = PinLeft || atEdge || (overLeft && leftSlide.Target);
+        rightSlide.Target = PinRight || selected || File != null;
+        bottomSlide.Target = PinBottom;
+        leftSlide.Step(input.Dt); rightSlide.Step(input.Dt); bottomSlide.Step(input.Dt);
+
+        if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
+        if (!ui.Typing && input.Key(ShellKeys.Escape))
+        {
+            if (k.Selection.Selected.Count > 0) Commands.Send("select none");
+            File = null;
+        }
+        bool cameraBusy = dragAxis < 0 && Camera.Update(input, view, screenW, screenH, false, ui.Typing);
+        if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
+        if (!ui.Typing) Shortcuts(input);
+        SceneOverlay(c, input);
+
+        var labels = (k.Live?.Runtime.Paused ?? true) ? PillButtonsPaused : PillButtonsPlay;
+        int lit = (PinLeft ? 1 : 0) | (PinBottom ? 2 : 0) | (PinRight ? 4 : 0);
+        switch (chrome.Pill(ui, screenW, "studio", labels, PillSwitches, lit, out _))
+        {
+            case 0: Commands.Send(labels == PillButtonsPaused ? "resume" : "pause"); break;
+            case 1: Commands.Send("step"); break;
+            case 2: Commands.Send("restart scene"); break;
+            case 3: Commands.Send("undo"); break;
+            case 4: Commands.Send("redo"); break;
+            case 5: Commands.Send("save"); break;
+            case 6: PinLeft = !PinLeft; if (!PinLeft) leftSlide.Target = false; break;
+            case 7: PinBottom = !PinBottom; break;
+            case 8: PinRight = !PinRight; break;
+        }
+
+        // the panels, each sliding in from its own edge
+        const float lw = 230, rw = 310;
+        float bh = MathF.Min(240, screenH * 0.35f);
+        float rightIn = rightSlide.Eased * (rw + m), bottomIn = bottomSlide.Eased * (bh + m);
+        if (bottomSlide.Visible)
+            Bottom(new Rect(m, screenH - bottomIn, Math.Max(0, screenW - 2 * m - rightIn), bh));
+        if (rightSlide.Visible)
+            Inspector(new Rect(screenW - rightIn, below, rw, Math.Max(0, screenH - below - m)));
+        if (leftSlide.Visible)
+        {
+            leftShown = new Rect(m - (1 - leftSlide.Eased) * (lw + m + 24), below, lw, Math.Max(0, screenH - below - m - bottomIn));
+            Hierarchy(leftShown);
+        }
+        var toggle = new Rect(screenW - m - 104, m + 8, 104, 24);
+        Theme.DrawControl(c, toggle, Theme.Panel);
+        if (ui.Button(toggle, Camera.TopDown ? "Perspective" : "Top-down", id: "view mode")) Camera.TopDown = !Camera.TopDown;
+        chrome.DrawToasts(ui, input.Dt, screenW, screenH - bottomIn);
+
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
     }
 
     void Shortcuts(in ShellInput input)
@@ -612,5 +688,9 @@ public sealed class StudioShell : IShell
 
     string Ref(ObjectId id) => Lines.Ref(k.Scene, id);
 
-    public void Dispose() => Log.Written -= listen;
+    public void Dispose()
+    {
+        Log.Written -= listen;
+        chrome.Dispose();
+    }
 }

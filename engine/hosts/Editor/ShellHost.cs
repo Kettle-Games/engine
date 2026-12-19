@@ -98,6 +98,15 @@ sealed class ShellHost : IDisposable
         Log.Info($"ui scale {scale:0.##}");
     }
 
+    PanelMode panels = PanelMode.All;
+
+    /// <summary>Every panel up, or only what's needed; kept across shell switches.</summary>
+    public PanelMode Panels
+    {
+        get => panels;
+        set { panels = value; if (Current != null) Current.Panels = value; }
+    }
+
     public void Switch(string name)
     {
         if (Current != null) sentBefore.AddRange(Current.Commands.Sent);
@@ -110,6 +119,7 @@ sealed class ShellHost : IDisposable
             "none" => null,
             _ => throw new ArgumentException($"no shell \"{name}\" (shells: {string.Join(", ", Names)})"),
         };
+        if (Current != null) Current.Panels = panels;
         if (s.Renderer != null)
         {
             s.Renderer.Overlay = Current == null ? null : overlay;
@@ -125,7 +135,10 @@ sealed class ShellHost : IDisposable
     {
         if (Current == null) return;
         if (bakedTheme != Theme.Version) Rebake();   // the theme changed: once, not per frame
-        Current.Frame(input, canvas, s.Renderer);
+        // a scripted frame with no time is one fixed step (headless runs tick at 60 Hz), so slides and toasts move
+        var step = input;
+        if (step.Dt <= 0) step.Dt = 1 / 60f;
+        Current.Frame(step, canvas, s.Renderer);
     }
 
     /// <summary>A click (press and release in one frame) at a screen point, then a quiet frame.</summary>

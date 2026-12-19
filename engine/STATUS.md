@@ -768,12 +768,49 @@ Level and studio in Frost at 1× and 2×, and in Dark:
 ![Level shell, Dark, 1x](docs/status/editor/level-dark-1x.png)
 ![Studio shell, Dark, 1x](docs/status/editor/studio-dark-1x.png)
 
+**4. Only what's needed (focus mode).** docs/EditorLook.md's resting state: the world fills the window, and panels
+come when the task calls for them.
+- A small pill at the top centre holds the live dot (green Live, amber Paused), the shell's name, the play and edit
+  buttons (Pause/Resume, Step, Restart, Undo, Redo, Save), a command field (lines go as the command bar's; a query's
+  answer comes back as a toast) and the panel switches.
+- Level: the tool rail stays on the left; its prefabs show only while Place is the tool. The inspector (with Changes
+  and History) slides in from the right when something is selected and slides away when nothing is; the pill's
+  Panel switch pins it.
+- Studio: the hierarchy slides out when the pointer reaches the window's left edge (and stays while the pointer is
+  over it), or pinned from the pill; the inspector slides in on a selection or a chosen file; the project window and
+  console open from the pill's Project switch. Escape deselects.
+- Every change, whoever made it (mouse, command field, script, agent, disk, peer), is a toast at the bottom in plain
+  words ("Oak - position 2, 0, 2 -> 1, 0, 2"), with a dot in the source's colour and an Undo button while it's the
+  change undo would take back; undos say "Undid: ...". Refused lines are amber toasts. They fade after 3.5 s. The
+  text is written when the change happens, so drawing allocates nothing. Selecting isn't a change, so it's quiet.
+- Slides take the theme's motion time (0.15 s), eased.
+- The window opens in focus mode; scripts (and `--headless`) keep every panel, since the scripts written before
+  this click panel widgets. `--panels focus|all`, `"panels"` in editor.json and the script line `panels` choose.
+  Scripted frames now advance a fixed 1/60 s, so slides and toasts move in headless runs.
+- A seam for the blur: glass fills (Frost's panels and toasts) mark their vertices with a texture coordinate below
+  zero that carries their screen position. Today's shader reads the atlas's white corner there, so they draw as
+  before; a shader that samples the render lane's blurred copy there gets frosted glass with no shell changes
+  (UiCanvas's "backdrop seam").
+- Check `editor-focus`: at rest only the pill and the rail; prefabs only while placing; the inspector slides in on a
+  selection and away without one, and the Panel switch pins it; a set is told as object, field, old -> new, and the
+  toast's Undo takes it back; selecting makes no toast; a refused line does; toasts fade; the studio's hierarchy at
+  the left edge, its inspector on a selection, its project window from the pill, Escape deselects; a steady pill with
+  a toast allocates 0 B.
+
+![Level, focus, at rest](docs/status/editor/level-focus-rest.png)
+![Level, focus, something selected and a change toast](docs/status/editor/level-focus-selected.png)
+![Studio, focus, at rest](docs/status/editor/studio-focus-rest.png)
+![Studio, focus, with the hierarchy, project window and inspector open](docs/status/editor/studio-focus-open.png)
+![Studio, focus, Dark](docs/status/editor/studio-focus-dark.png)
+
 **Not yet (editor)**
 - Frost's panels don't blur the world under them: the renderer has no blur the overlay can sample (see
   QUESTIONS.md). The tint is a little stronger than the doc's .35 to keep text legible meanwhile, and it doesn't
   darken itself over bright scenes yet.
-- Show-only-what's-needed (the resting pill, the inspector sliding in on selection, hierarchy on demand, toasts),
-  the command bar, gizmos beyond move, Daylight and High Contrast themes: the next editor jobs.
+- The blur itself (the seam is in; the shader side waits for the render lane's blurred copy).
+- Next: rotate and scale gizmos with hover-fade handles, then the inspector rebuilt (cards, changed dots, defaults).
+  Later: the full command bar (search across values, objects and files), pinned panels remembered per workspace,
+  Daylight and High Contrast themes.
 
 ## Milestone 12: Android and Quest (done on the emulator, 2026-12-19)
 

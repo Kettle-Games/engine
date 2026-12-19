@@ -22,6 +22,7 @@ using Kettle.Platform;
 /// wheel N [fly]          the wheel over the view (with "fly": while the right button is held, the fly speed)
 /// frame                  press F (frame the selection) and let the move finish
 /// theme NAME|FILE        use an editor theme (frost, dark, or a .theme.json file)
+/// panels focus|all       only what's needed (a top pill, the inspector on selection, toasts), or every panel
 /// click LABEL            click a shell's widget by its label (Pine, Select, x +, …)
 /// click cell X Z         click the shell's view at a world point
 /// click at X Y           click at a screen point (pixels)
@@ -197,6 +198,10 @@ sealed class ScriptRunner
                 return 0;
             case "frame":
                 shells.Tap(Kettle.Shells.ViewKeys.F);
+                return 0;
+            case "panels":
+                if (w.Length != 2) throw new FormatException("panels focus|all");
+                shells.Panels = Kettle.Shells.EditorSettings.ParsePanels(w[1]);
                 return 0;
             case "theme":
                 if (w.Length != 2) throw new FormatException("theme frost|dark|FILE");

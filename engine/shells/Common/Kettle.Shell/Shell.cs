@@ -67,6 +67,8 @@ public interface IShell : IDisposable
     SceneCamera Camera { get; }
     /// <summary>The lines this shell sent the kernel.</summary>
     CommandSender Commands { get; }
+    /// <summary>Every panel up (<see cref="PanelMode.All"/>), or only what's needed (<see cref="PanelMode.Focus"/>).</summary>
+    PanelMode Panels { get; set; }
 }
 
 /// <summary>Sends command lines for a shell (as <see cref="Who.Mouse"/>, or the command bar's) and keeps what it sent and what came
@@ -83,7 +85,11 @@ public sealed class CommandSender
     public bool Send(string line) => Send(line, Who.Mouse);
 
     /// <summary>Shows a refusal the shell decided on itself (nothing was sent).</summary>
-    public void LastRefusal(string why) { LastAnswer = why; LastOk = false; }
+    public void LastRefusal(string why) { LastAnswer = why; LastOk = false; Refused?.Invoke(why); }
+
+    /// <summary>Raised with the reason whenever a line is refused (or the shell refuses something itself): focus mode
+    /// shows it as an amber toast.</summary>
+    public event Action<string> Refused;
 
     /// <summary>A line typed into the shell's command bar goes as <see cref="Who.Bar"/>.</summary>
     public bool Send(string line, Who who)
@@ -92,7 +98,7 @@ public sealed class CommandSender
         LastAnswer = a.Text;
         LastOk = a.Ok;
         if (a.Ok) Sent.Add(line);
-        else Log.Warn($"shell: `{line}` refused: {a.Text}");
+        else { Log.Warn($"shell: `{line}` refused: {a.Text}"); Refused?.Invoke(a.Text); }
         return a.Ok;
     }
 }

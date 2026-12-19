@@ -451,3 +451,13 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   Bundling them needs the user's OK.
 - The `level-shell` and `both-shells` checks expected the panels to be a solid dark colour; they now check that the
   panel darkens what's under it, which holds for both themes.
+- Focus mode is the window's default, but scripts and `--headless` runs keep every panel (`--panels all`): the
+  Meadow and Bards `.kcmd` scripts (in games/, not the editor lane's) click panel widgets that focus mode hides. A
+  script can say `panels focus`. Flip the default for scripts once they're updated, if wanted.
+- The UI font is printable ASCII, so toasts say "Oak - position 2, 0, 2 -> 1, 0, 2" where EditorLook writes "·" and
+  "→". Widening the atlas to a few symbols is easy if wanted.
+- Blur seam (for the render lane): glass fills carry uv = -(1 + screen position / canvas size) (so -1..-2 across the
+  canvas). The UI shader can sample the blurred copy at `-uv - 1` wherever uv < 0 and blend the tint over it; today
+  it reads the atlas's white corner there, so nothing changes until then.
+- Scripted shell frames with no time now advance a fixed 1/60 s (the headless step), so slides, toasts and the
+  camera's framing ease move in headless runs; before, they stood still.

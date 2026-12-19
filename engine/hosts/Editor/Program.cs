@@ -45,12 +45,14 @@ static class Cli
 
     static void Help() => Console.WriteLine("""
         kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|studio|none] [--out <folder>] [--size WxH] [--no-render]
-               [--ui-scale auto|1.5|150%] [--theme frost|dark|<file.theme.json>]
+               [--ui-scale auto|1.5|150%] [--theme frost|dark|<file.theme.json>] [--panels focus|all]
                                                  open the project and run it live; with --headless the script
                                                  drives it (frames at a fixed step) and the program exits at its end.
                                                  The UI follows the display's scale unless --ui-scale or "uiScale"
                                                  in the user's editor.json (see EditorSettings) says otherwise; the
-                                                 theme is Frost unless --theme or "theme" in editor.json names another
+                                                 theme is Frost unless --theme or "theme" in editor.json names another;
+                                                 the window shows only what's needed (--panels focus: a top pill, the
+                                                 inspector on selection, toasts) and a script every panel (all)
         kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack] [--simulator]
                                                  a folder that runs on a clean machine (symbols beside it, in
                                                  <folder>.symbols); --pack also makes Name-target.zip / .tar.gz / .ipa / .apk;
@@ -382,6 +384,10 @@ static class Cli
         using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
         // the theme: --theme, else the user's setting, else Frost
         shells.UseTheme(Arg(args, "--theme") ?? settings.Theme ?? "frost");
+        // the panels: only what's needed in the window; every panel when a script drives it (scripts written before
+        // focus mode click panel widgets), unless --panels or "panels" in editor.json says otherwise
+        shells.Panels = Arg(args, "--panels") is { } panelsArg ? Kettle.Shells.EditorSettings.ParsePanels(panelsArg)
+            : settings.Panels ?? (script == null && !headless ? Kettle.Shells.PanelMode.Focus : Kettle.Shells.PanelMode.All);
         shells.Switch(Arg(args, "--shell") ?? (headless ? "none" : "level"));
         var runner = scriptPath == null ? null : new ScriptRunner(session, shells, File.ReadAllLines(scriptPath), output);
         var idle = new Kettle.Shells.ShellInput { Pointer = new(-1, -1) };

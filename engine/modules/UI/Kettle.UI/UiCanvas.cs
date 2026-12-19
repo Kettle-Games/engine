@@ -78,6 +78,7 @@ public sealed class UiCanvas
 
     void Quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud, Vector4 ca, Vector4 cb, Vector4 cc, Vector4 cd)
     {
+        if (backdrop) { ua = BackdropUv(a); ub = BackdropUv(b); uc = BackdropUv(c); ud = BackdropUv(d); }
         if (vertexCount + 6 > vertices.Length) Array.Resize(ref vertices, vertices.Length * 2);
         var v = vertices.AsSpan(vertexCount, 6);
         v[0] = new UiVertex { Position = a, Uv = ua, Color = ca };
@@ -92,7 +93,27 @@ public sealed class UiCanvas
 
     static Vector4 V(Color c) => new(c.r, c.g, c.b, c.a);
 
+    // ---- the backdrop seam ----
+    // A glass fill (a Frost panel) marks its vertices with a texture coordinate below zero that carries where it is
+    // on screen: uv = -(1 + position / size), so -1..-2 across the canvas. The ui shader samples its atlas with a
+    // clamping sampler, so today that reads the atlas's corner texel, which is white: exactly a solid fill. A blurred
+    // copy of the scene (the render lane's quarter-size blur) can later be sampled there by the shader: when uv < 0,
+    // colour = lerp(blur(-uv - 1), colour, alpha). Nothing else changes for the shells.
+    bool backdrop;
+
+    /// <summary>The backdrop coordinate of a canvas point (see the seam above).</summary>
+    public Vector2 BackdropUv(Vector2 p) => new(-1 - p.X / MathF.Max(1, Width), -1 - p.Y / MathF.Max(1, Height));
+
     Vector2 WhitePoint => Font?.White ?? UiFont.WhiteFor(512);
+
+    /// <summary>A rectangle of glass: a fill marked to show the blurred scene behind it once the renderer offers one
+    /// (see the backdrop seam); until then, a plain fill.</summary>
+    public void GlassFill(Rect r, Color color)
+    {
+        backdrop = true;
+        Fill(r, color);
+        backdrop = false;
+    }
 
     public void Fill(Rect r, Color color)
     {
@@ -123,7 +144,13 @@ public sealed class UiCanvas
 
     /// <summary>A rounded rectangle, its edge smoothed over one pixel. <paramref name="feather"/> (points) widens
     /// the fade to transparent outside it: a soft shadow.</summary>
-    public void RoundFill(Rect r, float radius, Color color, float feather = 0)
+    public void RoundFill(Rect r, float radius, Color color, float feather = 0, bool backdrop = false)
+    {
+        this.backdrop = backdrop;
+        try { RoundFillQuads(r, radius, color, feather); } finally { this.backdrop = false; }
+    }
+
+    void RoundFillQuads(Rect r, float radius, Color color, float feather)
     {
         radius = MathF.Max(0, MathF.Min(radius, MathF.Min(r.W, r.H) / 2));
         float aa = 1 / Scale, fade = MathF.Max(feather, aa);

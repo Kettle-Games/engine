@@ -347,6 +347,121 @@ static class EditorChecks
         Note.Add("Frost (default) and Dark built in; a user theme overrides only what it names; bad values refused");
     }
 
+    // ---- only what's needed (focus mode) ----
+
+    [Check("editor-focus", Order = 55)]
+    static void FocusMode()
+    {
+        using var rig = new Rig("focus");
+        var k = rig.K;
+        var c = CanvasAt(1, out _);
+        var step = new ShellInput { Pointer = new(640, 400), Dt = 1 / 60f };
+        void Run(IShell shell, int frames, ShellInput? input = null) { for (int i = 0; i < frames; i++) shell.Frame(input ?? step, c, null); }
+        Vector3 Position() { k.Scene.FindPath("World/Oak").GetComponent("Transform").Get("localPosition").TryVector3(out var p); return p; }
+
+        // the level shell at rest: the pill and the tool rail, nothing else; the view is the whole window
+        var level = new LevelShell(k) { Panels = PanelMode.Focus };
+        k.Run("select none", Who.Script);
+        Run(level, 30);
+        Fits(c, "level at rest");
+        Expect.That(level.Find("Save") is { } save && level.Find("Undo") != null && level.Find("pill panel") != null && save.Y < 60,
+            "the resting pill has the live controls (Undo, Save) and the panel switch, at the top");
+        Expect.That(level.Find("Select") != null && level.Find("Place") != null, "the tool rail stays");
+        Expect.That(level.Find("tab Inspector") == null, "no inspector while nothing is selected");
+        Expect.That(level.Find("Pine") == null, "prefabs show only while placing");
+        Expect.That(level.ViewRect is { X: 0, Y: 0 } v && v.W == c.Width && v.H == c.Height, "the world fills the window");
+        new Driver(level, c).Click(level.Find("Place")!.Value.Center);
+        Run(level, 2);
+        Expect.That(level.Find("Pine") != null, "choosing Place shows the prefabs beside the tools");
+        new Driver(level, c).Click(level.Find("Select")!.Value.Center);
+        Run(level, 2);
+        Expect.That(level.Find("Pine") == null, "and they go with it");
+
+        // selecting slides the inspector in from the right; deselecting slides it away
+        k.Run("select World/Oak", Who.Script);
+        Run(level, 3);
+        float midway = level.Find("tab Inspector")?.X ?? float.MaxValue;
+        Run(level, 30);
+        var tab = level.Find("tab Inspector");
+        Expect.That(tab is { } t && t.X < midway && t.Right <= c.Width, $"the inspector slides in on a selection ({midway} → {tab?.X})");
+        k.Run("select none", Who.Script);
+        Run(level, 30);
+        Expect.That(level.Find("tab Inspector") == null, "and slides away when nothing is selected");
+        new Driver(level, c).Click(level.Find("pill panel")!.Value.Center);
+        Run(level, 30);
+        Expect.That(level.Find("tab Inspector") != null, "the pill's Panel switch pins it");
+        new Driver(level, c).Click(level.Find("pill panel")!.Value.Center);
+        Run(level, 30);
+
+        // a change, whoever made it, is a toast in plain words, with Undo while it's the change undo takes back
+        var was = Position();
+        k.Run("set World/Oak.Transform.localPosition (5, 0, 7)", Who.Script);
+        Expect.That(level.Toasts.Latest is { } text && text.StartsWith("Oak - position ", StringComparison.Ordinal) && text.EndsWith("-> 5, 0, 7", StringComparison.Ordinal),
+            $"a set is told as object, field, old -> new (\"{level.Toasts.Latest}\")");
+        Run(level, 10);
+        Expect.That(level.Find("toast undo") is { } undo && undo.Y > c.Height / 2, "the toast sits at the bottom with an Undo button");
+        new Driver(level, c).Click(level.Find("toast undo")!.Value.Center);
+        Expect.That(Near(Position(), was), "the toast's Undo takes the change back");
+        Expect.That(level.Toasts.Latest?.StartsWith("Undid: Oak - position", StringComparison.Ordinal) == true, $"and says so (\"{level.Toasts.Latest}\")");
+        k.Run("select World/Oak", Who.Script);
+        Expect.Equal(2, level.Toasts.Count, "selecting isn't a change, so it isn't a toast");
+        level.Commands.Send("set World/Nope.Transform.localPosition (1, 2, 3)");
+        Expect.That(level.Toasts.Count == 3 && level.Toasts.Latest.Contains("Nope"), "a refused line shows as a toast too");
+        Run(level, (int)(Toasts.Life * 60) + 10);
+        Expect.Equal(0, level.Toasts.Count, "toasts fade after a few seconds");
+        level.Dispose();
+
+        // the studio shell: the hierarchy comes when the pointer reaches the left edge; the inspector on a selection;
+        // the project window from the pill
+        var studio = new StudioShell(k) { Panels = PanelMode.Focus };
+        k.Run("select none", Who.Script);
+        Run(studio, 30);
+        Fits(c, "studio at rest");
+        Expect.That(studio.Find("Save") != null && studio.Find("Step") != null, "the studio pill has its live controls");
+        Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector delete") == null && studio.Find("tab Project") == null,
+            "at rest: no hierarchy, inspector or project window");
+        Run(studio, 30, new ShellInput { Pointer = new(3, 300), Dt = 1 / 60f });
+        Expect.That(studio.Find("hierarchy World") is { } h && h.X >= 0, "the hierarchy slides out from the left edge under the pointer");
+        Run(studio, 30, new ShellInput { Pointer = new(100, 300), Dt = 1 / 60f });
+        Expect.That(studio.Find("hierarchy World") != null, "and stays while the pointer is over it");
+        Run(studio, 30);
+        Expect.That(studio.Find("hierarchy World") == null, "and goes when the pointer leaves");
+        k.Run("select World/Oak", Who.Script);
+        Run(studio, 30);
+        Expect.That(studio.Find("inspector delete") is { } del && del.Right <= c.Width, "the inspector slides in on a selection");
+        new Driver(studio, c).Click(studio.Find("pill project")!.Value.Center);
+        Run(studio, 30);
+        Expect.That(studio.Find("tab Project") is { } pt && pt.Bottom <= c.Height, "the pill's Project switch opens the project window");
+        // Escape deselects (and the inspector goes)
+        studio.Frame(new ShellInput { Pointer = new(640, 400), Keys = ShellKeys.Escape, Dt = 1 / 60f }, c, null);
+        Run(studio, 30);
+        Expect.That(k.Selection.Selected.Count == 0 && studio.Find("inspector delete") == null, "Escape deselects and the inspector slides away");
+        studio.Dispose();
+
+        // the pill and the toasts allocate nothing in a steady frame (a toast up, with its Undo)
+        var sender = new CommandSender(k);
+        using var chrome = new FocusChrome(k, sender);
+        var ui = new Widgets();
+        sender.Send("set World/Oak.Transform.localPosition (4, 0, 4)");
+        ReadOnlySpan<string> buttons = new[] { "Pause", "Undo", "Redo", "Save" };
+        string[] switches = { "Hierarchy", "Inspector" };
+        void Chrome(ReadOnlySpan<string> b)
+        {
+            c.Begin(1280, 720);
+            ui.Begin(c, new ShellInput { Pointer = new(640, 400) });
+            chrome.Pill(ui, c.Width, "studio", b, switches, 1, out _);
+            chrome.Toasts.Step(0.005f);
+            chrome.Toasts.Draw(ui, c.Width / 2, c.Height - 12);
+            ui.End();
+        }
+        for (int i = 0; i < 10; i++) Chrome(buttons);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) Chrome(buttons);
+        Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a steady pill with a toast allocates nothing");
+        Expect.That(ui.Find("toast undo") != null, "(the toast was up, with its Undo)");
+        Note.Add("focus: pill + rail at rest, inspector on selection, hierarchy at the edge, toasts with Undo, 0 B steady");
+    }
+
     // ---- kettle convert-unity --port ----
 
     [Check("convert-unity-port", Slow = true, Order = 48)]

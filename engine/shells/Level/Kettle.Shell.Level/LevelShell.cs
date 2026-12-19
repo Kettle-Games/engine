@@ -39,6 +39,15 @@ public sealed partial class LevelShell : IShell
     static readonly string[] RightTabs = { "Inspector", "Changes", "History" };
     readonly HistoryPanel history;
     readonly ChangesPanel changes;
+    // focus mode: the right panel slides in on a selection (or pinned from the pill)
+    public PanelMode Panels { get; set; }
+    readonly FocusChrome chrome;
+    Slide rightSlide;
+    public bool PinRight;
+    public Toasts Toasts => chrome.Toasts;
+    static readonly string[] PillButtonsPlay = { "Pause", "Restart", "Undo", "Redo", "Save" };
+    static readonly string[] PillButtonsPaused = { "Resume", "Restart", "Undo", "Redo", "Save" };
+    static readonly string[] PillSwitches = { "Panel" };
 
     static readonly string[] ToolNames = { "Select", "Place", "Erase", "Play here" };
 
@@ -48,6 +57,7 @@ public sealed partial class LevelShell : IShell
         Commands = new CommandSender(kernel);
         history = new HistoryPanel(kernel, Commands);
         changes = new ChangesPanel(kernel, Commands);
+        chrome = new FocusChrome(kernel, Commands);
         Prefab = Prefabs().FirstOrDefault();
     }
 
@@ -73,6 +83,7 @@ public sealed partial class LevelShell : IShell
     {
         c.Begin(renderer?.Width ?? c.PixelWidth, renderer?.Height ?? c.PixelHeight);
         ui.Begin(c, input);
+        if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); ui.End(); return; }
         // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
         float m = Theme.Margin;
         var all = new Rect(0, 0, c.Width, c.Height).Inset(m);
@@ -100,6 +111,58 @@ public sealed partial class LevelShell : IShell
         if (!ui.PointerOverUi && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
         else if (input.Released) dragging = ObjectId.None;
         ui.End();
+    }
+
+    /// <summary>Only what's needed: the world, the top pill and the tool rail; the inspector slides in on a selection
+    /// (or when pinned from the pill); prefabs show only while the Place tool is in use; changes come as toasts.</summary>
+    void FocusFrame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
+    {
+        float m = FocusChrome.Margin, below = m + FocusChrome.PillHeight + m;
+        view = new Rect(0, 0, c.Width, c.Height);
+        bool selected = k.ActiveScene != null && k.Selection.Selected.Count > 0 && k.Scene.Contains(k.Selection.Selected[0]);
+        rightSlide.Target = selected || PinRight;
+        rightSlide.Step(input.Dt);
+
+        if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
+        if (!ui.Typing && input.Key(ShellKeys.Escape) && k.Selection.Selected.Count > 0) Commands.Send("select none");
+        bool cameraBusy = Camera.Update(input, view, c.Width, c.Height, false, ui.Typing);
+        if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
+        DrawGrid(c, input, cameraBusy);
+
+        var labels = (k.Live?.Runtime.Paused ?? true) ? PillButtonsPaused : PillButtonsPlay;
+        switch (chrome.Pill(ui, c.Width, "level", labels, PillSwitches, PinRight ? 1 : 0, out _))
+        {
+            case 0: Commands.Send(labels == PillButtonsPaused ? "resume" : "pause"); break;
+            case 1: Commands.Send("restart scene"); break;
+            case 2: Commands.Send("undo"); break;
+            case 3: Commands.Send("redo"); break;
+            case 4: Commands.Send("save"); break;
+            case 5: PinRight = !PinRight; if (!PinRight) RightTab = 0; break;
+        }
+        const float railW = 132;
+        Palette(new Rect(m, below, railW, MathF.Min(RailHeight(), c.Height - below - m)), Current == Tool.Place);
+        if (rightSlide.Visible)
+        {
+            const float w = 300;
+            float x = c.Width - m - w + (1 - rightSlide.Eased) * (w + m + 24);
+            RightPanel(new Rect(x, below, w, Math.Max(0, c.Height - below - m)));
+        }
+        var toggle = new Rect(c.Width - m - 104, m + 8, 104, 24);
+        Theme.DrawControl(c, toggle, Theme.Panel);
+        if (ui.Button(toggle, Camera.TopDown ? "Perspective" : "Top-down", id: "view mode")) Camera.TopDown = !Camera.TopDown;
+        chrome.DrawToasts(ui, input.Dt, c.Width, c.Height);
+
+        if (!ui.PointerOverUi && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        else if (input.Released) dragging = ObjectId.None;
+    }
+
+    /// <summary>The tool rail's height: tools, prefabs while placing, the grid.</summary>
+    float RailHeight()
+    {
+        int prefabs = Current == Tool.Place ? Prefabs().Count() : 0;
+        int sections = prefabs > 0 ? 3 : 2;
+        int rows = ToolNames.Length + prefabs;
+        return 2 * Theme.Pad + sections * Theme.Row + rows * (Theme.Row + Theme.Gap) + (sections - 1) * Theme.Pad + Theme.Row;
     }
 
     void ViewToggle()
@@ -321,7 +384,7 @@ public sealed partial class LevelShell : IShell
         }
     }
 
-    void Palette(Rect r)
+    void Palette(Rect r, bool showPrefabs = true)
     {
         ui.Panel(r);
         var area = r.Inset(Theme.Pad);
@@ -332,13 +395,16 @@ public sealed partial class LevelShell : IShell
             if (ui.Button(row, ToolNames[i], (int)Current == i)) Current = (Tool)i;
             area = rest.TakeTop(Theme.Gap).rest;
         }
-        area = area.TakeTop(Theme.Pad).rest;
-        ui.Heading(ref area, "Prefabs");
-        foreach (var p in Prefabs())
+        if (showPrefabs)
         {
-            var (row, rest) = area.TakeTop(Theme.Row);
-            if (ui.Button(row, PrefabName(p), Current == Tool.Place && p == Prefab)) { Prefab = p; Current = Tool.Place; }
-            area = rest.TakeTop(Theme.Gap).rest;
+            area = area.TakeTop(Theme.Pad).rest;
+            ui.Heading(ref area, "Prefabs");
+            foreach (var p in Prefabs())
+            {
+                var (row, rest) = area.TakeTop(Theme.Row);
+                if (ui.Button(row, PrefabName(p), Current == Tool.Place && p == Prefab)) { Prefab = p; Current = Tool.Place; }
+                area = rest.TakeTop(Theme.Gap).rest;
+            }
         }
         area = area.TakeTop(Theme.Pad).rest;
         ui.Heading(ref area, "Grid");
@@ -461,5 +527,5 @@ public sealed partial class LevelShell : IShell
     [GeneratedRegex("^[A-Za-z0-9_/]+$")]
     private static partial Regex SimplePath();
 
-    public void Dispose() { }
+    public void Dispose() => chrome.Dispose();
 }

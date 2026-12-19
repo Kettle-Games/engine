@@ -34,6 +34,9 @@ public sealed class Widgets
 
     public ShellInput Input => input;
 
+    /// <summary>Marks <paramref name="r"/> as UI under the pointer (clicks there aren't the scene's).</summary>
+    public void Over(Rect r) { if (r.Contains(input.Pointer)) PointerOverUi = true; }
+
     // ---- text fields: one has the keyboard at a time ----
 
     string focus;
@@ -172,8 +175,8 @@ public sealed class Widgets
     public Rect? Find(string label) => placed.TryGetValue(label, out var r) ? r : null;
 
     /// <summary>Names a spot that isn't a widget (a gizmo handle), so scripts can click or drag it.</summary>
-    public void Place(string id, Rect r) => placed[id] = r;
     public UiCanvas Canvas => canvas;
+    public void Place(string id, Rect r) => placed[id] = r;
 
     /// <summary>Marks a rectangle as UI (the pointer over it isn't over the view).</summary>
     public void Panel(Rect r)

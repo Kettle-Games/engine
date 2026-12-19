@@ -8,13 +8,15 @@ namespace Kettle.Shells;
 /// (%APPDATA%\Kettle on Windows, ~/.config/Kettle on Linux, ~/Library/Application Support/Kettle on macOS), or the
 /// file KETTLE_EDITOR_SETTINGS names. A missing file or field means the default. Read at start; the editor writes it
 /// back only when you change a setting in the editor.</summary>
-/// <example><code>{ "uiScale": 1.25, "theme": "frost" }</code> ("uiScale": "auto" follows the display.)</example>
+/// <example><code>{ "uiScale": 1.25, "theme": "frost", "panels": "focus" }</code> ("uiScale": "auto" follows the display.)</example>
 public sealed class EditorSettings
 {
     /// <summary>The UI scale (points to pixels); null follows the display's scale.</summary>
     public float? UiScale;
     /// <summary>The theme's name (a file in the editor's themes, or a path to one); null is the default (Frost).</summary>
     public string Theme;
+    /// <summary>"focus" (only what's needed) or "all" (every panel up); null is the default (focus in the window).</summary>
+    public PanelMode? Panels;
     public string Path { get; private set; }
 
     public static string DefaultPath()
@@ -37,6 +39,7 @@ public sealed class EditorSettings
             if (o == null) return s;
             s.UiScale = ParseScale(o["uiScale"]?.ToString());
             if (o["theme"] is JsonValue t && t.TryGetValue(out string theme) && theme.Length > 0) s.Theme = theme;
+            if (o["panels"] is JsonValue pv && pv.TryGetValue(out string panels)) s.Panels = ParsePanels(panels);
         }
         catch (Exception e) when (e is JsonException or IOException or FormatException or InvalidOperationException)
         {
@@ -57,12 +60,21 @@ public sealed class EditorSettings
         return Math.Clamp(v, 0.5f, 4);
     }
 
+    /// <summary>"focus" or "all" (any case).</summary>
+    public static PanelMode ParsePanels(string text) => text?.Trim().ToLowerInvariant() switch
+    {
+        "focus" => PanelMode.Focus,
+        "all" => PanelMode.All,
+        _ => throw new FormatException($"\"{text}\" isn't a panel mode (focus or all)"),
+    };
+
     public void Save()
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!);
         var o = File.Exists(Path) ? (JsonNode.Parse(File.ReadAllText(Path)) as JsonObject ?? new JsonObject()) : new JsonObject();
         o["uiScale"] = UiScale is { } v ? JsonValue.Create(v) : JsonValue.Create("auto");
         if (Theme != null) o["theme"] = Theme; else o.Remove("theme");
+        if (Panels is { } pm) o["panels"] = pm == PanelMode.Focus ? "focus" : "all"; else o.Remove("panels");
         File.WriteAllText(Path, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
     }
 }
