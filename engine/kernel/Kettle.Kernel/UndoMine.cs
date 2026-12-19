@@ -16,12 +16,19 @@ public sealed partial class Kernel
     /// <summary>Entries made by <c>undo mine</c> out of order (reverts on the undo stack): not "yours" to undo next.</summary>
     readonly HashSet<long> mineUndoes = new();
 
-    /// <summary>The newest change of yours that undo mine would take back, or null.</summary>
-    public Entry NewestMine()
+    /// <summary>Whether <paramref name="made"/> is the same party as <paramref name="asking"/>: the person at this
+    /// machine for any of their inputs, else the same source (a script replaying recorded lines undoes its own).</summary>
+    public static bool SameParty(Who asking, Who made) => Yours(asking) ? Yours(made) : made == asking;
+
+    /// <summary>The newest change of yours (the person at this machine) that undo mine would take back, or null.</summary>
+    public Entry NewestMine() => NewestOf(Who.Mouse);
+
+    /// <summary>The newest change by <paramref name="who"/>'s party that undo mine would take back, or null.</summary>
+    public Entry NewestOf(Who who)
     {
         var stack = History.UndoStack;
         for (int i = stack.Count - 1; i >= 0; i--)
-            if (Yours(stack[i].Who) && !stack[i].Reverted && !mineUndoes.Contains(stack[i].Seq)) return stack[i];
+            if (SameParty(who, stack[i].Who) && !stack[i].Reverted && !mineUndoes.Contains(stack[i].Seq)) return stack[i];
         return null;
     }
 
@@ -31,7 +38,7 @@ public sealed partial class Kernel
     {
         NotInGroup();
         since = new List<Entry>();
-        var target = NewestMine() ?? throw new CommandError("nothing of yours to undo");
+        var target = NewestOf(who) ?? throw new CommandError("nothing of yours to undo");
         var stack = History.UndoStack;
         Entry e;
         if (stack[^1] == target) e = Undo(who);
@@ -54,7 +61,7 @@ public sealed partial class Kernel
         if (redoMine.Count == 0) throw new CommandError("nothing of yours to redo");
         var (target, by) = redoMine[^1];
         foreach (var later in History.Timeline)
-            if (later.Seq > by.Seq && later.Kind == EntryKind.Do && Yours(later.Who))
+            if (later.Seq > by.Seq && later.Kind == EntryKind.Do && SameParty(who, later.Who))
             {
                 redoMine.Clear();   // a new change of yours since: as in any editor, nothing to redo
                 throw new CommandError("nothing of yours to redo");
