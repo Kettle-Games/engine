@@ -13,7 +13,7 @@ using Kettle.Render;
 // folder (Application.persistentDataPath), the last run's to player-prev.log; the install folder is never written.
 #if KETTLE_IOS
 return IosApp.Run(args);   // hosts/PlayerIos: UIKit owns the main thread, SDL starts the game from it
-#else
+#elif !KETTLE_ANDROID      // hosts/PlayerAndroid: SDL's activity starts the game (Player.Run) on its own thread
 return Player.Run(args);
 #endif
 
@@ -127,9 +127,13 @@ static class Player
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine("no log file: " + e.Message); }
     }
 
+    /// <summary>Where the game's files are when they aren't beside the program (Android: copied out of the APK).</summary>
+    public static string Home;
+
     /// <summary>A file or folder the build put beside the program: next to it, or in a Mac app's Contents/Resources.</summary>
     static string Beside(string name)
     {
+        if (Home != null) return Path.Combine(Home, name);
         string here = Path.Combine(AppContext.BaseDirectory, name);
         if (File.Exists(here) || Directory.Exists(here)) return here;
         string resources = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources", name));

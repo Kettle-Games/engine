@@ -176,3 +176,18 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   allow a CI-built static library from Jolt's own (MIT) source.
 - A device build needs a signing identity and provisioning profile (Apple developer account, CI secrets). Without
   one, `kettle build --all` on a Mac leaves ios out and says so; the simulator build needs none.
+
+## Android and Quest (2026-12-19)
+
+- The Android player uses Mono's full ahead-of-time compile, not NativeAOT: NativeAOT for Android is still
+  experimental in .NET 10. The same Program.cs runs; SDL's Java activity (from the SDL NuGet package) starts it.
+- The game's files travel in the APK's assets and are copied into the app's private folder on the first start (and
+  after each new install), so the player reads plain files as on a desktop. Reading straight from the APK would save
+  that copy and the disk space; it can come if start time or size asks for it.
+- An android APK carries arm64 (phones, Quest) and x64 (Chromebooks, the emulator); quest carries arm64 only.
+- APKs are signed with the Android SDK's debug key unless `KETTLE_ANDROID_KEYSTORE` (with `_PASS` and
+  `KETTLE_ANDROID_KEY_ALIAS`) names a real one: fine for adb, not for a store. Store keys will be CI secrets.
+- The quest target is, for now, the Android app running as a flat window in the headset. Stereo rendering and
+  OpenXR come with XR in milestone 12b; until then "Meadow on a headset" means a window, not VR.
+- This cloud machine can't fetch the Android SDK (Google's download host isn't allowed), so Android is built and run
+  on CI only (the android job). The C# compiles here against a stub SDK folder.

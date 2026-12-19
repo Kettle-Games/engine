@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- SDL draws through Vulkan; the store hides the app from devices without it -->
+  <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+  <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+  <application android:hasCode="true" android:isGame="true"
+               android:appCategory="game" android:extractNativeLibs="true" />
+</manifest>

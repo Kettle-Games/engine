@@ -118,7 +118,7 @@ static class FoundationChecks
         Expect.Equal(8, Targets.Defaults.Count, "default profiles");
         foreach (var t in Targets.Defaults) Expect.That(t.Defines.Length > 0 && t.Rid != null && t.BuildOn.Length > 0, t.Name + ": incomplete profile");
         Expect.Throws<ArgumentException>(() => Targets.Default("switch"), "unknown target", "target modules");
-        Expect.Throws<InvalidOperationException>(() => Builder.Build(meadow, "android", Paths.Scratch("t-android"), false), "android isn't ready", "not buildable yet");
+        Expect.Throws<InvalidOperationException>(() => Builder.Build(meadow, "web", Paths.Scratch("t-web"), false), "web isn't ready", "not buildable yet");
         if (Targets.HostOs != "macos")
             Expect.Throws<InvalidOperationException>(() => Builder.Build(meadow, "ios", Paths.Scratch("t-ios"), false), "ios from another OS", "builds on macos");
         if (Targets.HostOs != "windows")
@@ -147,8 +147,8 @@ static class FoundationChecks
         var meadow = Project.Load(Paths.Of("games/Meadow"));
         string root = Paths.Scratch("build");
         // two targets from one project state: linux and steamdeck on Linux; on other hosts, what they can build
-        // (ios has its own check, in the simulator)
-        var names = Targets.Defaults.Where(t => t.Ready && t.BuildOn.Contains(Targets.HostOs) && t.Packaging != "ipa").Select(t => t.Name).ToArray();
+        // (ios and android have their own checks, in a simulator and an emulator)
+        var names = Targets.Defaults.Where(t => t.Ready && t.BuildOn.Contains(Targets.HostOs) && t.Packaging is not ("ipa" or "apk")).Select(t => t.Name).ToArray();
         Expect.That(names.Length > 0, "no target buildable on " + Targets.HostOs);
         foreach (var name in names)
         {

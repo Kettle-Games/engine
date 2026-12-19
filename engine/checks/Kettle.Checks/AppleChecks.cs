@@ -146,7 +146,7 @@ static class AppleChecks
         return code == 0 ? text.Trim() : null;
     }
 
-    static (int code, string output) Tool(string exe, int seconds, params string[] args)
+    internal static (int code, string output) Tool(string exe, int seconds, params string[] args)
     {
         var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);

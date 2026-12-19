@@ -71,10 +71,12 @@ public static class Builder
         // an iOS app is made by the iOS SDK from a staging folder: the game's files go in at the bundle's top
         bool ios = target.Packaging == "ipa";
         if (simulator && !ios) throw new ArgumentException($"target {target.Name}: --simulator is for ios");
+        // an Android app is made by the Android SDK too: the game's files go in its assets, listed in files.txt
+        bool apk = target.Packaging == "apk";
         string bundle = app ? Path.Combine(output, ProgramName(project.Name) + ".app") : null;
         string home = app ? Path.Combine(bundle, "Contents", "MacOS") : output;
-        string resources = app ? Path.Combine(bundle, "Contents", "Resources") : ios ? output + ".bundle" : output;
-        if (ios && Directory.Exists(resources)) Directory.Delete(resources, true);
+        string resources = app ? Path.Combine(bundle, "Contents", "Resources") : ios || apk ? output + ".bundle" : output;
+        if ((ios || apk) && Directory.Exists(resources)) Directory.Delete(resources, true);
         string content = Path.Combine(resources, "content");
         Directory.CreateDirectory(content);
         Directory.CreateDirectory(home);
@@ -110,12 +112,30 @@ public static class Builder
         }
         result.CacheHits = cache.Hits; result.CacheMisses = cache.Misses;
 
-        if (ios)
+        if (ios || apk)
         {
-            // the bundled build.json carries what the player reads (window, resolution); the full one sits beside the app
+            // the bundled build.json carries what the player reads (window, resolution); the full one sits beside the app.
+            // On Android it also tells one build from the next (the app copies its files out again when it changes).
             File.WriteAllText(Path.Combine(resources, "build.json"),
                 $"{{\n  \"kettle\": \"build\",\n  \"version\": 1,\n  \"project\": {JsonSerializer.Serialize(project.Name)},\n  \"target\": \"{target.Name}\",\n" +
-                $"  \"resolution\": \"{target.Resolution}\",\n  \"window\": \"{target.Window}\"\n}}\n");
+                $"  \"resolution\": \"{target.Resolution}\",\n  \"window\": \"{target.Window}\",\n  \"made\": \"{DateTime.UtcNow:O}\"\n}}\n");
+        }
+        if (apk)
+        {
+            File.WriteAllText(Path.Combine(resources, "files.txt"), string.Join("\n",
+                Directory.EnumerateFiles(content, "*", SearchOption.AllDirectories)
+                    .Select(f => Path.GetRelativePath(resources, f).Replace('\\', '/')).Order(StringComparer.Ordinal)) + "\n");
+            if (publishPlayer)
+            {
+                result.Aot = true;
+                result.Player = PublishAndroid(target, scripts, resources, output, project);
+                result.Symbols = null;
+            }
+            Directory.Delete(resources, true);
+            resources = output;
+        }
+        else if (ios)
+        {
             if (publishPlayer)
             {
                 result.Aot = true;
@@ -170,7 +190,13 @@ public static class Builder
             (result.Player != null ? $"  \"player\": {JsonSerializer.Serialize(Path.GetRelativePath(output, result.Player).Replace('\\', '/'))},\n" : "") +
             (result.Aot ? $"  \"system\": [{string.Join(", ", result.SystemLibraries.Select(l => "\"" + l + "\""))}]," + (result.Glibc != null ? $" \"glibc\": \"{result.Glibc}\"," : "") + "\n" : "") +
             $"  \"aot\": {(result.Aot ? "true" : "false")},\n  \"files\": [\n{files}  ]\n}}\n");
-        if (pack) result.Archive = Pack(output, ProgramName(project.Name), target, simulator);
+        // an APK is already one signed archive: it ships as it is, beside the folder like other targets' archives
+        if (pack && apk && result.Player != null)
+        {
+            result.Archive = Path.Combine(Path.GetDirectoryName(output)!, $"{ProgramName(project.Name)}-{target.Name}.apk");
+            File.Copy(result.Player, result.Archive, true);
+        }
+        else if (pack) result.Archive = Pack(output, ProgramName(project.Name), target, simulator);
         result.Time = sw.Elapsed;
         return result;
     }
@@ -371,6 +397,68 @@ public static class Builder
         foreach (var ipa in Directory.EnumerateFiles(output, "*.ipa").ToList()) File.Delete(ipa); // Pack makes the shipped one
         if (simulator) AdHocSign(made);
         return made;
+    }
+
+    /// <summary>Why this machine can't build an Android app (no .NET Android workload, or no Android SDK), or null when
+    /// it can. The SDK is ANDROID_HOME, ANDROID_SDK_ROOT or the usual per-user place.</summary>
+    public static string AndroidMissing()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string sdk = new[] { Environment.GetEnvironmentVariable("ANDROID_HOME"), Environment.GetEnvironmentVariable("ANDROID_SDK_ROOT"),
+                Path.Combine(home, "Android", "Sdk"), Path.Combine(home, "Library", "Android", "sdk"), Path.Combine(home, "AppData", "Local", "Android", "Sdk") }
+            .FirstOrDefault(d => !string.IsNullOrEmpty(d) && Directory.Exists(Path.Combine(d, "platforms")));
+        if (sdk == null) return "no Android SDK (ANDROID_HOME)";
+        var psi = new ProcessStartInfo("dotnet", "workload list") { RedirectStandardOutput = true, RedirectStandardError = true };
+        using var p = Process.Start(psi)!;
+        string list = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        return list.Split('\n').Any(l => l.TrimStart().StartsWith("android ", StringComparison.Ordinal)) ? null : "no .NET Android workload (dotnet workload install android)";
+    }
+
+    /// <summary>Publishes the Android player (hosts/PlayerAndroid) with the staged files in its assets; returns the
+    /// APK, put in the output as Name.apk. Needs the .NET Android workload and an Android SDK (ANDROID_HOME, or the one
+    /// the workload finds). Signed with KETTLE_ANDROID_KEYSTORE (and _PASS, _ALIAS) when given, else with the SDK's
+    /// debug key: enough to install it with adb, not for a store.</summary>
+    static string PublishAndroid(TargetProfile target, string scripts, string staged, string output, Project project)
+    {
+        string engine = EngineRoot();
+        string csproj = Path.Combine(engine, "hosts", "PlayerAndroid", "Kettle.Player.Android.csproj");
+        string artifacts = Path.Combine(engine, ".artifacts", "targets", target.Name);
+        string publish = Path.Combine(artifacts, "out");
+        if (Directory.Exists(publish)) Directory.Delete(publish, true);
+        string id = !string.IsNullOrEmpty(target.BundleId) ? target.BundleId
+            : "games.kettle." + new string(ProgramName(project.Name).Where(c => char.IsAsciiLetterOrDigit(c)).ToArray()).ToLowerInvariant();
+        // a Quest is arm64 only; a phone build also carries x64 (Chromebooks, the emulator)
+        string abis = target.Name == "quest" ? target.Rid : target.Rid + "%3Bandroid-x64";
+        var args = new List<string>
+        {
+            "publish", csproj, "-c", "Release", "--nologo", "-v", "quiet", "-o", publish,
+            "-p:KettleDefines=" + string.Join("%3B", target.Defines), "-p:KettleBundle=" + staged, "-p:KettleAbis=" + abis,
+            "-p:KettleGameName=" + project.Name, "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
+        };
+        if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
+        if (Environment.GetEnvironmentVariable("ANDROID_HOME") is { Length: > 0 } sdk) args.Add("-p:AndroidSdkDirectory=" + sdk);
+        if (Environment.GetEnvironmentVariable("KETTLE_ANDROID_KEYSTORE") is { Length: > 0 } store)
+        {
+            args.Add("-p:AndroidKeyStore=true");
+            args.Add("-p:AndroidSigningKeyStore=" + store);
+            args.Add("-p:AndroidSigningKeyAlias=" + (Environment.GetEnvironmentVariable("KETTLE_ANDROID_KEY_ALIAS") ?? "kettle"));
+            args.Add("-p:AndroidSigningStorePass=env:KETTLE_ANDROID_KEYSTORE_PASS");
+            args.Add("-p:AndroidSigningKeyPass=env:KETTLE_ANDROID_KEYSTORE_PASS");
+        }
+        var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var err = p.StandardError.ReadToEndAsync();
+        string stdout = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new InvalidOperationException($"publishing the Android player failed:\n{stdout}\n{err.Result}");
+        string made = Directory.EnumerateFiles(publish, "*-Signed.apk").FirstOrDefault()
+            ?? throw new InvalidOperationException("publishing the Android player made no signed .apk; found: " +
+                string.Join(", ", Directory.EnumerateFiles(publish).Select(Path.GetFileName)));
+        string apk = Path.Combine(output, ProgramName(project.Name) + ".apk");
+        File.Copy(made, apk, true);
+        return apk;
     }
 
     /// <summary>An Apple bundle's CFBundleExecutable (its Info.plist may be binary: PlistBuddy reads both).</summary>

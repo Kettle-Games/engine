@@ -43,7 +43,7 @@ static class Cli
                                                  drives it (frames at a fixed step) and the program exits at its end
         kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack] [--simulator]
                                                  a folder that runs on a clean machine (symbols beside it, in
-                                                 <folder>.symbols); --pack also makes Name-target.zip / .tar.gz / .ipa;
+                                                 <folder>.symbols); --pack also makes Name-target.zip / .tar.gz / .ipa / .apk;
                                                  --simulator builds ios for the iOS simulator on this Mac
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
@@ -209,11 +209,13 @@ static class Cli
         var names = new List<string>();
         bool simulator = args.Contains("--simulator");
         bool signing = Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 };
+        string android = null;   // why Android apps can't be built here ("" when they can), asked once
         if (args.Contains("--all"))
             foreach (var t in Targets.Defaults.Where(t => t.Ready && t.BuildOn.Contains(Targets.HostOs)))
             {
                 // a device build needs a signing identity; without one --all leaves ios out
                 if (t.Packaging == "ipa" && !simulator && !signing) { Log.Info($"skipped {t.Name}: no signing identity (KETTLE_IOS_CODESIGN_KEY), and no --simulator"); continue; }
+                if (t.Packaging == "apk" && (android ??= Builder.AndroidMissing() ?? "") is { Length: > 0 } why) { Log.Info($"skipped {t.Name}: {why}"); continue; }
                 names.Add(t.Name);
             }
         else names.Add(Arg(args, "--target") ?? throw new ArgumentException("build needs --target <name> or --all"));

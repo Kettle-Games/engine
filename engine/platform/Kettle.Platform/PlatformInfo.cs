@@ -18,6 +18,10 @@ public static class PlatformInfo
         "macos";
 #elif KETTLE_IOS
         "ios";
+#elif KETTLE_QUEST
+        "quest";
+#elif KETTLE_ANDROID
+        "android";
 #else
         OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
 #endif

@@ -1,0 +1,174 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using Kettle.Pipeline;
+
+namespace Kettle.Checks;
+
+/// <summary>Milestone 12's phone proof: Meadow built as an APK, installed on an Android emulator (x86_64, the APK
+/// carries x64 beside arm64), run headless for 60 frames and its picture read back. Needs the .NET Android workload,
+/// an Android SDK with the emulator, and hardware acceleration (KVM on Linux); CI's android job has them. The system
+/// image is fetched once with sdkmanager when missing (KETTLE_ANDROID_IMAGE names another).</summary>
+static class AndroidChecks
+{
+    const string DefaultImage = "system-images;android-34;google_apis;x86_64";
+
+    [Check("android-emulator", Slow = true, Order = 14)]
+    static void AndroidEmulator()
+    {
+        if (Builder.AndroidMissing() is { } missing) throw new SkipCheck(missing);
+        string sdk = new[] { Environment.GetEnvironmentVariable("ANDROID_HOME"), Environment.GetEnvironmentVariable("ANDROID_SDK_ROOT") }
+            .FirstOrDefault(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)) ?? throw new SkipCheck("ANDROID_HOME isn't set");
+        string exe = OperatingSystem.IsWindows() ? ".exe" : "";
+        string adb = Path.Combine(sdk, "platform-tools", "adb" + exe);
+        string emulator = Path.Combine(sdk, "emulator", "emulator" + exe);
+        string tools = Directory.Exists(Path.Combine(sdk, "cmdline-tools", "latest", "bin")) ? Path.Combine(sdk, "cmdline-tools", "latest", "bin")
+            : Directory.EnumerateDirectories(Path.Combine(sdk, "cmdline-tools")).Select(d => Path.Combine(d, "bin")).FirstOrDefault(Directory.Exists) ?? "";
+        string bat = OperatingSystem.IsWindows() ? ".bat" : "";
+        string sdkmanager = Path.Combine(tools, "sdkmanager" + bat), avdmanager = Path.Combine(tools, "avdmanager" + bat);
+        if (!File.Exists(adb) || !File.Exists(sdkmanager)) throw new SkipCheck("the Android SDK has no adb or sdkmanager");
+        if (OperatingSystem.IsLinux() && !CanOpen("/dev/kvm")) throw new SkipCheck("no KVM here (/dev/kvm): the emulator would crawl");
+
+        // the game, built as an APK
+        string root = Paths.Scratch("android");
+        var meadow = Project.Load(Paths.Of("games/Meadow"));
+        var r = Builder.Build(meadow, "android", Path.Combine(root, "android"), pack: true);
+        Expect.That(r.Player != null && r.Player.EndsWith("Meadow.apk") && File.Exists(r.Player), "built " + r.Player);
+        Expect.That(r.Archive != null && r.Archive.EndsWith("Meadow-android.apk"), "packed: " + r.Archive);
+        using (var zip = ZipFile.OpenRead(r.Player))
+        {
+            var names = zip.Entries.Select(e => e.FullName).ToHashSet();
+            foreach (string abi in new[] { "arm64-v8a", "x86_64" })
+                foreach (string lib in new[] { "libSDL3.so", "libjoltc.so" })
+                    Expect.That(names.Contains($"lib/{abi}/{lib}"), $"the APK carries {lib} for {abi}");
+            Expect.That(names.Contains("assets/build.json") && names.Contains("assets/files.txt"), "the APK carries build.json and files.txt");
+            Expect.That(names.Count(n => n.StartsWith("assets/content/shaders/") && n.EndsWith(".spv")) >= 6, "SPIR-V shaders cooked into the APK");
+            Expect.That(names.Any(n => n.StartsWith("assets/content/") && n.EndsWith(".scene")), "the game's scenes in the APK");
+        }
+        string id = "games.kettle.meadow";
+
+        // an emulator: one already running (a developer's), else a headless one on a fresh virtual device
+        Process started = null;
+        string serial = Devices(adb).FirstOrDefault(d => d.StartsWith("emulator-", StringComparison.Ordinal));
+        try
+        {
+            if (serial == null)
+            {
+                string image = Environment.GetEnvironmentVariable("KETTLE_ANDROID_IMAGE") is { Length: > 0 } i ? i : DefaultImage;
+                if (!Directory.Exists(Path.Combine(new[] { sdk }.Concat(image.Split(';')).ToArray())) || !File.Exists(emulator))
+                {
+                    var (got, gotText) = Sh(sdkmanager, 1200, "--install", image, "emulator", "platform-tools");
+                    Expect.Equal(0, got, $"sdkmanager fetched {image}\n{Tail(gotText)}");
+                }
+                var (made, madeText) = Sh(avdmanager, 300, "create", "avd", "--force", "-n", "kettle", "-k", image, "-d", "pixel_6");
+                Expect.Equal(0, made, "a virtual device\n" + madeText);
+                var psi = new ProcessStartInfo(emulator) { RedirectStandardOutput = true, RedirectStandardError = true };
+                foreach (var a in new[] { "-avd", "kettle", "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot", "-gpu", "swiftshader_indirect", "-port", "5584" })
+                    psi.ArgumentList.Add(a);
+                started = Process.Start(psi)!;
+                started.OutputDataReceived += (_, _) => { };
+                started.ErrorDataReceived += (_, _) => { };
+                started.BeginOutputReadLine();
+                started.BeginErrorReadLine();
+                serial = "emulator-5584";
+            }
+            var boot = Stopwatch.StartNew();
+            AppleChecks.Tool(adb, 600, "-s", serial, "wait-for-device");
+            while (boot.Elapsed.TotalSeconds < 600 && Adb(adb, serial, "shell", "getprop", "sys.boot_completed").Trim() != "1")
+            {
+                Expect.That(started == null || !started.HasExited, "the emulator kept running");
+                Thread.Sleep(2000);
+            }
+            Expect.Equal("1", Adb(adb, serial, "shell", "getprop", "sys.boot_completed").Trim(), $"the emulator booted in {boot.Elapsed.TotalSeconds:F0} s");
+            string device = $"{Adb(adb, serial, "shell", "getprop", "ro.product.model").Trim()} (Android {Adb(adb, serial, "shell", "getprop", "ro.build.version.release").Trim()})";
+
+            var (installed, installText) = AppleChecks.Tool(adb, 600, "-s", serial, "install", "-r", "-g", r.Player);
+            Expect.Equal(0, installed, $"installed on {device}\n{installText}");
+
+            string shot = $"/sdcard/Android/data/{id}/files/meadow.png";
+            string output = Play(adb, serial, id, "--frames 60 --shot " + shot + " --size 640x360");
+            Expect.That(output.Contains("Meadow on android"), $"the player started on Android\n{output}");
+            Expect.That(output.Contains("Meadow loaded with"), $"it loaded the game from the APK\n{output}");
+            string physics = output.Contains("not yet: physics") ? "; physics not yet" : "";
+            if (output.Contains("no GPU device"))
+            {
+                string why = output.Split('\n').First(l => l.Contains("no GPU device")).Trim();
+                output = Play(adb, serial, id, "--frames 60");
+                Expect.That(output.Contains("60 frames in"), $"it played 60 frames without a GPU\n{output}");
+                Note.Add($"Meadow played 60 frames on {device}; no picture: {why}{physics}");
+                return;
+            }
+            string copy = Path.Combine(root, "meadow-android.png");
+            if (File.Exists(copy)) File.Delete(copy);
+            AppleChecks.Tool(adb, 120, "-s", serial, "pull", shot, copy);
+            Expect.That(File.Exists(copy), $"it drew a picture\n{output}");
+            var img = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(copy), StbImageSharp.ColorComponents.RedGreenBlue);
+            (int R, int G, int B) Px(int x, int y) { int k = (y * img.Width + x) * 3; return (img.Data[k], img.Data[k + 1], img.Data[k + 2]); }
+            var sky = Px(img.Width / 2, img.Height / 12);
+            var ground = Px(img.Width / 2, img.Height * 11 / 12);
+            Expect.That(sky.B > sky.R && sky.B > 100, $"sky at the top: {sky}");
+            Expect.That(ground.G > ground.B && ground.G > 60, $"meadow at the bottom: {ground}");
+            Note.Add($"Meadow on {device} through Vulkan: {img.Width}x{img.Height}, APK {new FileInfo(r.Player).Length / 1024} KB{physics}");
+        }
+        finally
+        {
+            if (started != null)
+            {
+                AppleChecks.Tool(adb, 60, "-s", serial!, "emu", "kill");
+                if (!started.WaitForExit(30_000)) started.Kill(true);
+                started.Dispose();
+            }
+        }
+    }
+
+    /// <summary>Starts the app with <paramref name="args"/> (one string extra) and waits up to 5 minutes for its log
+    /// (stdout reaches logcat as DOTNET) to say it finished, failed or crashed; returns those log lines.</summary>
+    static string Play(string adb, string serial, string id, string args)
+    {
+        Adb(adb, serial, "shell", "am", "force-stop", id);
+        Adb(adb, serial, "logcat", "-c");
+        var (code, text) = AppleChecks.Tool(adb, 120, "-s", serial, "shell", "am", "start", "-W", "-n", id + "/kettle.Player", "--es", "args", "'" + args + "'");
+        Expect.That(code == 0 && !text.Contains("Error"), "launched\n" + text);
+        var waited = Stopwatch.StartNew();
+        string log = "";
+        while (waited.Elapsed.TotalSeconds < 300)
+        {
+            log = Logcat(adb, serial);
+            if (log.Contains(" frames in ") || log.Contains("error:") || log.Contains("crashed:") || log.Contains("FATAL EXCEPTION")) break;
+            Thread.Sleep(1000);
+        }
+        Thread.Sleep(1000);
+        log = Logcat(adb, serial);
+        if (!log.Contains(" frames in ")) log += $"\n(after {waited.Elapsed.TotalSeconds:F0} s)";
+        return log;
+    }
+
+    static string Logcat(string adb, string serial) =>
+        Adb(adb, serial, "logcat", "-d", "-v", "raw", "DOTNET:V", "kettle:V", "SDL:V", "SDL/APP:V", "AndroidRuntime:E", "monodroid:W", "mono-rt:V", "*:S");
+
+    static string Adb(string adb, string serial, params string[] args) => AppleChecks.Tool(adb, 120, new[] { "-s", serial }.Concat(args).ToArray()).output;
+
+    static IEnumerable<string> Devices(string adb) =>
+        AppleChecks.Tool(adb, 60, "devices").output.Split('\n').Skip(1).Select(l => l.Split('\t')).Where(p => p.Length == 2 && p[1].Trim() == "device").Select(p => p[0]);
+
+    /// <summary>sdkmanager and avdmanager ask to accept licences and to name a custom hardware profile: answer yes / no.</summary>
+    static (int, string) Sh(string tool, int seconds, params string[] args)
+    {
+        var psi = new ProcessStartInfo(tool) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var o = p.StandardOutput.ReadToEndAsync();
+        var e = p.StandardError.ReadToEndAsync();
+        try { for (int i = 0; i < 20; i++) p.StandardInput.WriteLine(tool.Contains("avdmanager") ? "no" : "y"); p.StandardInput.Close(); }
+        catch (IOException) { }
+        if (!p.WaitForExit(seconds * 1000)) { p.Kill(true); return (-1, $"{tool}: no answer in {seconds} s\n{o.Result}{e.Result}"); }
+        return (p.ExitCode, o.Result + e.Result);
+    }
+
+    static string Tail(string text) => string.Join("\n", text.Split('\n').TakeLast(30));
+
+    static bool CanOpen(string path)
+    {
+        try { using var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+}
