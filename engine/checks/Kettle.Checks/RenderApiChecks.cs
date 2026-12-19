@@ -438,6 +438,7 @@ static class RenderApiChecks
         Expect.That(mat != null && mat.name == "Body" && mat.color.r is > 0.79f and < 0.81f && mat.GetFloat("_Metallic") is > 0.29f and < 0.31f
             && mat.renderQueue == 3000 && mat.IsKeywordEnabled("_EMISSION") && mat.mainTexture is Texture2D { width: 8 }, "a .mat path loads as a Material, its picture too");
         Expect.That(ReferenceEquals(mat, r.Asset<Material>("Assets/Body.mat")), "once per runtime");
+        Expect.That(FieldBinding.Supported(typeof(Material)) && FieldBinding.Supported(typeof(Material[])), "Material fields are saved as asset paths");
         int warned = Log.Warnings;
         Expect.That(r.Asset<Material>("Assets/Unity.mat") == null && Log.Warnings > warned, "an unconverted Unity .mat warns and gives null");
         Graphics.Blit(Texture2D.whiteTexture, new RenderTexture(4, 4, 0));
