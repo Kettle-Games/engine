@@ -4,7 +4,9 @@ Written 2026-12-18 with the user. The aim: **clean, modern, fresh, usable, funct
 delightful**, borrowing from the best tools. It's a tool: quiet, clear, obvious what to do next,
 never in the way of the game. It has a little personality, and the user can restyle it. Mockups:
 https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS (A Workshop, B Glass, C Daylight, Live mode,
-the inspector up close, and today's editor). This doc is the merge of them.
+the inspector up close, and today's editor). This doc is the merge of them. The shell (what sits
+on screen and where) was redrawn with the user on 2026-12-19:
+https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR. Where the two differ, **The shell** below wins.
 
 ## Kettle's own identity: an engine, not one game's tool
 
@@ -67,7 +69,52 @@ buttons and windows is what we're getting away from.
   automatically over bright scenes). No hard borders; a faint highlight on the top edge. Radius:
   16 px for panels, 10 px for controls. Spacing on a 4 px grid.
 - One accent, kettle copper (#E8894A), for what's selected, changed or yours. Live green
-  (#6BD39A) means running and saved. Blue means an agent. Amber means waiting on you.
+  (#6BD39A) means running. Blue means an agent. Amber means waiting on you.
+
+## The shell (decided 2026-12-19)
+
+The user's direction after the second round of mockups. Twelve boards: the panels, the tools,
+adding, history, and editing together. Everything floats over the full-screen game as frost.
+
+- **Top left: the scene selector.** The open scene's name with a chevron (the scene list:
+  the build list, then other scenes, then *New scene…*, with a filter), then a **search** button
+  (Ctrl K: the command bar, now living here; results grouped Objects in this scene, Assets, Do),
+  then a **History** button. No unsaved dot: there is nothing to save (below).
+- **Top centre: the mode pill.** Play | Edit, then **Pause** (F2) and **Restart** (Ctrl R). The
+  old Live dot and the command bar field are gone from it.
+- **Top right: people.** Only when someone else is here: overlapping avatars and a count (a click
+  lists who's here, their mode, scene and what they're doing, with Follow / Go to / Watch), then
+  **Invite**.
+- **Bottom centre: the tool pill.** Select (Q), Move (W), Rotate (E), Scale (R) and a **+**.
+  While something is selected, Local/World (X) and Snap (Ctrl) join it. The **+** opens *Tools in
+  the pill*: a switch per tool, drag to reorder, saved per workspace, Reset. Groups: Transform
+  (Select, Move, Rotate, Scale, Rect), With a selection (Local/World, Snap), View (Frame
+  selection, Measure), From this game (the host's tools: Bards has Sculpt terrain, Paint and
+  scatter, Water). Nothing else lives in the pill: no panel toggles, undo, camera speed or save.
+- **Panels collapse to labelled edge tabs, so it's clear where they live.** Hierarchy: a vertical
+  tab on the left edge (H). Inspector: on the right edge (I). Project: a tab on the bottom edge at
+  the left (P). Each tab has its icon, its name and a chevron pointing in. An open panel has a
+  chevron in its header pointing back to its edge, and its tab goes away.
+- **The project window** opens along the bottom (folders left, assets as a grid, search, import)
+  and the tool pill moves up to sit **above** it. With all three panels open, hierarchy and
+  inspector stop at the project window's top, beside the tool pill.
+- **Adding an object:** a **+** in the hierarchy header (Ctrl Shift N) opens a searchable menu:
+  Basic (Empty, Cube, Sphere, Plane, Light, Camera, Sound) and From this project (the most-used
+  prefabs, then *All prefabs…*, which opens the project window). It says where the object goes
+  ("inside Player, in front of the camera").
+- **No saving.** Like Figma: every change is written as it's made (into the edit layer, as today),
+  so there's no Save button, no unsaved count and no "save changes?" prompt on switching scenes or
+  quitting. Undo (Ctrl Z) covers recent steps and toasts keep *Put back*. **History** (the clock
+  in the scene selector) lists every change to the scene, newest first, by whom (you, a
+  bandmate, an agent and what it was asked), older days grouped; *Name this version* pins a
+  point; clicking an entry previews the scene as it was, and *Restore* goes back to it.
+- **Editing together, live.** Each person has a colour (yours is copper; agents are blue). Others'
+  cursors carry their name and what they're doing; their selections are outlined in their colour
+  with a name tag; the hierarchy shows small avatars beside what each person has selected; a
+  value someone is editing in the inspector is ringed in their colour with their name. Changes
+  arrive as toasts with *Put back*. Clicking an avatar follows that person's camera (a frame in
+  their colour and "Following Mira's view · Stop (Esc)"). Someone in Play sees edits live.
+  An agent's area of work is outlined dashed in blue with its progress and Stop.
 
 ## Two modes: Play and Edit
 
@@ -90,12 +137,12 @@ The game keeps running in both. Both are full screen.
 
 ## Show only what's needed
 
-- **Resting Edit view:** the world, a small top pill (mode, live dot, command bar) and the tool
-  pill. Nothing else.
+- **Resting Edit view:** the world, the scene selector, the mode pill, the tool pill and the
+  three edge tabs (see The shell). Nothing else.
 - **Select something:** the inspector slides in on the right, showing only that object's fields
   that matter (profile values first; engine plumbing folded away under "More"). Deselect and it
   slides away.
-- **Hierarchy:** hidden until asked for (a key, the command bar, or hovering the left edge).
+- **Hierarchy:** collapsed to its left-edge tab until asked for (H, the tab, or the command bar).
   Most of the time you pick in the world or search, not browse a tree.
 - **Tools:** the active tool's options appear beside it only while it's in use. The brush size
   shows while sculpting, and the keys show near the cursor while a tool runs.
@@ -103,7 +150,7 @@ The game keeps running in both. Both are full screen.
   fades. The full feed and timeline open on demand.
 - **Workspaces** (Tune, World, UI, Audio, Perf) decide which panels and tools are offered, not
   which are shown at once.
-- **Nothing permanent but the pill.** Every panel can be summoned, pinned or dismissed. Pinned
+- **Nothing permanent but the pills and the tabs.** Every panel can be summoned, pinned or dismissed. Pinned
   panels are remembered per workspace.
 
 ## Selecting, moving, and what's on it (boards 10–13)
@@ -132,8 +179,8 @@ The game keeps running in both. Both are full screen.
 
 ## How it behaves
 
-- **Always live.** A dot in the top pill says Live, Paused or Stepping. Pause, step and speed sit
-  beside it. "All saved" is the normal state, never a button you have to press.
+- **Always live, never saved.** Pause and Restart sit in the mode pill; step and speed are in
+  the command bar. Every change is kept as it's made; History replaces saving (The shell).
 - **One command bar.** Type or talk. It finds anything (a value, an object, a file, an action)
   and takes asks ("make the mist thicker by the pond"). Results come grouped: Values, Objects,
   Do, Ask.
@@ -152,7 +199,8 @@ The game keeps running in both. Both are full screen.
   it in the source's colour, whoever made it. Agents get no special path: they run the same
   commands and show in the same feed.
 - **Timeline.** Named checkpoints ("before the hills"), and you can go back to any of them.
-- **Tools.** A slim rail; Q W E R for select, move, rotate and scale (Unity's keys). Tool wheels
+- **Tools.** The tool pill at the bottom (The shell); Q W E R for select, move, rotate and scale
+  (Unity's keys). Tool wheels
   on a gamepad and in VR. While a tool runs, its keys show near the cursor.
 - **Selection.** A copper outline and a name tag on the object, with what it's doing now
   ("Horse 0 · trotting").
@@ -162,8 +210,7 @@ The game keeps running in both. Both are full screen.
 
 ## Delight, in small doses
 
-- The kettle mark in the corner breathes a wisp of steam while something saves or an agent
-  works, and is still when all is quiet.
+- The kettle mark in the corner breathes a wisp of steam while an agent works, and is still when all is quiet.
 - Empty states say what to do, in a warm voice: "Nothing selected. Click something in the
   world, or press Ctrl K."
 - Motion is short (120–180 ms), eased, and never blocks input. It's all off under reduced
@@ -189,3 +236,7 @@ The game keeps running in both. Both are full screen.
    sentence grammar were taken out).
 9. Move the editor from ImGui onto Kettle.UI once U-milestones allow, so the editor and games
    share one UI system.
+10. The 2026-12-19 shell: scene selector with search and History; mode pill with Pause and
+    Restart; the slim tool pill and its *Tools in the pill* menu; edge tabs for collapsed
+    panels; the project window along the bottom with the tool pill above it; + in the hierarchy;
+    no saving (History, named versions, Restore); presence for editing together.
