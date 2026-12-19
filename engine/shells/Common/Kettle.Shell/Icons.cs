@@ -12,6 +12,7 @@ public enum Icon
     Select, Move, Rotate, Scale, Rect, Plus, Globe, Snap, Frame, Measure, Hierarchy, Inspector, Project, Pin, Link,
     Terrain, Brush, Water, Folder, Cube, Sphere, Plane, Light, Camera, Sound, Empty, Close,
     Kettle, PanelLeft, PanelRight, Library, Grid, List, Sliders, Code, Download, Image, Script, Console, Warn, Info,
+    Colliders, Navmesh, Wireframe, Gizmos, Speed, Fov,
 }
 
 public static class Icons
@@ -204,6 +205,38 @@ public static class Icons
             case Icon.Info:
                 p.Circle(8, 8, 6.2f);
                 p.L(8, 7.4f, 8, 11.4f); p.L(8, 4.8f, 8, 5.2f);
+                break;
+            case Icon.Colliders:
+                // a wire box
+                p.Poly(2.5f, 5.5f, 9.5f, 5.5f, 9.5f, 13, 2.5f, 13, close: true);
+                p.L(2.5f, 5.5f, 6, 2.5f); p.L(9.5f, 5.5f, 13.5f, 2.5f); p.L(9.5f, 13, 13.5f, 9.5f);
+                p.L(6, 2.5f, 13.5f, 2.5f); p.L(13.5f, 2.5f, 13.5f, 9.5f);
+                break;
+            case Icon.Navmesh:
+                // a floor of triangles
+                p.Poly(1.5f, 12.5f, 5, 4.5f, 11, 4.5f, 14.5f, 12.5f, close: true);
+                p.L(5, 4.5f, 8, 12.5f); p.L(8, 12.5f, 11, 4.5f); p.L(3.2f, 8.5f, 12.8f, 8.5f);
+                break;
+            case Icon.Wireframe:
+                p.Poly(8, 2, 14, 13, 2, 13, close: true);
+                p.L(8, 2, 8, 13); p.L(5, 7.5f, 11, 7.5f); p.L(5, 7.5f, 8, 13); p.L(11, 7.5f, 8, 13);
+                break;
+            case Icon.Gizmos:
+                // three axes from a corner
+                p.L(4, 12, 4, 3); p.L(4, 12, 13, 12); p.L(4, 12, 10, 7);
+                p.Fill(4, 1.8f, 2.4f, 4.4f, 5.6f, 4.4f);
+                p.Fill(14.2f, 12, 11.6f, 10.4f, 11.6f, 13.6f);
+                break;
+            case Icon.Speed:
+                // a gauge
+                p.Arc(8, 10, 6, 180, 360);
+                p.L(8, 10, 11.5f, 6);
+                p.L(2, 10, 14, 10);
+                break;
+            case Icon.Fov:
+                // a camera's cone
+                p.L(2, 8, 14, 3); p.L(2, 8, 14, 13);
+                p.Arc(2, 8, 9, -27, 27);
                 break;
             case Icon.Folder:
                 p.Poly(1.8f, 3.5f, 6.2f, 3.5f, 7.8f, 5.2f, 14.2f, 5.2f, 14.2f, 12.8f, 1.8f, 12.8f, close: true);

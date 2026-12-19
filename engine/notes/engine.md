@@ -133,10 +133,20 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 - bards-play unloads its scenes at the end, so Bards' scripts take their render and scene hooks off the static events.
   Before this, the checks after it (unity-lines, terrain-scene, gameui-picture and others) ran Bards' callbacks and
   failed on allocations and an extra draw.
+- Bards' trees and plants draw in the built game (docs/status/m13-bards-built-trees.png): birches and oaks on the
+  render lane's Bards/Foliage shader, with leaf cards, bark and shadows. Three converter pieces made it:
+  - Unity meshes keep their vertex colours and UV channels 1 and 2 per vertex (MeshData.Extras, up to four numbers
+    each, as Unity has them) besides the per-sub-mesh average colour the lit shader takes.
+  - A mesh asset a script's `Mesh` field names (ScatterField's LODs, 71 in Bards) is written as a one-mesh .kmodel at
+    its own path, and the Render module loads it as a Mesh object (Unity's UVs, colours, channels 1 and 2,
+    sub-meshes). Check: unity-convert (a Spinner's `Mesh shape` field) and bards-convert.
+  - Converted .mats keep "GPU instancing" (`enableInstancing`): ScatterField skips every kind whose material lacks it.
+- Cameras keep their culling mask and clear flags. Bards' Instrument Overlay camera draws only "Instrument UI" and
+  clears nothing; before, it drew the world again from the player's view on top. That double draw was the "second
+  horse sunk in the ground", the "squashed bard" and the grass floating over the horse in
+  docs/status/m13-bards-built-horse.png (re-shot). Found by the render lane.
 - The player's `--look "x,y,z>x,y,z"` takes the `--shot` from a chosen eye toward a point.
-  docs/status/m13-bards-built-horse.png is a horse up close in the built game: its legs (lines), socks and hooves
-  are there. From the game's camera, the meadow grass hides the legs of horses in it: Bards' grass map is 0.7 m
-  tall (median), up to the horse's belly.
+  docs/status/m13-bards-built-horse.png is a horse up close in the built game, beside the caravan.
 - The built Overworld after the render lane's Bards/Grass shader: green, tufted meadow
   (docs/status/m13-bards-built-overworld.png). bards-play problems: 147 → 119. The rest are 5 NGO NetworkTransform
   fields (sent to the net lane), stale saved fields (CrowGuard's, which moved to CrowGuardProfile, and

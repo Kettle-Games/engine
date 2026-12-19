@@ -32,7 +32,9 @@ public sealed class SceneCamera
     public bool TopDown;
     /// <summary>Points per metre in the top-down view.</summary>
     public float Zoom2D = 28;
-    public const float Fov = 50;
+    /// <summary>Degrees, top to bottom (the pill's Field of view changes it).</summary>
+    public float Fov = DefaultFov;
+    public const float DefaultFov = 50;
     /// <summary>Degrees per point of a look or orbit drag.</summary>
     public const float TurnRate = 0.25f;
 

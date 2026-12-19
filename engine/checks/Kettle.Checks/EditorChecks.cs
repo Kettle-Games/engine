@@ -1146,6 +1146,68 @@ static partial class EditorChecks
         Note.Add($"Frost panels show the scene blurred (sharpest step {before} -> {after})");
     }
 
+    // ---- glass you can always read: the tint rises with the light behind it ----
+
+    [Check("editor-glass-readable", Order = 60)]
+    static void GlassReadable()
+    {
+        const int W = 160, H = 90;
+        using var rr = RenderChecks.NewRenderer(W, H);
+        var runtime = new Runtime { Deterministic = true };
+        Kettle.Render.RenderModule.Register(runtime.Types);
+        using var overlay = new UiOverlay(rr.Device, rr.Shaders, null);
+        var panel = ThemeData.Load("frost").PanelFill;
+        static float Lin(float s) => s <= 0.04045f ? s / 12.92f : MathF.Pow((s + 0.055f) / 1.055f, 2.4f);
+        static float Luma(byte[] px, int i) => 0.2126f * Lin(px[i] / 255f) + 0.7152f * Lin(px[i + 1] / 255f) + 0.0722f * Lin(px[i + 2] / 255f);
+        static float Contrast(float l) => 1.05f / (l + 0.05f);   // white text on it
+
+        // (plain picture, the same under Frost's glass): the brightest and darkest the glass is, over a scene
+        (byte[] plain, byte[] glass) Under(SceneData data, string name)
+        {
+            var scene = runtime.Load(data, name);
+            rr.Overlay = null;
+            var plain = rr.RenderAndRead(scene);
+            rr.Overlay = overlay;
+            byte[] glass = null;
+            for (int i = 0; i < 3; i++)   // the graph is rebuilt with the blur on the first
+            {
+                overlay.Canvas.Begin(W, H);
+                overlay.Canvas.RoundFill(new Rect(0, 0, W, H), 0, panel, backdrop: true);
+                glass = rr.RenderAndRead(scene);
+            }
+            rr.Overlay = null;
+            runtime.Unload(scene);
+            return (plain, glass);
+        }
+        static float Worst(byte[] px) { float m = 0; for (int i = 0; i < px.Length; i += 4) m = MathF.Max(m, Luma(px, i)); return m; }
+        static SceneData Blank(string colour) => SceneFormat.Read($$"""
+            { "kettle": "scene", "version": 2, "name": "Blank", "objects": [
+              {"$id": "0000000000000001", "name": "Camera", "components": [
+                {"$type": "Transform", "$id": "0000000000000002"},
+                {"$type": "Camera", "$id": "0000000000000003", "clearFlags": "SolidColor", "background": "{{colour}}"} ]} ] }
+            """);
+
+        // Meadow: sky, grass and trees
+        var (meadow, meadowGlass) = Under(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        float overMeadow = Worst(meadowGlass);
+        Expect.That(Contrast(overMeadow) >= 4.5f, $"white text reads anywhere over Meadow under the glass ({Contrast(overMeadow):F1}:1 at worst)");
+
+        // the brightest scene there is (snow, cloud, a lit wall): the tint rises as far as it must, and no further
+        var (white, whiteGlass) = Under(Blank("#FFFFFF"), "white");
+        float behind = Luma(white, (H / 2 * W + W / 2) * 4), overWhite = Worst(whiteGlass);
+        Expect.That(behind > 0.6f, $"the white scene is bright ({behind:F2})");
+        Expect.That(Contrast(overWhite) >= 4.5f && Contrast(overWhite) < 7, $"over white, white text still reads ({Contrast(overWhite):F1}:1), and the scene still shows through");
+
+        // a dark scene keeps the light tint: the glass is the plain mix, no darker
+        var (black, blackGlass) = Under(Blank("#202830"), "dark");
+        int mid = (H / 2 * W + W / 2) * 4;
+        float b = Luma(black, mid), p = Lin(panel.r) * 0.2126f + Lin(panel.g) * 0.7152f + Lin(panel.b) * 0.0722f;
+        float mix = b + (p - b) * MathF.Round(panel.a * 63) / 63, got = Luma(blackGlass, mid);
+        Expect.That(MathF.Abs(got - mix) < 0.01f, $"over a dark scene the glass keeps its own tint ({got:F3}, the plain mix {mix:F3})");
+        overlay.Canvas.Begin(W, H);
+        Note.Add($"Frost's glass follows the light behind it: white text {Contrast(overMeadow):F1}:1 at worst over Meadow, {Contrast(overWhite):F1}:1 over white");
+    }
+
     // ---- the editor host reads assets as the player does ----
 
     [Check("editor-assets", Slow = true, Order = 62)]
