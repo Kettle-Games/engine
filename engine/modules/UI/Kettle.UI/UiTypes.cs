@@ -14,6 +14,7 @@ public readonly record struct Rect(float X, float Y, float W, float H)
     /// <summary>A slice off the top (h pixels) and what is left below it.</summary>
     public (Rect top, Rect rest) TakeTop(float h) => (new(X, Y, W, Math.Min(h, H)), new(X, Y + Math.Min(h, H), W, Math.Max(0, H - h)));
     public (Rect left, Rect rest) TakeLeft(float w) => (new(X, Y, Math.Min(w, W), H), new(X + Math.Min(w, W), Y, Math.Max(0, W - w), H));
+    public (Rect bottom, Rect rest) TakeBottom(float h) => (new(X, Math.Max(Y, Bottom - h), W, Math.Min(h, H)), new(X, Y, W, Math.Max(0, H - h)));
     public (Rect right, Rect rest) TakeRight(float w) => (new(Math.Max(X, Right - w), Y, Math.Min(w, W), H), new(X, Y, Math.Max(0, W - w), H));
 }
 

@@ -18,6 +18,7 @@
     <ProjectReference Include="../../modules/Capture/Kettle.Capture/Kettle.Capture.csproj" />
     <ProjectReference Include="../../shells/Common/Kettle.Shell/Kettle.Shell.csproj" />
     <ProjectReference Include="../../shells/Level/Kettle.Shell.Level/Kettle.Shell.Level.csproj" />
+    <ProjectReference Include="../../shells/Studio/Kettle.Shell.Studio/Kettle.Shell.Studio.csproj" />
     <ProjectReference Include="../../kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
     <ProjectReference Include="../../pipeline/Kettle.Pipeline/Kettle.Pipeline.csproj" />
   </ItemGroup>

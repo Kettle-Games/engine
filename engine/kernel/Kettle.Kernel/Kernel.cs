@@ -310,6 +310,8 @@ public sealed class Kernel : IDisposable
     /// <summary>When set (this kernel is in a shared session), every command line goes through it; it runs them here
     /// with <see cref="RunHere"/> and shares the edits.</summary>
     public Func<string, Who, Answer> Through;
+    /// <summary>The shared session this kernel joined, or null (shells read its people, presence and locks).</summary>
+    public SessionClient Session { get; internal set; }
 
     /// <summary>Runs a line on this kernel alone, whatever <see cref="Through"/> says.</summary>
     public Answer RunHere(string line, Who who) => (text ??= new CommandText(this)).Run(line, who);

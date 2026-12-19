@@ -12,7 +12,11 @@ using Kettle.Platform;
 /// press NAME             press a button for one frame
 /// shot FILE              screenshot of the active scene (into the output folder)
 /// dump FILE              the live state of the active scene, as a scene file
-/// shell level|none       switch the editor shell (nothing else changes)
+/// shell level|studio|none switch the editor shell (nothing else changes)
+/// type TEXT              type into the text field that has the keyboard (click one first)
+/// key NAME[+NAME]        press editing keys: enter, escape, backspace, tab, delete, ctrl+z, ctrl+s …
+/// drag LABEL by DX DY    press on a widget or handle (e.g. "move x"), move, release · drag at X Y to X Y
+/// orbit by DX DY         turn a 3D view's camera (the right button)
 /// click LABEL            click a shell's widget by its label (Pine, Select, x +, …)
 /// click cell X Z         click the shell's view at a world point
 /// click at X Y           click at a screen point (pixels)
@@ -136,7 +140,7 @@ sealed class ScriptRunner
                 return 0;
             }
             case "shell":
-                if (w.Length != 2) throw new FormatException("shell level|none");
+                if (w.Length != 2) throw new FormatException("shell level|studio|none");
                 shells.Switch(w[1]);
                 return 0;
             case "click":
@@ -149,6 +153,48 @@ sealed class ScriptRunner
                 else at = shells.Locate(line[(line.IndexOf(' ') + 1)..].Trim().Trim('"'));
                 shells.Click(at);
                 Console.WriteLine($"      click ({at.X:0}, {at.Y:0})");
+                return 0;
+            }
+            case "type":
+            {
+                // type TEXT: what's after the word, quotes taken off, typed in one frame
+                string text = line[(line.IndexOf("type", StringComparison.Ordinal) + 4)..].Trim();
+                if (text.Length >= 2 && text[0] == '"' && text[^1] == '"') text = text[1..^1];
+                shells.Type(text);
+                Console.WriteLine($"      typed \"{text}\"");
+                return 0;
+            }
+            case "key":
+            {
+                if (w.Length != 2) throw new FormatException("key NAME[+NAME…] (enter, escape, backspace, tab, delete, ctrl+z, ctrl+s …)");
+                var keys = Kettle.Shells.ShellKeys.None;
+                foreach (var part in w[1].Split('+'))
+                    keys |= Enum.TryParse<Kettle.Shells.ShellKeys>(part, true, out var k1) ? k1
+                        : part.Equals("ctrl", StringComparison.OrdinalIgnoreCase) ? Kettle.Shells.ShellKeys.Ctrl
+                        : throw new FormatException("no key " + part);
+                shells.Key(keys);
+                Console.WriteLine("      key " + w[1]);
+                return 0;
+            }
+            case "drag" or "orbit":
+            {
+                // drag LABEL by DX DY · drag at X Y to X Y · orbit by DX DY (the view's camera, right button)
+                System.Numerics.Vector2 from, to;
+                int by = Array.IndexOf(w, "by");
+                if (w[0] == "orbit" && by == 1 && w.Length == 4)
+                {
+                    from = new(shells.Current?.ScreenOf(System.Numerics.Vector3.Zero)?.X ?? 640, 360);
+                    to = from + new System.Numerics.Vector2(F(w[2]), F(w[3]));
+                }
+                else if (w.Length == 7 && w[1] == "at" && w[4] == "to") { from = new(F(w[2]), F(w[3])); to = new(F(w[5]), F(w[6])); }
+                else if (by > 1 && by == w.Length - 3)
+                {
+                    from = shells.Locate(string.Join(' ', w[1..by]).Trim('"'));
+                    to = from + new System.Numerics.Vector2(F(w[by + 1]), F(w[by + 2]));
+                }
+                else throw new FormatException("drag LABEL by DX DY | drag at X Y to X Y | orbit by DX DY");
+                shells.Drag(from, to, orbit: w[0] == "orbit");
+                Console.WriteLine($"      {w[0]} ({from.X:0}, {from.Y:0}) → ({to.X:0}, {to.Y:0})");
                 return 0;
             }
             case "reload":

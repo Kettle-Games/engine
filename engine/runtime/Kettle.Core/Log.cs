@@ -22,6 +22,10 @@ public static class Log
     public static void Warn(string message) { Interlocked.Increment(ref Warnings); Write("warn", message); }
     public static void Error(string message) { Interlocked.Increment(ref Errors); Write("error", message); }
 
+    /// <summary>Every line as it's written (level: info, warn or error), for an editor's console. Called under the
+    /// log's lock: a listener must be quick and must not log.</summary>
+    public static event Action<string, string> Written;
+
     /// <summary>When false, info lines go only to the file (checks keep their output short).</summary>
     public static bool Echo = true;
 
@@ -32,6 +36,7 @@ public static class Log
             string line = level == "info" ? message : level + ": " + message;
             if (Echo || level != "info") Console.WriteLine(line);
             file?.WriteLine(line);
+            Written?.Invoke(level, message);
         }
     }
 }

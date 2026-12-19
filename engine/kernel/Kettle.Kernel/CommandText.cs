@@ -27,6 +27,7 @@ public sealed partial class CommandText
         playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game
                   bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
+        session:  lock <obj> · unlock <obj>   (a soft lock while dragging or typing; nothing outside a session)
         queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>
                   files [name=…] [type=…] [label=…] · uses <path> · scene · open <scene>
         prefabs:  place FILE [in OBJ] [at (x, y, z)] [as NAME]
@@ -90,6 +91,13 @@ public sealed partial class CommandText
                 case "back": { string n = Unquote(s.Rest()); var e = k.Back(n, who); return Answer.Yes(e.Label); }
                 case "revert": { string t = s.Word().TrimStart('#'); s.End(); var e = k.Revert(long.Parse(t, CultureInfo.InvariantCulture), who); return Answer.Yes(e.Label); }
                 case "select": return Select(s, who);
+                case "lock" or "unlock":
+                {
+                    var o = Obj(s); s.End();
+                    if (k.Session == null) return Answer.Yes("no session: nothing to " + verb);
+                    if (verb == "lock") k.Session.Lock(o.Id); else k.Session.Unlock(o.Id);
+                    return Answer.Yes($"{verb}ed {o.Name}");
+                }
                 case "hover": { if (s.Peek() == "none") { k.Hover(ObjectId.None, who); return Answer.Yes("hover none"); } var o = Obj(s); k.Hover(o.Id, who); return Answer.Yes("hover " + o.Name); }
                 case "point": { if (s.Peek() == "none") { k.Point(null, who); return Answer.Yes("point none"); } var v = s.Value(k); if (!v.TryVector3(out var p)) throw new CommandError("point takes (x, y, z)"); k.Point(p, who); return Answer.Yes("point " + v.ToJson()); }
                 case "changes": return ChangesLine(s, who);

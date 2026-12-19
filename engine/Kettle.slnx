@@ -30,6 +30,7 @@
   <Folder Name="/shells/" />
   <Folder Name="/shells/Level/">
     <Project Path="shells/Level/Kettle.Shell.Level/Kettle.Shell.Level.csproj" />
+    <Project Path="shells/Studio/Kettle.Shell.Studio/Kettle.Shell.Studio.csproj" />
   </Folder>
   <Folder Name="/pipeline/">
     <Project Path="pipeline/Kettle.Pipeline/Kettle.Pipeline.csproj" />

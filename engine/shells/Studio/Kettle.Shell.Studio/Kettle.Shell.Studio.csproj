@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The studio shell: hierarchy, a 3D scene view with a move gizmo, the full inspector, the project window,
+       the console and command bar, and the Changes and History panels. -->
+  <PropertyGroup>
+    <KettleLayer>shell</KettleLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../../kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
+    <ProjectReference Include="../../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../../modules/UI/Kettle.UI/Kettle.UI.csproj" />
+    <ProjectReference Include="../../Common/Kettle.Shell/Kettle.Shell.csproj" />
+  </ItemGroup>
+</Project>

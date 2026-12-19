@@ -17,7 +17,7 @@ public sealed partial class LevelShell : IShell
     public enum Tool { Select, Place, Erase, PlayHere }
 
     readonly K k;
-    public readonly CommandSender Commands;
+    public CommandSender Commands { get; }
     readonly Widgets ui = new();
 
     // view state only
@@ -352,7 +352,7 @@ public sealed partial class LevelShell : IShell
             {
                 if (area.H < 40) break;
                 string v = f.Value.ToJson();
-                if (v.Length > 22) v = v[..21] + "…";
+                if (v.Length > 22) v = v[..19] + "...";
                 c.Text(area.X + 10, area.Y, f.Key, Theme.Dim);
                 c.Text(area.X + 110, area.Y, v, Theme.Text);
                 area = area.TakeTop(18).rest;

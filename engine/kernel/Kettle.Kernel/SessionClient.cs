@@ -36,6 +36,7 @@ public sealed class SessionClient : IDisposable
     {
         Kernel = kernel; Name = name; Role = role; this.folders = folders ?? Array.Empty<string>();
         Kernel.Through = Run;   // shells, scripts and the command bar all go through the session
+        Kernel.Session = this;
         Connect(wire);
     }
 
@@ -232,6 +233,7 @@ public sealed class SessionClient : IDisposable
     public void Dispose()
     {
         if (Kernel.Through == (Func<string, Who, Answer>)Run) Kernel.Through = null;
+        if (Kernel.Session == this) Kernel.Session = null;
         wire?.Dispose();
     }
 }

@@ -36,7 +36,7 @@ static class Cli
     }
 
     static void Help() => Console.WriteLine("""
-        kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|none] [--out <folder>] [--size WxH] [--no-render]
+        kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|studio|none] [--out <folder>] [--size WxH] [--no-render]
                                                  open the project and run it live; with --headless the script
                                                  drives it (frames at a fixed step) and the program exits at its end
         kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack]
@@ -362,6 +362,7 @@ static class Cli
             }
             double last = 0;
             var pointer = Kettle.Platform.Mouse.Position;
+            device.StartTextInput();
             while (device.Pump())
             {
                 var p = Kettle.Platform.Mouse.Position;
@@ -374,6 +375,8 @@ static class Cli
                     PanHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Right) || Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Middle),
                     PanDelta = p - pointer,
                     Wheel = Kettle.Platform.Mouse.Wheel,
+                    Typed = Kettle.Platform.TextInput.Typed.Length > 0 ? new string(Kettle.Platform.TextInput.Typed) : null,
+                    Keys = (Kettle.Shells.ShellKeys)(int)Kettle.Platform.TextInput.Pressed,
                 };
                 pointer = p;
                 long at = Interlocked.Read(ref changedAt);

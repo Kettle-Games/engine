@@ -35,9 +35,135 @@ public sealed class Widgets
         if (i.Pressed) downAt = i.Pointer;
     }
 
-    public void End() { if (input.Released) downAt = new(-1, -1); }
+    public void End()
+    {
+        if (input.Released) downAt = new(-1, -1);
+        if (focus != null && !focusSeen) focus = null;   // its field wasn't drawn this frame: the edit is dropped
+        focusSeen = false;
+    }
+
+    public ShellInput Input => input;
+
+    // ---- text fields: one has the keyboard at a time ----
+
+    string focus;
+    bool focusSeen, selectAll;
+    readonly System.Text.StringBuilder buffer = new();
+
+    /// <summary>Whether a text field has the keyboard (shells skip their key shortcuts then).</summary>
+    public bool Typing => focus != null;
+
+    /// <summary>A one-line text field. Clicking it takes the keyboard with all its text selected; Enter or clicking
+    /// elsewhere commits (returns true with the text), Escape drops the edit.</summary>
+    public bool TextField(Rect r, string id, string value, out string committed)
+    {
+        committed = null;
+        placed[id] = r;
+        bool mine = focus == id;
+        if (!mine && Clicked(r)) { focus = id; mine = true; selectAll = true; buffer.Clear().Append(value); }
+        if (r.Contains(input.Pointer)) PointerOverUi = true;
+        canvas.Fill(r, mine ? new Color(0.08f, 0.09f, 0.11f, 1) : Theme.Button);
+        if (!mine)
+        {
+            var was = canvas.ClipWithin(r);
+            canvas.Text(r.X + 5, r.Y + (r.H - 16) / 2, value, Theme.Text);
+            canvas.Clip(was);
+            return false;
+        }
+        focusSeen = true;
+        if (input.Typed != null)
+        {
+            if (selectAll) { buffer.Clear(); selectAll = false; }
+            buffer.Append(input.Typed);
+        }
+        if (input.Key(ShellKeys.Backspace) && buffer.Length > 0) { if (selectAll) buffer.Clear(); else buffer.Length--; selectAll = false; }
+        if (input.Key(ShellKeys.Ctrl | ShellKeys.A)) selectAll = true;
+        bool commit = input.Key(ShellKeys.Enter) || input.Key(ShellKeys.Tab) || (input.Pressed && !r.Contains(input.Pointer));
+        if (input.Key(ShellKeys.Escape)) { focus = null; return false; }
+        canvas.Outline(r, Theme.Accent, 1);
+        string text = buffer.ToString();
+        var before = canvas.ClipWithin(r);
+        float w = canvas.Text(r.X + 5, r.Y + (r.H - 16) / 2, text, Theme.Text);
+        if (selectAll && text.Length > 0) canvas.Fill(new Rect(r.X + 4, r.Y + 3, w + 2, r.H - 6), new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.35f));
+        else canvas.Fill(new Rect(r.X + 6 + w, r.Y + 4, 1.5f, r.H - 8), Theme.Text);
+        canvas.Clip(before);
+        if (!commit) return false;
+        focus = null;
+        committed = text;
+        return text != value;
+    }
+
+    // ---- rows, tabs, toggles, scrolling ----
+
+    /// <summary>A full-width row with left-aligned text (lists, trees): returns true when clicked.</summary>
+    public bool Row(Rect r, string text, bool selected = false, string id = null, float indent = 0, Color? color = null)
+    {
+        placed[id ?? text] = r;
+        bool hover = r.Contains(input.Pointer);
+        if (selected) canvas.Fill(r, new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f));
+        else if (hover) canvas.Fill(r, Theme.ButtonHover);
+        canvas.Text(r.X + 6 + indent, r.Y + (r.H - 16) / 2, text, color ?? Theme.Text);
+        return Clicked(r);
+    }
+
+    /// <summary>A tab strip: returns the active tab (changed when one is clicked).</summary>
+    public int Tabs(Rect row, ReadOnlySpan<string> labels, int active, string idPrefix = "tab ")
+    {
+        float x = row.X;
+        for (int i = 0; i < labels.Length; i++)
+        {
+            float w = canvas.Measure(labels[i]) + 22;
+            var r = new Rect(x, row.Y, w, row.H);
+            placed[idPrefix + labels[i]] = r;
+            bool on = i == active;
+            canvas.Fill(r, on ? Theme.Panel : Theme.Button);
+            if (on) canvas.Fill(new Rect(r.X, r.Y, r.W, 2), Theme.Accent);
+            canvas.Text(r.X + 11, r.Y + (r.H - 16) / 2, labels[i], on ? Theme.Text : Theme.Dim);
+            if (Clicked(r)) active = i;
+            x += w + 2;
+        }
+        return active;
+    }
+
+    public bool Toggle(Rect r, string id, bool on)
+    {
+        placed[id] = r;
+        var box = new Rect(r.X, r.Y + (r.H - 14) / 2, 14, 14);
+        canvas.Fill(box, on ? Theme.Accent : Theme.Button);
+        canvas.Outline(box, Theme.PanelEdge, 1);
+        return Clicked(r);
+    }
+
+    readonly Dictionary<string, float> scrolls = new();
+
+    /// <summary>Starts a scrolling list in <paramref name="area"/>: clips to it and returns the first row's top.
+    /// Call <see cref="EndScroll"/> with the list's full height.</summary>
+    public float BeginScroll(Rect area, string id)
+    {
+        float y = scrolls.GetValueOrDefault(id);
+        if (input.Wheel != 0 && area.Contains(input.Pointer)) y = Math.Max(0, y - input.Wheel * 3 * Theme.Row);
+        scrolls[id] = y;
+        canvas.ClipWithin(area);
+        return area.Y - y;
+    }
+
+    public void EndScroll(Rect area, string id, float contentHeight)
+    {
+        float max = Math.Max(0, contentHeight - area.H);
+        float y = Math.Min(scrolls.GetValueOrDefault(id), max);
+        scrolls[id] = y;
+        canvas.NoClip();
+        if (max > 0)
+        {
+            float h = area.H * area.H / contentHeight;
+            canvas.Fill(new Rect(area.Right - 4, area.Y + (area.H - h) * (y / max), 3, h), Theme.PanelEdge);
+        }
+    }
 
     public Rect? Find(string label) => placed.TryGetValue(label, out var r) ? r : null;
+
+    /// <summary>Names a spot that isn't a widget (a gizmo handle), so scripts can click or drag it.</summary>
+    public void Place(string id, Rect r) => placed[id] = r;
     public UiCanvas Canvas => canvas;
 
     /// <summary>Marks a rectangle as UI (the pointer over it isn't over the view).</summary>
@@ -48,7 +174,7 @@ public sealed class Widgets
     }
 
     /// <summary>A click is a release over the widget whose press also began over it.</summary>
-    public bool Clicked(Rect r) => input.Released && r.Contains(input.Pointer) && r.Contains(downAt);
+    public bool Clicked(Rect r) => input.Released && r.Contains(input.Pointer) && r.Contains(downAt) && canvas.Clipped.Contains(input.Pointer);
 
     public bool Button(Rect r, string label, bool active = false, string id = null)
     {

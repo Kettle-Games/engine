@@ -1,0 +1,247 @@
+using System.Globalization;
+using System.Numerics;
+using System.Text.RegularExpressions;
+using Kettle.Kernel;
+using Kettle.UI;
+using K = Kettle.Kernel.Kernel;
+
+namespace Kettle.Shells;
+
+/// <summary>How shells write command lines: object references, values, quoting.</summary>
+public static partial class Lines
+{
+    /// <summary>An object as a command names it: its path when that's plain, else #id.</summary>
+    public static string Ref(SceneData scene, ObjectId id)
+    {
+        string path = scene.PathOf(id);
+        return SimplePath().IsMatch(path) ? path : "#" + id;
+    }
+
+    public static string Quote(string s) => SimplePath().IsMatch(s.Replace(".", "")) ? s : "\"" + s.Replace("\"", "'") + "\"";
+    public static string V(Vector3 v) => $"({N(v.X)}, {N(v.Y)}, {N(v.Z)})";
+    public static string N(float f) => (MathF.Abs(f) < 1e-5f ? 0 : f).ToString("0.###", CultureInfo.InvariantCulture);
+
+    [GeneratedRegex("^[A-Za-z0-9_/]+$")]
+    private static partial Regex SimplePath();
+
+    /// <summary>A value shortened to fit a panel (the UI font is ASCII).</summary>
+    public static string Short(string s, int max) => s.Length <= max ? s : s[..Math.Max(0, max - 3)] + "...";
+
+    /// <summary>The ID of whoever holds a lock on this object in the session, other than me; or null.</summary>
+    public static string LockedBy(K k, ObjectId id)
+    {
+        var s = k.Session;
+        if (s == null || !s.Locks.TryGetValue(id, out var who) || who == s.Name) return null;
+        return who;
+    }
+}
+
+/// <summary>The timeline: undo and redo, named checkpoints and going back to them, reverting one entry, the people
+/// in a shared session and what they've locked, and (with git) the selection's history across checkpoints. Used
+/// by both shells. Reads the kernel; changes only through command lines.</summary>
+public sealed class HistoryPanel
+{
+    readonly K k;
+    readonly CommandSender send;
+    long picked;
+    string checkpointName = "";
+    ObjectId historyOf;
+    int historyAt = -1;
+    List<string> objectHistory;
+
+    public HistoryPanel(K kernel, CommandSender sender) { k = kernel; send = sender; }
+
+    public void Draw(Widgets ui, Rect area)
+    {
+        var c = ui.Canvas;
+        var (bar, rest) = area.TakeTop(Theme.Row);
+        string[] labels = { "Undo", "Redo", "Revert" };
+        switch (ui.Buttons(new Rect(bar.X, bar.Y, Math.Min(bar.W, 260), bar.H), labels, -1, "history "))
+        {
+            case 0: send.Send("undo"); break;
+            case 1: send.Send("redo"); break;
+            case 2: if (picked > 0) send.Send("revert #" + picked.ToString(CultureInfo.InvariantCulture)); break;
+        }
+        area = rest.TakeTop(Theme.Gap).rest;
+
+        // checkpoints: name one, go back to one
+        var (row, rest2) = area.TakeTop(Theme.Row);
+        area = rest2.TakeTop(Theme.Gap).rest;
+        var (button, field) = row.TakeRight(90);
+        if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint name", checkpointName, out var typed)) checkpointName = typed.Trim();
+        if (ui.Button(button, "Checkpoint", id: "history checkpoint") && checkpointName.Length > 0) { send.Send("checkpoint " + Lines.Quote(checkpointName)); checkpointName = ""; }
+        foreach (var (name, _) in k.History.Checkpoints.OrderByDescending(p => p.Value).ToList())
+        {
+            if (area.H < Theme.Row * 3) break;
+            var (r, more) = area.TakeTop(22);
+            area = more;
+            c.Text(r.X + 4, r.Y + 3, "* " + name, Theme.Good);
+            if (ui.Button(new Rect(r.Right - 60, r.Y, 60, r.H), "Back", id: "back " + name)) send.Send("back " + Lines.Quote(name));
+        }
+
+        // people and locks (in a shared session)
+        var session = k.Session;
+        if (session != null)
+        {
+            var (head, more) = area.TakeTop(20);
+            area = more;
+            c.Text(head.X + 4, head.Y + 2, $"Session: {session.People.Count(p => p.Value.online)} here, {session.Locks.Count} locked", Theme.Dim);
+            foreach (var (name, (role, online, edits)) in session.People.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                if (area.H < Theme.Row * 3) break;
+                var (r, m) = area.TakeTop(18);
+                area = m;
+                c.Text(r.X + 10, r.Y + 1, $"{(online ? "+" : "-")} {name} ({role.ToString().ToLowerInvariant()}), {edits} edit{(edits == 1 ? "" : "s")}", name == session.Name ? Theme.Accent : Theme.Text);
+            }
+            foreach (var (obj, by) in session.Locks)
+            {
+                if (area.H < Theme.Row * 3) break;
+                var (r, m) = area.TakeTop(18);
+                area = m;
+                string what = k.ActiveScene != null && k.Scene.Contains(obj) ? k.Scene.PathOf(obj) : obj.ToString();
+                c.Text(r.X + 10, r.Y + 1, $"locked {what}: {by}", by == session.Name ? Theme.Dim : Theme.Warn);
+            }
+        }
+
+        // the selection's history across checkpoints (git)
+        var sel = k.Selection.Selected;
+        var id = sel.Count == 1 && k.ActiveScene != null && k.Scene.Contains(sel[0]) ? sel[0] : ObjectId.None;
+        if (!id.IsNone && (id != historyOf || historyAt != k.History.Timeline.Count))
+        {
+            historyOf = id;
+            historyAt = k.History.Timeline.Count;
+            try { objectHistory = k.Changes.ObjectHistory(k.ActiveScene, id, ObjectId.None, null); }
+            catch (Exception e) when (e is CommandError or InvalidOperationException) { objectHistory = null; }
+        }
+        if (!id.IsNone && objectHistory is { Count: > 0 } && area.H > Theme.Row * 4)
+        {
+            var (head, more) = area.TakeBottom(Math.Min(area.H / 3, 20 + 18 * objectHistory.Count));
+            area = more;
+            c.Text(head.X + 4, head.Y + 2, k.Scene.Get(id).Name + " in checkpoints", Theme.Dim);
+            float y = head.Y + 20;
+            foreach (var l in objectHistory)
+            {
+                if (y + 18 > head.Bottom) break;
+                c.Text(head.X + 10, y, Lines.Short(l, (int)(head.W / 7)), Theme.Text);
+                y += 18;
+            }
+        }
+
+        // the timeline, newest first
+        float top = ui.BeginScroll(area, "timeline");
+        var t = k.History.Timeline;
+        float yy = top;
+        for (int i = t.Count - 1; i >= 0; i--)
+        {
+            var e = t[i];
+            if (e.Kind is EntryKind.Context or EntryKind.Playback) continue;
+            var r = new Rect(area.X, yy, area.W - 6, 20);
+            yy += 20;
+            if (r.Bottom < area.Y || r.Y > area.Bottom) continue;
+            string who = e.Who.ToString().ToLowerInvariant();
+            string text = $"#{e.Seq} {who}: {e.Label}";
+            var color = e.Undone || e.Reverted ? Theme.Dim : e.Kind == EntryKind.Checkpoint ? Theme.Good : e.Kind == EntryKind.Shared ? Theme.Accent : Theme.Text;
+            if (ui.Row(r, Lines.Short(text + (e.Undone ? " (undone)" : e.Reverted ? " (reverted)" : ""), (int)(r.W / 7)), picked == e.Seq, "entry #" + e.Seq, 0, color))
+                picked = e.Seq;
+        }
+        ui.EndScroll(area, "timeline", yy - top);
+    }
+}
+
+/// <summary>The Changes panel: what changed since the last checkpoint in plain words, saving a checkpoint with a
+/// suggested message, getting the latest and sharing, the branch, and merge conflicts side by side with a choice of
+/// mine or theirs. Used by both shells. Git runs as a separate program, so the list refreshes when the timeline
+/// moves or a save happens, not every frame.</summary>
+public sealed class ChangesPanel
+{
+    readonly K k;
+    readonly CommandSender send;
+    List<string> changes = new();
+    List<Conflict> conflicts = new();
+    string branch, error, message;
+    int seenTimeline = -1, seenSent = -1;
+    long refreshedAt;
+
+    public ChangesPanel(K kernel, CommandSender sender) { k = kernel; send = sender; }
+
+    public IReadOnlyList<string> Listed => changes;
+
+    void Refresh()
+    {
+        refreshedAt = Environment.TickCount64;
+        seenTimeline = k.History.Timeline.Count;
+        seenSent = send.Sent.Count;
+        try
+        {
+            changes = k.Changes.List();
+            conflicts = k.Changes.Conflicts();
+            branch = k.Changes.Git.Branch;
+            error = null;
+            message = null;
+        }
+        catch (Exception e) when (e is CommandError or InvalidOperationException or IOException)
+        {
+            error = e.Message; changes = new(); conflicts = new();
+        }
+    }
+
+    public void Draw(Widgets ui, Rect area)
+    {
+        if (seenTimeline != k.History.Timeline.Count || seenSent != send.Sent.Count || Environment.TickCount64 - refreshedAt > 5000) Refresh();
+        var c = ui.Canvas;
+        if (error != null)
+        {
+            c.Text(area.X + 4, area.Y + 4, "No source control here:", Theme.Dim);
+            c.Text(area.X + 4, area.Y + 24, Lines.Short(error, (int)(area.W / 7)), Theme.Dim);
+            return;
+        }
+        var (head, rest) = area.TakeTop(20);
+        area = rest;
+        c.Text(head.X + 4, head.Y + 2, $"on {branch ?? "?"} · {changes.Count} change{(changes.Count == 1 ? "" : "s")} since the last checkpoint", Theme.Dim);
+
+        var (row, rest2) = area.TakeTop(Theme.Row);
+        area = rest2.TakeTop(Theme.Gap).rest;
+        message ??= changes.Count == 0 ? "" : k.Changes.Suggest();
+        var (button, field) = row.TakeRight(120);
+        if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint message", message, out var typed)) message = typed;
+        if (ui.Button(button, "Save checkpoint") && changes.Count > 0 && message.Length > 0) { send.Send("changes save " + "\"" + message.Replace("\"", "'") + "\""); message = null; }
+        var (row2, rest3) = area.TakeTop(Theme.Row);
+        area = rest3.TakeTop(Theme.Gap).rest;
+        string[] labels = { "Get latest", "Share", "Refresh" };
+        switch (ui.Buttons(new Rect(row2.X, row2.Y, Math.Min(row2.W, 300), row2.H), labels, -1, "changes "))
+        {
+            case 0: send.Send("changes get"); break;
+            case 1: send.Send("changes share"); break;
+            case 2: Refresh(); break;
+        }
+
+        if (conflicts.Count > 0)
+        {
+            var (h, m) = area.TakeTop(20);
+            area = m;
+            c.Text(h.X + 4, h.Y + 2, $"{conflicts.Count} conflict{(conflicts.Count == 1 ? "" : "s")}: pick a side for each", Theme.Warn);
+            foreach (var x in conflicts.ToList())
+            {
+                if (area.H < 3 * Theme.Row) break;
+                var (r, more) = area.TakeTop(3 * 20 + Theme.Gap);
+                area = more;
+                c.Text(r.X + 4, r.Y, x.Where, Theme.Text);
+                c.Text(r.X + 14, r.Y + 20, "mine: " + Lines.Short(x.Ours?.ToJson() ?? "(gone)", 40), Theme.Text);
+                c.Text(r.X + 14, r.Y + 40, "theirs: " + Lines.Short(x.Theirs?.ToJson() ?? "(gone)", 40), Theme.Text);
+                if (ui.Button(new Rect(r.Right - 140, r.Y + 18, 66, 22), "Mine", id: "mine " + x.Where)) send.Send($"changes resolve {x.Where} ours");
+                if (ui.Button(new Rect(r.Right - 70, r.Y + 18, 66, 22), "Theirs", id: "theirs " + x.Where)) send.Send($"changes resolve {x.Where} theirs");
+            }
+        }
+
+        float top = ui.BeginScroll(area, "changes");
+        float y = top;
+        foreach (var l in changes)
+        {
+            var r = new Rect(area.X, y, area.W - 6, 20);
+            y += 20;
+            if (r.Bottom < area.Y || r.Y > area.Bottom) continue;
+            c.Text(r.X + 6, r.Y + 2, "- " + Lines.Short(l, (int)(r.W / 7)), Theme.Text);
+        }
+        ui.EndScroll(area, "changes", y - top);
+    }
+}

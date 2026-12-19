@@ -199,15 +199,19 @@ public sealed unsafe class GpuDevice : IDisposable
         SDL_Event e;
         bool open = true;
         Mouse.BeginFrame();
+        TextInput.BeginFrame();
         while (SDL_PollEvent(&e))
         {
             if (e.Type == SDL_EventType.SDL_EVENT_QUIT || e.Type == SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) open = false;
-            else { Mouse.Event(&e); Gamepad.Event(&e); }
+            else { Mouse.Event(&e); Gamepad.Event(&e); TextInput.Event(&e); }
         }
         return open;
     }
 
     public void WaitIdle() => SDL_WaitForGPUIdle(Handle);
+
+    /// <summary>Turns typing on for the window (the editor's text fields; see <see cref="TextInput"/>).</summary>
+    public void StartTextInput() { if (Window != null) SDL_StartTextInput(Window); }
 
     public void Dispose()
     {

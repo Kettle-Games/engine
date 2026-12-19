@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Studio",
+  "layer": "shell",
+  "assembly": "Kettle.Shell.Studio",
+  "depends": ["Core", "Kernel", "Render", "UI", "Shell"],
+  "checks": ["studio-shell", "both-shells"],
+  "budget": {"assemblyKB": 160}
+}

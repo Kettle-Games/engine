@@ -30,6 +30,16 @@ public sealed class UiCanvas
 
     /// <summary>Clips what follows to <paramref name="r"/> (the whole canvas: <see cref="NoClip"/>).</summary>
     public void Clip(Rect r) { clip = r; NewBatch(); }
+    /// <summary>The clip now in force.</summary>
+    public Rect Clipped => clip;
+    /// <summary>Clips to the part of <paramref name="r"/> inside the current clip; returns the clip to restore.</summary>
+    public Rect ClipWithin(Rect r)
+    {
+        var was = clip;
+        float x = Math.Max(r.X, clip.X), y = Math.Max(r.Y, clip.Y);
+        Clip(new Rect(x, y, Math.Max(0, Math.Min(r.Right, clip.Right) - x), Math.Max(0, Math.Min(r.Bottom, clip.Bottom) - y)));
+        return was;
+    }
     public void NoClip() => Clip(new Rect(0, 0, Width, Height));
 
     void NewBatch()

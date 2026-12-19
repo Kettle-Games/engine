@@ -5,7 +5,15 @@ using Kettle.UI;
 
 namespace Kettle.Shells;
 
-/// <summary>The pointer this frame, from the window or from a script.</summary>
+/// <summary>Editing keys pressed this frame (the platform's TextInput.Keys, bit for bit).</summary>
+[Flags]
+public enum ShellKeys
+{
+    None = 0, Enter = 1, Escape = 2, Backspace = 4, Delete = 8, Tab = 16, Left = 32, Right = 64, Up = 128, Down = 256,
+    Home = 512, End = 1024, Z = 2048, Y = 4096, S = 8192, A = 16384, Ctrl = 1 << 20, Shift = 1 << 21,
+}
+
+/// <summary>The pointer and keyboard this frame, from the window or from a script.</summary>
 public struct ShellInput
 {
     public Vector2 Pointer;
@@ -13,6 +21,11 @@ public struct ShellInput
     public bool PanHeld;
     public Vector2 PanDelta;
     public float Wheel;
+    /// <summary>Characters typed this frame (null when none).</summary>
+    public string Typed;
+    public ShellKeys Keys;
+
+    public readonly bool Key(ShellKeys k) => (Keys & k) == k;
 }
 
 /// <summary>An editor shell: a way of looking at and editing the game. It holds no game state (only how it looks: the
@@ -30,9 +43,11 @@ public interface IShell : IDisposable
     Vector3? WorldAt(Vector2 screen);
     /// <summary>The screen point of a world point in the main view, if it has one.</summary>
     Vector2? ScreenOf(Vector3 world);
+    /// <summary>The lines this shell sent the kernel.</summary>
+    CommandSender Commands { get; }
 }
 
-/// <summary>Sends command lines for a shell (always as <see cref="Who.Mouse"/>) and keeps what it sent and what came
+/// <summary>Sends command lines for a shell (as <see cref="Who.Mouse"/>, or the command bar's) and keeps what it sent and what came
 /// back, so a session's clicks can be replayed as plain commands.</summary>
 public sealed class CommandSender
 {
@@ -43,9 +58,15 @@ public sealed class CommandSender
 
     public CommandSender(Kettle.Kernel.Kernel kernel) { this.kernel = kernel; }
 
-    public bool Send(string line)
+    public bool Send(string line) => Send(line, Who.Mouse);
+
+    /// <summary>Shows a refusal the shell decided on itself (nothing was sent).</summary>
+    public void LastRefusal(string why) { LastAnswer = why; LastOk = false; }
+
+    /// <summary>A line typed into the shell's command bar goes as <see cref="Who.Bar"/>.</summary>
+    public bool Send(string line, Who who)
     {
-        var a = kernel.Run(line, Who.Mouse);
+        var a = kernel.Run(line, who);
         LastAnswer = a.Text;
         LastOk = a.Ok;
         if (a.Ok) Sent.Add(line);
