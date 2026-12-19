@@ -767,7 +767,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 The port plan: 3 dropped, 3 replaced, 3 added by the port plan.
 
-7,510 rewrites by 90 rules. Compiled against Kettle afterwards: 404 of 404 scripts compile clean; 0 errors are left by hand.
+7,523 rewrites by 91 rules. Compiled against Kettle afterwards: 404 of 404 scripts compile clean; 0 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -817,6 +817,7 @@ The port plan: 3 dropped, 3 replaced, 3 added by the port plan.
 | `new Entity(3)` | 18 |
 | `.Normalize(0) on Vector3` | 17 |
 | `Random.value` | 16 |
+| `nested-saved-internal` | 13 |
 | `Debug.Log(2)` | 13 |
 | `Time.timeAsDouble` | 12 |
 | `Component → Behaviour` | 12 |

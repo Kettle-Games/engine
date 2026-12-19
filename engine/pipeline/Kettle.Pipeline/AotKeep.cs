@@ -10,8 +10,8 @@ namespace Kettle.Pipeline;
 /// <summary>What ahead-of-time compilation can't see: the scenes and data assets make a game's lists and arrays by
 /// reflection (a <c>List&lt;Song&gt;</c> field filled from a file), and NativeAOT only has a constructor for a generic
 /// type the code names. Rooting the game's assembly keeps its own types, not .NET's lists of them. So the build reads
-/// every field of the game's scripts and writes a file naming each constructed generic and array type there, kept with
-/// its constructors; it's compiled into the player with the scripts.</summary>
+/// every saved field of the game's scripts (public or [SerializeField]) and writes a file naming each constructed
+/// generic and array type there, kept with its constructors; it's compiled into the player with the scripts.</summary>
 public static class AotKeep
 {
     /// <summary>Writes the keep file for <paramref name="scripts"/> (compiled with <paramref name="defines"/> against the
@@ -31,7 +31,7 @@ public static class AotKeep
         int unreachable = 0;
         foreach (var type in Types(compilation.Assembly.GlobalNamespace))
             foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
-                if (!field.IsConst && !field.IsStatic) Visit(field.Type);
+                if (Saved(field)) Visit(field.Type);
         skipped = unreachable;
         string text = Source(keep);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -61,6 +61,13 @@ public static class AotKeep
             keep.Add(t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
         }
     }
+
+    /// <summary>A field a file fills, as Kettle saves them: public or [SerializeField], not static, read-only or
+    /// [NonSerialized]. The scripts' own working fields are made by their code, which ahead-of-time compiles as is.</summary>
+    static bool Saved(IFieldSymbol f) =>
+        !f.IsConst && !f.IsStatic && !f.IsReadOnly && !f.IsImplicitlyDeclared
+        && !f.GetAttributes().Any(a => a.AttributeClass?.Name == "NonSerializedAttribute")
+        && (f.DeclaredAccessibility == Accessibility.Public || f.GetAttributes().Any(a => a.AttributeClass?.Name == "SerializeFieldAttribute"));
 
     static string Source(IEnumerable<string> types)
     {

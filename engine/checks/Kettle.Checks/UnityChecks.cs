@@ -544,6 +544,16 @@ static class UnityChecks
         }, out var matErrors)["m.cs"];
         Expect.That(mats.Contains("c * (Matrix4x4.Inverse(b) * a)") && mats.Contains("protected override void OnEnable()") && matErrors.Count == 0,
             "matrix products swap once; ScriptableObject messages override: " + Squash(mats) + (matErrors.Count > 0 ? " " + matErrors[0] : ""));
+        // private nested saved types become internal (a built game's keep file must name them); others stay as they are
+        var nested = new ScriptRewriter(rules).Rewrite(new Dictionary<string, string>
+        {
+            ["n.cs"] = "using System;\nusing System.Collections.Generic;\nusing UnityEngine;\npublic class Book : MonoBehaviour\n{\n    [Serializable]\n    class Page { public string text; }\n"
+                     + "    [System.Serializable] private struct Mark { public int at; }\n    enum Kind { Plain, Gilded }\n    class Scratch { }\n    [Serializable] public class Shown { }\n"
+                     + "    [SerializeField] List<Page> pages;\n    [SerializeField] Mark[] marks;\n    [SerializeField] Kind kind;\n}\n",
+        }, out var nestedErrors)["n.cs"];
+        Expect.That(nested.Contains("[Serializable]\n    internal class Page") && nested.Contains("[System.Serializable] internal struct Mark")
+            && nested.Contains("    internal enum Kind") && nested.Contains("    class Scratch") && nested.Contains("public class Shown") && nestedErrors.Count == 0,
+            "private nested saved types become internal: " + Squash(nested));
         Note.Add($"{rules.Count} rewrite rules, each rewriting its own before into its after and compiling against Kettle");
     }
 
