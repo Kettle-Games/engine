@@ -89,7 +89,61 @@ strength rather than 18% when the pointer is far away, so they can be seen on th
 `editor-assets`). `kettle convert-unity --packages <dir>[;<dir>]` names folders that hold git-sourced packages
 (check `convert-unity-packages`).
 
+**A converted Unity project in the studio (M13).** Check `editor-converted-project` builds a small Unity-shaped game:
+the yard of `unity-scene`, plus a Menu scene listed first in the build. The menu's script has a scene name, a
+`[Range]` number, a Sprite field, a Material field and a private `[SerializeField]`; there is also a lamp prefab
+instance. The check runs `kettle convert-unity` on it and opens the result.
+- The studio opens at the start scene. When a project has more than one scene, they appear as tabs above the
+  hierarchy, and clicking one opens it.
+- The converted script's fields appear on its card. A text field that names a project file (a sprite, a material, a
+  prefab) shows that file's picture; clicking the picture shows the file in the Project window.
+- The editor host now sets `runtime.FindScene` as the player does, so `SceneManager.LoadScene("Yard")` works in the
+  editor.
+- `Session.FollowGame` keeps the editor and the game on the same scene. When the game loads another of the project's
+  scenes, the editor opens that scene, so the hierarchy, inspector and view follow it. When the editor opens a scene,
+  that scene is loaded live in place of the game's.
+- **From start** on the studio's top bar plays the game from the project's start scene (the menu), as the built game
+  starts.
+- Pictures: `docs/status/editor/studio-converted-menu.png` (the menu's script card, with the sprite shown in the
+  project) and `studio-converted-yard.png` (after the menu loaded the yard).
+
+**Big scenes.** Check `editor-huge-scene` generates 21,042 objects (40 areas × 25 blocks × 20 props, each prop with a
+Shape, a Collider and a script). Numbers on this container (Debug build, llvmpipe, a busy machine):
+
+| | |
+|---|---|
+| kernel opens the scene | 1.1–2.5 s |
+| live load | 90–220 ms |
+| game tick, no scripts registered | 3.3–3.8 ms |
+| revealing a deep selection in the hierarchy | ~1 ms |
+| hierarchy search "Prop 5" (1000 rows) | ~9 ms, once |
+| a click in the view (pick) | 0.4 ms, was 18 ms |
+| an edit, then a frame with the pointer over the view | 0.1 + 0.7 ms, was 0.1 + 49 ms |
+| shell frame, both shells, both panel modes, pointer moving, idle or selected | 0.25–0.7 ms, 0–1.7 KB |
+
+Picking used to cost this much because selecting adds a timeline entry, and the pick lists (studio and level) were
+remade from the whole scene on every entry. `Lines.Changes` now tells real edits from selection and hovering. A move
+(the end of a drag) updates only the moved object and what it carries. The studio's pick list is now in runs of 32 in
+hierarchy order, each with a bounding box, so a pick tests only the runs under the pointer. The check makes sure that
+selecting doesn't remake the list. `editor-big-scene` (3,000 objects) shares the per-frame budget part (8 ms, 4 KB),
+with the pointer now moving.
+
 ## Questions
+
+- **Material fields in scripts.** The runtime doesn't take a `Material` field: "no public field look (saved value kept,
+  not used)". The converter writes the field as `"Assets/Materials/Gold.mat"`, but doesn't bring the .mat over as a
+  file. Engine lane: should a material field load the converted material, as Sprite fields do?
+- **Fog after LoadScene.** The yard shows its fog when it's the start scene. It doesn't seem to show when the menu
+  loads it by name. Not checked closely; engine/render.
+- **Shadow streaks outside the cascades.** Where a shadow cascade doesn't reach (here, the part of the window under the
+  docked panels), `SunShadow` in lit.hlsli clamps the shadow-map UV and draws long dark wedges. They show through the
+  frosted bottom panel on the converted yard. Returning "lit" when `s.xy` falls outside the tile would fix it. Render
+  lane's file, so I left it.
+- **Opening a 21k-object scene takes 1–2.5 s** in the kernel. That's fine for now, but Bards' Overworld will be
+  bigger.
+- The editor follows the game's LoadScene by opening that scene in the kernel. It doesn't follow additive loads,
+  because only the active scene is followed. Unity shows every loaded scene in its hierarchy. Fine for Bards' menu →
+  level flow; revisit if Bards loads scenes additively.
 
 - Switching a component back on clears the key rather than saving `"enabled": true`, so the file goes back to
   exactly what it was. If the converter or a game needs an explicit `true`, it's a one-word change.

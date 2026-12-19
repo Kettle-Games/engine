@@ -11,6 +11,9 @@ namespace Kettle.Shells;
 using Rect = Kettle.UI.Rect;
 
 /// <summary>How shells write command lines: object references, values, quoting.</summary>
+/// <summary>What changed in the saved data since a cache was made (see <see cref="Lines.Changes"/>).</summary>
+public enum SceneChange { Nothing, Moves, Other }
+
 public static partial class Lines
 {
     /// <summary>An object as a command names it: its path when that's plain, else #id.</summary>
@@ -55,6 +58,45 @@ public static partial class Lines
         }
         if (line.Length > 0) lines.Add(line.ToString());
         return lines;
+    }
+
+    /// <summary>Whether the saved data changed since <paramref name="seen"/> (a timeline length; updated): an entry with
+    /// deltas. Selecting and hovering add entries too, so caches of the scene keyed on the timeline's length alone
+    /// would be rebuilt on every click; this skips them. Allocates nothing.</summary>
+    public static bool Edited(Kettle.Kernel.Kernel k, ref int seen)
+    {
+        var t = k.History.Timeline;
+        bool edited = seen < 0 || seen > t.Count;
+        for (int i = Math.Max(0, seen); !edited && i < t.Count; i++) if (t[i].Deltas.Count > 0) edited = true;
+        seen = t.Count;
+        return edited;
+    }
+
+    /// <summary>The saved data's changes since <paramref name="seen"/> (a timeline length; updated), for caches that can
+    /// follow a move without starting over: Nothing (selection, hovering), Moves (only Transform fields of objects
+    /// in <paramref name="scene"/>, listed in <paramref name="moved"/>) or Other. Allocates nothing.</summary>
+    public static SceneChange Changes(Kettle.Kernel.Kernel k, string scene, ref int seen, List<ObjectId> moved)
+    {
+        var t = k.History.Timeline;
+        moved.Clear();
+        if (seen < 0 || seen > t.Count) { seen = t.Count; return SceneChange.Other; }
+        var change = SceneChange.Nothing;
+        for (int i = seen; i < t.Count && change != SceneChange.Other; i++)
+        {
+            var deltas = t[i].Deltas;
+            for (int j = 0; j < deltas.Count; j++)
+            {
+                var d = deltas[j];
+                if (d.Kind == DeltaKind.FieldSet && d.Scene == scene && d.Field is "localPosition" or "localRotation" or "localScale")
+                {
+                    if (!moved.Contains(d.Object)) moved.Add(d.Object);
+                    change = SceneChange.Moves;
+                }
+                else { change = SceneChange.Other; break; }
+            }
+        }
+        seen = t.Count;
+        return change;
     }
 
     public static string Short(string s, int max) => s.Length <= max ? s : s[..Math.Max(0, max - 3)] + "...";

@@ -473,6 +473,7 @@ static class Cli
                 for (int i = 0; i < frames; i++)
                 {
                     session.PumpSession();
+                    session.FollowGame();
                     session.Runtime.Tick(0);
                     shells.Frame(idle);
                     if (session.Capture != null) session.RenderFrame();
@@ -540,6 +541,7 @@ static class Cli
                 if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
                 if (runner == null || runner.Done) InputDevices.Read();   // the script's input until it ends, then yours
                 double now = clock.Elapsed.TotalSeconds;
+                session.FollowGame();
                 session.Runtime.Tick(now - last);
                 last = now;
                 if (waiting > 0) waiting--;

@@ -29,7 +29,7 @@ static class EditorChecks
 
     static readonly ShellInput Idle = new() { Pointer = new(-1, -1) };
 
-    static UiCanvas CanvasAt(float scale, out UiFont font)
+    internal static UiCanvas CanvasAt(float scale, out UiFont font)
     {
         font = Theme.BakeFont(scale);
         var c = new UiCanvas(font, scale) { RecordOverflows = true };
@@ -142,7 +142,7 @@ static class EditorChecks
 
     // ---- the scene view's camera ----
 
-    sealed class Driver
+    internal sealed class Driver
     {
         readonly IShell shell; readonly UiCanvas c;
         public Driver(IShell shell, UiCanvas c) { this.shell = shell; this.c = c; Frame(Idle); }
@@ -680,7 +680,7 @@ static class EditorChecks
 
     /// <summary>Writes scenes/big.scene.json into a project: about 3,000 objects (30 areas of 10 blocks of 9 props,
     /// three deep under World), each prop with a Shape, a Collider and a script-like component, spread over 300 m.</summary>
-    public static int WriteBigScene(string project)
+    public static int WriteBigScene(string project, int areas = 30, int blocks = 10, int props = 9, string file = "big.scene.json")
     {
         var sb = new System.Text.StringBuilder();
         sb.Append("{\n  \"kettle\": \"scene\",\n  \"version\": 2,\n  \"name\": \"Big\",\n  \"objects\": [\n");
@@ -698,24 +698,26 @@ static class EditorChecks
         Obj(Id(), "Sun", null, null, $"{{\"$type\": \"Transform\", \"$id\": \"{Id()}\", \"localRotation\": [50, -30, 0]}}, {{\"$type\": \"Light\", \"$id\": \"{Id()}\", \"kind\": \"directional\"}}");
         string world = Id();
         Obj(world, "World", null, null, T(0, 0));
-        for (int a = 0; a < 30; a++)
+        int rowOfAreas = Math.Max(6, (int)MathF.Ceiling(MathF.Sqrt(areas))), rowOfBlocks = Math.Max(5, (int)MathF.Ceiling(MathF.Sqrt(blocks)));
+        int rowOfProps = Math.Max(3, (int)MathF.Ceiling(MathF.Sqrt(props)));
+        for (int a = 0; a < areas; a++)
         {
             string area = Id(), areaPath = $"World/Area {a}";
-            Obj(area, $"Area {a}", world, "World", T(a % 6 * 50 - 150, a / 6 * 50 - 125));
-            for (int b = 0; b < 10; b++)
+            Obj(area, $"Area {a}", world, "World", T(a % rowOfAreas * 50 - 150, a / rowOfAreas * 50 - 125));
+            for (int b = 0; b < blocks; b++)
             {
                 string block = Id(), blockPath = $"{areaPath}/Block {b}";
-                Obj(block, $"Block {b}", area, areaPath, T(b % 5 * 9 - 18, b / 5 * 9 - 4));
-                for (int p = 0; p < 9; p++)
+                Obj(block, $"Block {b}", area, areaPath, T(b % rowOfBlocks * 9 - 18, b / rowOfBlocks * 9 - 4));
+                for (int p = 0; p < props; p++)
                     Obj(Id(), $"Prop {p}", block, blockPath,
-                        T(p % 3 * 2.5f - 2.5f, p / 3 * 2.5f - 2.5f)
+                        T(p % rowOfProps * 2.5f - 2.5f, p / rowOfProps * 2.5f - 2.5f)
                         + $", {{\"$type\": \"Shape\", \"$id\": \"{Id()}\", \"mesh\": \"{(p % 2 == 0 ? "cylinder" : "cube")}\", \"color\": \"#6B8A4B\"}}"
                         + $", {{\"$type\": \"Collider\", \"$id\": \"{Id()}\", \"size\": [1, 2, 1]}}"
                         + $", {{\"$type\": \"Sway\", \"$id\": \"{Id()}\", \"speed\": {p * 0.25f}, \"amount\": 0.1, \"tag\": \"tree\"}}");
             }
         }
         sb.Append("\n  ]\n}\n");
-        File.WriteAllText(Path.Combine(project, "scenes", "big.scene.json"), sb.ToString());
+        File.WriteAllText(Path.Combine(project, "scenes", file), sb.ToString());
         return count;
     }
 
@@ -769,6 +771,15 @@ static class EditorChecks
 
         // each shell, both panel modes: the shell's own frame (layout, picking under the pointer, drawing into the
         // canvas) stays within budget, idle and with a prop selected
+        var report = ShellBudget(k, c, prop, 8);
+        Console.WriteLine("      " + string.Join("; ", report));
+        Note.Add($"{k.Scene.Count} objects: hierarchy folded, reveal, search, pick; every shell and mode under 8 ms and 4 KB a frame");
+    }
+
+    /// <summary>Each shell in both panel modes, idle and with <paramref name="prop"/> selected: the shell's own frame
+    /// (layout, picking under the pointer, drawing into the canvas) under <paramref name="budgetMs"/> and 4 KB.</summary>
+    internal static List<string> ShellBudget(Kernel.Kernel k, UiCanvas c, ObjectId prop, double budgetMs)
+    {
         var report = new List<string>();
         foreach (var shell in new IShell[] { new LevelShell(k), new StudioShell(k) })
         foreach (var mode in new[] { PanelMode.All, PanelMode.Focus })
@@ -778,21 +789,110 @@ static class EditorChecks
             foreach (bool selected in new[] { false, true })
             {
                 k.Run(selected ? $"select {Lines.Ref(k.Scene, prop)}" : "select none", Who.Script);
-                for (int i = 0; i < 120; i++) shell.Frame(input, c, null);   // past the JIT's first tier
+                // the pointer moving over the view, as a hand on the mouse does (so hovering picks every frame)
+                ShellInput At(int i) => input with { Pointer = input.Pointer + new Vector2(i % 12 * 3, i % 5 * 4) };
+                for (int i = 0; i < 120; i++) shell.Frame(At(i), c, null);   // past the JIT's first tier
                 long before = GC.GetAllocatedBytesForCurrentThread();
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                for (int i = 0; i < 60; i++) shell.Frame(input, c, null);
+                for (int i = 0; i < 60; i++) shell.Frame(At(i), c, null);
                 double ms = sw.Elapsed.TotalMilliseconds / 60;
                 long bytes = (GC.GetAllocatedBytesForCurrentThread() - before) / 60;
                 string what = $"{shell.Name} {mode.ToString().ToLowerInvariant()}{(selected ? " selected" : "")}";
                 report.Add($"{what} {ms:0.00} ms {bytes} B");
-                Expect.That(ms < 8, $"{what}: {ms:0.00} ms a frame with {k.Scene.Count} objects (budget 8)");
+                Expect.That(ms < budgetMs, $"{what}: {ms:0.00} ms a frame with {k.Scene.Count} objects (budget {budgetMs})");
                 Expect.That(bytes < 4096, $"{what}: {bytes} B a frame (budget 4 KB)");
             }
             shell.Dispose();
         }
-        Console.WriteLine("      " + string.Join("; ", report));
-        Note.Add($"{k.Scene.Count} objects: hierarchy folded, reveal, search, pick; every shell and mode under 8 ms and 4 KB a frame");
+        return report;
+    }
+
+    // ---- a scene the size of a converted game's world ----
+
+    [Check("editor-huge-scene", Order = 65)]
+    static void HugeScene()
+    {
+        string dir = Paths.Scratch("huge-scene");
+        KernelChecks.CopyMeadow(dir);
+        int objects = WriteBigScene(dir, areas: 40, blocks: 25, props: 20, file: "huge.scene.json");
+        var numbers = new List<string>();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        using var k = Kernel.Kernel.Open(dir);
+        var open = k.Run("open scenes/huge.scene.json", Who.Script);
+        Expect.That(open.Ok, "the huge scene opens: " + open.Text);
+        numbers.Add($"open {sw.ElapsedMilliseconds} ms");
+        sw.Restart();
+        var runtime = new Runtime { Deterministic = true };
+        new LiveBridge(k, runtime).Start();
+        numbers.Add($"live load {sw.ElapsedMilliseconds} ms");
+        Expect.That(k.Scene.Count >= 20000, $"{k.Scene.Count} objects");
+        for (int i = 0; i < 30; i++) runtime.Tick(0);
+        sw.Restart();
+        for (int i = 0; i < 60; i++) runtime.Tick(0);
+        numbers.Add($"game tick {sw.Elapsed.TotalMilliseconds / 60:0.00} ms");
+
+        var c = CanvasAt(1, out _);
+        var prop = k.Scene.FindPath("World/Area 33/Block 21/Prop 17")!.Id;
+        var studio = new StudioShell(k);
+        var d = new Driver(studio, c);
+        void Idle(int n = 2) { for (int i = 0; i < n; i++) d.Frame(new ShellInput { Pointer = new(-1, -1), Dt = 1 / 60f }); }
+        k.Run("select none", Who.Script);
+        Idle();
+        Expect.That(studio.HierarchyRows <= 5, $"the hierarchy starts folded ({studio.HierarchyRows} rows)");
+        k.Run("select \"World/Area 2/Block 3/Prop 4\"", Who.Script);   // the first reveal pays for the JIT
+        Idle(2);
+        sw.Restart();
+        k.Run($"select {Lines.Ref(k.Scene, prop)}", Who.Script);
+        Idle(1);
+        numbers.Add($"reveal {sw.Elapsed.TotalMilliseconds:0.0} ms");
+        Idle(2);
+        Expect.That(studio.Find("hierarchy World/Area 33/Block 21/Prop 17") is { } row && row.Y >= 0 && row.Bottom <= c.Height, "the selection's row is revealed");
+        d.Click(studio.Find("hierarchy search")!.Value.Center);
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Typed = "Prop 5" });
+        sw.Restart();
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Keys = ShellKeys.Enter });
+        numbers.Add($"search {sw.Elapsed.TotalMilliseconds:0.0} ms");
+        Idle();
+        Expect.Equal(1000, studio.HierarchyRows, "searching \"Prop 5\" finds the 1000 of them");
+        d.Click(studio.Find("hierarchy search")!.Value.Center);
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Keys = ShellKeys.Backspace });
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Keys = ShellKeys.Enter });
+
+        // a click in the view among twenty thousand
+        k.Run("select none", Who.Script);
+        studio.Camera.FrameObjects(k.Scene, new[] { prop });
+        Idle(30);
+        var at = studio.ScreenOf(Placement.World(k.Scene, prop).Translation)!.Value;
+        d.Click(at);   // the first pick pays for the JIT
+        k.Run("select none", Who.Script);
+        Idle();
+        d.Frame(new ShellInput { Pointer = at });
+        int rebuilds = studio.PickRebuilds, gcs = GC.CollectionCount(0);
+        sw.Restart();
+        d.Frame(new ShellInput { Pointer = at, Pressed = true, Released = true });
+        numbers.Add($"click pick {sw.Elapsed.TotalMilliseconds:0.0} ms{(GC.CollectionCount(0) > gcs ? " (with a GC)" : "")}");
+        Expect.Equal(rebuilds, studio.PickRebuilds, "selecting doesn't remake the pick list");
+        Expect.Equal("World/Area 33", k.Selection.Selected.Count > 0 ? k.Scene.PathOf(k.Selection.Selected[0]) : "nothing", "a click picks the prop's area");
+        // an edit (one move, as a drag ends) and the studio's frame after it
+        Answer moved = default;
+        double editMs = 0, afterMs = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            sw.Restart();
+            moved = k.Run($"set {Lines.Ref(k.Scene, prop)}.Transform.localPosition ({i}, 0, 1)", Who.Mouse);
+            editMs = sw.Elapsed.TotalMilliseconds;
+            sw.Restart();
+            d.Frame(new ShellInput { Pointer = at, Dt = 1 / 60f });   // the pointer over the view: hovering picks
+            afterMs = sw.Elapsed.TotalMilliseconds;
+        }
+        numbers.Add($"edit {editMs:0.0} ms, the frame after {afterMs:0.0} ms");
+        Expect.That(moved.Ok, "a move: " + moved.Text);
+        Expect.That(editMs + afterMs < 16, $"an edit and the frame after it fit in a 60 Hz frame ({editMs:0.0} + {afterMs:0.0} ms)");
+        studio.Dispose();
+
+        numbers.AddRange(ShellBudget(k, c, prop, 8));
+        Console.WriteLine("      " + string.Join("; ", numbers));
+        Note.Add($"{k.Scene.Count} objects: " + string.Join("; ", numbers.Take(8)));
     }
 
     // ---- what a click in the view selects (both shells, Unity's rule) ----
