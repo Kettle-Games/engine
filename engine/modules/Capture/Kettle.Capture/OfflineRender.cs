@@ -42,8 +42,10 @@ public sealed class OutputReport
     public double LoudnessLufs = double.NegativeInfinity, PeakDb = double.NegativeInfinity;
     public long Samples, ExpectedSamples;
     public bool InSync => Samples == ExpectedSamples;
-    public bool Ok => Frames == Expected && Black == 0 && InSync;
+    public bool Ok => Frames == Expected && Black == 0 && InSync && Problems.Count == 0;
     public readonly List<string> Problems = new();
+    /// <summary>Things worth knowing that don't fail the render (no encoder installed, …).</summary>
+    public readonly List<string> Notes = new();
 }
 
 /// <summary>
@@ -157,7 +159,9 @@ public sealed class OfflineRender
             {
                 string mp4 = r.Name + ".mp4";
                 var (ok, why) = Encoder.Mp4(Path.Combine(outDir, r.Video), r.Sound == null ? null : Path.Combine(outDir, r.Sound), Path.Combine(outDir, mp4));
-                if (ok) r.Encoded = mp4; else r.Problems.Add(why);
+                if (ok) r.Encoded = mp4;
+                else if (Encoder.FindFfmpeg() == null) r.Notes.Add(why);   // not a fault of the render: the masters stand
+                else r.Problems.Add(why);
             }
         }
         WriteManifest(source, outputs.Select(o => o.Report).ToList(), clock.Elapsed.TotalSeconds);
@@ -242,6 +246,12 @@ public sealed class OfflineRender
             w.WriteStartArray("problems");
             foreach (var p in r.Problems) w.WriteStringValue(p);
             w.WriteEndArray();
+            if (r.Notes.Count > 0)
+            {
+                w.WriteStartArray("notes");
+                foreach (var n in r.Notes) w.WriteStringValue(n);
+                w.WriteEndArray();
+            }
             w.WriteEndObject();
             w.WriteEndObject();
         }

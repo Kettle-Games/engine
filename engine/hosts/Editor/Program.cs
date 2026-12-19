@@ -112,7 +112,8 @@ static class Cli
         {
             string sound = r.Sound == null ? "" : $", {(double.IsFinite(r.LoudnessLufs) ? r.LoudnessLufs.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " LUFS" : "silent")}, {(r.InSync ? "in sync" : "OUT OF SYNC")}";
             Console.WriteLine($"{r.Name}: {r.Frames}/{r.Expected} frames {w}x{h}, {r.Black} black{sound} → {Path.Combine(outDir, r.Encoded ?? r.Video ?? r.PicturesFolder ?? "")}");
-            foreach (var p in r.Problems) Console.WriteLine("  " + p);
+            foreach (var p in r.Problems) Console.WriteLine("  problem: " + p);
+            foreach (var n in r.Notes) Console.WriteLine("  note: " + n);
             if (!r.Ok) bad++;
         }
         Console.WriteLine($"manifest → {Path.Combine(outDir, "manifest.json")}");
