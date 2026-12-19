@@ -106,6 +106,11 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - Tracy (see QUESTIONS): zones arrive with the renderer.
 - Bookmarks remember authorable fields; private fields come back as Awake/Start set them.
 
+## Alongside: consoles and web research ✅ (2026-12-19)
+
+Written answer in [docs/ConsolesAndWeb.md](docs/ConsolesAndWeb.md): consoles yes (NativeAOT + SDL3 ports under
+NDA, as private modules); web later (needs a WebGPU back end; SDL3 GPU has none).
+
 ## Milestone 4 — Pictures ✅ (2026-12-19)
 
 ![Meadow on lavapipe](docs/status/m4-meadow.png)

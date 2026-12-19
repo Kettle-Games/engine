@@ -41,3 +41,11 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   probes and skips the byte comparison.
 - Forward+ clustering waits until a scene has enough lights to need it; the light list and shader loop are shaped
   so clustering only changes which lights a pixel loops over.
+
+## Consoles and the web (2026-12-19)
+- Answer written in `docs/ConsolesAndWeb.md`. Consoles: no blocker found; NativeAOT on SDL3 is the road FNA and
+  shipped games use. Needs, from the user: a developer account per platform holder (NDA), then private modules for
+  the SDL ports and console shader compilers. No platform code until the user decides.
+- Web: SDL3 GPU has no WebGPU back end, so the web needs a second GPU back end; kept at milestone 14.
+- Before any console port, behaviour registration should move from reflection to a source generator (noted, not
+  started).
