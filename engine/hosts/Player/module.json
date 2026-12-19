@@ -4,7 +4,7 @@
   "name": "Player",
   "layer": "host-player",
   "assembly": "kettle-player",
-  "depends": ["Core", "Render", "Physics", "Audio", "Input", "Net", "Animation", "Terrain", "GameUI", "XR"],
+  "depends": ["Core", "Render", "Physics", "Audio", "Input", "Net", "NetSteam", "Animation", "Terrain", "GameUI", "XR"],
   "checks": ["build-two-targets", "budgets", "ship-clean-folder"],
   "budget": {"playerKB": 8192, "startupMs": 250, "glibc": "2.34"}
 }

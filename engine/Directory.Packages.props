@@ -10,6 +10,7 @@
     <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
     <PackageVersion Include="JoltPhysicsSharp" Version="2.30.0" />
     <PackageVersion Include="LiteNetLib" Version="2.1.5" />
+    <PackageVersion Include="Steamworks.NET" Version="2024.8.0" />
     <PackageVersion Include="StbImageWriteSharp" Version="1.16.7" />
     <PackageVersion Include="Tracy-CSharp" Version="0.13.1" />
     <PackageVersion Include="StbImageSharp" Version="2.30.16" />

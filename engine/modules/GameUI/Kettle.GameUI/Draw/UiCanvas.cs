@@ -63,6 +63,10 @@ namespace Kettle.GameUI
         public UiTextEngine TextEngine;
         /// <summary>Frame time, for glass grain animation.</summary>
         public float Time;
+        /// <summary>A see-through layer between the scene and every glass shape (a screen's dark backdrop): linear
+        /// colour and its alpha, laid over the blurred scene before the glass adjusts it. The backdrop is the scene
+        /// before any UI, so without this a pane over a darkened screen would show the scene at full brightness.</summary>
+        public Vector4 GlassUnderlay;
 
         // clip stack: index into Clips, and the clip's bounds (culling)
         readonly uint[] clipStack = new uint[32];

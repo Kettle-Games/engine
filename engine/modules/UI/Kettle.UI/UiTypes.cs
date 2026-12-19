@@ -36,3 +36,20 @@ public struct UiBatch
     public int First, Count;
     public Rect Clip;
 }
+
+/// <summary>Colour pictures kept in tiles of one texture (the UI overlay's).</summary>
+public interface IPictureAtlas
+{
+    int PictureSlots { get; }
+    /// <summary>Puts a square RGBA8 picture (sRGB, the atlas's tile size) in a tile.</summary>
+    void SetPicture(int slot, ReadOnlySpan<byte> rgba);
+    /// <summary>The tile's texture coordinates over the atlas.</summary>
+    Rect PictureUv(int slot);
+}
+
+/// <summary>Gives the atlas tile holding the picture for a key (the editor's thumbnails: a file's path). Asking for one
+/// that isn't made yet queues it; nothing is allocated when it is already there.</summary>
+public interface IPictureSource
+{
+    bool TryGet(string key, out int slot);
+}

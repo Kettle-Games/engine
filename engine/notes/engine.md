@@ -34,6 +34,17 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 - Fixed strings have `CopyFromTruncated` (Bards' journal, songs and trail sync use it), and
   `using UnityEngine.Rendering.Universal` becomes `Kettle.Render`. Bards: 358 of 405 scripts clean, 270 errors left.
 
+- **Frosted glass in the game UI** (`gameui-glass`, picture `docs/status/m13-glass.png`). A graphic with
+  `Graphic.frost` set is drawn as a glass pane. It shows the renderer's blurred picture of the scene, under
+  `Canvas.frostUnderlay` (a screen's dark backdrop), tinted by the graphic's colour. The overlay asks the renderer for
+  the backdrop only while glass is on the canvas. Bards' GlassPanel is a clean-rewrite replacement that sets it from
+  UiStyle.frost; GlassBackdropFeature (URP's blur) is dropped by the port plan.
+- A RawImage shows a camera's RenderTexture. The game UI keeps its own GPU copies of textures and leaves
+  `Texture2D.gpu` to the renderer, as the render lane asked.
+- Bards after the render lane's batch: 378 of 404 scripts clean, 97 errors left. Nearly all are net names
+  (NetworkManager, NetworkList, Rpc, sessions). The rest: SlotPreviews' studio camera, GroundFog's Blit and
+  SetIndices, two Atmosphere members, and BardOutfit setting a skinned mesh's bounds.
+
 ## Questions
 
 - A sprite that is one of a sheet's (Unity's Multiple sprite mode) isn't brought over: only whole-picture sprites.
@@ -45,3 +56,7 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 - Anti-aliasing: Kettle's is temporal, so Bards' 2×/4×/8× choices all mean "on". The menu's labels are unchanged
   (the menu is ported as is). A render scale above 1 (Bards offers 125% and 150%) draws at 100%: the renderer takes
   0.5 to 1.
+- Bards' glass wedges on the radial menus (BardsGlassLine, drawn by an overlay camera in the world) aren't frosted
+  yet: they're 3D meshes, not UI.
+- The game UI's texture copies stay until the overlay is disposed, even after their Texture2D is destroyed. Bards
+  makes few UI textures, so this is fine for now.

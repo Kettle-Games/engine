@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "NetSteam",
+  "layer": "module",
+  "assembly": "Kettle.Net.Steam",
+  "depends": ["Net"],
+  "checks": ["net-steam"],
+  "budget": {"assemblyKB": 48}
+}

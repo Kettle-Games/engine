@@ -5,7 +5,7 @@ using Kettle.Render;
 namespace Kettle.UI;
 
 /// <summary>Draws a <see cref="UiCanvas"/> over the renderer's picture (the renderer's overlay pass).</summary>
-public sealed class UiOverlay : IOverlay, IDisposable
+public sealed class UiOverlay : IBackdropOverlay, IDisposable, IPictureAtlas
 {
     public readonly UiCanvas Canvas;
     readonly GpuDevice device;
@@ -19,7 +19,7 @@ public sealed class UiOverlay : IOverlay, IDisposable
         this.device = device;
         Canvas = new UiCanvas(font);
         using (var vs = device.CreateShader(shaders("ui", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
-        using (var ps = device.CreateShader(shaders("ui", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1))
+        using (var ps = device.CreateShader(shaders("ui", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 3))
             pipeline = device.CreatePipeline(new PipelineDesc
             {
                 Name = "ui", Vertex = vs, Fragment = ps,
@@ -29,6 +29,58 @@ public sealed class UiOverlay : IOverlay, IDisposable
         atlas = MakeAtlas(font);
         sampler = device.CreateSampler(linear: true, clamp: true);
         buffer = device.CreateBuffer(BufferUsage.Vertex, 6 * 4096 * UiVertex.Stride, "ui vertices");
+        pictures = device.CreateTexture(1, 1, GpuFormat.Rgba8Srgb, stackalloc byte[] { 255, 255, 255, 255 }, "ui pictures (none yet)");
+        Canvas.PictureAtlas = this;
+    }
+
+    // ---- the blurred scene behind glass panels (Frost) ----
+
+    GpuTexture backdrop;
+    GpuSampler backdropSampler;
+
+    /// <summary>While the canvas has glass on it, the renderer blurs the picture for it (a theme without glass costs
+    /// nothing).</summary>
+    public bool WantsBackdrop => Canvas.BackdropQuads > 0;
+
+    /// <summary>The renderer's blur for this frame, handed over just before <see cref="Draw"/>.</summary>
+    public void SetBackdrop(GpuTexture blurred, GpuSampler sampler) { backdrop = blurred; backdropSampler = sampler; }
+
+    // ---- pictures: colour tiles (the editor's thumbnails) in one atlas, drawn by quads whose u is 2 or more ----
+
+    /// <summary>A picture tile's side in pixels, and how many tiles the atlas holds.</summary>
+    public const int PictureSize = 128, PictureColumns = 8, PictureRows = 8;
+    public int PictureSlots => PictureColumns * PictureRows;
+    GpuTexture pictures;
+    byte[] pictureMirror;          // the whole atlas on the CPU, streamed whole when a tile changes
+    bool picturesDirty;
+
+    /// <summary>Puts a picture (RGBA8, sRGB, <see cref="PictureSize"/> square, rows top to bottom) in tile
+    /// <paramref name="slot"/>; it reaches the GPU with the next frame's upload. Not per frame: when a picture is made.</summary>
+    public void SetPicture(int slot, ReadOnlySpan<byte> rgba)
+    {
+        if ((uint)slot >= (uint)PictureSlots) throw new ArgumentOutOfRangeException(nameof(slot));
+        int stride = PictureColumns * PictureSize * 4, row = PictureSize * 4;
+        if (rgba.Length < PictureSize * row) throw new ArgumentException($"a picture is {PictureSize}x{PictureSize} RGBA8");
+        bool first = pictureMirror == null;
+        pictureMirror ??= new byte[stride * PictureRows * PictureSize];
+        int x0 = slot % PictureColumns * row, y0 = slot / PictureColumns * PictureSize;
+        for (int y = 0; y < PictureSize; y++) rgba.Slice(y * row, row).CopyTo(pictureMirror.AsSpan((y0 + y) * stride + x0, row));
+        if (first)
+        {
+            device.WaitIdle();
+            pictures.Dispose();
+            pictures = device.CreateTexture(PictureColumns * PictureSize, PictureRows * PictureSize, GpuFormat.Rgba8Srgb, pictureMirror, "ui pictures");
+        }
+        else picturesDirty = true;
+    }
+
+    /// <summary>Tile <paramref name="slot"/>'s texture coordinates (0..1 over the atlas, before the shader's +2).</summary>
+    public Rect PictureUv(int slot)
+    {
+        float w = 1f / PictureColumns, h = 1f / PictureRows;
+        // half a texel in from the edges, so linear filtering never bleeds a neighbour in
+        float tx = 0.5f / (PictureColumns * PictureSize), ty = 0.5f / (PictureRows * PictureSize);
+        return new Rect(slot % PictureColumns * w + tx, slot / PictureColumns * h + ty, w - 2 * tx, h - 2 * ty);
     }
 
     GpuTexture MakeAtlas(UiFont font)
@@ -50,6 +102,13 @@ public sealed class UiOverlay : IOverlay, IDisposable
 
     public void Upload(GpuFrame frame)
     {
+        // the whole atlas, not the changed tile's rows: UploadRows cycles the texture, and a cycled texture keeps
+        // only what was uploaded into it (only while pictures are being made, one a frame at most)
+        if (picturesDirty)
+        {
+            picturesDirty = false;
+            frame.UploadRows(pictures, pictureMirror, 0, pictures.Height);
+        }
         var v = Canvas.Vertices;
         if (v.Length == 0) return;
         if (v.Length * UiVertex.Stride > buffer.Size)
@@ -67,9 +126,13 @@ public sealed class UiOverlay : IOverlay, IDisposable
         pass.Bind(pipeline);
         pass.BindVertices(buffer);
         pass.BindFragmentTexture(0, atlas, sampler);
+        pass.BindFragmentTexture(1, pictures, sampler);
+        bool blur = backdrop != null;
+        pass.BindFragmentTexture(2, blur ? backdrop : pictures, blur ? backdropSampler : sampler);
+        backdrop = null;   // taken afresh each frame (the renderer's graph may have been rebuilt)
         // the canvas is in points: the shader maps them over the whole target, and clips are scaled to pixels
         float s = Canvas.Scale;
-        pass.VertexUniforms(0, new Vector4(width / s, height / s, 0, 0));
+        pass.VertexUniforms(0, new Vector4(width / s, height / s, blur ? 1 : 0, 0));
         foreach (ref readonly var b in Canvas.Batches)
         {
             if (b.Count == 0) continue;
@@ -86,6 +149,7 @@ public sealed class UiOverlay : IOverlay, IDisposable
     {
         buffer.Dispose();
         atlas.Dispose();
+        pictures.Dispose();
         sampler.Dispose();
         pipeline.Dispose();
     }
