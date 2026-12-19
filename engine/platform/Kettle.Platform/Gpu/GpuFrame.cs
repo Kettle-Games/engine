@@ -21,6 +21,24 @@ public sealed unsafe class GpuFrame : IDisposable
 
     internal void End() { Cmd = null; pass = null; }
 
+    /// <summary>For measuring only: submits what's recorded so far, waits for the GPU to finish it and goes on in a
+    /// new command buffer. Returns the milliseconds from submitting to done: the GPU's time for that work plus the
+    /// submit's overhead (SDL's GPU API has no timestamp queries). Stalls the CPU each call.</summary>
+    public double SubmitAndWait()
+    {
+        if (pass != null) throw new InvalidOperationException("SubmitAndWait inside a render pass");
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(Cmd);
+        if (fence != null)
+        {
+            SDL_WaitForGPUFences(device.Handle, true, &fence, 1);
+            SDL_ReleaseGPUFence(device.Handle, fence);
+        }
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        Begin();
+        return ms;
+    }
+
     /// <summary>Streams data into a buffer (before any pass that reads it this frame).</summary>
     public void Upload<T>(GpuBuffer buffer, ReadOnlySpan<T> data) where T : unmanaged
     {

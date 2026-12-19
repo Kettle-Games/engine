@@ -75,6 +75,19 @@ public sealed partial class SceneRenderer : IDisposable
     public int PointLights => pointCount;
     public string Graph => graph.Describe();
 
+    /// <summary>Times every pass on the GPU each frame (each pass submitted and waited for on its own: slower, for
+    /// profiling; the times go to the profiler as "gpu ms" plots). On with KETTLE_GPU_TIMINGS=1.</summary>
+    public bool GpuTimings { get; set; } = Environment.GetEnvironmentVariable("KETTLE_GPU_TIMINGS") == "1";
+
+    /// <summary>The last measured frame's GPU time per pass, in milliseconds (culled passes left out); uploads first.</summary>
+    public void GpuPassTimes(List<(string pass, double ms)> into)
+    {
+        into.Clear();
+        into.Add(("uploads", graph.UploadGpuMs));
+        var passes = graph.Passes;
+        for (int i = 0; i < passes.Count; i++) if (!passes[i].Culled) into.Add((passes[i].Name, passes[i].GpuMs));
+    }
+
     sealed class Mesh
     {
         public string Name;
@@ -241,7 +254,7 @@ public sealed partial class SceneRenderer : IDisposable
         UploadMeshes(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
-        using (executeZone.Begin()) graph.Execute(frame);
+        using (executeZone.Begin()) graph.Execute(frame, GpuTimings);
         return frame;
     }
 

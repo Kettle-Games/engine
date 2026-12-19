@@ -80,6 +80,14 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
   `QualitySettings.maximumLODLevel`); other levels' renderers aren't gathered, nor drawn into shadows. Past the last
   level nothing is drawn; a group switched off draws every level. No cross-fade. 0 B a frame. `unity-lods`.
 
+**GPU time per pass** (render lane, 2026-12-19): for profiling Bards' look against its budget.
+
+- `SceneRenderer.GpuTimings` (or `KETTLE_GPU_TIMINGS=1`) submits the frame's uploads and then each render-graph pass
+  on its own and waits for it, timing each on the GPU (SDL's GPU API has no timestamp queries, so this stalls: a
+  profiling mode, not for shipping). `GpuPassTimes(list)` reads the last frame's times; with the profiler on they are
+  also "gpu ms <pass>" plots in Tracy. Same picture, 0 B a frame. `render-gpu-timings`.
+- The valley at 960×540 on lavapipe: forward 22.6 ms, post 15.9, shadows 9.7, bloom 4.6, depth of field ~8 (of 73).
+
 ## Questions
 
 ### Bards' render API (19 Dec)

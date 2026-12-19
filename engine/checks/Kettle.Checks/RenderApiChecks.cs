@@ -338,6 +338,63 @@ static class RenderApiChecks
         Note.Add($"LODGroup: {string.Join(", ", at)}; ForceLOD, lodBias, maximumLODLevel, off draws all; 0 B over 20 frames");
     }
 
+    [Check("render-gpu-timings", Order = 41)]
+    static void GpuTimings()
+    {
+        const int Wt = 960, Ht = 540;
+        using var rr = RenderChecks.NewRenderer(Wt, Ht);
+        var r = new Runtime { Deterministic = true };
+        RenderModule.Register(r.Types);
+        var scene = r.Load(SceneFormat.Read(PostChecks.Valley(true), "valley"), "valley");
+        var plain = new byte[Wt * Ht * 4];
+        var timed = new byte[Wt * Ht * 4];
+        // the same frames with and without timing: splitting the frame mustn't change the picture
+        for (int f = 0; f < 4; f++) rr.Render(scene);
+        rr.RenderAndRead(scene, plain);
+        rr.GpuTimings = true;
+        var times = new List<(string pass, double ms)>();
+        var sums = new Dictionary<string, double>();
+        rr.Device.WaitIdle();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        const int Frames = 8;
+        for (int f = 0; f < Frames; f++)
+        {
+            rr.Render(scene);
+            rr.GpuPassTimes(times);
+            foreach (var (pass, ms) in times) sums[pass] = sums.GetValueOrDefault(pass) + ms;
+        }
+        rr.Device.WaitIdle();
+        double frameMs = sw.Elapsed.TotalMilliseconds / Frames;
+        rr.GpuTimings = false;
+        for (int f = 0; f < 3; f++) rr.Render(scene);
+        rr.RenderAndRead(scene, plain);
+        rr.GpuTimings = true;
+        for (int f = 0; f < 3; f++) rr.Render(scene);
+        rr.RenderAndRead(scene, timed);
+        int off = 0;
+        for (int i = 0; i < plain.Length; i++) if (Math.Abs(plain[i] - timed[i]) > 1) off++;
+        Expect.Equal(0, off, "bytes different with GPU timing on");
+
+        var passes = rr.Graph.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => !l.StartsWith("(culled)")).Select(l => l[..l.IndexOf(':')]).ToList();
+        Expect.That(passes.All(sums.ContainsKey), $"every kept pass timed: {string.Join(", ", passes.Where(p => !sums.ContainsKey(p)))} missing");
+        Expect.That(sums.Values.All(v => v >= 0) && sums.Where(kv => kv.Key != "uploads").Sum(kv => kv.Value) > 0, "times are measured");
+        double total = sums.Values.Sum() / Frames;
+        Expect.That(total <= frameMs * 1.05 + 1, $"the passes' GPU time ({total:F1} ms) fits in the frame's ({frameMs:F1} ms)");
+
+        // measuring allocates nothing a frame
+        long bytes = 0;
+        for (int f = 0; f < 25; f++)
+        {
+            long at = GC.GetAllocatedBytesForCurrentThread();
+            rr.Render(scene);
+            rr.GpuPassTimes(times);
+            if (f >= 5) bytes += GC.GetAllocatedBytesForCurrentThread() - at;
+        }
+        Expect.Equal(0L, bytes, "bytes allocated over 20 timed frames");
+        var top = sums.OrderByDescending(kv => kv.Value).Take(6).Select(kv => $"{kv.Key} {kv.Value / Frames:F1}");
+        Note.Add($"GPU ms a pass at {Wt}x{Ht} on lavapipe: {string.Join(", ", top)} (of {total:F1} ms; frame {frameMs:F1} ms timed); same picture; 0 B");
+    }
+
     static int Count(byte[] px) { int n = 0; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (Red(Px(px, x, y))) n++; return n; }
 
     [Check("unity-property-blocks", Order = 41)]
