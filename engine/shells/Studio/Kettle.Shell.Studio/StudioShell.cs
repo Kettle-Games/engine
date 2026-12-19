@@ -178,7 +178,7 @@ public sealed partial class StudioShell : IShell
     /// <summary>The search's own things to do: (label, a command line or a '!' action, icon).</summary>
     static readonly (string, string, Icon)[] SearchActions =
     {
-        ("Pause or resume", "!pause", Icon.Pause), ("Restart the scene", "restart scene", Icon.Restart),
+        ("Pause or resume", "!pause", Icon.Pause), ("Restart the scene", "!restart", Icon.Restart),
         ("Play from the start", "!from start", Icon.Play), ("Undo yours", "!undo", Icon.ChevronLeft), ("Redo yours", "!redo", Icon.ChevronRight),
         ("Show hierarchy", "!hierarchy", Icon.Hierarchy), ("Show inspector", "!inspector", Icon.Inspector), ("Show project", "!project", Icon.Project),
         ("Show console", "!console", Icon.Project), ("Show changes", "!changes", Icon.Clock),
@@ -385,7 +385,6 @@ public sealed partial class StudioShell : IShell
     }
 
     void Pause() => Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause");
-    void Restart() => Commands.Send("restart scene");
 
     /// <summary>History with nothing to save (the clock in the scene selector).</summary>
     public Versions Versions { get; private set; }
@@ -671,6 +670,7 @@ public sealed partial class StudioShell : IShell
             case "!inspector": PinRight = true; inspectorAway = false; break;
             case "!project": PinBottom = true; BottomTab = 0; break;
             case "!console": ToggleConsole(true); break;
+            case "!restart": Restart(); break;
             case "!undo": UndoMine(redo: false); break;
             case "!redo": UndoMine(redo: true); break;
             case "!changes": PinBottom = true; BottomTab = 2; break;
@@ -1357,7 +1357,7 @@ public sealed partial class StudioShell : IShell
         {
             case 0: Commands.Send(paused ? "resume" : "pause"); break;
             case 1: Commands.Send("step"); break;
-            case 2: Commands.Send("restart scene"); break;
+            case 2: Restart(); break;
             case 3: PlayFromStart(); break;
             case 4: UndoMine(redo: false); break;
             case 5: UndoMine(redo: true); break;

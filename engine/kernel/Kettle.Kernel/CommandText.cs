@@ -25,7 +25,7 @@ public sealed partial class CommandText
         files:    file create <path> [<text>] · file move <from> <to> · file rename <path> <name> · file duplicate <from> <to>
                   file delete <path> · file label <path> [labels …]
         timeline: undo [mine] · redo [mine] · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
-        playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game
+        playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game · back to before
                   bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
                   now <obj>.<Type>.<field> <value> (the running game only) · keep <obj>[.<Type>.<field>]|#id (live → start)
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
@@ -88,6 +88,7 @@ public sealed partial class CommandText
                 case "restart":
                 {
                     string what = s.Word(); s.End();
+                    if (what is "scene" or "game") LiveOf().KeepBefore(who);   // Restart can be undone: back to before
                     if (what == "scene") { LiveOf().RestartScene(k.ActiveScene, who); return Answer.Yes("restarted " + k.ActiveScene); }
                     if (what == "game") { LiveOf().RestartGame(who); return Answer.Yes("restarted the game"); }
                     throw new CommandError("restart scene or restart game");
@@ -103,6 +104,7 @@ public sealed partial class CommandText
                 case "undo": { s.End(); var e = k.Undo(who); return Answer.Yes(e.Label); }
                 case "redo": { s.End(); var e = k.Redo(who); return Answer.Yes(e.Label); }
                 case "checkpoint": { string n = Unquote(s.Rest()); k.Checkpoint(n, who); return Answer.Yes($"checkpoint \"{n}\""); }
+                case "back" when s.Peek() == "to": return BackToBefore(s, who);
                 case "back": { string n = Unquote(s.Rest()); var e = k.Back(n, who); return Answer.Yes(e.Label); }
                 case "restore" when s.Peek() is { } r && (r.StartsWith('#') || r.StartsWith('"')): return Restore(s, who);
                 case "revert": { string t = s.Word().TrimStart('#'); s.End(); var e = k.Revert(long.Parse(t, CultureInfo.InvariantCulture), who); return Answer.Yes(e.Label); }

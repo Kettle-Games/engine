@@ -47,6 +47,7 @@ public sealed class Toasts : IDisposable
         public long Seq;          // the entry, for its Undo button (0: none)
         public bool Refusal;
         public float Age;
+        public string Action, ActionLabel;   // a button of its own (Back to before): the line it sends
     }
 
     public const float Life = 3.5f;
@@ -78,6 +79,14 @@ public sealed class Toasts : IDisposable
     /// <summary>A plain answer (a query from the command field), in the neutral colour.</summary>
     public void Say(string text) => Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = Who.Kernel });
 
+    /// <summary>A toast with a button of its own: <paramref name="label"/> sends <paramref name="line"/> (while it's
+    /// the newest).</summary>
+    public void Offer(string text, string label, string line) =>
+        Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = Who.Mouse, Action = line, ActionLabel = label });
+
+    /// <summary>The line of the toast button clicked in the last <see cref="Draw"/>, or null.</summary>
+    public string Chosen { get; private set; }
+
     void Add(Toast t)
     {
         lock (gate)
@@ -104,6 +113,7 @@ public sealed class Toasts : IDisposable
     {
         var c = ui.Canvas;
         bool undo = false;
+        Chosen = null;
         float y = bottom;
         lock (gate)
         {
@@ -115,7 +125,8 @@ public sealed class Toasts : IDisposable
                 float alpha = Math.Clamp(MathF.Min(t.Age / 0.12f, (Life - t.Age) / 0.5f), 0, 1);
                 if (alpha <= 0) continue;
                 bool canUndo = i == 0 && t.Seq != 0 && k.History.UndoStack.Count > 0 && k.History.UndoStack[^1].Seq == t.Seq;
-                float w = c.Measure(t.Text) + 34 + (canUndo ? 62 : 0);
+                float actionW = i == 0 && t.Action != null ? c.Measure(t.ActionLabel) + 24 : 0;
+                float w = c.Measure(t.Text) + 34 + (canUndo ? 62 : 0) + (actionW > 0 ? actionW + 6 : 0);
                 float h = Theme.Row + 6;
                 y -= h;
                 var r = new Rect(MathF.Round(centreX - w / 2), y, w, h);
@@ -127,6 +138,8 @@ public sealed class Toasts : IDisposable
                 c.RoundFill(new Rect(r.X + 12, r.Y + h / 2 - 4, 8, 8), 4, dot with { a = dot.a * alpha });
                 c.Text(r.X + 26, ui.TextY(r), t.Text, (t.Refusal ? Theme.Warn : Theme.Text) with { a = alpha });
                 if (canUndo && ui.Button(new Rect(r.Right - 62, r.Y + 3, 56, h - 6), "Undo", id: "toast undo")) undo = true;
+                if (actionW > 0 && ui.Button(new Rect(r.Right - 6 - actionW, r.Y + 3, actionW, h - 6), t.ActionLabel, id: "toast action"))
+                    Chosen = t.Action;
                 ui.Over(r);
             }
         }
@@ -310,6 +323,8 @@ public sealed partial class FocusChrome : IDisposable
     {
         Toasts.Step(dt);
         if (Toasts.Draw(ui, screenW / 2, screenH - Margin)) commands.Send("undo");
+        if (Toasts.Chosen is { } line && commands.Send(line) && commands.LastAnswer.Length > 0)
+            Toasts.Say(char.ToUpperInvariant(commands.LastAnswer[0]) + commands.LastAnswer[1..]);
     }
 
     public void Dispose()

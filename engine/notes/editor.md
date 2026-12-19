@@ -5,6 +5,18 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 9: Restart with Back to before.** (`docs/status/editor/r4-restart.png`, `r4-back-to-before.png`)
+- Kernel: `restart scene|game` first remembers the running world as a bookmark does (`LiveBridge.KeepBefore`,
+  `kernel/Kettle.Kernel/LiveRestart.cs`); `back to before` returns to it with the saved edits made since applied
+  on top, and uses it up. Only the latest restart is kept. `Jump`'s body became `JumpTo(Bookmark)` and
+  `SetBookmark`'s snapshot `Remember()` so both share it.
+- Studio: Restart (the session corner, Ctrl R, the kettle menu, the classic bar) shows "Restarted meadow (it was
+  at frame 90)" with a **Back to before** button (toasts can now carry a button of their own: `Toasts.Offer`).
+  Restart is in the undo list too: Ctrl Z right after a restart, before any change of yours, is Back to before.
+- Not yet: a restart by someone else in a shared session doesn't reach your toasts; after `restart game` that
+  switches scene, going back restores only scenes that are still loaded.
+- Checks: `restart-back-to-before` (kernel) and a block in `editor-start-now` (the toast's button and Ctrl Z).
+
 **Round 4, step 8: undo your own changes.** (`docs/status/editor/r4-undo-mine.png`)
 - Kernel: `undo mine` / `redo mine` (`kernel/Kettle.Kernel/UndoMine.cs`; `Kernel` is now `partial`). Yours is
   what the person at this machine made (`Kernel.Yours`: mouse, command bar, VR, shell); an agent's, a script's, a

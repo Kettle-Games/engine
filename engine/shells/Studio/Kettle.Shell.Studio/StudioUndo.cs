@@ -9,9 +9,30 @@ public sealed partial class StudioShell
 {
     const string SinceMark = " had changed it since";
 
-    /// <summary>Undo (or redo) your newest change; says so when someone had changed the same thing since.</summary>
+    /// <summary>Your newest change when you last restarted (-1: no restart to go back from).</summary>
+    long mineAtRestart = -1;
+
+    /// <summary>Restarts the scene, remembering the world just before: the toast offers Back to before, and so does
+    /// Ctrl Z until you change something.</summary>
+    public void Restart()
+    {
+        if (!Commands.Send("restart scene")) return;
+        mineAtRestart = k.NewestMine()?.Seq ?? 0;
+        if (k.Live?.CanGoBack == true)
+            Toasts.Offer($"Restarted {FocusChrome.SceneTitle(k.ActiveScene)} (it was at frame {k.Live.BeforeFrame})", "Back to before", "back to before");
+    }
+
+    /// <summary>Undo (or redo) your newest change; says so when someone had changed the same thing since. Right after
+    /// a restart (nothing of yours changed since), undo is Back to before.</summary>
     public void UndoMine(bool redo)
     {
+        if (!redo && mineAtRestart >= 0 && k.Live?.CanGoBack == true && (k.NewestMine()?.Seq ?? 0) == mineAtRestart)
+        {
+            mineAtRestart = -1;
+            if (Commands.Send("back to before")) Toasts.Say(char.ToUpperInvariant(Commands.LastAnswer[0]) + Commands.LastAnswer[1..]);
+            return;
+        }
+        mineAtRestart = -1;
         if (!Commands.Send(redo ? "redo mine" : "undo mine")) return;
         string a = Commands.LastAnswer;
         int at = a.IndexOf(SinceMark, StringComparison.Ordinal);
