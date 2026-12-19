@@ -120,6 +120,8 @@ public sealed partial class StudioShell : IShell
         screenH = c.Height;
         ui.Begin(c, input);
         FollowSessionPlay();
+        TimeFrame();
+        if (MeasureFrame(input)) { ui.End(); return; }   // Measure without the editor: nothing of it drawn
         if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); ui.End(); return; }
         // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
         float m = Theme.Margin;
@@ -183,7 +185,7 @@ public sealed partial class StudioShell : IShell
         ("Pause or resume", "!pause", Icon.Pause), ("Restart the scene", "!restart", Icon.Restart),
         ("Play from the start", "!from start", Icon.Play), ("Undo yours", "!undo", Icon.ChevronLeft), ("Redo yours", "!redo", Icon.ChevronRight),
         ("Show hierarchy", "!hierarchy", Icon.Hierarchy), ("Show inspector", "!inspector", Icon.Inspector), ("Show project", "!project", Icon.Project),
-        ("Show console", "!console", Icon.Project), ("Show changes", "!changes", Icon.Clock),
+        ("Show console", "!console", Icon.Project), ("Measure without the editor", "!measure", Icon.Clock), ("Show changes", "!changes", Icon.Clock),
         ("Top-down view", "!top-down", Icon.Frame), ("Frame selection", "!frame", Icon.Frame), ("Name this version", "!checkpoint", Icon.Pin),
     };
 
@@ -324,6 +326,7 @@ public sealed partial class StudioShell : IShell
             case "frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
             case "rect" or "measure" or "navmesh" or "wireframe": NotYet(tool); break;
             case "colliders": ShowColliders = !ShowColliders; break;
+            case "game cost": MeasureWithoutEditor(); break;
             case "gizmos": HideGizmos = !HideGizmos; break;
             case "speed": NextSpeed(); break;
             case "fov": NextFov(); break;
@@ -674,6 +677,7 @@ public sealed partial class StudioShell : IShell
             case "!console": ToggleConsole(true); break;
             case "!restart": Restart(); break;
             case "!undo": UndoMine(redo: false); break;
+            case "!measure": MeasureWithoutEditor(); break;
             case "!redo": UndoMine(redo: true); break;
             case "!changes": PinBottom = true; BottomTab = 2; break;
             case "!top-down": Camera.TopDown = !Camera.TopDown; break;

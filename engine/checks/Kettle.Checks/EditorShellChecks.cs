@@ -154,7 +154,7 @@ static partial class EditorChecks
         Run(5);
         Expect.That(At("tool scale").X < At("tool select").X, "dragging Scale above Select puts it first in the pill");
         var saved = studio.Tools.Save();
-        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure,-colliders,-navmesh,-wireframe,-gizmos,-speed,-fov,console", string.Join(",", saved), "the saved order");
+        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure,-colliders,-navmesh,-wireframe,-gizmos,-speed,-fov,-game cost,console", string.Join(",", saved), "the saved order");
         string settingsFile = Path.Combine(Paths.Scratch("shell-settings"), "editor.json");
         var settings = EditorSettings.Load(settingsFile);
         settings.Pills["default"] = saved;
@@ -562,6 +562,19 @@ static partial class EditorChecks
         Click("pill reset");
         Click("tool more");
         Expect.That(!Shown("tool colliders") && At("tool move").Y > At("library").Y - 5, "Reset: one row again");
+
+        // ---- Measure without the editor: it hides for about a second, then a toast compares the frame times ----
+        Run(70);   // frames with the editor, to compare
+        studio.MeasureWithoutEditor();
+        Run(3);
+        Expect.That(studio.Measuring && !Shown("tool more") && c.BackdropQuads == 0, "while measuring nothing of the editor is drawn (no glass, no blur)");
+        long before0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++) studio.Frame(rest, c, null);
+        long measureBytes = (GC.GetAllocatedBytesForCurrentThread() - before0) / 20;
+        Expect.That(measureBytes == 0 && studio.Measuring, $"measuring allocates nothing: {measureBytes} B a frame");
+        Run(80);
+        Expect.That(!studio.Measuring && studio.GameAloneMs > 0 && studio.WithEditorMs > 0 && Shown("tool more"), $"then the editor is back ({studio.GameAloneMs} ms alone, {studio.WithEditorMs} ms with it)");
+        Expect.That(studio.Toasts.Latest?.StartsWith("The game alone: ", StringComparison.Ordinal) == true, $"and a toast says how long a frame takes (\"{studio.Toasts.Latest}\")");
 
         // ---- a group's box covers all of it: a pine's trunk and crown, not the empty root's cube at its base ----
         k.Run("place prefabs/pine.prefab.json at (2, 0, 4) as BoxPine", Who.Script);

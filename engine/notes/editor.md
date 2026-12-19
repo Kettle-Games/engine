@@ -5,6 +5,17 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4: Measure without the editor.** (`docs/status/editor/r4-measuring.png`, `r4-measure.png`)
+- View group > Measure without the editor (tool "game cost", off in the pill by default), or Ctrl K "Measure
+  without the editor". The studio draws nothing for about a second (6 frames to settle, then 60 measured; no glass,
+  so the renderer drops its blur too), then a toast: "The game alone: 4.1 ms a frame · with the editor 5.3 ms (the
+  editor 1.2 ms)". Frame time is the wall-clock gap between frames, compared with the 60 frames before. Esc stops it.
+  Allocation-free (a ring of floats).
+- The numbers only mean something in the window: headless script frames skip the GPU unless they take a shot,
+  so the screenshot's numbers are not a measurement.
+- Check: a block in `editor-shell` (nothing drawn, 0 B a frame, the editor back, the toast).
+- Not yet: a Perf workspace to hold it (workspaces aren't built).
+
 **`file set`: the library pane edits assets.** (`docs/status/editor/r4-file-set.png`)
 - Kernel (`kernel/Kettle.Kernel/FileSet.cs`): `file set <path> <Obj/Path.Component.field> <value>` for a prefab,
   `file set <path> <key> <value>` for a flat JSON asset (material, profile, data), and `file clear …`. One step in
