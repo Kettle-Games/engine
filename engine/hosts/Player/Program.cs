@@ -236,18 +236,28 @@ static class Player
             : cache[path] = File.Exists(Path.Combine(project.Root, path)) ? SceneFormat.Load(Path.Combine(project.Root, path)) : null;
         net.PlayerPrefab = project.NetPlayer;
         Kettle.Net.IPeerTransport via = null;
-        if (args.Contains("--steam"))
+        bool steamed = args.Contains("--steam");
+        if (steamed)
         {
             var steam = Kettle.Net.Steam.SteamworksNetworking.TryStart(out string why);
             if (steam == null) { Log.Error("net: no Steam: " + why); return false; }
             via = new Kettle.Net.Steam.SteamTransport(steam);
         }
+        // --net-sim RTT[,LOSS%[,JITTER]]: play over a bad network (this end delays and drops what it sends)
+        if (ArgValue(args, "--net-sim") is { } simText)
+        {
+            var sim = Kettle.Net.NetSimulation.Parse(simText);
+            sim.Seed = Environment.ProcessId;
+            via = new Kettle.Net.SimulatedTransport(via ?? new Kettle.Net.UdpTransport(), sim);
+            Log.Info("net: simulating " + sim);
+        }
+        net.HostLeft += why => Log.Info($"net: {why}; playing on alone");
         if (host)
         {
             string p = ArgValue(args, "--host");
             int port = p != null && int.TryParse(p, out int n) ? n : Kettle.Net.RoomCode.DefaultPort;
             if (!net.Host(port, via: via)) { Log.Error("net: " + net.Ended); return false; }
-            if (via != null)
+            if (steamed)
             {
                 var until = DateTime.UtcNow.AddSeconds(10);
                 while (net.RoomCode == null && DateTime.UtcNow < until) { net.Poll(); Thread.Sleep(10); }
@@ -262,7 +272,7 @@ static class Player
             return true;
         }
         string at = ArgValue(args, "--join");
-        if (via != null)
+        if (steamed)
         {
             if (!net.Join(at, 0, via) || !net.WaitJoined(30)) { Log.Error($"net: couldn't join {at} through Steam{(net.Ended != null ? ": " + net.Ended : "")}"); return false; }
             return true;
@@ -270,7 +280,7 @@ static class Player
         int colon = at.LastIndexOf(':');
         string address = colon > 0 ? at[..colon] : at;
         int joinPort = colon > 0 && int.TryParse(at[(colon + 1)..], out int jp) ? jp : Kettle.Net.RoomCode.DefaultPort;
-        if (!net.Join(address, joinPort) || !net.WaitJoined(30))
+        if (!net.Join(address, joinPort, via) || !net.WaitJoined(30))
         {
             Log.Error($"net: couldn't join {address}:{joinPort}{(net.Ended != null ? ": " + net.Ended : "")}");
             return false;

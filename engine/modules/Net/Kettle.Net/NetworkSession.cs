@@ -14,7 +14,7 @@ public sealed class NetworkSession : IRuntimeSystem
     enum Msg : byte { Hello = 1, Welcome, Spawn, Despawn, Pose, Var, Rpc }
 
     public const int ServerClientId = 0;
-    const string Key = "kettle-net-1";
+    const string Key = "kettle-net-2";   // up with each change on the wire (2: poses carry the mover's time)
 
     readonly Runtime runtime;
     IPeerTransport transport;
@@ -50,6 +50,11 @@ public sealed class NetworkSession : IRuntimeSystem
     bool ready;
 
     public event Action<int> PlayerJoined, PlayerLeft;
+    /// <summary>A player's host went away (it closed the room, or stopped answering), with why. By then this machine is
+    /// offline and its own host again: the room's spawned objects are gone (their OnNetworkDespawn ran), the scene's
+    /// own objects stay, so the game can carry on alone or go back to its menu.</summary>
+    public event Action<string> HostLeft;
+    string hostGone;
 
     public NetworkSession(Runtime runtime) { this.runtime = runtime; }
 
@@ -78,12 +83,20 @@ public sealed class NetworkSession : IRuntimeSystem
         return true;
     }
 
-    /// <summary>Polls until joined or <paramref name="seconds"/> pass (a host's start, before the game loop).</summary>
+    /// <summary>Polls until joined, and this machine's own player (<see cref="PlayerPrefab"/>) has arrived, or
+    /// <paramref name="seconds"/> pass (a player's start, before the game loop: on a lossy network the player's object
+    /// can come a resend after the welcome).</summary>
     public bool WaitJoined(double seconds)
     {
         var until = DateTime.UtcNow.AddSeconds(seconds);
-        while (!ready && Ended == null && DateTime.UtcNow < until) { Poll(); Thread.Sleep(5); }
+        while ((!ready || (PlayerPrefab != null && !HasOwnPlayer())) && Ended == null && DateTime.UtcNow < until) { Poll(); Thread.Sleep(5); }
         return ready;
+    }
+
+    bool HasOwnPlayer()
+    {
+        foreach (var o in objects.Values) if (o.prefab == PlayerPrefab && o.ownerClientId == LocalClientId) return true;
+        return false;
     }
 
     /// <summary>Polls until <paramref name="players"/> remote players have joined or <paramref name="seconds"/> pass.</summary>
@@ -136,7 +149,36 @@ public sealed class NetworkSession : IRuntimeSystem
 
     // ---- the frame ----
 
-    public void Poll() => transport?.Poll();
+    public void Poll()
+    {
+        transport?.Poll();
+        if (hostGone != null) HostGone();
+    }
+
+    /// <summary>A player's link to the host ended (handled after the transport's poll, never inside its callback).</summary>
+    void HostGone()
+    {
+        string reason = hostGone switch
+        {
+            "RemoteConnectionClose" => "the host closed the room",
+            "Timeout" => "the host stopped answering",
+            "ConnectionFailed" => "no answer from the host",
+            var other => other,
+        };
+        hostGone = null;
+        bool was = ready;
+        Ended = (was ? "the host went away: " : "couldn't join: ") + reason;
+        Log.Warn("net: " + Ended);
+        transport?.Shutdown();
+        transport = null;
+        IsServer = IsClient = ready = false;
+        LocalClientId = ServerClientId;
+        if (!was) return;
+        scratch.Clear();
+        foreach (var o in objects.Values) if (o.prefab != null) scratch.Add(o);
+        foreach (var o in scratch) Remove(o);
+        HostLeft?.Invoke(Ended);
+    }
 
     void IRuntimeSystem.FrameEnd(float dt)
     {
@@ -147,7 +189,8 @@ public sealed class NetworkSession : IRuntimeSystem
         foreach (var o in objects.Values)
         {
             var t = o.netTransform;
-            if (t != null && t.HasAuthority && t.Due(now)) SendPose(o, exceptClient: -1);
+            byte due = t != null && t.HasAuthority ? t.Due(now) : (byte)0;
+            if (due != 0) SendPose(o, -1, o.transform.position, o.transform.rotation, now, due == NetworkTransform.SendRest ? NetDelivery.Reliable : NetDelivery.Unreliable);
             for (int i = 0; i < o.behaviours.Count; i++) FlushVariables(o, i);
         }
     }
@@ -254,9 +297,7 @@ public sealed class NetworkSession : IRuntimeSystem
     {
         if (!IsServer)
         {
-            Ended = (ready ? "the host went away: " : "couldn't join: ") + reason;
-            Log.Warn("net: " + Ended);
-            ready = false;
+            hostGone = reason ?? "the link closed";
             return;
         }
         if (!clients.Remove(connection)) return;
@@ -289,7 +330,7 @@ public sealed class NetworkSession : IRuntimeSystem
                 foreach (var o in objects.Values.OrderBy(o => o.netId))
                 {
                     if (o.prefab != null) SendSpawn(from, o);
-                    else SendPose(o, exceptClient: -1, onlyClient: from);
+                    else SendPoseTo(o, from);
                     for (int i = 0; i < o.behaviours.Count; i++) SendVariables(o, i, from, all: true);
                 }
                 Log.Info($"net: player {from} joined");
@@ -317,14 +358,16 @@ public sealed class NetworkSession : IRuntimeSystem
             case Msg.Pose:
             {
                 ulong id = r.ReadULong();
+                double time = r.ReadUnmanaged<double>();
                 var pos = r.ReadUnmanaged<Vector3>();
                 var rot = r.ReadUnmanaged<Quaternion>();
                 if (!objects.TryGetValue(id, out var o) || o.netTransform == null) return;
                 // a player may move only what it owns
                 if (IsServer && o.ownerClientId != from) return;
                 if (o.netTransform.HasAuthority) return;
-                o.netTransform.Receive(pos, rot);
-                if (IsServer) SendPose(o, exceptClient: from, pos, rot);
+                // a pose older than one we have (late, or out of order) is dropped, and not passed on
+                if (!o.netTransform.Receive(time, pos, rot)) return;
+                if (IsServer) SendPose(o, from, pos, rot, time, delivery);
                 break;
             }
             case Msg.Var:
@@ -382,19 +425,26 @@ public sealed class NetworkSession : IRuntimeSystem
         NetWriter.Return(w);
     }
 
-    void SendPose(NetworkObject o, int exceptClient, int onlyClient = -1) =>
-        SendPose(o, exceptClient, o.transform.position, o.transform.rotation, onlyClient);
+    /// <summary>The pose as it is now, to one player that just joined (stamped with the mover's clock: ours if we
+    /// move it, else the time of the newest pose we have from its mover).</summary>
+    void SendPoseTo(NetworkObject o, int client)
+    {
+        var t = o.netTransform;
+        double time = t == null || t.HasAuthority ? runtime.Seconds : t.NewestTime;
+        SendPose(o, -1, o.transform.position, o.transform.rotation, time, NetDelivery.Reliable, client);
+    }
 
-    void SendPose(NetworkObject o, int exceptClient, Vector3 pos, Quaternion rot, int onlyClient = -1)
+    void SendPose(NetworkObject o, int exceptClient, Vector3 pos, Quaternion rot, double time, NetDelivery delivery, int onlyClient = -1)
     {
         var w = NetWriter.Rent();
         w.WriteByte((byte)Msg.Pose);
         w.WriteULong(o.netId);
+        w.WriteUnmanaged(time);
         w.WriteUnmanaged(pos);
         w.WriteUnmanaged(rot);
-        if (!IsServer) transport.Send(0, w.Data, w.Length, NetDelivery.Unreliable);
+        if (!IsServer) transport.Send(0, w.Data, w.Length, delivery);
         else if (onlyClient >= 0) transport.Send(onlyClient, w.Data, w.Length, NetDelivery.Reliable);
-        else foreach (int c in clients) if (c != exceptClient && c != o.ownerClientId) transport.Send(c, w.Data, w.Length, NetDelivery.Unreliable);
+        else foreach (int c in clients) if (c != exceptClient && c != o.ownerClientId) transport.Send(c, w.Data, w.Length, delivery);
         NetWriter.Return(w);
     }
 

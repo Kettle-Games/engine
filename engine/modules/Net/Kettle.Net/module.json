@@ -5,6 +5,6 @@
   "layer": "module",
   "assembly": "Kettle.Net",
   "depends": ["Core"],
-  "checks": ["net-messages", "net-meadow"],
+  "checks": ["net-messages", "net-meadow", "net-lossy", "net-meadow-4"],
   "budget": {"assemblyKB": 128}
 }

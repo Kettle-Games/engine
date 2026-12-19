@@ -63,56 +63,134 @@ public sealed class NetworkObject : Behaviour
     }
 }
 
-/// <summary>Keeps its object's position and rotation the same everywhere. The owner moves it (a player steering its
-/// character) unless <see cref="ownerAuthority"/> is off, when the host does; the others follow smoothly.</summary>
+/// <summary>Sends its object's pose from the one who moves it (the owner, or the host) to everyone else, who play it
+/// back <see cref="interpolationDelay"/> behind the newest pose they have, gliding between poses, so late and lost
+/// packets don't show. Poses carry the mover's clock: a late one never overrides a newer one. When the object comes to
+/// rest, its last pose goes once more reliably, so everyone sees exactly where it stopped. Nothing allocates per frame.</summary>
 public sealed class NetworkTransform : Behaviour
 {
     /// <summary>The owner sends the pose (on), or the host does (off).</summary>
     public bool ownerAuthority = true;
     /// <summary>Poses sent per second.</summary>
     public float sendRate = 30;
-    /// <summary>How fast a follower closes the gap, per second (0: jump straight there).</summary>
+    /// <summary>0: followers jump straight to each pose as it arrives (no interpolation).</summary>
     public float smoothing = 15;
+    /// <summary>How far behind the newest pose followers play (seconds). About three send intervals rides out a lost
+    /// packet and jitter. 0: no buffer; followers ease towards the newest pose at <see cref="smoothing"/>.</summary>
+    public float interpolationDelay = 0.1f;
+    /// <summary>Two poses further apart than this are a teleport: followers jump instead of gliding across.</summary>
+    public float teleportDistance = 5;
+
+    internal const byte SendMoving = 1, SendRest = 2;
+
+    struct Snap { public double T; public Vector3 P; public Quaternion R; }
 
     NetworkObject net;
     double nextSend;
     Vector3 lastSentPos, targetPos;
     Quaternion lastSentRot = Quaternion.Identity, targetRot = Quaternion.Identity;
-    bool haveTarget;
+    bool haveTarget, restSent;
+    // followers: the newest poses, oldest first (a ring), and where in the mover's time we're playing
+    readonly Snap[] snaps = new Snap[16];
+    int first, count;
+    double playAt;
 
     protected override void Awake() => net = GetComponent<NetworkObject>();
 
     internal bool HasAuthority => net == null || (ownerAuthority ? net.IsOwner : net.IsServer);
+    bool Interpolating => smoothing > 0 && interpolationDelay > 0;
+    /// <summary>The mover's time of the newest pose received (followers).</summary>
+    internal double NewestTime => count > 0 ? snaps[(first + count - 1) % snaps.Length].T : 0;
 
-    internal bool Due(double now)
+    /// <summary>Whether to send now: a pose while moving (at <see cref="sendRate"/>), and once more when at rest.</summary>
+    internal byte Due(double now)
     {
-        if (now < nextSend) return false;
+        if (now < nextSend) return 0;
         var p = transform.position;
         var r = transform.rotation;
-        if (Vector3.DistanceSquared(p, lastSentPos) < 1e-8f && MathF.Abs(Quaternion.Dot(r, lastSentRot)) > 0.999999f && nextSend > 0) return false;
-        nextSend = now + 1.0 / Math.Max(1, sendRate);
+        double interval = 1.0 / Math.Max(1, sendRate);
+        if (nextSend > 0 && Vector3.DistanceSquared(p, lastSentPos) < 1e-8f && MathF.Abs(Quaternion.Dot(r, lastSentRot)) > 0.999999f)
+        {
+            if (restSent) return 0;
+            restSent = true;
+            nextSend = now + interval;
+            return SendRest;
+        }
+        restSent = false;
+        nextSend = now + interval;
         lastSentPos = p;
         lastSentRot = r;
-        return true;
+        return SendMoving;
     }
 
-    internal void Receive(Vector3 pos, Quaternion rot)
+    /// <summary>A pose from the mover, stamped with its clock. False (and ignored) when it's older than one we have.</summary>
+    internal bool Receive(double time, Vector3 pos, Quaternion rot)
     {
-        targetPos = pos;
-        targetRot = rot;
-        if (!haveTarget || smoothing <= 0) { transform.position = pos; transform.rotation = rot; }
+        if (count > 0 && time <= NewestTime) return false;
+        if (!Interpolating)
+        {
+            snaps[0] = new Snap { T = time, P = pos, R = rot };
+            first = 0; count = 1;
+            targetPos = pos;
+            targetRot = rot;
+            if (!haveTarget || smoothing <= 0) { transform.position = pos; transform.rotation = rot; }
+            haveTarget = true;
+            return true;
+        }
+        bool teleport = count > 0 && Vector3.DistanceSquared(pos, snaps[(first + count - 1) % snaps.Length].P) > teleportDistance * teleportDistance;
+        if (count == 0 || teleport)
+        {
+            first = 0; count = 0;
+            playAt = time - interpolationDelay;
+            transform.position = pos;
+            transform.rotation = rot;
+        }
+        if (count == snaps.Length) { first = (first + 1) % snaps.Length; count--; }
+        snaps[(first + count) % snaps.Length] = new Snap { T = time, P = pos, R = rot };
+        count++;
         haveTarget = true;
+        return true;
     }
 
     protected override void LateUpdate()
     {
         if (!haveTarget || HasAuthority || smoothing <= 0) return;
-        float t = 1 - MathF.Exp(-smoothing * Time.deltaTime);
-        var p = Vector3.Lerp(transform.position, targetPos, t);
-        // close enough: land exactly (the last pose of a stopped player)
-        transform.position = Vector3.DistanceSquared(p, targetPos) < 1e-6f ? targetPos : p;
-        transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, t);
+        if (!Interpolating)
+        {
+            float t = 1 - MathF.Exp(-smoothing * Time.deltaTime);
+            var p = Vector3.Lerp(transform.position, targetPos, t);
+            // close enough: land exactly (the last pose of a stopped player)
+            transform.position = Vector3.DistanceSquared(p, targetPos) < 1e-6f ? targetPos : p;
+            transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, t);
+            return;
+        }
+        // play interpolationDelay behind the newest pose: a little faster when behind, slower when ahead, a jump when
+        // far behind (after a stall); never past the newest (it waits there: a stopped mover stays exactly put)
+        double newest = NewestTime, want = newest - interpolationDelay, behind = want - playAt;
+        if (behind > 3 * interpolationDelay + 0.1) playAt = want;
+        else playAt += Time.deltaTime * (1 + Math.Clamp(behind * 2, -0.2, 0.2));
+        if (playAt > newest) playAt = newest;
+        // the two poses either side of playAt
+        int n = snaps.Length;
+        var a = snaps[first];
+        if (playAt <= a.T) { Place(a.P, a.R); return; }
+        for (int i = 1; i < count; i++)
+        {
+            var b = snaps[(first + i) % n];
+            if (playAt <= b.T)
+            {
+                float f = (float)((playAt - a.T) / Math.Max(1e-6, b.T - a.T));
+                Place(Vector3.Lerp(a.P, b.P, f), Quaternion.Slerp(a.R, b.R, f));
+                // drop poses we're past (keep the one before playAt)
+                while (i > 1) { first = (first + 1) % n; count--; i--; }
+                return;
+            }
+            a = b;
+        }
+        Place(a.P, a.R);
     }
+
+    void Place(Vector3 p, Quaternion r) { transform.position = p; transform.rotation = r; }
 }
 
 /// <summary>Marks an RPC handler that any player may call, not only the object's owner.</summary>

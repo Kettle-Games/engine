@@ -813,6 +813,39 @@ Quest headset aren't tried yet)
   time); persona names; that `SteamAPI.Init` succeeds with the app id; Steam's own ping. The loopback stand-in follows
   Steam's documented behaviour, not Steam.
 
+## Netcode on a bad network (12b, 2026-12-19)
+
+**Works**
+- `SimulatedTransport` wraps any transport with a `NetSimulation`: one-way delay, jitter and loss. A lost unreliable
+  message is gone; a lost reliable one arrives a resend (one round trip) later, still in order. Pooled: 0 bytes a frame.
+  `kettle-player --net-sim 150,5,10` (round trip ms, loss %, jitter ms; each end simulates half the trip).
+- `NetworkTransform` interpolates. Poses carry the mover's clock. Followers keep the newest 16 in a ring and play
+  `interpolationDelay` (0.1 s) behind the newest, a little faster or slower to hold that, jumping only after a stall,
+  never past the newest. A late pose never overrides a newer one. `teleportDistance` (5 m) jumps instead of gliding.
+  `smoothing: 0` still means "jump to each pose" and `interpolationDelay: 0` the old easing.
+- At rest, the mover sends its last pose once more, reliably, so a lost final packet can't leave someone short of
+  where a player stopped.
+- Host leaving: each player gets `HostLeft` with the reason ("the host closed the room", or "stopped answering"). The
+  room's spawned objects go (their OnNetworkDespawn runs), the scene's own stay, and the machine is its own host again,
+  so the game carries on alone or returns to its menu. The player logs "…; playing on alone".
+- `WaitJoined` waits for this machine's own player object too (on a lossy link it can come a resend after the welcome).
+
+**Checked**
+- `net-lossy` (in one process, real UDP): a host and three players, 150 ms round trip, 5% loss, 10 ms jitter. An RPC's
+  round trip takes ~200 ms. Three players walk 4 m/s for a second while calling RPCs. On the host and on a player,
+  the others glide (biggest step 0.080 m a frame against 0.067 m of walking) and never step back. Everyone sees each
+  player exactly where it stopped. All 16 RPCs and every score arrive though ~13 of ~390 sends are lost. 16 bytes a
+  frame for all four machines. When the host leaves, all three players are told, drop the gliders and keep the gate as
+  its own host. Passed 5 runs in a row.
+- `net-meadow-4` (slow; the Meadow player built ahead of time, as four processes, each with `--net-sim 150,5,10`):
+  all join; each walks and jumps (1, 2, 3 times); the host and the first to leave see every hero exactly where it
+  stopped, and every machine hears every jump. Passed 7 runs in a row.
+- All 94 checks pass on Linux with lavapipe (`--slow`).
+
+**Not yet**
+- Host migration: when the host goes, the room ends (cleanly). See QUESTIONS.
+- Prediction and lag compensation (movement stays owner-authoritative).
+
 ## Milestone 12b: animation (2026-12-19)
 
 **Works**

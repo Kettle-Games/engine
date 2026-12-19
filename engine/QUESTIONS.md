@@ -240,6 +240,20 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - **Room codes are random** (6 characters, about a billion), not derived from the lobby id, so they stay short; two rooms
   with one code would join the first Steam lists. A clash is unlikely enough at this scale.
 
+## Netcode on a bad network (2026-12-19)
+
+- **No host migration: a clean host-left path instead.** Migrating means a player taking over the host's state
+  (variables, spawned objects, who owns what) and everyone reconnecting to it, which over Steam's relay also means a
+  new lobby. That's a big piece for a co-op game whose rooms are short. When the host goes, players are told why, the
+  room's objects go, and the game carries on alone (Unity's Netcode does the same: no migration).
+- **Simulated latency is on the sending side only**, so a round trip gets it twice only when both ends simulate (as the
+  player's `--net-sim` does). Reliable loss is modelled as a resend one round trip later, not LiteNetLib's real
+  timers.
+- **Interpolation is the default** for `NetworkTransform` (`interpolationDelay` 0.1 s), Unity's default too. A game
+  that wants the old easing sets `interpolationDelay: 0`; `smoothing: 0` still snaps.
+- **The pose message changed** (it carries the mover's time), so the netcode's connection key went from
+  `kettle-net-1` to `kettle-net-2`: an older build is refused at connect instead of misreading poses.
+
 ## Animation, terrain and game UI (2026-12-19)
 
 - The Animator's skeleton is its object and the objects under it, and it moves their transforms. There is no skinned
