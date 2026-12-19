@@ -27,6 +27,7 @@ public sealed partial class CommandText
         timeline: undo · redo · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
         playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game
                   bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
+                  now <obj>.<Type>.<field> <value> (the running game only) · keep <obj>[.<Type>.<field>]|#id (live → start)
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
         session:  lock <obj> · unlock <obj>   (a soft lock while dragging or typing; nothing outside a session)
         queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>
@@ -82,6 +83,8 @@ public sealed partial class CommandText
                 case "step": { int n = s.AtEnd ? 1 : int.Parse(s.Word(), CultureInfo.InvariantCulture); s.End(); LiveOf().Step(n, who); k.Frame = LiveOf().Runtime.Frame; return Answer.Yes($"frame {LiveOf().Runtime.Frame}"); }
                 case "speed": { var v = s.Value(k); s.End(); if (v.Kind != ValueKind.Number) throw new CommandError("speed takes a number"); LiveOf().Speed((float)v.AsNumber, who); return Answer.Yes("speed " + v.ToJson()); }
                 case "reset": return Reset(s, who);
+                case "now": return Now(s, who);
+                case "keep": return Keep(s, who);
                 case "restart":
                 {
                     string what = s.Word(); s.End();

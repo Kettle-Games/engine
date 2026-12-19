@@ -1,0 +1,139 @@
+using System.Globalization;
+
+namespace Kettle.Kernel;
+
+/// <summary>Start and Now (docs/EditorLook.md round 4). Saved data is each object's Start; the running game is its Now.
+/// <c>now</c> writes the running game only (a nudge or a cheat for testing: gone at Restart, not in History);
+/// <c>keep</c> makes what's running the Start (a normal, undoable edit): one field, an object's fields that differ, or
+/// an object the game spawned, which becomes a scene object.</summary>
+public sealed partial class CommandText
+{
+    /// <summary><c>now &lt;obj&gt;.&lt;Type&gt;.&lt;field&gt; &lt;value&gt;</c></summary>
+    Answer Now(Scanner s, Who who)
+    {
+        var bridge = LiveOf();
+        var (o, c, f) = Address(s);
+        Need(c, "a component"); Need(f, "a field");
+        var v = s.Value(k);
+        s.End();
+        var live = bridge.Active ?? throw new CommandError(k.ActiveScene + " isn't running");
+        var b = live.Component(o.Id, c.Id) ?? throw new CommandError($"{o.Name}.{c.Type} isn't live");
+        try
+        {
+            live.Read(b, f);   // a field it has
+            live.Write(b, f, v, notify: true);
+        }
+        catch (Exception ex) when (ex is FormatException or KeyNotFoundException) { throw new CommandError(ex.Message); }
+        bridge.NowEdits.Note(live, o.Id, c.Id, f);
+        k.Playback(who, $"now {o.Name}.{c.Type}.{f}");
+        return Answer.Yes($"{o.Name}.{c.Type}.{f} is {v.ToJson()} for now (Restart puts back {c.Get(f)?.ToJson() ?? "the default"})");
+    }
+
+    /// <summary><c>keep &lt;obj&gt;[.&lt;Type&gt;.&lt;field&gt;]</c> or <c>keep #id</c> (a spawned object).</summary>
+    Answer Keep(Scanner s, Who who)
+    {
+        var bridge = LiveOf();
+        var live = bridge.Active ?? throw new CommandError(k.ActiveScene + " isn't running");
+        var scene = k.Scene;
+        // a spawned object: by id, not in the saved scene
+        if (s.Peek() is { } token && token.StartsWith('#') && ObjectId.TryParse(token.AsSpan(1), out var id) && !scene.Contains(id))
+        {
+            s.Word(); s.End();
+            var e = live.Find(id) ?? throw new CommandError($"{token} isn't live");
+            var snap = SnapshotOf(live, e, scene);
+            var parent = e.parent != null && scene.Contains(e.parent.id) ? e.parent.id : ObjectId.None;
+            k.Do(new CreateObject(k.ActiveScene, snap, parent), who);
+            return Answer.Yes($"kept {e.name} in the scene");
+        }
+        var (o, c, f) = Address(s);
+        s.End();
+        if (c != null && f == null) throw new CommandError("keep takes <obj> or <obj>.<Type>.<field>");
+        var diffs = live.Diff(scene).Where(d => d.Object == o.Id && d.Component != null && !d.Field.StartsWith('(')
+                                                     && (c == null || d.Component == c.Id && d.Field == f)).ToList();
+        if (diffs.Count == 0) return Answer.Yes(c == null ? $"{o.Name} is as it starts" : $"{o.Name}.{c.Type}.{f} is as it starts");
+        if (c != null)
+        {
+            k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, diffs[0].Live), who);
+            bridge.NowEdits.Forget(o.Id, c.Id, f);
+            return Answer.Yes($"kept {o.Name}.{c.Type}.{f} {diffs[0].Live.ToJson()} as its start");
+        }
+        bool own = !k.InGroup;   // one step, unless it's already inside one
+        if (own) k.BeginGroup($"keep {o.Name} as start", who);
+        try { foreach (var d in diffs) k.Do(new SetField(k.ActiveScene, o.Id, d.Component.Value, d.Field, d.Live), who); }
+        catch { if (own) k.CancelGroup(); throw; }
+        if (own) k.EndGroup();
+        bridge.NowEdits.Forget(o.Id);
+        return Answer.Yes($"kept {diffs.Count} value{(diffs.Count == 1 ? "" : "s")} of {o.Name} as its start");
+    }
+
+    /// <summary>A spawned live object as saved data (its children too); a component with no id gets a new one.</summary>
+    static Snapshot SnapshotOf(LiveScene live, Entity e, SceneData saved)
+    {
+        var dump = live.Dump();
+        Snapshot Take(ObjectId id)
+        {
+            var o = dump.Get(id);
+            var snap = new Snapshot { Id = o.Id, Name = o.Name };
+            foreach (var c in o.Components)
+            {
+                var copy = c.Clone();
+                if (copy.Id.IsNone || saved.Contains(copy.Id)) copy.Id = ObjectId.New();
+                snap.Components.Add(copy);
+            }
+            foreach (var child in o.Children) if (!saved.Contains(child)) snap.Children.Add(Take(child));
+            return snap;
+        }
+        return Take(e.id);
+    }
+}
+
+/// <summary>The values changed with <c>now</c> in the running scene: gone when the scene restarts (a new live scene)
+/// or the value is kept.</summary>
+public sealed class NowEdits
+{
+    readonly List<(LiveScene scene, ObjectId obj, ObjectId comp, string field)> list = new();
+    LiveScene of;
+
+    internal void Note(LiveScene scene, ObjectId obj, ObjectId comp, string field)
+    {
+        Drop(scene);
+        if (!Has(scene, obj, comp, field)) list.Add((scene, obj, comp, field));
+        Version++;
+    }
+
+    internal void Forget(ObjectId obj, ObjectId comp = default, string field = null)
+    {
+        if (list.RemoveAll(x => x.obj == obj && (comp.IsNone || x.comp == comp && x.field == field)) > 0) Version++;
+    }
+
+    void Drop(LiveScene scene)
+    {
+        if (ReferenceEquals(of, scene)) return;
+        of = scene;
+        if (list.RemoveAll(x => !ReferenceEquals(x.scene, scene)) > 0) Version++;
+    }
+
+    /// <summary>Goes up when the list changes (shells cache on it).</summary>
+    public int Version { get; private set; }
+
+    /// <summary>Whether a field was changed for now in <paramref name="scene"/> (the running one).</summary>
+    public bool Has(LiveScene scene, ObjectId obj, ObjectId comp, string field)
+    {
+        foreach (var x in list) if (ReferenceEquals(x.scene, scene) && x.obj == obj && x.comp == comp && x.field == field) return true;
+        return false;
+    }
+
+    /// <summary>How many of an object's fields were changed for now in <paramref name="scene"/>.</summary>
+    public int Count(LiveScene scene, ObjectId obj)
+    {
+        int n = 0;
+        foreach (var x in list) if (ReferenceEquals(x.scene, scene) && x.obj == obj) n++;
+        return n;
+    }
+}
+
+public sealed partial class LiveBridge
+{
+    /// <summary>What's changed in the running game only (<c>now</c>).</summary>
+    public readonly NowEdits NowEdits = new();
+}

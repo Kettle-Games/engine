@@ -5,6 +5,37 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 5: Start and Now.** (`docs/status/editor/r4-start-now.png`, `r4-for-now.png`)
+- **Kernel addition** (its own file, `kernel/Kettle.Kernel/LiveNow.cs`, plus two `case` lines in `CommandText.Run`, its
+  help, and `LiveBridge` made partial):
+  - `now <obj>.<Type>.<field> <value>` writes the running game only. It's a Playback entry, not History. It's counted
+    in `LiveBridge.NowEdits` and gone at Restart (a new live scene).
+  - `keep <obj>.<Type>.<field>` makes the running value the Start. `keep <obj>` keeps every value the game moved, as one
+    step. `keep #id` makes a spawned object a scene object with its values now.
+  - Check: `start-and-now`.
+- **The inspector.** It marks each value the game has taken over with a gear, what drives it and "now 6.8, 0, 2" in the
+  field's label row.
+  - The driver is Physics with a rigidbody, the Animator with one, else the object's first script that runs each frame
+    ("Trot"). A script's own field names that script.
+  - When Start and Now differ, a Start | Now switch shows under the header.
+  - On Now the fields show the running values, and an edit is sent as `now` (Reset on a field sends `reset`).
+  - A value changed for now gets a dashed outline and "for now 0.8". The bar counts them ("1 change for now") with
+    *Keep as start*.
+- **In the world.** The selection's Start is a ghost: the box filled in the highlight, labelled "start", with the
+  handles on it as before. A dotted line runs to the running object, outlined dashed and labelled "now".
+- **Objects the game spawned** are listed in the scene panel under "SPAWNED WHILE RUNNING": grey, tagged *runtime*,
+  with *Keep* (`keep #id`).
+- What the game moved is refreshed four times a second while the game runs, or when it's stepped, not per frame.
+- Check: `editor-start-now` covers no switch while equal, the Walker-driven position, Now editing the running game
+  only, the count, Keep as start as one step, and a spawned spark listed runtime then kept.
+- Not yet / simplified:
+  - On Now the move handles stay on the Start ghost; the spec moves them to the live object.
+  - The ghost is the selection's box, not a silhouette.
+  - Now changes aren't in the activity feed: they're Playback entries in the kernel's feed.
+  - Selecting a runtime row does nothing yet. Keep is on the row only, not in the inspector.
+- The Studio shell's assembly budget went from 160 KB to 224 KB. Round 4's library, console and Start and Now
+  brought it to 168 KB, and the round's rest is still to come.
+
 **Round 4, step 4: the console.** (`docs/status/editor/r4-console.png`, `r4-console-toast.png`)
 - **In the tool pill.** A console button (C) sits before ▾, with a red count of errors since the last look.
   - It's in Tools in the pill under a new group, ALWAYS, so it can be switched off, but it's on by default.
