@@ -163,8 +163,18 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - `render-models`: the picture above, with Bards' models read from a clone and never written. It checks the
   checker texture and the blue glass in a close-up, and that drawing allocates 0 bytes a frame.
 
+**Clustered point lights** (2026-12-19)
+
+![196 point lights on a night square](docs/status/m4-lights.png)
+
+- Forward+: the view is cut into 16×9 screen tiles × 24 exponential depth slices. Each frame, every light's
+  sphere is listed in the clusters it touches (on the CPU, into arrays made once), and a surface loops over its own
+  cluster's lights only. `Renderer.ClusteredLights = false` shades every light everywhere, for comparing.
+- `render-lights`: 196 lights; the clustered picture matches every-light shading exactly (worst difference 0),
+  with at most 42 lights in a cluster. 38 ms a frame against 193 ms on lavapipe at 960×540, and 0 bytes a frame.
+
 **Not yet**
-- Forward+ light clustering (every point light is shaded per pixel for now; fine below ~64), quality tiers,
+- Quality tiers,
   TAA/FSR, HDR output, Tracy. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
 - The window path is written but can't be seen here (no display); it's the same renderer as the shots.
 

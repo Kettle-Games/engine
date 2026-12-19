@@ -101,9 +101,10 @@ public sealed partial class Renderer : IDisposable
     [StructLayout(LayoutKind.Sequential)] struct FrameData
     {
         public Vector4 CameraPosition, SunDirection, SunColor, Sky, Ground;
-        public uint LightCount, Pad0, Pad1, Pad2;
+        public uint LightCount, AllLights, Pad1, Pad2;   // AllLights: shade every light (no clusters)
         public Matrix4x4 Shadow0, Shadow1, Shadow2, Shadow3;
         public Vector4 CascadeEnds, CascadeTexel, ShadowParams, CameraForward;
+        public Vector4 ClusterGrid, ClusterDepth, Screen;
     }
     [StructLayout(LayoutKind.Sequential)] struct TonemapData { public Vector4 Settings; }
 
@@ -114,7 +115,7 @@ public sealed partial class Renderer : IDisposable
         Device = device; Shaders = shaders;
         Width = width; Height = height;
         using (var vs = device.CreateShader(shaders("lit", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
-        using (var ps = device.CreateShader(shaders("lit", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 6, uniformBuffers: 2, storageBuffers: 1))
+        using (var ps = device.CreateShader(shaders("lit", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 6, uniformBuffers: 2, storageBuffers: 3))
         {
             var attributes = new[]
             {
@@ -149,6 +150,7 @@ public sealed partial class Renderer : IDisposable
         linear = device.CreateSampler();
         shadowSampler = device.CreateShadowSampler();
         CreateDefaultMaterial();
+        CreateClusters();
         lightBuffer = device.CreateBuffer(BufferUsage.Storage, MaxPointLights * Marshal.SizeOf<PointLightData>(), "lights");
 
         foreach (var d in MeshData.Builtins())
@@ -202,7 +204,7 @@ public sealed partial class Renderer : IDisposable
     {
         Prepare(scene);
         var frame = Device.BeginFrame();
-        frame.Upload<PointLightData>(lightBuffer, pointLights.AsSpan(0, Math.Max(1, pointCount)));
+        UploadLights(frame);
         Overlay?.Upload(frame);
         graph.Execute(frame);
         Device.EndFrame(Output, readback);
@@ -214,7 +216,7 @@ public sealed partial class Renderer : IDisposable
     {
         Prepare(scene);
         var frame = Device.BeginFrame();
-        frame.Upload<PointLightData>(lightBuffer, pointLights.AsSpan(0, Math.Max(1, pointCount)));
+        UploadLights(frame);
         Overlay?.Upload(frame);
         graph.Execute(frame);
         Device.EndFrameAndRead(Output, into);
@@ -225,7 +227,7 @@ public sealed partial class Renderer : IDisposable
     {
         Prepare(scene);
         var frame = Device.BeginFrame();
-        frame.Upload<PointLightData>(lightBuffer, pointLights.AsSpan(0, Math.Max(1, pointCount)));
+        UploadLights(frame);
         Overlay?.Upload(frame);
         graph.Execute(frame);
         return Device.EndFrameAndRead(Output);
@@ -317,7 +319,9 @@ public sealed partial class Renderer : IDisposable
         Matrix4x4.Invert(customView ? viewOverride : view, out var eyeWorld);
         var eyeForward = Vector3.Normalize(new Vector3(eyeWorld.M31, eyeWorld.M32, eyeWorld.M33));
         frameData.CameraForward = new Vector4(eyeForward, 0);
+        ViewCorners(camPos, eyeForward);
         FitCascades(camPos, eyeForward);
+        AssignClusters(camPos, eyeForward);
     }
 
     // ---- sun shadows: cascades fitted to slices of the view, each a tile of one depth atlas ----
@@ -332,12 +336,11 @@ public sealed partial class Renderer : IDisposable
     /// <summary>Shadow casters drawn into the atlas last frame (all cascades).</summary>
     public int ShadowDraws { get; private set; }
 
-    void FitCascades(Vector3 eye, Vector3 forward)
+    float viewNear, viewFar;
+
+    /// <summary>The view's corners at its near and far planes, and how far those planes are along the view.</summary>
+    void ViewCorners(Vector3 eye, Vector3 forward)
     {
-        cascadeCount = sunShadows > 0 ? ShadowCascades : 0;
-        frameData.ShadowParams = default;
-        if (cascadeCount == 0) return;
-        // the view's corners at its near and far planes
         Matrix4x4.Invert(viewProjection, out var inv);
         for (int i = 0; i < 8; i++)
         {
@@ -345,8 +348,16 @@ public sealed partial class Renderer : IDisposable
             var w = Vector4.Transform(ndc, inv);
             corners[i] = new Vector3(w.X, w.Y, w.Z) / w.W;
         }
-        float near = MathF.Max(1e-3f, Vector3.Dot(corners[0] - eye, forward));
-        float far = Vector3.Dot(corners[4] - eye, forward);
+        viewNear = MathF.Max(1e-3f, Vector3.Dot(corners[0] - eye, forward));
+        viewFar = MathF.Max(viewNear * 2, Vector3.Dot(corners[4] - eye, forward));
+    }
+
+    void FitCascades(Vector3 eye, Vector3 forward)
+    {
+        cascadeCount = sunShadows > 0 ? ShadowCascades : 0;
+        frameData.ShadowParams = default;
+        if (cascadeCount == 0) return;
+        float near = viewNear, far = viewFar;
         float reach = MathF.Min(ShadowDistance, far);
         if (reach <= near) { cascadeCount = 0; return; }
 
@@ -561,6 +572,8 @@ public sealed partial class Renderer : IDisposable
             {
                 pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
                 pass.BindFragmentStorage(0, lightBuffer);
+                pass.BindFragmentStorage(1, clusterBuffer);
+                pass.BindFragmentStorage(2, clusterIndexBuffer);
                 pass.FragmentUniforms(0, frameData);
             }
             boundPipeline = d.Pipeline;
@@ -616,6 +629,8 @@ public sealed partial class Renderer : IDisposable
         Output.Dispose();
         foreach (var m in meshes) { m.Vertices?.Dispose(); m.Indices?.Dispose(); }
         lightBuffer.Dispose();
+        clusterBuffer.Dispose();
+        clusterIndexBuffer.Dispose();
         linear.Dispose();
         shadowSampler.Dispose();
         shadowCaster.Dispose();

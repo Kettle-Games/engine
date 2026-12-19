@@ -58,6 +58,8 @@ SamplerState OcclusionSampler : register(s4, space2);
 Texture2D EmissiveMap : register(t5, space2);
 SamplerState EmissiveSampler : register(s5, space2);
 StructuredBuffer<PointLight> Lights : register(t6, space2);
+StructuredBuffer<uint2> Clusters : register(t7, space2);    // per cluster: first entry, count
+StructuredBuffer<uint> ClusterLights : register(t8, space2); // light indices, cluster after cluster
 
 cbuffer Frame : register(b0, space3)
 {
@@ -66,12 +68,15 @@ cbuffer Frame : register(b0, space3)
     float4 SunColor;        // rgb × intensity
     float4 Sky;             // ambient from above
     float4 Ground;          // ambient from below
-    uint4 Counts;           // x = point lights
+    uint4 Counts;           // x point lights, y 1: shade every light (no clusters)
     row_major float4x4 ShadowMatrix[4];   // world → (atlas u, v, depth) for each cascade
     float4 CascadeEnds;     // view distance where each cascade ends
     float4 CascadeTexel;    // world size of a shadow texel in each cascade (for the normal offset)
     float4 ShadowParams;    // x cascades (0: no shadows), y atlas texel size, z filter radius in texels, w strength
     float4 CameraForward;
+    float4 ClusterGrid;     // tiles across, tiles down, depth slices
+    float4 ClusterDepth;    // near, slices per log-depth, far
+    float4 Screen;          // width, height, 1/width, 1/height
 };
 
 cbuffer Material : register(b1, space3)
@@ -135,6 +140,16 @@ float SunShadow(float3 world, float3 n, float3 l)
     return lerp(1, lerp(1, lit, ShadowParams.w), fade);
 }
 
+float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, float metallic, float roughness)
+{
+    PointLight p = Lights[li];
+    float3 to = p.positionRange.xyz - world;
+    float dist = length(to);
+    float fall = saturate(1 - pow(dist / max(p.positionRange.w, 1e-3), 4));
+    fall = fall * fall / (dist * dist + 1);
+    return Brdf(n, v, to / max(dist, 1e-4), albedo, metallic, roughness) * p.color.rgb * fall * PI;
+}
+
 float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
     float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, i.uv);
@@ -165,14 +180,19 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
         float3 l = normalize(SunDirection.xyz);
         color += Brdf(n, v, l, albedo, metallic, roughness) * SunColor.rgb * PI * SunShadow(i.world, n, l);
     }
-    for (uint li = 0; li < Counts.x; li++)
+    if (Counts.y != 0)
     {
-        PointLight p = Lights[li];
-        float3 to = p.positionRange.xyz - i.world;
-        float dist = length(to);
-        float fall = saturate(1 - pow(dist / max(p.positionRange.w, 1e-3), 4));
-        fall = fall * fall / (dist * dist + 1);
-        color += Brdf(n, v, to / max(dist, 1e-4), albedo, metallic, roughness) * p.color.rgb * fall * PI;
+        for (uint li = 0; li < Counts.x; li++) color += PointLightAt(li, i.world, n, v, albedo, metallic, roughness);
+    }
+    else if (Counts.x > 0)
+    {
+        // this pixel's cluster: its tile on screen and its slice of depth
+        uint tx = min((uint)(i.position.x * ClusterGrid.x * Screen.z), (uint)ClusterGrid.x - 1);
+        uint ty = min((uint)(i.position.y * ClusterGrid.y * Screen.w), (uint)ClusterGrid.y - 1);
+        float depth = max(dot(i.world - CameraPosition.xyz, CameraForward.xyz), ClusterDepth.x);
+        uint tz = min((uint)(log(depth / ClusterDepth.x) * ClusterDepth.y), (uint)ClusterGrid.z - 1);
+        uint2 range = Clusters[(tz * (uint)ClusterGrid.y + ty) * (uint)ClusterGrid.x + tx];
+        for (uint k = 0; k < range.y; k++) color += PointLightAt(ClusterLights[range.x + k], i.world, n, v, albedo, metallic, roughness);
     }
     float3 ambient = lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
     color += ambient * albedo * (1 - metallic * 0.5) * occlusion;
