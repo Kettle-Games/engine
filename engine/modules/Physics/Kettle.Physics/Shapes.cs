@@ -29,6 +29,17 @@ namespace Kettle.Physics
             return new CapsuleShape(halfHeight, radius);
         }
 
+        /// <summary>A heightfield of count × count samples (row = z), <paramref name="cell"/> metres apart (y: a height
+        /// scale), starting at <paramref name="offset"/>. Jolt wants an even count: pad with <see cref="NoCollision"/>.</summary>
+        public static Shape HeightField(float[] samples, int count, Vector3 offset, Vector3 cell)
+        {
+            using var s = new HeightFieldShapeSettings(samples.AsSpan(0, count * count), in offset, in cell, (uint)count);
+            return s.Create();
+        }
+
+        /// <summary>Jolt's "no collision here" height (holes and padding).</summary>
+        public const float NoCollision = float.MaxValue;
+
         /// <summary>Offsets/rotates a shape inside its body (no-op for identity).</summary>
         public static Shape Place(Shape shape, Vector3 position, Quaternion rotation)
         {

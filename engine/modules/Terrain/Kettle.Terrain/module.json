@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Terrain",
+  "layer": "module",
+  "assembly": "Kettle.Terrain",
+  "depends": ["Core", "Physics", "Render"],
+  "checks": ["terrain-data", "terrain-scene"],
+  "budget": {"assemblyKB": 96}
+}

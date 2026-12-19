@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Terrain module: heightmap ground saved as base + sculpt strokes (*.terrain.json), drawn as two meshes
+       (ground and steep slopes) and solid through a heightfield collider. The sculpt maths come from main's
+       Kettle.World. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../Physics/Kettle.Physics/Kettle.Physics.csproj" />
+  </ItemGroup>
+</Project>

@@ -30,6 +30,9 @@
   <Folder Name="/modules/Render/">
     <Project Path="modules/Render/Kettle.Render/Kettle.Render.csproj" />
   </Folder>
+  <Folder Name="/modules/Terrain/">
+    <Project Path="modules/Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
+  </Folder>
   <Folder Name="/modules/UI/">
     <Project Path="modules/UI/Kettle.UI/Kettle.UI.csproj" />
   </Folder>

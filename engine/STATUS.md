@@ -635,7 +635,7 @@ new macOS runner, which had been building for linux-x64).
 - Steam relay, and room codes in a menu (RoomCode is there, unused).
 - Prediction and lag compensation. Movement is owner-authoritative, which suits co-op, not competitive play.
 - RPCs are called by name; a source generator for typed RPCs (main has one) can come later.
-- The full UI, terrain and XR modules (animation is below).
+- The full UI and XR modules (animation and terrain are below).
 
 ## Milestone 12b: animation (2026-12-19)
 
@@ -667,3 +667,48 @@ new macOS runner, which had been building for linux-x64).
 **Not yet**
 - Skinned meshes: the renderer draws no skinned mesh yet, so the Animator moves objects, not vertices.
 - Clips come from code; a saved clip format and glTF import come with the converter (milestone 13).
+
+## Milestone 12b: terrain (2026-12-19)
+
+![terrain](docs/status/12b-terrain.png)
+
+**Works**
+- `modules/Terrain`: ground from a heightmap, saved as `*.terrain.json`. The file holds a size, a resolution, a base
+  (flat, or a 16-bit raw heightmap beside the file), then layers of sculpt strokes.
+  - Strokes are vector data, applied again on load. Each is one line of the file, so two people's strokes merge
+    like text.
+  - The sculpt maths (raise, lower, smooth, flatten, terrace, roughen, sharpen, relax, grab, clone, erode) come
+    from main's Kettle.World.
+- The `Terrain` component, Unity-style:
+  - `data` names the file; `terrainData` can be set from code; there is `Terrain.activeTerrain`.
+  - `SampleHeight` and `SampleNormal` work on the same triangles as the mesh and the collider.
+  - It draws in two colours: ground, and rock where slopes are steeper than `steepAngle`.
+  - It is solid: it adds a static Collider whose shape is a Jolt heightfield.
+  - A sculpted stroke shows, and collides, from the next frame.
+- Small hooks in other modules, which terrain is the first to use:
+  - the renderer draws meshes made in code (`IDrawsMeshes`, `Renderer.DrawMesh`), uploading again only when a
+    mesh's version changes;
+  - a Collider can take a shape made in code (`ICollisionShape`).
+- The player and editor register the module.
+
+**Checked** (2 new checks; all pass on Linux):
+- `terrain-data`:
+  - a raise stroke gives exactly the height it should, and flatten reaches its target;
+  - smoothing lowers a spike, and a hidden layer's strokes don't apply;
+  - the file reads back to the same text and the same heights, one line per stroke;
+  - a raw base reads as metres, and the normals lean the right way;
+  - sampling 10000 heights and normals allocates 0 bytes.
+- `terrain-scene`: a hill in a live scene with physics and the renderer.
+  - 40 rays land within 0.5 cm of the sampled height.
+  - A ball dropped on the hill's side rolls to its foot without sinking in. Jolt dips it 16 cm for one step when it
+    lands at 12 m/s; it rests 5 cm in.
+  - A 3 m raise while it runs shows to rays the next frame.
+  - The picture has green ground and rock sides; 30 frames with the terrain allocate 0 bytes.
+- The player is 3680 KB (was 3632 KB).
+
+**Not yet**
+- One mesh per terrain, with no chunks, LODs or culling: fine up to about 257², too heavy for Bards' big terrains.
+- The rock edge is jagged, because the colour changes per triangle. Blending needs vertex colours or splat
+  textures; terrain paint strokes are kept in the file but not drawn yet.
+- Holes, trees and grass scattering, and sculpting from the editor shells (kernel commands for strokes).
+- Converting Bards' Unity terrains (milestone 13).

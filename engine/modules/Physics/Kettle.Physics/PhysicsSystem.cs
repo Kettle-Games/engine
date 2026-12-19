@@ -158,6 +158,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
 
     static Shape ShapeOf(Collider c, Vector3 scale)
     {
+        if (c.custom != null && c.custom.MakeShape(scale) is { } made) return made;
         var size = Vector3.Abs(c.size);
         switch (c.shape)
         {

@@ -4,7 +4,7 @@
   "name": "PlayerAndroid",
   "layer": "host-player",
   "assembly": "kettle-player",
-  "depends": ["Core", "Render", "Physics", "Audio", "Input", "Net", "Animation"],
+  "depends": ["Core", "Render", "Physics", "Audio", "Input", "Net", "Animation", "Terrain"],
   "checks": ["android-emulator"],
   "budget": {"playerKB": 65536}
 }

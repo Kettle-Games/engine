@@ -1,0 +1,197 @@
+using System.Numerics;
+using JoltShape = JoltPhysicsSharp.Shape;
+using Kettle.Physics;
+using Kettle.Render;
+
+namespace Kettle.Terrain;
+
+/// <summary>
+/// Ground made from a heightmap, as Unity's Terrain: <see cref="data"/> is a <c>*.terrain.json</c> file in the project
+/// (or a script sets <see cref="terrainData"/>). It draws itself, ground in <see cref="color"/> and slopes steeper
+/// than <see cref="steepAngle"/> in <see cref="steepColor"/>, and is solid: it adds a static <see cref="Collider"/>
+/// whose shape is its heightfield. The terrain starts at its object's position and runs along +x and +z; like Unity's,
+/// it isn't meant to be rotated. A sculpted change shows, and collides, from the next frame.
+/// </summary>
+public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
+{
+    /// <summary>The terrain file, relative to the project.</summary>
+    [StartupOnly] public string data = "";
+    public Color color = new(0.36f, 0.55f, 0.25f);
+    public Color steepColor = new(0.47f, 0.44f, 0.40f);
+    /// <summary>Slopes steeper than this many degrees are drawn in <see cref="steepColor"/>.</summary>
+    public float steepAngle = 35;
+    public float roughness = 0.9f;
+    /// <summary>Solid (a static heightfield collider).</summary>
+    [StartupOnly] public bool collide = true;
+
+    /// <summary>The last terrain enabled (Unity's <c>Terrain.activeTerrain</c>).</summary>
+    public static Terrain activeTerrain { get; private set; }
+
+    TerrainData _data;
+    /// <summary>The heights. Set it from code to use a terrain made in a script.</summary>
+    public TerrainData terrainData { get => _data; set { _data = value; meshed = -1; collider?.Rebuild(); collided = value?.Version ?? -1; } }
+
+    readonly MeshData flat = new("terrain"), steep = new("terrain-steep");
+    int meshed = -1, collided = -1;
+    float meshedAngle;
+    Collider collider;
+    int[] remap;
+    float[] padded;
+
+    protected override void Awake()
+    {
+        if (_data == null && !string.IsNullOrEmpty(data)) _data = TerrainSystem.Of(this)?.Get(data);
+    }
+
+    protected override void OnEnable()
+    {
+        activeTerrain = this;
+        if (!collide) return;
+        collider = GetComponent<Collider>() ?? entity.AddComponent<Collider>();
+        collider.custom = this;
+        collided = _data?.Version ?? -1;
+    }
+
+    protected override void OnDisable()
+    {
+        if (activeTerrain == this) activeTerrain = null;
+    }
+
+    protected override void OnDestroy() => TerrainSystem.Of(this)?.Forget(flat, steep);
+
+    protected override void LateUpdate()
+    {
+        if (collider != null && _data != null && collided != _data.Version) { collided = _data.Version; collider.Rebuild(); }
+    }
+
+    /// <summary>The ground's height under a world position, relative to the terrain's own height (as Unity's).</summary>
+    public float SampleHeight(Vector3 worldPosition)
+    {
+        if (_data == null) return 0;
+        var local = worldPosition - transform.position;
+        var scale = transform.lossyScale;
+        return _data.Height(local.X / scale.X, local.Z / scale.Z) * scale.Y;
+    }
+
+    /// <summary>The ground's normal under a world position.</summary>
+    public Vector3 SampleNormal(Vector3 worldPosition)
+    {
+        if (_data == null) return Vector3.UnitY;
+        var local = worldPosition - transform.position;
+        var scale = transform.lossyScale;
+        var n = _data.Normal(local.X / scale.X, local.Z / scale.Z);
+        return Vector3.Normalize(new Vector3(n.X / scale.X, n.Y / scale.Y, n.Z / scale.Z));
+    }
+
+    // ---- drawing ----
+
+    void IDrawsMeshes.Draw(Renderer renderer, in Matrix4x4 world)
+    {
+        if (_data?.Heights == null) return;
+        if (meshed != _data.Version || meshedAngle != steepAngle) Mesh();
+        renderer.DrawMesh(flat, world, color, 0, roughness);
+        renderer.DrawMesh(steep, world, steepColor, 0, roughness);
+    }
+
+    /// <summary>Two meshes from the heights: triangles flatter than <see cref="steepAngle"/>, and the rest. Each keeps
+    /// smooth normals; allocates only when the heights change.</summary>
+    void Mesh()
+    {
+        meshed = _data.Version; meshedAngle = steepAngle;
+        int res = _data.Resolution;
+        float sx = _data.StepX, sz = _data.StepZ, minY = MathF.Cos(steepAngle * MathF.PI / 180);
+        if (remap == null || remap.Length != res * res) remap = new int[res * res];
+        Build(flat, res, sx, sz, minY, true);
+        Build(steep, res, sx, sz, minY, false);
+    }
+
+    void Build(MeshData m, int res, float sx, float sz, float minY, bool flatOnes)
+    {
+        m.Vertices.Clear(); m.Indices.Clear();
+        Array.Fill(remap, -1);
+        var h = _data.Heights;
+        Vector3 P(int x, int z) => new(x * sx, h[z * res + x], z * sz);
+        uint V(int x, int z)
+        {
+            int i = z * res + x;
+            if (remap[i] < 0) { remap[i] = m.Vertices.Count; m.Vertices.Add(new Vertex(P(x, z), _data.SampleNormal(x, z))); }
+            return (uint)remap[i];
+        }
+        void Tri(int ax, int az, int bx, int bz, int cx, int cz)
+        {
+            var n = Vector3.Cross(P(bx, bz) - P(ax, az), P(cx, cz) - P(ax, az));
+            float y = n.Y / MathF.Max(1e-12f, n.Length());
+            if ((y >= minY) != flatOnes) return;
+            m.Indices.Add(V(ax, az)); m.Indices.Add(V(bx, bz)); m.Indices.Add(V(cx, cz));
+        }
+        for (int z = 0; z < res - 1; z++)
+            for (int x = 0; x < res - 1; x++)
+            {
+                // the cell's two triangles, split from (x, z) to (x+1, z+1), wound like the plane mesh (+y up)
+                Tri(x, z, x, z + 1, x + 1, z + 1);
+                Tri(x, z, x + 1, z + 1, x + 1, z);
+            }
+        m.Version++;
+    }
+
+    // ---- colliding ----
+
+    JoltShape ICollisionShape.MakeShape(Vector3 scale)
+    {
+        if (_data?.Heights == null) return null;
+        int res = _data.Resolution;
+        int count = (res & 1) == 0 ? res : res + 1;   // Jolt wants an even count: pad with holes
+        if (padded == null || padded.Length != count * count) padded = new float[count * count];
+        var h = _data.Heights;
+        for (int z = 0; z < count; z++)
+            for (int x = 0; x < count; x++)
+                padded[z * count + x] = x < res && z < res ? h[z * res + x] * scale.Y : Shapes.NoCollision;
+        return Shapes.HeightField(padded, count, Vector3.Zero, new Vector3(_data.StepX * scale.X, 1, _data.StepZ * scale.Z));
+    }
+}
+
+/// <summary>Terrain files by path, loaded once (and terrains made in code, under a name).</summary>
+public sealed class TerrainSystem : IRuntimeSystem
+{
+    public readonly string ProjectRoot;
+    readonly Dictionary<string, TerrainData> loaded = new();
+    readonly Runtime runtime;
+
+    public TerrainSystem(Runtime runtime, string projectRoot)
+    {
+        this.runtime = runtime;
+        ProjectRoot = Path.GetFullPath(projectRoot ?? ".");
+    }
+
+    internal static TerrainSystem Of(Behaviour b) => b.scene?.runtime.System<TerrainSystem>();
+
+    /// <summary>The terrain at <paramref name="path"/> (relative to the project), or null with a warning.</summary>
+    public TerrainData Get(string path)
+    {
+        if (loaded.TryGetValue(path, out var d)) return d;
+        try { d = TerrainData.Load(Path.Combine(ProjectRoot, path)); }
+        catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            Log.Warn($"terrain: can't read {path}: {e.Message}");
+            d = null;
+        }
+        return loaded[path] = d;
+    }
+
+    /// <summary>A terrain made in code, under a name terrains can use as their <c>data</c>.</summary>
+    public void Add(string path, TerrainData data) => loaded[path] = data;
+
+    /// <summary>The meshes of a destroyed terrain: the renderer can let them go.</summary>
+    public event Action<MeshData> MeshGone;
+    internal void Forget(MeshData a, MeshData b) { MeshGone?.Invoke(a); MeshGone?.Invoke(b); }
+}
+
+/// <summary>Registers the Terrain module with a runtime.</summary>
+public static class TerrainModule
+{
+    public static TerrainSystem Register(Runtime runtime, string projectRoot)
+    {
+        runtime.Types.Register<Terrain>();
+        return runtime.Add(new TerrainSystem(runtime, projectRoot));
+    }
+}

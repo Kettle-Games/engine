@@ -11,6 +11,14 @@ public enum ColliderShape { Box, Sphere, Capsule }
 /// sphere's radius the largest axis, as in Unity.</summary>
 public sealed class Collider : Behaviour
 {
+    /// <summary>A shape made in code instead of <see cref="shape"/> (a terrain's heightfield). Call
+    /// <see cref="Rebuild"/> when what it makes changes.</summary>
+    public ICollisionShape custom { get => _custom; set { _custom = value; Rebuild(); } }
+    ICollisionShape _custom;
+
+    /// <summary>Makes the object's body again before the next step (its custom shape changed).</summary>
+    public void Rebuild() => system?.Dirty(entity);
+
     public ColliderShape shape = ColliderShape.Box;
     public Vector3 size = Vector3.One;
     public Vector3 center;
@@ -27,6 +35,12 @@ public sealed class Collider : Behaviour
     protected override void OnFieldChanged(string field) => system?.Dirty(entity);
 
     public Rigidbody attachedRigidbody { get { var r = GetComponent<Rigidbody>(); return r != null && r.isActiveAndEnabled ? r : null; } }
+}
+
+/// <summary>Makes a collision shape in code (sizes already scaled by <paramref name="scale"/>, the object's).</summary>
+public interface ICollisionShape
+{
+    Shape MakeShape(Vector3 scale);
 }
 
 public enum ForceMode { Force, Acceleration, Impulse, VelocityChange }

@@ -17,6 +17,13 @@ public interface IOverlay
     void Draw(GpuPass pass, int width, int height);
 }
 
+/// <summary>A component that draws meshes made in code (a terrain): the renderer asks it each frame, and it calls
+/// <see cref="Renderer.DrawMesh"/> for each mesh.</summary>
+public interface IDrawsMeshes
+{
+    void Draw(Renderer renderer, in Matrix4x4 world);
+}
+
 public sealed class Renderer : IDisposable
 {
     /// <summary>Drawn over the picture each frame (null: nothing).</summary>
@@ -31,8 +38,9 @@ public sealed class Renderer : IDisposable
     readonly RenderGraph graph;
     readonly RenderGraph.Handle hdr, depth, output;
     readonly RenderGraph.Pass forward;
-    readonly Mesh[] meshes;
+    readonly List<Mesh> meshes = new();
     readonly Dictionary<string, int> meshByName = new();
+    readonly Dictionary<MeshData, int> meshByData = new();
     public GpuTexture Output { get; private set; }
     public int Width { get; private set; }
     public int Height { get; private set; }
@@ -55,6 +63,7 @@ public sealed class Renderer : IDisposable
         public string Name;
         public GpuBuffer Vertices, Indices;
         public int IndexCount;
+        public int Version;
     }
 
     struct Draw
@@ -90,18 +99,10 @@ public sealed class Renderer : IDisposable
         linear = device.CreateSampler();
         lightBuffer = device.CreateBuffer(BufferUsage.Storage, MaxPointLights * Marshal.SizeOf<PointLightData>(), "lights");
 
-        var data = MeshData.Builtins().ToArray();
-        meshes = new Mesh[data.Length];
-        for (int i = 0; i < data.Length; i++)
+        foreach (var d in MeshData.Builtins())
         {
-            var d = data[i];
-            var m = new Mesh { Name = d.Name, IndexCount = d.Indices.Count };
-            m.Vertices = device.CreateBuffer(BufferUsage.Vertex, d.Vertices.Count * Vertex.Stride, d.Name);
-            m.Vertices.UploadNow<Vertex>(CollectionsMarshal.AsSpan(d.Vertices));
-            m.Indices = device.CreateBuffer(BufferUsage.Index, d.Indices.Count * 4, d.Name);
-            m.Indices.UploadNow<uint>(CollectionsMarshal.AsSpan(d.Indices));
-            meshes[i] = m;
-            meshByName[d.Name] = i;
+            meshByName[d.Name] = meshes.Count;
+            meshes.Add(Upload(d, new Mesh()));
         }
 
         Output = device.CreateTarget(width, height, GpuFormat.Rgba8Srgb, sampled: true, name: "output");
@@ -162,6 +163,41 @@ public sealed class Renderer : IDisposable
         return Device.EndFrameAndRead(Output);
     }
 
+    Mesh Upload(MeshData d, Mesh m)
+    {
+        m.Vertices?.Dispose(); m.Indices?.Dispose();
+        m.Name = d.Name; m.IndexCount = d.Indices.Count; m.Version = d.Version;
+        m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count) * Vertex.Stride, d.Name);
+        m.Vertices.UploadNow<Vertex>(CollectionsMarshal.AsSpan(d.Vertices));
+        m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count) * 4, d.Name);
+        m.Indices.UploadNow<uint>(CollectionsMarshal.AsSpan(d.Indices));
+        return m;
+    }
+
+    /// <summary>Draws a mesh made in code this frame (call from <see cref="IDrawsMeshes.Draw"/>). It is uploaded the
+    /// first time and again when its <see cref="MeshData.Version"/> changes; otherwise this allocates nothing.</summary>
+    public void DrawMesh(MeshData mesh, in Matrix4x4 world, Color color, float metallic = 0, float roughness = 0.8f)
+    {
+        if (mesh == null || mesh.Indices.Count == 0) return;
+        if (!meshByData.TryGetValue(mesh, out int index))
+        {
+            index = meshes.Count;
+            meshes.Add(Upload(mesh, new Mesh()));
+            meshByData[mesh] = index;
+        }
+        else if (meshes[index].Version != mesh.Version) Upload(mesh, meshes[index]);
+        AddDraw(index, world, color, Color.black, metallic, roughness);
+    }
+
+    /// <summary>Lets go of a mesh made in code (its object is gone).</summary>
+    public void Forget(MeshData mesh)
+    {
+        if (mesh == null || !meshByData.Remove(mesh, out int index)) return;
+        var m = meshes[index];
+        m.Vertices?.Dispose(); m.Indices?.Dispose();
+        m.Vertices = m.Indices = null; m.IndexCount = 0;
+    }
+
     // ---- gathering the scene (no allocation) ----
 
     Matrix4x4 viewProjection;
@@ -216,6 +252,7 @@ public sealed class Renderer : IDisposable
                 case Shape s: AddDraw(s, world); break;
                 case Light l: AddLight(l, world); break;
                 case Camera c: cameras.Add(c); break;
+                case IDrawsMeshes m: m.Draw(this, world); break;
             }
         }
         for (int i = 0; i < e.children.Count; i++) Gather(e.children[i], world);
@@ -229,15 +266,20 @@ public sealed class Renderer : IDisposable
             s.resolved = s.mesh;
         }
         if (s.meshIndex < 0) return;
+        AddDraw(s.meshIndex, world, s.color, s.emissive, s.metallic, s.roughness);
+    }
+
+    void AddDraw(int mesh, in Matrix4x4 world, Color color, Color emissive, float metallic, float roughness)
+    {
         if (drawCount == draws.Length) Array.Resize(ref draws, draws.Length * 2);
         ref var d = ref draws[drawCount++];
-        d.Mesh = s.meshIndex;
+        d.Mesh = mesh;
         d.Object.Model = world;
         Matrix4x4.Invert(world, out var inv);
         d.Object.Normal = Matrix4x4.Transpose(inv);
-        d.Material.BaseColor = new Vector4(Linear(s.color), s.color.a);
-        d.Material.Emissive = new Vector4(Linear(s.emissive), 0);
-        d.Material.Params = new Vector4(s.metallic, s.roughness, 0, 0);
+        d.Material.BaseColor = new Vector4(Linear(color), color.a);
+        d.Material.Emissive = new Vector4(Linear(emissive), 0);
+        d.Material.Params = new Vector4(metallic, roughness, 0, 0);
     }
 
     void AddLight(Light l, in Matrix4x4 world)
@@ -318,7 +360,7 @@ public sealed class Renderer : IDisposable
         Device.WaitIdle();
         graph.Dispose();
         Output.Dispose();
-        foreach (var m in meshes) { m.Vertices.Dispose(); m.Indices.Dispose(); }
+        foreach (var m in meshes) { m.Vertices?.Dispose(); m.Indices?.Dispose(); }
         lightBuffer.Dispose();
         linear.Dispose();
         lit.Dispose();

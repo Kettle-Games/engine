@@ -20,6 +20,8 @@ public sealed class MeshData
     public readonly List<Vertex> Vertices = new();
     public readonly List<uint> Indices = new();
     public MeshData(string name) { Name = name; }
+    /// <summary>Bump after changing a mesh made in code, so the renderer uploads it again.</summary>
+    public int Version;
 
     void Tri(int a, int b, int c) { Indices.Add((uint)a); Indices.Add((uint)b); Indices.Add((uint)c); }
 
