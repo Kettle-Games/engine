@@ -133,6 +133,8 @@ static class UnityChecks
         Expect.That(fs.ToString() == "héllo" && fs.Length == 6 && fs == new FixedString32Bytes("héllo") && fs != "hello", "round trip and equality");
         var cut = new FixedString32Bytes(new string('é', 40));
         Expect.That(cut.Length == 28 && cut.ToString() == new string('é', 14), $"cut whole: {cut.Length} bytes");
+        Expect.That(cut.CopyFromTruncated("hi") == CopyError.None && cut.ToString() == "hi"
+            && cut.CopyFromTruncated(new string('x', 40)) == CopyError.Truncation && cut.Length == 29, "CopyFromTruncated");
 
         // layers: the built-in names, masks, and the saved member
         Expect.That(LayerMask.NameToLayer("Water") == 4 && LayerMask.NameToLayer("Nope") == -1 && LayerMask.LayerToName(2) == "Ignore Raycast", "layer names");
@@ -693,6 +695,8 @@ static class UnityChecks
         Expect.Equal(head, Git(bards, "status --porcelain"), "Bards' working tree unchanged");
         Expect.That(written.Contains("scenes/Overworld.scene.json"), "Overworld converted");
         Expect.That(conv.Report.Converted.GetValueOrDefault("model written") > 50, "meshes brought over as models");
+        Expect.That(conv.Report.Converted.GetValueOrDefault("data asset") > 15 && File.Exists(Path.Combine(outDir, "resources.json")),
+            "Bards' design assets (its Resources folder and those fields name) brought over");
         var flower = Path.Combine(outDir, "prefabs/Prefabs/Flower.prefab.json");
         Expect.That(File.Exists(flower) && SceneFormat.Load(flower).Count > 3, "the flower prefab a script field names, written as a Kettle prefab");
 
@@ -802,7 +806,7 @@ static class UnityChecks
         File.WriteAllLines(Path.Combine(outDir, "errors.txt"), left.Select(e => e.ToString()));
         Note.Add($"scripts rewritten: {rewriter.Applied.Values.Sum():N0} rewrites in {rsw.Elapsed.TotalSeconds:F1} s; {clean} of {scriptFiles} compile clean; {left.Count:N0} errors left by hand; {plan}");
         Note.Add($"scripts: {scripts.Files} read, Kettle has {have} of {names} Unity names ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses)");
-        Note.Add($"{written.Count} scenes, {conv.Report.Converted.GetValueOrDefault("object")} objects, {conv.Report.Converted.GetValueOrDefault("model written")} models, {conv.Report.Converted.GetValueOrDefault("prefab referenced by a script")} prefabs for script fields in {convertMs:F0} ms; {rr.Draws} draws; {conv.Report.SkippedCount} left behind");
+        Note.Add($"{written.Count} scenes, {conv.Report.Converted.GetValueOrDefault("object")} objects, {conv.Report.Converted.GetValueOrDefault("model written")} models, {conv.Report.Converted.GetValueOrDefault("prefab referenced by a script")} prefabs, {conv.Report.Converted.GetValueOrDefault("data asset")} data assets and {conv.Report.Converted.GetValueOrDefault("picture")} pictures for script fields in {convertMs:F0} ms; {rr.Draws} draws; {conv.Report.SkippedCount} left behind");
     }
 
     static float Median(IEnumerable<float> xs) { var l = xs.OrderBy(x => x).ToList(); return l.Count == 0 ? 0 : l[l.Count / 2]; }

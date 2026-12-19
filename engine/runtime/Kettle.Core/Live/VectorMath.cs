@@ -197,6 +197,8 @@ public static class VectorMath
             3 => new(m.M41, m.M42, m.M43, m.M44),
             _ => throw new IndexOutOfRangeException("Matrix4x4 column " + index),
         };
+        /// <summary>Unity's <c>m[index]</c>: its elements column by column, which is System.Numerics' row by row.</summary>
+        public float Element(int index) => (uint)index < 16 ? m[index >> 2, index & 3] : throw new IndexOutOfRangeException("Matrix4x4 element " + index);
     }
 
     extension(ref Matrix4x4 m)

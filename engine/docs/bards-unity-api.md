@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 823 under the same name (69%), covering 88% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 825 under the same name (69%), covering 88% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -706,7 +706,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `subMeshCount` | 4 | ✓ |
 | `verticalFit` | 4 | ✓ |
 | `BankNumber` | 3 |  |
-| `CopyFromTruncated` | 3 |  |
+| `CopyFromTruncated` | 3 | ✓ |
 | `GetColor` | 3 | ✓ |
 | `GetFloat` | 3 | ✓ |
 | `MoveRotation` | 3 | ✓ |
@@ -765,9 +765,9 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
+The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
 
-7,490 rewrites by 84 rules. Compiled against Kettle afterwards: 354 of 405 scripts compile clean; 285 errors are left by hand.
+7,495 rewrites by 86 rules. Compiled against Kettle afterwards: 358 of 405 scripts compile clean; 270 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -776,7 +776,7 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `message` | 589 |
 | `Vector3.up` | 532 |
 | `.z on Vector3/Vector4/Quaternion` | 469 |
-| `using UnityEngine` | 348 |
+| `using UnityEngine` | 347 |
 | `.gameObject on Behaviour` | 347 |
 | `.normalized on Vector3` | 309 |
 | `GameObject → Entity` | 242 |
@@ -800,7 +800,7 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `using Unity.Netcode` | 46 |
 | `Vector3.back` | 46 |
 | `Time.unscaledTime` | 46 |
-| `using UnityEngine.Rendering` | 42 |
+| `using UnityEngine.Rendering` | 41 |
 | `Debug.LogWarning(2)` | 41 |
 | `DefaultExecutionOrder → Order` | 40 |
 | `Random.Range(2)` | 39 |
@@ -825,6 +825,7 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `using UnityEngine.SceneManagement` | 7 |
 | `Matrix4x4.identity` | 7 |
 | `.inverse on Matrix4x4` | 6 |
+| `using UnityEngine.Rendering.Universal` | 5 |
 | `Vector2.Lerp(3)` | 5 |
 | `.fieldOfView on Camera` | 5 |
 | `.w on Vector4/Quaternion` | 5 |
@@ -845,6 +846,7 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `using UnityEngine.InputSystem.UI` | 2 |
 | `using UnityEngine.Serialization` | 2 |
 | `using UnityEngine.Events` | 2 |
+| `Matrix4x4[Int32]` | 2 |
 | `.Normalize(0) on Vector2` | 2 |
 | `using UnityEngine.InputSystem.LowLevel` | 1 |
 | `Vector4.one` | 1 |
@@ -863,7 +865,6 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `CS0103 NetworkManager` | 20 |
 | `CS0103 RenderPipelineManager` | 16 |
 | `CS0246 SpriteRenderer` | 9 |
-| `CS0246 UnityEngine` | 8 |
 | `CS0246 ScriptableRenderContext` | 8 |
 | `CS0246 TextureCurve` | 8 |
 | `CS0246 RenderTexture` | 8 |
@@ -884,13 +885,13 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `CS0234 RenderQueue` | 4 |
 | `CS0246 NetworkManager` | 4 |
 | `CS1061 MaterialPropertyBlock.SetMatrix` | 4 |
-| `CS0246 UniversalRenderPipelineAsset` | 3 |
 | `CS0246 NetworkListEvent<>` | 3 |
 | `CS0103 CameraRenderType` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
 | `CS0234 NetworkManager` | 3 |
 | `CS1061 NetworkObject.NetworkObjectId` | 3 |
 | `CS0246 VolumeProfile` | 2 |
+| `CS0246 UnityEngine` | 2 |
 | `CS0246 RasterGraphContext` | 2 |
 | `CS0246 ISession` | 2 |
 | `CS0246 UniversalAdditionalCameraData` | 2 |
@@ -936,22 +937,22 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `CS0311 Vignette, T` | 1 |
 | `CS1061 Volume.sharedProfile` | 1 |
 | `CS1061 T.active` | 1 |
-| `CS0103 SystemInfo` | 1 |
+| `CS0117 SystemInfo.SupportsRenderTextureFormat` | 1 |
 | `CS0103 RenderTextureReadWrite` | 1 |
 | `CS0103 MeshTopology` | 1 |
 | `CS1061 Mesh.SetIndices` | 1 |
+| `CS1061 MaterialPropertyBlock.HasColor` | 1 |
 
-39 more kinds, 39 errors.
+32 more kinds, 32 errors.
 
 | Error code | Count |
 |---|---|
-| CS0246 | 113 |
-| CS0103 | 88 |
-| CS1061 | 50 |
+| CS0246 | 104 |
+| CS0103 | 86 |
+| CS1061 | 47 |
 | CS0234 | 18 |
 | CS0311 | 9 |
 | CS0115 | 2 |
-| CS1503 | 2 |
-| CS0119 | 1 |
-| CS0117 | 1 |
+| CS0117 | 2 |
 | CS0266 | 1 |
+| CS1503 | 1 |

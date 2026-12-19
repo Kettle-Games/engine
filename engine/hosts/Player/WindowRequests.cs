@@ -12,12 +12,14 @@ sealed class WindowRequests
     CursorLockMode lockState;
     bool visible = true, focused = true;
     FullScreenMode mode;
-    int sizeRequests, vSync = 1, quality;
+    int sizeRequests, vSync = 1, quality, antiAliasing;
+    float renderScale;
 
     public WindowRequests(GpuDevice device, SceneRenderer renderer, bool fullscreen)
     {
         this.device = device;
         this.renderer = renderer;
+        SystemInfo.graphicsDeviceName = device.Driver ?? "none";
         var modes = device.DisplayModes(out var desktop);
         var offered = new Resolution[modes.Length];
         // smallest first, as Unity lists them
@@ -27,6 +29,7 @@ sealed class WindowRequests
         Screen.fullScreenMode = mode = fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
         sizeRequests = Screen.sizeRequests;
         QualitySettings.SetQualityLevel(quality = (int)renderer.Quality);
+        TakeTier();
         GUIUtility.ReadClipboard = () => GpuDevice.ClipboardText;
         GUIUtility.WriteClipboard = text => GpuDevice.ClipboardText = text;
         Apply();
@@ -61,6 +64,20 @@ sealed class WindowRequests
         }
         if (QualitySettings.vSyncCount != vSync) { vSync = QualitySettings.vSyncCount; device.SetVSync(vSync > 0); }
         int level = QualitySettings.GetQualityLevel();
-        if (level != quality) { quality = level; renderer.Quality = (RenderQuality)Math.Clamp(level, 0, (int)RenderQuality.Ultra); }
+        if (level != quality) { quality = level; renderer.Quality = (RenderQuality)Math.Clamp(level, 0, (int)RenderQuality.Ultra); TakeTier(); }
+        if (QualitySettings.renderScale != renderScale) renderer.RenderScale = renderScale = QualitySettings.renderScale;
+        if (QualitySettings.antiAliasing != antiAliasing)
+        {
+            antiAliasing = QualitySettings.antiAliasing;
+            renderer.TemporalAntialiasing = antiAliasing > 1;
+        }
+    }
+
+    /// <summary>A tier sets its own render scale and anti-aliasing, unless the game chose them: the game sees them, and may change them after.</summary>
+    void TakeTier()
+    {
+        QualitySettings.LevelDefaults(renderer.RenderScale, renderer.TemporalAntialiasing ? 2 : 0);
+        renderScale = -1;   // Apply hands the values on, the game's or the tier's
+        antiAliasing = -1;
     }
 }

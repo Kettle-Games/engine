@@ -57,7 +57,8 @@ public sealed class Image : Graphic
     public enum Origin180 { Bottom, Left, Top, Right }
     public enum Origin360 { Bottom, Right, Top, Left }
 
-    public Sprite sprite { get; set; }
+    [SerializeField] Sprite m_Sprite;
+    public Sprite sprite { get => m_Sprite; set => m_Sprite = value; }
     public Sprite overrideSprite { get => over ?? sprite; set => over = value; }
     Sprite over;
     public Type type = Type.Simple;
@@ -147,7 +148,8 @@ public sealed class Image : Graphic
 /// <summary>A texture drawn whole or by a UV rectangle (Unity's RawImage).</summary>
 public sealed class RawImage : Graphic
 {
-    public Texture texture { get; set; }
+    [SerializeField] Texture m_Texture;
+    public Texture texture { get => m_Texture; set => m_Texture = value; }
     public Rect uvRect = new(0, 0, 1, 1);
     public override Texture mainTexture => texture;
 

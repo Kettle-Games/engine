@@ -126,6 +126,18 @@ public sealed class Texture2D : Texture
         return t;
     }
 
+    /// <summary>A PNG or JPEG file's picture (bottom row first, as every Texture2D).</summary>
+    public static Texture2D Decode(byte[] file, string name)
+    {
+        var image = StbImageSharp.ImageResult.FromMemory(file, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+        var t = new Texture2D(image.Width, image.Height) { name = name };
+        int row = image.Width * 4;
+        for (int y = 0; y < image.Height; y++)
+            Buffer.BlockCopy(image.Data, (image.Height - 1 - y) * row, t.pixels, y * row, row);
+        t.Apply();
+        return t;
+    }
+
     public static Texture2D whiteTexture { get; } = Solid("white", Color.white);
     public static Texture2D blackTexture { get; } = Solid("black", Color.black);
     public static Texture2D grayTexture { get; } = Solid("gray", new Color(0.5f, 0.5f, 0.5f));

@@ -6,5 +6,5 @@
   "assembly": "Kettle.Unity.Import",
   "depends": ["Render", "Terrain", "Physics", "GameUI", "Audio", "Core"],
   "checks": ["unity-yaml", "unity-convert", "bards-convert"],
-  "budget": {"assemblyKB": 200}
+  "budget": {"assemblyKB": 256}
 }

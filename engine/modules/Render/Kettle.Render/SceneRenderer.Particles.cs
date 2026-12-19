@@ -32,6 +32,7 @@ public sealed partial class SceneRenderer
         public GpuTexture Texture;
         public float Distance;
         public bool Facing;   // horizontal billboards
+        public int Order;     // the renderer's sorting order: lower draws first
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -51,6 +52,7 @@ public sealed partial class SceneRenderer
     Vector3 viewRight = Vector3.UnitX, viewUp = Vector3.UnitY, viewEye;
     Matrix4x4 particleViewProjection;
     readonly List<GpuTexture> madeTextures = new();
+    readonly List<Texture2D> madeFor = new();   // the script textures they were made for (same order)
 
     /// <summary>Billboards drawn last frame (for checks).</summary>
     public int BillboardsDrawn { get; private set; }
@@ -64,7 +66,7 @@ public sealed partial class SceneRenderer
             Name = "particles", Vertex = vs, Fragment = ps,
             Attributes = new[] { new VertexAttribute(0, VertexFormat.Float3, 0), new VertexAttribute(1, VertexFormat.Float2, 12), new VertexAttribute(2, VertexFormat.Float4, 20) },
             Stride = ParticleVertex.Stride, Color = GpuFormat.Rgba16F,
-            HasDepth = true, DepthTest = DepthTest.LessEqual, DepthWrite = false, Cull = CullMode.None, Blend = BlendMode.Alpha,
+            HasDepth = true, DepthTest = DepthTest.LessEqual, DepthWrite = false, Cull = CullMode.None, Blend = Platform.BlendMode.Alpha,
         });
         whiteTexture = Device.CreateTexture(1, 1, GpuFormat.Rgba8Srgb, new byte[] { 255, 255, 255, 255 }, "white");
     }
@@ -72,7 +74,7 @@ public sealed partial class SceneRenderer
     /// <summary>Draws <paramref name="items"/> this frame as squares facing the camera (or lying flat, facing up),
     /// with <paramref name="texture"/> (white if null) times each one's colour. Call from <see cref="IFacesView.Draw"/>.
     /// Allocates only when the frame holds more billboards than ever before.</summary>
-    public void DrawBillboards(ReadOnlySpan<Billboard> items, Texture2D texture, bool horizontal = false)
+    public void DrawBillboards(ReadOnlySpan<Billboard> items, Texture2D texture, bool horizontal = false, int sortingOrder = 0)
     {
         if (items.Length == 0) return;
         int need = (particleQuads + items.Length) * 4;
@@ -98,8 +100,29 @@ public sealed partial class SceneRenderer
         batches[batchCount++] = new BillboardBatch
         {
             First = particleQuads, Count = items.Length, Texture = ResolveTexture(texture), Distance = Vector3.DistanceSquared(centre, viewEye), Facing = horizontal,
+            Order = sortingOrder,
         };
         particleQuads += items.Length;
+    }
+
+    /// <summary>Draws one textured quad this frame, unlit and alpha-blended with the billboards (a sprite): its centre
+    /// and half axes in the world, the texture's region (0–1, v down) and an sRGB colour.</summary>
+    internal void DrawQuad(Vector3 centre, Vector3 halfRight, Vector3 halfUp, Vector2 uvMin, Vector2 uvMax, Color color, Texture2D texture, int sortingOrder)
+    {
+        int need = (particleQuads + 1) * 4;
+        if (need > particleData.Length) Array.Resize(ref particleData, Math.Max(need, particleData.Length * 2));
+        if (batchCount == batches.Length) Array.Resize(ref batches, batches.Length * 2);
+        var col = new Vector4(Linear(color), color.a);
+        int v = particleQuads * 4;
+        particleData[v++] = new ParticleVertex { Position = centre - halfRight - halfUp, UV = new(uvMin.X, uvMax.Y), Color = col };
+        particleData[v++] = new ParticleVertex { Position = centre + halfRight - halfUp, UV = new(uvMax.X, uvMax.Y), Color = col };
+        particleData[v++] = new ParticleVertex { Position = centre + halfRight + halfUp, UV = new(uvMax.X, uvMin.Y), Color = col };
+        particleData[v++] = new ParticleVertex { Position = centre - halfRight + halfUp, UV = new(uvMin.X, uvMin.Y), Color = col };
+        batches[batchCount++] = new BillboardBatch
+        {
+            First = particleQuads, Count = 1, Texture = ResolveTexture(texture), Distance = Vector3.DistanceSquared(centre, viewEye), Order = sortingOrder,
+        };
+        particleQuads++;
     }
 
     /// <summary>A script's Texture2D on the GPU: made the first time, and again after its Apply. Rows are flipped
@@ -107,14 +130,16 @@ public sealed partial class SceneRenderer
     GpuTexture ResolveTexture(Texture2D t)
     {
         if (t == null) return whiteTexture;
-        if (t.gpu is GpuTexture g && t.gpuVersion == t.version) return g;
-        if (t.gpu is GpuTexture old && madeTextures.Remove(old)) old.Dispose();
+        // only a texture this renderer made (another renderer, or the UI, may have cached its own there)
+        if (t.gpu is GpuTexture g && t.gpuVersion == t.version && madeTextures.Contains(g)) return g;
+        int was = t.gpu is GpuTexture old ? madeTextures.IndexOf(old) : -1;
+        if (was >= 0) { madeTextures[was].Dispose(); madeTextures.RemoveAt(was); madeFor.RemoveAt(was); }
         int w = t.width, h = t.height, row = w * 4;
         var flipped = new byte[row * h];
         var src = t.Pixels;
         for (int y = 0; y < h; y++) src.Slice(y * row, row).CopyTo(flipped.AsSpan((h - 1 - y) * row, row));
         var tex = Device.CreateTexture(w, h, GpuFormat.Rgba8Srgb, flipped, string.IsNullOrEmpty(t.name) ? "Texture2D" : t.name);
-        madeTextures.Add(tex);
+        madeTextures.Add(tex); madeFor.Add(t);
         t.gpu = tex; t.gpuVersion = t.version;
         return tex;
     }
@@ -148,12 +173,12 @@ public sealed partial class SceneRenderer
             particleIndices.UploadNow<uint>(idx);
         }
         frame.Upload<ParticleVertex>(particleVertices, particleData.AsSpan(0, particleQuads * 4));
-        // far to near (few systems: insertion sort)
+        // by sorting order, then far to near (few systems: insertion sort)
         for (int i = 1; i < batchCount; i++)
         {
             var b = batches[i];
             int j = i - 1;
-            while (j >= 0 && batches[j].Distance < b.Distance) { batches[j + 1] = batches[j]; j--; }
+            while (j >= 0 && (batches[j].Order > b.Order || batches[j].Order == b.Order && batches[j].Distance < b.Distance)) { batches[j + 1] = batches[j]; j--; }
             batches[j + 1] = b;
         }
     }
@@ -180,7 +205,12 @@ public sealed partial class SceneRenderer
         particlePipeline?.Dispose();
         particleVertices?.Dispose(); particleIndices?.Dispose();
         whiteTexture?.Dispose();
-        foreach (var t in madeTextures) t.Dispose();
-        madeTextures.Clear();
+        // let go of the script textures' handles to what is freed here, so nothing else draws with them
+        for (int i = 0; i < madeTextures.Count; i++)
+        {
+            if (ReferenceEquals(madeFor[i].gpu, madeTextures[i])) { madeFor[i].gpu = null; madeFor[i].gpuVersion = -1; }
+            madeTextures[i].Dispose();
+        }
+        madeTextures.Clear(); madeFor.Clear();
     }
 }

@@ -43,12 +43,60 @@ public sealed class FieldBinding
         t == typeof(float) || t == typeof(double) || t == typeof(int) || t == typeof(long) || t == typeof(bool) || t == typeof(string)
         || t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color)
         || t == typeof(ObjectId) || t == typeof(LayerMask) || t.IsEnum || t == typeof(Entity) || typeof(Behaviour).IsAssignableFrom(t)
-        || typeof(NamedAsset).IsAssignableFrom(t) && !t.IsAbstract;
+        || typeof(NamedAsset).IsAssignableFrom(t) && !t.IsAbstract
+        || IsAsset(t) || IsSerializable(t);
+
+    /// <summary>An asset a field can name by its path in the project: a picture, a sprite, or data (a ScriptableObject,
+    /// which may be abstract: its file names the concrete type).</summary>
+    internal static bool IsAsset(Type t) =>
+        typeof(Texture).IsAssignableFrom(t) || t == typeof(Sprite)
+        || typeof(ScriptableObject).IsAssignableFrom(t) && !typeof(NamedAsset).IsAssignableFrom(t);
+
+    /// <summary>A game's own [Serializable] class or struct, saved as an object of its fields (Unity's nested data).</summary>
+    internal static bool IsSerializable(Type t) =>
+        !t.IsPrimitive && !t.IsEnum && t != typeof(string) && !t.IsArray && !t.IsGenericType && !typeof(Object).IsAssignableFrom(t)
+        && !typeof(Delegate).IsAssignableFrom(t) && t.IsDefined(typeof(SerializableAttribute), false);
+
+    static readonly Dictionary<Type, FieldBinding[]> plainFields = new();
+
+    /// <summary>Drops the saved-field lists of an assembly's types (hot reload: the old assembly can then unload).</summary>
+    internal static void Forget(Assembly assembly)
+    {
+        lock (plainFields)
+            foreach (var t in plainFields.Keys.Where(t => t.Assembly == assembly).ToList()) plainFields.Remove(t);
+    }
+
+    /// <summary>The saved fields of a [Serializable] type or a data asset, as Unity saves them: public fields and
+    /// [SerializeField] ones, base classes' included, of types Kettle can save.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "saved types are the game's, rooted in the player build")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "as above")]
+    internal static FieldBinding[] FieldsOf(Type type)
+    {
+        lock (plainFields)
+        {
+            if (plainFields.TryGetValue(type, out var known)) return known;
+            plainFields[type] = [];   // a type that holds itself ends here
+            var list = new List<FieldBinding>();
+            for (var t = type; t != null && t != typeof(object) && t != typeof(ScriptableObject) && t != typeof(Object) && t != typeof(ValueType); t = t.BaseType)
+                foreach (var f in t.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                {
+                    if (f.IsInitOnly || f.IsLiteral || f.IsNotSerialized || f.GetCustomAttribute<LiveOnlyAttribute>() != null) continue;
+                    if (!f.IsPublic && !f.IsDefined(typeof(SerializeFieldAttribute), false)) continue;
+                    if (!Supported(f.FieldType)) continue;
+                    list.Add(new FieldBinding(f));
+                }
+            return plainFields[type] = list.ToArray();
+        }
+    }
 
     public Value Get(Behaviour b) => ToValue(field.GetValue(b), FieldType);
 
     /// <summary>Sets the live field from a saved value (null = the type's default, as the code declares it).</summary>
     public void Set(Behaviour b, Value v, object codeDefault) => field.SetValue(b, v == null ? Fresh(codeDefault) : FromValue(v, FieldType, b.scene, Name));
+
+    /// <summary>The field of a data asset or a [Serializable] value (no scene: assets are found in the current runtime).</summary>
+    internal void SetOn(object target, Value v) => field.SetValue(target, FromValue(v, FieldType, null, Name));
+    internal Value GetFrom(object target, int depth) => ToValue(field.GetValue(target), FieldType, depth);
 
     // a list or array default is copied, so behaviours don't share the sample's
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "the list type is a field's own, which the behaviour's type keeps")]
@@ -91,7 +139,7 @@ public sealed class FieldBinding
             if (t == typeof(double)) return v.AsNumber;
             if (t == typeof(int)) return checked((int)v.AsNumber);
             if (t == typeof(long)) return checked((long)v.AsNumber);
-            if (t == typeof(bool)) return v.AsBool;
+            if (t == typeof(bool)) return v.Kind == ValueKind.Number ? v.AsNumber != 0 : v.AsBool;   // Unity saves 0 / 1
             if (t == typeof(string)) return v.IsNull ? null : v.AsString;
             if (t == typeof(Vector2)) { Need(v, 2); return new Vector2(F(v[0]), F(v[1])); }
             if (t == typeof(Vector3)) { Need(v, 3); return new Vector3(F(v[0]), F(v[1]), F(v[2])); }
@@ -100,9 +148,16 @@ public sealed class FieldBinding
             if (t == typeof(Color)) return Color.TryParse(v.AsString, out var c) ? c : throw new FormatException($"\"{v.AsString}\" isn't a colour (#RRGGBB)");
             if (t == typeof(ObjectId)) return ObjectId.Parse(v.AsString);
             if (t == typeof(LayerMask)) return new LayerMask(checked((int)(long)v.AsNumber));
-            if (t.IsEnum) return Enum.Parse(t, v.AsString, ignoreCase: true);
+            if (t.IsEnum) return v.Kind == ValueKind.Number ? Enum.ToObject(t, (long)v.AsNumber) : Enum.Parse(t, v.AsString, ignoreCase: true);
             if (t == typeof(Entity)) return v.IsNull ? null : v.Kind == ValueKind.String ? scene?.runtime.Prefab(v.AsString) : scene?.Find(v.RefId);
             if (typeof(NamedAsset).IsAssignableFrom(t)) return v.IsNull ? null : MakeNamed(t, v.AsString);
+            if (IsAsset(t))
+            {
+                if (v.IsNull || v.Kind == ValueKind.String && v.AsString.Length == 0) return null;
+                var runtime = scene?.runtime ?? Runtime.loading ?? Runtime.Current;
+                return runtime?.Asset(v.AsString, t);
+            }
+            if (IsSerializable(t)) return v.IsNull ? null : MakeSerializable(v, t, name);
             if (typeof(Behaviour).IsAssignableFrom(t))
             {
                 if (v.IsNull) return null;
@@ -122,6 +177,20 @@ public sealed class FieldBinding
     [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "the list type is a field's own, which the behaviour's type keeps")]
     static System.Collections.IList NewList(Type t) => (System.Collections.IList)Activator.CreateInstance(t)!;
 
+    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "saved types are the game's, rooted in the player build")]
+    static object MakeSerializable(Value v, Type t, string name)
+    {
+        if (v.Kind != ValueKind.Object) throw new FormatException("expected an object of fields");
+        var o = Activator.CreateInstance(t, nonPublic: true)!;
+        foreach (var f in FieldsOf(t))
+        {
+            var fv = v.Get(f.Name);
+            if (fv == null) foreach (var former in f.FormerNames) if ((fv = v.Get(former)) != null) break;
+            if (fv != null) f.SetOn(o, fv);
+        }
+        return o;
+    }
+
     [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "named asset types are made by the module that declares them, which keeps their constructors")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "as above")]
     static NamedAsset MakeNamed(Type t, string name)
@@ -132,7 +201,9 @@ public sealed class FieldBinding
         return a;
     }
 
-    public static Value ToValue(object o, Type t)
+    public static Value ToValue(object o, Type t) => ToValue(o, t, 0);
+
+    static Value ToValue(object o, Type t, int depth)
     {
         switch (o)
         {
@@ -154,12 +225,21 @@ public sealed class FieldBinding
             case Entity e: return e.scene?.PrefabPath(e) is { } prefab ? Value.Of(prefab) : Value.Ref(e.id, e.path);
             case Behaviour b: return b.entity.scene?.PrefabPath(b.entity) is { } held ? Value.Of(held) : Value.Ref(b.entity.id, b.entity.path);
             case NamedAsset n: return n.assetName == null ? Value.Null : Value.Of(n.assetName);
+            case Object asset: return asset.assetPath == null ? Value.Null : Value.Of(asset.assetPath);
         }
         if (ElementOf(t) is { } element && o is System.Collections.IList items)
         {
             var values = new Value[items.Count];
-            for (int i = 0; i < values.Length; i++) values[i] = ToValue(items[i], element);
+            for (int i = 0; i < values.Length; i++) values[i] = ToValue(items[i], element, depth);
             return Value.Array(values);
+        }
+        if (IsSerializable(o.GetType()))
+        {
+            if (depth > 10) return Value.Null;   // as Unity, which stops nesting at ten
+            var fields = FieldsOf(o.GetType());
+            var members = new List<KeyValuePair<string, Value>>(fields.Length);
+            foreach (var f in fields) members.Add(new(f.Name, f.GetFrom(o, depth + 1)));
+            return Value.Object(members);
         }
         return Value.Of(o.ToString());
     }
@@ -233,7 +313,7 @@ public sealed class ComponentType
 
 /// <summary>The component types a runtime knows, by saved type name. Types it doesn't know are kept as
 /// <see cref="DataComponent"/>s, so their saved fields still read and write.</summary>
-public sealed class ComponentTypes
+public sealed partial class ComponentTypes
 {
     readonly Dictionary<string, ComponentType> byName = new();
     readonly Dictionary<Type, ComponentType> byType = new();
@@ -250,6 +330,7 @@ public sealed class ComponentTypes
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "game assemblies are rooted in the player build")]
     public int Register(Assembly assembly)
     {
+        RegisterAssets(assembly);
         int n = 0;
         foreach (var t in assembly.GetTypes())
         {
@@ -270,6 +351,8 @@ public sealed class ComponentTypes
             byType.Remove(t);
             if (byName.TryGetValue(c.Name, out var named) && named == c) byName.Remove(c.Name);
         }
+        foreach (var (name, t) in assetTypes.ToList()) if (t.Assembly == assembly) assetTypes.Remove(name);
+        FieldBinding.Forget(assembly);
     }
 
     ComponentType Add(ComponentType c)

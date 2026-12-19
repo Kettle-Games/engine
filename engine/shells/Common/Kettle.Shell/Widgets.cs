@@ -158,6 +158,10 @@ public sealed class Widgets
         return area.Y - y;
     }
 
+    /// <summary>A list's scroll offset (points from its top), to read or to bring a row into view.</summary>
+    public float ScrollOf(string id) => scrolls.GetValueOrDefault(id);
+    public void ScrollTo(string id, float offset) => scrolls[id] = Math.Max(0, offset);
+
     public void EndScroll(Rect area, string id, float contentHeight)
     {
         float max = Math.Max(0, contentHeight - area.H);

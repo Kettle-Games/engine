@@ -59,12 +59,13 @@ public sealed partial class SceneRenderer
     void BuildGraph(int bloomLevels, bool dof, bool taa)
     {
         if (graph != null) { Device.WaitIdle(); graph.Dispose(); }
-        builtBloom = bloomLevels; builtDof = dof;
+        builtBloom = bloomLevels; builtDof = dof; builtOutput = ActiveOutput;
         graph = new RenderGraph(Device);
         builtScale = ClampedScale;
         hdr = graph.Scaled("hdr", GpuFormat.Rgba16F);
         depth = graph.Scaled("depth", GpuFormat.Depth32F);
         output = graph.Import("output", Output);
+        bool hdrScreen = builtOutput != DisplayOutput.Sdr;
         shadowMap = graph.Texture("shadows", GpuFormat.Depth32F, ShadowAtlasSize, ShadowAtlasSize);
         graph.AddPass("shadows").WritesDepth(shadowMap).Execute(DrawShadows);
         forward = graph.AddPass("forward").Reads(shadowMap).Writes(hdr).WritesDepth(depth).Execute(DrawForward);
@@ -105,8 +106,21 @@ public sealed partial class SceneRenderer
         var composite = graph.AddPass("post").Reads(scene);
         if (bloomTop.Valid) composite.Reads(bloomTop);
         if (dofV.Valid) composite.Reads(dofV).Reads(depth);
-        composite.Writes(AddUpscalePasses(builtScale < 1)).Execute(p => DrawPost(p, bloomTop, dofV));
-        graph.AddPass("overlay").Writes(output, load: true).Execute(DrawOverlay);
+        if (hdrScreen)
+        {
+            ldr = upscaled = RenderGraph.Handle.None;
+            composite.Writes(AddHdrPasses()).Execute(p => DrawPost(p, bloomTop, dofV));
+            result = hdrOutput;
+        }
+        else
+        {
+            picture = uiLayer = hdrOutput = RenderGraph.Handle.None;
+            composite.Writes(AddUpscalePasses(builtScale < 1)).Execute(p => DrawPost(p, bloomTop, dofV));
+            var blurred = AddBackdropPasses(output);
+            var overlay = graph.AddPass("overlay").Writes(output, load: true).Execute(DrawOverlay);
+            if (blurred.Valid) overlay.Reads(blurred);
+            result = output;
+        }
         CompileGraph();
     }
 
@@ -133,7 +147,7 @@ public sealed partial class SceneRenderer
         // levels no smaller than a few pixels
         while (wantBloom > 1 && Math.Min(RenderWidth, RenderHeight) >> wantBloom < 4) wantBloom--;
         bool wantDof = post.DofOn && AllowDepthOfField;
-        if (wantBloom != builtBloom || wantDof != builtDof || TemporalAntialiasing != builtTaa || ClampedScale != builtScale)
+        if (wantBloom != builtBloom || wantDof != builtDof || TemporalAntialiasing != builtTaa || ClampedScale != builtScale || ActiveOutput != builtOutput || WantBackdrop != builtBackdrop)
             BuildGraph(wantBloom, wantDof, TemporalAntialiasing);
 
         if (post.Fog != 0 && post.FogAmount > 0)
@@ -149,9 +163,9 @@ public sealed partial class SceneRenderer
         postData.SplitHighlights = new Vector4(post.SplitHighlights, post.SplitOn ? 1 : 0);
         postData.BloomTint = new Vector4(post.BloomTint * post.BloomIntensity, builtBloom > 0 ? 1 : 0);
         postData.VignetteColor = new Vector4(post.VignetteColor, Math.Max(0, post.VignetteIntensity) * 3);
-        postData.VignetteShape = new Vector4(post.VignetteCenter, Math.Clamp(post.VignetteSmoothness, 0.01f, 1), 0);
+        postData.VignetteShape = new Vector4(post.VignetteCenter, Math.Clamp(post.VignetteSmoothness, 0.01f, 1), HdrTop);
         // a still dither (a moving one shimmers without temporal filtering)
-        postData.Dof = new Vector4(builtDof ? 1 : 0, 0, builtScale < 1 ? 1 : 0, 0);
+        postData.Dof = new Vector4(builtDof ? 1 : 0, 0, builtScale < 1 && builtOutput == DisplayOutput.Sdr ? 1 : 0, 0);
         postData.DofRange = new Vector4(clipNear, clipFar, post.DofStart, post.DofEnd);
     }
 
@@ -206,7 +220,7 @@ public sealed partial class SceneRenderer
 
     void DrawPost(GpuPass pass, RenderGraph.Handle bloomTop, RenderGraph.Handle dofResult)
     {
-        pass.Bind(builtScale < 1 ? postLdrPipeline : postPipeline);
+        pass.Bind(builtOutput != DisplayOutput.Sdr ? postHdrPipeline : builtScale < 1 ? postLdrPipeline : postPipeline);
         var h = graph.Get(sceneColor);
         pass.BindFragmentTexture(0, h, linear);
         pass.BindFragmentTexture(1, bloomTop.Valid ? graph.Get(bloomTop) : h, linear);
