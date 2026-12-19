@@ -122,6 +122,24 @@ dark shape under the yard's bottom panel looks like the ground's near corner thr
 `render-shadow-edges` (four editor views, an overlay looking back behind the main camera, the oak still casting).
 Picture: docs/status/render/shadow-edges.png.
 
+**Bards' grass** (render lane, 2026-12-19, the Coordinator's ask): a material on "Bards/Grass" (GrassField's
+`Graphics.RenderMeshInstanced`) draws with `grass.hlsl`, Kettle's version of Bards' grass shader, not the lit one. It is
+a reimplementation from Bards' shader and GrassField: the colour comes from the ground's colour map under each root,
+shaded root to tip with the tip tint, per-tuft and per-blade variation, warm and cool patches, and saturation. The
+grass is lit like the ground, with wrapped light, a mound-field normal and the sun shining through the tips. It bends
+with the comb, rolling swells, `_BardsWind` gusts with flutter and gust patches, and is pushed apart round
+`_GrassBenders`. Tufts thin and shrink with distance by rank and fade into the ground's colour. It is two-sided, casts
+no shadow and takes the sun's. Not yet: the benders' wake and grooving, and the terrain-heightmap normal far off.
+Bards' shader defaults have the last fade starting past the draw distance; Kettle clamps it the way GrassField does.
+Check: `render-grass`. Picture: docs/status/render/grass.png.
+
+**Shaders Kettle can't run** draw with the lit shader and log `not yet: shader "…"` once per name. Without a base
+colour set by a script or material file, they draw in their first colour or tint property (else mid grey), not white.
+Unity's and URP's shaders, sprites, UI, particles and Bards/Grass count as run. Check: `render-unknown-shader`.
+
+**Renderer.m_Materials**: a renderer's materials are a saved field under Unity's name (asset paths, `Material[]`),
+internal so reflection on LineRenderer finds it, and kept ahead of time. `unity-render-odds` loads one.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
