@@ -31,7 +31,8 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   now sets the quality level before the game starts, so the game sees it. Window mode and size are saved in
   PlayerPrefs (Unity kept them itself). The editor-only restore on quitting is gone: no play mode. Bards: 357 of 405
   scripts clean, 278 errors left.
-- Fixed strings have `CopyFromTruncated` (Bards' journal, songs and trail sync use it).
+- Fixed strings have `CopyFromTruncated` (Bards' journal, songs and trail sync use it), and
+  `using UnityEngine.Rendering.Universal` becomes `Kettle.Render`. Bards: 358 of 405 scripts clean, 270 errors left.
 
 ## Questions
 

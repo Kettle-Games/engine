@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 824 under the same name (69%), covering 88% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 825 under the same name (69%), covering 88% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -706,7 +706,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `subMeshCount` | 4 | ✓ |
 | `verticalFit` | 4 | ✓ |
 | `BankNumber` | 3 |  |
-| `CopyFromTruncated` | 3 |  |
+| `CopyFromTruncated` | 3 | ✓ |
 | `GetColor` | 3 | ✓ |
 | `GetFloat` | 3 | ✓ |
 | `MoveRotation` | 3 | ✓ |
@@ -767,7 +767,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
 
-7,490 rewrites by 85 rules. Compiled against Kettle afterwards: 357 of 405 scripts compile clean; 278 errors are left by hand.
+7,495 rewrites by 86 rules. Compiled against Kettle afterwards: 358 of 405 scripts compile clean; 270 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -825,6 +825,7 @@ The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
 | `using UnityEngine.SceneManagement` | 7 |
 | `Matrix4x4.identity` | 7 |
 | `.inverse on Matrix4x4` | 6 |
+| `using UnityEngine.Rendering.Universal` | 5 |
 | `Vector2.Lerp(3)` | 5 |
 | `.fieldOfView on Camera` | 5 |
 | `.w on Vector4/Quaternion` | 5 |
@@ -868,7 +869,6 @@ The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
 | `CS0246 TextureCurve` | 8 |
 | `CS0246 RenderTexture` | 8 |
 | `CS0234 BlendMode` | 8 |
-| `CS0246 UnityEngine` | 7 |
 | `CS0246 NetworkList<>` | 6 |
 | `CS0103 Graphics` | 6 |
 | `CS0246 RenderParams` | 5 |
@@ -891,6 +891,7 @@ The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
 | `CS0234 NetworkManager` | 3 |
 | `CS1061 NetworkObject.NetworkObjectId` | 3 |
 | `CS0246 VolumeProfile` | 2 |
+| `CS0246 UnityEngine` | 2 |
 | `CS0246 RasterGraphContext` | 2 |
 | `CS0246 ISession` | 2 |
 | `CS0246 UniversalAdditionalCameraData` | 2 |
@@ -942,13 +943,13 @@ The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
 | `CS1061 Mesh.SetIndices` | 1 |
 | `CS1061 MaterialPropertyBlock.HasColor` | 1 |
 
-35 more kinds, 35 errors.
+32 more kinds, 32 errors.
 
 | Error code | Count |
 |---|---|
-| CS0246 | 109 |
+| CS0246 | 104 |
 | CS0103 | 86 |
-| CS1061 | 50 |
+| CS1061 | 47 |
 | CS0234 | 18 |
 | CS0311 | 9 |
 | CS0115 | 2 |
