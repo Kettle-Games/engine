@@ -5,6 +5,25 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 3, step 5: presence on the new layout, through the session's own presence.**
+- **Your presence goes out through `SessionClient.Present`'s own members:** pointer, editing, scene, mode
+  (play/edit) and doing. "camera" now holds only the view (pivot, yaw, pitch, distance).
+- **Others' presence** is read from those members. An older editor's, with everything inside "camera", is still
+  read. An agent may name the component it edits by its type ("Transform"); the shell finds it on the object.
+- **An agent's area** comes from Present's `area`: object IDs, or a box `{min, max}` in the world. The area is
+  dashed round them in its colour, with its bar ("Agent · scattering flowers 62% · Stop"). With no area it
+  falls back to what the agent has selected.
+- **Stop** in an agent's bar sends `stop` for owners: the agent is sent away and its invite revoked. For others
+  it says "not yet".
+- **History names people** by the session's `MadeBy` when it knows them, then by the label as before.
+- **Invite (an owner with no link yet)** asks the session for one (`RequestInvite`). The link is copied when it
+  comes, and People.Link follows the session's newest invite link.
+- **Four faces sit slightly smaller** in the session corner, so there's still a gap before Pause.
+- **Checks:** editor-presence covers Present's own members, editing by type, mode, a box area, an ID area, and
+  Stop.
+- **Screenshot:** docs/status/editor/r3-together.png (Mira, Tomás and an agent with the scene panel and the
+  inspector open).
+
 **Round 3, step 4: the library.**
 - **P (or the pill's Library)** opens a large window over the middle of the game, with the game dimmed behind it.
   Esc or its × closes it.

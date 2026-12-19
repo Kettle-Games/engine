@@ -29,6 +29,10 @@ public sealed class Person
     public string EditingField;
     /// <summary>An agent's progress through its task (0–1), or below 0 when it hasn't said.</summary>
     public float Progress = -1;
+    /// <summary>An agent's working area: the objects it works on, or a box in the world (<see cref="HasBox"/>).</summary>
+    public readonly List<ObjectId> Area = new();
+    public bool HasBox;
+    public Vector3 BoxMin, BoxMax;
 
     // made when something they show changes, so drawing doesn't make strings
     internal string cursorTag, cursorFor, selTag, line, lineFor, editTag;
@@ -179,29 +183,54 @@ public sealed class People
             Read(p, m);
         }
         if (Following != null && !Following.Online) Following = null;
+        if (s.InviteLinks.Count > 0) Link = s.InviteLinks[^1];
     }
 
-    static void Read(Person p, Value m)
+    /// <summary>Who made a history entry, as the session says ("Mira"; you are "You"), or null outside one.</summary>
+    public Person MadeBy(Entry e)
     {
-        p.Selection.Clear();
+        var s = k.Session;
+        if (s == null || s.MadeBy(e) is not { } name) return null;
+        return name == s.Name ? You : Find(name);
+    }
+
+    /// <summary>A presence as <see cref="SessionClient.Present"/> sends it: selection, camera (the view), follow,
+    /// pointer, editing, area, scene, mode, doing, progress. Older editors put the pointer and the rest inside
+    /// "camera"; those are read too.</summary>
+    void Read(Person p, Value m)
+    {
+        p.Selection.Clear(); p.Area.Clear();
         if (m.Get("selection") is { IsNull: false } sel)
             foreach (var v in sel.Items) if (v.Kind == ValueKind.String && ObjectId.TryParse(v.AsString, out var id)) p.Selection.Add(id);
-        var cam = m.Get("camera");
-        p.HasView = false; p.Pointer = null; p.Doing = null; p.EditingObject = default; p.EditingComponent = default; p.EditingField = null;
-        if (cam == null || cam.Kind != ValueKind.Object) return;
-        if (V(cam.Get("pivot")) is { } pivot)
+        var cam = m.Get("camera") is { Kind: ValueKind.Object } co ? co : null;
+        Value Of(string name) => m.Get(name) is { IsNull: false } top ? top : cam?.Get(name);
+        p.HasView = false; p.EditingObject = default; p.EditingComponent = default; p.EditingField = null; p.HasBox = false;
+        if (cam != null && V(cam.Get("pivot")) is { } pivot)
         {
             p.HasView = true; p.Pivot = pivot;
             p.Yaw = N(cam.Get("yaw")); p.Pitch = N(cam.Get("pitch")); p.Distance = N(cam.Get("distance"));
         }
-        p.Pointer = V(cam.Get("pointer"));
-        p.Doing = S(cam.Get("doing"));
-        p.Scene = S(cam.Get("scene"));
-        p.Playing = cam.Get("playing") is { Kind: ValueKind.Bool } pl && pl.AsBool;
-        p.Progress = cam.Get("progress") is { Kind: ValueKind.Number } pr ? (float)pr.AsNumber : -1;
-        if (cam.Get("editing") is { Kind: ValueKind.Object } ed && ObjectId.TryParse(S(ed.Get("object")), out var eo) && ObjectId.TryParse(S(ed.Get("component")), out var ec))
+        p.Pointer = V(Of("pointer"));
+        p.Doing = S(Of("doing"));
+        p.Scene = S(Of("scene"));
+        p.Playing = S(m.Get("mode")) is { } mode ? mode == "play" : Of("playing") is { Kind: ValueKind.Bool } pl && pl.AsBool;
+        p.Progress = Of("progress") is { Kind: ValueKind.Number } pr ? (float)pr.AsNumber : -1;
+        if (Of("editing") is { Kind: ValueKind.Object } ed && ObjectId.TryParse(S(ed.Get("object")), out var eo))
         {
-            p.EditingObject = eo; p.EditingComponent = ec; p.EditingField = S(ed.Get("field"));
+            // the component by its ID, or (an agent's) by its type on that object
+            string comp = S(ed.Get("component"));
+            ObjectId ec = default;
+            if (comp != null && !ObjectId.TryParse(comp, out ec) && k.ActiveScene != null && k.Scene.Get(eo)?.GetComponent(comp) is { } byType) ec = byType.Id;
+            if (!ec.IsNone) { p.EditingObject = eo; p.EditingComponent = ec; p.EditingField = S(ed.Get("field")); }
+        }
+        switch (m.Get("area"))
+        {
+            case { Kind: ValueKind.Array } ids:
+                foreach (var v in ids.Items) if (v.Kind == ValueKind.String && ObjectId.TryParse(v.AsString, out var aid)) p.Area.Add(aid);
+                break;
+            case { Kind: ValueKind.Object } box when V(box.Get("min")) is { } lo && V(box.Get("max")) is { } hi:
+                p.HasBox = true; p.BoxMin = Vector3.Min(lo, hi); p.BoxMax = Vector3.Max(lo, hi);
+                break;
         }
     }
 
@@ -221,8 +250,8 @@ public sealed class People
     /// <summary>The least time between two shares of your presence (checks make it 0).</summary>
     public int ShareEveryMs = 100;
 
-    /// <summary>Shares your presence: selection (the session reads it), camera, pointer, what you're doing and the
-    /// value you're editing. Rides in the presence message's "camera" member, which the server passes on as it is.</summary>
+    /// <summary>Shares your presence through <see cref="SessionClient.Present"/>: selection (the session reads it), your
+    /// view, whom you follow, your pointer, the value you're editing, your scene, Play or Edit and what you're doing.</summary>
     public void Share(SceneCamera camera, Vector3? pointer, string doing, ObjectId editObj, ObjectId editComp, string editField, bool playing)
     {
         var s = k.Session;
@@ -241,11 +270,10 @@ public sealed class People
         long now = Environment.TickCount64;
         if (hash == sharedHash || now - sharedAt < ShareEveryMs) return;
         sharedHash = hash; sharedAt = now;
-        var cam = Value.Object(
-            ("pivot", Value.Of(camera.Pivot)), ("yaw", Value.Of(camera.Yaw)), ("pitch", Value.Of(camera.Pitch)), ("distance", Value.Of(camera.Distance)),
-            ("pointer", pointer is { } p ? Value.Of(p) : Value.Null), ("doing", Value.Of(doing)), ("scene", Value.Of(k.ActiveScene)), ("playing", Value.Of(playing)),
-            ("editing", editField == null ? Value.Null : Value.Object(("object", Value.Of(editObj.ToString())), ("component", Value.Of(editComp.ToString())), ("field", Value.Of(editField)))));
-        s.Present(cam, Following?.Name);
+        var cam = Value.Object(("pivot", Value.Of(camera.Pivot)), ("yaw", Value.Of(camera.Yaw)), ("pitch", Value.Of(camera.Pitch)), ("distance", Value.Of(camera.Distance)));
+        s.Present(cam, Following?.Name, pointer is { } p ? Value.Of(p) : null,
+                  editField == null ? null : SessionClient.Editing(editObj, editComp.ToString(), editField),
+                  scene: k.ActiveScene, mode: playing ? "play" : "edit", doing: doing);
     }
 
     static Vector3 Q(Vector3 v) => new(MathF.Round(v.X * 20) / 20, MathF.Round(v.Y * 20) / 20, MathF.Round(v.Z * 20) / 20);
