@@ -69,6 +69,7 @@ static class AppleChecks
             string log = Path.Combine(container.Trim(), "Library", "Application Support", "Meadow", "player.log");
             string output = Play(udid, id, log, "--frames", "60", "--shot", shot, "--size", "640x360");
             Expect.That(output.Contains("Meadow on ios"), $"the player started on iOS (its log: {log})\n{output}");
+            Expect.That(output.Contains("arguments: --frames 60"), $"the launch arguments reached the player\n{output}");
             Expect.That(output.Contains("Meadow loaded with"), $"it loaded the game from the app\n{output}");
             string physics = output.Contains("not yet: physics") ? "; physics waits for a Jolt build for iOS" : "";
             if (output.Contains("no GPU device"))

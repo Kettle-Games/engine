@@ -31,6 +31,7 @@ static class Player
             LogToUserFolder();
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("crashed: " + e.ExceptionObject);
             Log.Info($"kettle-player {KettleInfo.Version}: {project.Name} on {PlatformInfo.Describe()}");
+            if (args.Length > 0) Log.Info("arguments: " + string.Join(' ', args));
             var runtime = new Runtime { Deterministic = args.Contains("--deterministic") };
             RenderModule.Register(runtime.Types);
             bool physics = Kettle.Physics.PhysicsModule.Available;

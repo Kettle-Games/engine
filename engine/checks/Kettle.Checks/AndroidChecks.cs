@@ -87,6 +87,7 @@ static class AndroidChecks
             string shot = $"/sdcard/Android/data/{id}/files/meadow.png";
             string output = Play(adb, serial, id, "--frames 60 --shot " + shot + " --size 640x360");
             Expect.That(output.Contains("Meadow on android"), $"the player started on Android\n{output}");
+            Expect.That(output.Contains("arguments: --frames 60"), $"the launch arguments reached the player\n{output}");
             Expect.That(output.Contains("Meadow loaded with"), $"it loaded the game from the APK\n{output}");
             string physics = output.Contains("not yet: physics") ? "; physics not yet" : "";
             if (output.Contains("no GPU device"))

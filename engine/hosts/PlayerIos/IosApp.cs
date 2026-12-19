@@ -14,7 +14,9 @@ static unsafe class IosApp
 
     public static int Run(string[] args)
     {
-        arguments = args.Length > 0 ? args : Environment.GetCommandLineArgs().Skip(1).ToArray();
+        // the launch arguments, as iOS hands them to the process (Main's may arrive empty under .NET for iOS)
+        string[] given = Foundation.NSProcessInfo.ProcessInfo.Arguments;
+        arguments = args.Length > 0 ? args : given.Length > 1 ? given.Skip(1).ToArray() : Environment.GetCommandLineArgs().Skip(1).ToArray();
         NativeLibrary.SetDllImportResolver(typeof(SDL.SDL3).Assembly, (name, assembly, path) =>
             name == "SDL3" && NativeLibrary.TryLoad("@rpath/SDL3.framework/SDL3", out var h) ? h : IntPtr.Zero);
         return SDL_RunApp(0, null, &Main, IntPtr.Zero);
