@@ -97,9 +97,8 @@ static class MeadowChecks
             foreach (Match m in Regex.Matches(xml, "<ProjectReference Include=\"([^\"]+)\""))
                 todo.Push(Path.Combine(Path.GetDirectoryName(p)!, m.Groups[1].Value.Replace('\\', Path.DirectorySeparatorChar)));
         }
-        string name = Targets.HostOs == "windows" ? "windows" : "linux";
-        string player = Path.Combine(Path.GetTempPath(), "kettle-checks", "build", name, name == "windows" ? "kettle-player.exe" : "kettle-player");
-        if (!File.Exists(player)) return $"player reaches {seen.Count} projects, none above the runtime (no build to scan)";
+        string player = FoundationChecks.BuiltPlayer();
+        if (player == null) return $"player reaches {seen.Count} projects, none above the runtime (no build to scan)";
         byte[] bytes = File.ReadAllBytes(player);
         foreach (var word in new[] { "Kettle.Kernel", "Kettle.Pipeline", "Kettle.Shell", "Microsoft.CodeAnalysis", "LiveBridge" })
             Expect.That(Find(bytes, System.Text.Encoding.UTF8.GetBytes(word)) < 0, $"the built player contains \"{word}\"");

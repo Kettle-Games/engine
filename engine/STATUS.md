@@ -430,3 +430,45 @@ runner; the UI overlay is now made only when a shell is used.
 - The panels: who's here, their selections and cameras in the view, and following someone (milestone 11).
 - Encryption and sign-in: the server listens on loopback unless `--any`. Use it on a trusted network or a tunnel.
 - `checkpoint`/`back`/`revert` in a session.
+
+## Milestone 9: ship to PC and Deck (2026-12-19)
+
+**Works**
+- `kettle build --target linux|steamdeck|windows [--pack]` makes a folder that runs on a clean machine:
+  - the program is named after the game (`Meadow`, `Meadow.exe`), with its libraries and cooked content beside it;
+  - debug symbols go beside the folder, in `<folder>.symbols`, kept for crash reports, not shipped;
+  - `--pack` also makes `Meadow-linux.tar.gz` / `Meadow-windows.zip` holding one `Meadow` folder. Entries are sorted
+    and dated, so the same build packs to the same bytes, and the tarball keeps the program's execute bit.
+- The build reads every native file it ships (ELF needed libraries and glibc versions, PE imports) and fails when one
+  needs a library that is neither in the folder nor part of a clean Windows 10+ or SteamOS. build.json records what
+  the folder asks of the system. Today: Linux and Deck need glibc 2.34, libstdc++ and libgcc_s; Windows needs only
+  system DLLs, with no Visual C++ runtime.
+- The player never writes to its own folder. Its log goes to `player.log` in the per-user folder, the last run's to
+  `player-prev.log`. Games get the same folder as `Application.persistentDataPath`: `%LOCALAPPDATA%\Meadow`, or
+  `~/.local/share/Meadow`. A crash is logged there.
+- Targets have a window setting: the Deck opens fullscreen at the screen's own size (1280x800); desktops open a
+  1600x900 window. `--fullscreen` and `--windowed` override it; a project can set `targets.X.window`.
+- Script and agent line: `build linux|all [pack] [to DIR]`.
+
+**Checked** (2 new checks; all 49 pass on Linux):
+- `binary-needs`: reads SDL3 and Jolt for Windows and Linux from their NuGet packages. Everything they need is the
+  system's own, and `vcruntime140.dll`, `libvulkan.so.1` and the like aren't counted as system libraries.
+- `ship-clean-folder` takes each archive `build-two-targets` packed and:
+  - checks it packs to the same bytes twice;
+  - unpacks it into a fresh folder with a space in its path, holding no symbols and no editor code, and makes it
+    read-only;
+  - runs it from another folder with a bare environment (no .NET, no KETTLE_*, PATH of the system only, a home of its
+    own);
+  - checks that it plays, draws, writes its log to the per-user folder (twice, so the previous log is kept), and
+    leaves its own folder byte for byte unchanged;
+  - checks glibc against the player's budget (2.34) and the Deck's window settings.
+  On Linux: linux and steamdeck. On Windows CI: windows.
+- Also tried by hand as an ordinary user (not root) from a read-only folder: it plays, and the folder can't be
+  written.
+
+![Meadow from a clean, read-only folder (steamdeck build)](docs/status/m9-clean-folder-steamdeck.png)
+
+**Not yet**
+- Fullscreen on a real Deck screen. The checks run headless, so the window flag is untested on a display.
+- A Steam depot upload script and a launch options file. The packed folder is what SteamPipe would upload.
+- Signing the Windows program, and a macOS app bundle (milestone 10).

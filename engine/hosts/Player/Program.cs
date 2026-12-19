@@ -8,7 +8,9 @@ using Kettle.Render;
 // Opens a window and plays; or headless: --frames N runs N frames, --shot x.png renders and saves the last one,
 // --dump state.json writes the live state, --wav sound.wav writes what it heard (rendered in step with the frames).
 // --record-input FILE keeps every frame's input (F8 marks a moment for shot lists); --replay-input FILE plays one back
-// (with --deterministic, the same run).
+// (with --deterministic, the same run). The window opens as build.json beside it says (the target's resolution,
+// windowed or fullscreen); --windowed and --fullscreen override it. The log also goes to player.log in the per-user
+// folder (Application.persistentDataPath), the last run's to player-prev.log; the install folder is never written.
 return Player.Run(args);
 
 static class Player
@@ -21,6 +23,9 @@ static class Player
         try
         {
             var project = Project.Load(content);
+            Application.productName = project.Name;
+            LogToUserFolder();
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("crashed: " + e.ExceptionObject);
             Log.Info($"kettle-player {KettleInfo.Version}: {project.Name} on {PlatformInfo.Describe()}");
             var runtime = new Runtime { Deterministic = args.Contains("--deterministic") };
             RenderModule.Register(runtime.Types);
@@ -39,7 +44,9 @@ static class Player
                 scene = runtime.Load(SceneFormat.Load(Path.Combine(project.Root, project.StartScene)), project.StartScene);
             Log.Info($"startup: {sw.Elapsed.TotalMilliseconds:F1} ms ({types} script types, {scene?.Count ?? 0} objects)");
 
-            var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
+            var (resolution, window) = BuildSettings();
+            var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : resolution ?? "1600x900"));
+            bool fullscreen = args.Contains("--fullscreen") || (window == "fullscreen" && !args.Contains("--windowed"));
             string shaders = Path.Combine(project.Root, "shaders");
             if (headless)
             {
@@ -75,7 +82,7 @@ static class Player
             }
             else
             {
-                using var device = new GpuDevice(headless: false, w, h, project.Name);
+                using var device = new GpuDevice(headless: false, w, h, project.Name, fullscreen);
                 using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height);
                 var clock = Stopwatch.StartNew();
                 double last = 0;
@@ -99,6 +106,31 @@ static class Player
             Log.Error(e.Message);
             return 1;
         }
+    }
+
+    /// <summary>player.log in the per-user folder; the last run's kept as player-prev.log. Without a writable home
+    /// the game still plays, logging to the console only.</summary>
+    static void LogToUserFolder()
+    {
+        try
+        {
+            string log = Path.Combine(Application.persistentDataPath, "player.log");
+            if (File.Exists(log)) File.Move(log, Path.Combine(Application.persistentDataPath, "player-prev.log"), overwrite: true);
+            Log.ToFile(log);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine("no log file: " + e.Message); }
+    }
+
+    /// <summary>The target's window settings from build.json beside the program (none when run unbuilt).</summary>
+    static (string resolution, string window) BuildSettings()
+    {
+        string file = Path.Combine(AppContext.BaseDirectory, "build.json");
+        if (!File.Exists(file)) return (null, null);
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+        var root = doc.RootElement;
+        string Get(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+        string res = Get("resolution");
+        return (res != null && res.Contains('x') ? res : null, Get("window"));
     }
 
     /// <summary>The project's Game class, compiled into this program with the game's scripts.</summary>

@@ -30,7 +30,7 @@ public sealed unsafe class GpuDevice : IDisposable
         return OperatingSystem.IsWindows() ? "direct3d12" : OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() ? "metal" : "vulkan";
     }
 
-    public GpuDevice(bool headless, int width, int height, string title)
+    public GpuDevice(bool headless, int width, int height, string title, bool fullscreen = false)
     {
         Headless = headless;
         Width = width; Height = height;
@@ -54,7 +54,10 @@ public sealed unsafe class GpuDevice : IDisposable
         Adapter = DescribeAdapter();
         if (!headless)
         {
-            Window = SDL_CreateWindow(title, width, height, SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY);
+            // fullscreen is borderless at the display's own size (SDL3's default), as a Steam Deck or a TV wants
+            var flags = SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY;
+            if (fullscreen) flags |= SDL_WindowFlags.SDL_WINDOW_FULLSCREEN;
+            Window = SDL_CreateWindow(title, width, height, flags);
             if (Window == null) throw new InvalidOperationException("SDL_CreateWindow: " + SDL_GetError());
             if (!SDL_ClaimWindowForGPUDevice(Handle, Window)) throw new InvalidOperationException("SDL_ClaimWindowForGPUDevice: " + SDL_GetError());
             SDL_SetGPUSwapchainParameters(Handle, Window, SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC);

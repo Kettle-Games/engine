@@ -26,6 +26,8 @@ using Kettle.Platform;
 /// capture stop           finish the capture
 /// render replay FILE [frames N] [size WxH] [supersample N] [camera FILE] [layers no-ui] [mp4] [to DIR]
 ///                        render a recorded run offline (`kettle render`, a separate program) into DIR
+/// build TARGET|all [pack] [to DIR]
+///                        build the project as saved for a target (or every one this machine builds), optionally packed
 /// render shotlist FILE replay FILE [size WxH] [supersample N] [mp4] [to DIR]
 ///                        render a shot list's shots of a recorded run
 /// # …                    a comment
@@ -222,6 +224,22 @@ sealed class ScriptRunner
                 var (code, text) = Cli.Self(args.ToArray());
                 foreach (var l in text.Split('\n', StringSplitOptions.RemoveEmptyEntries)) Console.WriteLine("      " + l);
                 if (code != 0) throw new InvalidOperationException($"render {w[1]} failed (exit {code})");
+                return 0;
+            }
+            case "build" when w.Length >= 2:
+            {
+                // build TARGET|all [pack] [to DIR]: the shipped folder (and archive) of the project as it's saved now
+                bool pack = w.Contains("pack");
+                int to = Array.IndexOf(w, "to");
+                string root = to > 0 && to + 1 < w.Length ? Path.GetFullPath(Path.Combine(s.Project.Root, w[to + 1])) : Path.Combine(s.Project.Root, "build");
+                var names = w[1] == "all"
+                    ? Kettle.Pipeline.Targets.Defaults.Where(t => t.Ready && t.BuildOn.Contains(Kettle.Pipeline.Targets.HostOs)).Select(t => t.Name).ToArray()
+                    : new[] { w[1] };
+                foreach (var name in names)
+                {
+                    var r = Kettle.Pipeline.Builder.Build(Project.Load(s.Project.Root), name, Path.Combine(root, name), pack: pack);
+                    Console.WriteLine($"      built {name}: {Path.GetFileName(r.Player)}, {r.Files} files in {r.Time.TotalSeconds:F1} s → {r.Output}" + (r.Archive != null ? $"; packed → {r.Archive}" : ""));
+                }
                 return 0;
             }
             default: return -1;

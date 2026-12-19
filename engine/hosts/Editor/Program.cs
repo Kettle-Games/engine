@@ -39,7 +39,9 @@ static class Cli
         kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|none] [--out <folder>] [--size WxH] [--no-render]
                                                  open the project and run it live; with --headless the script
                                                  drives it (frames at a fixed step) and the program exits at its end
-        kettle build [--project <folder>] (--target <name> | --all) [--out <folder>]
+        kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack]
+                                                 a folder that runs on a clean machine (symbols beside it, in
+                                                 <folder>.symbols); --pack also makes Name-target.zip / .tar.gz
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
@@ -200,8 +202,10 @@ static class Cli
         else names.Add(Arg(args, "--target") ?? throw new ArgumentException("build needs --target <name> or --all"));
         foreach (var name in names)
         {
-            var r = Builder.Build(project, name, Path.Combine(outRoot, name));
-            Log.Info($"built {project.Name} for {name}: {r.Files} files ({r.CacheHits} cached), player {(r.Aot ? "ahead of time" : "JIT")} in {r.Time.TotalSeconds:F1} s → {r.Output}");
+            var r = Builder.Build(project, name, Path.Combine(outRoot, name), pack: args.Contains("--pack"));
+            Log.Info($"built {project.Name} for {name}: {r.Files} files ({r.CacheHits} cached), {Path.GetFileName(r.Player)} {(r.Aot ? "ahead of time" : "JIT")} in {r.Time.TotalSeconds:F1} s → {r.Output}");
+            Log.Info($"  needs from the system: {string.Join(", ", r.SystemLibraries)}{(r.Glibc != null ? $" (glibc {r.Glibc})" : "")}; symbols → {r.Symbols}");
+            if (r.Archive != null) Log.Info($"  packed → {r.Archive} ({new FileInfo(r.Archive).Length / 1024} KB)");
         }
         return 0;
     }

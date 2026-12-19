@@ -149,7 +149,8 @@ static class FoundationChecks
         Expect.That(names.Length > 0, "no target buildable on " + Targets.HostOs);
         foreach (var name in names)
         {
-            var r = Builder.Build(meadow, name, Path.Combine(root, name));
+            var r = Builder.Build(meadow, name, Path.Combine(root, name), pack: true);
+            Expect.Equal("Meadow" + (name == "windows" ? ".exe" : ""), Path.GetFileName(r.Player), name + ": the program is named after the game");
             Expect.That(r.Aot, name + ": player compiled ahead of time");
             string version = Run(r.Player, "--version").stdout;
             Expect.That(version.Contains(name + " (") && version.Contains("ahead of time"), $"{name}: player says \"{version.Trim()}\"");
@@ -174,9 +175,8 @@ static class FoundationChecks
     [Check("budgets", Slow = true, Order = 11)]
     static void Budgets()
     {
-        string name = Targets.HostOs == "windows" ? "windows" : "linux";
-        string player = Path.Combine(Path.GetTempPath(), "kettle-checks", "build", name, name == "windows" ? "kettle-player.exe" : "kettle-player");
-        if (!File.Exists(player)) throw new SkipCheck("needs build-two-targets first");
+        string player = BuiltPlayer();
+        if (player == null) throw new SkipCheck("needs build-two-targets first");
         using var doc = JsonDocument.Parse(File.ReadAllText(Paths.Of("hosts/Player/module.json")));
         var b = doc.RootElement.GetProperty("budget");
         long kb = new FileInfo(player).Length / 1024;
@@ -193,10 +193,26 @@ static class FoundationChecks
         // Frame time and zero allocations per frame: the loop-allocations, frame-time and render-allocations checks.
     }
 
+    /// <summary>The program build-two-targets made for this machine's desktop target (named in its build.json), or null.</summary>
+    internal static string BuiltPlayer()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "kettle-checks", "build", Targets.HostOs == "windows" ? "windows" : "linux");
+        string json = Path.Combine(folder, "build.json");
+        if (!File.Exists(json)) return null;
+        using var doc = JsonDocument.Parse(File.ReadAllText(json));
+        if (!doc.RootElement.TryGetProperty("player", out var p)) return null;
+        string player = Path.Combine(folder, p.GetString()!);
+        return File.Exists(player) ? player : null;
+    }
+
     static (int code, string stdout) Run(string exe, params string[] args)
     {
         var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
+        // the player's log goes to the per-user folder: keep the checks' runs out of the real one
+        string data = Path.Combine(Path.GetTempPath(), "kettle-checks", "user-data");
+        psi.Environment["XDG_DATA_HOME"] = data;
+        if (OperatingSystem.IsWindows()) psi.Environment["LOCALAPPDATA"] = data;
         using var p = Process.Start(psi)!;
         string o = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
         p.WaitForExit();

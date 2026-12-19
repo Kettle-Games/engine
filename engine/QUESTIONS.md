@@ -136,3 +136,16 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   touching a locked child is refused too.
 - The edit log lives in the server's memory for the session (catch-up uses it). After `kettle serve` restarts,
   clients rejoin with the saved files.
+
+## Shipping (2026-12-19)
+- The shipped program is named after the game (`Meadow`), not `kettle-player`. Characters a shell or file system
+  trips on become `-`. The debug symbols keep their published names (`kettle-player.dbg`), because the program's debug
+  link names that file.
+- The glibc budget is 2.34, which is what the NativeAOT runtime and SDL3 already need. That runs on SteamOS 3, on
+  Ubuntu 22.04 and later, and under Steam's default runtime for native games, which uses the host's glibc. It would
+  not run inside the older Steam Linux Runtime "sniper" container (glibc 2.31). Lowering it means building on an
+  older distribution, which can wait until a store asks for it.
+- A clean Windows is taken as Windows 10 or later with its universal C runtime (`api-ms-win-crt-*`). The Visual C++
+  redistributable is not assumed: a DLL that needs it fails the build.
+- Libraries loaded later by name (Vulkan, X11, Wayland, ALSA or PulseAudio, D3D12) are the system's own and aren't
+  checked at build time. The clean-folder run is what proves they load.

@@ -5,6 +5,6 @@
   "layer": "host-player",
   "assembly": "kettle-player",
   "depends": ["Core", "Render", "Physics", "Audio", "Input"],
-  "checks": ["build-two-targets", "budgets"],
-  "budget": {"playerKB": 8192, "startupMs": 250}
+  "checks": ["build-two-targets", "budgets", "ship-clean-folder"],
+  "budget": {"playerKB": 8192, "startupMs": 250, "glibc": "2.34"}
 }
