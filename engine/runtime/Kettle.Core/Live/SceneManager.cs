@@ -29,16 +29,20 @@ public static class SceneManager
     public static event Action<LiveScene> sceneUnloaded;
     public static event Action<LiveScene, LiveScene> activeSceneChanged;
 
-    public static LiveScene GetActiveScene() => Runtime.Current?.ActiveScene;
+    /// <summary>The active scene; before any scene has loaded, the persistent one (so objects made by a
+    /// BeforeSceneLoad method have somewhere to be).</summary>
+    public static LiveScene GetActiveScene() => Runtime.Current is { } r ? r.ActiveScene ?? r.PersistentScene : null;
     public static bool SetActiveScene(LiveScene scene)
     {
         if (scene == null || !scene.IsValid()) return false;
         scene.runtime.ActiveScene = scene;
         return true;
     }
-    public static int sceneCount => Runtime.Current?.Scenes.Count ?? 0;
+    public static int sceneCount => Runtime.Current?.LoadedSceneCount ?? 0;
     public static int loadedSceneCount => sceneCount;
-    public static LiveScene GetSceneAt(int index) => Runtime.Current.Scenes[index];
+    public static LiveScene GetSceneAt(int index) => Runtime.Current.LoadedSceneAt(index);
+    /// <summary>Moves a top-level object to another loaded scene, at the next point between phases.</summary>
+    public static void MoveGameObjectToScene(Entity e, LiveScene scene) { if (e?.scene != null && scene != null) e.scene.runtime.Move(e, scene); }
     public static LiveScene GetSceneByName(string name)
     {
         var r = Runtime.Current;
@@ -65,7 +69,12 @@ public sealed partial class Runtime
     /// <summary>Where objects made by code with no scene of its own go: the one set, else the first loaded.</summary>
     public LiveScene ActiveScene
     {
-        get => active != null && Scenes.Contains(active) ? active : Scenes.Count > 0 ? Scenes[0] : null;
+        get
+        {
+            if (active != null && active != persistent && Scenes.Contains(active)) return active;
+            for (int i = 0; i < Scenes.Count; i++) if (Scenes[i] != persistent) return Scenes[i];
+            return null;
+        }
         set
         {
             var was = ActiveScene;
@@ -95,6 +104,7 @@ public sealed partial class Runtime
 
     void LoadNamed()
     {
+        MoveKept();
         for (int i = 0; i < unloadLater.Count; i++) if (Scenes.Contains(unloadLater[i])) Unload(unloadLater[i]);
         unloadLater.Clear();
         if (byName.Count == 0) return;
@@ -103,7 +113,7 @@ public sealed partial class Runtime
             var (name, mode) = byName[i];
             var found = FindScene?.Invoke(name);
             if (found is not { } f) { Problem($"no scene called {name} to load" + (FindScene == null ? " (this host reads none)" : "")); continue; }
-            if (mode == LoadSceneMode.Single) foreach (var s in Scenes.ToList()) Unload(s);
+            if (mode == LoadSceneMode.Single) foreach (var s in Scenes.ToList()) if (s != persistent) Unload(s);
             loadingMode = mode;
             var made = Load(f.data, f.path);
             if (mode == LoadSceneMode.Single) active = made;
@@ -144,7 +154,7 @@ public sealed partial class Runtime
     void SceneJoined(LiveScene s)
     {
         Current = this;
-        SceneManager.Loaded(s, Scenes.Count == 1 ? LoadSceneMode.Single : loadingMode);
+        SceneManager.Loaded(s, LoadedSceneCount == 1 ? LoadSceneMode.Single : loadingMode);
         if (afterSceneLoad.Count == 0) return;
         var now = afterSceneLoad.ToArray();
         afterSceneLoad.Clear();

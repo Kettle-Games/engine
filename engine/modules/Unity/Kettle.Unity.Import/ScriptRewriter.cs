@@ -29,6 +29,7 @@ public sealed class RewriteRule
         "operator" => $"{string.Join("/", On)} {From} {To}",
         "conversion" => $"{From} → {string.Join("/", On)}",
         "indexer" => $"{string.Join("/", On)}[{From}]",
+        "generic" => $"{From}<{string.Join("/", On)}>" + (Args is int g ? "(" + g + ")" : ""),
         _ => Kind,
     };
 
@@ -249,8 +250,11 @@ public sealed class ScriptRewriter
         {
             switch (node)
             {
-                case MemberAccessExpressionSyntax ma when ma.IsKind(SyntaxKind.SimpleMemberAccessExpression) && ma.Name is IdentifierNameSyntax:
+                case MemberAccessExpressionSyntax ma when ma.IsKind(SyntaxKind.SimpleMemberAccessExpression) && ma.Name is IdentifierNameSyntax or GenericNameSyntax:
                     CollectMember(model, ma, firstPass, game, edits);
+                    break;
+                case GenericNameSyntax g when g.Parent is InvocationExpressionSyntax gi && gi.Expression == g:
+                    CollectGeneric(model, g, (InvocationExpressionSyntax)g.Parent, edits);
                     break;
                 case IdentifierNameSyntax id when !(id.Parent is MemberAccessExpressionSyntax pm && pm.Name == id) && !(id.Parent is QualifiedNameSyntax pq && pq.Right == id)
                                                   && !id.Ancestors().Any(a => a is UsingDirectiveSyntax):
@@ -320,6 +324,18 @@ public sealed class ScriptRewriter
         var index = model.GetTypeInfo(ea.ArgumentList.Arguments[0].Expression).Type;
         var rule = Rules.FirstOrDefault(r => r.Kind == "indexer" && r.On.Contains(type.Name) && r.From == index?.Name);
         if (rule != null) edits[ea] = new Edit(rule, "indexer");
+    }
+
+    // GetComponent<NetworkManager>() in a behaviour: an inherited generic method called with a type argument that means
+    // something else in Kettle (On: the type argument's names)
+    void CollectGeneric(SemanticModel model, GenericNameSyntax g, InvocationExpressionSyntax invocation, Dictionary<SyntaxNode, Edit> edits)
+    {
+        if (g.TypeArgumentList.Arguments.Count != 1) return;
+        var arg = model.GetTypeInfo(g.TypeArgumentList.Arguments[0]).Type;
+        string argName = arg is null or IErrorTypeSymbol ? g.TypeArgumentList.Arguments[0].ToString() : arg.Name;
+        var rule = Rules.FirstOrDefault(r => r.Kind == "generic" && r.From == g.Identifier.Text && r.On.Contains(argName) && Fits(r, invocation, model, g));
+        if (rule == null || !InBehaviour(model, g)) return;
+        edits[invocation] = new Edit(rule, "generic");
     }
 
     // UnityEngine.Vector3 → Vector3: an unbound namespace in front of a name
@@ -558,13 +574,15 @@ public sealed class ScriptRewriter
         }
 
         // a template: $self is what the member is read off, $0, $1... the arguments
-        string self = null;
+        string self = null, typeArg = null;
         List<string> args = null;
         switch (rewritten)
         {
             case InvocationExpressionSyntax inv:
                 args = inv.ArgumentList.Arguments.Select(a => a.ToString()).ToList();
                 if (inv.Expression is MemberAccessExpressionSyntax im) self = im.Expression.ToString();
+                var called = inv.Expression is MemberAccessExpressionSyntax gm ? gm.Name : inv.Expression as SimpleNameSyntax;
+                if (called is GenericNameSyntax gn && gn.TypeArgumentList.Arguments.Count == 1) typeArg = gn.TypeArgumentList.Arguments[0].ToString();
                 break;
             case MemberAccessExpressionSyntax ma:
                 self = ma.Expression.ToString();
@@ -578,7 +596,7 @@ public sealed class ScriptRewriter
                 break;
         }
         string text = Placeholder.Replace(edit.Rule.To, m =>
-            m.Value == "$self" ? self ?? "" : args != null && int.TryParse(m.Value.AsSpan(1), out int i) && i < args.Count ? args[i] : m.Value);
+            m.Value == "$self" ? self ?? "" : m.Value == "$T" ? typeArg ?? m.Value : args != null && int.TryParse(m.Value.AsSpan(1), out int i) && i < args.Count ? args[i] : m.Value);
         // Log.Info(…) inside a class with its own Log member: Kettle's Log, by its full name
         if (text.StartsWith("Log.", StringComparison.Ordinal) && HasMember(original, "Log")) text = "Kettle." + text;
         var expr = SyntaxFactory.ParseExpression(text);
@@ -586,7 +604,7 @@ public sealed class ScriptRewriter
         return expr.WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
     }
 
-    static readonly Regex Placeholder = new(@"\$(self|\d)", RegexOptions.Compiled);
+    static readonly Regex Placeholder = new(@"\$(self|\d|T)", RegexOptions.Compiled);
 
     static bool HasMember(SyntaxNode at, string name) => at.Ancestors().OfType<TypeDeclarationSyntax>().Any(t => t.Members.Any(m => m switch
     {
