@@ -28,6 +28,13 @@ public struct FixedString32Bytes : IEquatable<FixedString32Bytes>
     public static bool operator ==(FixedString32Bytes a, FixedString32Bytes b) => a.Equals(b);
     public static bool operator !=(FixedString32Bytes a, FixedString32Bytes b) => !a.Equals(b);
     public static implicit operator FixedString32Bytes(string text) => new(text);
+    /// <summary>Replaces the text with as much of <paramref name="text"/> as fits.</summary>
+    public CopyError CopyFromTruncated(string text)
+    {
+        this = default;
+        length = (ushort)FixedText.Copy(text, bytes);
+        return FixedText.Truncated(text, length);
+    }
 }
 
 /// <summary>Up to 61 bytes of UTF-8 text in 64 bytes.</summary>
@@ -51,6 +58,13 @@ public struct FixedString64Bytes : IEquatable<FixedString64Bytes>
     public static bool operator ==(FixedString64Bytes a, FixedString64Bytes b) => a.Equals(b);
     public static bool operator !=(FixedString64Bytes a, FixedString64Bytes b) => !a.Equals(b);
     public static implicit operator FixedString64Bytes(string text) => new(text);
+    /// <summary>Replaces the text with as much of <paramref name="text"/> as fits.</summary>
+    public CopyError CopyFromTruncated(string text)
+    {
+        this = default;
+        length = (ushort)FixedText.Copy(text, bytes);
+        return FixedText.Truncated(text, length);
+    }
 }
 
 /// <summary>Up to 125 bytes of UTF-8 text in 128 bytes.</summary>
@@ -74,6 +88,13 @@ public struct FixedString128Bytes : IEquatable<FixedString128Bytes>
     public static bool operator ==(FixedString128Bytes a, FixedString128Bytes b) => a.Equals(b);
     public static bool operator !=(FixedString128Bytes a, FixedString128Bytes b) => !a.Equals(b);
     public static implicit operator FixedString128Bytes(string text) => new(text);
+    /// <summary>Replaces the text with as much of <paramref name="text"/> as fits.</summary>
+    public CopyError CopyFromTruncated(string text)
+    {
+        this = default;
+        length = (ushort)FixedText.Copy(text, bytes);
+        return FixedText.Truncated(text, length);
+    }
 }
 
 /// <summary>Up to 509 bytes of UTF-8 text in 512 bytes.</summary>
@@ -97,6 +118,13 @@ public struct FixedString512Bytes : IEquatable<FixedString512Bytes>
     public static bool operator ==(FixedString512Bytes a, FixedString512Bytes b) => a.Equals(b);
     public static bool operator !=(FixedString512Bytes a, FixedString512Bytes b) => !a.Equals(b);
     public static implicit operator FixedString512Bytes(string text) => new(text);
+    /// <summary>Replaces the text with as much of <paramref name="text"/> as fits.</summary>
+    public CopyError CopyFromTruncated(string text)
+    {
+        this = default;
+        length = (ushort)FixedText.Copy(text, bytes);
+        return FixedText.Truncated(text, length);
+    }
 }
 
 /// <summary>Up to 4093 bytes of UTF-8 text in 4096 bytes.</summary>
@@ -120,10 +148,23 @@ public struct FixedString4096Bytes : IEquatable<FixedString4096Bytes>
     public static bool operator ==(FixedString4096Bytes a, FixedString4096Bytes b) => a.Equals(b);
     public static bool operator !=(FixedString4096Bytes a, FixedString4096Bytes b) => !a.Equals(b);
     public static implicit operator FixedString4096Bytes(string text) => new(text);
+    /// <summary>Replaces the text with as much of <paramref name="text"/> as fits.</summary>
+    public CopyError CopyFromTruncated(string text)
+    {
+        this = default;
+        length = (ushort)FixedText.Copy(text, bytes);
+        return FixedText.Truncated(text, length);
+    }
 }
+
+/// <summary>What a copy into a fixed string did.</summary>
+public enum CopyError { None, Truncation }
 
 static class FixedText
 {
+    internal static CopyError Truncated(string text, int written) =>
+        written < (string.IsNullOrEmpty(text) ? 0 : Encoding.UTF8.GetByteCount(text)) ? CopyError.Truncation : CopyError.None;
+
     /// <summary>Copies as much of the text as fits, whole characters only; returns the bytes written.</summary>
     internal static int Copy(string text, Span<byte> into)
     {

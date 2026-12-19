@@ -133,6 +133,8 @@ static class UnityChecks
         Expect.That(fs.ToString() == "héllo" && fs.Length == 6 && fs == new FixedString32Bytes("héllo") && fs != "hello", "round trip and equality");
         var cut = new FixedString32Bytes(new string('é', 40));
         Expect.That(cut.Length == 28 && cut.ToString() == new string('é', 14), $"cut whole: {cut.Length} bytes");
+        Expect.That(cut.CopyFromTruncated("hi") == CopyError.None && cut.ToString() == "hi"
+            && cut.CopyFromTruncated(new string('x', 40)) == CopyError.Truncation && cut.Length == 29, "CopyFromTruncated");
 
         // layers: the built-in names, masks, and the saved member
         Expect.That(LayerMask.NameToLayer("Water") == 4 && LayerMask.NameToLayer("Nope") == -1 && LayerMask.LayerToName(2) == "Ignore Raycast", "layer names");

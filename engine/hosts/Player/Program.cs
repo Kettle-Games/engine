@@ -63,6 +63,11 @@ static class Player
                 string path = project.Scenes.FirstOrDefault(p => p == name || Runtime.SceneName(p) == name);
                 return path == null ? null : (path, SceneFormat.Load(Path.Combine(project.Root, path)));
             };
+            var (resolution, window, qualityName) = BuildSettings();
+            qualityName = ArgValue(args, "--quality") ?? qualityName;
+            var quality = RenderQuality.High;
+            if (qualityName != null && !SceneRenderer.TryParseQuality(qualityName, out quality)) { Log.Warn($"quality \"{qualityName}\" isn't low, medium, high or ultra: high"); quality = RenderQuality.High; }
+            QualitySettings.SetQualityLevel((int)quality);   // before the game starts, so it sees its level
             runtime.Boot(MakeGame(project.Game));
             int onLoad = runtime.InitializeOnLoad(typeof(Player).Assembly);
             if (onLoad > 0) Log.Info($"{onLoad} RuntimeInitializeOnLoadMethod method(s)");
@@ -72,10 +77,6 @@ static class Player
             Log.Info($"startup: {sw.Elapsed.TotalMilliseconds:F1} ms ({types} script types, {scene?.Count ?? 0} objects)");
             if (!StartNetwork(args, net, project)) return 1;
 
-            var (resolution, window, qualityName) = BuildSettings();
-            qualityName = ArgValue(args, "--quality") ?? qualityName;
-            var quality = RenderQuality.High;
-            if (qualityName != null && !SceneRenderer.TryParseQuality(qualityName, out quality)) { Log.Warn($"quality \"{qualityName}\" isn't low, medium, high or ultra: high"); quality = RenderQuality.High; }
             var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : resolution ?? "1600x900"));
             bool fullscreen = args.Contains("--fullscreen") || (window == "fullscreen" && !args.Contains("--windowed"));
             string shaders = Path.Combine(project.Root, "shaders");

@@ -505,3 +505,8 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   one); `AudioSource.outputAudioMixerGroup` is carried, not heard (Kettle has one bus); `TerrainData.terrainLayers` is
   empty for converted terrains, so the world map has no picture until terrain layers and textures come over; a
   `RawImage` showing a render texture draws nothing until the render lane has them.
+- Inspector "changed" dots compare against the code's field default (the behaviour's initialiser), not against a
+  prefab or the last save. Built-in types the runtime doesn't register (or a game's scripts before they compile) show
+  only their saved fields, each marked as set.
+- Cards start open for Transform and for components with at most two saved fields; the rest start folded to their
+  summary. Fold state is per component, for the session only (not saved per workspace yet).
