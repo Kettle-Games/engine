@@ -1,0 +1,44 @@
+# The engine's CI. Lives in engine/ci/; the Coordinator places it in .github/workflows/ (outside this lane).
+# Every push to `next` that touches engine/ builds, runs every check (slow ones included: builds, budgets, GPU
+# screenshots on software Vulkan) and builds each target its runner can build. Going over a budget fails like a test.
+name: engine
+on:
+  push:
+    branches: [next]
+    paths: ['engine/**', '.github/workflows/engine.yml']
+  pull_request:
+    paths: ['engine/**', '.github/workflows/engine.yml']
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Native tools (NativeAOT linker, software Vulkan for screenshots)
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev mesa-vulkan-drivers
+      - run: dotnet build engine/Kettle.slnx
+      - name: Checks (all, slow included)
+        run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
+      - name: Build every target this runner can build
+        run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --all --out build
+      - uses: actions/upload-artifact@v4
+        with: { name: meadow-linux, path: build }
+
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet build engine/Kettle.slnx
+      - name: Checks (all, slow included)
+        run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
+      - name: Build the windows target
+        run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target windows --out build
+      - uses: actions/upload-artifact@v4
+        with: { name: meadow-windows, path: build }
+
+  # macos (macos, ios) joins at milestone 10. Signing keys will be repository secrets, never files.
