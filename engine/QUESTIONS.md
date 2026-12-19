@@ -191,3 +191,11 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   OpenXR come with XR in milestone 12b; until then "Meadow on a headset" means a window, not VR.
 - This cloud machine can't fetch the Android SDK (Google's download host isn't allowed), so Android is built and run
   on CI only (the android job). The C# compiles here against a stub SDK folder.
+
+## CI minutes (2026-12-19)
+
+- GitHub stopped starting the engine's CI jobs: "recent account payments have failed or your spending limit needs to
+  be increased". The macOS job costs the most (Mac minutes count ten times on a private repository). Until the
+  limit is raised nothing new is proved on CI. The safer choice, if minutes stay tight: run the macos job only when
+  Apple-related files change or by hand (`workflow_dispatch`). That's a workflow change for the Coordinator, not
+  made yet.

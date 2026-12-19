@@ -473,6 +473,50 @@ runner; the UI overlay is now made only when a shell is used.
 - A Steam depot upload script and a launch options file. The packed folder is what SteamPipe would upload.
 - Signing the Windows program, and a macOS app bundle (milestone 10).
 
+## Milestone 10: Apple (2026-12-19)
+
+**Works**
+- **macOS** (`--target macos`): Meadow as `Meadow.app`.
+  - The program and its libraries (SDL, Jolt) are in Contents/MacOS; the game's files and build.json are in
+    Contents/Resources.
+  - It has an Info.plist (bundle id `games.kettle.meadow` by default), is ad-hoc signed on the build Mac, and its
+    symbols (`.dSYM`) are kept beside the folder.
+  - `--pack` makes a zip that keeps execute bits.
+  - It draws through Metal.
+- **Shaders on a Mac**: DXC has no Mac build, so the compiled SPIR-V of the engine's shaders is kept in the
+  repository. SPIRV-Cross (Vortice.SpirvCross, MIT) turns it into MSL with SDL's binding layout. `kettle shaders`
+  rewrites the kept SPIR-V on Linux or Windows, and the `shaders` check fails when it's stale.
+- **iPhone and iPad** (`--target ios`):
+  - `hosts/PlayerIos` is the same player program as a .NET for iOS app, compiled ahead of time. SDL runs it through
+    UIKit, and the game's files sit at the bundle's top.
+  - `kettle build --target ios --simulator` builds for the iOS simulator, signed ad hoc. A device build (`.ipa`)
+    needs a signing identity (`KETTLE_IOS_CODESIGN_KEY`); `--all` leaves ios out without one.
+  - The newest Xcode on the Mac is used (`KETTLE_XCODE` picks another).
+- The player logs its launch arguments. On iOS they now come from the process (they hadn't reached Main).
+- Git paths come from git itself (macOS's /var vs /private/var had broken the changes panel).
+- Headless capture waits for the GPU instead of dropping frames (Metal's readback is slower than lavapipe's).
+
+**Checked** (macOS CI job, Apple Paravirtual GPU; all checks pass):
+- `render-meadow` and `render-allocations` on Metal: 0 bytes a frame, 3.1 ms a frame at 640x360.
+- `ship-clean-folder` and `build-two-targets` with Meadow.app (2602 KB program).
+- `binary-needs` reads the Mach-O libraries: SDL and Jolt ask macOS for 28 system libraries only.
+- `ios-simulator` (new):
+  - builds Meadow for the simulator and packs it;
+  - checks the app holds Info.plist, build.json, the content and 6 MSL shaders;
+  - installs it on a simulated iPhone 17 Pro (iOS 26.2) and plays 60 frames ahead of time from the app.
+  On CI's virtual Mac the simulator's Metal is too small for SDL's GPU ("Device does not meet the hardware
+  requirements for SDL_GPU Metal"), so the check runs Meadow without a picture there. It does read the picture back
+  when the GPU allows it.
+- The built Mac app draws `meadow-metal.png` (960x540) in a CI step. The picture is in the `meadow-macos` artifact
+  of run 50466451472; this cloud machine can't download artifacts, so it isn't copied here yet.
+
+**Not yet**
+- Physics on iOS: Jolt has no iOS build on NuGet. The player loads bodies but doesn't simulate them, and says so in
+  its log (QUESTIONS.md).
+- A picture from an iPhone: it needs a Mac whose simulator has a full Metal GPU, or a device.
+- Device builds and Mac notarizing need an Apple developer account and CI secrets.
+- Game-written shaders on a Mac need the kept-SPIR-V route too (or Slang later).
+
 ## Milestone 11: Studio shell (2026-12-19)
 
 **Works**
@@ -537,3 +581,20 @@ runner; the UI overlay is now made only when a shell is used.
 
 Also in this step: `Directory.Build.props` picks this machine's runtime by OS and architecture (osx-arm64 on the
 new macOS runner, which had been building for linux-x64).
+
+## Milestone 12: Android and Quest (in progress, 2026-12-19)
+
+**Written, not yet proved**
+- `android` and `quest` targets are buildable. `hosts/PlayerAndroid` is the same player program as a .NET for
+  Android app (Mono ahead-of-time compile), started by SDL's Java activity. The game's files go in the APK's assets
+  and are copied out on the first start.
+  - android carries arm64 and x64; quest carries arm64 and runs as a flat window until XR (12b).
+  - APKs are signed with the debug key unless `KETTLE_ANDROID_KEYSTORE` names a real one.
+- `android-emulator` check: builds the APK and checks its libraries, shaders and scenes. Then it boots a headless
+  emulator (KVM), installs the APK, plays 60 frames with a picture, and reads the picture back. It falls back to no
+  picture if the emulator's GPU can't run SDL's.
+- CI `android` job (placed by the Coordinator). Its last run got through the APK's resources and stopped at the
+  trimmer (`RootMode`, now fixed). **CI is paused**: GitHub stopped starting jobs because the account's Actions
+  spending limit was reached, so the fix hasn't run.
+- This machine can't fetch the Android SDK (Google's host isn't allowed), so the Android C# is compiled here against
+  a stub SDK and everything past that is proved on CI.
