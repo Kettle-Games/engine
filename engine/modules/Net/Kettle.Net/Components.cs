@@ -104,6 +104,7 @@ public sealed class NetworkObject : Behaviour
         foreach (var b in behaviours)
         {
             if (b.isDestroyed) continue;
+            if (b is PredictedBase p) p.Reset();   // the new owner counts its steps afresh
             if (was == local) b.CallOwnership(gained: false);
             if (now == local) b.CallOwnership(gained: true);
             b.CallOwnershipChanged((ulong)was, (ulong)now);
@@ -235,6 +236,8 @@ public class NetworkTransform : Behaviour
     Vector3 lastSentPos, targetPos;
     Quaternion lastSentRot = Quaternion.Identity, targetRot = Quaternion.Identity;
     bool haveTarget, restSent, teleportPending;
+    // the owner predicts its own movement (PredictedMovement): the host's poses don't move it here
+    internal bool predicted;
     // followers: the newest poses, oldest first (a ring), and where in the mover's time we're playing
     readonly Snap[] snaps = new Snap[16];
     int first, count;
@@ -317,7 +320,7 @@ public class NetworkTransform : Behaviour
 
     protected override void LateUpdate()
     {
-        if (!haveTarget || HasAuthority || smoothing <= 0) return;
+        if (!haveTarget || HasAuthority || predicted || smoothing <= 0) return;
         if (!Interpolating)
         {
             float t = 1 - MathF.Exp(-smoothing * Time.deltaTime);
