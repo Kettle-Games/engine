@@ -94,7 +94,7 @@ public sealed class SessionClient : IDisposable
         switch (verb)
         {
             case "undo" or "redo":
-                if (line.Trim() != verb) return Answer.No(verb + " takes nothing in a shared session");
+                if (line.Trim() != verb && line.Trim() != verb + " mine") return Answer.No(verb + " takes nothing in a shared session (it is yours only already)");
                 if (!Connected) return Answer.No($"offline: {verb} needs the session (reconnecting)");
                 wire.Send(SessionServer.Msg(verb));
                 return Answer.Yes($"{verb} sent (yours only)");

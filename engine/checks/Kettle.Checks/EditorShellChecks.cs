@@ -556,6 +556,23 @@ static partial class EditorChecks
         Click("tool more");
         Expect.That(!Shown("tool colliders") && At("tool move").Y > At("library").Y - 5, "Reset: one row again");
 
+        // ---- Ctrl Z undoes your own changes only; the agent's stay, and a toast says when it had changed yours ----
+        string metal0 = k.Run("get World/Oak.Shape.metallic", Who.Check).Text, rough0 = k.Run("get World/Oak.Shape.roughness", Who.Check).Text;
+        k.Run("set World/Oak.Shape.roughness 0.2", Who.Mouse);
+        k.Run("set World/Oak.Shape.metallic 0.5", Who.Agent);
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(5);
+        Expect.Equal(rough0, k.Run("get World/Oak.Shape.roughness", Who.Check).Text, "Ctrl Z took back your change");
+        Expect.Equal("0.5", k.Run("get World/Oak.Shape.metallic", Who.Check).Text, "not the agent's later one");
+        Expect.That(studio.Toasts.Latest?.StartsWith("Undid: Oak - roughness", StringComparison.Ordinal) == true, $"the toast says what was undone (\"{studio.Toasts.Latest}\")");
+        k.Run("set World/Oak.Shape.metallic 0.7", Who.Mouse);
+        k.Run("set World/Oak.Shape.metallic 0.9", Who.Agent);
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(5);
+        Expect.Equal("0.5", k.Run("get World/Oak.Shape.metallic", Who.Check).Text, "yours is put back over the agent's later change");
+        Expect.That(studio.Toasts.Latest?.StartsWith("The agent had changed it since", StringComparison.Ordinal) == true, $"and a toast says the agent had changed it (\"{studio.Toasts.Latest}\")");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Shift | ShellKeys.Z }, c, null); Run(5);
+        Expect.Equal("0.9", k.Run("get World/Oak.Shape.metallic", Who.Check).Text, "Ctrl Shift Z puts theirs back");
+        k.Run(metal0 == "(default)" ? "clear World/Oak.Shape.metallic" : "set World/Oak.Shape.metallic " + metal0, Who.Check);
+
         // ---- a steady frame allocates nothing: at rest, and with a selection and the panels open ----
         k.Run("select none", Who.Script);
         Run(60);
@@ -572,7 +589,7 @@ static partial class EditorChecks
         bytes = Steady(studio, c, rest);
         Expect.That(bytes < 512, $"with the library and an asset's pane open: {bytes} B a frame");
         studio.Dispose();
-        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected, the kettle menu, the console and the pill's second row; 0 B at rest");
+        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected, the kettle menu, the console, the pill's second row and Ctrl Z for your own changes; 0 B at rest");
     }
 
     static Vector3 Position(Kernel.Kernel k)

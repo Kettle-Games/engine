@@ -86,7 +86,21 @@ static partial class EditorChecks
         r.Step(15);
         Run(30);
         Expect.That(!Shown("runtime Camera/Spark") && Shown("hierarchy Camera/Spark"), "listed with the scene's objects now");
+
+        // Restart can be undone: the toast has Back to before, and Ctrl Z right after a restart is the same
+        r.Step(20);
+        string Where() => k.Run("live Player.Transform.localPosition", Who.Check).Text;
+        string ran = Where();
+        Click("restart");
+        Expect.That(Where() != ran && studio.Toasts.Latest?.StartsWith("Restarted ", StringComparison.Ordinal) == true && Shown("toast action"),
+            $"restart: back at the Start, and the toast offers Back to before (\"{studio.Toasts.Latest}\")");
+        Click("toast action");
+        Expect.Equal(ran, Where(), "Back to before: the run as it was");
+        Expect.That(studio.Toasts.Latest?.StartsWith("Back to before the restart", StringComparison.Ordinal) == true, $"and says so (\"{studio.Toasts.Latest}\")");
+        Click("restart");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(5);
+        Expect.Equal(ran, Where(), "Ctrl Z right after a restart goes back to before it");
         studio.Dispose();
-        Note.Add("the inspector marks what the game took over (Walker, now 0, 0, 2); Now edits the running game only, counted; Keep as start; spawned objects listed runtime with Keep");
+        Note.Add("the inspector marks what the game took over (Walker, now 0, 0, 2); Now edits the running game only, counted; Keep as start; spawned objects listed runtime with Keep; Restart's Back to before (toast and Ctrl Z)");
     }
 }
