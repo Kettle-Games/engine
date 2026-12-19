@@ -119,6 +119,13 @@ The singing wheel (right mouse held, `--replay tools/replays/hold-voice.json`) a
 ![journal](docs/status/journal-screen.png)
 ![overworld sky](docs/status/overworld-sky.png)
 
+The caravan (2026-12-19, cloud, lavapipe): its side icons with the door selected, and the caravan screen's two tabs. `--edit-script tools/edits/caravan-screen.json --replay tools/replays/caravan-tabs.json` puts the player behind the caravan at f20 and opens the door at f82 (an edit-script `call` argument of `"*"` now means the first active scene component of that type). The map's Settings tab: `m`, then `e` three times. Visible gaps: the instrument and outfit tiles have no preview pictures yet, and the interact prompt's key icon draws as a blank disc.
+
+![caravan hud](docs/status/caravan-hud.png)
+![caravan instruments](docs/status/caravan-instruments.png)
+![caravan outfits](docs/status/caravan-outfits.png)
+![settings](docs/status/settings-screen.png)
+
 Renderer features: god rays off/on looking toward the morning sun (`--camera 150,50,-250,135,-10`), and SSAO off/on
 around the bard:
 

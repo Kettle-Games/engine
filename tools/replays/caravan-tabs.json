@@ -1,0 +1,3 @@
+{ "kettleInput": 1, "events": [
+  { "f": 122, "type": "key", "key": "e", "frames": 3 },
+  { "f": 162, "type": "end" } ] }

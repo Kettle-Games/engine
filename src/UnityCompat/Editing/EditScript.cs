@@ -389,6 +389,12 @@ namespace Kettle.Compat.Editing
         // an "Assets/…" argument for an Object parameter loads that asset; enums by name; the rest by Convert
         static object Arg(string text, Type type)
         {
+            // "*": the first active scene component of that type (e.g. the local player's PlayerInteractor)
+            if (text == "*" && typeof(MonoBehaviour).IsAssignableFrom(type))
+            {
+                foreach (var mb in PlayerLoop.AllScripts) if (mb != null && type.IsInstanceOfType(mb) && mb.isActiveAndEnabled) return mb;
+                return null;
+            }
             if (typeof(Object).IsAssignableFrom(type)) return AssetLoader.LoadMain(text, type);
             if (type.IsEnum) return Enum.Parse(type, text, true);
             return Convert.ChangeType(text, type, System.Globalization.CultureInfo.InvariantCulture);
