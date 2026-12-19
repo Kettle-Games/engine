@@ -111,6 +111,15 @@ static class UnityCoreChecks
         QualitySettings.SetQualityLevel(99);
         Expect.That(QualitySettings.GetQualityLevel() == QualitySettings.names.Length - 1, "a quality level is kept in range");
         QualitySettings.SetQualityLevel(2);
+        // a level brings its render scale and anti-aliasing; what the game sets after is kept until the level changes
+        QualitySettings.renderScale = 0.75f;
+        QualitySettings.LevelDefaults(1f, 2);
+        Expect.That(QualitySettings.renderScale == 0.75f && QualitySettings.antiAliasing == 2, "a render scale the game chose outlives the level's defaults");
+        QualitySettings.SetQualityLevel(0);
+        QualitySettings.LevelDefaults(0.67f, 0);
+        Expect.That(QualitySettings.renderScale == 0.67f && QualitySettings.antiAliasing == 0, "a new level brings its own render scale and anti-aliasing");
+        QualitySettings.SetQualityLevel(2);
+        QualitySettings.LevelDefaults(1f, 2);
         GUIUtility.systemCopyBuffer = "join-123";
         Expect.That(GUIUtility.systemCopyBuffer == "join-123", "the clipboard (in memory without a window)");
 

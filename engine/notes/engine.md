@@ -24,6 +24,14 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   a class with its own `Log` method (written `Kettle.Log`), and `SystemInfo` (the GPU API from the player). Bards:
   356 of 405 scripts clean, 283 errors left.
 
+- **Bards' display settings on Kettle** (replacement `games/Bards/replacements/Menu/DisplaySettings.cs`, a clean
+  rewrite). The Settings tab's window mode, resolution, vertical sync, frame cap and field of view work as before.
+  Render scale and anti-aliasing now go to `QualitySettings.renderScale` and `.antiAliasing`, which the player hands
+  to the renderer. A quality level sets both; what the game sets after is kept until the level changes. The player
+  now sets the quality level before the game starts, so the game sees it. Window mode and size are saved in
+  PlayerPrefs (Unity kept them itself). The editor-only restore on quitting is gone: no play mode. Bards: 357 of 405
+  scripts clean, 278 errors left.
+
 ## Questions
 
 - A sprite that is one of a sheet's (Unity's Multiple sprite mode) isn't brought over: only whole-picture sprites.
@@ -32,3 +40,6 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   design assets have none.
 - The editor (hosts/Editor, the editor lane's folder) doesn't set `Runtime.ReadFile` or `Resources.Loader` yet, so
   assets load in the player only. It's a two-line change, routed through the Coordinator.
+- Anti-aliasing: Kettle's is temporal, so Bards' 2×/4×/8× choices all mean "on". The menu's labels are unchanged
+  (the menu is ported as is). A render scale above 1 (Bards offers 125% and 150%) draws at 100%: the renderer takes
+  0.5 to 1.
