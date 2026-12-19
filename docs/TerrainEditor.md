@@ -132,12 +132,17 @@ writes `Assets/Terrain/<name>.asset` and an object with Terrain and TerrainColli
 
 ```json
 { "$id": 15600000, "$type": "TerrainData", "m_Name": "Hills", "heightmapResolution": 257,
-  "size": {"x": 200, "y": 60, "z": 200}, "baseHeight": 0, "heights": "Hills.r16", "terrainLayers": ["guid:fileId"] }
+  "size": {"x": 200, "y": 60, "z": 200}, "baseHeight": 0, "heights": "Hills.r16",
+  "terrainLayers": ["guid:fileId", "guid:fileId"], "alphamaps": "Hills.splat.png" }
 ```
 
-The asset holds where the ground starts (flat at `baseHeight`, or a 16-bit raw heightmap named by `heights`); the
-sculpting is strokes in the edits file, applied on top, so sculpting never rewrites the asset. A terrain without a
-material draws with the engine's default Lit material. Checks: `tools/check-engine.ps1 -Only terrain-new` (no game
+The asset holds where the ground starts (flat at `baseHeight`, or a 16-bit raw heightmap named by `heights`, row = z)
+and, optionally, its layers (TerrainLayer assets, `.terrainlayer` documents or Unity's) with a splat image
+(`alphamaps`: square RGBA = layers 0..3, seen from above with +z up), the formats terrain tools export. The sculpting is
+strokes in the edits file, applied on top, so sculpting never rewrites the asset. A terrain without a material draws
+with Kettle's terrain shader (`Universal Render Pipeline/Terrain/Lit`, `src/Kettle.Shaders/Builtin/TerrainLit.shader`):
+up to four layers blended by the splat map, or with no layers grass on the flats and rock on the slopes. Layer normal
+maps, more than four layers and a brush that paints layers are not yet. Checks: `tools/check-engine.ps1 -Only terrain-new` and `-Only terrain-layers` (no game
 needed) and, for Bards' generated world, `projects/bards/tools/check-world.ps1` (WORLD OK).
 
 ## Milestones

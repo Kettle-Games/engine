@@ -1,0 +1,5 @@
+# a project-authored terrain (heightmap, two layers, splat map) put in the scene, saved and loaded back
+Field\.m_TerrainData = Field
+edit: saved .*Assets/Scenes/Main\.unity
+Field\.m_TerrainData is Field
+terrains 1, lights

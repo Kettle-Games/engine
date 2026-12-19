@@ -475,6 +475,7 @@ namespace Kettle.Compat
         static readonly int[] NormalIds = { PropertyIds.Get("_Normal0"), PropertyIds.Get("_Normal1"), PropertyIds.Get("_Normal2"), PropertyIds.Get("_Normal3") };
         static readonly int ControlTexelId = PropertyIds.Get("_Control_TexelSize");
         static readonly int ControlId = PropertyIds.Get("_Control");
+        static readonly int LayerCountId = PropertyIds.Get("_KettleTerrainLayers");
         static bool addPassWarned;
 
         /// <summary>What Unity's terrain binds per terrain: the layers' textures and tiling (_SplatN, _SplatN_ST, _NormalN)
@@ -510,6 +511,7 @@ namespace Kettle.Compat
                 b.Vectors[ControlTexelId] = new N.Vector4(1f / ar, 1f / ar, ar, ar);
             }
             else b.Vectors[ControlTexelId] = new N.Vector4(1, 1, 1, 1);
+            b.Vectors[LayerCountId] = new N.Vector4(Math.Min(layers.Length, 4), 0, 0, 0);
             if (layers.Length > 4 && !addPassWarned) { addPassWarned = true; Log.NotYet($"terrain add pass: '{t.name}' has {layers.Length} layers, only the first 4 are drawn"); }
             if (extra != null)
             {
@@ -596,14 +598,20 @@ namespace Kettle.Compat
             if (!any) m.Holes = null;
         }
 
-        static Material defaultTerrainMaterial;   // Default-Material (Lit), for terrains without a material
+        static Material defaultTerrainMaterial;   // for terrains without a material: Kettle's terrain shader (layers, or grass and rock)
+        static Material DefaultTerrainMaterial()
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Terrain/Lit");
+            if (shader != null) return new Material(shader) { name = "Default-Terrain" };
+            return Kettle.Compat.Importers.BuiltinResources.Get(10303, typeof(Material)) as Material;
+        }
 
         void AddTerrain(Terrain t, List<DrawItem> draws, ViewSetup v)
         {
             var st = t.RendererData as TerrainState;
             if (st?.Mesher?.Heights == null) return;
             var mat = t.materialTemplate;
-            if (!mat) mat = defaultTerrainMaterial ??= Kettle.Compat.Importers.BuiltinResources.Get(10303, typeof(Material)) as Material;
+            if (!mat) mat = defaultTerrainMaterial ??= DefaultTerrainMaterial();
             var md = mat ? Res.Material(mat) : null;
             if (md?.Shader == null) return;
             var mode = t.shadowCastingMode;

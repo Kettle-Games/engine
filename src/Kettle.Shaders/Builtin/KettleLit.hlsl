@@ -9,6 +9,8 @@
 //   half          KettleLitAlpha(float2 uv)        base alpha (texture alpha x colour alpha)
 //   half          KettleLitCutoff()                alpha-test threshold
 //   KettleLitData KettleLitSurface(float2 uv)      everything the lighting needs
+// or, with KETTLE_LIT_SURFACE_WS defined, instead of the last:
+//   KettleLitData KettleLitSurfaceWS(float2 uv, float3 positionWS, float3 normalWS)   (e.g. slope-aware terrain)
 // and the passes use the entry points below:
 //   UniversalForward: KettleLitForwardVertex / KettleLitForwardFragment
 //   ShadowCaster:     KettleLitShadowVertex  / KettleLitShadowFragment
@@ -144,7 +146,11 @@ KettleLitVaryings KettleLitForwardVertex(KettleLitAttributes input)
 half4 KettleLitForwardFragment(KettleLitVaryings input) : SV_Target
 {
     UNITY_SETUP_INSTANCE_ID(input);
+#if defined(KETTLE_LIT_SURFACE_WS)
+    KettleLitData s = KettleLitSurfaceWS(input.uv, input.positionWS, normalize(input.normalWS));
+#else
     KettleLitData s = KettleLitSurface(input.uv);
+#endif
     half alpha = KettleAlphaClip(s.alpha, KettleLitCutoff());
 
     float3 N = normalize(input.normalWS);

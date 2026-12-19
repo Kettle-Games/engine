@@ -1,0 +1,47 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "delete",
+   "object": "Ground"
+  },
+  {
+   "f": 31,
+   "do": "create",
+   "name": "Field",
+   "at": "-30,-3.5,-14"
+  },
+  {
+   "f": 32,
+   "do": "add-component",
+   "object": "Field",
+   "type": "Terrain"
+  },
+  {
+   "f": 33,
+   "do": "add-component",
+   "object": "Field",
+   "type": "TerrainCollider"
+  },
+  {
+   "f": 34,
+   "do": "set-ref",
+   "object": "Field",
+   "component": "Terrain",
+   "field": "m_TerrainData",
+   "ref": "Assets/Terrain/Field.asset"
+  },
+  {
+   "f": 35,
+   "do": "set-ref",
+   "object": "Field",
+   "component": "TerrainCollider",
+   "field": "m_TerrainData",
+   "ref": "Assets/Terrain/Field.asset"
+  },
+  {
+   "f": 60,
+   "do": "save"
+  }
+ ]
+}

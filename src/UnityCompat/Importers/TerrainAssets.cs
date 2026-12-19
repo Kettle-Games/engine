@@ -14,11 +14,13 @@ namespace Kettle.Compat.Importers
     /// Kettle-native terrains: a TerrainData document (class 156) a project can author and the editor can make, small
     /// enough to read and merge. The heights a terrain starts from are flat (<c>baseHeight</c>, 0..1 of size.y) or, when
     /// <c>heights</c> names a file beside the asset, a raw heightmap (16-bit little-endian, res × res, row = z: the
-    /// common .r16/.raw export of terrain tools). Sculpting is stored as strokes in the project's terrain edits file
+    /// common .r16/.raw export of terrain tools). <c>alphamaps</c> names a square RGBA image beside it: the weights of
+    /// layers 0..3 (seen from above, +z up). Sculpting is stored as strokes in the project's terrain edits file
     /// (<see cref="TerrainEdits"/>), applied on top, so the asset itself doesn't change when the ground is sculpted.
     /// <code>
     /// { "$id": 15600000, "$type": "TerrainData", "m_Name": "Hills", "heightmapResolution": 257,
-    ///   "size": {"x": 200, "y": 60, "z": 200}, "baseHeight": 0, "heights": "Hills.r16", "terrainLayers": ["guid:fileId"] }
+    ///   "size": {"x": 200, "y": 60, "z": 200}, "baseHeight": 0, "heights": "Hills.r16",
+    ///   "terrainLayers": ["guid:fileId", "guid:fileId"], "alphamaps": "Hills.splat.png" }
     /// </code>
     /// Unity's own (binary) TerrainData is read by <see cref="TerrainImporter"/>.
     /// </summary>
@@ -64,6 +66,9 @@ namespace Kettle.Compat.Importers
                 }
                 td.terrainLayers = list.ToArray();
             }
+            string alphamaps = b.GetString("alphamaps");
+            if (!string.IsNullOrEmpty(alphamaps) && td.alphamapLayers > 1)
+                ReadAlphamaps(Path.Combine(Path.GetDirectoryName(r.FullPath) ?? "", alphamaps), td, r.AssetPath);
             return td;
         }
 
@@ -74,6 +79,28 @@ namespace Kettle.Compat.Importers
             if (bytes.Length != res * res * 2) { Log.Warn($"terrain {assetPath}: {Path.GetFileName(path)} is {bytes.Length} bytes, expected {res}×{res}×2"); return false; }
             for (int i = 0; i < into.Length; i++) into[i] = (bytes[2 * i] | bytes[2 * i + 1] << 8) / 65535f;
             return true;
+        }
+
+        /// <summary>The splat control image: square, RGBA = layers 0..3, seen from above with +z up (the image's top row is the
+        /// terrain's far edge), like a splat map exported from a terrain tool.</summary>
+        static void ReadAlphamaps(string path, TerrainData td, string assetPath)
+        {
+            if (!File.Exists(path)) { Log.Warn($"terrain {assetPath}: no splat map {path}"); return; }
+            StbImageSharp.ImageResult img;
+            try { img = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(path), StbImageSharp.ColorComponents.RedGreenBlueAlpha); }
+            catch (Exception e) { Log.Warn($"terrain {assetPath}: {Path.GetFileName(path)} isn't an image ({e.Message})"); return; }
+            if (img.Width != img.Height) { Log.Warn($"terrain {assetPath}: splat map {img.Width}×{img.Height} isn't square"); return; }
+            td.alphamapResolution = img.Width;
+            int res = td.alphamapResolution, n = td.alphamapLayers;
+            if (res != img.Width) { Log.Warn($"terrain {assetPath}: splat map {img.Width} px is outside 16..4096"); return; }
+            var map = new float[res, res, n];
+            for (int z = 0; z < res; z++)
+            {
+                int row = (res - 1 - z) * res * 4;
+                for (int x = 0; x < res; x++)
+                    for (int l = 0; l < n && l < 4; l++) map[z, x, l] = img.Data[row + x * 4 + l] / 255f;
+            }
+            td.SetAlphamaps(0, 0, map);
         }
 
         /// <summary>The document text of a new flat terrain.</summary>

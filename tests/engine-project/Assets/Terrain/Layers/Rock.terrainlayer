@@ -1,0 +1,17 @@
+{
+  "kettle": "asset",
+  "version": 1,
+  "objects": [
+    {
+      "$id": 8574412962073106934,
+      "$type": "TerrainLayer",
+      "m_Name": "Rock",
+      "m_DiffuseTexture": "21b6f5990c744c3ba52bd6f1a701dda0:2800000",
+      "m_TileSize": {
+        "x": 4,
+        "y": 4
+      },
+      "m_Smoothness": 0
+    }
+  ]
+}

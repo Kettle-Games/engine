@@ -1,0 +1,23 @@
+{
+  "kettle": "asset",
+  "version": 1,
+  "objects": [
+    {
+      "$id": 15600000,
+      "$type": "TerrainData",
+      "m_Name": "Field",
+      "heightmapResolution": 129,
+      "size": {
+        "x": 60,
+        "y": 12,
+        "z": 60
+      },
+      "heights": "Field.r16",
+      "terrainLayers": [
+        "932a461e501347cabe710afeb3804b77:8574412962073106934",
+        "02d86af53acb43909572415440c800e8:8574412962073106934"
+      ],
+      "alphamaps": "Field.splat.png"
+    }
+  ]
+}

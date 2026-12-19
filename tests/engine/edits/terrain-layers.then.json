@@ -1,0 +1,18 @@
+{
+ "commands": [
+  {
+   "f": 60,
+   "do": "log",
+   "object": "Field",
+   "component": "Terrain",
+   "field": "m_TerrainData"
+  },
+  {
+   "f": 61,
+   "do": "log",
+   "object": "Field",
+   "component": "TerrainCollider",
+   "field": "m_TerrainData"
+  }
+ ]
+}
