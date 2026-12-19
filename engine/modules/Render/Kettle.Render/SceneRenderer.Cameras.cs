@@ -77,29 +77,27 @@ public sealed partial class SceneRenderer
         }
     }
 
-    // Every loaded scene is drawn, as in Unity: the one given and the rest of its runtime's, DontDestroyOnLoad's
-    // included (not the prefab templates). A scene its runtime doesn't hold (a check's own) is drawn alone.
-    static int SceneCount(LiveScene scene) => scene.runtime != null && scene.runtime.Scenes.Contains(scene) ? scene.runtime.Scenes.Count : 1;
-    static LiveScene SceneAt(LiveScene scene, int k) => scene.runtime != null && scene.runtime.Scenes.Contains(scene) ? scene.runtime.Scenes[k] : scene;
+    // The scene given is drawn with DontDestroyOnLoad's objects (the runtime's persistent scene), as Unity draws them.
+    // Other scenes the runtime holds aren't: checks and the editor keep several side by side, and Bards loads none
+    // additively.
+    static LiveScene PersistentOf(LiveScene scene)
+    {
+        var r = scene.runtime;
+        if (r == null || r.IsPersistent(scene)) return null;
+        for (int k = 0; k < r.Scenes.Count; k++) if (r.IsPersistent(r.Scenes[k])) return r.Scenes[k];
+        return null;
+    }
 
     void FindCamerasIn(LiveScene scene)
     {
-        for (int k = 0, n = SceneCount(scene); k < n; k++)
-        {
-            var s = SceneAt(scene, k);
-            if (s.holdsPrefabs) continue;
-            for (int i = 0; i < s.roots.Count; i++) FindCameras(s.roots[i]);
-        }
+        for (int i = 0; i < scene.roots.Count; i++) FindCameras(scene.roots[i]);
+        if (PersistentOf(scene) is { } kept) for (int i = 0; i < kept.roots.Count; i++) FindCameras(kept.roots[i]);
     }
 
     void GatherIn(LiveScene scene)
     {
-        for (int k = 0, n = SceneCount(scene); k < n; k++)
-        {
-            var s = SceneAt(scene, k);
-            if (s.holdsPrefabs) continue;
-            for (int i = 0; i < s.roots.Count; i++) Gather(s.roots[i], Matrix4x4.Identity);
-        }
+        for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
+        if (PersistentOf(scene) is { } kept) for (int i = 0; i < kept.roots.Count; i++) Gather(kept.roots[i], Matrix4x4.Identity);
     }
 
     /// <summary>An overlay camera's renderers, from its own view, nearer than everything the base camera drew.</summary>
@@ -141,7 +139,7 @@ public sealed partial class SceneRenderer
             for (int i = 0; i < Camera.requested.Count; i++)
             {
                 var c = Camera.requested[i];
-                if (c.isDestroyed || c.entity?.scene?.runtime != scene.runtime) continue;
+                if (c.isDestroyed || (c.entity?.scene != scene && c.entity?.scene != PersistentOf(scene))) continue;
                 if (!cameras.Contains(c)) cameras.Add(c);
                 Camera.requested.RemoveAt(i--);
             }

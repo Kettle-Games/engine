@@ -183,10 +183,10 @@ keeps a Camera's `m_CullingMask` and `m_ClearFlags` (engine lane's UnityConverte
 bards-built-horse.png and bards-built-far.png. "Bards/Ground Fog" (a ray-marched full-screen fog layer) is no longer
 drawn with the lit stand-in, which would cover the view; it isn't drawn yet.
 
-**Every loaded scene drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in every scene of
-the runtime, as Unity does: DontDestroyOnLoad's (the persistent scene) and additively loaded ones, not only the scene
-it's handed. The prefab templates are never drawn. Lighting and fog stay the given (active) scene's. Check
-`render-all-scenes`.
+**DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
+handed and in its runtime's persistent scene (DontDestroyOnLoad), as Unity draws them. The runtime's other scenes are
+not drawn with it: checks and the editor keep scenes side by side in one runtime, and Bards loads none additively
+(see Questions). Lighting and fog stay the given scene's. Check `render-dontdestroyonload`.
 
 ## Questions
 
@@ -245,3 +245,8 @@ it's handed. The prefab templates are never drawn. Lighting and fog stay the giv
   `MeshData.Extras`. ScatterField's `Mesh` fields (kinds' LODs) also need to load those meshes.
 - Script meshes take Unity's UVs as given (v up from the bottom), and the foliage shader flips v to sample, as the
   grass shader does. `Mesh.CombineMeshes` doesn't carry UV channels 1 and 2 yet.
+
+### Loaded scenes (19 Dec)
+- Unity draws every loaded scene; Kettle draws the scene it's handed plus DontDestroyOnLoad. Drawing all of a
+  runtime's scenes mixed checks' side-by-side scenes (render-post, unity-volumes, scene-pictures failed). Bards only
+  loads Single, so this is the safer choice; additive scenes would need the host to say which scenes are "loaded".
