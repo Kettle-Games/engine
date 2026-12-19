@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 816 under the same name (68%), covering 88% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 823 under the same name (69%), covering 88% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -765,9 +765,9 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
+The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 
-7,480 rewrites by 83 rules. Compiled against Kettle afterwards: 337 of 402 scripts compile clean; 348 errors are left by hand.
+7,490 rewrites by 84 rules. Compiled against Kettle afterwards: 354 of 405 scripts compile clean; 285 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -777,7 +777,7 @@ The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 | `Vector3.up` | 532 |
 | `.z on Vector3/Vector4/Quaternion` | 469 |
 | `using UnityEngine` | 348 |
-| `.gameObject on Behaviour` | 342 |
+| `.gameObject on Behaviour` | 347 |
 | `.normalized on Vector3` | 309 |
 | `GameObject → Entity` | 242 |
 | `Vector3.zero` | 219 |
@@ -829,6 +829,7 @@ The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 | `.fieldOfView on Camera` | 5 |
 | `.w on Vector4/Quaternion` | 5 |
 | `Vector3 → Vector2` | 5 |
+| `TMPro.` | 5 |
 | `Vector3.left` | 5 |
 | `using UnityEngine.EventSystems` | 4 |
 | `Vector3 → Vector4` | 4 |
@@ -861,18 +862,14 @@ The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 |---|---|
 | `CS0103 NetworkManager` | 20 |
 | `CS0103 RenderPipelineManager` | 16 |
-| `CS0103 InputGlyphs` | 12 |
 | `CS0246 SpriteRenderer` | 9 |
-| `CS0103 InputFamily` | 9 |
 | `CS0246 UnityEngine` | 8 |
 | `CS0246 ScriptableRenderContext` | 8 |
 | `CS0246 TextureCurve` | 8 |
 | `CS0246 RenderTexture` | 8 |
 | `CS0234 BlendMode` | 8 |
-| `CS0103 Microphone` | 8 |
 | `CS0246 NetworkList<>` | 6 |
 | `CS0103 Graphics` | 6 |
-| `CS0103 InputFamilies` | 6 |
 | `CS0246 RenderParams` | 5 |
 | `CS0246 TextureHandle` | 5 |
 | `CS0246 BoneWeight` | 5 |
@@ -888,28 +885,19 @@ The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 | `CS0246 NetworkManager` | 4 |
 | `CS1061 MaterialPropertyBlock.SetMatrix` | 4 |
 | `CS0246 UniversalRenderPipelineAsset` | 3 |
-| `CS0246 RequireComponent` | 3 |
 | `CS0246 NetworkListEvent<>` | 3 |
 | `CS0103 CameraRenderType` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
 | `CS0234 NetworkManager` | 3 |
 | `CS1061 NetworkObject.NetworkObjectId` | 3 |
-| `CS1061 InputActionReference.asset` | 3 |
-| `CS0103 TMPro` | 3 |
 | `CS0246 VolumeProfile` | 2 |
 | `CS0246 RasterGraphContext` | 2 |
-| `CS0246 InputFamily` | 2 |
 | `CS0246 ISession` | 2 |
-| `CS0246 TMPro` | 2 |
 | `CS0246 UniversalAdditionalCameraData` | 2 |
 | `CS1061 Material.SetVectorArray` | 2 |
 | `CS1061 Shader.isSupported` | 2 |
-| `CS1061 T.gameObject` | 2 |
-| `CS0266 Texture, Texture2D` | 2 |
 | `CS0103 CoreUtils` | 2 |
-| `CS1503 method group, Action` | 2 |
 | `CS1061 Camera.targetTexture` | 2 |
-| `CS1061 AudioSource.outputAudioMixerGroup` | 2 |
 | `CS0311 ClientNetworkTransform, T` | 2 |
 | `CS1061 ClientNetworkTransform.transform` | 2 |
 | `CS0103 SceneEventType` | 2 |
@@ -917,9 +905,8 @@ The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 | `CS0103 UnityServices` | 2 |
 | `CS0103 AuthenticationService` | 2 |
 | `CS1061 Camera.GetUniversalAdditionalCameraData` | 2 |
-| `CS1061 InputControl.valueType` | 2 |
-| `CS0234 RenderPipelineManager` | 2 |
 | `CS1061 LineRenderer.lightProbeUsage` | 2 |
+| `CS0234 RenderPipelineManager` | 2 |
 | `CS1061 MeshRenderer.lightProbeUsage` | 2 |
 | `CS1061 MeshRenderer.sortingOrder` | 2 |
 | `CS0246 VolumeComponent` | 1 |
@@ -939,18 +926,32 @@ The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 | `CS0246 BufferSerializer<>` | 1 |
 | `CS0246 IReaderWriter` | 1 |
 | `CS0311 Tonemapping, T` | 1 |
+| `CS0311 ColorAdjustments, T` | 1 |
+| `CS0311 WhiteBalance, T` | 1 |
+| `CS0311 SplitToning, T` | 1 |
+| `CS0246 ColorCurves` | 1 |
+| `CS0311 DepthOfField, T` | 1 |
+| `CS1061 DepthOfField.highQualitySampling` | 1 |
+| `CS0311 Bloom, T` | 1 |
+| `CS0311 Vignette, T` | 1 |
+| `CS1061 Volume.sharedProfile` | 1 |
+| `CS1061 T.active` | 1 |
+| `CS0103 SystemInfo` | 1 |
+| `CS0103 RenderTextureReadWrite` | 1 |
+| `CS0103 MeshTopology` | 1 |
+| `CS1061 Mesh.SetIndices` | 1 |
 
-58 more kinds, 58 errors.
+39 more kinds, 39 errors.
 
 | Error code | Count |
 |---|---|
-| CS0103 | 126 |
-| CS0246 | 120 |
-| CS1061 | 62 |
-| CS0234 | 19 |
+| CS0246 | 113 |
+| CS0103 | 88 |
+| CS1061 | 50 |
+| CS0234 | 18 |
 | CS0311 | 9 |
-| CS1503 | 4 |
-| CS0266 | 3 |
 | CS0115 | 2 |
-| CS0117 | 2 |
+| CS1503 | 2 |
 | CS0119 | 1 |
+| CS0117 | 1 |
+| CS0266 | 1 |

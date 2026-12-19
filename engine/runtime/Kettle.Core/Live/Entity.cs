@@ -108,6 +108,8 @@ public sealed class Entity : Object
     /// <summary>Unity's layer, 0 to 31: physics queries take a mask of layers, and which layers collide is set per pair.
     /// Saved on the object (<see cref="ObjectData.Layer"/>); a script's change is live only.</summary>
     public int layer { get => layerValue; set => layerValue = value & 31; }
+    /// <summary>Unity's static flag: marks an object that never moves. Kept for scripts; Kettle doesn't batch by it.</summary>
+    public bool isStatic { get; set; }
     public bool activeSelf => selfActive;
     /// <summary>Switched on, and so are all its parents: its behaviours run and it's drawn.</summary>
     public bool activeInHierarchy => hierarchyActive;

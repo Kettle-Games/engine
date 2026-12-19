@@ -16,6 +16,27 @@ public static unsafe class Gamepad
 
     public static bool Connected => pad != null;
 
+    /// <summary>Who made the pad, for its button prompts: a Switch pad's A is its east button.</summary>
+    public enum Make { Xbox, PlayStation, Switch, Steam, Other }
+
+    /// <summary>The connected pad's make (Xbox with none connected).</summary>
+    public static Make Kind
+    {
+        get
+        {
+            if (pad == null) return Make.Xbox;
+            return SDL_GetGamepadType(pad) switch
+            {
+                SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOX360 or SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOXONE => Make.Xbox,
+                SDL_GamepadType.SDL_GAMEPAD_TYPE_PS3 or SDL_GamepadType.SDL_GAMEPAD_TYPE_PS4 or SDL_GamepadType.SDL_GAMEPAD_TYPE_PS5 => Make.PlayStation,
+                SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT
+                    or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR => Make.Switch,
+                SDL_GamepadType.SDL_GAMEPAD_TYPE_STEAM => Make.Steam,
+                _ => Make.Other,
+            };
+        }
+    }
+
     /// <summary>Starts SDL's gamepad subsystem; the window does this. Fails soft.</summary>
     public static void Start()
     {

@@ -133,8 +133,27 @@ public sealed class InputAction : IDisposable
         bindingList[bindingIndex] = b;
         foreach (var e in entries)
             if (e.binding == bindingIndex && e.composite == null) e.control = InputControlPath.Resolve(b.effectivePath);
+            else if (e.composite != null && bindingIndex > e.binding && bindingIndex <= e.binding + e.parts.Count)
+            {
+                int i = bindingIndex - e.binding - 1;
+                e.parts[i] = (e.parts[i].part, InputControlPath.Resolve(b.effectivePath));
+            }
         Controls();
     }
+    /// <summary>The index of the binding that resolves to <paramref name="control"/> (a composite part's own index),
+    /// or -1.</summary>
+    public int GetBindingIndexForControl(InputControl control)
+    {
+        if (control == null) return -1;
+        foreach (var e in entries)
+        {
+            if (e.control == control) return e.binding;
+            for (int i = 0; i < e.parts.Count; i++)
+                if (e.parts[i].Item2 == control) return e.binding + 1 + i;
+        }
+        return -1;
+    }
+
     public void ApplyBindingOverride(string path) { if (bindingList.Count > 0) ApplyBindingOverride(0, path); }
     public void RemoveAllBindingOverrides() { for (int i = 0; i < bindingList.Count; i++) if (bindingList[i].overridePath != null) ApplyBindingOverride(i, null); }
 
@@ -548,6 +567,9 @@ public sealed class InputActionReference : NamedAsset
         return r;
     }
 
+    /// <summary>The .inputactions asset the action is in.</summary>
+    public InputActionAsset asset => action?.actionMap?.asset;
+
     public static implicit operator InputAction(InputActionReference reference) => reference?.action;
     public InputAction ToInputAction() => action;
     public override string ToString() => assetName;
@@ -626,7 +648,7 @@ public static class InputSystem
     /// <summary>Makes <see cref="Gamepad.current"/> present without a real one (tests and scripted runs).</summary>
     public static T AddDevice<T>() where T : InputDevice
     {
-        if (typeof(T) == typeof(Gamepad)) { Gamepad.simulated = true; onDeviceChange?.Invoke(Gamepad.current, InputDeviceChange.Added); }
+        if (typeof(T) == typeof(Gamepad)) { Gamepad.simulated = true; Gamepad.pad.Name(); onDeviceChange?.Invoke(Gamepad.current, InputDeviceChange.Added); }
         return (T)(InputDevice)(typeof(T) == typeof(Keyboard) ? Keyboard.current : typeof(T) == typeof(Mouse) ? Mouse.current : Gamepad.pad);
     }
     public static void RemoveDevice(InputDevice device)
@@ -635,6 +657,25 @@ public static class InputSystem
     }
 
     static bool padWas;
+
+    /// <summary>Whether layout <paramref name="first"/> is built on <paramref name="second"/>: every pad layout on
+    /// "Gamepad", PlayStation pads on "DualShockGamepad", and so on, as Unity names them.</summary>
+    public static bool IsFirstLayoutBasedOnSecond(string first, string second)
+    {
+        if (string.IsNullOrEmpty(first) || string.IsNullOrEmpty(second)) return false;
+        if (string.Equals(first, second, StringComparison.OrdinalIgnoreCase)) return true;
+        string f = first.ToLowerInvariant(), s = second.ToLowerInvariant();
+        bool pad = f.Contains("gamepad") || f.Contains("controller") || f.Contains("npad");
+        return s switch
+        {
+            "gamepad" => pad,
+            "dualshockgamepad" => f.StartsWith("dualshock") || f.StartsWith("dualsense"),
+            "xinputcontroller" => f.StartsWith("xinput") || f.StartsWith("xbox"),
+            "pointer" => f is "mouse" or "pen" or "touchscreen",
+            "inputdevice" => true,
+            _ => false,
+        };
+    }
 
     static void Hook()
     {
@@ -648,7 +689,7 @@ public static class InputSystem
     public static void Update()
     {
         bool pad = Gamepad.current != null;
-        if (pad != padWas) { padWas = pad; onDeviceChange?.Invoke(Gamepad.pad, pad ? InputDeviceChange.Added : InputDeviceChange.Removed); }
+        if (pad != padWas) { padWas = pad; Gamepad.pad.Name(); onDeviceChange?.Invoke(Gamepad.pad, pad ? InputDeviceChange.Added : InputDeviceChange.Removed); }
         if (onEvent != null)
         {
             if (Devices.keyboardActive) onEvent(new InputEventPtr(Keyboard.current), Keyboard.current);

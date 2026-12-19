@@ -47,7 +47,8 @@ public static class Application
     /// <summary>Set by <see cref="Quit"/>: the host ends its loop.</summary>
     public static bool QuitRequested { get; private set; }
 
-    public static void Quit(int exitCode = 0) { QuitRequested = true; ExitCode = exitCode; }
+    public static void Quit() => Quit(0);
+    public static void Quit(int exitCode) { QuitRequested = true; ExitCode = exitCode; }
     public static int ExitCode { get; private set; }
 
     /// <summary>The host's word that the window gained or lost focus.</summary>
