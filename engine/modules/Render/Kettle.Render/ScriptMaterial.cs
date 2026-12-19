@@ -265,6 +265,21 @@ public sealed class Material : ShaderProperties
         || shader.StartsWith("Kettle", StringComparison.Ordinal) || shader.StartsWith("Hidden/", StringComparison.Ordinal)
         || shader == "Bards/Grass" || shader == "Bards/Foliage";
 
+    /// <summary>Full-screen effects Kettle can't run yet: drawn with the lit shader they would cover the view, so they
+    /// aren't drawn at all (<c>Bards/Ground Fog</c>, a ray-marched fog layer on one full-screen triangle).</summary>
+    internal bool NotDrawn
+    {
+        get
+        {
+            var s = shader?.name;
+            if (s != "Bards/Ground Fog") return false;
+            bool first;
+            lock (warned) first = warned.Add(s);
+            if (first) Log.Info($"not yet: shader \"{s}\" (a full-screen effect) isn't drawn");
+            return true;
+        }
+    }
+
     internal override void Apply(ref Color color, ref Color emissive, ref float metallic, ref float roughness)
     {
         base.Apply(ref color, ref emissive, ref metallic, ref roughness);

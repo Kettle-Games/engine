@@ -169,6 +169,25 @@ by the vertex shader from a storage buffer (no vertex-format change on any platf
 trees: cards turn, the atlas cuts leaves and shadows, vertex shades reach the shader, wind sways them, a MeshRenderer
 draws the same way, 0 B a frame) and `render-mesh-extras`. Picture: docs/status/render/foliage.png.
 
+**Bards' sky and fog** (render lane, 2026-12-19): a scene whose `RenderSettings.skybox` is on "Bards/Gradient Sky"
+draws Kettle's take on Bards' gradient sky (sky.hlsl: horizon-to-zenith gradient, ground below, the sun's band, halo
+and disc, vibrance, clouds, moon, stars, height-fog haze) behind everything, for a camera clearing to its skybox (not
+SolidColor, Depth or Nothing). Before this the built Overworld showed the camera's navy background wherever nothing
+drew. The lit, grass and foliage shaders now share `Fogged` (bardsfog.hlsli), which reads Bards' Atmosphere globals
+(`_BardsFogLimit`, `_BardsFogSky`, `_BardsFogZenith`, `_BardsFogSun`, `_BardsFogSunColor`, `_BardsFogHalo`,
+`_BardsHeightFog`): the distance fog capped by fogMax, coloured like the sky behind it, plus height fog in low ground.
+With the globals unset (zero) the fog is Kettle's as before (the meadow golden is unchanged). The converter now also
+keeps a Camera's `m_CullingMask` and `m_ClearFlags` (engine lane's UnityConverter): Bards' Instrument Overlay camera
+(culling mask 256) had drawn the whole world again over the main camera, which put grass over the horse. Check
+`render-bards-sky`. Pictures: docs/status/render/bards-sky.png, bards-fog.png; the built Overworld at
+bards-built-horse.png and bards-built-far.png. "Bards/Ground Fog" (a ray-marched full-screen fog layer) is no longer
+drawn with the lit stand-in, which would cover the view; it isn't drawn yet.
+
+**DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
+handed and in its runtime's persistent scene (DontDestroyOnLoad), as Unity draws them. The runtime's other scenes are
+not drawn with it: checks and the editor keep scenes side by side in one runtime, and Bards loads none additively
+(see Questions). Lighting and fog stay the given scene's. Check `render-dontdestroyonload`.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
@@ -226,3 +245,8 @@ draws the same way, 0 B a frame) and `render-mesh-extras`. Picture: docs/status/
   `MeshData.Extras`. ScatterField's `Mesh` fields (kinds' LODs) also need to load those meshes.
 - Script meshes take Unity's UVs as given (v up from the bottom), and the foliage shader flips v to sample, as the
   grass shader does. `Mesh.CombineMeshes` doesn't carry UV channels 1 and 2 yet.
+
+### Loaded scenes (19 Dec)
+- Unity draws every loaded scene; Kettle draws the scene it's handed plus DontDestroyOnLoad. Drawing all of a
+  runtime's scenes mixed checks' side-by-side scenes (render-post, unity-volumes, scene-pictures failed). Bards only
+  loads Single, so this is the safer choice; additive scenes would need the host to say which scenes are "loaded".

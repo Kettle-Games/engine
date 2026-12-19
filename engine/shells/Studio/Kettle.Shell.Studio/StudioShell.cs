@@ -67,11 +67,10 @@ public sealed partial class StudioShell : IShell
     static readonly string[] ToolLabels = { "Move", "Rotate", "Scale" };
     static readonly string[] ToolIds = { "gizmo move", "gizmo rotate", "gizmo scale" };
 
-    // the console: the last lines the log wrote
-    readonly (string level, string text)[] console = new (string, string)[300];
-    int consoleCount, consoleNext;
+    // the console (StudioConsole.cs): what the log wrote and the changes made
     readonly object consoleGate = new();
     readonly Action<string, string> listen;
+    readonly Action<Entry> listenFeed;
 
     public StudioShell(K kernel)
     {
@@ -83,16 +82,10 @@ public sealed partial class StudioShell : IShell
         Versions = new Versions(kernel, Commands);
         People = new People(kernel);
         Versions.People = People;
-        listen = (level, text) =>
-        {
-            lock (consoleGate)
-            {
-                console[consoleNext] = (level, text);
-                consoleNext = (consoleNext + 1) % console.Length;
-                consoleCount = Math.Min(consoleCount + 1, console.Length);
-            }
-        };
+        listen = ConsoleLogged;
         Log.Written += listen;
+        listenFeed = FeedChanged;
+        k.Feed.Changed += listenFeed;
         // start looking at the selection, else the scene's middle
         if (k.ActiveScene != null)
         {
@@ -211,6 +204,7 @@ public sealed partial class StudioShell : IShell
             escaped = true;
         }
         if (!escaped && input.Key(ShellKeys.Escape) && ShortcutsOpen) { ShortcutsOpen = false; escaped = true; }
+        if (!escaped && input.Key(ShellKeys.Escape) && ConsoleOpen && (!ui.Typing || ui.Focused is "console search" or "console command")) { ToggleConsole(false); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && placing != null) { placing = null; escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && (!ui.Typing || ui.Focused == "library search")) { PinBottom = false; ui.Unfocus(); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
@@ -233,6 +227,8 @@ public sealed partial class StudioShell : IShell
             }
             if (Showing == Menu.Search) SearchMenu(new Rect(m, m, 0, 0));
             chrome.DrawToasts(ui, input.Dt, screenW, screenH);
+            ConsoleFrame(input, keys);
+            ErrorToast(input, screenH - m);
             People.Share(Camera, null, null, default, default, null, true);
             return;
         }
@@ -245,7 +241,7 @@ public sealed partial class StudioShell : IShell
         {
             if (input.Tapped(ViewKeys.H)) PinLeft = !PinLeft;
             if (input.Tapped(ViewKeys.I)) SetInspector(!inspectorOpen, selected, ref inspectorOpen);
-            if (input.Tapped(ViewKeys.P)) PinBottom = !PinBottom;
+            if (input.Tapped(ViewKeys.P)) { PinBottom = !PinBottom; ConsoleOpen = false; }
             if (input.Tapped(ViewKeys.Q)) SelectOnly = true;
             if (input.Tapped(ViewKeys.X) && !selected.IsNone) LocalAxes = !LocalAxes;
         }
@@ -304,15 +300,18 @@ public sealed partial class StudioShell : IShell
 
         // the library over the middle, the game dimmed behind it
         if (bottomSlide.Visible) Library(bottomSlide.Eased, input);
+        ConsoleFrame(input, keys);
         if (ShortcutsOpen) ShortcutsWindow();
 
         // the tool pill at the bottom centre
         string tool = chrome.ToolPill(ui, screenW, screenH - m, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
-                                      LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill);
+                                      LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill, Tools.Always, ConsoleErrors, ConsoleOpen,
+                                      pillWords, pillLit);
         if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
         switch (tool)
         {
-            case "library": PinBottom = !PinBottom; break;
+            case "library": PinBottom = !PinBottom; ConsoleOpen = false; break;
+            case "console": ToggleConsole(); break;
             case "select": SelectOnly = true; break;
             case "move": SelectOnly = false; Tool = GizmoTool.Move; break;
             case "rotate": SelectOnly = false; Tool = GizmoTool.Rotate; break;
@@ -321,7 +320,11 @@ public sealed partial class StudioShell : IShell
             case "snap": Snap = !Snap; break;
             case "more": Showing = Showing == Menu.Tools ? Menu.None : Menu.Tools; break;
             case "frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
-            case "rect" or "measure": NotYet(tool); break;
+            case "rect" or "measure" or "navmesh" or "wireframe": NotYet(tool); break;
+            case "colliders": ShowColliders = !ShowColliders; break;
+            case "gizmos": HideGizmos = !HideGizmos; break;
+            case "speed": NextSpeed(); break;
+            case "fov": NextFov(); break;
             case { } other when other.Length > 0: GameTool?.Invoke(other); break;
         }
         if (People.Following is { } following && chrome.FollowBar(ui, screenW, screenH, m + 4, following)) People.Following = null;
@@ -358,12 +361,13 @@ public sealed partial class StudioShell : IShell
         bool closing = menuClosedAt.X >= 0;
         if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
-        chrome.DrawToasts(ui, input.Dt, screenW, screenH - FocusChrome.Bar - m - 6);
+        chrome.DrawToasts(ui, input.Dt, screenW, toolPill.Y - 6);
+        ErrorToast(input, toolPill.Y - 10);
         PeerNote(input.Dt, leftSlide.Visible ? left.Right + PanelGap : m, screenH - m);
         People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
                      dragAxis >= 0 ? DragWord : editingNow.field != null ? "editing" : null, Selected(), editingNow.comp, editingNow.field, false);
 
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen) ViewInput(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen && !ConsoleOpen) ViewInput(input);
         AltPick(input);
     }
 
@@ -666,7 +670,7 @@ public sealed partial class StudioShell : IShell
             case "!hierarchy": PinLeft = true; break;
             case "!inspector": PinRight = true; inspectorAway = false; break;
             case "!project": PinBottom = true; BottomTab = 0; break;
-            case "!console": PinBottom = true; BottomTab = 1; break;
+            case "!console": ToggleConsole(true); break;
             case "!changes": PinBottom = true; BottomTab = 2; break;
             case "!top-down": Camera.TopDown = !Camera.TopDown; break;
             case "!frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
@@ -899,9 +903,10 @@ public sealed partial class StudioShell : IShell
     }
 
     /// <summary>The screen box around an object's unit cube (its Transform's scale), or null when behind the camera.</summary>
-    Rect? ScreenBox(ObjectId id)
+    Rect? ScreenBox(ObjectId id) => ScreenBoxOf(Placement.World(k.Scene, id));
+
+    Rect? ScreenBoxOf(Matrix4x4 m)
     {
-        var m = Placement.World(k.Scene, id);
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
         for (int i = 0; i < 8; i++)
         {
@@ -934,7 +939,7 @@ public sealed partial class StudioShell : IShell
     {
         if (Camera.TopDown) return GizmoPoints / Camera.Zoom2D;
         float depth = MathF.Max(0.1f, Vector3.Dot(at - Camera.Eye, Camera.Forward));
-        return GizmoPoints * 2 * depth * MathF.Tan(SceneCamera.Fov * MathF.PI / 360) / MathF.Max(1, view.H);
+        return GizmoPoints * 2 * depth * MathF.Tan(Camera.Fov * MathF.PI / 360) / MathF.Max(1, view.H);
     }
 
     void SceneOverlay(UiCanvas c, in ShellInput input)
@@ -942,7 +947,8 @@ public sealed partial class StudioShell : IShell
         c.Clip(view);
         if (k.ActiveScene == null) { c.Text(view.X + 12, view.Y + 12, "No scene open: open one from the Project window.", Theme.Dim); c.NoClip(); return; }
         // a metre grid on the ground around the pivot, then the axes
-        GroundGrid.Draw(c, Camera, view, 1);
+        if (!HideGizmos) GroundGrid.Draw(c, Camera, view, 1);
+        if (ShowColliders) Colliders(c);
 
         // locks held by others, the object under the pointer, the selection
         // (from the session's locks, not by asking every object)
@@ -964,6 +970,7 @@ public sealed partial class StudioShell : IShell
             var at = origin + (mine && dragTool == GizmoTool.Move ? dragDelta : Vector3.Zero);
             if (ScreenBox(id) is { } sb)
             {
+                StartGhost(c, id, sb);
                 c.Outline(sb, Theme.Accent, 2);
                 if (People.Shared) FocusChrome.Tag(c, sb.X, sb.Bottom + 4, People.You.SelectionTag(id, k.Scene.Get(id).Name), People.You.Colour);
                 else c.Text(sb.X, sb.Bottom + 3, k.Scene.Get(id).Name, Theme.Text);
@@ -1638,9 +1645,11 @@ public sealed partial class StudioShell : IShell
                 if (pw < row.W - c.Measure(t.Name) - 60) c.Text(row.Right - pw - 8, row.Y + MathF.Round((row.H - c.LineHeight(TextSize.Small)) / 2), t.Path, on ? Theme.OnAccent : Theme.Dim, TextSize.Small);
             }
         }
+        // what the game spawned while running, after the scene's objects
+        float runtimeH = search.Length == 0 ? RuntimeRows(area, top + treeRows.Count * PanelRowH) : 0;
         c.Clip(was);
         if (search.Length > 0 && treeRows.Count == 0) c.Text(area.X + 10, area.Y + 4, "Nothing called that.", Theme.Dim);
-        ui.EndScroll(area, "hierarchy", treeRows.Count * PanelRowH);
+        ui.EndScroll(area, "hierarchy", treeRows.Count * PanelRowH + runtimeH);
     }
 
     void RefreshSceneRows()
@@ -1851,6 +1860,7 @@ public sealed partial class StudioShell : IShell
         }
         if (k.Selection.Selected.Count > 1) { MultiInspector(r); return; }
         var o = k.Scene.Get(id);
+        RefreshNow(id, ui.Input.Dt);
         var model = Model(id);
         string me = model.Me;
         float x = r.X + 14, w = r.W - 28, y = r.Y + 10;
@@ -1880,6 +1890,7 @@ public sealed partial class StudioShell : IShell
         y += c.LineHeight(TextSize.Small) + 2;
         if (Lines.LockedBy(k, id) is { } lockedBy) { c.Text(x, y, "locked by " + lockedBy, Theme.Warn, TextSize.Small); y += 16; }
         y += 8;
+        y = StartNowBar(x, w, y, me);
         Rule(r, y);
         // + Add component at the bottom (or its field, once clicked)
         var addRow = new Rect(r.X + 6, r.Bottom - 6 - 32, r.W - 12, 32);
@@ -2050,6 +2061,7 @@ public sealed partial class StudioShell : IShell
         var cut = c.ClipWithin(nameCell);
         c.Text(nameCell.X, ly, f.Label, f.F.value == null ? Theme.Dim : Theme.Text with { a = Theme.Text.a * 0.8f }, TextSize.Small);
         c.Clip(cut);
+        NowMark(nameCell, edit, comp, f);
         if (nameCell.Contains(ui.Input.Pointer) && c.Clipped.Contains(ui.Input.Pointer)) { hoveredField = (comp, f.F.name, f.F.tooltip, f.F.fallback); hoveredAt = nameCell; }
         if (f.Value.Kind == ValueKind.Bool)
         {
@@ -2174,7 +2186,7 @@ public sealed partial class StudioShell : IShell
     sealed class InspectorModel
     {
         public ObjectId Id;
-        public int Seen;
+        public int Seen, Now;
         public object Scene;
         public string Me, Path, Parent;
         /// <summary>Round 3's header: "Bard.prefab · Overworld › Player", and the object's switch.</summary>
@@ -2218,10 +2230,10 @@ public sealed partial class StudioShell : IShell
 
     InspectorModel Model(ObjectId id)
     {
-        int seen = k.History.Timeline.Count;
-        if (model != null && model.Id == id && model.Seen == seen && ReferenceEquals(model.Scene, k.Scene)) return model;
-        var o = k.Scene.Get(id);
-        var m = new InspectorModel { Id = id, Seen = seen, Scene = k.Scene, Me = Ref(id), Path = k.Scene.PathOf(id),
+        int seen = k.History.Timeline.Count, now = EditNow ? nowStamp : -1;
+        if (model != null && model.Id == id && model.Seen == seen && model.Now == now && ReferenceEquals(model.Scene, k.Scene)) return model;
+        var o = (EditNow ? LiveCopy(id) : null) ?? k.Scene.Get(id);
+        var m = new InspectorModel { Id = id, Seen = seen, Now = now, Scene = k.Scene, Me = Ref(id), Path = k.Scene.PathOf(id),
             Parent = o.Parent.IsNone ? "root" : k.Scene.PathOf(o.Parent), Active = o.Active };
         m.ActiveCommand = $"active {m.Me} {(o.Active ? "off" : "on")}";
         string prefab = null;
@@ -2291,7 +2303,7 @@ public sealed partial class StudioShell : IShell
 
     void SetValue(FieldModel f, string value)
     {
-        if (f.Addresses == null) { Commands.Send($"set {f.Address} {value}"); return; }
+        if (f.Addresses == null) { Commands.Send($"{SetVerb} {f.Address} {value}"); NowSaid(f); return; }
         Commands.Send($"begin {Lines.Quote($"set {f.Label} on {f.Addresses.Length} objects")}");
         foreach (var a in f.Addresses) Commands.Send($"set {a} {value}");
         Commands.Send("end");
@@ -2301,7 +2313,7 @@ public sealed partial class StudioShell : IShell
     void SetVector(FieldModel f, int axis, float n)
     {
         static Vector3 With(Vector3 v, int axis, float n) => axis switch { 0 => v with { X = n }, 1 => v with { Y = n }, 2 => v with { Z = n }, _ => new Vector3(n) };
-        if (f.Addresses == null) { Commands.Send($"set {f.Address} {Lines.V(With(f.Vector, axis, n))}"); return; }
+        if (f.Addresses == null) { Commands.Send($"{SetVerb} {f.Address} {Lines.V(With(f.Vector, axis, n))}"); NowSaid(f); return; }
         Commands.Send($"begin {Lines.Quote($"set {f.Label} on {f.Addresses.Length} objects")}");
         for (int i = 0; i < f.Addresses.Length; i++) Commands.Send($"set {f.Addresses[i]} {Lines.V(With(f.Vectors[i], axis, n))}");
         Commands.Send("end");
@@ -2309,7 +2321,7 @@ public sealed partial class StudioShell : IShell
 
     void ClearField(FieldModel f)
     {
-        if (f.Addresses == null) { Commands.Send(f.ClearCommand); return; }
+        if (f.Addresses == null) { Commands.Send(EditNow ? "reset " + f.Address : f.ClearCommand); return; }
         Commands.Send($"begin {Lines.Quote($"reset {f.Label} on {f.Addresses.Length} objects")}");
         foreach (var a in f.Addresses) Commands.Send($"clear {a}");
         Commands.Send("end");
@@ -2710,21 +2722,18 @@ public sealed partial class StudioShell : IShell
                 Log.Info(Commands.LastAnswer);
             }
         }
-        (string level, string text)[] shown;
+        // the log's lines (not the changes), newest at the bottom
+        (ConsoleEntry.Kinds kind, string text)[] shown;
         lock (consoleGate)
-        {
-            shown = new (string, string)[consoleCount];
-            for (int i = 0; i < consoleCount; i++) shown[i] = console[(consoleNext - consoleCount + i + console.Length) % console.Length];
-        }
-        // newest at the bottom
+            shown = consoleLog.Where(e => e.Kind != ConsoleEntry.Kinds.Change).TakeLast(60).Select(e => (e.Kind, e.Text)).ToArray();
         float h = 18;
         int fit = (int)(lines.H / h);
         int from = Math.Max(0, shown.Length - fit);
         float y = lines.Bottom - (shown.Length - from) * h;
         for (int i = from; i < shown.Length; i++, y += h)
         {
-            var (level, text) = shown[i];
-            var color = level == "error" ? Theme.Error : level == "warn" ? Theme.Warn : text.StartsWith("> ", StringComparison.Ordinal) ? Theme.Accent : Theme.Text;
+            var (kind, text) = shown[i];
+            var color = kind == ConsoleEntry.Kinds.Error ? Theme.Error : kind == ConsoleEntry.Kinds.Warning ? Theme.Warn : text.StartsWith("> ", StringComparison.Ordinal) ? Theme.Accent : Theme.Text;
             c.Text(lines.X + 4, y, Lines.Short(text.Replace('\n', ' '), (int)(lines.W / 7)), color);
         }
     }
@@ -2734,6 +2743,7 @@ public sealed partial class StudioShell : IShell
     public void Dispose()
     {
         Log.Written -= listen;
+        k.Feed.Changed -= listenFeed;
         chrome.Dispose();
     }
 }

@@ -201,9 +201,17 @@ static class GrassChecks
             Graphics.RenderMesh(new RenderParams(bare), cube, 0, Matrix4x4.CreateTranslation(0, 1, 0));
             var blue = rr.RenderAndRead(scene);
             Expect.That(blue[c + 2] > blue[c] * 2, $"its own colour once set: ({blue[c]}, {blue[c + 1]}, {blue[c + 2]})");
+            // a full-screen effect Kettle can't run isn't drawn at all (drawn lit, it would cover the view)
+            r.Step();
+            var empty = rr.RenderAndRead(scene);
+            var fog = new Material(Shader.Find("Bards/Ground Fog"));
+            r.Step();
+            Graphics.RenderMesh(new RenderParams(fog), cube, 0, Matrix4x4.CreateScale(20) * Matrix4x4.CreateTranslation(0, 1, 0));
+            var withFog = rr.RenderAndRead(scene);
+            Expect.That(withFog.AsSpan().SequenceEqual(empty), "Bards/Ground Fog isn't drawn");
         }
         finally { Log.Written -= Count; }
         Expect.Equal(1, logged, "\"not yet\" logged once for the shader");
-        Note.Add("an unknown shader draws its first colour (else grey), logged once");
+        Note.Add("an unknown shader draws its first colour (else grey), logged once; Bards/Ground Fog isn't drawn");
     }
 }

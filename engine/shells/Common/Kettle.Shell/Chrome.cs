@@ -34,6 +34,8 @@ public sealed partial class FocusChrome
     public const float Corner = 256, Head = 48, CornerPad = 4, CornerRadius = 16, Btn = 30, BtnRadius = 9;
     /// <summary>The tool pill: 48 high, its buttons 38 square (rounded 11) with 5 round them.</summary>
     public const float Bar = 48, ToolBtn = 38, BarPad = 5, BarRadius = 16;
+    /// <summary>The tool pill's widest; past it, tools go to a second row.</summary>
+    public const float PillMaxW = 520;
     /// <summary>A pressed (on) control: nearly white, with dark ink.</summary>
     public static readonly Color On = new(1, 1, 1, 0.92f);
     public static readonly Color OnInk = new(0x1d / 255f, 0x26 / 255f, 0x23 / 255f, 1);
@@ -489,33 +491,69 @@ public sealed partial class FocusChrome
 
     // ---- bottom centre: the tool pill ----
 
+    int badgeOf;
+    string badgeText;
+
     /// <summary>The tool pill, centred with its bottom at <paramref name="bottom"/>: Library, then the tools (the one
-    /// in use in the highlight), then, while something is selected, the selection's (Local/World, Snap), then ▾ (Tools
-    /// in the pill). Returns the id clicked ("library", a tool's id, or "more").</summary>
+    /// in use in the highlight), then, while something is selected, the selection's (Local/World, Snap), then the ones
+    /// always there (the console, with its red count of <paramref name="errors"/>), then ▾ (Tools in the pill).
+    /// Returns the id clicked ("library", a tool's id, or "more").</summary>
     public string ToolPill(Widgets ui, float screenW, float bottom, PillTools.Tool[] tools, string current,
-                           PillTools.Tool[] selectionTools, bool local, bool snap, bool menuOpen, bool libraryOpen, out Rect pill)
+                           PillTools.Tool[] selectionTools, bool local, bool snap, bool menuOpen, bool libraryOpen, out Rect pill,
+                           PillTools.Tool[] alwaysTools = null, int errors = 0, bool consoleOpen = false,
+                           Func<string, string> words = null, Func<string, bool> lit = null)
     {
         var c = ui.Canvas;
         float libraryW = WordWidth(c, Icon.Library, "Library") + 24;
         float localW = WordWidth(c, Icon.Globe, local ? "Local" : "World") + 24;
-        float w = BarPad + libraryW + 6 + 1 + 6 + tools.Length * (ToolBtn + 2) - 2;
-        for (int i = 0; i < selectionTools.Length; i++) w += (selectionTools[i].Id == "local" ? localW : ToolBtn) + 2;
-        if (selectionTools.Length > 0) w += 6 + 1 + 6 - 2;
-        w += 6 + 1 + 6 + 30 + BarPad;
-        pill = new Rect(MathF.Round((screenW - w) / 2), bottom - Bar, w, Bar);
-        ui.Panel(pill, BarRadius);
-        string clicked = null;
-        float x = pill.X + BarPad, y = pill.Y + BarPad;
-        if (WordButton(ui, new Rect(x, y, libraryW, ToolBtn), Icon.Library, "Library", "library", active: libraryOpen)) clicked = "library";
-        x += libraryW + 6; Rule(c, x, pill); x += 7;
+        // a tool with a word (Camera speed's "6 m/s") is as wide as it; the rest are square
+        float Width(PillTools.Tool t) => words?.Invoke(t.Id) is { } word ? WordWidth(c, t.Icon, word) + 24 : ToolBtn;
+        float toolsW = 0, transformW = 0;
+        int overflow = 0;
         foreach (var t in tools)
         {
-            if (IconButton(ui, new Rect(x, y, ToolBtn, ToolBtn), t.Icon, t.WidgetId, active: t.Id == current)) clicked = t.Id;
-            x += ToolBtn + 2;
+            float tw = Width(t) + 2;
+            toolsW += tw;
+            if (t.Group == PillTools.Group.Transform) transformW += tw; else overflow++;
+        }
+        float lead = BarPad + libraryW + 6 + 1 + 6;
+        float tail = 0;
+        for (int i = 0; i < selectionTools.Length; i++) tail += (selectionTools[i].Id == "local" ? localW : ToolBtn) + 2;
+        if (selectionTools.Length > 0) tail += 6 + 1 + 6 - 2;
+        alwaysTools ??= Array.Empty<PillTools.Tool>();
+        if (alwaysTools.Length > 0) tail += 4 + 7 + alwaysTools.Length * (ToolBtn + 2);
+        tail += 6 + 1 + 6 + 30 + BarPad;
+        float w = lead + toolsW - 2 + tail;
+        // past the maximum width, the tools after Transform's (View, From this game) go to a second row above
+        bool twoRows = w > PillMaxW && overflow > 0;
+        float rowTwoW = 0;
+        if (twoRows)
+        {
+            foreach (var t in tools) if (t.Group != PillTools.Group.Transform) rowTwoW += Width(t) + 2;
+            w = MathF.Max(lead + transformW - 2 + tail, lead + rowTwoW - 2 + BarPad);
+        }
+        float h = twoRows ? Bar + ToolBtn + 2 : Bar;
+        pill = new Rect(MathF.Round((screenW - w) / 2), bottom - h, w, h);
+        ui.Panel(pill, BarRadius);
+        var row = new Rect(pill.X, pill.Bottom - Bar, pill.W, Bar);   // the first row (the rules' height)
+        string clicked = null;
+        float x = pill.X + BarPad, y = row.Y + BarPad;
+        if (WordButton(ui, new Rect(x, y, libraryW, ToolBtn), Icon.Library, "Library", "library", active: libraryOpen)) clicked = "library";
+        x += libraryW + 6; Rule(c, x, row); x += 7;
+        float x2 = x, y2 = pill.Y + BarPad;
+        foreach (var t in tools)
+        {
+            bool second = twoRows && t.Group != PillTools.Group.Transform;
+            float tw = Width(t);
+            var r = new Rect(second ? x2 : x, second ? y2 : y, tw, ToolBtn);
+            bool on = t.Id == current, glow = lit?.Invoke(t.Id) ?? false;
+            if (tw > ToolBtn ? WordButton(ui, r, t.Icon, words(t.Id), t.WidgetId, lit: glow, active: on)
+                             : IconButton(ui, r, t.Icon, t.WidgetId, lit: glow, active: on)) clicked = t.Id;
+            if (second) x2 += tw + 2; else x += tw + 2;
         }
         if (selectionTools.Length > 0)
         {
-            x += 4; Rule(c, x, pill); x += 7;
+            x += 4; Rule(c, x, row); x += 7;
             foreach (var t in selectionTools)
             {
                 if (t.Id == "local")
@@ -530,7 +568,28 @@ public sealed partial class FocusChrome
                 }
             }
         }
-        x += 4; Rule(c, x, pill); x += 7;
+        if (alwaysTools.Length > 0)
+        {
+            x += 4; Rule(c, x, row); x += 7;
+            foreach (var t in alwaysTools)
+            {
+                var b = new Rect(x, y, ToolBtn, ToolBtn);
+                bool console = t.Id == "console";
+                if (IconButton(ui, b, t.Icon, t.WidgetId, active: console && consoleOpen)) clicked = t.Id;
+                // the console's red count of errors since the last look
+                if (console && errors > 0)
+                {
+                    if (badgeOf != errors) { badgeOf = errors; badgeText = errors > 99 ? "99+" : errors.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+                    string n = badgeText;
+                    float bw = MathF.Max(16, MathF.Ceiling(c.Measure(n, TextSize.Small)) + 8);
+                    var badge = new Rect(b.Right - bw + 5, b.Y - 3, bw, 16);
+                    c.RoundFill(badge, 8, Theme.Error);
+                    c.Text(badge.X + MathF.Round((bw - c.Measure(n, TextSize.Small)) / 2), ui.TextY(badge, TextSize.Small), n, Color.white, TextSize.Small);
+                }
+                x += ToolBtn + 2;
+            }
+        }
+        x += 4; Rule(c, x, row); x += 7;
         if (IconButton(ui, new Rect(x, y, 30, ToolBtn), menuOpen ? Icon.ChevronUp : Icon.ChevronDown, "tool more", lit: menuOpen)) clicked = "more";
         return clicked;
     }

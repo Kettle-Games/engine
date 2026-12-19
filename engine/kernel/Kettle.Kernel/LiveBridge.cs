@@ -6,7 +6,7 @@ namespace Kettle.Kernel;
 /// playback commands: pause, resume, step, speed, reset (field, object, scene), restart game, bookmarks, and the
 /// diff between live and saved.
 /// </summary>
-public sealed class LiveBridge
+public sealed partial class LiveBridge
 {
     public readonly Kernel Kernel;
     public readonly Runtime Runtime;

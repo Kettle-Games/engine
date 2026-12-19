@@ -5,6 +5,83 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 6: the tool pill's second row.** (`docs/status/editor/r4-pill-second-row.png`, `r4-pill-tools.png`)
+- The pill has a maximum width of 520 pt (`FocusChrome.PillMaxW`). Past it, the tools after Transform's (View, From
+  this game) go to a second row above the first. The pill grows taller, not wider; toasts sit above it whatever its
+  height.
+- **The View group** is off by default and added from Tools in the pill:
+  - Colliders draws every collider in the world in green: boxes, spheres as three rings, capsules as rings and sides.
+  - Gizmos shows or hides the editor's marks in the world (the ground grid for now).
+  - Camera speed shows "6 m/s" and steps 1, 3, 6, 12, 24, 48.
+  - Field of view shows "50°" and steps 35, 50, 70, 90. `SceneCamera.Fov` is now per camera, not a constant.
+  - Navmesh and Wireframe say "not yet": there's no navmesh, and the renderer has no wireframe mode.
+- Tools in the pill fits its rows above the pill: 34 pt each, down to 26 when there are many.
+- Check: the `editor-shell` second-row block switches the View group on, then checks that it goes to a second row
+  within 520 pt, then Colliders, Camera speed, Field of view and Gizmos. It also checks under 512 B a frame with the
+  colliders drawn, and that Reset gives one row again.
+- Not yet: the game's own gizmos (`OnDrawGizmos`); the runtime's Gizmos calls are still no-ops.
+
+**Round 4, step 5: Start and Now.** (`docs/status/editor/r4-start-now.png`, `r4-for-now.png`)
+- **Kernel addition** (its own file, `kernel/Kettle.Kernel/LiveNow.cs`, plus two `case` lines in `CommandText.Run`, its
+  help, and `LiveBridge` made partial):
+  - `now <obj>.<Type>.<field> <value>` writes the running game only. It's a Playback entry, not History. It's counted
+    in `LiveBridge.NowEdits` and gone at Restart (a new live scene).
+  - `keep <obj>.<Type>.<field>` makes the running value the Start. `keep <obj>` keeps every value the game moved, as one
+    step. `keep #id` makes a spawned object a scene object with its values now.
+  - Check: `start-and-now`.
+- **The inspector.** It marks each value the game has taken over with a gear, what drives it and "now 6.8, 0, 2" in the
+  field's label row.
+  - The driver is Physics with a rigidbody, the Animator with one, else the object's first script that runs each frame
+    ("Trot"). A script's own field names that script.
+  - When Start and Now differ, a Start | Now switch shows under the header.
+  - On Now the fields show the running values, and an edit is sent as `now` (Reset on a field sends `reset`).
+  - A value changed for now gets a dashed outline and "for now 0.8". The bar counts them ("1 change for now") with
+    *Keep as start*.
+- **In the world.** The selection's Start is a ghost: the box filled in the highlight, labelled "start", with the
+  handles on it as before. A dotted line runs to the running object, outlined dashed and labelled "now".
+- **Objects the game spawned** are listed in the scene panel under "SPAWNED WHILE RUNNING": grey, tagged *runtime*,
+  with *Keep* (`keep #id`).
+- What the game moved is refreshed four times a second while the game runs, or when it's stepped, not per frame.
+- Check: `editor-start-now` covers no switch while equal, the Walker-driven position, Now editing the running game
+  only, the count, Keep as start as one step, and a spawned spark listed runtime then kept.
+- Not yet / simplified:
+  - On Now the move handles stay on the Start ghost; the spec moves them to the live object.
+  - The ghost is the selection's box, not a silhouette.
+  - Now changes aren't in the activity feed: they're Playback entries in the kernel's feed.
+  - Selecting a runtime row does nothing yet. Keep is on the row only, not in the inspector.
+- The Studio shell's assembly budget went from 160 KB to 224 KB. Round 4's library, console and Start and Now
+  brought it to 168 KB, and the round's rest is still to come.
+
+**Round 4, step 4: the console.** (`docs/status/editor/r4-console.png`, `r4-console-toast.png`)
+- **In the tool pill.** A console button (C) sits before ▾, with a red count of errors since the last look.
+  - It's in Tools in the pill under a new group, ALWAYS, so it can be switched off, but it's on by default.
+- **The error toast.** A script's fault while running shows one toast above the pill: "NullReferenceException in
+  HorseGait.Update · line 7 · Oak", with Open and Pause on errors.
+  - The fault is parsed from the runtime's "… threw in …" line and the stack line after it.
+  - A repeat of the same error counts on the button but makes no new toast.
+- **The window** is an overlay like the library, and Esc closes it. It has:
+  - On the left, kinds (Everything, Errors, Warnings, Messages, Changes) and sources (This game, Engine, Agents,
+    People), each with a count.
+  - At the top, search, Pause on errors, Group repeats ("2×") and Clear.
+  - In the middle, the lines (newest at the bottom), with the command field under them.
+  - On the right, the chosen line: the message in full and the stack with the game's frames first and the engine's
+    folded. Then *Open HorseGait.cs:7*, *Select Oak* (selects the object by name and closes the window) and *Ask the
+    agent*.
+- **Where lines come from.**
+  - Changes come from the kernel's feed: an agent's land under Agents, a person's or a kcmd script's under People.
+  - Script faults and the compiler's warnings on the game's scripts are This game; the rest is Engine.
+  - A fault is logged as a warning (the game keeps running) but shown as an error.
+- Pause on errors pauses a running game on the next fault. Opening the window clears the count. `!console` now opens
+  the window.
+- 0 allocations a frame at rest. The window open costs under 512 B a frame: ids, counts and fitted text are made when
+  they change.
+- Not yet:
+  - Open (there's no code editor) and Ask the agent both say "not yet".
+  - Errors in the activity feed.
+  - Lines logged before the shell starts aren't in the window.
+- Check: the `editor-shell` console block covers the button's place, the count, the toast and its summary, repeats,
+  C, the Errors filter, choosing a line, Group repeats, Select, Pause on errors, the steady frame, Clear and Esc.
+
 **Round 4, step 3: the kettle menu.** (`docs/status/editor/r4-kettle-menu.png`, `r4-shortcuts.png`)
 - The kettle button opens a menu under it. At the top are the project's name and its size (files and bytes, counted
   when the menu opens).

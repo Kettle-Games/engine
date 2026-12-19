@@ -215,13 +215,5 @@ float4 PSMain(GrassOut i) : SV_Target0
         uint2 range = Clusters[(tz * (uint)ClusterGrid.y + ty) * (uint)ClusterGrid.x + tx];
         for (uint k = 0; k < range.y; k++) color += PointLightAt(ClusterLights[range.x + k], i.world, n, v, albedo, 0, 1);
     }
-    if (FogColor.w > 0)
-    {
-        float dist = distance(i.world, CameraPosition.xyz);
-        float f = FogParams.x < 1.5 ? saturate((dist - FogParams.y) / max(FogParams.z - FogParams.y, 1e-3))
-                : FogParams.x < 2.5 ? 1 - exp(-FogParams.w * dist)
-                : 1 - exp(-(FogParams.w * dist) * (FogParams.w * dist));
-        color = lerp(color, FogColor.rgb, f * FogColor.w);
-    }
-    return float4(color, 1);
+    return float4(Fogged(color, i.world, 0), 1);
 }
