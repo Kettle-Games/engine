@@ -15,6 +15,9 @@ static class AndroidChecks
     [Check("android-emulator", Slow = true, Order = 14)]
     static void AndroidEmulator()
     {
+        // CI's Windows and Mac runners have the Android SDK but no way to accelerate an emulator
+        if (!OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("KETTLE_ANDROID_EMULATOR") != "1")
+            throw new SkipCheck("runs on Linux with KVM (CI's android job); KETTLE_ANDROID_EMULATOR=1 tries it here");
         if (Builder.AndroidMissing() is { } missing) throw new SkipCheck(missing);
         string sdk = new[] { Environment.GetEnvironmentVariable("ANDROID_HOME"), Environment.GetEnvironmentVariable("ANDROID_SDK_ROOT") }
             .FirstOrDefault(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)) ?? throw new SkipCheck("ANDROID_HOME isn't set");
