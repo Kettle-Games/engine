@@ -1,3 +1,4 @@
+using System.Numerics;
 using Kettle;
 using Kettle.Pipeline;
 using Kettle.Platform;
@@ -44,8 +45,11 @@ static class Cli
 
     static void Help() => Console.WriteLine("""
         kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|studio|none] [--out <folder>] [--size WxH] [--no-render]
+               [--ui-scale auto|1.5|150%]
                                                  open the project and run it live; with --headless the script
-                                                 drives it (frames at a fixed step) and the program exits at its end
+                                                 drives it (frames at a fixed step) and the program exits at its end.
+                                                 The UI follows the display's scale unless --ui-scale or "uiScale"
+                                                 in the user's editor.json (see EditorSettings) says otherwise
         kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack] [--simulator]
                                                  a folder that runs on a clean machine (symbols beside it, in
                                                  <folder>.symbols); --pack also makes Name-target.zip / .tar.gz / .ipa / .apk;
@@ -368,7 +372,11 @@ static class Cli
         if (Arg(args, "--join") is { } address)
             session.Join(address, Arg(args, "--name") ?? Environment.UserName, Enum.Parse<Kettle.Kernel.Role>(Arg(args, "--role") ?? "editor", true),
                 Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries));
-        using var shells = new ShellHost(session);
+        // the UI scale: --ui-scale, else the user's setting, else the display's (followed while the window is open).
+        // Headless runs read no user setting, so a check comes out the same on every machine.
+        var settings = headless ? new Kettle.Shells.EditorSettings() : Kettle.Shells.EditorSettings.Load();
+        float? uiScale = Arg(args, "--ui-scale") is { } scaleArg ? Kettle.Shells.EditorSettings.ParseScale(scaleArg) : settings.UiScale;
+        using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
         shells.Switch(Arg(args, "--shell") ?? (headless ? "none" : "level"));
         var runner = scriptPath == null ? null : new ScriptRunner(session, shells, File.ReadAllLines(scriptPath), output);
         var idle = new Kettle.Shells.ShellInput { Pointer = new(-1, -1) };
@@ -403,11 +411,22 @@ static class Cli
                 watcher.Renamed += (_, _) => Interlocked.Exchange(ref changedAt, Environment.TickCount64);
             }
             double last = 0;
-            var pointer = Kettle.Platform.Mouse.Position;
+            // the pointer in points: the mouse comes in window coordinates (pixels on Windows, points on macOS)
+            Vector2 Pointer() => Kettle.Platform.Mouse.Position * device.PixelDensity / shells.Scale;
+            var pointer = Pointer();
             device.StartTextInput();
             while (device.Pump())
             {
-                var p = Kettle.Platform.Mouse.Position;
+                // ctrl and +, - or 0: a bigger, smaller or the display's UI scale, kept in the user's editor.json
+                int zoom = ScaleKeys();
+                if (zoom != 0)
+                {
+                    uiScale = zoom == 2 ? null : Math.Clamp(MathF.Round(shells.Scale * 4 + zoom) / 4, 0.5f, 4);
+                    settings.UiScale = uiScale;
+                    try { settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                }
+                shells.SetScale(uiScale ?? device.DisplayScale);   // a no-op unless it changed
+                var p = Pointer();
                 var input = new Kettle.Shells.ShellInput
                 {
                     Pointer = p,
@@ -457,6 +476,20 @@ static class Cli
             Log.Info($"script {Path.GetFileName(scriptPath)}: {runner.Commands} commands, {runner.Frames} frames, {runner.Written.Count} files written, " +
                      $"{saved} saved, in {clock.Elapsed.TotalSeconds:F1} s");
         return 0;
+    }
+
+    static bool scaleKeyWas;
+
+    /// <summary>Ctrl with = (or keypad +), - (or keypad -) or 0, on the frame it goes down: 1, -1 or 2; else 0.</summary>
+    static int ScaleKeys()
+    {
+        // USB HID usages (SDL scancodes): - 45, = 46, 0 39, keypad - 86, keypad + 87, ctrl 224 and 228
+        bool ctrl = Keyboard.DownScancode(224) || Keyboard.DownScancode(228);
+        int which = !ctrl ? 0 : Keyboard.DownScancode(46) || Keyboard.DownScancode(87) ? 1
+            : Keyboard.DownScancode(45) || Keyboard.DownScancode(86) ? -1 : Keyboard.DownScancode(39) ? 2 : 0;
+        bool was = scaleKeyWas;
+        scaleKeyWas = which != 0;
+        return was ? 0 : which;
     }
 
     static (int, int) Size(string s)

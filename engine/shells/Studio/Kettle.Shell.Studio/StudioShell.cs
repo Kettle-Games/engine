@@ -79,9 +79,9 @@ public sealed class StudioShell : IShell
 
     public void Frame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
-        screenW = renderer?.Width ?? c.Width;
-        screenH = renderer?.Height ?? c.Height;
-        c.Begin((int)screenW, (int)screenH);
+        c.Begin(renderer?.Width ?? c.PixelWidth, renderer?.Height ?? c.PixelHeight);
+        screenW = c.Width;    // points: the canvas's layout space, whatever the UI scale
+        screenH = c.Height;
         ui.Begin(c, input);
         var all = new Rect(0, 0, screenW, screenH);
         var (top, rest) = all.TakeTop(40);

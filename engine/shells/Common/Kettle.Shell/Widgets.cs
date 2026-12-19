@@ -18,6 +18,8 @@ public static class Theme
     public static readonly Color Good = new(0.45f, 0.82f, 0.50f, 1);
     public static readonly Color Warn = new(1.00f, 0.70f, 0.35f, 1);
     public const float Row = 26, Pad = 8, Gap = 4;
+    /// <summary>Text sizes in points (baked at these times the UI scale).</summary>
+    public const float TextNormal = 15, TextLarge = 22;
 }
 
 /// <summary>Immediate-mode widgets over a canvas: drawn and hit-tested in the same call, so nothing is kept between

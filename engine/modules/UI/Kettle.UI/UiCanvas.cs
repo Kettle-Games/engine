@@ -2,29 +2,53 @@ using System.Numerics;
 
 namespace Kettle.UI;
 
-/// <summary>What to draw this frame: quads, lines and text in pixels, in order, with clip rectangles. Begin it each
-/// frame; drawing reuses its arrays (it only grows, so a steady UI allocates nothing).</summary>
+/// <summary>What to draw this frame: quads, lines and text in points, in order, with clip rectangles. A point is
+/// <see cref="Scale"/> pixels (the UI scale: 1 on a 100% display, 2 on a 200% one), so shells lay out in points and
+/// look the same size on any display. Begin it each frame; drawing reuses its arrays (it only grows, so a steady UI
+/// allocates nothing).</summary>
 public sealed class UiCanvas
 {
-    public UiFont Font { get; }
-    public int Width { get; private set; }
-    public int Height { get; private set; }
+    public UiFont Font { get; private set; }
+    /// <summary>The canvas in points (its pixels over <see cref="Scale"/>).</summary>
+    public float Width { get; private set; }
+    public float Height { get; private set; }
+    public int PixelWidth { get; private set; }
+    public int PixelHeight { get; private set; }
+    /// <summary>Pixels per point. Set it with <see cref="SetFont"/>, whose glyphs are baked for it.</summary>
+    public float Scale { get; private set; } = 1;
+    /// <summary>Text runs this frame that didn't fit: wider than the rectangle they're centred in, or running past
+    /// the clip's right edge (so cut off). A check reads it; 0 means nothing clipped.</summary>
+    public int Overflows { get; private set; }
+    /// <summary>When set, the first overflowing text of the frame is kept in <see cref="FirstOverflow"/> (checks only:
+    /// it allocates).</summary>
+    public bool RecordOverflows;
+    public string FirstOverflow { get; private set; }
     UiVertex[] vertices = new UiVertex[6 * 4096];
     UiBatch[] batches = new UiBatch[64];
     int vertexCount, batchCount;
     Rect clip;
 
-    public UiCanvas(UiFont font) { Font = font; }
+    public UiCanvas(UiFont font, float scale = 1) { Font = font; Scale = font?.Scale ?? scale; }
+
+    /// <summary>A new font (a scale or theme change, never per frame): the canvas takes its scale.</summary>
+    public void SetFont(UiFont font, float scale)
+    {
+        Font = font;
+        Scale = font?.Scale ?? scale;
+    }
 
     public ReadOnlySpan<UiVertex> Vertices => vertices.AsSpan(0, vertexCount);
     public ReadOnlySpan<UiBatch> Batches => batches.AsSpan(0, batchCount);
     public int Quads => vertexCount / 6;
 
-    public void Begin(int width, int height)
+    /// <summary>Starts a frame on a target of <paramref name="pixelWidth"/> × <paramref name="pixelHeight"/> pixels.</summary>
+    public void Begin(int pixelWidth, int pixelHeight)
     {
-        Width = width; Height = height;
+        PixelWidth = pixelWidth; PixelHeight = pixelHeight;
+        Width = pixelWidth / Scale; Height = pixelHeight / Scale;
         vertexCount = 0; batchCount = 0;
-        clip = new Rect(0, 0, width, height);
+        Overflows = 0; FirstOverflow = null;
+        clip = new Rect(0, 0, Width, Height);
         NewBatch();
     }
 
@@ -65,9 +89,11 @@ public sealed class UiCanvas
 
     static Vector4 V(Color c) => new(c.r, c.g, c.b, c.a);
 
+    Vector2 WhitePoint => Font?.White ?? UiFont.WhiteFor(512);
+
     public void Fill(Rect r, Color color)
     {
-        var w = UiFont.White;
+        var w = WhitePoint;
         Quad(new(r.X, r.Y), new(r.Right, r.Y), new(r.Right, r.Bottom), new(r.X, r.Bottom), w, w, w, w, V(color));
     }
 
@@ -85,7 +111,7 @@ public sealed class UiCanvas
         float len = d.Length();
         if (len < 1e-4f) return;
         var n = new Vector2(-d.Y, d.X) / len * (thickness / 2);
-        var w = UiFont.White;
+        var w = WhitePoint;
         Quad(a + n, b + n, b - n, a - n, w, w, w, w, V(color));
     }
 
@@ -93,7 +119,9 @@ public sealed class UiCanvas
     public float Text(float x, float y, ReadOnlySpan<char> text, Color color, TextSize size = TextSize.Normal)
     {
         if (Font == null) return 0;
-        float pen = MathF.Round(x), baseline = MathF.Round(y + Font.Ascent(size));
+        // glyphs start on whole pixels, so they stay as sharp as they were baked
+        float s = Scale;
+        float pen = MathF.Round(x * s) / s, baseline = MathF.Round((y + Font.Ascent(size)) * s) / s;
         var c = V(color);
         foreach (char ch in text)
         {
@@ -106,7 +134,14 @@ public sealed class UiCanvas
             }
             pen += g.Advance;
         }
+        if (pen > clip.Right + 0.5f && x < clip.Right) Overflow(text);
         return pen - x;
+    }
+
+    void Overflow(ReadOnlySpan<char> text)
+    {
+        Overflows++;
+        if (RecordOverflows && FirstOverflow == null) FirstOverflow = text.ToString();
     }
 
     /// <summary>Text centred in a rectangle.</summary>
@@ -114,6 +149,7 @@ public sealed class UiCanvas
     {
         if (Font == null) return;
         float w = Font.Measure(text, size), h = Font.LineHeight(size);
+        if (w > r.W + 0.5f) Overflow(text);
         Text(r.X + (r.W - w) / 2, r.Y + (r.H - h) / 2, text, color, size);
     }
 

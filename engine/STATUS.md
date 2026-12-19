@@ -693,6 +693,30 @@ runner; the UI overlay is now made only when a shell is used.
 Also in this step: `Directory.Build.props` picks this machine's runtime by OS and architecture (osx-arm64 on the
 new macOS runner, which had been building for linux-x64).
 
+## Editor lane (branch `editor`, 2026-12-19)
+
+The editor's own work, in the order the user asked for it. Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
+
+**1. UI scale ✅**
+- The UI lays out in points. `UiCanvas.Scale` is pixels per point; the canvas is the window's pixels over it, the
+  overlay maps points to the target and scales clip rectangles to pixels. Every number the shells use (rows, pads,
+  panel widths) is now a point, so a 150% or 200% display gets the same layout at 1.5× or 2× the pixels.
+- Fonts are baked at `points × scale` pixels (the atlas grows past 512 when big sizes need it) and answer every metric
+  in points. Glyphs start on whole pixels, so text stays sharp at fractional scales. A new scale re-bakes the font
+  once (`ShellHost.SetScale`), never per frame.
+- The scale: `--ui-scale auto|1.5|150%`, else `"uiScale"` in the user's `editor.json` (%APPDATA%\Kettle on Windows,
+  ~/.config/Kettle on Linux, or the file `KETTLE_EDITOR_SETTINGS` names), else the display's
+  (`SDL_GetWindowDisplayScale`). Display-scale, display and pixel-size changes are followed while the window is open
+  (moving the window to another monitor re-bakes). Ctrl with +, - or 0 steps the scale by a quarter or goes back to
+  the display's, and saves it in `editor.json`. Headless runs read only `--ui-scale`.
+- The pointer is mapped from window coordinates to points (`× pixel density ÷ scale`), so it's right on Windows
+  (window coordinates are pixels) and on macOS or Wayland (they're points), where it was off before.
+- Platform: `GpuDevice.DisplayScale`, `PixelDensity` and `ScaleChanges`, read at window creation and on SDL's
+  display-scale, display and pixel-size events (the one change outside the editor's folders).
+- Check `ui-scale`: both shells at 1×, 1.5× and 2× on a 1280×720-point canvas: 19 widgets are in the same place in
+  points (to a point), text is baked at 15 × scale px and measures the same in points, no text run is cut off or
+  wider than its button in any tab, clips stay on the canvas; the settings file reads auto, 1.5 and 150%.
+
 ## Milestone 12: Android and Quest (done on the emulator, 2026-12-19)
 
 **Done** (proved on CI's emulator: `android-emulator` passed in 339 s, run 50504202454; a real phone and the

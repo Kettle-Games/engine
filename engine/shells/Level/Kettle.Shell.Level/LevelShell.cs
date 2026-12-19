@@ -56,7 +56,7 @@ public sealed partial class LevelShell : IShell
 
     public void Frame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
-        c.Begin(renderer?.Width ?? c.Width, renderer?.Height ?? c.Height);
+        c.Begin(renderer?.Width ?? c.PixelWidth, renderer?.Height ?? c.PixelHeight);
         ui.Begin(c, input);
         var all = new Rect(0, 0, c.Width, c.Height);
         var (top, rest) = all.TakeTop(40);
@@ -69,7 +69,7 @@ public sealed partial class LevelShell : IShell
         if (input.Wheel != 0 && view.Contains(input.Pointer))
             PixelsPerMeter = Math.Clamp(PixelsPerMeter * MathF.Pow(1.15f, input.Wheel), 6, 160);
         if (input.PanHeld) Center += new Vector2(-input.PanDelta.X, input.PanDelta.Y) / PixelsPerMeter;
-        if (renderer != null) SetView(renderer);
+        if (renderer != null) SetView(renderer, c);
         DrawGrid(c, input);
 
         TopBar(top);
@@ -81,13 +81,14 @@ public sealed partial class LevelShell : IShell
         ui.End();
     }
 
-    void SetView(SceneRenderer r)
+    void SetView(SceneRenderer r, UiCanvas c)
     {
         var eye = new Vector3(Center.X, 60, Center.Y);
         var v = Matrix4x4.CreateLookAtLeftHanded(eye, new Vector3(Center.X, 0, Center.Y), Vector3.UnitZ);
         var vc = view.Center;
-        float l = -vc.X / PixelsPerMeter, rgt = (r.Width - vc.X) / PixelsPerMeter;
-        float t = vc.Y / PixelsPerMeter, b = -(r.Height - vc.Y) / PixelsPerMeter;
+        // in points, as the canvas lays out (the picture fills the window whatever the UI scale)
+        float l = -vc.X / PixelsPerMeter, rgt = (c.Width - vc.X) / PixelsPerMeter;
+        float t = vc.Y / PixelsPerMeter, b = -(c.Height - vc.Y) / PixelsPerMeter;
         var p = Matrix4x4.CreateOrthographicOffCenterLeftHanded(l, rgt, b, t, 0.1f, 200);
         r.SetView(v, p, eye);
     }

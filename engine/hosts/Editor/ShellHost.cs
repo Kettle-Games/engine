@@ -15,17 +15,23 @@ sealed class ShellHost : IDisposable
     readonly List<string> sentBefore = new();
     public IShell Current { get; private set; }
     public static readonly string[] Names = { "level", "studio", "none" };
+    /// <summary>The UI scale in force (pixels per point).</summary>
+    public float Scale { get; private set; } = 1;
+    public UiCanvas Canvas => canvas;
 
-    public ShellHost(Session session)
+    public ShellHost(Session session, float scale = 1)
     {
         s = session;
+        Scale = Math.Clamp(scale, 0.5f, 4);
     }
+
+    UiFont Bake(float scale) => UiFont.LoadSystem(Theme.TextNormal, Theme.TextLarge, scale);
 
     /// <summary>The canvas and overlay, made when the first shell needs them.</summary>
     void Ready()
     {
         if (canvas != null) return;
-        var font = UiFont.LoadSystem();
+        var font = Bake(Scale);
         if (s.Renderer != null)
         {
             overlay = new UiOverlay(s.Device, s.Shaders, font);
@@ -33,9 +39,24 @@ sealed class ShellHost : IDisposable
         }
         else
         {
-            canvas = new UiCanvas(font);
-            canvas.Begin(1280, 720);
+            canvas = new UiCanvas(font, Scale);
+            canvas.Begin((int)(1280 * Scale), (int)(720 * Scale));
         }
+        Log.Info($"ui scale {Scale:0.##}");
+    }
+
+    /// <summary>A new UI scale (the display's changed, or the user's setting): the font is baked again for it, once.
+    /// The same scale again does nothing, so the window loop can call this every frame.</summary>
+    public void SetScale(float scale)
+    {
+        scale = Math.Clamp(scale, 0.5f, 4);
+        if (MathF.Abs(scale - Scale) < 0.005f) return;
+        Scale = scale;
+        if (canvas == null) return;
+        var font = Bake(scale);
+        if (overlay != null) overlay.SetFont(font, scale);
+        else canvas.SetFont(font, scale);
+        Log.Info($"ui scale {scale:0.##}");
     }
 
     public void Switch(string name)
