@@ -108,7 +108,25 @@ public static class Graphics
         }
     }
 
-    // ---- Blit: kept for scripts (GroundFog); nothing is copied yet ----
+    // ---- Blit: a material Kettle can run into a render texture (Bards' ground fog's motion); others not yet ----
+
+    internal struct BlitCommand
+    {
+        public Texture Source;
+        public RenderTexture Dest;
+        public Material Material;
+    }
+
+    static BlitCommand[] blitQueue = new BlitCommand[4];
+    static int blitCount;
+    static long blitFrame = -1;
+    static Runtime blitRuntime;
+
+    /// <summary>This frame's blits, in the order they were asked for: the renderer runs them before it draws.</summary>
+    internal static ReadOnlySpan<BlitCommand> Blits => blitFrame == Time.frameCount && ReferenceEquals(blitRuntime, Runtime.Current) ? blitQueue.AsSpan(0, blitCount) : default;
+
+    /// <summary>The shaders a blit can run in Kettle.</summary>
+    internal static bool RunsBlit(Material m) => m?.shader?.name == SceneRenderer.GroundFogSimShader;
 
     static bool blitWarned;
     static void BlitNotYet()
@@ -119,7 +137,16 @@ public static class Graphics
     }
 
     public static void Blit(Texture source, RenderTexture dest) => BlitNotYet();
-    public static void Blit(Texture source, RenderTexture dest, Material mat, int pass = -1) => BlitNotYet();
+    public static void Blit(Texture source, RenderTexture dest, Material mat, int pass = -1)
+    {
+        if (dest == null || !RunsBlit(mat)) { BlitNotYet(); return; }
+        if (blitFrame != Time.frameCount || !ReferenceEquals(blitRuntime, Runtime.Current))
+        {
+            Array.Clear(blitQueue, 0, blitCount); blitCount = 0; blitFrame = Time.frameCount; blitRuntime = Runtime.Current;
+        }
+        if (blitCount == blitQueue.Length) Array.Resize(ref blitQueue, blitCount * 2);
+        blitQueue[blitCount++] = new BlitCommand { Source = source, Dest = dest, Material = mat };
+    }
     public static void Blit(Texture source, Material mat, int pass = -1) => BlitNotYet();
     public static void Blit(Texture source, RenderTexture dest, Vector2 scale, Vector2 offset) => BlitNotYet();
 
