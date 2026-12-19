@@ -433,13 +433,20 @@ static partial class EditorChecks
         Click("kettle menu");
         Expect.That(studio.Showing == StudioShell.Menu.Kettle && Shown("kettle panel") && At("kettle panel").Y > At("kettle menu").Bottom,
             "the kettle opens the project's menu under the scene corner");
-        string[] rows = { "kettle switch project", "kettle project settings", "kettle build", "kettle preferences", "theme frost", "theme dark", "kettle shortcuts", "kettle help", "kettle quit" };
+        string[] rows = { "kettle switch project", "kettle project settings", "kettle build", "kettle preferences", "theme frost", "theme dark", "panels glass", "panels solid", "kettle shortcuts", "kettle help", "kettle quit" };
         for (int i = 1; i < rows.Length; i++)
             Expect.That(Shown(rows[i]) && At(rows[i]).Y >= At(rows[i - 1]).Y, $"{rows[i]} after {rows[i - 1]}");
         Click("theme dark");
         Expect.That(Theme.Current.Source == "builtin:dark", "Theme: Solid dark takes at once");
         Click("theme frost");
         Expect.That(Theme.Current.Source == "builtin:frost", "and Frost back");
+        Expect.That(c.BackdropQuads > 0, "Frost's panels are glass over the blurred scene");
+        Click("panels solid");
+        Expect.That(Theme.SolidPanels && !Theme.Current.Glassy && Theme.Panel.a == 1, "Panels: Solid draws the glass panels opaque");
+        Run(2);
+        Expect.Equal(0, c.BackdropQuads, "and asks for no blur");
+        Click("panels glass");
+        Expect.That(!Theme.SolidPanels && Theme.Current.Glassy, "Glass back");
         Click("kettle shortcuts");
         Expect.That(studio.ShortcutsOpen && studio.Showing == StudioShell.Menu.None && Shown("shortcuts"), "Keyboard shortcuts opens its window over the game");
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
