@@ -377,6 +377,7 @@ public sealed partial class SceneRenderer : IDisposable
         frameData.CameraPosition = new Vector4(camPos, 1);
         frameData.Sky = new Vector4(bgLinear * 0.35f, 0);
         frameData.Ground = new Vector4(new Vector3(0.20f, 0.18f, 0.15f) * 0.35f, 0);
+        if (SceneLighting.Find(scene) is { } lighting) ApplyLighting(lighting);
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = drawViewProjection;
         SortBlended(camPos);
@@ -607,6 +608,25 @@ public sealed partial class SceneRenderer : IDisposable
         }
         pointLights[pointCount] = new PointLightData { PositionRange = new Vector4(at, l.range), Color = new Vector4(color, 1) };
         lightBounds[pointCount++] = new Vector4(at, l.range);
+    }
+
+    /// <summary>A script's RenderSettings: ambient colours, and its fog once it has set one.</summary>
+    void ApplyLighting(SceneLighting l)
+    {
+        float k = Math.Max(0, l.ambientIntensity);
+        if (l.ambientMode == AmbientMode.Trilight)
+        {
+            frameData.Sky = new Vector4(Linear(l.ambientSkyColor) * k, 0);
+            frameData.Ground = new Vector4(Linear(l.ambientGroundColor) * k, 0);
+        }
+        else if (l.ambientMode is AmbientMode.Flat or AmbientMode.Custom)
+            frameData.Sky = frameData.Ground = new Vector4(Linear(l.ambientSkyColor) * k, 0);
+        if (l.fog == true)
+        {
+            frameData.FogColor = new Vector4(Linear(l.fogColor), 1);
+            frameData.FogParams = new Vector4((float)l.fogMode, l.fogStartDistance, l.fogEndDistance, l.fogDensity);
+        }
+        else if (l.fog == false) frameData.FogColor = frameData.FogParams = default;
     }
 
     static Vector3 Linear(Color c) => new(ToLinear(c.r), ToLinear(c.g), ToLinear(c.b));

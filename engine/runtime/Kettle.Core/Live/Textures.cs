@@ -110,6 +110,8 @@ public sealed class Texture2D : Texture
 
     /// <summary>Hands the pixels set so far to whatever draws the texture.</summary>
     public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) => version++;
+    /// <summary>Kettle keeps every texture's pixels: always true.</summary>
+    public bool isReadable => true;
 
     static Texture2D Solid(string name, Color c)
     {

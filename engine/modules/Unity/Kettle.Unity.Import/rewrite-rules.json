@@ -145,8 +145,6 @@
     { "kind": "member", "on": ["Matrix4x4"], "from": "inverse", "to": "Matrix4x4.Inverse($self)", "before": "m = m.inverse;", "after": "m = Matrix4x4.Inverse(m);" },
     { "kind": "member", "on": ["Matrix4x4"], "from": "transpose", "to": "Matrix4x4.Transpose($self)", "before": "m = m.transpose;", "after": "m = Matrix4x4.Transpose(m);" },
 
-    { "kind": "static", "on": ["Application"], "from": "isPlaying", "to": "true",
-      "before": "if (!Application.isPlaying) return;", "after": "if (!true) return;" },
     { "kind": "static", "on": ["Time"], "from": "time", "bound": true, "to": "(float)Time.time",
       "before": "f = Time.time;", "after": "f = (float)Time.time;" },
     { "kind": "static", "on": ["Time"], "from": "unscaledTime", "bound": true, "to": "(float)Time.unscaledTime",

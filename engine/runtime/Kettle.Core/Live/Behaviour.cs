@@ -81,6 +81,18 @@ public abstract class Behaviour
 
     /// <summary>Unity's Destroy: an object (with its children), a component, or data made in code. Usable where there's
     /// no scene at hand, as Unity's static is.</summary>
+    // Unity's static searches, as a behaviour's code calls them (see Finding)
+    public static T FindFirstObjectByType<T>() where T : class => Finding.First<T>();
+    public static T FindFirstObjectByType<T>(FindObjectsInactive inactive) where T : class => Finding.First<T>(inactive == FindObjectsInactive.Include);
+    public static T FindAnyObjectByType<T>() where T : class => Finding.First<T>();
+    public static T FindAnyObjectByType<T>(FindObjectsInactive inactive) where T : class => Finding.First<T>(inactive == FindObjectsInactive.Include);
+    public static T FindObjectOfType<T>() where T : class => Finding.First<T>();
+    public static T FindObjectOfType<T>(bool includeInactive) where T : class => Finding.First<T>(includeInactive);
+    public static T[] FindObjectsByType<T>(FindObjectsSortMode sortMode) where T : class => Finding.All<T>();
+    public static T[] FindObjectsByType<T>(FindObjectsInactive inactive, FindObjectsSortMode sortMode) where T : class => Finding.All<T>(inactive == FindObjectsInactive.Include);
+    public static T[] FindObjectsOfType<T>() where T : class => Finding.All<T>();
+    public static T[] FindObjectsOfType<T>(bool includeInactive) where T : class => Finding.All<T>(includeInactive);
+
     public static void Destroy(object thing)
     {
         switch (thing)

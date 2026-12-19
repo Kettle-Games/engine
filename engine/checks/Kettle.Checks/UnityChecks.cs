@@ -728,6 +728,7 @@ static class UnityChecks
         int clean = scriptFiles - left.Select(e => e.Location.SourceTree?.FilePath).Distinct().Count();
         Expect.That(rewriter.Applied.Values.Sum() > 5000, $"rewrites: {rewriter.Applied.Values.Sum()}");
         File.WriteAllText(Paths.Of("docs/bards-unity-api.md"), apiReport + "\n" + rewriteReport);
+        File.WriteAllLines(Path.Combine(outDir, "errors.txt"), left.Select(e => e.ToString()));
         Note.Add($"scripts rewritten: {rewriter.Applied.Values.Sum():N0} rewrites in {rsw.Elapsed.TotalSeconds:F1} s; {clean} of {scriptFiles} compile clean; {left.Count:N0} errors left by hand");
         Note.Add($"scripts: {scripts.Files} read, Kettle has {have} of {names} Unity names ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses)");
         Note.Add($"{written.Count} scenes, {conv.Report.Converted.GetValueOrDefault("object")} objects, {conv.Report.Converted.GetValueOrDefault("model written")} models in {convertMs:F0} ms; {rr.Draws} draws; {conv.Report.SkippedCount} left behind");

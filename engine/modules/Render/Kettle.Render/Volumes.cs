@@ -235,3 +235,10 @@ public static class VolumeStack
     internal static Vector3 Linear(Color c) => new(ToLinear(c.r), ToLinear(c.g), ToLinear(c.b));
     static float ToLinear(float s) => s <= 0.04045f ? s / 12.92f : MathF.Pow((s + 0.055f) / 1.055f, 2.4f);
 }
+
+/// <summary>Unity's volume parameters are objects with <c>Override(value)</c>; Kettle's volume settings are plain
+/// fields, so <c>tonemapping.mode.Override(x)</c> sets the field.</summary>
+public static class VolumeParameterOverride
+{
+    public static void Override<T>(this ref T parameter, T value) where T : struct => parameter = value;
+}

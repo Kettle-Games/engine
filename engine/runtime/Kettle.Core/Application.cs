@@ -28,6 +28,44 @@ public static class Application
         }
     }
 
+    /// <summary>Files shipped beside the game to read as they are (Unity's StreamingAssets); the player sets it to the
+    /// project's StreamingAssets folder.</summary>
+    public static string streamingAssetsPath { get; set; } = Path.Combine(AppContext.BaseDirectory, "StreamingAssets");
+
+    /// <summary>Frames a second the player aims for (-1: as fast as the display allows).</summary>
+    public static int targetFrameRate { get; set; } = -1;
+
+    /// <summary>Kettle has no Unity editor: false.</summary>
+    public static bool isEditor => false;
+    public static bool isPlaying => true;
+
+    /// <summary>Whether the game's window has the keyboard (the host keeps it current).</summary>
+    public static bool isFocused { get; private set; } = true;
+    public static event Action<bool> focusChanged;
+    /// <summary>Raised once as the game closes, before scenes are unloaded.</summary>
+    public static event Action quitting;
+    /// <summary>Set by <see cref="Quit"/>: the host ends its loop.</summary>
+    public static bool QuitRequested { get; private set; }
+
+    public static void Quit(int exitCode = 0) { QuitRequested = true; ExitCode = exitCode; }
+    public static int ExitCode { get; private set; }
+
+    /// <summary>The host's word that the window gained or lost focus.</summary>
+    public static void SetFocus(bool focused)
+    {
+        if (focused == isFocused) return;
+        isFocused = focused;
+        focusChanged?.Invoke(focused);
+    }
+
+    /// <summary>The host's word that the game is closing (raises <see cref="quitting"/> once).</summary>
+    public static void NotifyQuitting()
+    {
+        var q = quitting;
+        quitting = null;
+        q?.Invoke();
+    }
+
     public static string UserFolder(string name)
     {
         string safe = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is '/' or '\\' or ':' ? '-' : c));

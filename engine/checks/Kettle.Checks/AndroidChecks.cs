@@ -98,6 +98,14 @@ static class AndroidChecks
             var (installed, installText) = AppleChecks.Tool(adb, 600, "-s", serial, "install", "-r", "-g", r.Player);
             Expect.Equal(0, installed, $"installed on {device}\n{installText}");
 
+            // a fresh emulator sleeps behind its lock screen, which pauses and stops the activity as it starts: wake it,
+            // keep it awake and put the lock screen away
+            Adb(adb, serial, "shell", "svc", "power", "stayon", "true");
+            Adb(adb, serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP");
+            Adb(adb, serial, "shell", "wm", "dismiss-keyguard");
+            Adb(adb, serial, "shell", "input", "keyevent", "82");
+            Adb(adb, serial, "shell", "settings", "put", "system", "screen_off_timeout", "1800000");
+
             string shot = $"/sdcard/Android/data/{id}/files/meadow.png";
             string output = Play(adb, serial, id, "--frames 60 --shot " + shot + " --size 640x360");
             Expect.That(output.Contains("Meadow on android"), $"the player started on Android\n{output}");

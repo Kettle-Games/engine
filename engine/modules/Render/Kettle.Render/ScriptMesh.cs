@@ -41,6 +41,8 @@ public sealed class Mesh
     public Mesh() { data = new MeshData("mesh"); }
 
     public int vertexCount => positions.Length;
+    /// <summary>Kettle keeps every mesh's data: always true.</summary>
+    public bool isReadable => true;
 
     // Unity's getters hand out copies, and so do these
     public Vector3[] vertices { get => (Vector3[])positions.Clone(); set { positions = Copy(value); dirty = true; } }

@@ -1032,9 +1032,19 @@ new macOS runner, which had been building for linux-x64).
     or view change, and meshes made in code that change again are now streamed into their buffers with the frame
     (with room to grow) instead of new buffers and a wait: 0 bytes a frame for a line bending every frame.
     `TrailRenderer` exists as a type (Bards only tests for it).
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,579 rewrites in about 36 s; afterwards 268 of 404 scripts compile
-  clean against Kettle and 1,186 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 610 of the 1,197 Unity names the scripts use, covering 86% of uses (42% before). The
+  - smaller names Bards leans on: `RenderSettings` (per scene, as Unity keeps it: Trilight or Flat ambient colours
+    light the picture, and its fog, once a script sets `fog`, decides over the fog volumes); `Override(value)` on
+    volume settings (Kettle's are plain fields); `Resources.GetBuiltinResource<Mesh>` (Cube, Sphere, Capsule,
+    Cylinder, Plane at 10 m, Quad facing -Z); textures on materials, property blocks and shader globals
+    (`SetTexture`, `mainTexture`; kept, not yet sampled); `TerrainData.size`, `heightmapResolution`,
+    `GetInterpolatedHeight`/`Normal`; `Terrain.activeTerrains`, `GetActiveTerrains`, `GetPosition`; `Application`'s
+    `streamingAssetsPath` (the project's StreamingAssets), `targetFrameRate` (the player waits out the frame),
+    `Quit`, `quitting`, `focusChanged`, `isEditor`; `Rigidbody.interpolation` (kept); and Unity's static searches
+    (`FindFirstObjectByType`, `FindAnyObjectByType`, `FindObjectsByType`, `FindObjectOfType`) over the running game's
+    scenes in scene order, from a behaviour or as `Object.Find…`.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,579 rewrites in about 36 s; afterwards 276 of 404 scripts compile
+  clean against Kettle and 1,024 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 659 of the 1,197 Unity names the scripts use, covering 87% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), particles,
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
   the Bards clone. What's
@@ -1082,6 +1092,9 @@ new macOS runner, which had been building for linux-x64).
   camera straight above it, a TransformZ one is edge-on there; object-space points move with the object; the point
   API; a line bending every frame under a moving camera allocates nothing over 60 frames; a destroyed line draws
   nothing. ![a bending line](docs/status/m13-lines.png)
+- `unity-odds`: RenderSettings fog paints the ground and goes again when switched off, a red ambient reddens it;
+  `Override`; the built-in meshes' sizes and winding; textures kept through copies; TerrainData's Unity names;
+  Application's; the static searches (first in scene order, switched-off objects left out unless asked).
 - `physics-ball` now also covers the NonAlloc queries (each collider once), a collider's world bounds, and layers:
   Ignore Raycast left out by default, masks picking a layer, a script moving an object between layers.
 - `unity-ui`: a HUD built as Bards builds its own (`new GameObject(name, typeof(Canvas), typeof(CanvasScaler))`, then

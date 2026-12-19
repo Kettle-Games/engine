@@ -92,6 +92,23 @@ public sealed class TerrainData
         return u >= v ? h00 + (h10 - h00) * u + (h11 - h10) * v : h00 + (h11 - h01) * u + (h01 - h00) * v;
     }
 
+    // ---- Unity's names ----
+
+    /// <summary>Width, height range and length in metres (Unity's TerrainData.size). Setting it rebuilds the heights.</summary>
+    public Vector3 size { get => Size; set { if (Size != value) { Size = value; Rebuild(); } } }
+    /// <summary>Height samples along each side.</summary>
+    public int heightmapResolution => Resolution;
+    public int holesResolution => Resolution - 1;
+    /// <summary>Kettle's terrains have no holes.</summary>
+    public bool IsHole(int x, int y) => false;
+    /// <summary>The height at normalised x, y (0..1 across the terrain), in metres.</summary>
+    public float GetInterpolatedHeight(float x, float y) => Height(x * Size.X, y * Size.Z);
+    public Vector3 GetInterpolatedNormal(float x, float y) => Normal(x * Size.X, y * Size.Z);
+    /// <summary>The height of sample (x, y), in metres.</summary>
+    public float GetHeight(int x, int y) => H(Math.Clamp(x, 0, Resolution - 1), Math.Clamp(y, 0, Resolution - 1));
+    /// <summary>Unity's GPU copy of the heights: Kettle has none (null), so shaders that want it fall back.</summary>
+    public Texture heightmapTexture => null;
+
     /// <summary>The smooth surface normal at sample (x, z) (central differences).</summary>
     public Vector3 SampleNormal(int x, int z)
     {

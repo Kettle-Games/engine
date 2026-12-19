@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 610 under the same name (51%), covering 86% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 659 under the same name (55%), covering 87% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -216,7 +216,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `QualitySettings` | 5 |  |
 | `RectMask2D` | 5 | ✓ |
 | `RenderParams` | 5 |  |
-| `RigidbodyInterpolation` | 5 |  |
+| `RigidbodyInterpolation` | 5 | ✓ |
 | `TextureHandle` | 5 |  |
 | `AdditionalCanvasShaderChannels` | 4 | ✓ |
 | `AudioListener` | 4 | ✓ |
@@ -281,7 +281,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Shader.PropertyToID` | 157 | ✓ |
 | `Vector2.zero` | 147 |  |
 | `Quaternion.Euler` | 146 |  |
-| `Application.isPlaying` | 125 |  |
+| `Application.isPlaying` | 125 | ✓ |
 | `Vector3.Dot` | 123 | ✓ |
 | `Vector3.Lerp` | 122 | ✓ |
 | `Time.time` | 121 | ✓ |
@@ -372,7 +372,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `NetworkVariableWritePermission.Server` | 10 | ✓ |
 | `RenderPipelineManager.beginCameraRendering` | 10 |  |
 | `Rendering.ShadowCastingMode` | 10 |  |
-| `Resources.GetBuiltinResource` | 10 |  |
+| `Resources.GetBuiltinResource` | 10 | ✓ |
 | `Selectable.Transition` | 10 | ✓ |
 | `Sprite.Create` | 10 | ✓ |
 | `TMP_Settings.defaultFontAsset` | 10 |  |
@@ -400,8 +400,8 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Resources.Load` | 7 | ✓ |
 | `TextAlignmentOptions.MidlineLeft` | 7 | ✓ |
 | `TextOverflowModes.Ellipsis` | 7 | ✓ |
-| `Application.streamingAssetsPath` | 6 |  |
-| `Application.targetFrameRate` | 6 |  |
+| `Application.streamingAssetsPath` | 6 | ✓ |
+| `Application.targetFrameRate` | 6 | ✓ |
 | `AudioClip.Create` | 6 | ✓ |
 | `ContentSizeFitter.FitMode` | 6 | ✓ |
 | `Event.current` | 6 |  |
@@ -453,13 +453,13 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Physics.BoxCastNonAlloc` | 4 | ✓ |
 | `Quaternion.RotateTowards` | 4 |  |
 | `RenderQueue.Transparent` | 4 |  |
-| `RenderSettings.sun` | 4 |  |
+| `RenderSettings.sun` | 4 | ✓ |
 | `Rendering.RenderQueue` | 4 |  |
 | `RuntimeInitializeLoadType.SubsystemRegistration` | 4 | ✓ |
 | `SceneManager.sceneLoaded` | 4 | ✓ |
 | `SendTo.NotMe` | 4 |  |
 | `ShadowCastingMode.On` | 4 | ✓ |
-| `Terrain.activeTerrains` | 4 |  |
+| `Terrain.activeTerrains` | 4 | ✓ |
 | `TextAlignmentOptions.Bottom` | 4 | ✓ |
 | `TextAlignmentOptions.BottomLeft` | 4 | ✓ |
 | `TextAnchor.MiddleCenter` | 4 | ✓ |
@@ -491,7 +491,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Physics.Raycast` | 3 | ✓ |
 | `QualitySettings.vSyncCount` | 3 |  |
 | `Random.insideUnitCircle` | 3 |  |
-| `RigidbodyInterpolation.None` | 3 |  |
+| `RigidbodyInterpolation.None` | 3 | ✓ |
 | `RpcDelivery.Reliable` | 3 |  |
 | `RuntimeInitializeLoadType.BeforeSceneLoad` | 3 | ✓ |
 | `SceneManager.LoadScene` | 3 | ✓ |
@@ -523,7 +523,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `isActiveAndEnabled` | 15 | ✓ |
 | `filterMode` | 10 | ✓ |
 | `GetComponentsInChildren<>` | 8 | ✓ |
-| `FindFirstObjectByType<>` | 6 |  |
+| `FindFirstObjectByType<>` | 6 | ✓ |
 | `Instantiate` | 6 | ✓ |
 | `StartCoroutine` | 5 |  |
 | `NetworkManager` | 4 |  |
@@ -577,7 +577,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `WasPressedThisFrame` | 36 | ✓ |
 | `GetComponentInParent` | 30 | ✓ |
 | `GetComponentInParent<>` | 30 | ✓ |
-| `Override` | 30 |  |
+| `Override` | 30 | ✓ |
 | `lossyScale` | 30 | ✓ |
 | `ReadValue` | 29 | ✓ |
 | `sharedMesh` | 29 | ✓ |
@@ -611,7 +611,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `localToWorldMatrix` | 14 | ✓ |
 | `startColor` | 14 | ✓ |
 | `RecalculateBounds` | 13 | ✓ |
-| `SetTexture` | 13 |  |
+| `SetTexture` | 13 | ✓ |
 | `blocksRaycasts` | 13 | ✓ |
 | `overflowMode` | 13 | ✓ |
 | `playOnAwake` | 13 | ✓ |
@@ -627,7 +627,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `childCount` | 11 | ✓ |
 | `sharedMaterials` | 11 | ✓ |
 | `targetGraphic` | 11 | ✓ |
-| `GetBuiltinResource<>` | 10 |  |
+| `GetBuiltinResource<>` | 10 | ✓ |
 | `GetChild` | 10 | ✓ |
 | `IsServer` | 10 | ✓ |
 | `SetAsLastSibling` | 10 | ✓ |
@@ -659,14 +659,14 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `PreferredSize` | 6 | ✓ |
 | `SetPosition` | 6 | ✓ |
 | `cullingMask` | 6 | ✓ |
-| `heightmapTexture` | 6 |  |
+| `heightmapTexture` | 6 | ✓ |
 | `minDistance` | 6 | ✓ |
 | `performed` | 6 | ✓ |
 | `GetPosition` | 5 | ✓ |
 | `InverseTransformDirection` | 5 | ✓ |
 | `PatchNumber` | 5 |  |
 | `lightProbeUsage` | 5 |  |
-| `materialTemplate` | 5 |  |
+| `materialTemplate` | 5 | ✓ |
 | `mousePosition` | 5 |  |
 | `numCapVertices` | 5 | ✓ |
 | `preserveAspect` | 5 | ✓ |
@@ -693,7 +693,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `colorOverLifetime` | 4 |  |
 | `detectCollisions` | 4 |  |
 | `devices` | 4 | ✓ |
-| `drawInstanced` | 4 |  |
+| `drawInstanced` | 4 | ✓ |
 | `enableAutoSizing` | 4 | ✓ |
 | `leftButton` | 4 | ✓ |
 | `nearClipPlane` | 4 |  |
@@ -727,9 +727,9 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `fullScreenMode` | 3 |  |
 | `green` | 3 | ✓ |
 | `handleRect` | 3 | ✓ |
-| `heightmapResolution` | 3 |  |
+| `heightmapResolution` | 3 | ✓ |
 | `isPressed` | 3 | ✓ |
-| `isReadable` | 3 |  |
+| `isReadable` | 3 | ✓ |
 | `msaaSampleCount` | 3 |  |
 | `numCornerVertices` | 3 | ✓ |
 | `pixelsPerUnitMultiplier` | 3 | ✓ |
@@ -765,17 +765,17 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-7,588 rewrites by 79 rules. Compiled against Kettle afterwards: 268 of 404 scripts compile clean; 1,186 errors are left by hand.
+7,475 rewrites by 78 rules. Compiled against Kettle afterwards: 276 of 404 scripts compile clean; 1,024 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
-| `.y on Vector2/Vector3/Vector4/Quaternion` | 954 |
-| `.x on Vector2/Vector3/Vector4/Quaternion` | 788 |
+| `.y on Vector2/Vector3/Vector4/Quaternion` | 956 |
+| `.x on Vector2/Vector3/Vector4/Quaternion` | 793 |
 | `message` | 593 |
 | `Vector3.up` | 532 |
-| `.z on Vector3/Vector4/Quaternion` | 465 |
+| `.z on Vector3/Vector4/Quaternion` | 469 |
 | `using UnityEngine` | 350 |
-| `.gameObject on Behaviour` | 336 |
+| `.gameObject on Behaviour` | 337 |
 | `.normalized on Vector3` | 308 |
 | `GameObject → Entity` | 243 |
 | `Vector3.zero` | 219 |
@@ -785,7 +785,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `MonoBehaviour → Behaviour` | 165 |
 | `.magnitude on Vector2/Vector3/Vector4` | 156 |
 | `Vector2.zero` | 147 |
-| `Application.isPlaying` | 125 |
 | `Vector3.Lerp(3)` | 122 |
 | `Time.time` | 121 |
 | `using Unity.Profiling` | 103 |
@@ -858,15 +857,10 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 ParticleSystem` | 32 |
 | `CS0103 NetworkManager` | 20 |
 | `CS0103 RenderPipelineManager` | 16 |
-| `CS0103 RenderSettings` | 16 |
-| `CS1061 float.Override` | 14 |
-| `CS1061 TerrainData.size` | 14 |
 | `CS0246 Object` | 12 |
 | `CS0103 InputGlyphs` | 12 |
-| `CS1061 Material.SetTexture` | 11 |
 | `CS0246 Newtonsoft` | 10 |
 | `CS0103 TMP_Settings` | 10 |
-| `CS0117 Resources.GetBuiltinResource` | 10 |
 | `CS0246 SpriteRenderer` | 9 |
 | `CS0103 InputFamily` | 9 |
 | `CS0246 ScriptableRenderContext` | 8 |
@@ -885,17 +879,12 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 GUIContent` | 7 |
 | `CS0246 NetworkList<>` | 6 |
 | `CS0616 InspirationTagAttribute` | 6 |
-| `CS1061 TerrainData.heightmapTexture` | 6 |
 | `CS0103 Graphics` | 6 |
-| `CS0103 FindFirstObjectByType` | 6 |
 | `CS0103 ParticleSystemStopBehavior` | 6 |
-| `CS0117 Application.targetFrameRate` | 6 |
-| `CS0103 GUIUtility` | 6 |
 | `CS0103 InputFamilies` | 6 |
+| `CS0103 GUIUtility` | 6 |
 | `CS0103 Instantiate` | 6 |
-| `CS0117 Application.streamingAssetsPath` | 6 |
 | `CS1061 Collider.isTrigger` | 6 |
-| `CS1061 Rigidbody.interpolation` | 6 |
 | `CS0103 Event` | 6 |
 | `CS0246 RenderParams` | 5 |
 | `CS0246 TextureHandle` | 5 |
@@ -905,8 +894,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0311 Material, T` | 5 |
 | `CS0103 LightType` | 5 |
 | `CS0103 LightShadows` | 5 |
-| `CS1061 Color.Override` | 5 |
-| `CS1061 Terrain.materialTemplate` | 5 |
 | `CS0311 Mesh, T` | 5 |
 | `CS0246 JArray` | 5 |
 | `CS0103 QualitySettings` | 5 |
@@ -923,27 +910,39 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS1061 Light.type` | 4 |
 | `CS1503 Vector3, Vector4` | 4 |
 | `CS1061 Rigidbody.detectCollisions` | 4 |
-| `CS1061 Terrain.drawInstanced` | 4 |
-| `CS0117 Terrain.activeTerrains` | 4 |
 | `CS1061 Matrix4x4.GetColumn` | 4 |
-| `CS0246 TerrainCollider` | 4 |
 | `CS0246 SkinnedMeshRenderer` | 4 |
+| `CS0246 TerrainCollider` | 4 |
 | `CS0103 ParticleSystemScalingMode` | 4 |
 | `CS0103 ParticleSystemRenderMode` | 4 |
-| `CS0234 RenderQueue` | 4 |
-| `CS1061 Material.mainTexture` | 4 |
 | `CS1503 float, Vector2` | 4 |
+| `CS1503 float, Vector3` | 4 |
+| `CS0234 RenderQueue` | 4 |
+| `CS1579 Transform, Transform` | 4 |
+| `CS0246 NetworkManager` | 4 |
+| `CS0103 LightProbeUsage` | 4 |
+| `CS0029 Vector3, Vector2` | 4 |
+| `CS1061 MaterialPropertyBlock.SetMatrix` | 4 |
+| `CS0246 UniversalRenderPipelineAsset` | 3 |
+| `CS0246 Synthesizer` | 3 |
+| `CS0246 RequireComponent` | 3 |
+| `CS0246 NetworkListEvent<>` | 3 |
+| `CS0246 Coroutine` | 3 |
+| `CS0616 StreamingAssetFileAttribute` | 3 |
+| `CS0246 MeltySynth` | 3 |
+| `CS0103 CameraRenderType` | 3 |
+| `CS0117 Time.realtimeSinceStartupAsDouble` | 3 |
 
-253 more kinds, 397 errors.
+212 more kinds, 301 errors.
 
 | Error code | Count |
 |---|---|
-| CS0103 | 547 |
-| CS0246 | 265 |
-| CS1061 | 197 |
-| CS0117 | 63 |
-| CS1503 | 30 |
+| CS0103 | 516 |
+| CS0246 | 264 |
+| CS1061 | 109 |
+| CS1503 | 32 |
 | CS0311 | 24 |
+| CS0117 | 22 |
 | CS0234 | 20 |
 | CS0616 | 9 |
 | CS0200 | 9 |

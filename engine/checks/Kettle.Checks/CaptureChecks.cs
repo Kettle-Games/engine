@@ -146,7 +146,7 @@ static class CaptureChecks
         var renderer = RenderChecks.NewRenderer(320, 180);
         try
         {
-            var settings = new RenderSettings { Width = 160, Height = 90, Supersample = 2, Frames = 90, Pictures = true };
+            var settings = new Kettle.Capture.RenderSettings { Width = 160, Height = 90, Supersample = 2, Frames = 90, Pictures = true };
             var outDir = Path.Combine(dir, "out");
             var reports = new OfflineRender(r, () => scene, renderer, audio, settings, outDir).Run(new RenderSource { Project = "checks", Scene = "sync", Seed = scene.random.State });
             var rep = reports.Single();

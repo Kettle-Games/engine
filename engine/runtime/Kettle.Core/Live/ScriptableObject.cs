@@ -64,6 +64,12 @@ public static class Resources
     public static object Load(string path, Type type) => Loader?.Invoke(path, type);
     public static object Load(string path) => Loader?.Invoke(path, typeof(object));
     public static void UnloadUnusedAssets() { }
+
+    /// <summary>Unity's built-in assets by file name ("Cube.fbx"); the modules that have them set this (the Render
+    /// module: the primitive meshes).</summary>
+    public static Func<string, Type, object> BuiltinLoader;
+    public static T GetBuiltinResource<T>(string path) where T : class => BuiltinLoader?.Invoke(path, typeof(T)) as T;
+    public static object GetBuiltinResource(Type type, string path) => BuiltinLoader?.Invoke(path, type);
 }
 
 /// <summary>The window's size in pixels (Unity's Screen); hosts set it each frame.</summary>

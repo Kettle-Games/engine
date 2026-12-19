@@ -17,6 +17,7 @@ public sealed class Shader
     static readonly List<string> idNames = new();
     static readonly Dictionary<int, Vector4> globals = new();
     static readonly Dictionary<int, Vector4[]> globalArrays = new();
+    static readonly Dictionary<int, Texture> globalTextures = new();
     static readonly HashSet<string> globalKeywords = new(StringComparer.Ordinal);
     static readonly Lock gate = new();
 
@@ -57,6 +58,11 @@ public sealed class Shader
     public static void SetGlobalVectorArray(int id, List<Vector4> values) => globalArrays[id] = values.ToArray();
     public static void SetGlobalVectorArray(string name, List<Vector4> values) => SetGlobalVectorArray(PropertyToID(name), values);
 
+    public static void SetGlobalTexture(int id, Texture value) => globalTextures[id] = value;
+    public static void SetGlobalTexture(string name, Texture value) => SetGlobalTexture(PropertyToID(name), value);
+    public static Texture GetGlobalTexture(int id) => globalTextures.TryGetValue(id, out var t) ? t : null;
+    public static Texture GetGlobalTexture(string name) => GetGlobalTexture(PropertyToID(name));
+
     public static float GetGlobalFloat(int id) => globals.TryGetValue(id, out var v) ? v.X : 0;
     public static float GetGlobalFloat(string name) => GetGlobalFloat(PropertyToID(name));
     public static int GetGlobalInt(int id) => (int)GetGlobalFloat(id);
@@ -77,14 +83,23 @@ public sealed class Shader
     // the properties Kettle's lit shader reads, under the names Unity's built-in and URP shaders give them
     internal static readonly int BaseColor = PropertyToID("_BaseColor"), Color_ = PropertyToID("_Color"),
         Metallic = PropertyToID("_Metallic"), Smoothness = PropertyToID("_Smoothness"), Glossiness = PropertyToID("_Glossiness"),
-        EmissionColor = PropertyToID("_EmissionColor");
+        EmissionColor = PropertyToID("_EmissionColor"), BaseMap = PropertyToID("_BaseMap"), MainTex = PropertyToID("_MainTex");
 }
 
-/// <summary>Named values (floats, vectors and colours) by property ID: what materials and property blocks hold.</summary>
+/// <summary>Named values (floats, vectors, colours and textures) by property ID: what materials and property blocks
+/// hold. Textures are kept for scripts to read back; Kettle's lit shader doesn't sample a script's textures yet.</summary>
 public abstract class ShaderProperties
 {
     internal readonly Dictionary<int, Vector4> values = new();
+    internal readonly Dictionary<int, Texture> textures = new();
     internal int version;
+
+    public void SetTexture(int id, Texture value) { textures[id] = value; version++; }
+    public void SetTexture(string name, Texture value) => SetTexture(Shader.PropertyToID(name), value);
+    public Texture GetTexture(int id) => textures.TryGetValue(id, out var t) ? t : null;
+    public Texture GetTexture(string name) => GetTexture(Shader.PropertyToID(name));
+    public bool HasTexture(int id) => textures.ContainsKey(id);
+    public bool HasTexture(string name) => HasTexture(Shader.PropertyToID(name));
 
     public bool HasProperty(int id) => values.ContainsKey(id);
     public bool HasProperty(string name) => HasProperty(Shader.PropertyToID(name));
@@ -149,6 +164,7 @@ public sealed class Material : ShaderProperties
     {
         shader = source.shader; name = source.name; renderQueue = source.renderQueue; enableInstancing = source.enableInstancing;
         foreach (var kv in source.values) values[kv.Key] = kv.Value;
+        foreach (var kv in source.textures) textures[kv.Key] = kv.Value;
         keywords.UnionWith(source.keywords);
         foreach (var kv in source.tags) tags[kv.Key] = kv.Value;
     }
@@ -158,6 +174,13 @@ public sealed class Material : ShaderProperties
     {
         get => values.TryGetValue(Shader.BaseColor, out var c) || values.TryGetValue(Shader.Color_, out c) ? c : Color.white;
         set { values[Shader.BaseColor] = value; values[Shader.Color_] = value; version++; }
+    }
+
+    /// <summary>The main texture (<c>_BaseMap</c>, or <c>_MainTex</c>).</summary>
+    public Texture mainTexture
+    {
+        get => GetTexture(Shader.BaseMap) ?? GetTexture(Shader.MainTex);
+        set { textures[Shader.BaseMap] = value; textures[Shader.MainTex] = value; version++; }
     }
 
     public void EnableKeyword(string keyword) => keywords.Add(keyword);
@@ -171,6 +194,7 @@ public sealed class Material : ShaderProperties
     public void CopyPropertiesFromMaterial(Material other)
     {
         foreach (var kv in other.values) values[kv.Key] = kv.Value;
+        foreach (var kv in other.textures) textures[kv.Key] = kv.Value;
         version++;
     }
 
@@ -181,12 +205,20 @@ public sealed class Material : ShaderProperties
 /// <see cref="Renderer.SetPropertyBlock(MaterialPropertyBlock)"/>.</summary>
 public sealed class MaterialPropertyBlock : ShaderProperties
 {
-    public bool isEmpty => values.Count == 0;
-    public void Clear() { values.Clear(); version++; }
+    public bool isEmpty => values.Count == 0 && textures.Count == 0;
+    /// <summary>Copies these values into <paramref name="other"/> (over what it has).</summary>
+    public void CopyTo(MaterialPropertyBlock other)
+    {
+        foreach (var kv in values) other.values[kv.Key] = kv.Value;
+        foreach (var kv in textures) other.textures[kv.Key] = kv.Value;
+        other.version++;
+    }
+    public void Clear() { values.Clear(); textures.Clear(); version++; }
     internal void CopyFrom(ShaderProperties other)
     {
-        values.Clear();
+        values.Clear(); textures.Clear();
         if (other != null) foreach (var kv in other.values) values[kv.Key] = kv.Value;
+        if (other != null) foreach (var kv in other.textures) textures[kv.Key] = kv.Value;
         version++;
     }
 }

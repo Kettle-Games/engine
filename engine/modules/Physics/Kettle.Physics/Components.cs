@@ -64,6 +64,9 @@ public enum ForceMode { Force, Acceleration, Impulse, VelocityChange }
 /// <summary>Makes its object's colliders one moving body: pushed by gravity and contacts (dynamic) or moved by its
 /// transform (kinematic). The body writes its pose to the transform after every physics step; moving the transform
 /// yourself teleports it.</summary>
+/// <summary>Unity's smoothing of a body's drawn position between physics steps.</summary>
+public enum RigidbodyInterpolation { None, Interpolate, Extrapolate }
+
 public sealed class Rigidbody : Behaviour
 {
     public float mass = 1;
@@ -74,6 +77,8 @@ public sealed class Rigidbody : Behaviour
     public float angularDrag = 0.05f;
     /// <summary>Sweep fast bodies so they don't pass through thin colliders.</summary>
     public bool continuous;
+    /// <summary>Kept: Kettle steps physics on the frame's fixed steps and draws where the body is.</summary>
+    public RigidbodyInterpolation interpolation;
 
     internal PhysicsSystem system;
     internal PhysicsSystem.Part body;

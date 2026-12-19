@@ -305,6 +305,7 @@ public static class RenderModule
 {
     public static void Register(ComponentTypes types)
     {
+        Resources.BuiltinLoader ??= Builtin;
         types.Register<Shape>();
         types.Register<MeshFilter>();
         types.Register<MeshRenderer>();
@@ -322,5 +323,48 @@ public static class RenderModule
         types.Register<Vignette>();
         types.Register<DepthOfField>();
         types.Register<Fog>();
+    }
+
+    static readonly Dictionary<string, Mesh> builtins = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Unity's built-in primitive meshes (Cube, Sphere, Capsule, Cylinder, Plane, Quad .fbx), at Unity's
+    /// sizes; each name gives the same mesh every time.</summary>
+    static object Builtin(string path, Type type)
+    {
+        if (!type.IsAssignableFrom(typeof(Mesh))) return null;
+        lock (builtins)
+        {
+            if (builtins.TryGetValue(path, out var m)) return m;
+            MeshData d = Path.GetFileNameWithoutExtension(path).ToLowerInvariant() switch
+            {
+                "cube" => MeshData.Cube(),
+                "sphere" or "new-sphere" => MeshData.Sphere(),
+                "capsule" or "new-capsule" => MeshData.Capsule(),
+                "cylinder" or "new-cylinder" => MeshData.Cylinder(),
+                "plane" or "new-plane" => MeshData.Plane(),
+                "quad" => null,
+                _ => null,
+            };
+            m = new Mesh { name = Path.GetFileNameWithoutExtension(path) };
+            if (d != null)
+            {
+                float scale = m.name.Contains("plane", StringComparison.OrdinalIgnoreCase) ? 10 : 1;   // Unity's plane is 10 m
+                m.vertices = d.Vertices.Select(v => v.Position * scale).ToArray();
+                m.normals = d.Vertices.Select(v => v.Normal).ToArray();
+                m.uv = d.Vertices.Select(v => v.UV).ToArray();
+                m.triangles = d.Indices.Select(i => (int)i).ToArray();
+            }
+            else if (m.name.Equals("quad", StringComparison.OrdinalIgnoreCase))
+            {
+                // 1 m in the XY plane, facing -Z (towards a camera looking down +Z)
+                m.vertices = [new(-0.5f, -0.5f, 0), new(0.5f, -0.5f, 0), new(-0.5f, 0.5f, 0), new(0.5f, 0.5f, 0)];
+                m.normals = [-Vector3.UnitZ, -Vector3.UnitZ, -Vector3.UnitZ, -Vector3.UnitZ];
+                m.uv = [new(0, 0), new(1, 0), new(0, 1), new(1, 1)];
+                m.triangles = [0, 3, 1, 3, 0, 2];
+            }
+            else { Log.Warn($"not yet: built-in resource {path}"); return null; }
+            builtins[path] = m;
+            return m;
+        }
     }
 }

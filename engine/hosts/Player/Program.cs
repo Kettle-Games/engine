@@ -41,6 +41,7 @@ static class Player
             if (!physics) Log.Warn("not yet: physics on " + PlatformInfo.Target + " (no Jolt library for it); bodies stay where they are");
             var net = Kettle.Net.NetModule.Register(runtime);
             Kettle.Animation.AnimationModule.Register(runtime);
+            Application.streamingAssetsPath = Path.Combine(project.Root, "StreamingAssets");
             Kettle.Terrain.TerrainModule.Register(runtime, project.Root);
             int inputAssets = Kettle.InputSystem.InputActionAsset.LoadAll(project.Root);   // Unity .inputactions the converter brought over
             if (inputAssets > 0) Log.Info($"input: {inputAssets} action asset(s)");
@@ -132,7 +133,7 @@ static class Player
                 using var uiOverlay = new GameUiLayer();
                 var clock = Stopwatch.StartNew();
                 double last = 0;
-                while (device.Pump())
+                while (!Application.QuitRequested && device.Pump())
                 {
                     if (recording == null || !recording.Playing) InputDevices.Read();
                     gameUi.Width = device.Width; gameUi.Height = device.Height; Screen.width = device.Width; Screen.height = device.Height;
@@ -145,7 +146,11 @@ static class Player
                     DrawGameUi(gameUi, renderer, ref uiOverlay.Overlay);
                     if (runtime.ActiveScene != null) renderer.Render(runtime.ActiveScene);
                     Profiler.Frame();
+                    // Application.targetFrameRate: wait out the rest of the frame
+                    if (Application.targetFrameRate > 0)
+                        while (clock.Elapsed.TotalSeconds < now + 1.0 / Application.targetFrameRate) Thread.Sleep(1);
                 }
+                Application.NotifyQuitting();
                 audio.Dispose();   // before the window closes SDL
             }
             net.Shutdown();

@@ -373,3 +373,13 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   halfway along (times its material); Bards' destination column fades to clear at the top in Unity and is evenly
   half-faded here. Caps and corners (`numCapVertices`, `numCornerVertices`) are square; `textureMode` is always
   Stretch. Vertex colours in the mesh format would fix the first (and Mesh.colors, which are averaged per sub-mesh).
+- Unity's `Object` as a type (`Object target = …`, `where T : Object`, 20 errors in Bards) has no Kettle
+  counterpart: Entity, behaviours, materials, meshes and textures share no base class. A small `Kettle.Object` base
+  (name, hideFlags) under all of them would fix it; left for now as it touches every asset type.
+- `Instantiate(prefab, position, rotation)` (6 errors) waits on prefab references in fields: the converter doesn't yet
+  write a prefab-typed field's value. Triggers (`Collider.isTrigger`, OnTriggerEnter) are their own piece of work.
+- `RenderSettings.skybox` and `sun` are kept, not drawn: the sky is the camera's clear colour and the sun the first
+  directional light. Ambient's equator colour isn't used (Kettle's ambient is sky and ground).
+- `Application.isFocused` stays true: the player doesn't pass on window focus yet.
+- Android CI got as far as Meadow loading on the emulator, then the activity was paused and stopped before its first
+  frame; the check now wakes the emulator and puts its lock screen away first (the likely cause).

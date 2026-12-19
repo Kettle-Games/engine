@@ -43,8 +43,35 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         if (_data == null && !string.IsNullOrEmpty(data)) _data = TerrainSystem.Of(this)?.Get(data);
     }
 
+    static readonly List<Terrain> enabledTerrains = new();
+
+    /// <summary>The switched-on terrains (a new array each call, as in Unity: prefer <see cref="GetActiveTerrains"/>).</summary>
+    public static Terrain[] activeTerrains => enabledTerrains.ToArray();
+    public static void GetActiveTerrains(List<Terrain> terrains) { terrains.Clear(); terrains.AddRange(enabledTerrains); }
+
+    /// <summary>The terrain's corner in the world.</summary>
+    public Vector3 GetPosition() => transform.position;
+
+    /// <summary>Kept for scripts: Kettle draws its terrains with its own two-colour material.</summary>
+    public Material materialTemplate { get; set; }
+    public bool drawInstanced { get; set; }
+    public float basemapDistance { get; set; } = 1000;
+    public float heightmapPixelError { get; set; } = 5;
+    public float detailObjectDistance { get; set; } = 80;
+    public float treeDistance { get; set; } = 5000;
+    MaterialPropertyBlock splatBlock;
+    public void SetSplatMaterialPropertyBlock(MaterialPropertyBlock properties)
+    {
+        if (properties == null) { splatBlock = null; return; }
+        splatBlock ??= new MaterialPropertyBlock();
+        splatBlock.Clear();
+        properties.CopyTo(splatBlock);
+    }
+    public void GetSplatMaterialPropertyBlock(MaterialPropertyBlock dest) { dest.Clear(); splatBlock?.CopyTo(dest); }
+
     protected override void OnEnable()
     {
+        if (!enabledTerrains.Contains(this)) enabledTerrains.Add(this);
         activeTerrain = this;
         if (!collide) return;
         collider = GetComponent<Collider>() ?? entity.AddComponent<Collider>();
@@ -54,7 +81,8 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
 
     protected override void OnDisable()
     {
-        if (activeTerrain == this) activeTerrain = null;
+        enabledTerrains.Remove(this);
+        if (activeTerrain == this) activeTerrain = enabledTerrains.Count > 0 ? enabledTerrains[^1] : null;
     }
 
     protected override void OnDestroy() => TerrainSystem.Of(this)?.Forget(flat, steep);
