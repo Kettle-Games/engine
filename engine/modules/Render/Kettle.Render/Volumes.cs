@@ -80,7 +80,7 @@ public sealed class VolumeProfile : ScriptableObject
         }
     }
 
-    public T Add<T>(bool overrides = false) where T : VolumeComponent, new() => (T)Add(typeof(T), overrides);
+    public T Add<T>(bool overrides = false) where T : VolumeComponent => (T)Add(typeof(T), overrides);
 
     public VolumeComponent Add(Type type, bool overrides = false)
     {
@@ -184,6 +184,16 @@ public sealed class TextureCurveParameter
     public void Override(TextureCurve x) { value = x; overrideState = true; }
 }
 
+/// <summary>URP's colour curves (kept for scripts: no effect draws them yet). Master and channel curves start as the
+/// identity line, the hue and saturation curves flat.</summary>
+public sealed class ColorCurves : VolumeComponent
+{
+    static TextureCurve Line(float zero) => new(new[] { new Keyframe(0, 0, 1, 1), new Keyframe(1, 1, 1, 1) }, zero, false, new Vector2(0, 1));
+    static TextureCurve Flat(float zero, bool loop) => new(Array.Empty<Keyframe>(), zero, loop, new Vector2(0, 1));
+    public TextureCurveParameter master = new(Line(0)), red = new(Line(0)), green = new(Line(0)), blue = new(Line(0));
+    public TextureCurveParameter hueVsHue = new(Flat(0.5f, true)), hueVsSat = new(Flat(0.5f, true)), satVsSat = new(Flat(0.5f, false)), lumVsSat = new(Flat(0.5f, false));
+}
+
 public enum TonemappingMode { None, Neutral, ACES }
 
 /// <summary>HDR to the screen's range. With no volume, ACES.</summary>
@@ -247,6 +257,8 @@ public sealed class DepthOfField : VolumeComponent
     public float gaussianStart = 10;
     public float gaussianEnd = 30;
     public float gaussianMaxRadius = 1;
+    /// <summary>Kept for scripts: Kettle's blur has one quality.</summary>
+    public bool highQualitySampling;
 }
 
 public enum FogMode { Linear = 1, Exponential, ExponentialSquared }

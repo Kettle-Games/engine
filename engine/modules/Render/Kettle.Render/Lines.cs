@@ -134,7 +134,7 @@ public sealed class LineRenderer : Renderer, IFacesView
         return n;
     }
 
-    public override Bounds localBounds
+    private protected override Bounds OwnBounds
     {
         get
         {

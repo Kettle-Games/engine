@@ -22,7 +22,7 @@ public sealed class SpriteRenderer : Renderer, IFacesView
 
     internal override bool CastsShadows { get; set; }
 
-    public override Bounds localBounds
+    private protected override Bounds OwnBounds
     {
         get
         {

@@ -84,7 +84,7 @@ namespace Kettle.Net
                 lastReliable[connectionId] = due;
             }
             if (due <= now && held.Count == 0) { inner.Send(connectionId, data, length, delivery); return; }
-            var copy = ArrayPool<byte>.Shared.Rent(Math.Max(1, length));
+            var copy = Rent(length);
             Buffer.BlockCopy(data, 0, copy, 0, length);
             held.Enqueue(new Held { Connection = connectionId, Data = copy, Length = length, Delivery = delivery }, (due, seq++));
         }
@@ -96,9 +96,19 @@ namespace Kettle.Net
             {
                 held.Dequeue();
                 inner.Send(h.Connection, h.Data, h.Length, h.Delivery);
-                ArrayPool<byte>.Shared.Return(h.Data);
+                free.Push(h.Data);
             }
             inner.Poll();
+        }
+
+        // held packets' buffers, kept for the next ones (the shared pool's per-thread cache holds too few for a busy
+        // simulated network, and allocates past it)
+        readonly Stack<byte[]> free = new();
+
+        byte[] Rent(int length)
+        {
+            if (free.TryPop(out var b) && b.Length >= length) return b;
+            return new byte[Math.Max(length, 512)];
         }
 
         public int MaxUnreliableSize(int connectionId) => inner.MaxUnreliableSize(connectionId);
@@ -118,7 +128,7 @@ namespace Kettle.Net
             while (held.TryDequeue(out var h, out _))
             {
                 inner.Send(h.Connection, h.Data, h.Length, h.Delivery);
-                ArrayPool<byte>.Shared.Return(h.Data);
+                free.Push(h.Data);
             }
         }
     }

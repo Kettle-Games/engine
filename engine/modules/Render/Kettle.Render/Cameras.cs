@@ -84,13 +84,35 @@ public sealed class UniversalAdditionalCameraData : Behaviour
     /// <summary>Kept for scripts: the volumes' effects apply to the whole picture, overlays included.</summary>
     public bool renderPostProcessing = true;
     public bool renderShadows = true;
+    /// <summary>Kept for scripts: depth and the opaque picture are always made when an effect needs them.</summary>
+    public bool requiresDepthTexture, requiresColorTexture;
+    /// <summary>Kept for scripts: Kettle's anti-aliasing is temporal, set by the quality level.</summary>
+    public AntialiasingMode antialiasing = AntialiasingMode.None;
+    public AntialiasingQuality antialiasingQuality = AntialiasingQuality.High;
     /// <summary>The overlay cameras drawn on top, in order (live only: lists of references aren't saved).</summary>
     [NonSerialized] public List<Camera> cameraStack = new();
 }
+
+public enum AntialiasingMode { None, FastApproximateAntialiasing, SubpixelMorphologicalAntiAliasing, TemporalAntiAliasing }
+public enum AntialiasingQuality { Low, Medium, High }
 
 public static class CameraExtensions
 {
     /// <summary>URP's settings for this camera, added the first time they're asked for (as URP does).</summary>
     public static UniversalAdditionalCameraData GetUniversalAdditionalCameraData(this Camera camera)
         => camera.Data ?? camera.entity.AddComponent<UniversalAdditionalCameraData>();
+}
+
+/// <summary>Unity's SystemInfo questions about render formats (Kettle.Core's SystemInfo is extended here, where the
+/// formats live).</summary>
+public static class RenderSystemInfo
+{
+    extension(SystemInfo)
+    {
+        /// <summary>Every format a RenderTexture can name is drawn (as 8-bit sRGB, see notes/render.md).</summary>
+        public static bool SupportsRenderTextureFormat(RenderTextureFormat format) => true;
+        public static bool SupportsTextureFormat(TextureFormat format) => true;
+        public static bool supportsInstancing => true;
+        public static int maxTextureSize => 16384;
+    }
 }

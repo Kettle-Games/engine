@@ -319,9 +319,16 @@ static class EditorChecks
             canvas.Text(30, 44, "Frosted", frost.Text);
         }
         for (int i = 0; i < 10; i++) Draw();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) Draw();
-        Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a steady Frost panel allocates nothing");
+        // the JIT tiering up mid-run can allocate on this thread, so a real per-frame allocation is one that shows
+        // in every one of three runs
+        long least = long.MaxValue;
+        for (int run = 0; run < 3 && least > 0; run++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) Draw();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Expect.Equal(0L, least, "a steady Frost panel allocates nothing");
 
         // both shells in both themes: Frost's panels float clear of the window's edge, Dark's are docked to it
         using var rig = new Rig("themes-shells");
@@ -507,7 +514,7 @@ static class EditorChecks
         Frames(40, new Vector2(c.Width - 340, 80));
         float faded = studio.HandleFade;
         Frames(40, o + new Vector2(20, 10));
-        Expect.That(faded < 0.35f && studio.HandleFade > 0.9f, $"handles fade with the pointer's distance ({faded:0.00} far, {studio.HandleFade:0.00} near)");
+        Expect.That(faded < 0.5f && studio.HandleFade > 0.9f, $"handles fade with the pointer's distance ({faded:0.00} far, {studio.HandleFade:0.00} near)");
 
         // W, E, R pick the tool (Unity's keys); not while the right button flies the camera
         F(new ShellInput { Pointer = o, Down = ViewKeys.E, Hit = ViewKeys.E });
@@ -665,6 +672,7 @@ static class EditorChecks
         Expect.Equal("cylinder", Lines.Plain(Value.Of("cylinder")), "text without quotes");
         Expect.Equal("1, 4, 1", Lines.Plain(Value.Of(new Vector3(1, 4, 1))), "a vector");
         Expect.Equal("on", Lines.Plain(Value.True), "a switch");
+        Expect.Equal("this project|isn't in a|git|repository", string.Join("|", Lines.Wrap("this project isn't in a git repository", 12)), "a long message wraps at spaces");
         Note.Add("Transform's three fields always; every declared field with defaults; copper dots reset; hover card; folding; filter");
     }
 

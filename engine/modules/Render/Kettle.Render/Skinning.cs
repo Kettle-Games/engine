@@ -60,7 +60,7 @@ public sealed class SkinnedMeshRenderer : Renderer
     public bool updateWhenOffscreen { get; set; }
     public bool skinnedMotionVectors { get; set; }
 
-    public override Bounds localBounds => shared?.bounds ?? default;
+    private protected override Bounds OwnBounds => shared?.bounds ?? default;
 
     /// <summary>Unity's BakeMesh: the mesh as the bones have it now, in this object's space (positions and normals).</summary>
     public void BakeMesh(Mesh into) => BakeMesh(into, false);

@@ -34,6 +34,39 @@ public sealed class NetworkSpawnManager
 /// start too), and on a player for itself once it has the room; <see cref="OnClientDisconnectCallback"/> on the host
 /// when a player leaves, and on a player when its link to the host ends.
 /// </summary>
+/// <summary>A point on the network's clock, in seconds and in ticks of <see cref="TickRate"/> a second (Unity's).</summary>
+public readonly struct NetworkTime
+{
+    public readonly double Time;
+    public readonly uint TickRate;
+
+    public NetworkTime(uint tickRate, double time) { TickRate = Math.Max(1u, tickRate); Time = time; }
+    public NetworkTime(uint tickRate, int tick, double tickOffset = 0) : this(tickRate, (tick + tickOffset) / Math.Max(1u, tickRate)) { }
+
+    public float TimeAsFloat => (float)Time;
+    public double FixedDeltaTime => 1.0 / TickRate;
+    /// <summary>Whole ticks since the clock started.</summary>
+    public int Tick => (int)Math.Floor(Time * TickRate + 1e-9);
+    /// <summary>How far past <see cref="Tick"/>, in seconds.</summary>
+    public double TickOffset => Time - Tick * FixedDeltaTime;
+    /// <summary>The time of the last whole tick.</summary>
+    public double FixedTime => Tick * FixedDeltaTime;
+    public float FixedTimeAsFloat => (float)FixedTime;
+
+    public static NetworkTime operator +(NetworkTime a, double seconds) => new(a.TickRate, a.Time + seconds);
+    public static NetworkTime operator -(NetworkTime a, double seconds) => new(a.TickRate, a.Time - seconds);
+    public static NetworkTime operator -(NetworkTime a, NetworkTime b) => new(a.TickRate, a.Time - b.Time);
+    public override string ToString() => FormattableString.Invariant($"{Time:F3} s (tick {Tick} at {TickRate}/s)");
+}
+
+/// <summary>The manager's settings (Unity's NetworkConfig): only what Kettle uses.</summary>
+public sealed class NetworkConfig
+{
+    /// <summary>Ticks a second of <see cref="NetworkManager.ServerTime"/> (Unity's default, 30). Kettle sends poses at
+    /// each NetworkTransform's own rate; this only counts the clock's ticks.</summary>
+    public uint TickRate = 30;
+}
+
 public sealed class NetworkManager
 {
     public const ulong ServerClientId = 0;
@@ -64,8 +97,17 @@ public sealed class NetworkManager
     public bool IsDistributedAuthority => false;
     public bool ServerIsHost => true;
     public ulong LocalClientId => (ulong)session.LocalClientId;
+    public NetworkConfig NetworkConfig { get; set; } = new();
+    /// <summary>The host's clock: the host's own; on a player, its estimate of the host's now (kept in step once a
+    /// second, half a round trip allowed for); offline, this machine's game time.</summary>
+    public NetworkTime ServerTime => new(NetworkConfig.TickRate, session.ServerSeconds);
+    /// <summary>A player's own clock (Unity's): the host's, ahead by a round trip, the time at which what it sends now
+    /// reaches the host and comes back. The host's (and offline) is its server time.</summary>
+    public NetworkTime LocalTime => new(NetworkConfig.TickRate, session.ServerSeconds
+        + (session.IsServer || !session.IsConnected || session.Transport == null ? 0 : session.Transport.RoundTripSeconds(NetworkSession.ServerClientId)));
     /// <summary>Why the session ended (empty while fine).</summary>
-    public string DisconnectReason => session.Ended ?? "";
+    public string DisconnectReason => session.Ended ?? refused ?? "";
+    string refused, joinedCode;
 
     /// <summary>Every client in the room, the host (0) first: the host's list, which players get too.</summary>
     public IReadOnlyList<ulong> ConnectedClientsIds => ids;
@@ -96,7 +138,30 @@ public sealed class NetworkManager
     /// <summary>Kettle's host always plays too: a server is a host.</summary>
     public bool StartServer() => StartHost();
     public bool StartClient() => session.Join(Address, Port, Transport?.Invoke());
-    public void Shutdown(bool discardMessageQueue = false) => session.Shutdown();
+    public void Shutdown(bool discardMessageQueue = false) { joinedCode = null; session.Shutdown(); }
+
+    // ---- room codes (Kettle's) ----
+
+    /// <summary>The code others type to join this room, or null. A host's is known at once on a LAN, and once Steam's
+    /// lobby opens through Steam (poll it, or wait for it to turn non-null); a player's is the code it joined.</summary>
+    public string RoomCode => session.RoomCode ?? (session.Transport != null ? joinedCode : null);
+
+    /// <summary>Joins the room a code names, the same way whatever the connection: through <see cref="Transport"/>
+    /// when one is set (Steam finds the room's lobby by its code), else a LAN code (<see cref="Net.RoomCode"/>; a
+    /// typed "a.b.c.d[:port]" works too). Spaces and lower case are fine. False, with <see cref="DisconnectReason"/>,
+    /// when the code isn't one or the start fails; true means joining has begun.</summary>
+    public bool JoinRoom(string code)
+    {
+        refused = null;
+        code = (code ?? "").Replace(" ", "").Replace("-", "").Trim().ToUpperInvariant();
+        if (code.Length == 0) { refused = "no room code"; return false; }
+        bool ok;
+        if (Transport != null) ok = session.Join(code, 0, Transport());
+        else if (Net.RoomCode.TryDecode(code, out string address, out int port)) { Address = address; Port = port; ok = session.Join(address, port); }
+        else { refused = $"\"{code}\" isn't a room code"; return false; }
+        if (ok) joinedCode = code;
+        return ok;
+    }
     /// <summary>Host only: sends a player away.</summary>
     public void DisconnectClient(ulong clientId) => session.Kick((int)clientId);
     public void DisconnectClient(ulong clientId, string reason) => session.Kick((int)clientId);

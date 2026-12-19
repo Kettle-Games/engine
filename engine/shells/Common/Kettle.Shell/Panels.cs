@@ -40,6 +40,23 @@ public static partial class Lines
     private static partial Regex SimplePath();
 
     /// <summary>A value shortened to fit a panel (the UI font is ASCII).</summary>
+    /// <summary>Splits <paramref name="s"/> at spaces into lines of at most <paramref name="max"/> characters (a word
+    /// longer than that is cut).</summary>
+    public static List<string> Wrap(string s, int max)
+    {
+        var lines = new List<string>();
+        max = Math.Max(8, max);
+        var line = new System.Text.StringBuilder();
+        foreach (var word in s.Replace('\n', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.Length > 0 && line.Length + 1 + word.Length > max) { lines.Add(line.ToString()); line.Clear(); }
+            if (line.Length > 0) line.Append(' ');
+            line.Append(word.Length > max ? Short(word, max) : word);
+        }
+        if (line.Length > 0) lines.Add(line.ToString());
+        return lines;
+    }
+
     public static string Short(string s, int max) => s.Length <= max ? s : s[..Math.Max(0, max - 3)] + "...";
 
     /// <summary>The ID of whoever holds a lock on this object in the session, other than me; or null.</summary>
@@ -63,6 +80,25 @@ public sealed class HistoryPanel
     ObjectId historyOf;
     int historyAt = -1;
     List<string> objectHistory;
+    // the rows in plain words, made when the timeline moves (not every frame)
+    readonly List<(long Seq, string Text, Color Color)> rows = new();
+    int rowsAt = -1;
+    long rowsUndone = -1;
+    float rowsWidth = -1;
+
+    readonly Dictionary<long, string> entryIds = new();
+    string EntryId(long seq)
+    {
+        if (!entryIds.TryGetValue(seq, out var id)) entryIds[seq] = id = "entry #" + seq.ToString(CultureInfo.InvariantCulture);
+        return id;
+    }
+
+    /// <summary>The row the panel shows for entry <paramref name="seq"/> as of its last draw, or null.</summary>
+    public string RowText(long seq)
+    {
+        foreach (var (s, text, _) in rows) if (s == seq) return text;
+        return null;
+    }
 
     public HistoryPanel(K kernel, CommandSender sender) { k = kernel; send = sender; }
 
@@ -83,7 +119,7 @@ public sealed class HistoryPanel
         var (row, rest2) = area.TakeTop(Theme.Row);
         area = rest2.TakeTop(Theme.Gap).rest;
         var (button, field) = row.TakeRight(90);
-        if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint name", checkpointName, out var typed)) checkpointName = typed.Trim();
+        if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint name", checkpointName, out var typed, "name a checkpoint")) checkpointName = typed.Trim();
         if (ui.Button(button, "Checkpoint", id: "history checkpoint") && checkpointName.Length > 0) { send.Send("checkpoint " + Lines.Quote(checkpointName)); checkpointName = ""; }
         foreach (var (name, _) in k.History.Checkpoints.OrderByDescending(p => p.Value).ToList())
         {
@@ -142,22 +178,39 @@ public sealed class HistoryPanel
             }
         }
 
-        // the timeline, newest first
-        float top = ui.BeginScroll(area, "timeline");
+        // the timeline, newest first, in plain words
         var t = k.History.Timeline;
-        float yy = top;
-        for (int i = t.Count - 1; i >= 0; i--)
+        long undone = 0;
+        for (int i = t.Count - 1, n = 0; i >= 0 && n < 64; i--, n++) if (t[i].Undone || t[i].Reverted) undone += t[i].Seq;
+        int fit = (int)((area.W - 6) / 7);
+        if (rowsAt != t.Count || rowsUndone != undone || rowsWidth != fit)
         {
-            var e = t[i];
-            if (e.Kind is EntryKind.Context or EntryKind.Playback) continue;
+            rowsAt = t.Count;
+            rowsUndone = undone;
+            rowsWidth = fit;
+            rows.Clear();
+            for (int i = t.Count - 1; i >= 0; i--)
+            {
+                var e = t[i];
+                string words = Toasts.Describe(k, e);
+                if (words == null) continue;
+                string tail = e.Undone ? " (undone)" : e.Reverted ? " (reverted)" : "";
+                // someone else's change says so first, so it survives the cut in a narrow panel
+                string who = e.Who is Who.Peer or Who.Agent ? e.Who.ToString().ToLowerInvariant() + ": " : "";
+                var color = e.Undone || e.Reverted ? Theme.Dim : e.Kind == EntryKind.Checkpoint ? Theme.Good : e.Kind == EntryKind.Shared ? Theme.Accent : Theme.Text;
+                rows.Add((e.Seq, Lines.Short(who + words + tail, fit), color));
+            }
+        }
+        float top = ui.BeginScroll(area, "timeline");
+        float yy = top;
+        if (rows.Count == 0) c.Text(area.X + 6, top + 3, "No changes yet.", Theme.Dim);
+        foreach (var (seq, text, color) in rows)
+        {
             var r = new Rect(area.X, yy, area.W - 6, 20);
             yy += 20;
             if (r.Bottom < area.Y || r.Y > area.Bottom) continue;
-            string who = e.Who.ToString().ToLowerInvariant();
-            string text = $"#{e.Seq} {who}: {e.Label}";
-            var color = e.Undone || e.Reverted ? Theme.Dim : e.Kind == EntryKind.Checkpoint ? Theme.Good : e.Kind == EntryKind.Shared ? Theme.Accent : Theme.Text;
-            if (ui.Row(r, Lines.Short(text + (e.Undone ? " (undone)" : e.Reverted ? " (reverted)" : ""), (int)(r.W / 7)), picked == e.Seq, "entry #" + e.Seq, 0, color))
-                picked = e.Seq;
+            if (ui.Row(r, text, picked == seq, EntryId(seq), 0, color))
+                picked = seq;
         }
         ui.EndScroll(area, "timeline", yy - top);
     }
@@ -173,6 +226,9 @@ public sealed class ChangesPanel
     readonly CommandSender send;
     List<string> changes = new();
     List<Conflict> conflicts = new();
+    string errorWrapped;
+    int errorFit;
+    List<string> errorLines;
     string branch, error, message;
     int seenTimeline = -1, seenSent = -1;
     long refreshedAt;
@@ -207,7 +263,10 @@ public sealed class ChangesPanel
         if (error != null)
         {
             c.Text(area.X + 4, area.Y + 4, "No source control here:", Theme.Dim);
-            c.Text(area.X + 4, area.Y + 24, Lines.Short(error, (int)(area.W / 7)), Theme.Dim);
+            int fit = (int)((area.W - 8) / 7);
+            if (!ReferenceEquals(errorWrapped, error) || errorFit != fit) { errorWrapped = error; errorFit = fit; errorLines = Lines.Wrap(error, fit); }
+            float ey = area.Y + 24;
+            foreach (var l in errorLines) { if (ey + 18 > area.Bottom) break; c.Text(area.X + 4, ey, l, Theme.Dim); ey += 18; }
             return;
         }
         var (head, rest) = area.TakeTop(20);
@@ -218,7 +277,7 @@ public sealed class ChangesPanel
         area = rest2.TakeTop(Theme.Gap).rest;
         message ??= changes.Count == 0 ? "" : k.Changes.Suggest();
         var (button, field) = row.TakeRight(120);
-        if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint message", message, out var typed)) message = typed;
+        if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint message", message, out var typed, "what changed")) message = typed;
         if (ui.Button(button, "Save checkpoint") && changes.Count > 0 && message.Length > 0) { send.Send("changes save " + "\"" + message.Replace("\"", "'") + "\""); message = null; }
         var (row2, rest3) = area.TakeTop(Theme.Row);
         area = rest3.TakeTop(Theme.Gap).rest;

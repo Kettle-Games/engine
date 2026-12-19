@@ -5,6 +5,69 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Unity's network clock: ServerTime and NetworkConfig (19 Dec)
+
+The last two Bards compile errors outside render: MusicClock's `NetworkManager.ServerTime.Time` and
+PlayerController's `NetworkManager.NetworkConfig.TickRate`. Both are in `NetworkManager.cs`.
+- `NetworkTime`, Unity's struct: `Time`, `TimeAsFloat`, `Tick`, `TickOffset`, `FixedTime`, `FixedTimeAsFloat`,
+  `FixedDeltaTime` and `TickRate`, plus adding seconds.
+- `NetworkConfig.TickRate`: Unity's default is 30. It only counts the clock's ticks; Kettle sends poses at each
+  NetworkTransform's own rate.
+- `ServerTime` is the host's game clock:
+  - on the host, its own;
+  - on a player, an estimate. The host sends its clock once a second and when the player joins. Each reading,
+    plus half the round trip, eases the player's offset, or replaces it when it's more than 0.25 s off.
+  - offline, this machine's game time.
+- `LocalTime` is the player's server time plus a round trip. On the host it equals server time.
+- Wire key `kettle-net-5` (new message: Clock).
+- Check `netcode-time`: the host runs 3 s ahead of the player, over a 100 ms round trip. The player reads the
+  host's clock to within about 25 ms, and its clock doesn't run back.
+
+### Room codes for the menu, any connection (19 Dec)
+
+The engine session's Bards `SessionController` (games/Bards/replacements/Network) already makes LAN rooms with codes
+from the menu. It encodes and decodes LAN codes itself, so a Steam room (whose code comes from its lobby, a moment after
+hosting starts) wouldn't show or join. `NetworkManager` now has one way for both (Kettle's additions, beside
+`Address`/`Port`/`Transport`):
+- `RoomCode`: the code to show. A host's is known at once on a LAN; through Steam it turns non-null when the lobby
+  opens. A player's is the code it joined. Null offline.
+- `JoinRoom(code)`: through `Transport` when one is set (Steam finds the lobby by code), else a LAN code or a typed
+  `a.b.c.d[:port]`. Spaces, dashes and lower case are fine. False, with `DisconnectReason`, for a bad code.
+- Check `netcode-rooms`: a LAN room joined by a typed address, a bad code refused, and a Steam room (loopback Steam)
+  joined by a loosely typed code.
+- Suggested to the engine session: `SessionController` can use these two calls (and read `RoomCode` until it's set)
+  so the same menu works when `Transport` is Steam.
+
+### Predicted movement for host-moved objects (19 Dec)
+
+`modules/Net/Kettle.Net/Prediction.cs`: `PredictedMovement<TInput>`, a NetworkBehaviour for an object whose
+`NetworkTransform` the host moves (`ownerAuthority: false`). A game overrides `ReadInput()` (the owner's input for a
+step) and `Simulate(in input, dt)` (one fixed step; it may use only the input, the transform, `Velocity` and `dt`).
+- **The owner** runs each input at once, keeps the last 64, and sends each input to the host together with the 4
+  before it (`inputRedundancy`), unreliably.
+- **The host** runs the owner's inputs in step order, one per fixed step, or up to 3 when more than 4 are waiting.
+  It sends the result back to the owner with the step it reached; its `NetworkTransform` sends the poses on to
+  everyone as before. An input that is lost for good (3 later ones are already in) is replaced by the one before it.
+- **Reconciling:** if the host's result for a step differs from what the owner predicted (by more than `tolerance`,
+  1 mm), the owner takes the host's state and runs its later inputs again on top. `Corrections` counts these. The
+  host's poses don't move the owner's copy; other players interpolate them as usual.
+- The host's own object, and every object offline, just runs its input each step.
+- Nothing allocates per step. Wire key `kettle-net-4` (new messages Input and State).
+- **Check `net-predict`:** a host and two players, over a 100 ms round trip with 5% loss and jitter.
+  - The owner moves on its first frame, while the host's copy hasn't heard yet.
+  - A run, a jump and a turn: everyone ends within 0.1 mm of the owner, with no corrections (redundancy covered
+    every loss).
+  - A shove only the host applies is corrected on the owner.
+  - The host's own runner moves at once and the players see it.
+  - Under 64 B a frame for three machines.
+  - One-off runs (not in the check): at 40% loss, still 0 inputs lost for good. With no redundancy at 30% loss, 27
+    inputs were lost for good, 2 corrections were needed, and everyone still converged.
+- `Simulation.cs` keeps its own buffers for held packets. With many packets in flight, the shared pool's per-thread
+  cache overflowed and allocated.
+- **Not yet:** smoothing a correction (the owner jumps to the corrected place, which is the right place); other
+  objects in the owner's predicted world (it predicts only its own); physics bodies (`Simulate` moves the transform
+  itself). Bards moves its heroes owner-side (`ClientNetworkTransform`), so it doesn't need this today.
+
 ### File commands, checkpoints, back and revert in a live session (19 Dec)
 
 8c's other "not yet". `kernel/Kettle.Kernel/SessionServer.cs` and `SessionClient.cs`; check `live-sessions-files`

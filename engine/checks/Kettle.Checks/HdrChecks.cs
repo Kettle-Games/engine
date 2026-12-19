@@ -84,6 +84,7 @@ static class HdrChecks
         RenderModule.Register(r.Types);
         var scene = r.Load(SceneFormat.Read(PostChecks.Valley(true), "valley"), "valley");
 
+        if (Environment.GetEnvironmentVariable("KETTLE_HDR") == null) Expect.Equal(HdrMode.Off, rr.Hdr, "HDR is off unless asked for");
         rr.Hdr = HdrMode.Off;
         var sdr = rr.RenderAndRead(scene);
         Expect.That(rr.ActiveOutput == DisplayOutput.Sdr && ReferenceEquals(rr.Presented, rr.Output) && sdr.Length == W * H * 4, "Off: the SDR picture, 8-bit");
