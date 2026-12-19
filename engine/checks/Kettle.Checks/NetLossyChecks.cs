@@ -153,12 +153,13 @@ static class NetLossyChecks
         string port = null;
         while (port == null && sw.Elapsed.TotalSeconds < 30 && !host.Exited) { port = Regex.Match(host.Text, @"hosting on port (\d+)").Groups[1].Value is { Length: > 0 } p ? p : null; Thread.Sleep(20); }
         Expect.That(port != null, "the host opened a room\n" + host.Text);
-        // player numbers go by join order: each starts once the one before has joined. Player 1 plays 6 s, long after the
-        // last one's jumps (by its ~3.5 s), and leaves first, so its last look sees everyone where they stopped.
+        // player numbers go by join order: each starts once the one before has joined. Each plays its input, then until
+        // nothing has moved for a while (not a frame count: on a slow machine the last to join starts seconds later):
+        // player 1 for 1.5 s, the others 4 s, so player 1 leaves first and its last look sees everyone where they stopped
         var players = new List<NetChecks.Machine2>();
-        foreach (var (input, frames) in new[] { ("a", "360"), ("b", "460"), ("c", "460") })
+        foreach (var (input, quiet) in new[] { ("a", "1.5"), ("b", "4"), ("c", "4") })
         {
-            var m = NetChecks.Start(exe, dir, ["--frames", frames, "--deterministic", "--join", "127.0.0.1:" + port, "--replay-input", Path.Combine(dir, input + ".input"), .. bad]);
+            var m = NetChecks.Start(exe, dir, ["--frames", "240", "--deterministic", "--join", "127.0.0.1:" + port, "--replay-input", Path.Combine(dir, input + ".input"), "--until-still", quiet, .. bad]);
             players.Add(m);
             sw.Restart();
             while (!m.Text.Contains("joined as player") && sw.Elapsed.TotalSeconds < 30 && !m.Exited) Thread.Sleep(10);
@@ -170,6 +171,7 @@ static class NetLossyChecks
             foreach (var m in all) Expect.Equal(0, m.Code, $"{m.Name} exit code\n{m.Text}");
             for (int i = 0; i < 3; i++) Expect.That(players[i].Text.Contains($"joined as player {i + 1}"), $"{players[i].Name} joined as player {i + 1}\n{players[i].Text}");
             Expect.That(all.All(m => m.Text.Contains("simulating 150 ms round trip, 5% loss")), "every machine ran on the bad network");
+            foreach (var m in players) Expect.That(m.Text.Contains("net: everyone has stopped"), $"{m.Name} played until everyone stopped\n{m.Text}");
             // heroes start 2 m apart along x from (2, 1, -3) and walk at 4 m/s
             string[] stops = { "(6.00, 1.00, -3.00)", "(4.00, 1.00, -0.33)", "(6.00, 1.00, -5.00)" };
             for (int i = 0; i < 3; i++)

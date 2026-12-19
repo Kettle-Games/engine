@@ -129,6 +129,11 @@ static class Player
                 // --until-alone: a host keeps playing until every player has left (or a minute passes)
                 if (net.IsServer && args.Contains("--until-alone"))
                     net.WaitAlone(60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; });
+                // --until-still [seconds]: a player keeps playing until no networked object has moved for that long (1.5 s
+                // by default), or a minute passes
+                if (net.IsClient && !net.IsServer && args.Contains("--until-still"))
+                    Log.Info(net.WaitStill(double.TryParse(ArgValue(args, "--until-still"), System.Globalization.CultureInfo.InvariantCulture, out double quiet) ? quiet : 1.5, 60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; })
+                        ? "net: everyone has stopped" : "net: still moving after a minute");
                 Log.Info($"{frames} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
                 if (ArgValue(args, "--dump") is { } dump && runtime.ActiveScene != null) { File.WriteAllText(dump, SceneFormat.Write(runtime.ActiveScene.Dump())); Log.Info("state → " + dump); }
                 if (ArgValue(args, "--wav") is { } wav) { audio.WriteWav(wav); Log.Info($"sound → {wav} ({audio.CapturedFrames} samples)"); }

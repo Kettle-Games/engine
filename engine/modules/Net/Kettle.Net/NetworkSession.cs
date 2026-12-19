@@ -135,6 +135,30 @@ public sealed class NetworkSession : IRuntimeSystem
         return clients.Count == 0;
     }
 
+    /// <summary>Keeps playing (<paramref name="tick"/> once a frame, at the game's pace) until no networked object has
+    /// moved for <paramref name="still"/> seconds, or <paramref name="limit"/> seconds pass: a run that ends on
+    /// everyone having stopped, not on a frame count. True if they did.</summary>
+    public bool WaitStill(double still, double limit, Action tick)
+    {
+        var where = new Dictionary<ulong, Vector3>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        double quietSince = 0;
+        while (clock.Elapsed.TotalSeconds < limit && IsConnected)
+        {
+            tick();
+            bool moved = false;
+            foreach (var o in objects.Values)
+            {
+                var p = o.transform.position;
+                if (!where.TryGetValue(o.netId, out var was) || Vector3.DistanceSquared(was, p) > 1e-10f) { where[o.netId] = p; moved = true; }
+            }
+            if (moved) quietSince = clock.Elapsed.TotalSeconds;
+            else if (clock.Elapsed.TotalSeconds - quietSince >= still) return true;
+            Thread.Sleep(Math.Max(1, (int)(runtime.FrameStep * 1000)));
+        }
+        return false;
+    }
+
     public void Shutdown()
     {
         if (transport == null) return;

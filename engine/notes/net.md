@@ -33,6 +33,13 @@ loading the other way round, so they swapped start spots, and player 1 ended 2 m
 wasn't the timing of the walk. If a spot is taken (a rejoin), or an id is over 15, the player gets the first free spot.
 net-audit checks the spots.
 
+net-meadow-4 also failed on Windows CI: player 1 stopped after its fixed 360 frames while player 3, which had joined
+later because process start-up is slow there, was still in the air. Players now take `--until-still [seconds]`
+(`NetworkSession.WaitStill`): after their `--frames`, they keep playing until no networked object has moved for that
+long, or a minute passes. In the check, player 1 waits for 1.5 s with nothing moving and the others for 4 s, so player
+1 still leaves first. It passes with players joining 2 s apart. The flag is in `hosts/Player/Program.cs`, the engine's
+file: 5 lines beside `--until-alone`.
+
 ### Four players: nothing allocated a frame, and the bytes each one costs (19 Dec)
 
 Slow check `net-audit` (`checks/Kettle.Checks/NetAuditChecks.cs`): a host and three players in one process over
