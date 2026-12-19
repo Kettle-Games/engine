@@ -30,6 +30,7 @@ cbuffer Object : register(b0, space1)
     row_major float4x4 NormalMatrix;
 };
 
+#ifndef GRASS   // grass.hlsl has its own vertex and pixel shaders and material, and shares the rest
 #ifdef SKINNED
 #include "skin.hlsli"
 VSOut VSMain(VSIn i, uint vertex : SV_VertexID)
@@ -69,6 +70,7 @@ VSOut VSMain(VSIn i)
 #endif
     return o;
 }
+#endif
 
 struct PointLight
 {
@@ -121,6 +123,7 @@ cbuffer Frame : register(b0, space3)
     float4 FogParams;       // x mode (1 linear, 2 exp, 3 exp²), y start, z end, w density
 };
 
+#ifndef GRASS
 cbuffer Material : register(b1, space3)
 {
     float4 BaseColor;       // linear, a alpha
@@ -128,6 +131,7 @@ cbuffer Material : register(b1, space3)
     float4 Params;          // x metallic, y roughness, z alpha cutoff (0: none), w normal scale
     float4 Params2;         // x occlusion strength
 };
+#endif
 
 static const float PI = 3.14159265;
 
@@ -201,6 +205,7 @@ float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, fl
     return Brdf(n, v, l, albedo, metallic, roughness) * p.color.rgb * fall * PI;
 }
 
+#ifndef GRASS
 float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
     float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, i.uv);
@@ -264,3 +269,4 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     }
     return float4(color, base.a);
 }
+#endif
