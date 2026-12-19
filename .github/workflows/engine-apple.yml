@@ -15,6 +15,11 @@ on:
       - '.github/workflows/engine-apple.yml'
   workflow_dispatch:
 
+# A newer push to the same branch cancels the run still going on an older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # Milestone 10. Signing keys will be repository secrets, never files.
   macos:
