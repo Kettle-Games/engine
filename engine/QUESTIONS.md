@@ -438,12 +438,28 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   (Mobile, PC). Bards already drops a saved level at startup, so only the settings screen's names differ.
 - `kettle convert-unity` (hosts/Editor, the editor lane's folder) doesn't take the port plan yet. Only `bards-convert`
   applies it. Wiring it in is a one-line `--port <dir>` option, routed through the Coordinator.
+- Render lane, skinned meshes: a saved `SkinnedMeshRenderer` finds its bones **by name** under `rootBone` (or the
+  object's topmost parent), because arrays of object references aren't authorable fields yet. Duplicate bone names
+  under one root would take the first found. If the converter needs Unity's exact `m_Bones` order, either Core gains
+  authorable reference arrays, or the converter writes the bone names into the .kmodel's `SkinData.JointNames` (what
+  it does for glTF). `Mesh.bindposes` are row-vector (System.Numerics) matrices: the converter transposes Unity's.
+  Bones' world matrices are read through `Transform.localToWorldMatrix` (walks the parents per bone); fine for Bards'
+  few characters, worth a cached pass if crowds come.
+
 - **UI, smaller choices** for Bards' screens: a `ScrollRect` scrolls by the wheel and its scrollbars, not by dragging
   its content (Bards' lists are short and read by mouse or pad); Elastic and Unrestricted clamp like Clamped. A
   `TMP_InputField` has no drawn caret or selection yet (typing, limits and Enter work). A `Mask` clips to its rect, or
   to a circle (a pill for non-square rects) when its sprite is a disc; other shapes clip to the rect. `BaseMeshEffect`
   applies to script-made meshes (`MaskableGraphic`) only, not to images and text. The Input System's scroll wheel is
   120 per notch, as Unity's, and the UI module divides it back to notches.
+
+## Render lane: HDR output (2026-12-19)
+- Auto picks HDR only when the window's display reports HDR on (SDL_PROP_DISPLAY_HDR_ENABLED); scRGB is the fallback.
+  If a game should stay SDR, set `renderer.Hdr = HdrMode.Off` or `KETTLE_HDR=off`.
+- In HDR, FSR's upscale is skipped (the encode pass stretches the scaled picture) and live frame capture is skipped
+  (one "not yet:" warning). XR renders to its own targets and should keep `Hdr = Off`.
+- The platform layer gained a small hook: `DisplayOutput`, `GpuDevice.Output/SupportsOutput/SetOutput`,
+  `DisplayHdrEnabled/DisplayPaperWhite/DisplayHeadroom`, and `EndFrameAndRead` sizes rows by the target's format.
 
 ## Editor lane (2026-12-19)
 - UI scale: headless runs read only `--ui-scale` (not the user's editor.json), so checks come out the same on every

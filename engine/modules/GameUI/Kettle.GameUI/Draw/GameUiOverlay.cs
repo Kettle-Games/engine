@@ -35,7 +35,7 @@ namespace Kettle.GameUI
                 pipeline = device.CreatePipeline(new PipelineDesc
                 {
                     Name = "gameui", Vertex = vs, Fragment = ps,
-                    Color = GpuFormat.Rgba8Srgb, Blend = BlendMode.Premultiplied, Cull = CullMode.None,
+                    Color = GpuFormat.Rgba8Srgb, Blend = Kettle.Platform.BlendMode.Premultiplied, Cull = CullMode.None,
                 });
             white = device.CreateTexture(1, 1, GpuFormat.Rgba8, stackalloc byte[] { 255, 255, 255, 255 }, "gameui white");
             grey = device.CreateTexture(1, 1, GpuFormat.Rgba8, stackalloc byte[] { 46, 46, 46, 255 }, "gameui glass backdrop");

@@ -91,7 +91,12 @@ public static class QualitySettings
     static int level = 2;
 
     public static int GetQualityLevel() => level;
-    public static void SetQualityLevel(int index, bool applyExpensiveChanges = true) => level = Math.Clamp(index, 0, names.Length - 1);
+    public static void SetQualityLevel(int index, bool applyExpensiveChanges = true)
+    {
+        index = Math.Clamp(index, 0, names.Length - 1);
+        if (index != level) chosen = 0;   // a new level brings its own render scale and anti-aliasing
+        level = index;
+    }
     /// <summary>The level now (the same as <see cref="GetQualityLevel"/>).</summary>
     public static int qualityLevel { get => level; set => SetQualityLevel(value); }
 
@@ -99,7 +104,23 @@ public static class QualitySettings
     public static int vSyncCount { get; set; } = 1;
     /// <summary>Kettle renders in linear space.</summary>
     public static ColorSpace activeColorSpace => ColorSpace.Linear;
-    public static int antiAliasing { get; set; }
+    /// <summary>0 or 1: no anti-aliasing; 2 or more: on. Kettle's is temporal, so the count is not a sample count.
+    /// The quality level sets it; a value set after is kept until the level changes.</summary>
+    public static int antiAliasing { get => aa; set { aa = value; chosen |= 2; } }
+    /// <summary>The size the scene is drawn at against the window's (1 = native; below 1 is upscaled). The quality
+    /// level sets it; a value set after is kept until the level changes. The renderer takes 0.5 to 1.</summary>
+    public static float renderScale { get => scale; set { scale = value; chosen |= 1; } }
+
+    static int aa = 2, chosen;
+    static float scale = 1;
+
+    /// <summary>For the host: the level's own render scale and anti-aliasing, for each the game hasn't set since the
+    /// level last changed.</summary>
+    public static void LevelDefaults(float renderScale, int antiAliasing)
+    {
+        if ((chosen & 1) == 0) scale = renderScale;
+        if ((chosen & 2) == 0) aa = antiAliasing;
+    }
 }
 
 /// <summary>Colours to and from HTML strings ("#RRGGBB", "#RRGGBBAA", "#RGB", or a few names), as Unity's ColorUtility.</summary>
@@ -153,4 +174,24 @@ public static class ColorUtility
             default: return false;
         }
     }
+}
+
+/// <summary>The machine the game runs on (Unity's SystemInfo). The host fills in the graphics device; the rest comes
+/// from .NET. A class with no instances rather than a static one, so modules can add their own (render formats).</summary>
+public sealed class SystemInfo
+{
+    SystemInfo() { }
+
+    /// <summary>The GPU API in use ("vulkan", "metal", "direct3d12"), or "none" headless.</summary>
+    public static string graphicsDeviceName { get; set; } = "none";
+    public static string graphicsDeviceVersion => graphicsDeviceName;
+    public static string operatingSystem => System.Runtime.InteropServices.RuntimeInformation.OSDescription;
+    public static string deviceModel => System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString();
+    public static string deviceName => Environment.MachineName;
+    public static string deviceUniqueIdentifier => "";
+    public static int processorCount => Environment.ProcessorCount;
+    /// <summary>Megabytes, as Unity gives it.</summary>
+    public static int systemMemorySize => (int)(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024 * 1024));
+    public static bool supportsComputeShaders => graphicsDeviceName != "none";
+    public static bool supportsInstancing => true;
 }

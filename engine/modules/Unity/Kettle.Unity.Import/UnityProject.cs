@@ -35,9 +35,51 @@ public sealed class UnityProject
                 if (guid != null) pathOf.TryAdd(guid, Path.GetRelativePath(Root, meta[..^5]).Replace('\\', '/'));
             }
         }
+        foreach (var (name, dir) in PackageFolders())
+        {
+            packages["Packages/" + name] = dir;
+            foreach (var meta in Directory.EnumerateFiles(dir, "*.meta", SearchOption.AllDirectories))
+            {
+                string guid = GuidOf(meta);
+                if (guid != null) pathOf.TryAdd(guid, "Packages/" + name + "/" + Path.GetRelativePath(dir, meta[..^5]).Replace('\\', '/'));
+            }
+        }
+    }
+
+    // "Packages/<name>" → where the package's files are, for packages that aren't in the project's own folder
+    readonly Dictionary<string, string> packages = new(StringComparer.Ordinal);
+
+    /// <summary>Environment variable: folders holding Unity packages by name (a clone of a package repository), for
+    /// packages the project fetches from git and Unity's package cache (Library/PackageCache) doesn't hold.</summary>
+    public const string PackagesVariable = "KETTLE_UNITY_PACKAGES";
+
+    /// <summary>The project's packages (Packages/manifest.json) found in Unity's package cache or in the folders
+    /// <see cref="PackagesVariable"/> names, Unity's own packages left out.</summary>
+    IEnumerable<(string name, string dir)> PackageFolders()
+    {
+        string manifest = Path.Combine(Root, "Packages", "manifest.json");
+        if (!System.IO.File.Exists(manifest)) yield break;
+        List<string> names;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(manifest));
+            names = doc.RootElement.GetProperty("dependencies").EnumerateObject().Select(p => p.Name).Where(n => !n.StartsWith("com.unity.", StringComparison.Ordinal)).ToList();
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { yield break; }
+        var roots = (Environment.GetEnvironmentVariable(PackagesVariable) ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        string cache = Path.Combine(Root, "Library", "PackageCache");
+        foreach (var name in names)
+        {
+            if (Directory.Exists(Path.Combine(Root, "Packages", name))) continue;   // embedded: indexed with Packages
+            string dir = Directory.Exists(cache) ? Directory.EnumerateDirectories(cache, name + "@*").FirstOrDefault() : null;
+            dir ??= roots.Select(r => Path.Combine(r, name)).FirstOrDefault(d => System.IO.File.Exists(Path.Combine(d, "package.json")));
+            if (dir != null) yield return (name, Path.GetFullPath(dir));
+        }
     }
 
     public int AssetCount => pathOf.Count;
+    /// <summary>Every asset's path ("Assets/…"), folders included.</summary>
+    public IEnumerable<string> Paths => pathOf.Values;
 
     /// <summary>The scenes in the build (ProjectSettings/EditorBuildSettings.asset), in order, switched-off ones left out.</summary>
     public List<string> BuildScenes()
@@ -61,7 +103,16 @@ public sealed class UnityProject
 
     /// <summary>The asset's path relative to the project ("Assets/…"), or null.</summary>
     public string PathOf(string guid) => guid != null && pathOf.TryGetValue(guid, out var p) ? p : null;
-    public string FullPath(string relative) => Path.Combine(Root, relative);
+    public string FullPath(string relative)
+    {
+        if (relative.StartsWith("Packages/", StringComparison.Ordinal))
+        {
+            int slash = relative.IndexOf('/', "Packages/".Length);
+            string key = slash < 0 ? relative : relative[..slash];
+            if (packages.TryGetValue(key, out var dir)) return slash < 0 ? dir : Path.Combine(dir, relative[(slash + 1)..]);
+        }
+        return Path.Combine(Root, relative);
+    }
 
     public string GuidOfPath(string relative)
     {

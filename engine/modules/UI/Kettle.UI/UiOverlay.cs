@@ -24,7 +24,7 @@ public sealed class UiOverlay : IOverlay, IDisposable, IPictureAtlas
             {
                 Name = "ui", Vertex = vs, Fragment = ps,
                 Attributes = new[] { new VertexAttribute(0, VertexFormat.Float2, 0), new VertexAttribute(1, VertexFormat.Float2, 8), new VertexAttribute(2, VertexFormat.Float4, 16) },
-                Stride = UiVertex.Stride, Color = GpuFormat.Rgba8Srgb, Blend = BlendMode.Alpha, Cull = CullMode.None,
+                Stride = UiVertex.Stride, Color = GpuFormat.Rgba8Srgb, Blend = Kettle.Platform.BlendMode.Alpha, Cull = CullMode.None,
             });
         atlas = MakeAtlas(font);
         sampler = device.CreateSampler(linear: true, clamp: true);

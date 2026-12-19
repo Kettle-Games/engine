@@ -16,6 +16,17 @@ public struct Vertex
     public const int Stride = 48;
 }
 
+/// <summary>Which bones move a vertex and by how much (up to four; weights sum to 1): what the GPU reads for a
+/// skinned mesh, beside its <see cref="Vertex"/>. Joints index the skin's bones (a <see cref="SkinData"/>'s or a
+/// script mesh's bind poses).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct SkinVertex
+{
+    public ushort Joint0, Joint1, Joint2, Joint3;
+    public Vector4 Weights;
+    public const int Stride = 24;
+}
+
 /// <summary>A range of a mesh's indices drawn with one material (glTF's primitive, Unity's sub-mesh).</summary>
 public struct SubMesh
 {
@@ -31,6 +42,12 @@ public sealed class MeshData
     public readonly List<uint> Indices = new();
     /// <summary>Ranges drawn with their own material; empty means one range over every index with material 0.</summary>
     public readonly List<SubMesh> SubMeshes = new();
+    /// <summary>For a skinned mesh: each vertex's bones and weights (one per vertex); empty for a rigid mesh.</summary>
+    public readonly List<SkinVertex> Skin = new();
+    /// <summary>For a skinned mesh made in code (Unity's <c>Mesh.bindposes</c>): each bone's matrix from the mesh's
+    /// space into the bone's, row-vector (System.Numerics) order. Models keep theirs in <see cref="SkinData"/>.</summary>
+    public readonly List<Matrix4x4> BindPoses = new();
+    public bool IsSkinned => Skin.Count > 0 && Skin.Count == Vertices.Count;
     public MeshData(string name) { Name = name; }
     /// <summary>Bump after changing a mesh made in code, so the renderer uploads it again.</summary>
     public int Version;

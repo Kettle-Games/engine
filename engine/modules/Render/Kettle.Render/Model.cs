@@ -80,6 +80,46 @@ public struct ModelNode
     public int Parent;
     public Matrix4x4 Local;
     public int Mesh;
+    /// <summary>The skin its mesh is drawn with (-1: none, a rigid mesh). A skinned node's own transform is ignored,
+    /// as glTF says: its bones place it.</summary>
+    public int Skin;
+}
+
+/// <summary>A skeleton a skinned mesh is drawn with (glTF's skin): its bones, by node and by name, and each bone's
+/// inverse bind matrix (the mesh's space into the bone's, at the pose the mesh was modelled in).</summary>
+public sealed class SkinData
+{
+    public string Name = "";
+    /// <summary>The bones' nodes in this model (-1 where a bone isn't one of its nodes: a converted Unity mesh names
+    /// bones that live in the scene).</summary>
+    public int[] Joints = [];
+    /// <summary>The bones' names: how a <see cref="SkinnedMeshRenderer"/> finds them under its root bone.</summary>
+    public string[] JointNames = [];
+    public Matrix4x4[] InverseBind = [];
+    /// <summary>The node the skeleton hangs from (-1: not given).</summary>
+    public int Skeleton = -1;
+}
+
+public enum AnimationPath { Translation, Rotation, Scale }
+public enum AnimationInterpolation { Step, Linear, CubicSpline }
+
+/// <summary>Keys for one part of one node: 3 floats a key for translation and scale, 4 (x, y, z, w) for rotation;
+/// cubic splines store in-tangent, value, out-tangent for each key, as glTF does. Already in Kettle's space.</summary>
+public sealed class AnimationChannel
+{
+    public int Node;
+    public AnimationPath Path;
+    public AnimationInterpolation Interpolation = AnimationInterpolation.Linear;
+    public float[] Times = [];
+    public float[] Values = [];
+}
+
+/// <summary>A model's animation (glTF's), as plain keys per node: the Animation module turns it into a clip.</summary>
+public sealed class AnimationData
+{
+    public string Name = "";
+    public readonly List<AnimationChannel> Channels = new();
+    public float Length => Channels.Count == 0 ? 0 : Channels.Max(c => c.Times.Length > 0 ? c.Times[^1] : 0);
 }
 
 /// <summary>A model as the renderer uses it: meshes (with sub-meshes naming materials), materials, textures and the
@@ -92,6 +132,8 @@ public sealed class ModelData
     public readonly List<MaterialData> Materials = new();
     public readonly List<TextureData> Textures = new();
     public readonly List<ModelNode> Nodes = new();
+    public readonly List<SkinData> Skins = new();
+    public readonly List<AnimationData> Animations = new();
 
     /// <summary>Each node's transform relative to the model (parents come before children).</summary>
     public Matrix4x4[] WorldMatrices()
@@ -199,7 +241,7 @@ public static class Ktx2
 public static class ModelFormat
 {
     static readonly byte[] Magic = "KMDL"u8.ToArray();
-    const int Version = 1;
+    const int Version = 2;   // 2: skins (bone weights, skeletons) and animations
 
     public static bool Is(ReadOnlySpan<byte> data) => data.Length >= 4 && data[..4].SequenceEqual(Magic);
 
@@ -230,12 +272,36 @@ public static class ModelFormat
             w.Write(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Indices)));
             w.Write(mesh.SubMeshes.Count);
             foreach (var s in mesh.SubMeshes) { w.Write(s.FirstIndex); w.Write(s.IndexCount); w.Write(s.Material); }
+            int skin = mesh.IsSkinned ? mesh.Skin.Count : 0;
+            w.Write(skin);
+            if (skin > 0) w.Write(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Skin)));
         }
         w.Write(m.Nodes.Count);
         foreach (var n in m.Nodes)
         {
-            w.Write(n.Name ?? ""); w.Write(n.Parent); w.Write(n.Mesh);
+            w.Write(n.Name ?? ""); w.Write(n.Parent); w.Write(n.Mesh); w.Write(n.Skin);
             w.Write(MemoryMarshal.AsBytes(new ReadOnlySpan<Matrix4x4>(in n.Local)));
+        }
+        w.Write(m.Skins.Count);
+        foreach (var s in m.Skins)
+        {
+            w.Write(s.Name ?? ""); w.Write(s.Skeleton); w.Write(s.Joints.Length);
+            for (int j = 0; j < s.Joints.Length; j++)
+            {
+                w.Write(s.Joints[j]); w.Write(j < s.JointNames.Length ? s.JointNames[j] ?? "" : "");
+                w.Write(MemoryMarshal.AsBytes(new ReadOnlySpan<Matrix4x4>(in s.InverseBind[j])));
+            }
+        }
+        w.Write(m.Animations.Count);
+        foreach (var a in m.Animations)
+        {
+            w.Write(a.Name ?? ""); w.Write(a.Channels.Count);
+            foreach (var c in a.Channels)
+            {
+                w.Write(c.Node); w.Write((int)c.Path); w.Write((int)c.Interpolation);
+                w.Write(c.Times.Length); w.Write(MemoryMarshal.AsBytes(c.Times.AsSpan()));
+                w.Write(c.Values.Length); w.Write(MemoryMarshal.AsBytes(c.Values.AsSpan()));
+            }
         }
         w.Flush();
         return ms.ToArray();
@@ -247,7 +313,7 @@ public static class ModelFormat
         var r = new BinaryReader(new MemoryStream(data), Encoding.UTF8);
         r.ReadBytes(4);
         int version = r.ReadInt32();
-        if (version != Version) throw new FormatException($"{name}: .kmodel version {version}, this engine reads {Version} (cook it again)");
+        if (version < 1 || version > Version) throw new FormatException($"{name}: .kmodel version {version}, this engine reads 1 to {Version} (cook it again)");
         var m = new ModelData { Name = r.ReadString() };
         int textures = r.ReadInt32();
         for (int i = 0; i < textures; i++) { string tn = r.ReadString(); m.Textures.Add(Ktx2.Read(r.ReadBytes(r.ReadInt32()), tn)); }
@@ -272,14 +338,48 @@ public static class ModelFormat
             r.Read(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Indices)));
             int sc = r.ReadInt32();
             for (int s = 0; s < sc; s++) mesh.SubMeshes.Add(new SubMesh { FirstIndex = r.ReadInt32(), IndexCount = r.ReadInt32(), Material = r.ReadInt32() });
+            if (version >= 2)
+            {
+                int skin = r.ReadInt32();
+                CollectionsMarshal.SetCount(mesh.Skin, skin);
+                r.Read(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Skin)));
+            }
             m.Meshes.Add(mesh);
         }
         int nodes = r.ReadInt32();
         for (int i = 0; i < nodes; i++)
         {
-            var n = new ModelNode { Name = r.ReadString(), Parent = r.ReadInt32(), Mesh = r.ReadInt32() };
+            var n = new ModelNode { Name = r.ReadString(), Parent = r.ReadInt32(), Mesh = r.ReadInt32(), Skin = version >= 2 ? r.ReadInt32() : -1 };
             r.Read(MemoryMarshal.AsBytes(new Span<Matrix4x4>(ref n.Local)));
             m.Nodes.Add(n);
+        }
+        if (version < 2) return m;
+        int skins = r.ReadInt32();
+        for (int i = 0; i < skins; i++)
+        {
+            var s = new SkinData { Name = r.ReadString(), Skeleton = r.ReadInt32() };
+            int joints = r.ReadInt32();
+            s.Joints = new int[joints]; s.JointNames = new string[joints]; s.InverseBind = new Matrix4x4[joints];
+            for (int j = 0; j < joints; j++)
+            {
+                s.Joints[j] = r.ReadInt32(); s.JointNames[j] = r.ReadString();
+                r.Read(MemoryMarshal.AsBytes(new Span<Matrix4x4>(ref s.InverseBind[j])));
+            }
+            m.Skins.Add(s);
+        }
+        int animations = r.ReadInt32();
+        for (int i = 0; i < animations; i++)
+        {
+            var a = new AnimationData { Name = r.ReadString() };
+            int channels = r.ReadInt32();
+            for (int c = 0; c < channels; c++)
+            {
+                var ch = new AnimationChannel { Node = r.ReadInt32(), Path = (AnimationPath)r.ReadInt32(), Interpolation = (AnimationInterpolation)r.ReadInt32() };
+                ch.Times = new float[r.ReadInt32()]; r.Read(MemoryMarshal.AsBytes(ch.Times.AsSpan()));
+                ch.Values = new float[r.ReadInt32()]; r.Read(MemoryMarshal.AsBytes(ch.Values.AsSpan()));
+                a.Channels.Add(ch);
+            }
+            m.Animations.Add(a);
         }
         return m;
     }
