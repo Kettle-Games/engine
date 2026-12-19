@@ -1,0 +1,136 @@
+using System.Numerics;
+
+namespace Kettle.GameUI;
+
+/// <summary>Something a canvas draws in its RectTransform's rectangle (Unity's Graphic).</summary>
+public abstract class Graphic : Behaviour
+{
+    public Color color = Color.white;
+    /// <summary>Kept for when Unity's UI takes pointer input.</summary>
+    public bool raycastTarget = true;
+    public Kettle.Render.Material material { get; set; }
+    public RectTransform rectTransform => transform as RectTransform;
+
+    public void SetAllDirty() { }
+    public void SetVerticesDirty() { }
+    public void SetMaterialDirty() { }
+    public virtual void SetNativeSize() { }
+
+    internal abstract void Draw(UiCanvas canvas, UiRect r, float alpha, CanvasDrawer drawer);
+
+    internal static UiColor Ui(Color c, float alpha) => UiColor.Rgba(c.r, c.g, c.b, c.a * alpha);
+}
+
+/// <summary>A sprite, or a plain colour without one (Unity's Image): simple, nine-sliced from the sprite's border,
+/// filled along an axis, or tiled (drawn as simple).</summary>
+public sealed class Image : Graphic
+{
+    public enum Type { Simple, Sliced, Tiled, Filled }
+    public enum FillMethod { Horizontal, Vertical, Radial90, Radial180, Radial360 }
+    public enum OriginHorizontal { Left, Right }
+    public enum OriginVertical { Bottom, Top }
+    public enum Origin90 { BottomLeft, TopLeft, TopRight, BottomRight }
+    public enum Origin180 { Bottom, Left, Top, Right }
+    public enum Origin360 { Bottom, Right, Top, Left }
+
+    public Sprite sprite { get; set; }
+    public Sprite overrideSprite { get => over ?? sprite; set => over = value; }
+    Sprite over;
+    public Type type = Type.Simple;
+    public FillMethod fillMethod = FillMethod.Radial360;
+    public float fillAmount = 1;
+    public int fillOrigin;
+    public bool fillClockwise = true;
+    public bool fillCenter = true;
+    public bool preserveAspect;
+    public float pixelsPerUnitMultiplier = 1;
+
+    public override void SetNativeSize()
+    {
+        var s = overrideSprite;
+        if (s != null && rectTransform is { } rt) rt.sizeDelta = new Vector2(s.rect.width, s.rect.height);
+    }
+
+    internal override void Draw(UiCanvas canvas, UiRect r, float alpha, CanvasDrawer drawer)
+    {
+        var tint = Ui(color, alpha);
+        if (!tint.IsVisible) return;
+        var s = overrideSprite;
+        var tex = s?.texture != null ? drawer.Texture(s.texture) : null;
+        if (tex == null)
+        {
+            if (s == null) canvas.Rect(r, tint);   // no sprite: the colour alone, as in Unity
+            return;
+        }
+        float tw = s.texture.width, th = s.texture.height;
+        var sr = s.rect;
+        // Unity's rows go up from the bottom; the GPU's go down (the texture was uploaded flipped)
+        float u0 = sr.x / tw, u1 = (sr.x + sr.width) / tw, v0 = 1 - (sr.y + sr.height) / th, v1 = 1 - sr.y / th;
+
+        if (preserveAspect && type is Type.Simple or Type.Filled && sr.height > 0 && r.H > 0)
+        {
+            float aspect = sr.width / sr.height;
+            if (r.W / r.H > aspect) { float w = r.H * aspect; r = new UiRect(r.X + (r.W - w) * 0.5f, r.Y, w, r.H); }
+            else { float h = r.W / aspect; r = new UiRect(r.X, r.Y + (r.H - h) * 0.5f, r.W, h); }
+        }
+
+        if (type == Type.Sliced && s.border != Vector4.Zero)
+        {
+            // the border in canvas units: sprite pixels over the sprite's pixels per unit against the canvas's
+            float k = (s.pixelsPerUnit / drawer.ReferencePixelsPerUnit) * (pixelsPerUnitMultiplier > 0 ? pixelsPerUnitMultiplier : 1);
+            float l = s.border.X / k, b = s.border.Y / k, rt = s.border.Z / k, t = s.border.W / k;
+            float fx = l + rt > r.W ? r.W / (l + rt) : 1, fy = t + b > r.H ? r.H / (t + b) : 1;   // too small: shrink the corners
+            l *= fx; rt *= fx; t *= fy; b *= fy;
+            float bu0 = u0 + s.border.X / tw, bu1 = u1 - s.border.Z / tw, bv0 = v0 + s.border.W / th, bv1 = v1 - s.border.Y / th;
+            Span<float> xs = [r.X, r.X + l, r.Right - rt, r.Right];
+            Span<float> ys = [r.Y, r.Y + t, r.Bottom - b, r.Bottom];
+            Span<float> us = [u0, bu0, bu1, u1];
+            Span<float> vs = [v0, bv0, bv1, v1];
+            for (int j = 0; j < 3; j++)
+                for (int i = 0; i < 3; i++)
+                {
+                    if (i == 1 && j == 1 && !fillCenter) continue;
+                    float w = xs[i + 1] - xs[i], h = ys[j + 1] - ys[j];
+                    if (w <= 0 || h <= 0) continue;
+                    canvas.Image(tex, new UiRect(xs[i], ys[j], w, h), tint, default, new Vector4(us[i], vs[j], us[i + 1], vs[j + 1]));
+                }
+            return;
+        }
+
+        if (type == Type.Filled && fillAmount < 1)
+        {
+            float f = Math.Clamp(fillAmount, 0, 1);
+            if (f <= 0) return;
+            if (fillMethod == FillMethod.Horizontal)
+            {
+                float w = r.W * f, du = (u1 - u0) * f;
+                if (fillOrigin == (int)OriginHorizontal.Right) { r = new UiRect(r.Right - w, r.Y, w, r.H); u0 = u1 - du; }
+                else { r = new UiRect(r.X, r.Y, w, r.H); u1 = u0 + du; }
+            }
+            else if (fillMethod == FillMethod.Vertical)
+            {
+                float h = r.H * f, dv = (v1 - v0) * f;
+                if (fillOrigin == (int)OriginVertical.Top) { r = new UiRect(r.X, r.Y, r.W, h); v1 = v0 + dv; }
+                else { r = new UiRect(r.X, r.Bottom - h, r.W, h); v0 = v1 - dv; }
+            }
+            // radial fills are drawn whole (see QUESTIONS.md)
+        }
+        canvas.Image(tex, r, tint, default, new Vector4(u0, v0, u1, v1));
+    }
+}
+
+/// <summary>A texture drawn whole or by a UV rectangle (Unity's RawImage).</summary>
+public sealed class RawImage : Graphic
+{
+    public Texture2D texture { get; set; }
+    public Rect uvRect = new(0, 0, 1, 1);
+
+    internal override void Draw(UiCanvas canvas, UiRect r, float alpha, CanvasDrawer drawer)
+    {
+        var tint = Ui(color, alpha);
+        if (!tint.IsVisible) return;
+        var tex = texture != null ? drawer.Texture(texture) : null;
+        if (tex == null) { canvas.Rect(r, tint); return; }
+        canvas.Image(tex, r, tint, default, new Vector4(uvRect.x, 1 - uvRect.y - uvRect.height, uvRect.x + uvRect.width, 1 - uvRect.y));
+    }
+}

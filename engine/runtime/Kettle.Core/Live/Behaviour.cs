@@ -101,7 +101,8 @@ public sealed class LiveOnlyAttribute : Attribute { }
 /// <summary>Where an object is, with Unity's meanings: <c>localPosition</c>, <c>localRotation</c> and
 /// <c>localScale</c> are relative to the parent and are what's saved (rotation as Euler degrees, Unity's Z-X-Y
 /// order); <c>position</c>, <c>rotation</c> and <c>lossyScale</c> are in world space, worked out from the parents.</summary>
-public sealed class Transform : Behaviour
+/// <summary>Where an object is (Unity's Transform). The UI's RectTransform derives from it.</summary>
+public class Transform : Behaviour
 {
     public Vector3 localPosition;
     public Quaternion localRotation = Quaternion.Identity;

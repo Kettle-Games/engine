@@ -25,7 +25,16 @@ namespace Kettle.GameUI
         /// <summary>Frames the UI was declared in (any script touched <see cref="GameUi.ui"/>).</summary>
         public long FramesUsed { get; private set; }
 
-        public GameUiSystem(Func<UiTextEngine> text = null) { makeText = text ?? (() => new UiTextEngine(UiFontFamily.SystemSans())); }
+        public GameUiSystem(Func<UiTextEngine> text = null)
+        {
+            makeText = text ?? (() => new UiTextEngine(UiFontFamily.SystemSans()));
+            Drawer = new CanvasDrawer(this);
+        }
+
+        /// <summary>Draws Unity-style canvases (RectTransform, Image, TextMeshProUGUI) over the UI declared in code.</summary>
+        public readonly CanvasDrawer Drawer;
+        /// <summary>The runtime whose canvases it draws.</summary>
+        public Runtime Runtime { get; internal set; }
 
         /// <summary>The text engine (fonts, glyph atlas), made on first use.</summary>
         public UiTextEngine Text => text ??= makeText();
@@ -52,8 +61,10 @@ namespace Kettle.GameUI
         void IRuntimeSystem.FrameEnd(float dt)
         {
             lastDt = dt > 0 ? dt : lastDt;
+            bool canvases = Drawer.Any();
             if (begun) { ui.EndFrame(); begun = false; }
-            else if (ui != null) { Frame(); FramesUsed--; ui.EndFrame(); begun = false; }   // nobody drew: an empty canvas
+            else if (ui != null || canvases) { Frame(); FramesUsed--; ui.EndFrame(); begun = false; }   // nobody declared any: an empty canvas
+            if (canvases) Drawer.Draw(ui.Canvas, Width, Height);
         }
 
         bool up, down, left, right, submit, cancel;
@@ -97,7 +108,12 @@ namespace Kettle.GameUI
         public static GameUiSystem Register(Runtime runtime, Func<UiTextEngine> text = null)
         {
             var s = runtime.Add(new GameUiSystem(text));
+            s.Runtime = runtime;
             GameUi.Current = s;
+            var types = runtime.Types;
+            types.Register<RectTransform>(); types.Register<Canvas>(); types.Register<CanvasScaler>(); types.Register<CanvasGroup>();
+            types.Register<RectMask2D>(); types.Register<GraphicRaycaster>(); types.Register<Image>(); types.Register<RawImage>();
+            types.Register<TextMeshProUGUI>(); types.Register<TextMeshPro>();
             return s;
         }
     }

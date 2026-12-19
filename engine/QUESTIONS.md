@@ -329,3 +329,13 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   yet, so `QueryTriggerInteraction` changes nothing. `Physics.ComputePenetration` and `IgnoreCollision` (3 uses in
   Bards) aren't there yet.
 - `Gizmos` keep their colour and matrix and draw nothing: Kettle's editor doesn't call `OnDrawGizmos` yet.
+- Unity's UI draws through the game UI's canvas, over what's declared in code. Not yet: pointer and pad input
+  (`Button`, `EventSystem`, `GraphicRaycaster` is kept but does nothing), layout groups and `ContentSizeFitter`,
+  world-space canvases and 3D `TextMeshPro`, rotation under a canvas, radial fills (drawn whole), tiled images (drawn
+  stretched), italic, underline and rich-text styling (tags are taken out), TextMesh Pro font assets (Kettle's
+  system sans is used for all text). Canvases in converted scenes aren't brought over yet; Bards makes all of its UI
+  in code.
+- The UI's colours blend in linear light, as the game UI's always have, so a 90%-opaque panel shows a little more of
+  the scene than it would in Unity (which blends UI in gamma space by default).
+- `Texture2D` keeps 8-bit RGBA whatever format is asked for, and its GPU copy is made by the game UI only (materials
+  don't take textures yet).

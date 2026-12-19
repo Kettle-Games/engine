@@ -155,9 +155,30 @@ namespace Kettle.GameUI
             return p;
         }
 
+        readonly List<GpuTexture> made = new();
+
+        /// <summary>A Texture2D's GPU texture: made the first time, and again after its <see cref="Texture2D.Apply"/>.
+        /// Rows are flipped (Unity's row 0 is the bottom) and the values read as sRGB.</summary>
+        public GpuTexture Resolve(Texture2D t)
+        {
+            if (t == null) return null;
+            if (t.gpu is GpuTexture g && t.gpuVersion == t.version) return g;
+            if (t.gpu is GpuTexture old) { made.Remove(old); old.Dispose(); }
+            int w = t.width, h = t.height, row = w * 4;
+            var flipped = new byte[row * h];
+            var src = t.Pixels;
+            for (int y = 0; y < h; y++) src.Slice(y * row, row).CopyTo(flipped.AsSpan((h - 1 - y) * row, row));
+            var tex = device.CreateTexture(w, h, GpuFormat.Rgba8Srgb, flipped, string.IsNullOrEmpty(t.name) ? "Texture2D" : t.name);
+            made.Add(tex);
+            t.gpu = tex; t.gpuVersion = t.version;
+            return tex;
+        }
+
         public void Dispose()
         {
             device.WaitIdle();
+            foreach (var t in made) t.Dispose();
+            made.Clear();
             pipeline.Dispose();
             foreach (var s in samplers) s?.Dispose();
             white.Dispose(); grey.Dispose(); atlasTex?.Dispose();

@@ -77,10 +77,10 @@ public sealed class Entity
     public T AddComponent<T>() where T : Behaviour, new() => (T)scene.AddBehaviour(this, new T(), ObjectId.New(), null, null);
 
     /// <summary>Unity's untyped form: <paramref name="type"/> must be a behaviour with a parameterless constructor. A
-    /// Transform is already there, so asking for one gives it back.</summary>
+    /// Transform is already there, so asking for one gives it back; a RectTransform takes its place.</summary>
     public Behaviour AddComponent(Type type)
     {
-        if (type == typeof(Transform)) return transform;
+        if (type.IsInstanceOfType(transform)) return transform;
         if (!typeof(Behaviour).IsAssignableFrom(type) || type.IsAbstract)
             throw new ArgumentException($"{type.Name} isn't a behaviour that can be added", nameof(type));
         return scene.AddBehaviour(this, (Behaviour)Activator.CreateInstance(type)!, ObjectId.New(), null, null);

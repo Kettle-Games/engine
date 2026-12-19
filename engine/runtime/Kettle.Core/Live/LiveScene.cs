@@ -103,6 +103,8 @@ public sealed class LiveScene
 
     internal Behaviour AddBehaviour(Entity e, Behaviour b, ObjectId id, string componentName, ComponentData data, bool lifecycle = true)
     {
+        if (b is Transform replacement && e.transform != null && e.transform != replacement)
+            return e.transform.GetType() == b.GetType() ? e.transform : ReplaceTransform(e, replacement, id);
         b.entity = e;
         b.componentId = id;
         b.componentName = componentName;
@@ -119,6 +121,26 @@ public sealed class LiveScene
             if (b.enabled && !b.faulted) Call(b, Phase.OnEnable);
         }
         return b;
+    }
+
+    // Unity turns an object's Transform into a RectTransform when one is added: it takes the old one's place and values
+    Behaviour ReplaceTransform(Entity e, Transform t, ObjectId id)
+    {
+        var old = e.transform;
+        t.entity = e;
+        t.componentId = id;
+        t.type ??= runtime.Types.Of(t.GetType());
+        t.order = old.order;
+        t.seq = old.seq;
+        t.localPosition = old.localPosition; t.localRotation = old.localRotation; t.localScale = old.localScale;
+        int at = e.components.IndexOf(old);
+        e.components[at < 0 ? 0 : at] = t;
+        int bi = behaviours.IndexOf(old);
+        if (bi >= 0) behaviours[bi] = t;
+        toStart.Remove(old);
+        e.transform = t;
+        old.destroyed = true;
+        return t;
     }
 
     void InsertSorted(Behaviour b)

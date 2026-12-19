@@ -5,6 +5,6 @@
   "layer": "module",
   "assembly": "Kettle.GameUI",
   "depends": ["Core", "Render"],
-  "checks": ["gameui-menu", "gameui-text", "gameui-picture"],
+  "checks": ["gameui-menu", "gameui-text", "gameui-picture", "unity-ui"],
   "budget": {"assemblyKB": 256}
 }

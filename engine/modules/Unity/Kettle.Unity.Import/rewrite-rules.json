@@ -1,12 +1,12 @@
 {
   "about": "How the Unity converter rewrites a game's scripts for Kettle. Each rule is checked by unity-rewrite: its 'before' (statements inside a MonoBehaviour's method, or a whole file when it has a class or a using) is rewritten and must read as its 'after' and compile against Kettle. Rules apply only where the compiler can't otherwise bind a name (so a game's own names always win), except 'bound' rules, which change a call that binds to .NET's or Kettle's own but means something else in Unity. Templates: $self is what the member is read off, $0, $1... the call's arguments.",
   "rules": [
-    { "kind": "using", "from": "UnityEngine", "to": ["Kettle", "System.Numerics", "Kettle.Render", "Kettle.Physics", "Kettle.Audio", "Kettle.Terrain", "Kettle.Animation"],
+    { "kind": "using", "from": "UnityEngine", "to": ["Kettle", "System.Numerics", "Kettle.Render", "Kettle.Physics", "Kettle.Audio", "Kettle.Terrain", "Kettle.Animation", "Kettle.GameUI"],
       "before": "using UnityEngine;\nclass A : MonoBehaviour { }",
-      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; class A : Behaviour { }" },
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; class A : Behaviour { }" },
     { "kind": "using", "from": "Unity.Netcode", "to": ["Kettle.Net"],
       "before": "using UnityEngine;\nusing Unity.Netcode;\nclass A : NetworkBehaviour { }",
-      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.Net; class A : NetworkBehaviour { }" },
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; using Kettle.Net; class A : NetworkBehaviour { }" },
 
     { "kind": "type", "from": "MonoBehaviour", "to": "Behaviour",
       "before": "MonoBehaviour b = this;", "after": "Behaviour b = this;" },
@@ -17,13 +17,19 @@
 
     { "kind": "using", "from": "Unity.Collections", "to": ["Kettle"],
       "before": "using UnityEngine;\nusing Unity.Collections;\nclass A : MonoBehaviour { FixedString64Bytes s = \"hi\"; }",
-      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; class A : Behaviour { FixedString64Bytes s = \"hi\"; }" },
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; class A : Behaviour { FixedString64Bytes s = \"hi\"; }" },
     { "kind": "using", "from": "UnityEngine.Serialization", "to": ["Kettle"],
       "before": "using UnityEngine;\nusing UnityEngine.Serialization;\nclass A : MonoBehaviour { [FormerlySerializedAs(\"speed\")] public float pace; }",
-      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; class A : Behaviour { [FormerlySerializedAs(\"speed\")] public float pace; }" },
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; class A : Behaviour { [FormerlySerializedAs(\"speed\")] public float pace; }" },
+    { "kind": "using", "from": "UnityEngine.UI", "to": ["Kettle.GameUI"],
+      "before": "using UnityEngine;\nusing UnityEngine.UI;\nclass A : MonoBehaviour { Image i; }",
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; class A : Behaviour { Image i; }" },
+    { "kind": "using", "from": "TMPro", "to": ["Kettle.GameUI"],
+      "before": "using UnityEngine;\nusing TMPro;\nclass A : MonoBehaviour { TextMeshProUGUI t; }",
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; class A : Behaviour { TextMeshProUGUI t; }" },
     { "kind": "using", "from": "UnityEngine.Rendering", "to": ["Kettle.Render"],
       "before": "using UnityEngine;\nusing UnityEngine.Rendering;\nclass A : MonoBehaviour { ShadowCastingMode m = ShadowCastingMode.Off; }",
-      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; class A : Behaviour { ShadowCastingMode m = ShadowCastingMode.Off; }" },
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; class A : Behaviour { ShadowCastingMode m = ShadowCastingMode.Off; }" },
     { "kind": "new", "on": ["Entity"], "from": "new", "args": 1, "inBehaviour": true, "to": "scene.Spawn($0)",
       "before": "var e = new GameObject(\"Spark\");", "after": "var e = scene.Spawn(\"Spark\");" },
     { "kind": "new", "on": ["Entity"], "from": "new", "args": 0, "inBehaviour": true, "to": "scene.Spawn(\"New Game Object\")",
@@ -37,7 +43,7 @@
 
     { "kind": "type", "from": "DefaultExecutionOrder", "to": "Order",
       "before": "using UnityEngine;\n[DefaultExecutionOrder(-50)]\nclass A : MonoBehaviour { }",
-      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; [Order(-50)] class A : Behaviour { }" },
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; [Order(-50)] class A : Behaviour { }" },
     { "kind": "prefix", "from": "UnityEngine", "to": "",
       "before": "UnityEngine.Vector3 p = UnityEngine.Vector3.zero;", "after": "Vector3 p = Vector3.Zero;" },
     { "kind": "prefix", "from": "Rendering", "to": "",
@@ -45,7 +51,7 @@
 
     { "kind": "message", "from": "*", "to": "protected override",
       "before": "using UnityEngine;\nclass A : MonoBehaviour\n{\n    void Update() { }\n    public void OnValidate() { }\n}",
-      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; class A : Behaviour { protected override void Update() { } protected override void OnValidate() { } }" },
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; class A : Behaviour { protected override void Update() { } protected override void OnValidate() { } }" },
 
     { "kind": "inherited", "from": "gameObject", "to": "entity",
       "before": "var e = gameObject;", "after": "var e = entity;" },

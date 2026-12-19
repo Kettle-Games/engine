@@ -193,6 +193,7 @@ static class Player
     {
         if (overlay != null || ui.Canvas == null) return;
         overlay = new Kettle.GameUI.GameUiOverlay(renderer.Device, renderer.Shaders, ui.Text, ui.Canvas);
+        ui.Drawer.Textures = overlay.Resolve;
         renderer.Overlay = overlay;
     }
 

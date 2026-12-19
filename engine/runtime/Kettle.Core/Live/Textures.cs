@@ -1,0 +1,150 @@
+using System.Numerics;
+
+namespace Kettle;
+
+public enum TextureFormat { Alpha8 = 1, RGB24 = 3, RGBA32 = 4, ARGB32 = 5, R8 = 63, RGBAFloat = 20, RGBAHalf = 17 }
+public enum TextureWrapMode { Repeat, Clamp, Mirror, MirrorOnce }
+public enum FilterMode { Point, Bilinear, Trilinear }
+public enum SpriteMeshType { FullRect, Tight }
+
+/// <summary>A picture's size and how it is sampled (Unity's Texture).</summary>
+public abstract class Texture
+{
+    public string name = "";
+    public HideFlags hideFlags;
+    public TextureWrapMode wrapMode;
+    public FilterMode filterMode = FilterMode.Bilinear;
+    public int anisoLevel = 1;
+    public abstract int width { get; }
+    public abstract int height { get; }
+}
+
+/// <summary>
+/// A picture made or changed in code, with Unity's API: pixels are set on the CPU, and <see cref="Apply"/> hands them
+/// to whatever draws it (the game UI uploads it the next time it is drawn). Row 0 is the bottom, as in Unity. Kept as
+/// 8-bit RGBA whatever format is asked for.
+/// </summary>
+public sealed class Texture2D : Texture
+{
+    readonly int w, h;
+    internal readonly byte[] pixels;
+
+    /// <summary>Bumped by <see cref="Apply"/>; a renderer uploads again when it differs from what it has.</summary>
+    public int version { get; private set; }
+    /// <summary>What a renderer made of it (its GPU texture), and for which <see cref="version"/>: for renderers only.</summary>
+    public object gpu;
+    public int gpuVersion = -1;
+
+    public Texture2D(int width, int height) : this(width, height, TextureFormat.RGBA32, true) { }
+    public Texture2D(int width, int height, TextureFormat format, bool mipChain) : this(width, height, format, mipChain, false) { }
+    public Texture2D(int width, int height, TextureFormat format, bool mipChain, bool linear)
+    {
+        if (width <= 0 || height <= 0) throw new ArgumentException($"a texture of {width}×{height}");
+        w = width; h = height;
+        pixels = new byte[w * h * 4];
+        this.format = format;
+    }
+
+    public readonly TextureFormat format;
+    public override int width => w;
+    public override int height => h;
+
+    /// <summary>The pixels as RGBA bytes, bottom row first.</summary>
+    public ReadOnlySpan<byte> Pixels => pixels;
+
+    public void SetPixel(int x, int y, Color c)
+    {
+        if ((uint)x >= (uint)w || (uint)y >= (uint)h) return;
+        Color32 p = c;
+        int i = (y * w + x) * 4;
+        pixels[i] = p.r; pixels[i + 1] = p.g; pixels[i + 2] = p.b; pixels[i + 3] = p.a;
+    }
+
+    public Color GetPixel(int x, int y)
+    {
+        x = Math.Clamp(x, 0, w - 1); y = Math.Clamp(y, 0, h - 1);
+        int i = (y * w + x) * 4;
+        return new Color32(pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]);
+    }
+
+    /// <summary>Bilinear at UV (0..1).</summary>
+    public Color GetPixelBilinear(float u, float v)
+    {
+        float x = u * w - 0.5f, y = v * h - 0.5f;
+        int x0 = (int)MathF.Floor(x), y0 = (int)MathF.Floor(y);
+        float fx = x - x0, fy = y - y0;
+        Vector4 a = (Vector4)GetPixel(x0, y0), b = (Vector4)GetPixel(x0 + 1, y0), c = (Vector4)GetPixel(x0, y0 + 1), d = (Vector4)GetPixel(x0 + 1, y0 + 1);
+        return Vector4.Lerp(Vector4.Lerp(a, b, fx), Vector4.Lerp(c, d, fx), fy);
+    }
+
+    public void SetPixels(Color[] colors) => SetPixels(0, 0, w, h, colors);
+
+    public void SetPixels(int x, int y, int blockWidth, int blockHeight, Color[] colors)
+    {
+        for (int j = 0; j < blockHeight; j++)
+            for (int i = 0; i < blockWidth; i++) SetPixel(x + i, y + j, colors[j * blockWidth + i]);
+    }
+
+    public void SetPixels32(Color32[] colors)
+    {
+        int n = Math.Min(colors.Length, w * h);
+        for (int i = 0; i < n; i++)
+        {
+            pixels[i * 4] = colors[i].r; pixels[i * 4 + 1] = colors[i].g; pixels[i * 4 + 2] = colors[i].b; pixels[i * 4 + 3] = colors[i].a;
+        }
+    }
+
+    public Color[] GetPixels()
+    {
+        var c = new Color[w * h];
+        for (int i = 0; i < c.Length; i++) c[i] = new Color32(pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], pixels[i * 4 + 3]);
+        return c;
+    }
+
+    public Color32[] GetPixels32()
+    {
+        var c = new Color32[w * h];
+        for (int i = 0; i < c.Length; i++) c[i] = new Color32(pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], pixels[i * 4 + 3]);
+        return c;
+    }
+
+    /// <summary>Hands the pixels set so far to whatever draws the texture.</summary>
+    public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) => version++;
+
+    static Texture2D Solid(string name, Color c)
+    {
+        var t = new Texture2D(4, 4) { name = name };
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) t.SetPixel(x, y, c);
+        t.Apply();
+        return t;
+    }
+
+    public static Texture2D whiteTexture { get; } = Solid("white", Color.white);
+    public static Texture2D blackTexture { get; } = Solid("black", Color.black);
+    public static Texture2D grayTexture { get; } = Solid("gray", new Color(0.5f, 0.5f, 0.5f));
+
+    public override string ToString() => $"{name} (Texture2D {w}×{h})";
+}
+
+/// <summary>A region of a texture to draw in the UI (Unity's Sprite): its rectangle in pixels, pivot, pixels per
+/// unit, and border (left, bottom, right, top) for nine-slicing.</summary>
+public sealed class Sprite
+{
+    public string name = "";
+    public HideFlags hideFlags;
+    public Texture2D texture { get; private init; }
+    public Rect rect { get; private init; }
+    /// <summary>In pixels from the rectangle's bottom-left.</summary>
+    public Vector2 pivot { get; private init; }
+    public float pixelsPerUnit { get; private init; } = 100;
+    public Vector4 border { get; private init; }
+    public Bounds bounds => new(new Vector3((rect.width * 0.5f - pivot.X) / pixelsPerUnit, (rect.height * 0.5f - pivot.Y) / pixelsPerUnit, 0),
+        new Vector3(rect.width / pixelsPerUnit, rect.height / pixelsPerUnit, 0));
+
+    /// <param name="pivot">Normalised: (0.5, 0.5) is the middle.</param>
+    public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float pixelsPerUnit = 100, uint extrude = 0,
+        SpriteMeshType meshType = SpriteMeshType.Tight, Vector4 border = default, bool generateFallbackPhysicsShape = false)
+        => new() { texture = texture, rect = rect, pivot = new Vector2(pivot.X * rect.width, pivot.Y * rect.height), pixelsPerUnit = pixelsPerUnit, border = border };
+
+    public override string ToString() => $"{name} (Sprite)";
+}
