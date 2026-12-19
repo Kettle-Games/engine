@@ -33,6 +33,9 @@ public abstract class Renderer : Behaviour
     internal long visibleFrame = long.MinValue;
     /// <summary>Not the level its <see cref="LODGroup"/> draws for the camera now.</summary>
     internal bool lodHidden;
+    /// <summary>A LODGroup's cross-fade: 0 none; f (0..1) the fading-out level, keeping that share of its pixels;
+    /// -f the fading-in level, keeping the rest.</summary>
+    internal float lodFade;
     /// <summary>Whether a camera drew it (inside its view, on a layer it sees) this frame or the last.</summary>
     public bool isVisible => visibleFrame >= Time.frameCount - 1;
 

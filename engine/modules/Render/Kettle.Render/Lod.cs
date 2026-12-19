@@ -25,7 +25,11 @@ public struct LOD
 /// Unity's LODGroup: levels of detail, most detailed first. Each camera's frame picks the first level whose
 /// transition height the group still fills (its <see cref="size"/>, seen from the camera, over the screen's height,
 /// times <see cref="QualitySettings.lodBias"/>); the other levels' renderers aren't drawn, and past the last level
-/// none are. Shadows follow the main camera's choice. Levels switch at once (no cross-fade yet).
+/// none are. Shadows follow the main camera's choice. With <see cref="LODFadeMode.CrossFade"/>, a level's
+/// <see cref="LOD.fadeTransitionWidth"/> (a share of its range of heights, at its far end) cross-fades it with the
+/// next level (or with nothing, past the last) by a screen-door dither: the two draw complementary pixels, the
+/// next one's share growing as the group shrinks. Only the fading-out level casts shadows meanwhile. The fade
+/// follows the size on screen, also with <see cref="animateCrossFading"/> (Unity fades that one over time).
 /// </summary>
 public sealed class LODGroup : Behaviour
 {
@@ -105,10 +109,28 @@ public sealed class LODGroup : Behaviour
             if (level >= 0) level = Math.Min(Math.Max(level, QualitySettings.maximumLODLevel), lods.Length - 1);
         }
         current = level;
+        // cross-fading: how far into the level's fade zone the group is (1: not fading)
+        float fade = 1;
+        if (fadeMode == LODFadeMode.CrossFade && forced < 0 && level >= 0 && level >= QualitySettings.maximumLODLevel)
+        {
+            float h = ScreenHeight(world, eye, focal, orthographic) * QualitySettings.lodBias;
+            float low = lods[level].screenRelativeTransitionHeight;
+            float high = level == 0 ? 1 : lods[level - 1].screenRelativeTransitionHeight;
+            float zone = lods[level].fadeTransitionWidth * (high - low);
+            if (zone > 0 && h < low + zone) fade = Math.Clamp((h - low) / zone, 1e-4f, 1);
+        }
         for (int i = 0; i < lods.Length; i++)
-            foreach (var r in lods[i].renderers) if (r != null) r.lodHidden = true;
-        if (level >= 0)
-            foreach (var r in lods[level].renderers) if (r != null) r.lodHidden = false;
+            foreach (var r in lods[i].renderers) if (r != null) { r.lodHidden = true; r.lodFade = 0; }
+        if (level < 0) return;
+        if (fade < 1 && level + 1 < lods.Length)
+            foreach (var r in lods[level + 1].renderers) if (r != null) { r.lodHidden = false; r.lodFade = -fade; }
+        foreach (var r in lods[level].renderers)
+            if (r != null)
+            {
+                // a renderer in both levels just stays
+                r.lodFade = fade >= 1 || (!r.lodHidden && r.lodFade < 0) ? 0 : fade;
+                r.lodHidden = false;
+            }
     }
 
     /// <summary>Every level's renderers drawn again (the group is off or gone).</summary>
@@ -116,6 +138,6 @@ public sealed class LODGroup : Behaviour
     {
         current = -1;
         foreach (var l in lods)
-            foreach (var r in l.renderers ?? []) if (r != null) r.lodHidden = false;
+            foreach (var r in l.renderers ?? []) if (r != null) { r.lodHidden = false; r.lodFade = 0; }
     }
 }
