@@ -31,6 +31,10 @@ public sealed class Canvas : Behaviour
 
     internal static readonly List<Canvas> live = new();
 
+    /// <summary>Kettle's own (not Unity's): a see-through layer between the scene and every frosted graphic (a screen's
+    /// dark backdrop), linear colour and alpha; see <see cref="UiCanvas.GlassUnderlay"/>.</summary>
+    public static Vector4 frostUnderlay;
+
     protected override void Awake()
     {
         if (entity.transform is not RectTransform) entity.AddComponent<RectTransform>();

@@ -67,6 +67,7 @@ public sealed class CanvasDrawer
     internal void Draw(UiCanvas canvas, float screenWidth, float screenHeight)
     {
         Canvas.RaiseWillRender();
+        canvas.GlassUnderlay = Canvas.frostUnderlay;
         roots.Clear();
         hits.Clear();
         Draws++;

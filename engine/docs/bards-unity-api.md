@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 825 under the same name (69%), covering 88% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 894 under the same name (75%), covering 89% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -149,7 +149,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `TextMeshPro` | 18 | ✓ |
 | `Vector2Int` | 18 | ✓ |
 | `Resources` | 17 | ✓ |
-| `RenderPipelineManager` | 16 |  |
+| `RenderPipelineManager` | 16 | ✓ |
 | `RenderSettings` | 16 | ✓ |
 | `Selectable` | 16 | ✓ |
 | `TextureFormat` | 16 | ✓ |
@@ -172,16 +172,16 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `FixedString32Bytes` | 9 | ✓ |
 | `GradientColorKey` | 9 | ✓ |
 | `HorizontalLayoutGroup` | 9 | ✓ |
-| `ScriptableRenderContext` | 9 |  |
-| `SpriteRenderer` | 9 |  |
+| `ScriptableRenderContext` | 9 | ✓ |
+| `SpriteRenderer` | 9 | ✓ |
 | `Texture` | 9 | ✓ |
 | `LayerMask` | 8 | ✓ |
 | `ParticleSystemRenderer` | 8 | ✓ |
 | `ParticleSystemSimulationSpace` | 8 | ✓ |
-| `RenderTexture` | 8 |  |
+| `RenderTexture` | 8 | ✓ |
 | `SoundFont` | 8 |  |
 | `TextAnchor` | 8 | ✓ |
-| `TextureCurve` | 8 |  |
+| `TextureCurve` | 8 | ✓ |
 | `GUIContent` | 7 |  |
 | `GUIStyle` | 7 |  |
 | `GeometryUtility` | 7 | ✓ |
@@ -193,7 +193,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `CombineInstance` | 6 | ✓ |
 | `Event` | 6 |  |
 | `GUIUtility` | 6 | ✓ |
-| `Graphics` | 6 |  |
+| `Graphics` | 6 | ✓ |
 | `InputDevice` | 6 | ✓ |
 | `InputFamilies` | 6 |  |
 | `LineAlignment` | 6 | ✓ |
@@ -203,19 +203,19 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `ParticleSystemStopBehavior` | 6 | ✓ |
 | `SpriteMeshType` | 6 | ✓ |
 | `AudioRolloffMode` | 5 | ✓ |
-| `BoneWeight` | 5 |  |
+| `BoneWeight` | 5 | ✓ |
 | `BoxCollider` | 5 | ✓ |
 | `EventType` | 5 |  |
 | `JArray` | 5 |  |
 | `JTokenType` | 5 |  |
 | `JsonConvert` | 5 |  |
 | `JsonSerializerSettings` | 5 |  |
-| `LightShadows` | 5 |  |
-| `LightType` | 5 |  |
+| `LightShadows` | 5 | ✓ |
+| `LightType` | 5 | ✓ |
 | `Plane` | 5 |  |
 | `QualitySettings` | 5 | ✓ |
 | `RectMask2D` | 5 | ✓ |
-| `RenderParams` | 5 |  |
+| `RenderParams` | 5 | ✓ |
 | `RigidbodyInterpolation` | 5 | ✓ |
 | `TextureHandle` | 5 |  |
 | `AdditionalCanvasShaderChannels` | 4 | ✓ |
@@ -230,13 +230,13 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `RequireComponent` | 4 |  |
 | `RpcDelivery` | 4 |  |
 | `SendTo` | 4 |  |
-| `SkinnedMeshRenderer` | 4 |  |
+| `SkinnedMeshRenderer` | 4 | ✓ |
 | `SphereCollider` | 4 | ✓ |
 | `TMP_InputField` | 4 | ✓ |
 | `TerrainCollider` | 4 | ✓ |
 | `TerrainData` | 4 | ✓ |
 | `AudioLowPassFilter` | 3 | ✓ |
-| `CameraRenderType` | 3 |  |
+| `CameraRenderType` | 3 | ✓ |
 | `CapsuleCollider` | 3 | ✓ |
 | `CollisionDetectionMode` | 3 | ✓ |
 | `Coroutine` | 3 | ✓ |
@@ -250,7 +250,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `ObjectCreationHandling` | 3 |  |
 | `RectOffset` | 3 | ✓ |
 | `RectTransformUtility` | 3 | ✓ |
-| `RenderTextureFormat` | 3 |  |
+| `RenderTextureFormat` | 3 | ✓ |
 | `Scene` | 3 |  |
 | `ScrollRect` | 3 | ✓ |
 | `Scrollbar` | 3 | ✓ |
@@ -370,7 +370,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Gizmos.DrawWireSphere` | 10 | ✓ |
 | `InputActionType.Value` | 10 | ✓ |
 | `NetworkVariableWritePermission.Server` | 10 | ✓ |
-| `RenderPipelineManager.beginCameraRendering` | 10 |  |
+| `RenderPipelineManager.beginCameraRendering` | 10 | ✓ |
 | `Rendering.ShadowCastingMode` | 10 |  |
 | `Resources.GetBuiltinResource` | 10 | ✓ |
 | `Selectable.Transition` | 10 | ✓ |
@@ -411,7 +411,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Gizmos.DrawWireCube` | 6 | ✓ |
 | `Mathf.Ceil` | 6 | ✓ |
 | `Parallel.For` | 6 |  |
-| `RenderPipelineManager.beginContextRendering` | 6 |  |
+| `RenderPipelineManager.beginContextRendering` | 6 | ✓ |
 | `SpriteMeshType.FullRect` | 6 | ✓ |
 | `Terrain.activeTerrain` | 6 | ✓ |
 | `TextAlignmentOptions.MidlineRight` | 6 | ✓ |
@@ -437,14 +437,14 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `AdditionalCanvasShaderChannels.TexCoord1` | 4 | ✓ |
 | `AudioRolloffMode.Linear` | 4 | ✓ |
 | `AudioSettings.dspTime` | 4 | ✓ |
-| `BlendMode.OneMinusSrcAlpha` | 4 |  |
-| `BlendMode.SrcAlpha` | 4 |  |
+| `BlendMode.OneMinusSrcAlpha` | 4 | ✓ |
+| `BlendMode.SrcAlpha` | 4 | ✓ |
 | `CameraType.Game` | 4 | ✓ |
 | `GUILayout.BeginScrollView` | 4 |  |
 | `GUILayout.EndScrollView` | 4 |  |
 | `GUILayout.FlexibleSpace` | 4 |  |
 | `GeometryUtility.TestPlanesAABB` | 4 | ✓ |
-| `Graphics.RenderMeshInstanced` | 4 |  |
+| `Graphics.RenderMeshInstanced` | 4 | ✓ |
 | `InputFamily.Keyboard` | 4 |  |
 | `InputFamily.Mouse` | 4 |  |
 | `JsonConvert.DeserializeObject` | 4 |  |
@@ -452,7 +452,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `ParticleSystemRenderMode.Billboard` | 4 | ✓ |
 | `Physics.BoxCastNonAlloc` | 4 | ✓ |
 | `Quaternion.RotateTowards` | 4 |  |
-| `RenderQueue.Transparent` | 4 |  |
+| `RenderQueue.Transparent` | 4 | ✓ |
 | `RenderSettings.sun` | 4 | ✓ |
 | `Rendering.RenderQueue` | 4 |  |
 | `RuntimeInitializeLoadType.SubsystemRegistration` | 4 | ✓ |
@@ -475,8 +475,8 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GeometryUtility.CalculateFrustumPlanes` | 3 | ✓ |
 | `InputGlyphs.Text` | 3 |  |
 | `InputSystem.ListEnabledActions` | 3 | ✓ |
-| `LightShadows.None` | 3 |  |
-| `LightType.Directional` | 3 |  |
+| `LightShadows.None` | 3 | ✓ |
+| `LightType.Directional` | 3 | ✓ |
 | `LineAlignment.TransformZ` | 3 | ✓ |
 | `LineAlignment.View` | 3 | ✓ |
 | `LineTextureMode.Stretch` | 3 | ✓ |
@@ -527,7 +527,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Instantiate` | 6 | ✓ |
 | `StartCoroutine` | 5 | ✓ |
 | `NetworkManager` | 4 |  |
-| `camera` | 4 |  |
+| `camera` | 4 | ✓ |
 | `receiveShadows` | 4 | ✓ |
 | `shadowCastingMode` | 4 | ✓ |
 | `GetComponentsInChildren` | 3 | ✓ |
@@ -537,7 +537,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `startLifetime` | 3 | ✓ |
 | `startSize` | 3 | ✓ |
 | `wordWrap` | 3 |  |
-| `worldBounds` | 3 |  |
+| `worldBounds` | 3 | ✓ |
 
 28 more used fewer than 3 times.
 
@@ -735,7 +735,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `pixelsPerUnitMultiplier` | 3 | ✓ |
 | `preferredWidth` | 3 | ✓ |
 | `red` | 3 | ✓ |
-| `renderType` | 3 |  |
+| `renderType` | 3 | ✓ |
 | `startWidth` | 3 | ✓ |
 | `textureMode` | 3 | ✓ |
 | `useGravity` | 3 | ✓ |
@@ -765,19 +765,19 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
+The port plan: 3 dropped, 2 replaced, 3 added by the port plan.
 
-7,495 rewrites by 86 rules. Compiled against Kettle afterwards: 358 of 405 scripts compile clean; 270 errors are left by hand.
+7,492 rewrites by 86 rules. Compiled against Kettle afterwards: 378 of 404 scripts compile clean; 97 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
-| `.y on Vector2/Vector3/Vector4/Quaternion` | 956 |
-| `.x on Vector2/Vector3/Vector4/Quaternion` | 793 |
+| `.y on Vector2/Vector3/Vector4/Quaternion` | 957 |
+| `.x on Vector2/Vector3/Vector4/Quaternion` | 794 |
 | `message` | 589 |
 | `Vector3.up` | 532 |
 | `.z on Vector3/Vector4/Quaternion` | 469 |
-| `using UnityEngine` | 347 |
 | `.gameObject on Behaviour` | 347 |
+| `using UnityEngine` | 345 |
 | `.normalized on Vector3` | 309 |
 | `GameObject → Entity` | 242 |
 | `Vector3.zero` | 219 |
@@ -800,12 +800,12 @@ The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
 | `using Unity.Netcode` | 46 |
 | `Vector3.back` | 46 |
 | `Time.unscaledTime` | 46 |
-| `using UnityEngine.Rendering` | 41 |
 | `Debug.LogWarning(2)` | 41 |
+| `using UnityEngine.Rendering` | 40 |
 | `DefaultExecutionOrder → Order` | 40 |
 | `Random.Range(2)` | 39 |
-| `using UnityEngine.UI` | 35 |
 | `using UnityEngine.InputSystem` | 34 |
+| `using UnityEngine.UI` | 34 |
 | `Quaternion.Slerp(3)` | 34 |
 | `Vector4.zero` | 34 |
 | `UnityEngine.` | 34 |
@@ -825,13 +825,13 @@ The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
 | `using UnityEngine.SceneManagement` | 7 |
 | `Matrix4x4.identity` | 7 |
 | `.inverse on Matrix4x4` | 6 |
-| `using UnityEngine.Rendering.Universal` | 5 |
 | `Vector2.Lerp(3)` | 5 |
 | `.fieldOfView on Camera` | 5 |
 | `.w on Vector4/Quaternion` | 5 |
 | `Vector3 → Vector2` | 5 |
 | `TMPro.` | 5 |
 | `Vector3.left` | 5 |
+| `using UnityEngine.Rendering.Universal` | 4 |
 | `using UnityEngine.EventSystems` | 4 |
 | `Vector3 → Vector4` | 4 |
 | `new Vector3(2)` | 4 |
@@ -863,96 +863,60 @@ The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
 | Error | Count |
 |---|---|
 | `CS0103 NetworkManager` | 20 |
-| `CS0103 RenderPipelineManager` | 16 |
-| `CS0246 SpriteRenderer` | 9 |
-| `CS0246 ScriptableRenderContext` | 8 |
-| `CS0246 TextureCurve` | 8 |
-| `CS0246 RenderTexture` | 8 |
-| `CS0234 BlendMode` | 8 |
 | `CS0246 NetworkList<>` | 6 |
-| `CS0103 Graphics` | 6 |
-| `CS0246 RenderParams` | 5 |
-| `CS0246 TextureHandle` | 5 |
-| `CS0246 BoneWeight` | 5 |
-| `CS1061 Light.type` | 5 |
-| `CS0103 LightType` | 5 |
-| `CS0103 LightShadows` | 5 |
 | `CS0246 Unity` | 4 |
 | `CS0246 Rpc` | 4 |
 | `CS0103 SendTo` | 4 |
 | `CS0103 RpcDelivery` | 4 |
-| `CS0246 SkinnedMeshRenderer` | 4 |
-| `CS0234 RenderQueue` | 4 |
 | `CS0246 NetworkManager` | 4 |
-| `CS1061 MaterialPropertyBlock.SetMatrix` | 4 |
 | `CS0246 NetworkListEvent<>` | 3 |
-| `CS0103 CameraRenderType` | 3 |
-| `CS0103 RenderTextureFormat` | 3 |
 | `CS0234 NetworkManager` | 3 |
 | `CS1061 NetworkObject.NetworkObjectId` | 3 |
-| `CS0246 VolumeProfile` | 2 |
-| `CS0246 UnityEngine` | 2 |
-| `CS0246 RasterGraphContext` | 2 |
 | `CS0246 ISession` | 2 |
-| `CS0246 UniversalAdditionalCameraData` | 2 |
-| `CS1061 Material.SetVectorArray` | 2 |
-| `CS1061 Shader.isSupported` | 2 |
-| `CS0103 CoreUtils` | 2 |
-| `CS1061 Camera.targetTexture` | 2 |
 | `CS0311 ClientNetworkTransform, T` | 2 |
 | `CS1061 ClientNetworkTransform.transform` | 2 |
 | `CS0103 SceneEventType` | 2 |
 | `CS0103 MultiplayerService` | 2 |
 | `CS0103 UnityServices` | 2 |
 | `CS0103 AuthenticationService` | 2 |
-| `CS1061 Camera.GetUniversalAdditionalCameraData` | 2 |
-| `CS1061 LineRenderer.lightProbeUsage` | 2 |
-| `CS0234 RenderPipelineManager` | 2 |
-| `CS1061 MeshRenderer.lightProbeUsage` | 2 |
-| `CS1061 MeshRenderer.sortingOrder` | 2 |
-| `CS0246 VolumeComponent` | 1 |
-| `CS0246 ScriptableRendererFeature` | 1 |
-| `CS0246 ScriptableRenderer` | 1 |
-| `CS0246 RenderingData` | 1 |
-| `CS0246 ScriptableRenderPass` | 1 |
-| `CS0246 BaseRenderFunc<,>` | 1 |
-| `CS0246 RTHandle` | 1 |
-| `CS0246 ContextContainer` | 1 |
 | `CS0246 NetworkTransform` | 1 |
 | `CS0115 OnGainedOwnership()` | 1 |
 | `CS0115 OnLostOwnership()` | 1 |
 | `CS0246 SceneEvent` | 1 |
-| `CS0234 ScriptableRenderContext` | 1 |
 | `CS0246 INetworkSerializable` | 1 |
 | `CS0246 BufferSerializer<>` | 1 |
 | `CS0246 IReaderWriter` | 1 |
-| `CS0311 Tonemapping, T` | 1 |
-| `CS0311 ColorAdjustments, T` | 1 |
-| `CS0311 WhiteBalance, T` | 1 |
-| `CS0311 SplitToning, T` | 1 |
 | `CS0246 ColorCurves` | 1 |
-| `CS0311 DepthOfField, T` | 1 |
 | `CS1061 DepthOfField.highQualitySampling` | 1 |
-| `CS0311 Bloom, T` | 1 |
-| `CS0311 Vignette, T` | 1 |
-| `CS1061 Volume.sharedProfile` | 1 |
-| `CS1061 T.active` | 1 |
+| `CS0310 T, T` | 1 |
+| `CS0117 Graphics.Blit` | 1 |
 | `CS0117 SystemInfo.SupportsRenderTextureFormat` | 1 |
-| `CS0103 RenderTextureReadWrite` | 1 |
 | `CS0103 MeshTopology` | 1 |
 | `CS1061 Mesh.SetIndices` | 1 |
-| `CS1061 MaterialPropertyBlock.HasColor` | 1 |
-
-32 more kinds, 32 errors.
+| `CS1061 UniversalAdditionalCameraData.requiresDepthTexture` | 1 |
+| `CS1061 UniversalAdditionalCameraData.requiresColorTexture` | 1 |
+| `CS1061 UniversalAdditionalCameraData.antialiasing` | 1 |
+| `CS0103 AntialiasingMode` | 1 |
+| `CS1061 Light.cullingMask` | 1 |
+| `CS1061 Camera.Render` | 1 |
+| `CS0266 int, ulong` | 1 |
+| `CS1061 NetworkObject.SpawnAsPlayerObject` | 1 |
+| `CS0246 SessionException` | 1 |
+| `CS0246 SessionOptions` | 1 |
+| `CS0103 ServicesInitializationState` | 1 |
+| `CS0246 InitializationOptions` | 1 |
+| `CS1061 NetworkObject.OwnerClientId` | 1 |
+| `CS0200 localBounds` | 1 |
 
 | Error code | Count |
 |---|---|
-| CS0246 | 104 |
-| CS0103 | 86 |
-| CS1061 | 47 |
-| CS0234 | 18 |
-| CS0311 | 9 |
+| CS0103 | 39 |
+| CS0246 | 32 |
+| CS1061 | 14 |
+| CS0234 | 3 |
 | CS0115 | 2 |
 | CS0117 | 2 |
+| CS0311 | 2 |
+| CS0310 | 1 |
 | CS0266 | 1 |
-| CS1503 | 1 |
+| CS0200 | 1 |
