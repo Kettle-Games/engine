@@ -6,6 +6,9 @@ namespace Kettle.Platform;
 public enum GpuFormat { Rgba8Srgb, Rgba8, Rgba16F, Depth32F, R8 }
 /// <summary>The shader bytecode a device takes: SPIR-V on Vulkan, DXIL on Direct3D 12, MSL on Metal.</summary>
 public enum ShaderBytecode { Spirv, Dxil, Msl }
+/// <summary>How the window's picture reaches the screen: SDR (8-bit sRGB), HDR10 (10-bit, BT.2020 primaries, PQ
+/// encoded) or scRGB (16-bit float, linear BT.709, 1.0 = 80 nits).</summary>
+public enum DisplayOutput { Sdr, Hdr10, ScRgb }
 public enum ShaderStage { Vertex, Fragment }
 public enum VertexFormat { Float2, Float3, Float4 }
 public enum CullMode { None, Back, Front }

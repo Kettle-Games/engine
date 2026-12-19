@@ -47,7 +47,7 @@ public sealed partial class SceneRenderer
         postLdrPipeline.Dispose(); easuPipeline.Dispose(); rcasPipeline.Dispose();
     }
 
-    void CompileGraph() => graph.Compile(output, Width, Height, RenderWidth, RenderHeight);
+    void CompileGraph() => graph.Compile(result, Width, Height, RenderWidth, RenderHeight);
 
     /// <summary>With upscaling, the composite writes a small 8-bit picture that EASU and RCAS bring to the output;
     /// returns what the composite should write.</summary>

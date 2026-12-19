@@ -16,19 +16,185 @@ public sealed class Volume : Behaviour
     public float blendDistance;
     /// <summary>A local volume's box, centred on the object.</summary>
     public Vector3 size = new(10, 10, 10);
+
+    VolumeProfile shared, own;
+    bool instantiated;
+
+    /// <summary>The effects it applies, as Unity's profile. Without one set, a profile over this object's own effect
+    /// components (adding to it adds a component here). A profile set here (made in code, shared between volumes)
+    /// applies after this object's own effects.</summary>
+    public VolumeProfile sharedProfile
+    {
+        get => shared ?? (own ??= new VolumeProfile { owner = this, name = entity?.name + " Profile" });
+        set { shared = value; instantiated = false; }
+    }
+
+    /// <summary>This volume's own copy of its profile, made the first time it's asked for (as in Unity).</summary>
+    public VolumeProfile profile
+    {
+        get
+        {
+            if (shared != null && !instantiated) { shared = shared.Copy(); instantiated = true; }
+            return sharedProfile;
+        }
+        set { shared = value; instantiated = value != null; }
+    }
+
+    public bool HasInstantiatedProfile() => instantiated;
+
+    internal VolumeProfile Assigned => shared;
+}
+
+/// <summary>
+/// The base of Unity's volume effects (<see cref="Bloom"/>, <see cref="Vignette"/>, ...): a component beside a
+/// <see cref="Volume"/>, or kept in a <see cref="VolumeProfile"/>. Unity's per-setting override switches aren't
+/// kept: an active effect overrides all of its settings.
+/// </summary>
+public abstract class VolumeComponent : Behaviour
+{
+    /// <summary>Whether it applies (its component's switch).</summary>
+    public bool active { get => enabled; set => enabled = value; }
+    public string displayName => GetType().Name;
+    /// <summary>Kept for scripts: every setting overrides.</summary>
+    public void SetAllOverridesTo(bool state) { }
+}
+
+/// <summary>Unity's VolumeProfile: a set of effects, one of each type. Made with
+/// <see cref="ScriptableObject.CreateInstance{T}"/> (or got from a volume) and set as a volume's
+/// <see cref="Volume.sharedProfile"/>.</summary>
+public sealed class VolumeProfile : ScriptableObject
+{
+    readonly List<VolumeComponent> list = new();
+    internal Volume owner;   // a profile over a volume's own components
+    public bool isDirty;
+
+    /// <summary>The effects, in the order they were added (a copy of the list, for a volume's own components).</summary>
+    public List<VolumeComponent> components
+    {
+        get
+        {
+            if (owner == null) return list;
+            var all = new List<VolumeComponent>();
+            if (owner.entity != null) foreach (var c in owner.entity.components) if (c is VolumeComponent v && !v.isDestroyed) all.Add(v);
+            return all;
+        }
+    }
+
+    public T Add<T>(bool overrides = false) where T : VolumeComponent, new() => (T)Add(typeof(T), overrides);
+
+    public VolumeComponent Add(Type type, bool overrides = false)
+    {
+        if (Has(type)) throw new InvalidOperationException($"the profile already has a {type.Name}");
+        isDirty = true;
+        if (owner != null) return (VolumeComponent)owner.entity.AddComponent(type);
+        var c = (VolumeComponent)Activator.CreateInstance(type)!;
+        list.Add(c);
+        return c;
+    }
+
+    public bool Has<T>() where T : VolumeComponent => Has(typeof(T));
+    public bool Has(Type type) => Find(type) != null;
+
+    public bool TryGet<T>(out T component) where T : VolumeComponent { component = (T)Find(typeof(T)); return component != null; }
+    public bool TryGet<T>(Type type, out T component) where T : VolumeComponent { component = Find(type) as T; return component != null; }
+
+    public void Remove<T>() where T : VolumeComponent => Remove(typeof(T));
+    public void Remove(Type type)
+    {
+        var c = Find(type);
+        if (c == null) return;
+        isDirty = true;
+        if (owner != null) Behaviour.Destroy(c);
+        else list.Remove(c);
+    }
+
+    VolumeComponent Find(Type type)
+    {
+        if (owner == null) { foreach (var c in list) if (c.GetType() == type) return c; return null; }
+        if (owner.entity == null) return null;
+        foreach (var c in owner.entity.components) if (c.GetType() == type && !c.isDestroyed) return (VolumeComponent)c;
+        return null;
+    }
+
+    /// <summary>The detached effects, for the volume stack (no copy, no allocation).</summary>
+    internal List<VolumeComponent> Effects => list;
+
+    /// <summary>A copy with copies of every effect (what <see cref="Volume.profile"/> makes).</summary>
+    internal VolumeProfile Copy()
+    {
+        var p = new VolumeProfile { name = name + " (Instance)" };
+        foreach (var c in components)
+        {
+            var n = (VolumeComponent)Activator.CreateInstance(c.GetType())!;
+            foreach (var f in c.GetType().GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)) f.SetValue(n, f.GetValue(c));
+            n.enabled = c.enabled;
+            p.list.Add(n);
+        }
+        return p;
+    }
+}
+
+/// <summary>
+/// URP's TextureCurve: a curve over a fixed range (<c>bounds</c>), with a value for when it has no keys and an option
+/// to wrap round (hue curves). Kept for scripts and evaluated on the CPU; Kettle has no colour-curves effect yet.
+/// </summary>
+public sealed class TextureCurve : IDisposable
+{
+    readonly AnimationCurve curve;
+    readonly float zeroValue;
+    readonly bool loop;
+    readonly Vector2 range;
+
+    public TextureCurve(AnimationCurve baseCurve, float zeroValue, bool loop, in Vector2 bounds) : this(baseCurve.keys, zeroValue, loop, bounds) { }
+    public TextureCurve(Keyframe[] keys, float zeroValue, bool loop, in Vector2 bounds)
+    {
+        curve = new AnimationCurve(keys);
+        this.zeroValue = zeroValue; this.loop = loop; range = bounds;
+    }
+
+    public int length => curve.length;
+    public Keyframe this[int index] => curve[index];
+
+    public float Evaluate(float time)
+    {
+        if (curve.length == 0) return zeroValue;
+        if (loop && range.Y > range.X)
+        {
+            float span = range.Y - range.X;
+            time = range.X + ((time - range.X) % span + span) % span;
+        }
+        return curve.Evaluate(time);
+    }
+
+    public int AddKey(float time, float value) => curve.AddKey(time, value);
+    public int MoveKey(int index, in Keyframe key) => curve.MoveKey(index, key);
+    public void RemoveKey(int index) => curve.RemoveKey(index);
+    public void SmoothTangents(int index, float weight) => curve.SmoothTangents(index, weight);
+    public void SetDirty() { }
+    public void Release() { }
+    public void Dispose() { }
+}
+
+/// <summary>URP's parameter holding a <see cref="TextureCurve"/>.</summary>
+public sealed class TextureCurveParameter
+{
+    public TextureCurve value;
+    public bool overrideState;
+    public TextureCurveParameter(TextureCurve value, bool overrideState = false) { this.value = value; this.overrideState = overrideState; }
+    public void Override(TextureCurve x) { value = x; overrideState = true; }
 }
 
 public enum TonemappingMode { None, Neutral, ACES }
 
 /// <summary>HDR to the screen's range. With no volume, ACES.</summary>
-public sealed class Tonemapping : Behaviour
+public sealed class Tonemapping : VolumeComponent
 {
     public TonemappingMode mode = TonemappingMode.ACES;
 }
 
 /// <summary>URP's colour adjustments: exposure in stops, contrast and saturation from -100 to 100, a colour filter
 /// (sRGB, multiplied) and a hue shift in degrees.</summary>
-public sealed class ColorAdjustments : Behaviour
+public sealed class ColorAdjustments : VolumeComponent
 {
     public float postExposure;
     public float contrast;
@@ -38,14 +204,14 @@ public sealed class ColorAdjustments : Behaviour
 }
 
 /// <summary>Colour temperature and tint, each -100 to 100 (warmer and more magenta upwards).</summary>
-public sealed class WhiteBalance : Behaviour
+public sealed class WhiteBalance : VolumeComponent
 {
     public float temperature;
     public float tint;
 }
 
 /// <summary>Tints shadows and highlights (grey: none); balance (-100 to 100) moves where one becomes the other.</summary>
-public sealed class SplitToning : Behaviour
+public sealed class SplitToning : VolumeComponent
 {
     public Color shadows = new(0.5f, 0.5f, 0.5f);
     public Color highlights = new(0.5f, 0.5f, 0.5f);
@@ -53,7 +219,7 @@ public sealed class SplitToning : Behaviour
 }
 
 /// <summary>Light above <see cref="threshold"/> spreading round bright things.</summary>
-public sealed class Bloom : Behaviour
+public sealed class Bloom : VolumeComponent
 {
     public float threshold = 0.9f;
     public float intensity;
@@ -63,7 +229,7 @@ public sealed class Bloom : Behaviour
 }
 
 /// <summary>Darkens (or tints) the picture's edges.</summary>
-public sealed class Vignette : Behaviour
+public sealed class Vignette : VolumeComponent
 {
     public Color color = Color.black;
     public Vector2 center = new(0.5f, 0.5f);
@@ -75,7 +241,7 @@ public enum DepthOfFieldMode { Off, Gaussian }
 
 /// <summary>Blurs what is far away (Unity's Gaussian mode): sharp up to <see cref="gaussianStart"/>, fully blurred
 /// from <see cref="gaussianEnd"/> (metres), by up to <see cref="gaussianMaxRadius"/> (0.5 to 1.5).</summary>
-public sealed class DepthOfField : Behaviour
+public sealed class DepthOfField : VolumeComponent
 {
     public DepthOfFieldMode mode = DepthOfFieldMode.Off;
     public float gaussianStart = 10;
@@ -87,7 +253,7 @@ public enum FogMode { Linear = 1, Exponential, ExponentialSquared }
 
 /// <summary>Distance fog (Unity's RenderSettings fog, as a volume effect): linear between start and end, or
 /// exponential by density. Colour is sRGB.</summary>
-public sealed class Fog : Behaviour
+public sealed class Fog : VolumeComponent
 {
     public FogMode mode = FogMode.Linear;
     public Color color = new(0.76f, 0.83f, 0.9f);
@@ -175,10 +341,15 @@ public static class VolumeStack
     {
         if (w <= 0) return;
         var cs = v.entity.components;
-        for (int i = 0; i < cs.Count; i++)
+        for (int i = 0; i < cs.Count; i++) Apply(ref s, cs[i], w);
+        // a profile set in code applies after the object's own effects
+        if (v.Assigned is { } p) { var list = p.Effects; for (int i = 0; i < list.Count; i++) Apply(ref s, list[i], w); }
+    }
+
+    static void Apply(ref PostSettings s, Behaviour c, float w)
+    {
         {
-            var c = cs[i];
-            if (c.isDestroyed || !c.enabled) continue;
+            if (c.isDestroyed || !c.enabled) return;
             switch (c)
             {
                 case Tonemapping t: s.Tonemapping = t.mode; break;
