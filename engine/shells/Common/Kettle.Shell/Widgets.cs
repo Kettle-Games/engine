@@ -102,6 +102,7 @@ public sealed class Widgets
         string text = draft;
         var before = canvas.ClipWithin(r);
         float w = canvas.Text(r.X + inset, TextY(r), text, Theme.Text);
+        if (text.Length == 0 && hint != null) canvas.Text(r.X + inset + 4, TextY(r), hint, Theme.Dim with { a = Theme.Dim.a * 0.7f });
         if (selectAll && text.Length > 0) canvas.Fill(new Rect(r.X + inset - 1, r.Y + 3, w + 2, r.H - 6), Theme.Accent with { a = 0.35f });
         else canvas.Fill(new Rect(r.X + inset + 1 + w, r.Y + 4, 1.5f, r.H - 8), Theme.Text);
         canvas.Clip(before);

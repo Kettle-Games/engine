@@ -336,23 +336,15 @@ public sealed partial class FocusChrome
 
     // ---- bottom centre: the tool pill ----
 
-    /// <summary>A tool in the pill: its icon, name, key and what it is.</summary>
-    public readonly record struct PillTool(string Id, string Name, Icon Icon, string Key)
-    {
-        public string WidgetId { get; } = "tool " + Id;
-    }
-
     /// <summary>The tool pill, centred with its bottom at <paramref name="bottom"/>: the tools (the one in use on),
     /// then, while something is selected, the selection's (Local/World, Snap), then +. Returns the id clicked.</summary>
-    public string ToolPill(Widgets ui, float screenW, float bottom, ReadOnlySpan<PillTool> tools, string current,
-                           ReadOnlySpan<PillTool> selectionTools, bool local, bool snap, bool menuOpen, out Rect pill)
+    public string ToolPill(Widgets ui, float screenW, float bottom, PillTools.Tool[] tools, string current,
+                           PillTools.Tool[] selectionTools, bool local, bool snap, bool menuOpen, out Rect pill)
     {
         var c = ui.Canvas;
         float w = BarPad + tools.Length * (Btn + 2) - 2;
-        float localW = 0;
-        for (int i = 0; i < selectionTools.Length; i++)
-            if (selectionTools[i].Id == "local") { localW = WordWidth(c, Icon.Globe, local ? "Local" : "World") + 28; w += localW + 2; }
-            else w += Btn + 2;
+        float localW = WordWidth(c, Icon.Globe, local ? "Local" : "World") + 28;
+        for (int i = 0; i < selectionTools.Length; i++) w += (selectionTools[i].Id == "local" ? localW : Btn) + 2;
         if (selectionTools.Length > 0) w += 9 + 1 + 9;
         w += 9 + 1 + 9 + Btn + BarPad;
         pill = new Rect(MathF.Round((screenW - w) / 2), bottom - Bar, w, Bar);
@@ -371,7 +363,7 @@ public sealed partial class FocusChrome
             {
                 if (t.Id == "local")
                 {
-                    if (WordButton(ui, new Rect(x, y, localW, Btn), Icon.Globe, local ? "Local" : "World", "tool local")) clicked = t.Id;
+                    if (WordButton(ui, new Rect(x, y, localW, Btn), Icon.Globe, local ? "Local" : "World", t.WidgetId)) clicked = t.Id;
                     x += localW + 2;
                 }
                 else

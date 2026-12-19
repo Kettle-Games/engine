@@ -94,6 +94,37 @@ static partial class EditorChecks
         Click("tool snap");
         k.Run("set World/Oak.Transform.localRotation (0, 0, 0)", Who.Script);
 
+        // ---- Tools in the pill (+): switches, dragging to reorder, Reset; kept in editor.json per workspace ----
+        Click("tool more");
+        Expect.That(studio.Showing == StudioShell.Menu.Tools && Shown("pill switch rect") && Shown("pill reset"), "+ opens Tools in the pill");
+        Expect.That(At("pill switch select").Bottom < At("tool more").Y, "the menu sits above the pill");
+        Click("pill switch rotate");
+        Expect.That(!Shown("tool rotate") && Shown("tool scale"), "switching Rotate off takes it out of the pill");
+        Click("pill switch frame");
+        Expect.That(Shown("tool frame") && At("tool frame").X > At("tool scale").X, "switching Frame selection on adds it");
+        // drag Scale's handle above Select
+        var grab = At("pill handle scale").Center; var onto = At("pill handle select").Center - new Vector2(0, 8);
+        d.Frame(new ShellInput { Pointer = grab });
+        d.Frame(new ShellInput { Pointer = grab, Pressed = true, Held = true });
+        for (int i = 1; i <= 6; i++) d.Frame(new ShellInput { Pointer = Vector2.Lerp(grab, onto, i / 6f), Held = true });
+        d.Frame(new ShellInput { Pointer = onto, Released = true });
+        Run(5);
+        Expect.That(At("tool scale").X < At("tool select").X, "dragging Scale above Select puts it first in the pill");
+        var saved = studio.Tools.Save();
+        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure", string.Join(",", saved), "the saved order");
+        string settingsFile = Path.Combine(Paths.Scratch("shell-settings"), "editor.json");
+        var settings = EditorSettings.Load(settingsFile);
+        settings.Pills["default"] = saved;
+        settings.Save();
+        var again = new PillTools();
+        again.Load(EditorSettings.Load(settingsFile).Pills["default"]);
+        Expect.Equal(string.Join(",", saved), string.Join(",", again.Save()), "editor.json keeps the pill");
+        Click("pill reset");
+        Expect.That(Shown("tool rotate") && !Shown("tool frame") && At("tool select").X < At("tool scale").X, "Reset: the default pill");
+        d.Click(new Vector2(200, 300));
+        Run(5);
+        Expect.That(studio.Showing == StudioShell.Menu.None, "a click in the world closes the menu");
+
         // ---- the panels from their tabs and keys; the project window along the bottom, the tool pill above it ----
         Click("tab hierarchy");
         Expect.That(Shown("hierarchy World") && !Shown("tab hierarchy") && Shown("hierarchy away"), "the hierarchy's tab opens it");
@@ -108,6 +139,30 @@ static partial class EditorChecks
         Click("project away");
         Key(ViewKeys.H);
         Expect.That(!Shown("tab Project") && !Shown("hierarchy World") && Shown("tab project") && Shown("tab hierarchy"), "P and H put them away again");
+
+        // ---- adding: the hierarchy's + (Ctrl Shift N): Basic, then the project's prefabs; inside the selection ----
+        Click("tab hierarchy");
+        Click("new object");
+        Expect.That(studio.Showing == StudioShell.Menu.Add && Shown("add Empty") && Shown("add Sound") && Shown("add all prefabs"),
+            "the hierarchy's + opens the add menu: Basic and All prefabs…");
+        Expect.That(At("add Empty").X > At("hierarchy away").Right, "beside the hierarchy");
+        Click("add Cube");
+        var cube = k.Selection.Selected.Count == 1 ? k.Scene.Get(k.Selection.Selected[0]) : null;
+        Expect.That(cube != null && cube.Name == "Cube" && k.Scene.Get(cube.Parent).Name == "Oak" && cube.GetComponent("Shape")?.Get("mesh")?.AsString == "cube",
+            "Cube goes inside the selection (the Oak), with a cube shape, and is selected");
+        k.Run("select none", Who.Script);
+        Key(ViewKeys.Ctrl | ViewKeys.Shift | ViewKeys.N);
+        Expect.That(studio.Showing == StudioShell.Menu.Add, "Ctrl Shift N opens it too");
+        studio.Frame(rest with { Typed = "fen" }, c, null);
+        Run(2);
+        Expect.That(!Shown("add Cube") && Shown("add prefabs/fence.prefab.json"), "the filter narrows it to the fence prefab");
+        int count = k.Scene.Count;
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(5);
+        Expect.That(k.Scene.Count > count && k.Selection.Selected.Count == 1 && k.Scene.Get(k.Selection.Selected[0]).Name.StartsWith("fence", StringComparison.OrdinalIgnoreCase)
+                    && k.Scene.Get(k.Selection.Selected[0]).Parent.IsNone, "Enter places the fence at the top of the scene and selects it");
+        k.Run("select World/Oak", Who.Script);
+        Key(ViewKeys.H);
 
         // ---- the scene selector: the build list, other scenes, New scene… ----
         Click("scene selector");

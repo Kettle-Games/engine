@@ -5,6 +5,27 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**The new editor shell, step 2: Tools in the pill, and adding objects.**
+- **The tool pill's +** opens *Tools in the pill* above it.
+  - Groups: Transform (Select, Move, Rotate, Scale, Rect), With a selection (Local/World, Snap), View (Frame
+    selection, Measure) and From this game. A host adds its own tools there with `PillTools(gameTools)`; the
+    studio's `GameTool` event fires when one is chosen. Meadow has none.
+  - Each tool has its key and a switch. Drag the dotted handle to reorder within a group. Reset restores the default.
+  - The choice is kept in editor.json, under `"pill": {"default": [...]}`, as ids in order with "-" before one that's
+    off. There is one workspace ("default") until workspaces exist.
+  - Rect and Measure aren't built yet: choosing either shows "not yet" and logs a `not yet:` line. Frame selection
+    frames the selection.
+- **The hierarchy's +** (also Ctrl Shift N) opens the add menu beside the hierarchy.
+  - It starts with a filter and says where the object goes ("Adds inside Oak, in front of the camera").
+  - Basic: Empty, Cube, Sphere, Plane, Light, Camera, Sound. These are Shape, Light, Camera and AudioSource
+    components.
+  - From this project: the three prefabs used most in the scene (an object named like the prefab counts as a use),
+    then *All N prefabs…*, which opens the project window at their folder.
+  - The new object goes inside the selection, where the view's centre meets the ground (or 6 m ahead), and is
+    selected. Up, Down and Enter work as in search.
+- A press that closes a menu does nothing else, so it no longer deselects. A focused empty field shows its hint.
+- Screenshots: [tools](../docs/status/editor/shell-tools.png), [add](../docs/status/editor/shell-add.png).
+
 **The new editor shell, step 1 (docs/EditorLook.md "The shell (decided 2026-12-19)").** The studio's focus mode now
 has the mockups' resting layout. Check `editor-shell` lays it out at 1280 × 720 against the boards and drives it.
 
