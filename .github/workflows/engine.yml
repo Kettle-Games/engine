@@ -87,3 +87,31 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: meadow-android, path: build }
+
+  # Milestone 11: a pull request that changes a game's scenes gets one comment listing each changed scene's changes in
+  # plain words, linking to this run (updated on each push); the before-and-after pictures are the run's
+  # scene-pictures artifact and the job summary says the same. Not for pull requests from forks, whose token can't
+  # write comments.
+  pictures:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, pull-requests: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Software Vulkan for the pictures
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: dotnet build engine/Kettle.slnx
+      - name: Before-and-after pictures, summed up on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.number }}
+          BASE: ${{ github.base_ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUT: scene-pictures
+        run: engine/ci/pr-pictures.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: scene-pictures, path: scene-pictures, if-no-files-found: ignore }
