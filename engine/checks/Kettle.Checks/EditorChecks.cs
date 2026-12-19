@@ -71,6 +71,9 @@ static partial class EditorChecks
         settings.SolidPanels = true;
         settings.Save();
         Expect.Equal<bool?>(true, EditorSettings.Load(file).SolidPanels, "solid panels read back");
+        settings.Highlight = "#0B7F6F";
+        settings.Save();
+        Expect.Equal("#0B7F6F", EditorSettings.Load(file).Highlight, "the highlight reads back");
         Note.Add($"both shells in Frost and Dark at 1x, 1.5x and 2x: {levelLabels.Length + studioLabels.Length} widgets in the same place in points, nothing clipped");
     }
 

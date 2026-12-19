@@ -441,6 +441,22 @@ static partial class EditorChecks
         Click("theme frost");
         Expect.That(Theme.Current.Source == "builtin:frost", "and Frost back");
         Expect.That(c.BackdropQuads > 0, "Frost's panels are glass over the blurred scene");
+        // the highlight: five colours, white on each at 4.5:1 or more; one click, kept across themes
+        foreach (var (name, hex) in Theme.Highlights)
+        {
+            float ratio = Theme.ContrastWithWhite(ThemeData.ParseColor(hex, name));
+            Expect.That(ratio >= 4.5f, $"{name} {hex}: white on it is {ratio:F2}:1");
+            Expect.That(Shown("highlight " + name.ToLowerInvariant()), $"{name} is offered");
+        }
+        var teal = ThemeData.ParseColor("#0B7F6F", "teal");
+        Click("highlight teal");
+        Expect.That(Theme.Accent == teal && Theme.Selection.r == teal.r && Theme.Selection.a < 1, "Highlight: teal for the accent and the selection");
+        Click("theme dark");
+        Expect.That(Theme.Accent == teal, "kept across a theme change");
+        Click("theme frost");
+        Click("highlight blue");
+        Expect.That(Theme.Accent == ThemeData.ParseColor("#2270E8", "blue"), "blue back");
+        Theme.HighlightChosen = null;
         Click("panels solid");
         Expect.That(Theme.SolidPanels && !Theme.Current.Glassy && Theme.Panel.a == 1, "Panels: Solid draws the glass panels opaque");
         Run(2);
