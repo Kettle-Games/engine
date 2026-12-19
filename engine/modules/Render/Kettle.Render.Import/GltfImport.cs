@@ -296,8 +296,8 @@ public static class GltfImport
 }
 
 /// <summary>What the Render module cooks in a build: .glb into .kmodel and images into KTX2, each stored at its
-/// source path (references by path keep working). Textures are compressed for the target's GPUs (BC7/BC5 for "bc",
-/// ASTC 4×4 for "astc"); other texture families keep RGBA8. Hosts register these with the pipeline's cookers.</summary>
+/// source path (references by path keep working). Models' textures are compressed for the target's GPUs (BC7/BC5 for
+/// "bc", ASTC 4×4 for "astc"); loose pictures stay RGBA8 (scripts read them on the CPU). Hosts register these with the pipeline's cookers.</summary>
 public static class RenderCookers
 {
     public const string ModelSettings = "kmodel-2", TextureSettings = "ktx2-rgba8-mips-1";
@@ -320,9 +320,10 @@ public static class RenderCookers
         // models already in Kettle's format (the Unity converter writes them) get their textures compressed the same way
         yield return (".kmodel", f => TextureCompression.Compresses(f) ? $"kmodel-textures-{f}-1" : "copy", (path, src, family) =>
             TextureCompression.Compresses(family) ? ModelFormat.Write(TextureCompression.Compress(ModelFormat.Read(src, path), family)) : src);
+        // loose pictures are read on the CPU by scripts (Texture2D, Sprite, UI): RGBA8 for every target until sprites
+        // have a GPU-side path that could take compressed blocks
         foreach (var ext in new[] { ".png", ".jpg", ".jpeg" })
-            yield return (ext, TextureSettingsFor, (path, src, family) =>
-                Ktx2.Write(TextureCompression.Compress(GltfImport.Image(src, Path.GetFileNameWithoutExtension(path)), family)));
+            yield return (ext, _ => TextureSettings, (path, src, family) => Ktx2.Write(GltfImport.Image(src, Path.GetFileNameWithoutExtension(path))));
     }
 
     /// <summary>The editor's model loader: imports the project's .glb directly (no cook step while editing).</summary>

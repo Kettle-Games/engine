@@ -3,6 +3,7 @@ using System.Numerics;
 namespace Kettle.GameUI;
 
 /// <summary>Something a canvas draws in its RectTransform's rectangle (Unity's Graphic).</summary>
+[RequireComponent(typeof(RectTransform))]
 public abstract class Graphic : Behaviour
 {
     public Color color = Color.white;

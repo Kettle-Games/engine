@@ -50,6 +50,13 @@ static class UnityUiChecks
         // as Bards builds its HUD: new GameObject(name, typeof(Canvas), typeof(CanvasScaler))
         var hud = scene.Spawn("HUD", typeof(Canvas), typeof(CanvasScaler));
         Expect.That(hud.transform is RectTransform && hud.components.Count(c => c is Transform) == 1, "a canvas's Transform becomes a RectTransform");
+        // as Bards' menus make theirs: new GameObject(name), then AddComponent<Image>() (Unity's [RequireComponent])
+        var plain = scene.Spawn("Plain");
+        var plainImage = plain.AddComponent<Image>();
+        Expect.That(plainImage.rectTransform != null && plain.components.Count(c => c is Transform) == 1, "AddComponent<Image> makes the Transform a RectTransform first");
+        var raycast = scene.Spawn("Raycast").AddComponent<GraphicRaycaster>();
+        Expect.That(raycast.GetComponent<Canvas>() != null && raycast.transform is RectTransform, "a GraphicRaycaster brings its Canvas (and the canvas its RectTransform)");
+        Kettle.Object.Destroy(plain); Kettle.Object.Destroy(raycast.entity);
         var canvas = hud.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         var scaler = hud.GetComponent<CanvasScaler>();

@@ -188,7 +188,14 @@ public sealed partial class Runtime
     // ---- problems ----
 
     internal void Fault(Behaviour b, string phase, Exception e)
-        => Problem($"{b} threw in {phase}: {e.GetType().Name}: {e.Message}; switched off, the game keeps running");
+    {
+        string message = $"{b} threw in {phase}: {e.GetType().Name}: {e.Message}; switched off, the game keeps running";
+        bool first = !Problems.Contains(message);
+        Problem(message);
+        // where, the first time: the innermost few frames (the problem's text stays one line, so repeats fold)
+        if (first && e.StackTrace is { } trace)
+            Log.Info("  " + string.Join("\n  ", trace.Split('\n', StringSplitOptions.RemoveEmptyEntries).Take(4).Select(l => l.Trim())));
+    }
 
     internal void Warn(string message) => Problem(message);
 
