@@ -103,8 +103,14 @@ static class Player
                 Kettle.GameUI.GameUiOverlay uiOverlay = null;
                 var clock = Stopwatch.StartNew();
                 double last = 0;
+                // --click "Label"[@frame]: presses the game's button with that text at that frame (60 by default)
+                string click = ArgValue(args, "--click");
+                int clickAt = 60;
+                if (click != null && click.LastIndexOf('@') is int at and > 0 && int.TryParse(click[(at + 1)..], out int f)) { clickAt = f; click = click[..at]; }
                 for (int i = 0; i < frames; i++)
                 {
+                    if (click != null && i == clickAt)
+                        Log.Info(Kettle.GameUI.Selectable.ClickLabelled(click) ? $"clicked \"{click}\" at frame {i}" : $"no button reads \"{click}\" at frame {i}");
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;

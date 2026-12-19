@@ -64,6 +64,21 @@ public class Selectable : Behaviour
     public static Selectable[] allSelectablesArray => all.Where(s => s.isActiveAndEnabled).ToArray();
     public static int allSelectableCount => all.Count;
 
+    /// <summary>Clicks, as a pointer would, the first active selectable whose text (a TMP_Text on it or under it) reads
+    /// <paramref name="label"/>, case and outer spaces aside: for scripted runs of a built game (the player's
+    /// <c>--click</c>). False when none does.</summary>
+    public static bool ClickLabelled(string label)
+    {
+        label = label.Trim();
+        foreach (var s in all.ToArray())
+        {
+            if (!s.isActiveAndEnabled) continue;
+            foreach (var t in s.GetComponentsInChildren<TMP_Text>(false))
+                if (string.Equals(t.text.Trim(), label, StringComparison.OrdinalIgnoreCase)) { s.PointerClick(); return true; }
+        }
+        return false;
+    }
+
     protected override void Awake()
     {
         if (targetGraphic == null) targetGraphic = GetComponent<Graphic>();
