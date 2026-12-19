@@ -59,3 +59,31 @@ jobs:
         run: build/macos/Meadow.app/Contents/MacOS/Meadow --frames 60 --shot build/meadow-metal.png --size 960x540
       - uses: actions/upload-artifact@v4
         with: { name: meadow-macos, path: build }
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: The .NET Android workload, and the SDK parts it asks for
+        run: |
+          dotnet workload install android
+          dotnet build engine/hosts/PlayerAndroid -t:InstallAndroidDependencies -p:AndroidSdkDirectory=$ANDROID_HOME -p:AcceptAndroidSDKLicenses=True
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Native tools (shader compiler's needs)
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: dotnet build engine/Kettle.slnx
+      - name: Meadow on an Android emulator
+        run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow android-emulator
+      - name: Build the android and quest targets
+        run: |
+          dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target android --out build/android --pack
+          dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target quest --out build/quest --pack
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: meadow-android, path: build }
