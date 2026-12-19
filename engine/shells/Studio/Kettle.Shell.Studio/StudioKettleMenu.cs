@@ -16,6 +16,8 @@ public sealed partial class StudioShell
     public Action Quit;
     /// <summary>The host keeps the theme chosen in the menu (a built-in name).</summary>
     public event Action<string> ThemeChosen;
+    /// <summary>The host keeps the panels chosen in the menu: true for solid, false for glass.</summary>
+    public event Action<bool> PanelsChosen;
     /// <summary>The keyboard shortcuts window, open over the game.</summary>
     public bool ShortcutsOpen;
     string projectSize;
@@ -63,7 +65,7 @@ public sealed partial class StudioShell
     {
         var c = ui.Canvas;
         const float w = 300, rowH = 34;
-        float h = 12 + 28 + 20 + 10 + KettleRows.Length * rowH + 9 + 30 + 34 + 9 + KettleRowsAfter.Length * rowH + 9 + rowH + 10;
+        float h = 12 + 28 + 20 + 10 + KettleRows.Length * rowH + 9 + 30 + 34 + (Theme.Current.Glass < 1 ? 34 : 0) + 9 + KettleRowsAfter.Length * rowH + 9 + rowH + 10;
         var panel = new Rect(under.X, under.Y, w, h);
         ui.Panel(panel, 20);
         ui.Place("kettle panel", panel);
@@ -99,6 +101,31 @@ public sealed partial class StudioShell
             tx += tw + 6;
         }
         y += 34;
+        // Panels: Glass · Solid (for a theme with glass)
+        if (Theme.Current.Glass < 1)
+        {
+            c.Text(x, ui.TextY(new Rect(x, y, 0, 26), TextSize.Small), "Panels", Theme.Dim, TextSize.Small);
+            tx = x + 64;
+            for (int i = 0; i < 2; i++)
+            {
+                bool solid = i == 1;
+                string label = solid ? "Solid" : "Glass";
+                float tw = c.Measure(label, TextSize.Small) + 22;
+                var chip = new Rect(tx, y, tw, 26);
+                bool current = Theme.SolidPanels == solid;
+                ui.Place(solid ? "panels solid" : "panels glass", chip);
+                bool hover = chip.Contains(ui.Input.Pointer);
+                c.RoundFill(chip, 9, current ? Theme.Accent : new Color(1, 1, 1, hover ? 0.16f : 0.08f));
+                c.Text(chip.X + 11, ui.TextY(chip, TextSize.Small), label, current ? Theme.OnAccent : Theme.Text, TextSize.Small);
+                if (ui.Clicked(chip) && !current)
+                {
+                    Theme.SolidPanels = solid;
+                    PanelsChosen?.Invoke(solid);
+                }
+                tx += tw + 6;
+            }
+            y += 34;
+        }
         Separator(panel, ref y);
         foreach (var (icon, label, id, key) in KettleRowsAfter)
         {

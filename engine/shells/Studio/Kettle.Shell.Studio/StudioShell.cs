@@ -57,6 +57,7 @@ public sealed partial class StudioShell : IShell
     public float HandleFade => fade;
     /// <summary>The handles' length in metres at the selection (the same 80 points on screen at any distance).</summary>
     public float HandleLength => GizmoLength;
+    bool dragNow;                      // the drag moves the running object (on Now), with `now`
     int dragAxis = -1;                 // 0 x, 1 y, 2 z; 3 the ground plane (move) or every axis (scale)
     GizmoTool dragTool;
     ObjectId dragging;
@@ -118,6 +119,9 @@ public sealed partial class StudioShell : IShell
         screenW = c.Width;    // points: the canvas's layout space, whatever the UI scale
         screenH = c.Height;
         ui.Begin(c, input);
+        FollowSessionPlay();
+        TimeFrame();
+        if (MeasureFrame(input)) { ui.End(); return; }   // Measure without the editor: nothing of it drawn
         if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); ui.End(); return; }
         // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
         float m = Theme.Margin;
@@ -181,7 +185,7 @@ public sealed partial class StudioShell : IShell
         ("Pause or resume", "!pause", Icon.Pause), ("Restart the scene", "!restart", Icon.Restart),
         ("Play from the start", "!from start", Icon.Play), ("Undo yours", "!undo", Icon.ChevronLeft), ("Redo yours", "!redo", Icon.ChevronRight),
         ("Show hierarchy", "!hierarchy", Icon.Hierarchy), ("Show inspector", "!inspector", Icon.Inspector), ("Show project", "!project", Icon.Project),
-        ("Show console", "!console", Icon.Project), ("Show changes", "!changes", Icon.Clock),
+        ("Show console", "!console", Icon.Project), ("Measure without the editor", "!measure", Icon.Clock), ("Show changes", "!changes", Icon.Clock),
         ("Top-down view", "!top-down", Icon.Frame), ("Frame selection", "!frame", Icon.Frame), ("Name this version", "!checkpoint", Icon.Pin),
     };
 
@@ -322,6 +326,7 @@ public sealed partial class StudioShell : IShell
             case "frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
             case "rect" or "measure" or "navmesh" or "wireframe": NotYet(tool); break;
             case "colliders": ShowColliders = !ShowColliders; break;
+            case "game cost": MeasureWithoutEditor(); break;
             case "gizmos": HideGizmos = !HideGizmos; break;
             case "speed": NextSpeed(); break;
             case "fov": NextFov(); break;
@@ -672,6 +677,7 @@ public sealed partial class StudioShell : IShell
             case "!console": ToggleConsole(true); break;
             case "!restart": Restart(); break;
             case "!undo": UndoMine(redo: false); break;
+            case "!measure": MeasureWithoutEditor(); break;
             case "!redo": UndoMine(redo: true); break;
             case "!changes": PinBottom = true; BottomTab = 2; break;
             case "!top-down": Camera.TopDown = !Camera.TopDown; break;
@@ -905,7 +911,20 @@ public sealed partial class StudioShell : IShell
     }
 
     /// <summary>The screen box around an object's unit cube (its Transform's scale), or null when behind the camera.</summary>
-    Rect? ScreenBox(ObjectId id) => ScreenBoxOf(Placement.World(k.Scene, id));
+    /// <summary>An object's box on screen: for a group (a pine: an empty root with a trunk and a crown) the union of
+    /// its parts, so the box covers all of it, not only the root's unit cube at its base.</summary>
+    public Rect? BoxOnScreen(ObjectId id) => ScreenBox(id);
+
+    Rect? ScreenBox(ObjectId id)
+    {
+        var o = k.Scene.Get(id);
+        if (o == null || o.Children.Count == 0) return ScreenBoxOf(Placement.World(k.Scene, id));
+        Rect box = default; bool any = false;
+        if (o.Components.Count > 1) { if (ScreenBoxOf(Placement.World(k.Scene, id)) is not { } own) return null; box = own; any = true; }
+        foreach (var child in o.Children)
+            if (ScreenBox(child) is { } part) { box = any ? Union(box, part) : part; any = true; }
+        return any ? box : ScreenBoxOf(Placement.World(k.Scene, id));
+    }
 
     Rect? ScreenBoxOf(Matrix4x4 m)
     {
@@ -928,7 +947,7 @@ public sealed partial class StudioShell : IShell
     {
         if (dragAxis >= 0) return;
         bool local = LocalAxes && Panels == PanelMode.Focus && !id.IsNone;
-        var world = local ? Placement.World(k.Scene, id) : Matrix4x4.Identity;
+        var world = local ? HandleWorld(id) : Matrix4x4.Identity;
         for (int i = 0; i < 3; i++)
             axesNow[i] = local && Gizmo.LocalAxis(world, i) is var a && a.LengthSquared() > 1e-8f ? Vector3.Normalize(a) : Gizmo.Axes[i];
     }
@@ -966,7 +985,7 @@ public sealed partial class StudioShell : IShell
         var id = Selected();
         if (!id.IsNone)
         {
-            var world = Placement.World(k.Scene, id);
+            var world = HandleWorld(id);
             var origin = world.Translation;
             bool mine = dragAxis >= 0 && id == dragging;
             var at = origin + (mine && dragTool == GizmoTool.Move ? dragDelta : Vector3.Zero);
@@ -1159,7 +1178,7 @@ public sealed partial class StudioShell : IShell
         if (Tool == GizmoTool.Scale && ui.Find("scale all") is { } a && a.Contains(p)) return 3;
         if (Tool == GizmoTool.Rotate)
         {
-            var origin = Placement.World(k.Scene, id).Translation;
+            var origin = HandleWorld(id).Translation;
             int best = -1;
             float bestD = 7;
             for (int i = 0; i < 3; i++)
@@ -1196,11 +1215,17 @@ public sealed partial class StudioShell : IShell
             else if (axis >= 0)
             {
                 dragAxis = axis; dragTool = Tool; dragging = id; dragStart = input.Pointer; dragDelta = Vector3.Zero;
-                dragOrigin = Placement.World(k.Scene, id).Translation;
+                dragOrigin = HandleWorld(id).Translation;
                 var t = k.Scene.Get(id).GetComponent("Transform");
                 dragEuler = Vector3.Zero; dragScaleFrom = Vector3.One; dragScale = Vector3.One; dragTurn = 0;
-                t?.Get("localRotation")?.TryVector3(out dragEuler);
-                if (t?.Get("localScale") is { } sv) sv.TryVector3(out dragScaleFrom);
+                var running = HandleLive(id);
+                dragNow = running != null;
+                if (dragNow) { dragEuler = running.transform.localEulerAngles; dragScaleFrom = running.transform.localScale; }
+                else
+                {
+                    t?.Get("localRotation")?.TryVector3(out dragEuler);
+                    if (t?.Get("localScale") is { } sv) sv.TryVector3(out dragScaleFrom);
+                }
                 if (ScreenOf(dragOrigin) is { } o) lastAngle = Gizmo.Angle(input.Pointer - o);
                 if (dragTool == GizmoTool.Rotate) turnSense = Gizmo.ScreenSense(Camera, dragOrigin, Axes[axis], GizmoLength);
                 Commands.Send("lock " + Ref(id));
@@ -1252,7 +1277,7 @@ public sealed partial class StudioShell : IShell
                     if (Snapping(input)) f = MathF.Max(0.1f, MathF.Round(f * 10) / 10);
                     dragScale = new Vector3(f);
                 }
-                else if (origin is { } so && ScreenOf(dragOrigin + Gizmo.LocalAxis(Placement.World(k.Scene, dragging), dragAxis) * GizmoLength) is { } se)
+                else if (origin is { } so && ScreenOf(dragOrigin + Gizmo.LocalAxis(HandleWorld(dragging), dragAxis) * GizmoLength) is { } se)
                 {
                     var along = se - so;
                     float pixels = along.Length();
@@ -1275,23 +1300,23 @@ public sealed partial class StudioShell : IShell
             case GizmoTool.Move when dragDelta.Length() > 1e-3f:
             {
                 // the new world position, into the parent's space
-                Matrix4x4.Invert(Placement.ParentWorld(k.Scene, dragging), out var toLocal);
+                Matrix4x4.Invert(HandleParentWorld(dragging), out var toLocal);
                 var local = Vector3.Transform(dragOrigin + dragDelta, toLocal);
                 local = new Vector3(MathF.Round(local.X, 2), MathF.Round(local.Y, 2), MathF.Round(local.Z, 2));
-                Commands.Send($"set {Ref(dragging)}.Transform.localPosition {Lines.V(local)}");
+                Commands.Send($"{(dragNow ? "now" : "set")} {Ref(dragging)}.Transform.localPosition {Lines.V(local)}");
                 break;
             }
             case GizmoTool.Rotate when MathF.Abs(TurnDegrees(input)) > 0.05f:
             {
-                var euler = Gizmo.Turned(dragEuler, Placement.ParentWorld(k.Scene, dragging), Axes[dragAxis], TurnDegrees(input));
-                Commands.Send($"set {Ref(dragging)}.Transform.localRotation {Lines.V(euler)}");
+                var euler = Gizmo.Turned(dragEuler, HandleParentWorld(dragging), Axes[dragAxis], TurnDegrees(input));
+                Commands.Send($"{(dragNow ? "now" : "set")} {Ref(dragging)}.Transform.localRotation {Lines.V(euler)}");
                 break;
             }
             case GizmoTool.Scale when Vector3.Distance(dragScale, Vector3.One) > 1e-3f:
             {
                 var s = dragScaleFrom * dragScale;
                 s = new Vector3(MathF.Round(s.X, 3), MathF.Round(s.Y, 3), MathF.Round(s.Z, 3));
-                Commands.Send($"set {Ref(dragging)}.Transform.localScale {Lines.V(s)}");
+                Commands.Send($"{(dragNow ? "now" : "set")} {Ref(dragging)}.Transform.localScale {Lines.V(s)}");
                 break;
             }
         }
@@ -2746,6 +2771,7 @@ public sealed partial class StudioShell : IShell
     {
         Log.Written -= listen;
         k.Feed.Changed -= listenFeed;
+        if (playSession != null) playSession.PlayChanged -= onPlay;
         chrome.Dispose();
     }
 }

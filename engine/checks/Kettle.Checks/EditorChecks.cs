@@ -68,6 +68,9 @@ static partial class EditorChecks
         settings.UiScale = 1.25f;
         settings.Save();
         Expect.Equal<float?>(1.25f, EditorSettings.Load(file).UiScale, "a saved scale reads back");
+        settings.SolidPanels = true;
+        settings.Save();
+        Expect.Equal<bool?>(true, EditorSettings.Load(file).SolidPanels, "solid panels read back");
         Note.Add($"both shells in Frost and Dark at 1x, 1.5x and 2x: {levelLabels.Length + studioLabels.Length} widgets in the same place in points, nothing clipped");
     }
 
