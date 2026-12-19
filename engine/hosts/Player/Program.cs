@@ -223,22 +223,52 @@ static class Player
         public void Dispose() => Overlay?.Dispose();
     }
 
-    /// <summary>--host [PORT] opens a room (--players N waits for N others first); --join HOST:PORT joins one. Each
-    /// machine gets the project's netPlayer prefab as its own player.</summary>
+    /// <summary>--host [PORT] opens a room (--players N waits for N others first); --join HOST:PORT or --room CODE joins
+    /// one. With --steam the room goes through Steam (its relay; --join takes the room's code or the host's Steam id),
+    /// which needs Steam running and the game's steam_api library beside it. Each machine gets the project's netPlayer
+    /// prefab as its own player.</summary>
     static bool StartNetwork(string[] args, Kettle.Net.NetworkSession net, Project project)
     {
+        if (ArgValue(args, "--room") is { } code)
+        {
+            if (!Kettle.Net.RoomCode.TryDecode(code, out string lanHost, out int lanPort)) { Log.Error($"net: \"{code}\" isn't a room code"); return false; }
+            args = [.. args, "--join", lanHost + ":" + lanPort.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+        }
         bool host = args.Contains("--host"), join = ArgValue(args, "--join") != null;
         if (!host && !join) return true;
         var cache = new Dictionary<string, SceneData>();
         net.Prefabs = path => cache.TryGetValue(path, out var d) ? d
             : cache[path] = File.Exists(Path.Combine(project.Root, path)) ? SceneFormat.Load(Path.Combine(project.Root, path)) : null;
         net.PlayerPrefab = project.NetPlayer;
+        Kettle.Net.IPeerTransport via = null;
+        bool steamed = args.Contains("--steam");
+        if (steamed)
+        {
+            var steam = Kettle.Net.Steam.SteamworksNetworking.TryStart(out string why);
+            if (steam == null) { Log.Error("net: no Steam: " + why); return false; }
+            via = new Kettle.Net.Steam.SteamTransport(steam);
+        }
+        // --net-sim RTT[,LOSS%[,JITTER]]: play over a bad network (this end delays and drops what it sends)
+        if (ArgValue(args, "--net-sim") is { } simText)
+        {
+            var sim = Kettle.Net.NetSimulation.Parse(simText);
+            sim.Seed = Environment.ProcessId;
+            via = new Kettle.Net.SimulatedTransport(via ?? new Kettle.Net.UdpTransport(), sim);
+            Log.Info("net: simulating " + sim);
+        }
+        net.HostLeft += why => Log.Info($"net: {why}; playing on alone");
         if (host)
         {
             string p = ArgValue(args, "--host");
             int port = p != null && int.TryParse(p, out int n) ? n : Kettle.Net.RoomCode.DefaultPort;
-            if (!net.Host(port)) { Log.Error("net: " + net.Ended); return false; }
-            Log.Info($"net: hosting on port {net.Port}");
+            if (!net.Host(port, via: via)) { Log.Error("net: " + net.Ended); return false; }
+            if (steamed)
+            {
+                var until = DateTime.UtcNow.AddSeconds(10);
+                while (net.RoomCode == null && DateTime.UtcNow < until) { net.Poll(); Thread.Sleep(10); }
+                Log.Info(net.RoomCode != null ? $"net: hosting through Steam, room code {net.RoomCode}" : "net: hosting through Steam (no room code yet: Steam hasn't opened the lobby)");
+            }
+            else Log.Info($"net: hosting on port {net.Port}, room code {net.RoomCode}");
             if (ArgValue(args, "--players") is { } want && int.TryParse(want, out int players) && !net.WaitPlayers(players, 60))
             {
                 Log.Error($"net: {net.Clients.Count} of {players} players joined in a minute");
@@ -247,10 +277,15 @@ static class Player
             return true;
         }
         string at = ArgValue(args, "--join");
+        if (steamed)
+        {
+            if (!net.Join(at, 0, via) || !net.WaitJoined(30)) { Log.Error($"net: couldn't join {at} through Steam{(net.Ended != null ? ": " + net.Ended : "")}"); return false; }
+            return true;
+        }
         int colon = at.LastIndexOf(':');
         string address = colon > 0 ? at[..colon] : at;
         int joinPort = colon > 0 && int.TryParse(at[(colon + 1)..], out int jp) ? jp : Kettle.Net.RoomCode.DefaultPort;
-        if (!net.Join(address, joinPort) || !net.WaitJoined(30))
+        if (!net.Join(address, joinPort, via) || !net.WaitJoined(30))
         {
             Log.Error($"net: couldn't join {address}:{joinPort}{(net.Ended != null ? ": " + net.Ended : "")}");
             return false;

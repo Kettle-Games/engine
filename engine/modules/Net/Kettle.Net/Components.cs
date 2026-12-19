@@ -8,7 +8,8 @@ namespace Kettle.Net;
 /// unless it was spawned for a player). A scene's own networked objects keep their saved ID as network ID; spawned
 /// ones get theirs from the host. Without a session (single player) this machine is host and owner of everything.
 /// It's spawned (<see cref="IsSpawned"/>; its networked behaviours get OnNetworkSpawn) before any behaviour's Start, as
-/// in Unity's Netcode, and despawned when it goes away.</summary>
+/// in Unity's Netcode, and despawned when it goes away. A copy made with Instantiate waits for the host's
+/// <see cref="Spawn"/> (or <see cref="SpawnAsPlayerObject"/>, <see cref="SpawnWithOwnership"/>), as in Unity.</summary>
 [Order(-1000)]
 public sealed class NetworkObject : Behaviour
 {
@@ -17,10 +18,14 @@ public sealed class NetworkObject : Behaviour
     public int ownerClientId { get; internal set; }
     /// <summary>The prefab it was spawned from (null for a scene's own object).</summary>
     public string prefab { get; internal set; }
+    /// <summary>Unity's: when its owner leaves, the host takes the object over instead of removing it (a horse whose
+    /// rider left stays in the world).</summary>
+    public bool DontDestroyWithOwner;
 
     internal NetworkSession session;
     internal NetworkTransform netTransform;
     internal readonly List<NetworkBehaviour> behaviours = new();
+    internal bool isPlayerObject, awaitingSpawn;
 
     public bool IsOwner => session == null || !session.IsConnected || session.LocalClientId == ownerClientId;
     public bool IsServer => session == null || !session.IsConnected || session.IsServer;
@@ -29,90 +34,326 @@ public sealed class NetworkObject : Behaviour
     /// <summary>Spawned on the network (offline too: there this machine is the whole network).</summary>
     public bool IsSpawned { get; private set; }
     /// <summary>This machine's own player object.</summary>
-    public bool IsLocalPlayer => IsOwner && prefab != null && session != null && prefab == session.PlayerPrefab;
+    public bool IsLocalPlayer => IsOwner && (isPlayerObject || prefab != null && session != null && prefab == session.PlayerPrefab);
+
+    // ---- Unity Netcode's names ----
+
+    public ulong NetworkObjectId => netId;
+    public ulong OwnerClientId => (ulong)ownerClientId;
+    /// <summary>A player's own object (spawned with <see cref="SpawnAsPlayerObject"/>, or the session's player prefab).</summary>
+    public bool IsPlayerObject => isPlayerObject;
+    public bool IsOwnedByServer => ownerClientId == NetworkSession.ServerClientId;
+    /// <summary>Spawned from the scene (true) or by the host (false); null until spawned.</summary>
+    public bool? IsSceneObject => IsSpawned ? prefab == null : null;
+    public NetworkManager NetworkManager => session?.Manager ?? NetworkManager.Singleton;
+
+    /// <summary>Host only: puts this copy of a prefab on the network, owned by the host.</summary>
+    public void Spawn(bool destroyWithScene = false) => SpawnAs(NetworkSession.ServerClientId, false);
+    /// <summary>Host only: puts this copy of a prefab on the network, owned by <paramref name="clientId"/>.</summary>
+    public void SpawnWithOwnership(ulong clientId, bool destroyWithScene = false) => SpawnAs((int)clientId, false);
+    /// <summary>Host only: puts this copy of a prefab on the network as <paramref name="clientId"/>'s player object.</summary>
+    public void SpawnAsPlayerObject(ulong clientId, bool destroyWithScene = false) => SpawnAs((int)clientId, true);
+
+    void SpawnAs(int owner, bool player)
+    {
+        if (IsSpawned) { Log.Warn($"{name}: already spawned"); return; }
+        if (session != null && session.IsConnected)
+        {
+            if (!session.IsServer) { Log.Warn($"{name}: only the host spawns networked objects"); return; }
+            if (!session.SpawnExisting(this, owner, player)) return;
+        }
+        else { ownerClientId = owner; isPlayerObject = player; session?.Register(this); }
+        awaitingSpawn = false;
+        MarkSpawned();
+    }
+
+    /// <summary>Host only: takes the object off the network everywhere (and destroys it, unless told not to).</summary>
+    public void Despawn(bool destroy = true)
+    {
+        if (!IsSpawned) return;
+        if (session != null && session.IsConnected)
+        {
+            if (!session.IsServer) { Log.Warn($"{name}: only the host despawns networked objects"); return; }
+            session.Despawn(this, destroy);
+            return;
+        }
+        Unspawn();
+        if (destroy) entity.scene?.Destroy(entity);
+    }
+
+    /// <summary>Host only: gives the object to <paramref name="newOwnerClientId"/> (its behaviours hear
+    /// OnLostOwnership / OnGainedOwnership on the machines concerned, and OnOwnershipChanged everywhere).</summary>
+    public void ChangeOwnership(ulong newOwnerClientId)
+    {
+        if (session != null && session.IsConnected)
+        {
+            if (!session.IsServer) { Log.Warn($"{name}: only the host changes ownership"); return; }
+            session.ChangeOwner(this, (int)newOwnerClientId);
+        }
+        else OwnerChanged(ownerClientId, (int)newOwnerClientId, 0);
+    }
+
+    /// <summary>Host only: gives the object back to the host.</summary>
+    public void RemoveOwnership() => ChangeOwnership(NetworkSession.ServerClientId);
+
+    internal void OwnerChanged(int was, int now, int local)
+    {
+        ownerClientId = now;
+        netTransform?.OwnerChanged();
+        if (was == now) return;
+        foreach (var b in behaviours)
+        {
+            if (b.isDestroyed) continue;
+            if (was == local) b.CallOwnership(gained: false);
+            if (now == local) b.CallOwnership(gained: true);
+            b.CallOwnershipChanged((ulong)was, (ulong)now);
+        }
+    }
+
+    // ---- lifecycle ----
 
     protected override void Awake()
     {
-        // every networked behaviour on the object, in component order: the same index on every machine
-        foreach (var b in entity.components)
-            if (b is NetworkBehaviour nb) { nb.index = behaviours.Count; behaviours.Add(nb); }
+        // every networked behaviour on the object and its children (not those under another networked object), in
+        // hierarchy order: the same index on every machine
+        Collect(entity);
         netTransform = GetComponent<NetworkTransform>();
+    }
+
+    void Collect(Entity e)
+    {
+        foreach (var b in e.components)
+            if (b is NetworkBehaviour nb) { nb.index = behaviours.Count; nb.net = this; behaviours.Add(nb); }
+        foreach (var child in e.children)
+            if (child.GetComponent<NetworkObject>() == null) Collect(child);
     }
 
     protected override void OnEnable()
     {
         session = NetworkSession.Of(this);
-        session?.Register(this);
+        if (!awaitingSpawn) session?.Register(this);
     }
 
     protected override void Start()
+    {
+        if (IsSpawned || awaitingSpawn) return;
+        MarkSpawned();
+    }
+
+    internal void MarkSpawned()
     {
         if (IsSpawned) return;
         IsSpawned = true;
         foreach (var b in behaviours) if (!b.isDestroyed) b.CallNetwork(spawn: true);
     }
 
+    internal void Unspawn()
+    {
+        if (!IsSpawned) return;
+        IsSpawned = false;
+        foreach (var b in behaviours) b.CallNetwork(spawn: false);
+    }
+
     protected override void OnDestroy()
     {
-        if (IsSpawned)
-        {
-            IsSpawned = false;
-            foreach (var b in behaviours) b.CallNetwork(spawn: false);
-        }
+        session?.Destroyed(this);
+        Unspawn();
         session?.Unregister(this);
+    }
+
+    /// <summary>A copy made with Instantiate: it remembers its prefab and waits to be spawned by the host.</summary>
+    protected override void CopiedFrom(Behaviour source, IReadOnlyDictionary<Object, Object> copies)
+    {
+        var from = (NetworkObject)source;
+        prefab = from.entity?.scene?.PrefabPath(from.entity) ?? from.prefab;
+        netId = 0;
+        ownerClientId = NetworkSession.ServerClientId;
+        isPlayerObject = false;
+        awaitingSpawn = true;
     }
 }
 
-/// <summary>Keeps its object's position and rotation the same everywhere. The owner moves it (a player steering its
-/// character) unless <see cref="ownerAuthority"/> is off, when the host does; the others follow smoothly.</summary>
-public sealed class NetworkTransform : Behaviour
+/// <summary>Sends its object's pose from the one who moves it (the owner, or the host) to everyone else, who play it
+/// back <see cref="interpolationDelay"/> behind the newest pose they have, gliding between poses, so late and lost
+/// packets don't show. Poses carry the mover's clock: a late one never overrides a newer one. When the object comes to
+/// rest, its last pose goes once more reliably, so everyone sees exactly where it stopped. Nothing allocates per frame.
+/// Unity's ClientNetworkTransform (a game's subclass whose <see cref="OnIsServerAuthoritative"/> is false) is the
+/// owner-moved kind, Kettle's default.</summary>
+public class NetworkTransform : Behaviour
 {
     /// <summary>The owner sends the pose (on), or the host does (off).</summary>
     public bool ownerAuthority = true;
     /// <summary>Poses sent per second.</summary>
     public float sendRate = 30;
-    /// <summary>How fast a follower closes the gap, per second (0: jump straight there).</summary>
+    /// <summary>0: followers jump straight to each pose as it arrives (no interpolation).</summary>
     public float smoothing = 15;
+    /// <summary>How far behind the newest pose followers play (seconds). About three send intervals rides out a lost
+    /// packet and jitter. 0: no buffer; followers ease towards the newest pose at <see cref="smoothing"/>.</summary>
+    public float interpolationDelay = 0.1f;
+    /// <summary>Two poses further apart than this are a teleport: followers jump instead of gliding across.</summary>
+    public float teleportDistance = 5;
+
+    internal const byte SendMoving = 1, SendRest = 2, SendTeleport = 3;
+
+    // ---- Unity Netcode's names ----
+
+    public enum AuthorityModes { Server, Owner }
+    /// <summary>Who moves it: the host (Server) or the owner (Owner).</summary>
+    public AuthorityModes AuthorityMode
+    {
+        get => ownerAuthority ? AuthorityModes.Owner : AuthorityModes.Server;
+        set => ownerAuthority = value == AuthorityModes.Owner;
+    }
+    /// <summary>Followers glide between poses (on) or jump to each (off).</summary>
+    public bool Interpolate
+    {
+        get => smoothing > 0;
+        set => smoothing = value ? (smoothing > 0 ? smoothing : 15) : 0;
+    }
+    /// <summary>Unity's override point: false makes the owner move it (a ClientNetworkTransform).</summary>
+    protected virtual bool OnIsServerAuthoritative() => !ownerAuthority;
+    /// <summary>Whether this machine moves it.</summary>
+    public bool CanCommitToTransform => HasAuthority;
+    /// <summary>Unity's: whether the host moves it.</summary>
+    public bool IsServerAuthoritative() => OnIsServerAuthoritative();
+
+    /// <summary>The mover only: puts the object somewhere new at once; followers jump there instead of gliding.</summary>
+    public void Teleport(Vector3 newPosition, Quaternion newRotation, Vector3 newScale)
+    {
+        if (!HasAuthority) { Log.Warn($"{name}: only the one who moves it teleports it"); return; }
+        transform.position = newPosition;
+        transform.rotation = newRotation;
+        transform.localScale = newScale;
+        teleportPending = true;
+        nextSend = 0;
+    }
+
+    struct Snap { public double T; public Vector3 P; public Quaternion R; }
 
     NetworkObject net;
     double nextSend;
     Vector3 lastSentPos, targetPos;
     Quaternion lastSentRot = Quaternion.Identity, targetRot = Quaternion.Identity;
-    bool haveTarget;
+    bool haveTarget, restSent, teleportPending;
+    // followers: the newest poses, oldest first (a ring), and where in the mover's time we're playing
+    readonly Snap[] snaps = new Snap[16];
+    int first, count;
+    double playAt;
 
     protected override void Awake() => net = GetComponent<NetworkObject>();
 
-    internal bool HasAuthority => net == null || (ownerAuthority ? net.IsOwner : net.IsServer);
+    internal bool HasAuthority => net == null || (OnIsServerAuthoritative() ? net.IsServer : net.IsOwner);
+    /// <summary>The client whose poses count: the owner, or the host.</summary>
+    internal int Mover => net == null || OnIsServerAuthoritative() ? NetworkSession.ServerClientId : net.ownerClientId;
 
-    internal bool Due(double now)
+    /// <summary>The object changed hands: the new mover's clock starts afresh, so what was buffered goes.</summary>
+    internal void OwnerChanged()
     {
-        if (now < nextSend) return false;
+        first = count = 0;
+        haveTarget = restSent = false;
+        nextSend = 0;
+    }
+    bool Interpolating => smoothing > 0 && interpolationDelay > 0;
+    /// <summary>The mover's time of the newest pose received (followers).</summary>
+    internal double NewestTime => count > 0 ? snaps[(first + count - 1) % snaps.Length].T : 0;
+
+    /// <summary>Whether to send now: a pose while moving (at <see cref="sendRate"/>), and once more when at rest.</summary>
+    internal byte Due(double now)
+    {
+        if (now < nextSend) return 0;
         var p = transform.position;
         var r = transform.rotation;
-        if (Vector3.DistanceSquared(p, lastSentPos) < 1e-8f && MathF.Abs(Quaternion.Dot(r, lastSentRot)) > 0.999999f && nextSend > 0) return false;
-        nextSend = now + 1.0 / Math.Max(1, sendRate);
+        double interval = 1.0 / Math.Max(1, sendRate);
+        if (teleportPending)
+        {
+            teleportPending = restSent = false;
+            nextSend = now + interval;
+            lastSentPos = p;
+            lastSentRot = r;
+            return SendTeleport;
+        }
+        if (nextSend > 0 && Vector3.DistanceSquared(p, lastSentPos) < 1e-8f && MathF.Abs(Quaternion.Dot(r, lastSentRot)) > 0.999999f)
+        {
+            if (restSent) return 0;
+            restSent = true;
+            nextSend = now + interval;
+            return SendRest;
+        }
+        restSent = false;
+        nextSend = now + interval;
         lastSentPos = p;
         lastSentRot = r;
-        return true;
+        return SendMoving;
     }
 
-    internal void Receive(Vector3 pos, Quaternion rot)
+    /// <summary>A pose from the mover, stamped with its clock. False (and ignored) when it's older than one we have.</summary>
+    internal bool Receive(double time, Vector3 pos, Quaternion rot, bool teleport = false)
     {
-        targetPos = pos;
-        targetRot = rot;
-        if (!haveTarget || smoothing <= 0) { transform.position = pos; transform.rotation = rot; }
+        if (count > 0 && time <= NewestTime) return false;
+        if (!Interpolating)
+        {
+            snaps[0] = new Snap { T = time, P = pos, R = rot };
+            first = 0; count = 1;
+            targetPos = pos;
+            targetRot = rot;
+            if (!haveTarget || smoothing <= 0 || teleport) { transform.position = pos; transform.rotation = rot; }
+            haveTarget = true;
+            return true;
+        }
+        teleport |= count > 0 && Vector3.DistanceSquared(pos, snaps[(first + count - 1) % snaps.Length].P) > teleportDistance * teleportDistance;
+        if (count == 0 || teleport)
+        {
+            first = 0; count = 0;
+            playAt = time - interpolationDelay;
+            transform.position = pos;
+            transform.rotation = rot;
+        }
+        if (count == snaps.Length) { first = (first + 1) % snaps.Length; count--; }
+        snaps[(first + count) % snaps.Length] = new Snap { T = time, P = pos, R = rot };
+        count++;
         haveTarget = true;
+        return true;
     }
 
     protected override void LateUpdate()
     {
         if (!haveTarget || HasAuthority || smoothing <= 0) return;
-        float t = 1 - MathF.Exp(-smoothing * Time.deltaTime);
-        var p = Vector3.Lerp(transform.position, targetPos, t);
-        // close enough: land exactly (the last pose of a stopped player)
-        transform.position = Vector3.DistanceSquared(p, targetPos) < 1e-6f ? targetPos : p;
-        transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, t);
+        if (!Interpolating)
+        {
+            float t = 1 - MathF.Exp(-smoothing * Time.deltaTime);
+            var p = Vector3.Lerp(transform.position, targetPos, t);
+            // close enough: land exactly (the last pose of a stopped player)
+            transform.position = Vector3.DistanceSquared(p, targetPos) < 1e-6f ? targetPos : p;
+            transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, t);
+            return;
+        }
+        // play interpolationDelay behind the newest pose: a little faster when behind, slower when ahead, a jump when
+        // far behind (after a stall); never past the newest (it waits there: a stopped mover stays exactly put)
+        double newest = NewestTime, want = newest - interpolationDelay, behind = want - playAt;
+        if (behind > 3 * interpolationDelay + 0.1) playAt = want;
+        else playAt += Time.deltaTime * (1 + Math.Clamp(behind * 2, -0.2, 0.2));
+        if (playAt > newest) playAt = newest;
+        // the two poses either side of playAt
+        int n = snaps.Length;
+        var a = snaps[first];
+        if (playAt <= a.T) { Place(a.P, a.R); return; }
+        for (int i = 1; i < count; i++)
+        {
+            var b = snaps[(first + i) % n];
+            if (playAt <= b.T)
+            {
+                float f = (float)((playAt - a.T) / Math.Max(1e-6, b.T - a.T));
+                Place(Vector3.Lerp(a.P, b.P, f), Quaternion.Slerp(a.R, b.R, f));
+                // drop poses we're past (keep the one before playAt)
+                while (i > 1) { first = (first + 1) % n; count--; i--; }
+                return;
+            }
+            a = b;
+        }
+        Place(a.P, a.R);
     }
+
+    void Place(Vector3 p, Quaternion r) { transform.position = p; transform.rotation = r; }
 }
 
 /// <summary>Marks an RPC handler that any player may call, not only the object's owner.</summary>
@@ -125,25 +366,33 @@ public sealed class AnyoneMayCallAttribute : Attribute { }
 /// <c>ServerRpc("Jumped")</c> runs <c>Jumped</c> on the host (by default only the owner may call it),
 /// <c>ClientRpc("Cheer", w =&gt; w.WriteInt(3))</c> runs <c>Cheer</c> on every machine. An RPC handler is a method of
 /// the behaviour taking no arguments, or a <see cref="NetReader"/>, or a reader and the caller's client ID.
-/// Without a session both run at once on this machine.
+/// Without a session both run at once on this machine. Unity Netcode's <c>[Rpc(SendTo.…)]</c> methods work too
+/// (see <see cref="RpcAttribute"/>).
 /// </summary>
-public abstract class NetworkBehaviour : Behaviour
+public abstract partial class NetworkBehaviour : Behaviour
 {
     internal int index;
     internal readonly List<NetworkVariableBase> variables = new();
     internal bool anyDirty;
-    NetworkObject net;
+    internal NetworkObject net;
     Dictionary<string, MethodInfo> handlers;
 
-    public NetworkObject NetworkObject => net ??= GetComponent<NetworkObject>();
+    /// <summary>Its object's NetworkObject (on it, or on the nearest parent that has one).</summary>
+    public NetworkObject NetworkObject => net ??= GetComponent<NetworkObject>() ?? GetComponentInParent<NetworkObject>();
+    public bool HasNetworkObject => NetworkObject != null;
     public bool IsOwner => NetworkObject?.IsOwner ?? true;
     public bool IsServer => NetworkObject?.IsServer ?? true;
     public bool IsClient => NetworkObject?.IsClient ?? true;
     public bool IsHost => NetworkObject?.IsHost ?? true;
     public bool IsSpawned => NetworkObject?.IsSpawned ?? false;
     public bool IsLocalPlayer => NetworkObject?.IsLocalPlayer ?? false;
-    public int OwnerClientId => NetworkObject?.ownerClientId ?? 0;
+    public bool IsOwnedByServer => NetworkObject?.IsOwnedByServer ?? true;
+    public ulong OwnerClientId => (ulong)(NetworkObject?.ownerClientId ?? 0);
     public ulong NetworkObjectId => NetworkObject?.netId ?? 0;
+    /// <summary>The session's Unity-style manager (this runtime's).</summary>
+    public NetworkManager NetworkManager => NetworkObject?.NetworkManager ?? NetworkManager.Singleton;
+    /// <summary>Its index among its object's networked behaviours.</summary>
+    public ushort NetworkBehaviourId => (ushort)index;
 
     /// <summary>Finds the variables (by field name, so every machine numbers them alike). A subclass that overrides
     /// Awake calls base.Awake().</summary>
@@ -174,6 +423,25 @@ public abstract class NetworkBehaviour : Behaviour
     {
         try { if (spawn) OnNetworkSpawn(); else OnNetworkDespawn(); }
         catch (Exception e) { Log.Warn($"{GetType().Name}.{(spawn ? nameof(OnNetworkSpawn) : nameof(OnNetworkDespawn))} threw: {e.Message}"); }
+    }
+
+    /// <summary>Unity Netcode's: this machine now owns the object.</summary>
+    public virtual void OnGainedOwnership() { }
+    /// <summary>Unity Netcode's: this machine no longer owns the object.</summary>
+    public virtual void OnLostOwnership() { }
+    /// <summary>Unity Netcode's: the object changed hands (on every machine).</summary>
+    protected virtual void OnOwnershipChanged(ulong previous, ulong current) { }
+
+    internal void CallOwnership(bool gained)
+    {
+        try { if (gained) OnGainedOwnership(); else OnLostOwnership(); }
+        catch (Exception e) { Log.Warn($"{GetType().Name}.{(gained ? nameof(OnGainedOwnership) : nameof(OnLostOwnership))} threw: {e.Message}"); }
+    }
+
+    internal void CallOwnershipChanged(ulong was, ulong now)
+    {
+        try { OnOwnershipChanged(was, now); }
+        catch (Exception e) { Log.Warn($"{GetType().Name}.{nameof(OnOwnershipChanged)} threw: {e.Message}"); }
     }
 
     /// <summary>Runs <paramref name="name"/> on the host, with arguments written by <paramref name="args"/>.</summary>
@@ -247,6 +515,12 @@ public abstract class NetworkVariableBase
     internal bool CanWrite => owner == null || (WritePerm == NetworkVariableWritePermission.Owner ? owner.IsOwner : owner.IsServer);
     internal abstract void Write(NetWriter w);
     internal abstract void Read(NetReader r);
+    /// <summary>What changed since the last send (a list's edits); a plain variable sends its whole value.</summary>
+    internal virtual void WriteDelta(NetWriter w) => Write(w);
+    /// <summary>Applies another machine's changes; <paramref name="pass"/>: the host keeps them to pass on.</summary>
+    internal virtual void ReadDelta(NetReader r, bool pass) => Read(r);
+    /// <summary>The changes went out.</summary>
+    internal virtual void Sent() { }
 }
 
 public sealed class NetworkVariable<T> : NetworkVariableBase where T : unmanaged, IEquatable<T>

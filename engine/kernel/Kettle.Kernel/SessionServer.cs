@@ -19,12 +19,22 @@ public sealed class SessionServer : IDisposable
     public readonly Kernel Kernel;
     /// <summary>The name that joins as owner (the first to join if none).</summary>
     public string OwnerName;
+    /// <summary>When set, joining needs an invite token, and the role (and name, if the invite has one) come from it.
+    /// Null: names and roles are taken on trust (loopback sessions).</summary>
+    public SessionInvites Invites;
+    /// <summary>How long a link may stay silent before the person is taken as gone (clients beat every 2 s).</summary>
+    public int SilenceMs = 20000;
+    /// <summary>How long a new connection has to say hello.</summary>
+    public int HelloMs = 15000;
 
     public sealed class Person
     {
         public string Id, Name;
         public Role Role;
         public string[] Folders = Array.Empty<string>();
+        public string Invite;        // the invite they joined with (secure sessions): only it can come back as them
+        internal string Instance;    // the client program's own id: the same client reconnecting replaces its old link
+        internal long Heard;         // when their last message arrived
         internal IWire Wire;
         public bool Online => Wire != null;
         internal readonly List<Op> Undo = new(), Redo = new();
@@ -47,28 +57,35 @@ public sealed class SessionServer : IDisposable
     }
 
     readonly List<Person> people = new();
-    readonly List<IWire> waiting = new();   // connected, no hello yet
+    readonly List<(IWire wire, long since)> waiting = new();   // connected, no hello yet
     readonly List<Op> ops = new();
     readonly Dictionary<ObjectId, Person> locks = new();
     public long Seq { get; private set; }
     public IReadOnlyList<Person> People => people;
     public IReadOnlyList<Op> Ops => ops;
     public int Refused { get; private set; }
+    /// <summary>Connections sent away at hello (a wrong invite, a name already here).</summary>
+    public int TurnedAway { get; private set; }
     public event Action<string> Said;
 
     public SessionServer(Kernel kernel, string owner = null) { Kernel = kernel; OwnerName = owner; }
 
     /// <summary>A new connection; it says hello next.</summary>
-    public void Connect(IWire wire) => waiting.Add(wire);
+    public void Connect(IWire wire) => waiting.Add((wire, Environment.TickCount64));
 
     /// <summary>Handles every message that has arrived. Returns how many.</summary>
     public int Pump()
     {
         int n = 0;
+        long now = Environment.TickCount64;
         for (int i = waiting.Count - 1; i >= 0; i--)
         {
-            var w = waiting[i];
-            if (!w.TryReceive(out var m)) { if (!w.Open) { w.Dispose(); waiting.RemoveAt(i); } continue; }
+            var (w, since) = waiting[i];
+            if (!w.TryReceive(out var m))
+            {
+                if (!w.Open || now - since > HelloMs) { w.Dispose(); waiting.RemoveAt(i); }
+                continue;
+            }
             n++;
             waiting.RemoveAt(i);
             if (S(m, "t") == "hello") Hello(w, m);
@@ -77,31 +94,58 @@ public sealed class SessionServer : IDisposable
         foreach (var p in people.ToList())
         {
             if (p.Wire == null) continue;
-            while (p.Wire != null && p.Wire.TryReceive(out var m)) { n++; Handle(p, m); }
+            while (p.Wire != null && p.Wire.TryReceive(out var m)) { n++; p.Heard = now; Handle(p, m); }
             if (p.Wire != null && !p.Wire.Open) Left(p, "connection lost");
+            else if (p.Wire != null && now - p.Heard > SilenceMs) Left(p, "silent for " + SilenceMs / 1000 + " s");
         }
         return n;
     }
 
     // ---- joining ----
 
+    void Bye(IWire w, string why) { TurnedAway++; w.Send(Msg("bye", ("why", Value.Of(why)))); w.Dispose(); }
+
     void Hello(IWire w, Value m)
     {
-        string name = S(m, "name");
-        if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsWhiteSpace)) { w.Send(Msg("bye", ("why", Value.Of("a name is one word")))); w.Dispose(); return; }
-        if (!Enum.TryParse<Role>(S(m, "role") ?? "editor", ignoreCase: true, out var role)) role = Role.Editor;
+        string name = S(m, "name"), instance = S(m, "instance");
+        Role role;
+        SessionInvite invite = null;
+        string[] folders = m.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : Array.Empty<string>();
+        if (Invites != null)
+        {
+            invite = Invites.Find(S(m, "token"));
+            if (invite == null) { Bye(w, "that invite isn't valid here (wrong or revoked): ask the owner for a new one"); Tell("refused a join with a wrong invite"); return; }
+            role = invite.Role;
+            if (invite.Name != null) name = invite.Name;
+            folders = invite.Folders;
+        }
+        else if (!Enum.TryParse<Role>(S(m, "role") ?? "editor", ignoreCase: true, out role)) role = Role.Editor;
+        if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsWhiteSpace)) { Bye(w, "a name is one word"); return; }
         var p = people.FirstOrDefault(x => x.Name == name);
-        if (p != null && p.Online) { w.Send(Msg("bye", ("why", Value.Of(name + " is already here")))); w.Dispose(); return; }
-        OwnerName ??= name;
-        if (role == Role.Owner && name != OwnerName) role = Role.Editor;
-        if (name == OwnerName) role = Role.Owner;
+        if (p != null && invite != null && p.Invite != null && p.Invite != invite.Id) { Bye(w, $"{name} joined with another invite"); return; }
+        if (p != null && p.Online)
+        {
+            // the same client coming back over a new link (the old one died without us noticing): the new one wins
+            if (instance == null || p.Instance != instance) { Bye(w, name + " is already here"); return; }
+            p.Wire.Dispose();
+            p.Wire = null;
+        }
+        if (invite == null)
+        {
+            OwnerName ??= name;
+            if (role == Role.Owner && name != OwnerName) role = Role.Editor;
+            if (name == OwnerName) role = Role.Owner;
+        }
         if (p == null)
         {
             p = new Person { Id = name, Name = name };
             people.Add(p);
         }
         p.Role = role;
-        p.Folders = m.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString.TrimEnd('/') + "/").ToArray() : Array.Empty<string>();
+        p.Invite = invite?.Id;
+        p.Instance = instance;
+        p.Heard = Environment.TickCount64;
+        p.Folders = folders.Select(x => x.TrimEnd('/') + "/").ToArray();
         if (role == Role.Agent && p.Folders.Length == 0) p.Folders = new[] { "" };
         p.Wire = w;
         // catching up: the ops after what they have, if we still have them; else the saved data as it is now
@@ -109,7 +153,7 @@ public sealed class SessionServer : IDisposable
         var welcome = new List<(string, Value)>
         {
             ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("seq", Value.Of(Seq)),
-            ("lastId", Value.Of(p.LastId)),
+            ("lastId", Value.Of(p.LastId)), ("name", Value.Of(p.Name)), ("project", Value.Of(Kernel.Project?.Name)),
         };
         if (since >= 0 && since <= Seq)
             welcome.Add(("ops", Value.Array(ops.Where(o => o.Seq > since).Select(OpMessage))));
@@ -151,6 +195,7 @@ public sealed class SessionServer : IDisposable
                 int files = Kernel.Save();
                 Broadcast(Msg("saved", ("seq", Value.Of(Seq)), ("by", Value.Of(p.Id)), ("files", Value.Of(files))));
                 break;
+            case "beat": p.Wire.Send(Beat); break;
             case "ping": p.Wire.Send(Msg("pong", ("n", m.Get("n") ?? Value.Null), ("seq", Value.Of(Seq)))); break;
             case "bye": Left(p, "said bye"); break;
             default: p.Wire.Send(Msg("refused", ("id", Value.Of(-1)), ("why", Value.Of($"unknown message \"{S(m, "t")}\"")))); break;
@@ -246,6 +291,8 @@ public sealed class SessionServer : IDisposable
 
     // ---- sending ----
 
+    static readonly Value Beat = Msg("beat");
+
     static Value OpMessage(Op o) => Msg("op", ("seq", Value.Of(o.Seq)), ("by", Value.Of(o.By.Id)), ("id", Value.Of(o.Id)),
         ("label", Value.Of(o.Label)), ("cmd", o.Entry.Forward.ToValue()));
 
@@ -274,6 +321,6 @@ public sealed class SessionServer : IDisposable
     public void Dispose()
     {
         foreach (var p in people) { p.Wire?.Send(Msg("bye", ("why", Value.Of("the session ended")))); p.Wire?.Dispose(); p.Wire = null; }
-        foreach (var w in waiting) w.Dispose();
+        foreach (var (w, _) in waiting) w.Dispose();
     }
 }
