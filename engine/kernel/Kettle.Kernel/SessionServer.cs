@@ -60,6 +60,10 @@ public sealed class SessionServer : IDisposable
     readonly List<(IWire wire, long since)> waiting = new();   // connected, no hello yet
     readonly List<Op> ops = new();
     readonly Dictionary<ObjectId, Person> locks = new();
+    readonly Dictionary<string, long> checkpoints = new();               // name → the last op before it
+    readonly SortedSet<string> filesTouched = new(StringComparer.Ordinal); // paths file commands changed (late joiners get them)
+    /// <summary>Shared checkpoints: each name is the place in the order (the last op's number) it was set at.</summary>
+    public IReadOnlyDictionary<string, long> Checkpoints => checkpoints;
     public long Seq { get; private set; }
     public IReadOnlyList<Person> People => people;
     public IReadOnlyList<Op> Ops => ops;
@@ -155,10 +159,14 @@ public sealed class SessionServer : IDisposable
             ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("seq", Value.Of(Seq)),
             ("lastId", Value.Of(p.LastId)), ("name", Value.Of(p.Name)), ("project", Value.Of(Kernel.Project?.Name)),
         };
+        welcome.Add(("checkpoints", Value.Object(checkpoints.Select(c => new KeyValuePair<string, Value>(c.Key, Value.Of(c.Value))).ToList())));
         if (since >= 0 && since <= Seq)
             welcome.Add(("ops", Value.Array(ops.Where(o => o.Seq > since).Select(OpMessage))));
         else
+        {
+            welcome.Add(("files", FilesNow()));
             welcome.Add(("scenes", Value.Object(Kernel.Workspace.Scenes.Values.Select(d => new KeyValuePair<string, Value>(d.Path, Value.Of(SceneFormat.Write(d.Data, Kernel.Workspace.Files.PathOf)))).ToList())));
+        }
         w.Send(Msg("welcome", welcome.ToArray()));
         Tell($"{p.Name} joined as {p.Role.ToString().ToLowerInvariant()}");
         SendPeople();
@@ -184,6 +192,9 @@ public sealed class SessionServer : IDisposable
             case "op": Edit(p, m); break;
             case "undo": UndoRedo(p, undo: true); break;
             case "redo": UndoRedo(p, undo: false); break;
+            case "checkpoint": Checkpoint(p, m); break;
+            case "back": Back(p, m); break;
+            case "revert": Revert(p, m); break;
             case "presence":
                 p.Presence = m;
                 Broadcast(Msg("presence", ("person", Value.Of(p.Id)), ("selection", m.Get("selection") ?? Value.Null), ("camera", m.Get("camera") ?? Value.Null), ("follow", m.Get("follow") ?? Value.Null)));
@@ -218,7 +229,6 @@ public sealed class SessionServer : IDisposable
         Command cmd;
         try { cmd = Command.FromValue(m.Get("cmd")); }
         catch (Exception x) when (x is FormatException or InvalidOperationException or KeyNotFoundException) { Refuse(p, id, "unreadable edit: " + x.Message); return; }
-        if (Touches(cmd, x => x.Op.StartsWith("file-", StringComparison.Ordinal))) { Refuse(p, id, "file commands aren't shared yet: change files outside the session"); return; }
         Entry e;
         try { e = Kernel.ApplyShared(cmd, Who.Peer, $"{p.Name}: {label}"); }
         catch (CommandError ce) { Refuse(p, id, $"\"{label}\" can't apply: {ce.Message}"); return; }
@@ -229,6 +239,7 @@ public sealed class SessionServer : IDisposable
             Refuse(p, id, why);
             return;
         }
+        AfterApply(e);
         var op = new Op { Seq = ++Seq, By = p, Id = id, Label = label, Name = label, Entry = e };
         ops.Add(op);
         p.Undo.Add(op); p.Redo.Clear();
@@ -245,8 +256,40 @@ public sealed class SessionServer : IDisposable
                 return $"{Kernel.Workspace.Scenes.GetValueOrDefault(d.Scene)?.Data.PathOf(d.Object) ?? d.Object.ToString()} is being edited by {holder.Name}";
             if (p.Role == Role.Agent && d.Scene != null && !p.Folders.Any(f => d.Scene.StartsWith(f, StringComparison.Ordinal)))
                 return $"{p.Name} may only edit in {string.Join(", ", p.Folders)}";
+            if (p.Role == Role.Agent && IsFile(d) && !(In(p, d.Path) && (d.OldPath == null || In(p, d.OldPath))))
+                return $"{p.Name} may only change files in {string.Join(", ", p.Folders)}";
         }
         return null;
+    }
+
+    static bool In(Person p, string path) => p.Folders.Any(f => path.StartsWith(f, StringComparison.Ordinal));
+    static bool IsFile(Delta d) => d.Kind is DeltaKind.FileCreated or DeltaKind.FileDeleted or DeltaKind.FileMoved;
+    static bool Overlap(Op a, Op b) => a.Entry.Keys.Any(k => b.Entry.Keys.Any(k2 => Delta.Overlaps(k, k2)));
+    internal static bool TouchesFiles(Command c) => Touches(c, x => x.Op.StartsWith("file-", StringComparison.Ordinal));
+
+    /// <summary>File commands change the disk at once: the server saves right after (as a kernel does on its own, which
+    /// keeps the index in step with the disk), and remembers the paths so late joiners get those files.</summary>
+    void AfterApply(Entry e)
+    {
+        bool files = false;
+        foreach (var d in e.Deltas)
+        {
+            if (!IsFile(d)) continue;
+            files = true;
+            filesTouched.Add(d.Path);
+            if (d.OldPath != null) filesTouched.Add(d.OldPath);
+        }
+        if (files && Kernel.Workspace.Root != null) Kernel.Save();
+    }
+
+    /// <summary>The files the session's file commands changed, as they are now (for a joiner who gets a snapshot).</summary>
+    Value FilesNow()
+    {
+        var w = Kernel.Workspace;
+        return Value.Array(filesTouched.Select(path => w.Files.Get(path) is { } f
+            ? Value.Object(("path", Value.Of(path)), ("exists", Value.Of(true)), ("id", Value.Of(f.Id.ToString())),
+                ("labels", Value.Array(f.Labels.Select(Value.Of))), ("bytes", Value.Of(Convert.ToBase64String(File.ReadAllBytes(w.Abs(path))))))
+            : Value.Object(("path", Value.Of(path)), ("exists", Value.Of(false)))));
     }
 
     static bool Touches(Command c, Func<Command, bool> what) => what(c) || (c is Group g && g.Commands.Any(x => Touches(x, what)));
@@ -267,12 +310,89 @@ public sealed class SessionServer : IDisposable
         string label = (undo ? "undo " : "redo ") + target.Name;
         try { e = Kernel.ApplyShared(target.Entry.Inverse, Who.Peer, $"{p.Name}: {label}"); }
         catch (CommandError ce) { Refuse(p, -1, $"can't {(undo ? "undo" : "redo")} \"{target.Name}\": {ce.Message}"); return; }
+        AfterApply(e);
         stack.RemoveAt(stack.Count - 1);
         target.TakenBack = true;
         // the op that undoes is itself what redo takes back (and the op that redoes, what undo takes back)
         var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = target.Name, Entry = e, UndoOf = target };
         ops.Add(op);
         (undo ? p.Redo : p.Undo).Add(op);
+        Broadcast(OpMessage(op));
+    }
+
+    // ---- checkpoints, back and revert ----
+
+    /// <summary>A named place in the shared order, for everyone. Setting a name again moves it.</summary>
+    void Checkpoint(Person p, Value m)
+    {
+        string name = S(m, "name");
+        if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers don't set checkpoints"); return; }
+        if (string.IsNullOrWhiteSpace(name)) { Refuse(p, -1, "a checkpoint needs a name"); return; }
+        checkpoints[name] = Seq;
+        Tell($"{p.Name} set checkpoint \"{name}\" at #{Seq}");
+        Broadcast(Msg("checkpoint", ("name", Value.Of(name)), ("seq", Value.Of(Seq)), ("by", Value.Of(p.Id))));
+    }
+
+    /// <summary>Takes back every edit of this person's since the checkpoint, as one op (one redo puts them all back).
+    /// Like undo it never takes back another's edit, and is refused when someone else has since changed the same thing.</summary>
+    void Back(Person p, Value m)
+    {
+        string name = S(m, "name");
+        if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers don't edit"); return; }
+        if (name == null || !checkpoints.TryGetValue(name, out long at)) { Refuse(p, -1, $"no checkpoint \"{name}\" in this session"); return; }
+        int from = p.Undo.FindIndex(o => o.Seq > at);      // the stack is in order, so the rest are all after it
+        if (from < 0) { Refuse(p, -1, $"nothing of yours to take back since \"{name}\""); return; }
+        var targets = p.Undo.GetRange(from, p.Undo.Count - from);
+        var later = ops.Where(o => o.By != p && !o.TakenBack && targets.Any(t => o.Seq > t.Seq && Overlap(o, t))).ToList();
+        if (later.Count > 0)
+        {
+            Refuse(p, -1, $"can't go back to \"{name}\": {string.Join(", ", later.Select(o => o.By.Name).Distinct())} changed the same thing since");
+            return;
+        }
+        var inverses = new List<Command>(targets.Count);
+        for (int i = targets.Count - 1; i >= 0; i--) inverses.Add(targets[i].Entry.Inverse);
+        string label = $"back to \"{name}\"";
+        Entry e;
+        try { e = Kernel.ApplyShared(new Group(label, inverses), Who.Peer, $"{p.Name}: {label}"); }
+        catch (CommandError ce) { Refuse(p, -1, $"can't go back to \"{name}\": {ce.Message}"); return; }
+        AfterApply(e);
+        p.Undo.RemoveRange(from, targets.Count);
+        foreach (var t in targets) t.TakenBack = true;
+        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = $"{label} ({targets.Count} edit{(targets.Count == 1 ? "" : "s")})", Name = label, Entry = e, UndoOf = targets[^1] };
+        ops.Add(op);
+        p.Redo.Add(op);
+        Broadcast(OpMessage(op));
+    }
+
+    /// <summary>Takes back one earlier op (by its number in the shared order) and keeps the later ones, as a new op that
+    /// undo takes back. Yours, or anyone's for the owner; refused when a later op changed the same thing.</summary>
+    void Revert(Person p, Value m)
+    {
+        long seq = m.Get("seq") is { Kind: ValueKind.Number } n ? (long)n.AsNumber : -1;
+        if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers don't edit"); return; }
+        var target = ops.FirstOrDefault(o => o.Seq == seq);
+        if (target == null) { Refuse(p, -1, $"#{seq} isn't an edit in this session"); return; }
+        var author = target.By;
+        if (author != p && p.Role != Role.Owner) { Refuse(p, -1, $"#{seq} is {author.Name}'s: only they or the owner revert it"); return; }
+        int at = author.Undo.IndexOf(target);
+        if (at < 0) { Refuse(p, -1, $"#{seq} isn't in effect (it was undone or reverted)"); return; }
+        var later = ops.Where(o => o.Seq > seq && !o.TakenBack && Overlap(o, target)).ToList();
+        if (later.Count > 0)
+        {
+            Refuse(p, -1, $"#{seq} can't be reverted alone: later edit{(later.Count == 1 ? "" : "s")} {string.Join(", ", later.Select(o => "#" + o.Seq))} changed the same thing");
+            return;
+        }
+        string label = $"revert #{seq} ({target.Name})";
+        Entry e;
+        try { e = Kernel.ApplyShared(target.Entry.Inverse, Who.Peer, $"{p.Name}: {label}"); }
+        catch (CommandError ce) { Refuse(p, -1, $"can't revert #{seq}: {ce.Message}"); return; }
+        AfterApply(e);
+        author.Undo.RemoveAt(at);
+        target.TakenBack = true;
+        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = label, Entry = e, UndoOf = target };
+        ops.Add(op);
+        p.Undo.Add(op); p.Redo.Clear();
+        p.Edits++;
         Broadcast(OpMessage(op));
     }
 

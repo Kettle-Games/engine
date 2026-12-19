@@ -86,7 +86,7 @@ static class ModelChecks
     static string Id(int n) => (0x4d6f64656c000000L + n).ToString("x16");
 
     /// <summary>A scene of a ground, a low sun, a camera and models (path, position, uniform scale, yaw).</summary>
-    static string Scene(IEnumerable<(string path, Vector3 pos, float scale, float yaw)> models, Vector3 camera, Vector3 cameraEuler, float fov)
+    internal static string Scene(IEnumerable<(string path, Vector3 pos, float scale, float yaw)> models, Vector3 camera, Vector3 cameraEuler, float fov)
     {
         static string V(Vector3 v) => string.Create(CultureInfo.InvariantCulture, $"[{v.X}, {v.Y}, {v.Z}]");
         int n = 1;
@@ -108,7 +108,7 @@ static class ModelChecks
         return sb.ToString();
     }
 
-    static LiveScene Load(string json)
+    internal static LiveScene Load(string json)
     {
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);

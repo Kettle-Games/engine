@@ -535,24 +535,31 @@ public static class Builder
 /// pipeline can't reference modules. A cooked file keeps its source path, so references by path still work.</summary>
 public static class Cookers
 {
-    sealed record Cooker(string Settings, Func<string, byte[], byte[]> Cook);
+    sealed record Cooker(Func<string, string> Settings, Func<string, byte[], string, byte[]> Cook);
     static readonly Dictionary<string, Cooker> byExtension = new(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="settings">Changes whenever the cooker's output would: it is part of the content cache's key.</param>
     public static void Register(string extension, string settings, Func<string, byte[], byte[]> cook)
+    {
+        lock (byExtension) byExtension[extension] = new Cooker(_ => settings, (path, src, _) => cook(path, src));
+    }
+
+    /// <summary>A cooker whose output depends on the target's texture family (<see cref="TargetProfile.Textures"/>:
+    /// compressed formats differ by GPU); the family is null when there's no target.</summary>
+    public static void Register(string extension, Func<string, string> settings, Func<string, byte[], string, byte[]> cook)
     {
         lock (byExtension) byExtension[extension] = new Cooker(settings, cook);
     }
 
     static Cooker Find(string path) { lock (byExtension) return byExtension.GetValueOrDefault(Path.GetExtension(path)); }
 
-    public static string Settings(string relativePath, TargetProfile target) => Find(relativePath)?.Settings ?? "copy";
+    public static string Settings(string relativePath, TargetProfile target) => Find(relativePath)?.Settings(target?.Textures) ?? "copy";
 
     public static byte[] Cook(string relativePath, byte[] source, TargetProfile target)
     {
         var c = Find(relativePath);
         if (c == null) return source;
-        try { return c.Cook(relativePath, source); }
+        try { return c.Cook(relativePath, source, target?.Textures); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             throw new InvalidOperationException($"cooking {relativePath}: {e.Message}", e);

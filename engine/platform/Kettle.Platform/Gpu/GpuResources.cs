@@ -32,11 +32,17 @@ public sealed unsafe class GpuTexture : IDisposable
 
     public static int BytesPerPixel(GpuFormat f) => f switch { GpuFormat.R8 => 1, GpuFormat.Rgba16F => 8, _ => 4 };
 
+    /// <summary>Block-compressed formats store 4×4 texels in 16 bytes.</summary>
+    public static bool IsCompressed(GpuFormat f) => f >= GpuFormat.Bc7Srgb;
+
+    /// <summary>Bytes in one w×h level of <paramref name="f"/> (whole blocks for compressed formats).</summary>
+    public static int LevelSize(GpuFormat f, int w, int h) => IsCompressed(f) ? (w + 3) / 4 * ((h + 3) / 4) * 16 : w * h * BytesPerPixel(f);
+
     /// <summary>Fills the whole texture now and waits (load time).</summary>
     internal void UploadNow(ReadOnlySpan<byte> pixels, int level = 0)
     {
         int lw = Math.Max(1, Width >> level), lh = Math.Max(1, Height >> level);
-        uint size = (uint)(lw * lh * BytesPerPixel(Format));
+        uint size = (uint)LevelSize(Format, lw, lh);
         if (pixels.Length < size) throw new ArgumentException($"texture {Name}: {pixels.Length} bytes for {size}");
         var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = size };
         var transfer = SDL_CreateGPUTransferBuffer(device.Handle, &tci);
@@ -45,7 +51,7 @@ public sealed unsafe class GpuTexture : IDisposable
         SDL_UnmapGPUTransferBuffer(device.Handle, transfer);
         var cmd = SDL_AcquireGPUCommandBuffer(device.Handle);
         var copy = SDL_BeginGPUCopyPass(cmd);
-        var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = (uint)lw, rows_per_layer = (uint)lh };
+        var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = IsCompressed(Format) ? 0u : (uint)lw, rows_per_layer = IsCompressed(Format) ? 0u : (uint)lh };   // 0: tightly packed (block rows)
         var to = new SDL_GPUTextureRegion { texture = Handle, mip_level = (uint)level, w = (uint)lw, h = (uint)lh, d = 1 };
         SDL_UploadToGPUTexture(copy, &from, &to, false);
         SDL_EndGPUCopyPass(copy);
