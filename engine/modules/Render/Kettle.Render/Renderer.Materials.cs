@@ -66,8 +66,9 @@ public sealed partial class Renderer
 
     void AddModel(Model c, in Matrix4x4 world)
     {
-        if (!ReferenceEquals(c.resolved, c.model))
+        if (!ReferenceEquals(c.resolved, c.model) || !ReferenceEquals(c.resolvedBy, this))
         {
+            c.resolvedBy = this;   // what was loaded belongs to one renderer (its mesh indices are that renderer's)
             c.loaded = c.model == null ? null : Load(c.model);
             c.resolved = c.model;
         }

@@ -40,6 +40,9 @@
   <Folder Name="/modules/Terrain/">
     <Project Path="modules/Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
   </Folder>
+  <Folder Name="/modules/Unity/">
+    <Project Path="modules/Unity/Kettle.Unity.Import/Kettle.Unity.Import.csproj" />
+  </Folder>
   <Folder Name="/modules/UI/">
     <Project Path="modules/UI/Kettle.UI/Kettle.UI.csproj" />
   </Folder>

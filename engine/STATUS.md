@@ -899,3 +899,51 @@ new macOS runner, which had been building for linux-x64).
   they come back with the Quest build), hand-tracking gestures in the check.
 - Each eye is its own render and submit (four command buffers a frame); one pass per eye in a shared frame is the
   speed-up.
+
+## Milestone 13: Bards moves over — the scene converter (in progress, 2026-12-19)
+
+![Bards' castle town, converted from Overworld.unity and drawn by Kettle](docs/status/m13-overworld.png)
+
+![The whole Overworld from above, to set beside Bards' own map](docs/status/m13-overworld-map.png)
+
+**Works**
+- `kettle convert-unity --from <unity project> --out <folder> [--scene …]` reads a Unity project in place (never
+  writes to it) and makes a Kettle project: the build's scenes as `scenes/*.scene.json`, meshes as `models/*.kmodel`,
+  terrains as `terrains/*.terrain.json` with a 16-bit raw heightmap, `kettle.project.json` and `convert-report.md`
+  (what was brought over, what was left behind and why, which game scripts are on objects).
+- New editor-side module `modules/Unity/Kettle.Unity.Import` (layer module-kernel):
+  - a reader for Unity's YAML (scenes, prefabs, materials, mesh assets) and for its binary serialized files through
+    their type trees (terrain data);
+  - a GUID index from the .meta files;
+  - prefab instances expanded with their overrides, removed components and parents (nested prefabs too);
+  - objects and transforms, with IDs from Unity's file IDs, so converting again changes only what changed;
+  - built-in meshes as shapes (Unity's 10×10 plane and its quad made right), mesh assets as models with one material
+    per sub-mesh (base colour and map, metallic, smoothness, emission, alpha clip; Bards' leaf colours averaged;
+    vertex colours averaged per sub-mesh, as Kettle's vertices have none);
+  - lights (directional, point, spot), cameras, box/sphere/capsule colliders, rigidbodies, the scene's fog as a
+    global volume, terrains;
+  - game scripts kept on their objects as data under their class name, with their fields (numbers, vectors,
+    colours, lists, references to objects; assets by path), ready for when the scripts come over.
+- Bards' two build scenes convert in about 3.5 s: 2,698 objects, 149 models, 1 terrain, 25 prefab instances, 119
+  game scripts kept as data.
+- Fixed on the way: a Model or Shape drawn by two renderers took the first renderer's mesh indices.
+
+**Checked** (3 new checks):
+- `unity-yaml`: the YAML subset (quoted and plain scalars over several lines, flow and block collections, stripped
+  objects) and prefab override paths (`m_LocalPosition.x`, `list.Array.size`, `list.Array.data[2].name`).
+- `unity-convert`: a made-up Unity project (a sun, a camera, a built-in plane and cube, a mesh asset with two
+  sub-meshes and vertex colours, two prefab instances, one recoloured by an override, a script with fields, a
+  switched-off object, fog) converts, the Unity files are unchanged, a second conversion gives the same file, and it
+  loads and draws: ![made-up yard](docs/status/m13-yard.png)
+- `bards-convert` (slow; skipped without a Bards clone: `KETTLE_BARDS`, `../bards` or `C:\Projects\bards`): converts
+  Bards, leaves its working tree unchanged, props stand on the terrain (median gap 0.01 m), and draws the town and
+  the whole world.
+
+**Not yet** (counted in the report)
+- Region colours: Bards' terrain shader colours the four regions; Kettle's terrain is grass and rock for now.
+- Mesh colliders (167 in the Overworld), trigger colliders, UI (Canvas, RectTransform layout), audio sources, meshes
+  inside FBX/glTF files, skinned meshes, the Menu scene's 3D slots (built by its scripts at run time).
+- Package scripts (Netcode, TextMesh Pro, UI): 57 left out, named by GUID in the report.
+- Bards' own shaders (foliage wind, water, grass, ground fog, god rays) and its run-time builders (GrassField,
+  ScatterField, RoadNetwork, GroundDetail): they are game scripts, which come over next.
+- The scripts themselves: a Roslyn inventory of the Unity APIs Bards uses is the next piece.

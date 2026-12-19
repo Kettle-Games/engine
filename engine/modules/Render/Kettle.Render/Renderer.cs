@@ -468,8 +468,9 @@ public sealed partial class Renderer : IDisposable
 
     void AddDraw(Shape s, in Matrix4x4 world)
     {
-        if (!ReferenceEquals(s.resolved, s.mesh))
+        if (!ReferenceEquals(s.resolved, s.mesh) || !ReferenceEquals(s.resolvedBy, this))
         {
+            s.resolvedBy = this;
             s.meshIndex = s.mesh != null && meshByName.TryGetValue(s.mesh, out int mi) ? mi : -1;
             s.resolved = s.mesh;
         }

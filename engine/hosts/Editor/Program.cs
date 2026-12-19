@@ -30,6 +30,7 @@ static class Cli
                 case "targets": return ListTargets(args);
                 case "shaders": return ShadersVerb();
                 case "do": return Do(args);
+                case "convert-unity": return ConvertUnity(args);
                 case var a when a.StartsWith("--", StringComparison.Ordinal): return Open(args);
                 default: Console.Error.WriteLine("unknown command: " + args[0]); Help(); return 2;
             }
@@ -69,6 +70,11 @@ static class Cli
                                                  masters, a manifest, and checks for dropped/black frames, loudness, sync
         kettle shaders                           rewrite the SPIR-V kept beside each engine shader (a Mac reads it: DXC
                                                  doesn't run there); run on Linux or Windows after changing a shader
+        kettle convert-unity --from <unity project> --out <folder> [--scene <Assets/….unity> …] [--name <name>] [--keep-inactive]
+                                                 bring a Unity project's scenes over as a Kettle project (the build's
+                                                 scenes unless named): objects, transforms, meshes and materials, lights,
+                                                 cameras, colliders, fog; game scripts kept as data. Writes
+                                                 convert-report.md beside it. The Unity project is only read
         kettle merge-driver %O %A %B %P          git's merge driver for scenes, prefabs and data (`kettle do "changes setup"`)
         kettle --version
         """);
@@ -456,6 +462,30 @@ static class Cli
     {
         var parts = s.Split('x');
         return (int.Parse(parts[0]), int.Parse(parts[1]));
+    }
+
+    static int ConvertUnity(string[] args)
+    {
+        string from = Arg(args, "--from") ?? throw new ArgumentException("convert-unity: --from <unity project> is needed");
+        string outDir = Arg(args, "--out") ?? throw new ArgumentException("convert-unity: --out <folder> is needed");
+        var project = new Kettle.Unity.Import.UnityProject(from);
+        var scenes = new List<string>();
+        for (int i = 1; i < args.Length - 1; i++) if (args[i] == "--scene") scenes.Add(args[i + 1]);
+        if (scenes.Count == 0) scenes = project.BuildScenes();
+        if (scenes.Count == 0) throw new ArgumentException("convert-unity: no scenes named and none in the build settings");
+        var conv = new Kettle.Unity.Import.UnityConverter(project, outDir) { KeepInactive = args.Contains("--keep-inactive") };
+        var written = new List<string>();
+        foreach (var scene in scenes)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var data = conv.ConvertScene(scene, out var path);
+            written.Add(path);
+            Console.WriteLine($"{scene} → {path}: {data.Count} objects ({sw.ElapsedMilliseconds} ms)");
+        }
+        string name = Arg(args, "--name") ?? new DirectoryInfo(project.Root).Name;
+        conv.WriteProject(name, written);
+        Console.WriteLine($"{conv.Report.SkippedCount} things left behind; see {Path.Combine(conv.Out, "convert-report.md")}");
+        return 0;
     }
 
     static string Arg(string[] a, string name)

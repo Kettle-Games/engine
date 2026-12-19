@@ -274,3 +274,14 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   relies on the colour clamp (it can look soft while it moves). Motion vectors come with skinned animation.
 - FSR's RCAS sharpening defaults to 1 stop below the most, not AMD's 0.2: with 0.2 the upscaled picture came out
   half again as sharp as the full-size one (overshoot on soft, foggy scenes). `Renderer.Sharpness` changes it.
+- Milestone 13: converted Bards content isn't committed. `engine/games/Bards/` is ignored by git, and the checks
+  convert into a scratch folder. Bards' licence isn't written down, and the engine repository may be public. Pictures
+  of the converted Bards are in `docs/status` (m13-overworld*.png), as for other milestones; they can come out if
+  Bards should stay private.
+- Objects switched off in Unity are left out of converted scenes (`--keep-inactive` keeps them). Kettle has no
+  inactive objects yet, so they would draw.
+- The Overworld terrain is 2049² samples in Unity; the converter thins it to 1025² (every second sample) for now, so
+  the mesh and the heightfield stay reasonable. Terrain LOD or chunking would allow the full size.
+- Each converted model embeds its textures (as cooked models do). Bards' 149 Overworld models come to 77 MB, mostly
+  repeated textures. Shared texture files are the fix.
+- Trigger colliders are left out, not made solid: Kettle's physics has no triggers yet.

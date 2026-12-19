@@ -15,6 +15,7 @@ public sealed class Shape : Behaviour
 
     [LiveOnly] public int meshIndex = -1;   // resolved by the renderer when mesh changes
     internal string resolved;
+    internal object resolvedBy;
 }
 
 /// <summary>A model file (glTF .glb, cooked to .kmodel in builds) drawn with its own materials, tinted by
@@ -25,7 +26,7 @@ public sealed class Model : Behaviour
     public Color color = Color.white;
     public bool castShadows = true;
     internal string resolved;
-    internal object loaded;
+    internal object loaded, resolvedBy;
 }
 
 public enum LightKind { Directional, Point, Spot }

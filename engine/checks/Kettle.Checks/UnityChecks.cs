@@ -1,0 +1,422 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Numerics;
+using System.Text;
+using Kettle.Platform;
+using Kettle.Render;
+using Kettle.Unity.Import;
+
+namespace Kettle.Checks;
+
+/// <summary>Milestone 13: the Unity converter. A small made-up Unity project checks each piece; Bards itself is
+/// converted and drawn when a clone is at hand (KETTLE_BARDS, a "bards" folder beside the engine's repository, or
+/// C:\Projects\bards). Bards is only ever read.</summary>
+static class UnityChecks
+{
+    [Check("unity-yaml", Order = 44)]
+    static void Yaml()
+    {
+        const string text = """
+            %YAML 1.1
+            %TAG !u! tag:unity3d.com,2011:
+            --- !u!1 &100
+            GameObject:
+              m_Name: Lamp post
+              m_Component:
+              - component: {fileID: 101}
+              - component: {fileID: 102}
+              m_IsActive: 1
+            --- !u!4 &101 stripped
+            Transform:
+              m_CorrespondingSourceObject: {fileID: 7, guid: abc, type: 3}
+              m_LocalRotation: {x: 0, y: 0.70710677, z: 0, w: 0.70710677}
+            --- !u!114 &102
+            MonoBehaviour:
+              m_Script: {fileID: 11500000, guid: 0123, type: 3}
+              title: 'It''s a long title that Unity wrapped
+                onto a second line'
+              quoted: "tab\there"
+              plain: a plain value
+                that continues
+              empty:
+              list:
+              - 1
+              - 2
+              nested:
+              - name: first
+                values: [1, 2, 3]
+              - name: second
+                values: []
+              colour: {r: 1, g: 0.5, b: 0, a: 1}
+            """;
+        var objects = UnityYaml.Read(text, "test");
+        Expect.Equal(3, objects.Count, "objects");
+        Expect.Equal("GameObject", objects[0].Type, "type");
+        Expect.Equal(100L, objects[0].FileId, "file ID");
+        Expect.Equal("Lamp post", objects[0].Body["m_Name"].Text, "name");
+        Expect.Equal(2, objects[0].Body["m_Component"].Count, "components listed");
+        Expect.Equal(102L, objects[0].Body["m_Component"][1]["component"]["fileID"].Long(), "a flow mapping in a sequence item");
+        Expect.That(objects[1].Stripped, "stripped");
+        Expect.Equal("abc", objects[1].Body["m_CorrespondingSourceObject"]["guid"].Text, "flow mapping");
+        var mb = objects[2].Body;
+        Expect.Equal("It's a long title that Unity wrapped onto a second line", mb["title"].Text, "single-quoted over two lines");
+        Expect.Equal("tab\there", mb["quoted"].Text, "double-quoted escapes");
+        Expect.Equal("a plain value that continues", mb["plain"].Text, "plain scalar continued");
+        Expect.Equal("", mb["empty"].Text, "empty value");
+        Expect.Equal(2, mb["list"].Count, "block sequence at the key's indent");
+        Expect.Equal("second", mb["nested"][1]["name"].Text, "mappings in a sequence");
+        Expect.Equal(3, mb["nested"][0]["values"].Count, "flow sequence");
+        Expect.Equal(0, mb["nested"][1]["values"].Count, "empty flow sequence");
+        Expect.Equal(0.5f, mb["colour"]["g"].Float(), "number");
+
+        // prefab overrides' property paths
+        var body = objects[2].Body;
+        Expect.That(Assembled.SetPath(body, "colour.r", new YScalar("0.25")), "set a struct member");
+        Expect.Equal(0.25f, body["colour"]["r"].Float(), "struct member set");
+        Expect.That(Assembled.SetPath(body, "list.Array.size", new YScalar("3")), "resize a list");
+        Expect.That(Assembled.SetPath(body, "list.Array.data[2]", new YScalar("9")), "set a list item");
+        Expect.Equal(9, body["list"][2].Int(), "list item set");
+        Expect.That(Assembled.SetPath(body, "nested.Array.data[0].name", new YScalar("changed")), "set inside a list item");
+        Expect.Equal("changed", body["nested"][0]["name"].Text, "list item member set");
+    }
+
+    // ---- a made-up Unity project ----
+
+    static void Write(string root, string rel, string text, string guid)
+    {
+        string path = Path.Combine(root, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        File.WriteAllText(path, text);
+        File.WriteAllText(path + ".meta", $"fileFormatVersion: 2\nguid: {guid}\n");
+    }
+
+    const string Header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+
+    /// <summary>A pyramid as a Unity mesh asset: 4 sides in one sub-mesh, the base in a second; float positions,
+    /// normals, colours and UVs in one stream, 16-bit indices, all as hex.</summary>
+    static string PyramidMesh()
+    {
+        var verts = new List<(Vector3 p, Vector3 n, Vector4 c, Vector2 uv)>();
+        var idx = new List<ushort>();
+        var apex = new Vector3(0, 1, 0);
+        Vector3[] b = { new(-0.5f, 0, -0.5f), new(0.5f, 0, -0.5f), new(0.5f, 0, 0.5f), new(-0.5f, 0, 0.5f) };
+        for (int i = 0; i < 4; i++)
+        {
+            var a = b[i]; var c = b[(i + 1) % 4];
+            // clockwise seen from outside (Unity): apex, then the base corners going round
+            var n = Vector3.Normalize(Vector3.Cross(c - apex, a - apex));
+            if (Vector3.Dot(n, (a + c) * 0.5f) < 0) n = -n;
+            int at = verts.Count;
+            var red = new Vector4(1, 0.2f, 0.2f, 1);
+            verts.Add((apex, n, red, new(0.5f, 1))); verts.Add((c, n, red, new(1, 0))); verts.Add((a, n, red, new(0, 0)));
+            var cross = Vector3.Cross(verts[at + 1].p - verts[at].p, verts[at + 2].p - verts[at].p);
+            if (Vector3.Dot(cross, n) > 0) idx.AddRange(new[] { (ushort)at, (ushort)(at + 1), (ushort)(at + 2) });
+            else idx.AddRange(new[] { (ushort)at, (ushort)(at + 2), (ushort)(at + 1) });
+        }
+        int baseAt = verts.Count;
+        foreach (var p in b) verts.Add((p, -Vector3.UnitY, Vector4.One, default));
+        int sideCount = idx.Count;
+        idx.AddRange(new[] { (ushort)baseAt, (ushort)(baseAt + 1), (ushort)(baseAt + 2), (ushort)baseAt, (ushort)(baseAt + 2), (ushort)(baseAt + 3) });
+
+        var vb = new MemoryStream(); var w = new BinaryWriter(vb);
+        foreach (var v in verts)
+        {
+            w.Write(v.p.X); w.Write(v.p.Y); w.Write(v.p.Z); w.Write(v.n.X); w.Write(v.n.Y); w.Write(v.n.Z);
+            w.Write(v.c.X); w.Write(v.c.Y); w.Write(v.c.Z); w.Write(v.c.W); w.Write(v.uv.X); w.Write(v.uv.Y);
+        }
+        var ib = new MemoryStream(); var iw = new BinaryWriter(ib);
+        foreach (var i in idx) iw.Write(i);
+        string Hex(MemoryStream s) => System.Convert.ToHexString(s.ToArray()).ToLowerInvariant();
+        // channels: position, normal, tangent (none), colour, uv0, then 9 unused
+        var ch = new StringBuilder();
+        void Ch(int offset, int dim) => ch.Append($"    - stream: 0\n      offset: {offset}\n      format: 0\n      dimension: {dim}\n");
+        Ch(0, 3); Ch(12, 3); Ch(0, 0); Ch(24, 4); Ch(40, 2);
+        for (int i = 0; i < 9; i++) Ch(0, 0);
+        return Header + $"""
+            --- !u!43 &4300000
+            Mesh:
+              m_Name: Pyramid
+              serializedVersion: 12
+              m_SubMeshes:
+              - serializedVersion: 2
+                firstByte: 0
+                indexCount: {sideCount}
+                topology: 0
+                baseVertex: 0
+              - serializedVersion: 2
+                firstByte: {sideCount * 2}
+                indexCount: 6
+                topology: 0
+                baseVertex: 0
+              m_MeshCompression: 0
+              m_IndexFormat: 0
+              m_IndexBuffer: {Hex(ib)}
+              m_VertexData:
+                serializedVersion: 3
+                m_VertexCount: {verts.Count}
+                m_Channels:
+            {ch.ToString().TrimEnd('\n')}
+                m_DataSize: {vb.Length}
+                _typelessdata: {Hex(vb)}
+
+            """;
+    }
+
+    static string Material(string name, string color) => Header + $"""
+        --- !u!21 &2100000
+        Material:
+          m_Name: {name}
+          m_ValidKeywords: []
+          m_SavedProperties:
+            serializedVersion: 3
+            m_TexEnvs:
+            - _BaseMap:
+                m_Texture: {"{fileID: 0}"}
+            m_Floats:
+            - _Smoothness: 0.3
+            m_Colors:
+            - _BaseColor: {color}
+
+        """;
+
+    /// <summary>A scene: a sun, a camera, a grey built-in plane, a blue built-in cube with a box collider, a script with
+    /// fields, the pyramid mesh asset, and two instances of a lamp prefab (one moved and recoloured by overrides).</summary>
+    internal static string MakeProject(string root)
+    {
+        Write(root, "Assets/Meshes/Pyramid.asset", PyramidMesh(), "aaaa0000000000000000000000000001");
+        Write(root, "Assets/Materials/Grey.mat", Material("Grey", "{r: 0.6, g: 0.6, b: 0.6, a: 1}"), "aaaa0000000000000000000000000002");
+        Write(root, "Assets/Materials/Blue.mat", Material("Blue", "{r: 0.2, g: 0.4, b: 0.9, a: 1}"), "aaaa0000000000000000000000000003");
+        Write(root, "Assets/Materials/Gold.mat", Material("Gold", "{r: 0.9, g: 0.7, b: 0.2, a: 1}"), "aaaa0000000000000000000000000004");
+        Write(root, "Assets/Materials/Red.mat", Material("Red", "{r: 0.9, g: 0.15, b: 0.1, a: 1}"), "aaaa0000000000000000000000000007");
+        Write(root, "Assets/Scripts/Spinner.cs", "public class Spinner : UnityEngine.MonoBehaviour { public float speed; }", "aaaa0000000000000000000000000005");
+        const string mat = "guid: aaaa00000000000000000000000000";
+        Write(root, "Assets/Lamp.prefab", Header + $$"""
+            --- !u!1 &10
+            GameObject:
+              m_Name: Lamp
+              m_Component:
+              - component: {fileID: 11}
+              - component: {fileID: 12}
+              - component: {fileID: 13}
+              m_IsActive: 1
+            --- !u!4 &11
+            Transform:
+              m_GameObject: {fileID: 10}
+              m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+              m_LocalPosition: {x: 0, y: 0, z: 0}
+              m_LocalScale: {x: 0.3, y: 1.5, z: 0.3}
+              m_Children: []
+              m_Father: {fileID: 0}
+            --- !u!33 &12
+            MeshFilter:
+              m_GameObject: {fileID: 10}
+              m_Mesh: {fileID: 10206, guid: 0000000000000000e000000000000000, type: 0}
+            --- !u!23 &13
+            MeshRenderer:
+              m_GameObject: {fileID: 10}
+              m_Enabled: 1
+              m_CastShadows: 1
+              m_Materials:
+              - {fileID: 2100000, {{mat}}04, type: 2}
+
+            """, "aaaa0000000000000000000000000006");
+
+        static string Go(long id, string name, params long[] comps) => $"--- !u!1 &{id}\nGameObject:\n  m_Name: {name}\n  m_Component:\n"
+            + string.Concat(comps.Select(c => $"  - component: {{fileID: {c}}}\n")) + "  m_IsActive: 1\n";
+        static string Tr(long id, long go, string pos, string rot = "{x: 0, y: 0, z: 0, w: 1}", string scale = "{x: 1, y: 1, z: 1}", long father = 0)
+            => $"--- !u!4 &{id}\nTransform:\n  m_GameObject: {{fileID: {go}}}\n  m_LocalRotation: {rot}\n  m_LocalPosition: {pos}\n  m_LocalScale: {scale}\n  m_Children: []\n  m_Father: {{fileID: {father}}}\n";
+        static string Mesh(long filter, long renderer, long go, string mesh, string material) =>
+            $"--- !u!33 &{filter}\nMeshFilter:\n  m_GameObject: {{fileID: {go}}}\n  m_Mesh: {mesh}\n"
+            + $"--- !u!23 &{renderer}\nMeshRenderer:\n  m_GameObject: {{fileID: {go}}}\n  m_Enabled: 1\n  m_CastShadows: 1\n  m_Materials:\n  - {{fileID: 2100000, {mat}{material}, type: 2}}\n";
+        const string builtIn = "guid: 0000000000000000e000000000000000, type: 0}";
+
+        var sb = new StringBuilder(Header);
+        sb.Append("--- !u!104 &2\nRenderSettings:\n  m_Fog: 1\n  m_FogColor: {r: 0.7, g: 0.8, b: 0.9, a: 1}\n  m_FogMode: 1\n  m_LinearFogStart: 5\n  m_LinearFogEnd: 60\n  m_FogDensity: 0.01\n");
+        // a sun pitched down 50°, turned -30°
+        sb.Append(Go(100, "Sun", 101, 102)).Append(Tr(101, 100, "{x: 0, y: 3, z: 0}", "{x: 0.4082179, y: -0.2345697, z: 0.1093816, w: 0.8754261}"));
+        sb.Append("--- !u!108 &102\nLight:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Type: 1\n  m_Color: {r: 1, g: 0.95, b: 0.85, a: 1}\n  m_Intensity: 1.2\n  m_Range: 10\n  m_SpotAngle: 30\n  m_Shadows:\n    m_Type: 2\n    m_Strength: 0.8\n");
+        // the camera 8 up and 10 back, pitched down 30°
+        sb.Append(Go(200, "Main Camera", 201, 202)).Append(Tr(201, 200, "{x: 0, y: 6, z: -9}", "{x: 0.25881904, y: 0, z: 0, w: 0.9659258}"));
+        sb.Append("--- !u!20 &202\nCamera:\n  m_GameObject: {fileID: 200}\n  m_Enabled: 1\n  m_BackGroundColor: {r: 0.55, g: 0.7, b: 0.9, a: 1}\n  near clip plane: 0.3\n  far clip plane: 500\n  field of view: 55\n  m_Depth: -1\n");
+        sb.Append(Go(300, "Ground", 301, 302, 303, 304)).Append(Tr(301, 300, "{x: 0, y: 0, z: 0}", scale: "{x: 2, y: 1, z: 2}"));
+        sb.Append(Mesh(302, 303, 300, "{fileID: 10209, " + builtIn, "02"));
+        sb.Append("--- !u!65 &304\nBoxCollider:\n  m_GameObject: {fileID: 300}\n  m_IsTrigger: 0\n  m_Enabled: 1\n  m_Size: {x: 10, y: 0.1, z: 10}\n  m_Center: {x: 0, y: -0.05, z: 0}\n");
+        sb.Append(Go(400, "Crate", 401, 402, 403, 404, 405)).Append(Tr(401, 400, "{x: -2.5, y: 0.5, z: 0}", "{x: 0, y: 0.38268343, z: 0, w: 0.9238795}"));
+        sb.Append(Mesh(402, 403, 400, "{fileID: 10202, " + builtIn, "03"));
+        sb.Append("--- !u!65 &404\nBoxCollider:\n  m_GameObject: {fileID: 400}\n  m_IsTrigger: 0\n  m_Enabled: 1\n  m_Size: {x: 1, y: 1, z: 1}\n  m_Center: {x: 0, y: 0, z: 0}\n");
+        sb.Append($"--- !u!114 &405\nMonoBehaviour:\n  m_GameObject: {{fileID: 400}}\n  m_Enabled: 1\n  m_Script: {{fileID: 11500000, {mat}05, type: 3}}\n  m_Name: \n  speed: 45\n  axis: {{x: 0, y: 1, z: 0}}\n  tint: {{r: 1, g: 0, b: 0, a: 1}}\n  target: {{fileID: 500}}\n  tags:\n  - one\n  - two\n");
+        sb.Append(Go(500, "Pyramid", 501, 502, 503)).Append(Tr(501, 500, "{x: 2.5, y: 0, z: 0}", scale: "{x: 2, y: 2, z: 2}"));
+        sb.Append(Mesh(502, 503, 500, "{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}", "07"));
+        sb.Append(Go(600, "Hidden", 601).Replace("m_IsActive: 1", "m_IsActive: 0"));
+        sb.Append(Tr(601, 600, "{x: 0, y: 0, z: 0}"));
+        // two lamps: one as the prefab has it, one moved and turned red by overrides
+        foreach (var (inst, x, red) in new[] { (700L, "-1", false), (800L, "1", true) })
+        {
+            sb.Append($"--- !u!1001 &{inst}\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {{fileID: 0}}\n    m_Modifications:\n");
+            sb.Append($"    - target: {{fileID: 11, guid: aaaa0000000000000000000000000006, type: 3}}\n      propertyPath: m_LocalPosition.x\n      value: {x}\n      objectReference: {{fileID: 0}}\n");
+            sb.Append($"    - target: {{fileID: 11, guid: aaaa0000000000000000000000000006, type: 3}}\n      propertyPath: m_LocalPosition.z\n      value: 2.5\n      objectReference: {{fileID: 0}}\n");
+            sb.Append($"    - target: {{fileID: 11, guid: aaaa0000000000000000000000000006, type: 3}}\n      propertyPath: m_LocalPosition.y\n      value: 0.75\n      objectReference: {{fileID: 0}}\n");
+            if (red) sb.Append($"    - target: {{fileID: 13, guid: aaaa0000000000000000000000000006, type: 3}}\n      propertyPath: m_Materials.Array.data[0]\n      value: \n      objectReference: {{fileID: 2100000, {mat}07, type: 2}}\n");
+            sb.Append("    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: aaaa0000000000000000000000000006, type: 3}\n");
+        }
+        Write(root, "Assets/Scenes/Yard.unity", sb.ToString(), "aaaa0000000000000000000000000010");
+        Directory.CreateDirectory(Path.Combine(root, "ProjectSettings"));
+        File.WriteAllText(Path.Combine(root, "ProjectSettings/EditorBuildSettings.asset"), Header + "--- !u!1045 &1\nEditorBuildSettings:\n  m_Scenes:\n  - enabled: 1\n    path: Assets/Scenes/Yard.unity\n    guid: aaaa0000000000000000000000000010\n");
+        return "Assets/Scenes/Yard.unity";
+    }
+
+    static Runtime Load(string folder, string scenePath, out LiveScene scene)
+    {
+        var r = new Runtime { Deterministic = true };
+        RenderModule.Register(r.Types);
+        Kettle.Physics.PhysicsModule.Register(r, simulate: false);
+        Kettle.Terrain.TerrainModule.Register(r, folder);
+        scene = r.Load(SceneFormat.Load(Path.Combine(folder, scenePath)), Path.GetFileNameWithoutExtension(scenePath));
+        return r;
+    }
+
+    [Check("unity-convert", Order = 45)]
+    static void ConvertYard()
+    {
+        string root = Paths.Scratch("unity-project"), outDir = Paths.Scratch("unity-converted");
+        MakeProject(root);
+        var before = Directory.GetFiles(root, "*", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllText);
+
+        var project = new UnityProject(root);
+        var scenes = project.BuildScenes();
+        Expect.Equal(1, scenes.Count, "build scenes");
+        var conv = new UnityConverter(project, outDir);
+        var data = conv.ConvertScene(scenes[0], out var written);
+        conv.WriteProject("Yard", new[] { written });
+        Expect.That(File.Exists(Path.Combine(outDir, "kettle.project.json")) && File.Exists(Path.Combine(outDir, "convert-report.md")), "project and report written");
+
+        // the Unity project is untouched
+        foreach (var (f, text) in before) Expect.Equal(text, File.ReadAllText(f), $"{f} unchanged");
+        Expect.Equal(before.Count, Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length, "no files added to the Unity project");
+
+        // converting again gives the same file (IDs come from Unity's)
+        string first = File.ReadAllText(Path.Combine(outDir, written));
+        new UnityConverter(new UnityProject(root), outDir).ConvertScene(scenes[0], out _);
+        Expect.Equal(first, File.ReadAllText(Path.Combine(outDir, written)), "converting twice gives the same scene");
+
+        var r = Load(outDir, written, out var scene);
+        Entity Find(string name) => scene.roots.SelectMany(Walk).FirstOrDefault(e => e.name == name) ?? throw new CheckFailed($"no object \"{name}\"");
+        static IEnumerable<Entity> Walk(Entity e) { yield return e; foreach (var c in e.children) foreach (var d in Walk(c)) yield return d; }
+
+        Expect.That(scene.roots.SelectMany(Walk).All(e => e.name != "Hidden"), "switched-off objects left out");
+        var sun = Find("Sun").GetComponent<Light>();
+        Expect.Equal(LightKind.Directional, sun.kind, "the sun");
+        Expect.That(MathF.Abs(sun.intensity - 1.2f) < 1e-4f && MathF.Abs(sun.shadowStrength - 0.8f) < 1e-4f, "sun intensity and shadow strength");
+        var sunAngles = Find("Sun").transform.localEulerAngles;
+        Expect.That(MathF.Abs(sunAngles.X - 50) < 0.1f && MathF.Abs(sunAngles.Y + 30) < 0.1f, $"sun rotation from the quaternion: {sunAngles}");
+        var cam = Find("Main Camera").GetComponent<Camera>();
+        Expect.That(cam.fov == 55 && cam.far == 500, "camera");
+        var crate = Find("Crate");
+        Expect.Equal("cube", crate.GetComponent<Shape>().mesh, "built-in cube");
+        Expect.Equal("#3366E6", crate.GetComponent<Shape>().color.ToString(), "cube colour from its material");
+        Expect.That(crate.GetComponent<Kettle.Physics.Collider>() != null, "box collider");
+        var spinner = crate.components.OfType<DataComponent>().FirstOrDefault(d => d.typeName == "Spinner") ?? throw new CheckFailed("the script kept as data");
+        var fields = spinner.fields.ToDictionary(f => f.Key, f => f.Value);
+        Expect.Equal(45.0, fields["speed"].AsNumber, "script number field");
+        Expect.Equal(3, fields["axis"].Count, "script vector field");
+        Expect.Equal("#FF0000", fields["tint"].AsString, "script colour field");
+        Expect.Equal(Find("Pyramid").id, fields["target"].RefId, "script reference to another object");
+        Expect.Equal(2, fields["tags"].Count, "script list field");
+        var ground = Find("Ground");
+        Expect.Equal("plane", ground.children[0].GetComponent<Shape>().mesh, "plane under the object");
+        Expect.Equal(new Vector3(10, 1, 10), ground.children[0].transform.localScale, "Unity's plane is 10 by 10");
+        var pyramid = Find("Pyramid").GetComponent<Model>();
+        Expect.That(pyramid != null && pyramid.model.EndsWith(".kmodel"), "mesh asset as a model");
+        var model = ModelFormat.Read(File.ReadAllBytes(Path.Combine(outDir, pyramid.model)));
+        Expect.Equal(16, model.Meshes[0].Vertices.Count, "pyramid vertices");
+        Expect.Equal(18, model.Meshes[0].Indices.Count, "pyramid indices");
+        Expect.Equal(2, model.Materials.Count, "a material per sub-mesh");
+        // the sides' vertex colour (1, 0.2, 0.2) tints the red material
+        Expect.That(model.Materials[0].BaseColor.Y < model.Materials[1].BaseColor.Y * 0.3f, "vertex colours tint their sub-mesh");
+        var lamps = scene.roots.SelectMany(Walk).Where(e => e.name == "Lamp").ToList();
+        Expect.Equal(2, lamps.Count, "two prefab instances");
+        Expect.Equal(new Vector3(-1, 0.75f, 2.5f), lamps[0].transform.localPosition, "first lamp moved by its overrides");
+        Expect.Equal(new Vector3(0.3f, 1.5f, 0.3f), lamps[0].transform.localScale, "the prefab's own scale");
+        Expect.Equal("#E6B233", lamps[0].GetComponent<Shape>().color.ToString(), "first lamp keeps the prefab's gold");
+        Expect.Equal("#E6261A", lamps[1].GetComponent<Shape>().color.ToString(), "second lamp's material overridden to red");
+        Expect.That(scene.roots.Any(e => e.GetComponent<Fog>() != null), "scene fog as a global volume");
+
+        using var rr = RenderChecks.NewRenderer(640, 360);
+        rr.ContentRoot = outDir;
+        var px = rr.RenderAndRead(scene);
+        GpuDevice.WritePng(Paths.Of("docs/status/m13-yard.png"), px, 640, 360);
+        Expect.Equal(6, rr.Draws, "drawn: ground, crate, 4 pyramid sides + base in 2 draws, 2 lamps");
+        Note.Add($"{data.Count} objects; report: {conv.Report.Converted.Values.Sum()} things brought over, {conv.Report.SkippedCount} left behind");
+    }
+
+    internal static string BardsRoot()
+    {
+        foreach (var c in new[] { Environment.GetEnvironmentVariable("KETTLE_BARDS"), Path.Combine(Paths.Engine, "..", "..", "bards"), @"C:\Projects\bards" })
+            if (!string.IsNullOrEmpty(c) && Directory.Exists(Path.Combine(c, "Assets"))) return Path.GetFullPath(c);
+        return null;
+    }
+
+    [Check("bards-convert", Order = 46, Slow = true)]
+    static void Bards()
+    {
+        string bards = BardsRoot() ?? throw new SkipCheck("no Bards clone (KETTLE_BARDS, ../bards or C:\\Projects\\bards)");
+        string outDir = Paths.Scratch("bards-converted");
+        string head = Git(bards, "status --porcelain");
+        var sw = Stopwatch.StartNew();
+        var project = new UnityProject(bards);
+        var conv = new UnityConverter(project, outDir);
+        var written = new List<string>();
+        foreach (var s in project.BuildScenes()) { conv.ConvertScene(s, out var w); written.Add(w); }
+        conv.WriteProject("Bards", written);
+        double convertMs = sw.Elapsed.TotalMilliseconds;
+        Expect.Equal(head, Git(bards, "status --porcelain"), "Bards' working tree unchanged");
+        Expect.That(written.Contains("scenes/Overworld.scene.json"), "Overworld converted");
+        Expect.That(conv.Report.Converted.GetValueOrDefault("model written") > 50, "meshes brought over as models");
+
+        var r = Load(outDir, "scenes/Overworld.scene.json", out var scene);
+        // Bards puts its player and camera in at run time: look over the world from above its middle
+        var terrain = scene.Entities.Select(e => e.GetComponent<Kettle.Terrain.Terrain>()).FirstOrDefault(t => t != null) ?? throw new CheckFailed("no terrain");
+        // the town in the middle of the world, from 150 m to its south and 60 m above the ground
+        var size = terrain.terrainData.Size;
+        var mid = terrain.transform.position + new Vector3(size.X / 2, 0, size.Z / 2);
+        mid.Y = terrain.transform.position.Y + terrain.SampleHeight(mid);
+        var look = scene.Spawn("Look");
+        var lookCam = look.AddComponent<Camera>();
+        lookCam.fov = 55; lookCam.far = 2000; lookCam.depth = 100;
+        look.transform.localPosition = mid + new Vector3(0, 60, -150);
+        look.transform.localEulerAngles = new Vector3(18, 0, 0);
+        // props stand on the ground: the heightmap's rows run along z, as Unity's do (a turned map puts them in the air)
+        var gaps = scene.Entities.Where(e => e.GetComponent<Model>() != null)
+            .Select(e => MathF.Abs(e.transform.position.Y - terrain.transform.position.Y - terrain.SampleHeight(e.transform.position))).ToList();
+        float gap = Median(gaps);
+        Expect.That(gaps.Count > 20 && gap < 1.5f, $"props stand on the terrain: median gap {gap:F2} m over {gaps.Count}");
+        Note.Add($"props within {gap:F2} m of the ground (median)");
+
+        using var rr = RenderChecks.NewRenderer(1280, 720);
+        rr.ContentRoot = outDir;
+        var px = rr.RenderAndRead(scene);
+        GpuDevice.WritePng(Paths.Of("docs/status/m13-overworld.png"), px, 1280, 720);
+
+        // the whole world from straight above, without fog, to set beside Bards' own map (Assets/World/Overworld Map.png)
+        foreach (var e in scene.Entities.ToList()) if (e.GetComponent<Fog>() != null) scene.Destroy(e);
+        var centre = terrain.transform.position + new Vector3(size.X / 2, 0, size.Z / 2);
+        lookCam.fov = 20; lookCam.near = 5; lookCam.far = 12000;
+        look.transform.localPosition = centre + new Vector3(0, size.X / 2 / MathF.Tan(10 * MathF.PI / 180), 0);
+        look.transform.localEulerAngles = new Vector3(90, 0, 0);
+        using var top = RenderChecks.NewRenderer(720, 720);
+        top.ContentRoot = outDir;
+        GpuDevice.WritePng(Paths.Of("docs/status/m13-overworld-map.png"), top.RenderAndRead(scene), 720, 720);
+        Note.Add($"{written.Count} scenes, {conv.Report.Converted.GetValueOrDefault("object")} objects, {conv.Report.Converted.GetValueOrDefault("model written")} models in {convertMs:F0} ms; {rr.Draws} draws; {conv.Report.SkippedCount} left behind");
+    }
+
+    static float Median(IEnumerable<float> xs) { var l = xs.OrderBy(x => x).ToList(); return l.Count == 0 ? 0 : l[l.Count / 2]; }
+
+    static string Git(string dir, string args)
+    {
+        var psi = new ProcessStartInfo("git", $"-C \"{dir}\" {args}") { RedirectStandardOutput = true, RedirectStandardError = true };
+        using var p = Process.Start(psi);
+        string o = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        return o;
+    }
+}

@@ -12,6 +12,7 @@
     <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
     <ProjectReference Include="../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
     <ProjectReference Include="../../modules/Render/Kettle.Render.Import/Kettle.Render.Import.csproj" />
+    <ProjectReference Include="../../modules/Unity/Kettle.Unity.Import/Kettle.Unity.Import.csproj" />
     <ProjectReference Include="../../modules/Physics/Kettle.Physics/Kettle.Physics.csproj" />
     <ProjectReference Include="../../modules/Net/Kettle.Net/Kettle.Net.csproj" />
     <ProjectReference Include="../../modules/Animation/Kettle.Animation/Kettle.Animation.csproj" />

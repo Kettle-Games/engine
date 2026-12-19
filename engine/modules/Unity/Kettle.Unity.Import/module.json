@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "UnityImport",
+  "layer": "module-kernel",
+  "assembly": "Kettle.Unity.Import",
+  "depends": ["Render", "Terrain", "Core"],
+  "checks": ["unity-yaml", "unity-convert", "bards-convert"],
+  "budget": {"assemblyKB": 128}
+}

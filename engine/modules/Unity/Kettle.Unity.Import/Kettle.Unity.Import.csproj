@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Milestone 13: reads a Unity project in place (YAML scenes, prefabs, materials and mesh assets) and converts it
+       into a Kettle project. Editor side only; it never writes to the Unity project. -->
+  <PropertyGroup>
+    <KettleLayer>module-kernel</KettleLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
+    <PackageReference Include="StbImageSharp" />
+  </ItemGroup>
+</Project>
