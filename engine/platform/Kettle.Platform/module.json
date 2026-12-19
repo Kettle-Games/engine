@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Platform",
+  "layer": "platform",
+  "assembly": "Kettle.Platform",
+  "depends": [],
+  "checks": ["layers"],
+  "budget": {"assemblyKB": 64}
+}

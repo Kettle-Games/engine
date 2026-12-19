@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Player",
+  "layer": "host-player",
+  "assembly": "kettle-player",
+  "depends": ["Core"],
+  "checks": ["build-two-targets", "budgets"],
+  "budget": {"playerKB": 8192, "startupMs": 250}
+}

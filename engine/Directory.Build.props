@@ -1,0 +1,17 @@
+<Project>
+  <!-- The engine's own build: nothing here is shared with the old engine in ../src (this file stops MSBuild's
+       search upward, so ../Directory.Build.props never applies). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>latest</LangVersion>
+    <NoWarn>$(NoWarn);CS1591;CS0649;CS0169;CS0414;CA2255</NoWarn>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- a build target's defines (KETTLE_LINUX, KETTLE_STEAMDECK …), passed by the pipeline to every project -->
+    <DefineConstants>$(DefineConstants);$(KettleDefines)</DefineConstants>
+    <KettleRid Condition="'$(OS)' == 'Windows_NT'">win-x64</KettleRid>
+    <KettleRid Condition="'$(OS)' != 'Windows_NT'">linux-x64</KettleRid>
+  </PropertyGroup>
+</Project>

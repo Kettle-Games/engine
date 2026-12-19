@@ -1,0 +1,98 @@
+using System.Diagnostics;
+using System.Reflection;
+using Kettle.Checks;
+
+// The headless check runner. Usage: Kettle.Checks [name-filter ...] [--slow] [--list]
+// Every check is a static method marked [Check]; it passes unless it throws. Slow checks (builds, GPU) run with --slow.
+bool slow = args.Contains("--slow");
+var filters = args.Where(a => !a.StartsWith("--")).ToArray();
+var checks = typeof(Check).Assembly.GetTypes()
+    .SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
+    .Select(m => (m, a: m.GetCustomAttribute<Check>()))
+    .Where(x => x.a != null)
+    .OrderBy(x => x.a.Order).ThenBy(x => x.a.Name)
+    .ToList();
+if (args.Contains("--list")) { foreach (var (m, a) in checks) Console.WriteLine($"{a.Name}{(a.Slow ? " (slow)" : "")}"); return 0; }
+Kettle.Log.Echo = false;
+int passed = 0, failed = 0, skipped = 0;
+var total = Stopwatch.StartNew();
+foreach (var (m, a) in checks)
+{
+    if (filters.Length > 0 && !filters.Any(f => a.Name.Contains(f, StringComparison.OrdinalIgnoreCase))) continue;
+    if (a.Slow && !slow && filters.Length == 0) { skipped++; continue; }
+    var sw = Stopwatch.StartNew();
+    try
+    {
+        m.Invoke(null, null);
+        passed++;
+        Console.WriteLine($"ok    {a.Name} ({sw.ElapsedMilliseconds} ms){Note.Take()}");
+    }
+    catch (TargetInvocationException e) when (e.InnerException is SkipCheck s)
+    {
+        skipped++;
+        Console.WriteLine($"skip  {a.Name}: {s.Message}");
+    }
+    catch (TargetInvocationException e)
+    {
+        failed++;
+        var inner = e.InnerException!;
+        Console.WriteLine($"FAIL  {a.Name}: {(inner is CheckFailed ? inner.Message : inner.ToString())}");
+    }
+}
+Console.WriteLine($"{passed} passed, {failed} failed, {skipped} skipped in {total.Elapsed.TotalSeconds:F1} s");
+return failed == 0 ? 0 : 1;
+
+namespace Kettle.Checks
+{
+    [AttributeUsage(AttributeTargets.Method)]
+    sealed class Check : Attribute
+    {
+        public readonly string Name;
+        public bool Slow { get; init; }
+        public int Order { get; init; }
+        public Check(string name) { Name = name; }
+    }
+
+    sealed class CheckFailed : Exception { public CheckFailed(string m) : base(m) { } }
+    sealed class SkipCheck : Exception { public SkipCheck(string m) : base(m) { } }
+
+    static class Expect
+    {
+        public static void That(bool condition, string what) { if (!condition) throw new CheckFailed(what); }
+        public static void Equal<T>(T expected, T actual, string what)
+        {
+            if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new CheckFailed($"{what}: expected {expected}, got {actual}");
+        }
+        public static void Throws<TE>(Action a, string what, string messageContains = null) where TE : Exception
+        {
+            try { a(); }
+            catch (TE e)
+            {
+                if (messageContains != null && !e.Message.Contains(messageContains)) throw new CheckFailed($"{what}: threw \"{e.Message}\", expected it to mention \"{messageContains}\"");
+                return;
+            }
+            throw new CheckFailed(what + ": expected " + typeof(TE).Name);
+        }
+    }
+
+    /// <summary>A short note a check adds to its "ok" line (sizes, times).</summary>
+    static class Note
+    {
+        static string text = "";
+        public static void Add(string s) => text += (text.Length == 0 ? " — " : "; ") + s;
+        public static string Take() { var t = text; text = ""; return t; }
+    }
+
+    static class Paths
+    {
+        public static readonly string Engine = Kettle.Pipeline.Builder.EngineRoot();
+        public static string Of(string rel) => Path.Combine(Engine, rel);
+        public static string Scratch(string name)
+        {
+            string d = Path.Combine(Path.GetTempPath(), "kettle-checks", name);
+            if (Directory.Exists(d)) Directory.Delete(d, true);
+            Directory.CreateDirectory(d);
+            return d;
+        }
+    }
+}

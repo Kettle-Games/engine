@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Kernel",
+  "layer": "kernel",
+  "assembly": "Kettle.Kernel",
+  "depends": ["Core"],
+  "checks": ["layers"],
+  "budget": {"assemblyKB": 512}
+}

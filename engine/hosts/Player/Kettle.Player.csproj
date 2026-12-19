@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- kettle-player: what ships. Runtime and platform layers only, compiled ahead of time (NativeAOT) when published.
+       The pipeline publishes it per target with the game's scripts compiled in (KettleGameScripts) and the target's
+       defines (KettleDefines, e.g. KETTLE_LINUX). -->
+  <PropertyGroup>
+    <KettleLayer>host-player</KettleLayer>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>kettle-player</AssemblyName>
+    <RootNamespace>Kettle.Player</RootNamespace>
+    <RuntimeIdentifier>$(KettleRid)</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(KettleGameScripts)' != ''">
+    <Compile Include="$(KettleGameScripts)/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
+  </ItemGroup>
+</Project>

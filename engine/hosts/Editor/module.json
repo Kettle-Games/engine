@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Editor",
+  "layer": "host-editor",
+  "assembly": "kettle",
+  "depends": ["Core", "Kernel", "Pipeline"],
+  "checks": ["build-two-targets"],
+  "budget": {"assemblyKB": 256}
+}

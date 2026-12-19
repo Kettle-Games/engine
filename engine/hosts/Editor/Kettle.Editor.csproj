@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- kettle: the editor program. Every layer: runtime, kernel, shells, pipeline. Runs with the JIT (hot reload). -->
+  <PropertyGroup>
+    <KettleLayer>host-editor</KettleLayer>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>kettle</AssemblyName>
+    <RootNamespace>Kettle.Editor</RootNamespace>
+    <RuntimeIdentifier>$(KettleRid)</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
+    <ProjectReference Include="../../pipeline/Kettle.Pipeline/Kettle.Pipeline.csproj" />
+  </ItemGroup>
+</Project>

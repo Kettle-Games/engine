@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The headless check runner: dotnet run, then a name filter and slow (see Program.cs). Exit 0 = all pass. -->
+  <PropertyGroup>
+    <KettleLayer>checks</KettleLayer>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>$(KettleRid)</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
+    <ProjectReference Include="../../pipeline/Kettle.Pipeline/Kettle.Pipeline.csproj" />
+  </ItemGroup>
+</Project>

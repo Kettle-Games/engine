@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/platform/">
+    <Project Path="platform/Kettle.Platform/Kettle.Platform.csproj" />
+  </Folder>
+  <Folder Name="/runtime/">
+    <Project Path="runtime/Kettle.Core/Kettle.Core.csproj" />
+  </Folder>
+  <Folder Name="/kernel/">
+    <Project Path="kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
+  </Folder>
+  <Folder Name="/pipeline/">
+    <Project Path="pipeline/Kettle.Pipeline/Kettle.Pipeline.csproj" />
+  </Folder>
+  <Folder Name="/hosts/">
+    <Project Path="hosts/Player/Kettle.Player.csproj" />
+    <Project Path="hosts/Editor/Kettle.Editor.csproj" />
+  </Folder>
+  <Folder Name="/checks/">
+    <Project Path="checks/Kettle.Checks/Kettle.Checks.csproj" />
+  </Folder>
+</Solution>
