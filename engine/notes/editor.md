@@ -5,6 +5,45 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 3: the kettle menu.** (`docs/status/editor/r4-kettle-menu.png`, `r4-shortcuts.png`)
+- The kettle button opens a menu under it. At the top are the project's name and its size (files and bytes, counted
+  when the menu opens).
+- Rows: Switch project…, Project settings, Build and publish… and Preferences, then the Theme chips (Frost or
+  Solid dark, applied at once and saved to `editor.json` by the host), Keyboard shortcuts, Help and docs, and Quit with
+  its Ctrl Q chip.
+- Keyboard shortcuts opens a window that lists the editor's keys. Esc or its close button shuts it, and the view
+  takes no keys while it is open.
+- Quit and Ctrl Q ask the host to stop its loop. Invite's link now goes to the real clipboard.
+- Not yet: Switch project, Project settings, Build and publish, Preferences and Help each say "not yet".
+- Check: the `editor-shell` kettle-menu block covers the row order, both themes, the shortcuts window with Esc, and
+  Quit with Ctrl Q.
+
+**Round 4, steps 1 and 2: labels above values; several selected.**
+- **Labels above values.** Each field is a small label with its value across the inspector's width under it.
+  - Two short fields (a number, a switch, a short word, Rotation and Scale as one number) share a line, each half the
+    width.
+  - A vector is three chips, each with its X/Y/Z letter in the axis colour.
+  - A long field name gets the whole line (no more cutting at 16 characters).
+  - The changed dot sits before the label. Someone else editing lights the whole block, with their name on a tab at
+    its top right.
+  - The scene's own settings (nothing selected) use the same layout.
+  - *Open large* for long lists and nested classes isn't done yet: the inspector shows them inline as before.
+- **Several selected:**
+  - The hierarchy's rows are all blue, and every selected object is outlined in the world. The handles stay on the
+    first.
+  - The inspector's header says "3 objects", then "2 Lamp, 1 Oak", then a chip per object. A chip narrows the
+    selection to that object.
+  - It shows only the components they all have.
+  - A value that differs shows —. Per axis for vectors, so a shared Y shows while X and Z show —.
+  - Typing a value sets it on all of them as one undo step (`begin … end`). A vector's single axis keeps each
+    object's other two. Rotation's Y and a uniform Scale work the same way.
+  - The card switch turns the component on or off on all of them. There's no remove while several are selected.
+  - Components on only some are listed under "ON ONLY SOME" ("Shape · on 1 of 3") with *select only those*.
+  - Shift-click in the world or the hierarchy adds an object to the selection, or takes it out.
+- **Checks:** editor-shell covers the half-width pairs and the vector chips; and for several selected, the chips,
+  common components only, one step for all three, one undo, narrowing, *select only those*, and Shift-click.
+- **Screenshots:** docs/status/editor/r4-labels-above.png and r4-several-selected.png.
+
 **Round 3, step 5: presence on the new layout, through the session's own presence.**
 - **Your presence goes out through `SessionClient.Present`'s own members:** pointer, editing, scene, mode
   (play/edit) and doing. "camera" now holds only the view (pivot, yaw, pitch, distance).

@@ -55,6 +55,14 @@ static partial class EditorChecks
         Expect.That(Shown("inspector delete") && Shown("tool local") && Shown("tool snap"), "a selection: the inspector, and the selection's tools");
         Expect.That(At("add component button").X > 1280 - m - FocusChrome.Corner && At("add component button").Bottom > 680 && At("session panel").Y < m + 10,
             "the inspector runs down from the session corner, its toggle still at the top");
+        // round 4: labels above values; two short fields share a line; a vector is three chips across the width
+        var rot = At("field Transform.localRotation"); var scl = At("field Transform.localScale");
+        var px = At("field Transform.localPosition.x"); var pz = At("field Transform.localPosition.z");
+        float inner = FocusChrome.Corner - 28;
+        Expect.That(rot.Y == scl.Y && rot.Right < scl.X && rot.W > inner * 0.4f && scl.Right > 1280 - m - 20,
+            $"Rotation and Scale side by side, each half the width ({rot}, {scl})");
+        Expect.That(pz.Right > 1280 - m - 20 && px.X < 1280 - m - FocusChrome.Corner + 40 && rot.Y > px.Bottom + 12,
+            $"Position's three chips across the width, Rotation's label and value under them ({px}, {pz}, {rot})");
         Click("session panel");
         Expect.That(!Shown("inspector delete") && Shown("play"), "its toggle puts the inspector away for this selection; the corner stays");
         Key(ViewKeys.I);
@@ -380,6 +388,73 @@ static partial class EditorChecks
         Click("edit");
         Expect.That(!studio.Playing, "the pill's Edit goes back too");
 
+        // ---- several selected (round 4): "3 objects · 2 Lamp, 1 Oak", a chip each, only what they all have ----
+        Expect.That(k.Run("place \"prefabs/lamp.prefab.json\" in World at (-4, 0, 4)", Who.Script).Ok && k.Run("place \"prefabs/lamp.prefab.json\" in World at (-6, 0, 4)", Who.Script).Ok, "two lamps");
+        k.Run("select World/Lamp World/Lamp2 World/Oak", Who.Script);
+        Run(30);
+        Expect.That(Shown("only World/Lamp") && Shown("only World/Lamp2") && Shown("only World/Oak") && !Shown("inspector delete"),
+            "several selected: a chip per object in the inspector's header");
+        Expect.That(Shown("field Transform.localPosition.y") && !Shown("card Shape") && Shown("select only Shape"),
+            "only the components they all have; Shape (the Oak's alone) named at the bottom");
+        var lampA = k.Scene.FindPath("World/Lamp").Id; var lampB = k.Scene.FindPath("World/Lamp2").Id; var oakId = k.Scene.FindPath("World/Oak").Id;
+        int undoable = k.History.Timeline.Count;
+        Click("field Transform.localPosition.y");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
+        studio.Frame(rest with { Typed = "2" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(5);
+        Vector3 PosOf(ObjectId o) { k.Scene.Get(o).GetComponent("Transform").Get("localPosition").TryVector3(out var v); return v; }
+        Expect.That(PosOf(lampA) == new Vector3(-4, 2, 4) && PosOf(lampB) == new Vector3(-6, 2, 4) && PosOf(oakId) == new Vector3(3, 2, 2),
+            $"typing Y sets it on all three, each keeping its own X and Z ({PosOf(lampA)}, {PosOf(lampB)}, {PosOf(oakId)})");
+        Expect.Equal(undoable + 1, k.History.Timeline.Count, "as one step");
+        k.Run("undo", Who.Mouse);
+        Run(5);
+        Expect.That(PosOf(lampA).Y == 0 && PosOf(lampB).Y == 0 && PosOf(oakId).Y == 0, "one undo puts all three back");
+        Click("only World/Lamp2");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == lampB, "a chip narrows the selection to it");
+        k.Run("select World/Lamp World/Lamp2 World/Oak", Who.Script);
+        Run(10);
+        Click("select only Shape");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == oakId, "\"select only those\" selects the ones that have it");
+        // Shift-click adds to the selection in the hierarchy (and takes out again)
+        Key(ViewKeys.H);
+        studio.Frame(rest with { Pointer = At("hierarchy World/Lamp").Center }, c, null);
+        studio.Frame(rest with { Pointer = At("hierarchy World/Lamp").Center, Pressed = true, Released = true, Down = ViewKeys.Shift }, c, null);
+        Run(5);
+        Expect.That(k.Selection.Selected.Count == 2 && k.Selection.Selected.Contains(lampA) && k.Selection.Selected.Contains(oakId), "Shift-click adds a row");
+        studio.Frame(rest with { Pointer = At("hierarchy World/Lamp").Center, Pressed = true, Released = true, Down = ViewKeys.Shift }, c, null);
+        Run(5);
+        Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == oakId, "and again takes it out");
+        Key(ViewKeys.H);
+
+        // ---- the kettle menu (round 4): the project, its rows, Theme, Keyboard shortcuts, Quit ----
+        k.Run("select none", Who.Script);
+        Run(10);
+        Click("kettle menu");
+        Expect.That(studio.Showing == StudioShell.Menu.Kettle && Shown("kettle panel") && At("kettle panel").Y > At("kettle menu").Bottom,
+            "the kettle opens the project's menu under the scene corner");
+        string[] rows = { "kettle switch project", "kettle project settings", "kettle build", "kettle preferences", "theme frost", "theme dark", "kettle shortcuts", "kettle help", "kettle quit" };
+        for (int i = 1; i < rows.Length; i++)
+            Expect.That(Shown(rows[i]) && At(rows[i]).Y >= At(rows[i - 1]).Y, $"{rows[i]} after {rows[i - 1]}");
+        Click("theme dark");
+        Expect.That(Theme.Current.Source == "builtin:dark", "Theme: Solid dark takes at once");
+        Click("theme frost");
+        Expect.That(Theme.Current.Source == "builtin:frost", "and Frost back");
+        Click("kettle shortcuts");
+        Expect.That(studio.ShortcutsOpen && studio.Showing == StudioShell.Menu.None && Shown("shortcuts"), "Keyboard shortcuts opens its window over the game");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
+        Run(5);
+        Expect.That(!studio.ShortcutsOpen && !Shown("shortcuts"), "Esc closes it");
+        bool quit = false;
+        studio.Quit = () => quit = true;
+        Click("kettle menu");
+        Click("kettle quit");
+        Expect.That(quit && studio.Showing == StudioShell.Menu.None, "Quit asks the host to close");
+        quit = false;
+        studio.Frame(rest with { Down = ViewKeys.Ctrl | ViewKeys.Q, Hit = ViewKeys.Q }, c, null);
+        Expect.That(quit, "Ctrl Q too");
+        studio.Quit = null;
+
         // ---- a steady frame allocates nothing: at rest, and with a selection and the panels open ----
         k.Run("select none", Who.Script);
         Run(60);
@@ -396,7 +471,7 @@ static partial class EditorChecks
         bytes = Steady(studio, c, rest);
         Expect.That(bytes < 512, $"with the library and an asset's pane open: {bytes} B a frame");
         studio.Dispose();
-        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); 0 B at rest");
+        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected and the kettle menu; 0 B at rest");
     }
 
     static Vector3 Position(Kernel.Kernel k)
