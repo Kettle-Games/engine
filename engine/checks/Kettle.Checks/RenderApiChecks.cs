@@ -215,4 +215,108 @@ static class RenderApiChecks
         Expect.That(back.GetMatrix("_Wind") == m && back.GetFloatArray("_Weights").Length == 3, "SetPropertyBlock/GetPropertyBlock round trip");
         Note.Add("matrices, float/vector/matrix arrays, Has… on blocks and materials");
     }
+
+    static Entity Cube(LiveScene scene, string name, Vector3 at, Color c, int layer = 0, float size = 1)
+    {
+        var e = scene.Spawn(name);
+        e.transform.position = at;
+        e.transform.localScale = new Vector3(size);
+        e.layer = layer;
+        e.AddComponent<Shape>().color = c;
+        return e;
+    }
+
+    static int Count(byte[] px, Func<(int r, int g, int b), bool> what, int w = W, int h = H)
+    {
+        int n = 0;
+        for (int i = 0; i < w * h; i++) if (what((px[i * 4], px[i * 4 + 1], px[i * 4 + 2]))) n++;
+        return n;
+    }
+    static bool Green((int r, int g, int b) c) => c.g > 90 && c.g > c.r * 2 && c.g > c.b * 1.5f;
+
+    static int begun;
+    static void CountBegin(ScriptableRenderContext ctx, Camera c) => begun++;
+
+    [Check("render-cameras", Order = 41)]
+    static void Cameras()
+    {
+        var (rr, r, scene) = Valley();
+        using var _ = rr;
+        var main = Find(scene, "Camera").GetComponent<Camera>();
+
+        // orthographic: size doesn't change with distance
+        var near = Cube(scene, "Near", new Vector3(0, 1.7f, -6), Color.red);
+        var far = Cube(scene, "Far", new Vector3(0, 1.7f, 0), Color.red);
+        Find(scene, "Ball").SetActive(false);   // the valley's red ball
+        far.SetActive(false);
+        int perspNear = Count(rr.RenderAndRead(scene), Red);
+        near.SetActive(false); far.SetActive(true);
+        int perspFar = Count(rr.RenderAndRead(scene), Red);
+        main.orthographic = true; main.orthographicSize = 3;
+        int orthoFar = Count(rr.RenderAndRead(scene), Red);
+        near.SetActive(true); far.SetActive(false);
+        int orthoNear = Count(rr.RenderAndRead(scene), Red);
+        Expect.That(perspNear > perspFar * 4, $"perspective: near {perspNear} px, far {perspFar} px");
+        Expect.That(Math.Abs(orthoNear - orthoFar) <= orthoNear / 10 && orthoNear > 100, $"orthographic: near {orthoNear} px, far {orthoFar} px");
+        Expect.That(main.projectionMatrix.M44 == 1 && main.projectionMatrix.M34 == 0, "projectionMatrix is parallel");
+        main.orthographic = false;
+
+        // culling mask: a layer left out isn't drawn
+        near.layer = 8;
+        main.cullingMask = ~(1 << 8);
+        Expect.Equal(0, Count(rr.RenderAndRead(scene), Red), "a layer outside the culling mask");
+        main.cullingMask = -1;
+        Expect.That(Count(rr.RenderAndRead(scene), Red) > 100, "back once the mask has it");
+        near.layer = 0;
+
+        // an overlay camera stacked on the main one draws its layer on top, though it is farther
+        var green = Cube(scene, "Green", new Vector3(0, 1.7f, 4), Color.green, layer: 9, size: 2);
+        main.cullingMask = ~(1 << 9);
+        var overlayObject = scene.Spawn("Overlay");
+        overlayObject.transform.position = main.transform.position;
+        overlayObject.transform.rotation = main.transform.rotation;
+        var overlay = overlayObject.AddComponent<Camera>();
+        overlay.cullingMask = 1 << 9;
+        overlay.depth = 5;   // higher, but an overlay never draws the screen itself
+        overlay.GetUniversalAdditionalCameraData().renderType = CameraRenderType.Overlay;
+        var px = rr.RenderAndRead(scene);
+        Expect.That(Red(Px(px, W / 2, H / 2)) && Count(px, Green) == 0, $"an overlay outside any stack isn't drawn: {Px(px, W / 2, H / 2)}");
+        main.GetUniversalAdditionalCameraData().cameraStack.Add(overlay);
+        px = rr.RenderAndRead(scene);
+        Expect.That(Green(Px(px, W / 2, H / 2)), $"stacked, its layer draws over the nearer red cube: {Px(px, W / 2, H / 2)}");
+
+        // a camera with a target texture draws there, not to the screen
+        var blue = Cube(scene, "Blue", new Vector3(0, 1.7f, -16), Color.blue);
+        var mirrorObject = scene.Spawn("Mirror");
+        mirrorObject.transform.position = new Vector3(0, 1.7f, -10.5f);
+        mirrorObject.transform.rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+        var mirror = mirrorObject.AddComponent<Camera>();
+        mirror.depth = 10;
+        var rt = new RenderTexture(160, 90, 24, RenderTextureFormat.ARGB32) { name = "mirror" };
+        mirror.targetTexture = rt;
+        Expect.That(MathF.Abs(mirror.aspect - 160f / 90) < 1e-4f && mirror.pixelWidth == 160, "aspect and size from the texture");
+        RenderPipelineManager.beginCameraRendering += CountBegin;
+        try { px = rr.RenderAndRead(scene); }
+        finally { RenderPipelineManager.beginCameraRendering -= CountBegin; }
+        Expect.That(Green(Px(px, W / 2, H / 2)) && Count(px, Blue) == 0, "the screen still comes from the main camera, with its overlay");
+        Expect.That(rt.IsCreated() && rt.updateCount == 1, $"the texture is made and drawn once ({rt.updateCount})");
+        var tex = rr.Read(rt);
+        Expect.That(Blue((tex[(45 * 160 + 80) * 4], tex[(45 * 160 + 80) * 4 + 1], tex[(45 * 160 + 80) * 4 + 2])), "the texture shows what its camera sees");
+        Expect.Equal(3, begun, "beginCameraRendering for the main camera, its overlay and the texture's camera");
+        GpuDevice.WritePng(Paths.Of("docs/status/render/cameras.png"), px, W, H);
+        GpuDevice.WritePng(Paths.Of("docs/status/render/cameras-texture.png"), tex, 160, 90);
+
+        rt.Release();
+        rr.RenderAndRead(scene);
+        Expect.That(rt.IsCreated() && rr.TextureOf(rt) != null && rt.updateCount == 2, "released, it is made again when drawn to");
+
+        // all of it, frame after frame, without allocating
+        var into = new byte[W * H * 4];
+        rr.RenderAndRead(scene, into);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++) rr.RenderAndRead(scene, into);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Expect.That(bytes <= 960, $"20 frames with an overlay and a texture camera allocate {bytes} B");
+        Note.Add($"orthographic {orthoNear}/{orthoFar} px near/far (perspective {perspNear}/{perspFar}); layers; an overlay stack; a camera into a 160×90 texture; {bytes} B over 20 frames");
+    }
 }

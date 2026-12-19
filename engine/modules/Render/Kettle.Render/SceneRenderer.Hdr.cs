@@ -68,6 +68,7 @@ public sealed partial class SceneRenderer
 
     void ChooseOutput()
     {
+        if (makingTextureRenderer || forTexture) { ActiveOutput = DisplayOutput.Sdr; return; }   // a camera's texture: never the window's
         var want = DisplayOutput.Sdr;
         if (hdrMode == HdrMode.Hdr10) want = DisplayOutput.Hdr10;
         else if (hdrMode == HdrMode.ScRgb) want = DisplayOutput.ScRgb;

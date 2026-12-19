@@ -181,6 +181,10 @@ public sealed class Light : Behaviour
 /// <summary>What a camera draws for (Unity's CameraType); Kettle's cameras are all Game cameras.</summary>
 [Flags] public enum CameraType { Game = 1, SceneView = 2, Preview = 4, VR = 8, Reflection = 16 }
 
+/// <summary>What a camera fills its picture with before drawing (Unity's CameraClearFlags). Kettle has no skybox
+/// yet: Skybox and SolidColor both clear to <see cref="Camera.background"/>.</summary>
+public enum CameraClearFlags { Skybox = 1, SolidColor = 2, Depth = 3, Nothing = 4 }
+
 /// <summary>A view into the scene: left-handed, looking down its local +Z as Unity's do.</summary>
 public sealed class Camera : Behaviour
 {
@@ -191,12 +195,40 @@ public sealed class Camera : Behaviour
     public Color background = new(0.56f, 0.72f, 0.91f);
     /// <summary>Lower depth draws first; the highest is the main camera.</summary>
     public int depth;
-    /// <summary>The layers it sees (Unity's culling mask; live only for now: the renderer draws every layer).</summary>
-    [NonSerialized] public int cullingMask = -1;
+    /// <summary>The layers it sees: a renderer draws for it when its object's layer is in the mask.</summary>
+    public int cullingMask = -1;
+    /// <summary>Parallel projection, <see cref="orthographicSize"/> metres from the middle to the top.</summary>
+    public bool orthographic;
+    public float orthographicSize = 5;
+    public CameraClearFlags clearFlags = CameraClearFlags.Skybox;
+    /// <summary>Kept for scripts: Kettle draws in HDR and antialiases by its quality settings.</summary>
+    public bool allowHDR = true, allowMSAA = true;
+    /// <summary>Draws into this texture instead of the screen (live only: textures are made by scripts).</summary>
+    [NonSerialized] public RenderTexture targetTexture;
 
     public CameraType cameraType => CameraType.Game;
-    /// <summary>Width over height of the screen it draws to.</summary>
-    public float aspect => Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+    /// <summary>Width over height of what it draws to: its target texture, else the screen.</summary>
+    public float aspect => targetTexture is { height: > 0 } t ? (float)t.width / t.height : Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+    /// <summary>Its picture's size in pixels.</summary>
+    public int pixelWidth => targetTexture?.width ?? Screen.width;
+    public int pixelHeight => targetTexture?.height ?? Screen.height;
+
+    UniversalAdditionalCameraData data;
+    /// <summary>URP's settings on the same object (null: a base camera with no stack).</summary>
+    internal UniversalAdditionalCameraData Data
+    {
+        get
+        {
+            if (data == null || data.isDestroyed || data.entity != entity) data = GetComponent<UniversalAdditionalCameraData>();
+            return data;
+        }
+    }
+    internal bool IsOverlay => Data is { renderType: CameraRenderType.Overlay };
+
+    /// <summary>View to clip space for a picture <paramref name="aspect"/> wide (left-handed, depth 0 to 1).</summary>
+    internal Matrix4x4 Projection(float aspect) => orthographic
+        ? Matrix4x4.CreateOrthographicLeftHanded(2 * orthographicSize * aspect, 2 * orthographicSize, near, far)
+        : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov * MathF.PI / 180, aspect, near, far);
 
     // the cameras switched on, in every running scene (for Camera.main and allCameras)
     static readonly List<Camera> on = new();
@@ -240,7 +272,7 @@ public sealed class Camera : Behaviour
         }
     }
     /// <summary>View to clip space, as Kettle draws it (left-handed, depth 0 to 1).</summary>
-    public Matrix4x4 projectionMatrix => Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov * MathF.PI / 180, aspect, near, far);
+    public Matrix4x4 projectionMatrix => Projection(aspect);
 
     /// <summary>A world point on the screen in pixels from the bottom left, and its distance in front of the camera
     /// in z (negative behind it), as Unity's.</summary>
@@ -317,6 +349,7 @@ public static class RenderModule
         types.Register<SkinnedMeshRenderer>();
         types.Register<Light>();
         types.Register<Camera>();
+        types.Register<UniversalAdditionalCameraData>();
         types.Register<Volume>();
         types.Register<Tonemapping>();
         types.Register<ColorAdjustments>();

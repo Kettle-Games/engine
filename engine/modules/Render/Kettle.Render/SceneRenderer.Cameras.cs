@@ -1,0 +1,119 @@
+using System.Numerics;
+using Kettle.Platform;
+
+namespace Kettle.Render;
+
+// Unity's camera features: which camera draws the screen, overlay cameras stacked on it, layers, and cameras that
+// draw into a RenderTexture (each through a renderer of its own, sized to the texture)
+public sealed partial class SceneRenderer
+{
+    [ThreadStatic] static bool makingTextureRenderer;
+    bool forTexture;            // this renderer draws one camera into a RenderTexture
+    Camera forcedCamera;        // that camera
+    int gatherMask = -1;        // the layers the camera being gathered for sees
+    bool drawsOnly;             // gathering for an overlay: renderers only (the base camera has the lights)
+    readonly Dictionary<RenderTexture, SceneRenderer> textureRenderers = new();
+    readonly List<RenderTexture> releasedTextures = new();
+
+    /// <summary>How much of the depth range an overlay camera's draws are squeezed into, in front of the base
+    /// camera's: Unity clears depth between them.</summary>
+    const float OverlayDepth = 1e-3f;
+
+    /// <summary>The camera that draws the screen (the highest depth that is neither an overlay nor drawing into a
+    /// texture), then the overlays stacked on it, into <see cref="drawnCameras"/>.</summary>
+    Camera PickCameras()
+    {
+        drawnCameras.Clear();
+        Camera cam = forcedCamera;
+        if (cam == null)
+            for (int i = 0; i < cameras.Count; i++)
+            {
+                var c = cameras[i];
+                if (c.targetTexture != null || c.IsOverlay) continue;
+                if (cam == null || c.depth >= cam.depth) cam = c;
+            }
+        if (cam == null) return null;
+        drawnCameras.Add(cam);
+        if (cam.Data is { cameraStack: { } stack })
+            for (int i = 0; i < stack.Count; i++)
+            {
+                var o = stack[i];
+                if (o == null || o.isDestroyed || !o.enabled || !o.entity.activeInHierarchy || !o.IsOverlay || drawnCameras.Contains(o)) continue;
+                drawnCameras.Add(o);
+            }
+        return cam;
+    }
+
+    /// <summary>An overlay camera's renderers, from its own view, nearer than everything the base camera drew.</summary>
+    void AddOverlay(LiveScene scene, Camera overlay)
+    {
+        int first = drawCount;
+        gatherMask = overlay.cullingMask; drawsOnly = true;
+        for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
+        DrawQueued(overlay);
+        gatherMask = -1; drawsOnly = false;
+        var world = overlay.transform.localToWorldMatrix;
+        Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(Quaternion.CreateFromRotationMatrix(Normalized(world))) * Matrix4x4.CreateTranslation(world.Translation), out var view);
+        var proj = overlay.Projection((float)Width / Height);
+        proj.M13 *= OverlayDepth; proj.M23 *= OverlayDepth; proj.M33 *= OverlayDepth; proj.M43 *= OverlayDepth;
+        var vp = view * Jitter(proj);
+        for (int i = first; i < drawCount; i++) { draws[i].Object.ViewProjection = vp; draws[i].CastsShadows = false; }
+    }
+
+    /// <summary>Each camera with a target texture draws into it, before the screen's frame.</summary>
+    void DrawTextures(LiveScene scene)
+    {
+        // textures let go since last frame
+        foreach (var (t, r) in textureRenderers) if (!t.created) releasedTextures.Add(t);
+        for (int i = 0; i < releasedTextures.Count; i++)
+        {
+            var t = releasedTextures[i];
+            textureRenderers.Remove(t, out var r);
+            r.Dispose();
+            t.gpu = null;
+        }
+        releasedTextures.Clear();
+
+        cameras.Clear();
+        for (int i = 0; i < scene.roots.Count; i++) FindCameras(scene.roots[i]);
+        for (int i = 0; i < cameras.Count; i++)
+        {
+            var c = cameras[i];
+            var t = c.targetTexture;
+            if (t == null) continue;
+            if (!t.created) t.Create();
+            if (!textureRenderers.TryGetValue(t, out var r))
+            {
+                makingTextureRenderer = true;
+                try { r = new SceneRenderer(Device, Shaders, t.width, t.height) { forTexture = true }; }
+                finally { makingTextureRenderer = false; }
+                r.TemporalAntialiasing = TemporalAntialiasing;
+                textureRenderers[t] = r;
+            }
+            r.forcedCamera = c;
+            r.DrawFrame(scene);
+            Device.EndFrame(null);
+            r.Drawn();
+            r.forcedCamera = null;
+            t.gpu = r.Output;
+            t.updateCount++;
+        }
+    }
+
+    /// <summary>The GPU picture a camera last drew into <paramref name="texture"/> (null before its first frame).</summary>
+    public GpuTexture TextureOf(RenderTexture texture) => texture?.gpu as GpuTexture;
+
+    /// <summary>Reads what a camera drew into <paramref name="texture"/> (RGBA8, rows top to bottom): checks and tools.</summary>
+    public byte[] Read(RenderTexture texture)
+    {
+        var t = TextureOf(texture) ?? throw new InvalidOperationException("no camera has drawn into this texture yet");
+        Device.BeginFrame();
+        return Device.EndFrameAndRead(t);
+    }
+
+    void DisposeTextures()
+    {
+        foreach (var (t, r) in textureRenderers) { r.Dispose(); t.gpu = null; }
+        textureRenderers.Clear();
+    }
+}

@@ -228,6 +228,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     GpuFrame DrawFrame(LiveScene scene)
     {
+        if (!forTexture) DrawTextures(scene);
         Prepare(scene);
         var frame = Device.BeginFrame();
         UploadLights(frame);
@@ -243,7 +244,7 @@ public sealed partial class SceneRenderer : IDisposable
     void Drawn()
     {
         for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.EndCamera(drawnCameras[i]);
-        RenderPipelineManager.EndContext(drawnCameras);
+        if (!forTexture) RenderPipelineManager.EndContext(drawnCameras);
     }
 
     // meshes made in code that changed this frame, streamed in with the frame's other uploads
@@ -368,22 +369,23 @@ public sealed partial class SceneRenderer : IDisposable
         cameras.Clear();
         facing.Clear();
         for (int i = 0; i < scene.roots.Count; i++) FindCameras(scene.roots[i]);
-        Camera cam = null;
-        for (int i = 0; i < cameras.Count; i++) if (cam == null || cameras[i].depth >= cam.depth) cam = cameras[i];
-        drawnCameras.Clear();
-        if (cam != null) drawnCameras.Add(cam);
+        var cam = PickCameras();
         // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame
-        RenderPipelineManager.BeginContext(drawnCameras);
+        if (!forTexture) RenderPipelineManager.BeginContext(drawnCameras);
         for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.BeginCamera(drawnCameras[i]);
+        gatherMask = cam?.cullingMask ?? -1;
         for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
         DrawQueued(cam);
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
         var rot = Quaternion.CreateFromRotationMatrix(Normalized(camWorld));
-        float fov = (cam?.fov ?? 60) * MathF.PI / 180;
-        if (shotCamera) { camPos = shotEye; rot = shotRotation; fov = shotFov * MathF.PI / 180; }
+        Matrix4x4 proj = cam != null ? cam.Projection((float)Width / Height) : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(MathF.PI / 3, (float)Width / Height, 0.1f, 1000);
+        if (shotCamera)
+        {
+            camPos = shotEye; rot = shotRotation;
+            proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(shotFov * MathF.PI / 180, (float)Width / Height, cam?.near ?? 0.1f, cam?.far ?? 1000);
+        }
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(camPos), out var view);
-        var proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov, (float)Width / Height, cam?.near ?? 0.1f, cam?.far ?? 1000);
         if (customView) camPos = eyeOverride;
         var finalProj = customView ? projectionOverride : proj;
         var finalView = customView ? viewOverride : view;
@@ -407,6 +409,7 @@ public sealed partial class SceneRenderer : IDisposable
         if (SceneLighting.Find(scene) is { } lighting) ApplyLighting(lighting);
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = drawViewProjection;
+        for (int i = 1; i < drawnCameras.Count; i++) AddOverlay(scene, drawnCameras[i]);
         SortBlended(camPos);
 
         // the camera as the shadows see it: where it is and which way it looks, whatever made the view
@@ -546,10 +549,13 @@ public sealed partial class SceneRenderer : IDisposable
         if (!e.activeSelf) return;   // switched off, with its children
         var world = e.transform.localMatrix * parent;
         var cs = e.components;
+        bool seen = (gatherMask & (1 << e.layer)) != 0;
         for (int i = 0; i < cs.Count; i++)
         {
             var b = cs[i];
             if (b.isDestroyed || !b.enabled || b is Renderer { forceRenderingOff: true }) continue;
+            if (b is Renderer ? !seen : drawsOnly) continue;   // a layer the camera doesn't see; an overlay takes only renderers
+            if (drawsOnly && b is IFacesView) continue;
             switch (b)
             {
                 case Shape s: AddDraw(s, world); break;
@@ -792,6 +798,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeParticles();
         DisposeSkinning();
         DisposeHdr();
+        DisposeTextures();
     }
 }
 
