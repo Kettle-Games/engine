@@ -50,7 +50,8 @@ public sealed class FieldBinding
     /// which may be abstract: its file names the concrete type).</summary>
     internal static bool IsAsset(Type t) =>
         typeof(Texture).IsAssignableFrom(t) || t == typeof(Sprite)
-        || typeof(ScriptableObject).IsAssignableFrom(t) && !typeof(NamedAsset).IsAssignableFrom(t);
+        || typeof(ScriptableObject).IsAssignableFrom(t) && !typeof(NamedAsset).IsAssignableFrom(t)
+        || Runtime.AssetTypes.Exists(a => a.IsAssignableFrom(t));
 
     /// <summary>A game's own [Serializable] class or struct, saved as an object of its fields (Unity's nested data).</summary>
     internal static bool IsSerializable(Type t) =>
