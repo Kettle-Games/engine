@@ -15,6 +15,13 @@ public interface IWire : IDisposable
     bool Open { get; }
 }
 
+/// <summary>A wire from another machine, which knows its address (for limiting wrong invites per address).</summary>
+public interface IRemoteWire
+{
+    /// <summary>The other end's IP address, as text.</summary>
+    string Remote { get; }
+}
+
 /// <summary>Two connected ends in one process (checks, and an editor talking to a server it hosts). Messages go
 /// through their JSON text, exactly as over a socket.</summary>
 public sealed class MemoryWire : IWire
@@ -50,7 +57,7 @@ public sealed class MemoryWire : IWire
 }
 
 /// <summary>A TCP connection: a reader thread queues incoming lines; sends are written at once.</summary>
-public sealed class TcpWire : IWire
+public sealed class TcpWire : IWire, IRemoteWire
 {
     readonly TcpClient client;
     readonly NetworkStream stream;
@@ -58,14 +65,14 @@ public sealed class TcpWire : IWire
     readonly object writeLock = new();
     readonly Thread reader;
     volatile bool open = true;
-    public readonly string Remote;
+    public string Remote { get; }
 
     public TcpWire(TcpClient client)
     {
         this.client = client;
         client.NoDelay = true;
         stream = client.GetStream();
-        Remote = client.Client.RemoteEndPoint?.ToString();
+        Remote = (client.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.ToString() ?? client.Client.RemoteEndPoint?.ToString();
         reader = new Thread(Read) { IsBackground = true, Name = "kettle wire" };
         reader.Start();
     }
