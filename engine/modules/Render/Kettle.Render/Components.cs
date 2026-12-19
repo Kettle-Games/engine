@@ -88,6 +88,13 @@ public abstract class Renderer : Behaviour
     }
 
     internal bool HasInputs => shared.Length > 0 || block != null;
+
+    /// <summary>Whether sub-mesh <paramref name="index"/>'s material is drawn see-through (its queue).</summary>
+    internal bool TransparentAt(int index)
+    {
+        var m = index < shared.Length ? shared[index] : shared.Length > 0 ? shared[^1] : null;
+        return m != null && m.Transparent;
+    }
 }
 
 /// <summary>Draws the <see cref="MeshFilter"/>'s mesh on its object, one material per sub-mesh (Unity's MeshRenderer).</summary>
@@ -117,7 +124,7 @@ public sealed class MeshRenderer : Renderer, IDrawsMeshes
             Inputs(s, ref color, ref emissive, ref metallic, ref roughness);
             var tint = mesh.SubMeshColor(s);
             color = new Color(color.r * tint.r, color.g * tint.g, color.b * tint.b, color.a * tint.a);
-            renderer.DrawMesh(data, s, world, color, emissive, metallic, roughness, casts);
+            renderer.DrawMesh(data, s, world, color, emissive, metallic, roughness, casts, TransparentAt(s));
         }
     }
 }

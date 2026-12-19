@@ -29,3 +29,16 @@ public static class RenderPipelineManager
 
     static void Failed(string what, Exception e) => Log.Error($"RenderPipelineManager.{what}: {e}");
 }
+
+/// <summary>Unity's blend factors (UnityEngine.Rendering.BlendMode), for scripts that set a material's
+/// <c>_SrcBlend</c>/<c>_DstBlend</c>. Kettle's lit shader blends by the material's queue instead: see
+/// <see cref="RenderQueue"/>.</summary>
+public enum BlendMode
+{
+    Zero = 0, One = 1, DstColor = 2, SrcColor = 3, OneMinusDstColor = 4, SrcAlpha = 5, OneMinusSrcColor = 6,
+    DstAlpha = 7, OneMinusDstAlpha = 8, SrcAlphaSaturate = 9, OneMinusSrcAlpha = 10,
+}
+
+/// <summary>Unity's material queues. A material past <see cref="GeometryLast"/> is drawn see-through (its colour's
+/// alpha blended over what is behind, sorted back to front, casting no shadow), as in Unity.</summary>
+public enum RenderQueue { Background = 1000, Geometry = 2000, AlphaTest = 2450, GeometryLast = 2500, Transparent = 3000, Overlay = 4000 }

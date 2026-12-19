@@ -1,6 +1,7 @@
 using System.Numerics;
 using Kettle.Platform;
 using Kettle.Render;
+using BlendMode = Kettle.Render.BlendMode;
 
 namespace Kettle.Checks;
 
@@ -349,5 +350,40 @@ static class RenderApiChecks
         var oldScene = r.Load(SceneFormat.Read(old, "old"), "old");
         Expect.That(!Find(oldScene, "Sun").GetComponent<Light>().castShadows, "\"shadows\": false still reads");
         Note.Add("Light.type (LightType), Light.shadows (LightShadows) over Kettle's kind and castShadows");
+    }
+
+    [Check("unity-render-enums", Order = 41)]
+    static void RenderEnums()
+    {
+        Expect.That((int)BlendMode.SrcAlpha == 5 && (int)BlendMode.OneMinusSrcAlpha == 10 && (int)BlendMode.One == 1, "BlendMode's numbers are Unity's");
+        Expect.That((int)RenderQueue.Transparent == 3000 && (int)RenderQueue.AlphaTest == 2450 && (int)RenderQueue.Geometry == 2000, "RenderQueue's numbers are Unity's");
+        var lit = Shader.Find("Universal Render Pipeline/Lit");
+        Expect.That(lit.isSupported && Shader.PropertyToID("_SrcBlend") == Shader.PropertyToID("_SrcBlend"), "Shader.isSupported, PropertyToID");
+
+        // a material in the transparent queue blends: a half see-through red cube over a blue one
+        var (rr, r, scene) = Valley();
+        using var _ = rr;
+        var cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+        Cube(scene, "Back", new Vector3(0, 1.7f, -4), Color.blue, size: 1.5f);
+        var glass = Lit(new Color(1, 0, 0, 0.5f));
+        glass.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+        glass.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+        var front = scene.Spawn("Front");
+        front.transform.position = new Vector3(0, 1.7f, -6);
+        front.AddComponent<MeshFilter>().sharedMesh = cube;
+        front.AddComponent<MeshRenderer>().sharedMaterial = glass;
+        var opaque = Px(rr.RenderAndRead(scene), W / 2, H / 2);
+        glass.renderQueue = (int)RenderQueue.Transparent;
+        var px = rr.RenderAndRead(scene);
+        var seeThrough = Px(px, W / 2, H / 2);
+        GpuDevice.WritePng(Paths.Of("docs/status/render/transparent-queue.png"), px, W, H);
+        Expect.That(Red(opaque), $"in the geometry queue it is opaque red: {opaque}");
+        Expect.That(seeThrough.r > 50 && seeThrough.b > 50, $"in the transparent queue the blue shows through: {seeThrough}");
+        // RenderMesh honours the queue too
+        front.SetActive(false);
+        Graphics.RenderMesh(new RenderParams(glass), cube, 0, Matrix4x4.CreateTranslation(0, 1.7f, -6));
+        var queued = Px(rr.RenderAndRead(scene), W / 2, H / 2);
+        Expect.That(queued.r > 50 && queued.b > 50, $"and through RenderMesh: {queued}");
+        Note.Add($"BlendMode, RenderQueue; the transparent queue blends: {opaque} → {seeThrough}");
     }
 }

@@ -23,7 +23,7 @@ static class HdrChecks
             var d = rr.Device;
             using (var vs = d.CreateShader(rr.Shaders("copy", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
             using (var ps = d.CreateShader(rr.Shaders("copy", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1))
-                pipeline = d.CreatePipeline(new PipelineDesc { Name = "half-red", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8Srgb, Blend = BlendMode.Alpha, Cull = CullMode.None });
+                pipeline = d.CreatePipeline(new PipelineDesc { Name = "half-red", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8Srgb, Blend = Kettle.Platform.BlendMode.Alpha, Cull = CullMode.None });
             var px = new byte[w * h * 4];
             for (int y = 0; y < h; y++) for (int x = w / 2; x < w; x++) { int i = (y * w + x) * 4; px[i] = 255; px[i + 3] = 128; }
             layer = d.CreateTexture(w, h, GpuFormat.Rgba8Srgb, px, "half-red");

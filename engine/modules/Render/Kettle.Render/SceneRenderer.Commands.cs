@@ -18,7 +18,7 @@ public sealed partial class SceneRenderer
             c.Properties?.Apply(ref color, ref emissive, ref metallic, ref roughness);
             var tint = c.Mesh.SubMeshColor(c.SubMesh);
             color = new Color(color.r * tint.r, color.g * tint.g, color.b * tint.b, color.a * tint.a);
-            DrawMesh(c.Mesh.Data, c.SubMesh, c.World, color, emissive, metallic, roughness, c.Shadows);
+            DrawMesh(c.Mesh.Data, c.SubMesh, c.World, color, emissive, metallic, roughness, c.Shadows, c.Material != null && c.Material.Transparent);
         }
     }
 }

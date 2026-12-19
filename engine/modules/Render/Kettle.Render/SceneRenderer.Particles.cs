@@ -64,7 +64,7 @@ public sealed partial class SceneRenderer
             Name = "particles", Vertex = vs, Fragment = ps,
             Attributes = new[] { new VertexAttribute(0, VertexFormat.Float3, 0), new VertexAttribute(1, VertexFormat.Float2, 12), new VertexAttribute(2, VertexFormat.Float4, 20) },
             Stride = ParticleVertex.Stride, Color = GpuFormat.Rgba16F,
-            HasDepth = true, DepthTest = DepthTest.LessEqual, DepthWrite = false, Cull = CullMode.None, Blend = BlendMode.Alpha,
+            HasDepth = true, DepthTest = DepthTest.LessEqual, DepthWrite = false, Cull = CullMode.None, Blend = Platform.BlendMode.Alpha,
         });
         whiteTexture = Device.CreateTexture(1, 1, GpuFormat.Rgba8Srgb, new byte[] { 255, 255, 255, 255 }, "white");
     }

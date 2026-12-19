@@ -37,7 +37,7 @@ public sealed partial class SceneRenderer
                     Name = "lit-skinned" + (blend ? "-blend" : "") + (twoSided ? "-2s" : ""), Vertex = vs, Fragment = ps,
                     Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
                     HasDepth = true, DepthTest = blend ? DepthTest.LessEqual : DepthTest.Less, DepthWrite = !blend,
-                    Cull = twoSided ? CullMode.None : CullMode.Back, Blend = blend ? BlendMode.Alpha : BlendMode.Opaque,
+                    Cull = twoSided ? CullMode.None : CullMode.Back, Blend = blend ? Platform.BlendMode.Alpha : Platform.BlendMode.Opaque,
                 });
             }
         using (var vs = Device.CreateShader(Shaders("shadow-skinned", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 2, storageBuffers: 2))

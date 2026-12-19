@@ -134,7 +134,7 @@ public sealed partial class SceneRenderer : IDisposable
                     Name = blend ? (twoSided ? "lit-blend-2s" : "lit-blend") : (twoSided ? "lit-2s" : "lit"), Vertex = vs, Fragment = ps,
                     Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
                     HasDepth = true, DepthTest = blend ? DepthTest.LessEqual : DepthTest.Less, DepthWrite = !blend,
-                    Cull = twoSided ? CullMode.None : CullMode.Back, Blend = blend ? BlendMode.Alpha : BlendMode.Opaque,
+                    Cull = twoSided ? CullMode.None : CullMode.Back, Blend = blend ? Platform.BlendMode.Alpha : Platform.BlendMode.Opaque,
                 });
             }
             CreateSkinning(attributes);
@@ -325,7 +325,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     /// <summary>Draws one sub-mesh of a mesh made in code this frame, with its own material values (as
     /// <see cref="DrawMesh(MeshData, in Matrix4x4, Color, float, float)"/>, which draws every index).</summary>
-    public void DrawMesh(MeshData mesh, int subMesh, in Matrix4x4 world, Color color, Color emissive, float metallic, float roughness, bool castShadows = true)
+    public void DrawMesh(MeshData mesh, int subMesh, in Matrix4x4 world, Color color, Color emissive, float metallic, float roughness, bool castShadows = true, bool transparent = false)
     {
         if (mesh == null || mesh.Indices.Count == 0) return;
         if (!meshByData.TryGetValue(mesh, out int index))
@@ -339,6 +339,7 @@ public sealed partial class SceneRenderer : IDisposable
         if ((uint)subMesh >= (uint)subs.Length || subs[subMesh].IndexCount == 0) return;
         ref var d = ref AddDraw(index, subs[subMesh].FirstIndex, subs[subMesh].IndexCount, world, defaultMaterial, castShadows);
         SetInputs(ref d, color, emissive, metallic, roughness);
+        if (transparent) { d.Pipeline = 2 + (d.Pipeline & 1); d.CastsShadows = false; }   // blended, sorted, no shadow
     }
 
     /// <summary>Lets go of a mesh made in code (its object is gone).</summary>

@@ -77,6 +77,9 @@ public sealed class Shader : Object
     public static void DisableKeyword(string keyword) => globalKeywords.Remove(keyword);
     public static bool IsKeywordEnabled(string keyword) => globalKeywords.Contains(keyword);
 
+    /// <summary>Every shader draws here (with Kettle's lit shader).</summary>
+    public bool isSupported => true;
+
     public override string ToString() => name;
 
     // the properties Kettle's lit shader reads, under the names Unity's built-in and URP shaders give them
@@ -212,6 +215,8 @@ public sealed class Material : ShaderProperties
     protected override Object Copy() => new Material(this);
     public Shader shader;
     public int renderQueue = 2000;
+    /// <summary>Drawn see-through: a queue past <see cref="RenderQueue.GeometryLast"/>, as in Unity.</summary>
+    internal bool Transparent => renderQueue > (int)RenderQueue.GeometryLast;
     public bool enableInstancing;
     readonly HashSet<string> keywords = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> tags = new(StringComparer.Ordinal);
