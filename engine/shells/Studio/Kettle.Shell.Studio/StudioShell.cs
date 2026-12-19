@@ -305,7 +305,8 @@ public sealed partial class StudioShell : IShell
 
         // the tool pill at the bottom centre
         string tool = chrome.ToolPill(ui, screenW, screenH - m, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
-                                      LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill, Tools.Always, ConsoleErrors, ConsoleOpen);
+                                      LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill, Tools.Always, ConsoleErrors, ConsoleOpen,
+                                      pillWords, pillLit);
         if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
         switch (tool)
         {
@@ -319,7 +320,11 @@ public sealed partial class StudioShell : IShell
             case "snap": Snap = !Snap; break;
             case "more": Showing = Showing == Menu.Tools ? Menu.None : Menu.Tools; break;
             case "frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
-            case "rect" or "measure": NotYet(tool); break;
+            case "rect" or "measure" or "navmesh" or "wireframe": NotYet(tool); break;
+            case "colliders": ShowColliders = !ShowColliders; break;
+            case "gizmos": HideGizmos = !HideGizmos; break;
+            case "speed": NextSpeed(); break;
+            case "fov": NextFov(); break;
             case { } other when other.Length > 0: GameTool?.Invoke(other); break;
         }
         if (People.Following is { } following && chrome.FollowBar(ui, screenW, screenH, m + 4, following)) People.Following = null;
@@ -356,7 +361,7 @@ public sealed partial class StudioShell : IShell
         bool closing = menuClosedAt.X >= 0;
         if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
-        chrome.DrawToasts(ui, input.Dt, screenW, screenH - FocusChrome.Bar - m - 6);
+        chrome.DrawToasts(ui, input.Dt, screenW, toolPill.Y - 6);
         ErrorToast(input, toolPill.Y - 10);
         PeerNote(input.Dt, leftSlide.Visible ? left.Right + PanelGap : m, screenH - m);
         People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
@@ -934,7 +939,7 @@ public sealed partial class StudioShell : IShell
     {
         if (Camera.TopDown) return GizmoPoints / Camera.Zoom2D;
         float depth = MathF.Max(0.1f, Vector3.Dot(at - Camera.Eye, Camera.Forward));
-        return GizmoPoints * 2 * depth * MathF.Tan(SceneCamera.Fov * MathF.PI / 360) / MathF.Max(1, view.H);
+        return GizmoPoints * 2 * depth * MathF.Tan(Camera.Fov * MathF.PI / 360) / MathF.Max(1, view.H);
     }
 
     void SceneOverlay(UiCanvas c, in ShellInput input)
@@ -942,7 +947,8 @@ public sealed partial class StudioShell : IShell
         c.Clip(view);
         if (k.ActiveScene == null) { c.Text(view.X + 12, view.Y + 12, "No scene open: open one from the Project window.", Theme.Dim); c.NoClip(); return; }
         // a metre grid on the ground around the pivot, then the axes
-        GroundGrid.Draw(c, Camera, view, 1);
+        if (!HideGizmos) GroundGrid.Draw(c, Camera, view, 1);
+        if (ShowColliders) Colliders(c);
 
         // locks held by others, the object under the pointer, the selection
         // (from the session's locks, not by asking every object)

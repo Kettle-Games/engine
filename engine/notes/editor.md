@@ -5,6 +5,22 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 6: the tool pill's second row.** (`docs/status/editor/r4-pill-second-row.png`, `r4-pill-tools.png`)
+- The pill has a maximum width of 520 pt (`FocusChrome.PillMaxW`). Past it, the tools after Transform's (View, From
+  this game) go to a second row above the first. The pill grows taller, not wider; toasts sit above it whatever its
+  height.
+- **The View group** is off by default and added from Tools in the pill:
+  - Colliders draws every collider in the world in green: boxes, spheres as three rings, capsules as rings and sides.
+  - Gizmos shows or hides the editor's marks in the world (the ground grid for now).
+  - Camera speed shows "6 m/s" and steps 1, 3, 6, 12, 24, 48.
+  - Field of view shows "50°" and steps 35, 50, 70, 90. `SceneCamera.Fov` is now per camera, not a constant.
+  - Navmesh and Wireframe say "not yet": there's no navmesh, and the renderer has no wireframe mode.
+- Tools in the pill fits its rows above the pill: 34 pt each, down to 26 when there are many.
+- Check: the `editor-shell` second-row block switches the View group on, then checks that it goes to a second row
+  within 520 pt, then Colliders, Camera speed, Field of view and Gizmos. It also checks under 512 B a frame with the
+  colliders drawn, and that Reset gives one row again.
+- Not yet: the game's own gizmos (`OnDrawGizmos`); the runtime's Gizmos calls are still no-ops.
+
 **Round 4, step 5: Start and Now.** (`docs/status/editor/r4-start-now.png`, `r4-for-now.png`)
 - **Kernel addition** (its own file, `kernel/Kettle.Kernel/LiveNow.cs`, plus two `case` lines in `CommandText.Run`, its
   help, and `LiveBridge` made partial):

@@ -6,7 +6,8 @@ namespace Kettle.Shells;
 using Rect = Kettle.UI.Rect;
 
 /// <summary>Which tools the tool pill holds, in what order: Transform (Select, Move, Rotate, Scale, Rect), With a
-/// selection (Local/World, Snap), View (Frame selection, Measure), From this game (the host's own tools) and Always
+/// selection (Local/World, Snap), View (Frame selection, Measure, Colliders, Navmesh, Wireframe, Gizmos, Camera speed,
+/// Field of view), From this game (the host's own tools) and Always
 /// (the console). Each has a
 /// switch; the order within a group is the user's (dragged in the Tools menu), kept per workspace in editor.json as a
 /// list of ids, "-" before one that's off.</summary>
@@ -61,6 +62,12 @@ public sealed class PillTools
         tools.Add(new Tool("snap", "Snap", Icon.Snap, "Ctrl", Group.Selection, true));
         tools.Add(new Tool("frame", "Frame selection", Icon.Frame, "F", Group.View, false));
         tools.Add(new Tool("measure", "Measure", Icon.Measure, null, Group.View, false));
+        tools.Add(new Tool("colliders", "Colliders", Icon.Colliders, null, Group.View, false));
+        tools.Add(new Tool("navmesh", "Navmesh", Icon.Navmesh, null, Group.View, false));
+        tools.Add(new Tool("wireframe", "Wireframe", Icon.Wireframe, null, Group.View, false));
+        tools.Add(new Tool("gizmos", "Gizmos", Icon.Gizmos, null, Group.View, false));
+        tools.Add(new Tool("speed", "Camera speed", Icon.Speed, null, Group.View, false));
+        tools.Add(new Tool("fov", "Field of view", Icon.Fov, null, Group.View, false));
         if (gameTools != null) { game.Clear(); game.AddRange(gameTools); }
         foreach (var (id, name, icon) in game) tools.Add(new Tool(id, name, icon, null, Group.Game, false));
         tools.Add(new Tool("console", "Console", Icon.Console, "C", Group.Always, true));
@@ -131,11 +138,14 @@ public sealed partial class FocusChrome
     {
         var c = ui.Canvas;
         var input = ui.Input;
-        const float w = 380, rowH = 34, head = 26;
+        const float w = 380, head = 26;
         int groups = 0;
         for (int i = 0; i < set.All.Count; i++) if (i == 0 || set.All[i].Group != set.All[i - 1].Group) groups++;
+        // rows as tall as fit above the pill (34 at most, 26 at least)
+        float bottom = pill.Y - 12;
+        float rowH = MathF.Round(Math.Clamp((bottom - 12 - 52 - groups * head - 34) / Math.Max(1, set.All.Count), 26, 34));
         float h = 52 + groups * head + set.All.Count * rowH + 34;
-        float bottom = pill.Y - 12, top = MathF.Max(12, bottom - h);
+        float top = MathF.Max(12, bottom - h);
         var panel = new Rect(MathF.Round(pill.Center.X - w / 2), top, w, bottom - top);
         ui.Panel(panel, 20);
         c.Text(panel.X + 20, panel.Y + 18, "Tools in the pill", Theme.Text);
