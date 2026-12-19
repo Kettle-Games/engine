@@ -61,7 +61,7 @@ static class NetChecks
         void Cheered(NetReader r) => cheers += r.ReadInt();
     }
 
-    static (Runtime r, NetworkSession net) Machine()
+    internal static (Runtime r, NetworkSession net) Machine()
     {
         var r = new Runtime { Deterministic = true };
         var net = NetModule.Register(r);
@@ -73,7 +73,7 @@ static class NetChecks
         return (r, net);
     }
 
-    static NetworkObject Own(NetworkSession s) => s.Objects.Values.FirstOrDefault(o => o.prefab != null && o.ownerClientId == s.LocalClientId);
+    internal static NetworkObject Own(NetworkSession s) => s.Objects.Values.FirstOrDefault(o => o.prefab != null && o.ownerClientId == s.LocalClientId);
 
     [Check("net-messages", Order = 72)]
     static void Messages()
@@ -203,7 +203,7 @@ static class NetChecks
         Note.Add("host + 2 players over UDP as three built players: both joined Meadow, walked, jumped; every machine agrees");
     }
 
-    sealed class Machine2 : IDisposable
+    internal sealed class Machine2 : IDisposable
     {
         public string Name;
         public Process P;
@@ -216,15 +216,17 @@ static class NetChecks
         public void Dispose() { try { if (!P.HasExited) P.Kill(true); } catch (InvalidOperationException) { } P.Dispose(); }
     }
 
-    static Machine2 Start(string exe, string dir, params string[] args)
+    /// <summary>A built player as its own process; it's named by its input file (a.input: "player a").</summary>
+    internal static Machine2 Start(string exe, string dir, params string[] args)
     {
         var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var x in args) psi.ArgumentList.Add(x);
-        string data = Path.Combine(dir, "user-data-" + (args.Contains("--host") ? "host" : args[Array.IndexOf(args, "--replay-input") + 1].EndsWith("a.input") ? "a" : "b"));
+        string who = args.Contains("--host") ? "host" : Path.GetFileNameWithoutExtension(args[Array.IndexOf(args, "--replay-input") + 1]);
+        string data = Path.Combine(dir, "user-data-" + who);
         psi.Environment["XDG_DATA_HOME"] = data;
         if (OperatingSystem.IsWindows()) psi.Environment["LOCALAPPDATA"] = data;
         if (OperatingSystem.IsMacOS()) psi.Environment["HOME"] = data;
-        var m = new Machine2 { Name = args.Contains("--host") ? "the host" : "player " + (args[^1].EndsWith("a.input") ? "1" : "2") };
+        var m = new Machine2 { Name = who == "host" ? "the host" : "player " + who };
         m.P = Process.Start(psi)!;
         m.P.OutputDataReceived += (_, e) => m.Add(e.Data);
         m.P.ErrorDataReceived += (_, e) => m.Add(e.Data);

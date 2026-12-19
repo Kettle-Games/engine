@@ -11,10 +11,30 @@ namespace Kettle.Kernel;
 public sealed class SessionClient : IDisposable
 {
     public readonly Kernel Kernel;
-    public readonly string Name;
+    /// <summary>Who this is in the session (an invite with a name decides it).</summary>
+    public string Name { get; private set; }
     public Role Role { get; private set; }
     readonly string[] folders;
+    readonly string token, instance = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
     IWire wire;
+
+    /// <summary>Makes a new link to the server (on another thread). When set, a dropped link is redialled by itself
+    /// (after 0.25 s, doubling to 5 s) and the client catches up: the edits it missed come in and its own offline
+    /// edits go out on top.</summary>
+    public Func<IWire> Redial;
+    Task<IWire> dialing;
+    long nextDial, heard, beatSent;
+    int dialDelay;
+    bool leaving, everWelcomed;
+    /// <summary>Links made again after a drop.</summary>
+    public int Reconnects { get; private set; }
+    /// <summary>Why the last redial failed (null once one works).</summary>
+    public string DialError { get; private set; }
+    /// <summary>How long the server may stay silent before the link is taken as dropped (it answers each beat).</summary>
+    public int SilenceMs = 20000;
+    public int BeatMs = 2000;
+    /// <summary>The project the server holds, from its welcome.</summary>
+    public string Project { get; private set; }
 
     sealed class Pending { public long Id; public Command Command, Inverse; public string Label; public bool Applied; }
     readonly List<Pending> pending = new();
@@ -32,9 +52,9 @@ public sealed class SessionClient : IDisposable
     public string Ended { get; private set; }
     long pingSent, pongGot;
 
-    public SessionClient(Kernel kernel, IWire wire, string name, Role role = Role.Editor, string[] folders = null)
+    public SessionClient(Kernel kernel, IWire wire, string name, Role role = Role.Editor, string[] folders = null, string token = null)
     {
-        Kernel = kernel; Name = name; Role = role; this.folders = folders ?? Array.Empty<string>();
+        Kernel = kernel; Name = name; Role = role; this.folders = folders ?? Array.Empty<string>(); this.token = token;
         Kernel.Through = Run;   // shells, scripts and the command bar all go through the session
         Kernel.Session = this;
         Connect(wire);
@@ -46,13 +66,17 @@ public sealed class SessionClient : IDisposable
         wire?.Dispose();
         wire = w;
         Welcomed = false;
-        var hello = new List<(string, Value)> { ("name", Value.Of(Name)), ("role", Value.Of(Role.ToString().ToLowerInvariant())) };
+        heard = beatSent = Environment.TickCount64;
+        var hello = new List<(string, Value)> { ("name", Value.Of(Name)), ("role", Value.Of(Role.ToString().ToLowerInvariant())), ("instance", Value.Of(instance)) };
+        if (token != null) hello.Add(("token", Value.Of(token)));
         if (folders.Length > 0) hello.Add(("folders", Value.Array(folders.Select(Value.Of))));
         if (Seq >= 0) hello.Add(("since", Value.Of(Seq)));
         wire.Send(SessionServer.Msg("hello", hello.ToArray()));
     }
 
     public bool Connected => wire != null && wire.Open && Ended == null;
+    /// <summary>The link dropped and is being made again (edits made meanwhile wait and go out once back).</summary>
+    public bool Offline => Ended == null && !leaving && (wire == null || !wire.Open);
 
     // ---- this person's lines ----
 
@@ -65,6 +89,7 @@ public sealed class SessionClient : IDisposable
         {
             case "undo" or "redo":
                 if (line.Trim() != verb) return Answer.No(verb + " takes nothing in a shared session");
+                if (!Connected) return Answer.No($"offline: {verb} needs the session (reconnecting)");
                 wire.Send(SessionServer.Msg(verb));
                 return Answer.Yes($"{verb} sent (yours only)");
             case "checkpoint" or "back" or "revert":
@@ -112,15 +137,62 @@ public sealed class SessionClient : IDisposable
     /// <summary>True once the server has answered every ping and nothing of ours is waiting for its place.</summary>
     public bool Settled => Welcomed && pongGot == pingSent && pending.Count == 0;
 
-    public void Leave() { wire?.Send(SessionServer.Msg("bye")); wire?.Dispose(); }
+    public void Leave() { leaving = true; wire?.Send(SessionServer.Msg("bye")); wire?.Dispose(); }
+
+    /// <summary>Drops the link as a network fault would (checks), without saying bye.</summary>
+    public void Drop() => wire?.Dispose();
 
     // ---- the server's messages ----
 
     public int Pump()
     {
         int n = 0;
-        while (wire != null && wire.TryReceive(out var m)) { n++; Handle(m); }
+        long now = Environment.TickCount64;
+        while (wire != null && wire.TryReceive(out var m)) { n++; heard = now; Handle(m); }
+        if (Ended != null || leaving || wire == null) return n;
+        if (!wire.Open && !everWelcomed)
+        {
+            // never got in: no point redialling (a secure session closes a plain link, or one without a valid invite)
+            Ended = token == null ? "the server closed the link before welcoming us (a secure session needs an invite: --token)" : "the server closed the link before welcoming us";
+            Messages.Add(Ended);
+            return n;
+        }
+        if (wire.Open)
+        {
+            if (now - heard > SilenceMs) { Messages.Add($"the server was silent for {SilenceMs / 1000} s: reconnecting"); wire.Dispose(); }
+            else if (now - beatSent >= BeatMs) { beatSent = now; wire.Send(Beat); }
+        }
+        if (!wire.Open && Redial != null) n += Redialling(now);
         return n;
+    }
+
+    static readonly Value Beat = SessionServer.Msg("beat");
+
+    int Redialling(long now)
+    {
+        if (dialing == null)
+        {
+            if (now < nextDial) return 0;
+            if (dialDelay == 0) Messages.Add("the link to the session dropped: reconnecting");
+            var redial = Redial;
+            dialing = Task.Run(redial);
+            return 0;
+        }
+        if (!dialing.IsCompleted) return 0;
+        var d = dialing;
+        dialing = null;
+        if (d.IsCompletedSuccessfully && d.Result != null)
+        {
+            Reconnects++;
+            dialDelay = 0;
+            DialError = null;
+            Connect(d.Result);
+            return 1;
+        }
+        DialError = d.Exception?.InnerException?.Message ?? "no link";
+        dialDelay = Math.Clamp(dialDelay * 2, 250, 5000);
+        nextDial = now + dialDelay;
+        return 0;
     }
 
     void Handle(Value m)
@@ -149,6 +221,7 @@ public sealed class SessionClient : IDisposable
                 foreach (var (k, v) in m.Get("locks").Members) Locks[ObjectId.Parse(k)] = v.AsString;
                 break;
             case "saved": Messages.Add($"{m.Get("by").AsString} saved the shared project"); break;
+            case "beat": break;
             case "pong": pongGot = Math.Max(pongGot, (long)m.Get("n").AsNumber); break;
             case "bye": Ended = SessionServer.S(m, "why") ?? "the session ended"; Messages.Add(Ended); break;
         }
@@ -157,6 +230,8 @@ public sealed class SessionClient : IDisposable
     void Welcome(Value m)
     {
         Role = Enum.Parse<Role>(m.Get("role").AsString, true);
+        if (m.Get("name") is { Kind: ValueKind.String } named) Name = named.AsString;
+        if (m.Get("project") is { Kind: ValueKind.String } project) Project = project.AsString;
         long lastId = (long)m.Get("lastId").AsNumber;
         if (m.Get("scenes") is { Kind: ValueKind.Object } scenes)
         {
@@ -174,7 +249,7 @@ public sealed class SessionClient : IDisposable
         // edits of ours the server already has come back in the catch-up as ours; the rest are sent again
         if (m.Get("ops") is { Kind: ValueKind.Array } ops) foreach (var o in ops.Items) Op(o);
         else Seq = (long)m.Get("seq").AsNumber;
-        Welcomed = true;
+        Welcomed = everWelcomed = true;
         foreach (var p in pending) if (p.Id > lastId) Send(p);
     }
 
@@ -234,6 +309,8 @@ public sealed class SessionClient : IDisposable
     {
         if (Kernel.Through == (Func<string, Who, Answer>)Run) Kernel.Through = null;
         if (Kernel.Session == this) Kernel.Session = null;
+        leaving = true;
         wire?.Dispose();
+        if (dialing is { IsCompletedSuccessfully: true, Result: { } late }) late.Dispose();
     }
 }

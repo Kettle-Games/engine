@@ -6,8 +6,9 @@ namespace Kettle.GameUI
     /// <summary>Draws a <see cref="UiCanvas"/> over the renderer's picture with one shader (gameui.hlsl). Every shape is
     /// an instance of a quad read from a storage buffer; one draw per run of shapes sharing an image texture.
     /// Shapes, clips, styles and new glyph rows are streamed in <see cref="Upload"/>; nothing is allocated per frame
-    /// once the buffers have grown to the canvas' size. Glass has no blurred backdrop yet (it shows its tint over grey).</summary>
-    public sealed class GameUiOverlay : IOverlay, IDisposable
+    /// once the buffers have grown to the canvas' size. Glass shows the renderer's blurred picture (<see cref="IBackdropOverlay"/>),
+    /// asked for only while glass is on the canvas; without one it shows its tint over grey.</summary>
+    public sealed class GameUiOverlay : IBackdropOverlay, IDisposable
     {
         readonly GpuDevice device;
         readonly GpuPipeline pipeline;
@@ -15,6 +16,8 @@ namespace Kettle.GameUI
         readonly GpuTexture white, grey;
         GpuBuffer shapeBuf, clipBuf, styleBuf;
         GpuTexture atlasTex;
+        GpuTexture backdrop;
+        GpuSampler backdropSampler;
 
         /// <summary>The canvas drawn each frame (null: nothing).</summary>
         public UiCanvas Canvas;
@@ -26,6 +29,12 @@ namespace Kettle.GameUI
         /// <summary>Of the last frame: draws issued and shapes drawn.</summary>
         public int DrawCalls { get; private set; }
         public int Instances { get; private set; }
+
+        /// <summary>Glass is on the canvas this frame: the renderer makes its blurred backdrop.</summary>
+        public bool WantsBackdrop => Canvas is { FirstGlass: >= 0 };
+
+        /// <summary>The renderer's blurred picture for this frame's glass (only until the frame's draw).</summary>
+        public void SetBackdrop(GpuTexture blurred, GpuSampler sampler) { backdrop = blurred; backdropSampler = sampler; }
 
         public GameUiOverlay(GpuDevice device, Func<string, ShaderStage, byte[]> shaders, UiTextEngine text = null, UiCanvas canvas = null)
         {
@@ -89,7 +98,7 @@ namespace Kettle.GameUI
         }
 
         struct VertexUniforms { public Matrix4x4 ViewProj; public uint Base, P0, P1, P2; }
-        struct PixelUniforms { public Vector2 TargetSize, AtlasSize; }
+        struct PixelUniforms { public Vector2 TargetSize, AtlasSize; public Vector4 GlassUnder; }
 
         static Matrix4x4 Ortho(float w, float h) => new(
             2f / w, 0, 0, 0,
@@ -111,9 +120,10 @@ namespace Kettle.GameUI
                 pass.BindFragmentStorage(1, clipBuf);
                 pass.BindFragmentStorage(2, styleBuf);
                 pass.BindFragmentTexture(0, atlas, Sampler(UiSampler.LinearClamp));
-                pass.BindFragmentTexture(1, grey, Sampler(UiSampler.LinearClamp));
+                if (backdrop != null) pass.BindFragmentTexture(1, backdrop, backdropSampler);
+                else pass.BindFragmentTexture(1, grey, Sampler(UiSampler.LinearClamp));
                 pass.BindFragmentTexture(2, white, Sampler(UiSampler.LinearClamp));
-                pass.FragmentUniforms(0, new PixelUniforms { TargetSize = new Vector2(width, height), AtlasSize = new Vector2(atlas.Width, atlas.Height) });
+                pass.FragmentUniforms(0, new PixelUniforms { TargetSize = new Vector2(width, height), AtlasSize = new Vector2(atlas.Width, atlas.Height), GlassUnder = c.GlassUnderlay });
                 var proj = Ortho(c.Width > 0 ? c.Width : width, c.Height > 0 ? c.Height : height);
 
                 // an image shape needs its texture; other shapes don't care, so they join whatever run they're in
@@ -132,6 +142,7 @@ namespace Kettle.GameUI
                 }
                 Run(pass, proj, runStart, c.Count);
             }
+            backdrop = null;   // the renderer's for this frame only
             Next?.Draw(pass, width, height);
         }
 
@@ -155,29 +166,34 @@ namespace Kettle.GameUI
             return p;
         }
 
-        readonly List<GpuTexture> made = new();
+        // the overlay's own GPU copies of textures (not Texture2D.gpu: that slot is the renderer's, whose copy may be in
+        // another format, and freed when the renderer is)
+        readonly Dictionary<Texture2D, (GpuTexture tex, int version)> made = new();
 
         /// <summary>A Texture2D's GPU texture: made the first time, and again after its <see cref="Texture2D.Apply"/>.
         /// Rows are flipped (Unity's row 0 is the bottom) and the values read as sRGB.</summary>
         public GpuTexture Resolve(Texture2D t)
         {
             if (t == null) return null;
-            if (t.gpu is GpuTexture g && t.gpuVersion == t.version) return g;
-            if (t.gpu is GpuTexture old) { made.Remove(old); old.Dispose(); }
+            if (made.TryGetValue(t, out var had))
+            {
+                if (had.version == t.version) return had.tex;
+                device.WaitIdle();
+                had.tex.Dispose();
+            }
             int w = t.width, h = t.height, row = w * 4;
             var flipped = new byte[row * h];
             var src = t.Pixels;
             for (int y = 0; y < h; y++) src.Slice(y * row, row).CopyTo(flipped.AsSpan((h - 1 - y) * row, row));
             var tex = device.CreateTexture(w, h, GpuFormat.Rgba8Srgb, flipped, string.IsNullOrEmpty(t.name) ? "Texture2D" : t.name);
-            made.Add(tex);
-            t.gpu = tex; t.gpuVersion = t.version;
+            made[t] = (tex, t.version);
             return tex;
         }
 
         public void Dispose()
         {
             device.WaitIdle();
-            foreach (var t in made) t.Dispose();
+            foreach (var (tex, _) in made.Values) tex.Dispose();
             made.Clear();
             pipeline.Dispose();
             foreach (var s in samplers) s?.Dispose();
