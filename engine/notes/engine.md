@@ -102,6 +102,11 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (the player's new `--hold "key@from-to"`) takes the bard 7 m, the camera follows and the game's arrival notice
   shows (docs/status/m13-bards-built-walk.png). Without --deterministic a headless run ticks by the wall clock, so
   fast frames add up to little game time.
+- LODGroup conversion: skipped. Bards' scenes and prefabs have none; only its editor script OpenWorldProps reads
+  them, and the port drops that. Add it when a project needs it.
+- The profiler check runs last. Tracy's client opens port 8086 without close-on-exec, so an MSBuild node started
+  by a later check kept the port and failed the next run. loop-allocations warms up for 300 frames, not 30.
+- STATUS.md 8c: hard LFS locks, file commands and checkpoint/back/revert in a session are marked done (net lane).
 - Prefab instance roots name their prefab, `"prefab": "<path>"` at the top level, so the editor's picking selects an
   instance as one unit. The kernel's `place` writes it (check place-prefab-key), and so does the converter for each
   expanded Unity prefab instance, nested ones included (unity-convert asserts it; 39 roots in Bards' scenes).

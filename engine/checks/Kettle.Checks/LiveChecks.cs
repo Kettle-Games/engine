@@ -421,7 +421,9 @@ static class LiveChecks
     static void Allocations()
     {
         var (r, _) = Busy(1000);
-        for (int i = 0; i < 30; i++) r.Tick(1 / 60.0);   // warm up (first calls, Start)
+        // warm up: first calls and Start, then long enough for the JIT's second tier and any pool's first growth
+        // (a 30-frame warm-up once saw 6 KB, after other checks had run)
+        for (int i = 0; i < 300; i++) r.Tick(1 / 60.0);
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 600; i++) r.Tick(1 / 60.0);
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
