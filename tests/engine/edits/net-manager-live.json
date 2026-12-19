@@ -1,0 +1,41 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "create",
+   "name": "Network Manager"
+  },
+  {
+   "f": 31,
+   "do": "add-component",
+   "object": "Network Manager",
+   "type": "NetworkManager"
+  },
+  {
+   "f": 32,
+   "do": "add-component",
+   "object": "Network Manager",
+   "type": "UnityTransport"
+  },
+  {
+   "f": 33,
+   "do": "set-ref",
+   "object": "Network Manager",
+   "component": "NetworkManager",
+   "field": "NetworkConfig.NetworkTransport",
+   "ref": "scene:Network Manager:UnityTransport"
+  },
+  {
+   "f": 34,
+   "do": "set-ref",
+   "object": "Network Manager",
+   "component": "NetworkManager",
+   "field": "NetworkConfig.PlayerPrefab",
+   "ref": "Assets/Prefabs/Net Player.prefab"
+  },
+  {
+   "f": 40,
+   "do": "save"
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "commands": [
+  {
+   "f": 60,
+   "do": "log",
+   "object": "Network Manager",
+   "component": "NetworkManager",
+   "field": "NetworkConfig.PlayerPrefab"
+  },
+  {
+   "f": 61,
+   "do": "log",
+   "object": "Network Manager",
+   "component": "NetworkManager",
+   "field": "NetworkConfig.NetworkTransport"
+  },
+  {
+   "f": 62,
+   "do": "editor",
+   "open": "true",
+   "select": "Network Manager"
+  }
+ ]
+}

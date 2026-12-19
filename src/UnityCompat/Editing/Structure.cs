@@ -52,8 +52,22 @@ namespace Kettle.Compat.Editing
                 bool root = !(go.transform.parent && SceneSources.TryGet(go.transform.parent.gameObject, out var ps) && ps.InPrefabInstance && ps.InstanceDoc == s.InstanceDoc);
                 if (asParent || !root) return $"{go.name} is inside a prefab instance; changing what a prefab holds isn't supported yet";
             }
-            if (string.IsNullOrEmpty(go.scene.path)) return $"{go.name} isn't in a scene file (made at run time or kept across scenes)";
+            if (string.IsNullOrEmpty(AuthoredScene(go))) return $"{go.name} isn't in a scene file (made at run time)";
             return null;
+        }
+
+        // The scene file an object made in the editor belongs to. Live state can move it (a NetworkManager or any
+        // DontDestroyOnLoad object leaves its scene when it wakes); the authored object stays where it was added.
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameObject, string> authoredIn = new System.Runtime.CompilerServices.ConditionalWeakTable<GameObject, string>();
+
+        /// <summary>The scene file an object is authored in: its live scene's, else the file it was loaded from, else the scene
+        /// it was made in by the editor (objects that moved themselves to DontDestroyOnLoad keep their authored scene).</summary>
+        public static string AuthoredScene(GameObject go)
+        {
+            if (go == null) return null;
+            if (SceneSources.TryGet(go, out var s) && !string.IsNullOrEmpty(s.ScenePath)) return s.ScenePath;
+            if (authoredIn.TryGetValue(go, out var made)) return made;
+            return string.IsNullOrEmpty(go.scene.path) ? null : go.scene.path;
         }
 
         // ------------------------------------------------------------------ operations (each one undo step)
@@ -148,7 +162,11 @@ namespace Kettle.Compat.Editing
 
         static void Changed() => EditCommands.RaiseChanged(null, "structure");
 
-        static void MarkObject(GameObject go) { if (!pendingObjects.Contains(go)) pendingObjects.Add(go); }
+        static void MarkObject(GameObject go)
+        {
+            if (!pendingObjects.Contains(go)) pendingObjects.Add(go);
+            if (!string.IsNullOrEmpty(go.scene.path) && !authoredIn.TryGetValue(go, out _)) authoredIn.Add(go, go.scene.path);
+        }
 
         static void Hide(GameObject go)
         {
@@ -421,7 +439,7 @@ namespace Kettle.Compat.Editing
         static void AddObject(GameObject go)
         {
             var parent = go.transform.parent;
-            string scene = parent && SceneSources.TryGet(parent.gameObject, out var ps) ? ps.ScenePath : go.scene.path;
+            string scene = parent && SceneSources.TryGet(parent.gameObject, out var ps) ? ps.ScenePath : AuthoredScene(go);
             if (string.IsNullOrEmpty(scene)) { Log.Warn($"edit: {go.name} isn't in a scene file; not saved"); return; }
             var fe = For(scene);
             if (fe == null) return;

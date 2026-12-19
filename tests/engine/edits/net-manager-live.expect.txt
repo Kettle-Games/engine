@@ -1,0 +1,8 @@
+# a NetworkManager added live moves itself to DontDestroyOnLoad; it is still saved in the scene it was added to
+add UnityTransport to Network Manager: done
+Network Manager\.NetworkConfig\.NetworkTransport = Network Manager
+Network Manager\.NetworkConfig\.PlayerPrefab = Net Player
+edit: saved .*Assets/Scenes/Main\.unity
+# second run: loaded back from the scene file with both references
+Network Manager\.NetworkConfig\.PlayerPrefab is Net Player
+Network Manager\.NetworkConfig\.NetworkTransport is Network Manager
