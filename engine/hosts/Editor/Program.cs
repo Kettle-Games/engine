@@ -506,7 +506,7 @@ static class Cli
             var viewKeys = Kettle.Shells.ViewKeys.None;
             int themeTick = 0;
             device.StartTextInput();
-            while (device.Pump())
+            while (device.Pump() && !shells.QuitAsked)
             {
                 // ctrl and +, - or 0: a bigger, smaller or the display's UI scale, kept in the user's editor.json
                 int zoom = ScaleKeys();

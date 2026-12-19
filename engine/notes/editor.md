@@ -5,6 +5,19 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 3: the kettle menu.** (`docs/status/editor/r4-kettle-menu.png`, `r4-shortcuts.png`)
+- The kettle button opens a menu under it. At the top are the project's name and its size (files and bytes, counted
+  when the menu opens).
+- Rows: Switch project…, Project settings, Build and publish… and Preferences, then the Theme chips (Frost or
+  Solid dark, applied at once and saved to `editor.json` by the host), Keyboard shortcuts, Help and docs, and Quit with
+  its Ctrl Q chip.
+- Keyboard shortcuts opens a window that lists the editor's keys. Esc or its close button shuts it, and the view
+  takes no keys while it is open.
+- Quit and Ctrl Q ask the host to stop its loop. Invite's link now goes to the real clipboard.
+- Not yet: Switch project, Project settings, Build and publish, Preferences and Help each say "not yet".
+- Check: the `editor-shell` kettle-menu block covers the row order, both themes, the shortcuts window with Esc, and
+  Quit with Ctrl Q.
+
 **Round 4, steps 1 and 2: labels above values; several selected.**
 - **Labels above values.** Each field is a small label with its value across the inspector's width under it.
   - Two short fields (a number, a switch, a short word, Rotation and Scale as one number) share a line, each half the

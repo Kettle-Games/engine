@@ -427,6 +427,34 @@ static partial class EditorChecks
         Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == oakId, "and again takes it out");
         Key(ViewKeys.H);
 
+        // ---- the kettle menu (round 4): the project, its rows, Theme, Keyboard shortcuts, Quit ----
+        k.Run("select none", Who.Script);
+        Run(10);
+        Click("kettle menu");
+        Expect.That(studio.Showing == StudioShell.Menu.Kettle && Shown("kettle panel") && At("kettle panel").Y > At("kettle menu").Bottom,
+            "the kettle opens the project's menu under the scene corner");
+        string[] rows = { "kettle switch project", "kettle project settings", "kettle build", "kettle preferences", "theme frost", "theme dark", "kettle shortcuts", "kettle help", "kettle quit" };
+        for (int i = 1; i < rows.Length; i++)
+            Expect.That(Shown(rows[i]) && At(rows[i]).Y >= At(rows[i - 1]).Y, $"{rows[i]} after {rows[i - 1]}");
+        Click("theme dark");
+        Expect.That(Theme.Current.Source == "builtin:dark", "Theme: Solid dark takes at once");
+        Click("theme frost");
+        Expect.That(Theme.Current.Source == "builtin:frost", "and Frost back");
+        Click("kettle shortcuts");
+        Expect.That(studio.ShortcutsOpen && studio.Showing == StudioShell.Menu.None && Shown("shortcuts"), "Keyboard shortcuts opens its window over the game");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
+        Run(5);
+        Expect.That(!studio.ShortcutsOpen && !Shown("shortcuts"), "Esc closes it");
+        bool quit = false;
+        studio.Quit = () => quit = true;
+        Click("kettle menu");
+        Click("kettle quit");
+        Expect.That(quit && studio.Showing == StudioShell.Menu.None, "Quit asks the host to close");
+        quit = false;
+        studio.Frame(rest with { Down = ViewKeys.Ctrl | ViewKeys.Q, Hit = ViewKeys.Q }, c, null);
+        Expect.That(quit, "Ctrl Q too");
+        studio.Quit = null;
+
         // ---- a steady frame allocates nothing: at rest, and with a selection and the panels open ----
         k.Run("select none", Who.Script);
         Run(60);
@@ -443,7 +471,7 @@ static partial class EditorChecks
         bytes = Steady(studio, c, rest);
         Expect.That(bytes < 512, $"with the library and an asset's pane open: {bytes} B a frame");
         studio.Dispose();
-        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values and several selected; 0 B at rest");
+        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected and the kettle menu; 0 B at rest");
     }
 
     static Vector3 Position(Kernel.Kernel k)

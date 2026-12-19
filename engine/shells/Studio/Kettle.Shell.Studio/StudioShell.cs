@@ -210,6 +210,7 @@ public sealed partial class StudioShell : IShell
             ui.Unfocus();
             escaped = true;
         }
+        if (!escaped && input.Key(ShellKeys.Escape) && ShortcutsOpen) { ShortcutsOpen = false; escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && placing != null) { placing = null; escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && (!ui.Typing || ui.Focused == "library search")) { PinBottom = false; ui.Unfocus(); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
@@ -218,6 +219,7 @@ public sealed partial class StudioShell : IShell
         if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
         if (keys && input.Tapped(ViewKeys.F2)) Pause();
         if (keys && input.Tapped(ViewKeys.R) && input.Is(ViewKeys.Ctrl)) Restart();
+        if (keys && Quit != null && input.Tapped(ViewKeys.Q) && input.Is(ViewKeys.Ctrl)) { Quit(); keys = false; }
         if (keys && input.Tapped(ViewKeys.K) && input.Is(ViewKeys.Ctrl)) { Showing = Menu.Search; chrome.OpenSearch(ui); keys = false; }
         if (keys && !Playing && input.Tapped(ViewKeys.N) && input.Is(ViewKeys.Ctrl | ViewKeys.Shift)) { OpenAdd(); keys = false; }
         if (Playing)
@@ -277,7 +279,7 @@ public sealed partial class StudioShell : IShell
         leftShown = left;
         switch (chrome.SceneCorner(ui, left, PinLeft, Showing == Menu.Kettle, Showing == Menu.Scenes, Showing == Menu.Search, Showing == Menu.History, out _))
         {
-            case FocusChrome.SceneAction.Menu: NotYet("Kettle menu"); break;
+            case FocusChrome.SceneAction.Menu: OpenKettleMenu(); break;
             case FocusChrome.SceneAction.Scenes: Showing = Showing == Menu.Scenes ? Menu.None : Menu.Scenes; break;
             case FocusChrome.SceneAction.Search:
                 if (Showing == Menu.Search) Showing = Menu.None; else { Showing = Menu.Search; chrome.OpenSearch(ui); }
@@ -302,6 +304,7 @@ public sealed partial class StudioShell : IShell
 
         // the library over the middle, the game dimmed behind it
         if (bottomSlide.Visible) Library(bottomSlide.Eased, input);
+        if (ShortcutsOpen) ShortcutsWindow();
 
         // the tool pill at the bottom centre
         string tool = chrome.ToolPill(ui, screenW, screenH - m, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
@@ -329,6 +332,7 @@ public sealed partial class StudioShell : IShell
                 if (chrome.SceneMenu(ui, under) is { } scene) { Showing = Menu.None; OpenSceneFile(scene); }
                 break;
             case Menu.Search: SearchMenu(under); break;
+            case Menu.Kettle: KettleMenu(under); break;
             case Menu.Add: AddMenu(leftSlide.Visible ? new Rect(leftShown.Right + PanelGap, below + 12, 0, 0) : under); break;
             case Menu.History:
                 if (!ReferenceEquals(versionsOf, k.ActiveScene)) { versionsOf = k.ActiveScene; versionsTitle = FocusChrome.SceneTitle(k.ActiveScene); }
@@ -350,7 +354,7 @@ public sealed partial class StudioShell : IShell
                 break;
         }
         // a press outside an open menu closes it (and does nothing else: it doesn't deselect)
-        if (input.Pressed && Showing is Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add or Menu.People && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
+        if (input.Pressed && Showing is Menu.Kettle or Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add or Menu.People && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
         bool closing = menuClosedAt.X >= 0;
         if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
@@ -359,7 +363,7 @@ public sealed partial class StudioShell : IShell
         People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
                      dragAxis >= 0 ? DragWord : editingNow.field != null ? "editing" : null, Selected(), editingNow.comp, editingNow.field, false);
 
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom) ViewInput(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen) ViewInput(input);
         AltPick(input);
     }
 
