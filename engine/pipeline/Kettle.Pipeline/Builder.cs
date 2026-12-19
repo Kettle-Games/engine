@@ -451,7 +451,13 @@ public static class Builder
         var err = p.StandardError.ReadToEndAsync();
         string stdout = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
-        if (p.ExitCode != 0) throw new InvalidOperationException($"publishing the Android player failed:\n{stdout}\n{err.Result}");
+        if (p.ExitCode != 0)
+        {
+            // the errors, not the warnings around them (the whole output when no line says error)
+            string all = stdout + "\n" + err.Result;
+            var errors = all.Split('\n').Where(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
+            throw new InvalidOperationException("publishing the Android player failed:\n" + (errors.Count > 0 ? string.Join("\n", errors) : all));
+        }
         string made = Directory.EnumerateFiles(publish, "*-Signed.apk").FirstOrDefault()
             ?? throw new InvalidOperationException("publishing the Android player made no signed .apk; found: " +
                 string.Join(", ", Directory.EnumerateFiles(publish).Select(Path.GetFileName)));

@@ -46,7 +46,7 @@
     <AndroidAsset Include="$(KettleBundle)/**/*" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
-    <TrimmerRootAssembly Include="kettle-player" />
+    <TrimmerRootAssembly Include="kettle-player" RootMode="All" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
