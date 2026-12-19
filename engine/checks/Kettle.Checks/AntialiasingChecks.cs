@@ -191,7 +191,7 @@ static class AntialiasingChecks
     static float SrgbToLinear(float s) => s <= 0.04045f ? s / 12.92f : MathF.Pow((s + 0.055f) / 1.055f, 2.4f);
     static float LinearToSrgb(float l) => l <= 0.0031308f ? l * 12.92f : 1.055f * MathF.Pow(l, 1 / 2.4f) - 0.055f;
 
-    static double Time(Renderer rr, LiveScene scene)
+    static double Time(SceneRenderer rr, LiveScene scene)
     {
         for (int i = 0; i < 3; i++) rr.Render(scene);
         rr.Device.WaitIdle();

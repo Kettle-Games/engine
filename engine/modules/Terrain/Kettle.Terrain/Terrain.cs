@@ -85,7 +85,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
 
     // ---- drawing ----
 
-    void IDrawsMeshes.Draw(Renderer renderer, in Matrix4x4 world)
+    void IDrawsMeshes.Draw(SceneRenderer renderer, in Matrix4x4 world)
     {
         if (_data?.Heights == null) return;
         if (meshed != _data.Version || meshedAngle != steepAngle) Mesh();

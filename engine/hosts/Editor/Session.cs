@@ -18,7 +18,7 @@ sealed class Session : IDisposable
     public Assembly Scripts => ScriptHost?.Assembly;
     public readonly ScriptHost ScriptHost;
     public GpuDevice Device { get; private set; }
-    public Renderer Renderer { get; private set; }
+    public SceneRenderer Renderer { get; private set; }
     public Func<string, ShaderStage, byte[]> Shaders { get; private set; }
     /// <summary>The shared session this editor joined (`--join`), or null.</summary>
     public SessionClient Client { get; private set; }
@@ -159,7 +159,7 @@ sealed class Session : IDisposable
         Log.Info($"GPU: {Device.Driver} ({Device.Adapter})");
         var cache = new ContentCache(Path.Combine(Project.Root, ".kettle", "cache"));
         Shaders = ShaderCompiler.Library(Builder.EngineRoot(), Device.Bytecode, cache);
-        Renderer = new Renderer(Device, Shaders, Device.Width, Device.Height)
+        Renderer = new SceneRenderer(Device, Shaders, Device.Width, Device.Height)
         {
             ContentRoot = Project.Root, ModelLoader = Kettle.Render.Import.RenderCookers.EditorLoader(Project.Root),
         };

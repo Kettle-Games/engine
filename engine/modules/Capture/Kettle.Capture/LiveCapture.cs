@@ -34,7 +34,7 @@ public sealed class LiveCapture : IDisposable
     public bool Lossless;
 
     /// <summary>Starts capturing the renderer's output (its size now) into <paramref name="path"/> (.y4m).</summary>
-    public LiveCapture(Renderer renderer, string path, int fps = 60, int buffers = 8)
+    public LiveCapture(SceneRenderer renderer, string path, int fps = 60, int buffers = 8)
     {
         Path = path;
         int w = renderer.Width & ~1, h = renderer.Height & ~1;

@@ -62,7 +62,7 @@ static class Player
             var (resolution, window, qualityName) = BuildSettings();
             qualityName = ArgValue(args, "--quality") ?? qualityName;
             var quality = RenderQuality.High;
-            if (qualityName != null && !Renderer.TryParseQuality(qualityName, out quality)) { Log.Warn($"quality \"{qualityName}\" isn't low, medium, high or ultra: high"); quality = RenderQuality.High; }
+            if (qualityName != null && !SceneRenderer.TryParseQuality(qualityName, out quality)) { Log.Warn($"quality \"{qualityName}\" isn't low, medium, high or ultra: high"); quality = RenderQuality.High; }
             var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : resolution ?? "1600x900"));
             bool fullscreen = args.Contains("--fullscreen") || (window == "fullscreen" && !args.Contains("--windowed"));
             string shaders = Path.Combine(project.Root, "shaders");
@@ -78,12 +78,12 @@ static class Player
                 int frames = int.Parse(ArgValue(args, "--frames") ?? "1");
                 bool realtime = args.Contains("--realtime") || net.IsConnected;
                 GpuDevice device = null;
-                Renderer renderer = null;
+                SceneRenderer renderer = null;
                 if (shot != null)
                 {
                     device = new GpuDevice(headless: true, w, h, project.Name);
                     Log.Info($"GPU: {device.Driver} ({device.Adapter})");
-                    renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), w, h) { ContentRoot = project.Root, Quality = quality };
+                    renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), w, h) { ContentRoot = project.Root, Quality = quality };
                 }
                 gameUi.Width = w; gameUi.Height = h;
                 Kettle.GameUI.GameUiOverlay uiOverlay = null;
@@ -119,7 +119,7 @@ static class Player
             else
             {
                 using var device = new GpuDevice(headless: false, w, h, project.Name, fullscreen);
-                using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height) { ContentRoot = project.Root, Quality = quality };
+                using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height) { ContentRoot = project.Root, Quality = quality };
                 using var uiOverlay = new GameUiLayer();
                 var clock = Stopwatch.StartNew();
                 double last = 0;
@@ -168,7 +168,7 @@ static class Player
         }
         using var device = made;
         using var session = Kettle.Platform.Xr.XrSession.Create(device, request);
-        using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight) { ContentRoot = project.Root, Quality = quality };
+        using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight) { ContentRoot = project.Root, Quality = quality };
         rig.Session = session;
         var clock = Stopwatch.StartNew();
         double last = 0;
@@ -189,7 +189,7 @@ static class Player
 
     /// <summary>The game UI's overlay, made the first frame a script declares UI (a game without UI never loads a font
     /// or its shader).</summary>
-    static void DrawGameUi(Kettle.GameUI.GameUiSystem ui, Renderer renderer, ref Kettle.GameUI.GameUiOverlay overlay)
+    static void DrawGameUi(Kettle.GameUI.GameUiSystem ui, SceneRenderer renderer, ref Kettle.GameUI.GameUiOverlay overlay)
     {
         if (overlay != null || ui.Canvas == null) return;
         overlay = new Kettle.GameUI.GameUiOverlay(renderer.Device, renderer.Shaders, ui.Text, ui.Canvas);

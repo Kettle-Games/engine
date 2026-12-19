@@ -30,6 +30,9 @@ public abstract class Behaviour
     public string TypeName => this is DataComponent d ? d.typeName : type?.Name ?? GetType().Name;
 
     /// <summary>Unity's switch: a disabled behaviour gets no phases. Changing it runs OnEnable/OnDisable.</summary>
+    /// <summary>Unity's editor and save flags: kept, and nothing reads them yet.</summary>
+    public HideFlags hideFlags { get; set; }
+
     public bool enabled
     {
         get => _enabled;

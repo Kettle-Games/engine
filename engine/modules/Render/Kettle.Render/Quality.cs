@@ -4,7 +4,7 @@ namespace Kettle.Render;
 /// started with <c>--quality</c>. Tiers change settings and add or drop passes; the shaders are the same.</summary>
 public enum RenderQuality { Low, Medium, High, Ultra }
 
-public sealed partial class Renderer
+public sealed partial class SceneRenderer
 {
     RenderQuality quality = RenderQuality.High;
 

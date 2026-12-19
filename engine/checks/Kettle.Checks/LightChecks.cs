@@ -61,7 +61,7 @@ static class LightChecks
         var clustered = rr.RenderAndRead(scene);
         Expect.Equal(lights, rr.PointLights, "point lights gathered");
         int entries = rr.ClusterEntries, fullest = rr.ClusterMaxLights;
-        Expect.That(entries > 0 && entries < Renderer.MaxClusterEntries, $"cluster entries: {entries}");
+        Expect.That(entries > 0 && entries < SceneRenderer.MaxClusterEntries, $"cluster entries: {entries}");
         Expect.That(fullest < lights / 4, $"the fullest cluster has {fullest} of {lights} lights (clustering culls)");
         GpuDevice.WritePng(Paths.Of("docs/status/m4-lights.png"), clustered, 960, 540);
 

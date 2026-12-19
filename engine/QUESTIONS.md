@@ -273,7 +273,7 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - TAA reprojects by the camera's movement only: there are no per-object motion vectors yet, so a moving object
   relies on the colour clamp (it can look soft while it moves). Motion vectors come with skinned animation.
 - FSR's RCAS sharpening defaults to 1 stop below the most, not AMD's 0.2: with 0.2 the upscaled picture came out
-  half again as sharp as the full-size one (overshoot on soft, foggy scenes). `Renderer.Sharpness` changes it.
+  half again as sharp as the full-size one (overshoot on soft, foggy scenes). `SceneRenderer.Sharpness` changes it.
 - Milestone 13: converted Bards content isn't committed. `engine/games/Bards/` is ignored by git, and the checks
   convert into a scratch folder. Bards' licence isn't written down, and the engine repository may be public. Pictures
   of the converted Bards are in `docs/status` (m13-overworld*.png), as for other milestones; they can come out if
@@ -307,3 +307,17 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - `Color` became a mutable record struct (Unity code writes `c.a = 0.5f`). Kettle's own code only reads it, so nothing
   changed there. Unity's `Rect` is now `Kettle.Rect`; the shells keep their own `Kettle.UI.Rect` through a
   `using Rect = Kettle.UI.Rect;` alias, because a type in an enclosing namespace wins over a plain using.
+- Kettle's GPU renderer class was renamed `Renderer` → `SceneRenderer`, so `Renderer` can mean what Unity developers
+  know: the base component of everything that draws (Bards uses it about 45 times, as `GetComponentsInChildren<Renderer>()`
+  and `renderer.sharedMaterial`). `Shape` and `Model` derive from it.
+- Scripted meshes have no vertex colours on the GPU (Kettle's vertex has none): each sub-mesh is drawn with its
+  vertices' average colour times its material's, as the converter does for imported meshes. Bards' grass, trees and
+  capes are coloured by vertex, so they'll look flatter until the vertex gets a colour.
+- `MeshFilter.mesh` is the same mesh as `sharedMesh` (Unity copies an asset mesh on first read; meshes here are all
+  made in code). Objects converted from a Unity scene are `Shape`s or `Model`s, so `GetComponent<MeshFilter>()` on
+  them gives null; Bards code that reads an imported mesh's bounds that way needs a look.
+- `Material` keeps every value but draws with only the lit shader's: base colour, metallic, smoothness and emission.
+  Textures (`SetTexture`, `mainTexture`), keywords and render queues are kept or ignored; Bards' custom shaders (wind,
+  water, toon outlines) have no Kettle counterpart yet. `Shader.Find` gives a shader for any name (Unity gives null
+  for one it doesn't know). Unity's `VertexAttribute` enum was left out: Kettle.Platform has one of that name, and
+  the two would clash in code that uses both (2 uses in Bards, left by hand).

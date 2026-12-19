@@ -5,7 +5,7 @@ namespace Kettle.Render;
 
 /// <summary>Materials and models: textures on the GPU, the uniforms each material starts from, and models loaded
 /// once by path and drawn every frame without allocating.</summary>
-public sealed partial class Renderer
+public sealed partial class SceneRenderer
 {
     /// <summary>A material ready to draw: its five textures (defaults where it has none) and starting uniforms.</summary>
     sealed class GpuMaterial
@@ -73,7 +73,14 @@ public sealed partial class Renderer
             c.resolved = c.model;
         }
         if (c.loaded is not LoadedModel lm) return;
-        var tint = new Vector4(Linear(c.color), c.color.a);
+        var color = c.color;
+        if (c.HasInputs)
+        {
+            // a script's material or property block tints the whole model with its base colour
+            Color emissive = default; float metallic = 0, roughness = 0;
+            c.Inputs(0, ref color, ref emissive, ref metallic, ref roughness);
+        }
+        var tint = new Vector4(Linear(color), color.a);
         for (int p = 0; p < lm.PartMesh.Length; p++)
         {
             int mesh = lm.Meshes[lm.PartMesh[p]];

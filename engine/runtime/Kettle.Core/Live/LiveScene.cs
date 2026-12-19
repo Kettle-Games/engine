@@ -154,6 +154,15 @@ public sealed class LiveScene
         return e;
     }
 
+    /// <summary>A script's new object with these components added in order (Unity's <c>new GameObject(name,
+    /// typeof(A), typeof(B))</c>).</summary>
+    public Entity Spawn(string name, params Type[] components)
+    {
+        var e = Spawn(name);
+        foreach (var t in components) e.AddComponent(t);
+        return e;
+    }
+
     /// <summary>One saved object, built live with its lifecycle (the live bridge, after a create command).</summary>
     public Entity Instantiate(ObjectData o, int index = -1)
     {

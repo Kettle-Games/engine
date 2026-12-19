@@ -39,7 +39,7 @@ public interface IShell : IDisposable
     string Name { get; }
     /// <summary>Lays out, handles <paramref name="input"/> (sending commands), draws into the canvas and sets the
     /// renderer's view.</summary>
-    void Frame(in ShellInput input, UiCanvas canvas, Renderer renderer);
+    void Frame(in ShellInput input, UiCanvas canvas, SceneRenderer renderer);
     /// <summary>Where the widget with this label was last drawn (for scripted clicks), or null.</summary>
     Rect? Find(string label);
     /// <summary>The world point under a screen point in the shell's main view, if it has one.</summary>

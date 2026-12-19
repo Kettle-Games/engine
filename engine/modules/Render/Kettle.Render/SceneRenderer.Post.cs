@@ -6,7 +6,7 @@ namespace Kettle.Render;
 
 // Post-processing: volumes blended at the camera, then bloom and depth of field (their passes are in the graph only
 // while something uses them and the quality allows), and the composite that grades, tonemaps and dithers.
-public sealed partial class Renderer
+public sealed partial class SceneRenderer
 {
     /// <summary>Most bloom levels (each half the size of the one before, from half the screen). 0: never bloom.</summary>
     public int BloomLevels = 6;

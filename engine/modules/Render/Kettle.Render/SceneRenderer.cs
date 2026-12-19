@@ -21,10 +21,10 @@ public interface IOverlay
 /// <see cref="Renderer.DrawMesh"/> for each mesh.</summary>
 public interface IDrawsMeshes
 {
-    void Draw(Renderer renderer, in Matrix4x4 world);
+    void Draw(SceneRenderer renderer, in Matrix4x4 world);
 }
 
-public sealed partial class Renderer : IDisposable
+public sealed partial class SceneRenderer : IDisposable
 {
     /// <summary>Drawn over the picture each frame (null: nothing).</summary>
     public IOverlay Overlay;
@@ -111,7 +111,7 @@ public sealed partial class Renderer : IDisposable
 
     /// <param name="shaders">Compiled shader bytecode by name and stage: cooked files in a build, the pipeline's
     /// compiler (through the content cache) in the editor.</param>
-    public Renderer(GpuDevice device, Func<string, ShaderStage, byte[]> shaders, int width, int height)
+    public SceneRenderer(GpuDevice device, Func<string, ShaderStage, byte[]> shaders, int width, int height)
     {
         Device = device; Shaders = shaders;
         Width = width; Height = height;
@@ -264,6 +264,24 @@ public sealed partial class Renderer : IDisposable
         }
         else if (meshes[index].Version != mesh.Version) Upload(mesh, meshes[index]);
         AddDraw(index, world, color, Color.black, metallic, roughness);
+    }
+
+    /// <summary>Draws one sub-mesh of a mesh made in code this frame, with its own material values (as
+    /// <see cref="DrawMesh(MeshData, in Matrix4x4, Color, float, float)"/>, which draws every index).</summary>
+    public void DrawMesh(MeshData mesh, int subMesh, in Matrix4x4 world, Color color, Color emissive, float metallic, float roughness, bool castShadows = true)
+    {
+        if (mesh == null || mesh.Indices.Count == 0) return;
+        if (!meshByData.TryGetValue(mesh, out int index))
+        {
+            index = meshes.Count;
+            meshes.Add(Upload(mesh, new Mesh()));
+            meshByData[mesh] = index;
+        }
+        else if (meshes[index].Version != mesh.Version) Upload(mesh, meshes[index]);
+        var subs = meshes[index].SubMeshes;
+        if ((uint)subMesh >= (uint)subs.Length || subs[subMesh].IndexCount == 0) return;
+        ref var d = ref AddDraw(index, subs[subMesh].FirstIndex, subs[subMesh].IndexCount, world, defaultMaterial, castShadows);
+        SetInputs(ref d, color, emissive, metallic, roughness);
     }
 
     /// <summary>Lets go of a mesh made in code (its object is gone).</summary>
@@ -453,7 +471,7 @@ public sealed partial class Renderer : IDisposable
         for (int i = 0; i < cs.Count; i++)
         {
             var b = cs[i];
-            if (b.isDestroyed || !b.enabled) continue;
+            if (b.isDestroyed || !b.enabled || b is Renderer { forceRenderingOff: true }) continue;
             switch (b)
             {
                 case Shape s: AddDraw(s, world); break;
@@ -476,12 +494,20 @@ public sealed partial class Renderer : IDisposable
             s.resolved = s.mesh;
         }
         if (s.meshIndex < 0) return;
-        AddDraw(s.meshIndex, world, s.color, s.emissive, s.metallic, s.roughness, s.castShadows);
+        Color color = s.color, emissive = s.emissive;
+        float metallic = s.metallic, roughness = s.roughness;
+        if (s.HasInputs) s.Inputs(0, ref color, ref emissive, ref metallic, ref roughness);
+        AddDraw(s.meshIndex, world, color, emissive, metallic, roughness, s.castShadows);
     }
 
     void AddDraw(int mesh, in Matrix4x4 world, Color color, Color emissive, float metallic, float roughness, bool castShadows = true)
     {
         ref var d = ref AddDraw(mesh, 0, meshes[mesh].IndexCount, world, defaultMaterial, castShadows);
+        SetInputs(ref d, color, emissive, metallic, roughness);
+    }
+
+    static void SetInputs(ref Draw d, Color color, Color emissive, float metallic, float roughness)
+    {
         d.Material.BaseColor = new Vector4(Linear(color), color.a);
         d.Material.Emissive = new Vector4(Linear(emissive), 0);
         d.Material.Params = new Vector4(metallic, roughness, 0, 0);   // w 0: no normal map

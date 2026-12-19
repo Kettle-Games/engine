@@ -117,3 +117,19 @@ public record struct Vector3Int(int x, int y, int z)
     public static Vector3Int RoundToInt(Vector3 v) => new((int)MathF.Round(v.X), (int)MathF.Round(v.Y), (int)MathF.Round(v.Z));
     public static float Distance(Vector3Int a, Vector3Int b) => (a - b).magnitude;
 }
+
+/// <summary>Unity's flags for hiding objects from its editor and from saving. Kettle never saves what scripts make
+/// (live data isn't authored data), so they are kept for code that sets them and change nothing yet.</summary>
+[Flags]
+public enum HideFlags
+{
+    None = 0,
+    HideInHierarchy = 1,
+    HideInInspector = 2,
+    DontSaveInEditor = 4,
+    NotEditable = 8,
+    DontSaveInBuild = 16,
+    DontUnloadUnusedAsset = 32,
+    DontSave = DontSaveInEditor | DontSaveInBuild | DontUnloadUnusedAsset,
+    HideAndDontSave = HideInHierarchy | DontSave | NotEditable,
+}

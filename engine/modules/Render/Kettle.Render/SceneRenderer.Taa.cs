@@ -6,7 +6,7 @@ namespace Kettle.Render;
 
 // Temporal antialiasing: a jittered projection each frame, and a pass that blends the frame into a history kept
 // between frames (an imported texture the graph never frees), reprojected by depth.
-public sealed partial class Renderer
+public sealed partial class SceneRenderer
 {
     /// <summary>Temporal antialiasing (the tiers above low turn it on). A change takes effect on the next frame.</summary>
     public bool TemporalAntialiasing;

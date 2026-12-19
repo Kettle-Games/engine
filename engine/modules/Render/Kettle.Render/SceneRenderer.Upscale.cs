@@ -7,7 +7,7 @@ namespace Kettle.Render;
 // Render scale: the scene is drawn smaller than the output and AMD FSR 1 brings it up (EASU, then RCAS sharpening),
 // after post-processing so the composite, bloom and blur run at the small size too. The UI overlay is drawn at the
 // output's size, sharp.
-public sealed partial class Renderer
+public sealed partial class SceneRenderer
 {
     /// <summary>The scene's size against the output's, 0.5 to 1 (1: no upscaling). FSR's presets: 0.77 ultra quality,
     /// 0.67 quality, 0.59 balanced, 0.5 performance. A change takes effect on the next frame.</summary>

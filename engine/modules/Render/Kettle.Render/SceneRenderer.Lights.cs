@@ -7,7 +7,7 @@ namespace Kettle.Render;
 /// <summary>Forward+ point and spot lights: the view is cut into a grid of screen tiles × depth slices (exponential, so near
 /// slices are thin), each light is listed in the clusters its bounding sphere touches, and the surface shader loops over its
 /// own cluster's list only. Assignment runs on the CPU each frame into arrays made once.</summary>
-public sealed partial class Renderer
+public sealed partial class SceneRenderer
 {
     public const int ClusterTilesX = 16, ClusterTilesY = 9, ClusterSlices = 24;
     const int ClusterCount = ClusterTilesX * ClusterTilesY * ClusterSlices;

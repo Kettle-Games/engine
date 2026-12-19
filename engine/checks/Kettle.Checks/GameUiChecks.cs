@@ -179,7 +179,7 @@ static class GameUiChecks
         for (int i = 0; i < 3; i++) Frame();
         Expect.That(ui.Canvas != null && ui.Canvas.ShapeCount > 6, "a frame of the runtime turns the declared menu into a canvas");
 
-        Renderer rr;
+        SceneRenderer rr;
         try { rr = RenderChecks.NewRenderer(W, H); }
         catch (SkipCheck e) { Note.Add("no picture: " + e.Message); return; }
         using (rr)

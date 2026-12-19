@@ -42,7 +42,7 @@ public static class ScenePictures
     /// unloads or drops what it made). The renderer is used at <paramref name="width"/>×<paramref name="height"/>
     /// without its overlay, and is given back as it was, drawing from the scene camera.
     /// </summary>
-    public static PicturesReport Make(Renderer renderer, Func<SceneData, LiveScene> load, SceneData before, SceneData after,
+    public static PicturesReport Make(SceneRenderer renderer, Func<SceneData, LiveScene> load, SceneData before, SceneData after,
         IReadOnlyCollection<ObjectId> changed, string outDir, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(renderer);
@@ -101,7 +101,7 @@ public static class ScenePictures
         return report;
     }
 
-    static byte[] Draw(Renderer renderer, Func<SceneData, LiveScene> load, SceneData data, string which, PicturesReport report)
+    static byte[] Draw(SceneRenderer renderer, Func<SceneData, LiveScene> load, SceneData data, string which, PicturesReport report)
     {
         if (data == null) { report.Problems.Add($"no {which} scene"); return null; }
         try

@@ -54,7 +54,7 @@ public sealed partial class LevelShell : IShell
 
     // ---- the frame ----
 
-    public void Frame(in ShellInput input, UiCanvas c, Renderer renderer)
+    public void Frame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
         c.Begin(renderer?.Width ?? c.Width, renderer?.Height ?? c.Height);
         ui.Begin(c, input);
@@ -81,7 +81,7 @@ public sealed partial class LevelShell : IShell
         ui.End();
     }
 
-    void SetView(Renderer r)
+    void SetView(SceneRenderer r)
     {
         var eye = new Vector3(Center.X, 60, Center.Y);
         var v = Matrix4x4.CreateLookAtLeftHanded(eye, new Vector3(Center.X, 0, Center.Y), Vector3.UnitZ);

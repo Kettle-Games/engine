@@ -17,7 +17,7 @@ static class QualityChecks
         RenderModule.Register(r.Types);
         var scene = r.Load(SceneFormat.Read(PostChecks.Valley(true), "valley"), "valley");
         Expect.Equal(RenderQuality.High, rr.Quality, "a renderer starts at high");
-        Expect.That(Renderer.TryParseQuality("Ultra", out var u) && u == RenderQuality.Ultra && !Renderer.TryParseQuality("epic", out _), "tier names");
+        Expect.That(SceneRenderer.TryParseQuality("Ultra", out var u) && u == RenderQuality.Ultra && !SceneRenderer.TryParseQuality("epic", out _), "tier names");
 
         var tiles = new byte[W * H * 4];
         var notes = new List<string>();

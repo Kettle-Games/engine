@@ -121,7 +121,7 @@ static class Cli
             Path.GetFileNameWithoutExtension(shotsFile ?? replay ?? session.Kernel.ActiveScene ?? "render")));
         session.OpenRenderer(headless: true, w * settings.Supersample, h * settings.Supersample);
         if (Arg(args, "--quality") is { } q)
-            session.Renderer.Quality = Kettle.Render.Renderer.TryParseQuality(q, out var tier) ? tier : throw new ArgumentException("--quality low, medium, high or ultra");
+            session.Renderer.Quality = Kettle.Render.SceneRenderer.TryParseQuality(q, out var tier) ? tier : throw new ArgumentException("--quality low, medium, high or ultra");
         var source = new Kettle.Capture.RenderSource
         {
             Project = session.Project.Name,

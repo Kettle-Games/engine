@@ -59,12 +59,12 @@ public sealed class OfflineRender
 {
     readonly Runtime runtime;
     readonly Func<LiveScene> scene;
-    readonly Renderer renderer;
+    readonly SceneRenderer renderer;
     readonly AudioSystem audio;
     readonly RenderSettings s;
     readonly string outDir;
 
-    public OfflineRender(Runtime runtime, Func<LiveScene> scene, Renderer renderer, AudioSystem audio, RenderSettings settings, string outDir)
+    public OfflineRender(Runtime runtime, Func<LiveScene> scene, SceneRenderer renderer, AudioSystem audio, RenderSettings settings, string outDir)
     {
         this.runtime = runtime; this.scene = scene; this.renderer = renderer; this.audio = audio; s = settings; this.outDir = outDir;
         if (renderer.Width != s.Width * s.Supersample || renderer.Height != s.Height * s.Supersample)

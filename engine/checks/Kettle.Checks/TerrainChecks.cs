@@ -159,7 +159,7 @@ static class TerrainChecks
         Expect.That(Near(after.point.Y, before.point.Y + 3, 0.02f), $"a raise of 3 m shows to rays next frame ({before.point.Y:F2} → {after.point.Y:F2})");
 
         // the picture: ground green, the hill's steep sides rock, the ball red
-        Renderer rr;
+        SceneRenderer rr;
         try { rr = RenderChecks.NewRenderer(640, 360); }
         catch (SkipCheck e) { Note.Add("no picture: " + e.Message); return; }
         using (rr)

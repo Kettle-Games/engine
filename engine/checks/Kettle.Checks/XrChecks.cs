@@ -75,7 +75,7 @@ static class XrChecks
         var scene = r.Load(SceneFormat.Read(Scene, "xr-room"), "xr-room");
         scene.Find("XR Origin/LeftHand").transform.localScale = new Vector3(0.08f);
 
-        Renderer rr;
+        SceneRenderer rr;
         try { rr = RenderChecks.NewRenderer(XrMock.EyeSize, XrMock.EyeSize); }
         catch (SkipCheck e) { throw new SkipCheck(e.Message); }
         XrMock.Reset();

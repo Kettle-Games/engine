@@ -76,11 +76,23 @@ public sealed class Entity
     /// <summary>Adds a live-only component (a script's; never saved).</summary>
     public T AddComponent<T>() where T : Behaviour, new() => (T)scene.AddBehaviour(this, new T(), ObjectId.New(), null, null);
 
+    /// <summary>Unity's untyped form: <paramref name="type"/> must be a behaviour with a parameterless constructor. A
+    /// Transform is already there, so asking for one gives it back.</summary>
+    public Behaviour AddComponent(Type type)
+    {
+        if (type == typeof(Transform)) return transform;
+        if (!typeof(Behaviour).IsAssignableFrom(type) || type.IsAbstract)
+            throw new ArgumentException($"{type.Name} isn't a behaviour that can be added", nameof(type));
+        return scene.AddBehaviour(this, (Behaviour)Activator.CreateInstance(type)!, ObjectId.New(), null, null);
+    }
+
     public string path => parent == null ? name : parent.path + "/" + name;
 
     internal bool selfActive = true, hierarchyActive = true;
 
     /// <summary>Switched on itself (Unity's activeSelf), whatever its parents are.</summary>
+    /// <summary>Unity's editor and save flags: kept, and nothing reads them yet (see <see cref="HideFlags"/>).</summary>
+    public HideFlags hideFlags { get; set; }
     public bool activeSelf => selfActive;
     /// <summary>Switched on, and so are all its parents: its behaviours run and it's drawn.</summary>
     public bool activeInHierarchy => hierarchyActive;

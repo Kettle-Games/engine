@@ -111,28 +111,28 @@ static class RenderChecks
     // ---- on the GPU ----
 
     static GpuDevice device;
-    static Renderer renderer;
+    static SceneRenderer renderer;
     static string noGpu;
 
     /// <summary>The checks' one GPU device (made once; skips the check when there's no GPU).</summary>
     internal static GpuDevice Device { get { Gpu(); return device; } }
 
     /// <summary>Another renderer on the checks' device, at its own size (dispose it after).</summary>
-    internal static Renderer NewRenderer(int width, int height)
+    internal static SceneRenderer NewRenderer(int width, int height)
     {
         Gpu();
         var cache = new ContentCache(Path.Combine(Paths.Engine, ".artifacts", "shader-cache"));
-        return new Renderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache), width, height);
+        return new SceneRenderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache), width, height);
     }
 
-    static Renderer Gpu()
+    static SceneRenderer Gpu()
     {
         if (renderer != null) return renderer;
         if (noGpu != null) throw new SkipCheck(noGpu);
         try { device = new GpuDevice(headless: true, W, H, "checks"); }
         catch (InvalidOperationException e) { noGpu = "no GPU here: " + e.Message; throw new SkipCheck(noGpu); }
         var cache = new ContentCache(Path.Combine(Paths.Engine, ".artifacts", "shader-cache"));
-        renderer = new Renderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache), W, H);
+        renderer = new SceneRenderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache), W, H);
         return renderer;
     }
 

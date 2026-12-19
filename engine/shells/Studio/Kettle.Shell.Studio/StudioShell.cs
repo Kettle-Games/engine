@@ -77,7 +77,7 @@ public sealed class StudioShell : IShell
 
     // ---- the frame ----
 
-    public void Frame(in ShellInput input, UiCanvas c, Renderer renderer)
+    public void Frame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
         screenW = renderer?.Width ?? c.Width;
         screenH = renderer?.Height ?? c.Height;

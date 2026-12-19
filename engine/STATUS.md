@@ -169,7 +169,7 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 
 - Forward+: the view is cut into 16×9 screen tiles × 24 exponential depth slices. Each frame, every light's
   bounding sphere is listed in the clusters it touches (on the CPU, into arrays made once), and a surface loops over
-  its own cluster's lights only. `Renderer.ClusteredLights = false` shades every light everywhere, for comparing.
+  its own cluster's lights only. `SceneRenderer.ClusteredLights = false` shades every light everywhere, for comparing.
 - Spot lights (`kind: spot`, Unity's `spotAngle` and `innerSpotAngle`, full angles in degrees) share the point
   lights' list: glTF's cone falloff, culled by the cone's bounding sphere. No spot shadows yet (Bards has no spots).
 - `render-lights`: 196 point lights and 12 spots; the clustered picture matches every-light shading exactly (worst
@@ -198,7 +198,7 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 
 ![The valley at low, medium (top), high and ultra (bottom)](docs/status/m4-tiers.png)
 
-- `Renderer.Quality`: low (1 shadow cascade, 1 tap, no bloom or blur), medium (2 cascades, 4 bloom levels, blur),
+- `SceneRenderer.Quality`: low (1 shadow cascade, 1 tap, no bloom or blur), medium (2 cascades, 4 bloom levels, blur),
   high (4 cascades, 6 levels; the default) and ultra (2048² cascade tiles to 100 m, 5×5 filter, 7 levels). Setting
   it sets the knobs, which stay public for tuning; the frame's passes change on the next frame.
 - The player takes the tier from its target (build.json `quality`: steamdeck, phones and Quest are medium) or
@@ -213,7 +213,7 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - Each frame is drawn a fraction of a pixel off (8 Halton offsets); a `taa` pass blends it into a history kept
   between frames, found again by reprojecting this frame's depth through last frame's camera (nearest depth of the
   3×3, so edges carry their history), sampled with a Catmull-Rom filter and kept inside the colours round each pixel
-  now (mean ± 1.25 deviations, within their range). Medium and up turn it on; `Renderer.TemporalAntialiasing`.
+  now (mean ± 1.25 deviations, within their range). Medium and up turn it on; `SceneRenderer.TemporalAntialiasing`.
 - `render-taa`: against a 4×4 supersampled picture, the jagged edges come 37% closer standing still and 18% closer
   with the camera sliding; 0 bytes a frame.
 
@@ -221,7 +221,7 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 
 ![Full size, stretched from 2/3 size, and FSR from 2/3 size](docs/status/m4-fsr.png)
 
-- `Renderer.RenderScale` (0.5 to 1) draws the scene, TAA, bloom, blur and the composite smaller; AMD FSR 1 brings
+- `SceneRenderer.RenderScale` (0.5 to 1) draws the scene, TAA, bloom, blur and the composite smaller; AMD FSR 1 brings
   the picture to the output (EASU, then RCAS sharpening and the dither), and the UI is drawn at full size after.
   EASU and RCAS are ported from AMD's MIT-licensed `ffx_fsr1.h` (see THIRD_PARTY). Low draws at 0.67, medium at
   0.77 (FSR's quality and ultra-quality presets); high and ultra at full size.
@@ -796,7 +796,7 @@ new macOS runner, which had been building for linux-x64).
   - It is solid: it adds a static Collider whose shape is a Jolt heightfield.
   - A sculpted stroke shows, and collides, from the next frame.
 - Small hooks in other modules, which terrain is the first to use:
-  - the renderer draws meshes made in code (`IDrawsMeshes`, `Renderer.DrawMesh`), uploading again only when a
+  - the renderer draws meshes made in code (`IDrawsMeshes`, `SceneRenderer.DrawMesh`), uploading again only when a
     mesh's version changes;
   - a Collider can take a shape made in code (`ICollisionShape`).
 - The player and editor register the module.
@@ -951,9 +951,19 @@ new macOS runner, which had been building for linux-x64).
     becomes Kettle's `[Order]`;
   - Unity's small value types: `Color` (now mutable, like Unity's, with `Lerp`, `HSVToRGB`, `linear`/`gamma` and the
     named colours), `Color32`, `Rect`, `Bounds`, `Vector2Int`, `Vector3Int`.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 6,993 rewrites in about 35 s; afterwards 125 of 404 scripts compile
-  clean against Kettle and 4,343 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 233 of the 1,197 Unity names the scripts use, covering 70% of uses (42% before). What's
+  - meshes and materials made in code: `Mesh` (vertices, normals, UVs, colours, triangles per sub-mesh,
+    `RecalculateNormals`/`Bounds`, `CombineMeshes`), `MeshFilter`, `MeshRenderer`, `Material` (`_BaseColor`/`_Color`,
+    `_Metallic`, `_Smoothness`, `_EmissionColor` drive the lit shader; other values are kept), `Shader.Find`,
+    `PropertyToID` and the `SetGlobal*` values, `MaterialPropertyBlock` and `SetPropertyBlock`. `Renderer` is now
+    Unity's base component (of `Shape`, `Model` and `MeshRenderer`: `sharedMaterial`, `material` as an own copy,
+    `bounds`, `forceRenderingOff`); the GPU class it named is now `SceneRenderer`. A mesh changed in code is
+    rebuilt into the same lists and uploaded again only then. `HideFlags` are kept on objects, behaviours, meshes and
+    materials. ![a script-made mesh](docs/status/m13-mesh.png)
+  - `new GameObject(name, typeof(A), typeof(B))` → `scene.Spawn(name, typeof(A), typeof(B))`, and
+    `AddComponent(Type)`.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,040 rewrites in about 36 s; afterwards 133 of 404 scripts compile
+  clean against Kettle and 3,641 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 290 of the 1,197 Unity names the scripts use, covering 74% of uses (42% before). What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
   System, `HideFlags`, `Gizmos`, layers, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
 - Roslyn moved to 5.0.0, which reads C# 14 extension members.
@@ -984,6 +994,10 @@ new macOS runner, which had been building for linux-x64).
   game's own lowercase `x` and its own `zero()` are left alone.
 - `net-messages` now also covers the spawn and despawn callbacks, an owner-written variable (the host can't write it),
   and a fixed string sent in a variable.
+- `unity-meshes`: a pyramid made in code with two sub-meshes and vertex colours (normals, bounds, base vertex, the
+  average colour per sub-mesh, `CombineMeshes`), materials and shader globals by name and id, and drawn by a
+  `MeshFilter` and `MeshRenderer` added by a script: one draw per sub-mesh, the material's red, a property block's
+  green over it, `material` as an own copy, a changed mesh uploaded again, `forceRenderingOff`.
 - `active-objects`: the lifecycle of switched-off objects against Unity's order (no Awake while off; OnDisable down
   the hierarchy; OnEnable, not a second Awake, when back on; reparenting under an off object), and the saved member.
   `commands` and `live-and-saved` cover the new command.

@@ -148,7 +148,7 @@ public sealed class XrRig : IRuntimeSystem
 
     /// <summary>Draws both eyes from the origin and the headset's eye poses, hands them to the headset and ends the
     /// frame. Leaves the renderer on the scene camera.</summary>
-    public void RenderEyes(Renderer renderer, LiveScene scene)
+    public void RenderEyes(SceneRenderer renderer, LiveScene scene)
     {
         var s = Session;
         if (s == null || !s.FrameBegun) return;
