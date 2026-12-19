@@ -1,4 +1,4 @@
-// Bards' foliage, the colour pass (see foliage.hlsli for where the vertices go). Leaves: the tree's colour × the dab
+// Bards' foliage and flat look, the colour pass (see foliage.hlsli for where the vertices go). Leaves: the tree's colour × the dab
 // atlas × the vertex colour, cut out by the atlas's alpha (Bards uses alpha to coverage under MSAA; Kettle has no
 // MSAA, so it is an alpha test, its edges smoothed by TAA), lit through from behind when looking toward the sun, most
 // at the crown's edge (vertex alpha). Bark: its colour mixed toward the mark colour by the marks texture's red, × the
@@ -12,10 +12,11 @@
 
 cbuffer FoliagePixel : register(b1, space3)
 {
-    float4 Bark;        // linear rgb: the bark colour
-    float4 Mark;        // linear rgb: the bark-mark colour, w how much the marks show
-    float4 Look;        // x alpha cutoff, y translucency, z light wrap, w 1 leaves / 0 bark
+    float4 Bark;        // linear rgb: the bark colour (flat: the colour × brightness)
+    float4 Mark;        // linear rgb: the bark-mark colour, w how much the marks show (flat: the emission, w faceted)
+    float4 Look;        // x alpha cutoff, y translucency (flat: 1 vertex shades), z light wrap, w 1 leaves / 0 bark / 2 flat
     float4 DrawFade;    // fog to full from x to y metres (0, 0: none)
+    float4 ShadowTint;  // flat: the sunless side's tint (Bards' _BardsShadowTint), a its strength
 };
 
 struct FoliageOut
@@ -46,18 +47,30 @@ float4 PSMain(FoliageOut i) : SV_Target0
 {
     // Unity's UVs: v up from the bottom; Kettle's textures are stored top row first
     float4 tex = BaseColorMap.Sample(BaseColorSampler, float2(i.uv.x, 1 - i.uv.y));
-    bool leaves = Look.w > 0.5;
+    bool flat = Look.w > 1.5;
+    bool leaves = !flat && Look.w > 0.5;
     float3 albedo;
-    if (leaves)
+    if (flat) albedo = tex.rgb * Bark.rgb * (Look.y > 0.5 ? i.color.rgb : 1);
+    else if (leaves)
     {
         clip(tex.a - Look.x);
         albedo = i.tree * tex.rgb * i.color.rgb;
     }
     else albedo = lerp(Bark.rgb, Mark.rgb, tex.r * Mark.w) * i.color.rgb;
 
-    float3 n = dot(i.normal, i.normal) > 1e-8 ? normalize(i.normal) : float3(0, 1, 0);
     float3 v = normalize(CameraPosition.xyz - i.world);
-    float3 color = albedo * lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
+    float3 n = dot(i.normal, i.normal) > 1e-8 ? normalize(i.normal) : (flat ? v : float3(0, 1, 0));
+    if (flat && Mark.w > 0.5)
+    {
+        // faceted: the true face under the pixel, from the position's screen derivatives, turned to the viewer
+        float3 f = cross(ddx(i.world), ddy(i.world));
+        float len = length(f);
+        f = len > 1e-12 ? f / len : v;
+        n = dot(f, v) < 0 ? -f : f;
+    }
+    float3 ambient = lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
+    if (flat) ambient *= lerp(1, ShadowTint.rgb, saturate(ShadowTint.a));
+    float3 color = albedo * ambient;
     if (SunDirection.w > 0)
     {
         float3 l = normalize(SunDirection.xyz);
@@ -85,5 +98,6 @@ float4 PSMain(FoliageOut i) : SV_Target0
         uint2 range = Clusters[(tz * (uint)ClusterGrid.y + ty) * (uint)ClusterGrid.x + tx];
         for (uint k = 0; k < range.y; k++) color += PointLightAt(ClusterLights[range.x + k], i.world, n, v, albedo, 0, 1);
     }
+    if (flat) color += Mark.rgb;
     return float4(Fogged(color, i.world, DrawFade.xy), 1);
 }

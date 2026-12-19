@@ -263,7 +263,7 @@ public sealed class Material : ShaderProperties
         || shader.StartsWith("UI/", StringComparison.Ordinal) || shader.StartsWith("Particles/", StringComparison.Ordinal)
         || shader.StartsWith("Legacy Shaders/", StringComparison.Ordinal) || shader.StartsWith("Mobile/", StringComparison.Ordinal)
         || shader.StartsWith("Kettle", StringComparison.Ordinal) || shader.StartsWith("Hidden/", StringComparison.Ordinal)
-        || shader == "Bards/Grass" || shader == "Bards/Foliage" || shader == "Bards/Ground Fog" || shader == "Hidden/Bards/Ground Fog Sim";
+        || shader == "Bards/Grass" || shader == "Bards/Foliage" || shader == "Bards/Flat Lit" || shader == "Bards/Ground Fog" || shader == "Hidden/Bards/Ground Fog Sim";
 
     internal override void Apply(ref Color color, ref Color emissive, ref float metallic, ref float roughness)
     {
