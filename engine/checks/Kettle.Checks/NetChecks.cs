@@ -46,13 +46,24 @@ static class NetChecks
         public NetworkVariable<FixedString64Bytes> title = new("");
         public int heard, cheers, pings, spawned, despawned, startedAfterSpawn;
         public Transform body;   // the pawn's own child: each copy's names its own
-        public override void OnNetworkSpawn() => spawned++;
+        // Bards' outfit: the owner writes its own when spawned; the others apply it when spawned and when it changes
+        public NetworkVariable<FixedString128Bytes> outfit = new(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        public string wearing = "";
+        public override void OnNetworkSpawn()
+        {
+            spawned++;
+            if (IsOwner) { outfit.Value = new FixedString128Bytes(("outfit of " + OwnerClientId).PadRight(116, '.')); wearing = outfit.Value.ToString(); return; }
+            outfit.OnValueChanged += (_, now) => wearing = now.ToString();
+            wearing = outfit.Value.ToString();
+        }
         public override void OnNetworkDespawn() => despawned++;
         protected override void Start() { if (spawned == 1 && IsSpawned) startedAfterSpawn++; }
 
+        // without base.Awake(), as Unity's scripts may (Bards' PlayerOutfitSync): its variables are found all the same
+        public NetworkList<int> notes;   // made in Awake, as Unity's NetworkList is
         protected override void Awake()
         {
-            base.Awake();
+            notes = new NetworkList<int>();
             score.OnValueChanged += (_, _) => heard++;
         }
 
@@ -102,6 +113,13 @@ static class NetChecks
             var gate = b.Scenes[0].Find("Gate").GetComponent<NetworkObject>();
             Expect.Equal(a.Scenes[0].Find("Gate").GetComponent<NetworkObject>().netId, gate.netId, "a scene's networked object has the same ID everywhere");
             Expect.That(!gate.IsOwner && gate.ownerClientId == 0, "the host owns the scene's objects");
+            // an owner-written value set as it spawns reaches every copy (Bards' outfits)
+            Expect.That(Until(() => host.Objects.Values.Concat(player.Objects.Values).Where(o => o.prefab != null).All(o => o.entity.GetComponent<Scorer>().wearing == ("outfit of " + o.ownerClientId).PadRight(116, '.'))),
+                "every copy wears its owner's outfit: " + string.Join("; ", host.Objects.Values.Select(o => ("host", o)).Concat(player.Objects.Values.Select(o => ("player", o))).Where(x => x.o.prefab != null)
+                    .Select(x => $"{x.Item1}'s copy of {x.o.ownerClientId}'s: \"{x.o.entity.GetComponent<Scorer>().wearing}\"")));
+            // a list the script made in its own Awake: found, and the host's additions reach the player
+            Own(host).entity.GetComponent<Scorer>().notes.Add(64);
+            Expect.That(Until(() => player.Objects[Own(host).netId].entity.GetComponent<Scorer>().notes is { Count: 1 } l && l[0] == 64), "a NetworkList made in Awake syncs");
             // a field naming the prefab's own child names each copy's own (not the prefab's ID, which finds nothing)
             foreach (var (who, s) in new[] { ("host", host), ("player", player) })
                 foreach (var o in s.Objects.Values.Where(o => o.prefab != null))

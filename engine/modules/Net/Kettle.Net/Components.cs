@@ -438,7 +438,9 @@ public sealed class AnyoneMayCallAttribute : Attribute { }
 public abstract partial class NetworkBehaviour : Behaviour
 {
     internal int index;
-    internal readonly List<NetworkVariableBase> variables = new();
+    readonly List<NetworkVariableBase> found = new();
+    /// <summary>The behaviour's network variables, found on first use (after every Awake: a script may make them there).</summary>
+    internal List<NetworkVariableBase> variables { get { if (!variablesFound) FindVariables(); return found; } }
     internal bool anyDirty;
     internal NetworkObject net;
     Dictionary<string, MethodInfo> handlers;
@@ -460,20 +462,36 @@ public abstract partial class NetworkBehaviour : Behaviour
     /// <summary>Its index among its object's networked behaviours.</summary>
     public ushort NetworkBehaviourId => (ushort)index;
 
-    /// <summary>Finds the variables (by field name, so every machine numbers them alike). A subclass that overrides
-    /// Awake calls base.Awake().</summary>
+    bool variablesFound;
+
+    /// <summary>Finds the variables (by field name, so every machine numbers them alike), once: as the object goes on
+    /// the network (after every Awake, before OnNetworkSpawn), or at first use. Not in Awake: a script's own Awake
+    /// needn't call base.Awake() (Unity's doesn't; Bards' PlayerOutfitSync doesn't), and may make its variables
+    /// there (a NetworkList).</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "a game's scripts are kept whole in the player (TrimmerRootAssembly), so their fields and methods are there")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "a game's scripts are kept whole in the player (TrimmerRootAssembly), so their fields and methods are there")]
-    protected override void Awake()
+    internal void FindVariables()
     {
+        if (variablesFound) return;
+        variablesFound = true;
         var fields = GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             .Where(f => typeof(NetworkVariableBase).IsAssignableFrom(f.FieldType)).OrderBy(f => f.Name, StringComparer.Ordinal);
         foreach (var f in fields)
         {
-            if (f.GetValue(this) is not NetworkVariableBase v) { v = (NetworkVariableBase)Activator.CreateInstance(f.FieldType)!; f.SetValue(this, v); }
+            if (f.GetValue(this) is not NetworkVariableBase v)
+            {
+                // still null: made here if it can be (a generic one's constructor may not be in an ahead-of-time player)
+                try { v = (NetworkVariableBase)Activator.CreateInstance(f.FieldType)!; }
+                catch (Exception e) when (e is MissingMethodException or NotSupportedException or MemberAccessException)
+                {
+                    Log.Warn($"net: {GetType().Name}.{f.Name} is still null as its object goes on the network; not synced");
+                    continue;
+                }
+                f.SetValue(this, v);
+            }
             v.owner = this;
             v.name = f.Name;
-            variables.Add(v);
+            found.Add(v);
         }
     }
 
@@ -487,6 +505,7 @@ public abstract partial class NetworkBehaviour : Behaviour
 
     internal void CallNetwork(bool spawn)
     {
+        if (spawn) FindVariables();   // before the script writes them (Bards' outfit, as it spawns)
         try { if (spawn) OnNetworkSpawn(); else OnNetworkDespawn(); }
         catch (Exception e) { Log.Warn($"{GetType().Name}.{(spawn ? nameof(OnNetworkSpawn) : nameof(OnNetworkDespawn))} threw: {e.Message}"); }
     }

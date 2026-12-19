@@ -351,11 +351,20 @@ What it took:
   `--frames` from when N others are in (a game hosting from its own menu); `--shot-only` plays every frame but draws
   only the picture (a software GPU takes ~0.6 s to draw the Overworld); `in scene <name>` logged at the end.
 - `NetworkSession.Host` logs `net: room open on port P, code C` (any game's own hosting, not only `--host`).
+- **Network variables are found whether or not a script's Awake calls `base.Awake()`.** Kettle found them in
+  `NetworkBehaviour.Awake`; Bards' `PlayerOutfitSync` overrides Awake without calling it (Unity never needs it), so its
+  owner-written outfit was never sent and each machine drew both bards in its own colours. They're now found as the
+  object goes on the network (after every Awake, before `OnNetworkSpawn`, where Bards writes its outfit), or at
+  first use; one still null then is logged and skipped rather than made with a constructor the ahead-of-time player
+  may not have (a `NetworkList` did that, and switched the whole player object off). `net-messages` covers both (its
+  Scorer's Awake no longer calls base, writes a 116-byte outfit as it spawns, makes a `NetworkList` in Awake), and
+  `net-bards-room` gives each player its own palette and checks the joiner sees the host's.
 
 Seen, not fixed yet (Bards' sync on Kettle; next):
-- The other player's bard is drawn twice, about 0.3 m apart, on both sides (one rig, same objects as the local bard:
-  the same meshes drawn at two places).
-- Outfits aren't synced: each machine draws both bards in its own outfit colours.
+- The other player's bard looks doubled on both sides. It isn't a second bard (the dumps have one rig per player, each
+  part where its player is, and skinning uses the bones' matrices of the frame drawn): its songbird flock
+  (`Shared/Songbirds`, three small red birds) sits on and round it, where the local player's flies off. To compare with
+  Unity's remote players before calling it a sync gap.
 - The built player ignores SIGTERM while drawing on llvmpipe (`timeout` doesn't stop it; the checks kill with SIGKILL).
 
 ## Questions

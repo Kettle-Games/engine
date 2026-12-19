@@ -37,8 +37,17 @@ static class NetBardsChecks
         // --shot-only: a software GPU takes most of a second to draw the Overworld; only the picture is drawn.
         // --after-players 1: the host's picture is four seconds after the joiner is in, however long it took
         var here = new Dictionary<string, string> { ["KETTLE_ROOM_ADDRESS"] = "127.0.0.1" };
+        // a different outfit for each (Bards picks a palette per person, kept in its prefs): each must see the other's
+        foreach (var (who, palette) in new[] { ("host", 10), ("joiner", 0) })
+        {
+            string data = Path.Combine(dir, "user-data-" + who);
+            string home = OperatingSystem.IsMacOS() ? Path.Combine(data, "Library", "Application Support", "Bards") : Path.Combine(data, "Bards");
+            Directory.CreateDirectory(home);
+            File.WriteAllText(Path.Combine(home, "prefs.json"), $"{{\"Bards.Outfit.Palette\": {palette}}}");
+        }
+        string hostState = Path.Combine(dir, "host-state.json"), joinerState = Path.Combine(dir, "joiner-state.json");
         using var host = NetChecks.Start(exe, dir, "host", here, "--headless", "--realtime", "--frames", "240", "--after-players", "1", "--shot-only",
-            "--click", "Host Game@30", "--shot", hostShot, "--size", "640x360", "--until-alone");
+            "--click", "Host Game@30", "--shot", hostShot, "--size", "640x360", "--until-alone", "--dump", hostState);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         string code = null;
         while (code == null && sw.Elapsed.TotalSeconds < 60 && !host.Exited)
@@ -53,7 +62,7 @@ static class NetBardsChecks
         // typed as people read it out ("ABC DEF"): the field keeps the letters and digits
         string typed = code[..3] + " " + code[3..];
         using var joiner = NetChecks.Start(exe, dir, "joiner", new Dictionary<string, string>(), "--headless", "--realtime", "--frames", "420", "--shot-only",
-            "--click", "Join Game@30", "--type", typed + "@45", "--click", "Join@60", "--shot", joinerShot, "--size", "640x360");
+            "--click", "Join Game@30", "--type", typed + "@45", "--click", "Join@60", "--shot", joinerShot, "--size", "640x360", "--dump", joinerState);
         foreach (var m in new[] { joiner, host }) Expect.That(m.Wait(240), $"{m.Name} finished\n{m.Text}");
         foreach (var m in new[] { joiner, host }) Expect.Equal(0, m.Code, $"{m.Name} exit code\n{m.Text}");
 
@@ -72,8 +81,30 @@ static class NetBardsChecks
             var threw = m.Text.Split('\n').Where(l => l.Contains(" threw in ")).ToList();
             Expect.That(threw.Count == 0, $"{m.Name}: no script threw\n{string.Join("\n", threw)}");
         }
+        // outfits: the joiner wears its own and sees the host's bard in the host's (an owner-written variable the
+        // script sets as it spawns, from a behaviour whose Awake doesn't call base.Awake())
+        var hostOwn = Outfits(hostState);
+        var onJoiner = Outfits(joinerState);
+        Expect.Equal(1, hostOwn.Count, "the host has its own bard (the joiner's left): " + string.Join(", ", hostOwn));
+        Expect.Equal(2, onJoiner.Count, "the joiner has two bards: " + string.Join(", ", onJoiner));
+        Expect.That(onJoiner.Contains(hostOwn[0]) && onJoiner.Distinct().Count() == 2,
+            $"on the joiner, the host's bard wears the host's outfit ({hostOwn[0]}) and its own another: {string.Join(", ", onJoiner)}");
         foreach (var f in new[] { hostShot, joinerShot })
             Expect.That(File.Exists(f) && new FileInfo(f).Length > 10_000, $"a picture from each side: {f}");
+        Note.Add("each sees the other's outfit");
         Note.Add($"built Bards ({built.Target.Name}): the host's menu opened room {code}, the joiner typed \"{typed}\" on its Join screen; both in the Overworld with both bards; docs/status/net/bards-host.png, bards-joiner.png");
+    }
+
+    /// <summary>The body colour each bard (a PlayerOutfit) wears in a player's --dump.</summary>
+    static List<string> Outfits(string state)
+    {
+        Expect.That(File.Exists(state), "the state was written: " + state);
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(state));
+        var found = new List<string>();
+        foreach (var o in doc.RootElement.GetProperty("objects").EnumerateArray())
+            foreach (var c in o.GetProperty("components").EnumerateArray())
+                if (c.TryGetProperty("$type", out var t) && t.GetString() == "PlayerOutfit" && c.TryGetProperty("colors", out var colors) && colors.TryGetProperty("body", out var body))
+                    found.Add(body.GetString());
+        return found;
     }
 }
