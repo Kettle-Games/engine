@@ -364,7 +364,25 @@ public sealed partial class UnityConverter
             Int(c, p0, "numCornerVertices", "numCornerVertices");
             Flag(c, p0, "generateLightingData", "generateLightingData");
         }
-        Report.Skip("LineRenderer colour and material", "not saved by Kettle yet (white, the default material)");
+        // colours: Bards' lines are white (Unity's default gradient), which is Kettle's too
+        if (p0?["colorGradient"] is YNode g && Enumerable.Range(0, Math.Max(1, g["m_NumColorKeys"]?.Int(2) ?? 2)).Any(i =>
+                g[$"key{i}"] is YNode k && (k["r"].Float(1) < 1 || k["g"].Float(1) < 1 || k["b"].Float(1) < 1 || k["a"].Float(1) < 1)))
+            Report.Skip("LineRenderer colour", "not saved by Kettle yet (white)");
+        var mats = new List<Value>();
+        if (b["m_Materials"] is YSeq ms)
+            foreach (var m in ms.Items)
+            {
+                var r = UnityRef.Of(m);
+                string path = r.IsNone || r.BuiltIn ? null : Project.PathOf(r.Guid);
+                mats.Add(path != null && AssetReference(path, r.FileId) is { } v ? v : Value.Null);
+            }
+        if (mats.Count > 0)
+        {
+            // the render lane's Renderer names its materials by path in a saved m_Materials; until then they're left
+            if (typeof(Kettle.Render.Renderer).GetField("m_Materials", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public) != null)
+                c.Fields.Add(new("m_Materials", Value.Array(mats)));
+            else Report.Skip("LineRenderer material", "not saved by Kettle's renderers yet (the default material)");
+        }
         Report.Count("LineRenderer");
     }
 

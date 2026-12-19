@@ -56,7 +56,16 @@ static class UnityUiChecks
         Expect.That(plainImage.rectTransform != null && plain.components.Count(c => c is Transform) == 1, "AddComponent<Image> makes the Transform a RectTransform first");
         var raycast = scene.Spawn("Raycast").AddComponent<GraphicRaycaster>();
         Expect.That(raycast.GetComponent<Canvas>() != null && raycast.transform is RectTransform, "a GraphicRaycaster brings its Canvas (and the canvas its RectTransform)");
-        Kettle.Object.Destroy(plain); Kettle.Object.Destroy(raycast.entity);
+        // the player's --click: a button found by the text under it
+        var labelled = scene.Spawn("Labelled").AddComponent<Button>();
+        var caption = scene.Spawn("Caption").AddComponent<TextMeshProUGUI>();
+        caption.transform.SetParent(labelled.transform, false);
+        caption.text = " Play Offline ";
+        int clicks = 0;
+        labelled.onClick.AddListener(() => clicks++);
+        Expect.That(Selectable.ClickLabelled("play offline") && clicks == 1 && !Selectable.ClickLabelled("Host Game") && clicks == 1,
+            "a button is clicked by its label (case and spaces aside), and none by another");
+        Kettle.Object.Destroy(plain); Kettle.Object.Destroy(raycast.entity); Kettle.Object.Destroy(labelled.entity);
         var canvas = hud.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         var scaler = hud.GetComponent<CanvasScaler>();
