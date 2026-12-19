@@ -274,7 +274,7 @@ static class UnityChecks
 
     // ---- a made-up Unity project ----
 
-    static void Write(string root, string rel, string text, string guid)
+    internal static void Write(string root, string rel, string text, string guid)
     {
         string path = Path.Combine(root, rel);
         Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -282,7 +282,7 @@ static class UnityChecks
         File.WriteAllText(path + ".meta", $"fileFormatVersion: 2\nguid: {guid}\n");
     }
 
-    const string Header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+    internal const string Header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
 
     /// <summary>A pyramid as a Unity mesh asset: 4 sides in one sub-mesh, the base in a second; float positions,
     /// normals, colours and UVs in one stream, 16-bit indices, all as hex.</summary>
@@ -754,6 +754,33 @@ static class UnityChecks
         using var top = RenderChecks.NewRenderer(720, 720);
         top.ContentRoot = outDir;
         GpuDevice.WritePng(Paths.Of("docs/status/m13-overworld-map.png"), top.RenderAndRead(scene), 720, 720);
+
+        // the main menu: its canvas, panels, texts and buttons as Unity saved them (its scripts aren't running yet)
+        int menuTexts, menuButtons;
+        {
+            var mr = new Runtime { Deterministic = true };
+            RenderModule.Register(mr.Types);
+            Kettle.Audio.AudioModule.Register(mr.Types);
+            var ui = Kettle.GameUI.GameUiModule.Register(mr, GameUiChecks.Text);
+            ui.Width = 1280; ui.Height = 720;
+            var ms = mr.Load(SceneFormat.Load(Path.Combine(outDir, "scenes/Menu.scene.json")), "Menu");
+            menuTexts = ms.Entities.Count(e => e.GetComponent<Kettle.GameUI.TextMeshProUGUI>() != null);
+            menuButtons = ms.Entities.Count(e => e.GetComponent<Kettle.GameUI.Button>() != null);
+            Expect.That(menuTexts >= 8 && menuButtons >= 4, $"the menu's texts and buttons: {menuTexts}, {menuButtons}");
+            Expect.That(ms.Entities.Any(e => e.GetComponent<Kettle.GameUI.TextMeshProUGUI>()?.text == "Bards"), "its title reads Bards");
+            mr.Step();   // the UI's canvas is made on its first frame; the overlay draws it (as the player does)
+            using var mrr = RenderChecks.NewRenderer(1280, 720);
+            using var overlay = new Kettle.GameUI.GameUiOverlay(mrr.Device, mrr.Shaders, ui.Text, ui.Canvas);
+            mrr.Overlay = overlay;
+            ui.Drawer.Textures = overlay.Resolve;
+            mr.Step();
+            var menuPx = mrr.RenderAndRead(ms);
+            GpuDevice.WritePng(Paths.Of("docs/status/m13-bards-menu.png"), menuPx, 1280, 720);
+            int lit = 0;   // the three buttons, light grey in the middle of the screen
+            for (int y = 280; y < 440; y += 4) for (int x = 520; x < 760; x += 4) { int i = (y * 1280 + x) * 4; if (menuPx[i] > 200 && menuPx[i + 1] > 200 && menuPx[i + 2] > 200) lit++; }
+            Expect.That(lit > 600, $"the menu's buttons are drawn ({lit} light samples)");
+        }
+        Note.Add($"the menu: {menuTexts} texts, {menuButtons} buttons");
         // the scripts: which Unity APIs they use, and which Kettle has
         var scripts = ScriptInventory.Read(bards);
         var kettleApi = ScriptInventory.GameAssemblies();

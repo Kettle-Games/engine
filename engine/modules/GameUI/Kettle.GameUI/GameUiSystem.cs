@@ -116,6 +116,9 @@ namespace Kettle.GameUI
             types.Register<RectTransform>(); types.Register<Canvas>(); types.Register<CanvasScaler>(); types.Register<CanvasGroup>();
             types.Register<RectMask2D>(); types.Register<GraphicRaycaster>(); types.Register<Image>(); types.Register<RawImage>();
             types.Register<TextMeshProUGUI>(); types.Register<TextMeshPro>();
+            types.Register<Selectable>(); types.Register<Button>(); types.Register<Toggle>(); types.Register<ToggleGroup>(); types.Register<Slider>();
+            types.Register<EventSystem>(); types.Register<Kettle.InputSystem.InputSystemUIInputModule>(); types.Register<StandaloneInputModule>();
+            types.Register<HorizontalLayoutGroup>(); types.Register<VerticalLayoutGroup>(); types.Register<LayoutElement>(); types.Register<ContentSizeFitter>();
             return s;
         }
     }

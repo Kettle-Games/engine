@@ -88,6 +88,10 @@ public sealed partial class LiveScene
         foreach (var (e, _) in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) { var b = e.components[i]; if (b.enabled && !b.faulted && !b.destroyed) Call(b, Phase.OnEnable); }
     }
 
+    /// <summary>A component saved switched off (Unity's unticked component) has <c>"enabled": false</c> among its
+    /// fields; absent, it's on.</summary>
+    public const string EnabledKey = "enabled";
+
     /// <summary>Every saved field onto the live behaviour (fields the file doesn't mention keep the code's default).</summary>
     internal void ApplySaved(Behaviour b, ComponentData c)
     {
@@ -95,6 +99,7 @@ public sealed partial class LiveScene
         foreach (var f in c.Fields)
         {
             var binding = b.type.Field(f.Key);
+            if (binding == null && f.Key == EnabledKey) { b.enabled = f.Value.Kind != ValueKind.Bool || f.Value.AsBool; continue; }
             if (binding == null) { runtime.Warn($"{b}: no public field \"{f.Key}\" (saved value kept, not used)"); continue; }
             try { binding.Set(b, f.Value, b.type.Default(f.Key)); }
             catch (FormatException ex) { runtime.Warn($"{b}: {ex.Message}"); }
@@ -378,6 +383,7 @@ public sealed partial class LiveScene
     {
         if (b is DataComponent d) { d.Set(field, v); return true; }
         var binding = b.type?.Field(field);
+        if (binding == null && field == EnabledKey) { b.enabled = v == null || v.Kind != ValueKind.Bool || v.AsBool; return true; }
         if (binding == null) { runtime.Warn($"{b}: no public field \"{field}\""); return true; }
         binding.Set(b, v, b.type.Default(field));
         runtime.Written(b, field);

@@ -413,3 +413,9 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - Game plugins: the editor and `unity-convert` load them; a player build references the plugins folder, but no player
   with a plugin has been built yet, and NativeAOT's trimming of Newtonsoft.Json (which reflects) isn't rooted or checked.
   The safer guess: root the plugin assemblies whole when the first player needs them.
+- Converted UI: RectTransform saves its anchored position as `m_AnchoredPosition` and TextMesh Pro its text as `m_text`
+  (Unity's own serialized names: the properties `anchoredPosition` and `text` can't also be fields), a Selectable its
+  switch as `m_Interactable`, a LineRenderer its points as `m_Positions`/`m_PositionCount`. A component's saved switch is
+  the reserved field `"enabled"`. Sprites, tint colours (`ColorBlock`), layout padding (`RectOffset`) and a line's
+  colour and width curve aren't saved field types yet; the simple option was to leave them at their defaults and count
+  them in the report.

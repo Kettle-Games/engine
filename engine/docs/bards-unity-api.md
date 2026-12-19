@@ -904,10 +904,10 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 CameraRenderType` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
 | `CS0103 color` | 3 |
-| `CS0103 RectTransformUtility` | 3 |
 | `CS0103 FullScreenMode` | 3 |
 | `CS0117 Screen.fullScreenMode` | 3 |
 | `CS0103 graphic` | 3 |
+| `CS0103 RectTransformUtility` | 3 |
 | `CS0234 NetworkManager` | 3 |
 | `CS1061 NetworkObject.NetworkObjectId` | 3 |
 | `CS1061 InputActionReference.asset` | 3 |
@@ -927,14 +927,14 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS1061 Shader.isSupported` | 2 |
 | `CS1061 TextMeshProUGUI.alpha` | 2 |
 | `CS1061 T.gameObject` | 2 |
-| `CS0266 Texture, Texture2D` | 2 |
-| `CS0103 ScrollRect` | 2 |
 | `CS0103 Cursor` | 2 |
 | `CS0103 CursorLockMode` | 2 |
+| `CS0266 Texture, Texture2D` | 2 |
+| `CS0103 ScrollRect` | 2 |
 | `CS1503 method group, Action` | 2 |
-| `CS1061 MapTrail.gameObject` | 2 |
 | `CS0103 CoreUtils` | 2 |
 | `CS0311 GlassPanel, T` | 2 |
+| `CS1061 MapTrail.gameObject` | 2 |
 | `CS1061 Camera.targetTexture` | 2 |
 | `CS1061 AudioSource.outputAudioMixerGroup` | 2 |
 | `CS0311 ClientNetworkTransform, T` | 2 |

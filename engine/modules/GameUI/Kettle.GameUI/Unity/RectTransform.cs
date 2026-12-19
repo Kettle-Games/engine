@@ -17,33 +17,34 @@ public sealed class RectTransform : Transform
     public Vector2 anchorMax = new(0.5f, 0.5f);
     public Vector2 pivot = new(0.5f, 0.5f);
     public Vector2 sizeDelta = new(100, 100);
-    Vector2 anchored;
+    /// <summary>What's saved (Unity's own name for it); <see cref="anchoredPosition"/> reads it.</summary>
+    [SerializeField] Vector2 m_AnchoredPosition;
     Vector3 written;   // the localPosition last written from the anchored position
 
     public Vector2 anchoredPosition
     {
-        get { Follow(); return anchored; }
-        set { Follow(); anchored = value; Place(); }
+        get { Follow(); return m_AnchoredPosition; }
+        set { Follow(); m_AnchoredPosition = value; Place(); }
     }
 
     public Vector3 anchoredPosition3D
     {
-        get { Follow(); return new Vector3(anchored, localPosition.Z); }
-        set { Follow(); anchored = new Vector2(value.X, value.Y); localPosition.Z = value.Z; Place(); }
+        get { Follow(); return new Vector3(m_AnchoredPosition, localPosition.Z); }
+        set { Follow(); m_AnchoredPosition = new Vector2(value.X, value.Y); localPosition.Z = value.Z; Place(); }
     }
 
     /// <summary>The lower-left corner relative to the lower-left anchor.</summary>
     public Vector2 offsetMin
     {
-        get { Follow(); return anchored - pivot * sizeDelta; }
-        set { var max = offsetMax; sizeDelta = max - value; anchored = value + pivot * sizeDelta; Place(); }
+        get { Follow(); return m_AnchoredPosition - pivot * sizeDelta; }
+        set { var max = offsetMax; sizeDelta = max - value; m_AnchoredPosition = value + pivot * sizeDelta; Place(); }
     }
 
     /// <summary>The upper-right corner relative to the upper-right anchor.</summary>
     public Vector2 offsetMax
     {
-        get { Follow(); return anchored + (Vector2.One - pivot) * sizeDelta; }
-        set { var min = offsetMin; sizeDelta = value - min; anchored = min + pivot * sizeDelta; Place(); }
+        get { Follow(); return m_AnchoredPosition + (Vector2.One - pivot) * sizeDelta; }
+        set { var min = offsetMin; sizeDelta = value - min; m_AnchoredPosition = min + pivot * sizeDelta; Place(); }
     }
 
     /// <summary>The rectangle in its own space (the pivot at 0, 0).</summary>
@@ -76,8 +77,8 @@ public sealed class RectTransform : Transform
         int i = horizontal ? 0 : 1;
         float a = far ? 1 : 0;
         Follow();
-        if (i == 0) { anchorMin.X = anchorMax.X = a; sizeDelta.X = size; anchored.X = far ? -inset - size * (1 - pivot.X) : inset + size * pivot.X; }
-        else { anchorMin.Y = anchorMax.Y = a; sizeDelta.Y = size; anchored.Y = far ? -inset - size * (1 - pivot.Y) : inset + size * pivot.Y; }
+        if (i == 0) { anchorMin.X = anchorMax.X = a; sizeDelta.X = size; m_AnchoredPosition.X = far ? -inset - size * (1 - pivot.X) : inset + size * pivot.X; }
+        else { anchorMin.Y = anchorMax.Y = a; sizeDelta.Y = size; m_AnchoredPosition.Y = far ? -inset - size * (1 - pivot.Y) : inset + size * pivot.Y; }
         Place();
     }
 
@@ -111,14 +112,14 @@ public sealed class RectTransform : Transform
     // a script moved localPosition: the anchored position follows
     void Follow()
     {
-        if (localPosition == written) return;
-        anchored = new Vector2(localPosition.X, localPosition.Y) - Reference();
+        if (localPosition.X == written.X && localPosition.Y == written.Y) return;   // depth isn't the layout's
+        m_AnchoredPosition = new Vector2(localPosition.X, localPosition.Y) - Reference();
         written = localPosition;
     }
 
     void Place()
     {
-        var at = Reference() + anchored;
+        var at = Reference() + m_AnchoredPosition;
         localPosition = new Vector3(at, localPosition.Z);
         written = localPosition;
     }
@@ -130,7 +131,7 @@ public sealed class RectTransform : Transform
         Follow();
         var min = new Vector2(parentRect.x, parentRect.y) + anchorMin * new Vector2(parentRect.width, parentRect.height);
         var max = new Vector2(parentRect.x, parentRect.y) + anchorMax * new Vector2(parentRect.width, parentRect.height);
-        var at = min + (max - min) * pivot + anchored;
+        var at = min + (max - min) * pivot + m_AnchoredPosition;
         if (at.X != localPosition.X || at.Y != localPosition.Y) localPosition = new Vector3(at, localPosition.Z);
         written = localPosition;
     }
@@ -141,8 +142,8 @@ public sealed class RectTransform : Transform
         anchorMin = anchorMax = Vector2.Zero;
         pivot = new Vector2(0.5f, 0.5f);
         sizeDelta = size;
-        anchored = size * 0.5f;
-        localPosition = new Vector3(anchored, 0);
+        m_AnchoredPosition = size * 0.5f;
+        localPosition = new Vector3(m_AnchoredPosition, 0);
         written = localPosition;
     }
 }
