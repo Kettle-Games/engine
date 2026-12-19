@@ -14,12 +14,12 @@ public sealed partial class SceneRenderer
             if ((mask & (1 << (c.Layer & 31))) == 0) continue;
             if (c.Material != null && c.Material.shader?.name == GroundFogShader) { groundFog = c.Material; continue; }
             if (IsGrass(c.Material)) { DrawGrass(c.Mesh, c.SubMesh, c.Material, Graphics.Worlds(c)); continue; }
-            if (IsFoliage(c.Material)) { DrawFoliage(c.Mesh.Data, c.SubMesh, c.Material, Graphics.Worlds(c), c.Shadows, c.DrawFade); continue; }
             Color color = Color.white, emissive = Color.black;
             float metallic = 0, roughness = 0.5f;
             c.Material?.Apply(ref color, ref emissive, ref metallic, ref roughness);
             c.Properties?.Apply(ref color, ref emissive, ref metallic, ref roughness);
             var tint = c.Mesh.SubMeshColor(c.SubMesh);
+            if (IsFoliage(c.Material)) { DrawFoliage(c.Mesh.Data, c.SubMesh, c.Material, Graphics.Worlds(c), c.Shadows, c.DrawFade, color, tint); continue; }
             color = new Color(color.r * tint.r, color.g * tint.g, color.b * tint.b, color.a * tint.a);
             bool transparent = c.Material != null && c.Material.Transparent;
             var worlds = Graphics.Worlds(c);

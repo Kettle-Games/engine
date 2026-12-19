@@ -155,11 +155,11 @@ public sealed class MeshRenderer : Renderer, IDrawsMeshes
         var data = mesh.Data;
         for (int s = 0; s < data.SubMeshes.Count; s++)
         {
-            if (renderer.IsFoliageMaterial(MaterialAt(s))) { renderer.DrawFoliage(data, s, MaterialAt(s), new ReadOnlySpan<Matrix4x4>(in world), casts, default); continue; }
             Color color = Color.white, emissive = Color.black;
             float metallic = 0, roughness = 0.5f;
             Inputs(s, ref color, ref emissive, ref metallic, ref roughness);
             var tint = mesh.SubMeshColor(s);
+            if (renderer.IsFoliageMaterial(MaterialAt(s))) { renderer.DrawFoliage(data, s, MaterialAt(s), new ReadOnlySpan<Matrix4x4>(in world), casts, default, color, tint); continue; }
             color = new Color(color.r * tint.r, color.g * tint.g, color.b * tint.b, color.a * tint.a);
             renderer.DrawMesh(data, s, world, color, emissive, metallic, roughness, casts, TransparentAt(s));
         }
