@@ -74,6 +74,13 @@ hint ("a type, such as Light or Collider"). Cards leave out the settings a compo
 The level shell's inspector writes values plainly ("cylinder", "1, 4, 1", "on" rather than raw JSON). It builds those
 lines once per change instead of every frame. `editor-inspector` covers both.
 
+The History panel in both shells now uses plain words, the same as the toasts ("Oak - position 2, 0, 2 -> 1, 0, 3",
+"Undid: …", "Checkpoint: …"). A change from someone else or from an agent starts with "peer:" or "agent:", so it
+survives the cut in a narrow panel. The rows are built when the timeline moves, not every frame. An empty timeline
+says what will appear there. Empty fields show a dim hint: the checkpoint name and message, the console's command bar
+("help lists them") and the focus pill. The studio inspector with nothing selected says how to select something.
+Check `shell-locks` reads both shells' rows.
+
 **Smaller requests.** The editor host now sets `runtime.ReadFile` and `Resources.Loader` as the player does (check
 `editor-assets`). `kettle convert-unity --packages <dir>[;<dir>]` names folders that hold git-sourced packages
 (check `convert-unity-packages`).
