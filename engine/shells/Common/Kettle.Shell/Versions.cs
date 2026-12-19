@@ -51,6 +51,21 @@ public sealed class Versions
     public static readonly Color AgentBlue = new(0x7A / 255f, 0xA7 / 255f, 0xFF / 255f, 1);
     public static readonly Color Other = new(0x6B / 255f, 0xD3 / 255f, 0x9A / 255f, 1);
 
+    /// <summary>The session's people, for a peer's name and colour (null outside a session).</summary>
+    public People People;
+
+    /// <summary>Who made an entry: a peer's comes in labelled "Mira: set …".</summary>
+    (string name, Color colour) Person(Entry e)
+    {
+        if (e.Who == Who.Peer && e.Label is { } l && l.IndexOf(": ", StringComparison.Ordinal) is > 0 and var colon)
+        {
+            string name = l[..colon];
+            if (People?.Find(name) is { } p) return (p.Name, p.Colour);
+            return (name, Other);
+        }
+        return Person(e.Who);
+    }
+
     static (string name, Color colour) Person(Who who) => who switch
     {
         Who.Agent => ("Agent", AgentBlue),
@@ -89,7 +104,7 @@ public sealed class Versions
                 }
                 day.Count++;
                 dayPeople.Add(PersonKey(e.Who));
-                var (who1, colour) = Person(e.Who);
+                var (who1, colour) = Person(e);
                 day.Who = e.Who; day.Colour = dayPeople.Count == 1 ? colour : You;
                 if (dayPeople.Count == 1) day.Who1 = who1;
                 else day.Who1 = (dayPeople.Contains(Who.Mouse) ? "You" : who1) + $" and {dayPeople.Count - 1} other{(dayPeople.Count == 2 ? "" : "s")}";
@@ -98,7 +113,7 @@ public sealed class Versions
                 continue;
             }
             var row = new Row { Seq = e.Seq, Who = e.Who, Time = local, When = Ago(now - e.Time), Id = "version #" + e.Seq.ToString(CultureInfo.InvariantCulture) };
-            (row.Who1, row.Colour) = Person(e.Who);
+            (row.Who1, row.Colour) = Person(e);
             if (named)
             {
                 row.Kind = RowKind.Named;
@@ -110,6 +125,13 @@ public sealed class Versions
             rows.Add(row);
         }
         if (Chosen != 0 && !rows.Exists(r => r.Seq == Chosen)) Choose(0);
+    }
+
+    /// <summary>One entry as a line: "Mira moved Horse 2.4 m", with the person's name and colour.</summary>
+    public (string who, Color colour, string line) Describe(Entry e)
+    {
+        var (who, colour) = Person(e);
+        return (who, colour, who + " " + Plain(e).what);
     }
 
     static Who PersonKey(Who w) => w is Who.Agent or Who.Peer or Who.Disk ? w : Who.Mouse;
