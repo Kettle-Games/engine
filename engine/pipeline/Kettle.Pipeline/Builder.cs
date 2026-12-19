@@ -223,15 +223,28 @@ public static class Builder
         if (OperatingSystem.IsMacOS()) AdHocSign(bundle);
     }
 
-    /// <summary>Signs an app ad hoc (no identity, no timestamp): enough for this Mac and for the simulator.</summary>
+    /// <summary>Signs an app ad hoc (no identity, no timestamp): enough for this Mac and for the simulator. Every
+    /// native file is signed on its own first (--deep skips libraries loose in the bundle), then each framework, then
+    /// the app; the system kills a program at the first page whose hash doesn't match.</summary>
     static void AdHocSign(string bundle)
     {
-        var psi = new ProcessStartInfo("codesign") { RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "--force", "--deep", "--timestamp=none", "--sign", "-", bundle }) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
-        string err = p.StandardError.ReadToEnd();
-        p.WaitForExit();
-        if (p.ExitCode != 0) throw new InvalidOperationException($"codesign {Path.GetFileName(bundle)} failed: {err}");
+        var native = Directory.EnumerateFiles(bundle, "*", SearchOption.AllDirectories)
+            .Where(f => !f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && new FileInfo(f).LinkTarget == null && Binaries.IsNative(f))
+            .OrderByDescending(f => f.Count(c => c == '/')).ToList();
+        foreach (var f in native) Sign(f);
+        foreach (var fw in Directory.EnumerateDirectories(bundle, "*.framework", SearchOption.AllDirectories).OrderByDescending(d => d.Count(c => c == '/')))
+            Sign(fw);
+        Sign(bundle);
+
+        static void Sign(string path)
+        {
+            var psi = new ProcessStartInfo("codesign") { RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in new[] { "--force", "--timestamp=none", "--sign", "-", path }) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi)!;
+            string err = p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            if (p.ExitCode != 0) throw new InvalidOperationException($"codesign {path} failed: {err}");
+        }
     }
 
     /// <summary>One archive of the output folder, beside it, holding a single folder named after the game: a .zip for

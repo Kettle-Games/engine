@@ -72,12 +72,13 @@ static class AppleChecks
             string log = Path.Combine(container.Trim(), "Library", "Application Support", "Meadow", "player.log");
             string output = "";
             var waited = Stopwatch.StartNew();
+            var launchedAt = DateTime.UtcNow.AddSeconds(-30);
             while (waited.Elapsed.TotalSeconds < 300)
             {
                 output = File.Exists(log) ? ReadShared(log) : "";
                 if (File.Exists(shot) && output.Contains("crashed:") == false && new FileInfo(shot).Length > 0 && waited.Elapsed.TotalSeconds > 2
                     && (DateTime.UtcNow - File.GetLastWriteTimeUtc(shot)).TotalSeconds > 2) break;
-                if (output.Contains("crashed:")) break;
+                if (output.Contains("crashed:") || Crashed(launchedAt)) break;
                 Thread.Sleep(1000);
             }
             if (!output.Contains("Meadow on ios") || !File.Exists(shot)) output += "\n" + Diagnose(udid);
@@ -109,6 +110,10 @@ static class AppleChecks
         string report = crash == null ? "no crash report" : crash + ":\n" + string.Join("\n", File.ReadLines(crash).Take(120));
         return "simulator log:\n" + string.Join("\n", tail) + "\n" + report;
     }
+
+    static string Reports => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Logs", "DiagnosticReports");
+
+    static bool Crashed(DateTime since) => Directory.Exists(Reports) && Directory.EnumerateFiles(Reports, "kettle-player*").Any(f => File.GetLastWriteTimeUtc(f) > since);
 
     static string ReadShared(string path)
     {
