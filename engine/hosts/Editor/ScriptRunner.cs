@@ -20,6 +20,8 @@ using Kettle.Platform;
 /// write FILE <<END … END  write a project file (lines up to END) — for scripts that change code
 /// wav FILE               the sound so far (headless sessions render it in step with the frames)
 /// snapshot FILE          the kernel's state (history, selection, saved and live scene) as JSON
+/// sync                   (shared session) wait until the server has handled everything sent so far
+/// await N                (shared session) wait until the shared order reaches edit N
 /// capture start FILE     capture the view from now on (async readback; FILE.y4m in the output folder)
 /// capture stop           finish the capture
 /// render replay FILE [frames N] [size WxH] [supersample N] [camera FILE] [layers no-ui] [mp4] [to DIR]
@@ -62,7 +64,7 @@ sealed class ScriptRunner
             {
                 int wait = Host(line);
                 if (wait >= 0) { if (wait > 0) { Frames += wait; return wait; } continue; }
-                var a = s.Kernel.Run(line, Who.Script);
+                var a = s.Run(line, Who.Script);
                 Commands++;
                 if (a.Text.Length > 0) Console.WriteLine($"{number,4}  {line}\n      {a}");
                 if (!a.Ok) Failure = $"line {number}: `{line}` was refused: {a.Text}";
@@ -177,6 +179,16 @@ sealed class ScriptRunner
                 Console.WriteLine($"      snapshot → {path}");
                 return 0;
             }
+            case "sync":
+                if (w.Length != 1) throw new FormatException("sync");
+                s.Sync();
+                Console.WriteLine($"      in sync at edit {s.Client?.Seq ?? 0}");
+                return 0;
+            case "await":
+                if (w.Length != 2 || !long.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long upTo)) throw new FormatException("await N (an edit number in the shared order)");
+                s.Await(upTo);
+                Console.WriteLine($"      at edit {s.Client.Seq}");
+                return 0;
             case "capture":
             {
                 if (w.Length == 3 && w[1] == "start") { Console.WriteLine("      capture → " + s.StartCapture(Out(w[2]))); return 0; }

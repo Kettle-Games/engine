@@ -137,6 +137,24 @@ public sealed class Kernel : IDisposable
         return e;
     }
 
+    /// <summary>Applies a command that isn't on this kernel's undo stack: another person's edit in a shared session,
+    /// or one of our own taken off and put back on top of it. It reaches the feed (the game follows) and the command
+    /// log; with <paramref name="timeline"/> it is also on the timeline. Throws <see cref="CommandError"/> (nothing
+    /// changed) if it can't apply.</summary>
+    public Entry ApplyShared(Command command, Who who, string label, bool timeline = true)
+    {
+        NotInGroup();
+        var deltas = new List<Delta>();
+        var inverse = command.Apply(Workspace, deltas);
+        var e = History.NewEntry(EntryKind.Shared, who, label);
+        e.Forward = command; e.Inverse = inverse; e.Deltas = deltas; e.Frame = Frame;
+        e.Keys = deltas.Select(d => d.Key).ToHashSet();
+        if (timeline) History.Record(e);
+        Logged(who, label, command, log: true);
+        Feed.Publish(e);
+        return e;
+    }
+
     void Logged(Who who, string label, Command applied, bool log)
     {
         if (log) Log?.Append(who, label, applied);
@@ -287,7 +305,14 @@ public sealed class Kernel : IDisposable
     CommandText text;
     /// <summary>Runs one line of the command language. Lines the kernel doesn't know come back with
     /// <see cref="Answer.Unknown"/> so the host can handle its own directives (frames, shot, …).</summary>
-    public Answer Run(string line, Who who) => (text ??= new CommandText(this)).Run(line, who);
+    public Answer Run(string line, Who who) => Through != null ? Through(line, who) : RunHere(line, who);
+
+    /// <summary>When set (this kernel is in a shared session), every command line goes through it; it runs them here
+    /// with <see cref="RunHere"/> and shares the edits.</summary>
+    public Func<string, Who, Answer> Through;
+
+    /// <summary>Runs a line on this kernel alone, whatever <see cref="Through"/> says.</summary>
+    public Answer RunHere(string line, Who who) => (text ??= new CommandText(this)).Run(line, who);
 
     public void Dispose() { Log?.Dispose(); Recorder?.Dispose(); }
 }

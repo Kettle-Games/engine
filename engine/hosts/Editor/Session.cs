@@ -20,6 +20,56 @@ sealed class Session : IDisposable
     public GpuDevice Device { get; private set; }
     public Renderer Renderer { get; private set; }
     public Func<string, ShaderStage, byte[]> Shaders { get; private set; }
+    /// <summary>The shared session this editor joined (`--join`), or null.</summary>
+    public SessionClient Client { get; private set; }
+
+    public void Join(string address, string name, Role role, string[] folders)
+    {
+        Client = new SessionClient(Kernel, TcpWire.Connect(address), name, role, folders);
+        if (!Wait(() => Client.Welcomed || Client.Ended != null, 10)) throw new InvalidOperationException($"no answer from {address}");
+        if (Client.Ended != null) throw new InvalidOperationException($"{address}: {Client.Ended}");
+        Log.Info($"joined {address} as {Client.Name} ({Client.Role.ToString().ToLowerInvariant()}) at edit {Client.Seq}");
+    }
+
+    /// <summary>A command line: through the shared session when joined, else straight to the kernel.</summary>
+    public Answer Run(string line, Who who) => Client != null ? Client.Run(line, who) : Kernel.Run(line, who);
+
+    /// <summary>Takes in the session's messages (call once a frame).</summary>
+    public void PumpSession()
+    {
+        if (Client == null) return;
+        Client.Pump();
+        foreach (var m in Client.Messages) Log.Info("session: " + m);
+        Client.Messages.Clear();
+    }
+
+    /// <summary>Waits (pumping the session) until the server has handled everything sent so far.</summary>
+    public void Sync(double seconds = 30)
+    {
+        if (Client == null) return;
+        Client.Ping();
+        if (!Wait(() => Client.Settled, seconds)) throw new InvalidOperationException($"the session didn't answer in {seconds} s ({Client.Describe()})");
+    }
+
+    /// <summary>Waits until the shared order has reached edit <paramref name="seq"/>.</summary>
+    public void Await(long seq, double seconds = 60)
+    {
+        if (Client == null) throw new InvalidOperationException("not in a shared session (--join)");
+        if (!Wait(() => Client.Seq >= seq, seconds)) throw new InvalidOperationException($"the session didn't reach edit {seq} in {seconds} s ({Client.Describe()})");
+    }
+
+    bool Wait(Func<bool> done, double seconds)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!done())
+        {
+            if (clock.Elapsed.TotalSeconds > seconds) return false;
+            Thread.Sleep(2);
+            PumpSession();
+        }
+        return true;
+    }
+
     /// <summary>Live capture of the view, while one runs (`capture start`, F9 in the window).</summary>
     public Kettle.Capture.LiveCapture Capture;
 
@@ -109,6 +159,7 @@ sealed class Session : IDisposable
     public void Dispose()
     {
         if (Capture != null) Log.Info("capture: " + StopCapture());
+        if (Client != null) { Client.Leave(); Client.Dispose(); }
         Runtime.System<Kettle.Audio.AudioSystem>()?.Dispose();   // before the device, which shuts SDL down
         Renderer?.Dispose();
         Device?.Dispose();

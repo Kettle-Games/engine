@@ -386,3 +386,47 @@ runner; the UI overlay is now made only when a shell is used.
 - Photo mode, dolly and focus pulls in the view; focus is stored in camera paths but not drawn (no depth of field
   yet).
 - Live capture in the player.
+
+## Milestone 8c: live sessions (2026-12-19)
+
+**Works**
+- `kettle serve` holds the project and gives every edit the next number in one shared order. People join with their
+  own copy and kernel:
+  - an editor window or headless script: `kettle --join host:port --name ada`;
+  - an agent or command line: `kettle do --join … --role agent --folders scenes`.
+- Edits apply at once where they're made and go to the server. Edits that landed first are slipped in underneath the
+  pending ones, so everyone ends in the server's order. The last write to a property wins. An edit that can't apply
+  where it lands is refused with a message and taken back from its sender's copy.
+- Undo and redo are per person. They take back only that person's latest edit, and are refused, saying who, when
+  someone else has since changed the same thing.
+- Roles: the first to join (or `--owner`) is the owner, then editors, viewers (no edits) and agents (edits only in
+  the folders given).
+- Soft locks while dragging or typing: others' edits to a locked object are refused.
+- Presence: selection, camera and follow, sent with each `select`.
+- People and their edit counts.
+- Catching up after being offline: on reconnecting, a client gets the edits it missed and its offline edits are sent
+  on top.
+- Shells, scripts and the command bar all go through the session once joined (`Kernel.Through`). Saving saves your
+  copy, and for owners and editors the shared one. Each person runs their own game: only saved data is shared.
+- Script lines `sync` (wait until the server has handled what you sent) and `await N` (wait for edit N).
+
+**Checked** (2 new checks, all 47 pass on Linux):
+- `live-sessions` (in one process):
+  - three people and two agents; five edits at once (different objects, two properties of one, one property twice),
+    and the last write wins for everyone;
+  - a viewer is refused, and an agent outside its folders is refused and rolled back;
+  - per-person undo: a rename is taken back while the rock stays; an undo is refused because "bo changed the same
+    thing since"; bo's undo puts back the colour from before his edit; redo;
+  - a locked sun refuses bo's edit; a group is one edit; presence;
+  - an agent goes offline, edits, returns and catches up;
+  - everyone saves byte-identical files.
+- `live-sessions-tcp` (the real programs): `kettle serve`, two headless editors and an agent over TCP, all at once.
+  - Two of them set one property at the same moment; there are 11 edits and three per-person undos.
+  - The server and all three copies save byte-identical scenes, and each undo removed only its owner's edit.
+
+**Not yet**
+- Hard locks through LFS (`git lfs lock`) and file commands in a session (both refused for now: change files
+  outside the session).
+- The panels: who's here, their selections and cameras in the view, and following someone (milestone 11).
+- Encryption and sign-in: the server listens on loopback unless `--any`. Use it on a trusted network or a tunnel.
+- `checkpoint`/`back`/`revert` in a session.

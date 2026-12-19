@@ -126,3 +126,13 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   time.
 - The offline picture for frame N is drawn after frame N's update, matching the sound rendered in that frame's end.
   The sync check holds both to the same frame exactly.
+
+## Live sessions (2026-12-19)
+- The server is plain TCP on loopback by default (`--any` to listen on every address), with no sign-in or encryption.
+  Names are trusted. Fine for a studio LAN or an SSH tunnel; real accounts can come with the studio work.
+- Undo in a session is refused, rather than merged, when someone else has since changed the same thing. That keeps
+  "your undo only removes your edits" strict.
+- Locks are enforced by the server on what an edit touched (its deltas), not on what it names, so a parent's delete
+  touching a locked child is refused too.
+- The edit log lives in the server's memory for the session (catch-up uses it). After `kettle serve` restarts,
+  clients rejoin with the saved files.

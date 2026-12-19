@@ -1,0 +1,237 @@
+using System.Globalization;
+
+namespace Kettle.Kernel;
+
+/// <summary>
+/// One person's side of a shared session: their own kernel (their own copy of the project, their own game), joined
+/// to a <see cref="SessionServer"/>. Their edits apply at once and go to the server; edits that landed first are
+/// slipped in underneath them (their pending edits are taken off, the others' applied, theirs put back on top), so
+/// everyone ends in the server's order. Undo and redo go to the server and take back only this person's edits.
+/// </summary>
+public sealed class SessionClient : IDisposable
+{
+    public readonly Kernel Kernel;
+    public readonly string Name;
+    public Role Role { get; private set; }
+    readonly string[] folders;
+    IWire wire;
+
+    sealed class Pending { public long Id; public Command Command, Inverse; public string Label; public bool Applied; }
+    readonly List<Pending> pending = new();
+    long nextId;
+
+    /// <summary>The last number in the shared order this kernel has applied.</summary>
+    public long Seq { get; private set; } = -1;
+    public bool Welcomed { get; private set; }
+    public int PendingCount => pending.Count;
+    /// <summary>Refusals and notices from the server, oldest first (the host shows and clears them).</summary>
+    public readonly List<string> Messages = new();
+    public readonly Dictionary<string, (Role role, bool online, int edits)> People = new();
+    public readonly Dictionary<string, Value> Presence = new();
+    public readonly Dictionary<ObjectId, string> Locks = new();
+    public string Ended { get; private set; }
+    long pingSent, pongGot;
+
+    public SessionClient(Kernel kernel, IWire wire, string name, Role role = Role.Editor, string[] folders = null)
+    {
+        Kernel = kernel; Name = name; Role = role; this.folders = folders ?? Array.Empty<string>();
+        Kernel.Through = Run;   // shells, scripts and the command bar all go through the session
+        Connect(wire);
+    }
+
+    /// <summary>(Re)connects: says hello with what it has, and after the welcome resends what's still pending.</summary>
+    public void Connect(IWire w)
+    {
+        wire?.Dispose();
+        wire = w;
+        Welcomed = false;
+        var hello = new List<(string, Value)> { ("name", Value.Of(Name)), ("role", Value.Of(Role.ToString().ToLowerInvariant())) };
+        if (folders.Length > 0) hello.Add(("folders", Value.Array(folders.Select(Value.Of))));
+        if (Seq >= 0) hello.Add(("since", Value.Of(Seq)));
+        wire.Send(SessionServer.Msg("hello", hello.ToArray()));
+    }
+
+    public bool Connected => wire != null && wire.Open && Ended == null;
+
+    // ---- this person's lines ----
+
+    /// <summary>Runs a command-language line in the session: edits apply here at once and go to the server; undo and
+    /// redo go to the server; saving saves here (and, for owners and editors, the shared project).</summary>
+    public Answer Run(string line, Who who)
+    {
+        string verb = line.TrimStart().Split(' ', 2)[0];
+        switch (verb)
+        {
+            case "undo" or "redo":
+                if (line.Trim() != verb) return Answer.No(verb + " takes nothing in a shared session");
+                wire.Send(SessionServer.Msg(verb));
+                return Answer.Yes($"{verb} sent (yours only)");
+            case "checkpoint" or "back" or "revert":
+                return Answer.No($"`{verb}` isn't shared yet; use undo (it takes back only your edits)");
+            case "file":
+                return Answer.No("file commands aren't shared yet: change files outside the session");
+            case "save":
+            {
+                if (line.Trim() != "save") break;   // `save checkpoint` is git's
+                int n = Kernel.Save();
+                if (Role is Role.Owner or Role.Editor) wire.Send(SessionServer.Msg("save"));
+                return Answer.Yes($"saved {n} file{(n == 1 ? "" : "s")} here" + (Role is Role.Owner or Role.Editor ? "; the shared project too" : ""));
+            }
+        }
+        if (Role == Role.Viewer && IsEdit(verb)) return Answer.No("viewers don't edit");
+        int before = Kernel.History.Timeline.Count;
+        var a = Kernel.RunHere(line, who);
+        for (int i = before; i < Kernel.History.Timeline.Count; i++)
+        {
+            var e = Kernel.History.Timeline[i];
+            if (e.Kind != EntryKind.Do) continue;
+            var p = new Pending { Id = ++nextId, Command = e.Forward, Inverse = e.Inverse, Label = e.Label, Applied = true };
+            pending.Add(p);
+            Send(p);
+        }
+        if (verb is "select") Present();
+        return a;
+    }
+
+    static bool IsEdit(string verb) => verb is "create" or "place" or "delete" or "rename" or "reparent" or "add" or "remove" or "set" or "clear" or "begin" or "end";
+
+    void Send(Pending p) => wire.Send(SessionServer.Msg("op", ("id", Value.Of(p.Id)), ("label", Value.Of(p.Label)), ("cmd", p.Command.ToValue())));
+
+    /// <summary>Shares what this person has selected, where their camera is and whom they follow.</summary>
+    public void Present(Value camera = null, string follow = null)
+        => wire.Send(SessionServer.Msg("presence", ("selection", Value.Array(Kernel.Selection.Selected.Select(id => Value.Of(id.ToString())))),
+            ("camera", camera ?? Value.Null), ("follow", Value.Of(follow))));
+
+    /// <summary>A soft lock while dragging or typing: others' edits to the object are refused until unlocked.</summary>
+    public void Lock(ObjectId id) => wire.Send(SessionServer.Msg("lock", ("object", Value.Of(id.ToString()))));
+    public void Unlock(ObjectId id) => wire.Send(SessionServer.Msg("unlock", ("object", Value.Of(id.ToString()))));
+
+    /// <summary>Asks the server to answer once it has handled everything sent so far.</summary>
+    public long Ping() { wire.Send(SessionServer.Msg("ping", ("n", Value.Of(++pingSent)))); return pingSent; }
+    /// <summary>True once the server has answered every ping and nothing of ours is waiting for its place.</summary>
+    public bool Settled => Welcomed && pongGot == pingSent && pending.Count == 0;
+
+    public void Leave() { wire?.Send(SessionServer.Msg("bye")); wire?.Dispose(); }
+
+    // ---- the server's messages ----
+
+    public int Pump()
+    {
+        int n = 0;
+        while (wire != null && wire.TryReceive(out var m)) { n++; Handle(m); }
+        return n;
+    }
+
+    void Handle(Value m)
+    {
+        switch (SessionServer.S(m, "t"))
+        {
+            case "welcome": Welcome(m); break;
+            case "op": Op(m); break;
+            case "refused":
+            {
+                long id = (long)m.Get("id").AsNumber;
+                string why = SessionServer.S(m, "why");
+                Messages.Add("refused: " + why);
+                int i = pending.FindIndex(p => p.Id == id);
+                if (i >= 0) Underneath(() => pending.RemoveAt(i));
+                break;
+            }
+            case "people":
+                People.Clear();
+                foreach (var p in m.Get("people").Items)
+                    People[p.Get("person").AsString] = (Enum.Parse<Role>(p.Get("role").AsString, true), p.Get("online").AsBool, (int)p.Get("edits").AsNumber);
+                break;
+            case "presence": Presence[m.Get("person").AsString] = m; break;
+            case "locks":
+                Locks.Clear();
+                foreach (var (k, v) in m.Get("locks").Members) Locks[ObjectId.Parse(k)] = v.AsString;
+                break;
+            case "saved": Messages.Add($"{m.Get("by").AsString} saved the shared project"); break;
+            case "pong": pongGot = Math.Max(pongGot, (long)m.Get("n").AsNumber); break;
+            case "bye": Ended = SessionServer.S(m, "why") ?? "the session ended"; Messages.Add(Ended); break;
+        }
+    }
+
+    void Welcome(Value m)
+    {
+        Role = Enum.Parse<Role>(m.Get("role").AsString, true);
+        long lastId = (long)m.Get("lastId").AsNumber;
+        if (m.Get("scenes") is { Kind: ValueKind.Object } scenes)
+        {
+            // the saved data as the session has it now, under whatever is still pending here
+            Underneath(() =>
+            {
+                foreach (var (path, text) in scenes.Members)
+                {
+                    if (!Kernel.Workspace.Scenes.ContainsKey(path)) Kernel.Workspace.Open(path);
+                    SceneDiff.Apply(Kernel, path, SceneFormat.Read(text.AsString, path), Who.Peer, "join the session");
+                }
+            });
+            Seq = (long)m.Get("seq").AsNumber;
+        }
+        // edits of ours the server already has come back in the catch-up as ours; the rest are sent again
+        if (m.Get("ops") is { Kind: ValueKind.Array } ops) foreach (var o in ops.Items) Op(o);
+        else Seq = (long)m.Get("seq").AsNumber;
+        Welcomed = true;
+        foreach (var p in pending) if (p.Id > lastId) Send(p);
+    }
+
+    void Op(Value m)
+    {
+        long seq = (long)m.Get("seq").AsNumber;
+        if (seq <= Seq) return;
+        string by = m.Get("by").AsString;
+        long id = (long)m.Get("id").AsNumber;
+        if (by == Name && id > 0)
+        {
+            // ours, in its place: everything before it is already underneath
+            int i = pending.FindIndex(p => p.Id == id);
+            if (i == 0 && pending[0].Applied) { pending.RemoveAt(0); Seq = seq; return; }
+            if (i >= 0) { Underneath(() => { pending.RemoveAt(i); Apply(m, by); }); Seq = seq; return; }
+        }
+        Underneath(() => Apply(m, by));
+        Seq = seq;
+    }
+
+    void Apply(Value m, string by)
+    {
+        var cmd = Command.FromValue(m.Get("cmd"));
+        string label = $"{by}: {SessionServer.S(m, "label")}";
+        try { Kernel.ApplyShared(cmd, Who.Peer, label); }
+        catch (CommandError e) { Messages.Add($"out of step: \"{label}\" didn't apply here ({e.Message})"); }
+    }
+
+    /// <summary>Takes this person's pending edits off, runs <paramref name="change"/>, and puts them back on top
+    /// (an edit that no longer applies stays off until the server says what became of it).</summary>
+    void Underneath(Action change)
+    {
+        for (int i = pending.Count - 1; i >= 0; i--)
+        {
+            var p = pending[i];
+            if (!p.Applied) continue;
+            Kernel.ApplyShared(p.Inverse, Who.Peer, "(under) " + p.Label, timeline: false);
+            p.Applied = false;
+        }
+        change();
+        foreach (var p in pending)
+        {
+            try
+            {
+                var e = Kernel.ApplyShared(p.Command, Who.Peer, "(over) " + p.Label, timeline: false);
+                p.Inverse = e.Inverse;
+                p.Applied = true;
+            }
+            catch (CommandError) { p.Applied = false; }
+        }
+    }
+
+    public string Describe() => string.Create(CultureInfo.InvariantCulture,
+        $"{Name} ({Role.ToString().ToLowerInvariant()}): at {Seq}, {pending.Count} pending, {People.Count(p => p.Value.online)} here, {Locks.Count} locks");
+
+    public void Dispose()
+    {
+        if (Kernel.Through == (Func<string, Who, Answer>)Run) Kernel.Through = null;
+        wire?.Dispose();
+    }
+}

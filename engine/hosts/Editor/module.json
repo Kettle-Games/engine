@@ -5,6 +5,6 @@
   "layer": "host-editor",
   "assembly": "kettle",
   "depends": ["Core", "Render", "Physics", "Audio", "Input", "UI", "Capture", "Kernel", "Pipeline", "Shell", "Level"],
-  "checks": ["build-two-targets", "meadow", "level-shell", "editor-reload", "changes-git", "capture-replay"],
+  "checks": ["build-two-targets", "meadow", "level-shell", "editor-reload", "changes-git", "capture-replay", "live-sessions-tcp"],
   "budget": {"assemblyKB": 256}
 }

@@ -3,7 +3,7 @@ using Kettle.Pipeline;
 using Kettle.Platform;
 
 // kettle: the editor program. Opens a project and runs its game live (a window, or headless with a script), or:
-// build, targets, do, new, render, merge-driver (git runs this one).
+// build, targets, do, new, render, serve, merge-driver (git runs this one).
 return Cli.Run(args);
 
 static class Cli
@@ -20,6 +20,7 @@ static class Cli
                 case "merge-driver": return MergeDriver(args);
                 case "new": return New(args);
                 case "render": return Render(args);
+                case "serve": return Serve(args);
                 case "build": return Build(args);
                 case "targets": return ListTargets(args);
                 case "do": return Do(args);
@@ -42,6 +43,11 @@ static class Cli
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
+        kettle serve [--project <folder>] [--port N] [--owner <name>] [--any] [--until-empty]
+                                                 hold the project for a shared session (edits in one order, per-person
+                                                 undo, presence, locks); saves when it ends (Ctrl+C, or the last one leaves)
+        kettle … --join <host:port> --name <name> [--role editor|viewer|agent] [--folders a,b]
+                                                 (with the editor or `do`) join a shared session with your own copy
         kettle new <folder> [--name <name>]      a new project: a scene, its file index, .gitattributes (LFS for big assets)
         kettle render [--project <folder>] [--replay <file.input>] [--shots <file.shots>] [--frames N] [--size WxH]
                       [--supersample N] [--camera <file.camera>] [--layers all|no-ui] [--pictures] [--mp4] [--out <folder>]
@@ -219,21 +225,85 @@ static class Cli
         var lines = new List<string>();
         for (int i = 1; i < args.Length; i++)
         {
-            if (args[i] == "--project") { i++; continue; }
+            if (args[i] is "--project" or "--join" or "--name" or "--role" or "--folders") { i++; continue; }
             if (args[i] == "--no-save") continue;
             lines.Add(args[i]);
         }
         if (lines.Count == 0) { string l; while ((l = Console.ReadLine()) != null) lines.Add(l); }
         using var k = Kettle.Kernel.Kernel.Open(Arg(args, "--project") ?? ".");
+        var who = Kettle.Kernel.Who.Bar;
+        Kettle.Kernel.SessionClient client = null;
+        if (Arg(args, "--join") is { } address)
+        {
+            client = new Kettle.Kernel.SessionClient(k, Kettle.Kernel.TcpWire.Connect(address), Arg(args, "--name") ?? Environment.UserName,
+                Enum.Parse<Kettle.Kernel.Role>(Arg(args, "--role") ?? "editor", true), Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries));
+            if (client.Role == Kettle.Kernel.Role.Agent) who = Kettle.Kernel.Who.Agent;
+            Settle(client, () => client.Welcomed || client.Ended != null, "the welcome");
+            if (client.Ended != null) throw new InvalidOperationException($"{address}: {client.Ended}");
+        }
         int refused = 0;
         foreach (var line in lines)
         {
-            var a = k.Run(line, Kettle.Kernel.Who.Bar);
+            if (client != null && line.Trim() == "sync") { client.Ping(); Settle(client, () => client.Settled, "sync"); Console.WriteLine($"in sync at edit {client.Seq}"); continue; }
+            if (client != null && line.Trim().StartsWith("await ", StringComparison.Ordinal))
+            {
+                long n = long.Parse(line.Trim()[6..], System.Globalization.CultureInfo.InvariantCulture);
+                Settle(client, () => client.Seq >= n, "edit " + n);
+                Console.WriteLine($"at edit {client.Seq}");
+                continue;
+            }
+            var a = client != null ? client.Run(line, who) : k.Run(line, who);
             if (a.Text.Length > 0) Console.WriteLine(a.ToString());
             if (!a.Ok) refused++;
+            client?.Pump();
+        }
+        if (client != null)
+        {
+            client.Ping();
+            Settle(client, () => client.Settled, "the last edits");
+            foreach (var m in client.Messages) Console.WriteLine("session: " + m);
+            if (client.Messages.Any(m => m.StartsWith("refused", StringComparison.Ordinal))) refused++;
         }
         if (!args.Contains("--no-save")) { int n = k.Save(); if (n > 0) Console.WriteLine($"saved {n} file{(n == 1 ? "" : "s")}"); }
+        client?.Leave();
         return refused == 0 ? 0 : 1;
+    }
+
+    static void Settle(Kettle.Kernel.SessionClient c, Func<bool> done, string what, double seconds = 60)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!done())
+        {
+            if (clock.Elapsed.TotalSeconds > seconds) throw new InvalidOperationException($"waited {seconds} s for {what} ({c.Describe()})");
+            Thread.Sleep(2);
+            c.Pump();
+        }
+    }
+
+    /// <summary>Holds the project for a shared session: everyone's edits in one order (`kettle serve`).</summary>
+    static int Serve(string[] args)
+    {
+        using var k = Kettle.Kernel.Kernel.Open(Arg(args, "--project") ?? ".");
+        var server = new Kettle.Kernel.SessionServer(k, Arg(args, "--owner"));
+        server.Said += line => Log.Info(line);
+        int port = int.Parse(Arg(args, "--port") ?? Kettle.Kernel.SessionServer.DefaultPort.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
+        using var host = new Kettle.Kernel.TcpHost(port, anyAddress: args.Contains("--any"));
+        bool stop = false, untilEmpty = args.Contains("--until-empty");
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop = true; };
+        Console.WriteLine($"serving {k.Project?.Name ?? "the project"} on port {host.Port}");
+        Console.Out.Flush();
+        while (!stop)
+        {
+            Kettle.Kernel.TcpWire w;
+            while ((w = host.Accept()) != null) server.Connect(w);
+            int n = server.Pump();
+            if (untilEmpty && server.People.Count > 0 && server.People.All(p => !p.Online)) break;
+            if (n == 0) Thread.Sleep(1);
+        }
+        int saved = k.Save();
+        Log.Info($"session over: {server.Describe()}; saved {saved} file{(saved == 1 ? "" : "s")}");
+        server.Dispose();
+        return 0;
     }
 
     /// <summary>Opens a project and runs it live. Headless: runs the script to its end at a fixed step, saves, exits
@@ -249,6 +319,9 @@ static class Cli
         string output = Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "script", script == null ? "window" : Path.GetFileNameWithoutExtension(script));
         var (w, h) = Size(Arg(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
         if (!args.Contains("--no-render")) session.OpenRenderer(headless, w, h);
+        if (Arg(args, "--join") is { } address)
+            session.Join(address, Arg(args, "--name") ?? Environment.UserName, Enum.Parse<Kettle.Kernel.Role>(Arg(args, "--role") ?? "editor", true),
+                Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries));
         using var shells = new ShellHost(session);
         shells.Switch(Arg(args, "--shell") ?? (headless ? "none" : "level"));
         var runner = scriptPath == null ? null : new ScriptRunner(session, shells, File.ReadAllLines(scriptPath), output);
@@ -261,6 +334,7 @@ static class Cli
             while ((frames = runner.Advance()) > 0)
                 for (int i = 0; i < frames; i++)
                 {
+                    session.PumpSession();
                     session.Runtime.Tick(0);
                     shells.Frame(idle);
                     if (session.Capture != null) session.RenderFrame();
@@ -301,6 +375,7 @@ static class Cli
                 long at = Interlocked.Read(ref changedAt);
                 if (at != 0 && Environment.TickCount64 - at > 250 && Interlocked.CompareExchange(ref changedAt, 0, at) == at)
                     session.ReloadScripts();
+                session.PumpSession();
                 if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
                 if (runner == null || runner.Done) InputDevices.Read();   // the script's input until it ends, then yours
                 double now = clock.Elapsed.TotalSeconds;
