@@ -468,4 +468,65 @@ static class RenderApiChecks
         Expect.That(bytes <= 480, $"20 frames of sprites and sorting allocate {bytes} B");
         Note.Add($"sortingOrder over distance for see-through meshes and sprites; isVisible; SpriteRenderer (flip, tint); {bytes} B over 20 frames");
     }
+
+    [Check("unity-volumes", Order = 41)]
+    static void Volumes()
+    {
+        using var rr = RenderChecks.NewRenderer(W, H);
+        var r = new Runtime { Deterministic = true };
+        RenderModule.Register(r.Types);
+        var looks = r.Load(SceneFormat.Read(PostChecks.Valley(true), "looks"), "looks");
+        var look = Find(looks, "Look").GetComponent<Volume>();
+        var own = look.sharedProfile;
+        Expect.That(own.TryGet<Bloom>(out var bloom) && ReferenceEquals(bloom, look.GetComponent<Bloom>()) && own.Has<Fog>(), "a volume's profile is its object's effects");
+        Expect.Equal(8, own.components.Count, "its components");
+        Expect.That(bloom is VolumeComponent && bloom.active, "effects are VolumeComponents");
+        rr.RenderAndRead(looks);
+        float before = rr.Post.BloomIntensity;
+        bloom.active = false;
+        rr.RenderAndRead(looks);
+        Expect.That(before > 0 && rr.Post.BloomIntensity == 0, $"active switches an effect: bloom {before} → {rr.Post.BloomIntensity}");
+        bloom.active = true;
+
+        // a profile made in code, set on a volume
+        var scene = r.Load(SceneFormat.Read(PostChecks.Valley(false), "plain"), "plain");
+        var plain = rr.RenderAndRead(scene);
+        var asset = ScriptableObject.CreateInstance<VolumeProfile>();
+        asset.Add<ColorAdjustments>(true).postExposure = 1;
+        Expect.That(asset.Has<ColorAdjustments>() && !asset.Has<Bloom>(), "Add and Has");
+        bool threw = false;
+        try { asset.Add<ColorAdjustments>(); } catch (InvalidOperationException) { threw = true; }
+        Expect.That(threw, "one effect of a type");
+        var volume = scene.Spawn("Grade").AddComponent<Volume>();
+        volume.sharedProfile = asset;
+        var graded = rr.RenderAndRead(scene);
+        Expect.That(rr.Post.PostExposure == 1 && Mean(graded) > Mean(plain) * 1.1f, $"the profile's exposure: {rr.Post.PostExposure}, mean {Mean(plain):F0} → {Mean(graded):F0}");
+        // profile: the volume's own copy, leaving the shared one alone
+        Expect.That(!volume.HasInstantiatedProfile(), "not copied yet");
+        volume.profile.TryGet<ColorAdjustments>(out var mine);
+        mine.postExposure = 0.5f;
+        rr.RenderAndRead(scene);
+        Expect.That(volume.HasInstantiatedProfile() && asset.TryGet<ColorAdjustments>(out var theirs) && theirs.postExposure == 1 && rr.Post.PostExposure == 0.5f, "profile copies; the shared profile keeps its value");
+        volume.profile.Remove<ColorAdjustments>();
+        rr.RenderAndRead(scene);
+        Expect.Equal(0f, rr.Post.PostExposure, "removed");
+        // adding to an object's own profile adds a component
+        var other = scene.Spawn("Other").AddComponent<Volume>();
+        other.sharedProfile.Add<Vignette>().intensity = 0.4f;
+        Expect.That(other.GetComponent<Vignette>() is { intensity: 0.4f }, "Add on an object's profile adds the component");
+        rr.RenderAndRead(scene);
+        Expect.That(MathF.Abs(rr.Post.VignetteIntensity - 0.4f) < 1e-5f, "and it applies");
+
+        // TextureCurve
+        var curve = new TextureCurve(new[] { new Keyframe(0, 0), new Keyframe(1, 1) }, 0.5f, true, new Vector2(0, 1));
+        Expect.That(MathF.Abs(curve.Evaluate(0.25f) - curve.Evaluate(1.25f)) < 1e-5f && curve.length == 2, "a looping curve wraps round its bounds");
+        var empty = new TextureCurve(Array.Empty<Keyframe>(), 0.5f, false, new Vector2(0, 1));
+        Expect.Equal(0.5f, empty.Evaluate(0.3f), "no keys: the zero value");
+        var param = new TextureCurveParameter(empty);
+        param.Override(curve);
+        Expect.That(param.overrideState && param.value == curve, "TextureCurveParameter.Override");
+        Note.Add($"Volume.sharedProfile/profile, VolumeProfile Add/Has/TryGet/Remove, VolumeComponent.active; TextureCurve");
+    }
+
+    static float Mean(byte[] px) { double t = 0; for (int i = 0; i < px.Length; i += 4) t += px[i] + px[i + 1] + px[i + 2]; return (float)(t / (px.Length / 4 * 3)); }
 }
