@@ -107,6 +107,8 @@ sealed class ShellHost : IDisposable
 
     /// <summary>The user's editor settings (the tool pill is kept there); null: none kept.</summary>
     public EditorSettings Settings;
+    /// <summary>The kettle menu's Quit (or Ctrl Q) was chosen: the window closes.</summary>
+    public bool QuitAsked { get; private set; }
     /// <summary>The workspace whose tool pill is in use (workspaces come later; one for now).</summary>
     public const string Workspace = "default";
 
@@ -130,6 +132,20 @@ sealed class ShellHost : IDisposable
             _ => throw new ArgumentException($"no shell \"{name}\" (shells: {string.Join(", ", Names)})"),
         };
         if (Current != null) Current.Panels = panels;
+        if (Current is StudioShell shown)
+        {
+            // the kettle menu's Quit and Theme, and Invite's clipboard, reach the window through the host
+            shown.Quit = () => QuitAsked = true;
+            if (s.Device != null) shown.Clipboard = text => Kettle.Platform.GpuDevice.ClipboardText = text;
+            shown.ThemeChosen += name =>
+            {
+                themeFile = null;
+                if (Settings == null) return;
+                Settings.Theme = name;
+                if (Settings.Path == null) return;
+                try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+            };
+        }
         if (Current is StudioShell studio && Settings != null)
         {
             // the tool pill as the user left it, saved again when they change it
@@ -191,7 +207,7 @@ sealed class ShellHost : IDisposable
 
     /// <summary>A drag: press <paramref name="button"/> at <paramref name="from"/>, move in steps, release at
     /// <paramref name="to"/>, with <paramref name="hold"/> keys held throughout (Alt for orbit and zoom).</summary>
-    public void Drag(Vector2 from, Vector2 to, Button button = Button.Left, ViewKeys hold = ViewKeys.None, int steps = 8)
+    public void Drag(Vector2 from, Vector2 to, Button button = Button.Left, ViewKeys hold = ViewKeys.None, int steps = 8, bool release = true)
     {
         Resting = new(-1, -1);
         if (Current == null) throw new InvalidOperationException("no shell to drag in");
@@ -205,6 +221,7 @@ sealed class ShellHost : IDisposable
             Frame(new ShellInput { Pointer = p, Held = left, RightHeld = right, MiddleHeld = middle, Delta = p - last, Down = hold });
             last = p;
         }
+        if (!release) { Resting = to; return; }
         Frame(new ShellInput { Pointer = to, Released = left, Down = hold });
         Frame(new ShellInput { Pointer = to });
     }

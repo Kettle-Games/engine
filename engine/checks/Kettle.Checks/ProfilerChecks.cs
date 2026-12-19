@@ -10,7 +10,9 @@ static class ProfilerChecks
 {
     static readonly Zone checkZone = Profiler.Zone("check zone");
 
-    [Check("profiler", Order = 43)]
+    // last: Tracy's native client opens its listening socket (8086) without close-on-exec, so a process started after
+    // it (an MSBuild node another check starts, which outlives the run) would keep the port and fail the next run's check
+    [Check("profiler", Order = 1000)]
     static void Tracy()
     {
         var r = new Runtime { Deterministic = true };

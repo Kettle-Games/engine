@@ -15,7 +15,7 @@ using Kettle.Platform;
 /// shell level|studio|none switch the editor shell (nothing else changes)
 /// type TEXT              type into the text field that has the keyboard (click one first)
 /// key NAME[+NAME]        press editing keys: enter, escape, backspace, tab, delete, ctrl+z, ctrl+s …
-/// drag LABEL by DX DY    press on a widget or handle (e.g. "move x"), move, release · drag at X Y to X Y
+/// drag LABEL by DX DY    press on a widget or handle (e.g. "move x"), move, release · drag at X Y to X Y · [held] keeps it down
 /// orbit by DX DY         the scene view's camera: Alt + left-drag from the view's middle (orbit the pivot);
 /// look|pan|zoom by DX DY   right-drag (look), middle-drag (pan), Alt + right-drag (zoom)
 /// fly KEYS FRAMES        right button held with view keys (w+a+shift …) held for FRAMES frames
@@ -275,7 +275,10 @@ sealed class ScriptRunner
                 return 0;
             case "drag" or "orbit" or "look" or "pan" or "zoom":
             {
-                // drag LABEL by DX DY · drag at X Y to X Y · orbit|look|pan|zoom by DX DY (the view's camera)
+                // drag LABEL by DX DY · drag at X Y to X Y · orbit|look|pan|zoom by DX DY (the view's camera);
+                // a drag ending "held" keeps the button down (a shot then shows the drag under way)
+                bool held = w.Length > 1 && w[^1] == "held";
+                if (held) w = w[..^1];
                 System.Numerics.Vector2 from, to;
                 int by = Array.IndexOf(w, "by");
                 if (w[0] != "drag")
@@ -300,8 +303,8 @@ sealed class ScriptRunner
                     from = shells.Locate(string.Join(' ', w[1..by]).Trim('"'));
                     to = from + new System.Numerics.Vector2(F(w[by + 1]), F(w[by + 2]));
                 }
-                else throw new FormatException("drag LABEL by DX DY | drag at X Y to X Y");
-                shells.Drag(from, to);
+                else throw new FormatException("drag LABEL by DX DY | drag at X Y to X Y [held]");
+                shells.Drag(from, to, release: !held);
                 Console.WriteLine($"      {w[0]} ({from.X:0}, {from.Y:0}) → ({to.X:0}, {to.Y:0})");
                 return 0;
             }

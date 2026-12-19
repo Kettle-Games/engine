@@ -102,6 +102,28 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (the player's new `--hold "key@from-to"`) takes the bard 7 m, the camera follows and the game's arrival notice
   shows (docs/status/m13-bards-built-walk.png). Without --deterministic a headless run ticks by the wall clock, so
   fast frames add up to little game time.
+- LODGroup conversion: skipped. Bards' scenes and prefabs have none; only its editor script OpenWorldProps reads
+  them, and the port drops that. Add it when a project needs it.
+- The profiler check runs last. Tracy's client opens port 8086 without close-on-exec, so an MSBuild node started
+  by a later check kept the port and failed the next run. loop-allocations warms up for 300 frames, not 30.
+- STATUS.md 8c: hard LFS locks, file commands and checkpoint/back/revert in a session are marked done (net lane).
+- Prefab instance roots name their prefab, `"prefab": "<path>"` at the top level, so the editor's picking selects an
+  instance as one unit. The kernel's `place` writes it (check place-prefab-key), and so does the converter for each
+  expanded Unity prefab instance, nested ones included (unity-convert asserts it; 39 roots in Bards' scenes).
+- Platform: `GpuFrame.UploadRows` cycles the texture only on a whole upload. A partial upload to a texture the GPU
+  was still using lost every other row, as GameUI's glyph atlas could (random missing letters). New check:
+  gpu-partial-uploads, two partial uploads in consecutive frames, read back. It fails without the fix.
+- Player on Android, iOS and Quest: window requests (mode, size, vsync, cursor, mouse capture) only change what the
+  game sees, not SDL's window (`PlatformInfo.IsMobile`). Asking SDL could make Android recreate or finish the
+  activity, which was the "it drew a picture" failure. Not run here: it needs the Android CI run.
+- A saved value for a field that a game script doesn't have at all (Bards' CrowGuard fields that moved to
+  CrowGuardProfile, and fields the port dropped) is now one line per script, not one per object. Unity ignores these
+  values too. Engine types and fields that exist but can't be set keep the old "no public field" warning.
+  bards-play: 119 → 15 problems, all of that kind. 0 saved fields have nowhere to go, now that the net lane has the
+  NetworkTransform fields.
+- Climbing, by recorded input in bards-play. The bard stands before the nearest wall that faces the camera (a
+  3.6 m Ruin Wall) and holds Shift (Dash, which is also Climb) and W for 3 s. Bards' ClimbController grabs on and
+  climbs 2.7 m. That's its sphere-sweep climbing on Kettle's physics queries, unchanged.
 - Riding and the caravan, by recorded input in bards-play. The bard stands at the nearest caravan's coupler and
   presses E (hitching starts), then at the horse's hitch and presses E (the caravan snaps behind it). Then E beside
   the horse mounts it, and W for 3 s walks it 4.7 m. The caravan trails 4.45 m and keeps its 4.7 m reach behind the

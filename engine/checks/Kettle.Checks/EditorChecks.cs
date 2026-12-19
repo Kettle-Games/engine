@@ -428,7 +428,7 @@ static partial class EditorChecks
         Fits(c, "studio at rest");
         Expect.That(studio.Find("pause") != null && studio.Find("restart") != null && studio.Find("play") != null && studio.Find("Save") == null,
             "the studio's session corner has Pause, Restart and Play, and nothing to save");
-        Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector delete") == null && studio.Find("tab Project") == null,
+        Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector delete") == null && studio.Find("library search") == null,
             "at rest: no hierarchy, inspector or library");
         new Driver(studio, c).Click(studio.Find("scene panel")!.Value.Center);
         Run(studio, 30);
@@ -441,10 +441,10 @@ static partial class EditorChecks
         Expect.That(studio.Find("inspector delete") is { } del && del.Right <= c.Width, "the session corner grows into the inspector on a selection");
         new Driver(studio, c).Click(studio.Find("library")!.Value.Center);
         Run(studio, 30);
-        Expect.That(studio.Find("tab Project") is { } pt && pt.Bottom <= c.Height, "Library opens the project over the game");
+        Expect.That(studio.Find("library search") is { } pt && pt.Bottom <= c.Height, "Library opens the project over the game");
         studio.Frame(new ShellInput { Pointer = new(640, 400), Keys = ShellKeys.Escape, Dt = 1 / 60f }, c, null);
         Run(studio, 30);
-        Expect.That(studio.Find("tab Project") == null && k.Selection.Selected.Count == 1, "Escape closes the library first");
+        Expect.That(studio.Find("library search") == null && k.Selection.Selected.Count == 1, "Escape closes the library first");
         // Escape deselects (and the inspector goes)
         studio.Frame(new ShellInput { Pointer = new(640, 400), Keys = ShellKeys.Escape, Dt = 1 / 60f }, c, null);
         Run(studio, 30);

@@ -59,6 +59,7 @@ public sealed class Versions
     /// <summary>Who made an entry: a peer's comes in labelled "Mira: set …".</summary>
     (string name, Color colour) Person(Entry e)
     {
+        if (People?.MadeBy(e) is { } by) return (by.You ? "You" : by.Name, by.Colour);
         if (e.Who == Who.Peer && e.Label is { } l && l.IndexOf(": ", StringComparison.Ordinal) is > 0 and var colon)
         {
             string name = l[..colon];

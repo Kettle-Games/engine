@@ -55,6 +55,14 @@ static partial class EditorChecks
         Expect.That(Shown("inspector delete") && Shown("tool local") && Shown("tool snap"), "a selection: the inspector, and the selection's tools");
         Expect.That(At("add component button").X > 1280 - m - FocusChrome.Corner && At("add component button").Bottom > 680 && At("session panel").Y < m + 10,
             "the inspector runs down from the session corner, its toggle still at the top");
+        // round 4: labels above values; two short fields share a line; a vector is three chips across the width
+        var rot = At("field Transform.localRotation"); var scl = At("field Transform.localScale");
+        var px = At("field Transform.localPosition.x"); var pz = At("field Transform.localPosition.z");
+        float inner = FocusChrome.Corner - 28;
+        Expect.That(rot.Y == scl.Y && rot.Right < scl.X && rot.W > inner * 0.4f && scl.Right > 1280 - m - 20,
+            $"Rotation and Scale side by side, each half the width ({rot}, {scl})");
+        Expect.That(pz.Right > 1280 - m - 20 && px.X < 1280 - m - FocusChrome.Corner + 40 && rot.Y > px.Bottom + 12,
+            $"Position's three chips across the width, Rotation's label and value under them ({px}, {pz}, {rot})");
         Click("session panel");
         Expect.That(!Shown("inspector delete") && Shown("play"), "its toggle puts the inspector away for this selection; the corner stays");
         Key(ViewKeys.I);
@@ -173,16 +181,81 @@ static partial class EditorChecks
         k.Run("select World/Oak", Who.Script);
         Run(5);
         Key(ViewKeys.P);
-        Expect.That(Shown("tab Project") && At("tab Project").X > 1280 * 0.1f && At("tab Project").Y > m, "P opens the library over the middle");
+        Expect.That(Shown("library search") && At("library search").X > 1280 * 0.1f && At("library search").Y > m, "P opens the library over the middle");
         Expect.That(Shown("tool more") && Shown("hierarchy World") && Shown("inspector delete"), "the corners and the tool pill stay");
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
         Run(30);
-        Expect.That(!Shown("tab Project") && k.Selection.Selected.Count == 1, "Esc closes the library (and keeps the selection)");
+        Expect.That(!Shown("library search") && k.Selection.Selected.Count == 1, "Esc closes the library (and keeps the selection)");
         Click("library");
-        Expect.That(Shown("tab Project"), "the pill's Library opens it too");
+        Expect.That(Shown("library search"), "the pill's Library opens it too");
         Click("library");
         Key(ViewKeys.H);
-        Expect.That(!Shown("tab Project") && !Shown("hierarchy World") && Shown("scene panel"), "Library and H put them away again");
+        Expect.That(!Shown("library search") && !Shown("hierarchy World") && Shown("scene panel"), "Library and H put them away again");
+
+        // ---- the library: categories with counts, tiles most used first, an asset's pane, a prefab dragged into the world ----
+        Expect.That(k.Run("place \"prefabs/pine.prefab.json\" in World at (6, 0, 6)", Who.Script).Ok, "a pine to count");
+        k.Run("select none", Who.Script);
+        Key(ViewKeys.P);
+        foreach (var cat in new[] { "Everything", "Prefabs", "Models", "Materials", "Profiles", "Sounds and music", "Scripts", "Scenes" })
+            Expect.That(Shown("library " + cat) && At("library " + cat).X < At("library search").X, $"the library lists {cat} on its left");
+        Expect.That(Shown("library folder prefabs") && Shown("library folder sounds"), "and the project's folders");
+        Expect.That(studio.LibraryCategory == 1 && Shown("library grid") && Shown("library list") && Shown("library new") && Shown("library import") && Shown("library close"),
+            "Prefabs first; grid or list, New, Import and close at the top");
+        string pine = "asset prefabs/pine.prefab.json", rock = "asset prefabs/rock.prefab.json", lamp = "asset prefabs/lamp.prefab.json";
+        Expect.That(Shown(pine) && Shown(rock) && At(pine).Y <= At(rock).Y && (At(pine).Y < At(rock).Y || At(pine).X < At(rock).X)
+                    && At(pine).W > 90 && At(pine).H > 100, "the prefabs as large tiles, the used pine first");
+        Click("library Scripts");
+        Expect.That(Shown("asset scripts/Hero.cs") && !Shown(pine), "a category shows its own");
+        Click("library folder sounds");
+        Expect.That(Shown("asset sounds/jump.wav") && !Shown("asset scripts/Hero.cs") && studio.LibraryCategory == -1, "a folder shows what's in it");
+        Click("library Prefabs");
+        Click("library search");
+        studio.Frame(rest with { Typed = "ro" }, c, null);
+        Run(5);
+        Expect.That(Shown(rock) && !Shown(pine) && !Shown(lamp), "search narrows the tiles as you type");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
+        Run(30);
+        Expect.That(!Shown("library search"), "Esc in its search closes the library");
+        Key(ViewKeys.P);
+        Click(lamp);
+        Expect.That(studio.LibraryAsset == "prefabs/lamp.prefab.json" && Shown("library pane action") && At("library pane action").X > At(lamp).Right,
+            "clicking an asset opens its pane on the library's right");
+        Click(pine);
+        Expect.That(studio.LibraryAsset == "prefabs/pine.prefab.json" && Shown("uses Pine"), "the pane: what uses it, as chips");
+        Click("uses Pine");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Scene.Get(k.Selection.Selected[0]).Name == "Pine", "a chip selects what uses it");
+        Click("library list");
+        Expect.That(studio.LibraryList && At(rock).H < 40 && At(rock).W > At("library search").W * 0.5f, "list: one row per asset");
+        Click("library grid");
+
+        // drag the rock out: the library steps aside, the ghost follows, release places it where it's dropped
+        int count0 = k.Scene.Count;
+        var target = studio.ScreenOf(new Vector3(-3, 0, -3)) ?? throw new CheckFailed("(-3, 0, -3) isn't on screen");
+        void DragTo(Vector2 from, Vector2 to, bool release, ShellKeys keys = default)
+        {
+            studio.Frame(rest with { Pointer = from }, c, null);
+            studio.Frame(rest with { Pointer = from, Pressed = true, Held = true }, c, null);
+            for (int i = 1; i <= 10; i++) studio.Frame(rest with { Pointer = Vector2.Lerp(from, to, i / 10f), Held = true }, c, null);
+            if (keys != default) studio.Frame(rest with { Pointer = to, Held = true, Keys = keys }, c, null);
+            if (release) { studio.Frame(rest with { Pointer = to, Released = true }, c, null); Run(30, rest with { Pointer = to }); }
+        }
+        DragTo(At(rock).Center, target, false);
+        Expect.That(studio.Placing == "prefabs/rock.prefab.json" && !Shown("library search"), "dragging a prefab: the library steps aside while it's placed");
+        studio.Frame(rest with { Pointer = target, Released = true }, c, null);
+        Run(30, rest with { Pointer = target });
+        var placed = k.Selection.Selected.Count == 1 ? k.Scene.Get(k.Selection.Selected[0]) : null;
+        Expect.That(k.Scene.Count > count0 && placed != null && placed.Name.StartsWith("Rock") && studio.Placing == null && !studio.PinBottom,
+            "release places it (and selects it), the library closed");
+        var p = Placement.LocalPosition(placed);
+        Expect.That(MathF.Abs(p.X + 3) < 0.3f && MathF.Abs(p.Z + 3) < 0.3f && MathF.Abs(p.Y) < 0.01f, $"where it was dropped: {p}");
+        Key(ViewKeys.P);
+        count0 = k.Scene.Count;
+        DragTo(At(rock).Center, target, true, ShellKeys.Escape);
+        Expect.That(studio.Placing == null && k.Scene.Count == count0 && Shown("library search"), "Esc while placing cancels, and the library comes back");
+        Click("library close");
+        Expect.That(!Shown("library search"), "its × closes it");
+        k.Run("select World/Oak", Who.Script);
+        Run(5);
 
         // ---- adding: the hierarchy's + (Ctrl Shift N): Basic, then the project's prefabs; inside the selection ----
         Key(ViewKeys.H);
@@ -315,6 +388,73 @@ static partial class EditorChecks
         Click("edit");
         Expect.That(!studio.Playing, "the pill's Edit goes back too");
 
+        // ---- several selected (round 4): "3 objects · 2 Lamp, 1 Oak", a chip each, only what they all have ----
+        Expect.That(k.Run("place \"prefabs/lamp.prefab.json\" in World at (-4, 0, 4)", Who.Script).Ok && k.Run("place \"prefabs/lamp.prefab.json\" in World at (-6, 0, 4)", Who.Script).Ok, "two lamps");
+        k.Run("select World/Lamp World/Lamp2 World/Oak", Who.Script);
+        Run(30);
+        Expect.That(Shown("only World/Lamp") && Shown("only World/Lamp2") && Shown("only World/Oak") && !Shown("inspector delete"),
+            "several selected: a chip per object in the inspector's header");
+        Expect.That(Shown("field Transform.localPosition.y") && !Shown("card Shape") && Shown("select only Shape"),
+            "only the components they all have; Shape (the Oak's alone) named at the bottom");
+        var lampA = k.Scene.FindPath("World/Lamp").Id; var lampB = k.Scene.FindPath("World/Lamp2").Id; var oakId = k.Scene.FindPath("World/Oak").Id;
+        int undoable = k.History.Timeline.Count;
+        Click("field Transform.localPosition.y");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
+        studio.Frame(rest with { Typed = "2" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(5);
+        Vector3 PosOf(ObjectId o) { k.Scene.Get(o).GetComponent("Transform").Get("localPosition").TryVector3(out var v); return v; }
+        Expect.That(PosOf(lampA) == new Vector3(-4, 2, 4) && PosOf(lampB) == new Vector3(-6, 2, 4) && PosOf(oakId) == new Vector3(3, 2, 2),
+            $"typing Y sets it on all three, each keeping its own X and Z ({PosOf(lampA)}, {PosOf(lampB)}, {PosOf(oakId)})");
+        Expect.Equal(undoable + 1, k.History.Timeline.Count, "as one step");
+        k.Run("undo", Who.Mouse);
+        Run(5);
+        Expect.That(PosOf(lampA).Y == 0 && PosOf(lampB).Y == 0 && PosOf(oakId).Y == 0, "one undo puts all three back");
+        Click("only World/Lamp2");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == lampB, "a chip narrows the selection to it");
+        k.Run("select World/Lamp World/Lamp2 World/Oak", Who.Script);
+        Run(10);
+        Click("select only Shape");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == oakId, "\"select only those\" selects the ones that have it");
+        // Shift-click adds to the selection in the hierarchy (and takes out again)
+        Key(ViewKeys.H);
+        studio.Frame(rest with { Pointer = At("hierarchy World/Lamp").Center }, c, null);
+        studio.Frame(rest with { Pointer = At("hierarchy World/Lamp").Center, Pressed = true, Released = true, Down = ViewKeys.Shift }, c, null);
+        Run(5);
+        Expect.That(k.Selection.Selected.Count == 2 && k.Selection.Selected.Contains(lampA) && k.Selection.Selected.Contains(oakId), "Shift-click adds a row");
+        studio.Frame(rest with { Pointer = At("hierarchy World/Lamp").Center, Pressed = true, Released = true, Down = ViewKeys.Shift }, c, null);
+        Run(5);
+        Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == oakId, "and again takes it out");
+        Key(ViewKeys.H);
+
+        // ---- the kettle menu (round 4): the project, its rows, Theme, Keyboard shortcuts, Quit ----
+        k.Run("select none", Who.Script);
+        Run(10);
+        Click("kettle menu");
+        Expect.That(studio.Showing == StudioShell.Menu.Kettle && Shown("kettle panel") && At("kettle panel").Y > At("kettle menu").Bottom,
+            "the kettle opens the project's menu under the scene corner");
+        string[] rows = { "kettle switch project", "kettle project settings", "kettle build", "kettle preferences", "theme frost", "theme dark", "kettle shortcuts", "kettle help", "kettle quit" };
+        for (int i = 1; i < rows.Length; i++)
+            Expect.That(Shown(rows[i]) && At(rows[i]).Y >= At(rows[i - 1]).Y, $"{rows[i]} after {rows[i - 1]}");
+        Click("theme dark");
+        Expect.That(Theme.Current.Source == "builtin:dark", "Theme: Solid dark takes at once");
+        Click("theme frost");
+        Expect.That(Theme.Current.Source == "builtin:frost", "and Frost back");
+        Click("kettle shortcuts");
+        Expect.That(studio.ShortcutsOpen && studio.Showing == StudioShell.Menu.None && Shown("shortcuts"), "Keyboard shortcuts opens its window over the game");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
+        Run(5);
+        Expect.That(!studio.ShortcutsOpen && !Shown("shortcuts"), "Esc closes it");
+        bool quit = false;
+        studio.Quit = () => quit = true;
+        Click("kettle menu");
+        Click("kettle quit");
+        Expect.That(quit && studio.Showing == StudioShell.Menu.None, "Quit asks the host to close");
+        quit = false;
+        studio.Frame(rest with { Down = ViewKeys.Ctrl | ViewKeys.Q, Hit = ViewKeys.Q }, c, null);
+        Expect.That(quit, "Ctrl Q too");
+        studio.Quit = null;
+
         // ---- a steady frame allocates nothing: at rest, and with a selection and the panels open ----
         k.Run("select none", Who.Script);
         Run(60);
@@ -325,8 +465,13 @@ static partial class EditorChecks
         Run(60);
         bytes = Steady(studio, c, rest);
         Expect.That(bytes < 512, $"with a selection and the hierarchy: {bytes} B a frame");
+        Key(ViewKeys.P);
+        Click("asset prefabs/lamp.prefab.json");
+        Run(60);
+        bytes = Steady(studio, c, rest);
+        Expect.That(bytes < 512, $"with the library and an asset's pane open: {bytes} B a frame");
         studio.Dispose();
-        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill; 0 B at rest");
+        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected and the kettle menu; 0 B at rest");
     }
 
     static Vector3 Position(Kernel.Kernel k)

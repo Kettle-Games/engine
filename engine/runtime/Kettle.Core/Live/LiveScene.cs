@@ -105,10 +105,31 @@ public sealed partial class LiveScene
         {
             var binding = b.type.Field(f.Key);
             if (binding == null && f.Key == EnabledKey) { b.enabled = f.Value.Kind != ValueKind.Bool || f.Value.AsBool; continue; }
-            if (binding == null) { runtime.Warn($"{b}: no public field \"{f.Key}\" (saved value kept, not used)"); continue; }
+            if (binding == null) { runtime.Warn(Unbound(b, f.Key)); continue; }
             try { binding.Set(b, f.Value, b.type.Default(f.Key)); }
             catch (FormatException ex) { runtime.Warn($"{b}: {ex.Message}"); }
         }
+    }
+
+    /// <summary>Why a saved field went nowhere. A game script with no such field at all has a value left from an older
+    /// version of it (renamed, moved, or dropped in the port): Unity keeps and ignores those too, so it's said once for
+    /// the script, not for every object. Otherwise the field exists but can't be set, or an engine type lacks it.</summary>
+    static string Unbound(Behaviour b, string field)
+    {
+        var type = b.GetType();
+        bool gameScript = type.Assembly.GetName().Name is { } name && !name.StartsWith("Kettle", StringComparison.Ordinal);
+        if (gameScript && !Declares(type, field))
+            return $"{type.Name}: saved \"{field}\" isn't a field of the script (an older version's, or dropped in the port; Unity ignores such values too)";
+        return $"{b}: no public field \"{field}\" (saved value kept, not used)";
+    }
+
+    static bool Declares(Type type, string field)
+    {
+        const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+            | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+        for (var t = type; t != null && t != typeof(Behaviour); t = t.BaseType)
+            if (t.GetField(field, all) != null) return true;
+        return false;
     }
 
     internal Behaviour AddBehaviour(Entity e, Behaviour b, ObjectId id, string componentName, ComponentData data, bool lifecycle = true)

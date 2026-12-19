@@ -5,6 +5,94 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 3: the kettle menu.** (`docs/status/editor/r4-kettle-menu.png`, `r4-shortcuts.png`)
+- The kettle button opens a menu under it. At the top are the project's name and its size (files and bytes, counted
+  when the menu opens).
+- Rows: Switch project…, Project settings, Build and publish… and Preferences, then the Theme chips (Frost or
+  Solid dark, applied at once and saved to `editor.json` by the host), Keyboard shortcuts, Help and docs, and Quit with
+  its Ctrl Q chip.
+- Keyboard shortcuts opens a window that lists the editor's keys. Esc or its close button shuts it, and the view
+  takes no keys while it is open.
+- Quit and Ctrl Q ask the host to stop its loop. Invite's link now goes to the real clipboard.
+- Not yet: Switch project, Project settings, Build and publish, Preferences and Help each say "not yet".
+- Check: the `editor-shell` kettle-menu block covers the row order, both themes, the shortcuts window with Esc, and
+  Quit with Ctrl Q.
+
+**Round 4, steps 1 and 2: labels above values; several selected.**
+- **Labels above values.** Each field is a small label with its value across the inspector's width under it.
+  - Two short fields (a number, a switch, a short word, Rotation and Scale as one number) share a line, each half the
+    width.
+  - A vector is three chips, each with its X/Y/Z letter in the axis colour.
+  - A long field name gets the whole line (no more cutting at 16 characters).
+  - The changed dot sits before the label. Someone else editing lights the whole block, with their name on a tab at
+    its top right.
+  - The scene's own settings (nothing selected) use the same layout.
+  - *Open large* for long lists and nested classes isn't done yet: the inspector shows them inline as before.
+- **Several selected:**
+  - The hierarchy's rows are all blue, and every selected object is outlined in the world. The handles stay on the
+    first.
+  - The inspector's header says "3 objects", then "2 Lamp, 1 Oak", then a chip per object. A chip narrows the
+    selection to that object.
+  - It shows only the components they all have.
+  - A value that differs shows —. Per axis for vectors, so a shared Y shows while X and Z show —.
+  - Typing a value sets it on all of them as one undo step (`begin … end`). A vector's single axis keeps each
+    object's other two. Rotation's Y and a uniform Scale work the same way.
+  - The card switch turns the component on or off on all of them. There's no remove while several are selected.
+  - Components on only some are listed under "ON ONLY SOME" ("Shape · on 1 of 3") with *select only those*.
+  - Shift-click in the world or the hierarchy adds an object to the selection, or takes it out.
+- **Checks:** editor-shell covers the half-width pairs and the vector chips; and for several selected, the chips,
+  common components only, one step for all three, one undo, narrowing, *select only those*, and Shift-click.
+- **Screenshots:** docs/status/editor/r4-labels-above.png and r4-several-selected.png.
+
+**Round 3, step 5: presence on the new layout, through the session's own presence.**
+- **Your presence goes out through `SessionClient.Present`'s own members:** pointer, editing, scene, mode
+  (play/edit) and doing. "camera" now holds only the view (pivot, yaw, pitch, distance).
+- **Others' presence** is read from those members. An older editor's, with everything inside "camera", is still
+  read. An agent may name the component it edits by its type ("Transform"); the shell finds it on the object.
+- **An agent's area** comes from Present's `area`: object IDs, or a box `{min, max}` in the world. The area is
+  dashed round them in its colour, with its bar ("Agent · scattering flowers 62% · Stop"). With no area it
+  falls back to what the agent has selected.
+- **Stop** in an agent's bar sends `stop` for owners: the agent is sent away and its invite revoked. For others
+  it says "not yet".
+- **History names people** by the session's `MadeBy` when it knows them, then by the label as before.
+- **Invite (an owner with no link yet)** asks the session for one (`RequestInvite`). The link is copied when it
+  comes, and People.Link follows the session's newest invite link.
+- **Four faces sit slightly smaller** in the session corner, so there's still a gap before Pause.
+- **Checks:** editor-presence covers Present's own members, editing by type, mode, a box area, an ID area, and
+  Stop.
+- **Screenshot:** docs/status/editor/r3-together.png (Mira, Tomás and an agent with the scene panel and the
+  inspector open).
+
+**Round 3, step 4: the library.**
+- **P (or the pill's Library)** opens a large window over the middle of the game, with the game dimmed behind it.
+  Esc or its × closes it.
+- **The top row** has search ("Search everything in Meadow...", narrowing as you type), grid or list, New and Import.
+  New and Import say "not yet".
+- **The left column** lists the categories with counts: Everything, Prefabs, Models, Materials, Profiles (the
+  project's .json data), Sounds and music, Scripts, Scenes. Under them are the project's top folders.
+- **The middle** shows the assets as tiles with their picture (prefabs, models, materials and textures) or a
+  coloured tile with the kind's icon. Under each: its name and how often it's used, most used first.
+  - A prefab counts as used by the objects in the open scene named after it (Pine, Pine2 …).
+  - Other kinds show their kind. Counting their uses means reading every scene, which is too slow to do for each
+    tile.
+- **Clicking an asset** opens its pane on the right:
+  - Its name, its kind and where it lives.
+  - For a prefab: "Used by N in meadow" with chips that select those objects, and a Place button.
+  - Its fields, read from the file. They're read-only for now (see Questions).
+  - A scene's pane has Open.
+- **Dragging a prefab's tile** into the world places it:
+  - The library steps aside.
+  - A bar at the top says "Placing Rock from the library · release to drop [Esc] cancels".
+  - The tile follows the pointer, with a dashed ring on the ground and a readout of where it lands ("Rock · 1.5, 0,
+    0.3").
+  - Release sends `place "…" in World at (…)` and selects the new object. Esc brings the library back.
+- **The console, Changes and History** (from search) still open in the old tabbed panel in the same place. Round 4
+  moves the console into the tool pill.
+- **The editor's `drag … held`** keeps the button down, so a shot can show a drag under way.
+- **Checks:** editor-shell covers the categories, folders, search, the pane and its chips, list view, drag to place,
+  Esc while placing, and 0 B a frame with the library and a pane open.
+- **Screenshots:** docs/status/editor/r3-library.png, r3-library-edit.png and r3-placing.png.
+
 **Round 3, steps 2 and 3: the scene panel and the inspector; with round 4's quick corrections.**
 - **The scene panel** (H) has these sections:
   - **Scenes** with + (New scene). It lists the build's scenes and the others open in the workspace, each with its
@@ -327,6 +415,12 @@ selecting doesn't remake the list. `editor-big-scene` (3,000 objects) shares the
 with the pointer now moving.
 
 ## Questions
+
+- **Editing an asset's fields in the library needs a kernel command.** The library's pane shows a prefab's,
+  material's or profile's fields read from the file. The kernel has `file create|move|rename|duplicate|delete|label`
+  but nothing that sets one field of a file with undo. Something like `file set "path" Object.Component.field value`,
+  through history, would let the pane edit them (and a profile's sliders change the running game live). That's for
+  the engine lane. Until then the fields are read-only, with a "not yet" line.
 
 - **Presence rides in "camera".** The server rebuilds presence messages with only selection, camera and follow.
   So the shell puts the pointer, doing, editing, playing, scene and progress inside the "camera" object, which the
