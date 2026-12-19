@@ -31,7 +31,7 @@ public sealed class CanvasDrawer
     /// <summary>Whether this runtime has a canvas to draw.</summary>
     public bool Any()
     {
-        foreach (var c in Canvas.enabled) if (Mine(c)) return true;
+        foreach (var c in Canvas.live) if (Mine(c)) return true;
         return false;
     }
 
@@ -43,7 +43,7 @@ public sealed class CanvasDrawer
     internal void Draw(UiCanvas canvas, float screenWidth, float screenHeight)
     {
         roots.Clear();
-        foreach (var c in Canvas.enabled)
+        foreach (var c in Canvas.live)
             if (Mine(c) && c.renderMode != RenderMode.WorldSpace && c.isRootCanvas)
             {
                 int i = roots.Count;

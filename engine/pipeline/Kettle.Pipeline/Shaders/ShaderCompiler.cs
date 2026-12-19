@@ -121,7 +121,13 @@ public static class ShaderCompiler
         return (Path.Combine(dir, stem + ".spv"), Path.Combine(dir, stem + ".key"));
     }
 
-    /// <summary>The kept SPIR-V files that are missing or don't match a fresh compile (needs DXC).</summary>
+    /// <summary>Whether kept SPIR-V is compared byte for byte with a fresh compile: on Linux only, where it is written.
+    /// DXC's Windows build gives different (equally valid) bytes for some fragment shaders, so there only the source
+    /// key is compared, and `kettle shaders` doesn't rewrite files whose source hasn't changed.</summary>
+    public static bool KeptBytesCompared => OperatingSystem.IsLinux();
+
+    /// <summary>The kept SPIR-V files that are missing, older than their source, or (on Linux) don't match a fresh
+    /// compile (needs DXC).</summary>
     public static List<string> StaleKept(string engineRoot)
     {
         var stale = new List<string>();
@@ -131,7 +137,7 @@ public static class ShaderCompiler
                 var (spv, keyFile) = Kept(path, stage);
                 var fresh = Compile(File.ReadAllText(path), path, stage, ShaderBytecode.Spirv);
                 if (!File.Exists(spv) || !File.Exists(keyFile) || File.ReadAllText(keyFile).Trim() != SourceKey(path, stage, ShaderBytecode.Spirv)
-                    || !File.ReadAllBytes(spv).AsSpan().SequenceEqual(fresh))
+                    || KeptBytesCompared && !File.ReadAllBytes(spv).AsSpan().SequenceEqual(fresh))
                     stale.Add(Path.GetRelativePath(engineRoot, spv).Replace('\\', '/'));
             }
         return stale;
@@ -147,7 +153,8 @@ public static class ShaderCompiler
                 var (spv, keyFile) = Kept(path, stage);
                 var fresh = Compile(File.ReadAllText(path), path, stage, ShaderBytecode.Spirv);
                 string key = SourceKey(path, stage, ShaderBytecode.Spirv);
-                if (File.Exists(spv) && File.Exists(keyFile) && File.ReadAllText(keyFile).Trim() == key && File.ReadAllBytes(spv).AsSpan().SequenceEqual(fresh)) continue;
+                if (File.Exists(spv) && File.Exists(keyFile) && File.ReadAllText(keyFile).Trim() == key
+                    && (!KeptBytesCompared || File.ReadAllBytes(spv).AsSpan().SequenceEqual(fresh))) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(spv)!);
                 File.WriteAllBytes(spv, fresh);
                 File.WriteAllText(keyFile, key + "\n");

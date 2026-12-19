@@ -10,6 +10,11 @@ on:
     paths: ['engine/**', '.github/workflows/engine.yml']
   workflow_dispatch:
 
+# A newer push to the same branch cancels the run still going on an older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   linux:
     runs-on: ubuntu-24.04
@@ -17,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
-      - name: Native tools (NativeAOT linker, software Vulkan for screenshots, Monado for the XR check)
+      - name: Native tools (NativeAOT linker, software Vulkan for screenshots)
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev mesa-vulkan-drivers monado-service libopenxr-loader1
       - run: dotnet build engine/Kettle.slnx
       - name: Checks (all, slow included)
@@ -41,27 +46,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: meadow-windows, path: build }
 
-  # Milestone 10. Signing keys will be repository secrets, never files.
-  macos:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '10.0.x' }
-      - name: The .NET iOS workload (the ios-simulator check builds Meadow for a simulated iPhone)
-        run: dotnet workload install ios
-      - run: dotnet build engine/Kettle.slnx
-      - name: Checks (all, slow included)
-        run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
-      - name: Build the macos target
-        run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target macos --out build
-      - name: Meadow on Metal (a picture from the built app)
-        run: build/macos/Meadow.app/Contents/MacOS/Meadow --frames 60 --shot build/meadow-metal.png --size 960x540
-      - uses: actions/upload-artifact@v4
-        with: { name: meadow-macos, path: build }
-
-  # Milestone 12: Meadow as an APK (arm64 for phones and Quest, x64 for the emulator), run on an Android emulator
-  # (KVM) by the android-emulator check, which fetches its system image. The runner has the Android SDK and a JDK.
   android:
     runs-on: ubuntu-24.04
     steps:

@@ -1,0 +1,41 @@
+# The engine's Mac and iPhone checks, split from engine.yml because Mac minutes cost ten times more.
+# Runs when a push to `next` touches code the Apple targets depend on most, or by hand (workflow_dispatch);
+# the Coordinator also starts it by hand at the end of each milestone.
+name: engine-apple
+on:
+  push:
+    branches: [next]
+    paths:
+      - 'engine/platform/**'
+      - 'engine/hosts/Player/**'
+      - 'engine/hosts/PlayerIos/**'
+      - 'engine/pipeline/**'
+      - 'engine/modules/Render/**'
+      - 'engine/checks/Kettle.Checks/AppleChecks.cs'
+      - '.github/workflows/engine-apple.yml'
+  workflow_dispatch:
+
+# A newer push to the same branch cancels the run still going on an older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Milestone 10. Signing keys will be repository secrets, never files.
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: The .NET iOS workload (the ios-simulator check builds Meadow for a simulated iPhone)
+        run: dotnet workload install ios
+      - run: dotnet build engine/Kettle.slnx
+      - name: Checks (all, slow included)
+        run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
+      - name: Build the macos target
+        run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target macos --out build
+      - name: Meadow on Metal (a picture from the built app)
+        run: build/macos/Meadow.app/Contents/MacOS/Meadow --frames 60 --shot build/meadow-metal.png --size 960x540
+      - uses: actions/upload-artifact@v4
+        with: { name: meadow-macos, path: build }

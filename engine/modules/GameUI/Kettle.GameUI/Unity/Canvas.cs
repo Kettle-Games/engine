@@ -29,15 +29,15 @@ public sealed class Canvas : Behaviour
     public bool isRootCanvas => entity.parent == null || entity.parent.GetComponentInParent<Canvas>() == null;
     public Canvas rootCanvas { get { var c = this; for (var e = entity.parent; e != null; e = e.parent) { var p = e.GetComponent<Canvas>(); if (p != null) c = p; } return c; } }
 
-    internal static readonly List<Canvas> enabled = new();
+    internal static readonly List<Canvas> live = new();
 
     protected override void Awake()
     {
         if (entity.transform is not RectTransform) entity.AddComponent<RectTransform>();
     }
-    protected override void OnEnable() { if (!enabled.Contains(this)) enabled.Add(this); }
-    protected override void OnDisable() => enabled.Remove(this);
-    protected override void OnDestroy() => enabled.Remove(this);
+    protected override void OnEnable() { if (!live.Contains(this)) live.Add(this); }
+    protected override void OnDisable() => live.Remove(this);
+    protected override void OnDestroy() => live.Remove(this);
 
     public static void ForceUpdateCanvases() { }
 }

@@ -45,7 +45,7 @@ static class AndroidChecks
                     Expect.That(names.Contains($"lib/{abi}/{lib}"), $"the APK carries {lib} for {abi}");
             Expect.That(names.Contains("assets/build.json") && names.Contains("assets/files.txt"), "the APK carries build.json and files.txt");
             Expect.That(names.Count(n => n.StartsWith("assets/content/shaders/") && n.EndsWith(".spv")) >= 6, "SPIR-V shaders cooked into the APK");
-            Expect.That(names.Any(n => n.StartsWith("assets/content/") && n.EndsWith(".scene")), "the game's scenes in the APK");
+            Expect.That(names.Any(n => n.StartsWith("assets/content/") && n.EndsWith(".scene.json")), "the game's scenes in the APK");
         }
         string id = "games.kettle.meadow";
 
