@@ -179,6 +179,7 @@ static class SessionSecureChecks
         var oak = bo.Kernel.Scene.FindPath("World/Oak").Id;
         bo.Kernel.Selection.Selected.Add(oak);
         // (a burst: only the latest goes out once the rate allows, and it's what everyone ends with)
+        bo.PresenceEveryMs = 100;
         for (int i = 0; i < 5; i++) bo.Present(camera: Value.Vector(0, 2, -6), pointer: Value.Vector(i, 0, 2), doing: "moving");
         bo.Present(camera: Value.Vector(0, 2, -6), pointer: Value.Vector(5, 0, 2), editing: SessionClient.Editing(oak, "Transform", "localPosition"),
             scene: "scenes/meadow.scene.json", mode: "play", doing: "moving", progress: 0.5);

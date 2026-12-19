@@ -24,8 +24,9 @@ Check: `live-sessions-presence`.
 
 Round two (the editor's asks, the Coordinator's E3b items):
 - Presence passes through whole: whatever members the editor sends (also `scene`, `mode`, `doing`, `progress` as
-  `Present` arguments), stamped with `person`. Over 4 KB it's refused. `Present` sends at most every
-  `PresenceEveryMs` (100): a newer call replaces a waiting one and `Pump` sends it, so the last always goes.
+  `Present` arguments), stamped with `person`. Over 4 KB it's refused. With `PresenceEveryMs` set, `Present`
+  sends at most that often: a newer call replaces a waiting one and `Pump` sends it, so the last always goes. It's 0
+  by default, because the editor's shell paces its own (`ShareEveryMs`, 10 a second).
 - `SessionSeqOf(Entry)`: the session's number for an entry, the one `revert #n` takes. It works for one's own edits
   once the server confirms them, for others' edits, and for checkpoints. A "checkpoint" from the session now also
   goes on each copy's own timeline (`Kernel.Checkpoint(name, Who.Peer)`), so History and `restore "name"` find it.

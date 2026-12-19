@@ -200,8 +200,9 @@ public sealed class SessionClient : IDisposable
         SendPresence(Environment.TickCount64);
     }
 
-    /// <summary>The least time between two presences sent (newer ones replace a waiting one; the last always goes).</summary>
-    public int PresenceEveryMs = 100;
+    /// <summary>The least time between two presences sent (newer ones replace a waiting one; the last always goes).
+    /// 0 (the default): each goes at once, for an app that paces its own (the editor's shell shares at most 10 a second).</summary>
+    public int PresenceEveryMs;
     Value presenceWaiting;
     long presenceSent = long.MinValue / 2;
 
