@@ -9,5 +9,6 @@
     <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
     <ProjectReference Include="../../Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
     <PackageReference Include="StbImageSharp" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
 </Project>

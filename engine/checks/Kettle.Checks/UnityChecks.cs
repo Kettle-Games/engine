@@ -341,6 +341,12 @@ static class UnityChecks
         Expect.Equal("#E6261A", lamps[1].GetComponent<Shape>().color.ToString(), "second lamp's material overridden to red");
         Expect.That(scene.roots.Any(e => e.GetComponent<Fog>() != null), "scene fog as a global volume");
 
+        // the script inventory: Spinner derives from MonoBehaviour, which Kettle calls Behaviour
+        var inv = ScriptInventory.Read(root);
+        Expect.Equal(1, inv.Files, "scripts read");
+        Expect.Equal(1, inv.BaseTypes.GetValueOrDefault("MonoBehaviour"), "MonoBehaviour seen as a base class");
+        Expect.That(inv.ToMarkdown("Yard", ScriptInventory.GameAssemblies()).Contains("| `MonoBehaviour` | 1 | ✓ `Behaviour` |"), "its Kettle counterpart named");
+
         using var rr = RenderChecks.NewRenderer(640, 360);
         rr.ContentRoot = outDir;
         var px = rr.RenderAndRead(scene);
@@ -406,6 +412,15 @@ static class UnityChecks
         using var top = RenderChecks.NewRenderer(720, 720);
         top.ContentRoot = outDir;
         GpuDevice.WritePng(Paths.Of("docs/status/m13-overworld-map.png"), top.RenderAndRead(scene), 720, 720);
+        // the scripts: which Unity APIs they use, and which Kettle has
+        var scripts = ScriptInventory.Read(bards);
+        var kettleApi = ScriptInventory.GameAssemblies();
+        Expect.That(kettleApi.Count >= 10, $"Kettle's game assemblies found: {kettleApi.Count}");
+        var (names, have, uses, haveUses) = scripts.Coverage(kettleApi);
+        Expect.That(scripts.Files > 300 && names > 100, $"scripts read: {scripts.Files}, Unity names: {names}");
+        Expect.That(scripts.Messages.ContainsKey("Update") && scripts.Types.ContainsKey("Vector3") && scripts.BaseTypes.ContainsKey("MonoBehaviour"), "the usual Unity names are seen");
+        File.WriteAllText(Paths.Of("docs/bards-unity-api.md"), scripts.ToMarkdown("Bards: the Unity APIs its scripts use", kettleApi, minUses: 3));
+        Note.Add($"scripts: {scripts.Files} read, Kettle has {have} of {names} Unity names ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses)");
         Note.Add($"{written.Count} scenes, {conv.Report.Converted.GetValueOrDefault("object")} objects, {conv.Report.Converted.GetValueOrDefault("model written")} models in {convertMs:F0} ms; {rr.Draws} draws; {conv.Report.SkippedCount} left behind");
     }
 

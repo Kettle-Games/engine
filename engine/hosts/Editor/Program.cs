@@ -74,7 +74,8 @@ static class Cli
                                                  bring a Unity project's scenes over as a Kettle project (the build's
                                                  scenes unless named): objects, transforms, meshes and materials, lights,
                                                  cameras, colliders, fog; game scripts kept as data. Writes
-                                                 convert-report.md beside it. The Unity project is only read
+                                                 convert-report.md and scripts-report.md (Unity APIs the scripts
+                                                 use, and which Kettle has) beside it. The Unity project is only read
         kettle merge-driver %O %A %B %P          git's merge driver for scenes, prefabs and data (`kettle do "changes setup"`)
         kettle --version
         """);
@@ -485,6 +486,11 @@ static class Cli
         string name = Arg(args, "--name") ?? new DirectoryInfo(project.Root).Name;
         conv.WriteProject(name, written);
         Console.WriteLine($"{conv.Report.SkippedCount} things left behind; see {Path.Combine(conv.Out, "convert-report.md")}");
+        var scripts = Kettle.Unity.Import.ScriptInventory.Read(project.Root);
+        var kettleApi = Kettle.Unity.Import.ScriptInventory.GameAssemblies();
+        File.WriteAllText(Path.Combine(conv.Out, "scripts-report.md"), scripts.ToMarkdown($"{name}: Unity APIs its scripts use", kettleApi));
+        var (names, have, uses, haveUses) = scripts.Coverage(kettleApi);
+        Console.WriteLine($"scripts: {scripts.Files} read; Kettle has {have} of {names} Unity names they use ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses); see scripts-report.md");
         return 0;
     }
 

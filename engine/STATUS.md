@@ -924,6 +924,13 @@ new macOS runner, which had been building for linux-x64).
     global volume, terrains;
   - game scripts kept on their objects as data under their class name, with their fields (numbers, vectors,
     colours, lists, references to objects; assets by path), ready for when the scripts come over.
+- The scripts: `convert-unity` also writes `scripts-report.md`, an inventory (Roslyn, syntax only) of the Unity APIs
+  the scripts use and which Kettle has, under the same name or a counterpart (`MonoBehaviour` → `Behaviour`,
+  `GameObject` → `Entity`, vectors from System.Numerics). For Bards (404 scripts, 94k lines; 45 editor scripts
+  aside): Kettle has 124 of 1,197 names, covering 42% of the uses. The list is in
+  [docs/bards-unity-api.md](docs/bards-unity-api.md). The biggest gaps: `Mathf` (3,724 uses), Unity's lowercase
+  vector members (`.x`, `.normalized`), shaders and materials, UI and TextMesh Pro, `GetComponentInParent`/`InChildren`,
+  `gameObject`, `OnValidate`, Netcode's spawn callbacks, `ProfilerMarker`, `PlayerPrefs`.
 - Bards' two build scenes convert in about 3.5 s: 2,698 objects, 149 models, 1 terrain, 25 prefab instances, 119
   game scripts kept as data.
 - Fixed on the way: a Model or Shape drawn by two renderers took the first renderer's mesh indices.
@@ -946,4 +953,4 @@ new macOS runner, which had been building for linux-x64).
 - Package scripts (Netcode, TextMesh Pro, UI): 57 left out, named by GUID in the report.
 - Bards' own shaders (foliage wind, water, grass, ground fog, god rays) and its run-time builders (GrassField,
   ScatterField, RoadNetwork, GroundDetail): they are game scripts, which come over next.
-- The scripts themselves: a Roslyn inventory of the Unity APIs Bards uses is the next piece.
+- The scripts themselves: the inventory says what Kettle lacks; closing those gaps, in the API's own way, comes next.
