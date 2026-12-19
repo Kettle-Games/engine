@@ -443,6 +443,10 @@ public sealed partial class UnityConverter
         c.Fields.Add(new("far", Value.Of(b["far clip plane"]?.Float(1000) ?? 1000)));
         c.Fields.Add(new("background", Value.Of(Hex(Col(b["m_BackGroundColor"])))));
         c.Fields.Add(new("depth", Value.Of(b["m_Depth"]?.Float() ?? 0)));
+        // the layers it sees (an overlay camera sees only its own) and what it clears to
+        if (b["m_CullingMask"]?["m_Bits"] is { } bits) c.Fields.Add(new("cullingMask", Value.Of(unchecked((int)(uint)bits.Long(-1)))));
+        if (b["m_ClearFlags"]?.Int() is int clear and >= 1 and <= 4)
+            c.Fields.Add(new("clearFlags", Value.Of(clear switch { 1 => "Skybox", 2 => "SolidColor", 3 => "Depth", _ => "Nothing" })));
         if (b["orthographic"]?.Int() == 1) Report.Skip("Camera", "orthographic (drawn as perspective)");
         Report.Count("Camera");
     }

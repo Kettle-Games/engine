@@ -134,6 +134,7 @@ public sealed partial class SceneRenderer : IDisposable
         public Vector4 CascadeEnds, CascadeTexel, ShadowParams, CameraForward;
         public Vector4 ClusterGrid, ClusterDepth, Screen;
         public Vector4 FogColor, FogParams;
+        public Vector4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
     }
 
     /// <param name="shaders">Compiled shader bytecode by name and stage: cooked files in a build, the pipeline's
@@ -171,6 +172,7 @@ public sealed partial class SceneRenderer : IDisposable
         CreateUpscalePipelines();
         CreateHdrPipelines();
         CreateBackdropPipeline();
+        CreateSky();
         CreateParticles();
         using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
@@ -405,14 +407,14 @@ public sealed partial class SceneRenderer : IDisposable
         frameData = default;
         cameras.Clear();
         facing.Clear();
-        for (int i = 0; i < scene.roots.Count; i++) FindCameras(scene.roots[i]);
+        FindCamerasIn(scene);
         var cam = PickCameras();
         // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame
         if (!forTexture) RenderPipelineManager.BeginContext(drawnCameras);
         for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.BeginCamera(drawnCameras[i]);
         gatherMask = cam?.cullingMask ?? -1;
         LodView(cam);
-        for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
+        GatherIn(scene);
         DrawQueued(cam);
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
@@ -445,7 +447,10 @@ public sealed partial class SceneRenderer : IDisposable
         frameData.CameraPosition = new Vector4(camPos, 1);
         frameData.Sky = new Vector4(bgLinear * 0.35f, 0);
         frameData.Ground = new Vector4(new Vector3(0.20f, 0.18f, 0.15f) * 0.35f, 0);
-        if (SceneLighting.Find(scene) is { } lighting) ApplyLighting(lighting);
+        var lighting = SceneLighting.Find(scene);
+        if (lighting != null) ApplyLighting(lighting);
+        BardsFog();
+        PrepareSky(cam, lighting, viewProjection, camPos);
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = drawViewProjection;
         MarkVisible(viewProjection);
@@ -798,6 +803,7 @@ public sealed partial class SceneRenderer : IDisposable
     {
         int boundMesh = -1, boundPipeline = -1;
         GpuMaterial boundMaterial = null;
+        DrawSky(pass);
         // opaque and cut-out surfaces in gathered order, then see-through ones from far to near
         int culled = 0;
         for (int i = 0; i < drawCount; i++)
@@ -902,6 +908,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeParticles();
         DisposeSkinning();
         DisposeFoliage();
+        DisposeSky();
         DisposeInstancing();
         DisposeGrass();
         DisposeHdr();
