@@ -360,7 +360,14 @@ public static class Builder
             made = copy;
         }
         foreach (var ipa in Directory.EnumerateFiles(output, "*.ipa").ToList()) File.Delete(ipa); // Pack makes the shipped one
-        if (simulator) AdHocSign(made);
+        if (simulator)
+        {
+            // a simulator build runs on Mono, which loads its debugging components if they're there and does without
+            // them if not; they don't ship, and one of them won't take a new signature
+            foreach (var f in Directory.EnumerateFiles(made, "libmono-component-*.dylib").Where(f => f.Contains("hot_reload") || f.Contains("debugger") || f.Contains("diagnostics_tracing")).ToList())
+                File.Delete(f);
+            AdHocSign(made);
+        }
         return made;
     }
 
