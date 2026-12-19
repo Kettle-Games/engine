@@ -77,6 +77,9 @@ public sealed class Shader : Object
     public static void DisableKeyword(string keyword) => globalKeywords.Remove(keyword);
     public static bool IsKeywordEnabled(string keyword) => globalKeywords.Contains(keyword);
 
+    /// <summary>Every shader draws here (with Kettle's lit shader).</summary>
+    public bool isSupported => true;
+
     public override string ToString() => name;
 
     // the properties Kettle's lit shader reads, under the names Unity's built-in and URP shaders give them
@@ -91,7 +94,73 @@ public abstract class ShaderProperties : Object
 {
     internal readonly Dictionary<int, Vector4> values = new();
     internal readonly Dictionary<int, Texture> textures = new();
+    internal readonly Dictionary<int, Matrix4x4> matrices = new();
+    internal readonly Dictionary<int, Array> arrays = new();   // float[], Vector4[] or Matrix4x4[], copies
     internal int version;
+
+    public void SetMatrix(int id, Matrix4x4 value) { matrices[id] = value; version++; }
+    public void SetMatrix(string name, Matrix4x4 value) => SetMatrix(Shader.PropertyToID(name), value);
+    public Matrix4x4 GetMatrix(int id) => matrices.TryGetValue(id, out var m) ? m : Matrix4x4.Identity;
+    public Matrix4x4 GetMatrix(string name) => GetMatrix(Shader.PropertyToID(name));
+    public bool HasMatrix(int id) => matrices.ContainsKey(id);
+    public bool HasMatrix(string name) => HasMatrix(Shader.PropertyToID(name));
+
+    // arrays: kept as copies (Unity copies too); setting the same length again reuses the copy
+    void SetArray<T>(int id, ReadOnlySpan<T> values)
+    {
+        if (!arrays.TryGetValue(id, out var a) || a is not T[] old || old.Length != values.Length) arrays[id] = a = new T[values.Length];
+        values.CopyTo((T[])a);
+        version++;
+    }
+    T[] GetArray<T>(int id) => arrays.TryGetValue(id, out var a) && a is T[] t ? (T[])t.Clone() : null;
+    void GetArray<T>(int id, List<T> into) { into.Clear(); if (arrays.TryGetValue(id, out var a) && a is T[] t) into.AddRange(t); }
+
+    public void SetFloatArray(int id, float[] values) => SetArray<float>(id, values);
+    public void SetFloatArray(string name, float[] values) => SetArray<float>(Shader.PropertyToID(name), values);
+    public void SetFloatArray(int id, List<float> values) => SetArray<float>(id, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(values));
+    public void SetFloatArray(string name, List<float> values) => SetFloatArray(Shader.PropertyToID(name), values);
+    public void SetVectorArray(int id, Vector4[] values) => SetArray<Vector4>(id, values);
+    public void SetVectorArray(string name, Vector4[] values) => SetArray<Vector4>(Shader.PropertyToID(name), values);
+    public void SetVectorArray(int id, List<Vector4> values) => SetArray<Vector4>(id, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(values));
+    public void SetVectorArray(string name, List<Vector4> values) => SetVectorArray(Shader.PropertyToID(name), values);
+    public void SetMatrixArray(int id, Matrix4x4[] values) => SetArray<Matrix4x4>(id, values);
+    public void SetMatrixArray(string name, Matrix4x4[] values) => SetArray<Matrix4x4>(Shader.PropertyToID(name), values);
+    public void SetMatrixArray(int id, List<Matrix4x4> values) => SetArray<Matrix4x4>(id, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(values));
+    public void SetMatrixArray(string name, List<Matrix4x4> values) => SetMatrixArray(Shader.PropertyToID(name), values);
+    public float[] GetFloatArray(int id) => GetArray<float>(id);
+    public float[] GetFloatArray(string name) => GetArray<float>(Shader.PropertyToID(name));
+    public void GetFloatArray(int id, List<float> values) => GetArray(id, values);
+    public void GetFloatArray(string name, List<float> values) => GetArray(Shader.PropertyToID(name), values);
+    public Vector4[] GetVectorArray(int id) => GetArray<Vector4>(id);
+    public Vector4[] GetVectorArray(string name) => GetArray<Vector4>(Shader.PropertyToID(name));
+    public void GetVectorArray(int id, List<Vector4> values) => GetArray(id, values);
+    public void GetVectorArray(string name, List<Vector4> values) => GetArray(Shader.PropertyToID(name), values);
+    public Matrix4x4[] GetMatrixArray(int id) => GetArray<Matrix4x4>(id);
+    public Matrix4x4[] GetMatrixArray(string name) => GetArray<Matrix4x4>(Shader.PropertyToID(name));
+
+    /// <summary>Whether a value was set under this id: a float, an integer, a colour and a vector are one store, as
+    /// they are to a shader.</summary>
+    public bool HasFloat(int id) => values.ContainsKey(id);
+    public bool HasFloat(string name) => HasFloat(Shader.PropertyToID(name));
+    public bool HasInt(int id) => values.ContainsKey(id);
+    public bool HasInt(string name) => HasInt(Shader.PropertyToID(name));
+    public bool HasInteger(int id) => values.ContainsKey(id);
+    public bool HasInteger(string name) => HasInteger(Shader.PropertyToID(name));
+    public bool HasColor(int id) => values.ContainsKey(id);
+    public bool HasColor(string name) => HasColor(Shader.PropertyToID(name));
+    public bool HasVector(int id) => values.ContainsKey(id);
+    public bool HasVector(string name) => HasVector(Shader.PropertyToID(name));
+
+    internal void CopyAll(ShaderProperties from)
+    {
+        foreach (var kv in from.values) values[kv.Key] = kv.Value;
+        foreach (var kv in from.textures) textures[kv.Key] = kv.Value;
+        foreach (var kv in from.matrices) matrices[kv.Key] = kv.Value;
+        foreach (var kv in from.arrays) arrays[kv.Key] = (Array)kv.Value.Clone();
+        version++;
+    }
+
+    internal void ClearAll() { values.Clear(); textures.Clear(); matrices.Clear(); arrays.Clear(); version++; }
 
     public void SetTexture(int id, Texture value) { textures[id] = value; version++; }
     public void SetTexture(string name, Texture value) => SetTexture(Shader.PropertyToID(name), value);
@@ -100,7 +169,7 @@ public abstract class ShaderProperties : Object
     public bool HasTexture(int id) => textures.ContainsKey(id);
     public bool HasTexture(string name) => HasTexture(Shader.PropertyToID(name));
 
-    public bool HasProperty(int id) => values.ContainsKey(id);
+    public bool HasProperty(int id) => values.ContainsKey(id) || textures.ContainsKey(id) || matrices.ContainsKey(id) || arrays.ContainsKey(id);
     public bool HasProperty(string name) => HasProperty(Shader.PropertyToID(name));
 
     public void SetFloat(int id, float value) { values[id] = new Vector4(value, 0, 0, 0); version++; }
@@ -146,6 +215,8 @@ public sealed class Material : ShaderProperties
     protected override Object Copy() => new Material(this);
     public Shader shader;
     public int renderQueue = 2000;
+    /// <summary>Drawn see-through: a queue past <see cref="RenderQueue.GeometryLast"/>, as in Unity.</summary>
+    internal bool Transparent => renderQueue > (int)RenderQueue.GeometryLast;
     public bool enableInstancing;
     readonly HashSet<string> keywords = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> tags = new(StringComparer.Ordinal);
@@ -161,8 +232,7 @@ public sealed class Material : ShaderProperties
     public Material(Material source)
     {
         shader = source.shader; name = source.name; renderQueue = source.renderQueue; enableInstancing = source.enableInstancing;
-        foreach (var kv in source.values) values[kv.Key] = kv.Value;
-        foreach (var kv in source.textures) textures[kv.Key] = kv.Value;
+        CopyAll(source);
         keywords.UnionWith(source.keywords);
         foreach (var kv in source.tags) tags[kv.Key] = kv.Value;
     }
@@ -189,12 +259,7 @@ public sealed class Material : ShaderProperties
     public void SetOverrideTag(string tag, string value) => tags[tag] = value;
     public string GetTag(string tag, bool searchFallbacks, string defaultValue = "") => tags.TryGetValue(tag, out var v) ? v : defaultValue;
 
-    public void CopyPropertiesFromMaterial(Material other)
-    {
-        foreach (var kv in other.values) values[kv.Key] = kv.Value;
-        foreach (var kv in other.textures) textures[kv.Key] = kv.Value;
-        version++;
-    }
+    public void CopyPropertiesFromMaterial(Material other) => CopyAll(other);
 
     public override string ToString() => $"{name} (Material)";
 }
@@ -203,20 +268,13 @@ public sealed class Material : ShaderProperties
 /// <see cref="Renderer.SetPropertyBlock(MaterialPropertyBlock)"/>.</summary>
 public sealed class MaterialPropertyBlock : ShaderProperties
 {
-    public bool isEmpty => values.Count == 0 && textures.Count == 0;
+    public bool isEmpty => values.Count == 0 && textures.Count == 0 && matrices.Count == 0 && arrays.Count == 0;
     /// <summary>Copies these values into <paramref name="other"/> (over what it has).</summary>
-    public void CopyTo(MaterialPropertyBlock other)
-    {
-        foreach (var kv in values) other.values[kv.Key] = kv.Value;
-        foreach (var kv in textures) other.textures[kv.Key] = kv.Value;
-        other.version++;
-    }
-    public void Clear() { values.Clear(); textures.Clear(); version++; }
+    public void CopyTo(MaterialPropertyBlock other) => other.CopyAll(this);
+    public void Clear() => ClearAll();
     internal void CopyFrom(ShaderProperties other)
     {
-        values.Clear(); textures.Clear();
-        if (other != null) foreach (var kv in other.values) values[kv.Key] = kv.Value;
-        if (other != null) foreach (var kv in other.textures) textures[kv.Key] = kv.Value;
-        version++;
+        ClearAll();
+        if (other != null) CopyAll(other);
     }
 }

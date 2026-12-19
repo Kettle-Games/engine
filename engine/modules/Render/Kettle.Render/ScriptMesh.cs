@@ -29,6 +29,8 @@ public sealed class Mesh : Object, ITriangleSource
     Vector4[] tangentArray = [];
     Vector2[] uv0 = [];
     Color[] colorArray = [];
+    BoneWeight[] weightArray = [];
+    Matrix4x4[] poseArray = [];
     List<int>[] subs = [new()];
     Bounds box;
 
@@ -44,7 +46,7 @@ public sealed class Mesh : Object, ITriangleSource
         var m = new Mesh
         {
             indexFormat = indexFormat, positions = Copy(positions), normalArray = Copy(normalArray), tangentArray = Copy(tangentArray),
-            uv0 = Copy(uv0), colorArray = Copy(colorArray), box = box,
+            uv0 = Copy(uv0), colorArray = Copy(colorArray), box = box, weightArray = Copy(weightArray), poseArray = Copy(poseArray),
         };
         m.subs = new List<int>[subs.Length];
         for (int i = 0; i < subs.Length; i++) m.subs[i] = new List<int>(subs[i]);
@@ -61,6 +63,19 @@ public sealed class Mesh : Object, ITriangleSource
     public Vector4[] tangents { get => (Vector4[])tangentArray.Clone(); set { tangentArray = Copy(value); Touch(); } }
     public Vector2[] uv { get => (Vector2[])uv0.Clone(); set { uv0 = Copy(value); Touch(); } }
     public Color[] colors { get => (Color[])colorArray.Clone(); set { colorArray = Copy(value); Touch(); } }
+
+    /// <summary>Each vertex's bones and weights, for a <see cref="SkinnedMeshRenderer"/> (one per vertex).</summary>
+    public BoneWeight[] boneWeights { get => (BoneWeight[])weightArray.Clone(); set { weightArray = Copy(value); Touch(); } }
+
+    /// <summary>Each bone's matrix from the mesh's space into the bone's at the pose the mesh was modelled in, in
+    /// Kettle's row-vector (System.Numerics) order: the transpose of how Unity prints it. Indexed as the renderer's
+    /// <see cref="SkinnedMeshRenderer.bones"/>.</summary>
+    public Matrix4x4[] bindposes { get => (Matrix4x4[])poseArray.Clone(); set { poseArray = Copy(value); Touch(); } }
+
+    public void GetBoneWeights(List<BoneWeight> into) { into.Clear(); into.AddRange(weightArray); }
+    public void GetBindposes(List<Matrix4x4> into) { into.Clear(); into.AddRange(poseArray); }
+    public void SetBoneWeights(BoneWeight[] weights) => boneWeights = weights;
+    public void SetBindposes(Matrix4x4[] poses) => bindposes = poses;
 
     public Color32[] colors32
     {
@@ -150,7 +165,7 @@ public sealed class Mesh : Object, ITriangleSource
     /// <summary>Empties the mesh (Unity keeps the vertex layout; there is only one here).</summary>
     public void Clear(bool keepVertexLayout = true)
     {
-        positions = []; normalArray = []; tangentArray = []; uv0 = []; colorArray = [];
+        positions = []; normalArray = []; tangentArray = []; uv0 = []; colorArray = []; weightArray = []; poseArray = [];
         subs = [new()];
         box = default;
         Touch();
@@ -229,7 +244,7 @@ public sealed class Mesh : Object, ITriangleSource
         {
             if (!dirty) return data;
             dirty = false;
-            data.Vertices.Clear(); data.Indices.Clear(); data.SubMeshes.Clear();
+            data.Vertices.Clear(); data.Indices.Clear(); data.SubMeshes.Clear(); data.Skin.Clear(); data.BindPoses.Clear();
             bool hasNormals = normalArray.Length == positions.Length, hasUv = uv0.Length == positions.Length;
             bool hasTangents = tangentArray.Length == positions.Length;
             for (int i = 0; i < positions.Length; i++)
@@ -237,6 +252,24 @@ public sealed class Mesh : Object, ITriangleSource
                 {
                     Tangent = hasTangents ? tangentArray[i] : default,
                 });
+            if (weightArray.Length == positions.Length && positions.Length > 0)
+            {
+                // weights normalized, bones beyond the bind poses dropped (they would read past the frame's bones)
+                int bones = poseArray.Length;
+                foreach (var w in weightArray)
+                {
+                    var wv = new Vector4(Ok(w.boneIndex0) ? w.weight0 : 0, Ok(w.boneIndex1) ? w.weight1 : 0, Ok(w.boneIndex2) ? w.weight2 : 0, Ok(w.boneIndex3) ? w.weight3 : 0);
+                    float sum = wv.X + wv.Y + wv.Z + wv.W;
+                    data.Skin.Add(new SkinVertex
+                    {
+                        Joint0 = J(w.boneIndex0), Joint1 = J(w.boneIndex1), Joint2 = J(w.boneIndex2), Joint3 = J(w.boneIndex3),
+                        Weights = sum > 1e-6f ? wv / sum : Vector4.UnitX,
+                    });
+                }
+                data.BindPoses.AddRange(poseArray);
+                bool Ok(int b) => b >= 0 && b < bones;
+                ushort J(int b) => Ok(b) ? (ushort)b : (ushort)0;
+            }
             if (subColors.Length != subs.Length) subColors = new Color[subs.Length];
             bool hasColours = colorArray.Length == positions.Length;
             for (int s = 0; s < subs.Length; s++)

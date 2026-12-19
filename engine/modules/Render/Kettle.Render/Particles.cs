@@ -501,9 +501,7 @@ public sealed class ParticleSystemRenderer : Renderer, IFacesView
     public ParticleSystemSortMode sortMode = ParticleSystemSortMode.None;
     /// <summary>Kept: sizes aren't limited on screen yet.</summary>
     public float maxParticleSize = 0.5f, minParticleSize;
-    public int sortingOrder;
     public float sortingFudge;
-    public LightProbeUsage lightProbeUsage = LightProbeUsage.BlendProbes;
 
     ParticleSystem system;
     Billboard[] drawn = [];
@@ -544,6 +542,6 @@ public sealed class ParticleSystemRenderer : Renderer, IFacesView
             keys[i] = -Vector3.DistanceSquared(p, eye);   // far first
         }
         if (sortMode == ParticleSystemSortMode.Distance) Array.Sort(keys, drawn, 0, n);
-        renderer.DrawBillboards(drawn.AsSpan(0, n), texture, renderMode == ParticleSystemRenderMode.HorizontalBillboard);
+        renderer.DrawBillboards(drawn.AsSpan(0, n), texture, renderMode == ParticleSystemRenderMode.HorizontalBillboard, sortingOrder);
     }
 }

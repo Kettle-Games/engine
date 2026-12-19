@@ -46,3 +46,8 @@ portability header.
 
 A game's own plugins (managed DLLs it ships, such as Bards' MeltySynth, MIT) are copied by the converter as they are;
 their licences are the game's to keep.
+
+Check fixtures (not shipped): `checks/fixtures/gltf/SimpleSkin.gltf` from Khronos' glTF-Sample-Assets, © 2017
+Marco Hutter, CC0 1.0; `checks/fixtures/gltf/CesiumMan.glb` from the same collection, © 2017 Cesium, CC-BY 4.0
+(https://creativecommons.org/licenses/by/4.0/), with the Cesium logo (Cesium's mark) on its texture. Used unchanged,
+only by the `skin-import` and `render-skinned` checks.

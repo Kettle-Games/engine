@@ -2,6 +2,9 @@ using System.Numerics;
 
 namespace Kettle.Render;
 
+/// <summary>Unity's ReflectionProbeUsage (kept: Kettle has no reflection probes).</summary>
+public enum ReflectionProbeUsage { Off, BlendProbes, BlendProbesAndSkybox, Simple }
+
 /// <summary>What Unity's Rendering namespace calls a renderer's shadow setting.</summary>
 public enum ShadowCastingMode { Off, On, TwoSided, ShadowsOnly }
 
@@ -15,6 +18,20 @@ public abstract class Renderer : Behaviour
     Material[] shared = [];
     bool ownCopies;
     internal MaterialPropertyBlock block;
+
+    /// <summary>Within the transparent queue (and among sprites and particles), lower orders draw first, under
+    /// higher ones; distance sorts within an order.</summary>
+    public int sortingOrder;
+    /// <summary>Kept for scripts: Kettle has one sorting layer.</summary>
+    public int sortingLayerID;
+    public string sortingLayerName = "Default";
+    /// <summary>Kept for scripts: Kettle lights everything from the sky and ground colours, not probes.</summary>
+    public LightProbeUsage lightProbeUsage = LightProbeUsage.BlendProbes;
+    public ReflectionProbeUsage reflectionProbeUsage = ReflectionProbeUsage.BlendProbes;
+
+    internal long visibleFrame = long.MinValue;
+    /// <summary>Whether a camera drew it (inside its view, on a layer it sees) this frame or the last.</summary>
+    public bool isVisible => visibleFrame >= Time.frameCount - 1;
 
     /// <summary>Kept out of the picture while true, though enabled.</summary>
     public bool forceRenderingOff { get; set; }
@@ -88,6 +105,13 @@ public abstract class Renderer : Behaviour
     }
 
     internal bool HasInputs => shared.Length > 0 || block != null;
+
+    /// <summary>Whether sub-mesh <paramref name="index"/>'s material is drawn see-through (its queue).</summary>
+    internal bool TransparentAt(int index)
+    {
+        var m = index < shared.Length ? shared[index] : shared.Length > 0 ? shared[^1] : null;
+        return m != null && m.Transparent;
+    }
 }
 
 /// <summary>Draws the <see cref="MeshFilter"/>'s mesh on its object, one material per sub-mesh (Unity's MeshRenderer).</summary>
@@ -117,7 +141,7 @@ public sealed class MeshRenderer : Renderer, IDrawsMeshes
             Inputs(s, ref color, ref emissive, ref metallic, ref roughness);
             var tint = mesh.SubMeshColor(s);
             color = new Color(color.r * tint.r, color.g * tint.g, color.b * tint.b, color.a * tint.a);
-            renderer.DrawMesh(data, s, world, color, emissive, metallic, roughness, casts);
+            renderer.DrawMesh(data, s, world, color, emissive, metallic, roughness, casts, TransparentAt(s));
         }
     }
 }
@@ -174,12 +198,37 @@ public sealed class Light : Behaviour
     /// <summary>Spot lights: the full angle in degrees inside which the light is at full strength.</summary>
     public float innerSpotAngle = 21.8f;
     /// <summary>The sun: whether it casts shadows, and how dark they are (0 to 1).</summary>
-    public bool shadows = true;
+    [FormerlySerializedAs("shadows")] public bool castShadows = true;
     public float shadowStrength = 1;
+
+    /// <summary>Unity's light kind; area lights (baked only in Unity) become point lights here.</summary>
+    public LightType type
+    {
+        get => kind switch { LightKind.Directional => LightType.Directional, LightKind.Spot => LightType.Spot, _ => LightType.Point };
+        set => kind = value switch { LightType.Directional => LightKind.Directional, LightType.Spot or LightType.Pyramid or LightType.Box => LightKind.Spot, _ => LightKind.Point };
+    }
+
+    /// <summary>Unity's shadow setting: Hard and Soft both cast (Kettle's filter softens every shadow alike).</summary>
+    public LightShadows shadows
+    {
+        get => castShadows ? hardness : LightShadows.None;
+        set { castShadows = value != LightShadows.None; if (castShadows) hardness = value; }
+    }
+    LightShadows hardness = LightShadows.Soft;
 }
+
+/// <summary>Unity's LightType (in Unity's order); Rectangle and Disc are Area and its disc form.</summary>
+public enum LightType { Spot = 0, Directional = 1, Point = 2, Area = 3, Rectangle = 3, Disc = 4, Pyramid = 5, Box = 6, Tube = 7 }
+
+/// <summary>Unity's LightShadows.</summary>
+public enum LightShadows { None, Hard, Soft }
 
 /// <summary>What a camera draws for (Unity's CameraType); Kettle's cameras are all Game cameras.</summary>
 [Flags] public enum CameraType { Game = 1, SceneView = 2, Preview = 4, VR = 8, Reflection = 16 }
+
+/// <summary>What a camera fills its picture with before drawing (Unity's CameraClearFlags). Kettle has no skybox
+/// yet: Skybox and SolidColor both clear to <see cref="Camera.background"/>.</summary>
+public enum CameraClearFlags { Skybox = 1, SolidColor = 2, Depth = 3, Nothing = 4 }
 
 /// <summary>A view into the scene: left-handed, looking down its local +Z as Unity's do.</summary>
 public sealed class Camera : Behaviour
@@ -191,12 +240,40 @@ public sealed class Camera : Behaviour
     public Color background = new(0.56f, 0.72f, 0.91f);
     /// <summary>Lower depth draws first; the highest is the main camera.</summary>
     public int depth;
-    /// <summary>The layers it sees (Unity's culling mask; live only for now: the renderer draws every layer).</summary>
-    [NonSerialized] public int cullingMask = -1;
+    /// <summary>The layers it sees: a renderer draws for it when its object's layer is in the mask.</summary>
+    public int cullingMask = -1;
+    /// <summary>Parallel projection, <see cref="orthographicSize"/> metres from the middle to the top.</summary>
+    public bool orthographic;
+    public float orthographicSize = 5;
+    public CameraClearFlags clearFlags = CameraClearFlags.Skybox;
+    /// <summary>Kept for scripts: Kettle draws in HDR and antialiases by its quality settings.</summary>
+    public bool allowHDR = true, allowMSAA = true;
+    /// <summary>Draws into this texture instead of the screen (live only: textures are made by scripts).</summary>
+    [NonSerialized] public RenderTexture targetTexture;
 
     public CameraType cameraType => CameraType.Game;
-    /// <summary>Width over height of the screen it draws to.</summary>
-    public float aspect => Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+    /// <summary>Width over height of what it draws to: its target texture, else the screen.</summary>
+    public float aspect => targetTexture is { height: > 0 } t ? (float)t.width / t.height : Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+    /// <summary>Its picture's size in pixels.</summary>
+    public int pixelWidth => targetTexture?.width ?? Screen.width;
+    public int pixelHeight => targetTexture?.height ?? Screen.height;
+
+    UniversalAdditionalCameraData data;
+    /// <summary>URP's settings on the same object (null: a base camera with no stack).</summary>
+    internal UniversalAdditionalCameraData Data
+    {
+        get
+        {
+            if (data == null || data.isDestroyed || data.entity != entity) data = GetComponent<UniversalAdditionalCameraData>();
+            return data;
+        }
+    }
+    internal bool IsOverlay => Data is { renderType: CameraRenderType.Overlay };
+
+    /// <summary>View to clip space for a picture <paramref name="aspect"/> wide (left-handed, depth 0 to 1).</summary>
+    internal Matrix4x4 Projection(float aspect) => orthographic
+        ? Matrix4x4.CreateOrthographicLeftHanded(2 * orthographicSize * aspect, 2 * orthographicSize, near, far)
+        : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov * MathF.PI / 180, aspect, near, far);
 
     // the cameras switched on, in every running scene (for Camera.main and allCameras)
     static readonly List<Camera> on = new();
@@ -240,7 +317,7 @@ public sealed class Camera : Behaviour
         }
     }
     /// <summary>View to clip space, as Kettle draws it (left-handed, depth 0 to 1).</summary>
-    public Matrix4x4 projectionMatrix => Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov * MathF.PI / 180, aspect, near, far);
+    public Matrix4x4 projectionMatrix => Projection(aspect);
 
     /// <summary>A world point on the screen in pixels from the bottom left, and its distance in front of the camera
     /// in z (negative behind it), as Unity's.</summary>
@@ -268,6 +345,7 @@ public static class GeometryUtility
     /// <summary>From a world-to-clip matrix made with Unity's helpers (Matrix4x4.Perspective: depth −1 to 1).</summary>
     public static Plane[] CalculateFrustumPlanes(Matrix4x4 worldToProjection) { var p = new Plane[6]; CalculateFrustumPlanes(worldToProjection, p); return p; }
     public static void CalculateFrustumPlanes(Matrix4x4 worldToProjection, Plane[] planes) => Planes(worldToProjection, planes, glDepth: true);
+    internal static void CalculateFrustumPlanes(in Matrix4x4 worldToProjection, Plane[] planes, bool glDepth) => Planes(worldToProjection, planes, glDepth);
 
     static void Planes(Matrix4x4 m, Plane[] planes, bool glDepth)
     {
@@ -314,8 +392,11 @@ public static class RenderModule
         types.Register<ParticleSystem>();
         types.Register<ParticleSystemRenderer>();
         types.Register<Model>();
+        types.Register<SkinnedMeshRenderer>();
+        types.Register<SpriteRenderer>();
         types.Register<Light>();
         types.Register<Camera>();
+        types.Register<UniversalAdditionalCameraData>();
         types.Register<Volume>();
         types.Register<Tonemapping>();
         types.Register<ColorAdjustments>();

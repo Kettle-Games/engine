@@ -1,6 +1,7 @@
 // HDR → the picture, in URP's order: depth of field, bloom, exposure, white balance, contrast, colour filter,
 // split toning, hue shift, saturation, tonemapping, vignette, then a dither as it becomes 8-bit sRGB (the target
-// encodes; the dither hides banding in slow gradients).
+// encodes; the dither hides banding in slow gradients). For an HDR screen (VignetteShape.w > 0) the picture stays
+// linear and 16-bit, with 1 = paper white and highlights up to the screen's peak; hdr-encode.hlsl encodes it.
 
 #include "fullscreen.hlsli"
 
@@ -23,7 +24,7 @@ cbuffer Post : register(b0, space3)
     float4 SplitHighlights;  // rgb, w split toning on
     float4 BloomTint;        // rgb tint × intensity, w bloom on
     float4 VignetteColor;    // rgb, w intensity
-    float4 VignetteShape;    // xy centre, z smoothness
+    float4 VignetteShape;    // xy centre, z smoothness, w HDR screen: its peak over paper white (0: SDR)
     float4 Dof;              // x on, y dither offset, z write sRGB-encoded values (for FSR)
     float4 DofRange;         // x near clip, y far clip, z blur starts, w full blur (metres)
 };
@@ -48,6 +49,15 @@ float3 Neutral(float3 c)
     c *= newPeak / peak;
     float g = 1 - 1 / (desaturation * (peak - newPeak) + 1);
     return lerp(c, newPeak.xxx, g);
+}
+
+// A shoulder from 0.76 (where Khronos PBR Neutral's starts) that reaches a chosen top as m grows without end
+float Shoulder(float m, float top)
+{
+    const float start = 0.76;
+    if (m < start) return m;
+    float d = top - start;
+    return top - d * d / (m + d - start);
 }
 
 float3 SoftLight(float3 a, float3 b)
@@ -117,9 +127,26 @@ float4 PSMain(FullscreenOut i) : SV_Target0
     float l = Luma(c);
     c = max(l + (c - l) * Grade.z, 0);
 
-    if (Filter.w > 1.5) c = Aces(c);
-    else if (Filter.w > 0.5) c = Neutral(c);
-    c = saturate(c);
+    float top = VignetteShape.w;
+    if (top > 0)
+    {
+        // HDR: the SDR curve's picture, brightened where it is bright by how much more a shoulder to the screen's
+        // peak keeps than one to paper white (1 below the shoulder, so dark and mid tones are SDR's exactly; hues
+        // and saturation stay SDR's, as every channel is scaled alike)
+        float m = max(c.r, max(c.g, c.b));
+        if (Filter.w > 0.5)
+        {
+            float3 sdr = Filter.w > 1.5 ? Aces(c) : Neutral(c);
+            c = saturate(sdr) * (Shoulder(m, top) / max(Shoulder(m, 1), 1e-4));
+        }
+        else c = min(max(c, 0), top);
+    }
+    else
+    {
+        if (Filter.w > 1.5) c = Aces(c);
+        else if (Filter.w > 0.5) c = Neutral(c);
+        c = saturate(c);
+    }
 
     if (VignetteColor.w > 0)
     {
@@ -127,6 +154,8 @@ float4 PSMain(FullscreenOut i) : SV_Target0
         float v = pow(saturate(1 - dot(d, d)), VignetteShape.z * 5 + 1e-3);
         c *= lerp(VignetteColor.rgb, 1, v);
     }
+
+    if (top > 0) return float4(c, 1);   // 16-bit linear: no banding to hide
 
     // triangular noise of one 8-bit step, in sRGB
     float2 p = i.position.xy + Dof.y * float2(47.0, 17.0);
