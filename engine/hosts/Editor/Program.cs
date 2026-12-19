@@ -428,8 +428,11 @@ static class Cli
     /// <summary>`kettle join host token [...]`: the editor (or a headless script) joined to a secure session.</summary>
     static int JoinVerb(string[] args)
     {
+        // kettle join kettle://join/HOST:PORT/TOKEN [...]: an invite link stands for the address and the token
+        if (args.Length >= 2 && Kettle.Kernel.SessionInvites.ParseLink(args[1]) is var (at, token))
+            args = [args[0], at, token, .. args[2..]];
         if (args.Length < 3 || args[1].StartsWith("--", StringComparison.Ordinal) || args[2].StartsWith("--", StringComparison.Ordinal))
-            throw new ArgumentException("kettle join <host[:port]> <token> [--project <folder>] [editor options]");
+            throw new ArgumentException("kettle join <host[:port]> <token> | kettle join kettle://join/<host:port>/<token> [--project <folder>] [editor options]");
         var rest = new List<string>(args[3..]) { "--join", args[1], "--token", args[2] };
         return Open(rest.ToArray());
     }

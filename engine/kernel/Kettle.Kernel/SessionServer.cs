@@ -218,14 +218,82 @@ public sealed class SessionServer : IDisposable
         SendFileLocks();
         // where everyone else is looking and what they have, for the newcomer
         foreach (var other in people) if (other != p && other.Online && other.Presence.Kind == ValueKind.Object) w.Send(other.Presence);
+        w.Send(PlayState("state", null));
     }
 
-    /// <summary>What a person shares about where they are (all optional, passed on as sent): their selection (object
-    /// ids), camera, whom they follow, pointer (a ray or a hit point), the field they're editing ({object, component,
-    /// field}) and, for an agent, the area it works in (a box or object ids).</summary>
-    static Value PresenceOf(Person p, Value m) => Msg("presence", ("person", Value.Of(p.Id)),
-        ("selection", m.Get("selection") ?? Value.Null), ("camera", m.Get("camera") ?? Value.Null), ("follow", m.Get("follow") ?? Value.Null),
-        ("pointer", m.Get("pointer") ?? Value.Null), ("editing", m.Get("editing") ?? Value.Null), ("area", m.Get("area") ?? Value.Null));
+    /// <summary>What a person shares about where they are, passed on whole (the members are the editor's: selection,
+    /// camera, follow, pointer, editing, area, scene, mode, doing, progress…), stamped with who it is. Kept small: a
+    /// presence over <see cref="MaxPresenceBytes"/> is dropped.</summary>
+    static Value PresenceOf(Person p, Value m)
+    {
+        var members = new List<KeyValuePair<string, Value>> { new("t", Value.Of("presence")), new("person", Value.Of(p.Id)) };
+        foreach (var kv in m.Members) if (kv.Key is not ("t" or "person")) members.Add(kv);
+        return Value.Object(members);
+    }
+
+    public const int MaxPresenceBytes = 4096;
+
+    // ---- playing together: the session's Pause and Restart, and who drives the player ----
+
+    /// <summary>The session's play state: paused (and by whom), the snapshot the last restart kept (for "Back to
+    /// before"), and who has the game's input (in a single-player game, one person drives the player).</summary>
+    public bool Paused { get; private set; }
+    public string PausedBy { get; private set; }
+    public string LastSnapshot { get; private set; }
+    public string InputOwner { get; private set; }
+    int restarts;
+
+    Value PlayState(string action, Person by, string previous = null) => Msg("play", ("action", Value.Of(action)), ("by", Value.Of(by?.Id)),
+        ("paused", Value.Of(Paused)), ("pausedBy", Value.Of(PausedBy)), ("snapshot", Value.Of(LastSnapshot)), ("input", Value.Of(InputOwner)),
+        ("previous", Value.Of(previous)));
+
+    /// <summary>pause, resume, restart (everyone's world restarts; each keeps a snapshot first, named in the message),
+    /// back (everyone's world returns to the last restart's snapshot), take (this person drives the player: the first
+    /// to play, or a take-over), release.</summary>
+    void Play(Person p, Value m)
+    {
+        string action = S(m, "action");
+        if (p.Role == Role.Viewer && action is not ("take" or "release")) { Refuse(p, -1, "viewers watch: they don't pause or restart the session"); return; }
+        string previous = null;
+        switch (action)
+        {
+            case "pause": Paused = true; PausedBy = p.Id; break;
+            case "resume": Paused = false; PausedBy = null; break;
+            case "restart": LastSnapshot = $"before restart {++restarts}"; break;
+            case "back":
+                if (LastSnapshot == null) { Refuse(p, -1, "nothing to go back to: the session hasn't restarted"); return; }
+                break;
+            case "take":
+                if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers watch: they don't take the player"); return; }
+                if (InputOwner == p.Id) return;
+                previous = InputOwner;
+                InputOwner = p.Id;
+                break;
+            case "release":
+                if (InputOwner != p.Id) return;
+                InputOwner = null;
+                break;
+            default: Refuse(p, -1, $"no play action \"{action}\""); return;
+        }
+        if (action is "pause" or "resume" or "restart" or "back") Tell($"{p.Name}: {action}");
+        Broadcast(PlayState(action, p, previous));
+    }
+
+    /// <summary>An owner stops someone (an agent at work, or anyone): they're sent away, and the invite they came with
+    /// is revoked so they can't come back with it.</summary>
+    void Stop(Person p, Value m)
+    {
+        var who = people.FirstOrDefault(x => x.Id == S(m, "person"));
+        string why = p.Role != Role.Owner ? "only an owner stops someone"
+            : who == null ? $"nobody called {S(m, "person")}"
+            : who == p ? "you can't stop yourself (leave instead)"
+            : who.Role == Role.Owner ? "owners can't stop each other"
+            : null;
+        if (why != null) { Refuse(p, -1, why); return; }
+        if (who.Invite != null) Invites?.Revoke(who.Invite);
+        who.Wire?.Send(Msg("bye", ("why", Value.Of($"{p.Name} stopped you"))));
+        Left(who, $"stopped by {p.Name}");
+    }
 
     /// <summary>An owner asks for a new invite (secure sessions only): the token comes back to them alone.</summary>
     void Invite(Person p, Value m)
@@ -250,6 +318,7 @@ public sealed class SessionServer : IDisposable
         Tell($"{p.Name} left ({why})");
         SendPeople();
         SendLocks();
+        if (InputOwner == p.Id) { InputOwner = null; Broadcast(PlayState("release", p)); }
     }
 
     // ---- messages ----
@@ -265,10 +334,14 @@ public sealed class SessionServer : IDisposable
             case "back": Back(p, m); break;
             case "revert": Revert(p, m); break;
             case "presence":
-                p.Presence = PresenceOf(p, m);
+                var presence = PresenceOf(p, m);
+                if (presence.ToJson().Length > MaxPresenceBytes) { Refuse(p, -1, $"presence over {MaxPresenceBytes} bytes: keep it small"); break; }
+                p.Presence = presence;
                 Broadcast(p.Presence);
                 break;
             case "invite": Invite(p, m); break;
+            case "play": Play(p, m); break;
+            case "stop": Stop(p, m); break;
             case "filelock": FileLock(p, m); break;
             case "lock": Lock(p, m, true); break;
             case "unlock": Lock(p, m, false); break;

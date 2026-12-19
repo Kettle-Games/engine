@@ -139,6 +139,18 @@ public sealed class SessionInvites
         return true;
     }
 
+    /// <summary>An invite as a link to show or send: kettle://join/ADDRESS/TOKEN (the token is URL-safe already).</summary>
+    public static string Link(string address, string token) => $"kettle://join/{address}/{token}";
+
+    /// <summary>A link's address and token (null when it isn't an invite link).</summary>
+    public static (string address, string token)? ParseLink(string link)
+    {
+        const string start = "kettle://join/";
+        if (link == null || !link.StartsWith(start, StringComparison.OrdinalIgnoreCase)) return null;
+        var parts = link[start.Length..].TrimEnd('/').Split('/');
+        return parts.Length == 2 && parts[0].Length > 0 && parts[1].Length > 0 ? (parts[0], parts[1]) : null;
+    }
+
     /// <summary>The invite this token is (null when it's wrong, revoked or for another server).</summary>
     public SessionInvite Find(string token)
     {
