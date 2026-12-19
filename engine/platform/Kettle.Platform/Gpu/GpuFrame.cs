@@ -63,7 +63,8 @@ public sealed unsafe class GpuFrame : IDisposable
 
     /// <summary>Streams rows [<paramref name="y"/>, y + rows) of a sampled texture (made by
     /// <see cref="GpuDevice.CreateTexture"/>) from <paramref name="pixels"/>, which holds those rows tightly packed.
-    /// Before any pass that reads it this frame; the texture's own transfer buffer is cycled, so nothing is allocated.</summary>
+    /// Before any pass that reads it this frame; the texture's own transfer buffer is cycled, so nothing is allocated.
+    /// The rows not uploaded keep what they held, whether or not the GPU is still drawing with the texture.</summary>
     public void UploadRows(GpuTexture texture, ReadOnlySpan<byte> pixels, int y, int rows)
     {
         if (pass != null) throw new InvalidOperationException("upload outside render passes");
@@ -78,7 +79,9 @@ public sealed unsafe class GpuFrame : IDisposable
         var copy = SDL_BeginGPUCopyPass(Cmd);
         var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = (uint)texture.Width, rows_per_layer = (uint)rows };
         var to = new SDL_GPUTextureRegion { texture = texture.Handle, x = 0, y = (uint)y, w = (uint)texture.Width, h = (uint)rows, d = 1 };
-        SDL_UploadToGPUTexture(copy, &from, &to, true);
+        // cycling hands back a fresh texture when this one is still in use, holding only what is uploaded now: only
+        // a whole upload may cycle, or a partial one would lose every other row (a glyph atlas's earlier letters)
+        SDL_UploadToGPUTexture(copy, &from, &to, y == 0 && rows == texture.Height);
         SDL_EndGPUCopyPass(copy);
     }
 

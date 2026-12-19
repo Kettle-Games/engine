@@ -4,7 +4,9 @@ using Kettle.Render;
 
 
 /// <summary>Applies what the game asked of its window (Cursor, Screen, QualitySettings, the clipboard) once a frame,
-/// only when it changed, and tells the game about focus and the display. No allocation after the first frame.</summary>
+/// only when it changed, and tells the game about focus and the display. No allocation after the first frame. On a
+/// phone, tablet or headset the window is the screen: modes, sizes, vsync and the mouse are the system's, so only what
+/// the game sees changes (asking SDL there can make Android recreate or finish the activity).</summary>
 sealed class WindowRequests
 {
     readonly GpuDevice device;
@@ -43,13 +45,14 @@ sealed class WindowRequests
         // the cursor: held only while the window has focus, so alt-tab frees it
         var wantLock = focused ? Cursor.lockState : CursorLockMode.None;
         bool wantVisible = !focused || Cursor.visible;
-        if (wantLock != lockState) { lockState = wantLock; device.CaptureMouse(lockState == CursorLockMode.Locked); }
-        if (wantVisible != visible) { visible = wantVisible; device.ShowCursor(visible); }
+        bool mobile = PlatformInfo.IsMobile;
+        if (wantLock != lockState) { lockState = wantLock; if (!mobile) device.CaptureMouse(lockState == CursorLockMode.Locked); }
+        if (wantVisible != visible) { visible = wantVisible; if (!mobile) device.ShowCursor(visible); }
 
         if (Screen.fullScreenMode != mode)
         {
             mode = Screen.fullScreenMode;
-            device.SetWindowMode(mode switch
+            if (!mobile) device.SetWindowMode(mode switch
             {
                 FullScreenMode.ExclusiveFullScreen => GpuDevice.WindowMode.ExclusiveFullscreen,
                 FullScreenMode.FullScreenWindow => GpuDevice.WindowMode.BorderlessFullscreen,
@@ -60,9 +63,9 @@ sealed class WindowRequests
         if (Screen.sizeRequests != sizeRequests)
         {
             sizeRequests = Screen.sizeRequests;
-            device.SetWindowSize(Screen.requestedSize.x, Screen.requestedSize.y);
+            if (!mobile) device.SetWindowSize(Screen.requestedSize.x, Screen.requestedSize.y);
         }
-        if (QualitySettings.vSyncCount != vSync) { vSync = QualitySettings.vSyncCount; device.SetVSync(vSync > 0); }
+        if (QualitySettings.vSyncCount != vSync) { vSync = QualitySettings.vSyncCount; if (!mobile) device.SetVSync(vSync > 0); }
         int level = QualitySettings.GetQualityLevel();
         if (level != quality) { quality = level; renderer.Quality = (RenderQuality)Math.Clamp(level, 0, (int)RenderQuality.Ultra); TakeTier(); }
         if (QualitySettings.renderScale != renderScale) renderer.RenderScale = renderScale = QualitySettings.renderScale;
