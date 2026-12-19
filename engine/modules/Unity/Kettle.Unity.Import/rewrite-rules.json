@@ -51,6 +51,8 @@
       "before": "var e = gameObject;", "after": "var e = entity;" },
     { "kind": "inherited", "from": "Destroy", "args": 1, "to": "scene.Destroy($0)",
       "before": "Destroy(gameObject);", "after": "scene.Destroy(entity);" },
+    { "kind": "inherited", "from": "DestroyImmediate", "args": 1, "to": "scene.Destroy($0)",
+      "before": "DestroyImmediate(gameObject);", "after": "scene.Destroy(entity);" },
     { "kind": "member", "on": ["Behaviour"], "from": "gameObject", "to": "$self.entity",
       "before": "var e = other.gameObject;", "after": "var e = other.entity;" },
 

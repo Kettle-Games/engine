@@ -24,8 +24,6 @@ public sealed class Collider : Behaviour
     public Vector3 center;
     public float friction = 0.6f;
     public float bounciness;
-    /// <summary>0–31; which layers collide is <see cref="Physics.IgnoreLayerCollision"/>.</summary>
-    public int layer;
 
     internal PhysicsSystem system;
 
@@ -33,6 +31,24 @@ public sealed class Collider : Behaviour
     protected override void OnDisable() => system?.Dirty(entity);
     protected override void OnDestroy() => system?.Dirty(entity);
     protected override void OnFieldChanged(string field) => system?.Dirty(entity);
+
+    /// <summary>The box around the shape in world space (a custom shape's is a point at the object).</summary>
+    public Bounds bounds
+    {
+        get
+        {
+            var m = transform.localToWorldMatrix;
+            var local = Vector3.Abs(size);
+            if (custom != null) local = Vector3.Zero;
+            else if (shape == ColliderShape.Sphere) local = new Vector3(local.X);
+            else if (shape == ColliderShape.Capsule) local = new Vector3(local.X, MathF.Max(local.Y, local.X), local.X);
+            var e = local * 0.5f;
+            var b = new Bounds(Vector3.Transform(center, m), Vector3.Zero);
+            for (int i = 0; i < 8; i++)
+                b.Encapsulate(Vector3.Transform(center + new Vector3((i & 1) != 0 ? e.X : -e.X, (i & 2) != 0 ? e.Y : -e.Y, (i & 4) != 0 ? e.Z : -e.Z), m));
+            return b;
+        }
+    }
 
     public Rigidbody attachedRigidbody { get { var r = GetComponent<Rigidbody>(); return r != null && r.isActiveAndEnabled ? r : null; } }
 }
@@ -128,19 +144,27 @@ public struct RaycastHit
 
 /// <summary>Queries against the physics world of the running game (Unity's names). They see bodies as of the last
 /// step, plus anything added or changed since. Main thread only; nothing allocates.</summary>
+/// <summary>Whether a query hits triggers (Unity's names). Kettle's colliders aren't triggers yet, so only Collide
+/// differs, and only once they are.</summary>
+public enum QueryTriggerInteraction { UseGlobal, Ignore, Collide }
+
 public static class Physics
 {
     public const float Infinity = 20000f;
+    /// <summary>Layer 2, "Ignore Raycast": left out of queries by default, as in Unity.</summary>
+    public const int IgnoreRaycastLayer = 1 << 2;
+    public const int DefaultRaycastLayers = ~IgnoreRaycastLayer;
+    public const int AllLayers = ~0;
     public static Vector3 gravity
     {
         get => PhysicsSystem.Current?.World.Gravity ?? new Vector3(0, -9.81f, 0);
         set { if (PhysicsSystem.Current != null) PhysicsSystem.Current.World.Gravity = value; }
     }
 
-    public static bool Raycast(Vector3 origin, Vector3 direction, float maxDistance = Infinity, int layerMask = ~0)
-        => Raycast(origin, direction, out _, maxDistance, layerMask);
+    public static bool Raycast(Vector3 origin, Vector3 direction, float maxDistance = Infinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
+        => Raycast(origin, direction, out _, maxDistance, layerMask, queryTriggerInteraction);
 
-    public static bool Raycast(Vector3 origin, Vector3 direction, out RaycastHit hit, float maxDistance = Infinity, int layerMask = ~0)
+    public static bool Raycast(Vector3 origin, Vector3 direction, out RaycastHit hit, float maxDistance = Infinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
     {
         hit = default;
         var s = PhysicsSystem.Current;
@@ -149,7 +173,7 @@ public static class Physics
         maxDistance = MathF.Min(maxDistance, Infinity);
         var dir = Vector3.Normalize(direction);
         s.Mask.Mask = layerMask;
-        if (s.World.CastRay(origin, dir * maxDistance, Collect.Closest, false, s.Mask) == 0) return false;
+        if (s.World.CastRay(origin, dir * maxDistance, Collect.Closest, Triggers(queryTriggerInteraction), s.Mask) == 0) return false;
         ref var h = ref s.World.Hits[0];
         var part = (PhysicsSystem.Part)h.Owner;
         hit.point = h.Point; hit.normal = h.Normal; hit.distance = h.Fraction * maxDistance;
@@ -158,7 +182,7 @@ public static class Physics
     }
 
     /// <summary>A sphere swept along a direction; the first collider it touches.</summary>
-    public static bool SphereCast(Vector3 origin, float radius, Vector3 direction, out RaycastHit hit, float maxDistance = Infinity, int layerMask = ~0)
+    public static bool SphereCast(Vector3 origin, float radius, Vector3 direction, out RaycastHit hit, float maxDistance = Infinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
     {
         hit = default;
         var s = PhysicsSystem.Current;
@@ -167,7 +191,7 @@ public static class Physics
         maxDistance = MathF.Min(maxDistance, Infinity);
         var dir = Vector3.Normalize(direction);
         s.Mask.Mask = layerMask;
-        if (s.World.CastShape(QueryShapes.Sphere(radius), Matrix4x4.CreateTranslation(origin), dir * maxDistance, Collect.Closest, false, s.Mask, skipInitialOverlaps: true) == 0) return false;
+        if (s.World.CastShape(QueryShapes.Sphere(radius), Matrix4x4.CreateTranslation(origin), dir * maxDistance, Collect.Closest, Triggers(queryTriggerInteraction), s.Mask, skipInitialOverlaps: true) == 0) return false;
         ref var h = ref s.World.Hits[0];
         var part = (PhysicsSystem.Part)h.Owner;
         hit.point = h.Point; hit.normal = h.Normal; hit.distance = h.Fraction * maxDistance;
@@ -176,13 +200,97 @@ public static class Physics
     }
 
     /// <summary>Whether any collider overlaps the sphere.</summary>
-    public static bool CheckSphere(Vector3 position, float radius, int layerMask = ~0)
+    public static bool CheckSphere(Vector3 position, float radius, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
     {
         var s = PhysicsSystem.Current;
         if (s == null) return false;
         s.Sync();
         s.Mask.Mask = layerMask;
-        return s.World.CollideShape(QueryShapes.Sphere(radius), Vector3.One, Matrix4x4.CreateTranslation(position), Collect.Any, false, s.Mask) > 0;
+        return s.World.CollideShape(QueryShapes.Sphere(radius), Vector3.One, Matrix4x4.CreateTranslation(position), Collect.Any, Triggers(queryTriggerInteraction), s.Mask) > 0;
+    }
+
+    static bool Triggers(QueryTriggerInteraction q) => q == QueryTriggerInteraction.Collide;
+
+    /// <summary>Every collider along the ray, up to the array's length, in no set order; how many were written.</summary>
+    public static int RaycastNonAlloc(Vector3 origin, Vector3 direction, RaycastHit[] results, float maxDistance = Infinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
+    {
+        var s = PhysicsSystem.Current;
+        if (s == null || results == null || direction.LengthSquared() < 1e-12f) return 0;
+        s.Sync();
+        maxDistance = MathF.Min(maxDistance, Infinity);
+        var dir = Vector3.Normalize(direction);
+        s.Mask.Mask = layerMask;
+        int n = s.World.CastRay(origin, dir * maxDistance, Collect.All, Triggers(queryTriggerInteraction), s.Mask);
+        return Fill(s, results, n, maxDistance, dir);
+    }
+
+    /// <summary>Every collider a swept sphere touches, up to the array's length. Those it starts inside have distance
+    /// 0, point zero and the normal against the sweep, as in Unity.</summary>
+    public static int SphereCastNonAlloc(Vector3 origin, float radius, Vector3 direction, RaycastHit[] results, float maxDistance = Infinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
+        => Sweep(QueryShapes.Sphere(radius), Matrix4x4.CreateTranslation(origin), direction, results, maxDistance, layerMask, queryTriggerInteraction);
+
+    /// <summary>Every collider a swept box touches, up to the array's length (as <see cref="SphereCastNonAlloc"/>).</summary>
+    public static int BoxCastNonAlloc(Vector3 center, Vector3 halfExtents, Vector3 direction, RaycastHit[] results, Quaternion orientation, float maxDistance = Infinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
+        => Sweep(QueryShapes.Box(Vector3.Abs(halfExtents)), Matrix4x4.CreateFromQuaternion(orientation) * Matrix4x4.CreateTranslation(center), direction, results, maxDistance, layerMask, queryTriggerInteraction);
+    public static int BoxCastNonAlloc(Vector3 center, Vector3 halfExtents, Vector3 direction, RaycastHit[] results)
+        => BoxCastNonAlloc(center, halfExtents, direction, results, Quaternion.Identity);
+
+    static int Sweep(JoltPhysicsSharp.Shape shape, Matrix4x4 start, Vector3 direction, RaycastHit[] results, float maxDistance, int layerMask, QueryTriggerInteraction q)
+    {
+        var s = PhysicsSystem.Current;
+        if (s == null || results == null || direction.LengthSquared() < 1e-12f) return 0;
+        s.Sync();
+        maxDistance = MathF.Min(maxDistance, Infinity);
+        var dir = Vector3.Normalize(direction);
+        s.Mask.Mask = layerMask;
+        int n = s.World.CastShape(shape, start, dir * maxDistance, Collect.All, Triggers(q), s.Mask);
+        return Fill(s, results, n, maxDistance, dir);
+    }
+
+    static int Fill(PhysicsSystem s, RaycastHit[] results, int n, float maxDistance, Vector3 dir)
+    {
+        int count = Math.Min(n, results.Length);
+        for (int i = 0; i < count; i++)
+        {
+            ref var h = ref s.World.Hits[i];
+            var part = (PhysicsSystem.Part)h.Owner;
+            bool inside = h.Fraction <= 0;
+            results[i] = new RaycastHit
+            {
+                point = inside ? Vector3.Zero : h.Point,
+                normal = inside ? -dir : h.Normal,
+                distance = h.Fraction * maxDistance,
+                collider = part.Collider(h.SubShape),
+            };
+        }
+        return count;
+    }
+
+    /// <summary>The colliders touching a sphere, each once, up to the array's length; how many were written.</summary>
+    public static int OverlapSphereNonAlloc(Vector3 position, float radius, Collider[] results, int layerMask = AllLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
+        => Overlap(QueryShapes.Sphere(radius), Matrix4x4.CreateTranslation(position), results, layerMask, queryTriggerInteraction);
+
+    /// <summary>The colliders touching a box, each once, up to the array's length.</summary>
+    public static int OverlapBoxNonAlloc(Vector3 center, Vector3 halfExtents, Collider[] results, Quaternion orientation, int layerMask = AllLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
+        => Overlap(QueryShapes.Box(Vector3.Abs(halfExtents)), Matrix4x4.CreateFromQuaternion(orientation) * Matrix4x4.CreateTranslation(center), results, layerMask, queryTriggerInteraction);
+    public static int OverlapBoxNonAlloc(Vector3 center, Vector3 halfExtents, Collider[] results)
+        => OverlapBoxNonAlloc(center, halfExtents, results, Quaternion.Identity);
+
+    static int Overlap(JoltPhysicsSharp.Shape shape, Matrix4x4 at, Collider[] results, int layerMask, QueryTriggerInteraction q)
+    {
+        var s = PhysicsSystem.Current;
+        if (s == null || results == null) return 0;
+        s.Sync();
+        s.Mask.Mask = layerMask;
+        int n = s.World.CollideShape(shape, Vector3.One, at, Collect.All, Triggers(q), s.Mask);
+        int count = 0;
+        for (int i = 0; i < n && count < results.Length; i++)
+        {
+            ref var h = ref s.World.Hits[i];
+            var c = ((PhysicsSystem.Part)h.Owner).Collider(h.SubShape);
+            if (Array.IndexOf(results, c, 0, count) < 0) results[count++] = c;
+        }
+        return count;
     }
 
     public static void IgnoreLayerCollision(int a, int b, bool ignore = true) => PhysicsSystem.Current?.World.SetLayerCollision(a, b, !ignore);

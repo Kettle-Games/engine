@@ -60,7 +60,7 @@ public sealed class LiveScene
     internal Entity Make(ObjectData o, int index = -1)
     {
         var parent = o.Parent.IsNone ? null : Find(o.Parent);
-        var e = new Entity(o.Id, o.Name) { scene = this, selfActive = o.Active };
+        var e = new Entity(o.Id, o.Name) { scene = this, selfActive = o.Active, layerValue = o.Layer };
         entities[o.Id] = e;
         Attach(e, parent, index);
         foreach (var c in o.Components) MakeComponent(e, c);
@@ -181,6 +181,7 @@ public sealed class LiveScene
         {
             var o = new ObjectData { Id = ids(src.Id), Name = src.Name, Parent = src.Parent.IsNone ? ObjectId.None : ids(src.Parent) };
             o.Active = src.Active;
+            o.Layer = src.Layer;
             foreach (var c in src.Components)
             {
                 var copy = new ComponentData { Id = ids(c.Id), Type = c.Type, Name = c.Name };
@@ -249,6 +250,17 @@ public sealed class LiveScene
     }
 
     public void Destroy(Behaviour b) => DestroyBehaviour(b, detach: true);
+
+    /// <summary>Unity's Destroy of anything else (a mesh, a material made in code): nothing to do, the collector takes
+    /// it once nothing holds it.</summary>
+    public void Destroy(object thing)
+    {
+        if (thing is Entity e) Destroy(e);
+        else if (thing is Behaviour b) Destroy(b);
+    }
+
+    /// <summary>Unity's Scene.IsValid: true while the scene is loaded in its runtime.</summary>
+    public bool IsValid() => runtime.Scenes.Contains(this);
 
     void DestroyBehaviour(Behaviour b, bool detach)
     {

@@ -961,9 +961,16 @@ new macOS runner, which had been building for linux-x64).
     materials. ![a script-made mesh](docs/status/m13-mesh.png)
   - `new GameObject(name, typeof(A), typeof(B))` → `scene.Spawn(name, typeof(A), typeof(B))`, and
     `AddComponent(Type)`.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,040 rewrites in about 36 s; afterwards 133 of 404 scripts compile
-  clean against Kettle and 3,641 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 290 of the 1,197 Unity names the scripts use, covering 74% of uses (42% before). What's
+  - layers, as in Unity: `entity.layer` (saved on the object as `"layer"`, carried over from Unity's `m_Layer`),
+    `LayerMask` (Unity's built-in layer names, `NameToLayer`, `GetMask`; saved as a number), physics queries that
+    leave out "Ignore Raycast" by default, `QueryTriggerInteraction`, and the NonAlloc queries Bards uses
+    (`RaycastNonAlloc`, `SphereCastNonAlloc`, `BoxCastNonAlloc`, `OverlapSphereNonAlloc`, `OverlapBoxNonAlloc`);
+    `Collider.bounds`. The physics layer moved from the collider to the object;
+  - `DestroyImmediate` (as Destroy), `Destroy` of a mesh or material (nothing to do), `scene.IsValid()`, `Gizmos`
+    (kept but not drawn), `[CreateAssetMenu]`.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,140 rewrites in about 34 s; afterwards 184 of 404 scripts compile
+  clean against Kettle and 3,231 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 309 of the 1,197 Unity names the scripts use, covering 75% of uses (42% before). What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
   System, `HideFlags`, `Gizmos`, layers, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
 - Roslyn moved to 5.0.0, which reads C# 14 extension members.
@@ -998,6 +1005,8 @@ new macOS runner, which had been building for linux-x64).
   average colour per sub-mesh, `CombineMeshes`), materials and shader globals by name and id, and drawn by a
   `MeshFilter` and `MeshRenderer` added by a script: one draw per sub-mesh, the material's red, a property block's
   green over it, `material` as an own copy, a changed mesh uploaded again, `forceRenderingOff`.
+- `physics-ball` now also covers the NonAlloc queries (each collider once), a collider's world bounds, and layers:
+  Ignore Raycast left out by default, masks picking a layer, a script moving an object between layers.
 - `active-objects`: the lifecycle of switched-off objects against Unity's order (no Awake while off; OnDisable down
   the hierarchy; OnEnable, not a second Awake, when back on; reparenting under an off object), and the saved member.
   `commands` and `live-and-saved` cover the new command.

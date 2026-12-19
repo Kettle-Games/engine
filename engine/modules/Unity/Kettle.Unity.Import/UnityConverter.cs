@@ -101,6 +101,7 @@ public sealed class UnityConverter
             var go = goOf[t];
             var o = new ObjectData { Id = cx.ObjectOf[go.FileId], Name = go.Body["m_Name"]?.Text ?? "GameObject", Parent = parent };
             if (go.Body["m_IsActive"]?.Int(1) == 0) { o.Active = false; Report.Count("object switched off"); }
+            if (go.Body["m_Layer"]?.Int() is int layer and > 0) { o.Layer = layer; Report.Count("object on a layer"); }
             cx.Scene.Insert(o, -1);
             Report.Count("object");
             o.Components.Add(TransformData(cx, t));
@@ -454,6 +455,8 @@ public sealed class UnityConverter
                 }
                 if (m.Count is 2 or 3 or 4 && m["x"] != null && m["y"] != null)
                     return Value.Vector(m.Items.Select(kv => (double)kv.Value.Float()).ToArray());
+                if (m.Count == 1 && m["m_Bits"] is YScalar bits)   // a LayerMask
+                    return Value.Number(bits.Value);
                 if (m.Count == 4 && m["r"] != null && m["a"] != null)
                     return Value.Of(Hex(Col(m)));
                 return Value.Object(m.Items.Select(kv => new KeyValuePair<string, Value>(kv.Key, FieldValue(cx, kv.Value, depth + 1))).ToList());

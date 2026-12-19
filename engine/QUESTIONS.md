@@ -321,3 +321,11 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   water, toon outlines) have no Kettle counterpart yet. `Shader.Find` gives a shader for any name (Unity gives null
   for one it doesn't know). Unity's `VertexAttribute` enum was left out: Kettle.Platform has one of that name, and
   the two would clash in code that uses both (2 uses in Bards, left by hand).
+- Layers belong to the object (`entity.layer`, Unity's meaning) rather than the collider, as Kettle had them. Layer
+  names are Unity's built-in ones only: the converter doesn't read a project's own names from
+  `ProjectSettings/TagManager.asset` yet (Bards calls `LayerMask.NameToLayer` 3 times). There is no `layer` command
+  yet; a layer is changed in the scene file or by a script.
+- Physics queries now leave out layer 2 ("Ignore Raycast") by default, as Unity's do. Kettle has no trigger colliders
+  yet, so `QueryTriggerInteraction` changes nothing. `Physics.ComputePenetration` and `IgnoreCollision` (3 uses in
+  Bards) aren't there yet.
+- `Gizmos` keep their colour and matrix and draw nothing: Kettle's editor doesn't call `OnDrawGizmos` yet.

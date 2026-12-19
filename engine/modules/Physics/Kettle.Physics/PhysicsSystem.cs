@@ -42,6 +42,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         internal Entity entity;
         internal BodyID id;
         internal Motion motion;
+        internal int layer;   // the object's layer when the body was made
         internal Rigidbody rb;
         internal Collider[] colliders;
         internal int bits;
@@ -64,7 +65,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
     {
         public int Mask = ~0;
         public bool Accept(object owner, uint subShape)
-            => owner is Part p && (Mask & (1 << (p.Collider(subShape).layer & 31))) != 0;
+            => owner is Part p && (Mask & (1 << p.entity.layer)) != 0;
     }
 
     // ---- changes ----
@@ -135,7 +136,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         var d = new BodyDesc
         {
             Motion = p.motion,
-            Layer = Layers.Make(first.layer, false, p.motion != Motion.Static, false),
+            Layer = Layers.Make(e.layer, false, p.motion != Motion.Static, false),
             Friction = first.friction,
             Restitution = first.bounciness,
             GravityFactor = 1,
@@ -148,6 +149,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
             d.GravityFactor = rb.useGravity ? 1 : 0;
             d.ContinuousCollision = rb.continuous;
         }
+        p.layer = e.layer;
         p.lastPos = t.position;
         p.lastRot = t.rotation;
         p.id = World.CreateBody(shape, p.lastPos, p.lastRot, d, p);
@@ -179,6 +181,8 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
 
     public void FixedStep(float dt)
     {
+        // a script moved an object to another layer: its body is made again in that layer
+        foreach (var kv in parts) if (kv.Value.layer != kv.Key.layer) Dirty(kv.Key);
         Sync();
         if (world == null || parts.Count == 0) return;
         var bi = world.Bodies;

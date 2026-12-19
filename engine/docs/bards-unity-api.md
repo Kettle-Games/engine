@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 290 under the same name (24%), covering 74% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 309 under the same name (26%), covering 75% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -102,7 +102,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `RaycastHit` | 86 | ✓ |
 | `Matrix4x4` | 72 | ✓ (System.Numerics) |
 | `TextAlignmentOptions` | 68 |  |
-| `Gizmos` | 67 |  |
+| `Gizmos` | 67 | ✓ |
 | `PlayerPrefs` | 67 | ✓ |
 | `Sprite` | 67 |  |
 | `NetworkVariable<>` | 64 | ✓ |
@@ -129,7 +129,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Color32` | 34 | ✓ |
 | `Terrain` | 34 | ✓ |
 | `AudioClip` | 33 | ✓ |
-| `QueryTriggerInteraction` | 33 |  |
+| `QueryTriggerInteraction` | 33 | ✓ |
 | `LineRenderer` | 32 |  |
 | `TextWrappingModes` | 29 |  |
 | `AudioSource` | 28 | ✓ |
@@ -175,7 +175,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `ScriptableRenderContext` | 9 |  |
 | `SpriteRenderer` | 9 |  |
 | `Texture` | 9 |  |
-| `LayerMask` | 8 |  |
+| `LayerMask` | 8 | ✓ |
 | `ParticleSystemRenderer` | 8 |  |
 | `ParticleSystemSimulationSpace` | 8 |  |
 | `RenderTexture` | 8 |  |
@@ -315,14 +315,14 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Vector4.zero` | 34 |  |
 | `TextAlignmentOptions.Center` | 33 |  |
 | `GUILayout.Label` | 32 |  |
-| `QueryTriggerInteraction.Ignore` | 32 |  |
+| `QueryTriggerInteraction.Ignore` | 32 | ✓ |
 | `Shader.Find` | 31 | ✓ |
 | `Vector3.ProjectOnPlane` | 31 |  |
 | `FontStyles.Bold` | 29 |  |
 | `Mathf.CeilToInt` | 29 | ✓ |
 | `Mathf.Approximately` | 28 | ✓ |
 | `Mathf.Rad2Deg` | 28 | ✓ |
-| `Gizmos.color` | 26 |  |
+| `Gizmos.color` | 26 | ✓ |
 | `Mathf.Atan2` | 26 | ✓ |
 | `Mathf.Sign` | 26 | ✓ |
 | `Quaternion.Inverse` | 26 | ✓ |
@@ -334,7 +334,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `RenderMode.ScreenSpaceOverlay` | 23 |  |
 | `Vector3.Angle` | 22 |  |
 | `GUILayout.Width` | 21 |  |
-| `Physics.DefaultRaycastLayers` | 20 |  |
+| `Physics.DefaultRaycastLayers` | 20 | ✓ |
 | `PlayerPrefs.Save` | 19 | ✓ |
 | `Quaternion.FromToRotation` | 19 |  |
 | `AudioSettings.outputSampleRate` | 18 |  |
@@ -350,7 +350,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Vector3.Scale` | 16 |  |
 | `GUILayout.BeginHorizontal` | 15 |  |
 | `GUILayout.EndHorizontal` | 15 |  |
-| `Gizmos.DrawLine` | 15 |  |
+| `Gizmos.DrawLine` | 15 | ✓ |
 | `GUI.skin` | 14 |  |
 | `Mathf.DeltaAngle` | 14 | ✓ |
 | `Mathf.PerlinNoise` | 14 | ✓ |
@@ -361,13 +361,13 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Vector3.Slerp` | 13 |  |
 | `Matrix4x4.TRS` | 12 |  |
 | `Navigation.Mode` | 12 |  |
-| `Physics.RaycastNonAlloc` | 12 |  |
+| `Physics.RaycastNonAlloc` | 12 | ✓ |
 | `GUI.color` | 11 |  |
 | `Time.unscaledDeltaTime` | 11 | ✓ |
 | `Vector2.Dot` | 11 | ✓ |
 | `FontStyles.Normal` | 10 |  |
 | `GUI.backgroundColor` | 10 |  |
-| `Gizmos.DrawWireSphere` | 10 |  |
+| `Gizmos.DrawWireSphere` | 10 | ✓ |
 | `InputActionType.Value` | 10 |  |
 | `NetworkVariableWritePermission.Server` | 10 | ✓ |
 | `RenderPipelineManager.beginCameraRendering` | 10 |  |
@@ -392,10 +392,10 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GUI.Box` | 7 |  |
 | `GUI.DrawTexture` | 7 |  |
 | `GUIContent.none` | 7 |  |
-| `Gizmos.matrix` | 7 |  |
+| `Gizmos.matrix` | 7 | ✓ |
 | `Matrix4x4.identity` | 7 |  |
 | `Object.Destroy` | 7 |  |
-| `Physics.SphereCastNonAlloc` | 7 |  |
+| `Physics.SphereCastNonAlloc` | 7 | ✓ |
 | `PlayerPrefs.HasKey` | 7 | ✓ |
 | `Resources.Load` | 7 |  |
 | `TextAlignmentOptions.MidlineLeft` | 7 |  |
@@ -408,7 +408,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `FontStyles.Italic` | 6 |  |
 | `GUI.enabled` | 6 |  |
 | `GUILayout.EndArea` | 6 |  |
-| `Gizmos.DrawWireCube` | 6 |  |
+| `Gizmos.DrawWireCube` | 6 | ✓ |
 | `Mathf.Ceil` | 6 | ✓ |
 | `Parallel.For` | 6 |  |
 | `RenderPipelineManager.beginContextRendering` | 6 |  |
@@ -424,7 +424,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Mathf.LerpUnclamped` | 5 | ✓ |
 | `ParticleSystemSimulationSpace.World` | 5 |  |
 | `ParticleSystemStopBehavior.StopEmittingAndClear` | 5 |  |
-| `Physics.OverlapBoxNonAlloc` | 5 |  |
+| `Physics.OverlapBoxNonAlloc` | 5 | ✓ |
 | `PlayerPrefs.GetFloat` | 5 | ✓ |
 | `PlayerPrefs.SetFloat` | 5 | ✓ |
 | `SceneManager.GetActiveScene` | 5 |  |
@@ -450,7 +450,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `JsonConvert.DeserializeObject` | 4 |  |
 | `Mathf.LerpAngle` | 4 | ✓ |
 | `ParticleSystemRenderMode.Billboard` | 4 |  |
-| `Physics.BoxCastNonAlloc` | 4 |  |
+| `Physics.BoxCastNonAlloc` | 4 | ✓ |
 | `Quaternion.RotateTowards` | 4 |  |
 | `RenderQueue.Transparent` | 4 |  |
 | `RenderSettings.sun` | 4 |  |
@@ -765,11 +765,11 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-7,040 rewrites by 57 rules. Compiled against Kettle afterwards: 133 of 404 scripts compile clean; 3,641 errors are left by hand.
+7,140 rewrites by 61 rules. Compiled against Kettle afterwards: 184 of 404 scripts compile clean; 3,231 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
-| `.y on Vector2/Vector3/Vector4/Quaternion` | 937 |
+| `.y on Vector2/Vector3/Vector4/Quaternion` | 939 |
 | `.x on Vector2/Vector3/Vector4/Quaternion` | 774 |
 | `message` | 588 |
 | `Vector3.up` | 532 |
@@ -798,15 +798,18 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `Time.unscaledTime` | 50 |
 | `Destroy(1)` | 47 |
 | `Vector3.back` | 46 |
+| `new Entity(2)` | 46 |
 | `using Unity.Netcode` | 41 |
 | `Debug.LogWarning(2)` | 41 |
 | `DefaultExecutionOrder → Order` | 40 |
 | `Quaternion.Slerp(3)` | 34 |
 | `Vector4.zero` | 34 |
 | `Random.Range(2)` | 31 |
+| `DestroyImmediate(1)` | 30 |
 | `Rendering.` | 26 |
 | `using Unity.Collections` | 21 |
 | `Time.frameCount` | 18 |
+| `new Entity(3)` | 18 |
 | `Time.timeAsDouble` | 17 |
 | `.Normalize(0) on Vector3` | 17 |
 | `using UnityEngine.Rendering` | 15 |
@@ -818,6 +821,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `Vector2.Lerp(3)` | 5 |
 | `.w on Vector4/Quaternion` | 5 |
 | `Vector3.left` | 5 |
+| `new Entity(4)` | 4 |
 | `.Normalize(0) on Vector2` | 2 |
 | `using UnityEngine.Serialization` | 1 |
 | `.normalized on Quaternion` | 1 |
@@ -836,25 +840,21 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 Image` | 128 |
 | `CS0246 Unity` | 109 |
 | `CS0246 TextMeshProUGUI` | 100 |
-| `CS1729 Entity` | 99 |
 | `CS0246 UnityEngine` | 98 |
-| `CS0246 CreateAssetMenu` | 69 |
 | `CS0103 TextAlignmentOptions` | 68 |
-| `CS0103 Gizmos` | 67 |
 | `CS0246 InputAction` | 62 |
-| `CS1061 Entity.layer` | 60 |
 | `CS0103 GUI` | 59 |
 | `CS0246 Sprite` | 57 |
 | `CS0103 FontStyles` | 51 |
 | `CS0246 Canvas` | 45 |
 | `CS0246 CanvasGroup` | 42 |
+| `CS0120 scene` | 41 |
 | `CS0246 Texture2D` | 38 |
 | `CS0103 InputActionType` | 34 |
-| `CS0103 QueryTriggerInteraction` | 33 |
 | `CS0246 ParticleSystem` | 32 |
 | `CS0246 LineRenderer` | 32 |
 | `CS0246 TMPro` | 31 |
-| `CS0103 DestroyImmediate` | 30 |
+| `CS1729 Entity` | 31 |
 | `CS0246 CanvasScaler` | 29 |
 | `CS0103 TextWrappingModes` | 29 |
 | `CS0246 ScriptableObject` | 28 |
@@ -865,37 +865,32 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 Keyframe` | 23 |
 | `CS0103 RenderMode` | 23 |
 | `CS0103 CanvasScaler` | 23 |
-| `CS0117 Physics.DefaultRaycastLayers` | 20 |
 | `CS0103 NetworkManager` | 20 |
 | `CS0103 TextureWrapMode` | 19 |
-| `CS1061 LiveScene.IsValid` | 19 |
 | `CS0103 Key` | 19 |
 | `CS0103 RenderPipelineManager` | 18 |
-| `CS0120 scene` | 17 |
 | `CS0103 Resources` | 17 |
 | `CS0246 TextMeshPro` | 16 |
 | `CS0103 RenderSettings` | 16 |
-| `CS1061 Collider.bounds` | 16 |
 | `CS0103 TextureFormat` | 16 |
-| `CS1061 TerrainData.size` | 14 |
 | `CS1061 Rigidbody.rotation` | 14 |
 | `CS1061 float.Override` | 14 |
+| `CS1061 TerrainData.size` | 14 |
 | `CS1061 Matrix4x4.MultiplyPoint3x4` | 14 |
-| `CS0103 SceneManager` | 13 |
 | `CS0117 Vector3.Slerp` | 13 |
+| `CS0103 SceneManager` | 13 |
 | `CS0246 GradientAlphaKey` | 13 |
 | `CS0103 Screen` | 13 |
 | `CS0246 Object` | 12 |
-| `CS0117 Physics.RaycastNonAlloc` | 12 |
-| `CS0117 Matrix4x4.TRS` | 12 |
 | `CS0103 Texture2D` | 12 |
+| `CS0117 Matrix4x4.TRS` | 12 |
 | `CS0103 TextOverflowModes` | 12 |
 | `CS0246 Navigation` | 12 |
 | `CS0103 Navigation` | 12 |
-| `CS0103 Image` | 12 |
 | `CS0103 InputGlyphs` | 12 |
-| `CS0103 FilterMode` | 11 |
+| `CS0103 Image` | 12 |
 | `CS0103 CameraType` | 11 |
+| `CS0103 FilterMode` | 11 |
 | `CS1061 Material.SetTexture` | 11 |
 | `CS0246 RawImage` | 10 |
 | `CS0246 Newtonsoft` | 10 |
@@ -911,19 +906,28 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 GradientColorKey` | 9 |
 | `CS0103 EventSystem` | 9 |
 | `CS0103 InputFamily` | 9 |
+| `CS0117 Random.Range` | 9 |
+| `CS0246 ScriptableRenderContext` | 8 |
+| `CS0246 TextureCurve` | 8 |
+| `CS0246 RenderTexture` | 8 |
+| `CS0246 SoundFont` | 8 |
+| `CS0246 ParticleSystemRenderer` | 8 |
+| `CS0103 ScriptableObject` | 8 |
+| `CS0103 Object` | 8 |
+| `CS0103 ParticleSystemSimulationSpace` | 8 |
 
-411 more kinds, 1,058 errors.
+391 more kinds, 945 errors.
 
 | Error code | Count |
 |---|---|
-| CS0246 | 1,597 |
-| CS0103 | 1,242 |
-| CS1061 | 395 |
-| CS0117 | 166 |
-| CS1729 | 99 |
-| CS1503 | 41 |
+| CS0246 | 1,521 |
+| CS0103 | 1,111 |
+| CS1061 | 300 |
+| CS0117 | 115 |
+| CS0120 | 41 |
 | CS0311 | 40 |
-| CS0120 | 17 |
+| CS1729 | 31 |
+| CS1503 | 28 |
 | CS0200 | 12 |
 | CS0616 | 9 |
 | CS0029 | 5 |

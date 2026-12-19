@@ -93,6 +93,11 @@ public sealed class Entity
     /// <summary>Switched on itself (Unity's activeSelf), whatever its parents are.</summary>
     /// <summary>Unity's editor and save flags: kept, and nothing reads them yet (see <see cref="HideFlags"/>).</summary>
     public HideFlags hideFlags { get; set; }
+
+    internal int layerValue;
+    /// <summary>Unity's layer, 0 to 31: physics queries take a mask of layers, and which layers collide is set per pair.
+    /// Saved on the object (<see cref="ObjectData.Layer"/>); a script's change is live only.</summary>
+    public int layer { get => layerValue; set => layerValue = value & 31; }
     public bool activeSelf => selfActive;
     /// <summary>Switched on, and so are all its parents: its behaviours run and it's drawn.</summary>
     public bool activeInHierarchy => hierarchyActive;

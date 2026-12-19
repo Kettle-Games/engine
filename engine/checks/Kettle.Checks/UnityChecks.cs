@@ -125,6 +125,22 @@ static class UnityChecks
         var cut = new FixedString32Bytes(new string('é', 40));
         Expect.That(cut.Length == 28 && cut.ToString() == new string('é', 14), $"cut whole: {cut.Length} bytes");
 
+        // layers: the built-in names, masks, and the saved member
+        Expect.That(LayerMask.NameToLayer("Water") == 4 && LayerMask.NameToLayer("Nope") == -1 && LayerMask.LayerToName(2) == "Ignore Raycast", "layer names");
+        Expect.Equal(1 << 0 | 1 << 4, LayerMask.GetMask("Default", "Water"), "GetMask");
+        int asInt = new LayerMask(48);
+        Expect.Equal(48, asInt, "a LayerMask is an int mask");
+        var layered = new ObjectData { Id = ObjectId.New(), Name = "Wet" };
+        layered.Layer = 4;
+        var layerScene = new SceneData { Name = "layers" };
+        layerScene.Insert(layered, -1);
+        var layerJson = SceneFormat.Write(layerScene);
+        Expect.That(layerJson.Contains("\"layer\": 4") && SceneFormat.Read(layerJson, "layers").Objects.First().Layer == 4, "saved as \"layer\": 4 and read back");
+        var layerRuntime = new Runtime();
+        var liveLayers = layerRuntime.Load(layerScene, "layers");
+        Expect.That(liveLayers.Find("Wet").layer == 4 && liveLayers.IsValid(), "the live object is on its layer; the scene is valid");
+        liveLayers.Destroy((object)new Material(Shader.Find("Lit")));   // Unity's Destroy of a material: nothing to do
+
         // PlayerPrefs: kept in memory, written by Save, read back after a reload
         PlayerPrefs.path = Path.Combine(Paths.Scratch("prefs"), "prefs.json");
         if (File.Exists(PlayerPrefs.path)) File.Delete(PlayerPrefs.path);
@@ -395,7 +411,7 @@ static class UnityChecks
         sb.Append($"--- !u!114 &405\nMonoBehaviour:\n  m_GameObject: {{fileID: 400}}\n  m_Enabled: 1\n  m_Script: {{fileID: 11500000, {mat}05, type: 3}}\n  m_Name: \n  speed: 45\n  axis: {{x: 0, y: 1, z: 0}}\n  tint: {{r: 1, g: 0, b: 0, a: 1}}\n  target: {{fileID: 500}}\n  tags:\n  - one\n  - two\n");
         sb.Append(Go(500, "Pyramid", 501, 502, 503)).Append(Tr(501, 500, "{x: 2.5, y: 0, z: 0}", scale: "{x: 2, y: 2, z: 2}"));
         sb.Append(Mesh(502, 503, 500, "{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}", "07"));
-        sb.Append(Go(600, "Hidden", 601, 602, 603).Replace("m_IsActive: 1", "m_IsActive: 0"));
+        sb.Append(Go(600, "Hidden", 601, 602, 603).Replace("m_IsActive: 1", "m_IsActive: 0\n  m_Layer: 4"));
         sb.Append(Tr(601, 600, "{x: 0, y: 2, z: 3}"));
         sb.Append(Mesh(602, 603, 600, "{fileID: 10207, " + builtIn, "04"));
         // two lamps: one as the prefab has it, one moved and turned red by overrides
@@ -495,6 +511,7 @@ static class UnityChecks
 
         var hidden = Find("Hidden");
         Expect.That(!hidden.activeSelf && !hidden.activeInHierarchy && hidden.GetComponent<Shape>() is { isActiveAndEnabled: false }, "switched-off objects kept switched off");
+        Expect.Equal(4, hidden.layer, "its Unity layer (Water) is kept");
         var sun = Find("Sun").GetComponent<Light>();
         Expect.Equal(LightKind.Directional, sun.kind, "the sun");
         Expect.That(MathF.Abs(sun.intensity - 1.2f) < 1e-4f && MathF.Abs(sun.shadowStrength - 0.8f) < 1e-4f, "sun intensity and shadow strength");

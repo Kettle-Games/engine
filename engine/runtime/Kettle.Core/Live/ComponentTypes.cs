@@ -35,7 +35,7 @@ public sealed class FieldBinding
     public static bool Supported(Type t) =>
         t == typeof(float) || t == typeof(double) || t == typeof(int) || t == typeof(long) || t == typeof(bool) || t == typeof(string)
         || t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color)
-        || t == typeof(ObjectId) || t.IsEnum || t == typeof(Entity) || typeof(Behaviour).IsAssignableFrom(t);
+        || t == typeof(ObjectId) || t == typeof(LayerMask) || t.IsEnum || t == typeof(Entity) || typeof(Behaviour).IsAssignableFrom(t);
 
     public Value Get(Behaviour b) => ToValue(field.GetValue(b), FieldType);
 
@@ -60,6 +60,7 @@ public sealed class FieldBinding
             if (t == typeof(Quaternion)) { Need(v, 3); return Euler.ToQuaternion(new Vector3(F(v[0]), F(v[1]), F(v[2]))); }
             if (t == typeof(Color)) return Color.TryParse(v.AsString, out var c) ? c : throw new FormatException($"\"{v.AsString}\" isn't a colour (#RRGGBB)");
             if (t == typeof(ObjectId)) return ObjectId.Parse(v.AsString);
+            if (t == typeof(LayerMask)) return new LayerMask(checked((int)(long)v.AsNumber));
             if (t.IsEnum) return Enum.Parse(t, v.AsString, ignoreCase: true);
             if (t == typeof(Entity)) return v.IsNull ? null : scene?.Find(v.RefId);
             if (typeof(Behaviour).IsAssignableFrom(t))
@@ -95,6 +96,7 @@ public sealed class FieldBinding
             case Quaternion q: { var e = Euler.FromQuaternion(q); return Value.Vector(e.X, e.Y, e.Z); }
             case Color c: return Value.Of(c.ToString());
             case ObjectId id: return Value.Of(id.ToString());
+            case LayerMask m: return Value.Of(m.value);
             case Enum en: return Value.Of(en.ToString());
             case Entity e: return Value.Ref(e.id, e.path);
             case Behaviour b: return Value.Ref(b.entity.id, b.entity.path);

@@ -89,6 +89,31 @@ static class PhysicsChecks
             a.Scene.Find("Ramp").GetComponent<Collider>().enabled = false;
             Expect.That(Phys.Raycast(new Vector3(0, 10, 0), -Vector3.UnitY, out hit) && hit.collider.name == "Ground", "a disabled collider isn't hit: " + hit.collider?.name);
 
+            // Unity's NonAlloc queries: every collider, each once
+            var hits = new RaycastHit[8];
+            int n = Phys.RaycastNonAlloc(new Vector3(10, 10, 20), -Vector3.UnitY, hits, 100);
+            string names = string.Join(",", hits.Take(n).Select(h => h.collider.name).Order());
+            Expect.Equal("Ground,Post", names, "RaycastNonAlloc through the post to the ground");
+            n = Phys.SphereCastNonAlloc(new Vector3(10, 10, 20), 0.2f, -Vector3.UnitY, hits, 100);
+            Expect.Equal("Ground,Post", string.Join(",", hits.Take(n).Select(h => h.collider.name).Order()), "SphereCastNonAlloc");
+            var overlaps = new Collider[8];
+            n = Phys.OverlapBoxNonAlloc(new Vector3(10, 1, 20), new Vector3(1, 1.5f, 1), overlaps, Quaternion.Identity);
+            Expect.Equal("Ground,Post", string.Join(",", overlaps.Take(n).Select(c => c.name).Order()), "OverlapBoxNonAlloc");
+            n = Phys.OverlapSphereNonAlloc(new Vector3(8, 0, 8), 0.1f, overlaps);
+            Expect.That(n == 1 && overlaps[0].name == "Ground", "OverlapSphereNonAlloc");
+            var postBounds = post.GetComponent<Collider>().bounds;
+            Expect.That(Vector3.Distance(postBounds.center, new Vector3(10, 1, 20)) < 1e-3f, $"a collider's world bounds: {postBounds}");
+
+            // layers: Ignore Raycast is left out by default, masks pick layers
+            post.layer = 2;
+            Expect.That(!Phys.Raycast(new Vector3(10, 1, 0), Vector3.UnitZ, 100), "a post on Ignore Raycast isn't hit by default");
+            Expect.That(Phys.Raycast(new Vector3(10, 1, 0), Vector3.UnitZ, 100, Phys.AllLayers), "…but is with every layer");
+            post.layer = 8;
+            a.Runtime.Tick(0);
+            Expect.That(Phys.Raycast(new Vector3(10, 1, 0), Vector3.UnitZ, 100, 1 << 8) && !Phys.Raycast(new Vector3(10, 1, 0), Vector3.UnitZ, 100, 1 << 9), "a mask picks layer 8");
+            Expect.That(!Phys.Raycast(new Vector3(10, 10, 20), -Vector3.UnitY, out hit, 100, new LayerMask(1 << 0)) || hit.collider.name == "Ground", "a LayerMask of Default passes over the post");
+            post.layer = 0;
+
             // teleporting the ball by its transform
             var ball = a.Scene.Find("Ball");
             ball.transform.position = new Vector3(5, 3, 5);

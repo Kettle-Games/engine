@@ -133,3 +133,30 @@ public enum HideFlags
     DontSave = DontSaveInEditor | DontSaveInBuild | DontUnloadUnusedAsset,
     HideAndDontSave = HideInHierarchy | DontSave | NotEditable,
 }
+
+/// <summary>A set of layers as bits (Unity's LayerMask); it converts to and from an int mask. Layer names are Unity's
+/// built-in ones until a project names its own (<see cref="names"/>).</summary>
+public record struct LayerMask(int value)
+{
+    /// <summary>The project's layer names by number; empty for an unnamed layer.</summary>
+    public static readonly string[] names = ["Default", "TransparentFX", "Ignore Raycast", "", "Water", "UI", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""];
+
+    public static implicit operator int(LayerMask m) => m.value;
+    public static implicit operator LayerMask(int v) => new(v);
+
+    /// <summary>The layer's number, or -1 when no layer has that name.</summary>
+    public static int NameToLayer(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return -1;
+        return Array.IndexOf(names, name);
+    }
+
+    public static string LayerToName(int layer) => (uint)layer < 32u ? names[layer] : "";
+
+    public static int GetMask(params string[] layerNames)
+    {
+        int mask = 0;
+        foreach (var n in layerNames) { int l = NameToLayer(n); if (l >= 0) mask |= 1 << l; }
+        return mask;
+    }
+}

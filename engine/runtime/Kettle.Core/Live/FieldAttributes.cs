@@ -98,3 +98,13 @@ public sealed class RequireComponentAttribute : Attribute
     public RequireComponentAttribute(Type requiredComponent, Type requiredComponent2) { m_Type0 = requiredComponent; m_Type1 = requiredComponent2; }
     public RequireComponentAttribute(Type requiredComponent, Type requiredComponent2, Type requiredComponent3) { m_Type0 = requiredComponent; m_Type1 = requiredComponent2; m_Type2 = requiredComponent3; }
 }
+
+/// <summary>Unity's menu entry for making an asset of a ScriptableObject type in its editor. Kept for code that has it;
+/// Kettle's editor doesn't read it yet.</summary>
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class CreateAssetMenuAttribute : Attribute
+{
+    public string menuName { get; set; }
+    public string fileName { get; set; }
+    public int order { get; set; }
+}

@@ -109,6 +109,18 @@ public sealed class ObjectData
         }
     }
 
+    /// <summary>Unity's layer, 0 to 31 (what physics queries mask by): 0 unless saved as <c>"layer"</c>. Kept among
+    /// <see cref="Extra"/>, as <see cref="Active"/> is.</summary>
+    public int Layer
+    {
+        get { foreach (var m in Extra) if (m.Key == "layer" && m.Value.Kind == ValueKind.Number) return (int)m.Value.AsNumber & 31; return 0; }
+        set
+        {
+            Extra.RemoveAll(m => m.Key == "layer");
+            if ((value & 31) != 0) Extra.Add(new("layer", Value.Of(value & 31)));
+        }
+    }
+
     public ComponentData GetComponent(ObjectId id) { foreach (var c in Components) if (c.Id == id) return c; return null; }
 
     /// <summary>The <paramref name="index"/>th component of <paramref name="type"/> (0 = the first).</summary>
