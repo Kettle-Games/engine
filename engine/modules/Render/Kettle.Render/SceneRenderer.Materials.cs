@@ -40,7 +40,7 @@ public sealed partial class SceneRenderer
     GpuMaterial defaultMaterial;
     readonly Dictionary<string, LoadedModel> models = new(StringComparer.Ordinal);
     int[] blendOrder = new int[64];
-    float[] blendKeys = new float[64];
+    double[] blendKeys = new double[64];
     int blendCount;
 
     /// <summary>Models loaded so far (by path; failures count too).</summary>
@@ -193,7 +193,7 @@ public sealed partial class SceneRenderer
             if (blendCount == blendOrder.Length) { Array.Resize(ref blendOrder, blendCount * 2); Array.Resize(ref blendKeys, blendCount * 2); }
             var c = new Vector3(draws[i].Sphere.X, draws[i].Sphere.Y, draws[i].Sphere.Z);
             blendOrder[blendCount] = i;
-            blendKeys[blendCount] = -Vector3.DistanceSquared(c, eye);
+            blendKeys[blendCount] = draws[i].Order * 1e12 - Vector3.DistanceSquared(c, eye);   // sorting order first
             blendCount++;
         }
         if (blendCount > 1) Array.Sort(blendKeys, blendOrder, 0, blendCount);

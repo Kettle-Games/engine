@@ -386,4 +386,86 @@ static class RenderApiChecks
         Expect.That(queued.r > 50 && queued.b > 50, $"and through RenderMesh: {queued}");
         Note.Add($"BlendMode, RenderQueue; the transparent queue blends: {opaque} → {seeThrough}");
     }
+
+    [Check("unity-renderers", Order = 41)]
+    static void Renderers()
+    {
+        var (rr, r, scene) = Valley();
+        using var _ = rr;
+        Find(scene, "Ball").SetActive(false);
+        var cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+        MeshRenderer Glass(string name, Vector3 at, Color c)
+        {
+            var e = scene.Spawn(name);
+            e.transform.position = at;
+            e.AddComponent<MeshFilter>().sharedMesh = cube;
+            var m = Lit(c);
+            m.renderQueue = (int)RenderQueue.Transparent;
+            var mr = e.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = m;
+            return mr;
+        }
+        // see-through: nearer draws over farther, unless a sorting order says otherwise
+        var far = Glass("FarGlass", new Vector3(0, 1.7f, -5), new Color(1, 0, 0, 0.8f));
+        var near = Glass("NearGlass", new Vector3(0, 1.7f, -6.5f), new Color(0, 0, 1, 0.8f));
+        var byDistance = Px(rr.RenderAndRead(scene), W / 2, H / 2);
+        far.sortingOrder = 1;
+        var byOrder = Px(rr.RenderAndRead(scene), W / 2, H / 2);
+        Expect.That(byDistance.b > byDistance.r && byOrder.r > byOrder.b, $"by distance the near blue is on top {byDistance}; sortingOrder 1 puts the far red on top {byOrder}");
+        Expect.That(far.isVisible && near.isVisible, "both are visible");
+        far.entity.SetActive(false); near.entity.SetActive(false);
+
+        // visibility: behind the camera, or on a layer it doesn't see, isn't visible
+        var behind = Glass("Behind", new Vector3(0, 1.7f, -20), Color.red);
+        var hidden = Glass("Hidden", new Vector3(0, 1.7f, -5), Color.red);
+        hidden.entity.layer = 7;
+        Find(scene, "Camera").GetComponent<Camera>().cullingMask = ~(1 << 7);
+        r.Step(2);
+        rr.RenderAndRead(scene);
+        Expect.That(!behind.isVisible && !hidden.isVisible, $"behind the camera {behind.isVisible}, hidden layer {hidden.isVisible}");
+        Expect.That(Find(scene, "Ground").GetComponent<Shape>().isVisible, "the ground is visible");
+        behind.entity.SetActive(false); hidden.entity.SetActive(false);
+
+        // sprites: a 2×1 unit picture, red on the left half and green on the right, facing the camera
+        var tex = new Texture2D(8, 4) { name = "halves" };
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 8; x++) tex.SetPixel(x, y, x < 4 ? Color.red : Color.green);
+        tex.Apply();
+        var sprite = Sprite.Create(tex, new Rect(0, 0, 8, 4), new Vector2(0.5f, 0.5f), 4);
+        var se = scene.Spawn("Sprite");
+        se.transform.position = new Vector3(0, 1.7f, -7);
+        var sr = se.AddComponent<SpriteRenderer>();
+        sr.sprite = sprite;
+        var px = rr.RenderAndRead(scene);
+        GpuDevice.WritePng(Paths.Of("docs/status/render/sprite.png"), px, W, H);
+        var left = Px(px, W / 2 - 25, H / 2); var right = Px(px, W / 2 + 25, H / 2);
+        Expect.That(Red(left) && Green(right), $"red on the left, green on the right: {left} {right}");
+        Expect.That(MathF.Abs(sr.bounds.size.X - 2) < 1e-4f && MathF.Abs(sr.bounds.size.Y - 1) < 1e-4f, $"2×1 units: {sr.bounds}");
+        sr.flipX = true;
+        px = rr.RenderAndRead(scene);
+        Expect.That(Green(Px(px, W / 2 - 25, H / 2)) && Red(Px(px, W / 2 + 25, H / 2)), "flipX mirrors it");
+        sr.flipX = false;
+        sr.color = new Color(1, 1, 1, 0.5f);
+        var faded = Px(rr.RenderAndRead(scene), W / 2 - 25, H / 2);
+        Expect.That(faded.g > 60 && faded.r > faded.g, $"a half see-through colour shows the scene through it: {faded}");
+        sr.color = Color.white;
+        // a second sprite in front, ordered under the first
+        var front = scene.Spawn("Front");
+        front.transform.position = new Vector3(0, 1.7f, -8);
+        var fr = front.AddComponent<SpriteRenderer>();
+        fr.sprite = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, Texture2D.whiteTexture.width, Texture2D.whiteTexture.height), new Vector2(0.5f, 0.5f), Texture2D.whiteTexture.width);
+        fr.color = Color.blue;
+        var onTop = Px(rr.RenderAndRead(scene), W / 2 - 25, H / 2);
+        fr.sortingOrder = -1;
+        var under = Px(rr.RenderAndRead(scene), W / 2 - 25, H / 2);
+        Expect.That(Blue(onTop) && Red(under), $"the nearer blue sprite is on top {onTop}, under at order -1 {under}");
+        Expect.That(sr.isVisible && sr.lightProbeUsage == LightProbeUsage.BlendProbes, "sprites are visible; lightProbeUsage is kept");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var into = new byte[W * H * 4];
+        rr.RenderAndRead(scene, into);
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++) rr.RenderAndRead(scene, into);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Expect.That(bytes <= 480, $"20 frames of sprites and sorting allocate {bytes} B");
+        Note.Add($"sortingOrder over distance for see-through meshes and sprites; isVisible; SpriteRenderer (flip, tint); {bytes} B over 20 frames");
+    }
 }

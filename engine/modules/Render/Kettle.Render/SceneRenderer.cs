@@ -97,6 +97,7 @@ public sealed partial class SceneRenderer : IDisposable
         public Vector4 Sphere;   // world bounds: centre, radius
         public bool CastsShadows;
         public int Skin;         // skinned: its first bone in this frame's palette + 1 (0: rigid)
+        public int Order;        // its renderer's sorting order (see-through draws sort by it first)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
@@ -365,6 +366,7 @@ public sealed partial class SceneRenderer : IDisposable
         using var zone = prepareZone.Begin();
         ApplyShadowSize();
         drawCount = 0; pointCount = 0; sunShadows = 0;
+        gathered.Clear();
         paletteCount = 0; SkinnedDraws = 0;
         frameData = default;
         cameras.Clear();
@@ -410,6 +412,7 @@ public sealed partial class SceneRenderer : IDisposable
         if (SceneLighting.Find(scene) is { } lighting) ApplyLighting(lighting);
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = drawViewProjection;
+        MarkVisible(viewProjection);
         for (int i = 1; i < drawnCameras.Count; i++) AddOverlay(scene, drawnCameras[i]);
         SortBlended(camPos);
 
@@ -557,6 +560,9 @@ public sealed partial class SceneRenderer : IDisposable
             if (b.isDestroyed || !b.enabled || b is Renderer { forceRenderingOff: true }) continue;
             if (b is Renderer ? !seen : drawsOnly) continue;   // a layer the camera doesn't see; an overlay takes only renderers
             if (drawsOnly && b is IFacesView) continue;
+            var renderer = b as Renderer;
+            gatherOrder = renderer?.sortingOrder ?? 0;
+            int first = drawCount;
             switch (b)
             {
                 case Shape s: AddDraw(s, world); break;
@@ -567,7 +573,9 @@ public sealed partial class SceneRenderer : IDisposable
                 case IDrawsMeshes m: m.Draw(this, world); break;
                 case IFacesView f: facing.Add((f, world)); break;
             }
+            if (renderer != null && (drawCount > first || b is IFacesView)) gathered.Add((renderer, first, drawCount));
         }
+        gatherOrder = 0;
         for (int i = 0; i < e.children.Count; i++) Gather(e.children[i], world);
     }
 
@@ -614,6 +622,7 @@ public sealed partial class SceneRenderer : IDisposable
         d.Pipeline = material.Pipeline;
         d.CastsShadows = castShadows && material.Pipeline < 2;   // see-through surfaces cast none
         d.Skin = 0;
+        d.Order = gatherOrder;
         var b = meshes[mesh].Sphere;
         float scale = MathF.Sqrt(MathF.Max(new Vector3(world.M11, world.M12, world.M13).LengthSquared(),
             MathF.Max(new Vector3(world.M21, world.M22, world.M23).LengthSquared(), new Vector3(world.M31, world.M32, world.M33).LengthSquared())));

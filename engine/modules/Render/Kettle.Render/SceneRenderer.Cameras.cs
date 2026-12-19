@@ -12,6 +12,10 @@ public sealed partial class SceneRenderer
     Camera forcedCamera;        // that camera
     int gatherMask = -1;        // the layers the camera being gathered for sees
     bool drawsOnly;             // gathering for an overlay: renderers only (the base camera has the lights)
+    int gatherOrder;            // the sorting order of the renderer being gathered
+    // the renderers gathered for the camera and their draws, to tell which are in view (Renderer.isVisible)
+    readonly List<(Renderer renderer, int first, int end)> gathered = new();
+    readonly Plane[] viewPlanes = new Plane[6];
     readonly Dictionary<RenderTexture, SceneRenderer> textureRenderers = new();
     readonly List<RenderTexture> releasedTextures = new();
 
@@ -44,6 +48,26 @@ public sealed partial class SceneRenderer
         return cam;
     }
 
+    /// <summary>Stamps each gathered renderer that has a draw inside the view (lines, particles and sprites count as
+    /// in view: their shapes are made later).</summary>
+    void MarkVisible(in Matrix4x4 vp)
+    {
+        GeometryUtility.CalculateFrustumPlanes(vp, viewPlanes, glDepth: false);
+        long now = Time.frameCount;
+        for (int g = 0; g < gathered.Count; g++)
+        {
+            var (r, first, end) = gathered[g];
+            bool seen = first == end;
+            for (int i = first; i < end && !seen; i++)
+            {
+                var s = draws[i].Sphere;
+                seen = true;
+                for (int p = 0; p < 6 && seen; p++) seen = Plane.DotCoordinate(viewPlanes[p], new Vector3(s.X, s.Y, s.Z)) >= -s.W;
+            }
+            if (seen) r.visibleFrame = now;
+        }
+    }
+
     /// <summary>An overlay camera's renderers, from its own view, nearer than everything the base camera drew.</summary>
     void AddOverlay(LiveScene scene, Camera overlay)
     {
@@ -52,6 +76,7 @@ public sealed partial class SceneRenderer
         for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
         DrawQueued(overlay);
         gatherMask = -1; drawsOnly = false;
+        for (int i = 0; i < gathered.Count; i++) if (gathered[i].first >= first) gathered[i].renderer.visibleFrame = Time.frameCount;
         var world = overlay.transform.localToWorldMatrix;
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(Quaternion.CreateFromRotationMatrix(Normalized(world))) * Matrix4x4.CreateTranslation(world.Translation), out var view);
         var proj = overlay.Projection((float)Width / Height);

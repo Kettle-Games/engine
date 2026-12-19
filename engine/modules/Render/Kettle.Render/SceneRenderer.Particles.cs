@@ -32,6 +32,7 @@ public sealed partial class SceneRenderer
         public GpuTexture Texture;
         public float Distance;
         public bool Facing;   // horizontal billboards
+        public int Order;     // the renderer's sorting order: lower draws first
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -72,7 +73,7 @@ public sealed partial class SceneRenderer
     /// <summary>Draws <paramref name="items"/> this frame as squares facing the camera (or lying flat, facing up),
     /// with <paramref name="texture"/> (white if null) times each one's colour. Call from <see cref="IFacesView.Draw"/>.
     /// Allocates only when the frame holds more billboards than ever before.</summary>
-    public void DrawBillboards(ReadOnlySpan<Billboard> items, Texture2D texture, bool horizontal = false)
+    public void DrawBillboards(ReadOnlySpan<Billboard> items, Texture2D texture, bool horizontal = false, int sortingOrder = 0)
     {
         if (items.Length == 0) return;
         int need = (particleQuads + items.Length) * 4;
@@ -98,8 +99,29 @@ public sealed partial class SceneRenderer
         batches[batchCount++] = new BillboardBatch
         {
             First = particleQuads, Count = items.Length, Texture = ResolveTexture(texture), Distance = Vector3.DistanceSquared(centre, viewEye), Facing = horizontal,
+            Order = sortingOrder,
         };
         particleQuads += items.Length;
+    }
+
+    /// <summary>Draws one textured quad this frame, unlit and alpha-blended with the billboards (a sprite): its centre
+    /// and half axes in the world, the texture's region (0–1, v down) and an sRGB colour.</summary>
+    internal void DrawQuad(Vector3 centre, Vector3 halfRight, Vector3 halfUp, Vector2 uvMin, Vector2 uvMax, Color color, Texture2D texture, int sortingOrder)
+    {
+        int need = (particleQuads + 1) * 4;
+        if (need > particleData.Length) Array.Resize(ref particleData, Math.Max(need, particleData.Length * 2));
+        if (batchCount == batches.Length) Array.Resize(ref batches, batches.Length * 2);
+        var col = new Vector4(Linear(color), color.a);
+        int v = particleQuads * 4;
+        particleData[v++] = new ParticleVertex { Position = centre - halfRight - halfUp, UV = new(uvMin.X, uvMax.Y), Color = col };
+        particleData[v++] = new ParticleVertex { Position = centre + halfRight - halfUp, UV = new(uvMax.X, uvMax.Y), Color = col };
+        particleData[v++] = new ParticleVertex { Position = centre + halfRight + halfUp, UV = new(uvMax.X, uvMin.Y), Color = col };
+        particleData[v++] = new ParticleVertex { Position = centre - halfRight + halfUp, UV = new(uvMin.X, uvMin.Y), Color = col };
+        batches[batchCount++] = new BillboardBatch
+        {
+            First = particleQuads, Count = 1, Texture = ResolveTexture(texture), Distance = Vector3.DistanceSquared(centre, viewEye), Order = sortingOrder,
+        };
+        particleQuads++;
     }
 
     /// <summary>A script's Texture2D on the GPU: made the first time, and again after its Apply. Rows are flipped
@@ -148,12 +170,12 @@ public sealed partial class SceneRenderer
             particleIndices.UploadNow<uint>(idx);
         }
         frame.Upload<ParticleVertex>(particleVertices, particleData.AsSpan(0, particleQuads * 4));
-        // far to near (few systems: insertion sort)
+        // by sorting order, then far to near (few systems: insertion sort)
         for (int i = 1; i < batchCount; i++)
         {
             var b = batches[i];
             int j = i - 1;
-            while (j >= 0 && batches[j].Distance < b.Distance) { batches[j + 1] = batches[j]; j--; }
+            while (j >= 0 && (batches[j].Order > b.Order || batches[j].Order == b.Order && batches[j].Distance < b.Distance)) { batches[j + 1] = batches[j]; j--; }
             batches[j + 1] = b;
         }
     }

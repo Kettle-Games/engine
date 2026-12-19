@@ -2,6 +2,9 @@ using System.Numerics;
 
 namespace Kettle.Render;
 
+/// <summary>Unity's ReflectionProbeUsage (kept: Kettle has no reflection probes).</summary>
+public enum ReflectionProbeUsage { Off, BlendProbes, BlendProbesAndSkybox, Simple }
+
 /// <summary>What Unity's Rendering namespace calls a renderer's shadow setting.</summary>
 public enum ShadowCastingMode { Off, On, TwoSided, ShadowsOnly }
 
@@ -15,6 +18,20 @@ public abstract class Renderer : Behaviour
     Material[] shared = [];
     bool ownCopies;
     internal MaterialPropertyBlock block;
+
+    /// <summary>Within the transparent queue (and among sprites and particles), lower orders draw first, under
+    /// higher ones; distance sorts within an order.</summary>
+    public int sortingOrder;
+    /// <summary>Kept for scripts: Kettle has one sorting layer.</summary>
+    public int sortingLayerID;
+    public string sortingLayerName = "Default";
+    /// <summary>Kept for scripts: Kettle lights everything from the sky and ground colours, not probes.</summary>
+    public LightProbeUsage lightProbeUsage = LightProbeUsage.BlendProbes;
+    public ReflectionProbeUsage reflectionProbeUsage = ReflectionProbeUsage.BlendProbes;
+
+    internal long visibleFrame = long.MinValue;
+    /// <summary>Whether a camera drew it (inside its view, on a layer it sees) this frame or the last.</summary>
+    public bool isVisible => visibleFrame >= Time.frameCount - 1;
 
     /// <summary>Kept out of the picture while true, though enabled.</summary>
     public bool forceRenderingOff { get; set; }
@@ -328,6 +345,7 @@ public static class GeometryUtility
     /// <summary>From a world-to-clip matrix made with Unity's helpers (Matrix4x4.Perspective: depth −1 to 1).</summary>
     public static Plane[] CalculateFrustumPlanes(Matrix4x4 worldToProjection) { var p = new Plane[6]; CalculateFrustumPlanes(worldToProjection, p); return p; }
     public static void CalculateFrustumPlanes(Matrix4x4 worldToProjection, Plane[] planes) => Planes(worldToProjection, planes, glDepth: true);
+    internal static void CalculateFrustumPlanes(in Matrix4x4 worldToProjection, Plane[] planes, bool glDepth) => Planes(worldToProjection, planes, glDepth);
 
     static void Planes(Matrix4x4 m, Plane[] planes, bool glDepth)
     {
@@ -375,6 +393,7 @@ public static class RenderModule
         types.Register<ParticleSystemRenderer>();
         types.Register<Model>();
         types.Register<SkinnedMeshRenderer>();
+        types.Register<SpriteRenderer>();
         types.Register<Light>();
         types.Register<Camera>();
         types.Register<UniversalAdditionalCameraData>();
