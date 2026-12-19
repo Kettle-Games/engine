@@ -127,6 +127,9 @@ sealed class Session : IDisposable
             Kettle.XR.XrModule.Register(runtime);
             Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: deterministic);
             runtime.FindPrefab = path => File.Exists(project.PathOf(path)) ? SceneFormat.Load(project.PathOf(path)) : null;
+            // converted assets (meshes, materials, Resources.Load) read from the project, as the player does
+            runtime.ReadFile = path => File.Exists(project.PathOf(path)) ? File.ReadAllBytes(project.PathOf(path)) : null;
+            Resources.Loader = runtime.Resource;
             int types = scripts != null ? runtime.Types.Register(scripts) : 0;
             if (scripts != null) runtime.WatchStatics(scripts);
             runtime.Boot(MakeGame(scripts, project.Game));
