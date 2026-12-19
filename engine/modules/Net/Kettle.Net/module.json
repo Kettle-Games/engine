@@ -5,6 +5,6 @@
   "layer": "module",
   "assembly": "Kettle.Net",
   "depends": ["Core"],
-  "checks": ["net-messages", "net-meadow", "net-lossy", "net-meadow-4", "netcode-manager", "netcode-rpc", "netcode-list", "netcode-serialize", "netcode-transform", "netcode-scenes", "net-predict", "netcode-rooms"],
+  "checks": ["net-messages", "net-meadow", "net-lossy", "net-meadow-4", "netcode-manager", "netcode-rpc", "netcode-list", "netcode-serialize", "netcode-transform", "netcode-scenes", "net-predict", "netcode-rooms", "netcode-time"],
   "budget": {"assemblyKB": 128}
 }

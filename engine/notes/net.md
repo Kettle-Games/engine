@@ -5,6 +5,24 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Unity's network clock: ServerTime and NetworkConfig (19 Dec)
+
+The last two Bards compile errors outside render: MusicClock's `NetworkManager.ServerTime.Time` and
+PlayerController's `NetworkManager.NetworkConfig.TickRate`. Both are in `NetworkManager.cs`.
+- `NetworkTime`, Unity's struct: `Time`, `TimeAsFloat`, `Tick`, `TickOffset`, `FixedTime`, `FixedTimeAsFloat`,
+  `FixedDeltaTime` and `TickRate`, plus adding seconds.
+- `NetworkConfig.TickRate`: Unity's default is 30. It only counts the clock's ticks; Kettle sends poses at each
+  NetworkTransform's own rate.
+- `ServerTime` is the host's game clock:
+  - on the host, its own;
+  - on a player, an estimate. The host sends its clock once a second and when the player joins. Each reading,
+    plus half the round trip, eases the player's offset, or replaces it when it's more than 0.25 s off.
+  - offline, this machine's game time.
+- `LocalTime` is the player's server time plus a round trip. On the host it equals server time.
+- Wire key `kettle-net-5` (new message: Clock).
+- Check `netcode-time`: the host runs 3 s ahead of the player, over a 100 ms round trip. The player reads the
+  host's clock to within about 25 ms, and its clock doesn't run back.
+
 ### Room codes for the menu, any connection (19 Dec)
 
 The engine session's Bards `SessionController` (games/Bards/replacements/Network) already makes LAN rooms with codes

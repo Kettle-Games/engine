@@ -34,6 +34,39 @@ public sealed class NetworkSpawnManager
 /// start too), and on a player for itself once it has the room; <see cref="OnClientDisconnectCallback"/> on the host
 /// when a player leaves, and on a player when its link to the host ends.
 /// </summary>
+/// <summary>A point on the network's clock, in seconds and in ticks of <see cref="TickRate"/> a second (Unity's).</summary>
+public readonly struct NetworkTime
+{
+    public readonly double Time;
+    public readonly uint TickRate;
+
+    public NetworkTime(uint tickRate, double time) { TickRate = Math.Max(1u, tickRate); Time = time; }
+    public NetworkTime(uint tickRate, int tick, double tickOffset = 0) : this(tickRate, (tick + tickOffset) / Math.Max(1u, tickRate)) { }
+
+    public float TimeAsFloat => (float)Time;
+    public double FixedDeltaTime => 1.0 / TickRate;
+    /// <summary>Whole ticks since the clock started.</summary>
+    public int Tick => (int)Math.Floor(Time * TickRate + 1e-9);
+    /// <summary>How far past <see cref="Tick"/>, in seconds.</summary>
+    public double TickOffset => Time - Tick * FixedDeltaTime;
+    /// <summary>The time of the last whole tick.</summary>
+    public double FixedTime => Tick * FixedDeltaTime;
+    public float FixedTimeAsFloat => (float)FixedTime;
+
+    public static NetworkTime operator +(NetworkTime a, double seconds) => new(a.TickRate, a.Time + seconds);
+    public static NetworkTime operator -(NetworkTime a, double seconds) => new(a.TickRate, a.Time - seconds);
+    public static NetworkTime operator -(NetworkTime a, NetworkTime b) => new(a.TickRate, a.Time - b.Time);
+    public override string ToString() => FormattableString.Invariant($"{Time:F3} s (tick {Tick} at {TickRate}/s)");
+}
+
+/// <summary>The manager's settings (Unity's NetworkConfig): only what Kettle uses.</summary>
+public sealed class NetworkConfig
+{
+    /// <summary>Ticks a second of <see cref="NetworkManager.ServerTime"/> (Unity's default, 30). Kettle sends poses at
+    /// each NetworkTransform's own rate; this only counts the clock's ticks.</summary>
+    public uint TickRate = 30;
+}
+
 public sealed class NetworkManager
 {
     public const ulong ServerClientId = 0;
@@ -64,6 +97,14 @@ public sealed class NetworkManager
     public bool IsDistributedAuthority => false;
     public bool ServerIsHost => true;
     public ulong LocalClientId => (ulong)session.LocalClientId;
+    public NetworkConfig NetworkConfig { get; set; } = new();
+    /// <summary>The host's clock: the host's own; on a player, its estimate of the host's now (kept in step once a
+    /// second, half a round trip allowed for); offline, this machine's game time.</summary>
+    public NetworkTime ServerTime => new(NetworkConfig.TickRate, session.ServerSeconds);
+    /// <summary>A player's own clock (Unity's): the host's, ahead by a round trip, the time at which what it sends now
+    /// reaches the host and comes back. The host's (and offline) is its server time.</summary>
+    public NetworkTime LocalTime => new(NetworkConfig.TickRate, session.ServerSeconds
+        + (session.IsServer || !session.IsConnected || session.Transport == null ? 0 : session.Transport.RoundTripSeconds(NetworkSession.ServerClientId)));
     /// <summary>Why the session ended (empty while fine).</summary>
     public string DisconnectReason => session.Ended ?? refused ?? "";
     string refused, joinedCode;
