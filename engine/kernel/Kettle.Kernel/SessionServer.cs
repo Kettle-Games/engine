@@ -26,6 +26,17 @@ public sealed class SessionServer : IDisposable
     public int SilenceMs = 20000;
     /// <summary>How long a new connection has to say hello.</summary>
     public int HelloMs = 15000;
+    /// <summary>Wrong invites an address may send in a row before it has to wait (secure sessions).</summary>
+    public int FreeTries = 3;
+    /// <summary>The first wait after those; each wrong invite after it doubles the wait, up to <see cref="MaxWaitMs"/>.</summary>
+    public int FirstWaitMs = 1000, MaxWaitMs = 5 * 60 * 1000;
+    /// <summary>The time in milliseconds (checks set their own).</summary>
+    public Func<long> Clock = () => Environment.TickCount64;
+
+    // wrong invites in a row per address, and until when it's turned away
+    readonly Dictionary<string, (int wrong, long until)> strikes = new();
+    /// <summary>Connections turned away at once because their address sent too many wrong invites.</summary>
+    public int Throttled { get; private set; }
 
     public sealed class Person
     {
@@ -75,7 +86,35 @@ public sealed class SessionServer : IDisposable
     public SessionServer(Kernel kernel, string owner = null) { Kernel = kernel; OwnerName = owner; }
 
     /// <summary>A new connection; it says hello next.</summary>
-    public void Connect(IWire wire) => waiting.Add((wire, Environment.TickCount64));
+    public void Connect(IWire wire)
+    {
+        if (Invites != null && Waiting(wire) is long ms and > 0)
+        {
+            Throttled++;
+            wire.Send(Msg("bye", ("why", Value.Of($"too many wrong invites from your address: try again in {(ms + 999) / 1000} s"))));
+            wire.Dispose();
+            return;
+        }
+        waiting.Add((wire, Environment.TickCount64));
+    }
+
+    static string AddressOf(IWire w) => (w as IRemoteWire)?.Remote ?? "this machine";
+
+    /// <summary>How long this wire's address must still wait (0: it may try).</summary>
+    long Waiting(IWire w) => strikes.TryGetValue(AddressOf(w), out var s) ? Math.Max(0, s.until - Clock()) : 0;
+
+    /// <summary>A wrong invite from this wire's address: past the free tries, the address waits, twice as long each time.</summary>
+    void Strike(IWire w)
+    {
+        string at = AddressOf(w);
+        var (wrong, _) = strikes.GetValueOrDefault(at);
+        wrong++;
+        long wait = wrong <= FreeTries ? 0 : Math.Min(MaxWaitMs, (long)FirstWaitMs << Math.Min(20, wrong - FreeTries - 1));
+        strikes[at] = (wrong, wait > 0 ? Clock() + wait : 0);
+        Tell(wait > 0
+            ? $"refused a wrong invite from {at} ({wrong} in a row): it waits {wait / 1000.0:0.#} s before trying again"
+            : $"refused a wrong invite from {at} ({wrong} in a row)");
+    }
 
     /// <summary>Handles every message that has arrived. Returns how many.</summary>
     public int Pump()
@@ -118,7 +157,9 @@ public sealed class SessionServer : IDisposable
         if (Invites != null)
         {
             invite = Invites.Find(S(m, "token"));
-            if (invite == null) { Bye(w, "that invite isn't valid here (wrong or revoked): ask the owner for a new one"); Tell("refused a join with a wrong invite"); return; }
+            if (Waiting(w) is long ms and > 0) { Throttled++; Bye(w, $"too many wrong invites from your address: try again in {(ms + 999) / 1000} s"); return; }
+            if (invite == null) { Strike(w); Bye(w, "that invite isn't valid here (wrong or revoked): ask the owner for a new one"); return; }
+            strikes.Remove(AddressOf(w));    // a good invite: its address starts afresh
             role = invite.Role;
             if (invite.Name != null) name = invite.Name;
             folders = invite.Folders;
