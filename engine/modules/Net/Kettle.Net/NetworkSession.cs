@@ -90,6 +90,7 @@ public sealed class NetworkSession : IRuntimeSystem
         Manager.Started(server: true);
         Manager.Joined(ServerClientId, raise: true);
         SpawnPlayer(ServerClientId);
+        if (transport is not IRoomCodes) Log.Info($"net: room open on port {transport.LocalPort}, code {RoomCode}");
         return true;
     }
 

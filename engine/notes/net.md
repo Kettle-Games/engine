@@ -326,6 +326,47 @@ arrive (`Synced`).
 - Netcode's NetworkObject and NetworkTransform package components map to Kettle's (UnityConverterUi.cs). No
   check covers this yet: `bards-convert` will, when it runs where Bards is.
 
+### Bards multiplayer end to end: two built players by room code (19 Dec)
+
+`net-bards-room` (slow; skips without bards-convert's output, so CI skips it) builds the converted Bards for this
+desktop and plays it as two people would: one copy presses **Host Game** in Bards' own menu, the other presses **Join
+Game**, types the host's code as it's read out ("000 00V") and presses **Join**. Both end in the Overworld with both
+bards; each logs `in scene Overworld`, the joiner sees `NetworkPlayer of player 0` and `of player 1`, the host sees it
+leave. No script throws on either side. Pictures: `docs/status/net/bards-host.png`, `bards-joiner.png`. 72 s here,
+build included.
+
+What it took:
+- **Prefab copies the network makes kept the prefab's IDs in their references.** `LiveScene.SpawnPrefab` passed every
+  object and component ID through the network's ID mix but copied field values as they were, so a reference to the
+  prefab's own child (Bards' `PlayerController._collider` → its body's collider; `NetworkOwnershipContext.local`)
+  named an ID nothing had. On a joiner its own controller threw every frame and was switched off. References to the
+  prefab's own objects now follow the copy (runtime, the engine's file); `net-messages` checks each copy's pawn names
+  its own body (it failed before the fix).
+- **Room codes fit Bards' Join field** (6 characters): 10.x and 172.16–31.x addresses are now 6 characters like
+  192.168.x.y (a 2-bit range and 24 bits of address), and so is 127.x (this machine). `KETTLE_ROOM_ADDRESS` names the
+  address codes carry (a forwarded port's, or 127.0.0.1 for players on one machine: the check's, since cloud machines
+  and CI runners have other addresses). Old codes decode as before. `netcode-rooms` checks every range round-trips.
+- **The player, for scripted runs** (engine's `hosts/Player`): `--click` more than once; `--type "TEXT@frame"` types into
+  the focused text field through its validation (`TMP_InputField.TypeInFocused`, GameUI); `--after-players N` counts
+  `--frames` from when N others are in (a game hosting from its own menu); `--shot-only` plays every frame but draws
+  only the picture (a software GPU takes ~0.6 s to draw the Overworld); `in scene <name>` logged at the end.
+- `NetworkSession.Host` logs `net: room open on port P, code C` (any game's own hosting, not only `--host`).
+- **Network variables are found whether or not a script's Awake calls `base.Awake()`.** Kettle found them in
+  `NetworkBehaviour.Awake`; Bards' `PlayerOutfitSync` overrides Awake without calling it (Unity never needs it), so its
+  owner-written outfit was never sent and each machine drew both bards in its own colours. They're now found as the
+  object goes on the network (after every Awake, before `OnNetworkSpawn`, where Bards writes its outfit), or at
+  first use; one still null then is logged and skipped rather than made with a constructor the ahead-of-time player
+  may not have (a `NetworkList` did that, and switched the whole player object off). `net-messages` covers both (its
+  Scorer's Awake no longer calls base, writes a 116-byte outfit as it spawns, makes a `NetworkList` in Awake), and
+  `net-bards-room` gives each player its own palette and checks the joiner sees the host's.
+
+Seen, not fixed yet (Bards' sync on Kettle; next):
+- The other player's bard looks doubled on both sides. It isn't a second bard (the dumps have one rig per player, each
+  part where its player is, and skinning uses the bones' matrices of the frame drawn): its songbird flock
+  (`Shared/Songbirds`, three small red birds) sits on and round it, where the local player's flies off. To compare with
+  Unity's remote players before calling it a sync gap.
+- The built player ignores SIGTERM while drawing on llvmpipe (`timeout` doesn't stop it; the checks kill with SIGKILL).
+
 ## Questions
 
 - **Unlocking a file with uncommitted changes.** Git LFS won't unlock one unless forced. In a session the
