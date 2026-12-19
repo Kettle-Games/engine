@@ -65,6 +65,15 @@ public static class Builder
             manifest.Append("    {\"path\": ").Append(JsonSerializer.Serialize(rel)).Append(", \"hash\": \"").Append(key).Append("\"},\n");
             result.Files++;
         }
+        // the engine's shaders, compiled for the target's GPU (the player never compiles a shader)
+        var bytecode = target.Shaders switch { "spirv" => Kettle.Platform.ShaderBytecode.Spirv, "dxil" => Kettle.Platform.ShaderBytecode.Dxil, _ => (Kettle.Platform.ShaderBytecode?)null };
+        if (bytecode is { } bc)
+        {
+            int n = Shaders.ShaderCompiler.CookAll(EngineRoot(), bc, cache, Path.Combine(content, "shaders"));
+            foreach (var f in Directory.EnumerateFiles(Path.Combine(content, "shaders")).Order(StringComparer.Ordinal))
+                manifest.Append("    {\"path\": ").Append(JsonSerializer.Serialize("shaders/" + Path.GetFileName(f))).Append(", \"hash\": \"engine\"},\n");
+            result.Files += n;
+        }
         result.CacheHits = cache.Hits; result.CacheMisses = cache.Misses;
 
         if (publishPlayer)
@@ -107,7 +116,8 @@ public static class Builder
     }
 }
 
-/// <summary>Per-file converters. Today every file is copied as-is; shader and texture cookers join at milestone 4.</summary>
+/// <summary>Per-file converters. Today every project file is copied as-is (engine shaders are cooked above); texture
+/// and model cookers join with their importers.</summary>
 public static class Cookers
 {
     public static string Settings(string relativePath, TargetProfile target) => "copy";

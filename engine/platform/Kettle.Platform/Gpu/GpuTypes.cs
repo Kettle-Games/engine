@@ -1,0 +1,46 @@
+using System.Numerics;
+
+namespace Kettle.Platform;
+
+/// <summary>The texture formats the engine renders with. (SDL's types never leave the platform layer.)</summary>
+public enum GpuFormat { Rgba8Srgb, Rgba8, Rgba16F, Depth32F }
+/// <summary>The shader bytecode a device takes: SPIR-V on Vulkan, DXIL on Direct3D 12, MSL on Metal.</summary>
+public enum ShaderBytecode { Spirv, Dxil, Msl }
+public enum ShaderStage { Vertex, Fragment }
+public enum VertexFormat { Float2, Float3, Float4 }
+public enum CullMode { None, Back, Front }
+public enum DepthTest { Off, Less, LessEqual, Always }
+public enum BlendMode { Opaque, Alpha, Additive }
+[Flags] public enum BufferUsage { Vertex = 1, Index = 2, Storage = 4 }
+
+public readonly record struct VertexAttribute(int Location, VertexFormat Format, int Offset);
+
+/// <summary>Everything a graphics pipeline is made from. Pipelines are made once, at load, never while drawing.</summary>
+public struct PipelineDesc
+{
+    public GpuShader Vertex, Fragment;
+    public VertexAttribute[] Attributes;
+    public int Stride;
+    public GpuFormat Color;
+    public bool HasDepth;
+    public DepthTest DepthTest;
+    public bool DepthWrite;
+    public CullMode Cull;
+    public BlendMode Blend;
+    public string Name;
+}
+
+/// <summary>A colour target of a pass: cleared to <see cref="Clear"/> or kept (when <see cref="Load"/>).</summary>
+public struct ColorTarget
+{
+    public GpuTexture Texture;
+    public bool Load;
+    public Vector4 Clear;
+}
+
+public struct DepthTarget
+{
+    public GpuTexture Texture;
+    public bool Load;
+    public float Clear;
+}

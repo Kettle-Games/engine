@@ -105,3 +105,32 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 **Not yet**
 - Tracy (see QUESTIONS): zones arrive with the renderer.
 - Bookmarks remember authorable fields; private fields come back as Awake/Start set them.
+
+## Milestone 4 — Pictures ✅ (2026-12-19)
+
+![Meadow on lavapipe](docs/status/m4-meadow.png)
+
+**Works**
+- Platform GPU layer (`platform/Kettle.Platform/Gpu`): SDL3 GPU device (Vulkan on Linux/Deck, D3D12 on Windows,
+  Metal later), window or headless (offscreen + lavapipe in the cloud), textures, buffers with per-frame streaming,
+  shaders, pipelines, samplers, render passes, read-back and PNG. SDL types stay inside the platform layer.
+- Render module (`modules/Render`): `Shape` (built-in meshes: plane, cube, sphere, cylinder, capsule, cone; PBR
+  metallic-roughness material), `Light` (directional, point), `Camera`. A render graph (passes declare reads and
+  writes; unused passes culled; transient textures made at compile) with a forward pass into HDR and an ACES
+  tonemap into sRGB. Lights are π-scaled as in Unity. Pipelines and meshes made at start; drawing allocates nothing.
+- Shaders: HLSL (`modules/*/Shaders/*.hlsl`) compiled by DXC to SPIR-V and DXIL through the content cache;
+  `kettle build` cooks them into `content/shaders` and the player only loads bytecode.
+- `kettle-player --frames N --shot x.png [--size WxH]` renders headless; with no arguments it opens a window.
+
+**Checked** (6 new checks, all 28 pass on Linux):
+- `render-graph`, `meshes` (every triangle clockwise from outside, Unity sizes), `shaders` (both bytecodes, a
+  broken shader refused).
+- `render-meadow`: lavapipe picture matches `checks/golden/meadow.png` exactly (0 pixels off); sky and ground
+  probes.
+- `render-allocations`: 0 bytes over 60 rendered frames (~4 ms a frame at 640x360 on lavapipe).
+- `build-two-targets` now also has the AOT player draw a screenshot from its cooked shaders.
+
+**Not yet**
+- Shadows, Forward+ light clustering (every point light is shaded per pixel for now; fine below ~64), textures,
+  glTF models and materials as assets, quality tiers, TAA/FSR, HDR output, Tracy. Metal (milestone 10).
+- The window path is written but can't be seen here (no display); it's the same renderer as the shots.

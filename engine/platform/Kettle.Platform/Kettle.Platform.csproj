@@ -4,5 +4,7 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="ppy.SDL3-CS" />
+    <PackageReference Include="StbImageWriteSharp" />
   </ItemGroup>
 </Project>

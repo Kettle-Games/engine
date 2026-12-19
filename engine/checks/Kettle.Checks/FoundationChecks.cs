@@ -13,12 +13,13 @@ static class FoundationChecks
         ["platform"] = Array.Empty<string>(),
         ["runtime"] = new[] { "platform", "runtime" },
         ["kernel"] = new[] { "runtime", "kernel" },
-        ["module-kernel"] = new[] { "kernel", "runtime" },
-        ["shell"] = new[] { "kernel", "module-kernel", "shell", "runtime" },
+        ["module"] = new[] { "runtime", "platform", "module" },
+        ["module-kernel"] = new[] { "kernel", "runtime", "module" },
+        ["shell"] = new[] { "kernel", "module-kernel", "shell", "runtime", "module" },
         ["pipeline"] = new[] { "runtime" },
-        ["host-player"] = new[] { "runtime", "platform" },
-        ["host-editor"] = new[] { "runtime", "platform", "kernel", "module-kernel", "shell", "pipeline" },
-        ["checks"] = new[] { "runtime", "platform", "kernel", "module-kernel", "shell", "pipeline" },
+        ["host-player"] = new[] { "runtime", "platform", "module" },
+        ["host-editor"] = new[] { "runtime", "platform", "module", "kernel", "module-kernel", "shell", "pipeline" },
+        ["checks"] = new[] { "runtime", "platform", "module", "kernel", "module-kernel", "shell", "pipeline" },
     };
 
     sealed record Proj(string Path, string Name, string Layer, List<string> Refs);
@@ -152,9 +153,13 @@ static class FoundationChecks
             Expect.That(r.Aot, name + ": player compiled ahead of time");
             string version = Run(r.Player, "--version").stdout;
             Expect.That(version.Contains(name + " (") && version.Contains("ahead of time"), $"{name}: player says \"{version.Trim()}\"");
-            var (code, outText) = Run(r.Player);
-            Expect.Equal(0, code, name + ": player exit code");
+            var (code, outText) = Run(r.Player, "--frames", "1");
+            Expect.Equal(0, code, name + ": player exit code\n" + outText);
             Expect.That(outText.Contains("Meadow"), name + ": player loaded the project from its content folder");
+            // the cooked shaders draw a picture in the shipped program
+            string shot = Path.Combine(root, name + ".png");
+            var (shotCode, shotText) = Run(r.Player, "--frames", "30", "--shot", shot, "--size", "320x180");
+            Expect.That(shotCode == 0 && File.Exists(shot), $"{name}: player screenshot\n{shotText}");
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(r.Output, "build.json")));
             Expect.Equal(name, doc.RootElement.GetProperty("target").GetString(), "build.json target");
             Expect.That(doc.RootElement.GetProperty("files").EnumerateArray().Any(f => f.GetProperty("path").GetString() == "kettle.project.json"), "build.json lists the project file");
@@ -179,12 +184,12 @@ static class FoundationChecks
         for (int i = 0; i < 5; i++)
         {
             var sw = Stopwatch.StartNew();
-            Expect.Equal(0, Run(player).code, "player run");
+            Expect.Equal(0, Run(player, "--frames", "0").code, "player run");
             best = Math.Min(best, sw.Elapsed.TotalMilliseconds);
         }
         Expect.That(best <= b.GetProperty("startupMs").GetInt64(), $"startup {best:F0} ms, over its {b.GetProperty("startupMs").GetInt64()} ms budget");
         Note.Add($"player {kb} KB, start to exit {best:F0} ms (best of 5)");
-        // Frame time and zero allocations per frame join when the loop exists (milestone 3).
+        // Frame time and zero allocations per frame: the loop-allocations, frame-time and render-allocations checks.
     }
 
     static (int code, string stdout) Run(string exe, params string[] args)

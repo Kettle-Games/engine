@@ -8,6 +8,10 @@
   <Folder Name="/kernel/">
     <Project Path="kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
   </Folder>
+  <Folder Name="/modules/" />
+  <Folder Name="/modules/Render/">
+    <Project Path="modules/Render/Kettle.Render/Kettle.Render.csproj" />
+  </Folder>
   <Folder Name="/pipeline/">
     <Project Path="pipeline/Kettle.Pipeline/Kettle.Pipeline.csproj" />
   </Folder>

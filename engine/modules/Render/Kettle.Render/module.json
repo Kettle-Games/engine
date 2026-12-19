@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Render",
+  "layer": "module",
+  "assembly": "Kettle.Render",
+  "depends": ["Core"],
+  "checks": ["render-graph", "meshes", "render-meadow", "render-allocations"],
+  "budget": {"assemblyKB": 256, "frameMs": 50}
+}

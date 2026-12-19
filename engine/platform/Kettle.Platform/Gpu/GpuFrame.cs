@@ -1,0 +1,129 @@
+using System.Runtime.CompilerServices;
+using SDL;
+using static SDL.SDL3;
+
+namespace Kettle.Platform;
+
+/// <summary>One frame's command buffer: uploads, then render passes. One object reused every frame (no allocation).</summary>
+public sealed unsafe class GpuFrame : IDisposable
+{
+    readonly GpuDevice device;
+    internal SDL_GPUCommandBuffer* Cmd;
+    SDL_GPURenderPass* pass;
+
+    internal GpuFrame(GpuDevice device) { this.device = device; }
+
+    internal void Begin()
+    {
+        Cmd = SDL_AcquireGPUCommandBuffer(device.Handle);
+        if (Cmd == null) throw new InvalidOperationException("SDL_AcquireGPUCommandBuffer: " + SDL_GetError());
+    }
+
+    internal void End() { Cmd = null; pass = null; }
+
+    /// <summary>Streams data into a buffer (before any pass that reads it this frame).</summary>
+    public void Upload<T>(GpuBuffer buffer, ReadOnlySpan<T> data) where T : unmanaged
+    {
+        if (pass != null) throw new InvalidOperationException("upload outside render passes");
+        Copy(device, Cmd, buffer, data);
+    }
+
+    internal static void Copy<T>(GpuDevice device, SDL_GPUCommandBuffer* cmd, GpuBuffer buffer, ReadOnlySpan<T> data) where T : unmanaged
+    {
+        uint size = (uint)(data.Length * sizeof(T));
+        if (size == 0) return;
+        if (size > buffer.Size) throw new ArgumentException($"{size} bytes don't fit a {buffer.Size}-byte buffer");
+        void* p = (void*)SDL_MapGPUTransferBuffer(device.Handle, buffer.Transfer, true);
+        fixed (T* src = data) System.Buffer.MemoryCopy(src, p, size, size);
+        SDL_UnmapGPUTransferBuffer(device.Handle, buffer.Transfer);
+        var copy = SDL_BeginGPUCopyPass(cmd);
+        var s = new SDL_GPUTransferBufferLocation { transfer_buffer = buffer.Transfer };
+        var d = new SDL_GPUBufferRegion { buffer = buffer.Handle, offset = 0, size = size };
+        SDL_UploadToGPUBuffer(copy, &s, &d, true);
+        SDL_EndGPUCopyPass(copy);
+    }
+
+    public GpuPass BeginPass(in ColorTarget color, in DepthTarget depth)
+    {
+        if (pass != null) throw new InvalidOperationException("a pass is already open");
+        var c = new SDL_GPUColorTargetInfo
+        {
+            texture = color.Texture.Handle,
+            load_op = color.Load ? SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD : SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
+            store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE,
+            clear_color = new SDL_FColor { r = color.Clear.X, g = color.Clear.Y, b = color.Clear.Z, a = color.Clear.W },
+        };
+        if (depth.Texture != null)
+        {
+            var d = new SDL_GPUDepthStencilTargetInfo
+            {
+                texture = depth.Texture.Handle,
+                load_op = depth.Load ? SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD : SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
+                store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE,
+                clear_depth = depth.Clear,
+                stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, stencil_store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE,
+            };
+            pass = SDL_BeginGPURenderPass(Cmd, &c, 1, &d);
+        }
+        else pass = SDL_BeginGPURenderPass(Cmd, &c, 1, null);
+        if (pass == null) throw new InvalidOperationException("SDL_BeginGPURenderPass: " + SDL_GetError());
+        return new GpuPass(this);
+    }
+
+    public void EndPass()
+    {
+        if (pass == null) return;
+        SDL_EndGPURenderPass(pass);
+        pass = null;
+    }
+
+    internal SDL_GPURenderPass* Pass => pass;
+
+    public void Dispose() { }
+}
+
+/// <summary>Commands inside a render pass. A struct over the frame: nothing allocated.</summary>
+public readonly unsafe struct GpuPass
+{
+    readonly GpuFrame frame;
+    internal GpuPass(GpuFrame f) { frame = f; }
+
+    public void Bind(GpuPipeline p) => SDL_BindGPUGraphicsPipeline(frame.Pass, p.Handle);
+
+    public void BindVertices(GpuBuffer b)
+    {
+        var binding = new SDL_GPUBufferBinding { buffer = b.Handle, offset = 0 };
+        SDL_BindGPUVertexBuffers(frame.Pass, 0, &binding, 1);
+    }
+
+    public void BindIndices(GpuBuffer b)
+    {
+        var binding = new SDL_GPUBufferBinding { buffer = b.Handle, offset = 0 };
+        SDL_BindGPUIndexBuffer(frame.Pass, &binding, SDL_GPUIndexElementSize.SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    }
+
+    public void BindFragmentTexture(int slot, GpuTexture t, GpuSampler s)
+    {
+        var binding = new SDL_GPUTextureSamplerBinding { texture = t.Handle, sampler = s.Handle };
+        SDL_BindGPUFragmentSamplers(frame.Pass, (uint)slot, &binding, 1);
+    }
+
+    public void BindFragmentStorage(int slot, GpuBuffer b)
+    {
+        var h = b.Handle;
+        SDL_BindGPUFragmentStorageBuffers(frame.Pass, (uint)slot, &h, 1);
+    }
+
+    public void VertexUniforms<T>(int slot, in T data) where T : unmanaged
+    {
+        fixed (T* p = &data) SDL_PushGPUVertexUniformData(frame.Cmd, (uint)slot, (nint)p, (uint)sizeof(T));
+    }
+
+    public void FragmentUniforms<T>(int slot, in T data) where T : unmanaged
+    {
+        fixed (T* p = &data) SDL_PushGPUFragmentUniformData(frame.Cmd, (uint)slot, (nint)p, (uint)sizeof(T));
+    }
+
+    public void DrawIndexed(int indices, int firstIndex = 0) => SDL_DrawGPUIndexedPrimitives(frame.Pass, (uint)indices, 1, (uint)firstIndex, 0, 0);
+    public void Draw(int vertices) => SDL_DrawGPUPrimitives(frame.Pass, (uint)vertices, 1, 0, 0);
+}

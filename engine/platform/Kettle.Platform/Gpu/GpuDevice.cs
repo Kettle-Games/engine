@@ -1,0 +1,194 @@
+using System.Runtime.InteropServices;
+using SDL;
+using static SDL.SDL3;
+
+namespace Kettle.Platform;
+
+/// <summary>
+/// The GPU device (SDL3 GPU: Vulkan on Linux and Steam Deck, Direct3D 12 on Windows, Metal on Apple), the window, or
+/// none when headless (Linux without a display uses SDL's offscreen video driver, which still offers Vulkan: lavapipe
+/// renders on a CPU-only machine). Driver choice and the headless path follow main's Vulkan work.
+/// </summary>
+public sealed unsafe class GpuDevice : IDisposable
+{
+    internal SDL_GPUDevice* Handle;
+    internal SDL_Window* Window;
+    public readonly bool Headless;
+    public int Width { get; private set; }
+    public int Height { get; private set; }
+    public string Driver { get; }
+    public string Adapter { get; }
+    public ShaderBytecode Bytecode { get; }
+    public long FrameIndex { get; private set; }
+    readonly GpuFrame frame;
+
+    /// <summary>KETTLE_GPU_DRIVER (vulkan, direct3d12, metal) if set; else the platform's own.</summary>
+    public static string ChooseDriver()
+    {
+        string env = Environment.GetEnvironmentVariable("KETTLE_GPU_DRIVER");
+        if (!string.IsNullOrEmpty(env)) return env.ToLowerInvariant();
+        return OperatingSystem.IsWindows() ? "direct3d12" : OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() ? "metal" : "vulkan";
+    }
+
+    public GpuDevice(bool headless, int width, int height, string title)
+    {
+        Headless = headless;
+        Width = width; Height = height;
+        string driver = ChooseDriver();
+        Bytecode = driver switch { "direct3d12" => ShaderBytecode.Dxil, "metal" => ShaderBytecode.Msl, _ => ShaderBytecode.Spirv };
+        if (headless && OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
+            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+            SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+        if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | SDL_InitFlags.SDL_INIT_EVENTS)) throw new InvalidOperationException("SDL_Init: " + SDL_GetError());
+        bool debug = Environment.GetEnvironmentVariable("KETTLE_GPU_DEBUG") == "1";
+        var format = Bytecode switch
+        {
+            ShaderBytecode.Dxil => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL,
+            ShaderBytecode.Msl => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL,
+            _ => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV,
+        };
+        Handle = SDL_CreateGPUDevice(format, debug, driver);
+        if (Handle == null) throw new InvalidOperationException($"no GPU device ({driver}): {SDL_GetError()}");
+        Driver = SDL_GetGPUDeviceDriver(Handle);
+        Adapter = DescribeAdapter();
+        if (!headless)
+        {
+            Window = SDL_CreateWindow(title, width, height, SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY);
+            if (Window == null) throw new InvalidOperationException("SDL_CreateWindow: " + SDL_GetError());
+            if (!SDL_ClaimWindowForGPUDevice(Handle, Window)) throw new InvalidOperationException("SDL_ClaimWindowForGPUDevice: " + SDL_GetError());
+            SDL_SetGPUSwapchainParameters(Handle, Window, SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC);
+            int w, h;
+            SDL_GetWindowSizeInPixels(Window, &w, &h);
+            Width = w; Height = h;
+        }
+        frame = new GpuFrame(this);
+    }
+
+    string DescribeAdapter()
+    {
+        var props = SDL_GetGPUDeviceProperties(Handle);
+        string name = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_NAME_STRING, null);
+        string version = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, null);
+        return name == null ? "unknown adapter" : version == null ? name : $"{name}, driver {version}";
+    }
+
+    // ---- resources (made at load time) ----
+
+    public GpuTexture CreateTarget(int width, int height, GpuFormat format, bool sampled, string name = null)
+        => new(this, width, height, format, sampled, name);
+
+    public GpuBuffer CreateBuffer(BufferUsage usage, int size, string name = null) => new(this, usage, size, name);
+
+    public GpuShader CreateShader(byte[] code, ShaderStage stage, string entry, int samplers = 0, int uniformBuffers = 0, int storageBuffers = 0)
+        => new(this, code, stage, entry, samplers, uniformBuffers, storageBuffers);
+
+    public GpuPipeline CreatePipeline(in PipelineDesc desc) => new(this, desc);
+
+    public GpuSampler CreateSampler(bool linear = true, bool clamp = true) => new(this, linear, clamp);
+
+    // ---- frames ----
+
+    /// <summary>Starts a frame: picks up window resizes and acquires the command buffer. Reuses one frame object, so
+    /// nothing is allocated.</summary>
+    public GpuFrame BeginFrame()
+    {
+        if (Window != null)
+        {
+            int w, h;
+            SDL_GetWindowSizeInPixels(Window, &w, &h);
+            if (w > 0 && h > 0) { Width = w; Height = h; }
+        }
+        frame.Begin();
+        return frame;
+    }
+
+    /// <summary>Ends the frame: copies <paramref name="present"/> to the window (if any) and submits.</summary>
+    public void EndFrame(GpuTexture present)
+    {
+        var cmd = frame.Cmd;
+        if (Window != null && present != null)
+        {
+            SDL_GPUTexture* swap;
+            uint sw, sh;
+            if (SDL_WaitAndAcquireGPUSwapchainTexture(cmd, Window, &swap, &sw, &sh) && swap != null)
+            {
+                var blit = new SDL_GPUBlitInfo();
+                blit.source.texture = present.Handle; blit.source.w = (uint)present.Width; blit.source.h = (uint)present.Height;
+                blit.destination.texture = swap; blit.destination.w = sw; blit.destination.h = sh;
+                blit.load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE;
+                blit.filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR;
+                SDL_BlitGPUTexture(cmd, &blit);
+            }
+        }
+        SDL_SubmitGPUCommandBuffer(cmd);
+        frame.End();
+        FrameIndex++;
+        if (Headless && FrameIndex % 3 == 0) SDL_WaitForGPUIdle(Handle);   // a software GPU queues without limit
+    }
+
+    /// <summary>Ends the frame and reads <paramref name="target"/> back (RGBA8): screenshots and pixel checks.</summary>
+    public byte[] EndFrameAndRead(GpuTexture target)
+    {
+        var cmd = frame.Cmd;
+        uint size = (uint)(target.Width * target.Height * 4);
+        var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size = size };
+        var tb = SDL_CreateGPUTransferBuffer(Handle, &tci);
+        var copy = SDL_BeginGPUCopyPass(cmd);
+        var src = new SDL_GPUTextureRegion { texture = target.Handle, w = (uint)target.Width, h = (uint)target.Height, d = 1 };
+        var dst = new SDL_GPUTextureTransferInfo { transfer_buffer = tb };
+        SDL_DownloadFromGPUTexture(copy, &src, &dst);
+        SDL_EndGPUCopyPass(copy);
+        var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+        SDL_WaitForGPUFences(Handle, true, &fence, 1);
+        SDL_ReleaseGPUFence(Handle, fence);
+        var pixels = new byte[size];
+        byte* p = (byte*)SDL_MapGPUTransferBuffer(Handle, tb, false);
+        Marshal.Copy((IntPtr)p, pixels, 0, (int)size);
+        SDL_UnmapGPUTransferBuffer(Handle, tb);
+        SDL_ReleaseGPUTransferBuffer(Handle, tb);
+        frame.End();
+        FrameIndex++;
+        return pixels;
+    }
+
+    /// <summary>Writes RGBA8 pixels as a PNG.</summary>
+    public static void WritePng(string path, byte[] rgba, int width, int height)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        var opaque = (byte[])rgba.Clone();
+        for (int i = 3; i < opaque.Length; i += 4) opaque[i] = 255;
+        using var fs = File.Create(path);
+        new StbImageWriteSharp.ImageWriter().WritePng(opaque, width, height, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, fs);
+    }
+
+    /// <summary>Handles window events; false once the user asked to quit.</summary>
+    public bool Pump()
+    {
+        SDL_Event e;
+        bool open = true;
+        while (SDL_PollEvent(&e)) if (e.Type == SDL_EventType.SDL_EVENT_QUIT || e.Type == SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) open = false;
+        return open;
+    }
+
+    public void WaitIdle() => SDL_WaitForGPUIdle(Handle);
+
+    public void Dispose()
+    {
+        if (Handle == null) return;
+        SDL_WaitForGPUIdle(Handle);
+        frame.Dispose();
+        if (Window != null) { SDL_ReleaseWindowFromGPUDevice(Handle, Window); SDL_DestroyWindow(Window); Window = null; }
+        SDL_DestroyGPUDevice(Handle);
+        Handle = null;
+        SDL_Quit();
+    }
+
+    internal static SDL_GPUTextureFormat Native(GpuFormat f) => f switch
+    {
+        GpuFormat.Rgba8Srgb => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB,
+        GpuFormat.Rgba8 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        GpuFormat.Rgba16F => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
+        GpuFormat.Depth32F => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
+        _ => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID,
+    };
+}

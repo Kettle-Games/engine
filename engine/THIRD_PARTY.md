@@ -7,3 +7,10 @@ added when the milestone that uses it starts, and its licence is re-checked then
 |---|---|---|---|---|
 | .NET 10 (runtime, NativeAOT, System.Text.Json) | 10.0 | MIT | everything | 1 |
 | System.IO.Hashing (XxHash128) | 10.0.0 | MIT | content-hash cache keys | 1 |
+| ppy.SDL3-CS (C# bindings) + SDL3 (native) | 2026.1217.0 | MIT (bindings), zlib (SDL3) | window, GPU device (Vulkan, D3D12, Metal), events | 4 |
+| Vortice.Dxc (C# bindings) + DirectXShaderCompiler (native) | 3.9.0 | MIT (bindings), LLVM Release License / Apache-2.0 with LLVM exception (DXC) | compiling HLSL to SPIR-V and DXIL (pipeline and editor only; never in the player) | 4 |
+| StbImageWriteSharp | 1.16.7 | public domain / MIT | writing PNG screenshots | 4 |
+| StbImageSharp | 2.30.16 | public domain / MIT | reading PNGs (golden-picture checks) | 4 |
+
+Copied from main (this repository, not third-party): `pipeline/Kettle.Pipeline/Shaders/DxcNative.cs` (DXC's
+`wchar_t` workaround on Linux/macOS) and the headless Vulkan path in `platform/Kettle.Platform/Gpu/GpuDevice.cs`.

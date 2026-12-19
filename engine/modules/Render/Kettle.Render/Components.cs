@@ -1,0 +1,49 @@
+namespace Kettle.Render;
+
+/// <summary>A built-in mesh with a PBR metallic-roughness material (glTF's model). Colours are authored in sRGB.</summary>
+public sealed class Shape : Behaviour
+{
+    /// <summary>plane (1×1, facing up), cube (1), sphere (diameter 1), cylinder and capsule (height 2, radius 0.5),
+    /// cone (height 1, radius 0.5). Centred on the object, as in Unity.</summary>
+    public string mesh = "cube";
+    public Color color = Color.white;
+    public float metallic = 0;
+    public float roughness = 0.6f;
+    public Color emissive = Color.black;
+
+    [LiveOnly] public int meshIndex = -1;   // resolved by the renderer when mesh changes
+    internal string resolved;
+}
+
+public enum LightKind { Directional, Point }
+
+public sealed class Light : Behaviour
+{
+    public LightKind kind = LightKind.Point;
+    public Color color = Color.white;
+    public float intensity = 1;
+    /// <summary>Point lights: the distance where the light reaches zero.</summary>
+    public float range = 10;
+}
+
+public sealed class Camera : Behaviour
+{
+    /// <summary>Vertical field of view in degrees.</summary>
+    public float fov = 60;
+    public float near = 0.1f;
+    public float far = 1000;
+    public Color background = new(0.56f, 0.72f, 0.91f);
+    /// <summary>Lower depth draws first; the highest is the main camera.</summary>
+    public int depth;
+}
+
+/// <summary>Registers the module's components with a runtime.</summary>
+public static class RenderModule
+{
+    public static void Register(ComponentTypes types)
+    {
+        types.Register<Shape>();
+        types.Register<Light>();
+        types.Register<Camera>();
+    }
+}

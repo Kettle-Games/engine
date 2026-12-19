@@ -2,9 +2,11 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Kettle;
 using Kettle.Platform;
+using Kettle.Render;
 
 // kettle-player: runs a built game from the content folder beside it. No editor code is in this program.
-// Until the window and GPU arrive (milestone 4) it runs headless: --frames N runs N frames, then prints the state.
+// Opens a window and plays; or headless: --frames N runs N frames, --shot x.png renders and saves the last one,
+// --dump state.json writes the live state.
 return Player.Run(args);
 
 static class Player
@@ -19,6 +21,7 @@ static class Player
             var project = Project.Load(content);
             Log.Info($"kettle-player {KettleInfo.Version}: {project.Name} on {PlatformInfo.Describe()}");
             var runtime = new Runtime { Deterministic = args.Contains("--deterministic") };
+            RenderModule.Register(runtime.Types);
             int types = runtime.Types.Register(typeof(Player).Assembly);
             runtime.WatchStatics(typeof(Player).Assembly);
             runtime.Boot(MakeGame(project.Game));
@@ -27,9 +30,21 @@ static class Player
                 scene = runtime.Load(SceneFormat.Load(Path.Combine(project.Root, project.StartScene)), project.StartScene);
             Log.Info($"startup: {sw.Elapsed.TotalMilliseconds:F1} ms ({types} script types, {scene?.Count ?? 0} objects)");
 
-            if (ArgValue(args, "--frames") is { } f)
+            string shot = ArgValue(args, "--shot");
+            bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null;
+            var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
+            string shaders = Path.Combine(project.Root, "shaders");
+            if (headless)
             {
-                int frames = int.Parse(f);
+                int frames = int.Parse(ArgValue(args, "--frames") ?? "1");
+                GpuDevice device = null;
+                Renderer renderer = null;
+                if (shot != null)
+                {
+                    device = new GpuDevice(headless: true, w, h, project.Name);
+                    Log.Info($"GPU: {device.Driver} ({device.Adapter})");
+                    renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), w, h);
+                }
                 var clock = Stopwatch.StartNew();
                 double last = 0;
                 for (int i = 0; i < frames; i++)
@@ -37,9 +52,32 @@ static class Player
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;
+                    if (renderer != null && scene != null && i < frames - 1) renderer.Render(scene);
+                }
+                if (renderer != null && scene != null)
+                {
+                    GpuDevice.WritePng(shot, renderer.RenderAndRead(scene), w, h);
+                    Log.Info("shot → " + shot);
                 }
                 Log.Info($"{frames} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
                 if (ArgValue(args, "--dump") is { } dump && scene != null) { File.WriteAllText(dump, SceneFormat.Write(scene.Dump())); Log.Info("state → " + dump); }
+                renderer?.Dispose();
+                device?.Dispose();
+            }
+            else
+            {
+                using var device = new GpuDevice(headless: false, w, h, project.Name);
+                using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height);
+                var clock = Stopwatch.StartNew();
+                double last = 0;
+                while (device.Pump())
+                {
+                    double now = clock.Elapsed.TotalSeconds;
+                    runtime.Tick(now - last);
+                    last = now;
+                    renderer.Resize(device.Width, device.Height);
+                    if (scene != null) renderer.Render(scene);
+                }
             }
             return 0;
         }
@@ -59,6 +97,12 @@ static class Player
         var t = typeof(Player).Assembly.GetTypes().FirstOrDefault(x => x.Name == name && typeof(Game).IsAssignableFrom(x));
         if (t == null) { Log.Warn($"game class {name} isn't in this build"); return null; }
         return (Game)Activator.CreateInstance(t);
+    }
+
+    static (int, int) Size(string s)
+    {
+        var parts = s.Split('x');
+        return (int.Parse(parts[0]), int.Parse(parts[1]));
     }
 
     static string ArgValue(string[] a, string name)

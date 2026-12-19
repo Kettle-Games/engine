@@ -32,3 +32,11 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   compiled) so their fields survive ahead-of-time compilation. A source generator can replace this later.
 - Tracy: `Tracy-CSharp` 0.13.1 is on NuGet (MIT); wiring it in waits for the renderer (milestone 4), where frame
   zones are worth having. Until then the frame-time budget check covers the loop.
+
+## Rendering basics (2026-12-19)
+- Built-in meshes are 1 unit (plane 1×1, not Unity's 10×10) and centred on the object, like Unity's other
+  primitives. Meadow's ground is scaled 40.
+- The golden-picture check compares exactly only on lavapipe (the cloud and CI); on a real GPU it checks the
+  probes and skips the byte comparison.
+- Forward+ clustering waits until a scene has enough lights to need it; the light list and shader loop are shaped
+  so clustering only changes which lights a pixel loops over.

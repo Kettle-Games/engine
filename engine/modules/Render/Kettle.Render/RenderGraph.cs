@@ -1,0 +1,150 @@
+using System.Numerics;
+using Kettle.Platform;
+
+namespace Kettle.Render;
+
+/// <summary>
+/// Describes a frame as passes that declare what they read and write. Compiling it drops passes nothing downstream
+/// needs, checks every read has a writer before it, and makes the transient textures (sized to the output). Executing
+/// it runs the passes in order with no allocation. Quality tiers add or swap passes; the renderer never branches on
+/// them while drawing.
+/// </summary>
+public sealed class RenderGraph : IDisposable
+{
+    public readonly record struct Handle(int Index)
+    {
+        public bool Valid => Index >= 0;
+        public static readonly Handle None = new(-1);
+    }
+
+    sealed class Resource
+    {
+        public string Name;
+        public GpuFormat Format;
+        public bool Imported;
+        public GpuTexture Texture;
+    }
+
+    public sealed class Pass
+    {
+        public readonly string Name;
+        internal Handle Color = Handle.None, Depth = Handle.None;
+        internal bool LoadColor, LoadDepth;
+        internal Vector4 ClearColor;
+        internal float ClearDepth = 1;
+        internal readonly List<Handle> ReadList = new();
+        internal Action<GpuPass> Run;
+        public bool Culled { get; internal set; }
+
+        internal Pass(string name) { Name = name; }
+
+        /// <summary>Writes this colour target (cleared, unless <paramref name="load"/>).</summary>
+        public Pass Writes(Handle color, Vector4 clear = default, bool load = false) { Color = color; ClearColor = clear; LoadColor = load; return this; }
+        public Pass WritesDepth(Handle depth, float clear = 1, bool load = false) { Depth = depth; ClearDepth = clear; LoadDepth = load; return this; }
+        public Pass Reads(Handle texture) { ReadList.Add(texture); return this; }
+        public Pass Execute(Action<GpuPass> run) { Run = run; return this; }
+        /// <summary>Changes the clear colour (a camera's background) without recompiling.</summary>
+        public void SetClear(Vector4 c) => ClearColor = c;
+    }
+
+    readonly GpuDevice device;
+    readonly List<Resource> resources = new();
+    readonly List<Pass> passes = new();
+    Handle output = Handle.None;
+    int width, height;
+    public bool Compiled { get; private set; }
+
+    /// <param name="device">null to plan only (checks): nothing is created.</param>
+    public RenderGraph(GpuDevice device) { this.device = device; }
+
+    public Handle Texture(string name, GpuFormat format) => Add(new Resource { Name = name, Format = format });
+    public Handle Import(string name, GpuTexture texture) => Add(new Resource { Name = name, Format = texture.Format, Imported = true, Texture = texture });
+
+    Handle Add(Resource r) { resources.Add(r); Compiled = false; return new Handle(resources.Count - 1); }
+
+    public Pass AddPass(string name) { var p = new Pass(name); passes.Add(p); Compiled = false; return p; }
+
+    public GpuTexture Get(Handle h) => resources[h.Index].Texture;
+
+    /// <summary>Points an imported resource at a new texture (the output after a resize); compile again after.</summary>
+    public void Reimport(Handle h, GpuTexture texture) { resources[h.Index].Texture = texture; Compiled = false; }
+    public IReadOnlyList<Pass> Passes => passes;
+
+    /// <summary>Works out what runs to produce <paramref name="result"/> and makes the textures it needs.</summary>
+    public void Compile(Handle result, int width, int height)
+    {
+        output = result; this.width = width; this.height = height;
+        // walk back from the output: a pass is needed if it writes something a needed pass reads (or the output)
+        var needed = new HashSet<int> { result.Index };
+        foreach (var p in passes) p.Culled = true;
+        for (int i = passes.Count - 1; i >= 0; i--)
+        {
+            var p = passes[i];
+            if (!(p.Color.Valid && needed.Contains(p.Color.Index)) && !(p.Depth.Valid && needed.Contains(p.Depth.Index))) continue;
+            p.Culled = false;
+            foreach (var r in p.ReadList) needed.Add(r.Index);
+            if (p.LoadColor && p.Color.Valid) needed.Add(p.Color.Index);
+            if (p.LoadDepth && p.Depth.Valid) needed.Add(p.Depth.Index);
+        }
+        // every read needs an earlier writer (imported textures count as written)
+        var written = new HashSet<int>();
+        for (int i = 0; i < resources.Count; i++) if (resources[i].Imported) written.Add(i);
+        foreach (var p in passes)
+        {
+            if (p.Culled) continue;
+            foreach (var r in p.ReadList)
+                if (!written.Contains(r.Index)) throw new InvalidOperationException($"pass {p.Name} reads {resources[r.Index].Name} before anything writes it");
+            if (p.Color.Valid) written.Add(p.Color.Index);
+            if (p.Depth.Valid) written.Add(p.Depth.Index);
+            if (p.Run == null) throw new InvalidOperationException($"pass {p.Name} has nothing to execute");
+        }
+        // transient textures, only for resources a kept pass touches
+        var used = new HashSet<int>();
+        foreach (var p in passes)
+            if (!p.Culled) { if (p.Color.Valid) used.Add(p.Color.Index); if (p.Depth.Valid) used.Add(p.Depth.Index); foreach (var r in p.ReadList) used.Add(r.Index); }
+        for (int i = 0; i < resources.Count; i++)
+        {
+            var r = resources[i];
+            if (r.Imported) continue;
+            r.Texture?.Dispose();
+            r.Texture = used.Contains(i) && device != null ? device.CreateTarget(width, height, r.Format, sampled: r.Format != GpuFormat.Depth32F, name: r.Name) : null;
+        }
+        Compiled = true;
+    }
+
+    /// <summary>Runs the kept passes into the frame. No allocation.</summary>
+    public void Execute(GpuFrame frame)
+    {
+        if (!Compiled) throw new InvalidOperationException("compile the graph first");
+        for (int i = 0; i < passes.Count; i++)
+        {
+            var p = passes[i];
+            if (p.Culled) continue;
+            var color = new ColorTarget { Texture = resources[p.Color.Index].Texture, Load = p.LoadColor, Clear = p.ClearColor };
+            var depth = p.Depth.Valid ? new DepthTarget { Texture = resources[p.Depth.Index].Texture, Load = p.LoadDepth, Clear = p.ClearDepth } : default;
+            var gp = frame.BeginPass(color, depth);
+            p.Run(gp);
+            frame.EndPass();
+        }
+    }
+
+    /// <summary>The compiled frame, one pass per line: what checks and the profiler show.</summary>
+    public string Describe()
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var p in passes)
+        {
+            sb.Append(p.Culled ? "(culled) " : "").Append(p.Name).Append(':');
+            foreach (var r in p.ReadList) sb.Append(" reads ").Append(resources[r.Index].Name);
+            if (p.Color.Valid) sb.Append(" writes ").Append(resources[p.Color.Index].Name);
+            if (p.Depth.Valid) sb.Append(" depth ").Append(resources[p.Depth.Index].Name);
+            sb.Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    public void Dispose()
+    {
+        foreach (var r in resources) if (!r.Imported) r.Texture?.Dispose();
+    }
+}
