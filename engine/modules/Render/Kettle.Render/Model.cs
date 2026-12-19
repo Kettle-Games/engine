@@ -21,13 +21,18 @@ public sealed class MaterialData
     public int BaseColorTexture = -1, NormalTexture = -1, MetallicRoughnessTexture = -1, OcclusionTexture = -1, EmissiveTexture = -1;
 }
 
-/// <summary>An RGBA8 image with its mip chain (level 0 first; rows top to bottom).</summary>
+/// <summary>How a texture's levels are stored: RGBA8 pixels, or 4×4 blocks of 16 bytes (cooked for a target).</summary>
+public enum TextureEncoding { Rgba8, Bc7, Bc5, Astc4x4 }
+
+/// <summary>An image with its mip chain (level 0 first; rows top to bottom): RGBA8 pixels, or compressed blocks when
+/// cooked for a target (<see cref="Encoding"/>).</summary>
 public sealed class TextureData
 {
     public string Name = "";
     public int Width, Height;
     /// <summary>Colour (base colour, emissive) is sRGB; data (normals, metal-roughness, occlusion) is linear.</summary>
     public bool Srgb = true;
+    public TextureEncoding Encoding = TextureEncoding.Rgba8;
     public readonly List<byte[]> Levels = new();
 
     /// <summary>A texture from one level of RGBA8 pixels, with the rest of the mip chain made by a 2×2 box filter
@@ -145,58 +150,84 @@ public sealed class ModelData
     }
 }
 
-/// <summary>KTX 2.0 (Khronos' texture container) for uncompressed RGBA8 with mips: what builds ship textures in.
-/// Written from the published specification. Basis Universal supercompression isn't used yet (see QUESTIONS.md).</summary>
+/// <summary>KTX 2.0 (Khronos' texture container) for RGBA8, BC7, BC5 and ASTC 4×4 with mips: what builds ship
+/// textures in. Written from the published specification. Basis Universal supercompression isn't used yet.</summary>
 public static class Ktx2
 {
     static readonly byte[] Identifier = { 0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A };
-    const uint VkRgba8Unorm = 37, VkRgba8Srgb = 43;
+    const uint VkRgba8Unorm = 37, VkRgba8Srgb = 43, VkBc5 = 141, VkBc7Unorm = 145, VkBc7Srgb = 146, VkAstc4Unorm = 157, VkAstc4Srgb = 158;
 
     public static bool Is(ReadOnlySpan<byte> data) => data.Length >= 12 && data[..12].SequenceEqual(Identifier);
+
+    static uint VkFormat(TextureData t) => t.Encoding switch
+    {
+        TextureEncoding.Bc7 => t.Srgb ? VkBc7Srgb : VkBc7Unorm,
+        TextureEncoding.Bc5 => VkBc5,
+        TextureEncoding.Astc4x4 => t.Srgb ? VkAstc4Srgb : VkAstc4Unorm,
+        _ => t.Srgb ? VkRgba8Srgb : VkRgba8Unorm,
+    };
+
+    /// <summary>The data format descriptor: one basic block describing the texel block and its samples.</summary>
+    static byte[] Descriptor(TextureData t)
+    {
+        // (bit offset, bit length, channel id, upper) per sample; lower is 0
+        (int Offset, int Bits, byte Channel, uint Upper)[] samples;
+        byte model; bool block = t.Encoding != TextureEncoding.Rgba8;
+        switch (t.Encoding)
+        {
+            case TextureEncoding.Bc7: model = 134; samples = new[] { (0, 128, (byte)0, uint.MaxValue) }; break;
+            case TextureEncoding.Bc5: model = 132; samples = new[] { (0, 64, (byte)0, uint.MaxValue), (64, 64, (byte)1, uint.MaxValue) }; break;
+            case TextureEncoding.Astc4x4: model = 162; samples = new[] { (0, 128, (byte)0, uint.MaxValue) }; break;
+            default: model = 1; samples = new[] { (0, 8, (byte)0, 255u), (8, 8, (byte)1, 255u), (16, 8, (byte)2, 255u), (24, 8, (byte)15, 255u) }; break;
+        }
+        var dfd = new MemoryStream();
+        var d = new BinaryWriter(dfd);
+        int blockSize = 24 + 16 * samples.Length;
+        d.Write((uint)(4 + blockSize));       // total size
+        d.Write(0u);                          // vendor 0 (Khronos), descriptor type 0 (basic)
+        d.Write((ushort)2);                   // version
+        d.Write((ushort)blockSize);
+        d.Write(model);                       // colour model: RGBSDA, or the compressed format's own
+        d.Write((byte)1);                     // primaries: BT.709
+        d.Write((byte)(t.Srgb ? 2 : 1));      // transfer: sRGB or linear
+        d.Write((byte)0);                     // flags: straight alpha
+        if (block) { d.Write((byte)3); d.Write((byte)3); d.Write((byte)0); d.Write((byte)0); }   // 4×4 texels (minus one)
+        else d.Write(0u);                     // 1×1 texels
+        d.Write((uint)(block ? 16 : 4)); d.Write(0u);   // bytes per plane
+        foreach (var (offset, bits, channel, upper) in samples)
+        {
+            d.Write((ushort)offset);
+            d.Write((byte)(bits - 1));
+            byte c = channel;
+            if (!block && channel == 15 && t.Srgb) c |= 0x10;               // alpha stays linear in sRGB
+            d.Write(c);
+            d.Write(0u);                                                    // sample position
+            d.Write(0u); d.Write(upper);                                    // lower, upper
+        }
+        d.Flush();
+        return dfd.ToArray();
+    }
 
     public static byte[] Write(TextureData t)
     {
         int levels = t.Levels.Count;
-        // the data format descriptor: one basic block, four 8-bit samples (R, G, B, A)
-        var dfd = new MemoryStream();
-        var d = new BinaryWriter(dfd);
-        d.Write(4u + 24 + 16 * 4);           // total size
-        d.Write(0u);                          // vendor 0 (Khronos), descriptor type 0 (basic)
-        d.Write((ushort)2);                   // version
-        d.Write((ushort)(24 + 16 * 4));       // block size
-        d.Write((byte)1);                     // colour model: RGBSDA
-        d.Write((byte)1);                     // primaries: BT.709
-        d.Write((byte)(t.Srgb ? 2 : 1));      // transfer: sRGB or linear
-        d.Write((byte)0);                     // flags: straight alpha
-        d.Write(0u);                          // texel block 1×1×1×1 (stored minus one)
-        d.Write(4u); d.Write(0u);             // bytes per plane
-        for (int c = 0; c < 4; c++)
-        {
-            d.Write((ushort)(c * 8));                                       // bit offset
-            d.Write((byte)7);                                               // bit length minus one
-            byte channel = (byte)(c == 3 ? 15 : c);
-            if (c == 3 && t.Srgb) channel |= 0x10;                          // alpha stays linear in sRGB
-            d.Write(channel);
-            d.Write(0u);                                                    // sample position
-            d.Write(0u); d.Write(255u);                                     // lower, upper
-        }
-        d.Flush();
-        byte[] dfdBytes = dfd.ToArray();
+        byte[] dfdBytes = Descriptor(t);
 
         int header = 12 + 9 * 4 + 4 * 4 + 2 * 8;
         int levelIndex = levels * 24;
         int dfdOffset = header + levelIndex;
         long dataStart = Align(dfdOffset + dfdBytes.Length, 16);
-        // levels are stored smallest first
+        // levels are stored smallest first, each aligned to the texel block size (16 for compressed formats)
+        int align = t.Encoding == TextureEncoding.Rgba8 ? 4 : 16;
         var offsets = new long[levels];
         long at = dataStart;
-        for (int i = levels - 1; i >= 0; i--) { at = Align(at, 4); offsets[i] = at; at += t.Levels[i].Length; }
+        for (int i = levels - 1; i >= 0; i--) { at = Align(at, align); offsets[i] = at; at += t.Levels[i].Length; }
 
         var ms = new MemoryStream();
         var w = new BinaryWriter(ms);
         w.Write(Identifier);
-        w.Write(t.Srgb ? VkRgba8Srgb : VkRgba8Unorm);
-        w.Write(1u);                          // type size
+        w.Write(VkFormat(t));
+        w.Write(1u);                          // type size: 1 for bytes and blocks
         w.Write((uint)t.Width); w.Write((uint)t.Height); w.Write(0u);
         w.Write(0u); w.Write(1u);             // layers, faces
         w.Write((uint)levels);
@@ -221,9 +252,19 @@ public static class Ktx2
         static uint U32(ReadOnlySpan<byte> d, int at) => BitConverter.ToUInt32(d.Slice(at, 4));
         static ulong U64(ReadOnlySpan<byte> d, int at) => BitConverter.ToUInt64(d.Slice(at, 8));
         uint format = U32(data, 12);
-        if (format != VkRgba8Srgb && format != VkRgba8Unorm) throw new FormatException($"{name}: KTX2 format {format} (only RGBA8 is read)");
+        var (encoding, srgb) = format switch
+        {
+            VkRgba8Srgb => (TextureEncoding.Rgba8, true),
+            VkRgba8Unorm => (TextureEncoding.Rgba8, false),
+            VkBc7Srgb => (TextureEncoding.Bc7, true),
+            VkBc7Unorm => (TextureEncoding.Bc7, false),
+            VkBc5 => (TextureEncoding.Bc5, false),
+            VkAstc4Srgb => (TextureEncoding.Astc4x4, true),
+            VkAstc4Unorm => (TextureEncoding.Astc4x4, false),
+            _ => throw new FormatException($"{name}: KTX2 format {format} (RGBA8, BC7, BC5 and ASTC 4×4 are read)"),
+        };
         if (U32(data, 44) != 0) throw new FormatException($"{name}: supercompressed KTX2 isn't read yet");
-        var t = new TextureData { Name = name, Width = (int)U32(data, 20), Height = (int)U32(data, 24), Srgb = format == VkRgba8Srgb };
+        var t = new TextureData { Name = name, Width = (int)U32(data, 20), Height = (int)U32(data, 24), Srgb = srgb, Encoding = encoding };
         int levels = Math.Max(1, (int)U32(data, 40));
         for (int i = 0; i < levels; i++)
         {

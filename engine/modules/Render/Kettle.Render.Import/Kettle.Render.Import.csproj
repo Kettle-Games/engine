@@ -9,5 +9,6 @@
     <ProjectReference Include="../Kettle.Render/Kettle.Render.csproj" />
     <PackageReference Include="SharpGLTF.Core" />
     <PackageReference Include="StbImageSharp" />
+    <PackageReference Include="BCnEncoder.Net" />
   </ItemGroup>
 </Project>
