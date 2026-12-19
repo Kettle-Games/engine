@@ -651,6 +651,121 @@ static class EditorChecks
         Note.Add("Transform's three fields always; every declared field with defaults; copper dots reset; hover card; folding; filter");
     }
 
+    // ---- a scene the size of a real game ----
+
+    /// <summary>Writes scenes/big.scene.json into a project: about 3,000 objects (30 areas of 10 blocks of 9 props,
+    /// three deep under World), each prop with a Shape, a Collider and a script-like component, spread over 300 m.</summary>
+    public static int WriteBigScene(string project)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("{\n  \"kettle\": \"scene\",\n  \"version\": 2,\n  \"name\": \"Big\",\n  \"objects\": [\n");
+        long next = 1;
+        string Id() => (0x4269670000000000L + next++).ToString("x16");
+        int count = 0;
+        void Obj(string id, string name, string parent, string parentPath, string comps)
+        {
+            if (count++ > 0) sb.Append(",\n");
+            sb.Append($"    {{\"$id\": \"{id}\", \"name\": \"{name}\"");
+            if (parent != null) sb.Append($", \"parent\": {{\"$ref\": \"{parent}\", \"path\": \"{parentPath}\"}}");
+            sb.Append($", \"components\": [{comps}]}}");
+        }
+        string T(float x, float z) => $"{{\"$type\": \"Transform\", \"$id\": \"{Id()}\", \"localPosition\": [{x}, 0, {z}]}}";
+        Obj(Id(), "Sun", null, null, $"{{\"$type\": \"Transform\", \"$id\": \"{Id()}\", \"localRotation\": [50, -30, 0]}}, {{\"$type\": \"Light\", \"$id\": \"{Id()}\", \"kind\": \"directional\"}}");
+        string world = Id();
+        Obj(world, "World", null, null, T(0, 0));
+        for (int a = 0; a < 30; a++)
+        {
+            string area = Id(), areaPath = $"World/Area {a}";
+            Obj(area, $"Area {a}", world, "World", T(a % 6 * 50 - 150, a / 6 * 50 - 125));
+            for (int b = 0; b < 10; b++)
+            {
+                string block = Id(), blockPath = $"{areaPath}/Block {b}";
+                Obj(block, $"Block {b}", area, areaPath, T(b % 5 * 9 - 18, b / 5 * 9 - 4));
+                for (int p = 0; p < 9; p++)
+                    Obj(Id(), $"Prop {p}", block, blockPath,
+                        T(p % 3 * 2.5f - 2.5f, p / 3 * 2.5f - 2.5f)
+                        + $", {{\"$type\": \"Shape\", \"$id\": \"{Id()}\", \"mesh\": \"{(p % 2 == 0 ? "cylinder" : "cube")}\", \"color\": \"#6B8A4B\"}}"
+                        + $", {{\"$type\": \"Collider\", \"$id\": \"{Id()}\", \"size\": [1, 2, 1]}}"
+                        + $", {{\"$type\": \"Sway\", \"$id\": \"{Id()}\", \"speed\": {p * 0.25f}, \"amount\": 0.1, \"tag\": \"tree\"}}");
+            }
+        }
+        sb.Append("\n  ]\n}\n");
+        File.WriteAllText(Path.Combine(project, "scenes", "big.scene.json"), sb.ToString());
+        return count;
+    }
+
+    [Check("editor-big-scene", Order = 58)]
+    static void BigScene()
+    {
+        string dir = Paths.Scratch("big-scene");
+        KernelChecks.CopyMeadow(dir);
+        int objects = WriteBigScene(dir);
+        using var k = Kernel.Kernel.Open(dir);
+        new LiveBridge(k, new Runtime { Deterministic = true }).Start();
+        var open = k.Run("open scenes/big.scene.json", Who.Script);
+        Expect.That(open.Ok, "the big scene opens: " + open.Text);
+        Expect.That(k.Scene.Count >= 3000, $"{k.Scene.Count} objects");
+        var c = CanvasAt(1, out _);
+        var prop = k.Scene.FindPath("World/Area 17/Block 4/Prop 5")!.Id;
+
+        // the studio's hierarchy: folded at the start, the selection revealed, a search across every object
+        var studio = new StudioShell(k);
+        var d = new Driver(studio, c);
+        void Idle(int n = 2) { for (int i = 0; i < n; i++) d.Frame(new ShellInput { Pointer = new(-1, -1), Dt = 1 / 60f }); }
+        k.Run("select none", Who.Script);
+        Idle();
+        Expect.That(studio.HierarchyRows <= 5, $"a big scene's hierarchy starts folded ({studio.HierarchyRows} rows)");
+        k.Run("select \"World/Area 17/Block 4/Prop 5\"", Who.Script);
+        Idle(3);
+        Expect.That(studio.Find("hierarchy World/Area 17/Block 4/Prop 5") is { } row && row.Y >= 0 && row.Bottom <= c.Height,
+            "selecting a deep object opens its parents and scrolls its row into view");
+        d.Click(studio.Find("hierarchy search")!.Value.Center);
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Typed = "Prop 5" });
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Keys = ShellKeys.Enter });
+        Idle();
+        Expect.Equal(300, studio.HierarchyRows, "searching \"Prop 5\" finds the 300 of them");
+        var found = studio.Find("hierarchy World/Area 0/Block 0/Prop 5") ?? throw new CheckFailed("the first found row isn't drawn");
+        d.Click(found.Center);
+        Expect.Equal("World/Area 0/Block 0/Prop 5", k.Scene.PathOf(k.Selection.Selected[0]), "clicking a found row selects it");
+
+        // picking in the view among thousands
+        k.Run("select none", Who.Script);
+        studio.Camera.FrameObjects(k.Scene, new[] { prop });
+        Idle(30);
+        var at = studio.ScreenOf(Placement.World(k.Scene, prop).Translation)!.Value;
+        d.Click(at);
+        Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]) == "World/Area 17/Block 4/Prop 5",
+            $"clicking the prop picks it ({(k.Selection.Selected.Count > 0 ? k.Scene.PathOf(k.Selection.Selected[0]) : "nothing")})");
+        studio.Dispose();
+
+        // each shell, both panel modes: the shell's own frame (layout, picking under the pointer, drawing into the
+        // canvas) stays within budget, idle and with a prop selected
+        var report = new List<string>();
+        foreach (var shell in new IShell[] { new LevelShell(k), new StudioShell(k) })
+        foreach (var mode in new[] { PanelMode.All, PanelMode.Focus })
+        {
+            shell.Panels = mode;
+            var input = new ShellInput { Pointer = shell.ViewRect.Center + new Vector2(30, 20), Dt = 1 / 60f };
+            foreach (bool selected in new[] { false, true })
+            {
+                k.Run(selected ? $"select {Lines.Ref(k.Scene, prop)}" : "select none", Who.Script);
+                for (int i = 0; i < 120; i++) shell.Frame(input, c, null);   // past the JIT's first tier
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 0; i < 60; i++) shell.Frame(input, c, null);
+                double ms = sw.Elapsed.TotalMilliseconds / 60;
+                long bytes = (GC.GetAllocatedBytesForCurrentThread() - before) / 60;
+                string what = $"{shell.Name} {mode.ToString().ToLowerInvariant()}{(selected ? " selected" : "")}";
+                report.Add($"{what} {ms:0.00} ms {bytes} B");
+                Expect.That(ms < 8, $"{what}: {ms:0.00} ms a frame with {k.Scene.Count} objects (budget 8)");
+                Expect.That(bytes < 4096, $"{what}: {bytes} B a frame (budget 4 KB)");
+            }
+            shell.Dispose();
+        }
+        Console.WriteLine("      " + string.Join("; ", report));
+        Note.Add($"{k.Scene.Count} objects: hierarchy folded, reveal, search, pick; every shell and mode under 8 ms and 4 KB a frame");
+    }
+
     // ---- kettle convert-unity --port ----
 
     [Check("convert-unity-port", Slow = true, Order = 48)]
