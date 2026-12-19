@@ -66,9 +66,13 @@ public abstract class Object
     public static void DestroyImmediate(object thing) => Destroy(thing);
     public static void DestroyImmediate(object thing, bool allowDestroyingAssets) => Destroy(thing);
 
-    /// <summary>Unity keeps the object when another scene loads. Kettle's scenes load alongside each other and a scene
-    /// is unloaded only when asked, so there's nothing to do.</summary>
-    public static void DontDestroyOnLoad(object target) { }
+    /// <summary>Keeps the object (its whole top-level object) when another scene loads: it moves to the runtime's
+    /// persistent scene (<see cref="Runtime.PersistentScene"/>) at the next point between phases.</summary>
+    public static void DontDestroyOnLoad(object target)
+    {
+        var e = target switch { Entity x => x, Behaviour b => b.entity, _ => null };
+        e?.scene?.runtime.Keep(e);
+    }
 
     // ---- copying (Unity's Instantiate) ----
 

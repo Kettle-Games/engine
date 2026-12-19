@@ -40,6 +40,7 @@ public sealed partial class Runtime
         Scenes.Add(s);
         s.Build(data);
         Loaded(s);
+        MoveKept();
         return s;
     }
 
@@ -58,6 +59,7 @@ public sealed partial class Runtime
         for (int i = s.roots.Count - 1; i >= 0; i--) s.Destroy(s.roots[i]);
         s.EndFrame();
         Scenes.Remove(s);
+        if (s == persistent) persistent = null;
         for (int i = 0; i < systems.Count; i++) systems[i].SceneUnloaded(s);
         SceneManager.Unloaded(s);
     }
@@ -167,6 +169,7 @@ public sealed partial class Runtime
         for (int i = 0; i < scenes.Count; i++) scenes[i].RunCoroutines();
         using (lateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.LateUpdate);
         for (int i = 0; i < scenes.Count; i++) scenes[i].EndFrame();
+        MoveKept();
         using (systemsZone.Begin()) for (int i = 0; i < systems.Count; i++) systems[i].FrameEnd(dt);
     }
 

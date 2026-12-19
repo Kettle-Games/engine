@@ -18,6 +18,12 @@
     { "kind": "type", "from": "Component", "to": "Behaviour",
       "before": "Component c = this;", "after": "Behaviour c = this;" },
 
+    { "kind": "member", "on": ["NetworkManager"], "from": "GetComponent", "args": 0, "to": "Kettle.Object.FindFirstObjectByType<$T>()",
+      "before": "using UnityEngine;\nusing Unity.Netcode;\nclass A : MonoBehaviour { A Find() => NetworkManager.Singleton.GetComponent<A>(); }",
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; using Kettle.Net; class A : Behaviour { A Find() => Kettle.Object.FindFirstObjectByType<A>(); }" },
+    { "kind": "generic", "on": ["NetworkManager"], "from": "GetComponent", "args": 0, "inBehaviour": true, "to": "NetworkManager.Singleton",
+      "before": "using UnityEngine;\nusing Unity.Netcode;\nclass A : MonoBehaviour { void OnEnable() { var m = GetComponent<NetworkManager>(); } }",
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; using Kettle.Net; class A : Behaviour { protected override void OnEnable() { var m = NetworkManager.Singleton; } }" },
     { "kind": "using", "from": "Unity.Collections", "to": ["Kettle"],
       "before": "using UnityEngine;\nusing Unity.Collections;\nclass A : MonoBehaviour { FixedString64Bytes s = \"hi\"; }",
       "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; using Kettle.GameUI; class A : Behaviour { FixedString64Bytes s = \"hi\"; }" },
