@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 740 under the same name (62%), covering 88% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 741 under the same name (62%), covering 88% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -244,7 +244,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `InputSystemUIInputModule` | 3 | ✓ |
 | `Keyboard` | 3 | ✓ |
 | `LineTextureMode` | 3 | ✓ |
-| `MeshCollider` | 3 |  |
+| `MeshCollider` | 3 | ✓ |
 | `MissingMemberHandling` | 3 |  |
 | `NetworkListEvent<>` | 3 |  |
 | `ObjectCreationHandling` | 3 |  |
@@ -765,7 +765,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-7,502 rewrites by 84 rules. Compiled against Kettle afterwards: 300 of 404 scripts compile clean; 790 errors are left by hand.
+7,502 rewrites by 84 rules. Compiled against Kettle afterwards: 300 of 404 scripts compile clean; 787 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -911,11 +911,10 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 NetworkListEvent<>` | 3 |
 | `CS0103 CameraRenderType` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
-| `CS0246 MeshCollider` | 3 |
 | `CS0103 color` | 3 |
-| `CS0103 graphic` | 3 |
 | `CS0103 FullScreenMode` | 3 |
 | `CS0117 Screen.fullScreenMode` | 3 |
+| `CS0103 graphic` | 3 |
 | `CS0234 NetworkManager` | 3 |
 | `CS0103 RectTransformUtility` | 3 |
 | `CS0103 MissingMemberHandling` | 3 |
@@ -938,13 +937,14 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS1061 Material.SetVectorArray` | 2 |
 | `CS1061 Shader.isSupported` | 2 |
 | `CS1061 TextMeshProUGUI.alpha` | 2 |
+| `CS1061 T.gameObject` | 2 |
 
-144 more kinds, 172 errors.
+143 more kinds, 170 errors.
 
 | Error code | Count |
 |---|---|
 | CS0103 | 458 |
-| CS0246 | 190 |
+| CS0246 | 187 |
 | CS1061 | 78 |
 | CS0234 | 19 |
 | CS0117 | 12 |
@@ -953,5 +953,5 @@ Matched by name only: Kettle having `position` somewhere counts.
 | CS1503 | 5 |
 | CS0266 | 3 |
 | CS0115 | 2 |
-| CS0119 | 1 |
 | CS1501 | 1 |
+| CS0119 | 1 |

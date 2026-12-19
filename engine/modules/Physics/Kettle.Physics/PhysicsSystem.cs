@@ -36,6 +36,21 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
 
     public PhysicsSystem(Runtime runtime) { Runtime = runtime; Current = this; }
 
+    /// <summary>The project's folder: where mesh colliders' files are read from.</summary>
+    public string ContentRoot;
+    readonly Dictionary<string, CollisionMesh> collisionMeshes = new(StringComparer.Ordinal);
+
+    /// <summary>A collision mesh file, read once (null, with a warning, if it can't be).</summary>
+    public CollisionMesh CollisionMesh(string path)
+    {
+        if (collisionMeshes.TryGetValue(path, out var known)) return known;
+        CollisionMesh m = null;
+        try { m = Kettle.Physics.CollisionMesh.Read(File.ReadAllBytes(Path.Combine(ContentRoot ?? "", path)), path); }
+        catch (Exception e) when (e is IOException or FormatException or UnauthorizedAccessException) { Log.Warn($"collision mesh {path}: {e.Message}"); }
+        collisionMeshes[path] = m;
+        return m;
+    }
+
     internal static PhysicsSystem Of(Behaviour b) => b.scene?.runtime.System<PhysicsSystem>();
 
     /// <summary>One body: an object's enabled colliders, and its rigidbody if it has one.</summary>
@@ -196,7 +211,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
 
     static Shape ShapeOf(Collider c, Vector3 scale)
     {
-        if (c.custom != null && c.custom.MakeShape(scale) is { } made) return made;
+        if ((c.custom ?? c as ICollisionShape) is { } custom && custom.MakeShape(scale) is { } made) return made;
         var size = Vector3.Abs(c.size);
         switch (c.shape)
         {

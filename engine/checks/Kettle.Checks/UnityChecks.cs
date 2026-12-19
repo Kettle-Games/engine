@@ -465,8 +465,9 @@ static class UnityChecks
         sb.Append(Mesh(402, 403, 400, "{fileID: 10202, " + builtIn, "03"));
         sb.Append("--- !u!65 &404\nBoxCollider:\n  m_GameObject: {fileID: 400}\n  m_IsTrigger: 0\n  m_Enabled: 1\n  m_Size: {x: 1, y: 1, z: 1}\n  m_Center: {x: 0, y: 0, z: 0}\n");
         sb.Append($"--- !u!114 &405\nMonoBehaviour:\n  m_GameObject: {{fileID: 400}}\n  m_Enabled: 1\n  m_Script: {{fileID: 11500000, {mat}05, type: 3}}\n  m_Name: \n  speed: 45\n  axis: {{x: 0, y: 1, z: 0}}\n  tint: {{r: 1, g: 0, b: 0, a: 1}}\n  target: {{fileID: 500}}\n  tags:\n  - one\n  - two\n  move: {{fileID: 6527754025528827111, guid: aaaa0000000000000000000000000020, type: 3}}\n");
-        sb.Append(Go(500, "Pyramid", 501, 502, 503)).Append(Tr(501, 500, "{x: 2.5, y: 0, z: 0}", scale: "{x: 2, y: 2, z: 2}"));
+        sb.Append(Go(500, "Pyramid", 501, 502, 503, 504)).Append(Tr(501, 500, "{x: 2.5, y: 0, z: 0}", scale: "{x: 2, y: 2, z: 2}"));
         sb.Append(Mesh(502, 503, 500, "{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}", "07"));
+        sb.Append("--- !u!64 &504\nMeshCollider:\n  m_GameObject: {fileID: 500}\n  m_IsTrigger: 0\n  m_Enabled: 1\n  m_Convex: 1\n  m_Mesh: {fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}\n");
         sb.Append(Go(600, "Hidden", 601, 602, 603).Replace("m_IsActive: 1", "m_IsActive: 0\n  m_Layer: 4"));
         sb.Append(Tr(601, 600, "{x: 0, y: 2, z: 3}"));
         sb.Append(Mesh(602, 603, 600, "{fileID: 10207, " + builtIn, "04"));
@@ -605,6 +606,10 @@ static class UnityChecks
         Expect.Equal(16, model.Meshes[0].Vertices.Count, "pyramid vertices");
         Expect.Equal(18, model.Meshes[0].Indices.Count, "pyramid indices");
         Expect.Equal(2, model.Materials.Count, "a material per sub-mesh");
+        var hull = Find("Pyramid").GetComponent<Kettle.Physics.MeshCollider>();
+        Expect.That(hull != null && hull.convex && hull.mesh.EndsWith(".kcol"), "a MeshCollider kept, convex, with its mesh as a collision file");
+        var kcol = Kettle.Physics.CollisionMesh.Read(File.ReadAllBytes(Path.Combine(outDir, hull.mesh)), hull.mesh);
+        Expect.That(kcol.Positions.Length == 16 && kcol.Indices.Length == 18, $"the collision mesh is the pyramid's ({kcol.Positions.Length} vertices, {kcol.Indices.Length} indices)");
         // the sides' vertex colour (1, 0.2, 0.2) tints the red material
         Expect.That(model.Materials[0].BaseColor.Y < model.Materials[1].BaseColor.Y * 0.3f, "vertex colours tint their sub-mesh");
         var lamps = scene.roots.SelectMany(Walk).Where(e => e.name == "Lamp").ToList();
@@ -699,6 +704,31 @@ static class UnityChecks
         float gap = Median(gaps);
         Expect.That(gaps.Count > 20 && gap < 1.5f, $"props stand on the terrain: median gap {gap:F2} m over {gaps.Count}");
         Note.Add($"props within {gap:F2} m of the ground (median)");
+
+        // the solid world: Unity's mesh colliders (the landmarks) read from their collision files; rays from above land on them
+        int meshColliders, landed;
+        {
+            var pr = new Runtime { Deterministic = true };
+            RenderModule.Register(pr.Types);
+            var phys = Kettle.Physics.PhysicsModule.Register(pr, projectRoot: outDir);
+            Kettle.Terrain.TerrainModule.Register(pr, outDir);
+            try
+            {
+                var ps = pr.Load(SceneFormat.Load(Path.Combine(outDir, "scenes/Overworld.scene.json")), "Overworld");
+                pr.Tick(0);
+                var cols = ps.Entities.SelectMany(e => e.components.OfType<Kettle.Physics.MeshCollider>()).Where(m => m.isActiveAndEnabled && !m.isTrigger).ToList();
+                meshColliders = cols.Count;
+                landed = 0;
+                foreach (var m in cols)
+                {
+                    var b = m.bounds;
+                    if (Kettle.Physics.Physics.Raycast(new Vector3(b.center.X, b.max.Y + 1, b.center.Z), -Vector3.UnitY, out var h, b.size.Y + 2) && h.collider is Kettle.Physics.MeshCollider) landed++;
+                }
+                Expect.That(meshColliders > 100 && landed > meshColliders * 0.6, $"mesh colliders are solid: {landed} of {meshColliders} hit from above their middle");
+            }
+            finally { phys.Dispose(); }
+        }
+        Note.Add($"{meshColliders} mesh colliders, {landed} hit from above");
 
         using var rr = RenderChecks.NewRenderer(1280, 720);
         rr.ContentRoot = outDir;

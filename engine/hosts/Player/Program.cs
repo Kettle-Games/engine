@@ -37,7 +37,7 @@ static class Player
             var runtime = new Runtime { Deterministic = args.Contains("--deterministic") };
             RenderModule.Register(runtime.Types);
             bool physics = Kettle.Physics.PhysicsModule.Available;
-            Kettle.Physics.PhysicsModule.Register(runtime, simulate: physics);
+            Kettle.Physics.PhysicsModule.Register(runtime, simulate: physics, projectRoot: project.Root);
             if (!physics) Log.Warn("not yet: physics on " + PlatformInfo.Target + " (no Jolt library for it); bodies stay where they are");
             var net = Kettle.Net.NetModule.Register(runtime);
             Kettle.Animation.AnimationModule.Register(runtime);

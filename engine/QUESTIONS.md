@@ -396,7 +396,9 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   anything else waits a frame, with a warning. A hot reload stops the coroutines of the behaviours it swaps (their
   iterators belong to the old code), with a warning; a game can start them again in `OnReloaded`. A coroutine waiting on
   a nested one resumes the frame after it ends.
-- `MeshCollider` isn't there yet (Bards' ScatterField merges rock meshes into one, and two scripts test `convex`): it
-  needs mesh data in the physics module, which depends only on Kettle.Core. Next physics step.
+- `MeshCollider` is in: physics reads a code mesh through a core `ITriangleSource` (Render's Mesh has it) and a
+  converted one from a `.kcol` file of its own, so Physics still depends only on Kettle.Core (the converter references
+  Physics to write the file). A non-convex mesh's `ClosestPoint` gives the point back (Unity can't answer it either);
+  a convex one's is the nearest point of its bounds. A hollow mesh on a moving rigidbody becomes its hull.
 - `Time.realtimeSinceStartup` is the real clock even in deterministic runs; Bards reads it for hitch timing and
   editor-only animation, which a replay doesn't need to match.

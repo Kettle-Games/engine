@@ -20,7 +20,7 @@ public struct CombineInstance
 /// <see cref="MeshData"/> built from it when it changes. Kettle's vertices have no colour, so each sub-mesh is drawn
 /// with its vertices' average colour multiplied into the material's (as the converter does for imported meshes).
 /// </summary>
-public sealed class Mesh : Object
+public sealed class Mesh : Object, ITriangleSource
 {
     /// <summary>Kept for code that sets it; Kettle's indices are always 32-bit.</summary>
     public IndexFormat indexFormat;
@@ -34,6 +34,7 @@ public sealed class Mesh : Object
 
     readonly MeshData data;
     bool dirty = true;
+    int changes;
     Color[] subColors = [Color.white];
 
     public Mesh() { data = new MeshData("mesh"); }
@@ -55,23 +56,23 @@ public sealed class Mesh : Object
     public bool isReadable => true;
 
     // Unity's getters hand out copies, and so do these
-    public Vector3[] vertices { get => (Vector3[])positions.Clone(); set { positions = Copy(value); dirty = true; } }
-    public Vector3[] normals { get => (Vector3[])normalArray.Clone(); set { normalArray = Copy(value); dirty = true; } }
-    public Vector4[] tangents { get => (Vector4[])tangentArray.Clone(); set { tangentArray = Copy(value); dirty = true; } }
-    public Vector2[] uv { get => (Vector2[])uv0.Clone(); set { uv0 = Copy(value); dirty = true; } }
-    public Color[] colors { get => (Color[])colorArray.Clone(); set { colorArray = Copy(value); dirty = true; } }
+    public Vector3[] vertices { get => (Vector3[])positions.Clone(); set { positions = Copy(value); Touch(); } }
+    public Vector3[] normals { get => (Vector3[])normalArray.Clone(); set { normalArray = Copy(value); Touch(); } }
+    public Vector4[] tangents { get => (Vector4[])tangentArray.Clone(); set { tangentArray = Copy(value); Touch(); } }
+    public Vector2[] uv { get => (Vector2[])uv0.Clone(); set { uv0 = Copy(value); Touch(); } }
+    public Color[] colors { get => (Color[])colorArray.Clone(); set { colorArray = Copy(value); Touch(); } }
 
     public Color32[] colors32
     {
         get { var c = new Color32[colorArray.Length]; for (int i = 0; i < c.Length; i++) c[i] = colorArray[i]; return c; }
-        set { colorArray = new Color[value?.Length ?? 0]; for (int i = 0; i < colorArray.Length; i++) colorArray[i] = value[i]; dirty = true; }
+        set { colorArray = new Color[value?.Length ?? 0]; for (int i = 0; i < colorArray.Length; i++) colorArray[i] = value[i]; Touch(); }
     }
 
     /// <summary>Every sub-mesh's triangles, one after another. Setting it leaves one sub-mesh.</summary>
     public int[] triangles
     {
         get { var all = new List<int>(); foreach (var s in subs) all.AddRange(s); return all.ToArray(); }
-        set { subs = [new List<int>(value ?? [])]; RecalculateBounds(); dirty = true; }
+        set { subs = [new List<int>(value ?? [])]; RecalculateBounds(); Touch(); }
     }
 
     public int subMeshCount
@@ -83,37 +84,48 @@ public sealed class Mesh : Object
             int old = subs.Length;
             Array.Resize(ref subs, value);
             for (int i = old; i < value; i++) subs[i] = new List<int>();
-            dirty = true;
+            Touch();
         }
+    }
+
+    void Touch() { dirty = true; changes++; }
+
+    int ITriangleSource.TriangleVersion => changes;
+
+    /// <summary>Every sub-mesh's triangles over the vertices (for a physics mesh collider).</summary>
+    void ITriangleSource.GetTriangles(List<Vector3> into, List<int> indices)
+    {
+        into.AddRange(positions);
+        foreach (var sub in subs) indices.AddRange(sub);
     }
 
     public Bounds bounds { get => box; set => box = value; }
 
-    public void SetVertices(List<Vector3> list) { positions = Fill(positions, list); dirty = true; }
+    public void SetVertices(List<Vector3> list) { positions = Fill(positions, list); Touch(); }
     public void SetVertices(Vector3[] array) => vertices = array;
-    public void SetNormals(List<Vector3> list) { normalArray = Fill(normalArray, list); dirty = true; }
+    public void SetNormals(List<Vector3> list) { normalArray = Fill(normalArray, list); Touch(); }
     public void SetNormals(Vector3[] array) => normals = array;
-    public void SetTangents(List<Vector4> list) { tangentArray = Fill(tangentArray, list); dirty = true; }
+    public void SetTangents(List<Vector4> list) { tangentArray = Fill(tangentArray, list); Touch(); }
     public void SetTangents(Vector4[] array) => tangents = array;
-    public void SetColors(List<Color> list) { colorArray = Fill(colorArray, list); dirty = true; }
+    public void SetColors(List<Color> list) { colorArray = Fill(colorArray, list); Touch(); }
     public void SetColors(Color[] array) => colors = array;
 
     /// <summary>UV channel 0 is drawn with; the others are taken and dropped (Kettle's vertices have one).</summary>
-    public void SetUVs(int channel, List<Vector2> list) { if (channel == 0) { uv0 = Fill(uv0, list); dirty = true; } }
+    public void SetUVs(int channel, List<Vector2> list) { if (channel == 0) { uv0 = Fill(uv0, list); Touch(); } }
     public void SetUVs(int channel, Vector2[] array) { if (channel == 0) uv = array; }
     public void SetUVs(int channel, List<Vector3> list)
     {
         if (channel != 0) return;
         uv0 = new Vector2[list?.Count ?? 0];
         for (int i = 0; i < uv0.Length; i++) uv0[i] = new Vector2(list[i].X, list[i].Y);
-        dirty = true;
+        Touch();
     }
     public void SetUVs(int channel, List<Vector4> list)
     {
         if (channel != 0) return;
         uv0 = new Vector2[list?.Count ?? 0];
         for (int i = 0; i < uv0.Length; i++) uv0[i] = new Vector2(list[i].X, list[i].Y);
-        dirty = true;
+        Touch();
     }
 
     public void SetTriangles(int[] indices, int submesh, bool calculateBounds = true, int baseVertex = 0)
@@ -128,7 +140,7 @@ public sealed class Mesh : Object
         s.Clear();
         for (int i = 0; i < indices.Count; i++) s.Add(indices[i] + baseVertex);
         if (calculateBounds) RecalculateBounds();
-        dirty = true;
+        Touch();
     }
 
     public int[] GetTriangles(int submesh) => subs[submesh].ToArray();
@@ -141,7 +153,7 @@ public sealed class Mesh : Object
         positions = []; normalArray = []; tangentArray = []; uv0 = []; colorArray = [];
         subs = [new()];
         box = default;
-        dirty = true;
+        Touch();
     }
 
     /// <summary>Normals from the triangles: each vertex takes the area-weighted sum of its faces' normals.</summary>
@@ -158,7 +170,7 @@ public sealed class Mesh : Object
             }
         for (int i = 0; i < n.Length; i++) n[i] = Vector3.NormalizeSafe(n[i]);
         normalArray = n;
-        dirty = true;
+        Touch();
     }
 
     public void RecalculateBounds()
@@ -170,7 +182,7 @@ public sealed class Mesh : Object
     }
 
     /// <summary>Tangents are made from the UVs when the mesh is drawn, so this only asks for that.</summary>
-    public void RecalculateTangents() { tangentArray = []; dirty = true; }
+    public void RecalculateTangents() { tangentArray = []; Touch(); }
     public void MarkDynamic() { }
     public void UploadMeshData(bool markNoLongerReadable) { }
     public void Optimize() { }
@@ -206,7 +218,7 @@ public sealed class Mesh : Object
         positions = pos.ToArray(); normalArray = nor.ToArray(); uv0 = uvs.ToArray(); colorArray = col.ToArray(); tangentArray = [];
         subs = tris.Count > 0 ? tris.ToArray() : [new()];
         RecalculateBounds();
-        dirty = true;
+        Touch();
     }
 
     /// <summary>What the renderer draws, rebuilt when the mesh changed (into the same lists, so a mesh changed every

@@ -8,6 +8,7 @@
     <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
     <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
     <ProjectReference Include="../../Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
+    <ProjectReference Include="../../Physics/Kettle.Physics/Kettle.Physics.csproj" />
     <PackageReference Include="StbImageSharp" />
     <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />

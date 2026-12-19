@@ -4,7 +4,7 @@
   "name": "UnityImport",
   "layer": "module-kernel",
   "assembly": "Kettle.Unity.Import",
-  "depends": ["Render", "Terrain", "Core"],
+  "depends": ["Render", "Terrain", "Physics", "Core"],
   "checks": ["unity-yaml", "unity-convert", "bards-convert"],
   "budget": {"assemblyKB": 192}
 }

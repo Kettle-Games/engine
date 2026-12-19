@@ -39,7 +39,7 @@ public class Collider : Behaviour
     protected override void OnFieldChanged(string field) => system?.Dirty(entity);
 
     /// <summary>The box around the shape in world space (a custom shape's is a point at the object).</summary>
-    public Bounds bounds
+    public virtual Bounds bounds
     {
         get
         {
@@ -58,7 +58,7 @@ public class Collider : Behaviour
 
     /// <summary>The point of this collider nearest <paramref name="position"/> (the point itself when inside), in world
     /// space; a custom shape (a terrain) gives the point back, as Unity does for shapes it can't answer for.</summary>
-    public Vector3 ClosestPoint(Vector3 position)
+    public virtual Vector3 ClosestPoint(Vector3 position)
     {
         if (custom != null) return position;
         var t = transform;
@@ -138,6 +138,130 @@ public sealed class CapsuleCollider : Collider
 
 /// <summary>Unity's TerrainCollider: the <see cref="Collider"/> a terrain adds for its heightfield (a custom shape).</summary>
 public sealed class TerrainCollider : Collider { }
+
+/// <summary>
+/// Unity's MeshCollider: the triangles of a mesh made in code (<see cref="sharedMesh"/>) or of a collision mesh file
+/// (<see cref="mesh"/>, which the converter writes for Unity's), as a static surface; <see cref="convex"/> wraps them
+/// in their hull instead, which is also what a moving rigidbody gets (Jolt, like Unity, moves no hollow meshes).
+/// A ray passes through a triangle from behind, as Unity's do by default.
+/// </summary>
+public sealed class MeshCollider : Collider, ICollisionShape
+{
+    /// <summary>A collision mesh file (<c>.kcol</c>) in the project, read once per runtime.</summary>
+    public string mesh;
+    public bool convex;
+
+    ITriangleSource source;
+    /// <summary>A mesh made in code (Unity's <c>sharedMesh</c>); it wins over <see cref="mesh"/>. Set it again after
+    /// changing the mesh, as in Unity.</summary>
+    public ITriangleSource sharedMesh { get => source; set { source = value; Rebuild(); } }
+
+    readonly List<Vector3> points = new();
+    readonly List<int> indices = new();
+    object read;
+    int readVersion = -1;
+
+    /// <summary>The triangles in the object's space (unscaled): from the code mesh, else the file.</summary>
+    internal bool Triangles(out List<Vector3> p, out List<int> i)
+    {
+        p = points; i = indices;
+        object want = (object)source ?? mesh;
+        int version = source?.TriangleVersion ?? 0;
+        if (!ReferenceEquals(want, read) || version != readVersion)
+        {
+            points.Clear(); indices.Clear();
+            if (source != null) source.GetTriangles(points, indices);
+            else if (!string.IsNullOrEmpty(mesh) && (system ?? PhysicsSystem.Current)?.CollisionMesh(mesh) is { } file)
+            {
+                points.AddRange(file.Positions);
+                indices.AddRange(file.Indices);
+            }
+            read = want; readVersion = version;
+        }
+        return points.Count > 0 && indices.Count >= 3;
+    }
+
+    Shape ICollisionShape.MakeShape(Vector3 scale)
+    {
+        if (!Triangles(out var p, out var idx)) return Shapes.Sphere(Shapes.MinSize);
+        var scaled = new Vector3[p.Count];
+        for (int i = 0; i < scaled.Length; i++) scaled[i] = p[i] * scale;
+        bool hull = convex || attachedRigidbody is { isKinematic: false };
+        if (hull)
+        {
+            using var hs = new ConvexHullShapeSettings(scaled, Shapes.ConvexRadius);
+            return hs.Create();
+        }
+        // a negative scale turns the triangles inside out: swap two corners to keep their fronts outside
+        bool flip = scale.X * scale.Y * scale.Z < 0;
+        var tris = new IndexedTriangle[idx.Count / 3];
+        for (int t = 0; t < tris.Length; t++)
+        {
+            int a = idx[3 * t], b = idx[3 * t + 1], c = idx[3 * t + 2];
+            tris[t] = flip ? new IndexedTriangle(a, c, b, 0, 0) : new IndexedTriangle(a, b, c, 0, 0);
+        }
+        using var ms = new MeshShapeSettings(scaled.AsSpan(), tris.AsSpan());
+        ms.Sanitize();
+        return ms.Create();
+    }
+
+    /// <summary>The box around the triangles in world space.</summary>
+    public override Bounds bounds
+    {
+        get
+        {
+            var m = transform.localToWorldMatrix;
+            if (!Triangles(out var p, out _)) return new Bounds(Vector3.Transform(Vector3.Zero, m), Vector3.Zero);
+            var b = new Bounds(Vector3.Transform(p[0], m), Vector3.Zero);
+            for (int i = 1; i < p.Count; i++) b.Encapsulate(Vector3.Transform(p[i], m));
+            return b;
+        }
+    }
+
+    /// <summary>Unity answers this for convex meshes only (others give the point back); Kettle's convex answer is the
+    /// nearest point of the bounds, close for the boxy hulls Bards uses.</summary>
+    public override Vector3 ClosestPoint(Vector3 position) => convex ? bounds.ClosestPoint(position) : position;
+}
+
+/// <summary>A collision mesh file (<c>.kcol</c>): "KCOL", version 1, the vertex and index counts, then the positions
+/// (three floats each) and the indices (three per triangle), little-endian. The converter writes one per Unity mesh
+/// a MeshCollider uses.</summary>
+public sealed class CollisionMesh
+{
+    public Vector3[] Positions = [];
+    public int[] Indices = [];
+
+    public static byte[] Write(CollisionMesh m)
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write("KCOL"u8); w.Write(1); w.Write(m.Positions.Length); w.Write(m.Indices.Length);
+        foreach (var p in m.Positions) { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); }
+        foreach (var i in m.Indices) w.Write(i);
+        w.Flush();
+        return ms.ToArray();
+    }
+
+    public static CollisionMesh Read(byte[] bytes, string path)
+    {
+        using var r = new BinaryReader(new MemoryStream(bytes));
+        if (bytes.Length < 16 || !bytes.AsSpan(0, 4).SequenceEqual("KCOL"u8)) throw new FormatException($"{path} isn't a collision mesh");
+        r.ReadBytes(4);
+        int version = r.ReadInt32();
+        if (version != 1) throw new FormatException($"{path}: collision mesh version {version} (this Kettle reads 1)");
+        int vc = r.ReadInt32(), ic = r.ReadInt32();
+        if (vc < 0 || ic < 0 || 16L + 12L * vc + 4L * ic > bytes.Length) throw new FormatException($"{path} is cut short");
+        var m = new CollisionMesh { Positions = new Vector3[vc], Indices = new int[ic] };
+        for (int i = 0; i < vc; i++) m.Positions[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+        for (int i = 0; i < ic; i++)
+        {
+            int x = r.ReadInt32();
+            if ((uint)x >= (uint)vc) throw new FormatException($"{path}: index {x} past its {vc} vertices");
+            m.Indices[i] = x;
+        }
+        return m;
+    }
+}
 
 /// <summary>Makes a collision shape in code (sizes already scaled by <paramref name="scale"/>, the object's).</summary>
 public interface ICollisionShape
@@ -438,16 +562,18 @@ public static class Physics
 public static class PhysicsModule
 {
     /// <summary>Registers the components, and with <paramref name="simulate"/> the system (null without it: the
-    /// scene's colliders and bodies load and save, nothing moves).</summary>
-    public static PhysicsSystem Register(Runtime runtime, bool simulate = true)
+    /// scene's colliders and bodies load and save, nothing moves). <paramref name="projectRoot"/> is where mesh
+    /// colliders' files are found.</summary>
+    public static PhysicsSystem Register(Runtime runtime, bool simulate = true, string projectRoot = null)
     {
         runtime.Types.Register<Collider>();
         runtime.Types.Register<BoxCollider>();
         runtime.Types.Register<SphereCollider>();
         runtime.Types.Register<CapsuleCollider>();
         runtime.Types.Register<TerrainCollider>();
+        runtime.Types.Register<MeshCollider>();
         runtime.Types.Register<Rigidbody>();
-        return simulate ? runtime.Add(new PhysicsSystem(runtime)) : null;
+        return simulate ? runtime.Add(new PhysicsSystem(runtime) { ContentRoot = projectRoot }) : null;
     }
 
     /// <summary>Whether Jolt's native library loads here (iOS has no NuGet build of it yet).</summary>

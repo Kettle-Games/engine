@@ -117,7 +117,7 @@ sealed class Session : IDisposable
             if (host != null) Log.Info($"compiled {host.Files} script file{(host.Files == 1 ? "" : "s")}");
             var runtime = new Runtime { Deterministic = deterministic };
             RenderModule.Register(runtime.Types);
-            Kettle.Physics.PhysicsModule.Register(runtime);
+            Kettle.Physics.PhysicsModule.Register(runtime, projectRoot: project.Root);
             Kettle.Net.NetModule.Register(runtime);
             Kettle.Animation.AnimationModule.Register(runtime);
             Kettle.Terrain.TerrainModule.Register(runtime, project.Root);

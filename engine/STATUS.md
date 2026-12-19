@@ -1076,6 +1076,13 @@ Quest headset aren't tried yet)
     No OnTriggerEnter/OnCollisionEnter: Bards uses none. Unity's typed colliders `BoxCollider`, `SphereCollider`
     (`radius`), `CapsuleCollider` (`radius`, `height`, `direction`) and `TerrainCollider` (what a terrain adds) are a
     `Collider` with its shape fixed; the converter writes Unity's as the matching type, so `case BoxCollider box:` works.
+  - `MeshCollider`: the triangles of a mesh made in code (`sharedMesh = mesh`) or of a collision mesh file
+    (`.kcol`: positions and indices, written by the converter once per Unity mesh a MeshCollider names), a static
+    surface (rays pass through from behind, as in Unity), or with `convex` its hull (what a moving rigidbody gets).
+    Bards' 167 scene mesh colliders (High Keep, Bellow Boardwalk and the other landmarks) come over; 151 are hit by a
+    ray dropped on their middle (the other 16 may be open there, an arch or a ring; not looked into yet). A core
+    `ITriangleSource` lets physics read Render's
+    meshes without depending on it.
   - Coroutines: `StartCoroutine` (runs to the first `yield` at once), `yield return null`, `new WaitForSeconds(s)`
     (game time), another `Coroutine` or an `IEnumerator` (waits for it), `StopCoroutine` by handle or iterator,
     `StopAllCoroutines`. They resume after Update, end with their behaviour or when its object is switched off, keep
@@ -1087,8 +1094,8 @@ Quest headset aren't tried yet)
     (`v2 = v3` → `v3.AsVector2()`, `(Vector3)m.GetColumn(3)` → `.AsVector3()`, a Vector3 passed as a Vector4), and
     writes `new Vector3(x, y)` as `new Vector3(x, y, 0)` (Vector4 likewise).
 - For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,502 rewrites; afterwards 300 of 404 scripts compile
-  clean against Kettle and 790 errors are left by hand (285 of them in SoundGym, a dev tool) (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 740 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
+  clean against Kettle and 787 errors are left by hand (285 of them in SoundGym, a dev tool) (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 741 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Netcode (`NetworkManager`, `NetworkObject`),
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
   the Bards clone. What's
@@ -1161,7 +1168,11 @@ Quest headset aren't tried yet)
   Ignore Raycast left out by default, masks picking a layer, a script moving an object between layers; and
   triggers (hit by default, passed by Ignore and by queriesHitTriggers off, a ball falling through one, one beside a
   solid on a moving body), closest points, a frozen axis and a body with detectCollisions off; typed colliders (a SphereCollider's radius and a
-  CapsuleCollider's height as rays find them, matched by type).
+  CapsuleCollider's height as rays find them, matched by type); mesh colliders (a deck made in code hit from above and
+  passed from below, a ball resting on it, the changed mesh set again moving the surface; a convex tent from a
+  collision file, solid from the side).
+- `unity-convert`'s made-up yard has a convex MeshCollider on its pyramid: kept, its collision file the pyramid's.
+  `bards-convert` loads the converted Overworld with physics and drops a ray on every mesh collider.
 - `unity-ui`: a HUD built as Bards builds its own (`new GameObject(name, typeof(Canvas), typeof(CanvasScaler))`, then
   RectTransforms parented under it): the scale against a 1280×720 reference, each element's rectangle from its
   anchors and offsets, localPosition and anchoredPosition kept together, preferred text sizes, rich text, and the

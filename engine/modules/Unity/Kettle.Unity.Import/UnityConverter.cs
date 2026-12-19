@@ -23,6 +23,7 @@ public sealed class UnityConverter
     readonly Dictionary<string, Assembled> prefabs = new();
     readonly Dictionary<string, string> models = new(StringComparer.Ordinal);   // mesh + materials → model path
     readonly Dictionary<string, UnityMesh.Result> meshes = new(StringComparer.Ordinal);
+    readonly Dictionary<string, string> collisionMeshes = new(StringComparer.Ordinal);   // mesh → .kcol path
 
     public UnityConverter(UnityProject project, string outDir)
     {
@@ -219,7 +220,7 @@ public sealed class UnityConverter
             case 114: Script(cx, co, o); return;
             case 218: Terrain(cx, co, o); return;
             case 154: Report.Count("TerrainCollider (the terrain's own)"); return;
-            case 64: Report.Skip("MeshCollider", "mesh colliders aren't converted yet"); return;
+            case 64: MeshCollider(cx, co, o); return;
             case 137: Report.Skip("SkinnedMeshRenderer", "skinned meshes aren't converted yet"); return;
             default: Report.Skip(co.Type, "no Kettle counterpart yet"); return;
         }
@@ -433,6 +434,51 @@ public sealed class UnityConverter
         }
         if (center != Vector3.Zero) c.Fields.Add(new("center", V(center)));
         Report.Count("Collider");
+    }
+
+    /// <summary>A MeshCollider: its mesh written once as a collision mesh file, the collider pointing at it.</summary>
+    void MeshCollider(Context cx, UnityObject co, ObjectData o)
+    {
+        var b = co.Body;
+        if (b["m_Enabled"]?.Int(1) == 0) { Report.Skip("MeshCollider", "switched off"); return; }
+        var meshRef = UnityRef.Of(b["m_Mesh"]);
+        if (meshRef.IsNone) { Report.Skip("MeshCollider", "no mesh"); return; }
+        if (meshRef.BuiltIn) { Report.Skip("MeshCollider", $"built-in mesh {meshRef.FileId}"); return; }
+        string path = CollisionMesh(cx, meshRef);
+        if (path == null) return;
+        var c = Add(cx, o, co, "MeshCollider");
+        c.Fields.Add(new("mesh", Value.Of(path)));
+        if (b["m_Convex"]?.Int() == 1) c.Fields.Add(new("convex", Value.Of(true)));
+        if (b["m_IsTrigger"]?.Int() == 1) { c.Fields.Add(new("isTrigger", Value.Of(true))); Report.Count("trigger"); }
+        Report.Count("MeshCollider");
+    }
+
+    string CollisionMesh(Context cx, UnityRef meshRef)
+    {
+        string key = $"{meshRef.Guid}:{meshRef.FileId}";
+        if (collisionMeshes.TryGetValue(key, out var known)) return known;
+        collisionMeshes[key] = null;
+        var meshFile = meshRef.Local ? cx.A.File : Project.File(meshRef.Guid);
+        if (meshFile == null) { Report.Skip("MeshCollider", "mesh inside a model file or not text"); return null; }
+        var meshObj = meshFile.Get(meshRef.FileId);
+        if (meshObj == null || meshObj.ClassId != 43) { Report.Skip("MeshCollider", "mesh not found in its asset"); return null; }
+        if (!meshes.TryGetValue(key, out var mesh))
+        {
+            mesh = UnityMesh.Read(meshObj, out var problem);
+            meshes[key] = mesh;
+            if (mesh == null) Report.Skip("Mesh", problem);
+        }
+        if (mesh == null) return null;
+        var m = mesh.Mesh;
+        var data = new Kettle.Physics.CollisionMesh { Positions = new Vector3[m.Vertices.Count], Indices = new int[m.Indices.Count] };
+        for (int i = 0; i < data.Positions.Length; i++) data.Positions[i] = m.Vertices[i].Position;
+        for (int i = 0; i < data.Indices.Length; i++) data.Indices[i] = (int)m.Indices[i];
+        string file = $"collision/{Safe(m.Name)}-{Hash(key):x16}"[..^8] + ".kcol";
+        Directory.CreateDirectory(Path.Combine(Out, "collision"));
+        File.WriteAllBytes(Path.Combine(Out, file), Kettle.Physics.CollisionMesh.Write(data));
+        Report.Count("collision mesh written");
+        collisionMeshes[key] = file;
+        return file;
     }
 
     static readonly HashSet<string> UnitySerializedFields = new(StringComparer.Ordinal)

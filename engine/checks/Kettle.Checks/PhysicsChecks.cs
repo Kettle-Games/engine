@@ -203,6 +203,53 @@ static class PhysicsChecks
             a.Scene.Destroy(orb); a.Scene.Destroy(pole); a.Scene.Destroy(crate);
             a.Runtime.Tick(0);
 
+            // mesh colliders: a deck made in code (Unity's winding), solid from above, open from below
+            var deckMesh = new Kettle.Render.Mesh
+            {
+                vertices = [new(-2, 0, -2), new(-2, 0, 2), new(2, 0, 2), new(2, 0, -2)],
+                triangles = [0, 1, 2, 0, 2, 3],
+            };
+            var deck = a.Scene.Spawn("Deck");
+            deck.transform.position = new Vector3(0, 3, 15);
+            var mc = deck.AddComponent<MeshCollider>();
+            mc.sharedMesh = deckMesh;
+            a.Runtime.Tick(0);
+            Expect.That(Phys.Raycast(new Vector3(0.5f, 10, 15.5f), -Vector3.UnitY, out hit, 100) && hit.collider == mc && MathF.Abs(hit.point.Y - 3) < 1e-3f,
+                $"a ray from above hits the mesh's surface ({hit.point.Y})");
+            Expect.That(!Phys.Raycast(new Vector3(0.5f, 2, 15.5f), Vector3.UnitY, out hit, 5), "a ray from below passes through its back: " + hit.collider?.name);
+            Expect.That(Vector3.Distance(mc.bounds.min, new Vector3(-2, 3, 13)) < 1e-4f && Vector3.Distance(mc.bounds.max, new Vector3(2, 3, 17)) < 1e-4f, $"its bounds: {mc.bounds.min}..{mc.bounds.max}");
+            var pebble = a.Scene.Spawn("Pebble");
+            pebble.transform.position = new Vector3(0.3f, 5, 15.2f);
+            pebble.AddComponent<SphereCollider>().radius = 0.25f;
+            pebble.AddComponent<Rigidbody>();
+            for (int i = 0; i < 120; i++) a.Runtime.Tick(0);
+            Expect.That(MathF.Abs(pebble.transform.position.Y - 3.25f) < 0.02f, "a ball dropped on it rests on it: " + pebble.transform.position.Y);
+            deckMesh.vertices = [new(-2, 1, -2), new(-2, 1, 2), new(2, 1, 2), new(2, 1, -2)];
+            mc.sharedMesh = deckMesh;
+            a.Runtime.Tick(0);
+            Expect.That(Phys.Raycast(new Vector3(-1.5f, 10, 13.5f), -Vector3.UnitY, out hit, 100) && MathF.Abs(hit.point.Y - 4) < 1e-3f, $"setting the changed mesh again moves the surface ({hit.point.Y})");
+            // a convex hull from a file, as the converter writes Unity's
+            string folder = Paths.Scratch("physics-meshes");
+            Directory.CreateDirectory(Path.Combine(folder, "collision"));
+            File.WriteAllBytes(Path.Combine(folder, "collision", "tent.kcol"), CollisionMesh.Write(new CollisionMesh
+            {
+                Positions = [new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1), new(0, 2, 0)],
+                Indices = [0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4, 0, 3, 2, 0, 2, 1],
+            }));
+            a.Physics.ContentRoot = folder;
+            var tent = a.Scene.Spawn("Tent");
+            tent.transform.position = new Vector3(-15, 0, 15);
+            var tc = tent.AddComponent<MeshCollider>();
+            tc.convex = true;
+            tc.mesh = "collision/tent.kcol";
+            tc.Rebuild();
+            a.Runtime.Tick(0);
+            Expect.That(Phys.Raycast(new Vector3(-15, 10, 15), -Vector3.UnitY, out hit, 100) && hit.collider == tc && MathF.Abs(hit.point.Y - 2) < 0.05f,
+                $"a convex mesh from a file: its peak at 2 ({hit.point.Y})");
+            Expect.That(Phys.Raycast(new Vector3(-15, 1, 10), Vector3.UnitZ, out hit, 10) && hit.collider == tc, "…and solid from the side");
+            a.Scene.Destroy(deck); a.Scene.Destroy(pebble); a.Scene.Destroy(tent);
+            a.Runtime.Tick(0);
+
             // steady stepping allocates nothing
             Expect.That(rb.IsSleeping(), "a ball at rest goes to sleep");
             for (int i = 0; i < 20; i++) { a.Runtime.Tick(0); rb.AddForce(new Vector3(1, 0, 0)); Phys.Raycast(Vector3.UnitY * 5, -Vector3.UnitY, out _); }
@@ -215,7 +262,7 @@ static class PhysicsChecks
             var s2 = a.Runtime.Restart(a.Scene, SceneFormat.Read(RampScene, "ramp"));
             for (int i = 0; i < 2; i++) a.Runtime.Tick(0);
             Expect.Equal(4, a.Physics.Bodies, "a restarted scene has its four bodies again (had " + bodies + ")");
-            Note.Add($"ball rolled to ({p.X:F2}, {p.Y:F3}, {p.Z:F2}), spin up to {a.MaxSpin:F1} rad/s; same twice; rays, sweeps, overlaps; triggers, closest points, frozen axes, detectCollisions, typed colliders; 0 bytes a frame");
+            Note.Add($"ball rolled to ({p.X:F2}, {p.Y:F3}, {p.Z:F2}), spin up to {a.MaxSpin:F1} rad/s; same twice; rays, sweeps, overlaps; triggers, closest points, frozen axes, detectCollisions, typed and mesh colliders; 0 bytes a frame");
         }
         finally { a.Physics.Dispose(); }
     }

@@ -20,7 +20,7 @@ static class Cloning
     static readonly Lock gate = new();
     static readonly MethodInfo memberwiseClone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!;
     static readonly HashSet<string> skipped = new(StringComparer.Ordinal) {
-        "material", "materials", "mesh", "enabled", "name", "hideFlags", "tag",
+        "material", "materials", "mesh", "enabled", "name", "hideFlags", "tag", "custom",
         // where a transform is, which the copy decides for itself; and what's live rather than set up
         "parent", "position", "rotation", "eulerAngles", "localEulerAngles", "forward", "up", "right", "hasChanged",
         "velocity", "angularVelocity", "linearVelocity", "time", "timeSamples", "isPlaying",
