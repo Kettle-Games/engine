@@ -1,8 +1,9 @@
-# The engine's Mac and iPhone checks, split from engine.yml because Mac minutes cost ten times more.
-# Runs only when started by hand (workflow_dispatch): the Coordinator starts it at the end of a milestone, or after
-# a change to the platform layer, the player hosts or the renderer that Apple builds depend on.
+# The engine's Mac and iPhone checks, split from engine.yml. The repo is public, so macOS runners are free, but
+# GitHub allows only a few at once: this runs on pushes to `next` (merged work) and when started by hand.
 name: engine-apple
 on:
+  push:
+    branches: [next]
   workflow_dispatch:
 
 # A newer push to the same branch cancels the run still going on an older one.

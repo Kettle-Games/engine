@@ -104,9 +104,10 @@ public static class AstcEncoder
                 for (int b = 0; b < channels; b++)
                     cov[a * 4 + b] += (p[i * 4 + a] - mean[a]) * (p[i * 4 + b] - mean[b]);
         for (int c = 0; c < channels; c++) axis[c] = 1;
+        Span<float> n = stackalloc float[4];
         for (int it = 0; it < 8; it++)
         {
-            Span<float> n = stackalloc float[4];
+            n.Clear();
             float len = 0;
             for (int a = 0; a < channels; a++) { for (int b = 0; b < channels; b++) n[a] += cov[a * 4 + b] * axis[b]; len += n[a] * n[a]; }
             if (len < 1e-12f) break;
@@ -128,6 +129,7 @@ public static class AstcEncoder
             e1[c] = c < channels ? Q(mean[c] + tmax * axis[c]) : 255;
         }
         long bestErr = long.MaxValue;
+        Span<float> ax = stackalloc float[4], bx = stackalloc float[4];
         for (int pass = 0; pass < 3; pass++)
         {
             Order(e0, e1, channels);
@@ -136,7 +138,7 @@ public static class AstcEncoder
             if (err == 0) break;
             // least squares: the endpoints that best fit these weights
             float aa = 0, ab = 0, bb = 0;
-            Span<float> ax = stackalloc float[4], bx = stackalloc float[4];
+            ax.Clear(); bx.Clear();
             for (int i = 0; i < 16; i++)
             {
                 float wt = TextureDecode.AstcWeight(q[i], wbits) / 64f, a = 1 - wt;

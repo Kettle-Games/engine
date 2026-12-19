@@ -18,6 +18,9 @@ struct VSOut
     float3 normal : TEXCOORD1;
     float2 uv : TEXCOORD2;
     float4 tangent : TEXCOORD3;
+#ifdef INSTANCED
+    float4 tint : TEXCOORD4;
+#endif
 };
 
 cbuffer Object : register(b0, space1)
@@ -30,12 +33,26 @@ cbuffer Object : register(b0, space1)
 #ifdef SKINNED
 #include "skin.hlsli"
 VSOut VSMain(VSIn i, uint vertex : SV_VertexID)
+#elif defined(INSTANCED)
+#include "instance.hlsli"
+VSOut VSMain(VSIn i, uint instance : SV_InstanceID)
 #else
 VSOut VSMain(VSIn i)
 #endif
 {
     VSOut o;
     float3 position = i.position, normal = i.normal, tangent = i.tangent.xyz;
+#ifdef INSTANCED
+    // each copy carries its own transform (its normals by the cofactors, which keep them right under any scale)
+    Instance at = Instances[InstanceParams.x + instance];
+    float3 world3 = InstancePoint(at, position);
+    o.world = world3;
+    o.position = mul(float4(world3, 1), ViewProjection);
+    o.normal = InstanceNormal(at, normal);
+    o.uv = i.uv;
+    o.tangent = float4(InstanceVector(at, tangent), i.tangent.w);
+    o.tint = at.tint;
+#else
 #ifdef SKINNED
     // into the model's space as the bones have it now (the bones' matrices carry no shear, so normals bend the same way)
     float4x4 skin = SkinMatrix(vertex);
@@ -49,6 +66,7 @@ VSOut VSMain(VSIn i)
     o.normal = mul(float4(normal, 0), NormalMatrix).xyz;
     o.uv = i.uv;
     o.tangent = float4(mul(float4(tangent, 0), Model).xyz, i.tangent.w);
+#endif
     return o;
 }
 
@@ -180,6 +198,9 @@ float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, fl
 float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
     float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, i.uv);
+#ifdef INSTANCED
+    base *= i.tint;
+#endif
     if (Params.z > 0 && base.a < Params.z) discard;
     float3 n = normalize(i.normal);
     // a back face of a double-sided surface is lit from its own side
