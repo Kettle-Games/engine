@@ -420,9 +420,15 @@ public static class RenderModule
     {
         Resources.BuiltinLoader ??= Builtin;
         lock (Runtime.AssetLoaders)
+        {
             if (!Runtime.AssetLoaders.Contains(MaterialFile.Load)) Runtime.AssetLoaders.Add(MaterialFile.Load);
+            if (!Runtime.AssetLoaders.Contains(MeshAsset.Load)) Runtime.AssetLoaders.Add(MeshAsset.Load);
+        }
         lock (Runtime.AssetTypes)
+        {
             if (!Runtime.AssetTypes.Contains(typeof(Material))) Runtime.AssetTypes.Add(typeof(Material));   // fields of type Material name a path
+            if (!Runtime.AssetTypes.Contains(typeof(Mesh))) Runtime.AssetTypes.Add(typeof(Mesh));   // and of type Mesh (a converted mesh asset)
+        }
         types.Register<Shape>();
         types.Register<MeshFilter>();
         types.Register<MeshRenderer>();

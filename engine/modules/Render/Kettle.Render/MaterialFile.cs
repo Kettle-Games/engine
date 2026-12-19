@@ -57,7 +57,7 @@ public static class MaterialFile
     /// <summary>A material document from its parts (what the converter writes for a Unity .mat).</summary>
     public static byte[] Write(string name, string shader, int renderQueue, IEnumerable<string> keywords,
         IEnumerable<KeyValuePair<string, Color>> colors, IEnumerable<KeyValuePair<string, float>> floats,
-        IEnumerable<KeyValuePair<string, Vector4>> vectors, IEnumerable<KeyValuePair<string, string>> textures)
+        IEnumerable<KeyValuePair<string, Vector4>> vectors, IEnumerable<KeyValuePair<string, string>> textures, bool enableInstancing = false)
     {
         var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
@@ -68,6 +68,7 @@ public static class MaterialFile
             w.WriteString("name", name ?? "");
             w.WriteString("shader", shader ?? "Universal Render Pipeline/Lit");
             w.WriteNumber("renderQueue", renderQueue);
+            if (enableInstancing) w.WriteBoolean("enableInstancing", true);
             w.WriteStartArray("keywords");
             foreach (var k in keywords ?? []) w.WriteStringValue(k);
             w.WriteEndArray();
