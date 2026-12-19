@@ -13,9 +13,11 @@ static class KernelChecks
     static string Meadow(string name)
     {
         string dir = Paths.Scratch(name);
-        Copy(Paths.Of("games/Meadow"), dir);
+        CopyMeadow(dir);
         return dir;
     }
+
+    public static void CopyMeadow(string dir) => Copy(Paths.Of("games/Meadow"), dir);
 
     static void Copy(string from, string to)
     {

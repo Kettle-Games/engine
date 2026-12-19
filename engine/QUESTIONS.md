@@ -20,3 +20,15 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - The plan says Slang. Its only NuGet package today is `Slang.Sdk` 0.5.1, a small third-party wrapper. Safer for
   now: write shaders in HLSL and compile with DXC (`Vortice.Dxc`, already proven on Linux → SPIR-V); HLSL is close
   enough to Slang to move later. Tracy has MIT bindings (`Tracy-CSharp`) for milestone 3.
+
+## Live scenes (2026-12-19)
+- `Transform.position/rotation/scale` are **local** (relative to the parent), as saved. Unity's `position` is world;
+  here that's `worldPosition`. Simpler to keep saved and live names the same; say if Unity's meaning matters more.
+- `step` runs its frames at once (frame length = `FrameStep`, 1/60 s), so a script or check sees the result on the
+  next line.
+- Bookmarks remember each live object's authorable fields and the scene's random state; private fields are rebuilt
+  by Awake/Start. Remembering private state needs a serializer per type; not worth it yet.
+- Behaviour types are found by reflection; `kettle-player` roots its own assembly (where the game's scripts are
+  compiled) so their fields survive ahead-of-time compilation. A source generator can replace this later.
+- Tracy: `Tracy-CSharp` 0.13.1 is on NuGet (MIT); wiring it in waits for the renderer (milestone 4), where frame
+  zones are worth having. Until then the frame-time budget check covers the loop.

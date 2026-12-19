@@ -15,6 +15,8 @@ public sealed class Kernel : IDisposable
     public readonly Selection Selection = new();
     public readonly CommandLog Log;
     public Recorder Recorder;
+    /// <summary>The running game, when there is one (set by <see cref="LiveBridge"/>).</summary>
+    public LiveBridge Live { get; internal set; }
     public string ActiveScene;
     /// <summary>The frame number, set by the host's loop (0 when there is none).</summary>
     public long Frame;
@@ -234,6 +236,15 @@ public sealed class Kernel : IDisposable
 
     public void Hover(ObjectId id, Who who) { Selection.Hovered = id; Context(who, "hover " + (id.IsNone ? "none" : Scene.Get(id)?.Name)); }
     public void Point(System.Numerics.Vector3? at, Who who) { Selection.Pointed = at; Context(who, "point " + (at?.ToString() ?? "none")); }
+
+    /// <summary>Playback (pause, step, reset, restart, bookmarks): in the feed, never in the undo timeline.</summary>
+    internal Entry Playback(Who who, string label)
+    {
+        var e = History.NewEntry(EntryKind.Playback, who, label);
+        e.Frame = Frame;
+        Feed.Publish(e);
+        return e;
+    }
 
     void Context(Who who, string label)
     {

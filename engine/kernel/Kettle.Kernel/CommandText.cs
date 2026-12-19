@@ -24,6 +24,8 @@ public sealed class CommandText
         files:    file create <path> [<text>] · file move <from> <to> · file rename <path> <name> · file duplicate <from> <to>
                   file delete <path> · file label <path> [labels …]
         timeline: undo · redo · checkpoint <name> · back <name> · revert <#seq> · history · feed [n]
+        playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game
+                  bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
         queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>
                   files [name=…] [type=…] [label=…] · uses <path> · scene · open <scene>
@@ -48,7 +50,21 @@ public sealed class CommandText
                 case "reparent": return Reparent(s, who);
                 case "add": return Add(s, who);
                 case "remove": { var (o, c, f) = Address(s); s.End(); Need(c, "a component"); if (f != null) throw new CommandError("remove takes <obj>.<Type>, not a field"); k.Do(new RemoveComponent(k.ActiveScene, o.Id, c.Id), who); return Answer.Yes($"removed {c.Type} from {o.Name}"); }
-                case "set": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); var v = s.Value(k); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, v), who); return Answer.Yes($"set {o.Name}.{c.Type}.{f} {v.ToJson()}"); }
+                case "set": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); var v = s.Value(k); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, v), who); return Answer.Yes($"set {o.Name}.{c.Type}.{f} {v.ToJson()}" + LiveNotes()); }
+                case "pause": s.End(); LiveOf().Pause(who); return Answer.Yes("paused");
+                case "resume": s.End(); LiveOf().Resume(who); return Answer.Yes("running");
+                case "step": { int n = s.AtEnd ? 1 : int.Parse(s.Word(), CultureInfo.InvariantCulture); s.End(); LiveOf().Step(n, who); k.Frame = LiveOf().Runtime.Frame; return Answer.Yes($"frame {LiveOf().Runtime.Frame}"); }
+                case "speed": { var v = s.Value(k); s.End(); if (v.Kind != ValueKind.Number) throw new CommandError("speed takes a number"); LiveOf().Speed((float)v.AsNumber, who); return Answer.Yes("speed " + v.ToJson()); }
+                case "reset": return Reset(s, who);
+                case "restart":
+                {
+                    string what = s.Word(); s.End();
+                    if (what == "scene") { LiveOf().RestartScene(k.ActiveScene, who); return Answer.Yes("restarted " + k.ActiveScene); }
+                    if (what == "game") { LiveOf().RestartGame(who); return Answer.Yes("restarted the game"); }
+                    throw new CommandError("restart scene or restart game");
+                }
+                case "bookmark": { string n = Unquote(s.Rest()); if (n.Length == 0) throw new CommandError("bookmark <name>"); LiveOf().SetBookmark(n, who); return Answer.Yes($"bookmark \"{n}\" at frame {LiveOf().Runtime.Frame}"); }
+                case "jump": { string n = Unquote(s.Rest()); int edits = LiveOf().Jump(n, who); return Answer.Yes($"back at \"{n}\" with {edits} saved edit{(edits == 1 ? "" : "s")} applied"); }
                 case "clear": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, null), who); return Answer.Yes($"cleared {o.Name}.{c.Type}.{f}"); }
                 case "begin": { string label = s.Rest(); k.BeginGroup(label.Length > 0 ? Unquote(label) : "group", who); return Answer.Yes("begin " + label); }
                 case "end": { s.End(); var e = k.EndGroup(); return Answer.Yes(e == null ? "empty group" : $"#{e.Seq} {e.Label} ({e.Deltas.Count} changes)"); }
@@ -257,10 +273,82 @@ public sealed class CommandText
                 return Answer.Yes(string.Join("\n", k.Feed.Recent.TakeLast(n).Select(e => e.ToString())));
             }
             case "selection": return Answer.Yes(k.Selection.ToString());
+            case "live": return Live(s);
+            case "diff":
+            {
+                var list = LiveOf().Diff(k.ActiveScene);
+                if (!s.AtEnd) { var o = Obj(s); s.End(); list = list.Where(d => d.Object == o.Id).ToList(); }
+                return Answer.Yes(list.Count == 0 ? "live matches saved" : string.Join("\n", list));
+            }
+            case "frame": s.End(); return Answer.Yes((k.Live?.Runtime.Frame ?? k.Frame).ToString(CultureInfo.InvariantCulture));
             case "scene": return Answer.Yes(k.ActiveScene ?? "(none)");
             case "open": { string p = s.Text(); s.End(); k.ActiveScene = k.Workspace.Open(p).Path; return Answer.Yes("opened " + p); }
             default: return null;
         }
+    }
+
+    // ---- the live game ----
+
+    LiveBridge LiveOf() => k.Live ?? throw new CommandError("no game is running");
+
+    string LiveNotes() => k.Live is { Notes.Count: > 0 } l ? "; " + string.Join("; ", l.Notes) : "";
+
+    Answer Reset(Scanner s, Who who)
+    {
+        var live = LiveOf();
+        if (s.Peek() == "scene") { s.Word(); s.End(); live.RestartScene(k.ActiveScene, who); return Answer.Yes("restarted " + k.ActiveScene); }
+        var (o, c, f) = Address(s);
+        s.End();
+        if (c == null) { live.ResetObject(k.ActiveScene, o.Id, who); return Answer.Yes($"reset {o.Name}"); }
+        if (f != null) { live.ResetField(k.ActiveScene, o.Id, c.Id, f, who); return Answer.Yes($"reset {o.Name}.{c.Type}.{f}"); }
+        var lb = live.Active?.Component(o.Id, c.Id) ?? throw new CommandError("that component isn't live");
+        var names = lb is DataComponent d ? d.fields.Select(x => x.Key).Concat(c.Fields.Select(x => x.Key)).Distinct().ToList() : lb.componentType.Fields.Select(x => x.Name).ToList();
+        foreach (var n in names) live.ResetField(k.ActiveScene, o.Id, c.Id, n, who);
+        return Answer.Yes($"reset {o.Name}.{c.Type} ({names.Count} fields)");
+    }
+
+    /// <summary><c>live obj[.Type[i]][.field]</c>: the running game's value. Objects a script spawned are found by
+    /// their live path.</summary>
+    Answer Live(Scanner s)
+    {
+        var scene = LiveOf().Active ?? throw new CommandError(k.ActiveScene + " isn't running");
+        string token = s.ObjectToken();
+        Entity e;
+        if (token == "this") e = k.Selection.Selected.Count > 0 ? scene.Find(k.Selection.Selected[0]) : throw new CommandError("nothing is selected");
+        else if (token.StartsWith('#') && ObjectId.TryParse(token.AsSpan(1), out var id)) e = scene.Find(id);
+        else e = (k.Scene.FindPath(token) is { } so ? scene.Find(so.Id) : null) ?? scene.Find(token);
+        if (e == null) throw new CommandError($"\"{token}\" isn't live");
+        if (!s.TryChar('.'))
+        {
+            s.End();
+            return Answer.Yes(Value.Object(("id", Value.Of(e.id.ToString())), ("name", Value.Of(e.name)), ("path", Value.Of(e.path)), ("spawned", Value.Of(e.spawned)),
+                ("components", Value.Array(e.components.Where(b => !b.isDestroyed).Select(b => Value.Of(b.TypeName + (b.componentName != null ? $"[\"{b.componentName}\"]" : "")))))).ToJson());
+        }
+        string type = s.Identifier();
+        int index = 0; string cname = null;
+        if (s.TryChar('['))
+        {
+            if (s.PeekChar() == '"') cname = s.Text(); else index = int.Parse(s.Until(']'), CultureInfo.InvariantCulture);
+            s.Expect(']');
+        }
+        Behaviour b = null;
+        int seen = 0;
+        foreach (var x in e.components)
+        {
+            if (x.isDestroyed || x.TypeName != type) continue;
+            if (cname != null ? x.componentName == cname : seen++ == index) { b = x; break; }
+        }
+        if (b == null) throw new CommandError($"{e.name} has no live {type}{(cname != null ? $"[\"{cname}\"]" : index > 0 ? $"[{index}]" : "")}");
+        if (!s.TryChar('.'))
+        {
+            s.End();
+            var fields = b is DataComponent d ? d.fields : b.componentType.Fields.Select(f => new KeyValuePair<string, Value>(f.Name, f.Get(b))).ToList();
+            return Answer.Yes(Value.Object(fields).ToJson());
+        }
+        string field = s.Identifier();
+        s.End();
+        try { return Answer.Yes(scene.Read(b, field)?.ToJson() ?? "(none)"); }
+        catch (KeyNotFoundException ex) { throw new CommandError(ex.Message); }
     }
 
     // ---- addresses ----

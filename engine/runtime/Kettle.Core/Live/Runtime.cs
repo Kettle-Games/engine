@@ -1,0 +1,261 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+
+namespace Kettle;
+
+/// <summary>
+/// Owns the live scenes and runs the loop: each frame Start for new behaviours, FixedUpdate as many fixed steps as
+/// the frame's time holds, Update, LateUpdate. Pause, step and speed are here; the kernel's playback commands call
+/// them. In deterministic mode every frame is exactly <see cref="FrameStep"/> long whatever the real clock says, so a
+/// recording replays the same. No allocation per frame.
+/// </summary>
+public sealed class Runtime
+{
+    public readonly ComponentTypes Types = new();
+    public readonly List<LiveScene> Scenes = new();
+    readonly List<SceneLoad> loads = new();
+
+    public Game Game { get; private set; }
+    public bool Deterministic;
+    /// <summary>A frame's length in deterministic mode and for `step`.</summary>
+    public float FrameStep = 1f / 60f;
+    public float FixedStep = 1f / 50f;
+    public int MaxFixedStepsPerFrame = 8;
+    public bool Paused;
+    public float Speed = 1f;
+    public long Frame { get; private set; }
+    public double Seconds { get; private set; }
+    double accumulator;
+
+    /// <summary>Behaviours switched off after throwing, and other warnings (each reported once).</summary>
+    public readonly List<string> Problems = new();
+    public event Action<LiveScene> SceneLoaded;
+
+    // ---- scenes ----
+
+    /// <summary>Builds a live scene from saved data now (Awake and OnEnable now, Start at the next frame).</summary>
+    public LiveScene Load(SceneData data, string path, ulong seed = 0)
+    {
+        var s = new LiveScene(this, path, data.Name ?? path, seed != 0 ? seed : SeedOf(path));
+        Scenes.Add(s);
+        s.Build(data);
+        Loaded(s);
+        return s;
+    }
+
+    /// <summary>Loads a scene in the background: <paramref name="read"/> runs on a worker; objects are then built
+    /// <paramref name="perFrame"/> at a time at the start of each frame, so the game keeps running. The scene joins
+    /// (Awake, OnEnable) when every section is in.</summary>
+    public SceneLoad LoadInSections(string path, Func<SceneData> read, int perFrame = 256, ulong seed = 0)
+    {
+        var l = new SceneLoad(path, Task.Run(read), Math.Max(1, perFrame), seed != 0 ? seed : SeedOf(path));
+        loads.Add(l);
+        return l;
+    }
+
+    public void Unload(LiveScene s)
+    {
+        for (int i = s.roots.Count - 1; i >= 0; i--) s.Destroy(s.roots[i]);
+        s.EndFrame();
+        Scenes.Remove(s);
+    }
+
+    /// <summary>Throws the scene's live state away and builds it again from <paramref name="saved"/>.</summary>
+    public LiveScene Restart(LiveScene s, SceneData saved)
+    {
+        int at = Scenes.IndexOf(s);
+        Unload(s);
+        var n = new LiveScene(this, s.path, saved.Name ?? s.name, SeedOf(s.path));
+        Scenes.Insert(at < 0 ? Scenes.Count : at, n);
+        n.Build(saved);
+        Loaded(n);
+        return n;
+    }
+
+    public LiveScene Scene(string path) { foreach (var s in Scenes) if (s.path == path) return s; return null; }
+
+    void Loaded(LiveScene s)
+    {
+        Game?.OnSceneLoaded(s);
+        SceneLoaded?.Invoke(s);
+    }
+
+    /// <summary>A stable seed from the scene's path (FNV-1a), so each scene's random numbers repeat run to run.</summary>
+    public static ulong SeedOf(string path)
+    {
+        ulong h = 14695981039346656037UL;
+        foreach (char c in path ?? "") { h ^= c; h *= 1099511628211UL; }
+        return h;
+    }
+
+    // ---- the game ----
+
+    public void Boot(Game game)
+    {
+        Game = game;
+        if (game == null) return;
+        game.runtime = this;
+        try { game.Boot(); }
+        catch (Exception e) { Problem($"{game.GetType().Name}.Boot threw {e.GetType().Name}: {e.Message}"); }
+    }
+
+    // ---- the loop ----
+
+    /// <summary>One frame of <paramref name="realSeconds"/> wall-clock time (ignored in deterministic mode). Nothing
+    /// happens while paused.</summary>
+    public void Tick(double realSeconds)
+    {
+        if (Paused) { Progress(); return; }
+        float unscaled = Deterministic ? FrameStep : (float)Math.Min(realSeconds, 0.25);
+        RunFrame(unscaled * Speed, unscaled);
+    }
+
+    /// <summary>Runs <paramref name="frames"/> frames of <see cref="FrameStep"/> each, paused or not.</summary>
+    public void Step(int frames = 1)
+    {
+        for (int i = 0; i < frames; i++) RunFrame(FrameStep * Speed, FrameStep);
+    }
+
+    void RunFrame(float dt, float unscaled)
+    {
+        Progress();
+        Frame++;
+        Seconds += dt;
+        Time.frameCount = Frame;
+        Time.time = Seconds;
+        Time.deltaTime = dt;
+        Time.unscaledDeltaTime = unscaled;
+        Time.timeScale = Speed;
+        Time.fixedDeltaTime = FixedStep;
+        var scenes = Scenes;
+        for (int i = 0; i < scenes.Count; i++) scenes[i].StartPending();
+
+        accumulator += dt;
+        int steps = 0;
+        Time.inFixedTimeStep = true;
+        Time.deltaTime = FixedStep;
+        while (accumulator >= FixedStep && steps < MaxFixedStepsPerFrame)
+        {
+            for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.FixedUpdate);
+            accumulator -= FixedStep;
+            steps++;
+        }
+        if (steps == MaxFixedStepsPerFrame && accumulator > FixedStep) accumulator = 0;   // too slow to catch up: drop time
+        Time.inFixedTimeStep = false;
+        Time.deltaTime = dt;
+
+        for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.Update);
+        for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.LateUpdate);
+        for (int i = 0; i < scenes.Count; i++) scenes[i].EndFrame();
+    }
+
+    /// <summary>Moves background loads along: builds the next section of each parsed scene.</summary>
+    void Progress()
+    {
+        for (int i = loads.Count - 1; i >= 0; i--)
+        {
+            var l = loads[i];
+            if (!l.Step(this)) continue;
+            loads.RemoveAt(i);
+            if (l.Scene != null) { Scenes.Add(l.Scene); Loaded(l.Scene); }
+        }
+    }
+
+    // ---- problems ----
+
+    internal void Fault(Behaviour b, string phase, Exception e)
+        => Problem($"{b} threw in {phase}: {e.GetType().Name}: {e.Message}; switched off, the game keeps running");
+
+    internal void Warn(string message) => Problem(message);
+
+    void Problem(string message)
+    {
+        if (Problems.Contains(message)) return;
+        Problems.Add(message);
+        Log.Warn(message);
+    }
+
+    // ---- statics (game code shouldn't keep game-wide state in them) ----
+
+    List<(FieldInfo field, object value)> statics;
+
+    /// <summary>Remembers every static field of the game's types, to warn when a restart leaves them changed.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "game assemblies are rooted in the player build")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "game assemblies are rooted in the player build")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "game assemblies are rooted in the player build")]
+    public void WatchStatics(params Assembly[] gameAssemblies)
+    {
+        statics = new();
+        foreach (var a in gameAssemblies)
+            foreach (var t in a.GetTypes())
+            {
+                if (t.IsGenericTypeDefinition) continue;
+                foreach (var f in t.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (f.IsLiteral || f.Name.Contains('<') || t.Name.Contains('<')) continue;
+                    statics.Add((f, f.GetValue(null)));
+                }
+            }
+    }
+
+    /// <summary>Static fields that differ from when <see cref="WatchStatics"/> ran (value, or which object).</summary>
+    public List<string> ChangedStatics()
+    {
+        var list = new List<string>();
+        if (statics == null) return list;
+        foreach (var (f, was) in statics)
+        {
+            var now = f.GetValue(null);
+            bool same = was is null ? now is null : (f.FieldType.IsValueType || was is string) ? was.Equals(now) : ReferenceEquals(was, now);
+            if (!same) list.Add($"{f.DeclaringType.Name}.{f.Name}");
+        }
+        return list;
+    }
+
+    /// <summary>`restart game`: every scene rebuilt from saved data and Boot run again. Warns about statics a
+    /// restart can't reset.</summary>
+    public void RestartGame(Func<string, SceneData> saved)
+    {
+        foreach (var name in ChangedStatics())
+            Problem($"static {name} changed while playing; a restart can't reset it (keep game state on objects or the Game)");
+        var paths = Scenes.Select(s => s.path).ToList();
+        foreach (var s in Scenes.ToList()) Unload(s);
+        accumulator = 0;
+        if (Game != null) Boot(Game);
+        foreach (var p in paths) Load(saved(p), p);
+    }
+}
+
+/// <summary>A scene loading in sections (see <see cref="Runtime.LoadInSections"/>).</summary>
+public sealed class SceneLoad
+{
+    public readonly string Path;
+    readonly Task<SceneData> parse;
+    readonly int perFrame;
+    readonly ulong seed;
+    List<ObjectData> order;
+    readonly List<(Entity, ObjectData)> made = new();
+    public LiveScene Scene { get; private set; }
+    public int Sections { get; private set; }
+    public bool Done { get; private set; }
+    public string Error { get; private set; }
+    public float Progress => order == null ? 0 : (float)made.Count / Math.Max(1, order.Count);
+
+    internal SceneLoad(string path, Task<SceneData> parse, int perFrame, ulong seed) { Path = path; this.parse = parse; this.perFrame = perFrame; this.seed = seed; }
+
+    /// <summary>Builds one section; true when finished (or failed).</summary>
+    internal bool Step(Runtime r)
+    {
+        if (!parse.IsCompleted) return false;
+        if (parse.IsFaulted) { Error = parse.Exception?.InnerException?.Message ?? "failed"; Log.Error($"{Path}: {Error}"); Done = true; return true; }
+        var data = parse.Result;
+        if (order == null) { order = data.DepthFirst().ToList(); Scene = new LiveScene(r, Path, data.Name ?? Path, seed); }
+        int end = Math.Min(order.Count, made.Count + perFrame);
+        for (int i = made.Count; i < end; i++) made.Add((Scene.Make(order[i]), order[i]));
+        Sections++;
+        if (made.Count < order.Count) return false;
+        Scene.Finish(made);
+        Done = true;
+        return true;
+    }
+}

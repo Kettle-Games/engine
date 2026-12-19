@@ -70,3 +70,38 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - The live game following the feed (the live bridge) is milestone 3.
 - Multi-scene editing exists in the workspace but the language edits the active scene only (`open <scene>` switches).
 - File watching for outside changes while open: files are reconciled on open for now.
+
+## Milestone 3 — The live scenes ✅ (2026-12-19)
+
+**Works**
+- `runtime/Kettle.Core/Live`: `Runtime` owns the live scenes and the loop (Start, FixedUpdate at a fixed step,
+  Update, LateUpdate); `LiveScene` (entities, behaviours, spawn/destroy/reparent, live reads and writes, dump, diff
+  against saved, seeded `random`); `Entity`; `Behaviour` with Unity's phase names plus `OnFieldChanged` and
+  `OnReloaded`; `[Order]`, `[StartupOnly]`, `[LiveOnly]`; `Transform` (position, rotation saved as Euler degrees,
+  scale); `Color`; `Time`; `Game` (Boot, OnSceneLoaded). Public fields are authorable (floats, ints, bools, strings,
+  vectors, quaternions, colours, enums, object and component references). Types the runtime doesn't know stay live
+  as data. A behaviour that throws is reported once and switched off.
+- Live bridge (`kernel/LiveBridge`): every command's deltas go live at once; nothing live reaches the saved data.
+- Playback commands: `pause`, `resume`, `step [n]`, `speed x`, `reset <obj>[.<Type>[.<field>]]`, `restart scene`,
+  `restart game` (warns about statics the game changed), `bookmark`/`jump` (live moment back, with saved edits made
+  since applied), `live <addr>`, `diff`, `frame`. In the feed, never in the undo timeline.
+- Deterministic mode (fixed frame length, seeded per-scene random); sectioned background loading.
+- `kettle-player --frames N [--deterministic] [--dump state.json]` runs the start scene with the game's scripts
+  compiled in ahead of time (Meadow's `Walker` walks to the Oak and back).
+
+**Checked** (7 new checks, all 22 pass on Linux):
+- `live-and-saved`: a script's walk changes live only (save writes the same file); a command's change is saved and
+  live follows at once (OnFieldChanged runs); create/add/rename/reparent/remove/delete/undo all go live; unknown
+  types keep their fields; a spawned object is never saved and `diff` lists it.
+- `phases`: Awake for all then OnEnable; Start, FixedUpdate, Update, LateUpdate; `[Order]` first; a thrower stops
+  after one report while its neighbours run; enable/disable/destroy.
+- `playback`: each playback command, incl. bookmark → jump with later edits applied.
+- `deterministic`: 300 frames identical under two different real clocks.
+- `sectioned-loading`: 3000 objects in 6 sections while frames keep running; same result as a direct load.
+- `loop-allocations` (budget): 0 bytes allocated in 600 frames of 1000 behaviours.
+- `frame-time` (budget in Core's `module.json`): ~0.1 ms a frame for 1000 behaviours (budget 1 ms).
+- Player: 2.3 MB ahead of time; start to exit 3 ms.
+
+**Not yet**
+- Tracy (see QUESTIONS): zones arrive with the renderer.
+- Bookmarks remember authorable fields; private fields come back as Awake/Start set them.

@@ -1,6 +1,6 @@
 namespace Kettle.Kernel;
 
-public enum EntryKind { Do, Undo, Redo, Revert, Back, Checkpoint, Context }
+public enum EntryKind { Do, Undo, Redo, Revert, Back, Checkpoint, Context, Playback }
 
 /// <summary>One step in the timeline: who did what, the command, and the command that undoes it.</summary>
 public sealed class Entry

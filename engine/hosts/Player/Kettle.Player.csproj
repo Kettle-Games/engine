@@ -16,6 +16,10 @@
     <Compile Include="$(KettleGameScripts)/**/*.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- the game's behaviours are found by reflection: keep every type and field of this assembly ahead of time -->
+    <TrimmerRootAssembly Include="kettle-player" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
   </ItemGroup>
 </Project>
