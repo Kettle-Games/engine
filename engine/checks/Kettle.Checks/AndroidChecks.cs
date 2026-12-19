@@ -62,7 +62,7 @@ static class AndroidChecks
                 if (!Directory.Exists(Path.Combine(new[] { sdk }.Concat(image.Split(';')).ToArray())) || !File.Exists(emulator))
                 {
                     var (got, gotText) = Sh(sdkmanager, 1200, "--install", image, "emulator", "platform-tools");
-                    Expect.Equal(0, got, $"sdkmanager fetched {image}\n{Tail(gotText)}");
+                    Expect.Equal(0, got, $"sdkmanager fetched {image} ({Free(sdk)} free)\n{Tail(gotText)}");
                 }
                 var (made, madeText) = Sh(avdmanager, 300, "create", "avd", "--force", "-n", "kettle", "-k", image, "-d", "pixel_6");
                 Expect.Equal(0, made, "a virtual device\n" + madeText);
@@ -88,7 +88,7 @@ static class AndroidChecks
                 Expect.That(started == null || !started.HasExited, $"the emulator kept running\n{Said()}");
                 Thread.Sleep(2000);
             }
-            Expect.Equal("1", Adb(adb, serial, "shell", "getprop", "sys.boot_completed").Trim(), $"the emulator booted in {boot.Elapsed.TotalSeconds:F0} s\n{Said()}");
+            Expect.Equal("1", Adb(adb, serial, "shell", "getprop", "sys.boot_completed").Trim(), $"the emulator booted in {boot.Elapsed.TotalSeconds:F0} s ({Free(sdk)} free)\n{Said()}");
             string device = $"{Adb(adb, serial, "shell", "getprop", "ro.product.model").Trim()} (Android {Adb(adb, serial, "shell", "getprop", "ro.build.version.release").Trim()})";
 
             var (installed, installText) = AppleChecks.Tool(adb, 600, "-s", serial, "install", "-r", "-g", r.Player);
@@ -173,6 +173,12 @@ static class AndroidChecks
         catch (IOException) { }
         if (!p.WaitForExit(seconds * 1000)) { p.Kill(true); return (-1, $"{tool}: no answer in {seconds} s\n{o.Result}{e.Result}"); }
         return (p.ExitCode, o.Result + e.Result);
+    }
+
+    static string Free(string path)
+    {
+        try { return $"{new DriveInfo(Path.GetFullPath(path)).AvailableFreeSpace / (1024.0 * 1024 * 1024):F1} GB"; }
+        catch (Exception) { return "? GB"; }
     }
 
     static string Tail(string text) => string.Join("\n", text.Split('\n').TakeLast(30));
