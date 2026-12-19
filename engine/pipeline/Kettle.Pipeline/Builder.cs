@@ -315,6 +315,9 @@ public static class Builder
             psi.Environment["MD_APPLE_SDK_ROOT"] = xcode;
             psi.Environment["DEVELOPER_DIR"] = Path.Combine(xcode, "Contents", "Developer");
         }
+        // CI Macs lag behind the newest .NET for iOS by an Xcode release: build with the Xcode there is and say so
+        // (KETTLE_XCODE_STRICT=1 keeps the SDK's own refusal)
+        if (Environment.GetEnvironmentVariable("KETTLE_XCODE_STRICT") != "1") psi.ArgumentList.Add("-p:ValidateXcodeVersion=false");
         using var p = Process.Start(psi)!;
         var err = p.StandardError.ReadToEndAsync();
         string stdout = p.StandardOutput.ReadToEnd();
