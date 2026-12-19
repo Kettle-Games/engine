@@ -290,6 +290,8 @@ public sealed class SessionClient : IDisposable
         else Seq = (long)m.Get("seq").AsNumber;
         Welcomed = everWelcomed = true;
         foreach (var p in pending) if (p.Id > lastId) Send(p);
+        // a ping that went out on the old link may never be answered: ask again (the answer covers all before it)
+        if (pongGot < pingSent) wire.Send(SessionServer.Msg("ping", ("n", Value.Of(pingSent))));
     }
 
     void Op(Value m)

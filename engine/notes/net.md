@@ -5,6 +5,21 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Room codes for the menu, any connection (19 Dec)
+
+The engine session's Bards `SessionController` (games/Bards/replacements/Network) already makes LAN rooms with codes
+from the menu. It encodes and decodes LAN codes itself, so a Steam room (whose code comes from its lobby, a moment after
+hosting starts) wouldn't show or join. `NetworkManager` now has one way for both (Kettle's additions, beside
+`Address`/`Port`/`Transport`):
+- `RoomCode`: the code to show. A host's is known at once on a LAN; through Steam it turns non-null when the lobby
+  opens. A player's is the code it joined. Null offline.
+- `JoinRoom(code)`: through `Transport` when one is set (Steam finds the lobby by code), else a LAN code or a typed
+  `a.b.c.d[:port]`. Spaces, dashes and lower case are fine. False, with `DisconnectReason`, for a bad code.
+- Check `netcode-rooms`: a LAN room joined by a typed address, a bad code refused, and a Steam room (loopback Steam)
+  joined by a loosely typed code.
+- Suggested to the engine session: `SessionController` can use these two calls (and read `RoomCode` until it's set)
+  so the same menu works when `Transport` is Steam.
+
 ### Predicted movement for host-moved objects (19 Dec)
 
 `modules/Net/Kettle.Net/Prediction.cs`: `PredictedMovement<TInput>`, a NetworkBehaviour for an object whose

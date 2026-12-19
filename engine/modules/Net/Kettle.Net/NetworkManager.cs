@@ -65,7 +65,8 @@ public sealed class NetworkManager
     public bool ServerIsHost => true;
     public ulong LocalClientId => (ulong)session.LocalClientId;
     /// <summary>Why the session ended (empty while fine).</summary>
-    public string DisconnectReason => session.Ended ?? "";
+    public string DisconnectReason => session.Ended ?? refused ?? "";
+    string refused, joinedCode;
 
     /// <summary>Every client in the room, the host (0) first: the host's list, which players get too.</summary>
     public IReadOnlyList<ulong> ConnectedClientsIds => ids;
@@ -96,7 +97,30 @@ public sealed class NetworkManager
     /// <summary>Kettle's host always plays too: a server is a host.</summary>
     public bool StartServer() => StartHost();
     public bool StartClient() => session.Join(Address, Port, Transport?.Invoke());
-    public void Shutdown(bool discardMessageQueue = false) => session.Shutdown();
+    public void Shutdown(bool discardMessageQueue = false) { joinedCode = null; session.Shutdown(); }
+
+    // ---- room codes (Kettle's) ----
+
+    /// <summary>The code others type to join this room, or null. A host's is known at once on a LAN, and once Steam's
+    /// lobby opens through Steam (poll it, or wait for it to turn non-null); a player's is the code it joined.</summary>
+    public string RoomCode => session.RoomCode ?? (session.Transport != null ? joinedCode : null);
+
+    /// <summary>Joins the room a code names, the same way whatever the connection: through <see cref="Transport"/>
+    /// when one is set (Steam finds the room's lobby by its code), else a LAN code (<see cref="Net.RoomCode"/>; a
+    /// typed "a.b.c.d[:port]" works too). Spaces and lower case are fine. False, with <see cref="DisconnectReason"/>,
+    /// when the code isn't one or the start fails; true means joining has begun.</summary>
+    public bool JoinRoom(string code)
+    {
+        refused = null;
+        code = (code ?? "").Replace(" ", "").Replace("-", "").Trim().ToUpperInvariant();
+        if (code.Length == 0) { refused = "no room code"; return false; }
+        bool ok;
+        if (Transport != null) ok = session.Join(code, 0, Transport());
+        else if (Net.RoomCode.TryDecode(code, out string address, out int port)) { Address = address; Port = port; ok = session.Join(address, port); }
+        else { refused = $"\"{code}\" isn't a room code"; return false; }
+        if (ok) joinedCode = code;
+        return ok;
+    }
     /// <summary>Host only: sends a player away.</summary>
     public void DisconnectClient(ulong clientId) => session.Kick((int)clientId);
     public void DisconnectClient(ulong clientId, string reason) => session.Kick((int)clientId);
