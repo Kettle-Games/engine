@@ -23,7 +23,8 @@ public sealed class RenderGraph : IDisposable
         public GpuFormat Format;
         public bool Imported;
         public int Width, Height;   // 0: the output's size
-        public int Divisor = 1;     // with no size of its own: the output's, divided
+        public int Divisor = 1;     // render-sized: the render size, divided
+        public bool RenderSized;    // follows the render size (smaller than the output when upscaling)
         public GpuTexture Texture;
     }
 
@@ -56,7 +57,7 @@ public sealed class RenderGraph : IDisposable
     readonly List<Resource> resources = new();
     readonly List<Pass> passes = new();
     Handle output = Handle.None;
-    int width, height;
+    int width, height, renderWidth, renderHeight;
     public bool Compiled { get; private set; }
 
     /// <param name="device">null to plan only (checks): nothing is created.</param>
@@ -66,8 +67,9 @@ public sealed class RenderGraph : IDisposable
     /// <summary>A texture of its own size, whatever the output's (a shadow atlas).</summary>
     public Handle Texture(string name, GpuFormat format, int width, int height) => Add(new Resource { Name = name, Format = format, Width = width, Height = height });
 
-    /// <summary>A texture a fraction of the output's size (rounded up, at least 1×1): bloom's and blur's levels.</summary>
-    public Handle Scaled(string name, GpuFormat format, int divisor) => Add(new Resource { Name = name, Format = format, Divisor = Math.Max(1, divisor) });
+    /// <summary>A texture at the render size (the output's, or smaller when upscaling), or a fraction of it (rounded up,
+    /// at least 1×1): the scene, bloom's and blur's levels.</summary>
+    public Handle Scaled(string name, GpuFormat format, int divisor = 1) => Add(new Resource { Name = name, Format = format, Divisor = Math.Max(1, divisor), RenderSized = true });
 
     /// <summary>The size a texture gets at the compiled output size.</summary>
     public (int Width, int Height) SizeOf(Handle h)
@@ -75,7 +77,8 @@ public sealed class RenderGraph : IDisposable
         var r = resources[h.Index];
         if (r.Imported && r.Texture != null) return (r.Texture.Width, r.Texture.Height);
         if (r.Width > 0) return (r.Width, r.Height);
-        return (Math.Max(1, (width + r.Divisor - 1) / r.Divisor), Math.Max(1, (height + r.Divisor - 1) / r.Divisor));
+        if (!r.RenderSized) return (width, height);
+        return (Math.Max(1, (renderWidth + r.Divisor - 1) / r.Divisor), Math.Max(1, (renderHeight + r.Divisor - 1) / r.Divisor));
     }
 
     /// <summary>Changes a fixed-size texture's size (a quality change); compile again after.</summary>
@@ -97,10 +100,12 @@ public sealed class RenderGraph : IDisposable
     public void Reimport(Handle h, GpuTexture texture) { resources[h.Index].Texture = texture; Compiled = false; }
     public IReadOnlyList<Pass> Passes => passes;
 
-    /// <summary>Works out what runs to produce <paramref name="result"/> and makes the textures it needs.</summary>
-    public void Compile(Handle result, int width, int height)
+    /// <summary>Works out what runs to produce <paramref name="result"/> and makes the textures it needs. Render-sized
+    /// textures take <paramref name="renderWidth"/>×<paramref name="renderHeight"/> (0: the output's size).</summary>
+    public void Compile(Handle result, int width, int height, int renderWidth = 0, int renderHeight = 0)
     {
         output = result; this.width = width; this.height = height;
+        this.renderWidth = renderWidth > 0 ? renderWidth : width; this.renderHeight = renderHeight > 0 ? renderHeight : height;
         // walk back from the output: a pass is needed if it writes something a needed pass reads (or the output)
         var needed = new HashSet<int> { result.Index };
         foreach (var p in passes) p.Culled = true;

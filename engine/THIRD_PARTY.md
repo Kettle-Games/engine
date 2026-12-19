@@ -36,3 +36,8 @@ documentation. Algorithms written from their published descriptions: Narkowicz's
 the Khronos PBR Neutral tone mapper (from the Khronos specification text, Apache-2.0); Tanner Helland's black-body
 colour fit for white balance (public blog); W3C soft light for split toning; the 13-tap downsample and tent upsample
 bloom (Jimenez, SIGGRAPH 2014).
+
+AMD FidelityFX Super Resolution 1 (milestone 4): EASU and RCAS in `modules/Render/Kettle.Render/Shaders/easu.hlsl`
+and `rcas.hlsl` are ported from `ffx_fsr1.h` v1.20210629 (github.com/GPUOpen-Effects/FidelityFX-FSR), © 2021 Advanced
+Micro Devices, MIT licence; the notice is kept at the top of both files. Only the 32-bit path, without AMD's
+portability header.

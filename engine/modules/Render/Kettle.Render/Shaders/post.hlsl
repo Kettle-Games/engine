@@ -24,7 +24,7 @@ cbuffer Post : register(b0, space3)
     float4 BloomTint;        // rgb tint × intensity, w bloom on
     float4 VignetteColor;    // rgb, w intensity
     float4 VignetteShape;    // xy centre, z smoothness
-    float4 Dof;              // x on, y dither offset
+    float4 Dof;              // x on, y dither offset, z write sRGB-encoded values (for FSR)
     float4 DofRange;         // x near clip, y far clip, z blur starts, w full blur (metres)
 };
 
@@ -134,5 +134,7 @@ float4 PSMain(FullscreenOut i) : SV_Target0
     float n2 = frac(sin(dot(p, float2(39.3468, 11.1353))) * 24634.6345);
     float3 s = float3(ToSrgb(c.r), ToSrgb(c.g), ToSrgb(c.b)) + (n1 + n2 - 1) / 255.0;
     s = saturate(s);
+    // upscaling next: FSR reads sRGB-encoded values from a plain 8-bit target (and dithers itself)
+    if (Dof.z > 0) return float4(saturate(float3(ToSrgb(c.r), ToSrgb(c.g), ToSrgb(c.b))), 1);
     return float4(ToLinear(s.r), ToLinear(s.g), ToLinear(s.b), 1);
 }

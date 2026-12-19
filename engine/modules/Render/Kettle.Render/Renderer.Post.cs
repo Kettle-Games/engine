@@ -61,8 +61,9 @@ public sealed partial class Renderer
         if (graph != null) { Device.WaitIdle(); graph.Dispose(); }
         builtBloom = bloomLevels; builtDof = dof;
         graph = new RenderGraph(Device);
-        hdr = graph.Texture("hdr", GpuFormat.Rgba16F);
-        depth = graph.Texture("depth", GpuFormat.Depth32F);
+        builtScale = ClampedScale;
+        hdr = graph.Scaled("hdr", GpuFormat.Rgba16F);
+        depth = graph.Scaled("depth", GpuFormat.Depth32F);
         output = graph.Import("output", Output);
         shadowMap = graph.Texture("shadows", GpuFormat.Depth32F, ShadowAtlasSize, ShadowAtlasSize);
         graph.AddPass("shadows").WritesDepth(shadowMap).Execute(DrawShadows);
@@ -104,9 +105,9 @@ public sealed partial class Renderer
         var composite = graph.AddPass("post").Reads(scene);
         if (bloomTop.Valid) composite.Reads(bloomTop);
         if (dofV.Valid) composite.Reads(dofV).Reads(depth);
-        composite.Writes(output).Execute(p => DrawPost(p, bloomTop, dofV));
+        composite.Writes(AddUpscalePasses(builtScale < 1)).Execute(p => DrawPost(p, bloomTop, dofV));
         graph.AddPass("overlay").Writes(output, load: true).Execute(DrawOverlay);
-        graph.Compile(output, Width, Height);
+        CompileGraph();
     }
 
     /// <summary>Gathered while walking the scene.</summary>
@@ -130,9 +131,10 @@ public sealed partial class Renderer
 
         int wantBloom = post.BloomOn ? Math.Clamp(BloomLevels, 0, 8) : 0;
         // levels no smaller than a few pixels
-        while (wantBloom > 1 && Math.Min(Width, Height) >> wantBloom < 4) wantBloom--;
+        while (wantBloom > 1 && Math.Min(RenderWidth, RenderHeight) >> wantBloom < 4) wantBloom--;
         bool wantDof = post.DofOn && AllowDepthOfField;
-        if (wantBloom != builtBloom || wantDof != builtDof || TemporalAntialiasing != builtTaa) BuildGraph(wantBloom, wantDof, TemporalAntialiasing);
+        if (wantBloom != builtBloom || wantDof != builtDof || TemporalAntialiasing != builtTaa || ClampedScale != builtScale)
+            BuildGraph(wantBloom, wantDof, TemporalAntialiasing);
 
         if (post.Fog != 0 && post.FogAmount > 0)
         {
@@ -147,9 +149,9 @@ public sealed partial class Renderer
         postData.SplitHighlights = new Vector4(post.SplitHighlights, post.SplitOn ? 1 : 0);
         postData.BloomTint = new Vector4(post.BloomTint * post.BloomIntensity, builtBloom > 0 ? 1 : 0);
         postData.VignetteColor = new Vector4(post.VignetteColor, Math.Max(0, post.VignetteIntensity) * 3);
-        postData.VignetteShape = new Vector4(post.VignetteCenter, Math.Clamp(post.VignetteSmoothness, 0.01f, 1), (float)Width / Height);
+        postData.VignetteShape = new Vector4(post.VignetteCenter, Math.Clamp(post.VignetteSmoothness, 0.01f, 1), 0);
         // a still dither (a moving one shimmers without temporal filtering)
-        postData.Dof = new Vector4(builtDof ? 1 : 0, 0, 0, 0);
+        postData.Dof = new Vector4(builtDof ? 1 : 0, 0, builtScale < 1 ? 1 : 0, 0);
         postData.DofRange = new Vector4(clipNear, clipFar, post.DofStart, post.DofEnd);
     }
 
@@ -204,7 +206,7 @@ public sealed partial class Renderer
 
     void DrawPost(GpuPass pass, RenderGraph.Handle bloomTop, RenderGraph.Handle dofResult)
     {
-        pass.Bind(postPipeline);
+        pass.Bind(builtScale < 1 ? postLdrPipeline : postPipeline);
         var h = graph.Get(sceneColor);
         pass.BindFragmentTexture(0, h, linear);
         pass.BindFragmentTexture(1, bloomTop.Valid ? graph.Get(bloomTop) : h, linear);

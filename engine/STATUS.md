@@ -213,8 +213,20 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - `render-taa`: against a 4×4 supersampled picture, the jagged edges come 37% closer standing still and 18% closer
   with the camera sliding; 0 bytes a frame.
 
+**Render scale and FSR 1** (2026-12-19)
+
+![Full size, stretched from 2/3 size, and FSR from 2/3 size](docs/status/m4-fsr.png)
+
+- `Renderer.RenderScale` (0.5 to 1) draws the scene, TAA, bloom, blur and the composite smaller; AMD FSR 1 brings
+  the picture to the output (EASU, then RCAS sharpening and the dither), and the UI is drawn at full size after.
+  EASU and RCAS are ported from AMD's MIT-licensed `ffx_fsr1.h` (see THIRD_PARTY). Low draws at 0.67, medium at
+  0.77 (FSR's quality and ultra-quality presets); high and ultra at full size.
+- `render-fsr`: at 643×362 for 960×540, FSR is closer to the full-size picture than stretching the same small
+  picture (0.92 against 0.97 off on average) and as sharp (edges 114% of full size, stretching 76%); 52 ms a frame
+  against 84 ms at full size on lavapipe; 0 bytes.
+
 **Not yet**
-- Render scale and FSR upscaling, HDR output, Tracy. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
+- HDR output, Tracy. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
 - The window path is written but can't be seen here (no display); it's the same renderer as the shots.
 
 ## Alongside: consoles and web research ✅ (2026-12-19)

@@ -69,13 +69,13 @@ public sealed partial class Renderer
             taaOut = historyHandle = RenderGraph.Handle.None;
             return hdr;
         }
-        if (taaHistory == null || taaHistory.Width != Width || taaHistory.Height != Height)
+        if (taaHistory == null || taaHistory.Width != RenderWidth || taaHistory.Height != RenderHeight)
         {
             taaHistory?.Dispose();
-            taaHistory = Device.CreateTarget(Width, Height, GpuFormat.Rgba16F, sampled: true, name: "taa-history");
+            taaHistory = Device.CreateTarget(RenderWidth, RenderHeight, GpuFormat.Rgba16F, sampled: true, name: "taa-history");
         }
         historyHandle = graph.Import("taa-history", taaHistory);
-        taaOut = graph.Texture("taa", GpuFormat.Rgba16F);
+        taaOut = graph.Scaled("taa", GpuFormat.Rgba16F);
         graph.AddPass("taa").Reads(hdr).Reads(depth).Reads(historyHandle).Writes(taaOut).Execute(DrawTaa);
         graph.AddPass("taa-keep").Reads(taaOut).Writes(historyHandle).Keep().Execute(DrawKeepHistory);
         return taaOut;
@@ -87,8 +87,8 @@ public sealed partial class Renderer
         if (!builtTaa) { jitter = default; return projection; }
         jitter = JitterPattern[taaFrame++ % JitterPattern.Length];
         // clip x and y move by w × offset: the whole picture shifts by that many pixels
-        projection.M31 += jitter.X * 2 / Width;
-        projection.M32 -= jitter.Y * 2 / Height;
+        projection.M31 += jitter.X * 2 / RenderWidth;
+        projection.M32 -= jitter.Y * 2 / RenderHeight;
         return projection;
     }
 
@@ -98,7 +98,7 @@ public sealed partial class Renderer
         Matrix4x4.Invert(unjittered, out var inv);
         taaData.Reproject = inv * (historyValid ? previousUnjittered : unjittered);
         taaData.Params = new Vector4(Math.Clamp(TemporalBlend, 0.01f, 1), historyValid ? 1 : 0, TemporalClamp, 0);
-        taaData.Size = new Vector4(Width, Height, 1f / Width, 1f / Height);
+        taaData.Size = new Vector4(RenderWidth, RenderHeight, 1f / RenderWidth, 1f / RenderHeight);
         previousUnjittered = unjittered;
     }
 

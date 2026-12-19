@@ -271,3 +271,5 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - The composite's dither is still (the same every frame). A moving one is better once TAA can average it away.
 - TAA reprojects by the camera's movement only: there are no per-object motion vectors yet, so a moving object
   relies on the colour clamp (it can look soft while it moves). Motion vectors come with skinned animation.
+- FSR's RCAS sharpening defaults to 1 stop below the most, not AMD's 0.2: with 0.2 the upscaled picture came out
+  half again as sharp as the full-size one (overshoot on soft, foggy scenes). `Renderer.Sharpness` changes it.

@@ -21,22 +21,26 @@ public sealed partial class Renderer
         switch (q)
         {
             case RenderQuality.Low:
-                // phones and the web: one shadow cascade, one tap, no bloom, blur or TAA
+                // phones and the web: one shadow cascade, one tap, no bloom, blur or TAA, drawn at 2/3 size
                 ShadowCascades = 1; ShadowResolution = 1024; ShadowDistance = 35; ShadowFilter = 0;
                 BloomLevels = 0; AllowDepthOfField = false; TemporalAntialiasing = false;
+                RenderScale = 0.67f;   // FSR's quality preset
                 break;
             case RenderQuality.Medium:
                 // handhelds, Quest and newer phones
                 ShadowCascades = 2; ShadowResolution = 1024; ShadowDistance = 50; ShadowFilter = 1;
                 BloomLevels = 4; AllowDepthOfField = true; TemporalAntialiasing = true;
+                RenderScale = 0.77f;   // FSR's ultra quality preset
                 break;
             case RenderQuality.High:
                 ShadowCascades = 4; ShadowResolution = 1024; ShadowDistance = 60; ShadowFilter = 1;
                 BloomLevels = 6; AllowDepthOfField = true; TemporalAntialiasing = true;
+                RenderScale = 1;
                 break;
             default:
                 ShadowCascades = 4; ShadowResolution = 2048; ShadowDistance = 100; ShadowFilter = 2;
                 BloomLevels = 7; AllowDepthOfField = true; TemporalAntialiasing = true;
+                RenderScale = 1;
                 break;
         }
     }

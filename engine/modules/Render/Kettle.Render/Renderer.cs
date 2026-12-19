@@ -136,6 +136,7 @@ public sealed partial class Renderer : IDisposable
         }
         CreatePostPipelines();
         CreateTaaPipelines();
+        CreateUpscalePipelines();
         using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
             shadowCaster = device.CreatePipeline(new PipelineDesc
@@ -176,7 +177,7 @@ public sealed partial class Renderer : IDisposable
         if (appliedCascades >= 0) Device.WaitIdle();
         appliedCascades = ShadowCascades; appliedResolution = ShadowResolution;
         graph.Resize(shadowMap, ShadowAtlasSize, ShadowAtlasSize);
-        graph.Compile(output, Width, Height);
+        CompileGraph();
     }
 
     /// <summary>A new output size (a window resize): textures remade, pipelines kept.</summary>
@@ -631,6 +632,7 @@ public sealed partial class Renderer : IDisposable
         DisposeMaterials();
         DisposePost();
         DisposeTaa();
+        DisposeUpscale();
     }
 }
 

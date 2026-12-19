@@ -49,7 +49,7 @@ public sealed partial class Renderer
         float scale = ClusterSlices / MathF.Log(far / near);
         frameData.ClusterGrid = new Vector4(ClusterTilesX, ClusterTilesY, ClusterSlices, 0);
         frameData.ClusterDepth = new Vector4(near, scale, far, 0);
-        frameData.Screen = new Vector4(Width, Height, 1f / Width, 1f / Height);
+        frameData.Screen = new Vector4(RenderWidth, RenderHeight, 1f / RenderWidth, 1f / RenderHeight);
         frameData.AllLights = ClusteredLights ? 0u : 1u;
         Array.Clear(clusterRanges);
         clusterEntries = 0; ClusterMaxLights = 0;
