@@ -765,24 +765,26 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-7,502 rewrites by 84 rules. Compiled against Kettle afterwards: 308 of 404 scripts compile clean; 728 errors are left by hand.
+The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
+
+7,477 rewrites by 84 rules. Compiled against Kettle afterwards: 307 of 402 scripts compile clean; 449 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
 | `.y on Vector2/Vector3/Vector4/Quaternion` | 956 |
 | `.x on Vector2/Vector3/Vector4/Quaternion` | 793 |
-| `message` | 593 |
+| `message` | 589 |
 | `Vector3.up` | 532 |
 | `.z on Vector3/Vector4/Quaternion` | 469 |
-| `using UnityEngine` | 350 |
+| `using UnityEngine` | 348 |
 | `.gameObject on Behaviour` | 340 |
 | `.normalized on Vector3` | 308 |
-| `GameObject → Entity` | 243 |
+| `GameObject → Entity` | 242 |
 | `Vector3.zero` | 219 |
 | `.sqrMagnitude on Vector2/Vector3/Vector4` | 196 |
 | `Quaternion.identity` | 184 |
 | `Vector3.forward` | 166 |
-| `MonoBehaviour → Behaviour` | 165 |
+| `MonoBehaviour → Behaviour` | 163 |
 | `.magnitude on Vector2/Vector3/Vector4` | 157 |
 | `Vector2.zero` | 147 |
 | `Vector3.Lerp(3)` | 122 |
@@ -790,35 +792,35 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `using Unity.Profiling` | 103 |
 | `Vector3.right` | 103 |
 | `gameObject` | 99 |
-| `new Entity(1)` | 84 |
+| `new Entity(1)` | 83 |
 | `Vector3.down` | 82 |
 | `Vector3.one` | 69 |
 | `Vector2.one` | 64 |
-| `Time.unscaledTime` | 50 |
 | `new Entity(2)` | 50 |
 | `using Unity.Netcode` | 46 |
 | `Vector3.back` | 46 |
+| `Time.unscaledTime` | 46 |
 | `using UnityEngine.Rendering` | 42 |
 | `Debug.LogWarning(2)` | 41 |
 | `DefaultExecutionOrder → Order` | 40 |
-| `Random.Range(2)` | 40 |
-| `UnityEngine.` | 36 |
-| `using UnityEngine.InputSystem` | 35 |
+| `Random.Range(2)` | 39 |
 | `using UnityEngine.UI` | 35 |
+| `using UnityEngine.InputSystem` | 34 |
 | `Quaternion.Slerp(3)` | 34 |
 | `Vector4.zero` | 34 |
+| `UnityEngine.` | 34 |
 | `using TMPro` | 29 |
 | `using Unity.Collections` | 21 |
 | `Time.frameCount` | 18 |
 | `Matrix4x4 * swapped` | 18 |
 | `new Entity(3)` | 18 |
-| `Time.timeAsDouble` | 17 |
-| `Random.value` | 17 |
 | `.Normalize(0) on Vector3` | 17 |
+| `Random.value` | 16 |
 | `Debug.Log(2)` | 13 |
+| `Time.timeAsDouble` | 12 |
 | `Component → Behaviour` | 12 |
-| `Debug.LogWarning(1)` | 10 |
 | `.farClipPlane on Camera` | 9 |
+| `Debug.LogWarning(1)` | 9 |
 | `.normalized on Vector2` | 8 |
 | `using UnityEngine.SceneManagement` | 7 |
 | `Matrix4x4.identity` | 7 |
@@ -858,8 +860,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 | Error | Count |
 |---|---|
-| `CS0103 GUILayout` | 182 |
-| `CS0103 GUI` | 59 |
 | `CS0103 NetworkManager` | 20 |
 | `CS0103 RenderPipelineManager` | 16 |
 | `CS0103 InputGlyphs` | 12 |
@@ -872,21 +872,16 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 RenderTexture` | 8 |
 | `CS0234 BlendMode` | 8 |
 | `CS0103 Microphone` | 8 |
-| `CS0246 GUIStyle` | 7 |
-| `CS0103 GUIContent` | 7 |
 | `CS0616 InspirationTagAttribute` | 6 |
 | `CS0246 NetworkList<>` | 6 |
 | `CS0103 Graphics` | 6 |
-| `CS0103 GUIUtility` | 6 |
 | `CS0103 InputFamilies` | 6 |
-| `CS0103 Event` | 6 |
 | `CS0246 RenderParams` | 5 |
 | `CS0246 TextureHandle` | 5 |
 | `CS0246 BoneWeight` | 5 |
 | `CS0103 LightType` | 5 |
 | `CS0103 LightShadows` | 5 |
 | `CS0103 QualitySettings` | 5 |
-| `CS0103 EventType` | 5 |
 | `CS0246 TMP_InputField` | 4 |
 | `CS0246 Unity` | 4 |
 | `CS0246 Rpc` | 4 |
@@ -904,10 +899,10 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 CameraRenderType` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
 | `CS0103 color` | 3 |
+| `CS0103 RectTransformUtility` | 3 |
 | `CS0103 FullScreenMode` | 3 |
 | `CS0117 Screen.fullScreenMode` | 3 |
 | `CS0103 graphic` | 3 |
-| `CS0103 RectTransformUtility` | 3 |
 | `CS0234 NetworkManager` | 3 |
 | `CS1061 NetworkObject.NetworkObjectId` | 3 |
 | `CS1061 InputActionReference.asset` | 3 |
@@ -927,25 +922,32 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS1061 Shader.isSupported` | 2 |
 | `CS1061 TextMeshProUGUI.alpha` | 2 |
 | `CS1061 T.gameObject` | 2 |
+| `CS0103 GUIUtility` | 2 |
+| `CS1503 method group, Action` | 2 |
+| `CS0266 Texture, Texture2D` | 2 |
+| `CS1061 MapTrail.gameObject` | 2 |
+| `CS0103 ScrollRect` | 2 |
 | `CS0103 Cursor` | 2 |
 | `CS0103 CursorLockMode` | 2 |
-| `CS0266 Texture, Texture2D` | 2 |
-| `CS0103 ScrollRect` | 2 |
-| `CS1503 method group, Action` | 2 |
 | `CS0103 CoreUtils` | 2 |
 | `CS0311 GlassPanel, T` | 2 |
-| `CS1061 MapTrail.gameObject` | 2 |
 | `CS1061 Camera.targetTexture` | 2 |
 | `CS1061 AudioSource.outputAudioMixerGroup` | 2 |
 | `CS0311 ClientNetworkTransform, T` | 2 |
+| `CS1061 ClientNetworkTransform.transform` | 2 |
+| `CS0103 SceneEventType` | 2 |
+| `CS0103 MultiplayerService` | 2 |
+| `CS0103 UnityServices` | 2 |
+| `CS0103 AuthenticationService` | 2 |
+| `CS1061 Camera.GetUniversalAdditionalCameraData` | 2 |
 
-126 more kinds, 141 errors.
+113 more kinds, 120 errors.
 
 | Error code | Count |
 |---|---|
-| CS0103 | 437 |
-| CS0246 | 149 |
-| CS1061 | 78 |
+| CS0103 | 170 |
+| CS0246 | 141 |
+| CS1061 | 74 |
 | CS0234 | 19 |
 | CS0117 | 12 |
 | CS0311 | 12 |

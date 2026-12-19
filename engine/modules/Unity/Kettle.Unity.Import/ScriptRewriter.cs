@@ -93,9 +93,10 @@ public sealed class ScriptRewriter
 
     /// <summary>Rewrites a Unity project's game scripts into <paramref name="outDir"/>/scripts (same relative paths)
     /// and returns the report section. Reads the Unity project; writes only under outDir.</summary>
-    public string RewriteProject(string projectRoot, string outDir, out IReadOnlyList<Diagnostic> errors, out int files)
+    public string RewriteProject(string projectRoot, string outDir, out IReadOnlyList<Diagnostic> errors, out int files, PortPlan plan = null)
     {
         var scripts = GameScripts(projectRoot);
+        plan?.Apply(scripts);
         if (Plugins.Count == 0) Plugins.AddRange(UnityPlugins.Find(projectRoot));
         files = scripts.Count;
         var output = Rewrite(scripts, out errors);
@@ -106,7 +107,8 @@ public sealed class ScriptRewriter
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, text);
         }
-        return ErrorsMarkdown(errors, files, Applied);
+        string md = ErrorsMarkdown(errors, files, Applied);
+        return plan == null ? md : md.Replace("## Rewritten for Kettle\n", $"## Rewritten for Kettle\n\nThe port plan: {plan}.\n");
     }
 
     /// <summary>Rewrites and compiles a game's scripts into an assembly (null, with the errors, if it doesn't build).</summary>
