@@ -230,10 +230,10 @@ static class RenderChecks
 
         // a sun that casts none
         var sun = scene.Find("Sun").GetComponent<Light>();
-        sun.shadows = false;
+        sun.shadows = LightShadows.None;
         var off = rr.RenderAndRead(scene);
-        Expect.That(off.AsSpan().SequenceEqual(flat), "Light.shadows = false matches shadows off");
-        sun.shadows = true;
+        Expect.That(off.AsSpan().SequenceEqual(flat), "Light.shadows = None matches shadows off");
+        sun.shadows = LightShadows.Soft;
         Note.Add($"{darker * 100.0 / total:F1}% of the picture in shadow, {casters} caster draws over 4 cascades");
     }
 

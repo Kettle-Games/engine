@@ -319,4 +319,35 @@ static class RenderApiChecks
         Expect.That(bytes <= 960, $"20 frames with an overlay and a texture camera allocate {bytes} B");
         Note.Add($"orthographic {orthoNear}/{orthoFar} px near/far (perspective {perspNear}/{perspFar}); layers; an overlay stack; a camera into a 160×90 texture; {bytes} B over 20 frames");
     }
+
+    [Check("unity-lights", Order = 41)]
+    static void Lights()
+    {
+        var (rr, r, scene) = Valley();
+        using var _ = rr;
+        var sun = Find(scene, "Sun").GetComponent<Light>();
+        Expect.That(sun.type == LightType.Directional && sun.shadows == LightShadows.Soft, $"the valley's sun: {sun.type}, {sun.shadows}");
+        var lamp = scene.Spawn("Lamp").AddComponent<Light>();
+        lamp.type = LightType.Spot;
+        Expect.That(lamp.kind == LightKind.Spot && lamp.type == LightType.Spot, "type Spot is a spot light");
+        lamp.type = LightType.Point;
+        Expect.Equal(LightKind.Point, lamp.kind, "Point");
+        lamp.type = LightType.Area;
+        Expect.Equal(LightType.Point, lamp.type, "an area light lights as a point light");
+        lamp.enabled = false;
+
+        var shadowed = rr.RenderAndRead(scene);
+        sun.shadows = LightShadows.None;
+        var flat = rr.RenderAndRead(scene);
+        Expect.That(!sun.castShadows && !shadowed.AsSpan().SequenceEqual(flat), "shadows None turns the sun's shadows off");
+        sun.shadows = LightShadows.Hard;
+        Expect.That(sun.castShadows && sun.shadows == LightShadows.Hard && rr.RenderAndRead(scene).AsSpan().SequenceEqual(shadowed), "Hard casts them again");
+
+        // scenes saved with the old field name still load
+        var old = PostChecks.Valley(false).Replace("\"kind\": \"directional\",", "\"kind\": \"directional\", \"shadows\": false,");
+        Expect.That(old.Contains("\"shadows\": false"), "the old field is in the scene");
+        var oldScene = r.Load(SceneFormat.Read(old, "old"), "old");
+        Expect.That(!Find(oldScene, "Sun").GetComponent<Light>().castShadows, "\"shadows\": false still reads");
+        Note.Add("Light.type (LightType), Light.shadows (LightShadows) over Kettle's kind and castShadows");
+    }
 }

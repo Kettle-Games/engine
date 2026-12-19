@@ -174,9 +174,30 @@ public sealed class Light : Behaviour
     /// <summary>Spot lights: the full angle in degrees inside which the light is at full strength.</summary>
     public float innerSpotAngle = 21.8f;
     /// <summary>The sun: whether it casts shadows, and how dark they are (0 to 1).</summary>
-    public bool shadows = true;
+    [FormerlySerializedAs("shadows")] public bool castShadows = true;
     public float shadowStrength = 1;
+
+    /// <summary>Unity's light kind; area lights (baked only in Unity) become point lights here.</summary>
+    public LightType type
+    {
+        get => kind switch { LightKind.Directional => LightType.Directional, LightKind.Spot => LightType.Spot, _ => LightType.Point };
+        set => kind = value switch { LightType.Directional => LightKind.Directional, LightType.Spot or LightType.Pyramid or LightType.Box => LightKind.Spot, _ => LightKind.Point };
+    }
+
+    /// <summary>Unity's shadow setting: Hard and Soft both cast (Kettle's filter softens every shadow alike).</summary>
+    public LightShadows shadows
+    {
+        get => castShadows ? hardness : LightShadows.None;
+        set { castShadows = value != LightShadows.None; if (castShadows) hardness = value; }
+    }
+    LightShadows hardness = LightShadows.Soft;
 }
+
+/// <summary>Unity's LightType (in Unity's order); Rectangle and Disc are Area and its disc form.</summary>
+public enum LightType { Spot = 0, Directional = 1, Point = 2, Area = 3, Rectangle = 3, Disc = 4, Pyramid = 5, Box = 6, Tube = 7 }
+
+/// <summary>Unity's LightShadows.</summary>
+public enum LightShadows { None, Hard, Soft }
 
 /// <summary>What a camera draws for (Unity's CameraType); Kettle's cameras are all Game cameras.</summary>
 [Flags] public enum CameraType { Game = 1, SceneView = 2, Preview = 4, VR = 8, Reflection = 16 }

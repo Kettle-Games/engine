@@ -629,7 +629,7 @@ public sealed partial class SceneRenderer : IDisposable
             var forwardDir = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitZ, world));
             frameData.SunDirection = new Vector4(-forwardDir, 1);
             frameData.SunColor = new Vector4(color, 0);
-            sunShadows = l.shadows ? l.shadowStrength : 0;
+            sunShadows = l.castShadows ? l.shadowStrength : 0;
             return;
         }
         if (pointCount == MaxPointLights) return;
