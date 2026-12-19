@@ -122,8 +122,10 @@ public static class Builder
                 string made = PublishIos(target, scripts, resources, output, project, simulator);
                 string named = Path.Combine(output, ProgramName(project.Name) + ".app");
                 if (made != named) Directory.Move(made, named);
-                result.Player = Path.Combine(named, "kettle-player");
-                if (!File.Exists(result.Player)) throw new InvalidOperationException("the iOS app has no kettle-player: " + named);
+                result.Player = Path.Combine(named, BundleExecutable(named) ?? "kettle-player");
+                if (!File.Exists(result.Player))
+                    throw new InvalidOperationException($"the iOS app has no {Path.GetFileName(result.Player)}: {named} holds " +
+                        string.Join(", ", Directory.EnumerateFileSystemEntries(named).Select(Path.GetFileName).Order(StringComparer.Ordinal)));
                 Directory.CreateDirectory(symbols);
                 foreach (string d in Directory.EnumerateDirectories(output, "*.dSYM").ToList()) Directory.Move(d, Path.Combine(symbols, Path.GetFileName(d)));
                 result.Symbols = symbols;
@@ -335,6 +337,19 @@ public static class Builder
         }
         foreach (var ipa in Directory.EnumerateFiles(output, "*.ipa").ToList()) File.Delete(ipa); // Pack makes the shipped one
         return made;
+    }
+
+    /// <summary>An Apple bundle's CFBundleExecutable (its Info.plist may be binary: PlistBuddy reads both).</summary>
+    static string BundleExecutable(string app)
+    {
+        string plist = Path.Combine(app, "Info.plist");
+        if (!File.Exists(plist) || !File.Exists("/usr/libexec/PlistBuddy")) return null;
+        var psi = new ProcessStartInfo("/usr/libexec/PlistBuddy") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "-c", "Print :CFBundleExecutable", plist }) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        string o = p.StandardOutput.ReadToEnd().Trim();
+        p.WaitForExit();
+        return p.ExitCode == 0 && o.Length > 0 ? o : null;
     }
 
     static void CopyFolder(string from, string to)

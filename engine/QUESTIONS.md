@@ -168,3 +168,11 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - Mac builds are ad-hoc signed on the build machine. Real signing and notarizing need an Apple developer account
   and CI secrets; until then a downloaded build needs right-click, Open the first time.
 - The bundle identifier defaults to `games.kettle.<name>`; a project sets its own with `targets.macos.bundleId`.
+- iOS builds use the newest Xcode on the Mac (`KETTLE_XCODE` picks another), and skip .NET for iOS's own Xcode
+  version gate, because CI Macs trail it by a release (the runner has Xcode 26.3; .NET for iOS 27.3 asks for 27.3).
+  `KETTLE_XCODE_STRICT=1` restores the gate. A store build should use the Xcode the SDK names.
+- Jolt has no iOS build on NuGet, and NuGet-only rules out building one here. On iOS the player loads colliders and
+  bodies but doesn't simulate them (a "not yet" line in the log). Options: ask JoltPhysicsSharp for an iOS native, or
+  allow a CI-built static library from Jolt's own (MIT) source.
+- A device build needs a signing identity and provisioning profile (Apple developer account, CI secrets). Without
+  one, `kettle build --all` on a Mac leaves ios out and says so; the simulator build needs none.
