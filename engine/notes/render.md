@@ -103,6 +103,10 @@ and BardOutfit had.
 - `Renderer.localBounds` has a setter (`ResetLocalBounds` undoes it).
 - Check: `unity-render-odds`. `render-cameras` covers `Camera.Render`.
 
+**HDR off by default** (render lane, 2026-12-19, the Coordinator's call): the screen gets the SDR picture Bards
+has in Unity unless HDR is asked for. Users can flip it: `KETTLE_HDR=auto` (HDR10 or scRGB when the screen is in HDR),
+`hdr10`, `scrgb`, or `SceneRenderer.Hdr` from a setting. `render-hdr` checks the default.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
