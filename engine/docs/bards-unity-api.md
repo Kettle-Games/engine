@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 713 under the same name (60%), covering 87% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 724 under the same name (60%), covering 88% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -238,7 +238,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `AudioLowPassFilter` | 3 | ✓ |
 | `CameraRenderType` | 3 |  |
 | `CapsuleCollider` | 3 |  |
-| `CollisionDetectionMode` | 3 |  |
+| `CollisionDetectionMode` | 3 | ✓ |
 | `Coroutine` | 3 |  |
 | `Gamepad` | 3 | ✓ |
 | `InputSystemUIInputModule` | 3 | ✓ |
@@ -646,7 +646,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `GetPropertyBlock` | 8 | ✓ |
 | `SampleHeight` | 8 | ✓ |
 | `SetVertices` | 8 | ✓ |
-| `isTrigger` | 8 |  |
+| `isTrigger` | 8 | ✓ |
 | `widthMultiplier` | 8 | ✓ |
 | `RecalculateNormals` | 7 | ✓ |
 | `SetSelectedGameObject` | 7 | ✓ |
@@ -691,7 +691,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `WasReleasedThisFrame` | 4 | ✓ |
 | `additionalShaderChannels` | 4 | ✓ |
 | `colorOverLifetime` | 4 | ✓ |
-| `detectCollisions` | 4 |  |
+| `detectCollisions` | 4 | ✓ |
 | `devices` | 4 | ✓ |
 | `drawInstanced` | 4 | ✓ |
 | `enableAutoSizing` | 4 | ✓ |
@@ -720,7 +720,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `SqrDistance` | 3 | ✓ |
 | `TransformDirection` | 3 | ✓ |
 | `WorldToScreenPoint` | 3 | ✓ |
-| `collisionDetectionMode` | 3 |  |
+| `collisionDetectionMode` | 3 | ✓ |
 | `currentSelectedGameObject` | 3 | ✓ |
 | `dopplerLevel` | 3 | ✓ |
 | `endWidth` | 3 | ✓ |
@@ -765,7 +765,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-7,478 rewrites by 78 rules. Compiled against Kettle afterwards: 288 of 404 scripts compile clean; 884 errors are left by hand.
+7,479 rewrites by 78 rules. Compiled against Kettle afterwards: 290 of 404 scripts compile clean; 862 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -779,7 +779,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `.normalized on Vector3` | 308 |
 | `GameObject → Entity` | 243 |
 | `Vector3.zero` | 219 |
-| `.sqrMagnitude on Vector2/Vector3/Vector4` | 195 |
+| `.sqrMagnitude on Vector2/Vector3/Vector4` | 196 |
 | `Quaternion.identity` | 184 |
 | `Vector3.forward` | 166 |
 | `MonoBehaviour → Behaviour` | 165 |
@@ -873,9 +873,8 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 NetworkList<>` | 6 |
 | `CS0616 InspirationTagAttribute` | 6 |
 | `CS0103 Graphics` | 6 |
-| `CS0103 InputFamilies` | 6 |
 | `CS0103 GUIUtility` | 6 |
-| `CS1061 Collider.isTrigger` | 6 |
+| `CS0103 InputFamilies` | 6 |
 | `CS0103 Event` | 6 |
 | `CS0246 RenderParams` | 5 |
 | `CS0246 TextureHandle` | 5 |
@@ -898,13 +897,12 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 RpcDelivery` | 4 |
 | `CS1061 Light.type` | 4 |
 | `CS1503 Vector3, Vector4` | 4 |
-| `CS1061 Rigidbody.detectCollisions` | 4 |
 | `CS1061 Matrix4x4.GetColumn` | 4 |
-| `CS0246 TerrainCollider` | 4 |
 | `CS0246 SkinnedMeshRenderer` | 4 |
+| `CS0246 TerrainCollider` | 4 |
+| `CS0234 RenderQueue` | 4 |
 | `CS1503 float, Vector2` | 4 |
 | `CS1503 float, Vector3` | 4 |
-| `CS0234 RenderQueue` | 4 |
 | `CS1579 Transform, Transform` | 4 |
 | `CS0246 NetworkManager` | 4 |
 | `CS0029 Vector3, Vector2` | 4 |
@@ -920,9 +918,8 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0117 Time.realtimeSinceStartupAsDouble` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
 | `CS0246 MeshCollider` | 3 |
-| `CS1061 Collider.ClosestPoint` | 3 |
-| `CS0103 color` | 3 |
 | `CS0103 RectTransformUtility` | 3 |
+| `CS0103 color` | 3 |
 | `CS0103 FullScreenMode` | 3 |
 | `CS0117 Screen.fullScreenMode` | 3 |
 | `CS0103 graphic` | 3 |
@@ -932,14 +929,17 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS1061 NetworkObject.NetworkObjectId` | 3 |
 | `CS0103 StopCoroutine` | 3 |
 | `CS0246 WaitForSeconds` | 3 |
+| `CS1061 InputActionReference.asset` | 3 |
+| `CS0246 CapsuleCollider` | 3 |
+| `CS0103 TMPro` | 3 |
 
-179 more kinds, 235 errors.
+171 more kinds, 217 errors.
 
 | Error code | Count |
 |---|---|
-| CS0103 | 470 |
+| CS0103 | 466 |
 | CS0246 | 212 |
-| CS1061 | 106 |
+| CS1061 | 88 |
 | CS0117 | 20 |
 | CS0234 | 19 |
 | CS1503 | 19 |

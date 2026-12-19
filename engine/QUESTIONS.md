@@ -381,7 +381,8 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   as templates). Prefabs named only by ScriptableObject assets or by `Resources.Load` aren't brought over yet; the
   report's object and left-behind counts now include the referenced prefabs' contents. Which assemblies count as Kettle's own
   (their components' public properties copied) comes from an assembly mark that runtime/ and modules/ set in their
-  Directory.Build.props. Triggers (`Collider.isTrigger`, OnTriggerEnter) are their own piece of work.
+  Directory.Build.props. Triggers are bodies for queries only: no OnTriggerEnter/Stay/Exit or OnCollision messages (Bards
+  has none); a rigidbody with only trigger colliders doesn't fall (its body is the triggers' kinematic sensor).
 - `RenderSettings.skybox` and `sun` are kept, not drawn: the sky is the camera's clear colour and the sun the first
   directional light. Ambient's equator colour isn't used (Kettle's ambient is sky and ground).
 - `Application.isFocused` stays true: the player doesn't pass on window focus yet.

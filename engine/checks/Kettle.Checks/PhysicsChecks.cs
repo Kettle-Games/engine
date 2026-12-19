@@ -131,6 +131,54 @@ static class PhysicsChecks
                         && MathF.Abs(Quaternion.Dot(rb.rotation, Quaternion.Euler(0, 90, 0))) > 0.9999f, $"Rigidbody.position and rotation: {rb.position}");
             for (int i = 0; i < 60; i++) a.Runtime.Tick(0);
 
+            // triggers: zones that nothing collides with, seen by queries that ask (Unity's default does)
+            var zone = a.Scene.Spawn("Zone");
+            zone.transform.position = new Vector3(15, 1, -15);
+            var zc = zone.AddComponent<Collider>();
+            zc.size = new Vector3(4, 2, 4);
+            zc.isTrigger = true;
+            var drop = a.Scene.Spawn("Drop");
+            drop.transform.position = new Vector3(15, 4, -15);
+            drop.AddComponent<Collider>().shape = ColliderShape.Sphere;
+            drop.AddComponent<Rigidbody>();
+            var cart = a.Scene.Spawn("Cart");
+            cart.transform.position = new Vector3(-15, 0.5f, -15);
+            cart.AddComponent<Collider>();
+            var reach = cart.AddComponent<Collider>();
+            reach.shape = ColliderShape.Sphere; reach.size = new Vector3(4); reach.isTrigger = true;
+            cart.AddComponent<Rigidbody>().isKinematic = true;
+            a.Runtime.Tick(0);
+            Expect.That(Phys.Raycast(new Vector3(15, 2.5f, -15), -Vector3.UnitY, out hit, 100) && hit.collider == zc && hit.collider.isTrigger, "a ray hits a trigger by default (as in Unity): " + hit.collider?.name);
+            Expect.That(Phys.Raycast(new Vector3(15, 2.5f, -15), -Vector3.UnitY, out hit, 100, Phys.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && hit.collider.name == "Ground", "…and passes through it when told to ignore triggers");
+            Phys.queriesHitTriggers = false;
+            Expect.That(Phys.Raycast(new Vector3(15, 2.5f, -15), -Vector3.UnitY, out hit, 100) && hit.collider.name == "Ground", "…or when queriesHitTriggers is off");
+            Phys.queriesHitTriggers = true;
+            for (int i = 0; i < 120; i++) a.Runtime.Tick(0);
+            Expect.That(MathF.Abs(drop.transform.position.Y - 0.5f) < 0.02f, "a ball falls through the trigger to the ground: " + drop.transform.position.Y);
+            cart.transform.position = new Vector3(-15, 0.5f, -10);
+            a.Runtime.Tick(0);
+            n = Phys.OverlapSphereNonAlloc(new Vector3(-13.5f, 0.5f, -10), 0.1f, overlaps, Phys.AllLayers, QueryTriggerInteraction.Collide);
+            Expect.That(n == 1 && overlaps[0] == reach, "a trigger beside a solid on a moving body goes with it");
+            n = Phys.OverlapSphereNonAlloc(new Vector3(-13.5f, 0.5f, -10), 0.1f, overlaps, Phys.AllLayers, QueryTriggerInteraction.Ignore);
+            Expect.Equal(0, n, "…and only the trigger is out there");
+            // nearest points; frozen axes; a body that touches nothing
+            Expect.That(Vector3.Distance(zc.ClosestPoint(new Vector3(15, 5, -15)), new Vector3(15, 2, -15)) < 1e-4f && zc.ClosestPoint(new Vector3(16, 1, -14)) == new Vector3(16, 1, -14), "a box's closest point: on its top from above, itself inside");
+            var dc = drop.GetComponent<Collider>();
+            Expect.That(Vector3.Distance(dc.ClosestPoint(drop.transform.position + new Vector3(3, 0, 0)), drop.transform.position + new Vector3(0.5f, 0, 0)) < 1e-3f, "a sphere's closest point");
+            var drb = drop.GetComponent<Rigidbody>();
+            drb.constraints = RigidbodyConstraints.FreezePositionY;
+            drb.position = new Vector3(15, 3, -15);
+            for (int i = 0; i < 60; i++) a.Runtime.Tick(0);
+            Expect.That(MathF.Abs(drop.transform.position.Y - 3) < 1e-3f, "frozen along Y it hangs where it was put: " + drop.transform.position.Y);
+            drb.constraints = RigidbodyConstraints.None;
+            drb.detectCollisions = false;
+            for (int i = 0; i < 90; i++) a.Runtime.Tick(0);
+            Expect.That(drop.transform.position.Y < -1, "with detectCollisions off it falls through the ground: " + drop.transform.position.Y);
+            drb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            Expect.That(drb.continuous && drb.collisionDetectionMode == CollisionDetectionMode.ContinuousSpeculative, "a continuous mode sweeps the body");
+            a.Scene.Destroy(zone); a.Scene.Destroy(drop); a.Scene.Destroy(cart);
+            a.Runtime.Tick(0);
+
             // steady stepping allocates nothing
             Expect.That(rb.IsSleeping(), "a ball at rest goes to sleep");
             for (int i = 0; i < 20; i++) { a.Runtime.Tick(0); rb.AddForce(new Vector3(1, 0, 0)); Phys.Raycast(Vector3.UnitY * 5, -Vector3.UnitY, out _); }
@@ -143,7 +191,7 @@ static class PhysicsChecks
             var s2 = a.Runtime.Restart(a.Scene, SceneFormat.Read(RampScene, "ramp"));
             for (int i = 0; i < 2; i++) a.Runtime.Tick(0);
             Expect.Equal(4, a.Physics.Bodies, "a restarted scene has its four bodies again (had " + bodies + ")");
-            Note.Add($"ball rolled to ({p.X:F2}, {p.Y:F3}, {p.Z:F2}), spin up to {a.MaxSpin:F1} rad/s; same twice; rays, sweeps, overlaps; 0 bytes a frame");
+            Note.Add($"ball rolled to ({p.X:F2}, {p.Y:F3}, {p.Z:F2}), spin up to {a.MaxSpin:F1} rad/s; same twice; rays, sweeps, overlaps; triggers, closest points, frozen axes, detectCollisions; 0 bytes a frame");
         }
         finally { a.Physics.Dispose(); }
     }

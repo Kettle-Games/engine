@@ -412,9 +412,9 @@ public sealed class UnityConverter
     void Collider(Context cx, UnityObject co, ObjectData o)
     {
         var b = co.Body;
-        if (b["m_IsTrigger"]?.Int() == 1) { Report.Skip(co.Type, "triggers aren't in Kettle's physics yet"); return; }
         if (b["m_Enabled"]?.Int(1) == 0) { Report.Skip(co.Type, "switched off"); return; }
         var c = Add(cx, o, co, "Collider");
+        if (b["m_IsTrigger"]?.Int() == 1) { c.Fields.Add(new("isTrigger", Value.Of(true))); Report.Count("trigger"); }
         var center = Vec3(b["m_Center"], Vector3.Zero);
         switch (co.ClassId)
         {

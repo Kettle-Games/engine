@@ -1069,9 +1069,14 @@ Quest headset aren't tried yet)
     path. Kettle builds the prefab once per runtime as a template object, in a scene of its own that never runs, draws
     or is searched (its fields set, nothing awake, as a Unity prefab asset), and `Instantiate` copies it into the
     active scene. A field typed as a behaviour gets the prefab root's. Bards: its player and flower prefabs.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,478 rewrites in about 36 s; afterwards 288 of 404 scripts compile
-  clean against Kettle and 884 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 713 of the 1,197 Unity names the scripts use, covering 87% of uses (42% before). The
+  - Physics: trigger colliders (`isTrigger`, from Unity's too) are sensor bodies that nothing collides with, riding
+    along with their object (beside its solid colliders on one rigidbody); queries see them when asked or by
+    `Physics.queriesHitTriggers` (true, as in Unity). `Collider.ClosestPoint` (box, sphere, capsule) and
+    `ClosestPointOnBounds`; `Rigidbody.constraints` (frozen axes), `detectCollisions`, `collisionDetectionMode`.
+    No OnTriggerEnter/OnCollisionEnter: Bards uses none.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,479 rewrites in about 37 s; afterwards 290 of 404 scripts compile
+  clean against Kettle and 862 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 724 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Netcode (`NetworkManager`, `NetworkObject`),
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
   the Bards clone. What's
@@ -1136,7 +1141,9 @@ Quest headset aren't tried yet)
   world space stays; gravity; size and colour over the particle's life; a soft texture; a smoke plume over the meadow
   allocates nothing over 60 frames; a destroyed system draws nothing. ![smoke](docs/status/m13-particles.png)
 - `physics-ball` now also covers the NonAlloc queries (each collider once), a collider's world bounds, and layers:
-  Ignore Raycast left out by default, masks picking a layer, a script moving an object between layers.
+  Ignore Raycast left out by default, masks picking a layer, a script moving an object between layers; and
+  triggers (hit by default, passed by Ignore and by queriesHitTriggers off, a ball falling through one, one beside a
+  solid on a moving body), closest points, a frozen axis and a body with detectCollisions off.
 - `unity-ui`: a HUD built as Bards builds its own (`new GameObject(name, typeof(Canvas), typeof(CanvasScaler))`, then
   RectTransforms parented under it): the scale against a 1280×720 reference, each element's rectangle from its
   anchors and offsets, localPosition and anchoredPosition kept together, preferred text sizes, rich text, and the

@@ -24,6 +24,11 @@ public sealed class Collider : Behaviour
     public Vector3 center;
     public float friction = 0.6f;
     public float bounciness;
+    /// <summary>A zone, not a solid: nothing collides with it, and queries see it only when they ask for triggers
+    /// (<see cref="QueryTriggerInteraction.Collide"/>, or <see cref="Physics.queriesHitTriggers"/>). Kettle sends no
+    /// OnTriggerEnter yet. Set it before the next physics step or query after adding the collider (or call
+    /// <see cref="Rebuild"/>).</summary>
+    public bool isTrigger;
 
     internal PhysicsSystem system;
 
@@ -50,6 +55,53 @@ public sealed class Collider : Behaviour
         }
     }
 
+    /// <summary>The point of this collider nearest <paramref name="position"/> (the point itself when inside), in world
+    /// space; a custom shape (a terrain) gives the point back, as Unity does for shapes it can't answer for.</summary>
+    public Vector3 ClosestPoint(Vector3 position)
+    {
+        if (custom != null) return position;
+        var t = transform;
+        var size = Vector3.Abs(this.size);
+        switch (shape)
+        {
+            case ColliderShape.Sphere:
+            {
+                var s = Vector3.Abs(t.lossyScale);
+                float r = 0.5f * size.X * MathF.Max(s.X, MathF.Max(s.Y, s.Z));
+                var c = t.TransformPoint(center);
+                var d = position - c;
+                float len = d.Length();
+                return len <= r ? position : c + d * (r / len);
+            }
+            case ColliderShape.Capsule:
+            {
+                var s = Vector3.Abs(t.lossyScale);
+                float r = 0.5f * size.X * MathF.Max(s.X, s.Z);
+                float half = MathF.Max(0, 0.5f * size.Y * s.Y - r);
+                var c = t.TransformPoint(center);
+                var up = Vector3.Normalize(t.TransformDirection(Vector3.UnitY));
+                float along = Math.Clamp(Vector3.Dot(position - c, up), -half, half);
+                var onAxis = c + up * along;
+                var d = position - onAxis;
+                float len = d.Length();
+                return len <= r ? position : onAxis + d * (r / len);
+            }
+            default:
+            {
+                // in the box's own space (scale included), clamped to its faces, and back
+                var m = t.localToWorldMatrix;
+                if (!Matrix4x4.Invert(m, out var inv)) return position;
+                var local = Vector3.Transform(position, inv);
+                var e = size * 0.5f;
+                var clamped = Vector3.Clamp(local, center - e, center + e);
+                return clamped == local ? position : Vector3.Transform(clamped, m);
+            }
+        }
+    }
+
+    /// <summary>The point of <see cref="bounds"/> nearest <paramref name="position"/>.</summary>
+    public Vector3 ClosestPointOnBounds(Vector3 position) => bounds.ClosestPoint(position);
+
     public Rigidbody attachedRigidbody { get { var r = GetComponent<Rigidbody>(); return r != null && r.isActiveAndEnabled ? r : null; } }
 }
 
@@ -67,6 +119,17 @@ public enum ForceMode { Force, Acceleration, Impulse, VelocityChange }
 /// <summary>Unity's smoothing of a body's drawn position between physics steps.</summary>
 public enum RigidbodyInterpolation { None, Interpolate, Extrapolate }
 
+/// <summary>Unity's axes a body may not move or turn along (flags).</summary>
+[Flags]
+public enum RigidbodyConstraints
+{
+    None = 0, FreezePositionX = 2, FreezePositionY = 4, FreezePositionZ = 8, FreezeRotationX = 16, FreezeRotationY = 32,
+    FreezeRotationZ = 64, FreezePosition = 14, FreezeRotation = 112, FreezeAll = 126,
+}
+
+/// <summary>Unity's sweep settings: any of the continuous ones sweeps the body (<see cref="Rigidbody.continuous"/>).</summary>
+public enum CollisionDetectionMode { Discrete, Continuous, ContinuousDynamic, ContinuousSpeculative }
+
 public sealed class Rigidbody : Behaviour
 {
     public float mass = 1;
@@ -79,6 +142,18 @@ public sealed class Rigidbody : Behaviour
     public bool continuous;
     /// <summary>Kept: Kettle steps physics on the frame's fixed steps and draws where the body is.</summary>
     public RigidbodyInterpolation interpolation;
+    /// <summary>Axes the body may not move or turn along. Freezing all of them makes it kinematic.</summary>
+    public RigidbodyConstraints constraints { get => frozen; set { if (frozen == value) return; frozen = value; system?.Dirty(entity); } }
+    [SerializeField] RigidbodyConstraints frozen;
+    /// <summary>Off: the body moves (and is moved) but touches nothing, and queries still see it.</summary>
+    public bool detectCollisions { get => !ghost; set { if (ghost == !value) return; ghost = !value; system?.Dirty(entity); } }
+    [SerializeField] bool ghost;
+    public CollisionDetectionMode collisionDetectionMode
+    {
+        get => continuous ? sweepMode : CollisionDetectionMode.Discrete;
+        set { sweepMode = value; bool on = value != CollisionDetectionMode.Discrete; if (on == continuous) return; continuous = on; system?.Dirty(entity); }
+    }
+    CollisionDetectionMode sweepMode = CollisionDetectionMode.ContinuousDynamic;
 
     internal PhysicsSystem system;
     internal PhysicsSystem.Part body;
@@ -233,7 +308,11 @@ public static class Physics
         return s.World.CollideShape(QueryShapes.Sphere(radius), Vector3.One, Matrix4x4.CreateTranslation(position), Collect.Any, Triggers(queryTriggerInteraction), s.Mask) > 0;
     }
 
-    static bool Triggers(QueryTriggerInteraction q) => q == QueryTriggerInteraction.Collide;
+    /// <summary>Whether queries that don't say (<see cref="QueryTriggerInteraction.UseGlobal"/>) see triggers; true, as
+    /// in Unity.</summary>
+    public static bool queriesHitTriggers = true;
+
+    static bool Triggers(QueryTriggerInteraction q) => q == QueryTriggerInteraction.Collide || (q == QueryTriggerInteraction.UseGlobal && queriesHitTriggers);
 
     /// <summary>Every collider along the ray, up to the array's length, in no set order; how many were written.</summary>
     public static int RaycastNonAlloc(Vector3 origin, Vector3 direction, RaycastHit[] results, float maxDistance = Infinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
