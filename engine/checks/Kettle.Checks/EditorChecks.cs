@@ -607,6 +607,16 @@ static class EditorChecks
         // a field the type doesn't know (or a type the runtime doesn't) still shows, from the file
         Expect.That(studio.Find("field Walker.speed") != null, "an unregistered behaviour's saved fields still show");
 
+        // the card's switch: off saves "enabled": false; on again takes the key away (a missing key is on)
+        Expect.That(studio.Find("enabled Transform") == null && studio.Find("enabled Lamp") != null, "every card but Transform has an on/off switch");
+        d.Click(studio.Find("enabled Lamp")!.Value.Center);
+        Expect.That(lamp.Get("enabled") is { Kind: ValueKind.Bool, AsBool: false }, "switching Lamp off saves enabled: false");
+        Idle();
+        Expect.That(studio.Find("field Lamp.brightness") != null && studio.Find("field Lamp.enabled") == null, "the switch doesn't fold the card, and enabled isn't a field row");
+        d.Click(studio.Find("enabled Lamp")!.Value.Center);
+        Expect.That(lamp.Get("enabled") == null, "switching it on again clears the key");
+        Idle();
+
         // the dot puts the default back (a clear: the file no longer sets it)
         d.Click(studio.Find("reset Lamp.brightness")!.Value.Center);
         Expect.That(lamp.Get("brightness") == null, "clicking the dot clears brightness to the code's default");

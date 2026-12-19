@@ -694,8 +694,17 @@ public sealed class StudioShell : IShell
             float hx = head.X + 6 + Theme.Current.ControlRadius / 2;
             c.Text(hx, ui.TextY(head), open ? "-" : "+", Theme.Dim);
             hx += 12;
+            // the on/off switch (Unity's tick): "enabled": false in the file, a missing key is on
+            bool on = comp.Get(LiveScene.EnabledKey) is not { Kind: ValueKind.Bool, AsBool: false };
+            var tick = new Rect(hx - 2, head.Y + 2, 18, 18);
+            if (comp.Type != "Transform")
+            {
+                if (ui.Toggle(tick, "enabled " + label, on))
+                    Commands.Send(on ? $"set {address}.{LiveScene.EnabledKey} false" : $"clear {address}.{LiveScene.EnabledKey}");
+                hx += 20;
+            }
             string title = comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type;
-            hx += c.Text(hx, ui.TextY(head), title, Theme.Text) + 8;
+            hx += c.Text(hx, ui.TextY(head), title, on ? Theme.Text : Theme.Dim) + 8;
             float right = head.Right - (comp.Type != "Transform" ? 26 : 4);
             if (!open)
             {
@@ -705,7 +714,7 @@ public sealed class StudioShell : IShell
             }
             var fold = new Rect(head.X, head.Y, right - head.X, head.H);
             ui.Place("card " + label, fold);
-            if (ui.Clicked(fold)) folded[comp.Id] = open;
+            if (ui.Clicked(fold) && (comp.Type == "Transform" || !tick.Contains(ui.Input.Pointer))) folded[comp.Id] = open;
             if (comp.Type != "Transform" && ui.Button(new Rect(head.Right - 22, head.Y, 22, head.H), "x", id: "remove " + label)) Commands.Send("remove " + address);
             if (!open) { y += Theme.Gap; continue; }
             foreach (var f in fields)
@@ -773,7 +782,7 @@ public sealed class StudioShell : IShell
         {
             foreach (var b in type.Fields)
             {
-                if (b.Hidden) continue;
+                if (b.Hidden || b.Name == LiveScene.EnabledKey) continue;
                 var v = comp.Get(b.Name);
                 Value d;
                 try { d = FieldBinding.ToValue(type.Default(b.Name), b.FieldType); }
@@ -784,6 +793,7 @@ public sealed class StudioShell : IShell
         }
         foreach (var (name, v) in comp.Fields)
         {
+            if (name == LiveScene.EnabledKey) continue;   // the card's switch
             bool known = false;
             foreach (var f in list) if (f.name == name) { known = true; break; }
             // a field the type doesn't declare (or a type the runtime doesn't know): changed by being there
@@ -806,6 +816,7 @@ public sealed class StudioShell : IShell
             if (sb.Length > 60) break;
         }
         string text = sb.Length == 0 ? "all defaults" : sb.ToString();
+        if (comp.Get(LiveScene.EnabledKey) is { Kind: ValueKind.Bool, AsBool: false }) text = "off - " + text;
         summaries[comp.Id] = (seen, text);
         return text;
     }
