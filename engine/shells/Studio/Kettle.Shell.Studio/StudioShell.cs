@@ -944,8 +944,23 @@ public sealed class StudioShell : IShell
         // History's chosen row: what changed since then, outlined in your colour
         if (Showing == Menu.History && Versions.Chosen != 0)
             foreach (var since in Versions.Since)
-                if (k.Scene.Contains(since) && ScreenBox(since) is { } box)
-                    c.Outline(box, Kettle.Shells.Versions.You with { a = 0.8f }, 1.5f);
+            {
+                var now = k.Scene.Contains(since) ? ScreenBox(since) : null;
+                if (now is { } box) c.Outline(box, Kettle.Shells.Versions.You with { a = 0.8f }, 1.5f);
+                // the preview: where it was then, a dashed ghost (and a line to where it is now)
+                if (Versions.Past?.Get(since) == null) continue;
+                var then = Placement.World(Versions.Past, since).Translation;
+                if (ScreenOf(then) is not { } ts) continue;
+                if (now is { } nb && ScreenOf(Placement.World(k.Scene, since).Translation) is { } ns)
+                {
+                    var d = ts - ns;
+                    if (d.LengthSquared() < 4) continue;
+                    var ghost = new Rect(nb.X + d.X, nb.Y + d.Y, nb.W, nb.H);
+                    FocusChrome.Dashed(c, ghost, new Color(1, 1, 1, 0.85f));
+                    c.Line(ghost.Center, nb.Center, new Color(1, 1, 1, 0.5f), 1);
+                }
+                else FocusChrome.Dashed(c, new Rect(ts.X - 18, ts.Y - 18, 36, 36), new Color(1, 1, 1, 0.85f));
+            }
         c.NoClip();
     }
 
