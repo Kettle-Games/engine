@@ -24,6 +24,7 @@ static class Cli
                 case "serve": return Serve(args);
                 case "build": return Build(args);
                 case "targets": return ListTargets(args);
+                case "shaders": return ShadersVerb();
                 case "do": return Do(args);
                 case var a when a.StartsWith("--", StringComparison.Ordinal): return Open(args);
                 default: Console.Error.WriteLine("unknown command: " + args[0]); Help(); return 2;
@@ -60,6 +61,8 @@ static class Cli
                       [--supersample N] [--camera <file.camera>] [--layers all|no-ui] [--pictures] [--mp4] [--out <folder>]
                                                  render a recorded run offline (fixed step, sound in lockstep): Y4M + WAV
                                                  masters, a manifest, and checks for dropped/black frames, loudness, sync
+        kettle shaders                           rewrite the SPIR-V kept beside each engine shader (a Mac reads it: DXC
+                                                 doesn't run there); run on Linux or Windows after changing a shader
         kettle merge-driver %O %A %B %P          git's merge driver for scenes, prefabs and data (`kettle do "changes setup"`)
         kettle --version
         """);
@@ -212,6 +215,15 @@ static class Cli
             Log.Info($"  needs from the system: {string.Join(", ", r.SystemLibraries)}{(r.Glibc != null ? $" (glibc {r.Glibc})" : "")}; symbols → {r.Symbols}");
             if (r.Archive != null) Log.Info($"  packed → {r.Archive} ({new FileInfo(r.Archive).Length / 1024} KB)");
         }
+        return 0;
+    }
+
+    static int ShadersVerb()
+    {
+        if (!Kettle.Pipeline.Shaders.ShaderCompiler.DxcRuns) { Console.Error.WriteLine("DXC doesn't run here: run `kettle shaders` on Linux or Windows"); return 1; }
+        var written = Kettle.Pipeline.Shaders.ShaderCompiler.WriteKept(Kettle.Pipeline.Builder.EngineRoot());
+        foreach (var f in written) Console.WriteLine("wrote " + f);
+        Console.WriteLine(written.Count == 0 ? "every kept SPIR-V file is current" : $"{written.Count} file(s) rewritten: commit them");
         return 0;
     }
 

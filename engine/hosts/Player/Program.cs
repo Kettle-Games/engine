@@ -19,7 +19,7 @@ static class Player
     {
         var sw = Stopwatch.StartNew();
         if (args.Contains("--version")) { Console.WriteLine($"kettle-player {KettleInfo.Version} {PlatformInfo.Describe()}"); return 0; }
-        string content = ArgValue(args, "--content") ?? Path.Combine(AppContext.BaseDirectory, "content");
+        string content = ArgValue(args, "--content") ?? Beside("content");
         try
         {
             var project = Project.Load(content);
@@ -121,10 +121,19 @@ static class Player
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine("no log file: " + e.Message); }
     }
 
+    /// <summary>A file or folder the build put beside the program: next to it, or in a Mac app's Contents/Resources.</summary>
+    static string Beside(string name)
+    {
+        string here = Path.Combine(AppContext.BaseDirectory, name);
+        if (File.Exists(here) || Directory.Exists(here)) return here;
+        string resources = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources", name));
+        return File.Exists(resources) || Directory.Exists(resources) ? resources : here;
+    }
+
     /// <summary>The target's window settings from build.json beside the program (none when run unbuilt).</summary>
     static (string resolution, string window) BuildSettings()
     {
-        string file = Path.Combine(AppContext.BaseDirectory, "build.json");
+        string file = Beside("build.json");
         if (!File.Exists(file)) return (null, null);
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
         var root = doc.RootElement;

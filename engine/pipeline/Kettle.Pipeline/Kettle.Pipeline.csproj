@@ -6,6 +6,7 @@
     <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
     <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="Vortice.Dxc" />
+    <PackageReference Include="Vortice.SpirvCross" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
 </Project>

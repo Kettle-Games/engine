@@ -15,6 +15,8 @@ public sealed record TargetProfile
     /// <summary>How the player opens: windowed or fullscreen (borderless, at the display's size).</summary>
     public string Window { get; init; } = "windowed";
     public string Packaging { get; init; }         // folder, app, ipa, apk, web
+    /// <summary>Apple and Android's app identifier (reverse-DNS); empty means one made from the game's name.</summary>
+    public string BundleId { get; init; } = "";
     /// <summary>Compile-time defines for game and engine code (the platform layer reads them).</summary>
     public string[] Defines { get; init; }
     /// <summary>OS families that can build this target (Apple requires a Mac; NativeAOT does not cross OSes).</summary>
@@ -23,7 +25,7 @@ public sealed record TargetProfile
     public bool Ready { get; init; }
 
     /// <summary>The settings a project may override, by name.</summary>
-    public static readonly string[] Overridable = { "quality", "resolution", "window", "textures", "packaging" };
+    public static readonly string[] Overridable = { "quality", "resolution", "window", "textures", "packaging", "bundleId" };
 }
 
 public static class Targets
@@ -33,7 +35,7 @@ public static class Targets
         new TargetProfile { Name = "windows", Rid = "win-x64", Graphics = "d3d12", Shaders = "dxil", Textures = "bc", Quality = "high", Resolution = "1600x900", Packaging = "folder", Defines = new[] { "KETTLE_WINDOWS", "KETTLE_DESKTOP" }, BuildOn = new[] { "windows" }, Ready = true },
         new TargetProfile { Name = "linux", Rid = "linux-x64", Graphics = "vulkan", Shaders = "spirv", Textures = "bc", Quality = "high", Resolution = "1600x900", Packaging = "folder", Defines = new[] { "KETTLE_LINUX", "KETTLE_DESKTOP" }, BuildOn = new[] { "linux" }, Ready = true },
         new TargetProfile { Name = "steamdeck", Rid = "linux-x64", Graphics = "vulkan", Shaders = "spirv", Textures = "bc", Quality = "medium", Resolution = "1280x800", Window = "fullscreen", Packaging = "folder", Defines = new[] { "KETTLE_LINUX", "KETTLE_STEAMDECK", "KETTLE_DESKTOP" }, BuildOn = new[] { "linux" }, Ready = true },
-        new TargetProfile { Name = "macos", Rid = "osx-arm64", Graphics = "metal", Shaders = "msl", Textures = "bc", Quality = "high", Resolution = "1920x1080", Packaging = "app", Defines = new[] { "KETTLE_MACOS", "KETTLE_DESKTOP" }, BuildOn = new[] { "macos" }, Ready = false },
+        new TargetProfile { Name = "macos", Rid = "osx-arm64", Graphics = "metal", Shaders = "msl", Textures = "bc", Quality = "high", Resolution = "1600x900", Packaging = "app", Defines = new[] { "KETTLE_MACOS", "KETTLE_DESKTOP" }, BuildOn = new[] { "macos" }, Ready = true },
         new TargetProfile { Name = "ios", Window = "fullscreen", Rid = "ios-arm64", Graphics = "metal", Shaders = "msl", Textures = "astc", Quality = "medium", Resolution = "native", Packaging = "ipa", Defines = new[] { "KETTLE_IOS", "KETTLE_MOBILE" }, BuildOn = new[] { "macos" }, Ready = false },
         new TargetProfile { Name = "android", Window = "fullscreen", Rid = "android-arm64", Graphics = "vulkan", Shaders = "spirv", Textures = "astc", Quality = "medium", Resolution = "native", Packaging = "apk", Defines = new[] { "KETTLE_ANDROID", "KETTLE_MOBILE" }, BuildOn = new[] { "linux", "windows", "macos" }, Ready = false },
         new TargetProfile { Name = "quest", Window = "fullscreen", Rid = "android-arm64", Graphics = "vulkan", Shaders = "spirv", Textures = "astc", Quality = "medium", Resolution = "native", Packaging = "apk", Defines = new[] { "KETTLE_ANDROID", "KETTLE_QUEST", "KETTLE_XR", "KETTLE_MOBILE" }, BuildOn = new[] { "linux", "windows", "macos" }, Ready = false },
@@ -61,6 +63,7 @@ public static class Targets
             Window = o.GetValueOrDefault("window", t.Window),
             Textures = o.GetValueOrDefault("textures", t.Textures),
             Packaging = o.GetValueOrDefault("packaging", t.Packaging),
+            BundleId = o.GetValueOrDefault("bundleId", t.BundleId),
         };
     }
 

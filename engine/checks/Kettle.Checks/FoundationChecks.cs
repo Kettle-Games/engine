@@ -162,8 +162,9 @@ static class FoundationChecks
             var (shotCode, shotText) = Run(r.Player, "--frames", "30", "--shot", shot, "--size", "320x180");
             if (shotText.Contains("no GPU device")) Note.Add($"{name}: no GPU on this machine, screenshot skipped");
             else Expect.That(shotCode == 0 && File.Exists(shot), $"{name}: player screenshot\n{shotText}");
-            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(r.Output, "build.json")));
+            using var doc = JsonDocument.Parse(File.ReadAllText(Builder.BuildJsonOf(r.Output)));
             Expect.Equal(name, doc.RootElement.GetProperty("target").GetString(), "build.json target");
+            Expect.Equal(r.Player, Builder.PlayerOf(r.Output), name + ": build.json names the program");
             Expect.That(doc.RootElement.GetProperty("files").EnumerateArray().Any(f => f.GetProperty("path").GetString() == "kettle.project.json"), "build.json lists the project file");
             Expect.That(!Directory.EnumerateFiles(r.Output, "Kettle.Kernel*", SearchOption.AllDirectories).Any(), name + ": no kernel in the player build");
             Note.Add($"{name} {new FileInfo(r.Player).Length / 1024} KB");
@@ -195,15 +196,7 @@ static class FoundationChecks
 
     /// <summary>The program build-two-targets made for this machine's desktop target (named in its build.json), or null.</summary>
     internal static string BuiltPlayer()
-    {
-        string folder = Path.Combine(Path.GetTempPath(), "kettle-checks", "build", Targets.HostOs == "windows" ? "windows" : "linux");
-        string json = Path.Combine(folder, "build.json");
-        if (!File.Exists(json)) return null;
-        using var doc = JsonDocument.Parse(File.ReadAllText(json));
-        if (!doc.RootElement.TryGetProperty("player", out var p)) return null;
-        string player = Path.Combine(folder, p.GetString()!);
-        return File.Exists(player) ? player : null;
-    }
+        => Builder.PlayerOf(Path.Combine(Path.GetTempPath(), "kettle-checks", "build", Targets.HostOs == "linux" ? "linux" : Targets.HostOs));
 
     static (int code, string stdout) Run(string exe, params string[] args)
     {
@@ -213,6 +206,7 @@ static class FoundationChecks
         string data = Path.Combine(Path.GetTempPath(), "kettle-checks", "user-data");
         psi.Environment["XDG_DATA_HOME"] = data;
         if (OperatingSystem.IsWindows()) psi.Environment["LOCALAPPDATA"] = data;
+        if (OperatingSystem.IsMacOS()) psi.Environment["HOME"] = data;   // ~/Library/Application Support under it
         using var p = Process.Start(psi)!;
         string o = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
         p.WaitForExit();

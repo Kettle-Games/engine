@@ -55,18 +55,45 @@ static class RenderChecks
         var sources = ShaderCompiler.Sources(Paths.Engine);
         Expect.That(sources.ContainsKey("lit") && sources.ContainsKey("tonemap"), "engine shaders found");
         int n = 0;
-        foreach (var (name, path) in sources)
-            foreach (var target in new[] { ShaderBytecode.Spirv, ShaderBytecode.Dxil })
-                foreach (var stage in new[] { ShaderStage.Vertex, ShaderStage.Fragment })
-                {
-                    var b = ShaderCompiler.Compile(File.ReadAllText(path), path, stage, target);
-                    Expect.That(b.Length > 100, $"{name} {stage} {target}: {b.Length} bytes");
-                    if (target == ShaderBytecode.Spirv) Expect.Equal(0x07230203u, BitConverter.ToUInt32(b, 0), $"{name}: SPIR-V magic");
-                    else Expect.Equal("DXBC", System.Text.Encoding.ASCII.GetString(b, 0, 4), $"{name}: DXIL container");
-                    n++;
-                }
-        Expect.Throws<FormatException>(() => ShaderCompiler.Compile("float4 PSMain() : SV_Target0 { return nope; }", "bad.hlsl", ShaderStage.Fragment, ShaderBytecode.Spirv), "a broken shader is refused", "nope");
-        Note.Add($"{n} programs compiled to SPIR-V and DXIL");
+        if (ShaderCompiler.DxcRuns)
+        {
+            foreach (var (name, path) in sources)
+                foreach (var target in new[] { ShaderBytecode.Spirv, ShaderBytecode.Dxil })
+                    foreach (var stage in new[] { ShaderStage.Vertex, ShaderStage.Fragment })
+                    {
+                        var b = ShaderCompiler.Compile(File.ReadAllText(path), path, stage, target);
+                        Expect.That(b.Length > 100, $"{name} {stage} {target}: {b.Length} bytes");
+                        if (target == ShaderBytecode.Spirv) Expect.Equal(0x07230203u, BitConverter.ToUInt32(b, 0), $"{name}: SPIR-V magic");
+                        else Expect.Equal("DXBC", System.Text.Encoding.ASCII.GetString(b, 0, 4), $"{name}: DXIL container");
+                        n++;
+                    }
+            Expect.Throws<FormatException>(() => ShaderCompiler.Compile("float4 PSMain() : SV_Target0 { return nope; }", "bad.hlsl", ShaderStage.Fragment, ShaderBytecode.Spirv), "a broken shader is refused", "nope");
+            var stale = ShaderCompiler.StaleKept(Paths.Engine);
+            Expect.That(stale.Count == 0, $"kept SPIR-V out of date (run `kettle shaders` and commit): {string.Join(", ", stale)}");
+        }
+        else Note.Add("DXC doesn't run here: the kept SPIR-V is used");
+
+        // Metal: every shader through the same library a Mac uses, its resources where SDL looks for them
+        var cache = new Kettle.Pipeline.ContentCache(Paths.Scratch("shader-cache"));
+        var msl = ShaderCompiler.Library(Paths.Engine, ShaderBytecode.Msl, cache, keptSpirv: true);
+        foreach (var name in sources.Keys)
+            foreach (var stage in new[] { ShaderStage.Vertex, ShaderStage.Fragment })
+            {
+                string text = System.Text.Encoding.UTF8.GetString(msl(name, stage));
+                string entry = stage == ShaderStage.Vertex ? "vertex " : "fragment ";
+                Expect.That(text.Contains("#include <metal_stdlib>") && text.Contains(entry) && text.Contains(stage == ShaderStage.Vertex ? "VSMain(" : "PSMain("),
+                    $"{name} {stage}: MSL with its entry point");
+                n++;
+            }
+        string Fragment(string name) => System.Text.Encoding.UTF8.GetString(msl(name, ShaderStage.Fragment));
+        string Vertex(string name) => System.Text.Encoding.UTF8.GetString(msl(name, ShaderStage.Vertex));
+        // lit: Frame and Material are fragment uniform buffers 0 and 1; the lights' storage buffer comes after them
+        string lit = Fragment("lit");
+        Expect.That(lit.Contains("[[buffer(0)]]") && lit.Contains("[[buffer(1)]]") && lit.Contains("[[buffer(2)]]"), "lit: uniforms at buffers 0 and 1, lights at 2");
+        Expect.That(Vertex("lit").Contains("[[buffer(0)]]") && Vertex("lit").Contains("[[stage_in]]"), "lit vertex: Object at buffer 0, vertices through stage_in");
+        string tonemap = Fragment("tonemap");
+        Expect.That(tonemap.Contains("[[texture(0)]]") && tonemap.Contains("[[sampler(0)]]") && tonemap.Contains("[[buffer(0)]]"), "tonemap: texture and sampler 0, uniforms at buffer 0");
+        Note.Add($"{n} programs compiled (SPIR-V, DXIL, MSL)");
     }
 
     // ---- on the GPU ----

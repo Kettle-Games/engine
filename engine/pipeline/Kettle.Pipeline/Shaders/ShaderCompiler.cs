@@ -5,7 +5,11 @@ using Vortice.Dxc;
 namespace Kettle.Pipeline.Shaders;
 
 /// <summary>
-/// Compiles the engine's HLSL shaders with DXC: SPIR-V for Vulkan, DXIL for Direct3D 12 (Metal waits for milestone 10).
+/// Compiles the engine's HLSL shaders with DXC: SPIR-V for Vulkan, DXIL for Direct3D 12, and MSL for Metal (SPIR-V
+/// translated by SPIRV-Cross, <see cref="Msl"/>). DXC has no macOS build on NuGet, so each shader's SPIR-V is also
+/// kept in the repository beside its source (<c>Shaders/spirv/NAME.vs.spv</c> with its source key in
+/// <c>NAME.vs.key</c>): a Mac reads those, and the <c>shaders</c> check fails when one is out of date
+/// (<c>kettle shaders</c> rewrites them on Linux or Windows).
 /// Each file holds one program with entry points <c>VSMain</c> and <c>PSMain</c>, written to SDL3 GPU's binding rules
 /// (vertex: textures and storage at space0, uniforms at space1; fragment: space2 and space3). DXC maps
 /// <c>register(xN, spaceM)</c> to Vulkan set M, binding N, which is SDL's layout, so one source serves both.
@@ -22,7 +26,7 @@ public static class ShaderCompiler
 
     public static byte[] Compile(string source, string fileName, ShaderStage stage, ShaderBytecode target, Func<string, string> include = null)
     {
-        if (target == ShaderBytecode.Msl) throw new NotSupportedException("Metal shaders arrive with milestone 10");
+        if (target == ShaderBytecode.Msl) return Msl.FromSpirvBytes(Compile(source, fileName, stage, ShaderBytecode.Spirv, include));
         var args = new List<string>
         {
             Path.GetFileName(fileName),
@@ -65,8 +69,9 @@ public static class ShaderCompiler
         return d;
     }
 
-    /// <summary>A shader library for the editor and checks: compiles on first use, through the content cache.</summary>
-    public static Func<string, ShaderStage, byte[]> Library(string engineRoot, ShaderBytecode target, ContentCache cache)
+    /// <summary>A shader library for the editor and checks: compiles on first use, through the content cache.
+    /// <paramref name="keptSpirv"/> reads the SPIR-V kept in the repository even where DXC runs (as a Mac does).</summary>
+    public static Func<string, ShaderStage, byte[]> Library(string engineRoot, ShaderBytecode target, ContentCache cache, bool keptSpirv = false)
     {
         var sources = Sources(engineRoot);
         var loaded = new Dictionary<(string, ShaderStage), byte[]>();
@@ -74,12 +79,94 @@ public static class ShaderCompiler
         {
             if (loaded.TryGetValue((name, stage), out var b)) return b;
             if (!sources.TryGetValue(name, out var path)) throw new FileNotFoundException($"no shader \"{name}\" under modules/*/Shaders");
-            string text = File.ReadAllText(path);
-            string key = ContentCache.Key(Encoding.UTF8.GetBytes(text + IncludesOf(path)), $"{stage}/{target}", CookerVersion);
-            b = File.ReadAllBytes(cache.GetOrCook(Extension(target), key, () => Compile(text, path, stage, target)));
+            if (target == ShaderBytecode.Msl)
+            {
+                var spirv = Spirv(path, stage, cache, keptSpirv);
+                string mslKey = ContentCache.Key(spirv, $"{stage}/msl", Msl.Version);
+                b = File.ReadAllBytes(cache.GetOrCook("msl", mslKey, () => Msl.FromSpirvBytes(spirv)));
+            }
+            else if (target == ShaderBytecode.Spirv) b = Spirv(path, stage, cache, keptSpirv);
+            else
+            {
+                string text = File.ReadAllText(path);
+                b = File.ReadAllBytes(cache.GetOrCook(Extension(target), SourceKey(path, stage, target), () => Compile(text, path, stage, target)));
+            }
             loaded[(name, stage)] = b;
             return b;
         };
+    }
+
+    /// <summary>The cache key of a shader's source (with its includes) for one stage and bytecode.</summary>
+    public static string SourceKey(string path, ShaderStage stage, ShaderBytecode target)
+        => ContentCache.Key(Encoding.UTF8.GetBytes(File.ReadAllText(path) + IncludesOf(path)), $"{stage}/{target}", CookerVersion);
+
+    /// <summary>A shader's SPIR-V: compiled where DXC runs, else the copy kept beside the source.</summary>
+    static byte[] Spirv(string path, ShaderStage stage, ContentCache cache, bool kept)
+    {
+        string key = SourceKey(path, stage, ShaderBytecode.Spirv);
+        if (DxcRuns && !kept) return File.ReadAllBytes(cache.GetOrCook("spv", key, () => Compile(File.ReadAllText(path), path, stage, ShaderBytecode.Spirv)));
+        var (spv, keyFile) = Kept(path, stage);
+        if (!File.Exists(spv) || !File.Exists(keyFile))
+            throw new FileNotFoundException($"{Path.GetFileName(path)} ({stage}): no SPIR-V kept beside it, and DXC doesn't run here; run `kettle shaders` on Linux or Windows");
+        if (File.ReadAllText(keyFile).Trim() != key)
+            throw new InvalidDataException($"{Path.GetFileName(path)} ({stage}): the kept SPIR-V is older than the source, and DXC doesn't run here; run `kettle shaders` on Linux or Windows and commit");
+        return File.ReadAllBytes(spv);
+    }
+
+    /// <summary>Where a shader's SPIR-V is kept in the repository: (bytecode file, key file).</summary>
+    public static (string Spv, string Key) Kept(string path, ShaderStage stage)
+    {
+        string dir = Path.Combine(Path.GetDirectoryName(path)!, "spirv");
+        string stem = $"{Path.GetFileNameWithoutExtension(path)}.{(stage == ShaderStage.Vertex ? "vs" : "ps")}";
+        return (Path.Combine(dir, stem + ".spv"), Path.Combine(dir, stem + ".key"));
+    }
+
+    /// <summary>The kept SPIR-V files that are missing or don't match a fresh compile (needs DXC).</summary>
+    public static List<string> StaleKept(string engineRoot)
+    {
+        var stale = new List<string>();
+        foreach (var (name, path) in Sources(engineRoot))
+            foreach (var stage in new[] { ShaderStage.Vertex, ShaderStage.Fragment })
+            {
+                var (spv, keyFile) = Kept(path, stage);
+                var fresh = Compile(File.ReadAllText(path), path, stage, ShaderBytecode.Spirv);
+                if (!File.Exists(spv) || !File.Exists(keyFile) || File.ReadAllText(keyFile).Trim() != SourceKey(path, stage, ShaderBytecode.Spirv)
+                    || !File.ReadAllBytes(spv).AsSpan().SequenceEqual(fresh))
+                    stale.Add(Path.GetRelativePath(engineRoot, spv).Replace('\\', '/'));
+            }
+        return stale;
+    }
+
+    /// <summary>Rewrites the kept SPIR-V of every engine shader that changed; returns the files written (needs DXC).</summary>
+    public static List<string> WriteKept(string engineRoot)
+    {
+        var written = new List<string>();
+        foreach (var (name, path) in Sources(engineRoot))
+            foreach (var stage in new[] { ShaderStage.Vertex, ShaderStage.Fragment })
+            {
+                var (spv, keyFile) = Kept(path, stage);
+                var fresh = Compile(File.ReadAllText(path), path, stage, ShaderBytecode.Spirv);
+                string key = SourceKey(path, stage, ShaderBytecode.Spirv);
+                if (File.Exists(spv) && File.Exists(keyFile) && File.ReadAllText(keyFile).Trim() == key && File.ReadAllBytes(spv).AsSpan().SequenceEqual(fresh)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(spv)!);
+                File.WriteAllBytes(spv, fresh);
+                File.WriteAllText(keyFile, key + "\n");
+                written.Add(Path.GetRelativePath(engineRoot, spv).Replace('\\', '/'));
+            }
+        return written;
+    }
+
+    static bool? dxcRuns;
+    /// <summary>Whether DXC's native library loads here (not on macOS: no NuGet build of it).</summary>
+    public static bool DxcRuns
+    {
+        get
+        {
+            if (dxcRuns is bool known) return known;
+            try { using var u = Dxc.CreateDxcUtils(); dxcRuns = true; }
+            catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { dxcRuns = false; }
+            return dxcRuns.Value;
+        }
     }
 
     /// <summary>The text of the shared include files next to a shader (so a change to one recompiles its users).</summary>

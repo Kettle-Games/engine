@@ -65,8 +65,14 @@ public static class Builder
         if (Directory.Exists(output)) Directory.Delete(output, true);
         string symbols = output + ".symbols";
         if (Directory.Exists(symbols)) Directory.Delete(symbols, true);
-        string content = Path.Combine(output, "content");
+        // a Mac app is a bundle: the program and its libraries in Contents/MacOS, the game's files in Contents/Resources
+        bool app = target.Packaging == "app";
+        string bundle = app ? Path.Combine(output, ProgramName(project.Name) + ".app") : null;
+        string home = app ? Path.Combine(bundle, "Contents", "MacOS") : output;
+        string resources = app ? Path.Combine(bundle, "Contents", "Resources") : output;
+        string content = Path.Combine(resources, "content");
         Directory.CreateDirectory(content);
+        Directory.CreateDirectory(home);
 
         var result = new Result { Target = target, Output = output };
         var cache = new ContentCache(Path.Combine(project.Root, ".kettle", "cache"));
@@ -89,7 +95,7 @@ public static class Builder
             result.Files++;
         }
         // the engine's shaders, compiled for the target's GPU (the player never compiles a shader)
-        var bytecode = target.Shaders switch { "spirv" => Kettle.Platform.ShaderBytecode.Spirv, "dxil" => Kettle.Platform.ShaderBytecode.Dxil, _ => (Kettle.Platform.ShaderBytecode?)null };
+        var bytecode = target.Shaders switch { "spirv" => Kettle.Platform.ShaderBytecode.Spirv, "dxil" => Kettle.Platform.ShaderBytecode.Dxil, "msl" => Kettle.Platform.ShaderBytecode.Msl, _ => (Kettle.Platform.ShaderBytecode?)null };
         if (bytecode is { } bc)
         {
             int n = Shaders.ShaderCompiler.CookAll(EngineRoot(), bc, cache, Path.Combine(content, "shaders"));
@@ -102,19 +108,22 @@ public static class Builder
         if (publishPlayer)
         {
             result.Aot = true;
-            Publish(target, scripts, output);
+            Publish(target, scripts, home);
             bool windows = target.Rid.StartsWith("win", StringComparison.Ordinal);
             string ext = windows ? ".exe" : "";
-            string published = Path.Combine(output, "kettle-player" + ext);
+            string published = Path.Combine(home, "kettle-player" + ext);
             if (!File.Exists(published)) throw new InvalidOperationException("publish made no " + published);
-            string exe = Path.Combine(output, ProgramName(project.Name) + ext);
+            string exe = Path.Combine(home, ProgramName(project.Name) + ext);
             if (exe != published) File.Move(published, exe, overwrite: true);
             result.Player = exe;
             // debug symbols don't ship: they go beside the folder, kept for reading crash reports
             Directory.CreateDirectory(symbols);
-            foreach (string f in Directory.EnumerateFiles(output).Where(f => f.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".dbg", StringComparison.Ordinal)).ToList())
+            foreach (string f in Directory.EnumerateFiles(home).Where(f => f.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".dbg", StringComparison.Ordinal)).ToList())
                 File.Move(f, Path.Combine(symbols, Path.GetFileName(f)), overwrite: true); // the program's debug link names kettle-player.dbg
+            foreach (string d in Directory.EnumerateDirectories(home, "*.dSYM").ToList())
+                Directory.Move(d, Path.Combine(symbols, Path.GetFileName(d))); // macOS keeps symbols in a folder
             result.Symbols = symbols;
+            if (app) MacBundle(bundle, ProgramName(project.Name), target, project);
             var (problems, system, glibc) = Binaries.CheckFolder(output, windows);
             if (problems.Count > 0) throw new InvalidOperationException($"target {target.Name}: the folder wouldn't run on a clean machine:\n  " + string.Join("\n  ", problems));
             result.SystemLibraries = system;
@@ -122,17 +131,71 @@ public static class Builder
         }
 
         string files = manifest.Length > 2 ? manifest.ToString(0, manifest.Length - 2) + "\n" : "";
-        File.WriteAllText(Path.Combine(output, "build.json"),
+        File.WriteAllText(Path.Combine(resources, "build.json"),
             "{\n  \"kettle\": \"build\",\n  \"version\": 1,\n" +
             $"  \"project\": {JsonSerializer.Serialize(project.Name)},\n  \"target\": \"{target.Name}\",\n  \"engine\": \"{KettleInfo.Version}\",\n" +
             $"  \"graphics\": \"{target.Graphics}\", \"shaders\": \"{target.Shaders}\", \"textures\": \"{target.Textures}\", \"quality\": \"{target.Quality}\", \"resolution\": \"{target.Resolution}\",\n" +
             $"  \"window\": \"{target.Window}\",\n" +
-            (result.Player != null ? $"  \"player\": {JsonSerializer.Serialize(Path.GetFileName(result.Player))},\n" : "") +
+            (result.Player != null ? $"  \"player\": {JsonSerializer.Serialize(Path.GetRelativePath(output, result.Player).Replace('\\', '/'))},\n" : "") +
             (result.Aot ? $"  \"system\": [{string.Join(", ", result.SystemLibraries.Select(l => "\"" + l + "\""))}]," + (result.Glibc != null ? $" \"glibc\": \"{result.Glibc}\"," : "") + "\n" : "") +
             $"  \"aot\": {(result.Aot ? "true" : "false")},\n  \"files\": [\n{files}  ]\n}}\n");
         if (pack) result.Archive = Pack(output, ProgramName(project.Name), target);
         result.Time = sw.Elapsed;
         return result;
+    }
+
+    /// <summary>A build folder's build.json: at its top, or in the app bundle's Resources (macOS).</summary>
+    public static string BuildJsonOf(string output)
+    {
+        string top = Path.Combine(output, "build.json");
+        if (File.Exists(top) || !Directory.Exists(output)) return top;
+        return Directory.EnumerateDirectories(output, "*.app").Select(a => Path.Combine(a, "Contents", "Resources", "build.json")).FirstOrDefault(File.Exists) ?? top;
+    }
+
+    /// <summary>The program a build folder holds (build.json's "player", relative to the folder), or null.</summary>
+    public static string PlayerOf(string output)
+    {
+        string json = BuildJsonOf(output);
+        if (!File.Exists(json)) return null;
+        using var doc = JsonDocument.Parse(File.ReadAllText(json));
+        if (!doc.RootElement.TryGetProperty("player", out var p)) return null;
+        string player = Path.Combine(output, p.GetString()!);
+        return File.Exists(player) ? player : null;
+    }
+
+    /// <summary>Info.plist for a Mac app, and an ad-hoc signature when built on a Mac (Apple silicon runs nothing
+    /// unsigned; a real signature and notarizing come from CI secrets).</summary>
+    static void MacBundle(string bundle, string name, TargetProfile target, Project project)
+    {
+        string id = !string.IsNullOrEmpty(target.BundleId) ? target.BundleId
+            : "games.kettle." + new string(name.Where(c => char.IsAsciiLetterOrDigit(c) || c == '-').ToArray()).ToLowerInvariant();
+        static string X(string v) => System.Security.SecurityElement.Escape(v);
+        File.WriteAllText(Path.Combine(bundle, "Contents", "Info.plist"), $$"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <dict>
+              <key>CFBundleExecutable</key><string>{{X(name)}}</string>
+              <key>CFBundleIdentifier</key><string>{{X(id)}}</string>
+              <key>CFBundleName</key><string>{{X(project.Name)}}</string>
+              <key>CFBundleDisplayName</key><string>{{X(project.Name)}}</string>
+              <key>CFBundlePackageType</key><string>APPL</string>
+              <key>CFBundleShortVersionString</key><string>1.0</string>
+              <key>CFBundleVersion</key><string>1</string>
+              <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+              <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+              <key>NSHighResolutionCapable</key><true/>
+            </dict>
+            </plist>
+
+            """);
+        if (!OperatingSystem.IsMacOS()) return;
+        var psi = new ProcessStartInfo("codesign") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "--force", "--deep", "--sign", "-", bundle }) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        string err = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new InvalidOperationException($"codesign {Path.GetFileName(bundle)} failed: {err}");
     }
 
     /// <summary>One archive of the output folder, beside it, holding a single folder named after the game: a .zip for
@@ -141,12 +204,16 @@ public static class Builder
     public static string Pack(string output, string name, TargetProfile target)
     {
         string parent = Path.GetDirectoryName(output)!;
-        bool zip = target.Rid.StartsWith("win", StringComparison.Ordinal);
+        bool app = target.Packaging == "app";
+        bool zip = app || target.Rid.StartsWith("win", StringComparison.Ordinal);
         string archive = Path.Combine(parent, $"{name}-{target.Name}{(zip ? ".zip" : ".tar.gz")}");
         if (File.Exists(archive)) File.Delete(archive);
         var when = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        // a Mac app is the archive's one entry itself (Name.app); other folders go in one named after the game
+        string prefix = app ? "" : name + "/";
+        string program = app ? $"{name}.app/Contents/MacOS/{name}" : name + "/" + name;
         var files = Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories)
-            .Select(f => (path: f, rel: name + "/" + Path.GetRelativePath(output, f).Replace('\\', '/'))).OrderBy(f => f.rel, StringComparer.Ordinal).ToList();
+            .Select(f => (path: f, rel: prefix + Path.GetRelativePath(output, f).Replace('\\', '/'))).OrderBy(f => f.rel, StringComparer.Ordinal).ToList();
         using var stream = File.Create(archive);
         if (zip)
         {
@@ -155,6 +222,8 @@ public static class Builder
             {
                 var e = z.CreateEntry(rel, CompressionLevel.Optimal);
                 e.LastWriteTime = when;
+                // Unix permissions in the high half of the external attributes (Archive Utility and unzip read them)
+                if (app) e.ExternalAttributes = (rel == program || IsMachO(path) ? 0b1_000_111_101_101 : 0b1_000_110_100_100) << 16;
                 using var to = e.Open();
                 using var from = File.OpenRead(path);
                 from.CopyTo(to);
@@ -171,7 +240,7 @@ public static class Builder
                 tar.WriteEntry(new UstarTarEntry(TarEntryType.Directory, d) { Mode = (UnixFileMode)0b111_101_101, ModificationTime = when });
             foreach (var (path, rel) in files)
             {
-                bool exec = rel == name + "/" + name;
+                bool exec = rel == program;
                 using var from = File.OpenRead(path);
                 tar.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, rel)
                 {
@@ -183,6 +252,8 @@ public static class Builder
         }
         return archive;
     }
+
+    static bool IsMachO(string path) => Binaries.IsNative(path) && !path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
 
     static void Publish(TargetProfile target, string scripts, string output)
     {

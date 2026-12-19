@@ -38,13 +38,20 @@ static class ShipChecks
         Expect.That(sdlLinux.Glibc != null && joltLinux.Glibc != null, "glibc versions read");
         foreach (var lib in sdlLinux.Libraries.Concat(joltLinux.Libraries))
             Expect.That(Binaries.IsSystem(lib, windows: false), $"{lib} (needed by libSDL3.so or libjoltc.so) is part of Linux");
+        // macOS: system libraries by path, everything else beside the program
+        var sdlMac = Binaries.Read(Find("ppy.sdl3-cs", "osx-arm64", "libSDL3.dylib"));
+        var joltMac = Binaries.Read(Find("joltphysics.native", "osx", "libjoltc.dylib"));
+        Expect.That(sdlMac.Libraries.Any(l => l.Contains("Metal.framework")), "libSDL3.dylib links Metal: " + string.Join(", ", sdlMac.Libraries));
+        foreach (var lib in sdlMac.Libraries.Concat(joltMac.Libraries).Where(l => !l.StartsWith('@')))
+            Expect.That(Binaries.IsSystem(lib, windows: false), $"{lib} (needed by libSDL3.dylib or libjoltc.dylib) is part of macOS");
+        Expect.That(!Binaries.IsSystem("@rpath/libSDL3.dylib", false) && !Binaries.IsSystem("/opt/homebrew/lib/libfoo.dylib", false), "an @rpath or Homebrew library isn't the system's");
         // what a clean machine lacks
         foreach (var lib in new[] { "vcruntime140.dll", "MSVCP140.dll", "VCRUNTIME140_1.dll", "libSDL3.so", "libvulkan.so.1" })
             Expect.That(!Binaries.IsSystem(lib, lib.EndsWith(".dll")), lib + " isn't counted as the system's");
         Expect.Equal("Meadow", Builder.ProgramName("Meadow"), "program name");
         Expect.Equal("My-Game-2", Builder.ProgramName("My Game: 2"), "program name");
         Expect.Equal("kettle-player", Builder.ProgramName("???"), "program name");
-        Note.Add($"SDL3 needs glibc {sdlLinux.Glibc}, Jolt {joltLinux.Glibc}; Windows: {sdlWin.Libraries.Count + joltWin.Libraries.Count} system DLLs, no C++ runtime");
+        Note.Add($"SDL3 needs glibc {sdlLinux.Glibc}, Jolt {joltLinux.Glibc}; Windows: {sdlWin.Libraries.Count + joltWin.Libraries.Count} system DLLs, no C++ runtime; macOS: {sdlMac.Libraries.Count + joltMac.Libraries.Count} system libraries");
     }
 
     [Check("ship-clean-folder", Slow = true, Order = 12)]
@@ -74,17 +81,26 @@ static class ShipChecks
                 using var gz = new GZipStream(file, CompressionMode.Decompress);
                 TarFile.ExtractToDirectory(gz, clean, overwriteFiles: false);
             }
-            Expect.Equal("Meadow", string.Join(",", Directory.GetFileSystemEntries(clean).Select(Path.GetFileName)), target + ": the archive holds one folder named after the game");
-            string game = Path.Combine(clean, "Meadow");
-            string exe = Path.Combine(game, windows ? "Meadow.exe" : "Meadow");
-            Expect.That(File.Exists(exe), $"{target}: {Path.GetFileName(exe)} in the archive");
+            bool app = Targets.Default(target).Packaging == "app";
+            Expect.Equal(app ? "Meadow.app" : "Meadow", string.Join(",", Directory.GetFileSystemEntries(clean).Select(Path.GetFileName)), target + ": the archive holds one folder named after the game");
+            string game = Path.Combine(clean, app ? "Meadow.app" : "Meadow");
+            string unpacked = app ? clean : game;   // what the build's own folder held
+            string exe = Builder.PlayerOf(unpacked);
+            Expect.That(exe != null && File.Exists(exe), $"{target}: the program build.json names is in the archive");
+            if (app)
+            {
+                Expect.That(File.Exists(Path.Combine(game, "Contents", "Info.plist")) && Directory.Exists(Path.Combine(game, "Contents", "Resources", "content")),
+                    target + ": a Mac app: Info.plist, the game in Contents/Resources");
+                Expect.Equal(Path.Combine(game, "Contents", "MacOS", "Meadow"), exe, target + ": the program in Contents/MacOS");
+            }
             if (!windows) Expect.That((File.GetUnixFileMode(exe) & UnixFileMode.UserExecute) != 0, target + ": the program keeps its execute bit");
             var shipped = Directory.EnumerateFiles(game, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(game, f).Replace('\\', '/')).ToList();
-            Expect.That(!shipped.Any(f => f.EndsWith(".pdb") || f.EndsWith(".dbg")), target + ": no debug symbols ship: " + string.Join(", ", shipped.Where(f => f.EndsWith(".pdb") || f.EndsWith(".dbg"))));
+            static bool Symbols(string f) => f.EndsWith(".pdb") || f.EndsWith(".dbg") || f.Contains(".dSYM/");
+            Expect.That(!shipped.Any(Symbols), target + ": no debug symbols ship: " + string.Join(", ", shipped.Where(Symbols)));
             Expect.That(!shipped.Any(f => f.Contains("Kettle.Kernel") || f.Contains("Kettle.Pipeline")), target + ": no editor code ships");
             Expect.That(Directory.Exists(Path.Combine(root, target + ".symbols")), target + ": symbols kept beside the build");
 
-            using var build = JsonDocument.Parse(File.ReadAllText(Path.Combine(game, "build.json")));
+            using var build = JsonDocument.Parse(File.ReadAllText(Builder.BuildJsonOf(unpacked)));
             var b = build.RootElement;
             if (b.TryGetProperty("glibc", out var g))
                 Expect.That(Version.Parse(g.GetString()!) <= maxGlibc, $"{target}: needs glibc {g.GetString()}, over its {maxGlibc} budget (SteamOS, Ubuntu 22.04)");
@@ -113,7 +129,8 @@ static class ShipChecks
                     Expect.Equal(0, code, $"{target}: plays from a clean folder\n{text}");
                 }
                 Expect.That(text.Contains("Meadow on "), $"{target}: loaded the game from its content folder\n{text}");
-                string data = windows ? Path.Combine(home, "AppData", "Local", "Meadow") : Path.Combine(home, ".local", "share", "Meadow");
+                string data = windows ? Path.Combine(home, "AppData", "Local", "Meadow")
+                    : OperatingSystem.IsMacOS() ? Path.Combine(home, "Library", "Application Support", "Meadow") : Path.Combine(home, ".local", "share", "Meadow");
                 string log = Path.Combine(data, "player.log");
                 Expect.That(File.Exists(log) && File.ReadAllText(log).Contains("startup:"), $"{target}: the log is in the per-user folder ({log})");
                 var (code2, text2) = RunBare(exe, home, "--frames", "1");

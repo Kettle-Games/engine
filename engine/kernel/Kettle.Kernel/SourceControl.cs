@@ -17,23 +17,24 @@ public sealed class SourceControl
     public readonly string Prefix;
     public readonly string GitDir;
 
-    SourceControl(string projectRoot, string top, string gitDir)
+    SourceControl(string projectRoot, string top, string gitDir, string prefix)
     {
         ProjectRoot = projectRoot; Top = top; GitDir = gitDir;
-        string rel = Path.GetRelativePath(top, projectRoot).Replace('\\', '/');
-        Prefix = rel == "." ? "" : rel + "/";
+        Prefix = prefix.Length == 0 || prefix.EndsWith('/') ? prefix : prefix + "/";
     }
 
     /// <summary>The project's repository, or null (git missing, or the folder isn't in a repository).</summary>
     public static SourceControl Find(string projectRoot)
     {
         projectRoot = Path.GetFullPath(projectRoot);
-        var r = Run(projectRoot, "rev-parse", "--show-toplevel", "--absolute-git-dir");
+        var r = Run(projectRoot, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--show-prefix");
         if (r.Code != 0) return null;
-        var lines = r.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length < 2) return null;
-        // the toplevel as git reports it can differ in form (symlinks); resolve both the same way
-        return new SourceControl(projectRoot, Path.GetFullPath(lines[0].Trim()), lines[1].Trim());
+        var lines = r.Out.Replace("\r", "").Split('\n');
+        if (lines.Length < 2 || lines[0].Length == 0) return null;
+        // git reports the toplevel with symlinks resolved (macOS /var is /private/var), so the
+        // project's place in the repository comes from git too, never from comparing the two paths
+        string prefix = lines.Length > 2 ? lines[2].Trim() : "";
+        return new SourceControl(projectRoot, Path.GetFullPath(lines[0].Trim()), lines[1].Trim(), prefix);
     }
 
     public readonly record struct Output(int Code, string Out, string Err)

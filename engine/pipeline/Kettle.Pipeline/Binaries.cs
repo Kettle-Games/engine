@@ -40,15 +40,19 @@ public static class Binaries
         Span<byte> head = stackalloc byte[4];
         using var f = File.OpenRead(path);
         if (f.Read(head) < 4) return false;
-        return (head[0] == 0x7F && head[1] == 'E' && head[2] == 'L' && head[3] == 'F') || (head[0] == 'M' && head[1] == 'Z');
+        return (head[0] == 0x7F && head[1] == 'E' && head[2] == 'L' && head[3] == 'F') || (head[0] == 'M' && head[1] == 'Z') || IsMachO(head);
     }
+
+    // 64-bit Mach-O (CF FA ED FE) or a universal file holding several (CA FE BA BE)
+    static bool IsMachO(ReadOnlySpan<byte> h) => (h[0] == 0xCF && h[1] == 0xFA && h[2] == 0xED && h[3] == 0xFE) || (h[0] == 0xCA && h[1] == 0xFE && h[2] == 0xBA && h[3] == 0xBE);
 
     public static Needs Read(string path)
     {
         byte[] d = File.ReadAllBytes(path);
         if (d.Length > 4 && d[0] == 0x7F && d[1] == 'E') return Elf(d);
         if (d.Length > 0x40 && d[0] == 'M' && d[1] == 'Z') return Pe(d);
-        throw new InvalidOperationException(path + ": not an ELF or PE file");
+        if (d.Length > 32 && IsMachO(d)) return MachO(d);
+        throw new InvalidOperationException(path + ": not an ELF, PE or Mach-O file");
     }
 
     /// <summary>Every problem with a folder about to ship: a native file that needs a library the folder doesn't
@@ -70,7 +74,8 @@ public static class Binaries
             if (n.Glibc != null && (glibc == null || n.Glibc > glibc)) glibc = n.Glibc;
             foreach (string lib in n.Libraries)
             {
-                if (here.Contains(lib)) continue;
+                // Mach-O names a library by path: @rpath/@loader_path/@executable_path ones must be in the folder
+                if (lib.StartsWith('@') ? here.Contains(Path.GetFileName(lib)) : here.Contains(lib)) continue;
                 if (IsSystem(lib, windows)) { system.Add(windows ? lib.ToLowerInvariant() : lib); continue; }
                 problems.Add($"{Path.GetFileName(file)} needs {lib}, which isn't in the folder or the system");
             }
@@ -80,6 +85,7 @@ public static class Binaries
 
     public static bool IsSystem(string lib, bool windows)
     {
+        if (lib.StartsWith("/usr/lib/", StringComparison.Ordinal) || lib.StartsWith("/System/Library/", StringComparison.Ordinal)) return true; // macOS and iOS
         if (!windows) return Array.IndexOf(LinuxSystem, lib) >= 0;
         string l = lib.ToLowerInvariant();
         return l.StartsWith("api-ms-win-", StringComparison.Ordinal) || l.StartsWith("ext-ms-", StringComparison.Ordinal)
@@ -156,6 +162,30 @@ public static class Binaries
             uint name = U32(d, p + 12);
             if (name == 0 && U32(d, p) == 0) break;
             n.Libraries.Add(Str(d, Offset(name)));
+        }
+        return n;
+    }
+
+    // Mach-O: the dylib load commands' names (the first slice of a universal file; every slice links the same)
+    static Needs MachO(byte[] d)
+    {
+        int at = 0;
+        if (d[0] == 0xCA)
+        {
+            if (BinaryPrimitives.ReadUInt32BigEndian(d.AsSpan(4)) == 0) throw new InvalidOperationException("an empty universal file");
+            at = (int)BinaryPrimitives.ReadUInt32BigEndian(d.AsSpan(8 + 8)); // fat_arch: cputype, cpusubtype, offset …
+            if (!(d[at] == 0xCF && d[at + 1] == 0xFA && d[at + 2] == 0xED && d[at + 3] == 0xFE)) throw new InvalidOperationException("only 64-bit Mach-O is read");
+        }
+        var n = new Needs();
+        uint count = U32(d, at + 16);
+        int cmd = at + 32;
+        for (uint i = 0; i < count; i++)
+        {
+            uint kind = U32(d, cmd), size = U32(d, cmd + 4);
+            // LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LAZY_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB
+            if (kind is 0xC or 0x80000018 or 0x8000001F or 0x20 or 0x80000023) n.Libraries.Add(Str(d, cmd + (int)U32(d, cmd + 8)));
+            if (size < 8) throw new InvalidOperationException("a broken load command");
+            cmd += (int)size;
         }
         return n;
     }
