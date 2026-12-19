@@ -711,6 +711,17 @@ public sealed partial class StudioShell : IShell
 
     // ---- what the scene view shows over the picture ----
 
+    /// <summary>Shift-click: adds the object to the selection, or takes it out.</summary>
+    void ToggleSelected(ObjectId id)
+    {
+        var sel = k.Selection.Selected;
+        var sb = new System.Text.StringBuilder("select");
+        bool had = false;
+        foreach (var s in sel) { if (s == id) { had = true; continue; } if (k.Scene.Contains(s)) sb.Append(' ').Append(Ref(s)); }
+        if (!had) sb.Append(' ').Append(Ref(id));
+        Commands.Send(sb.Length == "select".Length ? "select none" : sb.ToString());
+    }
+
     ObjectId Selected()
     {
         var sel = k.Selection.Selected;
@@ -957,6 +968,10 @@ public sealed partial class StudioShell : IShell
             AimAxes(id);
             if (!NoHandles && ScreenOf(at) is { } o) Handles(c, input, world, at, o, mine);
         }
+        // the rest of several selected: outlined too (the handles stay on the first)
+        var all = k.Selection.Selected;
+        for (int i = 1; i < all.Count; i++)
+            if (k.Scene.Contains(all[i]) && ScreenBox(all[i]) is { } ob) c.Outline(ob, Theme.Accent, 2);
         if (People.Shared) Others(c);
         // History's chosen row: what changed since then, outlined in your colour
         if (Showing == Menu.History && Versions.Chosen != 0)
@@ -1181,7 +1196,8 @@ public sealed partial class StudioShell : IShell
             {
                 // the unit holding what was hit; again on what holds the selection, one level deeper (see Picking)
                 var hit = Picking.Choose(OpenScene, PickAt(input.Pointer), k.Selection.Selected);
-                if (hit.IsNone) { if (k.Selection.Selected.Count > 0) Commands.Send("select none"); }
+                if (hit.IsNone) { if (k.Selection.Selected.Count > 0 && !input.Is(ViewKeys.Shift)) Commands.Send("select none"); }
+                else if (input.Is(ViewKeys.Shift)) ToggleSelected(hit);
                 else if (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit) Commands.Send("select " + Ref(hit));
             }
         }
@@ -1606,6 +1622,7 @@ public sealed partial class StudioShell : IShell
             c.Text(x + 38, ui.TextY(row), t.Name, ink);
             c.TextShadow = shadow;
             if (t.HasChildren && search.Length == 0 && ui.Clicked(toggle)) SetOpen(t.Id, !Open(t.Id));
+            else if (ui.Clicked(row) && ui.Input.Is(ViewKeys.Shift)) ToggleSelected(t.Id);
             else if (ui.Clicked(row) && (selected.Count != 1 || selected[0] != t.Id)) Commands.Send("select " + Ref(t.Id));
             if (People.Shared && People.SelectedBy(t.Id) is { } by)
                 FocusChrome.Avatar(c, new Vector2(row.Right - 14, row.Center.Y), by, 8);
@@ -1812,7 +1829,8 @@ public sealed partial class StudioShell : IShell
     // ---- the inspector, round 3: the session corner grown down ----
 
     bool addingBehaviour;
-    const float FieldH = 32, LabelW = 76;
+    // round 4: each field is a small label with its value across the width under it; two short ones share a line
+    const float FieldLabelH = 17, FieldValueH = 26, FieldLineH = FieldLabelH + FieldValueH + 7, FieldPairGap = 8;
 
     /// <summary>The inspector inside the session corner: the object's name with its switch and where it is; Transform
     /// (Position, Rotation, Scale); each component as a card (▸/▾, its name and switch; a summary when folded); + Add
@@ -1827,6 +1845,7 @@ public sealed partial class StudioShell : IShell
             else SceneSettings(r);
             return;
         }
+        if (k.Selection.Selected.Count > 1) { MultiInspector(r); return; }
         var o = k.Scene.Get(id);
         var model = Model(id);
         string me = model.Me;
@@ -1882,8 +1901,19 @@ public sealed partial class StudioShell : IShell
         var list = new Rect(r.X, y + 1, r.W, Math.Max(0, addRow.Y - 6 - y - 1));
         float top = ui.BeginScroll(list, "inspector");
         var was2 = c.ClipWithin(list);
-        float cy = top + 4;
-        foreach (var card in model.Cards)
+        float cy = Cards(r, list, top + 4, model.Id, model.Cards);
+        c.Clip(was2);
+        ui.EndScroll(list, "inspector", cy - top);
+        if (hoveredField is { } hf) FieldCard(hf.comp, hf.field, hf.tooltip, hf.fallback, hoveredAt, r);
+        hoveredField = null;
+    }
+
+    /// <summary>The inspector's cards from <paramref name="cy"/> down: each component's header (▸/▾, its name, the
+    /// avatar of whoever edits in it, its switch and, under the pointer, ×), then its fields or its one-line summary.</summary>
+    float Cards(Rect r, Rect list, float cy, ObjectId id, List<CardModel> cards)
+    {
+        var c = ui.Canvas;
+        foreach (var card in cards)
         {
             var comp = card.Comp;
             bool transform = comp.Type == "Transform";
@@ -1898,17 +1928,26 @@ public sealed partial class StudioShell : IShell
                     hx += 16;
                 }
                 hx += c.Text(hx, ui.TextY(head), card.Nice, card.On ? Theme.Text : Theme.Dim) + 8;
-                if (People.Shared && People.EditingIn(model.Id, comp.Id) is { } inHere)
+                if (People.Shared && People.EditingIn(id, comp.Id) is { } inHere)
                     FocusChrome.Avatar(c, new Vector2(hx + 6, head.Center.Y), inHere, 8);
                 float right = head.Right - 6;
                 if (card.EnabledId != null)
                 {
                     var tick = new Rect(right - 26, head.Center.Y - 7.5f, 26, 15);
-                    if (FocusChrome.Switch(ui, tick, card.EnabledId, card.On)) Commands.Send(card.On ? card.OffCommand : card.OnCommand);
+                    if (FocusChrome.Switch(ui, tick, card.EnabledId, card.On))
+                    {
+                        if (card.OffAll == null) Commands.Send(card.On ? card.OffCommand : card.OnCommand);
+                        else
+                        {
+                            Commands.Send($"begin {Lines.Quote($"switch {card.Nice} {(card.On ? "off" : "on")} on {card.OffAll.Length} objects")}");
+                            foreach (var line in card.On ? card.OffAll : card.OnAll) Commands.Send(line);
+                            Commands.Send("end");
+                        }
+                    }
                     right = tick.X - 6;
                     // remove: only under the pointer, beside the switch
                     var rm = new Rect(right - 20, head.Center.Y - 10, 20, 20);
-                    if (head.Contains(ui.Input.Pointer) && FocusChrome.IconButton(ui, rm, Icon.Close, card.RemoveId)) Commands.Send("remove " + card.Address);
+                    if (card.OffAll == null && head.Contains(ui.Input.Pointer) && FocusChrome.IconButton(ui, rm, Icon.Close, card.RemoveId)) Commands.Send("remove " + card.Address);
                     right = rm.X - 4;
                 }
                 if (!transform)
@@ -1927,41 +1966,66 @@ public sealed partial class StudioShell : IShell
                 c.Clip(line);
                 cy += 16;
             }
-            else
-                foreach (var f in card.Fields)
-                {
-                    var row = new Rect(r.X + 10, cy, r.W - 20, FieldH);
-                    cy += FieldH;
-                    if (f.F.range) cy += 4;
-                    if (row.Bottom < list.Y || row.Y > list.Bottom) continue;
-                    FieldRow(row, model.Id, comp, f);
-                }
+            else cy = FieldLines(new Rect(r.X + 14, cy, r.W - 28, 0), list, id, comp, card.Lines);
             cy += 8;
             Rule(r, cy);
             cy += 4;
         }
-        c.Clip(was2);
-        ui.EndScroll(list, "inspector", cy - top);
-        if (hoveredField is { } hf) FieldCard(hf.comp, hf.field, hf.tooltip, hf.fallback, hoveredAt, r);
-        hoveredField = null;
+        return cy;
     }
 
     void Rule(Rect panel, float y) => ui.Canvas.Fill(new Rect(panel.X + 8, y, panel.W - 16, 1), new Color(1, 1, 1, 0.1f));
 
-    /// <summary>One field's row: the changed dot, its name, its value. While someone else edits it, the whole row is
-    /// lit in their colour with their name on a tab at its top left; nothing in the row moves.</summary>
-    void FieldRow(Rect row, ObjectId obj, ComponentData comp, FieldModel f)
+    /// <summary>A card's fields, line by line from <paramref name="at"/>'s top: one field across the width, or two
+    /// short ones side by side. Returns where the next thing goes.</summary>
+    float FieldLines(Rect at, Rect visible, ObjectId obj, ComponentData comp, List<(FieldModel a, FieldModel b)> lines)
+    {
+        float y = at.Y;
+        foreach (var (a, b) in lines)
+        {
+            var line = new Rect(at.X, y, at.W, FieldLabelH + FieldValueH);
+            y += FieldLineH + (a.F.range || b != null && b.F.range ? 4 : 0);
+            if (line.Bottom < visible.Y || line.Y > visible.Bottom) continue;
+            if (b == null) { FieldBlock(line, obj, comp, a); continue; }
+            float half = MathF.Floor((line.W - FieldPairGap) / 2);
+            FieldBlock(new Rect(line.X, line.Y, half, line.H), obj, comp, a);
+            FieldBlock(new Rect(line.Right - half, line.Y, half, line.H), obj, comp, b);
+        }
+        return y;
+    }
+
+    /// <summary>Two short fields (a number, a switch, a word) share a line; anything longer, a vector, or a long name
+    /// gets its own.</summary>
+    static void PairFields(List<FieldModel> fields, List<(FieldModel a, FieldModel b)> lines)
+    {
+        lines.Clear();
+        static bool Short(FieldModel f) => f.Label.Length <= 14 && (f.One || f.PartIds == null && (f.Value.Kind is ValueKind.Bool or ValueKind.Number
+            || f.Value.Kind == ValueKind.String && f.Asset == null && f.Text is { Length: <= 10 }));
+        for (int i = 0; i < fields.Count; i++)
+        {
+            if (Short(fields[i]) && i + 1 < fields.Count && Short(fields[i + 1])) { lines.Add((fields[i], fields[i + 1])); i++; }
+            else lines.Add((fields[i], null));
+        }
+    }
+
+    static readonly Color AxisInk = new(1, 1, 1, 1);
+    static readonly Color[] AxisColours = { new(0.93f, 0.36f, 0.36f, 1), new(0.42f, 0.78f, 0.35f, 1), new(0.38f, 0.58f, 1, 1) };
+    static readonly string[] AxisLetters = { "X", "Y", "Z" };
+
+    /// <summary>One field: its label (with the changed dot) and its value under it. While someone else edits it, the
+    /// whole block is lit in their colour with their name on a tab at its top left; nothing in it moves.</summary>
+    void FieldBlock(Rect block, ObjectId obj, ComponentData comp, FieldModel f)
     {
         var c = ui.Canvas;
-        var edit = new Rect(row.X + LabelW + 8, row.Y + 3, row.W - LabelW - 8, FieldH - 6);
+        var edit = new Rect(block.X, block.Y + FieldLabelH, block.W, FieldValueH);
         if (People.Shared && People.EditingAt(obj, comp.Id, f.F.name) is { } editor)
         {
-            var lit = new Rect(row.X - 4, row.Y, row.W + 8, row.H);
-            c.RoundFill(lit, 7, editor.Colour with { a = 0.16f });
+            var lit = new Rect(block.X - 5, block.Y - 3, block.W + 10, block.H + 6);
+            c.RoundFill(lit, 8, editor.Colour with { a = 0.16f });
             c.Outline(lit, editor.Colour, 1.5f);
             var tag = editor.EditTag;
             float tw = FocusChrome.TagWidth(c, tag);
-            var tab = new Rect(lit.X, lit.Y - 16, tw, 16);
+            var tab = new Rect(lit.Right - tw, lit.Y - 1, tw, 16);
             c.RoundFill(tab, 5, editor.Colour);
             var shadow = c.TextShadow;
             c.TextShadow = default;
@@ -1969,32 +2033,48 @@ public sealed partial class StudioShell : IShell
             c.TextShadow = shadow;
         }
         // the blue dot: changed from the default (click it to put the default back)
+        float ly = block.Y + MathF.Round((FieldLabelH - 2 - c.LineHeight(TextSize.Small)) / 2);
         if (f.F.changed)
         {
-            var dot = new Rect(row.X - 3, row.Center.Y - 3, 6, 6);
+            var dot = new Rect(block.X - 9, ly + MathF.Round(c.LineHeight(TextSize.Small) / 2) - 3, 6, 6);
             c.RoundFill(dot, 3, Theme.Accent);
             var hit = new Rect(dot.X - 4, dot.Y - 4, 14, 14);
             ui.Place(f.ResetId, hit);
-            if (ui.Clicked(hit)) Commands.Send(f.ClearCommand);
+            if (ui.Clicked(hit)) ClearField(f);
         }
-        var nameCell = new Rect(row.X + 6, row.Y, LabelW, row.H);
+        var nameCell = new Rect(block.X, block.Y, block.W, FieldLabelH);
         var cut = c.ClipWithin(nameCell);
-        c.Text(nameCell.X, ui.TextY(row), f.Label, f.F.value == null ? Theme.Dim : Theme.Text);
+        c.Text(nameCell.X, ly, f.Label, f.F.value == null ? Theme.Dim : Theme.Text with { a = Theme.Text.a * 0.8f }, TextSize.Small);
         c.Clip(cut);
         if (nameCell.Contains(ui.Input.Pointer) && c.Clipped.Contains(ui.Input.Pointer)) { hoveredField = (comp, f.F.name, f.F.tooltip, f.F.fallback); hoveredAt = nameCell; }
         if (f.Value.Kind == ValueKind.Bool)
         {
             // a monochrome switch, as the cards' own
-            if (FocusChrome.Switch(ui, new Rect(edit.X, edit.Center.Y - 7.5f, 26, 15), f.Id, f.Value.AsBool))
-                Commands.Send($"set {f.Address} {(f.Value.AsBool ? "false" : "true")}");
+            if (FocusChrome.Switch(ui, new Rect(edit.X, edit.Center.Y - 7.5f, 26, 15), f.Id, f.Value.AsBool && !f.Mixed))
+                SetValue(f, f.Value.AsBool && !f.Mixed ? "false" : "true");
+            if (f.Mixed) c.Text(edit.X + 34, ui.TextY(edit), "\u2014", Theme.Dim);
         }
         else if (f.One)
         {
             // Rotation and Scale as one number
             if (ui.TextField(edit, f.Id, f.OneText, out var t) && float.TryParse(t.Trim().TrimEnd('°'), NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
+                SetVector(f, f.F.name == "localScale" ? 3 : 1, n);
+        }
+        else if (f.PartIds != null)
+        {
+            // three chips, each with its axis letter in the axis colour
+            float w = MathF.Floor((edit.W - 2 * 5) / 3);
+            for (int i = 0; i < 3; i++)
             {
-                var v = f.Vector;
-                Commands.Send($"set {f.Address} {Lines.V(f.F.name == "localScale" ? new Vector3(n) : v with { Y = n })}");
+                var chip = new Rect(edit.X + i * (w + 5), edit.Y, w, edit.H);
+                c.RoundFill(new Rect(chip.X, chip.Y + 5, 14, chip.H - 10), 4, AxisColours[i] with { a = 0.9f });
+                var shadow = c.TextShadow;
+                c.TextShadow = default;
+                c.Text(chip.X + 7 - MathF.Round(c.Measure(AxisLetters[i], TextSize.Small) / 2), chip.Y + MathF.Round((chip.H - c.LineHeight(TextSize.Small)) / 2), AxisLetters[i], AxisInk, TextSize.Small);
+                c.TextShadow = shadow;
+                if (ui.TextField(new Rect(chip.X + 17, chip.Y, chip.W - 17, chip.H), f.PartIds[i], f.PartText[i], out var t)
+                    && float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
+                    SetVector(f, i, n);
             }
         }
         else Field(edit, f);
@@ -2010,6 +2090,7 @@ public sealed partial class StudioShell : IShell
         public ObjectId Object;
         public ComponentData Comp;
         public List<FieldModel> Fields;
+        public readonly List<(FieldModel a, FieldModel b)> Lines = new();
     }
 
     readonly List<SettingsSection> settings = new();
@@ -2038,13 +2119,8 @@ public sealed partial class StudioShell : IShell
         {
             c.Text(x, y + 6, sec.Title, Theme.Text);
             y += 30;
-            foreach (var f in sec.Fields)
-            {
-                var row = new Rect(r.X + 10, y, r.W - 20, FieldH);
-                if (row.Bottom <= list.Bottom) FieldRow(row, sec.Object, sec.Comp, f);
-                y += FieldH;
-            }
-            y += 8;
+            y = FieldLines(new Rect(r.X + 14, y, r.W - 28, 0), list, sec.Object, sec.Comp, sec.Lines);
+            y += 2;
             Rule(r, y);
             y += 6;
         }
@@ -2075,8 +2151,12 @@ public sealed partial class StudioShell : IShell
             var m = Model(o.Id);
             foreach (var card in m.Cards)
                 if (card.Comp.Type == type)
-                    settings.Add(new SettingsSection { Title = title, Object = o.Id, Comp = card.Comp,
-                        Fields = only.Length == 0 ? card.Fields : card.Fields.Where(f => Array.IndexOf(only, f.F.name) >= 0).ToList() });
+                {
+                    var sec = new SettingsSection { Title = title, Object = o.Id, Comp = card.Comp,
+                        Fields = only.Length == 0 ? card.Fields : card.Fields.Where(f => Array.IndexOf(only, f.F.name) >= 0).ToList() };
+                    PairFields(sec.Fields, sec.Lines);
+                    settings.Add(sec);
+                }
         }
         Add("Sky and light", sun, "Light", "color", "intensity");
         Add("Sky", sky, "Sky");
@@ -2104,7 +2184,11 @@ public sealed partial class StudioShell : IShell
         public ComponentData Comp;
         public string Address, Title, Summary, FoldId, RemoveId, EnabledId, OffCommand, OnCommand, Nice;
         public bool On;
+        /// <summary>Several selected: the switch's commands for each of them (no remove).</summary>
+        public string[] OffAll, OnAll;
         public readonly List<FieldModel> Fields = new();
+        /// <summary>The fields as the inspector lays them out: one a line, or two short ones side by side.</summary>
+        public readonly List<(FieldModel a, FieldModel b)> Lines = new();
         public bool AnyField(string text) { foreach (var f in Fields) if (f.F.name.Contains(text, StringComparison.OrdinalIgnoreCase)) return true; return false; }
     }
 
@@ -2119,6 +2203,10 @@ public sealed partial class StudioShell : IShell
         public string Asset, PingId;         // a text field naming one of the project's files (a sprite, a material)
         public string[] PartIds, PartText;   // a vector's three numbers
         public Vector3 Vector;
+        /// <summary>Several selected: each one's address and vector; Mixed when their values differ (shown as —).</summary>
+        public string[] Addresses;
+        public Vector3[] Vectors;
+        public bool Mixed;
     }
 
     InspectorModel model;
@@ -2159,36 +2247,68 @@ public sealed partial class StudioShell : IShell
                 card.OffCommand = $"set {address}.{LiveScene.EnabledKey} false";
                 card.OnCommand = $"clear {address}.{LiveScene.EnabledKey}";
             }
-            foreach (var f in fields)
-            {
-                var value = f.value ?? f.fallback ?? Value.Null;
-                var fm = new FieldModel
-                {
-                    F = f, Value = value, Id = $"field {label}.{f.name}", Address = $"{address}.{f.name}",
-                    ResetId = $"reset {label}.{f.name}", ClearCommand = $"clear {address}.{f.name}", ShortName = Lines.Short(f.name, 13),
-                    Label = comp.Type == "Transform" ? f.name switch { "localPosition" => "Position", "localRotation" => "Rotation", "localScale" => "Scale", _ => f.name } : Lines.Short(Words(f.name, false), 16),
-                };
-                if (value.Kind == ValueKind.Array && value.TryVector3(out var v))
-                {
-                    fm.Vector = v;
-                    fm.PartIds = new[] { fm.Id + ".x", fm.Id + ".y", fm.Id + ".z" };
-                    fm.PartText = new[] { Lines.N(v.X), Lines.N(v.Y), Lines.N(v.Z) };
-                    if (comp.Type == "Transform" && f.name == "localRotation" && v.X == 0 && v.Z == 0) { fm.One = true; fm.OneText = Lines.N(v.Y) + "°"; }
-                    if (comp.Type == "Transform" && f.name == "localScale" && v.X == v.Y && v.Y == v.Z) { fm.One = true; fm.OneText = Lines.N(v.X); }
-                }
-                else if (value.Kind == ValueKind.Number) fm.Text = Lines.N((float)value.AsNumber);
-                else if (value.Kind == ValueKind.String)
-                {
-                    fm.Text = value.AsString;
-                    if (IsProjectFile(fm.Text)) { fm.Asset = fm.Text; fm.PingId = "show " + label + "." + f.name; }
-                }
-                else if (value.IsRef) fm.Text = "-> " + (value.RefPath ?? value.RefId.ToString());
-                else if (value.Kind != ValueKind.Bool) fm.Text = value.ToJson();
-                card.Fields.Add(fm);
-            }
+            foreach (var f in fields) card.Fields.Add(MakeField(comp, label, address, f));
+            PairFields(card.Fields, card.Lines);
             m.Cards.Add(card);
         }
         return model = m;
+    }
+
+    /// <summary>A field's model: its widget IDs, address, label and the texts its value shows.</summary>
+    FieldModel MakeField(ComponentData comp, string label, string address, CardField f)
+    {
+        var value = f.value ?? f.fallback ?? Value.Null;
+        var fm = new FieldModel
+        {
+            F = f, Value = value, Id = $"field {label}.{f.name}", Address = $"{address}.{f.name}",
+            ResetId = $"reset {label}.{f.name}", ClearCommand = $"clear {address}.{f.name}", ShortName = Lines.Short(f.name, 13),
+            Label = comp.Type == "Transform" ? f.name switch { "localPosition" => "Position", "localRotation" => "Rotation", "localScale" => "Scale", _ => f.name } : Lines.Short(Words(f.name, false), 34),
+        };
+        if (value.Kind == ValueKind.Array && value.TryVector3(out var v))
+        {
+            fm.Vector = v;
+            fm.PartIds = new[] { fm.Id + ".x", fm.Id + ".y", fm.Id + ".z" };
+            fm.PartText = new[] { Lines.N(v.X), Lines.N(v.Y), Lines.N(v.Z) };
+            if (comp.Type == "Transform" && f.name == "localRotation" && v.X == 0 && v.Z == 0) { fm.One = true; fm.OneText = Lines.N(v.Y) + "°"; }
+            if (comp.Type == "Transform" && f.name == "localScale" && v.X == v.Y && v.Y == v.Z) { fm.One = true; fm.OneText = Lines.N(v.X); }
+        }
+        else if (value.Kind == ValueKind.Number) fm.Text = Lines.N((float)value.AsNumber);
+        else if (value.Kind == ValueKind.String)
+        {
+            fm.Text = value.AsString;
+            if (IsProjectFile(fm.Text)) { fm.Asset = fm.Text; fm.PingId = "show " + label + "." + f.name; }
+        }
+        else if (value.IsRef) fm.Text = "-> " + (value.RefPath ?? value.RefId.ToString());
+        else if (value.Kind != ValueKind.Bool) fm.Text = value.ToJson();
+        return fm;
+    }
+
+    // ---- setting a field: on the one object, or on each of several selected as one undo step ----
+
+    void SetValue(FieldModel f, string value)
+    {
+        if (f.Addresses == null) { Commands.Send($"set {f.Address} {value}"); return; }
+        Commands.Send($"begin {Lines.Quote($"set {f.Label} on {f.Addresses.Length} objects")}");
+        foreach (var a in f.Addresses) Commands.Send($"set {a} {value}");
+        Commands.Send("end");
+    }
+
+    /// <summary>A vector changed in part (one axis, Rotation's Y, a uniform Scale): each object keeps its own other parts.</summary>
+    void SetVector(FieldModel f, int axis, float n)
+    {
+        static Vector3 With(Vector3 v, int axis, float n) => axis switch { 0 => v with { X = n }, 1 => v with { Y = n }, 2 => v with { Z = n }, _ => new Vector3(n) };
+        if (f.Addresses == null) { Commands.Send($"set {f.Address} {Lines.V(With(f.Vector, axis, n))}"); return; }
+        Commands.Send($"begin {Lines.Quote($"set {f.Label} on {f.Addresses.Length} objects")}");
+        for (int i = 0; i < f.Addresses.Length; i++) Commands.Send($"set {f.Addresses[i]} {Lines.V(With(f.Vectors[i], axis, n))}");
+        Commands.Send("end");
+    }
+
+    void ClearField(FieldModel f)
+    {
+        if (f.Addresses == null) { Commands.Send(f.ClearCommand); return; }
+        Commands.Send($"begin {Lines.Quote($"reset {f.Label} on {f.Addresses.Length} objects")}");
+        foreach (var a in f.Addresses) Commands.Send($"clear {a}");
+        Commands.Send("end");
     }
 
     // ---- the inspector's cards ----
@@ -2343,7 +2463,7 @@ public sealed partial class StudioShell : IShell
         var value = f.Value;
         if (value.Kind == ValueKind.Bool)
         {
-            if (ui.Toggle(r, f.Id, value.AsBool)) Commands.Send($"set {f.Address} {(value.AsBool ? "false" : "true")}");
+            if (ui.Toggle(r, f.Id, value.AsBool)) SetValue(f, value.AsBool ? "false" : "true");
             ui.Canvas.Text(r.X + 20, r.Y + 4, value.AsBool ? "on" : "off", Theme.Dim);
             return;
         }
@@ -2354,11 +2474,7 @@ public sealed partial class StudioShell : IShell
             {
                 if (ui.TextField(new Rect(r.X + i * (w + Theme.Gap), r.Y, w, r.H), f.PartIds[i], f.PartText[i], out var t)
                     && float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
-                {
-                    var v = f.Vector;
-                    var nv = i == 0 ? v with { X = n } : i == 1 ? v with { Y = n } : v with { Z = n };
-                    Commands.Send($"set {f.Address} {Lines.V(nv)}");
-                }
+                    SetVector(f, i, n);
             }
             return;
         }
@@ -2366,7 +2482,7 @@ public sealed partial class StudioShell : IShell
         {
             if (ui.TextField(r, f.Id, f.Text, out var t))
             {
-                if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) Commands.Send($"set {f.Address} {t.Trim()}");
+                if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) SetValue(f, t.Trim());
                 else Commands.LastRefusal($"\"{t}\" isn't a number");
             }
             return;
@@ -2389,7 +2505,7 @@ public sealed partial class StudioShell : IShell
             r = new Rect(r.X + r.H + Theme.Gap, r.Y, r.W - r.H - Theme.Gap, r.H);
         }
         if (ui.TextField(r, f.Id, f.Text, out var text))
-            Commands.Send($"set {f.Address} {(value.Kind == ValueKind.String ? "\"" + text.Replace("\"", "'") + "\"" : text)}");
+            SetValue(f, value.Kind == ValueKind.String ? "\"" + text.Replace("\"", "'") + "\"" : text);
     }
 
     /// <summary>Whether a text value names a file in the project (an asset field: a sprite, a material, a prefab).</summary>
