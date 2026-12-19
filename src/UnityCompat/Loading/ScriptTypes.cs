@@ -12,7 +12,37 @@ namespace Kettle.Compat.Loading
         static readonly Dictionary<string, Type> byGuid = new Dictionary<string, Type>();
         static Dictionary<string, List<Type>> byName;
 
-        public static void Reset() { byGuid.Clear(); byName = null; }
+        public static void Reset() { byGuid.Clear(); byName = null; engineIds = null; }
+
+        // Scripts the engine itself provides (Netcode, uGUI, the Input System, URP's components...): a Unity project finds
+        // them by their package's .cs (the GUIDs Unity gave them); a Kettle project has no package cache, so each also
+        // has a stable id made from its full type name, which is what a Kettle project saves.
+        static Dictionary<string, Type> engineIds;
+        static Dictionary<Type, string> engineIdOf;
+
+        /// <summary>The stable script id of an engine-provided script type ("kettle:" + full name, hashed to 32 hex digits).</summary>
+        public static string EngineScriptId(Type t)
+        {
+            var hash = System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes("kettle:" + t.FullName));
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
+        static void IndexEngineIds()
+        {
+            if (engineIds != null) return;
+            engineIds = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+            engineIdOf = new Dictionary<Type, string>();
+            Type[] types;
+            var asm = typeof(UnityEngine.Object).Assembly;
+            try { types = asm.GetTypes(); } catch (ReflectionTypeLoadException e) { types = Array.FindAll(e.Types, x => x != null); }
+            foreach (var t in types)
+            {
+                if (t.IsAbstract || t.IsGenericTypeDefinition) continue;
+                if (!typeof(MonoBehaviour).IsAssignableFrom(t) && !typeof(ScriptableObject).IsAssignableFrom(t)) continue;
+                string id = EngineScriptId(t);
+                engineIds[id] = t; engineIdOf[t] = id;
+            }
+        }
 
         /// <summary>A script GUID whose type is known without its .cs file (e.g. package components).</summary>
         public static void Add(string guid, Type type) => byGuid[guid] = type;
@@ -53,6 +83,11 @@ namespace Kettle.Compat.Loading
                 if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || Path.GetFileNameWithoutExtension(path) != t.Name) continue;
                 if (db.TryGetGuid(path, out var cand) && Resolve(cand) == t) { g = cand; break; }
             }
+            if (g == null && t.Assembly == typeof(UnityEngine.Object).Assembly)
+            {
+                IndexEngineIds();
+                engineIdOf.TryGetValue(t, out g);
+            }
             guidOf[t] = g;
             return g;
         }
@@ -61,6 +96,8 @@ namespace Kettle.Compat.Loading
         {
             if (guid == null) return null;
             if (byGuid.TryGetValue(guid, out var t)) return t;
+            IndexEngineIds();
+            if (engineIds.TryGetValue(guid, out t)) { byGuid[guid] = t; return t; }
             if (byName == null) Index();
             var path = AssetLoader.Db?.GetPath(guid);
             t = null;

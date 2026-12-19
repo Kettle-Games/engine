@@ -259,6 +259,7 @@ namespace Unity.Netcode
             if (host)
             {
                 Invoke(OnClientStarted, "OnClientStarted");
+                SpawnDefaultPlayer(ServerClientId);
                 RaiseClientConnected(ServerClientId);
             }
             return true;

@@ -230,7 +230,25 @@ namespace Unity.Netcode
                 SendTransformState(nt, s, id);
             }
             SendAndReturn(id, Begin(MsgType.SynchronizeEnd), NetDelivery.Reliable);
+            SpawnDefaultPlayer(id);
             RaiseClientConnected(id);
+        }
+
+        /// <summary>NGO's default: with a PlayerPrefab set, every approved client (the host's own included) gets an instance
+        /// spawned as its player object before OnClientConnectedCallback. Games that spawn their own players leave
+        /// PlayerPrefab empty. (Connection approval callbacks are not yet: every client is approved with a player.)</summary>
+        void SpawnDefaultPlayer(ulong clientId)
+        {
+            var prefab = NetworkConfig.PlayerPrefab;
+            if (prefab == null) return;
+            try
+            {
+                var go = UnityEngine.Object.Instantiate(prefab);
+                var no = go.GetComponent<NetworkObject>();
+                if (no == null) { Kettle.Log.Error($"[Netcode] PlayerPrefab '{prefab.name}' has no NetworkObject."); UnityEngine.Object.Destroy(go); return; }
+                no.SpawnAsPlayerObject(clientId);
+            }
+            catch (Exception e) { Kettle.Log.Exception(e, "[Netcode] spawning the player prefab"); }
         }
 
         void OnTransportDisconnected(int conn, string reason)
@@ -465,6 +483,7 @@ namespace Unity.Netcode
                 {
                     if (p == null) continue;
                     var target = p.Override == NetworkPrefabOverride.None ? p.Prefab : p.OverridingTargetPrefab;
+                    EnsurePrefabHash(p.Prefab); EnsurePrefabHash(target);
                     uint hash = p.SourcePrefabGlobalObjectIdHash;
                     if (target != null && hash != 0) prefabsByHash[hash] = target;
                 }
@@ -472,9 +491,23 @@ namespace Unity.Netcode
             catch (Exception e) { Kettle.Log.Exception(e, "[Netcode] reading the prefab lists"); }
             if (NetworkConfig.PlayerPrefab != null)
             {
+                EnsurePrefabHash(NetworkConfig.PlayerPrefab);
                 var no = NetworkConfig.PlayerPrefab.GetComponent<NetworkObject>();
                 if (no != null) prefabsByHash[no.GlobalObjectIdHash] = NetworkConfig.PlayerPrefab;
             }
+        }
+
+        /// <summary>Unity's editor stamps each prefab's NetworkObject with GlobalObjectIdHash; a prefab made elsewhere (a Kettle
+        /// project, a hand-written file) has 0. Such a prefab gets one from its asset id (FNV-1a of guid and fileID), the
+        /// same on every machine that has the project.</summary>
+        static void EnsurePrefabHash(GameObject prefab)
+        {
+            var no = prefab != null ? prefab.GetComponent<NetworkObject>() : null;
+            if (no == null || no.GlobalObjectIdHash != 0) return;
+            if (!Kettle.Compat.Loading.AssetLoader.TryFindRef(prefab, out var guid, out var fileId)) return;
+            uint h = 2166136261;
+            foreach (char c in guid + ":" + fileId) { h ^= c; h *= 16777619; }
+            no.GlobalObjectIdHash = h == 0 ? 1u : h;
         }
 
         GameObject ResolvePrefab(uint hash)

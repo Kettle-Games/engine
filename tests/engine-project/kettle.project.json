@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "startScene": "Assets/Scenes/Main.unity",
   "scenes": [
-    "Assets/Scenes/Main.unity"
+    "Assets/Scenes/Main.unity",
+    "Assets/Scenes/Net.unity"
   ],
   "scripts": [
     "Assets/Scripts"

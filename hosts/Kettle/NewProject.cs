@@ -398,7 +398,10 @@ MonoBehaviour:
             foreach (var s in p.Scripts)
                 sb.Append($"    <Compile Include=\"{Esc(Path.Combine(p.Folder, s))}\\**\\*.cs\" LinkBase=\"{Esc(s)}\" />\n");
             sb.Append($"    <ProjectReference Include=\"{Esc(Path.Combine(engine, "src", "UnityCompat", "UnityCompat.csproj"))}\" />\n");
-            sb.Append("  </ItemGroup>\n</Project>\n");
+            sb.Append("  </ItemGroup>\n");
+            // Netcode RPCs ([Rpc], [ServerRpc], [ClientRpc]) become network calls through the engine's source generator
+            sb.Append($"  <Import Project=\"{Esc(Path.Combine(engine, "src", "Kettle.Net", "Generators", "Kettle.Net.Rpc.props"))}\" />\n");
+            sb.Append("</Project>\n");
             string file = Path.Combine(dir, asm + ".csproj");
             if (!File.Exists(file) || File.ReadAllText(file) != sb.ToString()) File.WriteAllText(file, sb.ToString());
             return file;
