@@ -14,7 +14,7 @@ using Rect = Kettle.UI.Rect;
 /// a move gizmo in the middle, the full inspector on the right, and below them the project window, the console with a
 /// command bar, Changes and History. Like every shell it holds only how it looks (camera, open folders, tabs) and
 /// changes the game only by sending the kernel command lines.</summary>
-public sealed class StudioShell : IShell
+public sealed partial class StudioShell : IShell
 {
     public string Name => "studio";
     readonly K k;
@@ -209,7 +209,8 @@ public sealed class StudioShell : IShell
             ui.Unfocus();
             escaped = true;
         }
-        if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && !ui.Typing) { PinBottom = false; escaped = true; }
+        if (!escaped && input.Key(ShellKeys.Escape) && placing != null) { placing = null; escaped = true; }
+        if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && (!ui.Typing || ui.Focused == "library search")) { PinBottom = false; ui.Unfocus(); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
         bool keys = !ui.Typing;
         // F1: play or edit; F2: pause; Ctrl R: restart (from anywhere, playing or not)
@@ -299,7 +300,7 @@ public sealed class StudioShell : IShell
         if (rightSlide.Visible) Grown(right, head, false);
 
         // the library over the middle, the game dimmed behind it
-        if (bottomSlide.Visible) Library(bottomSlide.Eased);
+        if (bottomSlide.Visible) Library(bottomSlide.Eased, input);
 
         // the tool pill at the bottom centre
         string tool = chrome.ToolPill(ui, screenW, screenH - m, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
@@ -372,17 +373,6 @@ public sealed class StudioShell : IShell
         var was = c.ClipWithin(body);
         if (scene) Hierarchy(body); else Inspector(body);
         c.Clip(was);
-    }
-
-    /// <summary>The library (P): for now the project window, centred over the game with the game dimmed behind it.
-    /// (Round 3's tiles, categories and editing come next.)</summary>
-    void Library(float t)
-    {
-        var c = ui.Canvas;
-        c.Fill(new Rect(0, 0, screenW, screenH), new Color(0, 0, 0, 0.18f * t));
-        float w = MathF.Round(screenW * 0.675f), h = MathF.Round(screenH * 0.787f);
-        var r = new Rect(MathF.Round((screenW - w) / 2), MathF.Round(screenH * 0.063f) + (1 - t) * 30, w, h);
-        Bottom(r);
     }
 
     void Pause() => Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause");
@@ -572,7 +562,7 @@ public sealed class StudioShell : IShell
         else
         {
             // all prefabs: the project window, at the prefabs' folder
-            PinBottom = true; BottomTab = 0;
+            PinBottom = true; BottomTab = 0; LibraryCategory = 1; LibraryFolder = null;
             if (prefabs.Count > 0) { var first = prefabs[0].path; int slash = first.LastIndexOf('/'); Folder = slash < 0 ? "" : first[..slash]; }
         }
     }
@@ -2393,6 +2383,7 @@ public sealed class StudioShell : IShell
         Folder = slash < 0 ? "" : path[..slash];
         File = path;
         BottomTab = 0;
+        LibraryAsset = path; LibraryCategory = 0; LibraryFolder = null;
     }
 
     void FileInspector(Rect area)

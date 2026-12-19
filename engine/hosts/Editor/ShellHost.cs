@@ -191,7 +191,7 @@ sealed class ShellHost : IDisposable
 
     /// <summary>A drag: press <paramref name="button"/> at <paramref name="from"/>, move in steps, release at
     /// <paramref name="to"/>, with <paramref name="hold"/> keys held throughout (Alt for orbit and zoom).</summary>
-    public void Drag(Vector2 from, Vector2 to, Button button = Button.Left, ViewKeys hold = ViewKeys.None, int steps = 8)
+    public void Drag(Vector2 from, Vector2 to, Button button = Button.Left, ViewKeys hold = ViewKeys.None, int steps = 8, bool release = true)
     {
         Resting = new(-1, -1);
         if (Current == null) throw new InvalidOperationException("no shell to drag in");
@@ -205,6 +205,7 @@ sealed class ShellHost : IDisposable
             Frame(new ShellInput { Pointer = p, Held = left, RightHeld = right, MiddleHeld = middle, Delta = p - last, Down = hold });
             last = p;
         }
+        if (!release) { Resting = to; return; }
         Frame(new ShellInput { Pointer = to, Released = left, Down = hold });
         Frame(new ShellInput { Pointer = to });
     }
