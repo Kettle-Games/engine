@@ -1,3 +1,4 @@
+using System.Numerics;
 using Kettle;
 using Kettle.Pipeline;
 using Kettle.Platform;
@@ -44,8 +45,14 @@ static class Cli
 
     static void Help() => Console.WriteLine("""
         kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|studio|none] [--out <folder>] [--size WxH] [--no-render]
+               [--ui-scale auto|1.5|150%] [--theme frost|dark|<file.theme.json>] [--panels focus|all]
                                                  open the project and run it live; with --headless the script
-                                                 drives it (frames at a fixed step) and the program exits at its end
+                                                 drives it (frames at a fixed step) and the program exits at its end.
+                                                 The UI follows the display's scale unless --ui-scale or "uiScale"
+                                                 in the user's editor.json (see EditorSettings) says otherwise; the
+                                                 theme is Frost unless --theme or "theme" in editor.json names another;
+                                                 the window shows only what's needed (--panels focus: a top pill, the
+                                                 inspector on selection, toasts) and a script every panel (all)
         kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack] [--simulator]
                                                  a folder that runs on a clean machine (symbols beside it, in
                                                  <folder>.symbols); --pack also makes Name-target.zip / .tar.gz / .ipa / .apk;
@@ -70,12 +77,14 @@ static class Cli
                                                  masters, a manifest, and checks for dropped/black frames, loudness, sync
         kettle shaders                           rewrite the SPIR-V kept beside each engine shader (a Mac reads it: DXC
                                                  doesn't run there); run on Linux or Windows after changing a shader
-        kettle convert-unity --from <unity project> --out <folder> [--scene <Assets/….unity> …] [--name <name>]
+        kettle convert-unity --from <unity project> --out <folder> [--scene <Assets/….unity> …] [--name <name>] [--port <dir>]
                                                  bring a Unity project's scenes over as a Kettle project (the build's
                                                  scenes unless named): objects, transforms, meshes and materials, lights,
                                                  cameras, colliders, fog; game scripts kept as data. Writes
                                                  convert-report.md and scripts-report.md (Unity APIs the scripts
-                                                 use, and which Kettle has) beside it. The Unity project is only read
+                                                 use, and which Kettle has) beside it. The Unity project is only read.
+                                                 --port <dir> applies the port plan in <dir>/port.json (scripts left
+                                                 out, hand-written replacements), e.g. games/Bards
         kettle merge-driver %O %A %B %P          git's merge driver for scenes, prefabs and data (`kettle do "changes setup"`)
         kettle --version
         """);
@@ -368,7 +377,17 @@ static class Cli
         if (Arg(args, "--join") is { } address)
             session.Join(address, Arg(args, "--name") ?? Environment.UserName, Enum.Parse<Kettle.Kernel.Role>(Arg(args, "--role") ?? "editor", true),
                 Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries));
-        using var shells = new ShellHost(session);
+        // the UI scale: --ui-scale, else the user's setting, else the display's (followed while the window is open).
+        // Headless runs read no user setting, so a check comes out the same on every machine.
+        var settings = headless ? new Kettle.Shells.EditorSettings() : Kettle.Shells.EditorSettings.Load();
+        float? uiScale = Arg(args, "--ui-scale") is { } scaleArg ? Kettle.Shells.EditorSettings.ParseScale(scaleArg) : settings.UiScale;
+        using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
+        // the theme: --theme, else the user's setting, else Frost
+        shells.UseTheme(Arg(args, "--theme") ?? settings.Theme ?? "frost");
+        // the panels: only what's needed in the window; every panel when a script drives it (scripts written before
+        // focus mode click panel widgets), unless --panels or "panels" in editor.json says otherwise
+        shells.Panels = Arg(args, "--panels") is { } panelsArg ? Kettle.Shells.EditorSettings.ParsePanels(panelsArg)
+            : settings.Panels ?? (script == null && !headless ? Kettle.Shells.PanelMode.Focus : Kettle.Shells.PanelMode.All);
         shells.Switch(Arg(args, "--shell") ?? (headless ? "none" : "level"));
         var runner = scriptPath == null ? null : new ScriptRunner(session, shells, File.ReadAllLines(scriptPath), output);
         var idle = new Kettle.Shells.ShellInput { Pointer = new(-1, -1) };
@@ -403,19 +422,39 @@ static class Cli
                 watcher.Renamed += (_, _) => Interlocked.Exchange(ref changedAt, Environment.TickCount64);
             }
             double last = 0;
-            var pointer = Kettle.Platform.Mouse.Position;
+            // the pointer in points: the mouse comes in window coordinates (pixels on Windows, points on macOS)
+            Vector2 Pointer() => Kettle.Platform.Mouse.Position * device.PixelDensity / shells.Scale;
+            var pointer = Pointer();
+            var viewKeys = Kettle.Shells.ViewKeys.None;
+            int themeTick = 0;
             device.StartTextInput();
             while (device.Pump())
             {
-                var p = Kettle.Platform.Mouse.Position;
+                // ctrl and +, - or 0: a bigger, smaller or the display's UI scale, kept in the user's editor.json
+                int zoom = ScaleKeys();
+                if (zoom != 0)
+                {
+                    uiScale = zoom == 2 ? null : Math.Clamp(MathF.Round(shells.Scale * 4 + zoom) / 4, 0.5f, 4);
+                    settings.UiScale = uiScale;
+                    try { settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                }
+                shells.SetScale(uiScale ?? device.DisplayScale);   // a no-op unless it changed
+                if (++themeTick % 30 == 0) shells.WatchTheme();      // a theme file edited live
+                var p = Pointer();
+                var viewKeysWas = viewKeys;
+                viewKeys = ViewKeysDown();
                 var input = new Kettle.Shells.ShellInput
                 {
                     Pointer = p,
                     Pressed = Kettle.Platform.Mouse.Pressed(Kettle.Platform.Mouse.Button.Left),
                     Released = Kettle.Platform.Mouse.Released(Kettle.Platform.Mouse.Button.Left),
                     Held = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Left),
-                    PanHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Right) || Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Middle),
-                    PanDelta = p - pointer,
+                    RightHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Right),
+                    MiddleHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Middle),
+                    Delta = p - pointer,
+                    Dt = (float)Math.Clamp(clock.Elapsed.TotalSeconds - last, 0, 0.1),
+                    Down = viewKeys,
+                    Hit = viewKeys & ~viewKeysWas,
                     Wheel = Kettle.Platform.Mouse.Wheel,
                     Typed = Kettle.Platform.TextInput.Typed.Length > 0 ? new string(Kettle.Platform.TextInput.Typed) : null,
                     Keys = (Kettle.Shells.ShellKeys)(int)Kettle.Platform.TextInput.Pressed,
@@ -459,6 +498,38 @@ static class Cli
         return 0;
     }
 
+    /// <summary>The scene view's keys held now (by USB HID usage, as SDL's scancodes).</summary>
+    static Kettle.Shells.ViewKeys ViewKeysDown()
+    {
+        var k = Kettle.Shells.ViewKeys.None;
+        if (Keyboard.DownScancode(26)) k |= Kettle.Shells.ViewKeys.W;
+        if (Keyboard.DownScancode(4)) k |= Kettle.Shells.ViewKeys.A;
+        if (Keyboard.DownScancode(22)) k |= Kettle.Shells.ViewKeys.S;
+        if (Keyboard.DownScancode(7)) k |= Kettle.Shells.ViewKeys.D;
+        if (Keyboard.DownScancode(20)) k |= Kettle.Shells.ViewKeys.Q;
+        if (Keyboard.DownScancode(8)) k |= Kettle.Shells.ViewKeys.E;
+        if (Keyboard.DownScancode(9)) k |= Kettle.Shells.ViewKeys.F;
+        if (Keyboard.DownScancode(21)) k |= Kettle.Shells.ViewKeys.R;
+        if (Keyboard.DownScancode(225) || Keyboard.DownScancode(229)) k |= Kettle.Shells.ViewKeys.Shift;
+        if (Keyboard.DownScancode(226) || Keyboard.DownScancode(230)) k |= Kettle.Shells.ViewKeys.Alt;
+        if (Keyboard.DownScancode(224) || Keyboard.DownScancode(228)) k |= Kettle.Shells.ViewKeys.Ctrl;
+        return k;
+    }
+
+    static bool scaleKeyWas;
+
+    /// <summary>Ctrl with = (or keypad +), - (or keypad -) or 0, on the frame it goes down: 1, -1 or 2; else 0.</summary>
+    static int ScaleKeys()
+    {
+        // USB HID usages (SDL scancodes): - 45, = 46, 0 39, keypad - 86, keypad + 87, ctrl 224 and 228
+        bool ctrl = Keyboard.DownScancode(224) || Keyboard.DownScancode(228);
+        int which = !ctrl ? 0 : Keyboard.DownScancode(46) || Keyboard.DownScancode(87) ? 1
+            : Keyboard.DownScancode(45) || Keyboard.DownScancode(86) ? -1 : Keyboard.DownScancode(39) ? 2 : 0;
+        bool was = scaleKeyWas;
+        scaleKeyWas = which != 0;
+        return was ? 0 : which;
+    }
+
     static (int, int) Size(string s)
     {
         var parts = s.Split('x');
@@ -492,7 +563,10 @@ static class Cli
         var (names, have, uses, haveUses) = scripts.Coverage(kettleApi);
         Console.WriteLine($"scripts: {scripts.Files} read; Kettle has {have} of {names} Unity names they use ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses)");
         var rewriter = new Kettle.Unity.Import.ScriptRewriter();
-        string rewriteReport = rewriter.RewriteProject(project.Root, conv.Out, out var left, out int scriptFiles);
+        // --port <dir>: the game's port plan (games/<Game>/port.json: scripts dropped, hand-written replacements)
+        var plan = Arg(args, "--port") is { } portDir ? Kettle.Unity.Import.PortPlan.Load(Path.GetFullPath(portDir)) : null;
+        string rewriteReport = rewriter.RewriteProject(project.Root, conv.Out, out var left, out int scriptFiles, plan);
+        if (plan != null) Console.WriteLine(plan);
         File.WriteAllText(Path.Combine(conv.Out, "scripts-report.md"), apiReport + "\n" + rewriteReport);
         Console.WriteLine($"scripts rewritten into {Path.Combine(conv.Out, "scripts")}: {rewriter.Applied.Values.Sum()} rewrites; {left.Count} compiler errors left by hand; see scripts-report.md");
         return 0;

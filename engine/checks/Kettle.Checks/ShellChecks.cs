@@ -86,9 +86,11 @@ static class ShellChecks
         var img = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(Path.Combine(outDir, "2-placed.png")), StbImageSharp.ColorComponents.RedGreenBlue);
         (int r, int g, int b) Px(int x, int y) { int i = (y * img.Width + x) * 3; return (img.Data[i], img.Data[i + 1], img.Data[i + 2]); }
         var panel = Px(100, 600);
-        Expect.That(panel.r < 50 && panel.g < 50 && panel.b < 60, $"the palette panel is dark, got {panel}");
         var ground = Px(900, 600);
-        Expect.That(ground.g > ground.r && ground.g > ground.b && ground.g > 120, $"the view shows the ground from above, got {ground}");
+        Expect.That(ground.g > ground.r && ground.g > ground.b && ground.g > 120, $"the view shows the ground, got {ground}");
+        // the palette is a panel over the picture: solid and dark (Dark), or a dark glass tint over the world (Frost)
+        static float Luma((int r, int g, int b) p) => 0.2126f * p.r + 0.7152f * p.g + 0.0722f * p.b;
+        Expect.That(Luma(panel) < Luma(ground) * 0.75f, $"the palette panel darkens what's under it, got {panel} against the ground's {ground}");
         Note.Add($"{sent.Length} command lines from clicks, {entries.Count} timeline entries, all from the mouse; shell switch changed nothing");
     }
 

@@ -693,6 +693,152 @@ runner; the UI overlay is now made only when a shell is used.
 Also in this step: `Directory.Build.props` picks this machine's runtime by OS and architecture (osx-arm64 on the
 new macOS runner, which had been building for linux-x64).
 
+## Editor lane (branch `editor`, 2026-12-19)
+
+The editor's own work, in the order the user asked for it. Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
+
+**1. UI scale ✅**
+- The UI lays out in points. `UiCanvas.Scale` is pixels per point; the canvas is the window's pixels over it, the
+  overlay maps points to the target and scales clip rectangles to pixels. Every number the shells use (rows, pads,
+  panel widths) is now a point, so a 150% or 200% display gets the same layout at 1.5× or 2× the pixels.
+- Fonts are baked at `points × scale` pixels (the atlas grows past 512 when big sizes need it) and answer every metric
+  in points. Glyphs start on whole pixels, so text stays sharp at fractional scales. A new scale re-bakes the font
+  once (`ShellHost.SetScale`), never per frame.
+- The scale: `--ui-scale auto|1.5|150%`, else `"uiScale"` in the user's `editor.json` (%APPDATA%\Kettle on Windows,
+  ~/.config/Kettle on Linux, or the file `KETTLE_EDITOR_SETTINGS` names), else the display's
+  (`SDL_GetWindowDisplayScale`). Display-scale, display and pixel-size changes are followed while the window is open
+  (moving the window to another monitor re-bakes). Ctrl with +, - or 0 steps the scale by a quarter or goes back to
+  the display's, and saves it in `editor.json`. Headless runs read only `--ui-scale`.
+- The pointer is mapped from window coordinates to points (`× pixel density ÷ scale`), so it's right on Windows
+  (window coordinates are pixels) and on macOS or Wayland (they're points), where it was off before.
+- Platform: `GpuDevice.DisplayScale`, `PixelDensity` and `ScaleChanges`, read at window creation and on SDL's
+  display-scale, display and pixel-size events (the one change outside the editor's folders).
+- Check `ui-scale`: both shells at 1×, 1.5× and 2× on a 1280×720-point canvas: 19 widgets are in the same place in
+  points (to a point), text is baked at 15 × scale px and measures the same in points, no text run is cut off or
+  wider than its button in any tab, clips stay on the canvas; the settings file reads auto, 1.5 and 150%.
+
+**2. Unity-style scene view controls ✅**
+- One camera for both shells (`shells/Common/SceneCamera`), view state only:
+  - right-drag looks around (the camera turns where it stands, ¼° a point); with W A S D, and Q E for down and up,
+    held it flies (6 m/s, Shift ×3); the wheel while the right button is held sets the fly speed (×1.2 a notch);
+  - middle-drag pans (the world stays under the pointer);
+  - Alt + left-drag orbits the pivot; Alt + right-drag zooms (right or up is closer);
+  - the wheel dollies towards the pivot; F frames the selection (eased over 0.15 s).
+  The right and middle buttons are no longer merged (that was why nothing panned). A gesture starts only in the view,
+  lasts until its button is let go, and while one runs the tools leave the left button alone.
+- The level shell is a perspective scene view now, with its grid, markers and hover cell drawn in perspective; a
+  **Top-down** switch in the view's corner brings back the straight-down orthographic grid (right- or middle-drag
+  pans, the wheel zooms at the pointer). The studio shell has the same controls and switch.
+- The window reads W A S D Q E F, Shift, Alt and Ctrl by scancode, so the controls are where the keys are on any
+  layout. Script lines `look|pan|zoom|orbit by DX DY`, `fly KEYS FRAMES`, `wheel N [fly]`, `frame`.
+- Check `scene-camera`, in both shells: look keeps the eye and turns 25° for 100 points; W for a second flies the fly
+  speed forward, Shift three times that, Q down, W alone nothing; the wheel with the right button changes the speed
+  only; a middle-drag keeps the pivot under the pointer; Alt + left-drag orbits at a fixed distance and sends no
+  command; Alt + right-drag zooms by e^±0.5 for 100 points; a wheel notch dollies 13%; F centres the oak; top-down
+  zooms at the pointer and pans with the right button; a plain click still picks.
+
+**3. Themes as data, and Frost ✅**
+- A theme is a file (`*.theme.json`): colours, type (font files tried in order, sizes in points), row, pad, gap,
+  margin, panel and control radii, glass (how solid panels are), shadow and motion. A theme names a `base` and changes
+  only what differs, so a user theme can be three lines. Built in: **Frost** (the default) and **Dark** (the solid
+  docked look from before, pixel for pixel). Chosen with `--theme frost|dark|<file>`, `"theme"` in `editor.json`,
+  or the script line `theme`. A theme file edited while the editor runs is read again (a broken edit keeps the theme
+  in force and says why); a theme change re-bakes the font once.
+- Frost follows docs/EditorLook.md: the game fills the window and the panels float over it 12 pt from the edge and
+  from each other; a see-through dark tint (`#141A18` at 64%), 16 pt radius, a soft shadow and a faint highlight on
+  the top edge, no hard borders; rounded 10 pt controls; white 13 pt text with a soft shadow; kettle copper `#E8894A`
+  for what's selected or on, live green `#6BD39A`, amber for waiting. Inter is used when it's installed (it isn't
+  bundled), else Segoe UI or DejaVu Sans.
+- The canvas gained rounded fills with a one-pixel smoothed edge (and wide soft edges for shadows), filled quads, and
+  text shadows; a steady Frost frame allocates nothing.
+- Both shells stay on the small Kettle.UI module.
+- Check `editor-themes`: Frost is the default with EditorLook's tokens (copper, live green, 13 pt, 16/10 pt radii,
+  floating, glass, shadowed text, 4 pt grid); Dark is solid and docked; a user theme over Frost changes only what it
+  names; a bad colour, an out-of-range glass and an unknown theme are refused with the reason; both shells in both
+  themes lay out with nothing clipped (Frost's top bar floats, Dark's is docked); 200 Frost frames allocate 0 B.
+  `ui-scale` now runs every scale in both themes. `level-shell` and `both-shells` check that the panels darken what's
+  under them (solid or glass) instead of expecting a solid dark colour.
+
+Level and studio in Frost at 1× and 2×, and in Dark:
+
+![Level shell, Frost, 1x](docs/status/editor/level-frost-1x.png)
+![Studio shell, Frost, 1x](docs/status/editor/studio-frost-1x.png)
+![Level shell, Frost, 2x](docs/status/editor/level-frost-2x.png)
+![Studio shell, Frost, 2x](docs/status/editor/studio-frost-2x.png)
+![Level shell, Dark, 1x](docs/status/editor/level-dark-1x.png)
+![Studio shell, Dark, 1x](docs/status/editor/studio-dark-1x.png)
+
+**4. Only what's needed (focus mode).** docs/EditorLook.md's resting state: the world fills the window, and panels
+come when the task calls for them.
+- A small pill at the top centre holds the live dot (green Live, amber Paused), the shell's name, the play and edit
+  buttons (Pause/Resume, Step, Restart, Undo, Redo, Save), a command field (lines go as the command bar's; a query's
+  answer comes back as a toast) and the panel switches.
+- Level: the tool rail stays on the left; its prefabs show only while Place is the tool. The inspector (with Changes
+  and History) slides in from the right when something is selected and slides away when nothing is; the pill's
+  Panel switch pins it.
+- Studio: the hierarchy slides out when the pointer reaches the window's left edge (and stays while the pointer is
+  over it), or pinned from the pill; the inspector slides in on a selection or a chosen file; the project window and
+  console open from the pill's Project switch. Escape deselects.
+- Every change, whoever made it (mouse, command field, script, agent, disk, peer), is a toast at the bottom in plain
+  words ("Oak - position 2, 0, 2 -> 1, 0, 2"), with a dot in the source's colour and an Undo button while it's the
+  change undo would take back; undos say "Undid: ...". Refused lines are amber toasts. They fade after 3.5 s. The
+  text is written when the change happens, so drawing allocates nothing. Selecting isn't a change, so it's quiet.
+- Slides take the theme's motion time (0.15 s), eased.
+- The window opens in focus mode; scripts (and `--headless`) keep every panel, since the scripts written before
+  this click panel widgets. `--panels focus|all`, `"panels"` in editor.json and the script line `panels` choose.
+  Scripted frames now advance a fixed 1/60 s, so slides and toasts move in headless runs.
+- A seam for the blur: glass fills (Frost's panels and toasts) mark their vertices with a texture coordinate below
+  zero that carries their screen position. Today's shader reads the atlas's white corner there, so they draw as
+  before; a shader that samples the render lane's blurred copy there gets frosted glass with no shell changes
+  (UiCanvas's "backdrop seam").
+- Check `editor-focus`: at rest only the pill and the rail; prefabs only while placing; the inspector slides in on a
+  selection and away without one, and the Panel switch pins it; a set is told as object, field, old -> new, and the
+  toast's Undo takes it back; selecting makes no toast; a refused line does; toasts fade; the studio's hierarchy at
+  the left edge, its inspector on a selection, its project window from the pill, Escape deselects; a steady pill with
+  a toast allocates 0 B.
+
+![Level, focus, at rest](docs/status/editor/level-focus-rest.png)
+![Level, focus, something selected and a change toast](docs/status/editor/level-focus-selected.png)
+![Studio, focus, at rest](docs/status/editor/studio-focus-rest.png)
+![Studio, focus, with the hierarchy, project window and inspector open](docs/status/editor/studio-focus-open.png)
+![Studio, focus, Dark](docs/status/editor/studio-focus-dark.png)
+
+**5. Gizmos: move, rotate, scale.** The studio's scene view has Unity's three handles.
+- W, E and R pick move, rotate and scale (not while the right button is flying the camera), as do the Move, Rotate
+  and Scale buttons in the view's corner.
+- Rotate is three rings round the world axes; the back half of each is drawn fainter. Dragging a ring turns the
+  selection the way the pointer goes round, with Ctrl snapping to 15 degrees, a readout in degrees, and only the ring
+  in use shown during the turn. Scale is cubes on the object's own axes plus a middle cube for all three; a readout
+  shows the new scale.
+- Each drag is one command (`set ...localRotation` / `localScale`) on release, with the soft lock in a shared
+  session, as move does. Turns under a turned parent are worked out about the world axis.
+- Handles are 80 points long on screen at any distance (they used to shrink when the camera framed close).
+- Handles fade in as the pointer comes near the selection and back to a faint trace as it leaves (EditorLook's way
+  A), and they are full while dragging. The faint floor (18%) is a choice: see QUESTIONS.md.
+- Script line `hover LABEL | at X Y` rests the pointer for 30 frames, so a `shot` shows hover states.
+- Check `editor-gizmos`: the handles keep their screen size at 2.5× the distance; they fade with the pointer's
+  distance; E, R, W and the view's Move button pick the tool, but W while flying doesn't. A ring dragged right turns y
+  only, its front follows the pointer, it's one command, and undo restores it. Ctrl snaps to 15 degrees. Half the x
+  handle's length out scales x by 1.5 and nothing else; the middle cube scales all three; `Gizmo.Turned` stays correct
+  under a turned parent.
+- The Kettle.Shell assembly budget is now 96 KB (it was 64): themes, the camera, focus mode and the gizmos are all
+  editor-only code.
+
+![Studio, rotate rings with the pointer near](docs/status/editor/studio-gizmo-rotate.png)
+![Studio, scale handles](docs/status/editor/studio-gizmo-scale.png)
+
+**Not yet (editor)**
+- Frost's panels don't blur the world under them: the renderer has no blur the overlay can sample (see
+  QUESTIONS.md). The tint is a little stronger than the doc's .35 to keep text legible meanwhile, and it doesn't
+  darken itself over bright scenes yet.
+- The blur itself (the seam is in; the shader side waits for the render lane's blurred copy).
+- Gizmos: only way A (hover fade) for now; B (W/E/R pin, Q hides) is half there through the keys, and C (Blender's
+  G/R/S with no handles) isn't started. No ghost at the start point or panel fade while dragging yet. The level
+  shell still turns with its 90-degree buttons.
+- Next: the inspector rebuilt (cards, changed dots, defaults).
+  Later: the full command bar (search across values, objects and files), pinned panels remembered per workspace,
+  Daylight and High Contrast themes.
+
 ## Milestone 12: Android and Quest (done on the emulator, 2026-12-19)
 
 **Done** (proved on CI's emulator: `android-emulator` passed in 339 s, run 50504202454; a real phone and the

@@ -1,0 +1,591 @@
+using System.Numerics;
+using Kettle.Kernel;
+using Kettle.Shells;
+using Kettle.Shells.Level;
+using Kettle.Shells.Studio;
+using Kettle.UI;
+
+namespace Kettle.Checks;
+
+// the shell's own rectangle, not Unity's Kettle.Rect
+using Rect = Kettle.UI.Rect;
+
+/// <summary>The editor lane: UI scale, the scene view's camera controls, themes. Both shells run in-process on a
+/// copy of Meadow with a canvas and no GPU.</summary>
+static class EditorChecks
+{
+    sealed class Rig : IDisposable
+    {
+        public readonly Kernel.Kernel K;
+        public Rig(string name)
+        {
+            string dir = Paths.Scratch(name);
+            KernelChecks.CopyMeadow(dir);
+            K = Kernel.Kernel.Open(dir);
+            new LiveBridge(K, new Runtime { Deterministic = true }).Start();
+        }
+        public void Dispose() => K.Dispose();
+    }
+
+    static readonly ShellInput Idle = new() { Pointer = new(-1, -1) };
+
+    static UiCanvas CanvasAt(float scale, out UiFont font)
+    {
+        font = Theme.BakeFont(scale);
+        var c = new UiCanvas(font, scale) { RecordOverflows = true };
+        c.Begin((int)MathF.Round(1280 * scale), (int)MathF.Round(720 * scale));
+        return c;
+    }
+
+    [Check("ui-scale", Order = 52)]
+    static void UiScale()
+    {
+        using var rig = new Rig("ui-scale");
+        var k = rig.K;
+        Expect.That(k.Run("select World/Oak", Who.Check).Ok, "select the oak");
+        string[] levelLabels = { "Select", "Pine", "Undo", "Save", "tab Inspector", "tab History", "x +", "turn -", "grid 2", "Delete" };
+        string[] studioLabels = { "Save", "Step", "new object", "hierarchy World/Oak", "tab Console", "inspector name", "inspector parent", "add component", "inspector delete" };
+        try
+        {
+            foreach (var theme in ThemeData.BuiltIn) { Theme.Use(ThemeData.Load(theme)); Scales(k, levelLabels, studioLabels, theme); }
+        }
+        finally { Theme.Use(ThemeData.Load("frost")); }
+
+        // the clip test itself: a label too wide for its button counts
+        var probe = CanvasAt(1, out var probeFont);
+        if (probeFont != null)
+        {
+            probe.TextIn(new Rect(0, 0, 20, 20), "Much too long", Color.white);
+            Expect.Equal(1, probe.Overflows, "a label wider than its rectangle is counted as clipped");
+        }
+
+        // the settings file: auto, a number or a percentage
+        Expect.Equal<float?>(null, EditorSettings.ParseScale("auto"), "auto follows the display");
+        Expect.Equal<float?>(1.5f, EditorSettings.ParseScale("150%"), "150%");
+        Expect.Equal<float?>(2f, EditorSettings.ParseScale("2"), "2");
+        string file = Path.Combine(Paths.Scratch("ui-scale-settings"), "editor.json");
+        var settings = EditorSettings.Load(file);
+        settings.UiScale = 1.25f;
+        settings.Save();
+        Expect.Equal<float?>(1.25f, EditorSettings.Load(file).UiScale, "a saved scale reads back");
+        Note.Add($"both shells in Frost and Dark at 1x, 1.5x and 2x: {levelLabels.Length + studioLabels.Length} widgets in the same place in points, nothing clipped");
+    }
+
+    static void Scales(Kernel.Kernel k, string[] levelLabels, string[] studioLabels, string theme)
+    {
+        Dictionary<string, Rect> levelAt1 = null, studioAt1 = null;
+        float measureAt1 = 0;
+        foreach (float scale in new[] { 1f, 1.5f, 2f })
+        {
+            var c = CanvasAt(scale, out var font);
+            Expect.Equal(1280f, c.Width, $"{theme} {scale}x: the canvas is 1280 points wide");
+            if (font != null)
+            {
+                Expect.Equal(Theme.TextNormal, font.Size(TextSize.Normal), $"{theme} {scale}x: text is {Theme.TextNormal} pt");
+                Expect.That(MathF.Abs(font.Size(TextSize.Normal) * font.Scale - Theme.TextNormal * scale) < 0.01f, $"{theme} {scale}x: baked at {Theme.TextNormal * scale} px");
+                // the same word is the same width in points (to a pixel), so its pixels grow with the scale
+                float m = c.Measure("Hierarchy and Inspector");
+                if (scale == 1) measureAt1 = m;
+                else Expect.That(MathF.Abs(m - measureAt1) <= 2, $"{theme} {scale}x: a line measures {m} pt, {measureAt1} at 1x");
+            }
+
+            var level = new LevelShell(k);
+            var levelRects = Layout(level, c, levelLabels, scale, () => { for (int t = 0; t < 3; t++) { level.RightTab = t; level.Frame(Idle, c, null); Fits(c, $"{theme} level {scale}x tab {t}"); } level.RightTab = 0; });
+            var studio = new StudioShell(k);
+            var studioRects = Layout(studio, c, studioLabels, scale, () => { for (int t = 0; t < 4; t++) { studio.BottomTab = t; studio.Frame(Idle, c, null); Fits(c, $"{theme} studio {scale}x tab {t}"); } studio.BottomTab = 0; });
+            studio.Dispose();
+
+            // laid out in points: every widget is where it was at 1x (to a point: text widths round to pixels); in pixels,
+            // it is scale times as big
+            if (scale == 1) { levelAt1 = levelRects; studioAt1 = studioRects; }
+            else
+            {
+                Same(levelAt1, levelRects, $"{theme} level {scale}x");
+                Same(studioAt1, studioRects, $"{theme} studio {scale}x");
+            }
+            // clips are in points, inside the canvas (the overlay scales them to pixels)
+            foreach (var b in c.Batches)
+                Expect.That(b.Clip.X >= -0.01f && b.Clip.Y >= -0.01f && b.Clip.Right <= c.Width + 0.01f && b.Clip.Bottom <= c.Height + 0.01f,
+                    $"{theme} {scale}x: a clip {b.Clip} leaves the {c.Width}x{c.Height} pt canvas");
+            Expect.Equal((int)MathF.Round(1280 * scale), c.PixelWidth, $"{theme} {scale}x: pixel width");
+        }
+
+    }
+
+    static Dictionary<string, Rect> Layout(IShell shell, UiCanvas c, string[] labels, float scale, Action allTabs)
+    {
+        shell.Frame(Idle, c, null);
+        shell.Frame(Idle, c, null);
+        var rects = new Dictionary<string, Rect>();
+        foreach (var l in labels)
+            rects[l] = shell.Find(l) ?? throw new CheckFailed($"{shell.Name} {scale}x: no \"{l}\"");
+        Fits(c, $"{shell.Name} {scale}x");
+        allTabs();
+        return rects;
+    }
+
+    static void Fits(UiCanvas c, string what)
+    {
+        if (c.Font == null) return;
+        Expect.That(c.Overflows == 0, $"{what}: {c.Overflows} text runs don't fit, the first \"{c.FirstOverflow}\"");
+    }
+
+    static void Same(Dictionary<string, Rect> a, Dictionary<string, Rect> b, string what)
+    {
+        foreach (var (label, r) in a)
+        {
+            var o = b[label];
+            Expect.That(MathF.Abs(r.X - o.X) <= 1 && MathF.Abs(r.Y - o.Y) <= 1 && MathF.Abs(r.W - o.W) <= 1 && MathF.Abs(r.H - o.H) <= 1,
+                $"{what}: \"{label}\" moved in points: {r} at 1x, {o}");
+        }
+    }
+
+    // ---- the scene view's camera ----
+
+    sealed class Driver
+    {
+        readonly IShell shell; readonly UiCanvas c;
+        public Driver(IShell shell, UiCanvas c) { this.shell = shell; this.c = c; Frame(Idle); }
+        public void Frame(ShellInput i) => shell.Frame(i, c, null);
+        public Vector2 Mid => shell.ViewRect.Center;
+        /// <summary>A drag from the view's middle by (dx, dy) with a button and keys held, in 10 steps.</summary>
+        public void Drag(float dx, float dy, char button, ViewKeys hold = ViewKeys.None)
+        {
+            var from = Mid; var to = from + new Vector2(dx, dy);
+            bool l = button == 'l', r = button == 'r', m = button == 'm';
+            Frame(new ShellInput { Pointer = from, Down = hold });
+            Frame(new ShellInput { Pointer = from, Pressed = l, Held = l, RightHeld = r, MiddleHeld = m, Down = hold });
+            var last = from;
+            for (int i = 1; i <= 10; i++)
+            {
+                var p = Vector2.Lerp(from, to, i / 10f);
+                Frame(new ShellInput { Pointer = p, Held = l, RightHeld = r, MiddleHeld = m, Delta = p - last, Down = hold });
+                last = p;
+            }
+            Frame(new ShellInput { Pointer = to, Released = l, Down = hold });
+            Frame(new ShellInput { Pointer = to });
+        }
+        public void Hold(ViewKeys keys, int frames, bool right = true)
+        {
+            for (int i = 0; i < frames; i++) Frame(new ShellInput { Pointer = Mid, RightHeld = right, Down = keys, Dt = 1 / 60f });
+            Frame(new ShellInput { Pointer = Mid });
+        }
+        public void Wheel(float n, bool right = false) => Frame(new ShellInput { Pointer = Mid, RightHeld = right, Wheel = n });
+        public void Tap(ViewKeys k) { Frame(new ShellInput { Pointer = new(-1, -1), Down = k, Hit = k }); for (int i = 0; i < 20; i++) Frame(new ShellInput { Pointer = new(-1, -1), Dt = 1 / 60f }); }
+        public void Click(Vector2 at) { Frame(new ShellInput { Pointer = at }); Frame(new ShellInput { Pointer = at, Pressed = true, Released = true }); Frame(new ShellInput { Pointer = at }); }
+    }
+
+    static bool Near(Vector3 a, Vector3 b, float e = 1e-3f) => Vector3.Distance(a, b) < e;
+    static bool Near(float a, float b, float e = 1e-3f) => MathF.Abs(a - b) < e;
+
+    [Check("scene-camera", Order = 53)]
+    static void CameraControls()
+    {
+        using var rig = new Rig("scene-camera");
+        var k = rig.K;
+        var c = CanvasAt(1, out _);
+        foreach (var shell in new IShell[] { new StudioShell(k), new LevelShell(k) })
+        {
+            string n = shell.Name;
+            var d = new Driver(shell, c);
+            var cam = shell.Camera;
+            int sent = shell.Commands.Sent.Count;
+
+            // right-drag: look. The camera turns where it stands (a quarter degree a point)
+            var eye = cam.Eye; float yaw = cam.Yaw, pitch = cam.Pitch;
+            d.Drag(100, 40, 'r');
+            Expect.That(Near(cam.Eye, eye, 1e-2f), $"{n}: looking keeps the eye where it is ({eye} → {cam.Eye})");
+            Expect.That(Near(cam.Yaw, yaw - 25) && Near(cam.Pitch, pitch + 10), $"{n}: look 100, 40 points turns 25° right and 10° down (yaw {yaw} → {cam.Yaw}, pitch {pitch} → {cam.Pitch})");
+
+            // right + W for a second flies forward at the fly speed; Shift is three times faster; Q goes down
+            eye = cam.Eye; var forward = cam.Forward; float speed = cam.FlySpeed;
+            d.Hold(ViewKeys.W, 60);
+            Expect.That(Near(cam.Eye, eye + forward * speed, 0.02f), $"{n}: W for a second flies {speed} m forward ({eye} → {cam.Eye})");
+            eye = cam.Eye;
+            d.Hold(ViewKeys.W | ViewKeys.Shift, 30);
+            Expect.That(Near(cam.Eye, eye + forward * speed * 1.5f, 0.02f), $"{n}: Shift+W for half a second flies {speed * 1.5f} m");
+            eye = cam.Eye;
+            d.Hold(ViewKeys.Q, 60);
+            Expect.That(Near(cam.Eye, eye - Vector3.UnitY * speed, 0.02f), $"{n}: Q flies down");
+            // the wheel with the right button held changes the fly speed, not the distance
+            float dist = cam.Distance;
+            d.Wheel(2, right: true);
+            Expect.That(Near(cam.FlySpeed, speed * 1.44f) && Near(cam.Distance, dist), $"{n}: the wheel while flying sets the speed ({speed} → {cam.FlySpeed})");
+            // W without the right button does nothing (it's a key, not flying)
+            eye = cam.Eye;
+            d.Hold(ViewKeys.W, 30, right: false);
+            Expect.That(Near(cam.Eye, eye), $"{n}: W alone doesn't fly");
+
+            // middle-drag: pan. The pivot slides in the view's plane and stays under the pointer
+            var pivot = cam.Pivot; var from = d.Mid;
+            Expect.That(cam.ScreenOf(pivot) is { } ps && Vector2.Distance(ps, from) < 0.5f, $"{n}: the pivot is at the view's middle");
+            d.Drag(120, -60, 'm');
+            Expect.That(cam.ScreenOf(pivot) is { } moved && Vector2.Distance(moved, from + new Vector2(120, -60)) < 0.5f,
+                $"{n}: panning 120, -60 carries the world with the pointer (pivot now at {cam.ScreenOf(pivot)})");
+            Expect.That(Near(cam.Yaw, yaw - 25) && Near(cam.Distance, dist), $"{n}: panning doesn't turn or zoom");
+
+            // Alt + left-drag: orbit the pivot. Nothing is picked or selected
+            pivot = cam.Pivot; yaw = cam.Yaw; pitch = cam.Pitch;
+            d.Drag(-80, -20, 'l', ViewKeys.Alt);
+            Expect.That(Near(cam.Pivot, pivot) && Near(cam.Distance, dist), $"{n}: orbiting keeps the pivot and distance");
+            Expect.That(Near(cam.Yaw, yaw + 20) && Near(cam.Pitch, pitch - 5), $"{n}: orbit -80, -20 points turns 20° left and 5° up");
+            Expect.That(Near(Vector3.Distance(cam.Eye, cam.Pivot), dist, 1e-2f), $"{n}: the eye stays {dist} m from the pivot");
+            Expect.Equal(sent, shell.Commands.Sent.Count, $"{n}: Alt+left-drag sent no command (no pick, no select)");
+
+            // Alt + right-drag: zoom (right or up is closer)
+            d.Drag(100, 0, 'r', ViewKeys.Alt);
+            Expect.That(Near(cam.Distance, dist * MathF.Exp(-0.5f), 1e-2f) && Near(cam.Pivot, pivot), $"{n}: Alt+right-drag 100 points zooms in to {dist * MathF.Exp(-0.5f)} m, got {cam.Distance}");
+            dist = cam.Distance;
+            d.Drag(0, 100, 'r', ViewKeys.Alt);
+            Expect.That(Near(cam.Distance, dist * MathF.Exp(0.5f), 1e-2f), $"{n}: dragging down zooms out");
+            dist = cam.Distance;
+
+            // the wheel: dolly towards the pivot
+            d.Wheel(1);
+            Expect.That(Near(cam.Distance, dist * 0.87f, 1e-3f) && Near(cam.Pivot, pivot), $"{n}: a wheel notch dollies 13% closer");
+
+            // F frames the selection (eased over 0.15 s)
+            Expect.That(k.Run("select World/Oak", Who.Check).Ok, "select the oak");
+            var oak = Placement.World(k.Scene, k.Scene.FindPath("World/Oak").Id).Translation;
+            d.Tap(ViewKeys.F);
+            Expect.That(Vector3.Distance(cam.Pivot, oak) < 2, $"{n}: F frames the oak at {oak}: pivot {cam.Pivot}");
+            Expect.That(cam.ScreenOf(cam.Pivot) is { } fs && Vector2.Distance(fs, d.Mid) < 0.5f, $"{n}: framed in the view's middle");
+            Expect.That(cam.Distance > 1 && cam.Distance < 30, $"{n}: framed close: {cam.Distance} m");
+            k.Run("select none", Who.Check);
+            sent = shell.Commands.Sent.Count;
+
+            // top-down: the view's switch. Right- or middle-drag pans, the wheel zooms at the pointer
+            d.Click(shell.Find("view mode")!.Value.Center);
+            Expect.That(cam.TopDown, $"{n}: the view's switch goes top-down");
+            var at = d.Mid + new Vector2(60, 30);
+            var under = cam.Ground(at).Value;
+            d.Frame(new ShellInput { Pointer = at, Wheel = 2 });
+            Expect.That(cam.ScreenOf(under) is { } still && Vector2.Distance(still, at) < 0.5f, $"{n}: zooming top-down keeps the ground under the pointer");
+            under = cam.Ground(d.Mid).Value;
+            d.Drag(50, 40, 'r');
+            Expect.That(cam.ScreenOf(under) is { } dragged && Vector2.Distance(dragged, d.Mid + new Vector2(50, 40)) < 0.5f, $"{n}: right-drag pans top-down");
+            d.Click(shell.Find("view mode")!.Value.Center);
+            Expect.That(!cam.TopDown, $"{n}: and back to perspective");
+            Expect.Equal(sent, shell.Commands.Sent.Count, $"{n}: the camera sent no commands");
+
+            // a plain left click on an object still selects it (the camera leaves the left button alone)
+            var oakAt = cam.ScreenOf(oak).Value;
+            d.Click(oakAt);
+            Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]).StartsWith("World/Oak"), $"{n}: a click picks the oak");
+            k.Run("select none", Who.Check);
+            shell.Dispose();
+        }
+        Note.Add("look, fly (W/Shift/Q, wheel speed), pan, Alt orbit, Alt zoom, dolly, F frame and top-down, in both shells");
+    }
+
+    // ---- themes ----
+
+    [Check("editor-themes", Order = 54)]
+    static void Themes()
+    {
+        // Frost is the default and carries docs/EditorLook.md's tokens; Dark is the solid look from before
+        var frost = ThemeData.Load("frost");
+        Expect.Equal("Frost", frost.Name, "the default theme");
+        Expect.Equal("Frost", Theme.Current.Name, "Frost is in force unless something else is chosen");
+        Expect.Equal(ThemeData.ParseColor("#E8894A", "accent"), frost.Accent, "Frost's accent is kettle copper");
+        Expect.Equal(ThemeData.ParseColor("#6BD39A", "good"), frost.Good, "live green");
+        Expect.That(frost.TextNormal == 13 && frost.Radius == 16 && frost.ControlRadius == 10, "13 pt type, 16 pt panels, 10 pt controls");
+        Expect.That(frost.Margin > 0 && frost.Glass < 1 && frost.Glass > 0 && frost.TextShadow.a > 0 && frost.Highlight.a > 0,
+            "Frost's panels float (a margin), are see-through glass, light their top edge, and its text has a shadow");
+        Expect.That(frost.Row % 2 == 0 && frost.Gap % 4 == 0 && frost.Margin % 4 == 0, "spacing on the 4 pt grid");
+        var dark = ThemeData.Load("dark");
+        Expect.That(dark.Margin == 0 && dark.Radius == 0 && dark.Glass == 1 && dark.TextNormal == 15, "Dark is solid, square and docked, at 15 pt");
+
+        // a user's theme: three lines on top of Frost; bad values are refused with the reason
+        string dir = Paths.Scratch("themes");
+        string mine = Path.Combine(dir, "mine.theme.json");
+        File.WriteAllText(mine, """{ "kettle": "theme", "version": 1, "name": "Mine", "base": "frost", "colors": { "accent": "#6AA8FF" }, "glass": 0.9 }""");
+        var t = ThemeData.Load(mine);
+        Expect.That(t.Name == "Mine" && t.Accent == ThemeData.ParseColor("#6AA8FF", "a") && t.Glass == 0.9f && t.Radius == 16, "a user theme changes only what it names");
+        File.WriteAllText(mine, """{ "kettle": "theme", "version": 1, "colors": { "accent": "copper" } }""");
+        Expect.Throws<FormatException>(() => ThemeData.Load(mine), "a colour that isn't one", "isn't a colour");
+        File.WriteAllText(mine, """{ "kettle": "theme", "version": 1, "glass": 3 }""");
+        Expect.Throws<FormatException>(() => ThemeData.Load(mine), "glass out of range", "outside");
+        Expect.Throws<FileNotFoundException>(() => ThemeData.Load("no-such-theme"), "an unknown theme", "frost");
+
+        // Frost's drawing (rounded glass, shadows, shadowed text) allocates nothing in a steady frame
+        var canvas = CanvasAt(2, out _);
+        canvas.TextShadow = frost.TextShadow;
+        void Draw()
+        {
+            canvas.Begin(2560, 1440);
+            Theme.DrawPanel(canvas, new Rect(12, 12, 300, 500));
+            Theme.DrawControl(canvas, new Rect(24, 40, 120, 26), frost.Button);
+            canvas.Text(30, 44, "Frosted", frost.Text);
+        }
+        for (int i = 0; i < 10; i++) Draw();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) Draw();
+        Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a steady Frost panel allocates nothing");
+
+        // both shells in both themes: Frost's panels float clear of the window's edge, Dark's are docked to it
+        using var rig = new Rig("themes-shells");
+        try
+        {
+            foreach (var name in ThemeData.BuiltIn)
+            {
+                Theme.Use(ThemeData.Load(name));
+                var c = CanvasAt(1, out _);
+                foreach (var shell in new IShell[] { new LevelShell(rig.K), new StudioShell(rig.K) })
+                {
+                    shell.Frame(Idle, c, null);
+                    shell.Frame(Idle, c, null);
+                    Fits(c, $"{name} {shell.Name}");
+                    var save = shell.Find("Save")!.Value;
+                    float m = Theme.Margin;
+                    Expect.That(name == "frost" ? save.Y >= m && shell.ViewRect.X > 190 + m : save.Y < 12, $"{name} {shell.Name}: the top bar {(m > 0 ? "floats" : "is docked")} (Save at {save})");
+                    shell.Dispose();
+                }
+            }
+        }
+        finally { Theme.Use(ThemeData.Load("frost")); }
+        Note.Add("Frost (default) and Dark built in; a user theme overrides only what it names; bad values refused");
+    }
+
+    // ---- only what's needed (focus mode) ----
+
+    [Check("editor-focus", Order = 55)]
+    static void FocusMode()
+    {
+        using var rig = new Rig("focus");
+        var k = rig.K;
+        var c = CanvasAt(1, out _);
+        var step = new ShellInput { Pointer = new(640, 400), Dt = 1 / 60f };
+        void Run(IShell shell, int frames, ShellInput? input = null) { for (int i = 0; i < frames; i++) shell.Frame(input ?? step, c, null); }
+        Vector3 Position() { k.Scene.FindPath("World/Oak").GetComponent("Transform").Get("localPosition").TryVector3(out var p); return p; }
+
+        // the level shell at rest: the pill and the tool rail, nothing else; the view is the whole window
+        var level = new LevelShell(k) { Panels = PanelMode.Focus };
+        k.Run("select none", Who.Script);
+        Run(level, 30);
+        Fits(c, "level at rest");
+        Expect.That(level.Find("Save") is { } save && level.Find("Undo") != null && level.Find("pill panel") != null && save.Y < 60,
+            "the resting pill has the live controls (Undo, Save) and the panel switch, at the top");
+        Expect.That(level.Find("Select") != null && level.Find("Place") != null, "the tool rail stays");
+        Expect.That(level.Find("tab Inspector") == null, "no inspector while nothing is selected");
+        Expect.That(level.Find("Pine") == null, "prefabs show only while placing");
+        Expect.That(level.ViewRect is { X: 0, Y: 0 } v && v.W == c.Width && v.H == c.Height, "the world fills the window");
+        new Driver(level, c).Click(level.Find("Place")!.Value.Center);
+        Run(level, 2);
+        Expect.That(level.Find("Pine") != null, "choosing Place shows the prefabs beside the tools");
+        new Driver(level, c).Click(level.Find("Select")!.Value.Center);
+        Run(level, 2);
+        Expect.That(level.Find("Pine") == null, "and they go with it");
+
+        // selecting slides the inspector in from the right; deselecting slides it away
+        k.Run("select World/Oak", Who.Script);
+        Run(level, 3);
+        float midway = level.Find("tab Inspector")?.X ?? float.MaxValue;
+        Run(level, 30);
+        var tab = level.Find("tab Inspector");
+        Expect.That(tab is { } t && t.X < midway && t.Right <= c.Width, $"the inspector slides in on a selection ({midway} → {tab?.X})");
+        k.Run("select none", Who.Script);
+        Run(level, 30);
+        Expect.That(level.Find("tab Inspector") == null, "and slides away when nothing is selected");
+        new Driver(level, c).Click(level.Find("pill panel")!.Value.Center);
+        Run(level, 30);
+        Expect.That(level.Find("tab Inspector") != null, "the pill's Panel switch pins it");
+        new Driver(level, c).Click(level.Find("pill panel")!.Value.Center);
+        Run(level, 30);
+
+        // a change, whoever made it, is a toast in plain words, with Undo while it's the change undo takes back
+        var was = Position();
+        k.Run("set World/Oak.Transform.localPosition (5, 0, 7)", Who.Script);
+        Expect.That(level.Toasts.Latest is { } text && text.StartsWith("Oak - position ", StringComparison.Ordinal) && text.EndsWith("-> 5, 0, 7", StringComparison.Ordinal),
+            $"a set is told as object, field, old -> new (\"{level.Toasts.Latest}\")");
+        Run(level, 10);
+        Expect.That(level.Find("toast undo") is { } undo && undo.Y > c.Height / 2, "the toast sits at the bottom with an Undo button");
+        new Driver(level, c).Click(level.Find("toast undo")!.Value.Center);
+        Expect.That(Near(Position(), was), "the toast's Undo takes the change back");
+        Expect.That(level.Toasts.Latest?.StartsWith("Undid: Oak - position", StringComparison.Ordinal) == true, $"and says so (\"{level.Toasts.Latest}\")");
+        k.Run("select World/Oak", Who.Script);
+        Expect.Equal(2, level.Toasts.Count, "selecting isn't a change, so it isn't a toast");
+        level.Commands.Send("set World/Nope.Transform.localPosition (1, 2, 3)");
+        Expect.That(level.Toasts.Count == 3 && level.Toasts.Latest.Contains("Nope"), "a refused line shows as a toast too");
+        Run(level, (int)(Toasts.Life * 60) + 10);
+        Expect.Equal(0, level.Toasts.Count, "toasts fade after a few seconds");
+        level.Dispose();
+
+        // the studio shell: the hierarchy comes when the pointer reaches the left edge; the inspector on a selection;
+        // the project window from the pill
+        var studio = new StudioShell(k) { Panels = PanelMode.Focus };
+        k.Run("select none", Who.Script);
+        Run(studio, 30);
+        Fits(c, "studio at rest");
+        Expect.That(studio.Find("Save") != null && studio.Find("Step") != null, "the studio pill has its live controls");
+        Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector delete") == null && studio.Find("tab Project") == null,
+            "at rest: no hierarchy, inspector or project window");
+        Run(studio, 30, new ShellInput { Pointer = new(3, 300), Dt = 1 / 60f });
+        Expect.That(studio.Find("hierarchy World") is { } h && h.X >= 0, "the hierarchy slides out from the left edge under the pointer");
+        Run(studio, 30, new ShellInput { Pointer = new(100, 300), Dt = 1 / 60f });
+        Expect.That(studio.Find("hierarchy World") != null, "and stays while the pointer is over it");
+        Run(studio, 30);
+        Expect.That(studio.Find("hierarchy World") == null, "and goes when the pointer leaves");
+        k.Run("select World/Oak", Who.Script);
+        Run(studio, 30);
+        Expect.That(studio.Find("inspector delete") is { } del && del.Right <= c.Width, "the inspector slides in on a selection");
+        new Driver(studio, c).Click(studio.Find("pill project")!.Value.Center);
+        Run(studio, 30);
+        Expect.That(studio.Find("tab Project") is { } pt && pt.Bottom <= c.Height, "the pill's Project switch opens the project window");
+        // Escape deselects (and the inspector goes)
+        studio.Frame(new ShellInput { Pointer = new(640, 400), Keys = ShellKeys.Escape, Dt = 1 / 60f }, c, null);
+        Run(studio, 30);
+        Expect.That(k.Selection.Selected.Count == 0 && studio.Find("inspector delete") == null, "Escape deselects and the inspector slides away");
+        studio.Dispose();
+
+        // the pill and the toasts allocate nothing in a steady frame (a toast up, with its Undo)
+        var sender = new CommandSender(k);
+        using var chrome = new FocusChrome(k, sender);
+        var ui = new Widgets();
+        sender.Send("set World/Oak.Transform.localPosition (4, 0, 4)");
+        ReadOnlySpan<string> buttons = new[] { "Pause", "Undo", "Redo", "Save" };
+        string[] switches = { "Hierarchy", "Inspector" };
+        void Chrome(ReadOnlySpan<string> b)
+        {
+            c.Begin(1280, 720);
+            ui.Begin(c, new ShellInput { Pointer = new(640, 400) });
+            chrome.Pill(ui, c.Width, "studio", b, switches, 1, out _);
+            chrome.Toasts.Step(0.005f);
+            chrome.Toasts.Draw(ui, c.Width / 2, c.Height - 12);
+            ui.End();
+        }
+        for (int i = 0; i < 10; i++) Chrome(buttons);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) Chrome(buttons);
+        Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a steady pill with a toast allocates nothing");
+        Expect.That(ui.Find("toast undo") != null, "(the toast was up, with its Undo)");
+        Note.Add("focus: pill + rail at rest, inspector on selection, hierarchy at the edge, toasts with Undo, 0 B steady");
+    }
+
+    // ---- gizmos: move, rotate, scale ----
+
+    [Check("editor-gizmos", Order = 56)]
+    static void Gizmos()
+    {
+        using var rig = new Rig("gizmos");
+        var k = rig.K;
+        var c = CanvasAt(1, out _);
+        var studio = new StudioShell(k);
+        var oak = k.Scene.FindPath("World/Oak")!.Id;
+        void F(ShellInput i) { if (i.Dt == 0) i.Dt = 1 / 60f; studio.Frame(i, c, null); }
+        void Frames(int n, Vector2 at) { for (int i = 0; i < n; i++) F(new ShellInput { Pointer = at }); }
+        Vector3 Euler() { var t = k.Scene.Get(oak).GetComponent("Transform"); var v = Vector3.Zero; t?.Get("localRotation")?.TryVector3(out v); return v; }
+        Vector3 Scale() { var t = k.Scene.Get(oak).GetComponent("Transform"); var v = Vector3.One; if (t?.Get("localScale") is { } sv) sv.TryVector3(out v); return v; }
+        int Sets() => studio.Commands.Sent.Count(l => l.StartsWith("set ", StringComparison.Ordinal));
+        void Drag(Vector2 from, Vector2 by, ViewKeys hold = ViewKeys.None)
+        {
+            F(new ShellInput { Pointer = from });
+            F(new ShellInput { Pointer = from, Pressed = true, Held = true, Down = hold });
+            for (int i = 1; i <= 8; i++) F(new ShellInput { Pointer = from + by * (i / 8f), Held = true, Down = hold });
+            F(new ShellInput { Pointer = from + by, Released = true, Down = hold });
+        }
+        Vector2 Handle(string id) => (studio.Find(id) ?? throw new CheckFailed($"no \"{id}\" handle")).Center;
+
+        k.Run("select World/Oak", Who.Script);
+        var mid = studio.ViewRect.Center;
+        Frames(5, mid);
+        var origin = Placement.World(k.Scene, oak).Translation;
+        var o = studio.ScreenOf(origin)!.Value;
+
+        // the handles are the same size on screen however far the camera is
+        float near = Vector2.Distance(Handle("move x"), o);
+        studio.Camera.Distance *= 2.5f;
+        Frames(3, mid);
+        o = studio.ScreenOf(origin)!.Value;
+        float far = Vector2.Distance(Handle("move x"), o);
+        Expect.That(MathF.Abs(near - far) < 8 && near > 40, $"handles keep their size on screen ({near:0} pt near, {far:0} pt far)");
+
+        // they fade in as the pointer comes near the selection and out as it leaves
+        Frames(40, new Vector2(c.Width - 340, 80));
+        float faded = studio.HandleFade;
+        Frames(40, o + new Vector2(20, 10));
+        Expect.That(faded < 0.35f && studio.HandleFade > 0.9f, $"handles fade with the pointer's distance ({faded:0.00} far, {studio.HandleFade:0.00} near)");
+
+        // W, E, R pick the tool (Unity's keys); not while the right button flies the camera
+        F(new ShellInput { Pointer = o, Down = ViewKeys.E, Hit = ViewKeys.E });
+        Expect.Equal(GizmoTool.Rotate, studio.Tool, "E: rotate");
+        F(new ShellInput { Pointer = o, Down = ViewKeys.R, Hit = ViewKeys.R });
+        Expect.Equal(GizmoTool.Scale, studio.Tool, "R: scale");
+        F(new ShellInput { Pointer = o, RightHeld = true, Down = ViewKeys.W, Hit = ViewKeys.W });
+        F(new ShellInput { Pointer = o });
+        Expect.Equal(GizmoTool.Scale, studio.Tool, "W while flying is flying");
+        new Driver(studio, c).Click(Handle("gizmo move"));
+        Expect.Equal(GizmoTool.Move, studio.Tool, "the view's Move button");
+        F(new ShellInput { Pointer = o, Down = ViewKeys.E, Hit = ViewKeys.E });
+        Frames(3, o);
+
+        // rotate: drag the front of the y ring to the right; the oak turns so its front follows, in one command
+        var before = Euler();
+        int sets = Sets();
+        var grab = Handle("rotate y");
+        var eye = studio.Camera.Eye;
+        var toEye = Vector3.Normalize(new Vector3(eye.X - origin.X, 0, eye.Z - origin.Z));
+        var front = origin + toEye * studio.HandleLength;
+        Drag(grab, new Vector2(60, 0));
+        var after = Euler();
+        Expect.Equal(sets + 1, Sets(), "one set for the whole turn");
+        Expect.That(MathF.Abs(after.X - before.X) < 0.01f && MathF.Abs(after.Z - before.Z) < 0.01f && MathF.Abs(Gizmo.Wrap((after.Y - before.Y) * MathF.PI / 180)) > 0.1f,
+            $"the y ring turns about y only ({before} -> {after})");
+        float turned = (after.Y - before.Y) * MathF.PI / 180;
+        var moved = origin + Vector3.Transform(front - origin, Quaternion.CreateFromAxisAngle(Vector3.UnitY, turned));
+        Expect.That(studio.ScreenOf(moved)!.Value.X > studio.ScreenOf(front)!.Value.X + 5, "the ring's front goes the way it was dragged");
+        k.Run("undo", Who.Script);
+        Expect.That(Near(Euler(), before), "undo puts the turn back");
+
+        // Ctrl snaps the turn to 15 degrees
+        Frames(3, o);
+        Drag(Handle("rotate y"), new Vector2(47, 0), ViewKeys.Ctrl);
+        float snapped = Euler().Y - before.Y;
+        Expect.That(MathF.Abs(snapped) > 1 && MathF.Abs(snapped / 15 - MathF.Round(snapped / 15)) < 0.01f, $"Ctrl snaps to 15 degrees ({snapped})");
+        k.Run("undo", Who.Script);
+
+        // scale: half the handle's length out along x makes it 1.5 times as wide; the middle scales every axis
+        F(new ShellInput { Pointer = o, Down = ViewKeys.R, Hit = ViewKeys.R });
+        Frames(3, o);
+        var s0 = Scale();
+        var hx = Handle("scale x");
+        Drag(hx, (hx - studio.ScreenOf(origin)!.Value) * 0.5f);
+        var s1 = Scale();
+        Expect.That(MathF.Abs(s1.X / s0.X - 1.5f) < 0.06f && Near(s1.Y, s0.Y) && Near(s1.Z, s0.Z), $"the x handle scales x only ({s0} -> {s1})");
+        Drag(Handle("scale all"), new Vector2(30, -30));
+        var s2 = Scale();
+        Expect.That(MathF.Abs(s2.Y / s1.Y - 1.5f) < 0.01f && MathF.Abs(s2.X / s1.X - 1.5f) < 0.01f, $"the middle scales every axis ({s1} -> {s2})");
+        k.Run("undo", Who.Script);
+        k.Run("undo", Who.Script);
+        Expect.That(Near(Scale(), s0), "undo puts the scale back");
+
+        // Turned keeps a child's turn about the world axis under a turned parent
+        var parent = Matrix4x4.CreateFromYawPitchRoll(MathF.PI / 2, 0, 0);
+        var e = Gizmo.Turned(Vector3.Zero, parent, Vector3.UnitY, 30);
+        Expect.That(Near(e, new Vector3(0, 30, 0), 0.02f), $"a world-y turn under a parent turned about y is a local-y turn ({e})");
+        studio.Dispose();
+        Note.Add("move/rotate/scale on W/E/R, 80 pt handles at any distance, hover fade, one command per drag, Ctrl snaps 15 deg");
+    }
+
+    // ---- kettle convert-unity --port ----
+
+    [Check("convert-unity-port", Slow = true, Order = 48)]
+    static void ConvertWithPort()
+    {
+        // the yard (one script, Spinner) and a port plan beside it: Spinner replaced by a hand-written one, plus a new file
+        string root = Paths.Scratch("port-unity"), outDir = Paths.Scratch("port-out"), port = Paths.Scratch("port-plan");
+        UnityChecks.MakeProject(root);
+        Directory.CreateDirectory(Path.Combine(port, "replacements"));
+        File.WriteAllText(Path.Combine(port, "port.json"), """{ "replacements": "replacements" }""");
+        File.WriteAllText(Path.Combine(port, "replacements", "Spinner.cs"),
+            "using Kettle;\npublic class Spinner : Behaviour { public float speed; public Vector3 axis; public Color tint; public Entity target; public string[] tags; // ported by hand\n}\n");
+        File.WriteAllText(Path.Combine(port, "replacements", "Extra.cs"), "public static class Extra { public const int Answer = 42; }\n");
+        var (code, text) = MeadowChecks.Kettle("convert-unity", "--from", root, "--out", outDir, "--name", "Yard", "--port", port);
+        Expect.Equal(0, code, "kettle convert-unity --port\n" + text);
+        Expect.That(text.Contains("1 replaced, 1 added by the port plan"), "the plan was applied:\n" + text);
+        var scripts = Directory.GetFiles(Path.Combine(outDir, "scripts"), "*.cs", SearchOption.AllDirectories);
+        Expect.That(scripts.Any(f => File.ReadAllText(f).Contains("// ported by hand")), "the hand-written Spinner stands in for the game's");
+        Expect.That(scripts.Any(f => File.ReadAllText(f).Contains("Answer = 42")), "a replacement that matches no script is added");
+        Note.Add("--port: 1 replaced, 1 added");
+    }
+}
