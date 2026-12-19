@@ -466,3 +466,8 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   it reads the atlas's white corner there, so nothing changes until then.
 - Scripted shell frames with no time now advance a fixed 1/60 s (the headless step), so slides, toasts and the
   camera's framing ease move in headless runs; before, they stood still.
+- Gizmo hover fade: handles fade to 18%, not to nothing, when the pointer is away from the selection, so a newcomer
+  can see there's something to grab. Set the floor to 0 for a fully empty view (`Gizmo.Fade`'s floor).
+- Rotate rings turn about the world axes (Unity's default "Global" handle); scale works on the object's own axes
+  (as Unity always does). A Local/Global switch for rotate can come with the inspector work.
+- The Kettle.Shell module budget is now 96 KB (was 64): it's editor-only and never ships in a game.

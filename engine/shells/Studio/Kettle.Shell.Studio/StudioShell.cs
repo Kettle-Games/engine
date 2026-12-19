@@ -46,11 +46,22 @@ public sealed class StudioShell : IShell
     public string Folder = "", File;
     string bar = "", addType = "";
 
-    // a gizmo drag
-    int dragAxis = -1;                 // 0 x, 1 y, 2 z, 3 the ground plane
+    // the gizmo: which handles, how strongly they show, and a drag on one
+    public GizmoTool Tool = GizmoTool.Move;
+    float fade;
+    /// <summary>How strongly the handles show now (0..1): they fade in as the pointer nears the selection.</summary>
+    public float HandleFade => fade;
+    /// <summary>The handles' length in metres at the selection (the same 80 points on screen at any distance).</summary>
+    public float HandleLength => GizmoLength;
+    int dragAxis = -1;                 // 0 x, 1 y, 2 z; 3 the ground plane (move) or every axis (scale)
+    GizmoTool dragTool;
     ObjectId dragging;
     Vector2 dragStart;
-    Vector3 dragOrigin, dragDelta;
+    Vector3 dragOrigin, dragDelta;     // move: where it started (world), how far it's gone
+    Vector3 dragEuler, dragScaleFrom, dragScale = Vector3.One;   // rotate, scale: the saved values at the start, the factors
+    float dragTurn, lastAngle, turnSense = 1;                    // rotate: radians turned on screen so far
+    static readonly string[] ToolLabels = { "Move", "Rotate", "Scale" };
+    static readonly string[] ToolIds = { "gizmo move", "gizmo rotate", "gizmo scale" };
 
     // the console: the last lines the log wrote
     readonly (string level, string text)[] console = new (string, string)[300];
@@ -126,8 +137,10 @@ public sealed class StudioShell : IShell
         bool cameraBusy = dragAxis < 0 && Camera.Update(input, view, screenW, screenH, false, ui.Typing);
         if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (!ui.Typing) Shortcuts(input);
+        ToolKeys(input);
 
         SceneOverlay(c, input);
+        ToolButtons(new Rect(view.X + 8, view.Y + 8, 0, 24));
         TopBar(top);
         Hierarchy(left);
         Inspector(right);
@@ -162,7 +175,9 @@ public sealed class StudioShell : IShell
         bool cameraBusy = dragAxis < 0 && Camera.Update(input, view, screenW, screenH, false, ui.Typing);
         if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (!ui.Typing) Shortcuts(input);
+        ToolKeys(input);
         SceneOverlay(c, input);
+        ToolButtons(new Rect(m, m + 8, 0, 24));
 
         var labels = (k.Live?.Runtime.Paused ?? true) ? PillButtonsPaused : PillButtonsPlay;
         int lit = (PinLeft ? 1 : 0) | (PinBottom ? 2 : 0) | (PinRight ? 4 : 0);
@@ -281,10 +296,18 @@ public sealed class StudioShell : IShell
         return new Rect(x0, y0, x1 - x0, y1 - y0);
     }
 
-    static readonly Color[] AxisColors = { new(0.95f, 0.3f, 0.3f, 1), new(0.4f, 0.9f, 0.35f, 1), new(0.3f, 0.55f, 1, 1) };
-    static readonly string[] AxisIds = { "move x", "move y", "move z" };
-    static readonly Vector3[] Axes = { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ };
-    float GizmoLength => Camera.TopDown ? 55 / Camera.Zoom2D : Camera.Distance * 0.11f;
+    static Vector3[] Axes => Gizmo.Axes;
+    /// <summary>The handles' length in metres at the selection, set each frame so they're the same size on screen
+    /// (80 points) however near or far the camera is; held still while a handle is dragged.</summary>
+    float GizmoLength = 1;
+    const float GizmoPoints = 80;
+
+    float LengthAt(Vector3 at)
+    {
+        if (Camera.TopDown) return GizmoPoints / Camera.Zoom2D;
+        float depth = MathF.Max(0.1f, Vector3.Dot(at - Camera.Eye, Camera.Forward));
+        return GizmoPoints * 2 * depth * MathF.Tan(SceneCamera.Fov * MathF.PI / 360) / MathF.Max(1, view.H);
+    }
 
     void SceneOverlay(UiCanvas c, in ShellInput input)
     {
@@ -305,31 +328,110 @@ public sealed class StudioShell : IShell
         var id = Selected();
         if (!id.IsNone)
         {
-            var origin = Placement.World(k.Scene, id).Translation;
-            var at = origin + (dragAxis >= 0 && id == dragging ? dragDelta : Vector3.Zero);
+            var world = Placement.World(k.Scene, id);
+            var origin = world.Translation;
+            bool mine = dragAxis >= 0 && id == dragging;
+            var at = origin + (mine && dragTool == GizmoTool.Move ? dragDelta : Vector3.Zero);
             if (ScreenBox(id) is { } sb) { c.Outline(sb, Theme.Accent, 2); c.Text(sb.X, sb.Bottom + 3, k.Scene.Get(id).Name, Theme.Text); }
-            if (ScreenOf(at) is { } o)
-            {
-                for (int i = 0; i < 3; i++)
-                {
-                    if (ScreenOf(at + Axes[i] * GizmoLength) is not { } e) continue;
-                    var col = dragAxis == i ? new Color(1, 0.9f, 0.3f, 1) : AxisColors[i];
-                    c.Line(o, e, col, 3);
-                    var handle = new Rect(e.X - 7, e.Y - 7, 14, 14);
-                    c.Fill(handle, col);
-                    ui.Place(AxisIds[i], handle);
-                }
-                var centre = new Rect(o.X - 8, o.Y - 8, 16, 16);
-                c.Outline(centre, dragAxis == 3 ? new Color(1, 0.9f, 0.3f, 1) : Theme.Text, 2);
-                ui.Place("move xz", centre);
-                if (dragAxis >= 0)
-                    c.Text(o.X + 14, o.Y + 10, $"{Lines.N(at.X)}, {Lines.N(at.Y)}, {Lines.N(at.Z)}", Theme.Text);
-            }
+            if (!mine) GizmoLength = LengthAt(at);
+            if (ScreenOf(at) is { } o) Handles(c, input, world, at, o, mine);
         }
         c.NoClip();
     }
 
     // ---- clicks and drags in the view ----
+
+    /// <summary>The selection's handles for the tool in use, faded by how near the pointer is (full while dragging).</summary>
+    void Handles(UiCanvas c, in ShellInput input, Matrix4x4 world, Vector3 at, Vector2 o, bool mine)
+    {
+        float len = GizmoLength;
+        float reach = ScreenOf(at + Vector3.UnitY * len) is { } up ? MathF.Max(70, Vector2.Distance(o, up) * 1.4f) : 90;
+        fade = Gizmo.Fade(fade, input.Pointer, o, reach, input.Dt, mine);
+        float a = fade;
+        Color Tint(Color col) => col with { a = col.a * a };
+        switch (Tool)
+        {
+            case GizmoTool.Move:
+                for (int i = 0; i < 3; i++)
+                {
+                    if (ScreenOf(at + Axes[i] * len) is not { } e) continue;
+                    var col = Tint(mine && dragAxis == i ? Gizmo.Active : Gizmo.AxisColors[i]);
+                    c.Line(o, e, col, 3);
+                    var handle = new Rect(e.X - 7, e.Y - 7, 14, 14);
+                    c.Fill(handle, col);
+                    ui.Place(Gizmo.MoveIds[i], handle);
+                }
+                var centre = new Rect(o.X - 8, o.Y - 8, 16, 16);
+                c.Outline(centre, Tint(mine && dragAxis == 3 ? Gizmo.Active : Theme.Text), 2);
+                ui.Place("move xz", centre);
+                if (mine) c.Text(o.X + 14, o.Y + 10, $"{Lines.N(at.X)}, {Lines.N(at.Y)}, {Lines.N(at.Z)}", Theme.Text);
+                break;
+            case GizmoTool.Rotate:
+                for (int i = 0; i < 3; i++)
+                {
+                    bool active = mine && dragAxis == i;
+                    if (mine && !active) continue;   // while turning, only the ring in use
+                    var col = Tint(active ? Gizmo.Active : Gizmo.AxisColors[i]);
+                    if (Gizmo.Ring(c, Camera, at, Axes[i], len, col, active ? 3 : 2) is { } grab)
+                        ui.Place(Gizmo.RotateIds[i], new Rect(grab.X - 7, grab.Y - 7, 14, 14));
+                }
+                if (mine)
+                {
+                    c.Line(o, input.Pointer, Gizmo.Active with { a = 0.6f }, 1);
+                    c.Text(input.Pointer.X + 14, input.Pointer.Y + 10, Lines.N(TurnDegrees(input)) + " deg", Theme.Text);
+                }
+                break;
+            case GizmoTool.Scale:
+                for (int i = 0; i < 3; i++)
+                {
+                    float f = mine && (dragAxis == i || dragAxis == 3) ? (i == 0 ? dragScale.X : i == 1 ? dragScale.Y : dragScale.Z) : 1;
+                    if (ScreenOf(at + Gizmo.LocalAxis(world, i) * len * f) is not { } e) continue;
+                    var col = Tint(mine && (dragAxis == i || dragAxis == 3) ? Gizmo.Active : Gizmo.AxisColors[i]);
+                    c.Line(o, e, col, 3);
+                    var handle = new Rect(e.X - 6, e.Y - 6, 12, 12);
+                    c.RoundFill(handle, 2, col);
+                    ui.Place(Gizmo.ScaleIds[i], handle);
+                }
+                var all = new Rect(o.X - 7, o.Y - 7, 14, 14);
+                c.RoundFill(all, 2, Tint(mine && dragAxis == 3 ? Gizmo.Active : Theme.Text));
+                ui.Place("scale all", all);
+                if (mine)
+                {
+                    var s = dragScaleFrom * dragScale;
+                    c.Text(o.X + 14, o.Y + 10, $"{Lines.N(s.X)}, {Lines.N(s.Y)}, {Lines.N(s.Z)}", Theme.Text);
+                }
+                break;
+        }
+    }
+
+    /// <summary>The handle under a screen point for the tool in use: an axis 0..2, 3 (the plane or every axis), or −1.</summary>
+    int HandleAt(Vector2 p, ObjectId id)
+    {
+        string[] ids = Tool switch { GizmoTool.Rotate => Gizmo.RotateIds, GizmoTool.Scale => Gizmo.ScaleIds, _ => Gizmo.MoveIds };
+        for (int i = 0; i < 3; i++) if (ui.Find(ids[i]) is { } h && h.Contains(p)) return i;
+        if (Tool == GizmoTool.Move && ui.Find("move xz") is { } m && m.Contains(p)) return 3;
+        if (Tool == GizmoTool.Scale && ui.Find("scale all") is { } a && a.Contains(p)) return 3;
+        if (Tool == GizmoTool.Rotate)
+        {
+            var origin = Placement.World(k.Scene, id).Translation;
+            int best = -1;
+            float bestD = 7;
+            for (int i = 0; i < 3; i++)
+            {
+                float d = Gizmo.RingDistance(Camera, origin, Axes[i], GizmoLength, p);
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            return best;
+        }
+        return -1;
+    }
+
+    /// <summary>The turn so far in degrees about the dragged ring's axis (Ctrl snaps to 15).</summary>
+    float TurnDegrees(in ShellInput input)
+    {
+        float d = dragTurn * turnSense * 180 / MathF.PI;
+        return input.Is(ViewKeys.Ctrl) ? MathF.Round(d / 15) * 15 : MathF.Round(d, 1);
+    }
 
     void ViewInput(in ShellInput input)
     {
@@ -337,17 +439,18 @@ public sealed class StudioShell : IShell
         if (input.Pressed && view.Contains(input.Pointer))
         {
             // a gizmo handle first, then picking
-            int axis = -1;
-            if (!id.IsNone)
-            {
-                for (int i = 0; i < 3; i++) if (ui.Find(AxisIds[i]) is { } h && h.Contains(input.Pointer)) axis = i;
-                if (axis < 0 && ui.Find("move xz") is { } m && m.Contains(input.Pointer)) axis = 3;
-            }
+            int axis = id.IsNone ? -1 : HandleAt(input.Pointer, id);
             if (axis >= 0 && Lines.LockedBy(k, id) is { } by) Commands.LastRefusal($"{k.Scene.Get(id).Name} is locked by {by}");
             else if (axis >= 0)
             {
-                dragAxis = axis; dragging = id; dragStart = input.Pointer; dragDelta = Vector3.Zero;
+                dragAxis = axis; dragTool = Tool; dragging = id; dragStart = input.Pointer; dragDelta = Vector3.Zero;
                 dragOrigin = Placement.World(k.Scene, id).Translation;
+                var t = k.Scene.Get(id).GetComponent("Transform");
+                dragEuler = Vector3.Zero; dragScaleFrom = Vector3.One; dragScale = Vector3.One; dragTurn = 0;
+                t?.Get("localRotation")?.TryVector3(out dragEuler);
+                if (t?.Get("localScale") is { } sv) sv.TryVector3(out dragScaleFrom);
+                if (ScreenOf(dragOrigin) is { } o) lastAngle = Gizmo.Angle(input.Pointer - o);
+                if (dragTool == GizmoTool.Rotate) turnSense = Gizmo.ScreenSense(Camera, dragOrigin, Axes[axis], GizmoLength);
                 Commands.Send("lock " + Ref(id));
             }
             else
@@ -357,33 +460,102 @@ public sealed class StudioShell : IShell
                 else if (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit) Commands.Send("select " + Ref(hit));
             }
         }
-        if (dragAxis >= 0)
+        if (dragAxis < 0) return;
+        if (!k.Scene.Contains(dragging)) { dragAxis = -1; return; }
+        var origin = ScreenOf(dragOrigin);
+        switch (dragTool)
         {
-            if (!k.Scene.Contains(dragging)) { dragAxis = -1; return; }
-            if (dragAxis == 3)
-            {
-                if (OnPlane(Ray(dragStart), dragOrigin.Y) is { } a && OnPlane(Ray(input.Pointer), dragOrigin.Y) is { } b) dragDelta = b - a;
-            }
-            else if (ScreenOf(dragOrigin) is { } o && ScreenOf(dragOrigin + Axes[dragAxis] * GizmoLength) is { } e)
-            {
-                var along = e - o;
-                float pixels = along.Length();
-                if (pixels > 2) dragDelta = Axes[dragAxis] * (Vector2.Dot(input.Pointer - dragStart, along / pixels) / pixels * GizmoLength);
-            }
-            if (input.Released)
-            {
-                if (dragDelta.Length() > 1e-3f)
+            case GizmoTool.Move:
+                if (dragAxis == 3)
                 {
-                    // the new world position, into the parent's space: one command for the whole drag
-                    Matrix4x4.Invert(Placement.ParentWorld(k.Scene, dragging), out var toLocal);
-                    var local = Vector3.Transform(dragOrigin + dragDelta, toLocal);
-                    local = new Vector3(MathF.Round(local.X, 2), MathF.Round(local.Y, 2), MathF.Round(local.Z, 2));
-                    Commands.Send($"set {Ref(dragging)}.Transform.localPosition {Lines.V(local)}");
+                    if (OnPlane(Ray(dragStart), dragOrigin.Y) is { } a && OnPlane(Ray(input.Pointer), dragOrigin.Y) is { } b) dragDelta = b - a;
                 }
-                Commands.Send("unlock " + Ref(dragging));
-                dragAxis = -1;
-                dragging = ObjectId.None;
+                else if (origin is { } o && ScreenOf(dragOrigin + Axes[dragAxis] * GizmoLength) is { } e)
+                {
+                    var along = e - o;
+                    float pixels = along.Length();
+                    if (pixels > 2) dragDelta = Axes[dragAxis] * (Vector2.Dot(input.Pointer - dragStart, along / pixels) / pixels * GizmoLength);
+                }
+                break;
+            case GizmoTool.Rotate:
+                if (origin is { } ro && Vector2.Distance(input.Pointer, ro) > 3)
+                {
+                    float angle = Gizmo.Angle(input.Pointer - ro);
+                    dragTurn += Gizmo.Wrap(angle - lastAngle);
+                    lastAngle = angle;
+                }
+                break;
+            case GizmoTool.Scale:
+                if (dragAxis == 3)
+                {
+                    float f = MathF.Max(0.01f, 1 + ((input.Pointer.X - dragStart.X) - (input.Pointer.Y - dragStart.Y)) / 120);
+                    dragScale = new Vector3(f);
+                }
+                else if (origin is { } so && ScreenOf(dragOrigin + Gizmo.LocalAxis(Placement.World(k.Scene, dragging), dragAxis) * GizmoLength) is { } se)
+                {
+                    var along = se - so;
+                    float pixels = along.Length();
+                    if (pixels > 2)
+                    {
+                        float f = MathF.Max(0.01f, 1 + Vector2.Dot(input.Pointer - dragStart, along / pixels) / pixels);
+                        dragScale = dragAxis == 0 ? new Vector3(f, 1, 1) : dragAxis == 1 ? new Vector3(1, f, 1) : new Vector3(1, 1, f);
+                    }
+                }
+                break;
+        }
+        if (!input.Released) return;
+        // one command for the whole drag
+        switch (dragTool)
+        {
+            case GizmoTool.Move when dragDelta.Length() > 1e-3f:
+            {
+                // the new world position, into the parent's space
+                Matrix4x4.Invert(Placement.ParentWorld(k.Scene, dragging), out var toLocal);
+                var local = Vector3.Transform(dragOrigin + dragDelta, toLocal);
+                local = new Vector3(MathF.Round(local.X, 2), MathF.Round(local.Y, 2), MathF.Round(local.Z, 2));
+                Commands.Send($"set {Ref(dragging)}.Transform.localPosition {Lines.V(local)}");
+                break;
             }
+            case GizmoTool.Rotate when MathF.Abs(TurnDegrees(input)) > 0.05f:
+            {
+                var euler = Gizmo.Turned(dragEuler, Placement.ParentWorld(k.Scene, dragging), Axes[dragAxis], TurnDegrees(input));
+                Commands.Send($"set {Ref(dragging)}.Transform.localRotation {Lines.V(euler)}");
+                break;
+            }
+            case GizmoTool.Scale when Vector3.Distance(dragScale, Vector3.One) > 1e-3f:
+            {
+                var s = dragScaleFrom * dragScale;
+                s = new Vector3(MathF.Round(s.X, 3), MathF.Round(s.Y, 3), MathF.Round(s.Z, 3));
+                Commands.Send($"set {Ref(dragging)}.Transform.localScale {Lines.V(s)}");
+                break;
+            }
+        }
+        Commands.Send("unlock " + Ref(dragging));
+        dragAxis = -1;
+        dragging = ObjectId.None;
+    }
+
+    /// <summary>W, E and R pick move, rotate and scale (Unity's keys) when the right button isn't flying the camera;
+    /// the view's corner has the same three as buttons.</summary>
+    void ToolKeys(in ShellInput input)
+    {
+        if (ui.Typing || input.RightHeld || dragAxis >= 0) return;
+        if (input.Tapped(ViewKeys.W)) Tool = GizmoTool.Move;
+        else if (input.Tapped(ViewKeys.E)) Tool = GizmoTool.Rotate;
+        else if (input.Tapped(ViewKeys.R)) Tool = GizmoTool.Scale;
+    }
+
+    void ToolButtons(Rect at)
+    {
+        var c = ui.Canvas;
+        float x = at.X;
+        for (int i = 0; i < 3; i++)
+        {
+            float w = MathF.Ceiling(c.Measure(ToolLabels[i])) + 20;
+            var r = new Rect(x, at.Y, w, at.H);
+            if (Theme.Margin > 0 || Panels == PanelMode.Focus) Theme.DrawControl(c, r, Theme.Panel);
+            if (ui.Button(r, ToolLabels[i], (int)Tool == i, ToolIds[i])) Tool = (GizmoTool)i;
+            x += w + Theme.Gap;
         }
     }
 

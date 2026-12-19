@@ -144,6 +144,7 @@ sealed class ShellHost : IDisposable
     /// <summary>A click (press and release in one frame) at a screen point, then a quiet frame.</summary>
     public void Click(Vector2 at)
     {
+        Resting = new(-1, -1);
         if (Current == null) throw new InvalidOperationException("no shell to click in (run `shell level` or `shell studio` first)");
         Frame(new ShellInput { Pointer = at });
         Frame(new ShellInput { Pointer = at, Pressed = true, Released = true });
@@ -170,6 +171,7 @@ sealed class ShellHost : IDisposable
     /// <paramref name="to"/>, with <paramref name="hold"/> keys held throughout (Alt for orbit and zoom).</summary>
     public void Drag(Vector2 from, Vector2 to, Button button = Button.Left, ViewKeys hold = ViewKeys.None, int steps = 8)
     {
+        Resting = new(-1, -1);
         if (Current == null) throw new InvalidOperationException("no shell to drag in");
         bool left = button == Button.Left, right = button == Button.Right, middle = button == Button.Middle;
         Frame(new ShellInput { Pointer = from, Down = hold });
@@ -209,6 +211,16 @@ sealed class ShellHost : IDisposable
     {
         var at = new Vector2(-1, -1);
         Frame(new ShellInput { Pointer = at, Down = keys, Hit = keys });
+        for (int i = 0; i < frames; i++) Frame(new ShellInput { Pointer = at, Dt = 1 / 60f });
+    }
+
+    /// <summary>Where the pointer rests for a screenshot: set by <see cref="Hover"/>, off screen after anything else.</summary>
+    public Vector2 Resting { get; private set; } = new(-1, -1);
+
+    /// <summary>The pointer resting at a screen point for some frames (handles fade in near the selection).</summary>
+    public void Hover(Vector2 at, int frames = 30)
+    {
+        Resting = at;
         for (int i = 0; i < frames; i++) Frame(new ShellInput { Pointer = at, Dt = 1 / 60f });
     }
 

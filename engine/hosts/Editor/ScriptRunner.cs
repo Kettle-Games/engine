@@ -21,6 +21,7 @@ using Kettle.Platform;
 /// fly KEYS FRAMES        right button held with view keys (w+a+shift …) held for FRAMES frames
 /// wheel N [fly]          the wheel over the view (with "fly": while the right button is held, the fly speed)
 /// frame                  press F (frame the selection) and let the move finish
+/// hover LABEL | at X Y   rest the pointer there for 30 frames (handles fade in near the selection)
 /// theme NAME|FILE        use an editor theme (frost, dark, or a .theme.json file)
 /// panels focus|all       only what's needed (a top pill, the inspector on selection, toasts), or every panel
 /// click LABEL            click a shell's widget by its label (Pine, Select, x +, …)
@@ -122,7 +123,7 @@ sealed class ScriptRunner
                 var scene = s.Live.Active ?? throw new InvalidOperationException("no scene is running");
                 if (s.Renderer == null) throw new InvalidOperationException("no renderer (run without --no-render)");
                 string path = Out(w[1]);
-                shells.Frame(new Kettle.Shells.ShellInput { Pointer = new(-1, -1) });
+                shells.Frame(new Kettle.Shells.ShellInput { Pointer = shells.Resting });
                 GpuDevice.WritePng(path, s.Renderer.RenderAndRead(scene), s.Device.Width, s.Device.Height);
                 Console.WriteLine($"      shot → {path} (frame {s.Runtime.Frame})");
                 return 0;
@@ -199,6 +200,14 @@ sealed class ScriptRunner
             case "frame":
                 shells.Tap(Kettle.Shells.ViewKeys.F);
                 return 0;
+            case "hover":
+            {
+                // hover LABEL · hover at X Y: the pointer rests there (then `shot` shows what hovering shows)
+                var at = w.Length == 4 && w[1] == "at" ? new System.Numerics.Vector2(F(w[2]), F(w[3]))
+                    : w.Length >= 2 ? shells.Locate(line[(line.IndexOf(' ') + 1)..].Trim().Trim('"')) : throw new FormatException("hover LABEL | hover at X Y");
+                shells.Hover(at);
+                return 0;
+            }
             case "panels":
                 if (w.Length != 2) throw new FormatException("panels focus|all");
                 shells.Panels = Kettle.Shells.EditorSettings.ParsePanels(w[1]);

@@ -803,12 +803,39 @@ come when the task calls for them.
 ![Studio, focus, with the hierarchy, project window and inspector open](docs/status/editor/studio-focus-open.png)
 ![Studio, focus, Dark](docs/status/editor/studio-focus-dark.png)
 
+**5. Gizmos: move, rotate, scale.** The studio's scene view has Unity's three handles.
+- W, E and R pick move, rotate and scale (not while the right button is flying the camera), as do the Move, Rotate
+  and Scale buttons in the view's corner.
+- Rotate is three rings round the world axes; the back half of each is drawn fainter. Dragging a ring turns the
+  selection the way the pointer goes round, with Ctrl snapping to 15 degrees, a readout in degrees, and only the ring
+  in use shown during the turn. Scale is cubes on the object's own axes plus a middle cube for all three; a readout
+  shows the new scale.
+- Each drag is one command (`set ...localRotation` / `localScale`) on release, with the soft lock in a shared
+  session, as move does. Turns under a turned parent are worked out about the world axis.
+- Handles are 80 points long on screen at any distance (they used to shrink when the camera framed close).
+- Handles fade in as the pointer comes near the selection and back to a faint trace as it leaves (EditorLook's way
+  A), and they are full while dragging. The faint floor (18%) is a choice: see QUESTIONS.md.
+- Script line `hover LABEL | at X Y` rests the pointer for 30 frames, so a `shot` shows hover states.
+- Check `editor-gizmos`: the handles keep their screen size at 2.5× the distance; they fade with the pointer's
+  distance; E, R, W and the view's Move button pick the tool, but W while flying doesn't. A ring dragged right turns y
+  only, its front follows the pointer, it's one command, and undo restores it. Ctrl snaps to 15 degrees. Half the x
+  handle's length out scales x by 1.5 and nothing else; the middle cube scales all three; `Gizmo.Turned` stays correct
+  under a turned parent.
+- The Kettle.Shell assembly budget is now 96 KB (it was 64): themes, the camera, focus mode and the gizmos are all
+  editor-only code.
+
+![Studio, rotate rings with the pointer near](docs/status/editor/studio-gizmo-rotate.png)
+![Studio, scale handles](docs/status/editor/studio-gizmo-scale.png)
+
 **Not yet (editor)**
 - Frost's panels don't blur the world under them: the renderer has no blur the overlay can sample (see
   QUESTIONS.md). The tint is a little stronger than the doc's .35 to keep text legible meanwhile, and it doesn't
   darken itself over bright scenes yet.
 - The blur itself (the seam is in; the shader side waits for the render lane's blurred copy).
-- Next: rotate and scale gizmos with hover-fade handles, then the inspector rebuilt (cards, changed dots, defaults).
+- Gizmos: only way A (hover fade) for now; B (W/E/R pin, Q hides) is half there through the keys, and C (Blender's
+  G/R/S with no handles) isn't started. No ghost at the start point or panel fade while dragging yet. The level
+  shell still turns with its 90-degree buttons.
+- Next: the inspector rebuilt (cards, changed dots, defaults).
   Later: the full command bar (search across values, objects and files), pinned panels remembered per workspace,
   Daylight and High Contrast themes.
 

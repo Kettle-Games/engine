@@ -20,7 +20,7 @@ public enum ShellKeys
 [Flags]
 public enum ViewKeys
 {
-    None = 0, W = 1, A = 2, S = 4, D = 8, Q = 16, E = 32, Shift = 64, Alt = 128, Ctrl = 256, F = 512,
+    None = 0, W = 1, A = 2, S = 4, D = 8, Q = 16, E = 32, Shift = 64, Alt = 128, Ctrl = 256, F = 512, R = 1024,
 }
 
 /// <summary>The pointer and keyboard this frame, from the window or from a script. Positions are in points.</summary>

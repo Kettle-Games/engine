@@ -462,6 +462,111 @@ static class EditorChecks
         Note.Add("focus: pill + rail at rest, inspector on selection, hierarchy at the edge, toasts with Undo, 0 B steady");
     }
 
+    // ---- gizmos: move, rotate, scale ----
+
+    [Check("editor-gizmos", Order = 56)]
+    static void Gizmos()
+    {
+        using var rig = new Rig("gizmos");
+        var k = rig.K;
+        var c = CanvasAt(1, out _);
+        var studio = new StudioShell(k);
+        var oak = k.Scene.FindPath("World/Oak")!.Id;
+        void F(ShellInput i) { if (i.Dt == 0) i.Dt = 1 / 60f; studio.Frame(i, c, null); }
+        void Frames(int n, Vector2 at) { for (int i = 0; i < n; i++) F(new ShellInput { Pointer = at }); }
+        Vector3 Euler() { var t = k.Scene.Get(oak).GetComponent("Transform"); var v = Vector3.Zero; t?.Get("localRotation")?.TryVector3(out v); return v; }
+        Vector3 Scale() { var t = k.Scene.Get(oak).GetComponent("Transform"); var v = Vector3.One; if (t?.Get("localScale") is { } sv) sv.TryVector3(out v); return v; }
+        int Sets() => studio.Commands.Sent.Count(l => l.StartsWith("set ", StringComparison.Ordinal));
+        void Drag(Vector2 from, Vector2 by, ViewKeys hold = ViewKeys.None)
+        {
+            F(new ShellInput { Pointer = from });
+            F(new ShellInput { Pointer = from, Pressed = true, Held = true, Down = hold });
+            for (int i = 1; i <= 8; i++) F(new ShellInput { Pointer = from + by * (i / 8f), Held = true, Down = hold });
+            F(new ShellInput { Pointer = from + by, Released = true, Down = hold });
+        }
+        Vector2 Handle(string id) => (studio.Find(id) ?? throw new CheckFailed($"no \"{id}\" handle")).Center;
+
+        k.Run("select World/Oak", Who.Script);
+        var mid = studio.ViewRect.Center;
+        Frames(5, mid);
+        var origin = Placement.World(k.Scene, oak).Translation;
+        var o = studio.ScreenOf(origin)!.Value;
+
+        // the handles are the same size on screen however far the camera is
+        float near = Vector2.Distance(Handle("move x"), o);
+        studio.Camera.Distance *= 2.5f;
+        Frames(3, mid);
+        o = studio.ScreenOf(origin)!.Value;
+        float far = Vector2.Distance(Handle("move x"), o);
+        Expect.That(MathF.Abs(near - far) < 8 && near > 40, $"handles keep their size on screen ({near:0} pt near, {far:0} pt far)");
+
+        // they fade in as the pointer comes near the selection and out as it leaves
+        Frames(40, new Vector2(c.Width - 340, 80));
+        float faded = studio.HandleFade;
+        Frames(40, o + new Vector2(20, 10));
+        Expect.That(faded < 0.35f && studio.HandleFade > 0.9f, $"handles fade with the pointer's distance ({faded:0.00} far, {studio.HandleFade:0.00} near)");
+
+        // W, E, R pick the tool (Unity's keys); not while the right button flies the camera
+        F(new ShellInput { Pointer = o, Down = ViewKeys.E, Hit = ViewKeys.E });
+        Expect.Equal(GizmoTool.Rotate, studio.Tool, "E: rotate");
+        F(new ShellInput { Pointer = o, Down = ViewKeys.R, Hit = ViewKeys.R });
+        Expect.Equal(GizmoTool.Scale, studio.Tool, "R: scale");
+        F(new ShellInput { Pointer = o, RightHeld = true, Down = ViewKeys.W, Hit = ViewKeys.W });
+        F(new ShellInput { Pointer = o });
+        Expect.Equal(GizmoTool.Scale, studio.Tool, "W while flying is flying");
+        new Driver(studio, c).Click(Handle("gizmo move"));
+        Expect.Equal(GizmoTool.Move, studio.Tool, "the view's Move button");
+        F(new ShellInput { Pointer = o, Down = ViewKeys.E, Hit = ViewKeys.E });
+        Frames(3, o);
+
+        // rotate: drag the front of the y ring to the right; the oak turns so its front follows, in one command
+        var before = Euler();
+        int sets = Sets();
+        var grab = Handle("rotate y");
+        var eye = studio.Camera.Eye;
+        var toEye = Vector3.Normalize(new Vector3(eye.X - origin.X, 0, eye.Z - origin.Z));
+        var front = origin + toEye * studio.HandleLength;
+        Drag(grab, new Vector2(60, 0));
+        var after = Euler();
+        Expect.Equal(sets + 1, Sets(), "one set for the whole turn");
+        Expect.That(MathF.Abs(after.X - before.X) < 0.01f && MathF.Abs(after.Z - before.Z) < 0.01f && MathF.Abs(Gizmo.Wrap((after.Y - before.Y) * MathF.PI / 180)) > 0.1f,
+            $"the y ring turns about y only ({before} -> {after})");
+        float turned = (after.Y - before.Y) * MathF.PI / 180;
+        var moved = origin + Vector3.Transform(front - origin, Quaternion.CreateFromAxisAngle(Vector3.UnitY, turned));
+        Expect.That(studio.ScreenOf(moved)!.Value.X > studio.ScreenOf(front)!.Value.X + 5, "the ring's front goes the way it was dragged");
+        k.Run("undo", Who.Script);
+        Expect.That(Near(Euler(), before), "undo puts the turn back");
+
+        // Ctrl snaps the turn to 15 degrees
+        Frames(3, o);
+        Drag(Handle("rotate y"), new Vector2(47, 0), ViewKeys.Ctrl);
+        float snapped = Euler().Y - before.Y;
+        Expect.That(MathF.Abs(snapped) > 1 && MathF.Abs(snapped / 15 - MathF.Round(snapped / 15)) < 0.01f, $"Ctrl snaps to 15 degrees ({snapped})");
+        k.Run("undo", Who.Script);
+
+        // scale: half the handle's length out along x makes it 1.5 times as wide; the middle scales every axis
+        F(new ShellInput { Pointer = o, Down = ViewKeys.R, Hit = ViewKeys.R });
+        Frames(3, o);
+        var s0 = Scale();
+        var hx = Handle("scale x");
+        Drag(hx, (hx - studio.ScreenOf(origin)!.Value) * 0.5f);
+        var s1 = Scale();
+        Expect.That(MathF.Abs(s1.X / s0.X - 1.5f) < 0.06f && Near(s1.Y, s0.Y) && Near(s1.Z, s0.Z), $"the x handle scales x only ({s0} -> {s1})");
+        Drag(Handle("scale all"), new Vector2(30, -30));
+        var s2 = Scale();
+        Expect.That(MathF.Abs(s2.Y / s1.Y - 1.5f) < 0.01f && MathF.Abs(s2.X / s1.X - 1.5f) < 0.01f, $"the middle scales every axis ({s1} -> {s2})");
+        k.Run("undo", Who.Script);
+        k.Run("undo", Who.Script);
+        Expect.That(Near(Scale(), s0), "undo puts the scale back");
+
+        // Turned keeps a child's turn about the world axis under a turned parent
+        var parent = Matrix4x4.CreateFromYawPitchRoll(MathF.PI / 2, 0, 0);
+        var e = Gizmo.Turned(Vector3.Zero, parent, Vector3.UnitY, 30);
+        Expect.That(Near(e, new Vector3(0, 30, 0), 0.02f), $"a world-y turn under a parent turned about y is a local-y turn ({e})");
+        studio.Dispose();
+        Note.Add("move/rotate/scale on W/E/R, 80 pt handles at any distance, hover fade, one command per drag, Ctrl snaps 15 deg");
+    }
+
     // ---- kettle convert-unity --port ----
 
     [Check("convert-unity-port", Slow = true, Order = 48)]
