@@ -1,0 +1,4 @@
+{
+  "drop": ["Assets/Scripts/SoundGym/"],
+  "replacements": "replacements"
+}

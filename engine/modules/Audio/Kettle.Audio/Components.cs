@@ -26,6 +26,8 @@ public sealed class AudioSource : Behaviour
     public int priority = 128;
     public float panStereo, dopplerLevel = 1, spread, reverbZoneMix = 1;
     public bool bypassEffects, bypassListenerEffects, bypassReverbZones, ignoreListenerVolume, ignoreListenerPause;
+    /// <summary>Unity's mixer group: kept and copied, not yet heard (Kettle mixes every source on one bus).</summary>
+    public AudioMixerGroup outputAudioMixerGroup;
 
     AudioSystem system;
     Voice voice;

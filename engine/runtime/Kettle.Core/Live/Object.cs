@@ -16,6 +16,8 @@ public abstract class Object
     static int nextInstanceId;
 
     public virtual string name { get => objectName; set => objectName = value ?? ""; }
+    /// <summary>The project file it was loaded from (an asset named in a field), else null: what a field saves.</summary>
+    internal string assetPath;
     /// <summary>Unity's editor and save flags: kept, and nothing reads them yet.</summary>
     public HideFlags hideFlags { get; set; }
 

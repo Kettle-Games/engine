@@ -57,7 +57,8 @@ public sealed class Image : Graphic
     public enum Origin180 { Bottom, Left, Top, Right }
     public enum Origin360 { Bottom, Right, Top, Left }
 
-    public Sprite sprite { get; set; }
+    [SerializeField] Sprite m_Sprite;
+    public Sprite sprite { get => m_Sprite; set => m_Sprite = value; }
     public Sprite overrideSprite { get => over ?? sprite; set => over = value; }
     Sprite over;
     public Type type = Type.Simple;
@@ -147,7 +148,8 @@ public sealed class Image : Graphic
 /// <summary>A texture drawn whole or by a UV rectangle (Unity's RawImage).</summary>
 public sealed class RawImage : Graphic
 {
-    public Texture2D texture { get; set; }
+    [SerializeField] Texture m_Texture;
+    public Texture texture { get => m_Texture; set => m_Texture = value; }
     public Rect uvRect = new(0, 0, 1, 1);
     public override Texture mainTexture => texture;
 
@@ -155,7 +157,7 @@ public sealed class RawImage : Graphic
     {
         var tint = Ui(color, alpha);
         if (!tint.IsVisible) return;
-        var tex = texture != null ? drawer.Texture(texture) : null;
+        var tex = texture is Texture2D t2 ? drawer.Texture(t2) : null; // a render texture draws once the render lane has them
         if (tex == null) { canvas.Rect(r, tint); return; }
         canvas.Image(tex, r, tint, default, new Vector4(uvRect.x, 1 - uvRect.y - uvRect.height, uvRect.x + uvRect.width, 1 - uvRect.y));
     }

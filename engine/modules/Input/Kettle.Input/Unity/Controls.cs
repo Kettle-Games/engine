@@ -32,6 +32,8 @@ public abstract class InputControl
     /// <summary>How far it is pushed: 0 at rest, 1 fully (a vector's length).</summary>
     public abstract float EvaluateMagnitude();
     public abstract object ReadValueAsObject();
+    /// <summary>The type its value reads as (float for a button or axis, Vector2 for a stick); null for a device.</summary>
+    public virtual Type valueType => null;
     public IReadOnlyList<InputControl> allControls => children;
 
     internal T Add<T>(T child) where T : InputControl
@@ -53,6 +55,7 @@ public abstract class InputControl<TValue> : InputControl where TValue : struct
     protected InputControl(string name, string displayName = null) : base(name, displayName) { }
     public abstract TValue ReadValue();
     public TValue value => ReadValue();
+    public override Type valueType => typeof(TValue);
     public override object ReadValueAsObject() => ReadValue();
 }
 
@@ -323,11 +326,40 @@ public sealed class Gamepad : InputDevice
     public ButtonControl leftTrigger { get; }
     public ButtonControl rightTrigger { get; }
 
+    /// <summary>Who made the connected pad (Kettle's; Unity tells by layout). Xbox with none connected, or a
+    /// simulated one unless a test sets <see cref="simulatedMake"/>.</summary>
+    public GamepadMake make => simulated && !Pad.Connected ? simulatedMake : (GamepadMake)(int)Pad.Kind;
+    internal static GamepadMake simulatedMake;
+    GamepadMake named = GamepadMake.Xbox;
+
+    /// <summary>The face buttons' names follow the make ("Cross" on a PlayStation pad, "B" for a Switch pad's south).</summary>
+    internal void Name()
+    {
+        var m = make;
+        if (m == named) return;
+        named = m;
+        (buttonSouth.displayName, buttonEast.displayName, buttonWest.displayName, buttonNorth.displayName) = m switch
+        {
+            GamepadMake.PlayStation => ("Cross", "Circle", "Square", "Triangle"),
+            GamepadMake.Switch => ("B", "A", "Y", "X"),
+            _ => ("A", "B", "X", "Y"),
+        };
+        (startButton.displayName, selectButton.displayName) = m switch
+        {
+            GamepadMake.PlayStation => ("Options", "Share"),
+            GamepadMake.Switch => ("Plus", "Minus"),
+            _ => ("Start", "Select"),
+        };
+    }
+
     public void SetMotorSpeeds(float lowFrequency, float highFrequency) { }
     public void ResetHaptics() { }
     public void PauseHaptics() { }
     public void ResumeHaptics() { }
 }
+
+/// <summary>Who made a gamepad (<see cref="Gamepad.make"/>).</summary>
+public enum GamepadMake { Xbox, PlayStation, Switch, Steam, Other }
 
 /// <summary>Finds controls by path.</summary>
 public static class InputControlPath
