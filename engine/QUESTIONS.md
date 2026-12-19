@@ -512,7 +512,7 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   them). They're lit by the base camera's light clusters (a point light may be missed on them), TAA reprojects them
   with the base camera's motion, and lines, particles and sprites aren't drawn by overlays yet.
 - A camera's `RenderTexture` is drawn as 8-bit sRGB, tone mapped, whatever `RenderTextureFormat` says. Nothing samples
-  it yet except `SceneRenderer.TextureOf` (a `RawImage` showing it would be the game UI's hook). Each texture camera
+  it yet: `RenderTexture.gpuTexture` is the picture for the game UI's `RawImage` to bind (its lane's hook). Each texture camera
   has its own renderer (its own pipelines and models): fine for a minimap or a portrait, not for dozens.
 - `Camera.clearFlags` Depth and Nothing on the base camera clear to the background colour; Skybox is the background
   colour too (no skybox yet).

@@ -49,6 +49,9 @@ public sealed class RenderTexture : Texture
 
     /// <summary>What a renderer made of it: for renderers only.</summary>
     internal object gpu;
+    /// <summary>The GPU picture its camera last drew (8-bit sRGB, rows top to bottom; null before the first frame and
+    /// after <see cref="Release"/>): for the game UI's RawImage and other drawers.</summary>
+    public Kettle.Platform.GpuTexture gpuTexture => gpu as Kettle.Platform.GpuTexture;
 
     protected override Object Copy() => new RenderTexture(this) { name = name };
 

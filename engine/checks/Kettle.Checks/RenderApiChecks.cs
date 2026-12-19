@@ -300,7 +300,7 @@ static class RenderApiChecks
         try { px = rr.RenderAndRead(scene); }
         finally { RenderPipelineManager.beginCameraRendering -= CountBegin; }
         Expect.That(Green(Px(px, W / 2, H / 2)) && Count(px, Blue) == 0, "the screen still comes from the main camera, with its overlay");
-        Expect.That(rt.IsCreated() && rt.updateCount == 1, $"the texture is made and drawn once ({rt.updateCount})");
+        Expect.That(rt.IsCreated() && rt.updateCount == 1 && rt.gpuTexture is { Width: 160, Height: 90 }, $"the texture is made and drawn once ({rt.updateCount})");
         var tex = rr.Read(rt);
         Expect.That(Blue((tex[(45 * 160 + 80) * 4], tex[(45 * 160 + 80) * 4 + 1], tex[(45 * 160 + 80) * 4 + 2])), "the texture shows what its camera sees");
         Expect.Equal(3, begun, "beginCameraRendering for the main camera, its overlay and the texture's camera");
