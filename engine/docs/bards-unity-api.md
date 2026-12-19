@@ -765,9 +765,9 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
+The port plan: 2 dropped, 1 replaced, 3 added by the port plan.
 
-7,492 rewrites by 85 rules. Compiled against Kettle afterwards: 356 of 405 scripts compile clean; 283 errors are left by hand.
+7,490 rewrites by 85 rules. Compiled against Kettle afterwards: 357 of 405 scripts compile clean; 278 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -776,7 +776,7 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `message` | 589 |
 | `Vector3.up` | 532 |
 | `.z on Vector3/Vector4/Quaternion` | 469 |
-| `using UnityEngine` | 348 |
+| `using UnityEngine` | 347 |
 | `.gameObject on Behaviour` | 347 |
 | `.normalized on Vector3` | 309 |
 | `GameObject → Entity` | 242 |
@@ -800,7 +800,7 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `using Unity.Netcode` | 46 |
 | `Vector3.back` | 46 |
 | `Time.unscaledTime` | 46 |
-| `using UnityEngine.Rendering` | 42 |
+| `using UnityEngine.Rendering` | 41 |
 | `Debug.LogWarning(2)` | 41 |
 | `DefaultExecutionOrder → Order` | 40 |
 | `Random.Range(2)` | 39 |
@@ -864,11 +864,11 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `CS0103 NetworkManager` | 20 |
 | `CS0103 RenderPipelineManager` | 16 |
 | `CS0246 SpriteRenderer` | 9 |
-| `CS0246 UnityEngine` | 8 |
 | `CS0246 ScriptableRenderContext` | 8 |
 | `CS0246 TextureCurve` | 8 |
 | `CS0246 RenderTexture` | 8 |
 | `CS0234 BlendMode` | 8 |
+| `CS0246 UnityEngine` | 7 |
 | `CS0246 NetworkList<>` | 6 |
 | `CS0103 Graphics` | 6 |
 | `CS0246 RenderParams` | 5 |
@@ -885,7 +885,6 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `CS0234 RenderQueue` | 4 |
 | `CS0246 NetworkManager` | 4 |
 | `CS1061 MaterialPropertyBlock.SetMatrix` | 4 |
-| `CS0246 UniversalRenderPipelineAsset` | 3 |
 | `CS0246 NetworkListEvent<>` | 3 |
 | `CS0103 CameraRenderType` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
@@ -941,13 +940,14 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `CS0103 RenderTextureReadWrite` | 1 |
 | `CS0103 MeshTopology` | 1 |
 | `CS1061 Mesh.SetIndices` | 1 |
+| `CS1061 MaterialPropertyBlock.HasColor` | 1 |
 
-37 more kinds, 37 errors.
+35 more kinds, 35 errors.
 
 | Error code | Count |
 |---|---|
-| CS0246 | 113 |
-| CS0103 | 87 |
+| CS0246 | 109 |
+| CS0103 | 86 |
 | CS1061 | 50 |
 | CS0234 | 18 |
 | CS0311 | 9 |
