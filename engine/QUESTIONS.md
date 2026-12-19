@@ -477,3 +477,8 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
 - Rotate rings turn about the world axes (Unity's default "Global" handle); scale works on the object's own axes
   (as Unity always does). A Local/Global switch for rotate can come with the inspector work.
 - The Kettle.Shell module budget is now 96 KB (was 64): it's editor-only and never ships in a game.
+- Inspector "changed" dots compare against the code's field default (the behaviour's initialiser), not against a
+  prefab or the last save. Built-in types the runtime doesn't register (or a game's scripts before they compile) show
+  only their saved fields, each marked as set.
+- Cards start open for Transform and for components with at most two saved fields; the rest start folded to their
+  summary. Fold state is per component, for the session only (not saved per workspace yet).

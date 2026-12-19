@@ -403,10 +403,13 @@ static class EditorChecks
         new Driver(level, c).Click(level.Find("toast undo")!.Value.Center);
         Expect.That(Near(Position(), was), "the toast's Undo takes the change back");
         Expect.That(level.Toasts.Latest?.StartsWith("Undid: Oak - position", StringComparison.Ordinal) == true, $"and says so (\"{level.Toasts.Latest}\")");
+        k.Run("set Player.Walker.speed 6", Who.Script);
+        Expect.Equal("Player - speed 4 -> 6", level.Toasts.Latest, "a script's field in plain words");
+        k.Run("undo", Who.Script);
         k.Run("select World/Oak", Who.Script);
-        Expect.Equal(2, level.Toasts.Count, "selecting isn't a change, so it isn't a toast");
+        Expect.Equal(4, level.Toasts.Count, "selecting isn't a change, so it isn't a toast");
         level.Commands.Send("set World/Nope.Transform.localPosition (1, 2, 3)");
-        Expect.That(level.Toasts.Count == 3 && level.Toasts.Latest.Contains("Nope"), "a refused line shows as a toast too");
+        Expect.That(level.Toasts.Count == 5 && level.Toasts.Latest.Contains("Nope"), "a refused line shows as a toast too");
         Run(level, (int)(Toasts.Life * 60) + 10);
         Expect.Equal(0, level.Toasts.Count, "toasts fade after a few seconds");
         level.Dispose();
@@ -565,6 +568,77 @@ static class EditorChecks
         Expect.That(Near(e, new Vector3(0, 30, 0), 0.02f), $"a world-y turn under a parent turned about y is a local-y turn ({e})");
         studio.Dispose();
         Note.Add("move/rotate/scale on W/E/R, 80 pt handles at any distance, hover fade, one command per drag, Ctrl snaps 15 deg");
+    }
+
+    // ---- the inspector's cards ----
+
+    /// <summary>A behaviour the inspector check registers: two fields with code defaults, a tooltip and a range.</summary>
+    public sealed class Lamp : Behaviour
+    {
+        [Tooltip("how bright, 0 to 10")][Range(0, 10)] public float brightness = 3;
+        public bool lit = true;
+        public float flicker;
+    }
+
+    [Check("editor-inspector", Order = 57)]
+    static void InspectorCards()
+    {
+        using var rig = new Rig("inspector");
+        var k = rig.K;
+        k.Live.Runtime.Types.Register<Lamp>();
+        var c = CanvasAt(1, out _);
+        var studio = new StudioShell(k);
+        var d = new Driver(studio, c);
+        void Idle(int n = 2) { for (int i = 0; i < n; i++) d.Frame(new ShellInput { Pointer = new(-1, -1) }); }
+        k.Run("add Player Lamp", Who.Script);
+        k.Run("set Player.Lamp.brightness 7", Who.Script);
+        var lamp = k.Scene.FindPath("Player")!.GetComponent("Lamp")!;
+        k.Run("select Player", Who.Script);
+        Idle();
+
+        // Transform always shows position, rotation and scale, set or not
+        Expect.That(studio.Find("field Transform.localRotation.x") != null && studio.Find("field Transform.localScale.y") != null,
+            "Transform shows rotation and scale though the file sets only position");
+        Expect.That(studio.Find("reset Transform.localPosition") == null, "a position at the default has no dot");
+        // a behaviour's card has every field its code declares; a value off the code's default has a copper dot
+        Expect.That(studio.Find("field Lamp.brightness") != null && studio.Find("reset Lamp.brightness") != null, "brightness 7 (code default 3) is marked changed");
+        Expect.That(studio.Find("field Lamp.lit") != null && studio.Find("field Lamp.flicker") != null && studio.Find("reset Lamp.lit") == null,
+            "fields the file doesn't set show at their code defaults, unmarked");
+        // a field the type doesn't know (or a type the runtime doesn't) still shows, from the file
+        Expect.That(studio.Find("field Walker.speed") != null, "an unregistered behaviour's saved fields still show");
+
+        // the dot puts the default back (a clear: the file no longer sets it)
+        d.Click(studio.Find("reset Lamp.brightness")!.Value.Center);
+        Expect.That(lamp.Get("brightness") == null, "clicking the dot clears brightness to the code's default");
+        Idle();
+        Expect.That(studio.Find("reset Lamp.brightness") == null && studio.Find("field Lamp.brightness") != null, "and the dot goes; brightness still shows, at 3");
+        k.Run("undo", Who.Script);
+        Idle();
+
+        // hovering a field's name shows its card (tooltip, default, last change)
+        var bright = studio.Find("field Lamp.brightness")!.Value;
+        d.Frame(new ShellInput { Pointer = new(bright.X - 80, bright.Center.Y) });
+        d.Frame(new ShellInput { Pointer = new(bright.X - 80, bright.Center.Y) });
+        Expect.That(studio.Find("field card") is { } card && card.Right <= bright.X, "hovering a field's name opens its card beside the inspector");
+
+        // cards fold to a one-line summary
+        d.Click(studio.Find("card Transform")!.Value.Center);
+        Idle();
+        Expect.That(studio.Find("field Transform.localPosition.x") == null && studio.Find("card Transform") != null, "a folded card hides its fields");
+        Fits(c, "folded inspector");
+        d.Click(studio.Find("card Transform")!.Value.Center);
+        Idle();
+        Expect.That(studio.Find("field Transform.localPosition.x") != null, "and opens again");
+
+        // the filter keeps only the fields whose names match
+        d.Click(studio.Find("inspector filter")!.Value.Center);
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Typed = "bri" });
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Keys = ShellKeys.Enter });
+        Idle();
+        Expect.That(studio.Find("field Lamp.brightness") != null && studio.Find("field Lamp.lit") == null && studio.Find("field Transform.localPosition.x") == null,
+            "filtering \"bri\" leaves Lamp's brightness alone");
+        studio.Dispose();
+        Note.Add("Transform's three fields always; every declared field with defaults; copper dots reset; hover card; folding; filter");
     }
 
     // ---- kettle convert-unity --port ----

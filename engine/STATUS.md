@@ -827,6 +827,26 @@ come when the task calls for them.
 ![Studio, rotate rings with the pointer near](docs/status/editor/studio-gizmo-rotate.png)
 ![Studio, scale handles](docs/status/editor/studio-gizmo-scale.png)
 
+**6. Inspector cards.** The studio's inspector follows EditorLook's rules more closely.
+- Each component is a card. Click its header to fold it to a one-line summary ("localPosition 0, 0, 0"), click again
+  to open it. Transform starts open, as does any card with at most two saved fields.
+- A card lists every field its type declares, in the code's order. Fields the file doesn't set show at the code's
+  default (dimmer name); fields the file has but the type doesn't know still show. Transform always shows position,
+  rotation and scale.
+- A copper dot marks a value that differs from the code's default. Clicking it sends `clear`, which puts the default
+  back (one undo).
+- Hovering a field's name opens a small card beside the inspector with the field's [Tooltip], its default, and its
+  last change from the kernel's history ("changed by script just now, was 4").
+- A filter field keeps only the fields whose names match.
+- Numbers with a [Range] get a bar under them showing where the value sits, with the default marked.
+- Check `editor-inspector`: it registers a test behaviour (a tooltip, a range, three fields). Transform shows all
+  three fields; declared fields show at their defaults with no dot; a changed value has a dot, and the dot clears it;
+  an unregistered behaviour's fields still show; the hover card opens beside the inspector; folding and the filter
+  work.
+
+![Studio inspector: cards, changed dots, a field's hover card](docs/status/editor/studio-inspector-cards.png)
+![Studio inspector: Transform folded to its summary](docs/status/editor/studio-inspector-folded.png)
+
 **Not yet (editor)**
 - Frost's panels don't blur the world under them: the renderer has no blur the overlay can sample (see
   QUESTIONS.md). The tint is a little stronger than the doc's .35 to keep text legible meanwhile, and it doesn't
@@ -835,7 +855,9 @@ come when the task calls for them.
 - Gizmos: only way A (hover fade) for now; B (W/E/R pin, Q hides) is half there through the keys, and C (Blender's
   G/R/S with no handles) isn't started. No ghost at the start point or panel fade while dragging yet. The level
   shell still turns with its 90-degree buttons.
-- Next: the inspector rebuilt (cards, changed dots, defaults).
+- Inspector: no per-card on/off switch (components have no enabled flag in the data yet), no profile header or
+  "used by N" (Bards' profiles aren't in yet), no drawn previews (curves, arcs, ramps), and sliders are a display,
+  not a drag. The level shell keeps its small inspector.
   Later: the full command bar (search across values, objects and files), pinned panels remembered per workspace,
   Daylight and High Contrast themes.
 

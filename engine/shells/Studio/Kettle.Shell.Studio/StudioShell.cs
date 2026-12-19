@@ -669,7 +669,12 @@ public sealed class StudioShell : IShell
         if (ui.TextField(addField, "add component", addType, out var type) && type.Trim().Length > 0) Commands.Send($"add {me} {type.Trim()}");
         list = list.TakeBottom(list.H - 20).bottom;
 
-        // every component and field, editable
+        // a filter, then each component as a card: its one-line summary when folded, its fields when open
+        var (filterRow, cards) = list.TakeTop(Theme.Row);
+        list = cards.TakeTop(Theme.Gap).rest;
+        if (ui.TextField(filterRow, "inspector filter", filter, out var typed)) filter = typed.Trim();
+        if (filter.Length == 0 && !ui.Typing) c.Text(filterRow.X + 8, ui.TextY(filterRow), "filter fields", Theme.Dim with { a = Theme.Dim.a * 0.7f });
+        hoveredField = null;
         float top = ui.BeginScroll(list, "inspector");
         float y = top;
         var seen = new Dictionary<string, int>();
@@ -679,23 +684,194 @@ public sealed class StudioShell : IShell
             seen[comp.Type] = index + 1;
             string address = $"{me}.{comp.Type}{(index > 0 ? $"[{index}]" : "")}";
             string label = comp.Type + (index > 0 ? $"[{index}]" : "");
+            var fields = CardFields(comp);
+            bool filtering = filter.Length > 0;
+            if (filtering && !fields.Any(f => f.name.Contains(filter, StringComparison.OrdinalIgnoreCase)) && !comp.Type.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+            bool open = filtering || IsOpen(comp);
             var head = new Rect(list.X, y, list.W - 6, 22);
             y += 24;
             Theme.DrawControl(c, head, Theme.Button);
-            c.Text(head.X + 6 + Theme.Current.ControlRadius / 2, ui.TextY(head), comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type, Theme.Text);
-            if (comp.Type != "Transform" && ui.Button(new Rect(head.Right - 22, head.Y, 22, head.H), "x", id: "remove " + label)) Commands.Send("remove " + address);
-            foreach (var (field, value) in comp.Fields.ToArray())
+            float hx = head.X + 6 + Theme.Current.ControlRadius / 2;
+            c.Text(hx, ui.TextY(head), open ? "-" : "+", Theme.Dim);
+            hx += 12;
+            string title = comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type;
+            hx += c.Text(hx, ui.TextY(head), title, Theme.Text) + 8;
+            float right = head.Right - (comp.Type != "Transform" ? 26 : 4);
+            if (!open)
             {
+                var clip = c.ClipWithin(new Rect(hx, head.Y, Math.Max(0, right - hx), head.H));
+                c.Text(hx, ui.TextY(head), Summary(comp, fields), Theme.Dim);
+                c.Clip(clip);
+            }
+            var fold = new Rect(head.X, head.Y, right - head.X, head.H);
+            ui.Place("card " + label, fold);
+            if (ui.Clicked(fold)) folded[comp.Id] = open;
+            if (comp.Type != "Transform" && ui.Button(new Rect(head.Right - 22, head.Y, 22, head.H), "x", id: "remove " + label)) Commands.Send("remove " + address);
+            if (!open) { y += Theme.Gap; continue; }
+            foreach (var f in fields)
+            {
+                if (filtering && !f.name.Contains(filter, StringComparison.OrdinalIgnoreCase) && !comp.Type.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
                 var row = new Rect(list.X, y, list.W - 6, Theme.Row - 2);
                 y += Theme.Row;
+                if (f.range) y += 6;
                 if (row.Bottom < list.Y || row.Y > list.Bottom) continue;
-                c.Text(row.X + 4, ui.TextY(row), Lines.Short(field, 14), Theme.Dim);
+                var value = f.value ?? f.fallback ?? Value.Null;
+                // a copper dot: changed from the default (click it to put the default back)
+                if (f.changed)
+                {
+                    var dot = new Rect(row.X + 1, row.Y + row.H / 2 - 4, 8, 8);
+                    c.RoundFill(dot, 4, Theme.Accent);
+                    var hit = new Rect(dot.X - 3, dot.Y - 3, 14, 14);
+                    ui.Place($"reset {label}.{f.name}", hit);
+                    if (ui.Clicked(hit)) Commands.Send($"clear {address}.{f.name}");
+                }
+                var nameCell = new Rect(row.X + 12, row.Y, 96, row.H);
+                c.Text(nameCell.X, ui.TextY(row), Lines.Short(f.name, 13), f.value == null ? Theme.Dim with { a = Theme.Dim.a * 0.8f } : Theme.Dim);
+                if (nameCell.Contains(ui.Input.Pointer) && c.Clipped.Contains(ui.Input.Pointer)) { hoveredField = (comp, f.name, f.tooltip, f.fallback); hoveredAt = nameCell; }
                 var edit = new Rect(row.X + 108, row.Y, row.W - 108, row.H);
-                Field(edit, $"field {label}.{field}", $"{address}.{field}", value);
+                Field(edit, $"field {label}.{f.name}", $"{address}.{f.name}", value);
+                if (f.range && value.Kind == ValueKind.Number) RangeBar(new Rect(edit.X, edit.Bottom + 2, edit.W, 3), (float)value.AsNumber, f.min, f.max, f.fallback);
             }
             y += Theme.Gap;
         }
         ui.EndScroll(list, "inspector", y - top);
+        if (hoveredField is { } hf) FieldCard(hf.comp, hf.field, hf.tooltip, hf.fallback, hoveredAt, r);
+    }
+
+    // ---- the inspector's cards ----
+
+    string filter = "";
+    readonly Dictionary<ObjectId, bool> folded = new();          // a card's own choice; else Transform open, the rest folded
+    (ComponentData comp, string field, string tooltip, Value fallback)? hoveredField;
+    Rect hoveredAt;
+    readonly Dictionary<ObjectId, (int seen, string text)> summaries = new();
+
+    bool IsOpen(ComponentData comp) => folded.TryGetValue(comp.Id, out bool shut) ? !shut : comp.Type == "Transform" || comp.Fields.Count <= 2;
+
+    record struct CardField(string name, Value value, Value fallback, bool changed, string tooltip, bool range, float min, float max);
+
+    static readonly (string name, Value value)[] TransformDefaults =
+    {
+        ("localPosition", Value.Of(Vector3.Zero)), ("localRotation", Value.Of(Vector3.Zero)), ("localScale", Value.Of(Vector3.One)),
+    };
+
+    /// <summary>A card's fields: every field its type has (in the code's order, with the code's default where the file
+    /// doesn't set one), then any the file has that the type doesn't know. Transform always shows position, rotation
+    /// and scale.</summary>
+    List<CardField> CardFields(ComponentData comp)
+    {
+        var list = new List<CardField>();
+        if (comp.Type == "Transform")
+        {
+            foreach (var (name, d) in TransformDefaults)
+            {
+                var v = comp.Get(name);
+                list.Add(new CardField(name, v, d, v != null && !Value.Same(v, d), null, false, 0, 0));
+            }
+        }
+        else if (k.Live?.Runtime.Types.Get(comp.Type) is { } type)
+        {
+            foreach (var b in type.Fields)
+            {
+                if (b.Hidden) continue;
+                var v = comp.Get(b.Name);
+                Value d;
+                try { d = FieldBinding.ToValue(type.Default(b.Name), b.FieldType); }
+                catch (Exception e) when (e is InvalidCastException or ArgumentException or NotSupportedException) { d = null; }
+                bool changed = v != null && (d == null || !Value.Same(v, d) && !FieldBinding.Same(v, d));
+                list.Add(new CardField(b.Name, v, d, changed, b.Tooltip, b.Min is not null && b.Max is not null, b.Min ?? 0, b.Max ?? 0));
+            }
+        }
+        foreach (var (name, v) in comp.Fields)
+        {
+            bool known = false;
+            foreach (var f in list) if (f.name == name) { known = true; break; }
+            // a field the type doesn't declare (or a type the runtime doesn't know): changed by being there
+            if (!known) list.Add(new CardField(name, v, null, true, null, false, 0, 0));
+        }
+        return list;
+    }
+
+    /// <summary>A folded card's one line: what's set on it ("size 1, 4, 1 · kind directional"), made once per change.</summary>
+    string Summary(ComponentData comp, List<CardField> fields)
+    {
+        int seen = k.History.Timeline.Count;
+        if (summaries.TryGetValue(comp.Id, out var s) && s.seen == seen) return s.text;
+        var sb = new System.Text.StringBuilder();
+        foreach (var f in fields)
+        {
+            if (f.value == null) continue;
+            if (sb.Length > 0) sb.Append(" - ");
+            sb.Append(f.name).Append(' ').Append(Short(f.value));
+            if (sb.Length > 60) break;
+        }
+        string text = sb.Length == 0 ? "all defaults" : sb.ToString();
+        summaries[comp.Id] = (seen, text);
+        return text;
+    }
+
+    static string Short(Value v)
+    {
+        if (v.Kind == ValueKind.String) return v.AsString;
+        if (v.Kind == ValueKind.Number) return Lines.N((float)v.AsNumber);
+        if (v.Kind == ValueKind.Bool) return v.AsBool ? "on" : "off";
+        if (v.TryVector3(out var p) && v.Kind == ValueKind.Array) return $"{Lines.N(p.X)}, {Lines.N(p.Y)}, {Lines.N(p.Z)}";
+        if (v.IsRef) return "-> " + (v.RefPath ?? v.RefId.ToString());
+        return Lines.Short(v.ToJson(), 20);
+    }
+
+    /// <summary>A number's place in its designer range ([Range]), with the default marked.</summary>
+    void RangeBar(Rect r, float value, float min, float max, Value fallback)
+    {
+        var c = ui.Canvas;
+        if (max <= min) return;
+        c.RoundFill(r, 1.5f, Theme.PanelEdge);
+        float t = Math.Clamp((value - min) / (max - min), 0, 1);
+        c.RoundFill(new Rect(r.X, r.Y, MathF.Max(3, r.W * t), r.H), 1.5f, Theme.Accent);
+        if (fallback is { Kind: ValueKind.Number } d)
+        {
+            float dt = Math.Clamp(((float)d.AsNumber - min) / (max - min), 0, 1);
+            c.Fill(new Rect(r.X + r.W * dt - 1, r.Y - 2, 2, r.H + 4), Theme.Text);
+        }
+    }
+
+    /// <summary>Hovering a field's name: its tooltip, its default, and its last change (who, when, from what), from
+    /// the kernel's history.</summary>
+    void FieldCard(ComponentData comp, string field, string tooltip, Value fallback, Rect at, Rect panel)
+    {
+        var c = ui.Canvas;
+        string tip = tooltip, def = fallback == null ? null : "default " + Short(fallback), last = null;
+        var id = Selected();
+        for (int i = k.History.Timeline.Count - 1; i >= 0 && last == null; i--)
+        {
+            var e = k.History.Timeline[i];
+            if (e.Undone || e.Kind is EntryKind.Context or EntryKind.Playback) continue;
+            foreach (var d in e.Deltas)
+                if (d.Kind == DeltaKind.FieldSet && d.Object == id && d.Component == comp.Id && d.Field == field)
+                {
+                    var ago = DateTime.UtcNow - e.Time;
+                    string when = ago.TotalSeconds < 60 ? "just now" : ago.TotalMinutes < 60 ? $"{(int)ago.TotalMinutes} min ago" : $"{(int)ago.TotalHours} h ago";
+                    string verb = e.Kind == EntryKind.Undo ? "undone" : "changed";
+                    last = $"{verb} by {e.Who.ToString().ToLowerInvariant()} {when}, was {(d.Old == null ? "the default" : Short(d.Old))}";
+                    break;
+                }
+        }
+        last ??= "not changed this session";
+        float w = MathF.Min(panel.W - 16, 280);
+        int lines = (tip != null ? 1 : 0) + (def != null ? 1 : 0) + 2;
+        var card = new Rect(MathF.Max(8, panel.X - w - 8), at.Y - 4, w, 12 + lines * 18);
+        if (card.X < 8) card = new Rect(panel.X + 8, at.Bottom + 4, w, card.H);
+        Theme.DrawPanel(c, card);
+        float ty = card.Y + 6;
+        c.Text(card.X + 10, ty, Lines.Short(field, 34), Theme.Text);
+        // the name's line, then the rest beside the panel's edge
+        var clip = c.ClipWithin(card.Inset(6));
+        if (tip != null) { ty += 18; c.Text(card.X + 10, ty, tip, Theme.Dim); }
+        if (def != null) { ty += 18; c.Text(card.X + 10, ty, def, Theme.Dim); }
+        ty += 18;
+        c.Text(card.X + 10, ty, last, Theme.Dim);
+        c.Clip(clip);
+        ui.Place("field card", card);
     }
 
     /// <summary>One field's editor by its value: a number, a toggle, three numbers for a vector, else its text.</summary>
