@@ -210,33 +210,41 @@ static class SessionProcessChecks
         string dll = MeadowChecks.EditorPath();
         string serverDir = KernelChecks.Meadow("tcp-server"), ada = KernelChecks.Meadow("tcp-ada"), bo = KernelChecks.Meadow("tcp-bo"), bot = KernelChecks.Meadow("tcp-bot");
         var server = Start(dll, "serve", "--project", serverDir, "--port", "0", "--until-empty");
-        string first = server.StandardOutput.ReadLine() ?? "";
-        var m = System.Text.RegularExpressions.Regex.Match(first, @"on port (\d+)");
-        Expect.That(m.Success, "the server says its port: " + first);
-        string address = "127.0.0.1:" + m.Groups[1].Value;
-        File.WriteAllText(Path.Combine(ada, "checks", "ada.kcmd"),
-            "set World/Ground.Shape.color #111111\nset World/Oak.Shape.color #FF0000\nset World/Oak.Transform.localScale (2, 2, 2)\nsync\nundo\nsync\nawait 11\nsave\n");
-        File.WriteAllText(Path.Combine(bo, "checks", "bo.kcmd"),
-            "set World/Ground.Shape.color #222222\nset Sun.Light.intensity 2\nset Sun.Light.color #FFCC00\nsync\nundo\nsync\nawait 11\nsave\n");
-        var pa = Start(dll, "--headless", "--no-render", "--project", ada, "--script", "checks/ada.kcmd", "--join", address, "--name", "ada");
-        var pb = Start(dll, "--headless", "--no-render", "--project", bo, "--script", "checks/bo.kcmd", "--join", address, "--name", "bo");
-        var pc = Start(dll, "do", "--project", bot, "--join", address, "--name", "bot", "--role", "agent", "--folders", "scenes",
-            "create Rock in World with Shape mesh=sphere", "set World/Rock.Shape.color #808080", "sync", "undo", "sync", "await 11");
-        Finish(pa, "ada's editor"); Finish(pb, "bo's editor"); Finish(pc, "the agent");
-        string said = Finish(server, "kettle serve");
-        Expect.That(said.Contains("11 edits in order"), "eleven edits in one order\n" + said);
+        try
+        {
+            string first = server.StandardOutput.ReadLine() ?? "";
+            var m = System.Text.RegularExpressions.Regex.Match(first, @"on port (\d+)");
+            Expect.That(m.Success, "the server says its port: " + first);
+            string address = "127.0.0.1:" + m.Groups[1].Value;
+            File.WriteAllText(Path.Combine(ada, "checks", "ada.kcmd"),
+                "set World/Ground.Shape.color #111111\nset World/Oak.Shape.color #FF0000\nset World/Oak.Transform.localScale (2, 2, 2)\nsync\nundo\nsync\nawait 11\nsave\n");
+            File.WriteAllText(Path.Combine(bo, "checks", "bo.kcmd"),
+                "set World/Ground.Shape.color #222222\nset Sun.Light.intensity 2\nset Sun.Light.color #FFCC00\nsync\nundo\nsync\nawait 11\nsave\n");
+            var pa = Start(dll, "--headless", "--no-render", "--project", ada, "--script", "checks/ada.kcmd", "--join", address, "--name", "ada");
+            var pb = Start(dll, "--headless", "--no-render", "--project", bo, "--script", "checks/bo.kcmd", "--join", address, "--name", "bo");
+            var pc = Start(dll, "do", "--project", bot, "--join", address, "--name", "bot", "--role", "agent", "--folders", "scenes",
+                "create Rock in World with Shape mesh=sphere", "set World/Rock.Shape.color #808080", "sync", "undo", "sync", "await 11");
+            Finish(pa, "ada's editor"); Finish(pb, "bo's editor"); Finish(pc, "the agent");
+            string said = Finish(server, "kettle serve");
+            Expect.That(said.Contains("11 edits in order"), "eleven edits in one order\n" + said);
 
-        string truth = File.ReadAllText(Path.Combine(serverDir, MeadowScene));
-        foreach (var (who, dir) in new[] { ("ada", ada), ("bo", bo), ("bot", bot) })
-            Expect.Equal(truth, File.ReadAllText(Path.Combine(dir, MeadowScene)), $"{who}'s saved scene is byte-identical to the server's");
-        var s = SceneFormat.Read(truth, "saved");
-        string F(string path, string type, string field) => s.FindPath(path)?.GetComponent(type)?.Get(field)?.ToJson() ?? "(default)";
-        Expect.That(F("World/Ground", "Shape", "color") is "\"#111111\"" or "\"#222222\"", "the ground's colour, set by both at once, is whichever came last for everyone");
-        Expect.Equal("\"#FF0000\"", F("World/Oak", "Shape", "color"), "ada's first edit stays");
-        Expect.Equal("(default)", F("World/Oak", "Transform", "localScale"), "ada's undo took back only her last");
-        Expect.Equal("2", F("Sun", "Light", "intensity"), "bo's first edit stays");
-        Expect.Equal("\"#FFF4E0\"", F("Sun", "Light", "color"), "bo's undo took back only his last");
-        Expect.That(s.FindPath("World/Rock") != null && F("World/Rock", "Shape", "color") == "(default)", "the agent's rock stays, its colour undone");
-        Note.Add("kettle serve + 2 headless editors + an agent over TCP: 11 edits (two at once on one property), 3 per-person undos, 4 identical files");
+            string truth = File.ReadAllText(Path.Combine(serverDir, MeadowScene));
+            foreach (var (who, dir) in new[] { ("ada", ada), ("bo", bo), ("bot", bot) })
+                Expect.Equal(truth, File.ReadAllText(Path.Combine(dir, MeadowScene)), $"{who}'s saved scene is byte-identical to the server's");
+            var s = SceneFormat.Read(truth, "saved");
+            string F(string path, string type, string field) => s.FindPath(path)?.GetComponent(type)?.Get(field)?.ToJson() ?? "(default)";
+            Expect.That(F("World/Ground", "Shape", "color") is "\"#111111\"" or "\"#222222\"", "the ground's colour, set by both at once, is whichever came last for everyone");
+            Expect.Equal("\"#FF0000\"", F("World/Oak", "Shape", "color"), "ada's first edit stays");
+            Expect.Equal("(default)", F("World/Oak", "Transform", "localScale"), "ada's undo took back only her last");
+            Expect.Equal("2", F("Sun", "Light", "intensity"), "bo's first edit stays");
+            Expect.Equal("\"#FFF4E0\"", F("Sun", "Light", "color"), "bo's undo took back only his last");
+            Expect.That(s.FindPath("World/Rock") != null && F("World/Rock", "Shape", "color") == "(default)", "the agent's rock stays, its colour undone");
+            Note.Add("kettle serve + 2 headless editors + an agent over TCP: 11 edits (two at once on one property), 3 per-person undos, 4 identical files");
+        }
+        finally
+        {
+            // a failure part-way leaves nobody to leave: don't leave the server running (it would hold its port)
+            if (!server.HasExited) { try { server.Kill(true); } catch (InvalidOperationException) { } }
+        }
     }
 }
