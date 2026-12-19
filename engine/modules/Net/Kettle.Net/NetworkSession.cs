@@ -135,6 +135,30 @@ public sealed class NetworkSession : IRuntimeSystem
         return clients.Count == 0;
     }
 
+    /// <summary>Keeps playing (<paramref name="tick"/> once a frame, at the game's pace) until no networked object has
+    /// moved for <paramref name="still"/> seconds, or <paramref name="limit"/> seconds pass: a run that ends on
+    /// everyone having stopped, not on a frame count. True if they did.</summary>
+    public bool WaitStill(double still, double limit, Action tick)
+    {
+        var where = new Dictionary<ulong, Vector3>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        double quietSince = 0;
+        while (clock.Elapsed.TotalSeconds < limit && IsConnected)
+        {
+            tick();
+            bool moved = false;
+            foreach (var o in objects.Values)
+            {
+                var p = o.transform.position;
+                if (!where.TryGetValue(o.netId, out var was) || Vector3.DistanceSquared(was, p) > 1e-10f) { where[o.netId] = p; moved = true; }
+            }
+            if (moved) quietSince = clock.Elapsed.TotalSeconds;
+            else if (clock.Elapsed.TotalSeconds - quietSince >= still) return true;
+            Thread.Sleep(Math.Max(1, (int)(runtime.FrameStep * 1000)));
+        }
+        return false;
+    }
+
     public void Shutdown()
     {
         if (transport == null) return;
@@ -160,6 +184,7 @@ public sealed class NetworkSession : IRuntimeSystem
         clockOffset = 0;
         nextClock = 0;
         clients.Clear();
+        playerSpots.Clear();
         joining.Clear();
         peers.Clear();
         sceneLoad = null;
@@ -242,7 +267,7 @@ public sealed class NetworkSession : IRuntimeSystem
         {
             var t = o.netTransform;
             byte due = t != null && t.HasAuthority && o.IsSpawned ? t.Due(now) : (byte)0;
-            if (due != 0) SendPose(o, -1, t.Mover, o.transform.position, o.transform.rotation, now, due,
+            if (due != 0) SendPose(o, -1, t.Mover, t.SentPosition, t.SentRotation, now, due,
                 due == NetworkTransform.SendMoving ? NetDelivery.Unreliable : NetDelivery.Reliable);
             for (int i = 0; i < o.behaviours.Count; i++) FlushVariables(o, i);
         }
@@ -378,12 +403,19 @@ public sealed class NetworkSession : IRuntimeSystem
         return x == 0 ? 1 : x;
     }
 
+    readonly Dictionary<int, int> playerSpots = new();   // host: client → which spot along PlayerSpacing it stands on
+
+    /// <summary>A player's object stands on the spot of its client number (the host 0, the first to join 1, …), not
+    /// in the order they finish loading, so where each starts doesn't depend on timing. Once that spot is taken (a
+    /// rejoin, a long session) it gets the first free one.</summary>
     void SpawnPlayer(int client)
     {
         if (PlayerPrefab == null) return;
-        int n = 0;
-        foreach (var o in objects.Values) if (o.prefab == PlayerPrefab) n++;
-        Spawn(PlayerPrefab, client, PlayerStart + PlayerSpacing * n, player: true);
+        int spot = client;
+        if (client > 15 || playerSpots.ContainsValue(spot))
+            for (spot = 0; playerSpots.ContainsValue(spot); spot++) { }
+        playerSpots[client] = spot;
+        Spawn(PlayerPrefab, client, PlayerStart + PlayerSpacing * spot, player: true);
     }
 
     // ---- connections ----
@@ -411,6 +443,7 @@ public sealed class NetworkSession : IRuntimeSystem
         }
         joining.Remove(connection);
         if (!clients.Remove(connection)) return;
+        playerSpots.Remove(connection);
         peers.Remove(connection);
         scratch.Clear();
         foreach (var o in objects.Values) if (o.ownerClientId == connection) scratch.Add(o);
@@ -688,7 +721,7 @@ public sealed class NetworkSession : IRuntimeSystem
     {
         var t = o.netTransform;
         double time = t == null || t.HasAuthority ? runtime.Seconds : t.NewestTime;
-        SendPose(o, -1, t?.Mover ?? ServerClientId, o.transform.position, o.transform.rotation, time, NetworkTransform.SendRest, NetDelivery.Reliable, client);
+        SendPose(o, -1, t?.Mover ?? ServerClientId, t?.SentPosition ?? o.transform.position, t?.SentRotation ?? o.transform.rotation, time, NetworkTransform.SendRest, NetDelivery.Reliable, client);
     }
 
     void SendPose(NetworkObject o, int exceptClient, int mover, Vector3 pos, Quaternion rot, double time, byte kind, NetDelivery delivery, int onlyClient = -1)

@@ -80,6 +80,7 @@ public sealed class StudioShell : IShell
         history = new HistoryPanel(kernel, Commands);
         changesPanel = new ChangesPanel(kernel, Commands);
         chrome = new FocusChrome(kernel, Commands);
+        Versions = new Versions(kernel, Commands);
         listen = (level, text) =>
         {
             lock (consoleGate)
@@ -165,7 +166,7 @@ public sealed class StudioShell : IShell
     public bool LocalAxes;
     /// <summary>Snap: moves in steps of a quarter metre, turns of 15 degrees, scales of a tenth (as Ctrl held).</summary>
     public bool Snap;
-    public enum Menu { None, Scenes, Search, History, Tools }
+    public enum Menu { None, Scenes, Search, History, Tools, Add }
     /// <summary>The menu open under the pills (one at a time).</summary>
     public Menu Showing { get; set; }
     /// <summary>The inspector was put away for this selection (it comes back with the next one).</summary>
@@ -175,12 +176,8 @@ public sealed class StudioShell : IShell
 
     public const float PanelGap = 8, HierarchyW = 290, InspectorW = 340, ProjectH = 250;
 
-    static readonly FocusChrome.PillTool[] PillTools =
-    {
-        new("select", "Select", Icon.Select, "Q"), new("move", "Move", Icon.Move, "W"),
-        new("rotate", "Rotate", Icon.Rotate, "E"), new("scale", "Scale", Icon.Scale, "R"),
-    };
-    static readonly FocusChrome.PillTool[] SelectionTools = { new("local", "Local / World", Icon.Globe, "X"), new("snap", "Snap", Icon.Snap, "Ctrl") };
+    /// <summary>What the tool pill holds (the host loads and saves the user's choice).</summary>
+    public PillTools Tools { get; } = new();
     string ToolId => SelectOnly ? "select" : Tool switch { GizmoTool.Rotate => "rotate", GizmoTool.Scale => "scale", _ => "move" };
 
     /// <summary>The search's own things to do: (label, a command line or a '!' action, icon).</summary>
@@ -202,7 +199,7 @@ public sealed class StudioShell : IShell
         view = new Rect(0, 0, screenW, screenH);
         // Escape closes an open menu first (its own field too)
         bool escaped = false;
-        if (input.Key(ShellKeys.Escape) && Showing != Menu.None && (!ui.Typing || ui.Focused is "search field" or "scenes filter"))
+        if (input.Key(ShellKeys.Escape) && Showing != Menu.None && (!ui.Typing || ui.Focused is "search field" or "scenes filter" or "add filter"))
         {
             Showing = Menu.None;
             ui.Unfocus();
@@ -214,6 +211,7 @@ public sealed class StudioShell : IShell
         if (keys && input.Tapped(ViewKeys.F2)) Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause");
         if (keys && input.Tapped(ViewKeys.R) && input.Is(ViewKeys.Ctrl)) Commands.Send("restart scene");
         if (keys && input.Tapped(ViewKeys.K) && input.Is(ViewKeys.Ctrl)) { Showing = Menu.Search; chrome.OpenSearch(ui); keys = false; }
+        if (keys && !Playing && input.Tapped(ViewKeys.N) && input.Is(ViewKeys.Ctrl | ViewKeys.Shift)) { OpenAdd(); keys = false; }
         if (Playing)
         {
             // only the game: the mode pill comes back while the pointer is at the top
@@ -275,8 +273,9 @@ public sealed class StudioShell : IShell
 
         // the pills: the tools above the project window, the scene selector and the mode pill at the top
         float toolsBottom = bottomSlide.Visible ? screenH - bottomIn - 14 : screenH - m;
-        string tool = chrome.ToolPill(ui, screenW, toolsBottom, PillTools, ToolId, selected.IsNone ? default : SelectionTools,
+        string tool = chrome.ToolPill(ui, screenW, toolsBottom, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
                                       LocalAxes, Snap, Showing == Menu.Tools, out var toolPill);
+        if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
         switch (tool)
         {
             case "select": SelectOnly = true; break;
@@ -286,6 +285,9 @@ public sealed class StudioShell : IShell
             case "local": LocalAxes = !LocalAxes; break;
             case "snap": Snap = !Snap; break;
             case "more": Showing = Showing == Menu.Tools ? Menu.None : Menu.Tools; break;
+            case "frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
+            case "rect" or "measure": NotYet(tool); break;
+            case { } other when other.Length > 0: GameTool?.Invoke(other); break;
         }
         switch (chrome.ScenePill(ui, m, Showing == Menu.Scenes, Showing == Menu.Search, Showing == Menu.History, out var scenePill))
         {
@@ -303,23 +305,186 @@ public sealed class StudioShell : IShell
                 if (chrome.SceneMenu(ui, under) is { } scene) { Showing = Menu.None; OpenSceneFile(scene); }
                 break;
             case Menu.Search: SearchMenu(under); break;
+            case Menu.Add: AddMenu(leftSlide.Visible ? new Rect(leftShown.Right + PanelGap, below + 12, 0, 0) : under); break;
             case Menu.History:
-            {
-                var r = new Rect(m, below, 420, MathF.Min(460, screenH - below - 60));
-                ui.Panel(r, 20);
-                history.Draw(ui, r.Inset(Theme.Pad));
+                if (!ReferenceEquals(versionsOf, k.ActiveScene)) { versionsOf = k.ActiveScene; versionsTitle = FocusChrome.SceneTitle(k.ActiveScene); }
+                Versions.Draw(ui, new Rect(m, below, 0, 0), screenH - below - 70, versionsTitle);
                 break;
-            }
         }
         // a press outside an open menu closes it
-        if (input.Pressed && Showing is Menu.Scenes or Menu.Search or Menu.History && !ui.PointerOverUi) Showing = Menu.None;
+        // a press outside an open menu closes it (and does nothing else: it doesn't deselect)
+        if (input.Pressed && Showing is Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
+        bool closing = menuClosedAt.X >= 0;
+        if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
+        if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
         chrome.DrawToasts(ui, input.Dt, screenW, (bottomSlide.Visible ? screenH - bottomIn : screenH) - FocusChrome.Bar - m - 6);
 
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing) ViewInput(input);
         AltPick(input);
     }
 
     Slide topSlide;
+    /// <summary>History with nothing to save (the clock in the scene selector).</summary>
+    public Versions Versions { get; private set; }
+    string versionsOf, versionsTitle;
+
+    // ---- adding an object: the hierarchy's + (Ctrl Shift N) ----
+
+    static readonly (string label, Icon icon, string with)[] Basics =
+    {
+        ("Empty", Icon.Empty, ""), ("Cube", Icon.Cube, " Shape mesh=cube"), ("Sphere", Icon.Sphere, " Shape mesh=sphere"),
+        ("Plane", Icon.Plane, " Shape mesh=plane"), ("Light", Icon.Light, " Light"), ("Camera", Icon.Camera, " Camera"),
+        ("Sound", Icon.Sound, " AudioSource"),
+    };
+    static readonly string[] BasicIds = Basics.Select(b => "add " + b.label).ToArray();
+    readonly List<(string path, string name, int uses, string id, string note)> prefabs = new();
+    readonly List<int> addBasics = new();
+    readonly List<int> addPrefabs = new();
+    string addFor, addFilter = "", addWhere, allPrefabs;
+    int addPick, prefabCount;
+    ObjectId addParent;
+
+    void OpenAdd()
+    {
+        Showing = Menu.Add;
+        addFor = null;
+        addWhere = null;
+        addPick = 0;
+        addFilter = "";
+        ui.Focus("add filter");
+        // the project's prefabs, the most used in this scene first (an object named as the prefab counts as a use)
+        prefabs.Clear();
+        if (k.Workspace == null) return;
+        var names = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (k.ActiveScene != null)
+            foreach (var o in k.Scene.DepthFirst()) names[Bare(o.Name)] = names.GetValueOrDefault(Bare(o.Name)) + 1;
+        foreach (var f in k.Workspace.Files.All)
+        {
+            if (f.Type != "prefab") continue;
+            string file = f.Path[(f.Path.LastIndexOf('/') + 1)..];
+            string name = file.EndsWith(".prefab.json", StringComparison.OrdinalIgnoreCase) ? file[..^".prefab.json".Length] : file;
+            int uses = names.GetValueOrDefault(name);
+            prefabs.Add((f.Path, name, uses, "add " + f.Path, uses > 1 ? $"used {uses}×" : "prefab"));
+        }
+        prefabs.Sort((a, b) => a.uses != b.uses ? b.uses.CompareTo(a.uses) : string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
+        prefabCount = prefabs.Count;
+        allPrefabs = $"All {prefabCount} prefabs...";
+    }
+
+    /// <summary>The add menu: a filter, where the object goes, Basic, then From this project (the most used prefabs,
+    /// then All prefabs…). Up, Down and Enter work as in search.</summary>
+    void AddMenu(Rect at)
+    {
+        var c = ui.Canvas;
+        var input = ui.Input;
+        string query = ui.Focused == "add filter" ? ui.Draft : addFilter;
+        if (!ReferenceEquals(query, addFor))
+        {
+            addFor = query;
+            addBasics.Clear(); addPrefabs.Clear();
+            for (int i = 0; i < Basics.Length; i++) if (query.Length == 0 || Basics[i].label.Contains(query, StringComparison.OrdinalIgnoreCase)) addBasics.Add(i);
+            for (int i = 0; i < prefabs.Count && addPrefabs.Count < (query.Length == 0 ? 3 : 6); i++)
+                if (query.Length == 0 || prefabs[i].name.Contains(query, StringComparison.OrdinalIgnoreCase)) addPrefabs.Add(i);
+            addPick = 0;
+        }
+        // where it goes: inside the selection, in front of the camera
+        var parent = Selected();
+        if (parent != addParent || addWhere == null)
+        {
+            addParent = parent;
+            addWhere = parent.IsNone ? "Adds to the scene, in front of the camera" : $"Adds inside {k.Scene.Get(parent).Name}, in front of the camera";
+        }
+        int rows = addBasics.Count + addPrefabs.Count + (prefabCount > 0 ? 1 : 0);
+        if (input.Key(ShellKeys.Down) && rows > 0) addPick = (addPick + 1) % rows;
+        if (input.Key(ShellKeys.Up) && rows > 0) addPick = (addPick + rows - 1) % rows;
+        const float w = 350, rowH = 35;
+        float h = 10 + 36 + 30 + (addBasics.Count > 0 ? 24 + addBasics.Count * rowH : 0)
+                  + (prefabCount > 0 ? 24 + (addPrefabs.Count + 1) * rowH : 0) + 8;
+        var panel = new Rect(at.X, at.Y, w, MathF.Min(h, screenH - at.Y - 12));
+        ui.Panel(panel, 20);
+        bool enter = input.Key(ShellKeys.Enter) && ui.Focused == "add filter";
+        if (ui.TextField(new Rect(panel.X + 10, panel.Y + 10, w - 20, 36), "add filter", addFilter, out var typed, "Find something to add..."))
+            addFilter = typed ?? "";
+        else if (typed != null) addFilter = typed;
+        var was = c.ClipWithin(panel);
+        c.Text(panel.X + 20, panel.Y + 54, addWhere, Theme.Dim);
+        float y = panel.Y + 10 + 36 + 30;
+        int row = 0, chosen = -1;
+        if (addBasics.Count > 0)
+        {
+            c.Text(panel.X + 20, y + 5, "BASIC", Theme.Dim);
+            y += 24;
+            foreach (int i in addBasics)
+            {
+                var r = new Rect(panel.X + 10, y, w - 20, rowH - 2);
+                if (FocusChrome.ItemRow(ui, r, Basics[i].icon, Basics[i].label, i == 0 && query.Length == 0 ? "Ctrl Shift N" : null, BasicIds[i], row == addPick)) chosen = row;
+                y += rowH; row++;
+            }
+        }
+        if (prefabCount > 0)
+        {
+            c.Text(panel.X + 20, y + 5, "FROM THIS PROJECT", Theme.Dim);
+            y += 24;
+            foreach (int i in addPrefabs)
+            {
+                var r = new Rect(panel.X + 10, y, w - 20, rowH - 2);
+                var p = prefabs[i];
+                if (FocusChrome.ItemRow(ui, r, Icon.Cube, p.name, p.note, p.id, row == addPick)) chosen = row;
+                y += rowH; row++;
+            }
+            if (FocusChrome.ItemRow(ui, new Rect(panel.X + 10, y, w - 20, rowH - 2), Icon.Project, allPrefabs, "P", "add all prefabs", row == addPick)) chosen = row;
+        }
+        c.Clip(was);
+        if (enter && chosen < 0 && rows > 0) chosen = Math.Clamp(addPick, 0, rows - 1);
+        if (chosen < 0) return;
+        Showing = Menu.None;
+        ui.Unfocus();
+        if (chosen < addBasics.Count) AddObject(Basics[addBasics[chosen]].label, Basics[addBasics[chosen]].with, null);
+        else if (chosen - addBasics.Count < addPrefabs.Count) AddObject(null, null, prefabs[addPrefabs[chosen - addBasics.Count]].path);
+        else
+        {
+            // all prefabs: the project window, at the prefabs' folder
+            PinBottom = true; BottomTab = 0;
+            if (prefabs.Count > 0) { var first = prefabs[0].path; int slash = first.LastIndexOf('/'); Folder = slash < 0 ? "" : first[..slash]; }
+        }
+    }
+
+    /// <summary>Adds a basic object (<paramref name="name"/> with <paramref name="with"/>'s components) or places a
+    /// prefab, inside the selection, in front of the camera; then selects it.</summary>
+    void AddObject(string name, string with, string prefab)
+    {
+        if (k.ActiveScene == null) return;
+        var parent = Selected();
+        // in front of the camera: where the view's middle meets the ground, if near, else 6 m ahead
+        var at = Camera.Eye + Camera.Forward * 6;
+        if (WorldAt(new Vector2(screenW / 2, screenH / 2)) is { } g && Vector3.Distance(g, Camera.Eye) < 40) at = g;
+        var local = at;
+        if (!parent.IsNone && Matrix4x4.Invert(Placement.World(k.Scene, parent), out var toParent)) local = Vector3.Transform(at, toParent);
+        local = Round(local);
+        string inside = parent.IsNone ? "" : " in " + Ref(parent);
+        bool ok = prefab != null
+            ? Commands.Send($"place {Lines.Quote(prefab)}{inside} at {Lines.V(local)}")
+            : Commands.Send($"create {name}{inside} with Transform localPosition={Lines.V(local)}{with}");
+        if (!ok) return;
+        string answer = Commands.LastAnswer;
+        int hash = answer.IndexOf('#');
+        if (hash >= 0)
+        {
+            int end = answer.IndexOf(' ', hash);
+            Commands.Send("select " + (end < 0 ? answer[hash..] : answer[hash..end]));
+        }
+    }
+    Vector2 menuClosedAt = new(-1, -1);
+
+    /// <summary>A host's own tool chosen in the pill (From this game: Sculpt terrain, Paint and scatter …).</summary>
+    public event Action<string> GameTool;
+
+    readonly HashSet<string> notYet = new();
+    void NotYet(string what)
+    {
+        Toasts.Say($"{what}: not yet");
+        if (notYet.Add(what)) Log.Info($"not yet: the {what} tool");
+    }
 
     void SetInspector(bool open, ObjectId selected, ref bool inspectorOpen)
     {
@@ -668,6 +833,11 @@ public sealed class StudioShell : IShell
             AimAxes(id);
             if (!NoHandles && ScreenOf(at) is { } o) Handles(c, input, world, at, o, mine);
         }
+        // History's chosen row: what changed since then, outlined in your colour
+        if (Showing == Menu.History && Versions.Chosen != 0)
+            foreach (var since in Versions.Since)
+                if (k.Scene.Contains(since) && ScreenBox(since) is { } box)
+                    c.Outline(box, Kettle.Shells.Versions.You with { a = 0.8f }, 1.5f);
         c.NoClip();
     }
 
@@ -1042,7 +1212,11 @@ public sealed class StudioShell : IShell
         {
             // its title, + (add an object) and the chevron back to the left edge
             if (FocusChrome.PanelHeader(ui, r, "Hierarchy", Edge.Left, "hierarchy away", out var hh)) PinLeft = false;
-            add = FocusChrome.IconButton(ui, new Rect(hh.Right - 10 - 30 - 6 - 30, hh.Y + 10, 30, 30), Icon.Plus, "new object");
+            if (FocusChrome.IconButton(ui, new Rect(hh.Right - 10 - 30 - 6 - 30, hh.Y + 10, 30, 30), Icon.Plus, "new object", lit: Showing == Menu.Add))
+            {
+                if (Showing == Menu.Add) Showing = Menu.None; else OpenAdd();
+            }
+            add = false;
             area = new Rect(r.X + Theme.Pad, hh.Bottom, Math.Max(0, r.W - 2 * Theme.Pad), Math.Max(0, r.Bottom - hh.Bottom - Theme.Pad));
         }
         else

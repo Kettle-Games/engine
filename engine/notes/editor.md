@@ -5,6 +5,46 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**The new editor shell, step 3: History, with nothing to save.**
+- The clock beside search opens *History · scene*, newest first under TODAY, YESTERDAY or a date.
+  - Each row says who did it and what: "You moved Oak 2 m", "You changed color #6B4A2B → #D98A4E" with "Oak › Shape"
+    under it, "Agent added Rock", and when ("just now", "6 min", "18:02"). Rows come from the kernel's own history
+    timeline; undone and reverted steps drop out.
+  - People are You (copper), Agent (blue), Someone (a peer, until the net lane's names arrive) and A file (changes
+    read from disk). Each has an avatar.
+  - Earlier days fold into one row: "You and 1 other made 86 changes".
+- **Name this version** becomes a field; Enter sends `checkpoint "name"`. A named version shows as a band ("named by
+  you · 20 min").
+- **Choosing a row** outlines in copper what has changed since then, and the foot says "Restore takes back N
+  changes". **Restore** sends `back "name"` for a named version, otherwise that many `undo`s. A click elsewhere
+  closes History and the preview.
+- Check `editor-shell` names a version, moves and scales the Oak as you and as the agent, reads the rows, chooses
+  the version, restores the Oak to (3, 0, 2), and folds yesterday into a day row.
+- The UI font now has › as well.
+
+![History](../docs/status/editor/shell-history.png)
+
+**The new editor shell, step 2: Tools in the pill, and adding objects.**
+- **The tool pill's +** opens *Tools in the pill* above it.
+  - Groups: Transform (Select, Move, Rotate, Scale, Rect), With a selection (Local/World, Snap), View (Frame
+    selection, Measure) and From this game. A host adds its own tools there with `PillTools(gameTools)`; the
+    studio's `GameTool` event fires when one is chosen. Meadow has none.
+  - Each tool has its key and a switch. Drag the dotted handle to reorder within a group. Reset restores the default.
+  - The choice is kept in editor.json, under `"pill": {"default": [...]}`, as ids in order with "-" before one that's
+    off. There is one workspace ("default") until workspaces exist.
+  - Rect and Measure aren't built yet: choosing either shows "not yet" and logs a `not yet:` line. Frame selection
+    frames the selection.
+- **The hierarchy's +** (also Ctrl Shift N) opens the add menu beside the hierarchy.
+  - It starts with a filter and says where the object goes ("Adds inside Oak, in front of the camera").
+  - Basic: Empty, Cube, Sphere, Plane, Light, Camera, Sound. These are Shape, Light, Camera and AudioSource
+    components.
+  - From this project: the three prefabs used most in the scene (an object named like the prefab counts as a use),
+    then *All N prefabs…*, which opens the project window at their folder.
+  - The new object goes inside the selection, where the view's centre meets the ground (or 6 m ahead), and is
+    selected. Up, Down and Enter work as in search.
+- A press that closes a menu does nothing else, so it no longer deselects. A focused empty field shows its hint.
+- Screenshots: [tools](../docs/status/editor/shell-tools.png), [add](../docs/status/editor/shell-add.png).
+
 **The new editor shell, step 1 (docs/EditorLook.md "The shell (decided 2026-12-19)").** The studio's focus mode now
 has the mockups' resting layout. Check `editor-shell` lays it out at 1280 × 720 against the boards and drives it.
 
@@ -174,6 +214,11 @@ with the pointer now moving.
 
 ## Questions
 
+- **New shell, History preview.** EditorLook says choosing a row shows "the scene as it was". For now it outlines what
+  has changed since then and leaves the scene as it is. Showing the past would take a kernel read-only view of the
+  scene at a history seq (or undo, then redo, when the preview closes). Kernel lane: is a "view at #seq" wanted?
+- **New shell, History names.** A peer's change shows as "Someone" until the net lane says how to get a person's
+  name and colour for an entry.
 - **New shell, Restart.** The mode pill's Restart (Ctrl R) restarts the open scene, as the old Restart did. *Play from
   the start* (the first scene in the build) is in search's Do list. Should Restart mean the whole game instead?
 - **New shell, Play.** EditorLook says Play shows no editor UI at all. The mode pill slides back in while the pointer

@@ -18,12 +18,12 @@ public sealed unsafe class UiFont
     const int First = 32, Ascii = 95;
     /// <summary>Beyond ASCII: Latin-1's letters and marks (é, ·, ×), then a few the shells use (… → ← — •).</summary>
     static readonly int[] More = MakeMore();
-    const int Count = Ascii + 96 + 8;
+    const int Count = Ascii + 96 + 9;
     static int[] MakeMore()
     {
         var m = new List<int>();
         for (int c = 0xA0; c <= 0xFF; c++) m.Add(c);
-        m.AddRange(new[] { 0x2026, 0x2192, 0x2190, 0x2014, 0x2022, 0x2191, 0x2193, 0x2318 });
+        m.AddRange(new[] { 0x2026, 0x2192, 0x2190, 0x2014, 0x2022, 0x2191, 0x2193, 0x2318, 0x203A });
         return m.ToArray();
     }
     readonly Face[] faces = new Face[2];

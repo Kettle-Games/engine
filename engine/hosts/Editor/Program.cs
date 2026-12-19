@@ -457,6 +457,7 @@ static class Cli
         using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
         // the theme: --theme, else the user's setting, else Frost
         shells.UseTheme(Arg(args, "--theme") ?? settings.Theme ?? "frost");
+        shells.Settings = settings;
         // the panels: only what's needed in the window; every panel when a script drives it (scripts written before
         // focus mode click panel widgets), unless --panels or "panels" in editor.json says otherwise
         shells.Panels = Arg(args, "--panels") is { } panelsArg ? Kettle.Shells.EditorSettings.ParsePanels(panelsArg)
