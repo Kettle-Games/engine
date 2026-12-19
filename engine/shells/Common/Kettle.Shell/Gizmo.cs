@@ -25,7 +25,7 @@ public static class Gizmo
     /// <summary>The faded strength of the handles, eased toward: full within <paramref name="reach"/> points of the
     /// gizmo's centre, nothing beyond 2.2× that, full while dragging. A floor keeps them faintly there, so a newcomer
     /// sees there's something to grab.</summary>
-    public static float Fade(float current, Vector2 pointer, Vector2 centre, float reach, float dt, bool dragging, float floor = 0.18f)
+    public static float Fade(float current, Vector2 pointer, Vector2 centre, float reach, float dt, bool dragging, float floor = 0.4f)
     {
         float d = Vector2.Distance(pointer, centre);
         float target = dragging ? 1 : Math.Clamp(1 - (d - reach) / (reach * 1.2f), 0, 1);

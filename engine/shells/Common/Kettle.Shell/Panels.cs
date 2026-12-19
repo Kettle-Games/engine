@@ -40,6 +40,23 @@ public static partial class Lines
     private static partial Regex SimplePath();
 
     /// <summary>A value shortened to fit a panel (the UI font is ASCII).</summary>
+    /// <summary>Splits <paramref name="s"/> at spaces into lines of at most <paramref name="max"/> characters (a word
+    /// longer than that is cut).</summary>
+    public static List<string> Wrap(string s, int max)
+    {
+        var lines = new List<string>();
+        max = Math.Max(8, max);
+        var line = new System.Text.StringBuilder();
+        foreach (var word in s.Replace('\n', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.Length > 0 && line.Length + 1 + word.Length > max) { lines.Add(line.ToString()); line.Clear(); }
+            if (line.Length > 0) line.Append(' ');
+            line.Append(word.Length > max ? Short(word, max) : word);
+        }
+        if (line.Length > 0) lines.Add(line.ToString());
+        return lines;
+    }
+
     public static string Short(string s, int max) => s.Length <= max ? s : s[..Math.Max(0, max - 3)] + "...";
 
     /// <summary>The ID of whoever holds a lock on this object in the session, other than me; or null.</summary>
@@ -209,6 +226,9 @@ public sealed class ChangesPanel
     readonly CommandSender send;
     List<string> changes = new();
     List<Conflict> conflicts = new();
+    string errorWrapped;
+    int errorFit;
+    List<string> errorLines;
     string branch, error, message;
     int seenTimeline = -1, seenSent = -1;
     long refreshedAt;
@@ -243,7 +263,10 @@ public sealed class ChangesPanel
         if (error != null)
         {
             c.Text(area.X + 4, area.Y + 4, "No source control here:", Theme.Dim);
-            c.Text(area.X + 4, area.Y + 24, Lines.Short(error, (int)(area.W / 7)), Theme.Dim);
+            int fit = (int)((area.W - 8) / 7);
+            if (!ReferenceEquals(errorWrapped, error) || errorFit != fit) { errorWrapped = error; errorFit = fit; errorLines = Lines.Wrap(error, fit); }
+            float ey = area.Y + 24;
+            foreach (var l in errorLines) { if (ey + 18 > area.Bottom) break; c.Text(area.X + 4, ey, l, Theme.Dim); ey += 18; }
             return;
         }
         var (head, rest) = area.TakeTop(20);

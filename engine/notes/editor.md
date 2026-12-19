@@ -81,6 +81,10 @@ says what will appear there. Empty fields show a dim hint: the checkpoint name a
 ("help lists them") and the focus pill. The studio inspector with nothing selected says how to select something.
 Check `shell-locks` reads both shells' rows.
 
+The Changes panel wraps a long message (such as "this project isn't in a git repository (or git isn't installed)")
+instead of cutting it off (`Lines.Wrap`, built once per message and width). The studio's gizmo handles rest at 40%
+strength rather than 18% when the pointer is far away, so they can be seen on the green ground before you reach for them.
+
 **Smaller requests.** The editor host now sets `runtime.ReadFile` and `Resources.Loader` as the player does (check
 `editor-assets`). `kettle convert-unity --packages <dir>[;<dir>]` names folders that hold git-sourced packages
 (check `convert-unity-packages`).
