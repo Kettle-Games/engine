@@ -12,9 +12,9 @@ using Rect = Kettle.UI.Rect;
 
 /// <summary>The editor lane: UI scale, the scene view's camera controls, themes. Both shells run in-process on a
 /// copy of Meadow with a canvas and no GPU.</summary>
-static class EditorChecks
+static partial class EditorChecks
 {
-    sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         public readonly Kernel.Kernel K;
         public Rig(string name)
@@ -27,7 +27,7 @@ static class EditorChecks
         public void Dispose() => K.Dispose();
     }
 
-    static readonly ShellInput Idle = new() { Pointer = new(-1, -1) };
+    internal static readonly ShellInput Idle = new() { Pointer = new(-1, -1) };
 
     internal static UiCanvas CanvasAt(float scale, out UiFont font)
     {
@@ -124,7 +124,7 @@ static class EditorChecks
         return rects;
     }
 
-    static void Fits(UiCanvas c, string what)
+    internal static void Fits(UiCanvas c, string what)
     {
         if (c.Font == null) return;
         Expect.That(c.Overflows == 0, $"{what}: {c.Overflows} text runs don't fit, the first \"{c.FirstOverflow}\"");
@@ -421,27 +421,27 @@ static class EditorChecks
         Expect.Equal(0, level.Toasts.Count, "toasts fade after a few seconds");
         level.Dispose();
 
-        // the studio shell: the hierarchy comes when the pointer reaches the left edge; the inspector on a selection;
-        // the project window from the pill
+        // the studio shell: the panels open from their edge tabs; the inspector on a selection (editor-shell has more)
         var studio = new StudioShell(k) { Panels = PanelMode.Focus };
         k.Run("select none", Who.Script);
         Run(studio, 30);
         Fits(c, "studio at rest");
-        Expect.That(studio.Find("Save") != null && studio.Find("Step") != null, "the studio pill has its live controls");
+        Expect.That(studio.Find("mode pause") != null && studio.Find("mode restart") != null && studio.Find("Save") == null,
+            "the studio's mode pill has Pause and Restart, and nothing to save");
         Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector delete") == null && studio.Find("tab Project") == null,
             "at rest: no hierarchy, inspector or project window");
-        Run(studio, 30, new ShellInput { Pointer = new(3, 300), Dt = 1 / 60f });
-        Expect.That(studio.Find("hierarchy World") is { } h && h.X >= 0, "the hierarchy slides out from the left edge under the pointer");
-        Run(studio, 30, new ShellInput { Pointer = new(100, 300), Dt = 1 / 60f });
-        Expect.That(studio.Find("hierarchy World") != null, "and stays while the pointer is over it");
+        new Driver(studio, c).Click(studio.Find("tab hierarchy")!.Value.Center);
         Run(studio, 30);
-        Expect.That(studio.Find("hierarchy World") == null, "and goes when the pointer leaves");
+        Expect.That(studio.Find("hierarchy World") is { } h && h.X >= 0 && studio.Find("tab hierarchy") == null, "the hierarchy's tab opens it, and the tab goes");
+        new Driver(studio, c).Click(studio.Find("hierarchy away")!.Value.Center);
+        Run(studio, 30);
+        Expect.That(studio.Find("hierarchy World") == null && studio.Find("tab hierarchy") != null, "its chevron puts it back on the edge");
         k.Run("select World/Oak", Who.Script);
         Run(studio, 30);
         Expect.That(studio.Find("inspector delete") is { } del && del.Right <= c.Width, "the inspector slides in on a selection");
-        new Driver(studio, c).Click(studio.Find("pill project")!.Value.Center);
+        new Driver(studio, c).Click(studio.Find("tab project")!.Value.Center);
         Run(studio, 30);
-        Expect.That(studio.Find("tab Project") is { } pt && pt.Bottom <= c.Height, "the pill's Project switch opens the project window");
+        Expect.That(studio.Find("tab Project") is { } pt && pt.Bottom <= c.Height, "the Project tab opens the project window");
         // Escape deselects (and the inspector goes)
         studio.Frame(new ShellInput { Pointer = new(640, 400), Keys = ShellKeys.Escape, Dt = 1 / 60f }, c, null);
         Run(studio, 30);
@@ -469,7 +469,7 @@ static class EditorChecks
         for (int i = 0; i < 200; i++) Chrome(buttons);
         Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a steady pill with a toast allocates nothing");
         Expect.That(ui.Find("toast undo") != null, "(the toast was up, with its Undo)");
-        Note.Add("focus: pill + rail at rest, inspector on selection, hierarchy at the edge, toasts with Undo, 0 B steady");
+        Note.Add("focus: pills and edge tabs at rest, inspector on selection, panels from their tabs, toasts with Undo, 0 B steady");
     }
 
     // ---- gizmos: move, rotate, scale ----

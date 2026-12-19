@@ -15,7 +15,17 @@ public sealed unsafe class UiFont
     public readonly string Path;
     /// <summary>Pixels per point the glyphs were baked at.</summary>
     public readonly float Scale;
-    const int First = 32, Count = 95;
+    const int First = 32, Ascii = 95;
+    /// <summary>Beyond ASCII: Latin-1's letters and marks (é, ·, ×), then a few the shells use (… → ← — •).</summary>
+    static readonly int[] More = MakeMore();
+    const int Count = Ascii + 96 + 8;
+    static int[] MakeMore()
+    {
+        var m = new List<int>();
+        for (int c = 0xA0; c <= 0xFF; c++) m.Add(c);
+        m.AddRange(new[] { 0x2026, 0x2192, 0x2190, 0x2014, 0x2022, 0x2191, 0x2193, 0x2318 });
+        return m.ToArray();
+    }
     readonly Face[] faces = new Face[2];
 
     public struct Glyph { public float U0, V0, U1, V1, X, Y, W, H, Advance; }
@@ -62,11 +72,11 @@ public sealed unsafe class UiFont
                 int bw = size, bh = size - top;
                 if (bh <= 0) return false;
                 var bitmap = new byte[bw * bh];
-                var baked = new stbtt_bakedchar[Count];
+                var baked = new stbtt_bakedchar[Ascii];
                 int rows;
                 fixed (byte* b = bitmap)
                 fixed (stbtt_bakedchar* c = baked)
-                    rows = stbtt_BakeFontBitmap(d, offset, pixels[f], b, bw, bh, First, Count, c);
+                    rows = stbtt_BakeFontBitmap(d, offset, pixels[f], b, bw, bh, First, Ascii, c);
                 if (rows <= 0 || top + rows > size) return false;   // a bigger atlas
                 Array.Copy(bitmap, 0, atlas, top * size, rows * size);
 
@@ -75,7 +85,7 @@ public sealed unsafe class UiFont
                 stbtt_GetFontVMetrics(info, &ascent, &descent, &gap);
                 float k = 1 / Scale;   // pixels back to points
                 var face = new Face { Size = pixels[f] * k, Ascent = ascent * s * k, LineHeight = (ascent - descent + gap) * s * k };
-                for (int i = 0; i < Count; i++)
+                for (int i = 0; i < Ascii; i++)
                 {
                     var c = baked[i];
                     face.Glyphs[i] = new Glyph
@@ -85,8 +95,31 @@ public sealed unsafe class UiFont
                         X = c.xoff * k, Y = c.yoff * k, W = (c.x1 - c.x0) * k, H = (c.y1 - c.y0) * k, Advance = c.xadvance * k,
                     };
                 }
-                faces[f] = face;
                 top += rows + 2;
+                // the rest one by one, packed in rows below (a glyph the face lacks shows as '?')
+                int px = 1, rowH = 0;
+                for (int i = 0; i < More.Length; i++)
+                {
+                    int cp = More[i];
+                    if (stbtt_FindGlyphIndex(info, cp) == 0) { face.Glyphs[Ascii + i] = face.Glyphs['?' - First]; continue; }
+                    int x0, y0, x1, y1, adv, lsb;
+                    stbtt_GetCodepointBitmapBox(info, cp, s, s, &x0, &y0, &x1, &y1);
+                    stbtt_GetCodepointHMetrics(info, cp, &adv, &lsb);
+                    int gw = x1 - x0, gh = y1 - y0;
+                    if (px + gw + 1 > size) { px = 1; top += rowH + 1; rowH = 0; }
+                    if (top + gh + 1 > size) return false;
+                    if (gw > 0 && gh > 0)
+                        fixed (byte* a = atlas) stbtt_MakeCodepointBitmap(info, a + top * size + px, gw, gh, size, s, s, cp);
+                    face.Glyphs[Ascii + i] = new Glyph
+                    {
+                        U0 = px / (float)size, V0 = top / (float)size, U1 = (px + gw) / (float)size, V1 = (top + gh) / (float)size,
+                        X = x0 * k, Y = y0 * k, W = gw * k, H = gh * k, Advance = MathF.Round(adv * s) * k,
+                    };
+                    px += gw + 1;
+                    rowH = Math.Max(rowH, gh);
+                }
+                top += rowH + 2;
+                faces[f] = face;
             }
         }
         return true;
@@ -100,8 +133,14 @@ public sealed unsafe class UiFont
     public ref readonly Glyph Get(char ch, TextSize s)
     {
         int i = ch - First;
-        if ((uint)i >= Count) i = '?' - First;
+        if ((uint)i >= Ascii) i = ch >= 0xA0 && ch <= 0xFF ? Ascii + ch - 0xA0 : Extra(ch);
         return ref faces[(int)s].Glyphs[i];
+    }
+
+    static int Extra(char ch)
+    {
+        for (int j = 96; j < More.Length; j++) if (More[j] == ch) return Ascii + j;
+        return '?' - First;
     }
 
     public float Measure(ReadOnlySpan<char> text, TextSize s)

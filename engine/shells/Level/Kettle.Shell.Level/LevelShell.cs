@@ -254,13 +254,20 @@ public sealed partial class LevelShell : IShell
         {
             if (change == SceneChange.Nothing) return pickable;
             // a move: only the moved objects and what they carry
-            if (change == SceneChange.Moves && pickMoved.TrueForAll(id => Repose(scene, id))) return pickable;
+            if (change == SceneChange.Moves && ReposeAll(scene)) return pickable;
         }
         pickScene = scene;
         pickable.Clear();
         pickableAt.Clear();
         foreach (var p in PickableNow(scene)) { pickableAt[p.id] = pickable.Count; pickable.Add(p); }
         return pickable;
+    }
+
+    /// <summary>Follows every moved object (a loop, not a lambda: a captured scene would cost a closure on every call).</summary>
+    bool ReposeAll(SceneData scene)
+    {
+        foreach (var id in pickMoved) if (!Repose(scene, id)) return false;
+        return true;
     }
 
     /// <summary>Follows a moved object and everything under it; false when the list must be made again.</summary>

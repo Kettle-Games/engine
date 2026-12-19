@@ -223,18 +223,22 @@ public static class Theme
     }
 
     /// <summary>A panel: in Frost a rounded sheet of glass with a soft shadow and a lit top edge; in Dark a flat fill.</summary>
-    public static void DrawPanel(UiCanvas c, Kettle.UI.Rect r)
+    public static void DrawPanel(UiCanvas c, Kettle.UI.Rect r) => DrawPanel(c, r, Current.Radius);
+
+    /// <summary>A panel with its own corner radius (the pills are rounder than the panels; none in Dark).</summary>
+    public static void DrawPanel(UiCanvas c, Kettle.UI.Rect r, float radius)
     {
         var t = Current;
+        if (t.Radius <= 0) radius = 0;
         if (t.ShadowSize > 0 && t.Shadow.a > 0)
-            c.RoundFill(new Kettle.UI.Rect(r.X, r.Y + t.ShadowSize * 0.35f, r.W, r.H), t.Radius, t.Shadow, t.ShadowSize);
+            c.RoundFill(new Kettle.UI.Rect(r.X, r.Y + t.ShadowSize * 0.35f, r.W, r.H), radius, t.Shadow, t.ShadowSize);
         bool glass = t.Glass < 1;   // see-through panels ask for the blurred scene behind them (UiCanvas's backdrop seam)
-        if (t.Radius > 0) c.RoundFill(r, t.Radius, t.PanelFill, backdrop: glass);
+        if (radius > 0) c.RoundFill(r, radius, t.PanelFill, backdrop: glass);
         else if (glass) c.GlassFill(r, t.PanelFill);
         else c.Fill(r, t.PanelFill);
         if (t.Highlight.a > 0)
         {
-            float inset = MathF.Max(t.Radius * 0.6f, 1);
+            float inset = MathF.Max(radius * 0.6f, 1);
             c.Fill(new Kettle.UI.Rect(r.X + inset, r.Y, MathF.Max(0, r.W - 2 * inset), 1), t.Highlight);
         }
     }

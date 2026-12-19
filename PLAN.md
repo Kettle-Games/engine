@@ -256,10 +256,11 @@ the boards and an edit-script check.
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
   under a light tint that darkens over bright scenes; no hard borders; one accent (copper) for selected/changed/yours,
   live green, agent blue, waiting amber. The current panels move onto it. This step gets most of the look.
-- **E3 Show only what's needed.** At rest, Edit shows a top pill (Play/Edit, live dot, command bar) and a tool pill.
-  The inspector slides in on selection and away on deselect; the hierarchy appears on demand (a key, the command bar,
-  the left edge); a tool's options show only while it's in use; each change is a toast that fades, with the full feed
-  on demand.
+- **E3 Show only what's needed.** At rest, Edit shows the scene selector (with search, Ctrl K, and History) at the
+  top left, the mode pill (Play | Edit, Pause, Restart) at the top centre, a slim tool pill at the bottom and the
+  panels' edge tabs; nothing to save (every change is kept as it's made). The inspector slides in on selection and away
+  on deselect; the hierarchy and project window open from their tabs (H, P) or search; a tool's options show only
+  while it's in use; each change is a toast that fades, with the full History on demand.
 - **E4 Selecting and moving.** Click selects: an outline, a name tag, a pivot dot with a ring on the ground that drags
   the thing along what it stands on. Shift-click adds, a drag box selects many, Esc deselects. Handles show one of
   three ways, a setting: fade in near the cursor (default), W/E/R pinned (Unity), or G/R/S modal with X/Y/Z locks
