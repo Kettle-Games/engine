@@ -109,6 +109,27 @@ public sealed class TerrainData : Object
     /// <summary>Unity's GPU copy of the heights: Kettle has none (null), so shaders that want it fall back.</summary>
     public Texture heightmapTexture => null;
 
+    /// <summary>The terrain's box in its own space: from its corner across its size, as high as its heights reach.</summary>
+    public Bounds bounds
+    {
+        get
+        {
+            float lo = 0, hi = Size.Y;
+            if (Heights is { Length: > 0 } h)
+            {
+                lo = float.MaxValue; hi = float.MinValue;
+                foreach (float v in h) { if (v < lo) lo = v; if (v > hi) hi = v; }
+            }
+            var b = new Bounds();
+            b.SetMinMax(new Vector3(0, lo, 0), new Vector3(Size.X, hi, Size.Z));
+            return b;
+        }
+    }
+
+    /// <summary>The surface pictures painted over the terrain (Unity's terrain layers). Set from code; converted
+    /// terrains don't bring theirs over yet, and Kettle draws terrains in its own two colours.</summary>
+    public TerrainLayer[] terrainLayers { get; set; } = [];
+
     /// <summary>The smooth surface normal at sample (x, z) (central differences).</summary>
     public Vector3 SampleNormal(int x, int z)
     {
@@ -248,4 +269,16 @@ public sealed class TerrainData : Object
         }
         sb.Append("]}");
     }
+}
+
+/// <summary>One picture painted over a terrain (Unity's TerrainLayer): a texture tiled every <see cref="tileSize"/>
+/// metres.</summary>
+public sealed class TerrainLayer : Object
+{
+    public Texture2D diffuseTexture;
+    public Texture2D normalMapTexture;
+    public Texture2D maskMapTexture;
+    public Vector2 tileSize = new(15, 15);
+    public Vector2 tileOffset;
+    public float metallic, smoothness, normalScale = 1;
 }

@@ -2,6 +2,9 @@
 
 Small decisions taken while working unattended: the safer, simpler option, written down so the user can overturn it.
 
+From 19 Dec each lane writes its new notes in its own file in [notes/](notes/README.md): [engine](notes/engine.md),
+[editor](notes/editor.md), [render](notes/render.md), [net](notes/net.md).
+
 ## Scene format version 2 (2026-12-19)
 - Version 1 (root `docs/Formats.md`) is Unity-shaped (fileIDs, `m_` fields, one document per component). Version 2
   keeps its envelope (`kettle`, `version`, `objects`, `$`-keys) and makes it native: one block per object with its
@@ -310,7 +313,7 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   relies on the colour clamp (it can look soft while it moves). Motion vectors come with skinned animation.
 - FSR's RCAS sharpening defaults to 1 stop below the most, not AMD's 0.2: with 0.2 the upscaled picture came out
   half again as sharp as the full-size one (overshoot on soft, foggy scenes). `SceneRenderer.Sharpness` changes it.
-- Milestone 13: converted Bards content isn't committed. `engine/games/Bards/` is ignored by git, and the checks
+- Milestone 13: converted Bards content isn't committed. `engine/games/Bards/` is ignored by git (all but its port plan: port.json and replacements/), and the checks
   convert into a scratch folder. Bards' licence isn't written down, and the engine repository may be public. Pictures
   of the converted Bards are in `docs/status` (m13-overworld*.png), as for other milestones; they can come out if
   Bards should stay private.
@@ -461,8 +464,7 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
 - **Faithful, by default**: Player, Riding (horse, caravan), Climbing, Rig, Environment visuals, World generation,
   Music/Midi/Songs/Singing, Muses, Interaction, Items, Journal, the Tuning profiles' numbers, the Map and HUD.
 - **Clean rewrite, planned** (not done yet): the settings screens (on Kettle's quality tiers), the menu's frosted
-  glass (a GameUI blur backdrop), input glyphs (Kettle-Games/core's InputGlyphs/InputFamilies as a small Kettle
-  replacement), session bootstrap (SessionController, GameScenes, NetworkManager setup on Kettle sessions; per-object
+  glass (a GameUI blur backdrop), session bootstrap (SessionController, GameScenes, NetworkManager setup on Kettle sessions; per-object
   sync stays compat), voice chat (later, on a platform microphone; no voice until then), Core's Registry, the
   HitchRecorder and editor-only code.
 - **IgnoreCollision** is checked per contact in Jolt's contact validation, which JoltPhysicsSharp calls into managed
@@ -513,3 +515,13 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
 - Rotate rings turn about the world axes (Unity's default "Global" handle); scale works on the object's own axes
   (as Unity always does). A Local/Global switch for rotate can come with the inspector work.
 - The Kettle.Shell module budget is now 96 KB (was 64): it's editor-only and never ships in a game.
+- **Input glyphs**: Kettle-Games/core's InputFamily, InputFamilies, InputGlyphs and InputGlyphsSO (Bards takes them
+  from the com.kettle.inputicons package) are replacements in `games/Bards/replacements/InputIcons/`, on Kettle's
+  input: the pad's make comes from SDL (`Gamepad.make`) instead of Unity layout names, and a pad's face buttons are
+  named for its make ("Cross"). Quest is the family on Android. The glyph table (Resources/InputGlyphs.asset) and its
+  sprites don't load yet: data assets and sprites are the converter's next piece, and until then prompts show the
+  control's name on a chip, as Bards does for a control with no glyph.
+- **Missing pieces that fall back**: `Microphone` has no devices (Bards' voice turns silent, as on a machine without
+  one); `AudioSource.outputAudioMixerGroup` is carried, not heard (Kettle has one bus); `TerrainData.terrainLayers` is
+  empty for converted terrains, so the world map has no picture until terrain layers and textures come over; a
+  `RawImage` showing a render texture draws nothing until the render lane has them.

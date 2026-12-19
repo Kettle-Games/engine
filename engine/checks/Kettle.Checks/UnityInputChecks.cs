@@ -91,7 +91,19 @@ static class UnityInputChecks
         Expect.That(Gamepad.current == null || Kettle.Platform.Gamepad.Connected, "no gamepad, no Gamepad.current");
         InputSystem.InputSystem.AddDevice<Gamepad>();
         Expect.That(Gamepad.current != null && InputControlPath.TryFindChild(Gamepad.current, "{Cancel}") == Gamepad.current.buttonEast, "a test gamepad; {Cancel} is its east button");
+        Expect.That(Gamepad.current.buttonSouth.displayName == "A" && InputSystem.InputSystem.IsFirstLayoutBasedOnSecond("DualSenseGamepadHID", "DualShockGamepad")
+            && InputSystem.InputSystem.IsFirstLayoutBasedOnSecond("XInputControllerWindows", "Gamepad") && !InputSystem.InputSystem.IsFirstLayoutBasedOnSecond("Keyboard", "Gamepad"),
+            "a pad's buttons are named for its make; layouts are based on Gamepad");
         InputSystem.InputSystem.RemoveDevice(Gamepad.current);
+
+        // which binding a control came from (a composite part's own index), rebinding a part, the value types
+        Expect.Equal(move.GetBindingIndexForControl(Keyboard.current[Key.D]), 5, "D is Move's sixth binding (stick, composite, up, down, left, right)");
+        move.ApplyBindingOverride(5, "<Keyboard>/rightArrow");
+        Expect.That(move.GetBindingIndexForControl(Keyboard.current[Key.RightArrow]) == 5 && move.GetBindingIndexForControl(Keyboard.current[Key.D]) == -1,
+            "a composite part rebound to the right arrow");
+        move.RemoveAllBindingOverrides();
+        Expect.That(Keyboard.current[Key.D].valueType == typeof(float) && Mouse.current.delta.valueType == typeof(System.Numerics.Vector2)
+            && Keyboard.current.valueType == null, "value types: a key reads a float, the mouse delta a Vector2");
 
         // a Unity .inputactions asset: maps, actions, composites; a saved reference finds its action
         InputActionAsset.FromJson(Asset).Register();
@@ -129,7 +141,7 @@ static class UnityInputChecks
         Expect.Equal(0L, bytes, "100 frames reading actions allocate nothing");
         move.Disable(); cycle.Disable(); probe.move.action.Disable();
         Input.Clear();
-        Note.Add("button and value actions, WASD and 1D composites, Keyboard/Mouse/Gamepad.current, a Unity .inputactions asset and a saved reference; 0 bytes a frame");
+        Note.Add("button and value actions, WASD and 1D composites, Keyboard/Mouse/Gamepad.current, a Unity .inputactions asset and a saved reference, binding indexes and rebound composite parts, pad makes; 0 bytes a frame");
     }
 
     static bool Near(Vector2 a, Vector2 b) => Vector2.Distance(a, b) < 1e-3f;
