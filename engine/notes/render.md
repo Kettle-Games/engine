@@ -38,6 +38,25 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
   (`WantsBackdrop`) gets it each frame in `SetBackdrop` before drawing; the passes exist only while wanted, in SDR and
   HDR. The UI shaders sampling it (at `-uv - 1` where uv < 0) are the UI lanes' side. `render-backdrop`.
 
+**Compressed textures** (render lane, 2026-12-19): builds cook textures for the target's GPUs.
+
+![RGBA8, BC7+BC5, ASTC (decoded on the CPU here) and BC decoded on the CPU](../docs/status/render/texture-compression.png)
+![BC7+BC5 against RGBA8, difference ×8](../docs/status/render/texture-compression-diff.png)
+
+- "bc" targets (Windows, Linux, Steam Deck, macOS): BC7 for colour and data textures (sRGB kept), BC5 for normal maps
+  (any material's normal texture); the lit shader rebuilds z when a normal map samples blue as 0. "astc" targets (iOS,
+  Android, Quest): ASTC 4×4 from our own small encoder (one partition, 8-bit endpoints; 3-bit weights for opaque
+  blocks, 2-bit with alpha). Anything else ("basis" for the web, or `textures` overridden in the project) and any size
+  that isn't a multiple of 4 stays RGBA8. A quarter of RGBA8's size (BC7/ASTC 4×4: 1 byte a texel).
+- KTX2 carries them (Vulkan formats 141, 145/146, 157/158). The cache key changes with the family
+  (`ktx2-bc-mips-1`, `kmodel-2-bc-1`...): `Cookers.Register` has a target-aware overload taking the target's
+  `Textures` (pipeline hook), and the hosts register `RenderCookers.ForTargets()`.
+- A GPU without the cooked format gets the texture decoded on the CPU at load (with a warning): BC7 and BC5 fully,
+  ASTC in the two modes we write. `GpuDevice.SupportsFormat` asks SDL once per format.
+- Look unchanged: on lavapipe the BC picture is 0.17/255 off RGBA8 on average (0 pixels more than 24 off), ASTC 0.65
+  (0.29 %). Kettle's BC decoder matches BCnEncoder's; its ASTC blocks decode the same in an independent decoder.
+  `texture-compression`, `render-texture-compression`.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
@@ -59,3 +78,14 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
   full check run). `GameUiOverlay.Texture` reuses and disposes whatever is in the slot; it should do the same.
 - `Graphics.RenderMeshInstanced` draws each instance as its own draw; per-parameter override flags of volume effects
   aren't kept (an active effect overrides all its settings); `TextureCurve` has no colour-curves effect behind it.
+
+### Compressed textures (19 Dec)
+- Lavapipe has no ASTC, so ASTC is checked through the CPU decoder (and once against an independent decoder); a real
+  phone or Quest should show the same picture. Worth one look on a device.
+- Cooked: .glb models, loose .png/.jpg, and .kmodel files (the Unity converter's models, so Bards' mesh textures).
+  Pictures a game loads itself at run time (`Texture2D` from PNG bytes, UI sprites) stay RGBA8, and loose cooked
+  images are only shipped as KTX2: nothing loads a loose KTX2 at run time yet.
+- ASTC normal maps keep three channels (33 dB on the bump test against BC5's 47); a two-channel ASTC mode would
+  close that if normals look soft on phones.
+- BC7 encoding uses BCnEncoder's Balanced quality: cooking is slower than before (seconds for a 2K texture), cached by
+  the content cache as before.

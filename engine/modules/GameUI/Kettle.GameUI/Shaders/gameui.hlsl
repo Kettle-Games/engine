@@ -5,7 +5,8 @@
 // t/s space2 followed by storage buffers, fragment uniforms b0 space3.
 // Mesh instances (kind 7) are a triangle, or a parallelogram completed from it, with per-vertex uv and colour: what
 // a uGUI/TextMeshPro mesh is made of.
-// Glass (kind 6) samples backdropTex; the engine has no blur chain yet, so the overlay binds a plain grey there. In TMP-SDF mode their texture is a TextMeshPro atlas evaluated with the font
+// Glass (kind 6) samples backdropTex, the renderer's blurred picture (a plain grey without one), under the canvas' glass
+// underlay. In TMP-SDF mode their texture is a TextMeshPro atlas evaluated with the font
 // material's face, outline and underlay (an SdfStyle); the effect parameters are TextMeshPro's documented ones.
 
 struct Shape
@@ -83,7 +84,7 @@ SDL_COMBINED SamplerState imageSmp : register(s2, space2);
 StructuredBuffer<Shape> shapes : register(t3, space2);
 StructuredBuffer<Clip> clips : register(t4, space2);
 StructuredBuffer<SdfStyle> sdfStyles : register(t5, space2);
-cbuffer PU : register(b0, space3) { float2 targetSize; float2 atlasSize; };
+cbuffer PU : register(b0, space3) { float2 targetSize; float2 atlasSize; float4 glassUnder; };
 
 static const float PI = 3.14159265;
 
@@ -389,6 +390,7 @@ float4 PSMain(VOut i) : SV_Target
         float k = refr > 0 ? refr * pow(saturate(1.0 + d / max(bendW, 1e-4)), 2.0) : 0;
         float2 suv = (i.pos.xy - n * k / px) / targetSize;
         float3 bg = backdropTex.SampleLevel(backdropSmp, suv, 0).rgb;
+        bg = lerp(bg, glassUnder.rgb, saturate(glassUnder.a));
         float lum = dot(bg, float3(0.2126, 0.7152, 0.0722));
         bg = max(lerp(lum.xxx, bg, s.c.x), 0) * s.c.y;
         float4 tint = Unpack(s.col0);

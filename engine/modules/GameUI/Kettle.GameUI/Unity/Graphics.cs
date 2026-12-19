@@ -26,6 +26,27 @@ public abstract class Graphic : Behaviour
     public void SetMaterialDirty() { }
     public virtual void SetNativeSize() { }
 
+    /// <summary>Kettle's own (not Unity's): draw it as frosted glass, the scene behind it blurred and adjusted by these,
+    /// with its <see cref="color"/> as the tint (its alpha: how much the tint covers the scene), instead of its sprite
+    /// or texture. Null: drawn as usual. An <see cref="Image"/> or <see cref="RawImage"/> honours it.</summary>
+    public UiGlass? frost;
+    /// <summary>The frosted pane's corner radius and how far in from its edge the refraction reaches (canvas units).</summary>
+    public float frostCorner, frostBendWidth;
+
+    /// <summary>Draws it as frosted glass when <see cref="frost"/> is set; false otherwise.</summary>
+    internal bool DrawFrost(UiCanvas canvas, UiRect r, float alpha)
+    {
+        if (frost is not { } g) return false;
+        // the tint keeps the colour's own alpha; what fades the whole pane (a group, a selectable) fades its opacity
+        var rgb = Ui(new Color(color.r, color.g, color.b, 1), 1);
+        float fade = Ui(Color.white, alpha).Alpha;
+        if (fade <= 0) return true;
+        g.Tint = new UiColor(rgb.R, rgb.G, rgb.Bl, (byte)Math.Clamp(color.a * 255f + 0.5f, 0, 255));
+        g.Opacity = (g.Opacity > 0 ? g.Opacity : 1) * fade;
+        canvas.Glass(r, new UiCorners(frostCorner), g, 0, default, frostBendWidth);
+        return true;
+    }
+
     internal abstract void Draw(UiCanvas canvas, UiRect r, float alpha, CanvasDrawer drawer);
 
     /// <summary>A Selectable's state tint (Unity's CanvasRenderer colour), multiplied over <see cref="color"/>.</summary>
@@ -79,6 +100,7 @@ public sealed class Image : Graphic
 
     internal override void Draw(UiCanvas canvas, UiRect r, float alpha, CanvasDrawer drawer)
     {
+        if (DrawFrost(canvas, r, alpha)) return;
         var tint = Ui(color, alpha);
         if (!tint.IsVisible) return;
         var s = overrideSprite;
@@ -155,9 +177,11 @@ public sealed class RawImage : Graphic
 
     internal override void Draw(UiCanvas canvas, UiRect r, float alpha, CanvasDrawer drawer)
     {
+        if (DrawFrost(canvas, r, alpha)) return;
         var tint = Ui(color, alpha);
         if (!tint.IsVisible) return;
-        var tex = texture is Texture2D t2 ? drawer.Texture(t2) : null; // a render texture draws once the render lane has them
+        // a render texture is its camera's last picture (rows top to bottom, as an uploaded Texture2D's)
+        var tex = texture switch { Texture2D t2 => drawer.Texture(t2), Kettle.Render.RenderTexture rt => rt.gpuTexture, _ => null };
         if (tex == null) { canvas.Rect(r, tint); return; }
         canvas.Image(tex, r, tint, default, new Vector4(uvRect.x, 1 - uvRect.y - uvRect.height, uvRect.x + uvRect.width, 1 - uvRect.y));
     }

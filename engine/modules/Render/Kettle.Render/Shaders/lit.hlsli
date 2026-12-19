@@ -190,7 +190,10 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     {
         float3 t = normalize(i.tangent.xyz - n * dot(n, i.tangent.xyz));
         float3 b = cross(n, t) * (i.tangent.w < 0 ? -1.0 : 1.0);
-        float3 m = NormalMap.Sample(NormalSampler, i.uv).xyz * 2 - 1;
+        float3 ns = NormalMap.Sample(NormalSampler, i.uv).xyz;
+        float3 m = ns * 2 - 1;
+        // two-channel normal maps (BC5) sample blue as 0: rebuild z from x and y
+        if (ns.z == 0) m.z = sqrt(saturate(1 - dot(m.xy, m.xy)));
         m.xy *= Params.w;
         n = normalize(t * m.x + b * m.y + n * max(m.z, 1e-3));
     }

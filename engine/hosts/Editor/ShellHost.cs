@@ -18,6 +18,8 @@ sealed class ShellHost : IDisposable
     /// <summary>The UI scale in force (pixels per point).</summary>
     public float Scale { get; private set; } = 1;
     public UiCanvas Canvas => canvas;
+    /// <summary>The project window's pictures (null without a renderer).</summary>
+    public Thumbnails Thumbnails { get; private set; }
 
     public ShellHost(Session session, float scale = 1)
     {
@@ -77,6 +79,9 @@ sealed class ShellHost : IDisposable
         {
             overlay = new UiOverlay(s.Device, s.Shaders, font);
             canvas = overlay.Canvas;
+            Thumbnails = new Thumbnails(s.Project.Root, overlay, s.Device, s.Shaders, s.Renderer.ModelLoader,
+                (bytes, name) => Kettle.Render.Import.GltfImport.Image(bytes, name), watch: !s.Runtime.Deterministic);
+            canvas.Pictures = Thumbnails;
         }
         else
         {
@@ -138,6 +143,7 @@ sealed class ShellHost : IDisposable
         // a scripted frame with no time is one fixed step (headless runs tick at 60 Hz), so slides and toasts move
         var step = input;
         if (step.Dt <= 0) step.Dt = 1 / 60f;
+        Thumbnails?.Pump();
         Current.Frame(step, canvas, s.Renderer);
     }
 
@@ -242,6 +248,7 @@ sealed class ShellHost : IDisposable
     {
         Current?.Dispose();
         if (s.Renderer != null) s.Renderer.Overlay = null;
+        Thumbnails?.Dispose();
         overlay?.Dispose();
     }
 }

@@ -147,6 +147,7 @@ public sealed class StudioShell : IShell
         Bottom(bottom);
         ViewToggle();
         if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        AltPick(input);
         ui.End();
     }
 
@@ -213,6 +214,7 @@ public sealed class StudioShell : IShell
         chrome.DrawToasts(ui, input.Dt, screenW, screenH - bottomIn);
 
         if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        AltPick(input);
     }
 
     void Shortcuts(in ShellInput input)
@@ -278,6 +280,21 @@ public sealed class StudioShell : IShell
         }
     }
 
+    Vector2 altFrom = new(-1, -1);
+
+    /// <summary>Alt-click (press and let go without moving; Alt-drag orbits): the deepest object under the pointer.</summary>
+    void AltPick(in ShellInput input)
+    {
+        if (!input.Is(ViewKeys.Alt)) return;
+        if (input.Pressed) altFrom = input.Pointer;
+        if (!input.Released || Vector2.Distance(altFrom, input.Pointer) > 4 || !view.Contains(input.Pointer) || ui.PointerOverUi) return;
+        var hit = PickAt(input.Pointer);
+        if (!hit.IsNone && (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit)) Commands.Send("select " + Ref(hit));
+    }
+
+    /// <summary>The open scene's data, or null with none open.</summary>
+    SceneData OpenScene => k.ActiveScene == null ? null : k.Scene;
+
     ObjectId PickAt(Vector2 screen)
     {
         RefreshPicks();
@@ -341,7 +358,7 @@ public sealed class StudioShell : IShell
                     c.Outline(lb, Theme.Warn, 2);
                     c.Text(lb.X, lb.Y - 18, $"{k.Scene.Get(lockedId).Name}: {by}", Theme.Warn);
                 }
-        if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && PickAt(input.Pointer) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
+        if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && Picking.Unit(OpenScene, PickAt(input.Pointer)) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
             c.Outline(hb, Theme.Hover, 1);
         var id = Selected();
         if (!id.IsNone)
@@ -473,7 +490,8 @@ public sealed class StudioShell : IShell
             }
             else
             {
-                var hit = PickAt(input.Pointer);
+                // the unit holding what was hit; again on what holds the selection, one level deeper (see Picking)
+                var hit = Picking.Choose(OpenScene, PickAt(input.Pointer), k.Selection.Selected);
                 if (hit.IsNone) { if (k.Selection.Selected.Count > 0) Commands.Send("select none"); }
                 else if (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit) Commands.Send("select " + Ref(hit));
             }
@@ -522,7 +540,10 @@ public sealed class StudioShell : IShell
                 break;
         }
         if (!input.Released) return;
+        // a click on the handle at the middle (no drag) is a click on the object: one level deeper (see Picking)
+        bool click = dragAxis == 3 && Vector2.Distance(dragStart, input.Pointer) <= 4;
         // one command for the whole drag
+        if (!click)
         switch (dragTool)
         {
             case GizmoTool.Move when dragDelta.Length() > 1e-3f:
@@ -551,6 +572,9 @@ public sealed class StudioShell : IShell
         Commands.Send("unlock " + Ref(dragging));
         dragAxis = -1;
         dragging = ObjectId.None;
+        if (click && Picking.Choose(OpenScene, PickAt(input.Pointer), k.Selection.Selected) is { IsNone: false } next
+            && (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != next))
+            Commands.Send("select " + Ref(next));
     }
 
     /// <summary>W, E and R pick move, rotate and scale (Unity's keys) when the right button isn't flying the camera;
@@ -1147,7 +1171,7 @@ public sealed class StudioShell : IShell
 
     // ---- the project window: its folders and files listed once per change, not per frame ----
 
-    sealed class FileRow { public FileIndex.Entry E; public string Dir, Name, WidgetId, Type; }
+    sealed class FileRow { public FileIndex.Entry E; public string Dir, Name, WidgetId, Type, Short; public float ShortFor; }
     sealed class FolderRow { public string Folder, Name, WidgetId; public int Depth; }
     readonly List<FileRow> fileRows = new();
     readonly List<FolderRow> folderRows = new();
@@ -1213,22 +1237,58 @@ public sealed class StudioShell : IShell
         }
         else c.Text(actions.X, actions.Y + 5, "Pick a file: prefabs place at the view's centre, scenes open.", Theme.Dim);
 
+        // the folder's files as tiles: a picture of each model, material, texture and prefab (made once, off-screen,
+        // and cached by content), the file's kind for the rest
         float ftop = ui.BeginScroll(list, "files");
-        float fy = ftop;
+        int cols = Math.Max(1, (int)((list.W - 8) / TileW)), n = 0;
         foreach (var f in fileRows)
         {
             if (f.Dir != Folder) continue;
-            var row = new Rect(list.X, fy, list.W - 8, 20);
-            fy += 20;
-            if (row.Bottom < list.Y || row.Y > list.Bottom) continue;
-            if (ui.Row(row, f.Name, f.E.Path == File, f.WidgetId))
+            int col = n % cols, row = n / cols;
+            n++;
+            var tile = new Rect(list.X + col * TileW, ftop + row * TileH, TileW - 6, TileH - 6);
+            if (tile.Bottom < list.Y || tile.Y > list.Bottom) continue;
+            ui.Place(f.WidgetId, tile);
+            bool chosenOne = f.E.Path == File, hover = tile.Contains(ui.Input.Pointer) && c.Clipped.Contains(ui.Input.Pointer);
+            if (chosenOne) Theme.DrawControl(c, tile, Theme.Selection);
+            else if (hover) Theme.DrawControl(c, tile, Theme.ButtonHover);
+            var pic = new Rect(tile.X + (tile.W - TilePicture) / 2, tile.Y + 5, TilePicture, TilePicture);
+            if (!c.Picture(pic, f.E.Path, Color.white))
+            {
+                Theme.DrawControl(c, pic, Theme.Field);
+                c.TextIn(pic, f.Type, Theme.Dim);
+            }
+            if (f.Short == null || f.ShortFor != tile.W) { f.Short = Fit(c, Bare(f.Name), tile.W - 6); f.ShortFor = tile.W; }
+            c.Text(tile.X + MathF.Round((tile.W - c.Measure(f.Short)) / 2), pic.Bottom + 5, f.Short, Theme.Text);
+            if (ui.Clicked(tile))
             {
                 File = f.E.Path;
                 if (k.Selection.Selected.Count > 0) Commands.Send("select none");
             }
-            c.Text(row.Right - 70, row.Y + 2, f.Type, Theme.Dim);
         }
-        ui.EndScroll(list, "files", fy - ftop);
+        ui.EndScroll(list, "files", (n + cols - 1) / cols * TileH);
+    }
+
+    const float TileW = 92, TileH = 100, TilePicture = 64;
+
+    /// <summary>A file's name without the kind its tile already shows (".prefab.json", ".mat.json", ".scene.json").</summary>
+    static string Bare(string name)
+    {
+        foreach (var end in KindEnds) if (name.EndsWith(end, StringComparison.OrdinalIgnoreCase) && name.Length > end.Length) return name[..^end.Length];
+        return name;
+    }
+    static readonly string[] KindEnds = { ".prefab.json", ".mat.json", ".scene.json" };
+
+    /// <summary>The name cut to fit a width, with ".." where it was cut (made when a tile's width changes, not per frame).</summary>
+    static string Fit(UiCanvas c, string name, float width)
+    {
+        if (c.Measure(name) <= width) return name;
+        for (int len = name.Length - 1; len > 1; len--)
+        {
+            string cut = name[..len] + "..";
+            if (c.Measure(cut) <= width) return cut;
+        }
+        return name[..1];
     }
 
     void Console(Rect area)

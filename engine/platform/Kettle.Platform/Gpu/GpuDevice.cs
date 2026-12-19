@@ -128,6 +128,18 @@ public sealed unsafe partial class GpuDevice : IDisposable
         return t;
     }
 
+    /// <summary>Whether this GPU can sample textures of <paramref name="format"/> (block-compressed formats vary:
+    /// desktop GPUs have BC, phones and Quest have ASTC). Asked once per format.</summary>
+    public bool SupportsFormat(GpuFormat format)
+    {
+        int i = (int)format;
+        if (formatSupport[i] == 0)
+            formatSupport[i] = (sbyte)(Handle != null && SDL_GPUTextureSupportsFormat(Handle, Native(format), SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D,
+                SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER) ? 1 : -1);
+        return formatSupport[i] > 0;
+    }
+    readonly sbyte[] formatSupport = new sbyte[16];
+
     public GpuBuffer CreateBuffer(BufferUsage usage, int size, string name = null) => new(this, usage, size, name);
 
     public GpuShader CreateShader(byte[] code, ShaderStage stage, string entry, int samplers = 0, int uniformBuffers = 0, int storageBuffers = 0)
@@ -340,6 +352,11 @@ public sealed unsafe partial class GpuDevice : IDisposable
         GpuFormat.Rgba16F => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
         GpuFormat.Depth32F => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
         GpuFormat.R8 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8_UNORM,
+        GpuFormat.Bc7Srgb => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB,
+        GpuFormat.Bc7 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM,
+        GpuFormat.Bc5 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM,
+        GpuFormat.Astc4x4Srgb => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM_SRGB,
+        GpuFormat.Astc4x4 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM,
         _ => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID,
     };
 }

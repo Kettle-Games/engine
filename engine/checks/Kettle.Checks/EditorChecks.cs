@@ -733,9 +733,13 @@ static class EditorChecks
         studio.Camera.FrameObjects(k.Scene, new[] { prop });
         Idle(30);
         var at = studio.ScreenOf(Placement.World(k.Scene, prop).Translation)!.Value;
+        string Picked() => k.Selection.Selected.Count > 0 ? k.Scene.PathOf(k.Selection.Selected[0]) : "nothing";
+        d.Click(at);
+        Expect.Equal("World/Area 17", Picked(), "a click on the prop picks its area first (the unit under World)");
+        d.Click(at);
         d.Click(at);
         Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]) == "World/Area 17/Block 4/Prop 5",
-            $"clicking the prop picks it ({(k.Selection.Selected.Count > 0 ? k.Scene.PathOf(k.Selection.Selected[0]) : "nothing")})");
+            $"two more clicks there reach the prop ({(k.Selection.Selected.Count > 0 ? k.Scene.PathOf(k.Selection.Selected[0]) : "nothing")})");
         studio.Dispose();
 
         // each shell, both panel modes: the shell's own frame (layout, picking under the pointer, drawing into the
@@ -766,7 +770,305 @@ static class EditorChecks
         Note.Add($"{k.Scene.Count} objects: hierarchy folded, reveal, search, pick; every shell and mode under 8 ms and 4 KB a frame");
     }
 
-    // ---- kettle convert-unity --port ----
+    // ---- what a click in the view selects (both shells, Unity's rule) ----
+
+    [Check("editor-picking", Order = 60)]
+    static void Picks()
+    {
+        using var rig = new Rig("picking");
+        var k = rig.K;
+        // a cart under the World section, a wheel on it and a hub in the wheel, all at one spot
+        foreach (var line in new[]
+        {
+            "create Cart in World", "set World/Cart.Transform.localPosition (-3, 0.5, 3)",
+            "create Wheel in World/Cart with Shape mesh=cylinder", "create Hub in World/Cart/Wheel with Shape mesh=sphere",
+        })
+            Expect.That(k.Run(line, Who.Check).Ok, line);
+        var scene = k.Scene;
+        ObjectId Id(string path) => scene.FindPath(path)!.Id;
+        ObjectId cart = Id("World/Cart"), wheel = Id("World/Cart/Wheel"), hub = Id("World/Cart/Wheel/Hub"), oak = Id("World/Oak"), player = Id("Player");
+
+        // the rule on its own: the unit under a section, deeper on each click, back out after the hit; Alt deepest
+        Expect.That(Picking.IsSection(scene.Get(Id("World"))) && !Picking.IsSection(scene.Get(player)), "World only groups; Player isn't a section");
+        Expect.Equal(cart, Picking.Choose(scene, hub, Array.Empty<ObjectId>()), "first click: the cart");
+        Expect.Equal(wheel, Picking.Choose(scene, hub, new[] { cart }), "again: the wheel");
+        Expect.Equal(hub, Picking.Choose(scene, hub, new[] { wheel }), "again: the hub");
+        Expect.Equal(cart, Picking.Choose(scene, hub, new[] { hub }), "again: back out to the cart");
+        Expect.Equal(cart, Picking.Choose(scene, hub, new[] { oak }), "with something else selected: the cart");
+        Expect.Equal(hub, Picking.Choose(scene, hub, Array.Empty<ObjectId>(), deepest: true), "Alt: the hub itself");
+        Expect.Equal(player, Picking.Choose(scene, player, Array.Empty<ObjectId>()), "a root that draws is its own unit");
+        // a placed prefab's root (marked "prefab") is the unit wherever it sits
+        var data = new SceneData();
+        var section = new ObjectData { Id = ObjectId.New(), Name = "Town" };
+        section.Components.Add(new ComponentData { Id = ObjectId.New(), Type = "Transform" });
+        var street = new ObjectData { Id = ObjectId.New(), Name = "Street", Parent = section.Id };
+        street.Components.Add(new ComponentData { Id = ObjectId.New(), Type = "Transform" });
+        var house = new ObjectData { Id = ObjectId.New(), Name = "House", Parent = street.Id };
+        house.Extra.Add(new("prefab", Value.Of("prefabs/house.prefab.json")));
+        var door = new ObjectData { Id = ObjectId.New(), Name = "Door", Parent = house.Id };
+        foreach (var o in new[] { section, street, house, door }) data.Insert(o, -1);
+        Expect.Equal(house.Id, Picking.Choose(data, door.Id, Array.Empty<ObjectId>()), "a prefab instance's root, not the street under the section");
+        Expect.Equal(door.Id, Picking.Choose(data, door.Id, new[] { house.Id }), "then its part");
+
+        // in both views: click, click, click, click; Alt-click
+        foreach (var shell in new IShell[] { new LevelShell(k), new StudioShell(k) })
+        {
+            string n = shell.Name;
+            var c = CanvasAt(1, out _);
+            var d = new Driver(shell, c);
+            k.Run("select none", Who.Check);
+            var at = shell.ScreenOf(new Vector3(-3, 0.5f, 3))!.Value;
+            ObjectId Sel() => k.Selection.Selected.Count == 1 ? k.Selection.Selected[0] : ObjectId.None;
+            d.Click(at);
+            Expect.Equal(cart, Sel(), $"{n}: a click selects the cart");
+            d.Click(at);
+            Expect.Equal(wheel, Sel(), $"{n}: clicking again goes into the wheel (got {(Sel().IsNone ? "none" : scene.PathOf(Sel()))})");
+            d.Click(at);
+            Expect.Equal(hub, Sel(), $"{n}: and the hub");
+            d.Click(at);
+            Expect.Equal(cart, Sel(), $"{n}: and back out to the cart");
+            k.Run("select none", Who.Check);
+            d.Frame(new ShellInput { Pointer = at, Down = ViewKeys.Alt });
+            d.Frame(new ShellInput { Pointer = at, Pressed = true, Released = true, Down = ViewKeys.Alt });
+            d.Frame(new ShellInput { Pointer = at });
+            Expect.Equal(hub, Sel(), $"{n}: Alt-click picks the hub directly");
+            // the oak, a single object under World, is still one click
+            k.Run("select none", Who.Check);
+            var oakAt = Kettle.Shells.Level.LevelShell.SavedWorld(scene, oak);
+            d.Click(shell.ScreenOf(shell is LevelShell ? oakAt with { Y = 0 } : oakAt)!.Value);   // the level shell picks on the ground
+            Expect.Equal(oak, Sel(), $"{n}: one click picks the oak");
+            shell.Dispose();
+        }
+        Note.Add("unit first (prefab root, or the object under a section), deeper on each click, Alt deepest, both shells");
+    }
+
+    // ---- the project window's pictures ----
+
+    [Check("editor-thumbnails", Order = 59)]
+    static void Thumbs()
+    {
+        using var rr = RenderChecks.NewRenderer(320, 180);
+        string dir = Paths.Scratch("thumbnails");
+        KernelChecks.CopyMeadow(dir);
+        // one of each kind beside Meadow's prefabs: a red material, a purple cube model, a red-and-blue texture
+        File.WriteAllText(Path.Combine(dir, "red.mat.json"), """{ "color": "#D02828", "roughness": 0.5 }""");
+        var cube = Kettle.Render.MeshData.Cube();
+        if (cube.SubMeshes.Count == 0) cube.SubMeshes.Add(new Kettle.Render.SubMesh { FirstIndex = 0, IndexCount = cube.Indices.Count, Material = 0 });
+        var model = new Kettle.Render.ModelData { Name = "box" };
+        model.Meshes.Add(cube);
+        model.Materials.Add(new Kettle.Render.MaterialData { BaseColor = new Vector4(0.45f, 0.15f, 0.75f, 1), Metallic = 0, Roughness = 0.6f });
+        model.Nodes.Add(new Kettle.Render.ModelNode { Name = "box", Parent = -1, Local = Matrix4x4.CreateScale(2, 1, 1), Mesh = 0 });
+        File.WriteAllBytes(Path.Combine(dir, "box.glb"), Kettle.Render.ModelFormat.Write(model));
+        var tex = new byte[64 * 32 * 4];
+        for (int i = 0; i < 64 * 32; i++) { bool left = i % 64 < 32; tex[i * 4] = (byte)(left ? 220 : 20); tex[i * 4 + 2] = (byte)(left ? 20 : 220); tex[i * 4 + 3] = 255; }
+        Kettle.Platform.GpuDevice.WritePng(Path.Combine(dir, "halves.png"), tex, 64, 32);
+        string[] paths = { "prefabs/pine.prefab.json", "red.mat.json", "box.glb", "halves.png" };
+
+        var overlay = new UiOverlay(rr.Device, rr.Shaders, null);
+        Thumbnails Make() => new(dir, overlay, rr.Device, rr.Shaders, Kettle.Render.Import.RenderCookers.EditorLoader(dir),
+            (b, n) => Kettle.Render.Import.GltfImport.Image(b, n), watch: false);
+        byte[] Cached(string path)
+        {
+            var f = Directory.EnumerateFiles(Path.Combine(dir, ".kettle", "cache", "thumbs"), "*.png", SearchOption.AllDirectories)
+                .OrderByDescending(File.GetLastWriteTimeUtc).First();
+            return StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(f), StbImageSharp.ColorComponents.RedGreenBlueAlpha).Data;
+        }
+        (int r, int g, int b, int a) At(byte[] px, int x, int y) { int i = (y * Thumbnails.Size + x) * 4; return (px[i], px[i + 1], px[i + 2], px[i + 3]); }
+
+        // first sight: nothing yet, each made once (one a frame), then shown from its tile
+        using (var t = Make())
+        {
+            foreach (var p in paths) Expect.That(!t.TryGet(p, out _), $"{p}: no picture before it is made");
+            Expect.That(!t.TryGet("scenes/meadow.scene.json", out _) && t.Pending == paths.Length, "a scene has no picture; the four wait");
+            var pics = new Dictionary<string, byte[]>();
+            foreach (var p in paths) { t.Pump(); pics[p] = Cached(p); }
+            Expect.Equal(paths.Length, t.Rendered, $"each made once ({t.LastProblem})");
+            int[] tiles = paths.Select(p => t.TryGet(p, out int s) ? s : -1).ToArray();
+            Expect.That(tiles.All(s => s >= 0) && tiles.Distinct().Count() == tiles.Length, "each in a tile of its own: " + string.Join(", ", tiles));
+
+            // what each shows: the material's red and the model's purple in the middle, the pine's green, the
+            // texture's halves (fitted: the bands above and below are the backdrop)
+            var red = At(pics["red.mat.json"], 64, 64);
+            Expect.That(red.r > 2 * red.g && red.r > 2 * red.b, $"the material's sphere is red in the middle: {red}");
+            var purple = At(pics["box.glb"], 64, 64);
+            Expect.That(purple.b > purple.g && purple.r > purple.g, $"the model is purple in the middle: {purple}");
+            int green = 0;
+            var pine = pics["prefabs/pine.prefab.json"];
+            for (int y = 0; y < 128; y += 4) for (int x = 0; x < 128; x += 4) { var q = At(pine, x, y); if (q.g > q.r + 20 && q.g > q.b + 10) green++; }
+            Expect.That(green > 40, $"the pine's crown is green ({green} samples)");
+            var bg = At(pine, 2, 2);
+            Expect.That(Math.Abs(bg.r - bg.b) < 30 && bg.r < 110, $"behind it, the grey backdrop: {bg}");
+            var halves = pics["halves.png"];
+            var l = At(halves, 20, 64); var rgt = At(halves, 108, 64); var top = At(halves, 64, 8);
+            Expect.That(l.r > 180 && l.b < 60 && rgt.b > 180 && rgt.r < 60 && Math.Abs(top.r - bg.r) < 12 && Math.Abs(top.b - bg.b) < 12, $"the texture fitted: left {l}, right {rgt}, above {top} (the drawn backdrop {bg})");
+
+            // shown again: nothing allocated
+            for (int i = 0; i < 10; i++) foreach (var p in paths) t.TryGet(p, out _);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) { t.Pump(); foreach (var p in paths) t.TryGet(p, out _); }
+            Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a made picture costs nothing to show");
+
+            // drawn by the overlay over the scene: the material's tile appears where the canvas put it
+            var runtime = new Runtime { Deterministic = true };
+            Kettle.Render.RenderModule.Register(runtime.Types);
+            var empty = runtime.Load(new SceneData { Name = "empty" }, "empty");
+            overlay.Canvas.Pictures = t;
+            overlay.Canvas.Begin(320, 180);
+            Expect.That(overlay.Canvas.Picture(new Rect(100, 50, 80, 80), "red.mat.json", Color.white), "the canvas draws a made picture");
+            Expect.That(!overlay.Canvas.Picture(new Rect(0, 0, 8, 8), "sounds/jump.wav", Color.white), "and nothing for a sound");
+            rr.Overlay = overlay;
+            var shot = rr.RenderAndRead(empty);
+            rr.Overlay = null;
+            int o = (90 * 320 + 140) * 4;
+            Expect.That(shot[o] > 2 * shot[o + 1] && shot[o] > 2 * shot[o + 2], $"the picture is on screen in colour ({shot[o]}, {shot[o + 1]}, {shot[o + 2]})");
+            int sky = (20 * 320 + 20) * 4;
+            Expect.That(shot[sky + 2] > shot[sky], "and the scene around it");
+
+            // the material changes: only it is made again, and a file touched with the same bytes isn't
+            File.WriteAllText(Path.Combine(dir, "red.mat.json"), """{ "color": "#2850D0" }""");
+            t.Changed("red.mat.json");
+            t.Changed("box.glb");
+            t.Finish();
+            Expect.Equal(paths.Length + 1, t.Rendered, $"only the changed file is made again ({t.FromDisk} from disk, {t.LastProblem})");
+            var blue = At(Cached("red.mat.json"), 64, 64);
+            Expect.That(blue.b > 2 * blue.r, $"and shows its new colour: {blue}");
+
+            // drawn again: the new tile and an older one are both on screen (a tile's update keeps the others)
+            overlay.Canvas.Begin(320, 180);
+            overlay.Canvas.Picture(new Rect(100, 50, 80, 80), "red.mat.json", Color.white);
+            overlay.Canvas.Picture(new Rect(200, 50, 80, 80), "halves.png", Color.white);
+            rr.Overlay = overlay;
+            shot = rr.RenderAndRead(empty);
+            rr.Overlay = null;
+            int h = (90 * 320 + 210) * 4;
+            Expect.That(shot[o + 2] > 2 * shot[o] && shot[h] > 150 && shot[h + 2] < 80,
+                $"after a change both tiles show: the material ({shot[o]}, {shot[o + 1]}, {shot[o + 2]}), the texture ({shot[h]}, {shot[h + 1]}, {shot[h + 2]})");
+            runtime.Unload(empty);
+        }
+
+        // the next session: every picture read back from the cache by its content's hash, none drawn
+        using (var t = Make())
+        {
+            foreach (var p in paths) t.TryGet(p, out _);
+            t.Finish();
+            Expect.That(t.Rendered == 0 && t.FromDisk == paths.Length, $"from the disk cache: {t.FromDisk} read, {t.Rendered} drawn");
+            Expect.That(paths.All(p => t.TryGet(p, out _)), "all shown");
+
+            // the studio's project window shows them as tiles, and a tile picks its file
+            using var k = Kernel.Kernel.Open(dir);
+            new LiveBridge(k, new Runtime { Deterministic = true }).Start();
+            var studio = new StudioShell(k);
+            overlay.Canvas.Pictures = t;
+            overlay.Canvas.Begin(1280, 720);
+            var d = new Driver(studio, overlay.Canvas);
+            d.Click(studio.Find("folder prefabs")!.Value.Center);
+            d.Frame(Idle);
+            var tile = studio.Find("file prefabs/pine.prefab.json");
+            Expect.That(tile is { W: > 60 }, $"pine's tile is drawn ({tile})");
+            d.Click(tile!.Value.Center);
+            Expect.That(studio.Find("project place") != null, "clicking the tile picks the prefab (its Place button shows)");
+            studio.Dispose();
+        }
+        overlay.Dispose();
+        Note.Add("prefabs, materials, models and textures drawn once off-screen, kept by content hash, shown from an atlas tile");
+    }
+
+    // ---- Frost's glass: the blurred scene behind the panels ----
+
+    [Check("editor-frost-blur", Order = 60)]
+    static void FrostBlur()
+    {
+        const int W = 320, H = 180;
+        using var rr = RenderChecks.NewRenderer(W, H);
+        var runtime = new Runtime { Deterministic = true };
+        Kettle.Render.RenderModule.Register(runtime.Types);
+        var scene = runtime.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var sharp = rr.RenderAndRead(scene);
+
+        // a glass panel over the left half: half grey, half whatever is behind it
+        using var overlay = new UiOverlay(rr.Device, rr.Shaders, null);
+        var tint = new Color(0.5f, 0.5f, 0.5f, 0.5f);
+        void Draw() { overlay.Canvas.Begin(W, H); overlay.Canvas.RoundFill(new Rect(0, 0, W / 2, H), 0, tint, backdrop: true); }
+        Draw();
+        Expect.That(overlay.WantsBackdrop, "glass on the canvas asks the renderer for its blur");
+        rr.Overlay = overlay;
+        byte[] glass = null;
+        for (int i = 0; i < 3; i++) { Draw(); glass = rr.RenderAndRead(scene); }   // the graph is rebuilt with the blur on the first
+        Expect.That(rr.Backdrop != null, "the renderer made the blur");
+
+        // the panel's column is the scene, smoothed and halved toward grey: the sharpest step down it is far gentler
+        int Step(byte[] px, int x) { int m = 0; for (int y = 1; y < H; y++) for (int ch = 0; ch < 3; ch++) m = Math.Max(m, Math.Abs(px[(y * W + x) * 4 + ch] - px[((y - 1) * W + x) * 4 + ch])); return m; }
+        int x0 = W / 4;
+        int before = Step(sharp, x0), after = Step(glass, x0);
+        Expect.That(before > 20 && after * 4 < before, $"under glass the scene is blurred: its sharpest step {before} became {after}");
+        // the panel isn't a plain grey fill: what is behind shows through (the sky's blue at the top, the ground's green below)
+        var top = (glass[(4 * W + x0) * 4], glass[(4 * W + x0) * 4 + 2]); var low = (glass[((H - 6) * W + x0) * 4], glass[((H - 6) * W + x0) * 4 + 1]);
+        Expect.That(top.Item2 > top.Item1 + 10 && low.Item2 > low.Item1, $"the scene shows through the glass (top r,b {top}; bottom r,g {low})");
+        // beside the panel the scene is untouched
+        int same = (H / 2 * W + 3 * W / 4) * 4;
+        Expect.That(Math.Abs(glass[same] - sharp[same]) <= 2 && Math.Abs(glass[same + 1] - sharp[same + 1]) <= 2, "outside the glass, the scene as it was");
+
+        // without glass the renderer drops its blur passes again
+        overlay.Canvas.Begin(W, H);
+        overlay.Canvas.Fill(new Rect(0, 0, 10, 10), tint);
+        rr.RenderAndRead(scene);
+        Expect.That(!overlay.WantsBackdrop && rr.Backdrop == null, "no glass: no blur");
+        rr.Overlay = null;
+        runtime.Unload(scene);
+        Note.Add($"Frost panels show the scene blurred (sharpest step {before} -> {after})");
+    }
+
+    // ---- the editor host reads assets as the player does ----
+
+    [Check("editor-assets", Slow = true, Order = 62)]
+    static void EditorAssets()
+    {
+        // a data asset found through Resources.Load by a script, in the editor program (the player already reads them)
+        string dir = Paths.Scratch("editor-assets");
+        KernelChecks.CopyMeadow(dir);
+        File.WriteAllText(Path.Combine(dir, "scripts", "Probe.cs"), """
+            using Kettle;
+            public class Tuning : ScriptableObject { public float speed; }
+            public class Probe : Behaviour
+            {
+                protected override void Start()
+                {
+                    var t = Resources.Load<Tuning>("Tuning");
+                    Log.Info("probe: tuning " + (t == null ? "missing" : t.speed.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                }
+            }
+            """);
+        Directory.CreateDirectory(Path.Combine(dir, "data"));
+        File.WriteAllText(Path.Combine(dir, "resources.json"), """{ "kettle": "resources", "names": { "Tuning": "data/tuning.asset.json" } }""");
+        File.WriteAllText(Path.Combine(dir, "data", "tuning.asset.json"), """{ "kettle": "asset", "version": 1, "type": "Tuning", "fields": { "speed": 7.5 } }""");
+        File.WriteAllText(Path.Combine(dir, "probe.kcmd"), "create Probe with Probe\nframes 3\n");
+        var (code, text) = MeadowChecks.Kettle("--headless", "--project", dir, "--script", "probe.kcmd", "--no-render");
+        Expect.Equal(0, code, "kettle --script probe.kcmd\n" + text);
+        Expect.That(text.Contains("probe: tuning 7.5"), "Resources.Load finds the data asset in the editor:\n" + text);
+        Note.Add("the editor reads project files for assets and Resources.Load");
+    }
+
+    // ---- kettle convert-unity --port and --packages ----
+
+    [Check("convert-unity-packages", Order = 63)]
+    static void ConvertPackages()
+    {
+        // a git-sourced package Unity's cache doesn't hold, found in a folder given as --packages would give it
+        string root = Paths.Scratch("packages-unity"), pkgs = Paths.Scratch("packages-dirs"), other = Paths.Scratch("packages-other");
+        UnityChecks.MakeProject(root);
+        Directory.CreateDirectory(Path.Combine(root, "Packages"));
+        File.WriteAllText(Path.Combine(root, "Packages", "manifest.json"), """{ "dependencies": { "com.example.tool": "https://example.invalid/tool.git", "com.unity.ugui": "1.0.0" } }""");
+        string pkg = Path.Combine(pkgs, "com.example.tool");
+        Directory.CreateDirectory(Path.Combine(pkg, "Runtime"));
+        File.WriteAllText(Path.Combine(pkg, "package.json"), """{ "name": "com.example.tool" }""");
+        File.WriteAllText(Path.Combine(pkg, "Runtime", "Tool.cs"), "public class Tool {}\n");
+        File.WriteAllText(Path.Combine(pkg, "Runtime", "Tool.cs.meta"), "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n");
+        const string guid = "0123456789abcdef0123456789abcdef";
+        Expect.Equal(null, new Kettle.Unity.Import.UnityProject(root).PathOf(guid), "without the folder, the package isn't found");
+        var project = new Kettle.Unity.Import.UnityProject(root, new[] { other, pkgs });
+        Expect.Equal("Packages/com.example.tool/Runtime/Tool.cs", project.PathOf(guid), "found in the second folder named");
+        Note.Add("--packages folders searched for git-sourced packages");
+    }
 
     [Check("convert-unity-port", Slow = true, Order = 48)]
     static void ConvertWithPort()
@@ -779,7 +1081,8 @@ static class EditorChecks
         File.WriteAllText(Path.Combine(port, "replacements", "Spinner.cs"),
             "using Kettle;\npublic class Spinner : Behaviour { public float speed; public Vector3 axis; public Color tint; public Entity target; public string[] tags; // ported by hand\n}\n");
         File.WriteAllText(Path.Combine(port, "replacements", "Extra.cs"), "public static class Extra { public const int Answer = 42; }\n");
-        var (code, text) = MeadowChecks.Kettle("convert-unity", "--from", root, "--out", outDir, "--name", "Yard", "--port", port);
+        var (code, text) = MeadowChecks.Kettle("convert-unity", "--from", root, "--out", outDir, "--name", "Yard", "--port", port,
+            "--packages", Paths.Scratch("port-packages-a") + ";" + Paths.Scratch("port-packages-b"));   // takes the option (the yard needs none)
         Expect.Equal(0, code, "kettle convert-unity --port\n" + text);
         Expect.That(text.Contains("1 replaced, 1 added by the port plan"), "the plan was applied:\n" + text);
         var scripts = Directory.GetFiles(Path.Combine(outDir, "scripts"), "*.cs", SearchOption.AllDirectories);
