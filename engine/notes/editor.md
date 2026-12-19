@@ -5,6 +5,50 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**The new editor shell, step 1 (docs/EditorLook.md "The shell (decided 2026-12-19)").** The studio's focus mode now
+has the mockups' resting layout. Check `editor-shell` lays it out at 1280 × 720 against the boards and drives it.
+
+![At rest](../docs/status/editor/shell-rest.png)
+
+- **Top left:** the scene selector (the open scene's name and ▾) with search and History.
+  - The scene list has a filter, then the build list, then the project's other scenes, then *New scene…*. New scene
+    writes an empty `scenes/New scene.scene.json` with `file create` and opens it.
+  - Search (Ctrl K) is the command bar's new home. Results come in three groups: objects in this scene (Enter
+    selects and frames), assets (scenes open, other files show in the project window) and Do (pause, restart, from
+    start, undo, the panels, top-down…). Words with a space run as a command. Up and Down move the pick.
+  - History opens the existing History panel for now; the no-saving redesign (named versions, preview, Restore) is
+    a later step.
+- **Top centre:** the mode pill: Play | Edit, Pause (F2), Restart (Ctrl R, restarts the scene). Play shows only the
+  game through its own camera. The mode pill slides back while the pointer is at the top, and F1 returns to Edit.
+- **Bottom centre:** the tool pill: Select (Q, picking without handles), Move (W), Rotate (E), Scale (R) and +.
+  Local/World (X) and Snap join it while something is selected.
+  - Local turns the handles to the selection's own axes.
+  - Snap moves in quarter metres, turns in 15° and scales in tenths, as Ctrl held does.
+  - The + menu (Tools in the pill) is a later step.
+- **Edges:** the panels' tabs (Hierarchy left, Inspector right, Project bottom left), each with an icon, its name
+  turned on its side and a chevron pointing in. H, I and P toggle them. An open panel has a chevron in its header
+  back to its edge, and its tab goes away.
+  - The inspector still slides in on a selection; its chevron puts it away until the next selection.
+  - The project window docks along the bottom; the hierarchy and inspector stop above it and the tool pill moves up
+    to sit above it.
+- **Hints** at the bottom right: "right-drag look · WASD fly · F frame", "F1 back to play".
+- Gone from focus mode: the Live dot, the command field, Save, Undo/Redo and the panel switches in the pill.
+- **New pieces underneath:**
+  - Icons drawn as strokes (`Icons.cs`, ours).
+  - Turned text (`UiCanvas.TextTurned`).
+  - The UI font now bakes Latin-1 and … → ← — • as well as ASCII. "·" used to draw as "?".
+  - `Widgets.Focus`/`Draft` (search as you type; a field focused by a click doesn't commit on that same press).
+  - Panels with their own radius.
+  - New view keys: H I P K N X T F1 F2. The window reads them by scancode; `hotkey ctrl+k` in a script taps them.
+- **Allocations:** a steady frame at rest is 0 B. It used to be 32 B: the pick list's `TrueForAll(id => …)` made a
+  closure on every call, in both shells. That is now a loop.
+- **Size:** Kettle.Shell grew to 107 KB, so its budget went from 96 to 128 KB.
+- The level shell still has the old top pill; the new shell is the studio's (the editor's) for now.
+
+Screenshots: [selected](../docs/status/editor/shell-selected.png), [panels](../docs/status/editor/shell-panels.png),
+[scenes](../docs/status/editor/shell-scenes.png), [search](../docs/status/editor/shell-search.png),
+[play](../docs/status/editor/shell-play.png).
+
 **Component on/off switch.** Every inspector card but Transform has a switch before its name (Unity's tick).
 Switching it off sends `set <obj>.<Comp>.enabled false`; switching it on sends `clear <obj>.<Comp>.enabled`, since a
 missing key means on, so the file stays clean. An off component's name is dimmed, and its folded summary starts with
@@ -130,6 +174,10 @@ with the pointer now moving.
 
 ## Questions
 
+- **New shell, Restart.** The mode pill's Restart (Ctrl R) restarts the open scene, as the old Restart did. *Play from
+  the start* (the first scene in the build) is in search's Do list. Should Restart mean the whole game instead?
+- **New shell, Play.** EditorLook says Play shows no editor UI at all. The mode pill slides back in while the pointer
+  is at the top, so a mouse can return without knowing F1. Say if Play should show nothing at all.
 - **Material fields in scripts.** The runtime doesn't take a `Material` field: "no public field look (saved value kept,
   not used)". The converter writes the field as `"Assets/Materials/Gold.mat"`, but doesn't bring the .mat over as a
   file. Engine lane: should a material field load the converted material, as Sprite fields do?

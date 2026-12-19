@@ -585,6 +585,15 @@ static class Cli
         if (Keyboard.DownScancode(8)) k |= Kettle.Shells.ViewKeys.E;
         if (Keyboard.DownScancode(9)) k |= Kettle.Shells.ViewKeys.F;
         if (Keyboard.DownScancode(21)) k |= Kettle.Shells.ViewKeys.R;
+        if (Keyboard.DownScancode(11)) k |= Kettle.Shells.ViewKeys.H;
+        if (Keyboard.DownScancode(12)) k |= Kettle.Shells.ViewKeys.I;
+        if (Keyboard.DownScancode(19)) k |= Kettle.Shells.ViewKeys.P;
+        if (Keyboard.DownScancode(14)) k |= Kettle.Shells.ViewKeys.K;
+        if (Keyboard.DownScancode(17)) k |= Kettle.Shells.ViewKeys.N;
+        if (Keyboard.DownScancode(27)) k |= Kettle.Shells.ViewKeys.X;
+        if (Keyboard.DownScancode(23)) k |= Kettle.Shells.ViewKeys.T;
+        if (Keyboard.DownScancode(58)) k |= Kettle.Shells.ViewKeys.F1;
+        if (Keyboard.DownScancode(59)) k |= Kettle.Shells.ViewKeys.F2;
         if (Keyboard.DownScancode(225) || Keyboard.DownScancode(229)) k |= Kettle.Shells.ViewKeys.Shift;
         if (Keyboard.DownScancode(226) || Keyboard.DownScancode(230)) k |= Kettle.Shells.ViewKeys.Alt;
         if (Keyboard.DownScancode(224) || Keyboard.DownScancode(228)) k |= Kettle.Shells.ViewKeys.Ctrl;

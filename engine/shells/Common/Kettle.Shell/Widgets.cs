@@ -30,6 +30,7 @@ public sealed class Widgets
         if (input.Released) downAt = new(-1, -1);
         if (focus != null && !focusSeen) focus = null;   // its field wasn't drawn this frame: the edit is dropped
         focusSeen = false;
+        focusedNow = false;
     }
 
     public ShellInput Input => input;
@@ -46,6 +47,26 @@ public sealed class Widgets
     /// <summary>Whether a text field has the keyboard (shells skip their key shortcuts then).</summary>
     public bool Typing => focus != null;
 
+    /// <summary>The field that has the keyboard (null: none).</summary>
+    public string Focused => focus;
+
+    /// <summary>Gives field <paramref name="id"/> the keyboard (Ctrl K's search), starting from
+    /// <paramref name="value"/>, all of it selected so typing replaces it.</summary>
+    public void Focus(string id, string value = "")
+    {
+        focus = id; focusSeen = true; selectAll = true; focusedNow = true;
+        buffer.Clear().Append(value);
+        draft = value;
+    }
+
+    /// <summary>Takes the keyboard back from whichever field has it (the edit is dropped).</summary>
+    public void Unfocus() => focus = null;
+
+    string draft = "";
+    bool focusedNow;   // given the keyboard this frame (by a click elsewhere: that press doesn't commit it)
+    /// <summary>The focused field's text as typed so far (search as you type); made again only when it changes.</summary>
+    public string Draft => focus == null ? "" : draft;
+
     /// <summary>A one-line text field. Clicking it takes the keyboard with all its text selected; Enter or clicking
     /// elsewhere commits (returns true with the text), Escape drops the edit. An empty field shows the dim hint.</summary>
     public bool TextField(Rect r, string id, string value, out string committed, string hint = null)
@@ -53,7 +74,7 @@ public sealed class Widgets
         committed = null;
         placed[id] = r;
         bool mine = focus == id;
-        if (!mine && Clicked(r)) { focus = id; mine = true; selectAll = true; buffer.Clear().Append(value); }
+        if (!mine && Clicked(r)) { focus = id; mine = true; selectAll = true; buffer.Clear().Append(value); draft = value ?? ""; }
         if (r.Contains(input.Pointer)) PointerOverUi = true;
         Theme.DrawControl(canvas, r, mine ? Theme.Field : Theme.Button);
         float inset = MathF.Max(5, Theme.Current.ControlRadius * 0.7f);
@@ -73,11 +94,12 @@ public sealed class Widgets
         }
         if (input.Key(ShellKeys.Backspace) && buffer.Length > 0) { if (selectAll) buffer.Clear(); else buffer.Length--; selectAll = false; }
         if (input.Key(ShellKeys.Ctrl | ShellKeys.A)) selectAll = true;
-        bool commit = input.Key(ShellKeys.Enter) || input.Key(ShellKeys.Tab) || (input.Pressed && !r.Contains(input.Pointer));
+        if (input.Typed != null || input.Key(ShellKeys.Backspace)) draft = buffer.ToString();
+        bool commit = input.Key(ShellKeys.Enter) || input.Key(ShellKeys.Tab) || (input.Pressed && !r.Contains(input.Pointer) && !focusedNow);
         if (input.Key(ShellKeys.Escape)) { focus = null; return false; }
         if (Theme.Current.ControlRadius <= 0) canvas.Outline(r, Theme.Accent, 1);
         else canvas.Fill(new Rect(r.X + inset, r.Bottom - 2, r.W - 2 * inset, 1.5f), Theme.Accent);
-        string text = buffer.ToString();
+        string text = draft;
         var before = canvas.ClipWithin(r);
         float w = canvas.Text(r.X + inset, TextY(r), text, Theme.Text);
         if (selectAll && text.Length > 0) canvas.Fill(new Rect(r.X + inset - 1, r.Y + 3, w + 2, r.H - 6), Theme.Accent with { a = 0.35f });
@@ -187,6 +209,13 @@ public sealed class Widgets
     public void Panel(Rect r)
     {
         Theme.DrawPanel(canvas, r);
+        if (r.Contains(input.Pointer)) PointerOverUi = true;
+    }
+
+    /// <summary>A panel with its own corner radius (a pill).</summary>
+    public void Panel(Rect r, float radius)
+    {
+        Theme.DrawPanel(canvas, r, radius);
         if (r.Contains(input.Pointer)) PointerOverUi = true;
     }
 

@@ -296,6 +296,30 @@ public sealed class UiCanvas
         return pen - x;
     }
 
+    /// <summary>Text turned a quarter: <paramref name="up"/> reads bottom to top, starting at (x, y) with the line's
+    /// top on the left (a tab on the left edge); otherwise top to bottom from (x, y) with its top on the right (a tab
+    /// on the right edge). Either way it fills x .. x + line height across. Returns its length.</summary>
+    public float TextTurned(float x, float y, ReadOnlySpan<char> text, Color color, bool up, TextSize size = TextSize.Normal)
+    {
+        if (Font == null) return 0;
+        float lh = Font.LineHeight(size), asc = Font.Ascent(size), pen = 0;
+        var c = V(color);
+        // text space (u along the line, v down from its top) to the screen
+        Vector2 At(float u, float v) => up ? new Vector2(x + v, y - u) : new Vector2(x + lh - v, y + u);
+        foreach (char ch in text)
+        {
+            ref readonly var g = ref Font.Get(ch, size);
+            if (g.W > 0)
+            {
+                float gu = pen + g.X, gv = asc + g.Y;
+                Quad(At(gu, gv), At(gu + g.W, gv), At(gu + g.W, gv + g.H), At(gu, gv + g.H),
+                     new(g.U0, g.V0), new(g.U1, g.V0), new(g.U1, g.V1), new(g.U0, g.V1), c);
+            }
+            pen += g.Advance;
+        }
+        return pen;
+    }
+
     void Overflow(ReadOnlySpan<char> text)
     {
         Overflows++;
