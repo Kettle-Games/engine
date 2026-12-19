@@ -102,6 +102,9 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (the player's new `--hold "key@from-to"`) takes the bard 7 m, the camera follows and the game's arrival notice
   shows (docs/status/m13-bards-built-walk.png). Without --deterministic a headless run ticks by the wall clock, so
   fast frames add up to little game time.
+- Prefab instance roots name their prefab, `"prefab": "<path>"` at the top level, so the editor's picking selects an
+  instance as one unit. The kernel's `place` writes it (check place-prefab-key), and so does the converter for each
+  expanded Unity prefab instance, nested ones included (unity-convert asserts it; 39 roots in Bards' scenes).
 - Platform: `GpuFrame.UploadRows` cycles the texture only on a whole upload. A partial upload to a texture the GPU
   was still using lost every other row, as GameUI's glyph atlas could (random missing letters). New check:
   gpu-partial-uploads, two partial uploads in consecutive frames, read back. It fails without the fix.

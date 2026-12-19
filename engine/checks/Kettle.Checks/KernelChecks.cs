@@ -158,6 +158,20 @@ static class KernelChecks
         Note.Add("refused lines change nothing; unknown lines go to the host");
     }
 
+    [Check("place-prefab-key", Order = 12)]
+    static void PlaceKey()
+    {
+        using var k = Kernel.Kernel.Open(Meadow("place-key"));
+        var a = k.Run("place \"prefabs/rock.prefab.json\" in World at (2, 0, -3) as Stone", Who.Check);
+        Expect.That(a.Ok, "place answers yes: " + a);
+        var stone = k.Scene.Objects.First(o => o.Name == "Stone");
+        var key = stone.Extra.FirstOrDefault(kv => kv.Key == "prefab").Value;
+        Expect.Equal("prefabs/rock.prefab.json", key?.AsString, "a placed prefab's root names its prefab (\"prefab\")");
+        Expect.That(stone.Children.All(c => k.Scene.Get(c).Extra.All(kv => kv.Key != "prefab")), "only the root carries it");
+        Expect.That(Text(k).Contains("\"prefab\": \"prefabs/rock.prefab.json\""), "and it's saved with the scene");
+        Note.Add("a placed prefab's root carries \"prefab\": its path");
+    }
+
     [Check("groups-and-timeline", Order = 13)]
     static void Groups()
     {

@@ -641,6 +641,11 @@ static class UnityChecks
         Expect.That(model.Materials[0].BaseColor.Y < model.Materials[1].BaseColor.Y * 0.3f, "vertex colours tint their sub-mesh");
         var lamps = scene.roots.SelectMany(Walk).Where(e => e.name == "Lamp").ToList();
         Expect.Equal(2, lamps.Count, "two prefab instances");
+        var saved = SceneFormat.Load(Path.Combine(outDir, written));
+        var lampRoots = saved.Objects.Where(o => o.Name == "Lamp").ToList();
+        Expect.That(lampRoots.Count == 2 && lampRoots.All(o => o.Extra.Any(kv => kv.Key == "prefab" && kv.Value.AsString == "prefabs/Lamp.prefab.json")),
+            "each instance's root names its prefab (\"prefab\": prefabs/Lamp.prefab.json), so the editor picks it whole");
+        Expect.That(saved.Objects.Count(o => o.Extra.Any(kv => kv.Key == "prefab")) == 2, "and nothing else carries it");
         Expect.Equal(new Vector3(-1, 0.75f, 2.5f), lamps[0].transform.localPosition, "first lamp moved by its overrides");
         Expect.Equal(new Vector3(0.3f, 1.5f, 0.3f), lamps[0].transform.localScale, "the prefab's own scale");
         Expect.Equal("#E6B233", lamps[0].GetComponent<Shape>().color.ToString(), "first lamp keeps the prefab's gold");
