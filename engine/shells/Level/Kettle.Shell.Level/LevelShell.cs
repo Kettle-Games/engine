@@ -110,6 +110,7 @@ public sealed partial class LevelShell : IShell
 
         if (!ui.PointerOverUi && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
         else if (input.Released) dragging = ObjectId.None;
+        AltPick(input);
         ui.End();
     }
 
@@ -154,6 +155,7 @@ public sealed partial class LevelShell : IShell
 
         if (!ui.PointerOverUi && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
         else if (input.Released) dragging = ObjectId.None;
+        AltPick(input);
     }
 
     /// <summary>The tool rail's height: tools, prefabs while placing, the grid.</summary>
@@ -187,9 +189,10 @@ public sealed partial class LevelShell : IShell
 
         var scene = k.ActiveScene == null ? null : k.Scene;
         if (scene != null)
-            foreach (var (id, pos, _) in Pickable(scene))
+            foreach (var (id, pos, depth) in Pickable(scene))
             {
                 bool selected = k.Selection.Selected.Contains(id);
+                if (depth > 1 && !selected) continue;   // a marker per unit, not per part
                 string lockedBy = Lines.LockedBy(k, id);
                 var color = lockedBy != null ? Theme.Warn : selected ? Theme.Accent : Theme.Marker;
                 if (!Square(c, pos with { Y = 0 }, 0.45f, color, selected || lockedBy != null ? 2 : 1, out var box)) continue;
@@ -248,16 +251,18 @@ public sealed partial class LevelShell : IShell
         return pickable;
     }
 
-    /// <summary>Objects the grid shows and picks: roots and their children (a prefab's parts are picked with it),
+    /// <summary>Objects the grid picks, at any depth (a click selects the unit holding them: see <see cref="Picking"/>),
     /// leaving out the camera's helpers and anything wider than 4 m (grounds).</summary>
     static IEnumerable<(ObjectId id, Vector3 pos, int depth)> PickableNow(SceneData scene)
     {
-        foreach (var root in scene.Roots)
+        var stack = new Stack<(ObjectId id, int depth)>();
+        for (int i = scene.Roots.Count - 1; i >= 0; i--) stack.Push((scene.Roots[i], 0));
+        while (stack.Count > 0)
         {
-            var o = scene.Get(root);
-            if (Small(o)) yield return (root, SavedWorld(scene, root), 0);
-            foreach (var child in o.Children)
-                if (Small(scene.Get(child))) yield return (child, SavedWorld(scene, child), 1);
+            var (id, depth) = stack.Pop();
+            var o = scene.Get(id);
+            if (Small(o)) yield return (id, SavedWorld(scene, id), depth);
+            for (int i = o.Children.Count - 1; i >= 0; i--) stack.Push((o.Children[i], depth + 1));
         }
     }
 
@@ -286,6 +291,32 @@ public sealed partial class LevelShell : IShell
         return Matrix4x4.CreateScale(s) * Matrix4x4.CreateFromQuaternion(Euler.ToQuaternion(r)) * Matrix4x4.CreateTranslation(p);
     }
 
+    ObjectId stepHit = ObjectId.None;
+    Vector2 altFrom = new(-1, -1);
+
+    /// <summary>A click (no drag) on what holds the selection: one level deeper toward what was hit.</summary>
+    void StepDeeper(Vector2 pointer)
+    {
+        var hit = stepHit;
+        stepHit = ObjectId.None;
+        if (hit.IsNone || !k.Scene.Contains(hit) || Vector2.Distance(pointer, pressedAt) > 4) return;
+        var next = Picking.Choose(OpenScene, hit, k.Selection.Selected);
+        if (!next.IsNone && (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != next)) Commands.Send("select " + Ref(next));
+    }
+
+    /// <summary>Alt-click (press and let go without moving): the deepest object under the pointer, directly.</summary>
+    void AltPick(in ShellInput input)
+    {
+        if (!input.Is(ViewKeys.Alt) || Current != Tool.Select) return;
+        if (input.Pressed) altFrom = input.Pointer;
+        if (!input.Released || Vector2.Distance(altFrom, input.Pointer) > 4 || !view.Contains(input.Pointer) || ui.PointerOverUi) return;
+        if (WorldAt(input.Pointer) is not { } w || PickAt(w) is not { IsNone: false } hit) return;
+        if (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit) Commands.Send("select " + Ref(hit));
+    }
+
+    /// <summary>The open scene's data, or null with none open.</summary>
+    SceneData OpenScene => k.ActiveScene == null ? null : k.Scene;
+
     ObjectId PickAt(Vector3 w)
     {
         if (k.ActiveScene == null) return ObjectId.None;
@@ -312,15 +343,23 @@ public sealed partial class LevelShell : IShell
                 if (input.Pressed)
                 {
                     var hit = PickAt(w);
-                    if (hit.IsNone) { if (k.Selection.Selected.Count > 0) Commands.Send("select none"); }
-                    else if (!k.Selection.Selected.Contains(hit) || k.Selection.Selected.Count != 1) Commands.Send("select " + Ref(hit));
+                    var sel = k.Selection.Selected;
+                    pressedAt = input.Pointer; dragFrom = cell;
+                    // pressing on what holds the selection keeps it (to drag it); a click without a drag steps deeper
+                    bool holds = sel.Count == 1 && Picking.Holds(OpenScene, sel[0], hit);
+                    var target = holds ? sel[0] : Picking.Choose(OpenScene, hit, sel);
+                    stepHit = holds ? hit : ObjectId.None;
+                    if (target.IsNone) { if (sel.Count > 0) Commands.Send("select none"); }
+                    else if (!holds) Commands.Send("select " + Ref(target));
+                    if (input.Released) StepDeeper(input.Pointer);
                     // someone else holding it in a shared session: it can be selected, not dragged
-                    if (!input.Released && !hit.IsNone && Lines.LockedBy(k, hit) is { } by) Commands.LastRefusal($"{k.Scene.Get(hit).Name} is locked by {by}");
-                    else if (!input.Released) { dragging = hit; dragFrom = cell; pressedAt = input.Pointer; }
+                    else if (!target.IsNone && Lines.LockedBy(k, target) is { } by) Commands.LastRefusal($"{k.Scene.Get(target).Name} is locked by {by}");
+                    else dragging = target;
                 }
                 // a real drag takes a soft lock (others' edits to it are refused until it's let go)
                 if (input.Held && !dragging.IsNone && !locked && Vector2.Distance(input.Pointer, pressedAt) > 4 && k.Session != null)
                     locked = Commands.Send("lock " + Ref(dragging));
+                if (input.Released && !input.Pressed && !stepHit.IsNone && Vector3.Distance(cell, dragFrom) <= 1e-3f) StepDeeper(input.Pointer);
                 if (input.Released && !dragging.IsNone)
                 {
                     if (Vector3.Distance(cell, dragFrom) > 1e-3f && k.Scene.Contains(dragging)) Move(dragging, cell - dragFrom);
@@ -334,7 +373,7 @@ public sealed partial class LevelShell : IShell
                     Commands.Send($"place {Quote(Prefab)}{(World() is { } wd ? " in " + Ref(wd) : "")} at {V(cell)}");
                 break;
             case Tool.Erase:
-                if (input.Pressed && PickAt(w) is var e && !e.IsNone) Commands.Send("delete " + Ref(e));
+                if (input.Pressed && Picking.Unit(OpenScene, PickAt(w)) is var e && !e.IsNone) Commands.Send("delete " + Ref(e));
                 break;
             case Tool.PlayHere:
                 if (input.Pressed) Commands.Send($"play from {V(new Vector3(cell.X, PlayerHeight(), cell.Z))}");

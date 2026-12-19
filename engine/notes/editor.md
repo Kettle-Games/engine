@@ -58,6 +58,16 @@ renderer), glass is the plain fill it was. Shot: `docs/status/editor/studio-fros
 `editor-frost-blur`: under glass the sharpest step down a column of Meadow goes from 126 to 4, the sky and the
 ground still show through, the scene beside the panel is unchanged, and the blur passes go when the glass does.
 
+**What a click selects (both shells, Unity's rule).** The view finds the deepest object under the pointer. A click
+selects the outermost unit holding it: a placed prefab's root (an object carrying `"prefab"`), else the object right
+under a scene section (a root that only groups, like World), else the root itself. Clicking again where the selection
+already holds the hit goes one level deeper, and after the hit it goes back out to the unit. Alt-click (press and let
+go without moving; Alt-drag still orbits) picks the deepest object directly. The level shell now picks at any depth;
+its grid still marks only units. In the level shell, pressing on the selected unit still drags it, and the step
+deeper happens only on a click without a drag. In the studio, a click on the move gizmo's middle square counts as a
+click on the object. The studio's hover box shows the unit. Erase removes the unit. Check `editor-picking`;
+`editor-big-scene` now clicks three times to reach a prop.
+
 **Smaller requests.** The editor host now sets `runtime.ReadFile` and `Resources.Loader` as the player does (check
 `editor-assets`). `kettle convert-unity --packages <dir>[;<dir>]` names folders that hold git-sourced packages
 (check `convert-unity-packages`).
@@ -81,3 +91,7 @@ ground still show through, the scene beside the panel is unchanged, and the blur
   reflections yet. Should the stage get a reflection probe once the renderer has one?
 - Material files (`.mat.json`) have no format yet; nothing in the engine reads them. The picture reads `color` (or
   `baseColor`, `_Color`), `metallic`, `roughness` (or `smoothness`) and `emissive`. Change it once the format is settled.
+- Picking: nothing in the data marks a placed prefab's root yet. `place` copies the prefab and the Unity converter
+  expands instances, so neither keeps the link. `Picking` already treats an object with a top-level `"prefab": "<path>"`
+  key as an instance root. If the kernel's `place` and the converter wrote that key, picking would follow Unity
+  exactly, and later prefab overrides could use it. Until then the unit is the object under a section.

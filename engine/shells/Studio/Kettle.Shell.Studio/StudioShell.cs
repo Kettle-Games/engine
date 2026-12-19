@@ -147,6 +147,7 @@ public sealed class StudioShell : IShell
         Bottom(bottom);
         ViewToggle();
         if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        AltPick(input);
         ui.End();
     }
 
@@ -213,6 +214,7 @@ public sealed class StudioShell : IShell
         chrome.DrawToasts(ui, input.Dt, screenW, screenH - bottomIn);
 
         if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        AltPick(input);
     }
 
     void Shortcuts(in ShellInput input)
@@ -278,6 +280,21 @@ public sealed class StudioShell : IShell
         }
     }
 
+    Vector2 altFrom = new(-1, -1);
+
+    /// <summary>Alt-click (press and let go without moving; Alt-drag orbits): the deepest object under the pointer.</summary>
+    void AltPick(in ShellInput input)
+    {
+        if (!input.Is(ViewKeys.Alt)) return;
+        if (input.Pressed) altFrom = input.Pointer;
+        if (!input.Released || Vector2.Distance(altFrom, input.Pointer) > 4 || !view.Contains(input.Pointer) || ui.PointerOverUi) return;
+        var hit = PickAt(input.Pointer);
+        if (!hit.IsNone && (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit)) Commands.Send("select " + Ref(hit));
+    }
+
+    /// <summary>The open scene's data, or null with none open.</summary>
+    SceneData OpenScene => k.ActiveScene == null ? null : k.Scene;
+
     ObjectId PickAt(Vector2 screen)
     {
         RefreshPicks();
@@ -341,7 +358,7 @@ public sealed class StudioShell : IShell
                     c.Outline(lb, Theme.Warn, 2);
                     c.Text(lb.X, lb.Y - 18, $"{k.Scene.Get(lockedId).Name}: {by}", Theme.Warn);
                 }
-        if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && PickAt(input.Pointer) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
+        if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && Picking.Unit(OpenScene, PickAt(input.Pointer)) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
             c.Outline(hb, Theme.Hover, 1);
         var id = Selected();
         if (!id.IsNone)
@@ -473,7 +490,8 @@ public sealed class StudioShell : IShell
             }
             else
             {
-                var hit = PickAt(input.Pointer);
+                // the unit holding what was hit; again on what holds the selection, one level deeper (see Picking)
+                var hit = Picking.Choose(OpenScene, PickAt(input.Pointer), k.Selection.Selected);
                 if (hit.IsNone) { if (k.Selection.Selected.Count > 0) Commands.Send("select none"); }
                 else if (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit) Commands.Send("select " + Ref(hit));
             }
@@ -522,7 +540,10 @@ public sealed class StudioShell : IShell
                 break;
         }
         if (!input.Released) return;
+        // a click on the handle at the middle (no drag) is a click on the object: one level deeper (see Picking)
+        bool click = dragAxis == 3 && Vector2.Distance(dragStart, input.Pointer) <= 4;
         // one command for the whole drag
+        if (!click)
         switch (dragTool)
         {
             case GizmoTool.Move when dragDelta.Length() > 1e-3f:
@@ -551,6 +572,9 @@ public sealed class StudioShell : IShell
         Commands.Send("unlock " + Ref(dragging));
         dragAxis = -1;
         dragging = ObjectId.None;
+        if (click && Picking.Choose(OpenScene, PickAt(input.Pointer), k.Selection.Selected) is { IsNone: false } next
+            && (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != next))
+            Commands.Send("select " + Ref(next));
     }
 
     /// <summary>W, E and R pick move, rotate and scale (Unity's keys) when the right button isn't flying the camera;
