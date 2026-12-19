@@ -126,6 +126,12 @@ sealed class Session : IDisposable
             Kettle.GameUI.GameUiModule.Register(runtime);
             Kettle.XR.XrModule.Register(runtime);
             Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: deterministic);
+            // SceneManager.LoadScene by name or path reads the project's scenes, as the player does
+            runtime.FindScene = name =>
+            {
+                string path = project.Scenes.FirstOrDefault(p => p == name || Runtime.SceneName(p) == name);
+                return path == null ? null : (path, kernel.Workspace.Open(path).Data);
+            };
             runtime.FindPrefab = path => File.Exists(project.PathOf(path)) ? SceneFormat.Load(project.PathOf(path)) : null;
             // converted assets (meshes, materials, Resources.Load) read from the project, as the player does
             runtime.ReadFile = path => File.Exists(project.PathOf(path)) ? File.ReadAllBytes(project.PathOf(path)) : null;
@@ -151,6 +157,38 @@ sealed class Session : IDisposable
         var t = scripts.GetTypes().FirstOrDefault(x => x.Name == name && typeof(Game).IsAssignableFrom(x));
         if (t == null) { Log.Warn($"game class {name} isn't in the scripts"); return null; }
         return (Game)Activator.CreateInstance(t);
+    }
+
+    string followedOpen, followedGame;
+
+    /// <summary>Keeps the editor and the game on the same scene (call once a frame, before the game's tick). Opening a
+    /// scene in the editor loads it live in place of the game's scenes; the game loading another of the project's
+    /// scenes (SceneManager.LoadScene: the menu starting the level) opens that one in the editor, so the hierarchy,
+    /// inspector and view follow the game.</summary>
+    public void FollowGame()
+    {
+        string open = Kernel.ActiveScene;
+        if (open != followedOpen)
+        {
+            followedOpen = open;
+            if (open != null && Runtime.Scene(open) == null)
+            {
+                foreach (var s in Runtime.Scenes.ToList())
+                    if (Project.Scenes.Contains(s.path)) Runtime.Unload(s);
+                Runtime.ActiveScene = Live.Start(open);
+            }
+        }
+        else
+        {
+            string game = Runtime.ActiveScene?.path;
+            if (game != null && game != open && game != followedGame && Project.Scenes.Contains(game))
+            {
+                var a = Kernel.Run("open " + Kettle.Shells.Lines.Quote(game), Who.Shell);
+                if (a.Ok) { followedOpen = Kernel.ActiveScene; Log.Info($"the game went to {game}: the editor follows"); }
+                else Log.Warn($"the game went to {game}, which the editor can't open: {a.Text}");
+            }
+        }
+        followedGame = Runtime.ActiveScene?.path;
     }
 
     /// <summary>Hot reload: the scripts compiled again and swapped in under the running game. Null (old code kept)
