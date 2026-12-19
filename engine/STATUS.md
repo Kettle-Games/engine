@@ -146,9 +146,26 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - `render-shadows` check: shadows only darken, cover 1–17% of the shot (no acne), open ground unchanged,
   `Light.shadows = false` gives the unshadowed picture; still 0 bytes a frame.
 
+**Models, materials and textures** (2026-12-19)
+
+![Bards' models and the checks' test model](docs/status/m4-models.png)
+
+- `Model` component: a .glb by path, drawn with its own materials. It loads once, then draws without allocating.
+  Vertices now carry UVs and tangents (the built-in shapes have them too).
+- Materials are glTF's metallic-roughness: base colour, normal, metal-roughness, occlusion and emissive textures,
+  and opaque, masked or blended surfaces, single- or double-sided. See-through draws are sorted far to near.
+- `Kettle.Render.Import` (editor and build only) reads glTF with SharpGLTF. It mirrors X into Kettle's left-handed
+  space, as Unity does, and makes flat normals and tangents where a file has none.
+- Builds cook .glb into `.kmodel` (binary, loaded with a few copies) and images into KTX2 (RGBA8 with mips).
+  Both keep the source path. Modules register cookers with the pipeline.
+- `model-import`: a test .glb written by hand imports with the right materials, winding, flat normals and tangents.
+  .kmodel and KTX2 round-trip exactly, and all nine of Bards' .glb models import.
+- `render-models`: the picture above, with Bards' models read from a clone and never written. It checks the
+  checker texture and the blue glass in a close-up, and that drawing allocates 0 bytes a frame.
+
 **Not yet**
-- Forward+ light clustering (every point light is shaded per pixel for now; fine below ~64), textures,
-  glTF models and materials as assets, quality tiers, TAA/FSR, HDR output, Tracy. Metal (milestone 10).
+- Forward+ light clustering (every point light is shaded per pixel for now; fine below ~64), quality tiers,
+  TAA/FSR, HDR output, Tracy. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
 - The window path is written but can't be seen here (no display); it's the same renderer as the shots.
 
 ## Alongside: consoles and web research ✅ (2026-12-19)

@@ -24,7 +24,7 @@ public interface IDrawsMeshes
     void Draw(Renderer renderer, in Matrix4x4 world);
 }
 
-public sealed class Renderer : IDisposable
+public sealed partial class Renderer : IDisposable
 {
     /// <summary>Drawn over the picture each frame (null: nothing).</summary>
     public IOverlay Overlay;
@@ -34,7 +34,8 @@ public sealed class Renderer : IDisposable
     public readonly GpuDevice Device;
     /// <summary>Where the renderer's shaders came from (overlays make their pipelines from it too).</summary>
     public readonly Func<string, ShaderStage, byte[]> Shaders;
-    readonly GpuPipeline lit, tonemap, shadowCaster;
+    readonly GpuPipeline[] lit = new GpuPipeline[4];   // [blend * 2 + double-sided]
+    readonly GpuPipeline tonemap, shadowCaster;
     readonly GpuSampler linear, shadowSampler;
     readonly GpuBuffer lightBuffer;
     readonly RenderGraph graph;
@@ -79,19 +80,23 @@ public sealed class Renderer : IDisposable
         public int IndexCount;
         public int Version;
         public Vector4 Sphere;   // bounds in the mesh's own space
+        public SubMesh[] SubMeshes;
     }
 
     struct Draw
     {
         public int Mesh;
+        public int FirstIndex, IndexCount;
         public ObjectUniforms Object;
         public MaterialUniforms Material;
+        public GpuMaterial Textures;
+        public int Pipeline;     // index into lit
         public Vector4 Sphere;   // world bounds: centre, radius
         public bool CastsShadows;
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
-    [StructLayout(LayoutKind.Sequential)] struct MaterialUniforms { public Vector4 BaseColor, Emissive, Params; }
+    [StructLayout(LayoutKind.Sequential)] struct MaterialUniforms { public Vector4 BaseColor, Emissive, Params, Params2; }
     [StructLayout(LayoutKind.Sequential)] struct PointLightData { public Vector4 PositionRange, Color; }
     [StructLayout(LayoutKind.Sequential)] struct FrameData
     {
@@ -109,13 +114,25 @@ public sealed class Renderer : IDisposable
         Device = device; Shaders = shaders;
         Width = width; Height = height;
         using (var vs = device.CreateShader(shaders("lit", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
-        using (var ps = device.CreateShader(shaders("lit", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 2, storageBuffers: 1))
-            lit = device.CreatePipeline(new PipelineDesc
+        using (var ps = device.CreateShader(shaders("lit", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 6, uniformBuffers: 2, storageBuffers: 1))
+        {
+            var attributes = new[]
             {
-                Name = "lit", Vertex = vs, Fragment = ps,
-                Attributes = new[] { new VertexAttribute(0, VertexFormat.Float3, 0), new VertexAttribute(1, VertexFormat.Float3, 12) },
-                Stride = Vertex.Stride, Color = GpuFormat.Rgba16F, HasDepth = true, DepthTest = DepthTest.Less, DepthWrite = true, Cull = CullMode.Back,
-            });
+                new VertexAttribute(0, VertexFormat.Float3, 0), new VertexAttribute(1, VertexFormat.Float3, 12),
+                new VertexAttribute(2, VertexFormat.Float2, 24), new VertexAttribute(3, VertexFormat.Float4, 32),
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                bool blend = i >= 2, twoSided = (i & 1) != 0;
+                lit[i] = device.CreatePipeline(new PipelineDesc
+                {
+                    Name = blend ? (twoSided ? "lit-blend-2s" : "lit-blend") : (twoSided ? "lit-2s" : "lit"), Vertex = vs, Fragment = ps,
+                    Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
+                    HasDepth = true, DepthTest = blend ? DepthTest.LessEqual : DepthTest.Less, DepthWrite = !blend,
+                    Cull = twoSided ? CullMode.None : CullMode.Back, Blend = blend ? BlendMode.Alpha : BlendMode.Opaque,
+                });
+            }
+        }
         using (var vs = device.CreateShader(shaders("tonemap", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = device.CreateShader(shaders("tonemap", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1))
             tonemap = device.CreatePipeline(new PipelineDesc { Name = "tonemap", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8Srgb });
@@ -131,6 +148,7 @@ public sealed class Renderer : IDisposable
             });
         linear = device.CreateSampler();
         shadowSampler = device.CreateShadowSampler();
+        CreateDefaultMaterial();
         lightBuffer = device.CreateBuffer(BufferUsage.Storage, MaxPointLights * Marshal.SizeOf<PointLightData>(), "lights");
 
         foreach (var d in MeshData.Builtins())
@@ -218,6 +236,7 @@ public sealed class Renderer : IDisposable
         m.Vertices?.Dispose(); m.Indices?.Dispose();
         m.Name = d.Name; m.IndexCount = d.Indices.Count; m.Version = d.Version;
         m.Sphere = Bounds(d);
+        m.SubMeshes = d.SubMeshes.Count > 0 ? d.SubMeshes.ToArray() : new[] { new SubMesh { FirstIndex = 0, IndexCount = d.Indices.Count } };
         m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count) * Vertex.Stride, d.Name);
         m.Vertices.UploadNow<Vertex>(CollectionsMarshal.AsSpan(d.Vertices));
         m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count) * 4, d.Name);
@@ -292,6 +311,7 @@ public sealed class Renderer : IDisposable
         frameData.Ground = new Vector4(new Vector3(0.20f, 0.18f, 0.15f) * 0.35f, 0);
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = viewProjection;
+        SortBlended(camPos);
 
         // the camera as the shadows see it: where it is and which way it looks, whatever made the view
         Matrix4x4.Invert(customView ? viewOverride : view, out var eyeWorld);
@@ -416,6 +436,7 @@ public sealed class Renderer : IDisposable
             switch (b)
             {
                 case Shape s: AddDraw(s, world); break;
+                case Model m: AddModel(m, world); break;
                 case Light l: AddLight(l, world); break;
                 case Camera c: cameras.Add(c); break;
                 case IDrawsMeshes m: m.Draw(this, world); break;
@@ -437,20 +458,31 @@ public sealed class Renderer : IDisposable
 
     void AddDraw(int mesh, in Matrix4x4 world, Color color, Color emissive, float metallic, float roughness, bool castShadows = true)
     {
+        ref var d = ref AddDraw(mesh, 0, meshes[mesh].IndexCount, world, defaultMaterial, castShadows);
+        d.Material.BaseColor = new Vector4(Linear(color), color.a);
+        d.Material.Emissive = new Vector4(Linear(emissive), 0);
+        d.Material.Params = new Vector4(metallic, roughness, 0, 0);   // w 0: no normal map
+        d.Material.Params2 = default;
+    }
+
+    ref Draw AddDraw(int mesh, int firstIndex, int indexCount, in Matrix4x4 world, GpuMaterial material, bool castShadows)
+    {
         if (drawCount == draws.Length) Array.Resize(ref draws, draws.Length * 2);
         ref var d = ref draws[drawCount++];
         d.Mesh = mesh;
+        d.FirstIndex = firstIndex; d.IndexCount = indexCount;
         d.Object.Model = world;
         Matrix4x4.Invert(world, out var inv);
         d.Object.Normal = Matrix4x4.Transpose(inv);
-        d.Material.BaseColor = new Vector4(Linear(color), color.a);
-        d.Material.Emissive = new Vector4(Linear(emissive), 0);
-        d.Material.Params = new Vector4(metallic, roughness, 0, 0);
-        d.CastsShadows = castShadows;
+        d.Textures = material;
+        d.Material = material.Uniforms;
+        d.Pipeline = material.Pipeline;
+        d.CastsShadows = castShadows && material.Pipeline < 2;   // see-through surfaces cast none
         var b = meshes[mesh].Sphere;
         float scale = MathF.Sqrt(MathF.Max(new Vector3(world.M11, world.M12, world.M13).LengthSquared(),
             MathF.Max(new Vector3(world.M21, world.M22, world.M23).LengthSquared(), new Vector3(world.M31, world.M32, world.M33).LengthSquared())));
         d.Sphere = new Vector4(Vector3.Transform(new Vector3(b.X, b.Y, b.Z), world), b.W * scale);
+        return ref d;
     }
 
     void AddLight(Light l, in Matrix4x4 world)
@@ -500,7 +532,7 @@ public sealed class Renderer : IDisposable
                     var o = d.Object;
                     o.ViewProjection = cascadeViewProj[c];
                     pass.VertexUniforms(0, o);
-                    pass.DrawIndexed(m.IndexCount);
+                    pass.DrawIndexed(d.IndexCount, d.FirstIndex);
                     drawn++;
                 }
             }
@@ -510,20 +542,35 @@ public sealed class Renderer : IDisposable
 
     void DrawForward(GpuPass pass)
     {
-        pass.Bind(lit);
-        pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
-        pass.BindFragmentStorage(0, lightBuffer);
-        pass.FragmentUniforms(0, frameData);
-        int bound = -1;
+        int boundMesh = -1, boundPipeline = -1;
+        GpuMaterial boundMaterial = null;
+        // opaque and cut-out surfaces in gathered order, then see-through ones from far to near
         for (int i = 0; i < drawCount; i++)
+            if (draws[i].Pipeline < 2) DrawOne(pass, ref draws[i], ref boundMesh, ref boundPipeline, ref boundMaterial);
+        for (int k = 0; k < blendCount; k++)
+            DrawOne(pass, ref draws[blendOrder[k]], ref boundMesh, ref boundPipeline, ref boundMaterial);
+    }
+
+    void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
+    {
+        if (d.Pipeline != boundPipeline)
         {
-            ref var d = ref draws[i];
-            var m = meshes[d.Mesh];
-            if (d.Mesh != bound) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); bound = d.Mesh; }
-            pass.VertexUniforms(0, d.Object);
-            pass.FragmentUniforms(1, d.Material);
-            pass.DrawIndexed(m.IndexCount);
+            // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
+            pass.Bind(lit[d.Pipeline]);
+            if (boundPipeline < 0)
+            {
+                pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
+                pass.BindFragmentStorage(0, lightBuffer);
+                pass.FragmentUniforms(0, frameData);
+            }
+            boundPipeline = d.Pipeline;
         }
+        if (!ReferenceEquals(d.Textures, boundMaterial)) { BindMaterial(pass, d.Textures); boundMaterial = d.Textures; }
+        var m = meshes[d.Mesh];
+        if (d.Mesh != boundMesh) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); boundMesh = d.Mesh; }
+        pass.VertexUniforms(0, d.Object);
+        pass.FragmentUniforms(1, d.Material);
+        pass.DrawIndexed(d.IndexCount, d.FirstIndex);
     }
 
     void DrawTonemap(GpuPass pass)
@@ -572,7 +619,8 @@ public sealed class Renderer : IDisposable
         linear.Dispose();
         shadowSampler.Dispose();
         shadowCaster.Dispose();
-        lit.Dispose();
+        foreach (var p in lit) p.Dispose();
+        DisposeMaterials();
         tonemap.Dispose();
     }
 }

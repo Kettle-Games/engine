@@ -78,7 +78,7 @@ static class Player
                 {
                     device = new GpuDevice(headless: true, w, h, project.Name);
                     Log.Info($"GPU: {device.Driver} ({device.Adapter})");
-                    renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), w, h);
+                    renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), w, h) { ContentRoot = project.Root };
                 }
                 gameUi.Width = w; gameUi.Height = h;
                 Kettle.GameUI.GameUiOverlay uiOverlay = null;
@@ -113,7 +113,7 @@ static class Player
             else
             {
                 using var device = new GpuDevice(headless: false, w, h, project.Name, fullscreen);
-                using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height);
+                using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height) { ContentRoot = project.Root };
                 using var uiOverlay = new GameUiLayer();
                 var clock = Stopwatch.StartNew();
                 double last = 0;
@@ -160,7 +160,7 @@ static class Player
         }
         using var device = made;
         using var session = Kettle.Platform.Xr.XrSession.Create(device, request);
-        using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight);
+        using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight) { ContentRoot = project.Root };
         rig.Session = session;
         var clock = Stopwatch.StartNew();
         double last = 0;

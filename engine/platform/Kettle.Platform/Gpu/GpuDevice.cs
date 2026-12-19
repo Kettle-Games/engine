@@ -111,6 +111,15 @@ public sealed unsafe class GpuDevice : IDisposable
         return t;
     }
 
+    /// <summary>A sampled texture with a mip chain (level 0 first, each half the size of the last, rows top to
+    /// bottom, tightly packed), filled now (load time: model and material textures).</summary>
+    public GpuTexture CreateTexture(int width, int height, GpuFormat format, IReadOnlyList<byte[]> levels, string name = null)
+    {
+        var t = new GpuTexture(this, width, height, format, sampled: true, name, target: false, levels: levels.Count);
+        for (int i = 0; i < levels.Count; i++) t.UploadNow(levels[i], i);
+        return t;
+    }
+
     public GpuBuffer CreateBuffer(BufferUsage usage, int size, string name = null) => new(this, usage, size, name);
 
     public GpuShader CreateShader(byte[] code, ShaderStage stage, string entry, int samplers = 0, int uniformBuffers = 0, int storageBuffers = 0)
@@ -120,6 +129,10 @@ public sealed unsafe class GpuDevice : IDisposable
 
     /// <summary>A sampler: linear or nearest; clamped, repeated or (with <paramref name="mirror"/> and not clamped) mirrored.</summary>
     public GpuSampler CreateSampler(bool linear = true, bool clamp = true, bool mirror = false) => new(this, linear, clamp, mirror);
+
+    /// <summary>The sampler surfaces use: linear with mips, repeating, with <paramref name="anisotropy"/> (1: off) for
+    /// textures seen at a slant.</summary>
+    public GpuSampler CreateSurfaceSampler(int anisotropy) => new(this, linear: true, clamp: false, mirror: false, anisotropy: anisotropy);
 
     /// <summary>A comparison sampler for shadow maps (HLSL SampleCmp): linear, clamped, 1 where the reference depth
     /// is at or nearer than the stored one, so one tap filters 2×2 texels.</summary>

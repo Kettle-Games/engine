@@ -522,10 +522,32 @@ public static class Builder
     }
 }
 
-/// <summary>Per-file converters. Today every project file is copied as-is (engine shaders are cooked above); texture
-/// and model cookers join with their importers.</summary>
+/// <summary>Per-file converters, by extension. A file no cooker claims is copied as it is. Modules bring their own
+/// (the Render module's turn .glb into .kmodel and images into KTX2); the editor and checks register them, since the
+/// pipeline can't reference modules. A cooked file keeps its source path, so references by path still work.</summary>
 public static class Cookers
 {
-    public static string Settings(string relativePath, TargetProfile target) => "copy";
-    public static byte[] Cook(string relativePath, byte[] source, TargetProfile target) => source;
+    sealed record Cooker(string Settings, Func<string, byte[], byte[]> Cook);
+    static readonly Dictionary<string, Cooker> byExtension = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <param name="settings">Changes whenever the cooker's output would: it is part of the content cache's key.</param>
+    public static void Register(string extension, string settings, Func<string, byte[], byte[]> cook)
+    {
+        lock (byExtension) byExtension[extension] = new Cooker(settings, cook);
+    }
+
+    static Cooker Find(string path) { lock (byExtension) return byExtension.GetValueOrDefault(Path.GetExtension(path)); }
+
+    public static string Settings(string relativePath, TargetProfile target) => Find(relativePath)?.Settings ?? "copy";
+
+    public static byte[] Cook(string relativePath, byte[] source, TargetProfile target)
+    {
+        var c = Find(relativePath);
+        if (c == null) return source;
+        try { return c.Cook(relativePath, source); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            throw new InvalidOperationException($"cooking {relativePath}: {e.Message}", e);
+        }
+    }
 }

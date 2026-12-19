@@ -6,6 +6,8 @@ struct VSIn
 {
     [[vk::location(0)]] float3 position : TEXCOORD0;
     [[vk::location(1)]] float3 normal : TEXCOORD1;
+    [[vk::location(2)]] float2 uv : TEXCOORD2;
+    [[vk::location(3)]] float4 tangent : TEXCOORD3;
 };
 
 struct VSOut
@@ -13,6 +15,8 @@ struct VSOut
     float4 position : SV_Position;
     float3 world : TEXCOORD0;
     float3 normal : TEXCOORD1;
+    float2 uv : TEXCOORD2;
+    float4 tangent : TEXCOORD3;
 };
 
 cbuffer Object : register(b0, space1)
@@ -29,6 +33,8 @@ VSOut VSMain(VSIn i)
     o.world = world.xyz;
     o.position = mul(world, ViewProjection);
     o.normal = mul(float4(i.normal, 0), NormalMatrix).xyz;
+    o.uv = i.uv;
+    o.tangent = float4(mul(float4(i.tangent.xyz, 0), Model).xyz, i.tangent.w);
     return o;
 }
 
@@ -40,7 +46,18 @@ struct PointLight
 
 Texture2D<float> ShadowMap : register(t0, space2);          // the cascades' tiles, 2×2 when there are several
 SamplerComparisonState ShadowSampler : register(s0, space2);
-StructuredBuffer<PointLight> Lights : register(t1, space2);
+// the material's textures (white, or a flat normal, when it has none)
+Texture2D BaseColorMap : register(t1, space2);
+SamplerState BaseColorSampler : register(s1, space2);
+Texture2D NormalMap : register(t2, space2);
+SamplerState NormalSampler : register(s2, space2);
+Texture2D MetalRoughMap : register(t3, space2);       // G roughness, B metallic (glTF)
+SamplerState MetalRoughSampler : register(s3, space2);
+Texture2D OcclusionMap : register(t4, space2);        // R
+SamplerState OcclusionSampler : register(s4, space2);
+Texture2D EmissiveMap : register(t5, space2);
+SamplerState EmissiveSampler : register(s5, space2);
+StructuredBuffer<PointLight> Lights : register(t6, space2);
 
 cbuffer Frame : register(b0, space3)
 {
@@ -59,9 +76,10 @@ cbuffer Frame : register(b0, space3)
 
 cbuffer Material : register(b1, space3)
 {
-    float4 BaseColor;       // linear
+    float4 BaseColor;       // linear, a alpha
     float4 Emissive;        // linear
-    float4 Params;          // x metallic, y roughness
+    float4 Params;          // x metallic, y roughness, z alpha cutoff (0: none), w normal scale
+    float4 Params2;         // x occlusion strength
 };
 
 static const float PI = 3.14159265;
@@ -117,13 +135,28 @@ float SunShadow(float3 world, float3 n, float3 l)
     return lerp(1, lerp(1, lit, ShadowParams.w), fade);
 }
 
-float4 PSMain(VSOut i) : SV_Target0
+float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
+    float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, i.uv);
+    if (Params.z > 0 && base.a < Params.z) discard;
     float3 n = normalize(i.normal);
+    // a back face of a double-sided surface is lit from its own side
     float3 v = normalize(CameraPosition.xyz - i.world);
-    float3 albedo = BaseColor.rgb;
-    float metallic = Params.x;
-    float roughness = clamp(Params.y, 0.04, 1);
+    if (!front) n = -n;
+    float tlen = dot(i.tangent.xyz, i.tangent.xyz);
+    if (tlen > 1e-8 && Params.w != 0)
+    {
+        float3 t = normalize(i.tangent.xyz - n * dot(n, i.tangent.xyz));
+        float3 b = cross(n, t) * (i.tangent.w < 0 ? -1.0 : 1.0);
+        float3 m = NormalMap.Sample(NormalSampler, i.uv).xyz * 2 - 1;
+        m.xy *= Params.w;
+        n = normalize(t * m.x + b * m.y + n * max(m.z, 1e-3));
+    }
+    float4 mr = MetalRoughMap.Sample(MetalRoughSampler, i.uv);
+    float3 albedo = base.rgb;
+    float metallic = Params.x * mr.b;
+    float roughness = clamp(Params.y * mr.g, 0.04, 1);
+    float occlusion = lerp(1, OcclusionMap.Sample(OcclusionSampler, i.uv).r, Params2.x);
 
     float3 color = 0;
     // lights are "π-scaled" as in Unity and glTF viewers: intensity 1 on white at normal incidence gives white
@@ -142,7 +175,7 @@ float4 PSMain(VSOut i) : SV_Target0
         color += Brdf(n, v, to / max(dist, 1e-4), albedo, metallic, roughness) * p.color.rgb * fall * PI;
     }
     float3 ambient = lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
-    color += ambient * albedo * (1 - metallic * 0.5);
-    color += Emissive.rgb;
-    return float4(color, 1);
+    color += ambient * albedo * (1 - metallic * 0.5) * occlusion;
+    color += Emissive.rgb * EmissiveMap.Sample(EmissiveSampler, i.uv).rgb;
+    return float4(color, base.a);
 }

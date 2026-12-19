@@ -246,3 +246,21 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   any script under `Kettle.*`.
 - The platform's size budget went from 64 to 96 KB for the OpenXR code (it is 78 KB now). Splitting XR into its own
   platform assembly is the other way, if the budget should stay tight.
+- Textures ship as KTX2 holding uncompressed RGBA8 with mips. There is no NuGet package for Basis Universal or
+  KTX-Software (only an undocumented `libktx.NET` beta), so GPU-compressed textures (BC7 on desktop, ASTC on phones
+  and Quest) wait. The KTX2 reader and writer are the engine's own, from the specification. Bards has few textures,
+  so this costs memory but not much.
+- A cooked file keeps its source path: in a build, `models/lute.glb` holds .kmodel bytes and `ui/icon.png` holds
+  KTX2 bytes. References by path (scenes, Unity-style) keep working without a rename table. Loaders check the magic
+  bytes.
+- Standalone images are cooked as sRGB colour. Normal maps and masks need their import setting (Unity's
+  `textureType`), which the Bards converter will pass on.
+- Bards' models are read from a clone of Bards by the checks, never copied into this repository: their licences
+  aren't written down in Bards. The checks' own test model is made in code.
+- Two of Bards' models are FBX (`CP_Clarinet`, `CP_Horn`). Only glTF is imported. The converter (milestone 13) can
+  convert them, or someone can export them to .glb once.
+- The glTF importer lives in a new editor-side project, `Kettle.Render.Import` (layer `module-kernel`), because the
+  pipeline may only reference the runtime. Modules give the pipeline their cookers through `Cookers.Register`, and
+  the editor and checks register them at start.
+- Skins, morph targets, animations, KHR_texture_transform and second UV sets in glTF aren't read yet. Alpha-masked
+  surfaces cast solid shadows, and see-through ones cast none.

@@ -159,7 +159,10 @@ sealed class Session : IDisposable
         Log.Info($"GPU: {Device.Driver} ({Device.Adapter})");
         var cache = new ContentCache(Path.Combine(Project.Root, ".kettle", "cache"));
         Shaders = ShaderCompiler.Library(Builder.EngineRoot(), Device.Bytecode, cache);
-        Renderer = new Renderer(Device, Shaders, Device.Width, Device.Height);
+        Renderer = new Renderer(Device, Shaders, Device.Width, Device.Height)
+        {
+            ContentRoot = Project.Root, ModelLoader = Kettle.Render.Import.RenderCookers.EditorLoader(Project.Root),
+        };
     }
 
     public void Dispose()

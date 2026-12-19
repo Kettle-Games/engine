@@ -17,6 +17,17 @@ public sealed class Shape : Behaviour
     internal string resolved;
 }
 
+/// <summary>A model file (glTF .glb, cooked to .kmodel in builds) drawn with its own materials, tinted by
+/// <see cref="color"/>. The path is relative to the project (Unity's MeshFilter and MeshRenderer for a whole model).</summary>
+public sealed class Model : Behaviour
+{
+    public string model;
+    public Color color = Color.white;
+    public bool castShadows = true;
+    internal string resolved;
+    internal object loaded;
+}
+
 public enum LightKind { Directional, Point }
 
 public sealed class Light : Behaviour
@@ -48,6 +59,7 @@ public static class RenderModule
     public static void Register(ComponentTypes types)
     {
         types.Register<Shape>();
+        types.Register<Model>();
         types.Register<Light>();
         types.Register<Camera>();
     }

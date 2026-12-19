@@ -12,17 +12,18 @@ public sealed unsafe class GpuTexture : IDisposable
     public readonly int Width, Height;
     public readonly GpuFormat Format;
     public readonly string Name;
+    public readonly int Levels;
 
-    internal GpuTexture(GpuDevice device, int width, int height, GpuFormat format, bool sampled, string name, bool target = true)
+    internal GpuTexture(GpuDevice device, int width, int height, GpuFormat format, bool sampled, string name, bool target = true, int levels = 1)
     {
-        this.device = device; Width = Math.Max(1, width); Height = Math.Max(1, height); Format = format; Name = name;
+        this.device = device; Width = Math.Max(1, width); Height = Math.Max(1, height); Format = format; Name = name; Levels = Math.Max(1, levels);
         SDL_GPUTextureUsageFlags usage = 0;
         if (target) usage = format == GpuFormat.Depth32F ? SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET : SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
         if (sampled) usage |= SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER;
         var ci = new SDL_GPUTextureCreateInfo
         {
             type = SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, format = GpuDevice.Native(format), usage = usage,
-            width = (uint)Width, height = (uint)Height, layer_count_or_depth = 1, num_levels = 1,
+            width = (uint)Width, height = (uint)Height, layer_count_or_depth = 1, num_levels = (uint)Levels,
             sample_count = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1,
         };
         Handle = SDL_CreateGPUTexture(device.Handle, &ci);
@@ -32,9 +33,10 @@ public sealed unsafe class GpuTexture : IDisposable
     public static int BytesPerPixel(GpuFormat f) => f switch { GpuFormat.R8 => 1, GpuFormat.Rgba16F => 8, _ => 4 };
 
     /// <summary>Fills the whole texture now and waits (load time).</summary>
-    internal void UploadNow(ReadOnlySpan<byte> pixels)
+    internal void UploadNow(ReadOnlySpan<byte> pixels, int level = 0)
     {
-        uint size = (uint)(Width * Height * BytesPerPixel(Format));
+        int lw = Math.Max(1, Width >> level), lh = Math.Max(1, Height >> level);
+        uint size = (uint)(lw * lh * BytesPerPixel(Format));
         if (pixels.Length < size) throw new ArgumentException($"texture {Name}: {pixels.Length} bytes for {size}");
         var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = size };
         var transfer = SDL_CreateGPUTransferBuffer(device.Handle, &tci);
@@ -43,8 +45,8 @@ public sealed unsafe class GpuTexture : IDisposable
         SDL_UnmapGPUTransferBuffer(device.Handle, transfer);
         var cmd = SDL_AcquireGPUCommandBuffer(device.Handle);
         var copy = SDL_BeginGPUCopyPass(cmd);
-        var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = (uint)Width, rows_per_layer = (uint)Height };
-        var to = new SDL_GPUTextureRegion { texture = Handle, w = (uint)Width, h = (uint)Height, d = 1 };
+        var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = (uint)lw, rows_per_layer = (uint)lh };
+        var to = new SDL_GPUTextureRegion { texture = Handle, mip_level = (uint)level, w = (uint)lw, h = (uint)lh, d = 1 };
         SDL_UploadToGPUTexture(copy, &from, &to, false);
         SDL_EndGPUCopyPass(copy);
         var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
@@ -160,7 +162,7 @@ public sealed unsafe class GpuSampler : IDisposable
     internal SDL_GPUSampler* Handle;
     readonly GpuDevice device;
 
-    internal GpuSampler(GpuDevice device, bool linear, bool clamp, bool mirror, bool compare = false)
+    internal GpuSampler(GpuDevice device, bool linear, bool clamp, bool mirror, bool compare = false, int anisotropy = 0)
     {
         this.device = device;
         var filter = linear ? SDL_GPUFilter.SDL_GPU_FILTER_LINEAR : SDL_GPUFilter.SDL_GPU_FILTER_NEAREST;
@@ -171,6 +173,8 @@ public sealed unsafe class GpuSampler : IDisposable
             min_filter = filter, mag_filter = filter, mipmap_mode = SDL_GPUSamplerMipmapMode.SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
             address_mode_u = mode, address_mode_v = mode, address_mode_w = mode,
             // shadow maps: the sample is lit (1) where the reference depth is nearer than the stored one
+            enable_anisotropy = anisotropy > 1, max_anisotropy = anisotropy > 1 ? anisotropy : 1,
+            max_lod = 1000,
             enable_compare = compare, compare_op = compare ? SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPUCompareOp.SDL_GPU_COMPAREOP_INVALID,
         };
         Handle = SDL_CreateGPUSampler(device.Handle, &ci);

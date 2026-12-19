@@ -1,0 +1,180 @@
+using System.Numerics;
+using Kettle.Platform;
+
+namespace Kettle.Render;
+
+/// <summary>Materials and models: textures on the GPU, the uniforms each material starts from, and models loaded
+/// once by path and drawn every frame without allocating.</summary>
+public sealed partial class Renderer
+{
+    /// <summary>A material ready to draw: its five textures (defaults where it has none) and starting uniforms.</summary>
+    sealed class GpuMaterial
+    {
+        public GpuTexture BaseColor, Normal, MetalRough, Occlusion, Emissive;
+        public MaterialUniforms Uniforms;
+        public int Pipeline;
+    }
+
+    sealed class LoadedModel
+    {
+        public int[] Meshes;                 // the model's meshes, as renderer meshes
+        public GpuMaterial[] Materials;
+        public GpuTexture[] Textures;
+        public int[] PartMesh;               // for each node that draws a mesh: the model's mesh index
+        public Matrix4x4[] PartMatrix;       // and its transform relative to the model
+    }
+
+    /// <summary>Where model paths are read from (the project in the editor, the cooked content in a build).</summary>
+    public string ContentRoot = ".";
+
+    /// <summary>Loads a model by its path: by default a cooked .kmodel under <see cref="ContentRoot"/>. The editor
+    /// sets this to import glTF through the pipeline. Called once per path; null means it can't be drawn.</summary>
+    public Func<string, ModelData> ModelLoader;
+
+    GpuSampler surfaceSampler;
+    GpuTexture white, flatNormal, whiteLinear;
+    GpuMaterial defaultMaterial;
+    readonly Dictionary<string, LoadedModel> models = new(StringComparer.Ordinal);
+    int[] blendOrder = new int[64];
+    float[] blendKeys = new float[64];
+    int blendCount;
+
+    /// <summary>Models loaded so far (by path; failures count too).</summary>
+    public int ModelsLoaded => models.Count;
+
+    void CreateDefaultMaterial()
+    {
+        surfaceSampler = Device.CreateSurfaceSampler(anisotropy: 8);
+        white = Device.CreateTexture(1, 1, GpuFormat.Rgba8Srgb, new byte[] { 255, 255, 255, 255 }, "white");
+        whiteLinear = Device.CreateTexture(1, 1, GpuFormat.Rgba8, new byte[] { 255, 255, 255, 255 }, "white-linear");
+        flatNormal = Device.CreateTexture(1, 1, GpuFormat.Rgba8, new byte[] { 128, 128, 255, 255 }, "flat-normal");
+        defaultMaterial = new GpuMaterial
+        {
+            BaseColor = white, Normal = flatNormal, MetalRough = whiteLinear, Occlusion = whiteLinear, Emissive = white,
+            Uniforms = new MaterialUniforms { BaseColor = Vector4.One, Params = new Vector4(0, 0.6f, 0, 0) },
+        };
+    }
+
+    void BindMaterial(GpuPass pass, GpuMaterial m)
+    {
+        pass.BindFragmentTexture(1, m.BaseColor, surfaceSampler);
+        pass.BindFragmentTexture(2, m.Normal, surfaceSampler);
+        pass.BindFragmentTexture(3, m.MetalRough, surfaceSampler);
+        pass.BindFragmentTexture(4, m.Occlusion, surfaceSampler);
+        pass.BindFragmentTexture(5, m.Emissive, surfaceSampler);
+    }
+
+    void AddModel(Model c, in Matrix4x4 world)
+    {
+        if (!ReferenceEquals(c.resolved, c.model))
+        {
+            c.loaded = c.model == null ? null : Load(c.model);
+            c.resolved = c.model;
+        }
+        if (c.loaded is not LoadedModel lm) return;
+        var tint = new Vector4(Linear(c.color), c.color.a);
+        for (int p = 0; p < lm.PartMesh.Length; p++)
+        {
+            int mesh = lm.Meshes[lm.PartMesh[p]];
+            var partWorld = lm.PartMatrix[p] * world;
+            var subs = meshes[mesh].SubMeshes;
+            for (int s = 0; s < subs.Length; s++)
+            {
+                var mat = subs[s].Material >= 0 && subs[s].Material < lm.Materials.Length ? lm.Materials[subs[s].Material] : defaultMaterial;
+                ref var d = ref AddDraw(mesh, subs[s].FirstIndex, subs[s].IndexCount, partWorld, mat, c.castShadows);
+                d.Material.BaseColor *= tint;
+            }
+        }
+    }
+
+    LoadedModel Load(string path)
+    {
+        if (models.TryGetValue(path, out var known)) return known;
+        LoadedModel lm = null;
+        try
+        {
+            var data = ModelLoader != null ? ModelLoader(path) : ModelFormat.Read(File.ReadAllBytes(Path.Combine(ContentRoot, path)), path);
+            if (data != null) lm = Upload(data, path);
+        }
+        catch (Exception e) when (e is IOException or FormatException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Kettle.Log.Warn($"model {path}: {e.Message}");
+        }
+        models[path] = lm;
+        return lm;
+    }
+
+    LoadedModel Upload(ModelData data, string path)
+    {
+        var lm = new LoadedModel { Textures = new GpuTexture[data.Textures.Count] };
+        for (int i = 0; i < data.Textures.Count; i++)
+        {
+            var t = data.Textures[i];
+            lm.Textures[i] = Device.CreateTexture(t.Width, t.Height, t.Srgb ? GpuFormat.Rgba8Srgb : GpuFormat.Rgba8, t.Levels, $"{path}#{t.Name}");
+        }
+        GpuTexture Tex(int i, GpuTexture fallback) => i >= 0 && i < lm.Textures.Length ? lm.Textures[i] : fallback;
+        lm.Materials = new GpuMaterial[data.Materials.Count];
+        for (int i = 0; i < data.Materials.Count; i++)
+        {
+            var x = data.Materials[i];
+            lm.Materials[i] = new GpuMaterial
+            {
+                BaseColor = Tex(x.BaseColorTexture, white), Normal = Tex(x.NormalTexture, flatNormal),
+                MetalRough = Tex(x.MetallicRoughnessTexture, whiteLinear), Occlusion = Tex(x.OcclusionTexture, whiteLinear),
+                Emissive = Tex(x.EmissiveTexture, white),
+                Uniforms = new MaterialUniforms
+                {
+                    BaseColor = x.BaseColor, Emissive = new Vector4(x.Emissive, 0),
+                    Params = new Vector4(x.Metallic, x.Roughness, x.Alpha == AlphaMode.Mask ? MathF.Max(x.AlphaCutoff, 1e-3f) : 0, x.NormalTexture >= 0 ? x.NormalScale : 0),
+                    Params2 = new Vector4(x.OcclusionTexture >= 0 ? x.OcclusionStrength : 0, 0, 0, 0),
+                },
+                Pipeline = (x.Alpha == AlphaMode.Blend ? 2 : 0) + (x.DoubleSided ? 1 : 0),
+            };
+        }
+        lm.Meshes = new int[data.Meshes.Count];
+        for (int i = 0; i < data.Meshes.Count; i++)
+        {
+            lm.Meshes[i] = meshes.Count;
+            meshes.Add(Upload(data.Meshes[i], new Mesh()));
+        }
+        var worlds = data.WorldMatrices();
+        var parts = new List<int>();
+        for (int i = 0; i < data.Nodes.Count; i++) if (data.Nodes[i].Mesh >= 0 && data.Nodes[i].Mesh < lm.Meshes.Length) parts.Add(i);
+        lm.PartMesh = parts.Select(i => data.Nodes[i].Mesh).ToArray();
+        lm.PartMatrix = parts.Select(i => worlds[i]).ToArray();
+        return lm;
+    }
+
+    /// <summary>Lets go of a loaded model so the next draw loads it again (its file changed).</summary>
+    public void ForgetModel(string path)
+    {
+        if (!models.Remove(path, out var lm) || lm == null) return;
+        Device.WaitIdle();
+        foreach (var t in lm.Textures) t.Dispose();
+        foreach (int mi in lm.Meshes) { var m = meshes[mi]; m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Vertices = m.Indices = null; m.IndexCount = 0; }
+    }
+
+    /// <summary>See-through draws, far to near from the eye (sorting two arrays of numbers allocates nothing).</summary>
+    void SortBlended(Vector3 eye)
+    {
+        blendCount = 0;
+        for (int i = 0; i < drawCount; i++)
+        {
+            if (draws[i].Pipeline < 2) continue;
+            if (blendCount == blendOrder.Length) { Array.Resize(ref blendOrder, blendCount * 2); Array.Resize(ref blendKeys, blendCount * 2); }
+            var c = new Vector3(draws[i].Sphere.X, draws[i].Sphere.Y, draws[i].Sphere.Z);
+            blendOrder[blendCount] = i;
+            blendKeys[blendCount] = -Vector3.DistanceSquared(c, eye);
+            blendCount++;
+        }
+        if (blendCount > 1) Array.Sort(blendKeys, blendOrder, 0, blendCount);
+    }
+
+    void DisposeMaterials()
+    {
+        foreach (var lm in models.Values)
+            if (lm != null) foreach (var t in lm.Textures) t.Dispose();
+        white.Dispose(); whiteLinear.Dispose(); flatNormal.Dispose();
+        surfaceSampler.Dispose();
+    }
+}

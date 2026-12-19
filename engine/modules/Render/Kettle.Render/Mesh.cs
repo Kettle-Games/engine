@@ -8,8 +8,18 @@ public struct Vertex
 {
     public Vector3 Position;
     public Vector3 Normal;
-    public Vertex(Vector3 p, Vector3 n) { Position = p; Normal = n; }
-    public const int Stride = 24;
+    public Vector2 UV;
+    /// <summary>xyz along +U in the surface, w the bitangent's sign (glTF's convention); all 0: no normal map.</summary>
+    public Vector4 Tangent;
+    public Vertex(Vector3 p, Vector3 n) { Position = p; Normal = n; UV = default; Tangent = default; }
+    public Vertex(Vector3 p, Vector3 n, Vector2 uv) { Position = p; Normal = n; UV = uv; Tangent = default; }
+    public const int Stride = 48;
+}
+
+/// <summary>A range of a mesh's indices drawn with one material (glTF's primitive, Unity's sub-mesh).</summary>
+public struct SubMesh
+{
+    public int FirstIndex, IndexCount, Material;
 }
 
 /// <summary>Mesh data on the CPU. Triangles wind clockwise seen from outside (left-handed, Unity's way): for each
@@ -19,17 +29,19 @@ public sealed class MeshData
     public readonly string Name;
     public readonly List<Vertex> Vertices = new();
     public readonly List<uint> Indices = new();
+    /// <summary>Ranges drawn with their own material; empty means one range over every index with material 0.</summary>
+    public readonly List<SubMesh> SubMeshes = new();
     public MeshData(string name) { Name = name; }
     /// <summary>Bump after changing a mesh made in code, so the renderer uploads it again.</summary>
     public int Version;
 
     void Tri(int a, int b, int c) { Indices.Add((uint)a); Indices.Add((uint)b); Indices.Add((uint)c); }
 
-    /// <summary>A quad with outward normal n: corners p0..p3 going clockwise seen from outside.</summary>
+    /// <summary>A quad with outward normal n: corners p0..p3 going clockwise seen from outside, UVs (0,1) (0,0) (1,0) (1,1).</summary>
     void Quad(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 n)
     {
         int i = Vertices.Count;
-        Vertices.Add(new(p0, n)); Vertices.Add(new(p1, n)); Vertices.Add(new(p2, n)); Vertices.Add(new(p3, n));
+        Vertices.Add(new(p0, n, new(0, 1))); Vertices.Add(new(p1, n, new(0, 0))); Vertices.Add(new(p2, n, new(1, 0))); Vertices.Add(new(p3, n, new(1, 1)));
         Tri(i, i + 1, i + 2); Tri(i, i + 2, i + 3);
     }
 
@@ -68,7 +80,7 @@ public sealed class MeshData
                 float a = MathF.Tau * i / segments;
                 var dir = new Vector3(MathF.Sin(a), 0, MathF.Cos(a));
                 var normal = Vector3.Normalize(dir * MathF.Sqrt(MathF.Max(0, 1 - ny * ny)) + new Vector3(0, ny, 0));
-                m.Vertices.Add(new(dir * r + new Vector3(0, y, 0), normal));
+                m.Vertices.Add(new(dir * r + new Vector3(0, y, 0), normal, new((float)i / segments, 1 - (float)j / rings)));
             }
         }
         int row = segments + 1;
@@ -84,11 +96,11 @@ public sealed class MeshData
             if (r <= 1e-5f) return;
             var normal = top ? Vector3.UnitY : -Vector3.UnitY;
             int centre = m.Vertices.Count;
-            m.Vertices.Add(new(new Vector3(0, y, 0), normal));
+            m.Vertices.Add(new(new Vector3(0, y, 0), normal, new(0.5f, 0.5f)));
             for (int i = 0; i <= segments; i++)
             {
                 float a = MathF.Tau * i / segments;
-                m.Vertices.Add(new(new Vector3(MathF.Sin(a) * r, y, MathF.Cos(a) * r), normal));
+                m.Vertices.Add(new(new Vector3(MathF.Sin(a) * r, y, MathF.Cos(a) * r), normal, new(0.5f + MathF.Sin(a) * 0.5f, 0.5f - MathF.Cos(a) * 0.5f)));
             }
             for (int i = 0; i < segments; i++) { m.Tri(centre, centre + 1 + i, centre + 2 + i); m.FixWinding(m.Indices.Count - 3); }
         }
@@ -148,5 +160,49 @@ public sealed class MeshData
         return bad;
     }
 
-    public static IEnumerable<MeshData> Builtins() => new[] { Plane(), Cube(), Sphere(), Cylinder(), Capsule(), Cone() };
+    /// <summary>Tangents from UVs (per-triangle, summed at shared vertices, made orthogonal to the normal), for
+    /// meshes that come without them.</summary>
+    public void ComputeTangents()
+    {
+        int n = Vertices.Count;
+        var tan = new Vector3[n]; var bit = new Vector3[n];
+        for (int t = 0; t + 2 < Indices.Count; t += 3)
+        {
+            int i0 = (int)Indices[t], i1 = (int)Indices[t + 1], i2 = (int)Indices[t + 2];
+            var a = Vertices[i0]; var b = Vertices[i1]; var c = Vertices[i2];
+            var e1 = b.Position - a.Position; var e2 = c.Position - a.Position;
+            var d1 = b.UV - a.UV; var d2 = c.UV - a.UV;
+            float det = d1.X * d2.Y - d2.X * d1.Y;
+            if (MathF.Abs(det) < 1e-12f) continue;
+            float r = 1 / det;
+            var sdir = (e1 * d2.Y - e2 * d1.Y) * r;
+            var tdir = (e2 * d1.X - e1 * d2.X) * r;
+            tan[i0] += sdir; tan[i1] += sdir; tan[i2] += sdir;
+            bit[i0] += tdir; bit[i1] += tdir; bit[i2] += tdir;
+        }
+        var span = CollectionsMarshal.AsSpan(Vertices);
+        for (int i = 0; i < n; i++)
+        {
+            var nn = span[i].Normal;
+            var t = tan[i] - nn * Vector3.Dot(nn, tan[i]);
+            if (t.LengthSquared() < 1e-12f)
+            {
+                // no UV direction here: any vector across the surface will do
+                t = MathF.Abs(nn.Y) < 0.99f ? Vector3.Cross(Vector3.UnitY, nn) : Vector3.Cross(nn, Vector3.UnitX);
+                if (t.LengthSquared() < 1e-12f) { span[i].Tangent = new Vector4(1, 0, 0, 1); continue; }
+            }
+            t = Vector3.Normalize(t);
+            float w = Vector3.Dot(Vector3.Cross(nn, t), bit[i]) < 0 ? -1 : 1;
+            span[i].Tangent = new Vector4(t, w);
+        }
+    }
+
+    public static IEnumerable<MeshData> Builtins()
+    {
+        foreach (var m in new[] { Plane(), Cube(), Sphere(), Cylinder(), Capsule(), Cone() })
+        {
+            m.ComputeTangents();
+            yield return m;
+        }
+    }
 }

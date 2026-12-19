@@ -35,6 +35,7 @@
   </Folder>
   <Folder Name="/modules/Render/">
     <Project Path="modules/Render/Kettle.Render/Kettle.Render.csproj" />
+    <Project Path="modules/Render/Kettle.Render.Import/Kettle.Render.Import.csproj" />
   </Folder>
   <Folder Name="/modules/Terrain/">
     <Project Path="modules/Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
