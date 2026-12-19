@@ -255,8 +255,8 @@ the boards and an edit-script check.
   session corner as one compact pill (people, "Playing", Pause F2, Restart Ctrl R, `~` Edit, keys shown on it).
 - **E2 The theme file and tokens.** One theme data file (colours, radii, spacing, type, glass strength, motion), live
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
-  under a light tint that darkens over bright scenes; no hard borders; one accent (copper) for selected/changed/yours,
-  live green, agent blue, waiting amber. The current panels move onto it. This step gets most of the look.
+  under a light tint that darkens over bright scenes; no hard borders; one highlight (blue, a theme value) for selected/active/yours,
+  otherwise neutral (monochrome switches, no live green); amber and red for warnings only. The current panels move onto it. This step gets most of the look.
 - **E3 Show only what's needed.** (Third round of the shell, 2026-12-19:
   https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, docs/EditorLook.md "The shell".) Two anchored corners and no
   top-centre pill: the scene corner at the top left (scene name and list, search Ctrl K, History) grows down into
