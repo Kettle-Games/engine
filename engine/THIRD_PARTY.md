@@ -11,7 +11,11 @@ added when the milestone that uses it starts, and its licence is re-checked then
 | Vortice.Dxc (C# bindings) + DirectXShaderCompiler (native) | 3.9.0 | MIT (bindings), LLVM Release License / Apache-2.0 with LLVM exception (DXC) | compiling HLSL to SPIR-V and DXIL (pipeline and editor only; never in the player) | 4 |
 | StbImageWriteSharp | 1.16.7 | public domain / MIT | writing PNG screenshots | 4 |
 | StbImageSharp | 2.30.16 | public domain / MIT | reading PNGs (golden-picture checks) | 4 |
+| StbTrueTypeSharp | 1.26.13 | public domain / MIT | baking font atlases for the UI | 6 |
 | Microsoft.CodeAnalysis.CSharp (Roslyn) | 4.14.0 | MIT | compiling a game's scripts in the editor (pipeline and editor only; never in the player) | 5 |
 
 Copied from main (this repository, not third-party): `pipeline/Kettle.Pipeline/Shaders/DxcNative.cs` (DXC's
 `wchar_t` workaround on Linux/macOS) and the headless Vulkan path in `platform/Kettle.Platform/Gpu/GpuDevice.cs`.
+
+Fonts: none are shipped. The UI reads a system font (Segoe UI on Windows, DejaVu Sans / Liberation Sans / Noto Sans
+on Linux, Arial on macOS); a project font file comes later.

@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Kettle.Platform;
 
 /// <summary>The texture formats the engine renders with. (SDL's types never leave the platform layer.)</summary>
-public enum GpuFormat { Rgba8Srgb, Rgba8, Rgba16F, Depth32F }
+public enum GpuFormat { Rgba8Srgb, Rgba8, Rgba16F, Depth32F, R8 }
 /// <summary>The shader bytecode a device takes: SPIR-V on Vulkan, DXIL on Direct3D 12, MSL on Metal.</summary>
 public enum ShaderBytecode { Spirv, Dxil, Msl }
 public enum ShaderStage { Vertex, Fragment }

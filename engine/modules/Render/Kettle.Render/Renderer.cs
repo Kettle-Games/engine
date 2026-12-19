@@ -9,8 +9,19 @@ namespace Kettle.Render;
 /// target and a tonemap pass into the output (sRGB). Pipelines and meshes are made when it starts (no shader
 /// stutter); drawing a frame allocates nothing.
 /// </summary>
+/// <summary>Something drawn on top of the finished picture (the UI): uploads before the passes, draws in the overlay
+/// pass into the output.</summary>
+public interface IOverlay
+{
+    void Upload(GpuFrame frame);
+    void Draw(GpuPass pass, int width, int height);
+}
+
 public sealed class Renderer : IDisposable
 {
+    /// <summary>Drawn over the picture each frame (null: nothing).</summary>
+    public IOverlay Overlay;
+
     public const int MaxPointLights = 256;
 
     public readonly GpuDevice Device;
@@ -100,6 +111,7 @@ public sealed class Renderer : IDisposable
         output = graph.Import("output", Output);
         forward = graph.AddPass("forward").Writes(hdr).WritesDepth(depth).Execute(DrawForward);
         graph.AddPass("tonemap").Reads(hdr).Writes(output).Execute(DrawTonemap);
+        graph.AddPass("overlay").Writes(output, load: true).Execute(DrawOverlay);
         graph.Compile(output, width, height);
     }
 
@@ -121,6 +133,7 @@ public sealed class Renderer : IDisposable
         Prepare(scene);
         var frame = Device.BeginFrame();
         frame.Upload<PointLightData>(lightBuffer, pointLights.AsSpan(0, Math.Max(1, pointCount)));
+        Overlay?.Upload(frame);
         graph.Execute(frame);
         Device.EndFrame(Output);
     }
@@ -131,6 +144,7 @@ public sealed class Renderer : IDisposable
         Prepare(scene);
         var frame = Device.BeginFrame();
         frame.Upload<PointLightData>(lightBuffer, pointLights.AsSpan(0, Math.Max(1, pointCount)));
+        Overlay?.Upload(frame);
         graph.Execute(frame);
         return Device.EndFrameAndRead(Output);
     }
@@ -154,7 +168,8 @@ public sealed class Renderer : IDisposable
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(camPos), out var view);
         float fov = (cam?.fov ?? 60) * MathF.PI / 180;
         var proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov, (float)Width / Height, cam?.near ?? 0.1f, cam?.far ?? 1000);
-        viewProjection = view * proj;
+        viewProjection = customView ? viewOverride * projectionOverride : view * proj;
+        if (customView) camPos = eyeOverride;
         var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
         var bgLinear = Linear(bg);
         forward.SetClear(new Vector4(bgLinear, 1));
@@ -255,6 +270,22 @@ public sealed class Renderer : IDisposable
         pass.FragmentUniforms(0, new TonemapData { Settings = new Vector4(Exposure, 0, 0, 0) });
         pass.Draw(3);
     }
+
+    void DrawOverlay(GpuPass pass) => Overlay?.Draw(pass, Width, Height);
+
+    // ---- a view other than the scene's camera (editor shells) ----
+
+    bool customView;
+    Matrix4x4 viewOverride, projectionOverride;
+    Vector3 eyeOverride;
+
+    /// <summary>Draws from this view instead of the scene's camera until <see cref="UseSceneCamera"/>.</summary>
+    public void SetView(in Matrix4x4 view, in Matrix4x4 projection, Vector3 eye)
+    {
+        customView = true; viewOverride = view; projectionOverride = projection; eyeOverride = eye;
+    }
+
+    public void UseSceneCamera() => customView = false;
 
     public void Dispose()
     {

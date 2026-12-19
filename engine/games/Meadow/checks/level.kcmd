@@ -1,0 +1,52 @@
+# Meadow in the level shell: scripted clicks place prefabs, select, nudge and turn, play from here, erase and undo.
+#   kettle --headless --project games/Meadow --script checks/level.kcmd
+# The shell only sends the kernel command lines; shell-commands.kcmd in the output folder lists them.
+
+shell level
+shot 1-level.png
+
+# a row of pines along the back, a rock and a lamp
+click Pine
+click cell -4.5 4.5
+click cell -2.5 4.5
+click cell -0.5 4.5
+click Rock
+click cell 4.5 -2.5
+click Lamp
+click cell -4.5 -1.5
+click Fence
+click cell 1.5 -4.5
+click cell 2.5 -4.5
+
+# select the middle pine, move it one cell right and turn it
+click Select
+click cell -2.5 4.5
+expect selection == World/Pine2
+click x +
+click turn +
+expect get World/Pine2.Transform.localPosition == (-1.5, 0, 4.5)
+expect get World/Pine2.Transform.localRotation == (0, 90, 0)
+shot 2-placed.png
+
+# play from here: the player starts at the clicked cell and walks (live only)
+click Play here
+click cell 5.5 3.5
+frames 30
+expect get Player.Transform.localPosition == (0, 0, 0)
+shot 3-playing.png
+
+# switching shells changes nothing
+snapshot before-switch.json
+shell none
+snapshot no-shell.json
+shell level
+snapshot after-switch.json
+
+# erase the rock, then change our mind
+click Erase
+click cell 4.5 -2.5
+expect count Shape == 15
+click Undo
+expect count Shape == 16
+click Save
+shot 4-end.png

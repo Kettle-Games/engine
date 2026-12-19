@@ -29,6 +29,8 @@ public sealed class CommandText
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
         queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>
                   files [name=…] [type=…] [label=…] · uses <path> · scene · open <scene>
+        prefabs:  place FILE [in OBJ] [at (x, y, z)] [as NAME]
+        playback: play from (x, y, z)   (restart, put the project's player there, run)
         other:    save · expect <query> == <value> (~= within 0.001) · help
         """;
 
@@ -45,6 +47,15 @@ public sealed class CommandText
             switch (verb)
             {
                 case "create": return Create(s, who);
+                case "place": return Place(s, who);
+                case "play":
+                {
+                    if (s.Word() != "from") throw new CommandError("play from (x, y, z)");
+                    var v = s.Value(k); s.End();
+                    if (!v.TryVector3(out var at)) throw new CommandError("play from takes (x, y, z)");
+                    var e = LiveOf().PlayFrom(k.ActiveScene, k.Project?.Player ?? "Player", at, who);
+                    return Answer.Yes($"playing from {v.ToJson()} with {e.name}");
+                }
                 case "delete": { var o = Obj(s); s.End(); k.Do(new DeleteObject(k.ActiveScene, o.Id), who); return Answer.Yes($"deleted {o.Name}"); }
                 case "rename": { var o = Obj(s); string name = s.Text(); s.End(); k.Do(new RenameObject(k.ActiveScene, o.Id, name), who); return Answer.Yes($"renamed to {name}"); }
                 case "reparent": return Reparent(s, who);
@@ -112,6 +123,61 @@ public sealed class CommandText
         if (!snap.Components.Any(c => c.Type == "Transform")) snap.Components.Insert(0, new ComponentData { Type = "Transform", Id = ObjectId.New() });
         var e = k.Do(new CreateObject(k.ActiveScene, snap, parent, index), who);
         return Answer.Yes($"created {name} #{snap.Id}");
+    }
+
+    /// <summary><c>place FILE [in OBJ] [at (x, y, z)] [as NAME]</c>: a copy of a prefab file's object (with its
+    /// children) as a new object, fresh IDs, its Transform moved to the point. A taken name gets a number.</summary>
+    Answer Place(Scanner s, Who who)
+    {
+        string file = s.Text();
+        var parent = ObjectId.None;
+        Value at = null;
+        string name = null;
+        while (!s.AtEnd)
+        {
+            string w = s.Word();
+            if (w == "in") parent = Obj(s).Id;
+            else if (w == "at") at = s.Value(k);
+            else if (w == "as") name = s.Text();
+            else throw new CommandError($"place: unexpected \"{w}\" (expected in, at or as)");
+        }
+        if (k.Workspace.Files.Get(file) == null) throw new CommandError($"{file} isn't a file of this project");
+        var snap = Prefab(file);
+        snap.Name = Unique(name ?? snap.Name, parent);
+        if (at != null)
+        {
+            if (!at.TryVector3(out _)) throw new CommandError("place … at takes (x, y, z)");
+            var t = snap.Components.FirstOrDefault(c => c.Type == "Transform");
+            if (t == null) snap.Components.Insert(0, t = new ComponentData { Type = "Transform", Id = ObjectId.New() });
+            t.Set("localPosition", at);
+        }
+        k.Do(new CreateObject(k.ActiveScene, snap, parent), who);
+        return Answer.Yes($"placed {snap.Name} #{snap.Id} from {file}");
+    }
+
+    /// <summary>The prefab's one root object, with fresh IDs everywhere (references inside it follow).</summary>
+    Snapshot Prefab(string file)
+    {
+        string text;
+        try { text = System.IO.File.ReadAllText(k.Workspace.Abs(file)); }
+        catch (System.IO.IOException e) { throw new CommandError($"{file}: {e.Message}"); }
+        var data = SceneFormat.Read(text, file);
+        if (data.Roots.Count != 1) throw new CommandError($"{file} should hold one root object (it has {data.Roots.Count})");
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, "\"\\$id\": \"([0-9a-f]{16})\""))
+            text = text.Replace("\"" + m.Groups[1].Value + "\"", "\"" + ObjectId.New() + "\"");
+        data = SceneFormat.Read(text, file);
+        return Snapshot.Take(data, data.Roots[0]);
+    }
+
+    string Unique(string wanted, ObjectId parent)
+    {
+        var scene = k.Scene;
+        var siblings = scene.SiblingsOf(parent);
+        bool Taken(string n) => siblings.Any(id => scene.Get(id).Name == n);
+        if (!Taken(wanted)) return wanted;
+        string stem = wanted.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+        if (stem.Length == 0) stem = wanted;
+        for (int i = 2; ; i++) if (!Taken(stem + i)) return stem + i;
     }
 
     ComponentData ComponentSpec(Scanner s, string type)
@@ -285,7 +351,13 @@ public sealed class CommandText
                 int n = s.AtEnd ? 10 : int.Parse(s.Word(), CultureInfo.InvariantCulture);
                 return Answer.Yes(string.Join("\n", k.Feed.Recent.TakeLast(n).Select(e => e.ToString())));
             }
-            case "selection": return Answer.Yes(k.Selection.ToString());
+            case "selection":
+            {
+                // the selected objects' paths (ids for ones not in the active scene), or none
+                var sel = k.Selection.Selected;
+                if (sel.Count == 0) return Answer.Yes("none");
+                return Answer.Yes(string.Join(", ", sel.Select(id => scene != null && scene.Contains(id) ? scene.PathOf(id) : "#" + id)));
+            }
             case "live": return Live(s);
             case "diff":
             {

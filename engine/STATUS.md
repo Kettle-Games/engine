@@ -155,7 +155,7 @@ The left picture is the start, the middle is mid-jump, the right is the end with
   context (ready for hot reload), starts the runtime under the kernel's live bridge, and renders. `--headless --script`
   runs at a fixed step and exits at the script's end; without `--headless` the game runs in a window (script first,
   then the keyboard).
-- Scripts (`.kcmd`): every line is a command-language line, plus host lines `wait N`, `hold NAME [VALUE]`,
+- Scripts (`.kcmd`): every line is a command-language line, plus host lines `frames N`, `hold NAME [VALUE]`,
   `release NAME|all`, `press NAME`, `shot FILE`, `dump FILE`. Stops at the first refused line (exit 1).
 - `Input` with Unity's names (`GetAxis`, `GetButton`, `GetButtonDown`, `GetButtonUp`; Horizontal, Vertical, Jump,
   Fire). Fed by the script runner or the keyboard (WASD/arrows, Space, Enter); allocation-free reads.
@@ -174,3 +174,47 @@ The left picture is the start, the middle is mid-jump, the right is the end with
 - Scripted input is the host's, not a kernel playback command, so the recorder doesn't capture it yet (milestone 8).
 - The window editor can't be seen here (no display); it is the same loop as the headless one plus the keyboard.
 - The Hero stands on a fixed ground height; physics comes with milestone 8.
+
+## Milestone 6 — Level shell ✅ (2026-12-19)
+
+![The level shell after scripted clicks: pines, a rock, a lamp and fences placed; Pine2 selected](docs/status/m6-level.png)
+
+`kettle --headless --project games/Meadow --script checks/level.kcmd` opens the level shell and clicks through it:
+places pines, a rock, a lamp and fences from the prefab palette, selects a pine, nudges and turns it from the
+inspector, plays from a clicked cell, switches shells, erases and undoes, saves. `kettle --project games/Meadow`
+(no `--headless`) opens the same shell in a window: left click uses the tool, right or middle drag pans, the wheel
+zooms.
+
+**Works**
+- UI module (`modules/UI`): a font atlas baked from a system font (stb_truetype, two sizes), a canvas of fills,
+  outlines, lines and text with clip rectangles (a steady canvas allocates nothing), and an overlay pass the renderer
+  draws over the picture.
+- Shells (`shells/Common`, `shells/Level`): the `IShell` contract, immediate-mode widgets, and a `CommandSender` that
+  sends every change as a command line from the mouse and keeps the lines. The level shell: top-down orthographic
+  view on a snapped grid (0.5, 1 or 2 m), tools (select and drag to move, place, erase, play here), a prefab palette
+  from the project's prefab files, a small inspector (name, path, x/z nudges, quarter turns, components and saved
+  fields, delete), pause/restart/undo/redo/save, a status line with the last answer.
+- Kernel: `place FILE [in OBJ] [at (x, y, z)] [as NAME]` (a prefab's object and children with fresh IDs; a taken
+  name gets a number), `play from (x, y, z)` (restart the scene, put the project's player there, run), and the
+  `selection` query now answers with paths.
+- Project file: `player` (what play-from-here puts down) and `prefabs` (the folder). Meadow has four prefabs: pine,
+  rock, fence, lamp (with a point light).
+- Platform: sampled textures uploaded from memory (R8 and RGBA), scissor, mouse state.
+- Script lines `shell level|none`, `click LABEL`, `click cell X Z`, `click at X Y`, `snapshot FILE`; `frames N` is
+  the plan's spelling of `wait N`.
+
+**Checked** (2 new checks, all 31 pass on Linux):
+- `ui-canvas`: batches and quad counts, glyph measuring, 0 bytes over 200 steady frames.
+- `level-shell`: runs the real program on a copy of Meadow; the kernel state (timeline, selection, saved and live
+  scene) is byte-identical before the shell switch, with no shell and with a new level shell; every timeline entry
+  came from the mouse; the shell's command lines alone, replayed on a fresh copy, save the same scene; the picture
+  shows the dark panels over a top-down view of the ground.
+
+**Not yet**
+- Prefab instances don't remember their prefab (editing the prefab doesn't update them): later, with overrides.
+- No text fields: the inspector nudges by grid steps and quarter turns; typing values is the command bar's job until
+  the Studio shell.
+- The shell's own drawing formats a few strings each frame (labels with numbers); the runtime loop and renderer stay
+  allocation-free.
+- No shadows or outlines in the top-down view; markers are squares at saved positions (live movement isn't marked).
+

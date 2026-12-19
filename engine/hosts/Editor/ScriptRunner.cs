@@ -6,18 +6,24 @@ using Kettle.Platform;
 /// <summary>Runs a <c>.kcmd</c> script against a session. Every line is a command-language line for the kernel
 /// (`create`, `set`, `save`, `expect` …) except these, which the host handles:
 /// <code>
-/// wait N                 run N frames
+/// frames N               run N frames (also: wait N)
 /// hold NAME [VALUE]      hold an axis at VALUE (default 1) or a button down, until released
 /// release NAME|all       let go
 /// press NAME             press a button for one frame
 /// shot FILE              screenshot of the active scene (into the output folder)
 /// dump FILE              the live state of the active scene, as a scene file
+/// shell level|none       switch the editor shell (nothing else changes)
+/// click LABEL            click a shell's widget by its label (Pine, Select, x +, …)
+/// click cell X Z         click the shell's view at a world point
+/// click at X Y           click at a screen point (pixels)
+/// snapshot FILE          the kernel's state (history, selection, saved and live scene) as JSON
 /// # …                    a comment
 /// </code>
 /// Stops at the first refused line. Input lines change only the live game, never the saved data.</summary>
 sealed class ScriptRunner
 {
     readonly Session s;
+    readonly ShellHost shells;
     readonly string[] lines;
     readonly string output;
     int next;
@@ -27,9 +33,9 @@ sealed class ScriptRunner
     public int Frames { get; private set; }
     public readonly List<string> Written = new();
 
-    public ScriptRunner(Session session, string[] lines, string output)
+    public ScriptRunner(Session session, ShellHost shells, string[] lines, string output)
     {
-        s = session; this.lines = lines; this.output = output;
+        s = session; this.shells = shells; this.lines = lines; this.output = output;
         Input.Clear();
     }
 
@@ -66,9 +72,10 @@ sealed class ScriptRunner
         var w = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
         switch (w[0])
         {
+            case "frames":
             case "wait":
                 if (w.Length != 2 || !int.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 1)
-                    throw new FormatException("wait takes a number of frames (1 or more)");
+                    throw new FormatException(w[0] + " takes a number of frames (1 or more)");
                 return n;
             case "hold":
             {
@@ -92,6 +99,7 @@ sealed class ScriptRunner
                 var scene = s.Live.Active ?? throw new InvalidOperationException("no scene is running");
                 if (s.Renderer == null) throw new InvalidOperationException("no renderer (run without --no-render)");
                 string path = Out(w[1]);
+                shells.Frame(new Kettle.Shells.ShellInput { Pointer = new(-1, -1) });
                 GpuDevice.WritePng(path, s.Renderer.RenderAndRead(scene), s.Device.Width, s.Device.Height);
                 Console.WriteLine($"      shot → {path} (frame {s.Runtime.Frame})");
                 return 0;
@@ -105,8 +113,50 @@ sealed class ScriptRunner
                 Console.WriteLine($"      state → {path} (frame {s.Runtime.Frame})");
                 return 0;
             }
+            case "shell":
+                if (w.Length != 2) throw new FormatException("shell level|none");
+                shells.Switch(w[1]);
+                return 0;
+            case "click":
+            {
+                if (w.Length < 2) throw new FormatException("click LABEL | click cell X Z | click at X Y");
+                System.Numerics.Vector2 at;
+                if (w[1] == "cell" && w.Length == 4)
+                    at = shells.Current?.ScreenOf(new System.Numerics.Vector3(F(w[2]), 0, F(w[3]))) ?? throw new InvalidOperationException("this shell has no view");
+                else if (w[1] == "at" && w.Length == 4) at = new(F(w[2]), F(w[3]));
+                else at = shells.Locate(line[(line.IndexOf(' ') + 1)..].Trim().Trim('"'));
+                shells.Click(at);
+                Console.WriteLine($"      click ({at.X:0}, {at.Y:0})");
+                return 0;
+            }
+            case "snapshot":
+            {
+                if (w.Length != 2) throw new FormatException("snapshot FILE");
+                string path = Out(w[1]);
+                File.WriteAllText(path, Snapshot());
+                Console.WriteLine($"      snapshot → {path}");
+                return 0;
+            }
             default: return -1;
         }
+    }
+
+    static float F(string t) => float.Parse(t, CultureInfo.InvariantCulture);
+
+    /// <summary>What a shell switch must not change: the timeline, the selection, the saved and the live scene.</summary>
+    string Snapshot()
+    {
+        var k = s.Kernel;
+        var o = new System.Text.Json.Nodes.JsonObject
+        {
+            ["history"] = new System.Text.Json.Nodes.JsonArray(k.History.Timeline.Select(e => (System.Text.Json.Nodes.JsonNode)e.ToString()).ToArray()),
+            ["selection"] = k.Selection.ToString(),
+            ["frame"] = s.Runtime.Frame,
+            ["paused"] = s.Runtime.Paused,
+            ["saved"] = k.ActiveScene == null ? null : SceneFormat.Write(k.Scene),
+            ["live"] = s.Live.Active == null ? null : SceneFormat.Write(s.Live.Active.Dump()),
+        };
+        return o.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
     }
 
     string Out(string file)

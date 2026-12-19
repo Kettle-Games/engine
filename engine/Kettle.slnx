@@ -12,6 +12,13 @@
   <Folder Name="/modules/Render/">
     <Project Path="modules/Render/Kettle.Render/Kettle.Render.csproj" />
   </Folder>
+  <Folder Name="/modules/UI/">
+    <Project Path="modules/UI/Kettle.UI/Kettle.UI.csproj" />
+  </Folder>
+  <Folder Name="/shells/" />
+  <Folder Name="/shells/Level/">
+    <Project Path="shells/Level/Kettle.Shell.Level/Kettle.Shell.Level.csproj" />
+  </Folder>
   <Folder Name="/pipeline/">
     <Project Path="pipeline/Kettle.Pipeline/Kettle.Pipeline.csproj" />
   </Folder>

@@ -12,10 +12,11 @@ public sealed unsafe class GpuTexture : IDisposable
     public readonly GpuFormat Format;
     public readonly string Name;
 
-    internal GpuTexture(GpuDevice device, int width, int height, GpuFormat format, bool sampled, string name)
+    internal GpuTexture(GpuDevice device, int width, int height, GpuFormat format, bool sampled, string name, bool target = true)
     {
         this.device = device; Width = Math.Max(1, width); Height = Math.Max(1, height); Format = format; Name = name;
-        var usage = format == GpuFormat.Depth32F ? SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET : SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        SDL_GPUTextureUsageFlags usage = 0;
+        if (target) usage = format == GpuFormat.Depth32F ? SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET : SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
         if (sampled) usage |= SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER;
         var ci = new SDL_GPUTextureCreateInfo
         {
@@ -25,6 +26,30 @@ public sealed unsafe class GpuTexture : IDisposable
         };
         Handle = SDL_CreateGPUTexture(device.Handle, &ci);
         if (Handle == null) throw new InvalidOperationException($"texture {name}: {SDL_GetError()}");
+    }
+
+    public static int BytesPerPixel(GpuFormat f) => f switch { GpuFormat.R8 => 1, GpuFormat.Rgba16F => 8, _ => 4 };
+
+    /// <summary>Fills the whole texture now and waits (load time).</summary>
+    internal void UploadNow(ReadOnlySpan<byte> pixels)
+    {
+        uint size = (uint)(Width * Height * BytesPerPixel(Format));
+        if (pixels.Length < size) throw new ArgumentException($"texture {Name}: {pixels.Length} bytes for {size}");
+        var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = size };
+        var transfer = SDL_CreateGPUTransferBuffer(device.Handle, &tci);
+        void* p = (void*)SDL_MapGPUTransferBuffer(device.Handle, transfer, false);
+        fixed (byte* src = pixels) System.Buffer.MemoryCopy(src, p, size, size);
+        SDL_UnmapGPUTransferBuffer(device.Handle, transfer);
+        var cmd = SDL_AcquireGPUCommandBuffer(device.Handle);
+        var copy = SDL_BeginGPUCopyPass(cmd);
+        var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = (uint)Width, rows_per_layer = (uint)Height };
+        var to = new SDL_GPUTextureRegion { texture = Handle, w = (uint)Width, h = (uint)Height, d = 1 };
+        SDL_UploadToGPUTexture(copy, &from, &to, false);
+        SDL_EndGPUCopyPass(copy);
+        var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+        SDL_WaitForGPUFences(device.Handle, true, &fence, 1);
+        SDL_ReleaseGPUFence(device.Handle, fence);
+        SDL_ReleaseGPUTransferBuffer(device.Handle, transfer);
     }
 
     public void Dispose()

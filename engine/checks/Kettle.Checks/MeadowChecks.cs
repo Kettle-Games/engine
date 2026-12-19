@@ -10,7 +10,7 @@ namespace Kettle.Checks;
 /// <summary>Milestone 5: Meadow, shaped live by a command script in the real <c>kettle</c> program.</summary>
 static class MeadowChecks
 {
-    static readonly string[] HostVerbs = { "wait", "hold", "release", "press", "shot", "dump" };
+    static readonly string[] HostVerbs = { "frames", "wait", "hold", "release", "press", "shot", "dump" };
     const string Scene = "scenes/meadow.scene.json";
 
     [Check("meadow", Slow = true, Order = 40)]
@@ -135,7 +135,7 @@ static class MeadowChecks
     }
 
     /// <summary>Runs the editor program (built here first, in the configuration the checks run in).</summary>
-    static (int code, string output) Kettle(params string[] args)
+    internal static (int code, string output) Kettle(params string[] args)
     {
         string csproj = Paths.Of("hosts/Editor/Kettle.Editor.csproj");
         string config = AppContext.BaseDirectory.Contains($"{Path.DirectorySeparatorChar}Release{Path.DirectorySeparatorChar}") ? "Release" : "Debug";

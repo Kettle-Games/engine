@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The UI module's runtime part: a font atlas, a canvas of quads and text, and the overlay pass that draws it on
+       top of the picture. Shells and games use the same canvas. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
+    <PackageReference Include="StbTrueTypeSharp" />
+  </ItemGroup>
+</Project>

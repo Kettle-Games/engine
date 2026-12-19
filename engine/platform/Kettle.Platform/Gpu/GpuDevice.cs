@@ -77,6 +77,15 @@ public sealed unsafe class GpuDevice : IDisposable
     public GpuTexture CreateTarget(int width, int height, GpuFormat format, bool sampled, string name = null)
         => new(this, width, height, format, sampled, name);
 
+    /// <summary>A sampled texture filled from <paramref name="pixels"/> now (load time: font atlases, images).
+    /// Rows top to bottom, tightly packed (1 byte a pixel for R8, 4 for the RGBA formats).</summary>
+    public GpuTexture CreateTexture(int width, int height, GpuFormat format, ReadOnlySpan<byte> pixels, string name = null)
+    {
+        var t = new GpuTexture(this, width, height, format, sampled: true, name, target: false);
+        t.UploadNow(pixels);
+        return t;
+    }
+
     public GpuBuffer CreateBuffer(BufferUsage usage, int size, string name = null) => new(this, usage, size, name);
 
     public GpuShader CreateShader(byte[] code, ShaderStage stage, string entry, int samplers = 0, int uniformBuffers = 0, int storageBuffers = 0)
@@ -166,7 +175,12 @@ public sealed unsafe class GpuDevice : IDisposable
     {
         SDL_Event e;
         bool open = true;
-        while (SDL_PollEvent(&e)) if (e.Type == SDL_EventType.SDL_EVENT_QUIT || e.Type == SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) open = false;
+        Mouse.BeginFrame();
+        while (SDL_PollEvent(&e))
+        {
+            if (e.Type == SDL_EventType.SDL_EVENT_QUIT || e.Type == SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) open = false;
+            else Mouse.Event(&e);
+        }
         return open;
     }
 
@@ -189,6 +203,7 @@ public sealed unsafe class GpuDevice : IDisposable
         GpuFormat.Rgba8 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
         GpuFormat.Rgba16F => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
         GpuFormat.Depth32F => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
+        GpuFormat.R8 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8_UNORM,
         _ => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID,
     };
 }

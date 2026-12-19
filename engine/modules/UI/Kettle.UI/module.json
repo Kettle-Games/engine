@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "UI",
+  "layer": "module",
+  "assembly": "Kettle.UI",
+  "depends": ["Core", "Render"],
+  "checks": ["ui-canvas", "level-shell"],
+  "budget": {"assemblyKB": 128}
+}

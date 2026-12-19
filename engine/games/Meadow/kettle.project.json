@@ -6,6 +6,8 @@
   "scenes": ["scenes/meadow.scene.json"],
   "scripts": "scripts",
   "game": "MeadowGame",
+  "player": "Player",
+  "prefabs": "prefabs",
   "shells": ["Level"],
   "targets": {
     "steamdeck": {"quality": "medium", "resolution": "1280x800"}

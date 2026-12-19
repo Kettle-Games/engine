@@ -2,7 +2,12 @@
   "kettle": "assets",
   "version": 2,
   "assets": {
+    "checks/level.kcmd": {"id": "3f377fa6af108123"},
     "checks/shape.kcmd": {"id": "7c283ccf201d293e"},
+    "prefabs/fence.prefab.json": {"id": "84795786508943be"},
+    "prefabs/lamp.prefab.json": {"id": "fa29ba25c0f7f3f6"},
+    "prefabs/pine.prefab.json": {"id": "b52aa2beffa6f27c"},
+    "prefabs/rock.prefab.json": {"id": "518da4eaec51a6d7"},
     "scenes/meadow.scene.json": {"id": "d2976053d3dda76e"},
     "scripts/Hero.cs": {"id": "1a822ece91df2c33"},
     "scripts/Walker.cs": {"id": "e31a38cfd58f32f1"}

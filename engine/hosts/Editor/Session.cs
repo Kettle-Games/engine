@@ -18,6 +18,7 @@ sealed class Session : IDisposable
     public readonly Assembly Scripts;
     public GpuDevice Device { get; private set; }
     public Renderer Renderer { get; private set; }
+    public Func<string, ShaderStage, byte[]> Shaders { get; private set; }
     readonly AssemblyLoadContext context;
 
     Session(Project project, Kernel kernel, Runtime runtime, LiveBridge live, Assembly scripts, AssemblyLoadContext context)
@@ -80,7 +81,8 @@ sealed class Session : IDisposable
         Device = new GpuDevice(headless, width, height, Project.Name);
         Log.Info($"GPU: {Device.Driver} ({Device.Adapter})");
         var cache = new ContentCache(Path.Combine(Project.Root, ".kettle", "cache"));
-        Renderer = new Renderer(Device, ShaderCompiler.Library(Builder.EngineRoot(), Device.Bytecode, cache), Device.Width, Device.Height);
+        Shaders = ShaderCompiler.Library(Builder.EngineRoot(), Device.Bytecode, cache);
+        Renderer = new Renderer(Device, Shaders, Device.Width, Device.Height);
     }
 
     public void Dispose()

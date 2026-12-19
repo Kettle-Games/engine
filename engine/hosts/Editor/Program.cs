@@ -31,7 +31,7 @@ static class Cli
     }
 
     static void Help() => Console.WriteLine("""
-        kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--out <folder>] [--size WxH] [--no-render]
+        kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|none] [--out <folder>] [--size WxH] [--no-render]
                                                  open the project and run it live; with --headless the script
                                                  drives it (frames at a fixed step) and the program exits at its end
         kettle build [--project <folder>] (--target <name> | --all) [--out <folder>]
@@ -103,24 +103,40 @@ static class Cli
         string scriptPath = script == null ? null : Path.GetFullPath(Path.Combine(session.Project.Root, script));
         if (scriptPath != null && !File.Exists(scriptPath)) scriptPath = Path.GetFullPath(script);
         string output = Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "script", script == null ? "window" : Path.GetFileNameWithoutExtension(script));
-        var runner = scriptPath == null ? null : new ScriptRunner(session, File.ReadAllLines(scriptPath), output);
         var (w, h) = Size(Arg(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
         if (!args.Contains("--no-render")) session.OpenRenderer(headless, w, h);
+        using var shells = new ShellHost(session);
+        shells.Switch(Arg(args, "--shell") ?? (headless ? "none" : "level"));
+        var runner = scriptPath == null ? null : new ScriptRunner(session, shells, File.ReadAllLines(scriptPath), output);
+        var idle = new Kettle.Shells.ShellInput { Pointer = new(-1, -1) };
         var clock = System.Diagnostics.Stopwatch.StartNew();
 
         if (headless)
         {
             int frames;
             while ((frames = runner.Advance()) > 0)
-                for (int i = 0; i < frames; i++) session.Runtime.Tick(0);
+                for (int i = 0; i < frames; i++) { session.Runtime.Tick(0); shells.Frame(idle); }
         }
         else
         {
             var device = session.Device;
             int waiting = 0;
             double last = 0;
+            var pointer = Kettle.Platform.Mouse.Position;
             while (device.Pump())
             {
+                var p = Kettle.Platform.Mouse.Position;
+                var input = new Kettle.Shells.ShellInput
+                {
+                    Pointer = p,
+                    Pressed = Kettle.Platform.Mouse.Pressed(Kettle.Platform.Mouse.Button.Left),
+                    Released = Kettle.Platform.Mouse.Released(Kettle.Platform.Mouse.Button.Left),
+                    Held = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Left),
+                    PanHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Right) || Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Middle),
+                    PanDelta = p - pointer,
+                    Wheel = Kettle.Platform.Mouse.Wheel,
+                };
+                pointer = p;
                 if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
                 if (runner == null || runner.Done) Input.ReadKeyboard();   // the script's input until it ends, then yours
                 double now = clock.Elapsed.TotalSeconds;
@@ -128,10 +144,17 @@ static class Cli
                 last = now;
                 if (waiting > 0) waiting--;
                 session.Renderer.Resize(device.Width, device.Height);
+                shells.Frame(input);
                 if (session.Live.Active != null) session.Renderer.Render(session.Live.Active);
             }
         }
 
+        var sent = shells.Sent.ToList();
+        if (runner != null && sent.Count > 0)
+        {
+            Directory.CreateDirectory(output);
+            File.WriteAllLines(Path.Combine(output, "shell-commands.kcmd"), sent);
+        }
         int saved = session.Kernel.Save();
         foreach (var p in session.Runtime.Problems) Log.Warn("problem: " + p);
         if (runner?.Failure != null) { Log.Error(runner.Failure); return 1; }

@@ -53,9 +53,24 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 ## Meadow and scripts (2026-12-19)
 - Scripted input (`hold`, `press`, …) is handled by the host, not the kernel: input isn't saved data and the plan
   puts input recording with the input module (milestone 8). The recorder will capture it then.
+- The plan sketches `hold W 30` (a key for 30 frames). Scripts hold *named inputs* instead (`hold Horizontal 1`,
+  then `frames 30`, then `release Horizontal`), because games read names, not keys; the same script then works for
+  keyboard, gamepad and touch.
 - `Input` lives in the runtime with a fixed set of up to 32 names, fed by hosts. The device layer of milestone 8
   feeds the same names, so game code written now keeps working.
 - `kettle` without a subcommand opens the project (`--project`, default the current folder). `--headless` needs a
   script, which decides when to stop.
 - The `meadow` check builds `kettle` in the checks' own configuration and runs it as a separate program, so it tests
   the real command line rather than an in-process copy.
+
+## Level shell (2026-12-19)
+- A prefab file is a scene file (`"kettle": "scene"`) with one root object, named `*.prefab.json`. Placing copies it
+  with fresh IDs; the copy keeps no link to the file yet (no prefab overrides until a game needs them).
+- Shell clicks are sent as `Who.Mouse`. Selecting is a command too (`select …`), because the selection is kernel state
+  that every client reads.
+- Picking on the grid uses *saved* positions (what the shell edits). Objects wider than 4 m (grounds) and
+  directional lights aren't pickable; a prefab's parts are picked with their prefab.
+- No font is bundled (font licences beyond MIT/BSD/zlib/Apache/public domain would need the user's OK); the UI uses
+  a system font and draws no text if none is found.
+- Panels are opaque: alpha-blended panels in linear space let too much of the scene through.
+

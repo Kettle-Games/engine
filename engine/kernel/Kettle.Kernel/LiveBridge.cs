@@ -153,6 +153,20 @@ public sealed class LiveBridge
         return s;
     }
 
+    /// <summary>"Play from here": the scene restarts from its saved data, the player object is put at
+    /// <paramref name="at"/> (live only), and the game runs.</summary>
+    public Entity PlayFrom(string scene, string player, System.Numerics.Vector3 at, Who who)
+    {
+        var s = Runtime.Restart(NeedLive(scene), Saved(scene));
+        var e = s.Find(player) ?? throw new CommandError($"no {player} in {scene} to play from here (set \"player\" in the project)");
+        e.transform.position = at;
+        Runtime.Paused = false;
+        Kernel.Playback(who, $"play from ({Num(at.X)}, {Num(at.Y)}, {Num(at.Z)})");
+        return e;
+    }
+
+    static string Num(float f) => f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
     public void RestartGame(Who who)
     {
         Runtime.RestartGame(Saved);

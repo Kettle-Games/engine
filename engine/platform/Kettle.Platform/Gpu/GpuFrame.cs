@@ -124,6 +124,13 @@ public readonly unsafe struct GpuPass
         fixed (T* p = &data) SDL_PushGPUFragmentUniformData(frame.Cmd, (uint)slot, (nint)p, (uint)sizeof(T));
     }
 
+    /// <summary>Only pixels inside the rectangle are drawn (until set again; the full target by default).</summary>
+    public void Scissor(int x, int y, int width, int height)
+    {
+        var r = new SDL_Rect { x = x, y = y, w = Math.Max(0, width), h = Math.Max(0, height) };
+        SDL_SetGPUScissor(frame.Pass, &r);
+    }
+
     public void DrawIndexed(int indices, int firstIndex = 0) => SDL_DrawGPUIndexedPrimitives(frame.Pass, (uint)indices, 1, (uint)firstIndex, 0, 0);
-    public void Draw(int vertices) => SDL_DrawGPUPrimitives(frame.Pass, (uint)vertices, 1, 0, 0);
+    public void Draw(int vertices, int firstVertex = 0) => SDL_DrawGPUPrimitives(frame.Pass, (uint)vertices, 1, (uint)firstVertex, 0);
 }

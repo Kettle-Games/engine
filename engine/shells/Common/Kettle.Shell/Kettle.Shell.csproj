@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- What every editor shell shares: the shell contract, pointer input, immediate-mode widgets and the theme.
+       Shells hold no game state: they read the kernel and send it command lines. -->
+  <PropertyGroup>
+    <KettleLayer>shell</KettleLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../../kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
+    <ProjectReference Include="../../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../../modules/UI/Kettle.UI/Kettle.UI.csproj" />
+  </ItemGroup>
+</Project>
