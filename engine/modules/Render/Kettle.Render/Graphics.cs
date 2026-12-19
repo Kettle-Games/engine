@@ -119,11 +119,13 @@ public static class Graphics
 
     static BlitCommand[] blitQueue = new BlitCommand[4];
     static int blitCount;
-    static long blitFrame = -1;
     static Runtime blitRuntime;
 
-    /// <summary>This frame's blits, in the order they were asked for: the renderer runs them before it draws.</summary>
-    internal static ReadOnlySpan<BlitCommand> Blits => blitFrame == Time.frameCount && ReferenceEquals(blitRuntime, Runtime.Current) ? blitQueue.AsSpan(0, blitCount) : default;
+    /// <summary>The blits asked for since the screen's renderer last ran them, in order: it runs them before it draws
+    /// (scripts blit in Update, which may come before or after a frame's drawing).</summary>
+    internal static ReadOnlySpan<BlitCommand> Blits => ReferenceEquals(blitRuntime, Runtime.Current) ? blitQueue.AsSpan(0, blitCount) : default;
+
+    internal static void BlitsRan() { Array.Clear(blitQueue, 0, blitCount); blitCount = 0; }
 
     /// <summary>The shaders a blit can run in Kettle.</summary>
     internal static bool RunsBlit(Material m) => m?.shader?.name == SceneRenderer.GroundFogSimShader;
@@ -140,10 +142,9 @@ public static class Graphics
     public static void Blit(Texture source, RenderTexture dest, Material mat, int pass = -1)
     {
         if (dest == null || !RunsBlit(mat)) { BlitNotYet(); return; }
-        if (blitFrame != Time.frameCount || !ReferenceEquals(blitRuntime, Runtime.Current))
-        {
-            Array.Clear(blitQueue, 0, blitCount); blitCount = 0; blitFrame = Time.frameCount; blitRuntime = Runtime.Current;
-        }
+        if (!ReferenceEquals(blitRuntime, Runtime.Current)) { BlitsRan(); blitRuntime = Runtime.Current; }
+        // nothing drawing them (no screen, or a long load): the latest only, up to a few frames' worth
+        if (blitCount == 64) { Array.Copy(blitQueue, 1, blitQueue, 0, blitCount - 1); blitCount--; }
         if (blitCount == blitQueue.Length) Array.Resize(ref blitQueue, blitCount * 2);
         blitQueue[blitCount++] = new BlitCommand { Source = source, Dest = dest, Material = mat };
     }

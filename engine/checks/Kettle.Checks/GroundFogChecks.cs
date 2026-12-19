@@ -135,6 +135,18 @@ static class GroundFogChecks
         int cleared = Changed(start, last, W / 3, W * 2 / 3, H / 2, H);
         Expect.That(cleared > 200, $"the body clears the fog round it: {cleared} px changed");
 
+        // a blit made before the frame's step (a script's Update, then the frame drawn) still runs, once
+        Graphics.Blit(rts[index], rts[1 - index], sim, 0);
+        index = 1 - index;
+        r.Step();
+        fog.SetTexture("_FogSim", rts[index]);
+        Graphics.RenderMesh(rp, screen, 0, Matrix4x4.Identity);
+        rr.RenderAndRead(scene);
+        Expect.That(rr.BlitsRun == 1, $"a blit from before the step runs: {rr.BlitsRun}");
+        r.Step();
+        rr.RenderAndRead(scene);
+        Expect.That(rr.BlitsRun == 0, $"and only once: {rr.BlitsRun}");
+
         // nothing allocated a frame
         var into = new byte[W * H * 4];
         long bytes = 0;

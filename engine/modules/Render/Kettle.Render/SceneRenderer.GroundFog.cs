@@ -62,6 +62,7 @@ public sealed partial class SceneRenderer
     readonly Dictionary<RenderTexture, GpuTexture> blitTargets = new();
     readonly Dictionary<Texture2D, (GpuTexture tex, int version)> linearTextures = new();
     readonly List<RenderTexture> releasedTargets = new();
+    readonly List<GpuTexture> freshTargets = new();
 
     /// <summary>Whether last frame drew Bards' ground fog, and how many blits it ran.</summary>
     public bool GroundFogDrawn { get; private set; }
@@ -134,6 +135,7 @@ public sealed partial class SceneRenderer
         t?.Dispose();
         t = Device.CreateTarget(rt.width, rt.height, GpuFormat.Rgba16F, sampled: true, rt.name);
         blitTargets[rt] = t;
+        freshTargets.Add(t);   // cleared before it's first read (Unity's new render textures are black)
         return t;
     }
 
@@ -205,7 +207,11 @@ public sealed partial class SceneRenderer
     {
         // targets of render textures let go
         foreach (var rt in blitTargets.Keys) if (!rt.created) releasedTargets.Add(rt);
-        for (int i = 0; i < releasedTargets.Count; i++) { blitTargets[releasedTargets[i]].Dispose(); blitTargets.Remove(releasedTargets[i]); }
+        for (int i = 0; i < releasedTargets.Count; i++)
+        {
+            var gone = blitTargets[releasedTargets[i]];
+            freshTargets.Remove(gone); gone.Dispose(); blitTargets.Remove(releasedTargets[i]);
+        }
         releasedTargets.Clear();
 
         var blits = Graphics.Blits;
@@ -217,6 +223,8 @@ public sealed partial class SceneRenderer
             var m = b.Material;
             var dst = BlitTarget(b.Dest);
             var src = b.Source is RenderTexture rs ? BlitTarget(rs) : b.Source is Texture2D t2 ? LinearTexture(t2) : whiteTexture;
+            if (freshTargets.Remove(src)) { frame.BeginPass(new ColorTarget { Texture = src }, default); frame.EndPass(); }
+            freshTargets.Remove(dst);
             simData.Window = Value(m, SimWindowId);
             simData.Params = Value(m, SimParamsId);
             simData.Params2 = Value(m, SimParams2Id);
@@ -240,5 +248,6 @@ public sealed partial class SceneRenderer
             b.Dest.updateCount++;
             BlitsRun++;
         }
+        Graphics.BlitsRan();
     }
 }
