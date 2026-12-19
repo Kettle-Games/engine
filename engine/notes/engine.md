@@ -62,6 +62,13 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 - The converter's script check now compiles with the player's implicit usings (one list, `Project.ScriptUsings`), so
   it counts what the player build sees. A bare `Object` (UnityEngine's) is ambiguous there with System's; a rule
   makes it `Kettle.Object`.
+- Saved fields are read as their scripts declare them (the converter indexes every script's field declarations,
+  syntax only): Unity's hex-packed primitive arrays (`wheelNotes: 2400…`, and "" for an empty one) become lists,
+  nested [Serializable] objects included. LayerMasks saved with a serializedVersion become numbers. A Quaternion field
+  takes Unity's four numbers as well as Kettle's Euler degrees. Netcode's inspector-only field isn't brought over.
+- A built game's pictures are KTX2; Core now reads one kept as RGBA8 (the `built-pictures` check). A compressed one
+  (BC7 or ASTC) has no CPU pixels: the render lane's cooker needs to keep script-loaded pictures RGBA8 (asked).
+- Bards after the latest merges: 404 of 404 scripts compile clean, with the player's usings.
 - Bards after the net lane's batch: 398 of 404 scripts clean, 16 errors left, all render or net names: MusicClock's
   `ServerTime`, PlayerController's `NetworkConfig`, SlotPreviews' studio camera, GroundFog's Blit and SetIndices,
   three Atmosphere members, and BardOutfit setting a skinned mesh's bounds.
@@ -85,3 +92,5 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   or Steam transport goes under NetworkManager.Transport. The room codes stay the same either way.
 - A list of a private nested type (60 in Bards) can't be kept for ahead-of-time code, so a built player can't make
   one from a file. The safer fix is a converter rule making such nested types internal; not done yet.
+- A script field of type Material (RadialMenu's segmentMaterial, SongbirdRig's bodyMaterial) naming a `.mat` isn't
+  read yet: Material is the render lane's, and Core has no way for a module to add an asset type. Asked.

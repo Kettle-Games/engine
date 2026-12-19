@@ -129,11 +129,35 @@ public sealed class Texture2D : Texture
     /// <summary>A PNG or JPEG file's picture (bottom row first, as every Texture2D).</summary>
     public static Texture2D Decode(byte[] file, string name)
     {
+        if (Ktx2Rgba8(file, name) is { } cooked) return cooked;
         var image = StbImageSharp.ImageResult.FromMemory(file, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
         var t = new Texture2D(image.Width, image.Height) { name = name };
         int row = image.Width * 4;
         for (int y = 0; y < image.Height; y++)
             Buffer.BlockCopy(image.Data, (image.Height - 1 - y) * row, t.pixels, y * row, row);
+        t.Apply();
+        return t;
+    }
+
+    // A built game's pictures are cooked into KTX2 (by the Render module). One kept as RGBA8 reads back here: the first
+    // level, its rows (top first, as in the file it came from) turned bottom first. A compressed one (BC7, ASTC) has no
+    // pixels to read on the CPU, so it's refused with what it is.
+    static ReadOnlySpan<byte> Ktx2Identifier => [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    static Texture2D Ktx2Rgba8(byte[] file, string name)
+    {
+        if (file.Length < 104 || !file.AsSpan(0, 12).SequenceEqual(Ktx2Identifier)) return null;
+        uint format = BitConverter.ToUInt32(file, 12);
+        if (format is not (37 or 43))   // VK_FORMAT_R8G8B8A8_UNORM, _SRGB
+            throw new FormatException($"a KTX2 picture in GPU format {format} (compressed): no pixels to read here");
+        int w = (int)BitConverter.ToUInt32(file, 20), h = (int)BitConverter.ToUInt32(file, 24);
+        if (BitConverter.ToUInt32(file, 44) != 0) throw new FormatException("a supercompressed KTX2 picture");
+        long offset = (long)BitConverter.ToUInt64(file, 80), length = (long)BitConverter.ToUInt64(file, 88);   // level 0
+        int row = w * 4;
+        if (w <= 0 || h <= 0 || length < (long)row * h || offset + length > file.Length) throw new FormatException("a KTX2 picture whose first level doesn't fit");
+        var t = new Texture2D(w, h) { name = name };
+        for (int y = 0; y < h; y++)
+            Buffer.BlockCopy(file, (int)offset + (h - 1 - y) * row, t.pixels, y * row, row);
         t.Apply();
         return t;
     }

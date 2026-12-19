@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 922 under the same name (77%), covering 89% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 940 under the same name (79%), covering 89% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -767,7 +767,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 The port plan: 3 dropped, 3 replaced, 3 added by the port plan.
 
-7,510 rewrites by 90 rules. Compiled against Kettle afterwards: 398 of 404 scripts compile clean; 16 errors are left by hand.
+7,510 rewrites by 90 rules. Compiled against Kettle afterwards: 404 of 404 scripts compile clean; 0 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -866,28 +866,6 @@ The port plan: 3 dropped, 3 replaced, 3 added by the port plan.
 
 | Error | Count |
 |---|---|
-| `CS0246 ColorCurves` | 1 |
-| `CS1061 DepthOfField.highQualitySampling` | 1 |
-| `CS0310 T, T` | 1 |
-| `CS0117 Graphics.Blit` | 1 |
-| `CS0117 SystemInfo.SupportsRenderTextureFormat` | 1 |
-| `CS0103 MeshTopology` | 1 |
-| `CS1061 Mesh.SetIndices` | 1 |
-| `CS1061 UniversalAdditionalCameraData.requiresDepthTexture` | 1 |
-| `CS1061 UniversalAdditionalCameraData.requiresColorTexture` | 1 |
-| `CS1061 UniversalAdditionalCameraData.antialiasing` | 1 |
-| `CS0103 AntialiasingMode` | 1 |
-| `CS1061 Light.cullingMask` | 1 |
-| `CS1061 Camera.Render` | 1 |
-| `CS1061 NetworkManager.ServerTime` | 1 |
-| `CS1061 NetworkManager.NetworkConfig` | 1 |
-| `CS0200 localBounds` | 1 |
 
 | Error code | Count |
 |---|---|
-| CS1061 | 9 |
-| CS0117 | 2 |
-| CS0103 | 2 |
-| CS0246 | 1 |
-| CS0310 | 1 |
-| CS0200 | 1 |

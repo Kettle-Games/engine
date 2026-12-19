@@ -498,6 +498,7 @@ public sealed partial class UnityConverter
     {
         "m_ObjectHideFlags", "m_CorrespondingSourceObject", "m_PrefabInstance", "m_PrefabAsset", "m_GameObject", "m_Enabled",
         "m_EditorHideFlags", "m_Script", "m_Name", "m_EditorClassIdentifier",
+        "ShowTopMostFoldoutHeaderGroup",   // Netcode's NetworkBehaviour: an inspector setting
     };
 
     void Script(Context cx, UnityObject co, ObjectData o)
@@ -516,14 +517,15 @@ public sealed partial class UnityConverter
         foreach (var kv in ((YMap)b).Items)
         {
             if (UnitySerializedFields.Contains(kv.Key)) continue;
-            c.Fields.Add(new(kv.Key, FieldValue(cx, kv.Value)));
+            c.Fields.Add(new(kv.Key, TypedField(cx, type, kv.Key, kv.Value)));
         }
         Report.Script(type);
         Report.Count("script kept as data");
     }
 
-    // a serialized field as Kettle data: vectors and colours by shape, references to objects as references, to assets as paths
-    Value FieldValue(Context cx, YNode n, int depth = 0)
+    // a serialized field as Kettle data: vectors and colours by shape, references to objects as references, to assets as
+    // paths; `holds` is the declared type of the object it holds (or of each element), for its own packed arrays
+    Value FieldValue(Context cx, YNode n, int depth = 0, string holds = null)
     {
         if (depth > 12) return Value.Null;
         switch (n)
@@ -532,7 +534,7 @@ public sealed partial class UnityConverter
                 if (double.TryParse(s.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && s.Value.Length > 0 && !s.Value.StartsWith('+')) return Value.Number(s.Value);
                 return Value.Of(s.Value);
             case YSeq q:
-                return Value.Array(q.Items.Select(i => FieldValue(cx, i, depth + 1)).ToArray());
+                return Value.Array(q.Items.Select(i => FieldValue(cx, i, depth + 1, holds)).ToArray());
             case YMap m:
                 if (m["fileID"] != null && m.Count <= 3)
                 {
@@ -559,11 +561,11 @@ public sealed partial class UnityConverter
                 }
                 if (m.Count is 2 or 3 or 4 && m["x"] != null && m["y"] != null)
                     return Value.Vector(m.Items.Select(kv => (double)kv.Value.Float()).ToArray());
-                if (m.Count == 1 && m["m_Bits"] is YScalar bits)   // a LayerMask
-                    return Value.Number(bits.Value);
+                if (m["m_Bits"] is YScalar bits && (m.Count == 1 || m.Count == 2 && m["serializedVersion"] != null))   // a LayerMask
+                    return Value.Of(uint.TryParse(bits.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint mask) ? unchecked((int)mask) : 0);
                 if (m.Count == 4 && m["r"] != null && m["a"] != null)
                     return Value.Of(Hex(Col(m)));
-                return Value.Object(m.Items.Select(kv => new KeyValuePair<string, Value>(kv.Key, FieldValue(cx, kv.Value, depth + 1))).ToList());
+                return Value.Object(m.Items.Select(kv => new KeyValuePair<string, Value>(kv.Key, TypedField(cx, holds, kv.Key, kv.Value, depth + 1))).ToList());
         }
         return Value.Null;
     }
