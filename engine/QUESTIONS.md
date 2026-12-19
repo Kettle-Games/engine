@@ -444,6 +444,13 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   Bones' world matrices are read through `Transform.localToWorldMatrix` (walks the parents per bone); fine for Bards'
   few characters, worth a cached pass if crowds come.
 
+- **UI, smaller choices** for Bards' screens: a `ScrollRect` scrolls by the wheel and its scrollbars, not by dragging
+  its content (Bards' lists are short and read by mouse or pad); Elastic and Unrestricted clamp like Clamped. A
+  `TMP_InputField` has no drawn caret or selection yet (typing, limits and Enter work). A `Mask` clips to its rect, or
+  to a circle (a pill for non-square rects) when its sprite is a disc; other shapes clip to the rect. `BaseMeshEffect`
+  applies to script-made meshes (`MaskableGraphic`) only, not to images and text. The Input System's scroll wheel is
+  120 per notch, as Unity's, and the UI module divides it back to notches.
+
 ## Render lane: HDR output (2026-12-19)
 - Auto picks HDR only when the window's display reports HDR on (SDL_PROP_DISPLAY_HDR_ENABLED); scRGB is the fallback.
   If a game should stay SDR, set `renderer.Hdr = HdrMode.Off` or `KETTLE_HDR=off`.
@@ -451,12 +458,6 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   (one "not yet:" warning). XR renders to its own targets and should keep `Hdr = Off`.
 - The platform layer gained a small hook: `DisplayOutput`, `GpuDevice.Output/SupportsOutput/SetOutput`,
   `DisplayHdrEnabled/DisplayPaperWhite/DisplayHeadroom`, and `EndFrameAndRead` sizes rows by the target's format.
-- **UI, smaller choices** for Bards' screens: a `ScrollRect` scrolls by the wheel and its scrollbars, not by dragging
-  its content (Bards' lists are short and read by mouse or pad); Elastic and Unrestricted clamp like Clamped. A
-  `TMP_InputField` has no drawn caret or selection yet (typing, limits and Enter work). A `Mask` clips to its rect, or
-  to a circle (a pill for non-square rects) when its sprite is a disc; other shapes clip to the rect. `BaseMeshEffect`
-  applies to script-made meshes (`MaskableGraphic`) only, not to images and text. The Input System's scroll wheel is
-  120 per notch, as Unity's, and the UI module divides it back to notches.
 
 ## Editor lane (2026-12-19)
 - UI scale: headless runs read only `--ui-scale` (not the user's editor.json), so checks come out the same on every
