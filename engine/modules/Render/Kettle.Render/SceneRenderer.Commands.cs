@@ -13,6 +13,7 @@ public sealed partial class SceneRenderer
             if (c.Camera != null && !ReferenceEquals(c.Camera, camera)) continue;
             if ((mask & (1 << (c.Layer & 31))) == 0) continue;
             if (IsGrass(c.Material)) { DrawGrass(c.Mesh, c.SubMesh, c.Material, Graphics.Worlds(c)); continue; }
+            if (IsFoliage(c.Material)) { DrawFoliage(c.Mesh.Data, c.SubMesh, c.Material, Graphics.Worlds(c), c.Shadows, c.DrawFade); continue; }
             Color color = Color.white, emissive = Color.black;
             float metallic = 0, roughness = 0.5f;
             c.Material?.Apply(ref color, ref emissive, ref metallic, ref roughness);

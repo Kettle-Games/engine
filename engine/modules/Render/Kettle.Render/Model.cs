@@ -282,7 +282,7 @@ public static class Ktx2
 public static class ModelFormat
 {
     static readonly byte[] Magic = "KMDL"u8.ToArray();
-    const int Version = 2;   // 2: skins (bone weights, skeletons) and animations
+    const int Version = 3;   // 2: skins (bone weights, skeletons) and animations; 3: vertex colours and UV channels 1, 2
 
     public static bool Is(ReadOnlySpan<byte> data) => data.Length >= 4 && data[..4].SequenceEqual(Magic);
 
@@ -316,6 +316,9 @@ public static class ModelFormat
             int skin = mesh.IsSkinned ? mesh.Skin.Count : 0;
             w.Write(skin);
             if (skin > 0) w.Write(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Skin)));
+            int extras = mesh.HasExtras ? mesh.Extras.Count : 0;
+            w.Write(extras);
+            if (extras > 0) w.Write(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Extras)));
         }
         w.Write(m.Nodes.Count);
         foreach (var n in m.Nodes)
@@ -384,6 +387,12 @@ public static class ModelFormat
                 int skin = r.ReadInt32();
                 CollectionsMarshal.SetCount(mesh.Skin, skin);
                 r.Read(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Skin)));
+            }
+            if (version >= 3)
+            {
+                int extras = r.ReadInt32();
+                CollectionsMarshal.SetCount(mesh.Extras, extras);
+                r.Read(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Extras)));
             }
             m.Meshes.Add(mesh);
         }

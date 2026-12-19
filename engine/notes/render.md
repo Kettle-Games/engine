@@ -155,6 +155,20 @@ patches that cull well. Shadows still come from casters outside the view, and ov
 same picture; a caster behind the camera still shades; 0 B a frame. Bards does its own distance culling (draw and
 shadow distances per kind), so Kettle doesn't add any.
 
+**Bards' foliage** (render lane, 2026-12-19): a material on "Bards/Foliage" draws with foliage.hlsl, Kettle's take on
+Bards' tree shader. This covers ScatterField's instanced trees, plants, logs and rocks, and a MeshRenderer on that
+shader. Leaves are cards cut out by `_BaseMap`'s alpha and turned `_Billboard` of the way to the view about their
+centres. Each tree takes one of `_LeafColor0..3` by a hash of where it stands, varied by `_TreeVariety`, × the dab ×
+the vertex colour. They are lit wrapped (`_Wrap`), lit through from behind toward the sun (`_Translucency`, most at the
+crown's edge), flutter, and are pushed by the GrassBenders' wakes (`_BardsFoliagePush`, `_GrassBenderMotion`,
+`_BardsBenderWake`). Bark is `_BaseColor` marked toward `_MarkColor`. Both sway with `_BardsWind` and fade into the fog
+by ScatterField's `_DrawFade`. The shadow pass (foliage-shadow.hlsl) places and cuts the leaves the same way, cards
+turned to the sun. The cards and shades come from new per-vertex extras: `MeshData.Extras` (vertex colour, UV
+channels 1 and 2), kept by script meshes (`SetColors`, `SetUVs(1|2)`, `uv2`, `uv3`) and by .kmodel version 3, and read
+by the vertex shader from a storage buffer (no vertex-format change on any platform). Check `render-foliage` (18
+trees: cards turn, the atlas cuts leaves and shadows, vertex shades reach the shader, wind sways them, a MeshRenderer
+draws the same way, 0 B a frame) and `render-mesh-extras`. Picture: docs/status/render/foliage.png.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
@@ -203,3 +217,12 @@ shadow distances per kind), so Kettle doesn't add any.
 - GroundFog's `Graphics.Blit` with its own material can't run (Unity shaders): the fog it builds is missing until
   Bards' ground-fog shader is rewritten in HLSL here (M3 list: ground fog).
 - `Camera.Render` is a frame late: a script that reads the texture right after the call sees last frame's picture.
+
+### Bards' foliage (19 Dec)
+- Alpha to coverage needs MSAA, which Kettle doesn't have (TAA instead): the leaves are alpha-tested, edges smoothed by
+  TAA.
+- The converter (engine lane) averages vertex colours per sub-mesh and drops UV channels 1 and 2. Bards' tree,
+  plant, rock and log meshes (`.asset`, from OpenWorldTrees/Landmarks) need them kept per vertex in
+  `MeshData.Extras`. ScatterField's `Mesh` fields (kinds' LODs) also need to load those meshes.
+- Script meshes take Unity's UVs as given (v up from the bottom), and the foliage shader flips v to sample, as the
+  grass shader does. `Mesh.CombineMeshes` doesn't carry UV channels 1 and 2 yet.

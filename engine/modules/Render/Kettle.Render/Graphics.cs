@@ -53,6 +53,7 @@ public static class Graphics
         public Camera Camera;
         public int Layer;
         public bool Shadows;
+        public Vector4 DrawFade;   // the block's _DrawFade when the call was made (ScatterField changes it between calls)
     }
 
     static Command[] queue = new Command[64];
@@ -60,7 +61,8 @@ public static class Graphics
     static Matrix4x4[] worlds = new Matrix4x4[256];
     static Vector4[] tints = new Vector4[256];
     static int worldCount;
-    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), ColorId = Shader.PropertyToID("_Color");
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), ColorId = Shader.PropertyToID("_Color"),
+        DrawFadeId = Shader.PropertyToID("_DrawFade");
     static long frame = -1;
     static Runtime runtime;   // frames are counted per game
 
@@ -136,6 +138,7 @@ public static class Graphics
             Mesh = mesh, SubMesh = subMesh, First = worldCount, Count = instances, Material = p.material, Properties = p.matProps,
             Camera = p.camera, Layer = p.layer, Shadows = p.shadowCastingMode != ShadowCastingMode.Off,
         };
+        if (p.matProps != null && p.matProps.values.TryGetValue(DrawFadeId, out var fade)) c.DrawFade = fade;
         worldCount += instances;
         return ref c;
     }
