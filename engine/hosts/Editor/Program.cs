@@ -3,7 +3,7 @@ using Kettle.Pipeline;
 using Kettle.Platform;
 
 // kettle: the editor program. Opens a project and runs its game live (a window, or headless with a script), or:
-// build, targets, do, new, merge-driver (git runs this one).
+// build, targets, do, new, render, merge-driver (git runs this one).
 return Cli.Run(args);
 
 static class Cli
@@ -19,6 +19,7 @@ static class Cli
             {
                 case "merge-driver": return MergeDriver(args);
                 case "new": return New(args);
+                case "render": return Render(args);
                 case "build": return Build(args);
                 case "targets": return ListTargets(args);
                 case "do": return Do(args);
@@ -42,11 +43,91 @@ static class Cli
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
         kettle new <folder> [--name <name>]      a new project: a scene, its file index, .gitattributes (LFS for big assets)
+        kettle render [--project <folder>] [--replay <file.input>] [--shots <file.shots>] [--frames N] [--size WxH]
+                      [--supersample N] [--camera <file.camera>] [--layers all|no-ui] [--pictures] [--mp4] [--out <folder>]
+                                                 render a recorded run offline (fixed step, sound in lockstep): Y4M + WAV
+                                                 masters, a manifest, and checks for dropped/black frames, loudness, sync
         kettle merge-driver %O %A %B %P          git's merge driver for scenes, prefabs and data (`kettle do "changes setup"`)
         kettle --version
         """);
 
     /// <summary>How git should start this program as its merge driver: the apphost, or dotnet and the dll.</summary>
+    /// <summary>Runs this program again with <paramref name="args"/> (its output captured).</summary>
+    public static (int code, string output) Self(params string[] args)
+    {
+        string exe = Environment.ProcessPath ?? "kettle";
+        bool host = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        var psi = new System.Diagnostics.ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
+        if (host) psi.ArgumentList.Add(typeof(Cli).Assembly.Location);
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        var err = p.StandardError.ReadToEndAsync();
+        string o = p.StandardOutput.ReadToEnd() + err.Result;
+        p.WaitForExit();
+        return (p.ExitCode, o);
+    }
+
+    /// <summary>Renders a recorded run (or the game with no input) offline into a folder of masters and a manifest.</summary>
+    static int Render(string[] args)
+    {
+        string root = Path.GetFullPath(Arg(args, "--project") ?? ".");
+        string Find(string f) => f == null ? null : File.Exists(f) ? Path.GetFullPath(f) : Path.GetFullPath(Path.Combine(root, f));
+        string replay = Find(Arg(args, "--replay")), shotsFile = Find(Arg(args, "--shots")), cameraFile = Find(Arg(args, "--camera"));
+        var recording = replay == null ? null : InputRecording.Load(replay);
+        var (w, h) = Size(Arg(args, "--size") ?? "1280x720");
+        var settings = new Kettle.Capture.RenderSettings
+        {
+            Width = w, Height = h,
+            Supersample = int.Parse(Arg(args, "--supersample") ?? "1", System.Globalization.CultureInfo.InvariantCulture),
+            Frames = int.Parse(Arg(args, "--frames") ?? (recording != null ? (recording.LastFrame + 61).ToString(System.Globalization.CultureInfo.InvariantCulture) : "300"), System.Globalization.CultureInfo.InvariantCulture),
+            Layers = Arg(args, "--layers") ?? "all",
+            Pictures = args.Contains("--pictures"),
+            Encode = args.Contains("--mp4") ? "mp4" : null,
+            Camera = cameraFile == null ? null : Kettle.Capture.CameraPath.Load(cameraFile),
+        };
+        if (settings.Supersample is < 1 or > 8) throw new ArgumentException("--supersample 1 to 8");
+        var shots = shotsFile == null ? null : Kettle.Capture.ShotList.Load(shotsFile, recording?.Marks);
+        using var session = Session.Open(root, deterministic: true);
+        string outDir = Path.GetFullPath(Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "renders",
+            Path.GetFileNameWithoutExtension(shotsFile ?? replay ?? session.Kernel.ActiveScene ?? "render")));
+        session.OpenRenderer(headless: true, w * settings.Supersample, h * settings.Supersample);
+        var source = new Kettle.Capture.RenderSource
+        {
+            Project = session.Project.Name,
+            Commit = Commit(session.Project.Root),
+            Scene = session.Kernel.ActiveScene,
+            Recording = replay == null ? null : Path.GetRelativePath(session.Project.Root, replay).Replace('\\', '/'),
+            RecordingHash = replay == null ? null : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(replay))),
+            RecordingFrames = recording?.LastFrame + 1 ?? 0,
+            Marks = recording?.Marks,
+            Seed = session.Live.Active?.random.State ?? 0,
+        };
+        recording?.Play();
+        var render = new Kettle.Capture.OfflineRender(session.Runtime, () => session.Live.Active, session.Renderer,
+            session.Runtime.System<Kettle.Audio.AudioSystem>(), settings, outDir);
+        var reports = render.Run(source, shots);
+        recording?.Stop();
+        int bad = 0;
+        foreach (var r in reports)
+        {
+            string sound = r.Sound == null ? "" : $", {(double.IsFinite(r.LoudnessLufs) ? r.LoudnessLufs.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " LUFS" : "silent")}, {(r.InSync ? "in sync" : "OUT OF SYNC")}";
+            Console.WriteLine($"{r.Name}: {r.Frames}/{r.Expected} frames {w}x{h}, {r.Black} black{sound} → {Path.Combine(outDir, r.Encoded ?? r.Video ?? r.PicturesFolder ?? "")}");
+            foreach (var p in r.Problems) Console.WriteLine("  " + p);
+            if (!r.Ok) bad++;
+        }
+        Console.WriteLine($"manifest → {Path.Combine(outDir, "manifest.json")}");
+        return bad == 0 ? 0 : 1;
+    }
+
+    /// <summary>The project's git commit, marked when there are changes since it; null outside git.</summary>
+    static string Commit(string root)
+    {
+        var head = Kettle.Kernel.SourceControl.Run(root, "rev-parse", "HEAD");
+        if (head.Code != 0) return null;
+        var status = Kettle.Kernel.SourceControl.Run(root, "status", "--porcelain", "--", ".");
+        return head.Out.Trim() + (status.Code == 0 && status.Out.Trim().Length > 0 ? " + changes" : "");
+    }
+
     static string DriverCommand()
     {
         static string Q(string p) => "\"" + p.Replace('\\', '/') + "\"";
@@ -177,7 +258,12 @@ static class Cli
         {
             int frames;
             while ((frames = runner.Advance()) > 0)
-                for (int i = 0; i < frames; i++) { session.Runtime.Tick(0); shells.Frame(idle); }
+                for (int i = 0; i < frames; i++)
+                {
+                    session.Runtime.Tick(0);
+                    shells.Frame(idle);
+                    if (session.Capture != null) session.RenderFrame();
+                }
         }
         else
         {
@@ -222,7 +308,14 @@ static class Cli
                 if (waiting > 0) waiting--;
                 session.Renderer.Resize(device.Width, device.Height);
                 shells.Frame(input);
-                if (session.Live.Active != null) session.Renderer.Render(session.Live.Active);
+                // F9 starts and stops a capture of the view; F8 marks a moment in it
+                if (Keyboard.Pressed(Keyboard.Key.F9))
+                {
+                    if (session.Capture == null) Log.Info("capture → " + session.StartCapture(Path.Combine(session.Project.Root, "build", "captures", DateTime.Now.ToString("yyyy-MM-dd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".y4m")));
+                    else Log.Info("capture: " + session.StopCapture());
+                }
+                if (Keyboard.Pressed(Keyboard.Key.F8) && session.Capture != null) { session.Capture.Mark("mark"); Log.Info($"mark at frame {session.Capture.Rendered}"); }
+                session.RenderFrame();
             }
         }
 

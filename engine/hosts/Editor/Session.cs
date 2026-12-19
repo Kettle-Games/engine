@@ -20,6 +20,32 @@ sealed class Session : IDisposable
     public GpuDevice Device { get; private set; }
     public Renderer Renderer { get; private set; }
     public Func<string, ShaderStage, byte[]> Shaders { get; private set; }
+    /// <summary>Live capture of the view, while one runs (`capture start`, F9 in the window).</summary>
+    public Kettle.Capture.LiveCapture Capture;
+
+    /// <summary>Renders the active scene (or nothing) this frame, feeding the live capture if one runs.</summary>
+    public void RenderFrame()
+    {
+        if (Live.Active == null) return;
+        Renderer.Render(Live.Active, Capture?.Readback);
+        Capture?.Frame();
+    }
+
+    public string StartCapture(string path)
+    {
+        if (Renderer == null) throw new InvalidOperationException("no renderer (run without --no-render)");
+        if (Capture != null) throw new InvalidOperationException("a capture is already running: " + Capture.Path);
+        Capture = new Kettle.Capture.LiveCapture(Renderer, path, (int)Math.Round(1 / Runtime.FrameStep));
+        return path;
+    }
+
+    public string StopCapture()
+    {
+        var c = Capture ?? throw new InvalidOperationException("no capture is running");
+        Capture = null;
+        c.Dispose();
+        return $"{c.Path}: {c.Written} frames written, {c.Dropped} dropped";
+    }
 
     Session(Project project, Kernel kernel, Runtime runtime, LiveBridge live, ScriptHost scripts)
     {
@@ -82,6 +108,7 @@ sealed class Session : IDisposable
 
     public void Dispose()
     {
+        if (Capture != null) Log.Info("capture: " + StopCapture());
         Runtime.System<Kettle.Audio.AudioSystem>()?.Dispose();   // before the device, which shuts SDL down
         Renderer?.Dispose();
         Device?.Dispose();

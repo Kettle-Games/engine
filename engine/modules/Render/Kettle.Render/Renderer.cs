@@ -127,15 +127,28 @@ public sealed class Renderer : IDisposable
         graph.Compile(output, width, height);
     }
 
-    /// <summary>Draws the scene from its main camera and presents (to the window, if any).</summary>
-    public void Render(LiveScene scene)
+    /// <summary>Draws the scene from its main camera and presents (to the window, if any). With a
+    /// <paramref name="readback"/>, the picture is also copied out for reading a frame or two later (live capture).</summary>
+    public void Render(LiveScene scene, GpuReadback readback = null)
     {
         Prepare(scene);
         var frame = Device.BeginFrame();
         frame.Upload<PointLightData>(lightBuffer, pointLights.AsSpan(0, Math.Max(1, pointCount)));
         Overlay?.Upload(frame);
         graph.Execute(frame);
-        Device.EndFrame(Output);
+        Device.EndFrame(Output, readback);
+    }
+
+    /// <summary>Draws the scene and reads the picture into <paramref name="into"/> (RGBA8, rows top to bottom,
+    /// Width×Height×4 bytes): offline rendering, no allocation.</summary>
+    public void RenderAndRead(LiveScene scene, Span<byte> into)
+    {
+        Prepare(scene);
+        var frame = Device.BeginFrame();
+        frame.Upload<PointLightData>(lightBuffer, pointLights.AsSpan(0, Math.Max(1, pointCount)));
+        Overlay?.Upload(frame);
+        graph.Execute(frame);
+        Device.EndFrameAndRead(Output, into);
     }
 
     /// <summary>Draws the scene and reads the picture back (RGBA8, rows top to bottom).</summary>
@@ -165,8 +178,9 @@ public sealed class Renderer : IDisposable
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
         var rot = Quaternion.CreateFromRotationMatrix(Normalized(camWorld));
-        Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(camPos), out var view);
         float fov = (cam?.fov ?? 60) * MathF.PI / 180;
+        if (shotCamera) { camPos = shotEye; rot = shotRotation; fov = shotFov * MathF.PI / 180; }
+        Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(camPos), out var view);
         var proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov, (float)Width / Height, cam?.near ?? 0.1f, cam?.far ?? 1000);
         viewProjection = customView ? viewOverride * projectionOverride : view * proj;
         if (customView) camPos = eyeOverride;
@@ -285,7 +299,19 @@ public sealed class Renderer : IDisposable
         customView = true; viewOverride = view; projectionOverride = projection; eyeOverride = eye;
     }
 
-    public void UseSceneCamera() => customView = false;
+    bool shotCamera;
+    Vector3 shotEye;
+    Quaternion shotRotation;
+    float shotFov;
+
+    /// <summary>Draws from this camera (a cinematic camera's position, rotation and vertical field of view in
+    /// degrees), with the scene camera's clear colour and clip planes, until <see cref="UseSceneCamera"/>.</summary>
+    public void SetCamera(Vector3 eye, Quaternion rotation, float fovDegrees)
+    {
+        shotCamera = true; shotEye = eye; shotRotation = rotation; shotFov = fovDegrees;
+    }
+
+    public void UseSceneCamera() { customView = false; shotCamera = false; }
 
     public void Dispose()
     {

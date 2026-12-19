@@ -112,3 +112,17 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - The merge driver doesn't refresh asset paths written in scenes; the next save in the editor does.
 - `kettle new` writes a project in format version 2, with LFS for png/jpg/tga/psd/exr/hdr, gltf/glb/fbx/obj and
   wav/ogg/mp3/flac (see `SourceControl.Attributes`).
+
+## Capture (2026-12-19)
+- Encoders: the plan lists SVT-AV1, hardware H.264/HEVC/AV1 (NVENC/AMF/QSV/VideoToolbox), minimp4, libwebm, FLAC and
+  Opus. None of them has a NuGet package with native binaries for our platforms. Per §13, nothing more was done about
+  them. Instead:
+  - the engine writes masters (Y4M video, float WAV, optional PNGs);
+  - `--mp4` runs an ffmpeg the user installed as an outside tool, as the plan allows.
+  - An encoder package (for example our own NuGet wrapping SVT-AV1 and minimp4) is the user's call.
+- Y4M is uncompressed (about 80 MB a second at 720p60), so it suits short captures and masters only. Live capture
+  writes Y4M too. A real encoder on the writer thread is the next step once one is chosen.
+- Motion blur is left out for now: input recordings count frames, so sub-frame steps would replay input at the wrong
+  time.
+- The offline picture for frame N is drawn after frame N's update, matching the sound rendered in that frame's end.
+  The sync check holds both to the same frame exactly.

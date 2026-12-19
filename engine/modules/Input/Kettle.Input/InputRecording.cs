@@ -32,11 +32,26 @@ public sealed class InputRecording : Input.IFeed
     bool playing;
 
     public int Changes => count;
+    /// <summary>The frame of the last recorded change (or mark).</summary>
+    public int LastFrame => Math.Max(count == 0 ? 0 : changes[count - 1].Frame, marks.Count == 0 ? 0 : marks.Values.Max());
     public int Frames { get; private set; }
     public bool Playing => playing;
     /// <summary>Playback reached the end of the recording (input stays as it last was).</summary>
     public bool Finished => playing && cursor >= count && first >= 0;
     public IReadOnlyList<string> Names => names;
+
+    readonly Dictionary<string, int> marks = new(StringComparer.Ordinal);
+    /// <summary>Named frames (the Mark key while recording): shot lists start shots at them.</summary>
+    public IReadOnlyDictionary<string, int> Marks => marks;
+
+    /// <summary>Marks the current recorded frame with a label (a later mark of the same label wins). Returns it.</summary>
+    public string Mark(string label = null)
+    {
+        label ??= "mark" + (marks.Count + 1).ToString(CultureInfo.InvariantCulture);
+        if (label.Length == 0 || label.Any(char.IsWhiteSpace)) throw new ArgumentException("a mark is one word");
+        marks[label] = Math.Max(0, Frames - 1);
+        return label;
+    }
 
     /// <summary>Starts recording what hosts feed from the next frame on.</summary>
     public static InputRecording Record()
@@ -122,6 +137,7 @@ public sealed class InputRecording : Input.IFeed
             }
             sb.Append('\n');
         }
+        foreach (var (label, frame) in marks.OrderBy(m => m.Value)) sb.Append("mark ").Append(frame.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(label).Append('\n');
         return sb.ToString();
     }
 
@@ -147,6 +163,12 @@ public sealed class InputRecording : Input.IFeed
         for (int li = 2; li < lines.Length; li++)
         {
             var parts = lines[li].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts[0] == "mark")
+            {
+                if (parts.Length != 3 || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int mf)) throw new FormatException($"{where}:{li + 1}: expected `mark FRAME LABEL`");
+                r.marks[parts[2]] = mf;
+                continue;
+            }
             if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int f)) throw new FormatException($"{where}:{li + 1}: \"{parts[0]}\" isn't a frame");
             for (int k = 1; k < parts.Length; k++)
             {

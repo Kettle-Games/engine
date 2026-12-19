@@ -12,6 +12,9 @@
   <Folder Name="/modules/Audio/">
     <Project Path="modules/Audio/Kettle.Audio/Kettle.Audio.csproj" />
   </Folder>
+  <Folder Name="/modules/Capture/">
+    <Project Path="modules/Capture/Kettle.Capture/Kettle.Capture.csproj" />
+  </Folder>
   <Folder Name="/modules/Input/">
     <Project Path="modules/Input/Kettle.Input/Kettle.Input.csproj" />
   </Folder>

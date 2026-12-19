@@ -21,3 +21,9 @@ wrapper (`modules/Physics/Kettle.Physics/PhysicsWorld*.cs`, `Shapes.cs`) and the
 
 Fonts: none are shipped. The UI reads a system font (Segoe UI on Windows, DejaVu Sans / Liberation Sans / Noto Sans
 on Linux, Arial on macOS); a project font file comes later.
+
+Capture (milestone 8b): no new packages. The loudness meter follows ITU-R BS.1770-4 / EBU R128. Its K-weighting filter
+parameters (shelf and high-pass frequencies, gains and Qs, which give the standard's 48 kHz coefficients at any rate)
+are the published constants also used by libebur128 (MIT); no code was copied. Video masters are YUV4MPEG2, written
+by our own code. `kettle render --mp4` runs an ffmpeg the user installed (on PATH or `KETTLE_FFMPEG`) as a separate
+program. ffmpeg is never shipped or linked.

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Capture module: offline renders of a replay (pictures, sound, manifest, checks), live capture through async
+       readback on its own thread, camera paths and shot lists. Video is written as Y4M; an installed ffmpeg, if any,
+       can encode it as an outside tool. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../../platform/Kettle.Platform/Kettle.Platform.csproj" />
+    <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../Audio/Kettle.Audio/Kettle.Audio.csproj" />
+  </ItemGroup>
+</Project>

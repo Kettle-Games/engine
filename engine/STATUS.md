@@ -331,3 +331,58 @@ runner; the UI overlay is now made only when a shell is used.
 - Restore works on open scenes and prefabs only.
 - No merge of moved-vs-moved sibling order beyond "ours, then theirs' new things".
 - `share`/`get latest` aren't checked against a remote here (they are plain `git push`/`git pull`).
+
+## Milestone 8b: capture (2026-12-19)
+
+![a camera sweep over a replayed jump, rendered offline](docs/status/m8b-capture.png)
+
+**Works**
+- Capture module (`modules/Capture`).
+  - **Offline render** of a recorded run: frame by frame at the fixed step, so any size, 1–8× supersampling
+    (filtered in linear light), and a cinematic camera.
+  - Sound is rendered in lockstep: exactly one frame of samples per picture.
+  - Writes the masters: Y4M video, a float WAV and optional PNGs.
+  - Writes a manifest: project, commit (marked when there are uncommitted changes), scene, recording (file, SHA-256,
+    marks), seed and settings.
+  - Checks every output for dropped frames, black frames, A/V sync (samples against pictures), EBU R128 loudness and
+    peak. The results go into the manifest; `kettle render` exits 1 if a check fails.
+- **Live capture**: async GPU readback (a ring of download buffers polled by fence) feeds a writer thread through
+  buffers made at start. It allocates nothing a frame, and drops frames when behind (and counts them). In the window
+  editor, F9 starts/stops a capture (into `build/captures/`) and F8 marks a moment.
+- **Camera paths** (`kettle-camera 1` text): keys with position, Unity Euler rotation, field of view and focus,
+  Catmull-Rom between them.
+- **Shot lists** (`kettle-shots 1`): named frame ranges, which can start at a mark in the recording, each with its own
+  camera and output.
+- **Marks**: F8 while the player records input writes `mark FRAME LABEL` into the recording.
+- `kettle render --replay … [--shots …] [--camera …] [--size WxH] [--supersample N] [--layers all|no-ui]
+  [--pictures] [--mp4]`. Script lines: `capture start FILE`, `capture stop`, `render replay FILE …`,
+  `render shotlist FILE replay FILE …`.
+- `--mp4` encodes with an ffmpeg the user installed: H.264 + AAC, or MPEG-4 when there's no x264. ffmpeg runs as an
+  outside tool; the engine never ships it.
+
+**Checked** (3 new checks, all 45 pass on Linux):
+- `capture-measures`:
+  - the loudness filter reproduces BS.1770's published 48 kHz coefficients;
+  - EBU Tech 3341's 1 kHz sines at −23 and −33 dBFS measure −23 and −33 LUFS within 0.1 LU, at 48 and 44.1 kHz;
+  - Y4M levels and round trip, linear-light supersampling, camera paths, shot lists, recording marks.
+- `capture-sync`:
+  - a scene flashes white and clicks on frame 31; in the 2× supersampled render, picture 30 is the first bright one
+    and the click starts at sample 24000, picture 30's first;
+  - PNG masters and the manifest are written;
+  - live capture at game pace writes 60/60 frames and allocates 0 bytes a frame.
+- `capture-replay` (the real `kettle`):
+  - a recording drives the Meadow hero (walk, a marked jump, walk back), and 120 frames render at 320x180 with 2×
+    supersampling: every check passes, the jump and landing are heard, and it encodes to H.264/AAC where ffmpeg is
+    installed;
+  - the same replay renders bit-identical pictures a second time;
+  - a shot list gives two outputs, one starting at the mark from an orbit camera;
+  - a headless script captures live and then renders the replay.
+
+**Not yet**
+- Accumulated motion blur: recordings are frame-indexed, so sub-frame steps need recording time to scale first.
+- Layers beyond all and no-ui (UI only, depth); 16-bit PNG/EXR masters; stems per audio bus.
+- In-engine encoders (SVT-AV1, hardware H.264/HEVC/AV1, MP4/WebM muxers, FLAC/Opus): none has a NuGet package
+  (see `QUESTIONS.md`).
+- Photo mode, dolly and focus pulls in the view; focus is stored in camera paths but not drawn (no depth of field
+  yet).
+- Live capture in the player.

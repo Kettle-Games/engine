@@ -7,7 +7,7 @@ namespace Kettle.Platform;
 /// runtime's named axes and buttons; games never read keys directly.</summary>
 public static unsafe class Keyboard
 {
-    public enum Key { W, A, S, D, Up, Down, Left, Right, Space, Enter, Escape }
+    public enum Key { W, A, S, D, Up, Down, Left, Right, Space, Enter, Escape, F8, F9 }
 
     static SDL_Scancode Code(Key k) => k switch
     {
@@ -16,6 +16,7 @@ public static unsafe class Keyboard
         Key.Up => SDL_Scancode.SDL_SCANCODE_UP, Key.Down => SDL_Scancode.SDL_SCANCODE_DOWN,
         Key.Left => SDL_Scancode.SDL_SCANCODE_LEFT, Key.Right => SDL_Scancode.SDL_SCANCODE_RIGHT,
         Key.Space => SDL_Scancode.SDL_SCANCODE_SPACE, Key.Enter => SDL_Scancode.SDL_SCANCODE_RETURN,
+        Key.F8 => SDL_Scancode.SDL_SCANCODE_F8, Key.F9 => SDL_Scancode.SDL_SCANCODE_F9,
         _ => SDL_Scancode.SDL_SCANCODE_ESCAPE,
     };
 
@@ -25,6 +26,16 @@ public static unsafe class Keyboard
         var keys = SDL_GetKeyboardState(&n);
         int i = (int)Code(k);
         return keys != null && i < n && keys[i];
+    }
+
+    static readonly bool[] was = new bool[16];
+
+    /// <summary>True on the frame <paramref name="k"/> went down (call once a frame per key).</summary>
+    public static bool Pressed(Key k)
+    {
+        bool now = Down(k), before = was[(int)k];
+        was[(int)k] = now;
+        return now && !before;
     }
 
     /// <summary>-1, 0 or 1 from a pair of keys (and their arrow alternatives).</summary>

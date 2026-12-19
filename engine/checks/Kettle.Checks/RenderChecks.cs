@@ -75,6 +75,17 @@ static class RenderChecks
     static Renderer renderer;
     static string noGpu;
 
+    /// <summary>The checks' one GPU device (made once; skips the check when there's no GPU).</summary>
+    internal static GpuDevice Device { get { Gpu(); return device; } }
+
+    /// <summary>Another renderer on the checks' device, at its own size (dispose it after).</summary>
+    internal static Renderer NewRenderer(int width, int height)
+    {
+        Gpu();
+        var cache = new ContentCache(Path.Combine(Paths.Engine, ".artifacts", "shader-cache"));
+        return new Renderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache), width, height);
+    }
+
     static Renderer Gpu()
     {
         if (renderer != null) return renderer;

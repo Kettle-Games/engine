@@ -112,10 +112,12 @@ public sealed unsafe class GpuDevice : IDisposable
         return frame;
     }
 
-    /// <summary>Ends the frame: copies <paramref name="present"/> to the window (if any) and submits.</summary>
-    public void EndFrame(GpuTexture present)
+    /// <summary>Ends the frame: copies <paramref name="present"/> to the window (if any) and submits. With a
+    /// <paramref name="readback"/>, the picture is also copied for reading later (live capture).</summary>
+    public void EndFrame(GpuTexture present, GpuReadback readback = null)
     {
         var cmd = frame.Cmd;
+        bool reading = readback != null && present != null && readback.Enqueue(cmd, present, FrameIndex);
         if (Window != null && present != null)
         {
             SDL_GPUTexture* swap;
@@ -130,7 +132,8 @@ public sealed unsafe class GpuDevice : IDisposable
                 SDL_BlitGPUTexture(cmd, &blit);
             }
         }
-        SDL_SubmitGPUCommandBuffer(cmd);
+        if (reading) readback.Submitted(SDL_SubmitGPUCommandBufferAndAcquireFence(cmd));
+        else SDL_SubmitGPUCommandBuffer(cmd);
         frame.End();
         FrameIndex++;
         if (Headless && FrameIndex % 3 == 0) SDL_WaitForGPUIdle(Handle);   // a software GPU queues without limit
@@ -139,10 +142,29 @@ public sealed unsafe class GpuDevice : IDisposable
     /// <summary>Ends the frame and reads <paramref name="target"/> back (RGBA8): screenshots and pixel checks.</summary>
     public byte[] EndFrameAndRead(GpuTexture target)
     {
+        var pixels = new byte[target.Width * target.Height * 4];
+        EndFrameAndRead(target, pixels);
+        return pixels;
+    }
+
+    SDL_GPUTransferBuffer* readBuffer;
+    uint readSize;
+
+    /// <summary>Ends the frame and reads <paramref name="target"/> into <paramref name="into"/> (RGBA8, rows top to
+    /// bottom), waiting for it. Keeps one download buffer between calls: offline rendering allocates nothing a frame.</summary>
+    public void EndFrameAndRead(GpuTexture target, Span<byte> into)
+    {
         var cmd = frame.Cmd;
         uint size = (uint)(target.Width * target.Height * 4);
-        var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size = size };
-        var tb = SDL_CreateGPUTransferBuffer(Handle, &tci);
+        if (into.Length < size) throw new ArgumentException($"{into.Length} bytes can't hold a {target.Width}x{target.Height} picture");
+        if (readSize != size)
+        {
+            if (readBuffer != null) SDL_ReleaseGPUTransferBuffer(Handle, readBuffer);
+            var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size = size };
+            readBuffer = SDL_CreateGPUTransferBuffer(Handle, &tci);
+            readSize = size;
+        }
+        var tb = readBuffer;
         var copy = SDL_BeginGPUCopyPass(cmd);
         var src = new SDL_GPUTextureRegion { texture = target.Handle, w = (uint)target.Width, h = (uint)target.Height, d = 1 };
         var dst = new SDL_GPUTextureTransferInfo { transfer_buffer = tb };
@@ -151,14 +173,11 @@ public sealed unsafe class GpuDevice : IDisposable
         var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
         SDL_WaitForGPUFences(Handle, true, &fence, 1);
         SDL_ReleaseGPUFence(Handle, fence);
-        var pixels = new byte[size];
         byte* p = (byte*)SDL_MapGPUTransferBuffer(Handle, tb, false);
-        Marshal.Copy((IntPtr)p, pixels, 0, (int)size);
+        new ReadOnlySpan<byte>(p, (int)size).CopyTo(into);
         SDL_UnmapGPUTransferBuffer(Handle, tb);
-        SDL_ReleaseGPUTransferBuffer(Handle, tb);
         frame.End();
         FrameIndex++;
-        return pixels;
     }
 
     /// <summary>Writes RGBA8 pixels as a PNG.</summary>
@@ -191,6 +210,7 @@ public sealed unsafe class GpuDevice : IDisposable
     {
         if (Handle == null) return;
         SDL_WaitForGPUIdle(Handle);
+        if (readBuffer != null) { SDL_ReleaseGPUTransferBuffer(Handle, readBuffer); readBuffer = null; readSize = 0; }
         frame.Dispose();
         if (Window != null) { SDL_ReleaseWindowFromGPUDevice(Handle, Window); SDL_DestroyWindow(Window); Window = null; }
         SDL_DestroyGPUDevice(Handle);

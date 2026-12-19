@@ -4,7 +4,7 @@
   "name": "Editor",
   "layer": "host-editor",
   "assembly": "kettle",
-  "depends": ["Core", "Render", "Physics", "Audio", "Input", "UI", "Kernel", "Pipeline", "Shell", "Level"],
-  "checks": ["build-two-targets", "meadow", "level-shell", "editor-reload", "changes-git"],
+  "depends": ["Core", "Render", "Physics", "Audio", "Input", "UI", "Capture", "Kernel", "Pipeline", "Shell", "Level"],
+  "checks": ["build-two-targets", "meadow", "level-shell", "editor-reload", "changes-git", "capture-replay"],
   "budget": {"assemblyKB": 256}
 }

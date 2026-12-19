@@ -20,6 +20,12 @@ using Kettle.Platform;
 /// write FILE <<END … END  write a project file (lines up to END) — for scripts that change code
 /// wav FILE               the sound so far (headless sessions render it in step with the frames)
 /// snapshot FILE          the kernel's state (history, selection, saved and live scene) as JSON
+/// capture start FILE     capture the view from now on (async readback; FILE.y4m in the output folder)
+/// capture stop           finish the capture
+/// render replay FILE [frames N] [size WxH] [supersample N] [camera FILE] [layers no-ui] [mp4] [to DIR]
+///                        render a recorded run offline (`kettle render`, a separate program) into DIR
+/// render shotlist FILE replay FILE [size WxH] [supersample N] [mp4] [to DIR]
+///                        render a shot list's shots of a recorded run
 /// # …                    a comment
 /// </code>
 /// Stops at the first refused line. Input lines change only the live game, never the saved data.</summary>
@@ -169,6 +175,41 @@ sealed class ScriptRunner
                 string path = Out(w[1]);
                 File.WriteAllText(path, Snapshot());
                 Console.WriteLine($"      snapshot → {path}");
+                return 0;
+            }
+            case "capture":
+            {
+                if (w.Length == 3 && w[1] == "start") { Console.WriteLine("      capture → " + s.StartCapture(Out(w[2]))); return 0; }
+                if (w.Length == 2 && w[1] == "stop") { Console.WriteLine("      capture: " + s.StopCapture()); return 0; }
+                throw new FormatException("capture start FILE | capture stop");
+            }
+            case "render" when w.Length >= 3 && w[1] is "replay" or "shotlist":
+            {
+                var args = new List<string> { "render", "--project", s.Project.Root };
+                args.Add(w[1] == "replay" ? "--replay" : "--shots"); args.Add(Path.GetFullPath(Path.Combine(s.Project.Root, w[2])));
+                string to = null;
+                for (int i = 3; i < w.Length; i++)
+                {
+                    string Next() => i + 1 < w.Length ? w[++i] : throw new FormatException($"render: {w[i]} needs a value");
+                    switch (w[i])
+                    {
+                        case "frames": args.Add("--frames"); args.Add(Next()); break;
+                        case "size": args.Add("--size"); args.Add(Next()); break;
+                        case "supersample": args.Add("--supersample"); args.Add(Next()); break;
+                        case "layers": args.Add("--layers"); args.Add(Next()); break;
+                        case "camera": args.Add("--camera"); args.Add(Path.GetFullPath(Path.Combine(s.Project.Root, Next()))); break;
+                        case "replay": args.Add("--replay"); args.Add(Path.GetFullPath(Path.Combine(s.Project.Root, Next()))); break;
+                        case "mp4": args.Add("--mp4"); break;
+                        case "pictures": args.Add("--pictures"); break;
+                        case "to": to = Next(); break;
+                        default: throw new FormatException($"render: unknown \"{w[i]}\"");
+                    }
+                }
+                string dir = Out(Path.Combine(to ?? Path.GetFileNameWithoutExtension(w[2]), "manifest.json"));
+                args.Add("--out"); args.Add(Path.GetDirectoryName(dir));
+                var (code, text) = Cli.Self(args.ToArray());
+                foreach (var l in text.Split('\n', StringSplitOptions.RemoveEmptyEntries)) Console.WriteLine("      " + l);
+                if (code != 0) throw new InvalidOperationException($"render {w[1]} failed (exit {code})");
                 return 0;
             }
             default: return -1;

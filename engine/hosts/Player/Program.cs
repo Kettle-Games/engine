@@ -7,7 +7,8 @@ using Kettle.Render;
 // kettle-player: runs a built game from the content folder beside it. No editor code is in this program.
 // Opens a window and plays; or headless: --frames N runs N frames, --shot x.png renders and saves the last one,
 // --dump state.json writes the live state, --wav sound.wav writes what it heard (rendered in step with the frames).
-// --record-input FILE keeps every frame's input; --replay-input FILE plays one back (with --deterministic, the same run).
+// --record-input FILE keeps every frame's input (F8 marks a moment for shot lists); --replay-input FILE plays one back
+// (with --deterministic, the same run).
 return Player.Run(args);
 
 static class Player
@@ -81,6 +82,7 @@ static class Player
                 while (device.Pump())
                 {
                     if (recording == null || !recording.Playing) InputDevices.Read();
+                    if (Keyboard.Pressed(Keyboard.Key.F8) && recording is { Playing: false }) Log.Info($"mark {recording.Mark()} at frame {runtime.Frame}");
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;

@@ -5,6 +5,6 @@
   "layer": "module",
   "assembly": "Kettle.Input",
   "depends": ["Core", "Platform"],
-  "checks": ["input-replay"],
+  "checks": ["input-replay", "capture-measures"],
   "budget": {"assemblyKB": 64}
 }
