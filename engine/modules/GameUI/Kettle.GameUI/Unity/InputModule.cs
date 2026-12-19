@@ -80,5 +80,7 @@ public sealed class InputSystemUIInputModule : BaseInputModule
         if (move?.action is { enabled: true } m) input.Move = m.ReadValue<Vector2>();
         if (submit?.action is { enabled: true } s) input.Submit = s.IsPressed();
         if (cancel?.action is { enabled: true } x) input.Cancel = x.IsPressed();
+        // the Input System's scroll is 120 a notch (as Windows reports it); the UI takes notches
+        if (scrollWheel?.action is { enabled: true } w) input.Scroll = w.ReadValue<Vector2>() / 120f;
     }
 }

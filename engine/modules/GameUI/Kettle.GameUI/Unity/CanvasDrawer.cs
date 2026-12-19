@@ -66,6 +66,7 @@ public sealed class CanvasDrawer
 
     internal void Draw(UiCanvas canvas, float screenWidth, float screenHeight)
     {
+        Canvas.RaiseWillRender();
         roots.Clear();
         hits.Clear();
         Draws++;
@@ -120,23 +121,40 @@ public sealed class CanvasDrawer
             }
         if (alpha <= 0) return;
         RectMask2D mask = null;
+        Mask shapeMask = null;
+        for (int i = 0; i < cs.Count; i++)
+            if (cs[i] is Mask sm && sm.enabled && !sm.isDestroyed) shapeMask = sm;
         for (int i = 0; i < cs.Count; i++)
         {
             var c = cs[i];
             if (c.isDestroyed || !c.enabled) continue;
             if (c is Graphic gr)
             {
-                gr.Draw(canvas, ToUi(at), alpha, this);
+                if (shapeMask == null || shapeMask.showMaskGraphic) gr.Draw(canvas, ToUi(at), alpha, this);
                 if (gr.raycastTarget && blocks) hits.Add((gr, pixels, clip));
             }
             else if (c is RectMask2D m) mask = m;
         }
+        bool clipped = false;
         if (mask != null)
         {
             var p = mask.padding;
             var inner = new Rect(at.x + p.X, at.y + p.Y, MathF.Max(0, at.width - p.X - p.Z), MathF.Max(0, at.height - p.Y - p.W));
             canvas.PushClip(ToUi(inner));
             clip = Intersect(clip, Pixels(inner));
+            clipped = true;
+        }
+        else if (shapeMask != null && shapeMask.graphic is { } mg && mg.enabled)
+        {
+            var u = ToUi(at);
+            if (mg is Image { overrideSprite: { } ms } && Mask.Round(ms))
+            {
+                float radius = MathF.Min(u.W, u.H) * 0.5f;
+                canvas.PushClip(u, new UiCorners(radius, radius, radius, radius));
+            }
+            else canvas.PushClip(u);
+            clip = Intersect(clip, pixels);
+            clipped = true;
         }
 
         // children: laid out in this rectangle (relative to this pivot), then placed in canvas space
@@ -155,7 +173,7 @@ public sealed class CanvasDrawer
             var p = pivotAt + new Vector2(crt.localPosition.X, crt.localPosition.Y) * scale;
             Node(canvas, child, crt, new Rect(p.X - crt.pivot.X * size.X, p.Y - crt.pivot.Y * size.Y, size.X, size.Y), s, alpha, clip, blocks);
         }
-        if (mask != null) canvas.PopClip();
+        if (clipped) canvas.PopClip();
     }
 
     static void Fit(Entity e, RectTransform rt, ContentSizeFitter fit)

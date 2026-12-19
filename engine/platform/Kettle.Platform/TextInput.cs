@@ -6,15 +6,20 @@ namespace Kettle.Platform;
 
 /// <summary>Typing, for editor text fields: the characters typed this frame (UTF-8 from the window, after the
 /// system's keyboard layout and input method) and the editing keys pressed, with key repeat. Off until
-/// <see cref="GpuDevice.StartTextInput"/>: a game never turns it on (on a Steam Deck it would raise the keyboard).</summary>
+/// <see cref="GpuDevice.StartTextInput"/>, or while a game's text field has focus (<see cref="Wanted"/>: on a Steam
+/// Deck it raises the keyboard).</summary>
 public static unsafe class TextInput
 {
     [Flags]
     public enum Keys
     {
         None = 0, Enter = 1, Escape = 2, Backspace = 4, Delete = 8, Tab = 16, Left = 32, Right = 64, Up = 128, Down = 256,
-        Home = 512, End = 1024, Z = 2048, Y = 4096, S = 8192, A = 16384, Ctrl = 1 << 20, Shift = 1 << 21,
+        Home = 512, End = 1024, Z = 2048, Y = 4096, S = 8192, A = 16384, C = 1 << 15, V = 1 << 16, X = 1 << 17, Ctrl = 1 << 20, Shift = 1 << 21,
     }
+
+    /// <summary>A game asks for typing while one of its text fields has focus; the window turns it on then, and off
+    /// after (the editor keeps it on).</summary>
+    public static bool Wanted { get; set; }
 
     static readonly char[] typed = new char[256];
     static int count;
@@ -55,6 +60,9 @@ public static unsafe class TextInput
                 SDL_Scancode.SDL_SCANCODE_Y => Keys.Y,
                 SDL_Scancode.SDL_SCANCODE_S => Keys.S,
                 SDL_Scancode.SDL_SCANCODE_A => Keys.A,
+                SDL_Scancode.SDL_SCANCODE_C => Keys.C,
+                SDL_Scancode.SDL_SCANCODE_V => Keys.V,
+                SDL_Scancode.SDL_SCANCODE_X => Keys.X,
                 _ => Keys.None,
             };
             if (k == Keys.None) return;

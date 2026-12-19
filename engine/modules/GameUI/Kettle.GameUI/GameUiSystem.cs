@@ -72,8 +72,7 @@ namespace Kettle.GameUI
         bool up, down, left, right, submit, cancel;
 
         /// <summary>Fills <see cref="Input"/> from the window: the mouse as a pointer, arrows and the runtime's
-        /// Vertical/Horizontal axes as focus moves, Enter or Fire to press, Escape to go back. Call once a frame after
-        /// pumping events (text typing into fields is fed by the host when a field has focus; not yet in the player).</summary>
+        /// Vertical/Horizontal axes as focus moves, Enter or Fire to press, Escape to go back, and typing while an input field has focus. Call once a frame after pumping events.</summary>
         public void ReadWindow()
         {
             float s = Scale > 0 ? Scale : 1;
@@ -87,6 +86,25 @@ namespace Kettle.GameUI
             Input.Right = Edge(ref right, h > 0.5f || Keyboard.Down(Keyboard.Key.Right));
             Input.Submit = Edge(ref submit, Keyboard.Down(Keyboard.Key.Enter) || Kettle.Input.GetButton(Kettle.Input.Fire));
             Input.Cancel = Edge(ref cancel, Keyboard.Down(Keyboard.Key.Escape));
+            // typing, for a focused input field (the platform types only while one asks)
+            TextInput.Wanted = TMP_InputField.TypingWanted > 0;
+            Input.TextLength = 0;
+            Input.AddText(TextInput.Typed);
+            var keys = TextInput.Pressed;
+            Input.Ctrl = (keys & TextInput.Keys.Ctrl) != 0;
+            Input.Shift = (keys & TextInput.Keys.Shift) != 0;
+            Input.KeysDown[(int)UiKey.Backspace] = (keys & TextInput.Keys.Backspace) != 0;
+            Input.KeysDown[(int)UiKey.Delete] = (keys & TextInput.Keys.Delete) != 0;
+            Input.KeysDown[(int)UiKey.Left] = (keys & TextInput.Keys.Left) != 0;
+            Input.KeysDown[(int)UiKey.Right] = (keys & TextInput.Keys.Right) != 0;
+            Input.KeysDown[(int)UiKey.Home] = (keys & TextInput.Keys.Home) != 0;
+            Input.KeysDown[(int)UiKey.End] = (keys & TextInput.Keys.End) != 0;
+            Input.KeysDown[(int)UiKey.Enter] = (keys & TextInput.Keys.Enter) != 0;
+            Input.KeysDown[(int)UiKey.Escape] = (keys & TextInput.Keys.Escape) != 0;
+            Input.KeysDown[(int)UiKey.A] = (keys & TextInput.Keys.A) != 0;
+            Input.KeysDown[(int)UiKey.C] = (keys & TextInput.Keys.C) != 0;
+            Input.KeysDown[(int)UiKey.V] = (keys & TextInput.Keys.V) != 0;
+            Input.KeysDown[(int)UiKey.X] = (keys & TextInput.Keys.X) != 0;
             if (Input.Up || Input.Down || Input.Left || Input.Right || Input.Submit) Input.NavDevice = true;
             else if (Mouse.Pressed(Mouse.Button.Left)) Input.NavDevice = false;
         }
@@ -119,6 +137,8 @@ namespace Kettle.GameUI
             types.Register<Selectable>(); types.Register<Button>(); types.Register<Toggle>(); types.Register<ToggleGroup>(); types.Register<Slider>();
             types.Register<EventSystem>(); types.Register<Kettle.InputSystem.InputSystemUIInputModule>(); types.Register<StandaloneInputModule>();
             types.Register<HorizontalLayoutGroup>(); types.Register<VerticalLayoutGroup>(); types.Register<LayoutElement>(); types.Register<ContentSizeFitter>();
+            types.Register<GridLayoutGroup>(); types.Register<ScrollRect>(); types.Register<Scrollbar>(); types.Register<TMP_InputField>();
+            types.Register<Mask>(); types.Register<CanvasRenderer>();
             return s;
         }
     }
