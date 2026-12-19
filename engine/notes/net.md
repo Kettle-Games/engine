@@ -5,6 +5,25 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### macOS allocations: LiteNetLib's pools filled up front (19 Dec)
+
+engine-apple failed net-audit (280 B on the main thread over 300 frames) and net-predict (168 B a frame). Both came
+from LiteNetLib's packet pool, not a macOS socket path. LiteNetLib makes a packet whenever its pool is empty, on the
+thread that sends (ours), and the pool only fills as packets come back. So it allocates at each new peak of packets in
+flight, and that goes on for longer on a slow machine (CI's Mac runs net-predict 5× slower than Linux).
+`UdpTransport.FillPacketPool` now fills the pool at start with 256 full-size packets (~370 KB a transport), and the
+event pool with 256 events, through LiteNetLib's own internal get and recycle. There is no public way to do it, so it
+uses reflection, kept for NativeAOT with `DynamicDependency`; the built player logs a warning if a new LiteNetLib
+breaks it (it doesn't now). `SimulatedTransport` makes its 128 buffers and queue room up front too.
+
+- net-predict now allocates 0 B over its 60 frames after only 60 frames of warm-up (was 2–80 B a frame on Linux,
+  168 B on macOS). Its budget is now 0, not 128.
+- net-audit: 0 B on the main thread after 2 s of warm-up as well. LiteNetLib's background threads still make ~1 KB in
+  the first seconds, so the check keeps its 10 s warm-up and its 2 KB limit for the whole process.
+- Both checks now say where any bytes went (`NetAllocations`: the transport's poll, handling each kind of message,
+  sending, and the rest of the frame) and, in net-audit, on which frames. A failure on a machine we can't run then
+  names its cause.
+
 ### NetworkTransform's settings, and players' start spots (19 Dec)
 
 **NGO NetworkTransform's inspector settings** are fields of Kettle's `NetworkTransform` (so a game's

@@ -43,6 +43,7 @@ static class NetAuditChecks
 
             // every pawn walks a circle, the host scores each twice a second; paced at 60 frames a second
             int frame = 0;
+            long[] perFrame = null;   // while measuring: what the main thread allocated each frame
             void Play(int frames)
             {
                 long first = Stopwatch.GetTimestamp();   // (a Stopwatch would be an allocation of its own)
@@ -52,7 +53,9 @@ static class NetAuditChecks
                     for (int i = 0; i < Machines; i++)
                         pawns[i].transform.position = starts[i] + new Vector3(MathF.Cos(a + i), 0, MathF.Sin(a + i));
                     if (frame % (Fps / 2) == 0) foreach (var s in scorers) s.score.Value++;
+                    long at = GC.GetAllocatedBytesForCurrentThread();
                     Frame();
+                    if (perFrame != null) perFrame[f] = GC.GetAllocatedBytesForCurrentThread() - at;
                     long due = first + (long)((f + 1) * (double)Stopwatch.Frequency / Fps);
                     while (Stopwatch.GetTimestamp() < due) Thread.Sleep(1);
                 }
@@ -70,12 +73,20 @@ static class NetAuditChecks
             int scoreBefore = scorers[1].score.Value;
 
             const int Measured = 5 * Fps;
+            perFrame = new long[Measured];
+            NetAllocations.Reset();
+            NetAllocations.On = true;
             long thread0 = GC.GetAllocatedBytesForCurrentThread();
             long all0 = GC.GetTotalAllocatedBytes(precise: true);
             long began = Stopwatch.GetTimestamp();
             Play(Measured);
             double seconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
             long threadBytes = GC.GetAllocatedBytesForCurrentThread() - thread0;
+            NetAllocations.On = false;
+            // where they went, if anywhere: the net path's parts, the rest of the frame, and on which frames
+            var allocating = Enumerable.Range(0, Measured).Where(f => perFrame[f] != 0).ToList();
+            string where = $"{NetAllocations.Describe()}, the rest of the frame {threadBytes - NetAllocations.Total} B; on {allocating.Count} frame(s): " +
+                           string.Join(" ", allocating.Take(12).Select(f => $"{f}:{perFrame[f]}"));
             long allBytes = GC.GetTotalAllocatedBytes(precise: true) - all0;
 
             Expect.That(scorers[1].score.Value - scoreBefore >= 9, "the host scored as it went");
@@ -97,11 +108,12 @@ static class NetAuditChecks
 
             // nothing on the main thread, and nothing on LiteNetLib's threads either (a little slack there for the
             // runtime's one-offs, such as a late JIT tier-up; a per-packet cost would be 100s of KiB)
-            Expect.Equal(0L, threadBytes, $"the main thread allocates nothing over {Measured} frames ({threadBytes / (double)Measured:F1} B a frame)");
+            Expect.Equal(0L, threadBytes, $"the main thread allocates nothing over {Measured} frames ({threadBytes / (double)Measured:F1} B a frame; {where})");
             Expect.That(allBytes <= 2048, $"the whole process allocates nothing: {allBytes} B over {Measured} frames ({allBytes / (double)Measured:F1} B a frame)");
         }
         finally
         {
+            NetAllocations.On = false;
             for (int i = Machines - 1; i >= 0; i--) sessions[i].Shutdown();
         }
     }

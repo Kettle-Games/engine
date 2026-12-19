@@ -70,7 +70,48 @@ namespace Kettle.Net
             return serverPeer != null;
         }
 
-        NetManager CreateManager() => new NetManager(this)
+        NetManager CreateManager()
+        {
+            var m = NewManager();
+            FillPacketPool(m, PacketsUpFront);
+            return m;
+        }
+
+        /// <summary>Packets LiteNetLib's pool starts with (full size, ~1.4 KB each).</summary>
+        public static int PacketsUpFront = 256;
+
+        /// <summary>LiteNetLib makes a packet whenever its pool is empty, on the sending thread (ours), and the pool only
+        /// grows as packets come back: so it allocates at each new peak of packets in flight for seconds after starting
+        /// (longer on a slow machine). Filling it up front, through its own get and recycle (internal: there's no public
+        /// way), makes playing allocate nothing from the start. If that ever fails (a new LiteNetLib), it just warms as before.</summary>
+        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicMethods, "LiteNetLib.LiteNetManager", "LiteNetLib")]
+        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors, "LiteNetLib.NetEvent", "LiteNetLib")]
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "kept by DynamicDependency")]
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "kept by DynamicDependency")]
+        static void FillPacketPool(NetManager m, int count)
+        {
+            try
+            {
+                var type = typeof(NetManager).BaseType;
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var get = type?.GetMethod("PoolGetPacket", flags);
+                var put = type?.GetMethod("PoolRecycle", flags);
+                if (get == null || put == null) { Log.Warn("net: LiteNetLib's packet pool can't be filled up front (no PoolGetPacket/PoolRecycle)"); return; }
+                var held = new object[count];
+                var size = new object[] { NetConstants.MaxPacketSize };
+                for (int i = 0; i < count; i++) held[i] = get.Invoke(m, size);
+                for (int i = 0; i < count; i++) put.Invoke(m, [held[i]]);
+                // and its events (made on its receive thread when its pool is empty, given back after our poll)
+                var eventType = type.Assembly.GetType("LiteNetLib.NetEvent");
+                var make = eventType?.GetConstructor(flags | System.Reflection.BindingFlags.Public, [type]);
+                var recycle = type.GetMethod("RecycleEvent", flags);
+                if (make == null || recycle == null) { Log.Warn("net: LiteNetLib's event pool can't be filled up front (no NetEvent/RecycleEvent)"); return; }
+                for (int i = 0; i < count; i++) recycle.Invoke(m, [make.Invoke([m])]);
+            }
+            catch (Exception e) { Log.Warn("net: couldn't fill LiteNetLib's packet pool up front: " + e.Message); }
+        }
+
+        NetManager NewManager() => new NetManager(this)
         {
             AutoRecycle = true,
             DisconnectTimeout = DisconnectTimeoutMs,
