@@ -173,6 +173,7 @@ public sealed partial class SceneRenderer : IDisposable
         CreateHdrPipelines();
         CreateBackdropPipeline();
         CreateSky();
+        CreateGroundFog();
         CreateParticles();
         using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
@@ -267,6 +268,7 @@ public sealed partial class SceneRenderer : IDisposable
         UploadMeshes(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
+        if (!forTexture) RunBlits(frame);
         using (executeZone.Begin()) graph.Execute(frame, GpuTimings);
         return frame;
     }
@@ -407,6 +409,7 @@ public sealed partial class SceneRenderer : IDisposable
         frameData = default;
         cameras.Clear();
         facing.Clear();
+        groundFog = null;
         FindCamerasIn(scene);
         var cam = PickCameras();
         // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame
@@ -451,6 +454,7 @@ public sealed partial class SceneRenderer : IDisposable
         if (lighting != null) ApplyLighting(lighting);
         BardsFog();
         PrepareSky(cam, lighting, viewProjection, camPos);
+        PrepareGroundFog(drawViewProjection, finalProj);
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = drawViewProjection;
         MarkVisible(viewProjection);
@@ -909,6 +913,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeSkinning();
         DisposeFoliage();
         DisposeSky();
+        DisposeGroundFog();
         DisposeInstancing();
         DisposeGrass();
         DisposeHdr();

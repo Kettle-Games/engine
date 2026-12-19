@@ -1,0 +1,155 @@
+using System.Numerics;
+using Kettle.Platform;
+using Kettle.Render;
+
+namespace Kettle.Checks;
+
+/// <summary>Bards' ground fog: GroundFog's full-screen "Bards/Ground Fog" draw, ray-marched over the terrain's heights
+/// against the depth buffer, and its motion stepped by Graphics.Blit with "Hidden/Bards/Ground Fog Sim".</summary>
+static class GroundFogChecks
+{
+    const int W = 480, H = 270;
+
+    static int Changed(byte[] a, byte[] b, int x0 = 0, int x1 = W, int y0 = 0, int y1 = H)
+    {
+        int n = 0;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                int i = (y * W + x) * 4;
+                if (Math.Abs(a[i] - b[i]) + Math.Abs(a[i + 1] - b[i + 1]) + Math.Abs(a[i + 2] - b[i + 2]) >= 12) n++;
+            }
+        return n;
+    }
+
+    static Texture2D Noise()
+    {
+        var t = new Texture2D(64, 64) { name = "fog noise", wrapMode = TextureWrapMode.Repeat };
+        var rng = new Random(3);
+        for (int y = 0; y < 64; y++)
+            for (int x = 0; x < 64; x++)
+            {
+                float a = 0.5f + 0.3f * MathF.Sin(x * MathF.PI / 16) * MathF.Cos(y * MathF.PI / 16) + 0.1f * rng.NextSingle();
+                t.SetPixel(x, y, new Color(a, 1 - a, 0, 1));
+            }
+        t.Apply();
+        return t;
+    }
+
+    /// <summary>The values GroundFog sets with its profile's defaults, fog everywhere.</summary>
+    static Material FogMaterial(Texture noise)
+    {
+        var m = new Material(Shader.Find("Bards/Ground Fog")) { name = "Ground Fog" };
+        m.SetTexture("_FogHeightmap", new FloatTexture(2, 2));   // flat ground at the terrain's origin
+        m.SetVector("_FogTerrainPos", new Vector4(-200, 0, -200, 1));
+        m.SetVector("_FogTerrainSize", new Vector4(400, 60, 400, 2));
+        m.SetTexture("_FogMistMap", Texture2D.blackTexture);
+        m.SetVector("_FogMistRect", new Vector4(0, 0, 1f / 2400, 0));
+        m.SetTexture("_FogNoise", noise);
+        m.SetVector("_FogNoiseSize", new Vector4(64, 0, 0, 0));
+        m.SetVector("_FogShape", new Vector4(2.4f, 0.6f, 2.2f, 0.55f));
+        m.SetVector("_FogWisp", new Vector4(1 / 28f, 1 / 6f, 0.6f, 0.08f));
+        m.SetVector("_FogAmounts", new Vector4(1, 0, 0.5f, 0.2f));
+        m.SetColor("_FogColor", new Color(0.93f, 0.95f, 0.98f));
+        m.SetVector("_FogLight", new Vector4(1, 0.55f, 1.6f, 6));
+        m.SetVector("_FogLight2", new Vector4(0.45f, 0.35f, 0.6f, 0));
+        m.SetVector("_FogSoft", new Vector4(0, 0.6f, 3, 0));
+        m.SetVector("_FogExtent", new Vector4(170, 0.55f, 24, 0));
+        m.SetTexture("_FogSim", Texture2D.whiteTexture);
+        m.SetVector("_FogSimWindow", Vector4.Zero);
+        return m;
+    }
+
+    static Mesh Screen()
+    {
+        var mesh = new Mesh { name = "Ground Fog Screen" };
+        mesh.vertices = [new Vector3(-1, -1, 0), new Vector3(3, -1, 0), new Vector3(-1, 3, 0)];
+        mesh.SetIndices(new[] { 0, 1, 2 }, MeshTopology.Triangles, 0, false);
+        mesh.bounds = new Bounds(Vector3.Zero, Vector3.One * 100000f);
+        return mesh;
+    }
+
+    [Check("render-ground-fog", Order = 42)]
+    static void GroundFog()
+    {
+        using var rr = RenderChecks.NewRenderer(W, H);
+        rr.TemporalAntialiasing = false;
+        var r = new Runtime { Deterministic = true };
+        RenderModule.Register(r.Types);
+        var scene = r.Load(SceneFormat.Read(PostChecks.Valley(false), "valley"), "valley");
+        var eye = new Vector3(0, 1.8f, -14);
+        rr.SetCamera(eye, RenderChecks.Look(eye, new Vector3(0, 1, 10)), 60);
+        var fog = FogMaterial(Noise());
+        var screen = Screen();
+        var rp = new RenderParams(fog) { layer = 0, worldBounds = new Bounds(eye, Vector3.One * 100000f) };
+        byte[] Draw(bool withFog) { r.Step(); if (withFog) Graphics.RenderMesh(rp, screen, 0, Matrix4x4.Identity); return rr.RenderAndRead(scene); }
+
+        var clear = Draw(false);
+        var px = Draw(true);
+        GpuDevice.WritePng(Paths.Of("docs/status/render/ground-fog.png"), px, W, H);
+        Expect.That(rr.GroundFogDrawn, "the ground fog draws");
+        int low = Changed(clear, px, 0, W, H / 2, H), high = Changed(clear, px, 0, W, 0, H / 4);
+        Expect.That(low > W * H / 8, $"mist over the ground: {low} px of the lower half changed");
+        Expect.That(high < low / 10, $"none high in the sky: {high} px of the top quarter");
+        // whiter where it lies
+        long before = 0, after = 0;
+        for (int i = (H * 3 / 4) * W * 4; i < px.Length; i += 4) { before += clear[i] + clear[i + 1] + clear[i + 2]; after += px[i] + px[i + 1] + px[i + 2]; }
+        Expect.That(after > before, $"the ground whitens under it: {after / (W * H / 4)} against {before / (W * H / 4)}");
+
+        // none at all: nothing drawn, the picture as before
+        fog.SetVector("_FogAmounts", new Vector4(0, 0, 0.5f, 0.2f));
+        var none = Draw(true);
+        Expect.That(none.AsSpan().SequenceEqual(clear), "no fog amount: the picture unchanged");
+        fog.SetVector("_FogAmounts", new Vector4(1, 0, 0.5f, 0.2f));
+
+        // its motion: a body standing in it clears it round its feet (the sim, run by Graphics.Blit)
+        var sim = new Material(Shader.Find("Hidden/Bards/Ground Fog Sim")) { name = "Ground Fog Sim" };
+        var rts = new[] { new RenderTexture(128, 128, 0, RenderTextureFormat.ARGBHalf), new RenderTexture(128, 128, 0, RenderTextureFormat.ARGBHalf) };
+        foreach (var t in rts) t.Create();
+        var dist = new Vector4[48]; var vel = new Vector4[48];
+        var body = new Vector3(0, 0, -6);
+        dist[0] = new Vector4(body.X, body.Z, 1.5f, 1);
+        int index = 0;
+        byte[] Step(bool reset)
+        {
+            r.Step();
+            sim.SetVector("_SimWindow", new Vector4(eye.X, eye.Z, eye.X, eye.Z));
+            sim.SetVector("_SimParams", new Vector4(96, 1 / 30f, 0.35f, 1.1f));
+            sim.SetVector("_SimParams2", new Vector4(0.75f, 1.8f, 2.5f, 0.25f));
+            sim.SetVector("_SimParams3", new Vector4(6, 1.3f, reset ? 1 : 0, 1));
+            sim.SetVector("_SimWind", Vector4.Zero);
+            sim.SetVectorArray("_Dist", dist); sim.SetVectorArray("_DistVel", vel);
+            Graphics.Blit(rts[index], rts[1 - index], sim, 0);
+            index = 1 - index;
+            fog.SetTexture("_FogSim", rts[index]);
+            fog.SetVector("_FogSimWindow", new Vector4(eye.X, eye.Z, 96, 1));
+            Graphics.RenderMesh(rp, screen, 0, Matrix4x4.Identity);
+            return rr.RenderAndRead(scene);
+        }
+        Step(true);
+        var start = Step(false);
+        byte[] last = start;
+        for (int f = 0; f < 60; f++) last = Step(false);
+        Expect.That(rr.BlitsRun == 1, $"one blit a frame: {rr.BlitsRun}");
+        GpuDevice.WritePng(Paths.Of("docs/status/render/ground-fog-cleared.png"), last, W, H);
+        int cleared = Changed(start, last, W / 3, W * 2 / 3, H / 2, H);
+        Expect.That(cleared > 200, $"the body clears the fog round it: {cleared} px changed");
+
+        // nothing allocated a frame
+        var into = new byte[W * H * 4];
+        long bytes = 0;
+        for (int f = 0; f < 13; f++)
+        {
+            r.Step();
+            long at = GC.GetAllocatedBytesForCurrentThread();
+            Graphics.Blit(rts[index], rts[1 - index], sim, 0);
+            index = 1 - index;
+            fog.SetTexture("_FogSim", rts[index]);
+            Graphics.RenderMesh(rp, screen, 0, Matrix4x4.Identity);
+            rr.RenderAndRead(scene, into);
+            if (f >= 3) bytes += GC.GetAllocatedBytesForCurrentThread() - at;
+        }
+        Expect.That(bytes <= 1024, $"10 frames allocate {bytes} B");
+        Note.Add($"mist over {low} px of the lower half ({high} in the sky); a body clears {cleared} px; {bytes} B over 10 frames");
+    }
+}
