@@ -10,4 +10,8 @@
     <ProjectReference Include="../../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
     <ProjectReference Include="../../../modules/UI/Kettle.UI/Kettle.UI.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the built-in themes (Frost, Dark); a user's theme is a file beside them in form -->
+    <EmbeddedResource Include="Themes/*.theme.json" LogicalName="Kettle.Shells.Themes.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

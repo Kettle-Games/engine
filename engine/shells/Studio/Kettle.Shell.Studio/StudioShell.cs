@@ -22,26 +22,46 @@ public sealed class StudioShell : IShell
     readonly Widgets ui = new();
     readonly HistoryPanel history;
     readonly ChangesPanel changesPanel;
+    // focus mode: the hierarchy shows when asked for (the pill, or the pointer at the left edge), the inspector
+    // slides in on a selection or a chosen file, the project window and console open from the pill
+    public PanelMode Panels { get; set; }
+    readonly FocusChrome chrome;
+    Slide leftSlide, rightSlide, bottomSlide;
+    public bool PinLeft, PinRight, PinBottom;
+    Rect leftShown;
+    public Toasts Toasts => chrome.Toasts;
+    static readonly string[] PillButtonsPlay = { "Pause", "Step", "Restart", "Undo", "Redo", "Save" };
+    static readonly string[] PillButtonsPaused = { "Resume", "Step", "Restart", "Undo", "Redo", "Save" };
+    static readonly string[] PillSwitches = { "Hierarchy", "Project", "Inspector" };
 
     // view state only
-    public Vector3 Pivot;
-    public float Yaw = 35, Pitch = 32, Distance = 22;
-    const float Fov = 50;
+    /// <summary>The scene view's camera (Unity's controls; see <see cref="SceneCamera"/>).</summary>
+    public SceneCamera Camera { get; } = new();
+    public Vector3 Pivot { get => Camera.Pivot; set => Camera.Pivot = value; }
     Rect view;
     float screenW = 1280, screenH = 720;
-    Matrix4x4 viewMatrix, projection, viewProjection, inverse;
-    Vector3 eye;
     public int BottomTab;
     static readonly string[] BottomTabs = { "Project", "Console", "Changes", "History" };
     readonly HashSet<ObjectId> collapsed = new();
     public string Folder = "", File;
     string bar = "", addType = "";
 
-    // a gizmo drag
-    int dragAxis = -1;                 // 0 x, 1 y, 2 z, 3 the ground plane
+    // the gizmo: which handles, how strongly they show, and a drag on one
+    public GizmoTool Tool = GizmoTool.Move;
+    float fade;
+    /// <summary>How strongly the handles show now (0..1): they fade in as the pointer nears the selection.</summary>
+    public float HandleFade => fade;
+    /// <summary>The handles' length in metres at the selection (the same 80 points on screen at any distance).</summary>
+    public float HandleLength => GizmoLength;
+    int dragAxis = -1;                 // 0 x, 1 y, 2 z; 3 the ground plane (move) or every axis (scale)
+    GizmoTool dragTool;
     ObjectId dragging;
     Vector2 dragStart;
-    Vector3 dragOrigin, dragDelta;
+    Vector3 dragOrigin, dragDelta;     // move: where it started (world), how far it's gone
+    Vector3 dragEuler, dragScaleFrom, dragScale = Vector3.One;   // rotate, scale: the saved values at the start, the factors
+    float dragTurn, lastAngle, turnSense = 1;                    // rotate: radians turned on screen so far
+    static readonly string[] ToolLabels = { "Move", "Rotate", "Scale" };
+    static readonly string[] ToolIds = { "gizmo move", "gizmo rotate", "gizmo scale" };
 
     // the console: the last lines the log wrote
     readonly (string level, string text)[] console = new (string, string)[300];
@@ -55,6 +75,7 @@ public sealed class StudioShell : IShell
         Commands = new CommandSender(kernel);
         history = new HistoryPanel(kernel, Commands);
         changesPanel = new ChangesPanel(kernel, Commands);
+        chrome = new FocusChrome(kernel, Commands);
         listen = (level, text) =>
         {
             lock (consoleGate)
@@ -74,40 +95,124 @@ public sealed class StudioShell : IShell
     }
 
     public Rect? Find(string label) => ui.Find(label);
+    public Rect ViewRect => view;
+
+    /// <summary>A panel's tab row and the body below it: across the top (Dark), or inset in the rounded panel (Frost).</summary>
+    (Rect tabs, Rect body) TabRow(Rect r)
+    {
+        if (Theme.Margin <= 0)
+        {
+            var (t, rest) = r.TakeTop(Theme.Row);
+            ui.Canvas.Fill(t, Theme.TabStrip);
+            return (t, rest);
+        }
+        float p = Theme.Pad * 0.6f;
+        return (new Rect(r.X + p, r.Y + p, Math.Max(0, r.W - 2 * p), Theme.Row), r.Below(Theme.Row + p, 0));
+    }
 
     // ---- the frame ----
 
     public void Frame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
-        screenW = renderer?.Width ?? c.Width;
-        screenH = renderer?.Height ?? c.Height;
-        c.Begin((int)screenW, (int)screenH);
+        c.Begin(renderer?.Width ?? c.PixelWidth, renderer?.Height ?? c.PixelHeight);
+        screenW = c.Width;    // points: the canvas's layout space, whatever the UI scale
+        screenH = c.Height;
         ui.Begin(c, input);
-        var all = new Rect(0, 0, screenW, screenH);
-        var (top, rest) = all.TakeTop(40);
-        var (right, main) = rest.TakeRight(310);
-        var (bottom, upper) = main.TakeBottom(Math.Min(240, main.H * 0.4f));
-        var (left, viewRect) = upper.TakeLeft(230);
-        view = viewRect;
+        if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); ui.End(); return; }
+        // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
+        float m = Theme.Margin;
+        var all = new Rect(0, 0, screenW, screenH).Inset(m);
+        var top = all.TakeTop(40).top;
+        var rest = all.Below(40, m);
+        var right = rest.TakeRight(310).right;
+        var main = new Rect(rest.X, rest.Y, Math.Max(0, rest.W - 310 - m), rest.H);
+        float bh = Math.Min(240, main.H * 0.4f);
+        var bottom = main.TakeBottom(bh).bottom;
+        var upper = new Rect(main.X, main.Y, main.W, Math.Max(0, main.H - bh - m));
+        var left = upper.TakeLeft(230).left;
+        view = new Rect(upper.X + 230 + m, upper.Y, Math.Max(0, upper.W - 230 - m), upper.H);
 
-        // camera: orbit with the right (or middle) button, zoom with the wheel; view state, never commands
-        if (input.PanHeld && view.Contains(input.Pointer - input.PanDelta))
-        {
-            Yaw += input.PanDelta.X * 0.3f;
-            Pitch = Math.Clamp(Pitch + input.PanDelta.Y * 0.3f, -10, 89);
-        }
-        if (input.Wheel != 0 && view.Contains(input.Pointer)) Distance = Math.Clamp(Distance * MathF.Pow(0.87f, input.Wheel), 1.5f, 400);
-        Camera();
-        if (renderer != null) renderer.SetView(viewMatrix, projection, eye);
+        // the camera (Unity's scene view controls): view state, never commands
+        if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
+        bool cameraBusy = dragAxis < 0 && Camera.Update(input, view, screenW, screenH, false, ui.Typing);
+        if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (!ui.Typing) Shortcuts(input);
+        ToolKeys(input);
 
         SceneOverlay(c, input);
+        ToolButtons(new Rect(view.X + 8, view.Y + 8, 0, 24));
         TopBar(top);
         Hierarchy(left);
         Inspector(right);
         Bottom(bottom);
-        if (!ui.PointerOverUi || dragAxis >= 0) ViewInput(input);
+        ViewToggle();
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
         ui.End();
+    }
+
+    /// <summary>Only what's needed: the world and the top pill at rest; the inspector slides in on a selection or a
+    /// chosen file, the hierarchy when the pointer reaches the left edge (or pinned from the pill), the project window
+    /// and console from the pill; changes come as toasts.</summary>
+    void FocusFrame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
+    {
+        float m = FocusChrome.Margin, below = m + FocusChrome.PillHeight + m;
+        view = new Rect(0, 0, screenW, screenH);
+        bool selected = !Selected().IsNone;
+        var p = input.Pointer;
+        bool atEdge = p.X >= 0 && p.X < 10 && p.Y > below && dragAxis < 0 && !input.RightHeld && !input.MiddleHeld;
+        bool overLeft = leftSlide.Visible && leftShown.Contains(p);
+        leftSlide.Target = PinLeft || atEdge || (overLeft && leftSlide.Target);
+        rightSlide.Target = PinRight || selected || File != null;
+        bottomSlide.Target = PinBottom;
+        leftSlide.Step(input.Dt); rightSlide.Step(input.Dt); bottomSlide.Step(input.Dt);
+
+        if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
+        if (!ui.Typing && input.Key(ShellKeys.Escape))
+        {
+            if (k.Selection.Selected.Count > 0) Commands.Send("select none");
+            File = null;
+        }
+        bool cameraBusy = dragAxis < 0 && Camera.Update(input, view, screenW, screenH, false, ui.Typing);
+        if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
+        if (!ui.Typing) Shortcuts(input);
+        ToolKeys(input);
+        SceneOverlay(c, input);
+        ToolButtons(new Rect(m, m + 8, 0, 24));
+
+        var labels = (k.Live?.Runtime.Paused ?? true) ? PillButtonsPaused : PillButtonsPlay;
+        int lit = (PinLeft ? 1 : 0) | (PinBottom ? 2 : 0) | (PinRight ? 4 : 0);
+        switch (chrome.Pill(ui, screenW, "studio", labels, PillSwitches, lit, out _))
+        {
+            case 0: Commands.Send(labels == PillButtonsPaused ? "resume" : "pause"); break;
+            case 1: Commands.Send("step"); break;
+            case 2: Commands.Send("restart scene"); break;
+            case 3: Commands.Send("undo"); break;
+            case 4: Commands.Send("redo"); break;
+            case 5: Commands.Send("save"); break;
+            case 6: PinLeft = !PinLeft; if (!PinLeft) leftSlide.Target = false; break;
+            case 7: PinBottom = !PinBottom; break;
+            case 8: PinRight = !PinRight; break;
+        }
+
+        // the panels, each sliding in from its own edge
+        const float lw = 230, rw = 310;
+        float bh = MathF.Min(240, screenH * 0.35f);
+        float rightIn = rightSlide.Eased * (rw + m), bottomIn = bottomSlide.Eased * (bh + m);
+        if (bottomSlide.Visible)
+            Bottom(new Rect(m, screenH - bottomIn, Math.Max(0, screenW - 2 * m - rightIn), bh));
+        if (rightSlide.Visible)
+            Inspector(new Rect(screenW - rightIn, below, rw, Math.Max(0, screenH - below - m)));
+        if (leftSlide.Visible)
+        {
+            leftShown = new Rect(m - (1 - leftSlide.Eased) * (lw + m + 24), below, lw, Math.Max(0, screenH - below - m - bottomIn));
+            Hierarchy(leftShown);
+        }
+        var toggle = new Rect(screenW - m - 104, m + 8, 104, 24);
+        Theme.DrawControl(c, toggle, Theme.Panel);
+        if (ui.Button(toggle, Camera.TopDown ? "Perspective" : "Top-down", id: "view mode")) Camera.TopDown = !Camera.TopDown;
+        chrome.DrawToasts(ui, input.Dt, screenW, screenH - bottomIn);
+
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
     }
 
     void Shortcuts(in ShellInput input)
@@ -118,48 +223,21 @@ public sealed class StudioShell : IShell
         else if (input.Key(ShellKeys.Delete) && Selected() is { IsNone: false } id) Commands.Send("delete " + Ref(id));
     }
 
-    // ---- the camera and its maths ----
+    // ---- the camera ----
 
-    void Camera()
+    public Vector2? ScreenOf(Vector3 w) => Camera.ScreenOf(w);
+    (Vector3 from, Vector3 dir) Ray(Vector2 s) => Camera.Ray(s);
+    static Vector3? OnPlane((Vector3 from, Vector3 dir) ray, float height) => SceneCamera.OnPlane(ray, height);
+    public Vector3? WorldAt(Vector2 screen) => Camera.Ground(screen);
+
+    /// <summary>The view's corner switch between the perspective scene view and the straight-down one.</summary>
+    void ViewToggle()
     {
-        float yaw = Yaw * MathF.PI / 180, pitch = Pitch * MathF.PI / 180;
-        var back = new Vector3(MathF.Cos(pitch) * MathF.Sin(yaw), MathF.Sin(pitch), -MathF.Cos(pitch) * MathF.Cos(yaw));
-        eye = Pivot + back * Distance;
-        viewMatrix = Matrix4x4.CreateLookAtLeftHanded(eye, Pivot, Vector3.UnitY);
-        // an off-centre frustum, so the scene view's middle is the camera's middle though the picture fills the window
-        const float near = 0.1f, far = 2000;
-        var vc = view.H > 0 ? view.Center : new Vector2(screenW / 2, screenH / 2);
-        float s = near * MathF.Tan(Fov * MathF.PI / 360) / Math.Max(1, view.H / 2);
-        projection = Matrix4x4.CreatePerspectiveOffCenterLeftHanded(-vc.X * s, (screenW - vc.X) * s, -(screenH - vc.Y) * s, vc.Y * s, near, far);
-        viewProjection = viewMatrix * projection;
-        Matrix4x4.Invert(viewProjection, out inverse);
+        var r = new Rect(view.Right - 112, view.Y + 8, 104, 24);
+        // it sits on the world, so it gets the panels' glass under it (legible over sky or grass)
+        if (Theme.Margin > 0) Theme.DrawControl(ui.Canvas, r, Theme.Panel);
+        if (ui.Button(r, Camera.TopDown ? "Perspective" : "Top-down", id: "view mode")) Camera.TopDown = !Camera.TopDown;
     }
-
-    public Vector2? ScreenOf(Vector3 w)
-    {
-        var p = Vector4.Transform(new Vector4(w, 1), viewProjection);
-        if (p.W <= 1e-4f) return null;
-        return new Vector2((p.X / p.W * 0.5f + 0.5f) * screenW, (0.5f - p.Y / p.W * 0.5f) * screenH);
-    }
-
-    (Vector3 from, Vector3 dir) Ray(Vector2 s)
-    {
-        float x = s.X / screenW * 2 - 1, y = 1 - s.Y / screenH * 2;
-        var a = Vector4.Transform(new Vector4(x, y, 0, 1), inverse);
-        var b = Vector4.Transform(new Vector4(x, y, 1, 1), inverse);
-        var from = new Vector3(a.X, a.Y, a.Z) / a.W;
-        var to = new Vector3(b.X, b.Y, b.Z) / b.W;
-        return (from, Vector3.Normalize(to - from));
-    }
-
-    static Vector3? OnPlane((Vector3 from, Vector3 dir) ray, float height)
-    {
-        if (MathF.Abs(ray.dir.Y) < 1e-5f) return null;
-        float t = (height - ray.from.Y) / ray.dir.Y;
-        return t < 0 ? null : ray.from + ray.dir * t;
-    }
-
-    public Vector3? WorldAt(Vector2 screen) => OnPlane(Ray(screen), 0);
 
     // ---- what the scene view shows over the picture ----
 
@@ -218,26 +296,25 @@ public sealed class StudioShell : IShell
         return new Rect(x0, y0, x1 - x0, y1 - y0);
     }
 
-    static readonly Color[] AxisColors = { new(0.95f, 0.3f, 0.3f, 1), new(0.4f, 0.9f, 0.35f, 1), new(0.3f, 0.55f, 1, 1) };
-    static readonly string[] AxisIds = { "move x", "move y", "move z" };
-    static readonly Vector3[] Axes = { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ };
-    float GizmoLength => Distance * 0.11f;
+    static Vector3[] Axes => Gizmo.Axes;
+    /// <summary>The handles' length in metres at the selection, set each frame so they're the same size on screen
+    /// (80 points) however near or far the camera is; held still while a handle is dragged.</summary>
+    float GizmoLength = 1;
+    const float GizmoPoints = 80;
+
+    float LengthAt(Vector3 at)
+    {
+        if (Camera.TopDown) return GizmoPoints / Camera.Zoom2D;
+        float depth = MathF.Max(0.1f, Vector3.Dot(at - Camera.Eye, Camera.Forward));
+        return GizmoPoints * 2 * depth * MathF.Tan(SceneCamera.Fov * MathF.PI / 360) / MathF.Max(1, view.H);
+    }
 
     void SceneOverlay(UiCanvas c, in ShellInput input)
     {
         c.Clip(view);
         if (k.ActiveScene == null) { c.Text(view.X + 12, view.Y + 12, "No scene open: open one from the Project window.", Theme.Dim); c.NoClip(); return; }
         // a metre grid on the ground around the pivot, then the axes
-        float gx = MathF.Round(Pivot.X), gz = MathF.Round(Pivot.Z);
-        int reach = (int)Math.Clamp(Distance, 10, 40);
-        for (int i = -reach; i <= reach; i++)
-        {
-            var faint = new Color(1, 1, 1, i % 5 == 0 ? 0.12f : 0.05f);
-            if (ScreenOf(new Vector3(gx + i, 0, gz - reach)) is { } a0 && ScreenOf(new Vector3(gx + i, 0, gz + reach)) is { } a1) c.Line(a0, a1, faint);
-            if (ScreenOf(new Vector3(gx - reach, 0, gz + i)) is { } b0 && ScreenOf(new Vector3(gx + reach, 0, gz + i)) is { } b1) c.Line(b0, b1, faint);
-        }
-        if (ScreenOf(new Vector3(-50, 0, 0)) is { } ax0 && ScreenOf(new Vector3(50, 0, 0)) is { } ax1) c.Line(ax0, ax1, new Color(1, 0.4f, 0.4f, 0.35f));
-        if (ScreenOf(new Vector3(0, 0, -50)) is { } az0 && ScreenOf(new Vector3(0, 0, 50)) is { } az1) c.Line(az0, az1, new Color(0.4f, 0.6f, 1, 0.35f));
+        GroundGrid.Draw(c, Camera, view, 1);
 
         // locks held by others, the object under the pointer, the selection
         foreach (var o in k.Scene.Objects)
@@ -247,35 +324,114 @@ public sealed class StudioShell : IShell
                 c.Text(lb.X, lb.Y - 18, $"{o.Name}: {by}", Theme.Warn);
             }
         if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && PickAt(input.Pointer) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
-            c.Outline(hb, new Color(1, 1, 1, 0.35f), 1);
+            c.Outline(hb, Theme.Hover, 1);
         var id = Selected();
         if (!id.IsNone)
         {
-            var origin = Placement.World(k.Scene, id).Translation;
-            var at = origin + (dragAxis >= 0 && id == dragging ? dragDelta : Vector3.Zero);
+            var world = Placement.World(k.Scene, id);
+            var origin = world.Translation;
+            bool mine = dragAxis >= 0 && id == dragging;
+            var at = origin + (mine && dragTool == GizmoTool.Move ? dragDelta : Vector3.Zero);
             if (ScreenBox(id) is { } sb) { c.Outline(sb, Theme.Accent, 2); c.Text(sb.X, sb.Bottom + 3, k.Scene.Get(id).Name, Theme.Text); }
-            if (ScreenOf(at) is { } o)
-            {
-                for (int i = 0; i < 3; i++)
-                {
-                    if (ScreenOf(at + Axes[i] * GizmoLength) is not { } e) continue;
-                    var col = dragAxis == i ? new Color(1, 0.9f, 0.3f, 1) : AxisColors[i];
-                    c.Line(o, e, col, 3);
-                    var handle = new Rect(e.X - 7, e.Y - 7, 14, 14);
-                    c.Fill(handle, col);
-                    ui.Place(AxisIds[i], handle);
-                }
-                var centre = new Rect(o.X - 8, o.Y - 8, 16, 16);
-                c.Outline(centre, dragAxis == 3 ? new Color(1, 0.9f, 0.3f, 1) : Theme.Text, 2);
-                ui.Place("move xz", centre);
-                if (dragAxis >= 0)
-                    c.Text(o.X + 14, o.Y + 10, $"{Lines.N(at.X)}, {Lines.N(at.Y)}, {Lines.N(at.Z)}", Theme.Text);
-            }
+            if (!mine) GizmoLength = LengthAt(at);
+            if (ScreenOf(at) is { } o) Handles(c, input, world, at, o, mine);
         }
         c.NoClip();
     }
 
     // ---- clicks and drags in the view ----
+
+    /// <summary>The selection's handles for the tool in use, faded by how near the pointer is (full while dragging).</summary>
+    void Handles(UiCanvas c, in ShellInput input, Matrix4x4 world, Vector3 at, Vector2 o, bool mine)
+    {
+        float len = GizmoLength;
+        float reach = ScreenOf(at + Vector3.UnitY * len) is { } up ? MathF.Max(70, Vector2.Distance(o, up) * 1.4f) : 90;
+        fade = Gizmo.Fade(fade, input.Pointer, o, reach, input.Dt, mine);
+        float a = fade;
+        Color Tint(Color col) => col with { a = col.a * a };
+        switch (Tool)
+        {
+            case GizmoTool.Move:
+                for (int i = 0; i < 3; i++)
+                {
+                    if (ScreenOf(at + Axes[i] * len) is not { } e) continue;
+                    var col = Tint(mine && dragAxis == i ? Gizmo.Active : Gizmo.AxisColors[i]);
+                    c.Line(o, e, col, 3);
+                    var handle = new Rect(e.X - 7, e.Y - 7, 14, 14);
+                    c.Fill(handle, col);
+                    ui.Place(Gizmo.MoveIds[i], handle);
+                }
+                var centre = new Rect(o.X - 8, o.Y - 8, 16, 16);
+                c.Outline(centre, Tint(mine && dragAxis == 3 ? Gizmo.Active : Theme.Text), 2);
+                ui.Place("move xz", centre);
+                if (mine) c.Text(o.X + 14, o.Y + 10, $"{Lines.N(at.X)}, {Lines.N(at.Y)}, {Lines.N(at.Z)}", Theme.Text);
+                break;
+            case GizmoTool.Rotate:
+                for (int i = 0; i < 3; i++)
+                {
+                    bool active = mine && dragAxis == i;
+                    if (mine && !active) continue;   // while turning, only the ring in use
+                    var col = Tint(active ? Gizmo.Active : Gizmo.AxisColors[i]);
+                    if (Gizmo.Ring(c, Camera, at, Axes[i], len, col, active ? 3 : 2) is { } grab)
+                        ui.Place(Gizmo.RotateIds[i], new Rect(grab.X - 7, grab.Y - 7, 14, 14));
+                }
+                if (mine)
+                {
+                    c.Line(o, input.Pointer, Gizmo.Active with { a = 0.6f }, 1);
+                    c.Text(input.Pointer.X + 14, input.Pointer.Y + 10, Lines.N(TurnDegrees(input)) + " deg", Theme.Text);
+                }
+                break;
+            case GizmoTool.Scale:
+                for (int i = 0; i < 3; i++)
+                {
+                    float f = mine && (dragAxis == i || dragAxis == 3) ? (i == 0 ? dragScale.X : i == 1 ? dragScale.Y : dragScale.Z) : 1;
+                    if (ScreenOf(at + Gizmo.LocalAxis(world, i) * len * f) is not { } e) continue;
+                    var col = Tint(mine && (dragAxis == i || dragAxis == 3) ? Gizmo.Active : Gizmo.AxisColors[i]);
+                    c.Line(o, e, col, 3);
+                    var handle = new Rect(e.X - 6, e.Y - 6, 12, 12);
+                    c.RoundFill(handle, 2, col);
+                    ui.Place(Gizmo.ScaleIds[i], handle);
+                }
+                var all = new Rect(o.X - 7, o.Y - 7, 14, 14);
+                c.RoundFill(all, 2, Tint(mine && dragAxis == 3 ? Gizmo.Active : Theme.Text));
+                ui.Place("scale all", all);
+                if (mine)
+                {
+                    var s = dragScaleFrom * dragScale;
+                    c.Text(o.X + 14, o.Y + 10, $"{Lines.N(s.X)}, {Lines.N(s.Y)}, {Lines.N(s.Z)}", Theme.Text);
+                }
+                break;
+        }
+    }
+
+    /// <summary>The handle under a screen point for the tool in use: an axis 0..2, 3 (the plane or every axis), or −1.</summary>
+    int HandleAt(Vector2 p, ObjectId id)
+    {
+        string[] ids = Tool switch { GizmoTool.Rotate => Gizmo.RotateIds, GizmoTool.Scale => Gizmo.ScaleIds, _ => Gizmo.MoveIds };
+        for (int i = 0; i < 3; i++) if (ui.Find(ids[i]) is { } h && h.Contains(p)) return i;
+        if (Tool == GizmoTool.Move && ui.Find("move xz") is { } m && m.Contains(p)) return 3;
+        if (Tool == GizmoTool.Scale && ui.Find("scale all") is { } a && a.Contains(p)) return 3;
+        if (Tool == GizmoTool.Rotate)
+        {
+            var origin = Placement.World(k.Scene, id).Translation;
+            int best = -1;
+            float bestD = 7;
+            for (int i = 0; i < 3; i++)
+            {
+                float d = Gizmo.RingDistance(Camera, origin, Axes[i], GizmoLength, p);
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            return best;
+        }
+        return -1;
+    }
+
+    /// <summary>The turn so far in degrees about the dragged ring's axis (Ctrl snaps to 15).</summary>
+    float TurnDegrees(in ShellInput input)
+    {
+        float d = dragTurn * turnSense * 180 / MathF.PI;
+        return input.Is(ViewKeys.Ctrl) ? MathF.Round(d / 15) * 15 : MathF.Round(d, 1);
+    }
 
     void ViewInput(in ShellInput input)
     {
@@ -283,17 +439,18 @@ public sealed class StudioShell : IShell
         if (input.Pressed && view.Contains(input.Pointer))
         {
             // a gizmo handle first, then picking
-            int axis = -1;
-            if (!id.IsNone)
-            {
-                for (int i = 0; i < 3; i++) if (ui.Find(AxisIds[i]) is { } h && h.Contains(input.Pointer)) axis = i;
-                if (axis < 0 && ui.Find("move xz") is { } m && m.Contains(input.Pointer)) axis = 3;
-            }
+            int axis = id.IsNone ? -1 : HandleAt(input.Pointer, id);
             if (axis >= 0 && Lines.LockedBy(k, id) is { } by) Commands.LastRefusal($"{k.Scene.Get(id).Name} is locked by {by}");
             else if (axis >= 0)
             {
-                dragAxis = axis; dragging = id; dragStart = input.Pointer; dragDelta = Vector3.Zero;
+                dragAxis = axis; dragTool = Tool; dragging = id; dragStart = input.Pointer; dragDelta = Vector3.Zero;
                 dragOrigin = Placement.World(k.Scene, id).Translation;
+                var t = k.Scene.Get(id).GetComponent("Transform");
+                dragEuler = Vector3.Zero; dragScaleFrom = Vector3.One; dragScale = Vector3.One; dragTurn = 0;
+                t?.Get("localRotation")?.TryVector3(out dragEuler);
+                if (t?.Get("localScale") is { } sv) sv.TryVector3(out dragScaleFrom);
+                if (ScreenOf(dragOrigin) is { } o) lastAngle = Gizmo.Angle(input.Pointer - o);
+                if (dragTool == GizmoTool.Rotate) turnSense = Gizmo.ScreenSense(Camera, dragOrigin, Axes[axis], GizmoLength);
                 Commands.Send("lock " + Ref(id));
             }
             else
@@ -303,33 +460,102 @@ public sealed class StudioShell : IShell
                 else if (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit) Commands.Send("select " + Ref(hit));
             }
         }
-        if (dragAxis >= 0)
+        if (dragAxis < 0) return;
+        if (!k.Scene.Contains(dragging)) { dragAxis = -1; return; }
+        var origin = ScreenOf(dragOrigin);
+        switch (dragTool)
         {
-            if (!k.Scene.Contains(dragging)) { dragAxis = -1; return; }
-            if (dragAxis == 3)
-            {
-                if (OnPlane(Ray(dragStart), dragOrigin.Y) is { } a && OnPlane(Ray(input.Pointer), dragOrigin.Y) is { } b) dragDelta = b - a;
-            }
-            else if (ScreenOf(dragOrigin) is { } o && ScreenOf(dragOrigin + Axes[dragAxis] * GizmoLength) is { } e)
-            {
-                var along = e - o;
-                float pixels = along.Length();
-                if (pixels > 2) dragDelta = Axes[dragAxis] * (Vector2.Dot(input.Pointer - dragStart, along / pixels) / pixels * GizmoLength);
-            }
-            if (input.Released)
-            {
-                if (dragDelta.Length() > 1e-3f)
+            case GizmoTool.Move:
+                if (dragAxis == 3)
                 {
-                    // the new world position, into the parent's space: one command for the whole drag
-                    Matrix4x4.Invert(Placement.ParentWorld(k.Scene, dragging), out var toLocal);
-                    var local = Vector3.Transform(dragOrigin + dragDelta, toLocal);
-                    local = new Vector3(MathF.Round(local.X, 2), MathF.Round(local.Y, 2), MathF.Round(local.Z, 2));
-                    Commands.Send($"set {Ref(dragging)}.Transform.localPosition {Lines.V(local)}");
+                    if (OnPlane(Ray(dragStart), dragOrigin.Y) is { } a && OnPlane(Ray(input.Pointer), dragOrigin.Y) is { } b) dragDelta = b - a;
                 }
-                Commands.Send("unlock " + Ref(dragging));
-                dragAxis = -1;
-                dragging = ObjectId.None;
+                else if (origin is { } o && ScreenOf(dragOrigin + Axes[dragAxis] * GizmoLength) is { } e)
+                {
+                    var along = e - o;
+                    float pixels = along.Length();
+                    if (pixels > 2) dragDelta = Axes[dragAxis] * (Vector2.Dot(input.Pointer - dragStart, along / pixels) / pixels * GizmoLength);
+                }
+                break;
+            case GizmoTool.Rotate:
+                if (origin is { } ro && Vector2.Distance(input.Pointer, ro) > 3)
+                {
+                    float angle = Gizmo.Angle(input.Pointer - ro);
+                    dragTurn += Gizmo.Wrap(angle - lastAngle);
+                    lastAngle = angle;
+                }
+                break;
+            case GizmoTool.Scale:
+                if (dragAxis == 3)
+                {
+                    float f = MathF.Max(0.01f, 1 + ((input.Pointer.X - dragStart.X) - (input.Pointer.Y - dragStart.Y)) / 120);
+                    dragScale = new Vector3(f);
+                }
+                else if (origin is { } so && ScreenOf(dragOrigin + Gizmo.LocalAxis(Placement.World(k.Scene, dragging), dragAxis) * GizmoLength) is { } se)
+                {
+                    var along = se - so;
+                    float pixels = along.Length();
+                    if (pixels > 2)
+                    {
+                        float f = MathF.Max(0.01f, 1 + Vector2.Dot(input.Pointer - dragStart, along / pixels) / pixels);
+                        dragScale = dragAxis == 0 ? new Vector3(f, 1, 1) : dragAxis == 1 ? new Vector3(1, f, 1) : new Vector3(1, 1, f);
+                    }
+                }
+                break;
+        }
+        if (!input.Released) return;
+        // one command for the whole drag
+        switch (dragTool)
+        {
+            case GizmoTool.Move when dragDelta.Length() > 1e-3f:
+            {
+                // the new world position, into the parent's space
+                Matrix4x4.Invert(Placement.ParentWorld(k.Scene, dragging), out var toLocal);
+                var local = Vector3.Transform(dragOrigin + dragDelta, toLocal);
+                local = new Vector3(MathF.Round(local.X, 2), MathF.Round(local.Y, 2), MathF.Round(local.Z, 2));
+                Commands.Send($"set {Ref(dragging)}.Transform.localPosition {Lines.V(local)}");
+                break;
             }
+            case GizmoTool.Rotate when MathF.Abs(TurnDegrees(input)) > 0.05f:
+            {
+                var euler = Gizmo.Turned(dragEuler, Placement.ParentWorld(k.Scene, dragging), Axes[dragAxis], TurnDegrees(input));
+                Commands.Send($"set {Ref(dragging)}.Transform.localRotation {Lines.V(euler)}");
+                break;
+            }
+            case GizmoTool.Scale when Vector3.Distance(dragScale, Vector3.One) > 1e-3f:
+            {
+                var s = dragScaleFrom * dragScale;
+                s = new Vector3(MathF.Round(s.X, 3), MathF.Round(s.Y, 3), MathF.Round(s.Z, 3));
+                Commands.Send($"set {Ref(dragging)}.Transform.localScale {Lines.V(s)}");
+                break;
+            }
+        }
+        Commands.Send("unlock " + Ref(dragging));
+        dragAxis = -1;
+        dragging = ObjectId.None;
+    }
+
+    /// <summary>W, E and R pick move, rotate and scale (Unity's keys) when the right button isn't flying the camera;
+    /// the view's corner has the same three as buttons.</summary>
+    void ToolKeys(in ShellInput input)
+    {
+        if (ui.Typing || input.RightHeld || dragAxis >= 0) return;
+        if (input.Tapped(ViewKeys.W)) Tool = GizmoTool.Move;
+        else if (input.Tapped(ViewKeys.E)) Tool = GizmoTool.Rotate;
+        else if (input.Tapped(ViewKeys.R)) Tool = GizmoTool.Scale;
+    }
+
+    void ToolButtons(Rect at)
+    {
+        var c = ui.Canvas;
+        float x = at.X;
+        for (int i = 0; i < 3; i++)
+        {
+            float w = MathF.Ceiling(c.Measure(ToolLabels[i])) + 20;
+            var r = new Rect(x, at.Y, w, at.H);
+            if (Theme.Margin > 0 || Panels == PanelMode.Focus) Theme.DrawControl(c, r, Theme.Panel);
+            if (ui.Button(r, ToolLabels[i], (int)Tool == i, ToolIds[i])) Tool = (GizmoTool)i;
+            x += w + Theme.Gap;
         }
     }
 
@@ -339,8 +565,9 @@ public sealed class StudioShell : IShell
     {
         ui.Panel(r);
         var c = ui.Canvas;
-        c.Text(r.X + 12, r.Y + 9, k.Project?.Name ?? "Kettle", Theme.Text, TextSize.Large);
-        c.Text(r.X + 120, r.Y + 13, "studio", Theme.Dim);
+        float tx = r.X + 12 + Theme.Current.Radius / 2;
+        tx += c.Text(tx, ui.TextY(r, TextSize.Large), Lines.Short(k.Project?.Name ?? "Kettle", 12), Theme.Text, TextSize.Large) + 10;
+        c.Text(tx, ui.TextY(r), "studio", Theme.Dim);
         bool paused = k.Live?.Runtime.Paused ?? true;
         string[] labels = { paused ? "Resume" : "Pause", "Step", "Restart", "Undo", "Redo", "Save" };
         switch (ui.Buttons(new Rect(r.X + 190, r.Y + 7, 520, 26), labels))
@@ -352,12 +579,12 @@ public sealed class StudioShell : IShell
             case 4: Commands.Send("redo"); break;
             case 5: Commands.Send("save"); break;
         }
-        float x = r.X + 730;
+        float x = r.X + 730, ty = ui.TextY(r);
         long frame = k.Live?.Runtime.Frame ?? k.Frame;
-        x += c.Text(x, r.Y + 13, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
-        if (k.Session is { } s) x += c.Text(x, r.Y + 13, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
+        x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
+        if (k.Session is { } s) x += c.Text(x, ty, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
         if (Commands.LastAnswer.Length > 0)
-            c.Text(x, r.Y + 13, Lines.Short(Commands.LastAnswer.Replace('\n', ' '), Math.Max(8, (int)((r.Right - x) / 7))), Commands.LastOk ? Theme.Good : Theme.Warn);
+            c.Text(x, ty, Lines.Short(Commands.LastAnswer.Replace('\n', ' '), Math.Max(8, (int)((r.Right - x) / 7))), Commands.LastOk ? Theme.Good : Theme.Warn);
     }
 
     void Hierarchy(Rect r)
@@ -398,14 +625,14 @@ public sealed class StudioShell : IShell
         ui.EndScroll(area, "hierarchy", y - top);
     }
 
-    void c_EdgeRight(Rect r) => ui.Canvas.Fill(new Rect(r.Right - 1, r.Y, 1, r.H), Theme.PanelEdge);
+    void c_EdgeRight(Rect r) { if (Theme.Margin <= 0) ui.Canvas.Fill(new Rect(r.Right - 1, r.Y, 1, r.H), Theme.PanelEdge); }
 
     static Vector3 Round(Vector3 v) => new(MathF.Round(v.X, 2), MathF.Round(v.Y, 2), MathF.Round(v.Z, 2));
 
     void Inspector(Rect r)
     {
         ui.Panel(r);
-        ui.Canvas.Fill(new Rect(r.X, r.Y, 1, r.H), Theme.PanelEdge);
+        if (Theme.Margin <= 0) ui.Canvas.Fill(new Rect(r.X, r.Y, 1, r.H), Theme.PanelEdge);
         var c = ui.Canvas;
         var area = r.Inset(Theme.Pad);
         ui.Heading(ref area, "Inspector");
@@ -428,7 +655,7 @@ public sealed class StudioShell : IShell
         }
         var (parentRow, rest3) = area.TakeTop(Theme.Row);
         area = rest3.TakeTop(Theme.Gap).rest;
-        c.Text(parentRow.X, parentRow.Y + 5, "parent", Theme.Dim);
+        c.Text(parentRow.X, ui.TextY(parentRow), "parent", Theme.Dim);
         string parent = o.Parent.IsNone ? "root" : k.Scene.PathOf(o.Parent);
         if (ui.TextField(new Rect(parentRow.X + 70, parentRow.Y, parentRow.W - 70, parentRow.H), "inspector parent", parent, out var newParent) && newParent.Trim().Length > 0)
             Commands.Send($"reparent {me} {(newParent.Trim() == "root" ? "root" : Lines.Quote(newParent.Trim()))}");
@@ -454,15 +681,15 @@ public sealed class StudioShell : IShell
             string label = comp.Type + (index > 0 ? $"[{index}]" : "");
             var head = new Rect(list.X, y, list.W - 6, 22);
             y += 24;
-            c.Fill(head, Theme.Button);
-            c.Text(head.X + 6, head.Y + 3, comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type, Theme.Text);
+            Theme.DrawControl(c, head, Theme.Button);
+            c.Text(head.X + 6 + Theme.Current.ControlRadius / 2, ui.TextY(head), comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type, Theme.Text);
             if (comp.Type != "Transform" && ui.Button(new Rect(head.Right - 22, head.Y, 22, head.H), "x", id: "remove " + label)) Commands.Send("remove " + address);
             foreach (var (field, value) in comp.Fields.ToArray())
             {
                 var row = new Rect(list.X, y, list.W - 6, Theme.Row - 2);
                 y += Theme.Row;
                 if (row.Bottom < list.Y || row.Y > list.Bottom) continue;
-                c.Text(row.X + 4, row.Y + 4, Lines.Short(field, 14), Theme.Dim);
+                c.Text(row.X + 4, ui.TextY(row), Lines.Short(field, 14), Theme.Dim);
                 var edit = new Rect(row.X + 108, row.Y, row.W - 108, row.H);
                 Field(edit, $"field {label}.{field}", $"{address}.{field}", value);
             }
@@ -526,9 +753,8 @@ public sealed class StudioShell : IShell
     void Bottom(Rect r)
     {
         ui.Panel(r);
-        ui.Canvas.Fill(new Rect(r.X, r.Y, r.W, 1), Theme.PanelEdge);
-        var (tabs, body) = r.TakeTop(Theme.Row);
-        ui.Canvas.Fill(tabs, new Color(0.09f, 0.1f, 0.115f, 1));
+        if (Theme.Margin <= 0) ui.Canvas.Fill(new Rect(r.X, r.Y, r.W, 1), Theme.PanelEdge);
+        var (tabs, body) = TabRow(r);
         BottomTab = ui.Tabs(tabs, BottomTabs, BottomTab);
         var area = body.Inset(Theme.Pad);
         switch (BottomTab)
@@ -627,12 +853,16 @@ public sealed class StudioShell : IShell
         for (int i = from; i < shown.Length; i++, y += h)
         {
             var (level, text) = shown[i];
-            var color = level == "error" ? new Color(1, 0.45f, 0.45f, 1) : level == "warn" ? Theme.Warn : text.StartsWith("> ", StringComparison.Ordinal) ? Theme.Accent : Theme.Text;
+            var color = level == "error" ? Theme.Error : level == "warn" ? Theme.Warn : text.StartsWith("> ", StringComparison.Ordinal) ? Theme.Accent : Theme.Text;
             c.Text(lines.X + 4, y, Lines.Short(text.Replace('\n', ' '), (int)(lines.W / 7)), color);
         }
     }
 
     string Ref(ObjectId id) => Lines.Ref(k.Scene, id);
 
-    public void Dispose() => Log.Written -= listen;
+    public void Dispose()
+    {
+        Log.Written -= listen;
+        chrome.Dispose();
+    }
 }

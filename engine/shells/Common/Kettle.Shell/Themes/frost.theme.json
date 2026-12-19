@@ -1,0 +1,45 @@
+// Frost: Kettle's default look (docs/EditorLook.md). A light layer floating over the game: panels are a dark,
+// see-through tint with room between them, rounded, lifted by a soft shadow, with a faint highlight on the top edge
+// and no hard borders. White text with a soft shadow, so it reads over any scene. One accent, kettle copper.
+// (The doc's panels blur the world under them; until the renderer offers that blur, the tint is a little stronger
+// than the doc's .35 so text stays legible over bright scenes.)
+{
+  "kettle": "theme",
+  "version": 1,
+  "name": "Frost",
+  "base": "dark",
+  "colors": {
+    "panel": "#141A18",
+    "panelEdge": "#FFFFFF1A",
+    "highlight": "#FFFFFF2E",
+    "shadow": "#00000047",
+    "button": "#FFFFFF14",
+    "buttonHover": "#FFFFFF2B",
+    "field": "#0000004D",
+    "tabStrip": "#00000000",
+    "accent": "#E8894A",
+    "onAccent": "#FFFFFF",
+    "selection": "#E8894A66",
+    "text": "#FFFFFF",
+    "dim": "#FFFFFFA8",
+    "textShadow": "#0000008C",
+    "good": "#6BD39A",
+    "warn": "#F2B84B",
+    "error": "#FF7A7A",
+    "agent": "#6AA8FF",
+    "grid": "#FFFFFF1C",
+    "axisX": "#FF6B6B99",
+    "axisZ": "#6AA8FF99",
+    "marker": "#FFFFFF66",
+    "hover": "#FFFFFF66"
+  },
+  "type": {
+    "fonts": ["Inter-Regular.ttf", "Inter.ttf", "InterVariable.ttf", "Inter-Variable.ttf", "segoeui.ttf", "DejaVuSans.ttf"],
+    "size": 13,
+    "large": 18
+  },
+  "row": 26, "pad": 10, "gap": 4,
+  "margin": 12, "radius": 16, "controlRadius": 10,
+  "glass": 0.64, "shadowSize": 18,
+  "motion": 0.15
+}

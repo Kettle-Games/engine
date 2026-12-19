@@ -82,9 +82,11 @@ static class StudioChecks
         var img = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(Path.Combine(outDir, "2-inspector.png")), StbImageSharp.ColorComponents.RedGreenBlue);
         (int r, int g, int b) Px(int x, int y) { int i = (y * img.Width + x) * 3; return (img.Data[i], img.Data[i + 1], img.Data[i + 2]); }
         var panel = Px(100, 400);
-        Expect.That(panel.r < 50 && panel.g < 50 && panel.b < 60, $"the hierarchy panel is dark, got {panel}");
         var ground = Px(600, 440);
         Expect.That(ground.g > ground.r && ground.g > ground.b && ground.g > 120, $"the scene view shows the ground, got {ground}");
+        // the hierarchy is a panel over the picture: solid and dark (Dark), or a dark glass tint over the world (Frost)
+        static float Luma((int r, int g, int b) p) => 0.2126f * p.r + 0.7152f * p.g + 0.0722f * p.b;
+        Expect.That(Luma(panel) < Luma(ground) * 0.75f, $"the hierarchy panel darkens what's under it, got {panel} against the ground's {ground}");
         var sky = Px(600, 60);
         Expect.That(sky.b > sky.r && sky.b > 150, $"and the sky above it, got {sky}");
         Note.Add($"{sent.Length} lines from two shells, {entries.Count} timeline entries; the replay saves the same scene");
