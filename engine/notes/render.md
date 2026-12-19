@@ -16,8 +16,8 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
   begin runs before the scene is gathered (what a handler moves shows that frame); a throwing handler is logged.
   `render-callbacks`.
 - `Graphics.RenderMesh` / `RenderMeshInstanced` (matrices, or structs with the matrix first) with `RenderParams`
-  (material, property block, camera, layer, shadows): drawn by every render of that game frame, then dropped. Instances
-  are drawn one by one (no GPU instancing yet). `render-graphics`.
+  (material, property block, camera, layer, shadows): drawn by every render of that game frame, then dropped. Opaque
+  instances draw by GPU instancing (below). `render-graphics`.
 - `MaterialPropertyBlock`/`Material`: `SetMatrix`, float/vector/matrix arrays, `HasColor/HasFloat/HasVector/HasInt/
   HasMatrix`. `unity-property-blocks`.
 - `Camera`: `orthographic`/`orthographicSize`, `cullingMask` (honoured, saved), `clearFlags`, `allowHDR/MSAA`,
@@ -57,6 +57,37 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
   (0.29 %). Kettle's BC decoder matches BCnEncoder's; its ASTC blocks decode the same in an independent decoder.
   `texture-compression`, `render-texture-compression`.
 
+**GPU instancing** (render lane, 2026-12-19): `Graphics.RenderMeshInstanced` (Bards' grass, flowers and props).
+
+![4096 instanced grass blades, each its own green](../docs/status/render/instancing.png)
+
+- Several opaque copies of a mesh draw as GPU instances: each copy's matrix (three columns) and tint go into one list
+  a frame, streamed with the frame's uploads; groups of 256 copies are one draw each with bounds round them, so shadow
+  cascades skip the groups outside them. Normals come from the matrix's cofactors (right under any scale).
+- A per-instance `_BaseColor` (or `_Color`) vector array in the property block tints each copy (taken at the call, as
+  Unity does). See-through copies are still drawn one by one, to sort. `SceneRenderer.Instancing = false` draws every
+  copy on its own (same picture).
+- 4096 blades on lavapipe at 640×360: 51 draws (124 shadow) and 78 ms a frame instanced, against 4131 draws (14716
+  shadow) and 437 ms one by one; the pictures are identical; 0 B a frame. `render-instancing`.
+
+**LODGroup** (render lane, 2026-12-19): Unity's levels of detail.
+
+![A LOD group at its middle level](../docs/status/render/lods.png)
+
+- `LODGroup` (`SetLODs/GetLODs`, `lodCount`, `ForceLOD`, `RecalculateBounds`, `size`, `localReferencePoint`,
+  `fadeMode`) and `LOD` (`screenRelativeTransitionHeight`, `renderers`). Each camera picks the first level the group
+  still fills (its size on screen over the screen's height × `QualitySettings.lodBias`, at least
+  `QualitySettings.maximumLODLevel`); other levels' renderers aren't gathered, nor drawn into shadows. Past the last
+  level nothing is drawn; a group switched off draws every level. No cross-fade. 0 B a frame. `unity-lods`.
+
+**GPU time per pass** (render lane, 2026-12-19): for profiling Bards' look against its budget.
+
+- `SceneRenderer.GpuTimings` (or `KETTLE_GPU_TIMINGS=1`) submits the frame's uploads and then each render-graph pass
+  on its own and waits for it, timing each on the GPU (SDL's GPU API has no timestamp queries, so this stalls: a
+  profiling mode, not for shipping). `GpuPassTimes(list)` reads the last frame's times; with the profiler on they are
+  also "gpu ms <pass>" plots in Tracy. Same picture, 0 B a frame. `render-gpu-timings`.
+- The valley at 960×540 on lavapipe: forward 22.6 ms, post 15.9, shadows 9.7, bloom 4.6, depth of field ~8 (of 73).
+
 ## Questions
 
 ### Bards' render API (19 Dec)
@@ -76,7 +107,7 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
 - `Texture2D.gpu` is one cache slot shared by every renderer and the game UI. The renderer now only reuses a texture
   it made and clears the slot when it's disposed (a freed texture was being drawn by the next renderer: a crash in the
   full check run). `GameUiOverlay.Texture` reuses and disposes whatever is in the slot; it should do the same.
-- `Graphics.RenderMeshInstanced` draws each instance as its own draw; per-parameter override flags of volume effects
+- Per-parameter override flags of volume effects
   aren't kept (an active effect overrides all its settings); `TextureCurve` has no colour-curves effect behind it.
 
 ### Compressed textures (19 Dec)
@@ -89,3 +120,13 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
   close that if normals look soft on phones.
 - BC7 encoding uses BCnEncoder's Balanced quality: cooking is slower than before (seconds for a 2K texture), cached by
   the content cache as before.
+
+### GPU instancing and LODs (19 Dec)
+- The converter (engine lane) doesn't map Unity's serialised LODGroup yet: `m_LODs` (each `screenRelativeHeight`,
+  `fadeTransitionWidth`, `renderers[].renderer`), `m_LocalReferencePoint`, `m_Size` go to `lods`
+  (`screenRelativeTransitionHeight`, `fadeTransitionWidth`, `renderers`), `localReferencePoint`, `size`.
+- `QualitySettings.lodBias` and `maximumLODLevel` were added in Kettle.Core (engine lane's file, two properties).
+- LOD cross-fades (`fadeMode` CrossFade, `LODFadeMode.SpeedTree`) switch at once; an overlay camera draws the levels
+  the base camera chose.
+- Instancing takes opaque copies only, and the property block's `_BaseColor`/`_Color` arrays only; other per-instance
+  arrays a shader of Bards' might read (wind phase, say) aren't passed on yet.

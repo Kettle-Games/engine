@@ -100,6 +100,11 @@ public static class QualitySettings
     /// <summary>The level now (the same as <see cref="GetQualityLevel"/>).</summary>
     public static int qualityLevel { get => level; set => SetQualityLevel(value); }
 
+    /// <summary>Multiplies every LODGroup's size on screen: above 1 keeps detailed levels further away.</summary>
+    public static float lodBias { get; set; } = 1;
+    /// <summary>The most detailed level LODGroups may draw (0: all).</summary>
+    public static int maximumLODLevel { get; set; }
+
     /// <summary>0: frames as fast as they come; 1 or more: wait for the display (vertical sync).</summary>
     public static int vSyncCount { get; set; } = 1;
     /// <summary>Kettle renders in linear space.</summary>

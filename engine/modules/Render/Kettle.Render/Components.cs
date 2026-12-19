@@ -30,6 +30,8 @@ public abstract class Renderer : Behaviour
     public ReflectionProbeUsage reflectionProbeUsage = ReflectionProbeUsage.BlendProbes;
 
     internal long visibleFrame = long.MinValue;
+    /// <summary>Not the level its <see cref="LODGroup"/> draws for the camera now.</summary>
+    internal bool lodHidden;
     /// <summary>Whether a camera drew it (inside its view, on a layer it sees) this frame or the last.</summary>
     public bool isVisible => visibleFrame >= Time.frameCount - 1;
 
@@ -394,6 +396,7 @@ public static class RenderModule
         types.Register<Model>();
         types.Register<SkinnedMeshRenderer>();
         types.Register<SpriteRenderer>();
+        types.Register<LODGroup>();
         types.Register<Light>();
         types.Register<Camera>();
         types.Register<UniversalAdditionalCameraData>();

@@ -39,9 +39,23 @@ public sealed class RenderGraph : IDisposable
         internal Action<GpuPass> Run;
         internal bool Kept;
         internal readonly Zone Zone;
+        internal readonly Plot GpuPlot;
         public bool Culled { get; internal set; }
+        /// <summary>The pass's GPU time in the last measured frame, in milliseconds (see <see cref="RenderGraph.Execute"/>).</summary>
+        public double GpuMs { get; internal set; }
 
-        internal Pass(string name) { Name = name; Zone = Profiler.Named("pass " + name); }
+        internal Pass(string name) { Name = name; Zone = Profiler.Named("pass " + name); GpuPlot = PlotFor(name); }
+
+        // one plot name a pass name, kept for the process (the profiler holds on to the name)
+        static readonly Dictionary<string, Plot> plots = new();
+        static Plot PlotFor(string name)
+        {
+            lock (plots)
+            {
+                if (!plots.TryGetValue(name, out var p)) plots[name] = p = Profiler.Plot("gpu ms " + name);
+                return p;
+            }
+        }
 
         /// <summary>Writes this colour target (cleared, unless <paramref name="load"/>).</summary>
         public Pass Writes(Handle color, Vector4 clear = default, bool load = false) { Color = color; ClearColor = clear; LoadColor = load; return this; }
@@ -148,20 +162,33 @@ public sealed class RenderGraph : IDisposable
         Compiled = true;
     }
 
-    /// <summary>Runs the kept passes into the frame. No allocation.</summary>
-    public void Execute(GpuFrame frame)
+    /// <summary>The GPU time of the frame's uploads (before the first pass) in the last measured frame.</summary>
+    public double UploadGpuMs { get; private set; }
+
+    /// <summary>Runs the kept passes into the frame. No allocation. With <paramref name="measure"/>, the work before
+    /// the passes and each pass are submitted and waited for one at a time, timing each on the GPU (slower: for
+    /// profiling).</summary>
+    public void Execute(GpuFrame frame, bool measure = false)
     {
         if (!Compiled) throw new InvalidOperationException("compile the graph first");
+        if (measure) UploadGpuMs = frame.SubmitAndWait();
         for (int i = 0; i < passes.Count; i++)
         {
             var p = passes[i];
             if (p.Culled) continue;
             var color = p.Color.Valid ? new ColorTarget { Texture = resources[p.Color.Index].Texture, Load = p.LoadColor, Clear = p.ClearColor } : default;
             var depth = p.Depth.Valid ? new DepthTarget { Texture = resources[p.Depth.Index].Texture, Load = p.LoadDepth, Clear = p.ClearDepth } : default;
-            using var zone = p.Zone.Begin();
-            var gp = frame.BeginPass(color, depth);
-            p.Run(gp);
-            frame.EndPass();
+            using (p.Zone.Begin())
+            {
+                var gp = frame.BeginPass(color, depth);
+                p.Run(gp);
+                frame.EndPass();
+            }
+            if (measure)
+            {
+                p.GpuMs = frame.SubmitAndWait();
+                p.GpuPlot.Set(p.GpuMs);
+            }
         }
     }
 
