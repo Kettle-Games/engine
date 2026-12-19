@@ -90,6 +90,7 @@ static class KernelChecks
             "create Bush at 0",
             "delete World/Oak",
             "rename Player Hero",
+            "active World/Oak off",
             "reparent Player World at 0",
             "reparent World/Ground root",
             "add Player Collider as body size=(1, 2, 1)",

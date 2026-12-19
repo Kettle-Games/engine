@@ -447,6 +447,7 @@ public sealed partial class Renderer : IDisposable
 
     void Gather(Entity e, Matrix4x4 parent)
     {
+        if (!e.activeSelf) return;   // switched off, with its children
         var world = e.transform.localMatrix * parent;
         var cs = e.components;
         for (int i = 0; i < cs.Count; i++)

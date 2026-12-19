@@ -18,8 +18,6 @@ public sealed class UnityConverter
     public readonly UnityProject Project;
     public readonly string Out;
     public readonly ConvertReport Report = new();
-    /// <summary>Objects that are switched off in Unity (and their children) are left out: Kettle has no inactive objects yet.</summary>
-    public bool KeepInactive;
     /// <summary>Terrains with more samples a side are thinned to this (every second sample, and so on).</summary>
     public int MaxTerrainResolution = 1025;
     readonly Dictionary<string, Assembled> prefabs = new();
@@ -101,8 +99,8 @@ public sealed class UnityConverter
         void Make(UnityObject t, ObjectId parent)
         {
             var go = goOf[t];
-            if (!KeepInactive && go.Body["m_IsActive"]?.Int(1) == 0) { Report.Skip("object", "switched off in Unity (with its children)"); return; }
             var o = new ObjectData { Id = cx.ObjectOf[go.FileId], Name = go.Body["m_Name"]?.Text ?? "GameObject", Parent = parent };
+            if (go.Body["m_IsActive"]?.Int(1) == 0) { o.Active = false; Report.Count("object switched off"); }
             cx.Scene.Insert(o, -1);
             Report.Count("object");
             o.Components.Add(TransformData(cx, t));

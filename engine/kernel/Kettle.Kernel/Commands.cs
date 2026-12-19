@@ -28,6 +28,7 @@ public abstract class Command
             "create" => new CreateObject(scene, Snapshot.FromValue(v.Get("object")), Oid("parent"), Int("index")),
             "delete" => new DeleteObject(scene, Oid("object")),
             "rename" => new RenameObject(scene, Oid("object"), v.Get("name").AsString),
+            "active" => new SetObjectActive(scene, Oid("object"), v.Get("active").AsBool),
             "reparent" => new ReparentObject(scene, Oid("object"), Oid("parent"), Int("index")),
             "add" => new AddComponent(scene, Oid("object"), Snapshot.ComponentFromValue(v.Get("component")), Int("index")),
             "remove" => new RemoveComponent(scene, Oid("object"), Oid("component")),
@@ -200,6 +201,28 @@ public sealed class RenameObject : SceneCommand
 
     public override string Describe(Workspace w) => $"rename to {Name}";
     public override Value ToValue() => Obj(("op", S(Op)), ("scene", S(Scene)), ("object", Id(Object)), ("name", S(Name)));
+}
+
+/// <summary>Switches an object on or off (saved as <c>"active": false</c>); its children go with it.</summary>
+public sealed class SetObjectActive : SceneCommand
+{
+    public readonly ObjectId Object;
+    public readonly bool Active;
+    public SetObjectActive(string scene, ObjectId obj, bool active) : base(scene) { Object = obj; Active = active; }
+    public override string Op => "active";
+
+    public override Command Apply(Workspace w, List<Delta> deltas)
+    {
+        var o = Need(Data(w), Object);
+        bool old = o.Active;
+        o.Active = Active;
+        deltas.Add(new Delta(DeltaKind.ObjectActive, Scene, Object, Old: Value.Of(old), New: Value.Of(Active)));
+        Touch(w);
+        return new SetObjectActive(Scene, Object, old);
+    }
+
+    public override string Describe(Workspace w) => Active ? "switch on" : "switch off";
+    public override Value ToValue() => Obj(("op", S(Op)), ("scene", S(Scene)), ("object", Id(Object)), ("active", Value.Of(Active)));
 }
 
 public sealed class ReparentObject : SceneCommand

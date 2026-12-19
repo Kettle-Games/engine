@@ -179,6 +179,9 @@ public sealed class Changes
                     case "name" when c.Component.IsNone:
                         k.Do(new RenameObject(scene, c.Object, v.AsString), who);
                         break;
+                    case "active" when c.Component.IsNone:
+                        k.Do(new SetObjectActive(scene, c.Object, v == null || v.Kind != ValueKind.Bool || v.AsBool), who);
+                        break;
                     case "parent" when c.Component.IsNone:
                         k.Do(new ReparentObject(scene, c.Object, v.IsRef ? v.RefId : ObjectId.None), who);
                         break;

@@ -94,7 +94,7 @@ public sealed class SessionClient : IDisposable
         return a;
     }
 
-    static bool IsEdit(string verb) => verb is "create" or "place" or "delete" or "rename" or "reparent" or "add" or "remove" or "set" or "clear" or "begin" or "end";
+    static bool IsEdit(string verb) => verb is "create" or "place" or "delete" or "rename" or "active" or "reparent" or "add" or "remove" or "set" or "clear" or "begin" or "end";
 
     void Send(Pending p) => wire.Send(SessionServer.Msg("op", ("id", Value.Of(p.Id)), ("label", Value.Of(p.Label)), ("cmd", p.Command.ToValue())));
 

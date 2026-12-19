@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 201 under the same name (17%), covering 68% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 203 under the same name (17%), covering 68% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -570,7 +570,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `offsetMax` | 52 |  |
 | `offsetMin` | 52 |  |
 | `LogWarning` | 51 |  |
-| `activeSelf` | 48 |  |
+| `activeSelf` | 48 | ✓ |
 | `isActiveAndEnabled` | 44 | ✓ |
 | `SetVector` | 41 |  |
 | `linearVelocity` | 38 | ✓ |
@@ -622,7 +622,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `spatialBlend` | 12 | ✓ |
 | `SetTriangles` | 11 |  |
 | `activeControl` | 11 |  |
-| `activeInHierarchy` | 11 |  |
+| `activeInHierarchy` | 11 | ✓ |
 | `cameraType` | 11 |  |
 | `childCount` | 11 | ✓ |
 | `sharedMaterials` | 11 |  |
@@ -765,7 +765,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-6,957 rewrites by 54 rules. Compiled against Kettle afterwards: 100 of 404 scripts compile clean; 4,970 errors are left by hand.
+6,957 rewrites by 54 rules. Compiled against Kettle afterwards: 103 of 404 scripts compile clean; 4,889 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -844,7 +844,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 Gizmos` | 67 |
 | `CS0246 InputAction` | 62 |
 | `CS1061 Entity.layer` | 60 |
-| `CS1061 Entity.SetActive` | 59 |
 | `CS0103 GUI` | 59 |
 | `CS0246 Sprite` | 57 |
 | `CS0103 FontStyles` | 51 |
@@ -888,7 +887,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 FixedString4096Bytes` | 19 |
 | `CS1061 LiveScene.IsValid` | 19 |
 | `CS0103 TextureWrapMode` | 19 |
-| `CS1061 Entity.activeSelf` | 19 |
 | `CS0103 Key` | 19 |
 | `CS0246 Vector2Int` | 18 |
 | `CS0117 Color.Lerp` | 17 |
@@ -905,17 +903,19 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS1061 float.Override` | 14 |
 | `CS1061 TerrainData.size` | 14 |
 | `CS1061 Matrix4x4.MultiplyPoint3x4` | 14 |
-| `CS0117 Vector3.Slerp` | 13 |
 | `CS0103 SceneManager` | 13 |
+| `CS0117 Vector3.Slerp` | 13 |
 | `CS0246 GradientAlphaKey` | 13 |
+| `CS0103 Screen` | 13 |
+| `CS0246 Object` | 12 |
 
-461 more kinds, 1,408 errors.
+458 more kinds, 1,380 errors.
 
 | Error code | Count |
 |---|---|
 | CS0246 | 2,180 |
 | CS0103 | 1,724 |
-| CS1061 | 495 |
+| CS1061 | 414 |
 | CS0117 | 210 |
 | CS1729 | 131 |
 | CS0115 | 61 |

@@ -371,8 +371,9 @@ static class UnityChecks
         sb.Append($"--- !u!114 &405\nMonoBehaviour:\n  m_GameObject: {{fileID: 400}}\n  m_Enabled: 1\n  m_Script: {{fileID: 11500000, {mat}05, type: 3}}\n  m_Name: \n  speed: 45\n  axis: {{x: 0, y: 1, z: 0}}\n  tint: {{r: 1, g: 0, b: 0, a: 1}}\n  target: {{fileID: 500}}\n  tags:\n  - one\n  - two\n");
         sb.Append(Go(500, "Pyramid", 501, 502, 503)).Append(Tr(501, 500, "{x: 2.5, y: 0, z: 0}", scale: "{x: 2, y: 2, z: 2}"));
         sb.Append(Mesh(502, 503, 500, "{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}", "07"));
-        sb.Append(Go(600, "Hidden", 601).Replace("m_IsActive: 1", "m_IsActive: 0"));
-        sb.Append(Tr(601, 600, "{x: 0, y: 0, z: 0}"));
+        sb.Append(Go(600, "Hidden", 601, 602, 603).Replace("m_IsActive: 1", "m_IsActive: 0"));
+        sb.Append(Tr(601, 600, "{x: 0, y: 2, z: 3}"));
+        sb.Append(Mesh(602, 603, 600, "{fileID: 10207, " + builtIn, "04"));
         // two lamps: one as the prefab has it, one moved and turned red by overrides
         foreach (var (inst, x, red) in new[] { (700L, "-1", false), (800L, "1", true) })
         {
@@ -468,7 +469,8 @@ static class UnityChecks
         Entity Find(string name) => scene.roots.SelectMany(Walk).FirstOrDefault(e => e.name == name) ?? throw new CheckFailed($"no object \"{name}\"");
         static IEnumerable<Entity> Walk(Entity e) { yield return e; foreach (var c in e.children) foreach (var d in Walk(c)) yield return d; }
 
-        Expect.That(scene.roots.SelectMany(Walk).All(e => e.name != "Hidden"), "switched-off objects left out");
+        var hidden = Find("Hidden");
+        Expect.That(!hidden.activeSelf && !hidden.activeInHierarchy && hidden.GetComponent<Shape>() is { isActiveAndEnabled: false }, "switched-off objects kept switched off");
         var sun = Find("Sun").GetComponent<Light>();
         Expect.Equal(LightKind.Directional, sun.kind, "the sun");
         Expect.That(MathF.Abs(sun.intensity - 1.2f) < 1e-4f && MathF.Abs(sun.shadowStrength - 0.8f) < 1e-4f, "sun intensity and shadow strength");
@@ -539,7 +541,10 @@ static class UnityChecks
         rr.ContentRoot = outDir;
         var px = rr.RenderAndRead(scene);
         GpuDevice.WritePng(Paths.Of("docs/status/m13-yard.png"), px, 640, 360);
-        Expect.Equal(6, rr.Draws, "drawn: ground, crate, 4 pyramid sides + base in 2 draws, 2 lamps");
+        Expect.Equal(6, rr.Draws, "drawn: ground, crate, 4 pyramid sides + base in 2 draws, 2 lamps (not the switched-off ball)");
+        Find("Hidden").SetActive(true);
+        rr.RenderAndRead(scene);
+        Expect.Equal(7, rr.Draws, "the ball is drawn once switched on");
         Note.Add($"{data.Count} objects; report: {conv.Report.Converted.Values.Sum()} things brought over, {conv.Report.SkippedCount} left behind; its script rewritten, compiled and turning the crate");
     }
 

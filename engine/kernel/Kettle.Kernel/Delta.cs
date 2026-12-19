@@ -5,7 +5,7 @@ public enum Who { Mouse, Vr, Script, Agent, Bar, Disk, Peer, Check, Shell, Kerne
 
 public enum DeltaKind
 {
-    ObjectCreated, ObjectDeleted, ObjectRenamed, ObjectMoved,
+    ObjectCreated, ObjectDeleted, ObjectRenamed, ObjectMoved, ObjectActive,
     ComponentAdded, ComponentRemoved, FieldSet,
     FileCreated, FileDeleted, FileMoved,
 }
@@ -23,6 +23,7 @@ public sealed record Delta(DeltaKind Kind, string Scene, ObjectId Object, Object
         DeltaKind.ComponentAdded or DeltaKind.ComponentRemoved => $"{Scene}|o:{Object}/c:{Component}",
         DeltaKind.ObjectRenamed => $"{Scene}|o:{Object}/name",
         DeltaKind.ObjectMoved => $"{Scene}|o:{Object}/parent",
+        DeltaKind.ObjectActive => $"{Scene}|o:{Object}/active",
         DeltaKind.FileCreated or DeltaKind.FileDeleted => "file:" + Path,
         DeltaKind.FileMoved => "file:" + OldPath,
         _ => $"{Scene}|o:{Object}",

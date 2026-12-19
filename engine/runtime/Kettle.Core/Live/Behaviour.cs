@@ -44,7 +44,7 @@ public abstract class Behaviour
     internal void SetEnabledQuietly(bool on) => _enabled = on;
 
     /// <summary>Enabled, awake and not destroyed: getting its phases.</summary>
-    public bool isActiveAndEnabled => _enabled && awake && !destroyed && !faulted;
+    public bool isActiveAndEnabled => _enabled && awake && !destroyed && !faulted && entity is { hierarchyActive: true };
 
     protected internal virtual void Awake() { }
     protected internal virtual void OnEnable() { }

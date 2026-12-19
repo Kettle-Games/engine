@@ -66,6 +66,9 @@ public sealed class LiveBridge
             case DeltaKind.ObjectRenamed:
                 if (e != null && o != null) e.name = o.Name;
                 break;
+            case DeltaKind.ObjectActive:
+                if (e != null && o != null) e.SetActive(o.Active);
+                break;
             case DeltaKind.ObjectMoved:
                 if (e != null && o != null) live.Reparent(e, o.Parent.IsNone ? null : live.Find(o.Parent), LiveIndex(live, saved, o));
                 break;

@@ -60,7 +60,7 @@ public sealed class LiveScene
     internal Entity Make(ObjectData o, int index = -1)
     {
         var parent = o.Parent.IsNone ? null : Find(o.Parent);
-        var e = new Entity(o.Id, o.Name) { scene = this };
+        var e = new Entity(o.Id, o.Name) { scene = this, selfActive = o.Active };
         entities[o.Id] = e;
         Attach(e, parent, index);
         foreach (var c in o.Components) MakeComponent(e, c);
@@ -83,8 +83,9 @@ public sealed class LiveScene
     {
         foreach (var (e, o) in made)
             foreach (var c in o.Components) { var b = e.GetComponent(c.Id); if (b != null) ApplySaved(b, c); }
-        foreach (var (e, _) in made) for (int i = 0; i < e.components.Count; i++) Call(e.components[i], Phase.Awake);
-        foreach (var (e, _) in made) for (int i = 0; i < e.components.Count; i++) { var b = e.components[i]; if (b.enabled && !b.faulted && !b.destroyed) Call(b, Phase.OnEnable); }
+        // objects switched off get Awake when they're first switched on, as in Unity
+        foreach (var (e, _) in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) Call(e.components[i], Phase.Awake);
+        foreach (var (e, _) in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) { var b = e.components[i]; if (b.enabled && !b.faulted && !b.destroyed) Call(b, Phase.OnEnable); }
     }
 
     /// <summary>Every saved field onto the live behaviour (fields the file doesn't mention keep the code's default).</summary>
@@ -112,7 +113,7 @@ public sealed class LiveScene
         if (b is Transform t && e.transform == null) e.transform = t;
         if (inPhase) added.Add(b); else InsertSorted(b);
         if (data != null) ApplySaved(b, data);
-        if (lifecycle)
+        if (lifecycle && e.hierarchyActive)
         {
             Call(b, Phase.Awake);
             if (b.enabled && !b.faulted) Call(b, Phase.OnEnable);
@@ -136,6 +137,7 @@ public sealed class LiveScene
     static void Attach(Entity e, Entity parent, int index)
     {
         e.parent = parent;
+        e.hierarchyActive = e.selfActive && (parent?.hierarchyActive ?? true);
         var list = parent == null ? e.scene.roots : parent.children;
         if (index < 0 || index > list.Count) list.Add(e); else list.Insert(index, e);
     }
@@ -169,6 +171,7 @@ public sealed class LiveScene
         foreach (var src in prefab.DepthFirst())
         {
             var o = new ObjectData { Id = ids(src.Id), Name = src.Name, Parent = src.Parent.IsNone ? ObjectId.None : ids(src.Parent) };
+            o.Active = src.Active;
             foreach (var c in src.Components)
             {
                 var copy = new ComponentData { Id = ids(c.Id), Type = c.Type, Name = c.Name };
@@ -241,7 +244,7 @@ public sealed class LiveScene
     void DestroyBehaviour(Behaviour b, bool detach)
     {
         if (b.destroyed) return;
-        if (b.awake && b.enabled && !b.faulted) Call(b, Phase.OnDisable);
+        if (b.awake && b.enabled && !b.faulted && b.entity.hierarchyActive) Call(b, Phase.OnDisable);
         if (b.awake) Call(b, Phase.OnDestroy);
         b.destroyed = true;
         destroyedCount++;
@@ -251,13 +254,39 @@ public sealed class LiveScene
     public void Reparent(Entity e, Entity parent, int index = -1)
     {
         (e.parent == null ? roots : e.parent.children).Remove(e);
+        bool was = e.hierarchyActive;
         Attach(e, parent, index);
+        if (was != e.hierarchyActive) { e.hierarchyActive = was; ActiveChanged(e); }
         if (e.transform != null) runtime.Written(e.transform, "parent");
+    }
+
+    /// <summary>An object was switched on or off (or moved under a parent that is): its subtree's behaviours get Awake
+    /// (the first time), OnEnable or OnDisable, top down, as in Unity.</summary>
+    internal void ActiveChanged(Entity e) => Propagate(e, e.parent?.hierarchyActive ?? true);
+
+    void Propagate(Entity e, bool parentActive)
+    {
+        bool now = e.selfActive && parentActive;
+        if (now == e.hierarchyActive) return;
+        e.hierarchyActive = now;
+        var cs = e.components;
+        for (int i = 0; i < cs.Count; i++)
+        {
+            var b = cs[i];
+            if (b.destroyed || b.faulted) continue;
+            if (now)
+            {
+                if (!b.awake) Call(b, Phase.Awake);
+                if (b.enabled && !b.faulted && e.hierarchyActive) Call(b, Phase.OnEnable);
+            }
+            else if (b.awake && b.enabled) Call(b, Phase.OnDisable);
+        }
+        for (int i = 0; i < e.children.Count; i++) Propagate(e.children[i], now);
     }
 
     internal void EnabledChanged(Behaviour b)
     {
-        if (!b.awake || b.destroyed || b.faulted) return;
+        if (!b.awake || b.destroyed || b.faulted || !b.entity.hierarchyActive) return;
         Call(b, b.enabled ? Phase.OnEnable : Phase.OnDisable);
     }
 
@@ -357,7 +386,7 @@ public sealed class LiveScene
         for (int i = 0; i < toStart.Count; i++)
         {
             var b = toStart[i];
-            if (b.started || b.destroyed || b.faulted || !b.awake || !b.enabled) continue;
+            if (b.started || b.destroyed || b.faulted || !b.awake || !b.enabled || !b.entity.hierarchyActive) continue;
             b.started = true;
             Call(b, Phase.Start);
         }
@@ -376,7 +405,7 @@ public sealed class LiveScene
         for (int i = 0; i < n; i++)
         {
             var b = behaviours[i];
-            if (b.destroyed || b.faulted || !b.enabled || !b.started) continue;
+            if (b.destroyed || b.faulted || !b.enabled || !b.started || !b.entity.hierarchyActive) continue;
             Call(b, phase);
         }
         inPhase = false;

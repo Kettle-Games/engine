@@ -19,6 +19,7 @@ public sealed partial class CommandText
 
     public static readonly string Help = """
         edits:    create <name> [in <obj>] [at <n>] [with <Type> [as <name>] [k=v …] …] · delete <obj> · rename <obj> <name>
+                  active <obj> on|off
                   reparent <obj> <parent|root> [at <n>] · add <obj> <Type> [as <name>] [k=v …] · remove <obj>.<Type>[i]
                   set <obj>.<Type>.<field> <value> · clear <obj>.<Type>.<field> · begin <label> … end
         files:    file create <path> [<text>] · file move <from> <to> · file rename <path> <name> · file duplicate <from> <to>
@@ -39,7 +40,7 @@ public sealed partial class CommandText
         other:    save · expect <query> == <value> (~= within 0.001) · help
         """;
 
-    static readonly HashSet<string> Edits = new() { "create", "delete", "rename", "reparent", "add", "remove", "set", "clear", "file" };
+    static readonly HashSet<string> Edits = new() { "create", "delete", "rename", "active", "reparent", "add", "remove", "set", "clear", "file" };
 
     public Answer Run(string line, Who who)
     {
@@ -62,6 +63,15 @@ public sealed partial class CommandText
                     return Answer.Yes($"playing from {v.ToJson()} with {e.name}");
                 }
                 case "delete": { var o = Obj(s); s.End(); k.Do(new DeleteObject(k.ActiveScene, o.Id), who); return Answer.Yes($"deleted {o.Name}"); }
+                case "active":
+                {
+                    var o = Obj(s);
+                    string w = s.Word().ToLowerInvariant();
+                    s.End();
+                    bool on = w switch { "on" or "true" => true, "off" or "false" => false, _ => throw new CommandError("active <object> on|off") };
+                    k.Do(new SetObjectActive(k.ActiveScene, o.Id, on), who);
+                    return Answer.Yes($"{o.Name} switched {(on ? "on" : "off")}");
+                }
                 case "rename": { var o = Obj(s); string name = s.Text(); s.End(); k.Do(new RenameObject(k.ActiveScene, o.Id, name), who); return Answer.Yes($"renamed to {name}"); }
                 case "reparent": return Reparent(s, who);
                 case "add": return Add(s, who);

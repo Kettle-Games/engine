@@ -70,7 +70,7 @@ static class Cli
                                                  masters, a manifest, and checks for dropped/black frames, loudness, sync
         kettle shaders                           rewrite the SPIR-V kept beside each engine shader (a Mac reads it: DXC
                                                  doesn't run there); run on Linux or Windows after changing a shader
-        kettle convert-unity --from <unity project> --out <folder> [--scene <Assets/….unity> …] [--name <name>] [--keep-inactive]
+        kettle convert-unity --from <unity project> --out <folder> [--scene <Assets/….unity> …] [--name <name>]
                                                  bring a Unity project's scenes over as a Kettle project (the build's
                                                  scenes unless named): objects, transforms, meshes and materials, lights,
                                                  cameras, colliders, fog; game scripts kept as data. Writes
@@ -474,7 +474,7 @@ static class Cli
         for (int i = 1; i < args.Length - 1; i++) if (args[i] == "--scene") scenes.Add(args[i + 1]);
         if (scenes.Count == 0) scenes = project.BuildScenes();
         if (scenes.Count == 0) throw new ArgumentException("convert-unity: no scenes named and none in the build settings");
-        var conv = new Kettle.Unity.Import.UnityConverter(project, outDir) { KeepInactive = args.Contains("--keep-inactive") };
+        var conv = new Kettle.Unity.Import.UnityConverter(project, outDir);
         var written = new List<string>();
         foreach (var scene in scenes)
         {

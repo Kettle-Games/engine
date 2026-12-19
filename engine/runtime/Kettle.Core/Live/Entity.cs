@@ -78,5 +78,21 @@ public sealed class Entity
 
     public string path => parent == null ? name : parent.path + "/" + name;
 
+    internal bool selfActive = true, hierarchyActive = true;
+
+    /// <summary>Switched on itself (Unity's activeSelf), whatever its parents are.</summary>
+    public bool activeSelf => selfActive;
+    /// <summary>Switched on, and so are all its parents: its behaviours run and it's drawn.</summary>
+    public bool activeInHierarchy => hierarchyActive;
+
+    /// <summary>Switches the object on or off, with its children: behaviours get OnEnable/OnDisable (and Awake the
+    /// first time), and it's drawn only while on. A live change, as Unity's is at run time; it isn't saved.</summary>
+    public void SetActive(bool value)
+    {
+        if (selfActive == value) return;
+        selfActive = value;
+        scene?.ActiveChanged(this);
+    }
+
     public override string ToString() => name;
 }

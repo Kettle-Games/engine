@@ -51,6 +51,7 @@ public static class SceneDiff
             var f = from.Get(t.Id);
             if (f == null) continue;
             if (f.Name != t.Name) list.Add(new RenameObject(scene, t.Id, t.Name));
+            if (f.Active != t.Active) list.Add(new SetObjectActive(scene, t.Id, t.Active));
             for (int i = 0; i < t.Components.Count; i++)
             {
                 var tc = t.Components[i];

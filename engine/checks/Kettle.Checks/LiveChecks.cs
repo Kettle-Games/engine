@@ -128,6 +128,11 @@ static class LiveChecks
         Ok(k, "rename World/Pine Fir");
         Ok(k, "reparent World/Fir root");
         Expect.Equal("Fir", live.Active.Find("Fir")?.name, "renamed and moved live");
+        Journal.Lines.Clear();
+        Ok(k, "active Fir off");
+        Expect.That(!live.Active.Find("Fir").activeSelf && Journal.Lines.Contains("pine:OnDisable"), "switched off live");
+        Ok(k, "undo");
+        Expect.That(live.Active.Find("Fir").activeSelf && Journal.Lines.Contains("pine:OnEnable"), "and back on with undo");
         Ok(k, "remove Fir.Journal");
         Expect.That(Journal.Lines.Contains("pine:OnDestroy"), "removed component destroyed");
         Ok(k, "delete Fir");
@@ -249,6 +254,64 @@ static class LiveChecks
         Expect.That(k.History.UndoStack.All(e => e.Kind == EntryKind.Do), "playback never enters the undo timeline");
         Expect.That(k.Feed.Recent.Count(e => e.Kind == EntryKind.Playback) >= 11, "playback is in the feed");
         Note.Add("pause, step, speed, reset field/object/scene, restart game, bookmark/jump");
+    }
+
+    [Check("active-objects", Order = 22)]
+    static void ActiveObjects()
+    {
+        // Unity's meanings: a switched-off object's behaviours get no Awake until it's first switched on; switching a
+        // parent off disables the children's behaviours; switching back on gives OnEnable, not a second Awake
+        Journal.Lines.Clear();
+        var r = new Runtime { Deterministic = true, FrameStep = 1f / 50f };
+        r.Types.Register(typeof(LiveChecks).Assembly);
+        var data = new SceneData { Name = "active" };
+        var parent = new ObjectData { Id = ObjectId.New(), Name = "Parent" };
+        var child = new ObjectData { Id = ObjectId.New(), Name = "Child", Parent = parent.Id };
+        var off = new ObjectData { Id = ObjectId.New(), Name = "Off" };
+        off.Active = false;
+        foreach (var (o, label) in new[] { (parent, "p"), (child, "c"), (off, "o") })
+        {
+            var c = new ComponentData { Id = ObjectId.New(), Type = "Journal" };
+            c.Set("label", Value.Of(label));
+            o.Components.Add(c);
+            data.Insert(o, -1);
+        }
+        // "active": false is saved on the object and read back
+        string json = SceneFormat.Write(data);
+        Expect.That(json.Contains("\"active\": false"), "saved as \"active\": false");
+        data = SceneFormat.Read(json, "active");
+        Expect.That(!data.Objects.First(o => o.Name == "Off").Active && data.Objects.First(o => o.Name == "Parent").Active, "read back");
+
+        var s = r.Load(data, "active");
+        Expect.Equal("p:Awake c:Awake p:OnEnable c:OnEnable", string.Join(" ", Journal.Lines), "the switched-off object isn't woken");
+        var offE = s.Find("Off");
+        Expect.That(!offE.activeSelf && !offE.GetComponent<Journal>().isActiveAndEnabled, "off and not active");
+        r.Step(1);
+        Expect.That(!Journal.Lines.Any(l => l.StartsWith("o:")), "it gets no phases while off");
+
+        Journal.Lines.Clear();
+        offE.SetActive(true);
+        r.Step(1);
+        Expect.Equal("o:Awake o:OnEnable o:Start o:FixedUpdate", string.Join(" ", Journal.Lines.Where(l => l.StartsWith("o:")).Take(4)), "switched on: Awake, OnEnable, then Start and the frame");
+
+        Journal.Lines.Clear();
+        var p = s.Find("Parent");
+        p.SetActive(false);
+        Expect.Equal("p:OnDisable c:OnDisable", string.Join(" ", Journal.Lines), "a parent switched off disables its children");
+        var childE = s.Find("Parent/Child");
+        Expect.That(childE.activeSelf && !childE.activeInHierarchy, "the child is still on itself, but not in the hierarchy");
+        Journal.Lines.Clear();
+        r.Step(1);
+        Expect.That(!Journal.Lines.Any(l => l.StartsWith("p:") || l.StartsWith("c:")), "no phases under a switched-off parent");
+        p.SetActive(true);
+        Expect.Equal("p:OnEnable c:OnEnable", string.Join(" ", Journal.Lines.Where(l => !l.StartsWith("o:"))), "switched back on: OnEnable, no second Awake");
+
+        // moving an object under a switched-off parent switches it off in the hierarchy
+        Journal.Lines.Clear();
+        offE.SetActive(false);
+        childE.transform.SetParent(offE.transform);
+        Expect.That(!childE.activeInHierarchy && Journal.Lines.Contains("c:OnDisable"), "reparented under an off object");
+        Note.Add("switched-off objects: saved, no Awake until on, OnEnable/OnDisable down the hierarchy, as in Unity");
     }
 
     [Check("transform-spaces", Order = 22)]

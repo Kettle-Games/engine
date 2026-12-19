@@ -97,6 +97,18 @@ public sealed class ObjectData
     /// <summary>Object-level members this engine doesn't know (kept, written back unchanged).</summary>
     public readonly List<KeyValuePair<string, Value>> Extra = new();
 
+    /// <summary>Switched on: true unless saved as <c>"active": false</c>. Kept among <see cref="Extra"/>, so every
+    /// tool that copies, diffs or merges objects carries it without knowing it.</summary>
+    public bool Active
+    {
+        get { foreach (var m in Extra) if (m.Key == "active") return m.Value.Kind != ValueKind.Bool || m.Value.AsBool; return true; }
+        set
+        {
+            Extra.RemoveAll(m => m.Key == "active");
+            if (!value) Extra.Add(new("active", Value.Of(false)));
+        }
+    }
+
     public ComponentData GetComponent(ObjectId id) { foreach (var c in Components) if (c.Id == id) return c; return null; }
 
     /// <summary>The <paramref name="index"/>th component of <paramref name="type"/> (0 = the first).</summary>

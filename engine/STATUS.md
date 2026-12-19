@@ -949,13 +949,17 @@ new macOS runner, which had been building for linux-x64).
     `[TextArea]`, `[HideInInspector]` describe fields for the inspector; class attributes `[ExecuteAlways]` (a no-op:
     Kettle has no play mode), `[DisallowMultipleComponent]`, `[RequireComponent]`; Unity's `[DefaultExecutionOrder]`
     becomes Kettle's `[Order]`.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 6,957 rewrites in about 35 s; afterwards 100 of 404 scripts compile
-  clean against Kettle and 4,970 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 201 of the 1,197 Unity names the scripts use, covering 68% of uses (42% before). What's
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 6,957 rewrites in about 35 s; afterwards 103 of 404 scripts compile
+  clean against Kettle and 4,889 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 203 of the 1,197 Unity names the scripts use, covering 68% of uses (42% before). What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
-  System, `HideFlags`, `Gizmos`, active/inactive objects (`SetActive`, `activeSelf`, layers), Netcode's spawn
-  callbacks, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
+  System, `HideFlags`, `Gizmos`, layers, Netcode's spawn callbacks, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
 - Roslyn moved to 5.0.0, which reads C# 14 extension members.
+- Objects can be switched off, with Unity's meanings: `"active": false` is saved on the object (absent: on);
+  `SetActive`, `activeSelf`, `activeInHierarchy`; a switched-off object's behaviours get no Awake until it is first
+  switched on, OnEnable/OnDisable run down the hierarchy (reparenting too), they get no phases while off, and the
+  renderer skips the subtree. The `active <obj> on|off` command saves it (undo, the live bridge, scene diffs and
+  merges follow). The converter now keeps objects switched off in Unity, switched off, instead of leaving them out.
 - Bards' two build scenes convert in about 3.5 s: 2,698 objects, 149 models, 1 terrain, 25 prefab instances, 119
   game scripts kept as data.
 - Fixed on the way: a Model or Shape drawn by two renderers took the first renderer's mesh indices.
@@ -971,6 +975,9 @@ new macOS runner, which had been building for linux-x64).
   attributes and PlayerPrefs, against Unity's documented results.
 - `unity-rewrite`: every rule rewrites its own before into its after, and the result compiles against Kettle; a
   game's own lowercase `x` and its own `zero()` are left alone.
+- `active-objects`: the lifecycle of switched-off objects against Unity's order (no Awake while off; OnDisable down
+  the hierarchy; OnEnable, not a second Awake, when back on; reparenting under an off object), and the saved member.
+  `commands` and `live-and-saved` cover the new command.
 - `unity-convert` now also rewrites the made-up project's script, compiles it, loads it in a collectible load context,
   and the converted scene's saved script data runs as that behaviour: the crate turns 45° in a second.
 - `bards-convert` (slow; skipped without a Bards clone: `KETTLE_BARDS`, `../bards` or `C:\Projects\bards`): converts
@@ -984,5 +991,5 @@ new macOS runner, which had been building for linux-x64).
 - Package scripts (Netcode, TextMesh Pro, UI): 57 left out, named by GUID in the report.
 - Bards' own shaders (foliage wind, water, grass, ground fog, god rays) and its run-time builders (GrassField,
   ScatterField, RoadNetwork, GroundDetail): they are game scripts, which come over next.
-- The scripts: 4,970 compiler errors are left after the rewrite (see above). The big ones are whole systems (UI,
+- The scripts: 4,889 compiler errors are left after the rewrite (see above). The big ones are whole systems (UI,
   materials and shaders, input actions), which come as Kettle grows them, each with a rule where the names differ.

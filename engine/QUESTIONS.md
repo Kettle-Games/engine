@@ -278,8 +278,9 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   convert into a scratch folder. Bards' licence isn't written down, and the engine repository may be public. Pictures
   of the converted Bards are in `docs/status` (m13-overworld*.png), as for other milestones; they can come out if
   Bards should stay private.
-- Objects switched off in Unity are left out of converted scenes (`--keep-inactive` keeps them). Kettle has no
-  inactive objects yet, so they would draw.
+- Objects switched off in Unity are now kept, switched off (`"active": false` on the object in the scene file, a new
+  object-level member; absent means on). A script's `SetActive` at run time is live only, as Unity's is; the `active
+  <obj> on|off` command changes the saved state. The shells don't show or toggle it yet.
 - The Overworld terrain is 2049² samples in Unity; the converter thins it to 1025² (every second sample) for now, so
   the mesh and the heightfield stay reasonable. Terrain LOD or chunking would allow the full size.
 - Each converted model embeds its textures (as cooked models do). Bards' 149 Overworld models come to 77 MB, mostly
