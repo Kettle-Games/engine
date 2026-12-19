@@ -102,6 +102,9 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (the player's new `--hold "key@from-to"`) takes the bard 7 m, the camera follows and the game's arrival notice
   shows (docs/status/m13-bards-built-walk.png). Without --deterministic a headless run ticks by the wall clock, so
   fast frames add up to little game time.
+- Climbing, by recorded input in bards-play. The bard stands before the nearest wall that faces the camera (a
+  3.6 m Ruin Wall) and holds Shift (Dash, which is also Climb) and W for 3 s. Bards' ClimbController grabs on and
+  climbs 2.7 m. That's its sphere-sweep climbing on Kettle's physics queries, unchanged.
 - Riding and the caravan, by recorded input in bards-play. The bard stands at the nearest caravan's coupler and
   presses E (hitching starts), then at the horse's hitch and presses E (the caravan snaps behind it). Then E beside
   the horse mounts it, and W for 3 s walks it 4.7 m. The caravan trails 4.45 m and keeps its 4.7 m reach behind the

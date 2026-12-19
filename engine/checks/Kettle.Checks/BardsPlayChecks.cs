@@ -32,7 +32,7 @@ static class BardsPlayChecks
         var log = new List<string>();   // the problems with the stack frames the runtime logs beside them
         Action<string, string> written = (level, line) => { lock (log) log.Add(line); };
         Log.Written += written;
-        try { Play(project, root, scripts, log, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float rode, out var problems); Report(types, objects, worldObjects, worldProblems, walked, rode, problems, log, root); }
+        try { Play(project, root, scripts, log, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float climbed, out float rode, out var problems); Report(types, objects, worldObjects, worldProblems, walked, climbed, rode, problems, log, root); }
         finally
         {
             Log.Written -= written;
@@ -40,14 +40,14 @@ static class BardsPlayChecks
         }
     }
 
-    static void Report(int types, int objects, int worldObjects, int worldProblems, float walked, float rode, IReadOnlyList<string> problems, List<string> log, string root)
+    static void Report(int types, int objects, int worldObjects, int worldProblems, float walked, float climbed, float rode, IReadOnlyList<string> problems, List<string> log, string root)
     {
         var faults = problems.Where(p => p.Contains(" threw in ")).ToList();
-        Note.Add($"{types} script types; the menu: {objects} objects; Play Offline: the Overworld, {worldObjects} objects, W walks the bard {walked:F1} m, E hitches a caravan to a horse and mounts it, W rides it {rode:F1} m with the caravan in tow; {problems.Count} problems ({worldProblems} in the Overworld; {faults.Count} scripts threw), listed in play-problems.txt");
+        Note.Add($"{types} script types; the menu: {objects} objects; Play Offline: the Overworld, {worldObjects} objects, W walks the bard {walked:F1} m, Shift+W climbs a wall {climbed:F1} m, E hitches a caravan to a horse and mounts it, W rides it {rode:F1} m with the caravan in tow; {problems.Count} problems ({worldProblems} in the Overworld; {faults.Count} scripts threw), listed in play-problems.txt");
         foreach (var f in faults.Take(3)) Note.Add(f);
     }
 
-    static void Play(Kettle.Project project, string root, Assembly scripts, List<string> log, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float rode, out IReadOnlyList<string> problems)
+    static void Play(Kettle.Project project, string root, Assembly scripts, List<string> log, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float climbed, out float rode, out IReadOnlyList<string> problems)
     {
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
@@ -61,7 +61,7 @@ static class BardsPlayChecks
         using var audio = Kettle.Audio.AudioModule.Register(r, root, offline: true);   // as the headless player does
         string streaming = Application.streamingAssetsPath;
         Application.streamingAssetsPath = Path.Combine(root, "StreamingAssets");
-        try { Run(project, root, scripts, log, r, out types, out objects, out worldObjects, out worldProblems, out walked, out rode, out problems); }
+        try { Run(project, root, scripts, log, r, out types, out objects, out worldObjects, out worldProblems, out walked, out climbed, out rode, out problems); }
         finally
         {
             Application.streamingAssetsPath = streaming;
@@ -71,7 +71,7 @@ static class BardsPlayChecks
         }
     }
 
-    static void Run(Kettle.Project project, string root, Assembly scripts, List<string> log, Runtime r, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float rode, out IReadOnlyList<string> problems)
+    static void Run(Kettle.Project project, string root, Assembly scripts, List<string> log, Runtime r, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float climbed, out float rode, out IReadOnlyList<string> problems)
     {
         types = r.Types.Register(scripts);
         r.ReadFile = path => File.Exists(Path.Combine(root, path)) ? File.ReadAllBytes(Path.Combine(root, path)) : null;
@@ -117,6 +117,7 @@ static class BardsPlayChecks
         Expect.That(walked > 4, $"holding W walks the bard (its pace is 3.5 m/s) ({start} → {end})");
         Expect.That(MathF.Abs(end.Y - start.Y) < 3, $"on the ground, not through it or flung ({start.Y:F2} → {end.Y:F2})");
 
+        climbed = Climb(r, bard, body, log);
         rode = Ride(r, bard, body, log);
         problems = r.Problems.ToList();
         worldProblems = problems.Count - menuProblems;
@@ -182,6 +183,62 @@ static class BardsPlayChecks
         Expect.That(pulled > rode * 0.7f, $"the caravan trails the horse ({pulled:F2} m for the horse's {rode:F2} m)");
         Expect.That(MathF.Abs(Reach() - reachStart) < 0.2f, $"the caravan keeps its tongue's reach behind the hitch ({reachStart:F2} → {Reach():F2} m)");
         return rode;
+    }
+
+    /// <summary>Climbing, as a player does it: the bard stands before the nearest wall that faces the camera, then holds
+    /// Shift (Dash, which is also Climb) and W (into the wall, as the camera sees it) for three seconds. Bards' climbing
+    /// grabs on and goes up. Returns how high the bard got; it lets go and drops after.</summary>
+    static float Climb(Runtime r, Behaviour bard, Transform body, List<string> log)
+    {
+        var cam = Camera.main;
+        Expect.That(cam != null, "the Overworld has a main camera");
+        var camForward = cam.transform.rotation * Vector3.UnitZ;
+        camForward.Y = 0;
+        camForward = Vector3.Normalize(camForward);
+        // walls: tall boxes and meshes named as Bards' walls; the face the camera looks at, found with a ray along its forward
+        var hits = new Kettle.Physics.RaycastHit[16];
+        (Kettle.Physics.Collider wall, Vector3 point)? best = null;
+        float bestDistance = float.MaxValue;
+        foreach (var c in r.Scenes.SelectMany(sc => sc.Entities).Where(e => e.name is "Tower Wall" or "Ruin Wall" or "Wall")
+                     .SelectMany(e => e.GetComponents<Kettle.Physics.Collider>()))
+        {
+            if (!c.enabled || c.isTrigger) continue;
+            var b = c.bounds;
+            if (b.size.Y < 3f) continue;
+            var aim = new Vector3(b.center.X, b.min.Y + 1.2f, b.center.Z) - camForward * (b.extents.Length() + 2);
+            int n = Kettle.Physics.Physics.RaycastNonAlloc(aim, camForward, hits, b.extents.Length() * 2 + 4);
+            var hit = hits.Take(n).Where(h => h.collider == c).OrderBy(h => h.distance).FirstOrDefault();
+            if (hit.collider == null || Vector3.Dot(hit.normal, camForward) > -0.9f) continue;
+            float d = Vector3.Distance(hit.point, body.position);
+            if (d < bestDistance) { bestDistance = d; best = (c, hit.point); }
+        }
+        Expect.That(best != null, "a wall facing the camera");
+        var (wallCollider, face) = best!.Value;
+        StandBy(r, body, face, -camForward, 0.6f);
+        var climb = bard.transform.root.GetComponentsInChildren<Behaviour>(true).FirstOrDefault(b => b.GetType().Name == "ClimbState");
+        Expect.That(climb != null, "the player has a ClimbState");
+        bool Climbing() => climb!.GetType().GetProperty("IsClimbing")!.GetValue(climb) is true;
+        var start = body.position;
+        float top = start.Y;
+        bool grabbed = false;
+        Kettle.Platform.Keyboard.Hold(225, true);   // left Shift
+        Kettle.Platform.Keyboard.Hold(26, true);    // W
+        try
+        {
+            for (int i = 0; i < 180; i++)
+            {
+                InputDevices.Read(); r.Step();
+                grabbed |= Climbing();
+                top = MathF.Max(top, body.position.Y);
+            }
+        }
+        finally { Kettle.Platform.Keyboard.ReleaseHeld(); InputDevices.Read(); }
+        float climbed = top - start.Y;
+        lock (log) log.Add($"---- climbing {wallCollider.name} ({wallCollider.bounds.size.Y:F1} m tall) from {start}: grabbed {grabbed}, {climbed:F2} m up, now at {body.position}, climbing {Climbing()} ----");
+        for (int i = 0; i < 90; i++) { InputDevices.Read(); r.Step(); }   // let go: it drops or stands on top
+        Expect.That(grabbed, $"Shift+W into {wallCollider.name} grabs on");
+        Expect.That(climbed > 2f, $"and climbs it ({climbed:F2} m in 3 s)");
+        return climbed;
     }
 
     static List<Behaviour> All(Runtime r, string type) =>
