@@ -10,7 +10,7 @@ using Rect = Kettle.UI.Rect;
 
 /// <summary>History with nothing to save (docs/EditorLook.md, "No saving"): every change to the scene, newest first, by
 /// whom; earlier days folded into one row each; named versions pinned. Choosing a row shows what changed since it (the
-/// shell outlines those objects); Restore goes back to it (the kernel's undo, or `back` to a named version). It sits on
+/// shell outlines those objects); Restore goes back to it as one new change (the kernel's `restore`). It sits on
 /// the kernel's timeline and checkpoints and holds nothing of its own but the rows it shows.</summary>
 public sealed class Versions
 {
@@ -47,9 +47,11 @@ public sealed class Versions
     public Versions(K kernel, CommandSender sender) { k = kernel; send = sender; }
 
     // the people's colours: you copper, agents blue, others green
-    public static readonly Color You = new(0xD9 / 255f, 0x8A / 255f, 0x4E / 255f, 1);
-    public static readonly Color AgentBlue = new(0x7A / 255f, 0xA7 / 255f, 0xFF / 255f, 1);
-    public static readonly Color Other = new(0x6B / 255f, 0xD3 / 255f, 0x9A / 255f, 1);
+    /// <summary>You: the theme's highlight (blue).</summary>
+    public static Color You => Theme.Accent;
+    /// <summary>Agents: violet (#7C4DEB, white on it 5.4:1).</summary>
+    public static readonly Color AgentBlue = new(0x7C / 255f, 0x4D / 255f, 0xEB / 255f, 1);
+    public static readonly Color Other = new(0xD0 / 255f, 0x3A / 255f, 0x70 / 255f, 1);
 
     /// <summary>The session's people, for a peer's name and colour (null outside a session).</summary>
     public People People;
@@ -206,33 +208,32 @@ public sealed class Versions
     {
         Chosen = seq;
         Since.Clear();
-        if (seq == 0) return;
-        foreach (var e in k.History.UndoStack)
-            if (e.Seq > seq)
-                foreach (var d in e.Deltas)
-                    if (!d.Object.IsNone) Since.Add(d.Object);
+        Past = null; PastWhy = null; steps = 0;
+        if (seq == 0 || k.ActiveScene == null) return;
+        var since = TimeTravel.Since(k, seq);
+        steps = since.Count;
+        foreach (var e in since)
+            foreach (var d in e.Deltas)
+                if (!d.Object.IsNone) Since.Add(d.Object);
+        try { Past = TimeTravel.ViewAt(k, seq); }
+        catch (CommandError e) { PastWhy = e.Message; }
     }
 
-    /// <summary>How many changes Restore takes back: those applied after the chosen row.</summary>
-    public int StepsBack
-    {
-        get
-        {
-            if (Chosen == 0) return 0;
-            var undo = k.History.UndoStack;
-            int n = 0;
-            for (int i = undo.Count - 1; i >= 0 && undo[i].Seq > Chosen; i--) n++;
-            return n;
-        }
-    }
+    int steps;
+    /// <summary>The scene as it was at the chosen row (null: none chosen, or nothing has changed since).</summary>
+    public SceneData Past { get; private set; }
+    /// <summary>Why the past can't be shown, if it can't (a later change touched files).</summary>
+    public string PastWhy { get; private set; }
 
-    /// <summary>Goes back to the chosen row: `back` to a named version, else undo the changes after it.</summary>
+    /// <summary>How many changes Restore takes back: those made to the scene after the chosen row, by anyone.</summary>
+    public int StepsBack => Chosen == 0 ? 0 : steps;
+
+    /// <summary>Goes back to the chosen row as one new change ("restored to …"), which undo takes back.</summary>
     public void Restore()
     {
         if (Chosen == 0) return;
         var row = RowOf(Chosen);
-        if (row?.Kind == RowKind.Named) send.Send("back " + Lines.Quote(row.What));
-        else for (int i = StepsBack; i > 0; i--) send.Send("undo");
+        send.Send(row?.Kind == RowKind.Named ? "restore " + Lines.Quote(row.What) : "restore #" + Chosen.ToString(CultureInfo.InvariantCulture));
         Choose(0);
     }
 
@@ -278,7 +279,7 @@ public sealed class Versions
             c.Text(nameButton.X + 32, ui.TextY(nameButton), "Name this version", Theme.Text);
             if (ui.Clicked(nameButton)) { naming = true; ui.Focus("version name"); }
         }
-        c.RoundFill(new Rect(panel.X + 20, panel.Y + 52, 6, 6), 3, Theme.Good);
+        c.RoundFill(new Rect(panel.X + 20, panel.Y + 52, 6, 6), 3, Theme.Dim);
         c.Text(panel.X + 32, panel.Y + 46, "Every change is kept as you make it. Nothing to save.", Theme.Dim);
         float y = panel.Y + 74, bottom = panel.Bottom - 52;
         var list = new Rect(panel.X, y, w, bottom - y);

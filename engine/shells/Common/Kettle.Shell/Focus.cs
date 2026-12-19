@@ -134,12 +134,12 @@ public sealed class Toasts : IDisposable
     }
 
     /// <summary>The colour of whoever made a change: yours (the mouse, your command bar) in the accent, an agent in
-    /// blue, a script or the disk in the dim colour, a peer in live green.</summary>
+    /// blue, a script or the disk in the dim colour, a peer in white.</summary>
     public static Color Source(Who who) => who switch
     {
         Who.Mouse or Who.Bar or Who.Vr or Who.Shell => Theme.Accent,
         Who.Agent => Theme.Agent,
-        Who.Peer => Theme.Good,
+        Who.Peer => Theme.Text,
         _ => Theme.Dim,
     };
 
@@ -255,7 +255,7 @@ public sealed partial class FocusChrome : IDisposable
         pill = new Rect(MathF.Round((screenW - w) / 2), m, w, h);
         ui.Panel(pill);
         float x = pill.X + pad + 2, cy = pill.Y + h / 2;
-        var dot = k.Live == null ? Theme.Dim : paused ? Theme.Warn : Theme.Good;
+        var dot = k.Live == null || paused ? Theme.Dim : Theme.Text;
         c.RoundFill(new Rect(x, cy - 4, 8, 8), 4, dot);
         x += 14;
         x += c.Text(x, ui.TextY(pill), state, Theme.Text) + 10;

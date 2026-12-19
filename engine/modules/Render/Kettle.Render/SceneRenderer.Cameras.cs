@@ -66,6 +66,15 @@ public sealed partial class SceneRenderer
             }
             if (seen) r.visibleFrame = now;
         }
+        // each draw so far (the main camera's; overlays come after) against the view: what's wholly outside is skipped
+        if (!FrustumCulling) return;
+        for (int i = 0; i < drawCount; i++)
+        {
+            var s = draws[i].Sphere;
+            bool inside = true;
+            for (int p = 0; p < 6 && inside; p++) inside = Plane.DotCoordinate(viewPlanes[p], new Vector3(s.X, s.Y, s.Z)) >= -s.W;
+            draws[i].OutOfView = !inside;
+        }
     }
 
     /// <summary>An overlay camera's renderers, from its own view, nearer than everything the base camera drew.</summary>

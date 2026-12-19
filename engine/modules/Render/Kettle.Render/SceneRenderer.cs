@@ -72,6 +72,11 @@ public sealed partial class SceneRenderer : IDisposable
     readonly List<Camera> drawnCameras = new();   // what this frame draws to the screen, for the pipeline callbacks
 
     public int Draws => drawCount;
+    /// <summary>Draws left out last frame for being wholly outside the camera's view (its sides and far plane):
+    /// instanced groups past the far plane or behind the camera, renderers off to the side.</summary>
+    public int CulledDraws { get; private set; }
+    /// <summary>Whether draws outside the camera's view are left out (on; off draws everything, for comparison).</summary>
+    public bool FrustumCulling { get; set; } = true;
     public int PointLights => pointCount;
     public string Graph => graph.Describe();
 
@@ -112,11 +117,12 @@ public sealed partial class SceneRenderer : IDisposable
         public int Skin;         // skinned: its first bone in this frame's palette + 1 (0: rigid)
         public int Order;        // its renderer's sorting order (see-through draws sort by it first)
         public int InstanceFirst, InstanceCount;   // instanced: its copies in this frame's instance list (count 0: one)
+        public bool OutOfView;   // wholly outside the main camera's view (and past its far plane): not drawn
         public int Grass;        // grass (Bards/Grass): its uniforms in this frame's grass list + 1 (0: not grass)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
-    [StructLayout(LayoutKind.Sequential)] struct MaterialUniforms { public Vector4 BaseColor, Emissive, Params, Params2; }
+    [StructLayout(LayoutKind.Sequential)] struct MaterialUniforms { public Vector4 BaseColor, Emissive, Params, Params2; }   // Params2: x occlusion strength, y LOD fade
     [StructLayout(LayoutKind.Sequential)] struct PointLightData { public Vector4 PositionRange, Color, Spot; }   // Color.w, Spot.w: cone offset and scale
     [StructLayout(LayoutKind.Sequential)] struct FrameData
     {
@@ -604,6 +610,12 @@ public sealed partial class SceneRenderer : IDisposable
                 case IDrawsMeshes m: m.Draw(this, world); break;
                 case IFacesView f: facing.Add((f, world)); break;
             }
+            if (renderer != null && renderer.lodFade != 0)
+                for (int k = first; k < drawCount; k++)
+                {
+                    draws[k].Material.Params2.Y = renderer.lodFade;
+                    if (renderer.lodFade < 0) draws[k].CastsShadows = false;   // the level fading out casts them
+                }
             if (renderer != null && (drawCount > first || b is IFacesView)) gathered.Add((renderer, first, drawCount));
         }
         gatherOrder = 0;
@@ -671,6 +683,7 @@ public sealed partial class SceneRenderer : IDisposable
         d.Skin = 0;
         d.InstanceFirst = d.InstanceCount = 0;
         d.Grass = 0;
+        d.OutOfView = false;
         d.Order = gatherOrder;
         var b = meshes[mesh].Sphere;
         float scale = MathF.Sqrt(MathF.Max(new Vector3(world.M11, world.M12, world.M13).LengthSquared(),
@@ -777,10 +790,19 @@ public sealed partial class SceneRenderer : IDisposable
         int boundMesh = -1, boundPipeline = -1;
         GpuMaterial boundMaterial = null;
         // opaque and cut-out surfaces in gathered order, then see-through ones from far to near
+        int culled = 0;
         for (int i = 0; i < drawCount; i++)
-            if (draws[i].Pipeline < 2) DrawOne(pass, ref draws[i], ref boundMesh, ref boundPipeline, ref boundMaterial);
+            if (draws[i].Pipeline < 2)
+            {
+                if (draws[i].OutOfView) { culled++; continue; }
+                DrawOne(pass, ref draws[i], ref boundMesh, ref boundPipeline, ref boundMaterial);
+            }
         for (int k = 0; k < blendCount; k++)
+        {
+            if (draws[blendOrder[k]].OutOfView) { culled++; continue; }
             DrawOne(pass, ref draws[blendOrder[k]], ref boundMesh, ref boundPipeline, ref boundMaterial);
+        }
+        CulledDraws = culled;
         DrawParticles(pass);
     }
 

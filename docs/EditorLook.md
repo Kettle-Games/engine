@@ -50,8 +50,8 @@ buttons and windows is what we're getting away from.
 - **The game fills the window, always.** No game-view rectangle, no docked frame. Panels float
   over the world with room between them.
 - **Frosted glass, light.** Panels are a see-through frost over the game (the renderer's own blur), so you keep seeing the world under them. They tint just enough to keep
-  text legible: the tint darkens over bright scenes, so contrast always passes. A solid option
-  exists for those who want it. The heavy dark Workshop panel is *not* the default: it felt too
+  text legible: the tint darkens over bright scenes, so contrast always passes (*Glass you can
+  always read*, below). Solid panels are a theme choice for those who want them. The heavy dark Workshop panel is *not* the default: it felt too
   much like Unity.
 - **Two modes, like Unity's scene and game views, but one window** (next section).
 - **Only what you need.** Panels appear when the task calls for them and go when it's done (rules
@@ -68,20 +68,23 @@ buttons and windows is what we're getting away from.
 - Panel: the blurred world, lifted slightly, with a tint of rgba(20,26,24,.35) (raised
   automatically over bright scenes). No hard borders; a faint highlight on the top edge. Radius:
   16 px for panels, 10 px for controls. Spacing on a 4 px grid.
-- One highlight colour, blue (#0D99FF) like Figma's, for what's selected, active or yours: the
+- One highlight colour, blue (#2270E8), for what's selected, active or yours: the
   Play button, the active tool, the selection outline and its tag, the selected hierarchy row
-  and library category. Text and icons on it are white. It is a theme value the user can change
-  (`accent`). Everything else is neutral: white at a few strengths on the frost. **No other UI
+  and library category. Text and icons on it are white, and white on it is 4.6:1, which passes
+  WCAG AA for small text (Figma's #0D99FF is 3:1, which fails it). It is a theme value the user
+  can change (`accent`; the kettle menu offers blue, violet, pink, teal and rust, each checked
+  for 4.5:1 with white). Everything else is neutral: white at a few strengths on the frost. **No other UI
   colour** (no live green): switches are monochrome, on = a near-white track with a dark knob
   at the right, off = a faint outlined track with a dim knob at the left, so a card full of
   "on" switches stays quiet and blue keeps meaning one thing. "Playing" is shown with the play
-  icon, not a coloured dot. Amber (waiting on you) and red (danger) stay for warnings only.
-  Other people and agents each have their own colour (below), also with white text on it.
+  icon, not a coloured dot. Amber (waiting on you) and red (#D93A3F, errors) stay for
+  warnings only. Other people and agents each have their own colour (below), also with white
+  text on it and also at least 4.5:1: pink #D03A70, teal #0B7F6F, violet #7C4DEB for agents.
 
 ## The shell (decided 2026-12-19, third round)
 
 The user's direction after three rounds of mockups
-(https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, page "Round 3 · anchored corners"; round 2
+(https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, pages "Round 3 · the shell" and "Round 4 · the gaps"; round 2
 is kept on its own page for comparison). Figma's proportions: two side panels that grow out of
 two anchored corners, a tool pill at the bottom, and the project as a library you call up.
 Everything floats over the full-screen game as frost, 12 px from the edges; the side panels are
@@ -131,7 +134,7 @@ Everything floats over the full-screen game as frost, 12 px from the edges; the 
   teal, violet for an agent…), always with white text on it. Their avatars sit in the session
   corner. Others' cursors carry their name and what they're doing; their selections are
   outlined in their colour with a name tag; the hierarchy shows a small avatar beside what each
-  person has selected; a collapsed behaviour card shows the avatar of whoever is in it. **A
+  person has selected; a collapsed component card shows the avatar of whoever is in it. **A
   value someone is editing:** the whole field row (label and input) is highlighted in their
   colour, a light fill with an outline, and their name sits on a small tab attached to the
   highlight's top-left edge. The input keeps its size; nothing in the row moves to make room.
@@ -150,13 +153,15 @@ still running exactly where you left it.
 - **Play** (the blue Play button in the session corner). You're playing: the game's input, the
   game's camera, the game's HUD; the panels and the tool pill hide. **The session corner stays**,
   in one state (it doesn't fade or change), as a compact pill: the people here, "Playing",
-  Pause, Restart and an **Edit** button, each with its key shown on it: **`~` Edit**,
+  Pause, Restart and an **Edit** button, each with its key shown on it: **F1** Edit,
   **F2** Pause, **Ctrl R** Restart. The game owns the mouse in Play, so these are used by their
   keys; to click, go to Edit. Ctrl K still opens the command bar over the game, and a change
   still shows as a brief toast.
-- **The Play/Edit key is the key left of 1** (`` ` `` / `~` on a US keyboard), bound by its
-  physical position so it is the same key on every layout. Games rarely use it except for a
-  developer console, and in the editor it belongs to the editor. Remappable. No editor buttons
+- **The Play/Edit key is F1.** The key left of 1 (`~`) was considered and dropped: on Japanese
+  keyboards that key switches the input method, and on others it prints different characters.
+  F1 is on every keyboard, games almost never bind it, and it sits next to F2 (Pause). In the
+  editor it always belongs to the editor. Remappable. On laptops whose F-keys need Fn, the
+  remap is the answer. No editor buttons
   on a gamepad by default (the game owns the whole pad); an optional chord (hold Select + Start)
   and a VR button can stand in for the key.
 - **Edit.** The scene view. The camera leaves the player and flies freely from where it was:
@@ -165,9 +170,18 @@ still running exactly where you left it.
   world; gizmos move, rotate and scale them. The corners, the tool pill and the library are
   here. The world keeps running (Pause is one key), so you see the horse trot while you tune it.
 - **Switching back** to Play puts the camera back on the player smoothly, where they are now.
-- **Per person.** When editing together each person is in their own mode: Tomás can be playing,
-  walking the bard, while you edit beside him. Pause and Restart are the session's, so they
-  pause or restart it for everyone, and a toast says who did it.
+- **Per person.** When editing together each person has their own mode and their own editor
+  (camera, selection, open panels): Tomás can be playing, walking the bard, while you edit beside
+  him. Play only changes who has *your* controls; nobody is pulled into or out of Play.
+- **Who controls what in Play.** In a multiplayer game, each person who presses Play controls
+  their own player, as the game's own multiplayer does. In a single-player game there is one
+  player: the first to press Play controls it; anyone else who presses Play watches through the
+  game camera and can **Take over** (the one playing sees a toast and goes back to Edit).
+- **Pause and Restart belong to the world, not to a person.** There is one running world, so
+  pausing pauses it for everyone. That's fine (people look at the same thing), but it must
+  never be a surprise: a toast tells everyone who paused or restarted. **Restart can be undone:**
+  it keeps a snapshot of the world just before, and the toast has *Back to before*, so someone
+  restarting mid-playtest costs nobody their run.
 - **Edit with the game camera** (a toggle in Edit): keep the play camera but get picking and
   panels. Good for tuning a HUD or framing.
 - **Split** (optional, later): a second view, picture-in-picture, showing the game camera while
@@ -189,7 +203,7 @@ still running exactly where you left it.
   fades. The full feed and timeline open on demand.
 - **Workspaces** (Tune, World, UI, Audio, Perf) decide which panels and tools are offered, not
   which are shown at once.
-- **Nothing permanent but the pills and the tabs.** Every panel can be summoned, pinned or dismissed. Pinned
+- **Nothing permanent but the pills.** Every panel can be summoned, pinned or dismissed. Pinned
   panels are remembered per workspace.
 
 ## Selecting, moving, and what's on it (boards 10–13)
@@ -208,13 +222,99 @@ still running exactly where you left it.
 - **While dragging,** the panels fade back so you see the world. A ghost stays where the thing
   was, and a readout near the cursor shows the offset and what it snapped to. Ctrl snaps to the
   grid, and Alt-drag leaves a copy.
-- **The inspector lists the thing's behaviours** (components) as cards. Each has a one-line
+- **The inspector lists the thing's components** as cards. Each has a one-line
   summary when folded ("Rigidbody · dynamic · 450 kg"), an on/off switch, and only the key fields
   when open. A behaviour that reads a profile shows the profile and how many share it, and links
-  to its script. Transform is one compact card. Below the cards: what it's linked to ("pulls
-  Caravan 0").
-- **Add behaviour** is a search grouped Engine / This game, plus "New behaviour…". That writes a
+  to its script. Below the cards: what it's linked to ("pulls Caravan 0").
+- **Use the familiar names.** Position, Rotation, Scale, Component, Add component: the words
+  Unity users already search for. A name changes only where the familiar one is wrong.
+- **Labels above values, never beside them.** Each field is a small label with its value(s)
+  across the whole width under it, so the panels stay a fixed 256 px and nothing truncates: a
+  long field name gets the whole line. Vectors are three chips with a small X/Y/Z letter in the
+  axis colour. Two short values (numbers, toggles, short enums) share a line side by side, so the
+  stacked layout costs little height. Lists are rows with their index; nested classes fold.
+- **No resizing, no dragging panels around.** The side panels have one width. Anything that
+  needs room (a long list, a curve, a big nested class, a table) has *Open large*, which opens
+  it in the library's editor pane, the wide window in the middle of the screen.
+- **Several selected.** The hierarchy rows and the outlines all turn blue; the inspector's header
+  says "3 objects · 2 Birch, 1 Stone" with a chip per object (a click narrows to it). It shows
+  only the components they all have. A value that differs shows **—**; typing a value sets it on
+  all of them, as one undo step. A component on only some of them is named at the bottom with
+  "select only those".
+- **Add component** is a search grouped Engine / This game, plus "New component…". That writes a
   C# file from a template and adds it at once, live through hot reload.
+
+## Start and Now: what's authored, what's live
+
+The game never stops, so things in it move and change while you edit. Every object that is part
+of the scene has a **Start**: its values when the scene begins (what Restart gives you, what
+the scene file stores). While the game runs, the object has a **Now** that drifts from it: the
+bard walks, the horse trots, a bandit loses health.
+
+- **You edit the Start, and the running game takes the change at once** wherever the game hasn't
+  taken that value over: tuning a speed, a colour or a material feels exactly live. This is the
+  default and needs no thought.
+- **Values the game has taken over are marked** with a small gear and what drives them
+  ("Player Controller", "Physics", "Animator"), and the value under the field reads "now 412.6,
+  18.0, -96.3". Editing such a value changes the Start; the running copy keeps doing what the
+  game tells it until Restart, or *Reset to start* on that object.
+- **In the world, a moved object shows its Start as a ghost**: a blue silhouette where it
+  begins, a dotted line to where it is now, with the handles on the ghost. So "where does the
+  horse start?" is answered by dragging the ghost, and placing things that must be in a set spot
+  when the game boots is the same as in Unity's edit mode. An object that hasn't moved has no
+  ghost: Start and Now are the same place.
+- **Now** (a Start | Now switch at the top of the inspector, shown only when they differ) edits
+  the running game only: a nudge or a cheat for testing. Those values get a dashed outline, the
+  handles move to the live object, and a toast says "Moved Bard for now · Keep as start · Undo".
+  The inspector counts them ("1 change") with *Keep as start*. They're gone at Restart.
+- **Objects the game spawned while running** (projectiles, effects, a spawned enemy) are listed
+  in the hierarchy in grey italics marked *runtime*. They have only a Now. **Keep** (on the row,
+  or in the inspector) turns one into a scene object with its current values as its Start.
+- **History holds Start changes** (they're the authored data). Now changes go to the activity
+  feed only.
+
+## The console
+
+- **Lives in the tool pill**, on the right: a console button (C) with a red count of errors since
+  the last look. It's in *Tools in the pill* under "Always", so it can be moved but is on by
+  default.
+- **An error while running** shows one toast above the tool pill: the exception, the method,
+  the line and the object ("NullReferenceException in HorseGait.Update · line 88 · Horse 2"),
+  with *Open* and *Pause on errors*. Repeats of the same error don't make new toasts.
+- **The console window** is an overlay like the library (Esc closes it): filters on the left
+  (Everything, Errors, Warnings, Messages, Changes; from This game, Engine, Agents, people),
+  a search, *Pause on errors*, *Group repeats* (on: "14×"), Clear. The selected entry shows on the
+  right: the message in full, the stack trace with the game's frames first and engine frames
+  folded, *Open HorseGait.cs:88* (in the code editor), *Select Horse 2*, *Ask the agent*.
+- Errors also land in the activity feed, so one place has everything that happened.
+
+## The kettle menu
+
+The kettle mark at the far left of the scene corner opens the project menu, Figma's logo menu:
+the project's name and size, *Switch project…*, *Project settings*, *Build and publish…*,
+*Preferences*, *Theme* (Frost, Solid dark, Daylight, High contrast; the highlight colour; glass
+or solid panels), *Keyboard shortcuts*, *Help and docs*, *Quit*. Each opens its own window over
+the game, like the library.
+
+## Glass you can always read
+
+- **The tint follows the light behind each panel.** The renderer already blurs the frame for the
+  glass; its smallest level gives each panel's average brightness for free. The tint is raised
+  from light (.35–.5) over dark scenes to about .75 over bright ones (snow, fog, sun on water),
+  and the blur dims highlights slightly, so white text keeps at least 4.5:1. Changes ease over a
+  quarter second, so a flash doesn't make the panels flicker.
+- **Cheap on purpose.** The blur runs once a frame at quarter resolution, shared by every panel
+  (about the cost of one post effect). The Perf workspace shows the editor's own cost and has
+  *Measure without the editor*, which hides the editor for a few frames and reports the game's
+  own frame time.
+- **Solid panels** are a theme choice (Kettle menu > Theme > Panels: Glass · Solid) for people who
+  prefer them, for very busy scenes, or for slow machines.
+
+## Undo when editing together
+
+Ctrl Z undoes your own changes only, newest first, as in Figma. If someone changed the same value
+after you, undo still puts yours back and the toast says so ("Tomás had changed it since ·
+Undo that too?"). Restart is in the undo list too (*Back to before*).
 
 ## How it behaves
 
@@ -239,7 +339,9 @@ still running exactly where you left it.
   commands and show in the same feed.
 - **Timeline.** Named checkpoints ("before the hills"), and you can go back to any of them.
 - **Tools.** The tool pill at the bottom (The shell); Q W E R for select, move, rotate and scale
-  (Unity's keys). Tool wheels
+  (Unity's keys). The pill has a maximum width (about 520 px); past it, extra tools go to a second
+  row rather than making it wider. The View group (Colliders, Navmesh, Wireframe, Gizmos, Camera
+  speed, Field of view) is off by default and added from *Tools in the pill*. Tool wheels
   on a gamepad and in VR. While a tool runs, its keys show near the cursor.
 - **Selection.** A blue outline and a name tag (white text on blue) on the object, with what it's doing now
   ("Horse 0 · trotting").
@@ -279,6 +381,12 @@ still running exactly where you left it.
     hierarchy; the session corner (people, Pause, Restart, Play) growing into the inspector;
     no top-centre pill and no edge tabs; the tool pill with Library first and *Tools in the
     pill*; the library overlay (browse, edit assets in place, drag to place); the blue
-    highlight as a theme value; Play keeping a compact session pill with its keys, and `~`
-    (the key left of 1) to switch; + in the hierarchy and the scenes;
+    highlight as a theme value; Play keeping a compact session pill with its keys, and F1
+    to switch; + in the hierarchy and the scenes;
     no saving (History, named versions, Restore); presence for editing together.
+11. The fourth round (the gaps): Start and Now (start ghosts, driven-by marks, the Start | Now
+    switch, runtime objects with Keep); the console (button and count in the tool pill, error
+    toast, console window); labels above values in a fixed-width inspector with *Open large*;
+    several selected; the kettle menu; the tool pill growing a second row with the View group;
+    the adaptive glass tint, *Measure without the editor* and solid panels; undo your own
+    changes; Restart with *Back to before*; the accessible highlight and people colours.

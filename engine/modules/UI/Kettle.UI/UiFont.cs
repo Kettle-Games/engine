@@ -3,7 +3,7 @@ using static StbTrueTypeSharp.StbTrueType;
 
 namespace Kettle.UI;
 
-/// <summary>One TTF/OTF face baked at two sizes into a coverage atlas (printable ASCII), with a white block for solid
+/// <summary>One TTF/OTF face baked at three sizes (normal, large, and small for captions and key chips) into a coverage atlas (printable ASCII), with a white block for solid
 /// fills. Sizes are in points; the glyphs are baked at <c>points × scale</c> pixels (the UI scale: 1.5 on a 150%
 /// display), and every metric it answers is in points again, so layout never sees the scale. Made once per scale or
 /// theme change (never per frame); text drawing then only reads tables.</summary>
@@ -26,7 +26,7 @@ public sealed unsafe class UiFont
         m.AddRange(new[] { 0x2026, 0x2192, 0x2190, 0x2014, 0x2022, 0x2191, 0x2193, 0x2318, 0x203A });
         return m.ToArray();
     }
-    readonly Face[] faces = new Face[2];
+    readonly Face[] faces = new Face[3];
 
     public struct Glyph { public float U0, V0, U1, V1, X, Y, W, H, Advance; }
 
@@ -42,17 +42,18 @@ public sealed unsafe class UiFont
     /// <summary>A white block's atlas point for an atlas of <paramref name="size"/> (no font: the overlay's own).</summary>
     public static System.Numerics.Vector2 WhiteFor(int size) => new(1.5f / size, 1.5f / size);
 
-    public UiFont(string path, float normal = 15, float large = 22, float scale = 1)
+    public UiFont(string path, float normal = 15, float large = 22, float scale = 1, float small = 0)
     {
+        if (small <= 0) small = MathF.Round(normal * 0.77f);
         Path = path;
         Scale = scale = Math.Clamp(scale, 0.5f, 4);
         byte[] data = File.ReadAllBytes(path);
-        // the smallest square atlas the two sizes fit in
+        // the smallest square atlas the three sizes fit in
         for (int size = 512; ; size *= 2)
         {
-            if (size > 4096) throw new InvalidDataException($"{path}: {normal}/{large} pt at {scale}x doesn't fit a 4096 atlas");
+            if (size > 4096) throw new InvalidDataException($"{path}: {normal}/{large}/{small} pt at {scale}x doesn't fit a 4096 atlas");
             var atlas = new byte[size * size];
-            if (Bake(data, atlas, size, new[] { normal * scale, large * scale })) { AtlasSize = size; Atlas = atlas; break; }
+            if (Bake(data, atlas, size, new[] { normal * scale, large * scale, small * scale })) { AtlasSize = size; Atlas = atlas; break; }
         }
         White = WhiteFor(AtlasSize);
     }
@@ -67,7 +68,7 @@ public sealed unsafe class UiFont
             if (offset < 0) throw new InvalidDataException(Path + ": not a font");
             var info = new stbtt_fontinfo();
             if (stbtt_InitFont(info, d, offset) == 0) throw new InvalidDataException(Path + ": not a font stb_truetype can read");
-            for (int f = 0; f < 2; f++)
+            for (int f = 0; f < pixels.Length; f++)
             {
                 int bw = size, bh = size - top;
                 if (bh <= 0) return false;
@@ -165,12 +166,12 @@ public sealed unsafe class UiFont
 
     /// <summary>The first font found among <paramref name="preferred"/> (file paths), then the system's usual UI
     /// fonts, baked at these sizes (points) and scale; or null.</summary>
-    public static UiFont LoadSystem(float normal = 15, float large = 22, float scale = 1, IEnumerable<string> preferred = null)
+    public static UiFont LoadSystem(float normal = 15, float large = 22, float scale = 1, IEnumerable<string> preferred = null, float small = 0)
     {
         foreach (var p in (preferred ?? Array.Empty<string>()).Concat(SystemCandidates()))
         {
             if (string.IsNullOrEmpty(p) || !File.Exists(p)) continue;
-            try { return new UiFont(p, normal, large, scale); }
+            try { return new UiFont(p, normal, large, scale, small); }
             catch (InvalidDataException e) { Log.Warn(e.Message); }
         }
         Log.Warn("no UI font found; text won't be drawn");

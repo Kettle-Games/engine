@@ -123,19 +123,23 @@ static class NetPredictChecks
             // running over the simulated network allocates nothing
             mine.want = new RunInput { Move = new Vector3(1, 0, 0) };
             for (int f = 0; f < 60; f++) { foreach (var m in machines) m.r.Step(); Thread.Sleep(4); }   // warm, at the pace measured
+            NetAllocations.Reset();
+            NetAllocations.On = true;
             long before = GC.GetAllocatedBytesForCurrentThread();
             for (int f = 0; f < 60; f++) { foreach (var m in machines) m.r.Step(); Thread.Sleep(4); }
             long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-            // prediction itself allocates nothing (over plain UDP the three machines cost 2 B a frame on Linux); what's
-            // left is the transport's and the simulation's per packet, which differs by OS (76 B on macOS), and prediction
-            // sends an input and a state every step
-            Expect.That(bytes / 60 <= 128, $"predicted running costs {bytes / 60} bytes a frame for three machines (budget 128)");
+            NetAllocations.On = false;
+            string where = $"{NetAllocations.Describe()}, the rest (prediction's own sends, the game) {bytes - NetAllocations.Total} B";
+            // nothing: prediction, the simulated network (its buffers made up front) and LiteNetLib (its packet pool filled
+            // up front, see UdpTransport.FillPacketPool); if anything does, the message says which part
+            Expect.Equal(0L, bytes, $"predicted running allocates nothing over 60 frames for three machines ({where})");
             mine.want = default;
             Expect.That(Until(() => Same(mine)), "and ends in one place again: " + Where(mine));
             Note.Add($"owner moves on its first frame over a 100 ms round trip with 5% loss; {mine.Tick} steps, {mine.Corrections} corrections ({guessed} inputs lost for good, 1 shove); everyone ends within 0.1 mm; {bytes / 60} B a frame");
         }
         finally
         {
+            NetAllocations.On = false;
             for (int i = 2; i >= 0; i--) sessions[i].Shutdown();
         }
     }

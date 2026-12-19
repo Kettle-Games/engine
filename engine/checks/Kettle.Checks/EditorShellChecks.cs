@@ -8,8 +8,8 @@ namespace Kettle.Checks;
 
 using Rect = Kettle.UI.Rect;
 
-/// <summary>The editor shell of docs/EditorLook.md "The shell (decided 2026-12-19)", in the studio's focus mode, laid
-/// out against the mockups (1440 × 900 boards, here 1280 × 720) and driven as a person would.</summary>
+/// <summary>The editor shell of docs/EditorLook.md "The shell (decided 2026-12-19, third round)", in the studio's focus
+/// mode, laid out against the round-3 boards (1600 × 900, here 1280 × 720) and driven as a person would.</summary>
 static partial class EditorChecks
 {
     [Check("editor-shell", Order = 55)]
@@ -28,39 +28,74 @@ static partial class EditorChecks
         void Click(string id) { d.Click(At(id).Center); Run(30); }
         float m = FocusChrome.Margin;
 
-        // ---- at rest: the scene selector, the mode pill, the tool pill and three edge tabs; nothing else ----
+        // ---- at rest: the two corners and the tool pill; nothing else ----
         k.Run("select none", Who.Script);
         Run(30);
         Fits(c, "the shell at rest");
-        var selector = At("scene selector");
-        var search = At("search");
-        var history = At("history");
-        Expect.That(selector.X < search.X && search.X < history.X && MathF.Abs(selector.Y - m - FocusChrome.BarPad) < 1,
-            $"top left: the scene's name, then search, then History ({selector}, {search}, {history})");
-        var play = At("mode play"); var edit = At("mode edit"); var pause = At("mode pause"); var restart = At("mode restart");
-        float pillMid = (play.X + restart.Right) / 2;
-        Expect.That(MathF.Abs(pillMid - 640) < 8 && play.X < edit.X && edit.X < pause.X && pause.X < restart.X,
-            $"top centre: Play | Edit, Pause, Restart (centred at {pillMid})");
-        var select = At("tool select"); var more = At("tool more");
-        Expect.That(MathF.Abs((select.X + more.Right) / 2 - 640) < 8 && more.Bottom <= 720 - m && more.Bottom > 720 - m - FocusChrome.Bar,
-            "bottom centre: the tool pill");
+        var kettle = At("kettle menu"); var selector = At("scene selector"); var search = At("search"); var history = At("history"); var scenePanel = At("scene panel");
+        Expect.That(kettle.X < selector.X && selector.X < search.X && search.X < history.X && history.X < scenePanel.X
+                    && kettle.X > m && scenePanel.Right < m + FocusChrome.Corner && selector.Bottom < m + FocusChrome.Head,
+            $"the scene corner: Kettle, the scene's name, search, History, its toggle ({kettle}, {selector}, {search}, {history}, {scenePanel})");
+        var sessionPanel = At("session panel"); var faces = At("people"); var pause = At("pause"); var restart = At("restart"); var play = At("play");
+        Expect.That(sessionPanel.X > 1280 - m - FocusChrome.Corner && sessionPanel.X < faces.X && faces.Right < pause.X && pause.X < restart.X && restart.X < play.X
+                    && play.Right <= 1280 - m && play.Bottom < m + FocusChrome.Head,
+            $"the session corner: its toggle, the people, Pause, Restart, Play ({sessionPanel}, {faces}, {pause}, {restart}, {play})");
+        Expect.That(Shown("invite") && At("invite").X > faces.X, "alone: the invite circle after your face");
+        var library = At("library"); var select = At("tool select"); var more = At("tool more");
+        Expect.That(MathF.Abs((library.X + more.Right) / 2 - 640) < 8 && library.X < select.X && more.Bottom <= 720 - m && more.Bottom > 720 - m - FocusChrome.Bar,
+            "bottom centre: the tool pill, Library first");
         foreach (var id in new[] { "tool move", "tool rotate", "tool scale" }) Expect.That(Shown(id), $"the pill has {id}");
         Expect.That(!Shown("tool local") && !Shown("tool snap"), "Local/World and Snap only while something is selected");
-        var left = At("tab hierarchy"); var right = At("tab inspector"); var bottom = At("tab project");
-        Expect.That(left.X == 0 && MathF.Abs(left.Center.Y - 360) < 1 && right.Right == 1280 && MathF.Abs(right.Center.Y - 360) < 1
-                    && bottom.Bottom == 720 && bottom.X == 24, $"the edge tabs: hierarchy left, inspector right, project bottom left ({left}, {right}, {bottom})");
+        Expect.That(!Shown("mode play") && !Shown("tab hierarchy") && !Shown("tab inspector") && !Shown("tab project"), "no mode pill and no edge tabs");
         Expect.That(!Shown("Save") && !Shown("pill command") && !Shown("Hierarchy"), "no Save, no command field, no panel switches in the pills");
 
-        // ---- a selection: the inspector slides in, its tab goes, Local/World and Snap join the tools ----
+        // ---- a selection: the session corner grows into the inspector, Local/World and Snap join the tools ----
         k.Run("select World/Oak", Who.Script);
         Run(30);
-        Expect.That(Shown("inspector delete") && !Shown("tab inspector") && Shown("tool local") && Shown("tool snap"),
-            "a selection: the inspector, and the selection's tools");
-        Expect.That(At("inspector away").Right <= 1280 - m, "the inspector's chevron back to the right edge");
-        Click("inspector away");
-        Expect.That(!Shown("inspector delete") && Shown("tab inspector"), "its chevron puts the inspector away for this selection");
+        Expect.That(Shown("inspector delete") && Shown("tool local") && Shown("tool snap"), "a selection: the inspector, and the selection's tools");
+        Expect.That(At("add component button").X > 1280 - m - FocusChrome.Corner && At("add component button").Bottom > 680 && At("session panel").Y < m + 10,
+            "the inspector runs down from the session corner, its toggle still at the top");
+        Click("session panel");
+        Expect.That(!Shown("inspector delete") && Shown("play"), "its toggle puts the inspector away for this selection; the corner stays");
         Key(ViewKeys.I);
         Expect.That(Shown("inspector delete"), "I brings it back");
+
+        // ---- the inspector, round 3: name and switch, Transform as Position / Rotation / Scale, cards, + Add component ----
+        var oakData = k.Scene.FindPath("World/Oak");
+        Expect.That(Shown("object active") && Shown("inspector name") && At("inspector name").Y < At("field Transform.localPosition.x").Y,
+            "the header: the name and its switch, above Transform");
+        Expect.That(Shown("field Transform.localRotation") && Shown("field Transform.localScale") && !Shown("field Transform.localScale.x"),
+            "Rotation and Scale as one number each while they can be");
+        Click("object active");
+        Expect.That(!oakData.Active, "the header's switch turns the object off");
+        Click("object active");
+        Expect.That(oakData.Active, "and on");
+        Click("field Transform.localScale");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
+        studio.Frame(rest with { Typed = "1.5" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(5);
+        Expect.That(oakData.GetComponent("Transform").Get("localScale").TryVector3(out var sized) && sized == new Vector3(1.5f),
+            $"Scale sets all three ({oakData.GetComponent("Transform").Get("localScale")?.ToJson()})");
+        k.Run("undo", Who.Script);
+        bool shapeOpen = Shown("field Shape.mesh");
+        Click("card Shape");
+        Expect.That(Shown("field Shape.mesh") != shapeOpen && Shown("enabled Shape"), "a card folds and opens from its title; its switch stays");
+        Click("add component button");
+        Expect.That(studio.Showing == StudioShell.Menu.None && Shown("add component"), "+ Add component opens its field");
+        studio.Frame(rest with { Typed = "Light" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(5);
+        Expect.That(oakData.GetComponent("Light") != null && Shown("add component button"), "typing a component adds it, and the button comes back");
+        k.Run("undo", Who.Script);
+        // nothing selected: the scene's own settings
+        k.Run("select none", Who.Script);
+        Key(ViewKeys.I);
+        Expect.That(Shown("field Light.color") && Shown("field Light.intensity") && !Shown("field Light.range"),
+            "with nothing selected the inspector shows the scene's settings: the sun's colour and strength");
+        Key(ViewKeys.I);
+        k.Run("select World/Oak", Who.Script);
+        Run(30);
 
         // the tools: Q select (no handles), W move; X local; the snap switch
         Key(ViewKeys.Q);
@@ -96,7 +131,7 @@ static partial class EditorChecks
 
         // ---- Tools in the pill (+): switches, dragging to reorder, Reset; kept in editor.json per workspace ----
         Click("tool more");
-        Expect.That(studio.Showing == StudioShell.Menu.Tools && Shown("pill switch rect") && Shown("pill reset"), "+ opens Tools in the pill");
+        Expect.That(studio.Showing == StudioShell.Menu.Tools && Shown("pill switch rect") && Shown("pill reset"), "▾ opens Tools in the pill");
         Expect.That(At("pill switch select").Bottom < At("tool more").Y, "the menu sits above the pill");
         Click("pill switch rotate");
         Expect.That(!Shown("tool rotate") && Shown("tool scale"), "switching Rotate off takes it out of the pill");
@@ -125,27 +160,36 @@ static partial class EditorChecks
         Run(5);
         Expect.That(studio.Showing == StudioShell.Menu.None, "a click in the world closes the menu");
 
-        // ---- the panels from their tabs and keys; the project window along the bottom, the tool pill above it ----
-        Click("tab hierarchy");
-        Expect.That(Shown("hierarchy World") && !Shown("tab hierarchy") && Shown("hierarchy away"), "the hierarchy's tab opens it");
-        var hier = At("hierarchy away");
-        Expect.That(hier.Y > m + FocusChrome.Bar, "the hierarchy sits below the scene selector");
-        Key(ViewKeys.P);
-        Expect.That(Shown("tab Project") && Shown("project away") && !Shown("tab project"), "P opens the project window");
-        Expect.That(At("tool more").Bottom < At("tab Project").Y, "the tool pill moves up above the project window");
-        var projectTop = At("tab Project").Y;
-        Expect.That(At("inspector delete").Bottom < projectTop && At("hierarchy World").Bottom < projectTop,
-            "hierarchy and inspector stop above the project window");
-        Click("project away");
+        // ---- H: the scene corner grows into the scene panel; P: the library over the middle ----
         Key(ViewKeys.H);
-        Expect.That(!Shown("tab Project") && !Shown("hierarchy World") && Shown("tab project") && Shown("tab hierarchy"), "P and H put them away again");
+        Expect.That(Shown("hierarchy World") && At("hierarchy World").X < m + FocusChrome.Corner && At("hierarchy World").Y > m + FocusChrome.Head,
+            "H grows the scene corner into the scene panel, the hierarchy under its header");
+        Expect.That(At("kettle menu").Y < m + 10 && At("scene panel").Y < m + 10, "the corner's header stays where it was");
+        Expect.That(Shown("scene meadow") && At("scene meadow").Bottom < At("new object").Y && At("new scene").Y < At("scene meadow").Y,
+            "the scene panel: Scenes (with +) above the Hierarchy (with +)");
+        Expect.That(At("hierarchy World").H == 28 && At("hierarchy World/Oak").Y > At("hierarchy World").Y, "the tree in 28-point rows");
+        Click("hierarchy World/Ground");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]) == "World/Ground", "a row selects");
+        k.Run("select World/Oak", Who.Script);
+        Run(5);
+        Key(ViewKeys.P);
+        Expect.That(Shown("tab Project") && At("tab Project").X > 1280 * 0.1f && At("tab Project").Y > m, "P opens the library over the middle");
+        Expect.That(Shown("tool more") && Shown("hierarchy World") && Shown("inspector delete"), "the corners and the tool pill stay");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
+        Run(30);
+        Expect.That(!Shown("tab Project") && k.Selection.Selected.Count == 1, "Esc closes the library (and keeps the selection)");
+        Click("library");
+        Expect.That(Shown("tab Project"), "the pill's Library opens it too");
+        Click("library");
+        Key(ViewKeys.H);
+        Expect.That(!Shown("tab Project") && !Shown("hierarchy World") && Shown("scene panel"), "Library and H put them away again");
 
         // ---- adding: the hierarchy's + (Ctrl Shift N): Basic, then the project's prefabs; inside the selection ----
-        Click("tab hierarchy");
+        Key(ViewKeys.H);
         Click("new object");
         Expect.That(studio.Showing == StudioShell.Menu.Add && Shown("add Empty") && Shown("add Sound") && Shown("add all prefabs"),
             "the hierarchy's + opens the add menu: Basic and All prefabs…");
-        Expect.That(At("add Empty").X > At("hierarchy away").Right, "beside the hierarchy");
+        Expect.That(At("add Empty").X > At("scene panel").Right, "beside the scene panel");
         Click("add Cube");
         var cube = k.Selection.Selected.Count == 1 ? k.Scene.Get(k.Selection.Selected[0]) : null;
         Expect.That(cube != null && cube.Name == "Cube" && k.Scene.Get(cube.Parent).Name == "Oak" && cube.GetComponent("Shape")?.Get("mesh")?.AsString == "cube",
@@ -221,8 +265,20 @@ static partial class EditorChecks
         Click(vrows[2].Id);
         Expect.That(studio.Versions.Chosen == vrows[2].Seq && studio.Versions.Since.Contains(k.Scene.FindPath("World/Oak").Id) && studio.Versions.StepsBack == 2,
             "choosing the named version shows what changed since (the Oak, two changes)");
+        var oakThen = studio.Versions.Past?.FindPath("World/Oak")?.GetComponent("Transform").Get("localPosition");
+        Expect.That(oakThen != null && oakThen.TryVector3(out var thenAt) && thenAt == new Vector3(3, 0, 2) && Position(k) == new Vector3(5, 0, 2),
+            "the preview is the scene as it was (the Oak at 3, 0, 2), and the scene is untouched");
+        int entriesBefore = k.History.Timeline.Count;
         Click("restore");
         Expect.That(Position(k) == new Vector3(3, 0, 2), $"Restore goes back to it ({Position(k)})");
+        Expect.That(k.History.Timeline.Count == entriesBefore + 1 && k.History.Timeline[^1].Label == "restored to \"Before the move\"",
+            $"as one new change: {k.History.Timeline[^1]}");
+        Run(3);
+        Expect.That(studio.Versions.Rows[0].Who1 == "You" && studio.Versions.Rows[0].What.StartsWith("restored to", StringComparison.Ordinal),
+            $"History: \"You restored to …\" ({studio.Versions.Rows[0].Who1} {studio.Versions.Rows[0].What})");
+        k.Run("undo", Who.Mouse);
+        Expect.That(Position(k) == new Vector3(5, 0, 2), "one undo takes the restore back");
+        k.Run("redo", Who.Mouse);
         Run(3);
         // earlier days fold into a row each
         studio.Versions.Now = () => DateTime.UtcNow.AddDays(1);
@@ -234,21 +290,30 @@ static partial class EditorChecks
         Run(5);
         Expect.That(studio.Showing == StudioShell.Menu.None && studio.Versions.Chosen == 0, "a click in the world closes it");
 
-        // ---- the mode pill: Pause (F2), Restart, Play and back (F1) ----
+        // ---- the session corner: Pause (F2), Restart (Ctrl R), Play; in Play its compact pill, Edit (F1) back ----
         bool paused = k.Live.Runtime.Paused;
-        Click("mode pause");
-        Expect.That(k.Live.Runtime.Paused != paused, "the pill's Pause");
+        Click("pause");
+        Expect.That(k.Live.Runtime.Paused != paused, "the corner's Pause");
         Key(ViewKeys.F2);
         Expect.That(k.Live.Runtime.Paused == paused, "F2 too");
         int sent = studio.Commands.Sent.Count;
-        Click("mode restart");
+        Click("restart");
         Expect.That(studio.Commands.Sent.Skip(sent).Contains("restart scene"), "Restart restarts the scene");
-        Click("mode play");
-        Expect.That(studio.Playing && !Shown("tab hierarchy") && !Shown("tool select") && !Shown("scene selector"), "Play: only the game");
-        Run(30, new ShellInput { Pointer = new(640, 30), Dt = 1 / 60f });
-        Expect.That(Shown("mode edit"), "the mode pill comes back while the pointer is at the top");
+        sent = studio.Commands.Sent.Count;
+        Key(ViewKeys.Ctrl | ViewKeys.R);
+        Expect.That(studio.Commands.Sent.Skip(sent).Contains("restart scene"), "Ctrl R too");
+        Click("play");
+        Expect.That(studio.Playing && !Shown("scene panel") && !Shown("tool select") && !Shown("scene selector") && !Shown("session panel"),
+            "Play: the game, the corners and the tool pill gone");
+        Expect.That(Shown("edit") && Shown("pause") && Shown("restart") && Shown("people") && At("edit").Right <= 1280 - m && At("edit").Y < m + 10,
+            "the session corner stays as one compact pill: the people, Pause, Restart, Edit");
+        Expect.That(!Shown("invite"), "no invite circle in Play");
         Key(ViewKeys.F1);
-        Expect.That(!studio.Playing && Shown("tab hierarchy"), "F1 goes back to Edit");
+        Expect.That(!studio.Playing && Shown("scene panel") && Shown("play"), "F1 goes back to Edit");
+        Key(ViewKeys.F1);
+        Expect.That(studio.Playing, "and to Play again");
+        Click("edit");
+        Expect.That(!studio.Playing, "the pill's Edit goes back too");
 
         // ---- a steady frame allocates nothing: at rest, and with a selection and the panels open ----
         k.Run("select none", Who.Script);
@@ -261,7 +326,7 @@ static partial class EditorChecks
         bytes = Steady(studio, c, rest);
         Expect.That(bytes < 512, $"with a selection and the hierarchy: {bytes} B a frame");
         studio.Dispose();
-        Note.Add("the 2026-12-19 shell: scene selector, search, History, mode pill, tool pill, edge tabs, panels from their tabs; 0 B at rest");
+        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill; 0 B at rest");
     }
 
     static Vector3 Position(Kernel.Kernel k)

@@ -320,6 +320,47 @@ static class RenderApiChecks
         Expect.That(all.red > 0 && all.blue > 0 && all.green > 0, $"a group switched off draws every level: {Show(all)}");
         group.enabled = true;
 
+        // cross-fading: in a level's fade zone it and the next draw complementary dithered pixels
+        group.fadeMode = LODFadeMode.CrossFade;
+        var faded = group.GetLODs();
+        for (int i = 0; i < faded.Length; i++) faded[i].fadeTransitionWidth = 0.5f;
+        group.SetLODs(faded);
+        float crossZ = float.NaN; (int red, int blue, int green) cross = default;
+        var full0 = (0, 0, 0); var full1 = (0, 0, 0);
+        for (float z = -9; z <= -4; z += 0.25f)
+        {
+            tree.transform.position = new Vector3(0, 1.2f, z);
+            var c = Seen();
+            // the most even mix of the two
+            if (c.red > 20 && c.blue > 20 && c.green == 0 && Math.Min(c.red, c.blue) > Math.Min(cross.red, cross.blue)) { crossZ = z; cross = c; }
+        }
+        Expect.That(!float.IsNaN(crossZ), "somewhere between the first two levels both show, dithered");
+        tree.transform.position = new Vector3(0, 1.2f, crossZ);
+        group.fadeMode = LODFadeMode.None;
+        var single = Seen();
+        Expect.That(single.red == 0 || single.blue == 0, $"without CrossFade one level at a time there: {Show(single)}");
+        // the same place, each level on its own: the fade keeps a share of each, not the whole of both
+        group.fadeMode = LODFadeMode.CrossFade;
+        group.ForceLOD(0); full0 = (Seen().red, 0, 0);
+        group.ForceLOD(1); full1 = (0, Seen().blue, 0);
+        group.ForceLOD(-1);
+        double shares = (double)cross.red / full0.Item1 + (double)cross.blue / full1.Item2;
+        Expect.That(cross.red < full0.Item1 * 0.9 && cross.blue < full1.Item2 * 0.9 && Math.Abs(shares - 1) < 0.1,
+            $"complementary shares: red {cross.red} of {full0.Item1}, blue {cross.blue} of {full1.Item2} (sum {shares:F2})");
+        GpuDevice.WritePng(Paths.Of("docs/status/render/lod-crossfade.png"), rr.RenderAndRead(scene), W, H);
+        // past the last level it dithers away to nothing
+        bool thinning = false;
+        int lastGreen = int.MaxValue;
+        for (float z = 20; z <= 80; z += 4)
+        {
+            tree.transform.position = new Vector3(0, 1.2f, z);
+            var c = Seen();
+            if (c.green > 0 && c.green < lastGreen * 0.8 && lastGreen != int.MaxValue) thinning = true;
+            lastGreen = c.green;
+        }
+        Expect.That(thinning, "the last level thins out before it goes");
+        Note.Add($"cross-fade at {Vector3.Distance(new Vector3(0, 1.2f, crossZ), new Vector3(0, 1.7f, -10)):F1} m: {Show(cross)}");
+
         // moving between levels allocates nothing
         var into = new byte[W * H * 4];
         long bytes = 0;
@@ -332,6 +373,7 @@ static class RenderApiChecks
             if (f >= 5) bytes += GC.GetAllocatedBytesForCurrentThread() - before;
         }
         Expect.Equal(0L, bytes, "bytes allocated over 20 frames switching levels");
+        group.fadeMode = LODFadeMode.None;
         tree.transform.position = new Vector3(0, 1.2f, -5);
         r.Step();
         GpuDevice.WritePng(Paths.Of("docs/status/render/lods.png"), rr.RenderAndRead(scene), W, H);

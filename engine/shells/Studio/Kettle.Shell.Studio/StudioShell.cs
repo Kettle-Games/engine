@@ -160,7 +160,7 @@ public sealed class StudioShell : IShell
 
     // ---- focus mode: the shell of docs/EditorLook.md "The shell (decided 2026-12-19)" ----
 
-    /// <summary>Play: only the game, through its own camera (F1 or the mode pill goes back to Edit).</summary>
+    /// <summary>Play: only the game, through its own camera (F1, or Edit in the session pill, goes back).</summary>
     public bool Playing { get; private set; }
     /// <summary>Q: picking only, no handles (W, E and R pick the gizmo's tool).</summary>
     public bool SelectOnly;
@@ -168,7 +168,7 @@ public sealed class StudioShell : IShell
     public bool LocalAxes;
     /// <summary>Snap: moves in steps of a quarter metre, turns of 15 degrees, scales of a tenth (as Ctrl held).</summary>
     public bool Snap;
-    public enum Menu { None, Scenes, Search, History, Tools, Add, People }
+    public enum Menu { None, Kettle, Scenes, Search, History, Tools, Add, People }
     /// <summary>The menu open under the pills (one at a time).</summary>
     public Menu Showing { get; set; }
     /// <summary>The inspector was put away for this selection (it comes back with the next one).</summary>
@@ -192,16 +192,16 @@ public sealed class StudioShell : IShell
         ("Top-down view", "!top-down", Icon.Frame), ("Frame selection", "!frame", Icon.Frame), ("Name this version", "!checkpoint", Icon.Pin),
     };
 
-    /// <summary>Only what's needed: the world, the scene selector, the mode pill, the tool pill and the panels' edge
-    /// tabs; the inspector slides in on a selection, the others open from their tabs (H, I, P); changes come as toasts.
-    /// In Play only the game shows.</summary>
+    /// <summary>Only what's needed: the world, the two corners and the tool pill. The scene corner grows into the
+    /// scene panel (H), the session corner into the inspector (I, or a selection); Library (P) opens over the middle;
+    /// changes come as toasts. In Play only the game and the session corner's compact pill show.</summary>
     void FocusFrame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
-        float m = FocusChrome.Margin, below = m + FocusChrome.Bar + PanelGap;
+        float m = FocusChrome.Margin, below = m + FocusChrome.Head + PanelGap;
         view = new Rect(0, 0, screenW, screenH);
         People.Sync();
         editingNow = default;
-        // Escape closes an open menu first (its own field too)
+        // Escape closes an open menu first (its own field too), then the library
         bool escaped = false;
         if (input.Key(ShellKeys.Escape) && Showing != Menu.None && (!ui.Typing || ui.Focused is "search field" or "scenes filter" or "add filter"))
         {
@@ -209,20 +209,24 @@ public sealed class StudioShell : IShell
             ui.Unfocus();
             escaped = true;
         }
+        if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && !ui.Typing) { PinBottom = false; escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
         bool keys = !ui.Typing;
         // F1: play or edit; F2: pause; Ctrl R: restart (from anywhere, playing or not)
         if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
-        if (keys && input.Tapped(ViewKeys.F2)) Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause");
-        if (keys && input.Tapped(ViewKeys.R) && input.Is(ViewKeys.Ctrl)) Commands.Send("restart scene");
+        if (keys && input.Tapped(ViewKeys.F2)) Pause();
+        if (keys && input.Tapped(ViewKeys.R) && input.Is(ViewKeys.Ctrl)) Restart();
         if (keys && input.Tapped(ViewKeys.K) && input.Is(ViewKeys.Ctrl)) { Showing = Menu.Search; chrome.OpenSearch(ui); keys = false; }
         if (keys && !Playing && input.Tapped(ViewKeys.N) && input.Is(ViewKeys.Ctrl | ViewKeys.Shift)) { OpenAdd(); keys = false; }
         if (Playing)
         {
-            // only the game: the mode pill comes back while the pointer is at the top
-            topSlide.Target = input.Pointer.Y >= 0 && input.Pointer.Y < below + 30 || Showing == Menu.Search;
-            topSlide.Step(input.Dt);
-            if (topSlide.Visible) ModePill(m - (1 - topSlide.Eased) * (FocusChrome.Bar + m + 20), renderer);
+            // only the game, and the session corner as one compact pill (the game owns the mouse: mostly its keys)
+            switch (chrome.PlayPill(ui, screenW, m, People, out _))
+            {
+                case FocusChrome.SessionAction.Pause: Pause(); break;
+                case FocusChrome.SessionAction.Restart: Restart(); break;
+                case FocusChrome.SessionAction.Edit: SetPlaying(false, renderer); break;
+            }
             if (Showing == Menu.Search) SearchMenu(new Rect(m, m, 0, 0));
             chrome.DrawToasts(ui, input.Dt, screenW, screenH);
             People.Share(Camera, null, null, default, default, null, true);
@@ -232,7 +236,7 @@ public sealed class StudioShell : IShell
         var selected = Selected();
         if (selected != inspectorAwayFor) inspectorAway = false;
         bool inspectorOpen = PinRight || (!selected.IsNone || File != null) && !inspectorAway;
-        // H, I, P: the panels; Q W E R: the tools; X: local or world
+        // H, I: the corners' panels; P: the library; Q W E R: the tools; X: local or world
         if (keys && !input.RightHeld && !input.Is(ViewKeys.Ctrl))
         {
             if (input.Tapped(ViewKeys.H)) PinLeft = !PinLeft;
@@ -265,32 +269,45 @@ public sealed class StudioShell : IShell
         ToolKeys(input);
         SceneOverlay(c, input);
 
-        // the panels, each from its own edge: the project window along the bottom, hierarchy and inspector down the
-        // sides, stopping above it
-        float bottomIn = bottomSlide.Eased * (ProjectH + m);
-        float sideBottom = bottomSlide.Visible ? screenH - bottomIn - PanelGap : screenH - 52;
-        if (bottomSlide.Visible)
-            Bottom(new Rect(m, screenH - bottomIn, screenW - 2 * m, ProjectH));
-        if (rightSlide.Visible)
-            Inspector(new Rect(screenW - rightSlide.Eased * (InspectorW + m), below, InspectorW, Math.Max(0, sideBottom - below)));
-        if (leftSlide.Visible)
+        // the two corners, each growing down from its header into its panel
+        float head = FocusChrome.Head, tall = screenH - 2 * m;
+        var left = new Rect(m, m, FocusChrome.Corner, head + (tall - head) * leftSlide.Eased);
+        leftShown = left;
+        switch (chrome.SceneCorner(ui, left, PinLeft, Showing == Menu.Kettle, Showing == Menu.Scenes, Showing == Menu.Search, Showing == Menu.History, out _))
         {
-            leftShown = new Rect(m - (1 - leftSlide.Eased) * (HierarchyW + m + 24), below, HierarchyW, Math.Max(0, sideBottom - below));
-            Hierarchy(leftShown);
+            case FocusChrome.SceneAction.Menu: NotYet("Kettle menu"); break;
+            case FocusChrome.SceneAction.Scenes: Showing = Showing == Menu.Scenes ? Menu.None : Menu.Scenes; break;
+            case FocusChrome.SceneAction.Search:
+                if (Showing == Menu.Search) Showing = Menu.None; else { Showing = Menu.Search; chrome.OpenSearch(ui); }
+                break;
+            case FocusChrome.SceneAction.History: Showing = Showing == Menu.History ? Menu.None : Menu.History; break;
+            case FocusChrome.SceneAction.Panel: PinLeft = !PinLeft; break;
         }
-        // the tabs of the panels put away
-        if (!leftSlide.Visible && FocusChrome.EdgeTab(ui, Edge.Left, screenH / 2, "Hierarchy", Icon.Hierarchy, "tab hierarchy")) PinLeft = true;
-        if (!rightSlide.Visible && FocusChrome.EdgeTab(ui, Edge.Right, screenH / 2, "Inspector", Icon.Inspector, "tab inspector")) SetInspector(true, selected, ref inspectorOpen);
-        if (!bottomSlide.Visible && FocusChrome.EdgeTab(ui, Edge.Bottom, 24, "Project", Icon.Project, "tab project")) PinBottom = true;
-        if (!rightSlide.Visible && !bottomSlide.Visible) FocusChrome.Hints(ui, screenW - 24, screenH - 22);
+        if (leftSlide.Visible) Grown(left, head, true);
+        var right = new Rect(screenW - m - FocusChrome.Corner, m, FocusChrome.Corner, head + (tall - head) * rightSlide.Eased);
+        switch (chrome.SessionCorner(ui, right, People, inspectorOpen, Showing == Menu.People, out var sessionHead))
+        {
+            case FocusChrome.SessionAction.Panel: SetInspector(!inspectorOpen, selected, ref inspectorOpen); break;
+            case FocusChrome.SessionAction.People:
+                if (People.Shared) Showing = Showing == Menu.People ? Menu.None : Menu.People; else Invite();
+                break;
+            case FocusChrome.SessionAction.Invite: Invite(); break;
+            case FocusChrome.SessionAction.Pause: Pause(); break;
+            case FocusChrome.SessionAction.Restart: Restart(); break;
+            case FocusChrome.SessionAction.Play: SetPlaying(true, renderer); break;
+        }
+        if (rightSlide.Visible) Grown(right, head, false);
 
-        // the pills: the tools above the project window, the scene selector and the mode pill at the top
-        float toolsBottom = bottomSlide.Visible ? screenH - bottomIn - 14 : screenH - m;
-        string tool = chrome.ToolPill(ui, screenW, toolsBottom, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
-                                      LocalAxes, Snap, Showing == Menu.Tools, out var toolPill);
+        // the library over the middle, the game dimmed behind it
+        if (bottomSlide.Visible) Library(bottomSlide.Eased);
+
+        // the tool pill at the bottom centre
+        string tool = chrome.ToolPill(ui, screenW, screenH - m, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
+                                      LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill);
         if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
         switch (tool)
         {
+            case "library": PinBottom = !PinBottom; break;
             case "select": SelectOnly = true; break;
             case "move": SelectOnly = false; Tool = GizmoTool.Move; break;
             case "rotate": SelectOnly = false; Tool = GizmoTool.Rotate; break;
@@ -302,23 +319,7 @@ public sealed class StudioShell : IShell
             case "rect" or "measure": NotYet(tool); break;
             case { } other when other.Length > 0: GameTool?.Invoke(other); break;
         }
-        switch (chrome.ScenePill(ui, m, Showing == Menu.Scenes, Showing == Menu.Search, Showing == Menu.History, out var scenePill))
-        {
-            case FocusChrome.SceneAction.Scenes: Showing = Showing == Menu.Scenes ? Menu.None : Menu.Scenes; break;
-            case FocusChrome.SceneAction.Search:
-                if (Showing == Menu.Search) Showing = Menu.None; else { Showing = Menu.Search; chrome.OpenSearch(ui); }
-                break;
-            case FocusChrome.SceneAction.History: Showing = Showing == Menu.History ? Menu.None : Menu.History; break;
-        }
-        ModePill(m, renderer);
-        if (People.Following is { } following && chrome.FollowBar(ui, screenW, screenH, m + FocusChrome.Bar + 8, following)) People.Following = null;
-        var peoplePill = default(Rect);
-        if (People.Shared)
-            switch (chrome.PeoplePill(ui, screenW, m, People, Showing == Menu.People, out peoplePill))
-            {
-                case FocusChrome.PeopleAction.Menu: Showing = Showing == Menu.People ? Menu.None : Menu.People; break;
-                case FocusChrome.PeopleAction.Invite: Invite(); break;
-            }
+        if (People.Following is { } following && chrome.FollowBar(ui, screenW, screenH, m + 4, following)) People.Following = null;
         var under = new Rect(m, below, 0, 0);
         switch (Showing)
         {
@@ -332,7 +333,7 @@ public sealed class StudioShell : IShell
                 Versions.Draw(ui, new Rect(m, below, 0, 0), screenH - below - 70, versionsTitle);
                 break;
             case Menu.People when People.Shared:
-                switch (chrome.PeopleMenu(ui, peoplePill, People, out var who))
+                switch (chrome.PeopleMenu(ui, sessionHead, People, out var who))
                 {
                     case FocusChrome.PersonAction.Follow or FocusChrome.PersonAction.Watch:
                         People.Following = ReferenceEquals(People.Following, who) ? null : who;
@@ -346,22 +347,47 @@ public sealed class StudioShell : IShell
                 }
                 break;
         }
-        // a press outside an open menu closes it
         // a press outside an open menu closes it (and does nothing else: it doesn't deselect)
         if (input.Pressed && Showing is Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add or Menu.People && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
         bool closing = menuClosedAt.X >= 0;
         if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
-        chrome.DrawToasts(ui, input.Dt, screenW, (bottomSlide.Visible ? screenH - bottomIn : screenH) - FocusChrome.Bar - m - 6);
-        PeerNote(input.Dt, m, (bottomSlide.Visible ? screenH - bottomIn - PanelGap : screenH - 40) - 8);
+        chrome.DrawToasts(ui, input.Dt, screenW, screenH - FocusChrome.Bar - m - 6);
+        PeerNote(input.Dt, leftSlide.Visible ? left.Right + PanelGap : m, screenH - m);
         People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
                      dragAxis >= 0 ? DragWord : editingNow.field != null ? "editing" : null, Selected(), editingNow.comp, editingNow.field, false);
 
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing) ViewInput(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom) ViewInput(input);
         AltPick(input);
     }
 
-    Slide topSlide;
+    /// <summary>A corner grown into its panel: below the header, a rule, then the scene panel or the inspector,
+    /// clipped to what's grown so far.</summary>
+    void Grown(Rect panel, float head, bool scene)
+    {
+        var c = ui.Canvas;
+        var body = new Rect(panel.X, panel.Y + head, panel.W, Math.Max(0, panel.H - head));
+        if (body.H < 2) return;
+        c.Fill(new Rect(body.X + 10, body.Y, body.W - 20, 1), FocusChrome.Separator with { a = 0.16f });
+        var was = c.ClipWithin(body);
+        if (scene) Hierarchy(body); else Inspector(body);
+        c.Clip(was);
+    }
+
+    /// <summary>The library (P): for now the project window, centred over the game with the game dimmed behind it.
+    /// (Round 3's tiles, categories and editing come next.)</summary>
+    void Library(float t)
+    {
+        var c = ui.Canvas;
+        c.Fill(new Rect(0, 0, screenW, screenH), new Color(0, 0, 0, 0.18f * t));
+        float w = MathF.Round(screenW * 0.675f), h = MathF.Round(screenH * 0.787f);
+        var r = new Rect(MathF.Round((screenW - w) / 2), MathF.Round(screenH * 0.063f) + (1 - t) * 30, w, h);
+        Bottom(r);
+    }
+
+    void Pause() => Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause");
+    void Restart() => Commands.Send("restart scene");
+
     /// <summary>History with nothing to save (the clock in the scene selector).</summary>
     public Versions Versions { get; private set; }
     string versionsOf, versionsTitle;
@@ -601,17 +627,6 @@ public sealed class StudioShell : IShell
         Playing = play;
         Showing = Menu.None;
         if (play) { renderer?.UseSceneCamera(); Toasts.Say("Playing · F1 to edit"); }
-    }
-
-    void ModePill(float top, SceneRenderer renderer)
-    {
-        switch (chrome.ModePill(ui, screenW, top, Playing, out _))
-        {
-            case FocusChrome.ModeAction.Play: SetPlaying(true, renderer); break;
-            case FocusChrome.ModeAction.Edit: SetPlaying(false, renderer); break;
-            case FocusChrome.ModeAction.Pause: Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause"); break;
-            case FocusChrome.ModeAction.Restart: Commands.Send("restart scene"); break;
-        }
     }
 
     void SearchMenu(Rect under)
@@ -944,8 +959,23 @@ public sealed class StudioShell : IShell
         // History's chosen row: what changed since then, outlined in your colour
         if (Showing == Menu.History && Versions.Chosen != 0)
             foreach (var since in Versions.Since)
-                if (k.Scene.Contains(since) && ScreenBox(since) is { } box)
-                    c.Outline(box, Kettle.Shells.Versions.You with { a = 0.8f }, 1.5f);
+            {
+                var now = k.Scene.Contains(since) ? ScreenBox(since) : null;
+                if (now is { } box) c.Outline(box, Kettle.Shells.Versions.You with { a = 0.8f }, 1.5f);
+                // the preview: where it was then, a dashed ghost (and a line to where it is now)
+                if (Versions.Past?.Get(since) == null) continue;
+                var then = Placement.World(Versions.Past, since).Translation;
+                if (ScreenOf(then) is not { } ts) continue;
+                if (now is { } nb && ScreenOf(Placement.World(k.Scene, since).Translation) is { } ns)
+                {
+                    var d = ts - ns;
+                    if (d.LengthSquared() < 4) continue;
+                    var ghost = new Rect(nb.X + d.X, nb.Y + d.Y, nb.W, nb.H);
+                    FocusChrome.Dashed(c, ghost, new Color(1, 1, 1, 0.85f));
+                    c.Line(ghost.Center, nb.Center, new Color(1, 1, 1, 0.5f), 1);
+                }
+                else FocusChrome.Dashed(c, new Rect(ts.X - 18, ts.Y - 18, 36, 36), new Color(1, 1, 1, 0.85f));
+            }
         c.NoClip();
     }
 
@@ -1295,7 +1325,7 @@ public sealed class StudioShell : IShell
         x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
         if (k.Session is { } s) x += c.Text(x, ty, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
         if (Commands.LastAnswer.Length > 0)
-            c.Text(x, ty, Lines.Short(Commands.LastAnswer.Replace('\n', ' '), Math.Max(8, (int)((r.Right - x) / 7))), Commands.LastOk ? Theme.Good : Theme.Warn);
+            c.Text(x, ty, Lines.Short(Commands.LastAnswer.Replace('\n', ' '), Math.Max(8, (int)((r.Right - x) / 7))), Commands.LastOk ? Theme.Text : Theme.Warn);
     }
 
     // ---- the hierarchy: a flat list of the open rows, rebuilt when the scene or what's open changes; only the rows
@@ -1307,7 +1337,30 @@ public sealed class StudioShell : IShell
         public int Depth;
         public bool HasChildren;
         public string Name, Path, Label, WidgetId;
+        public Icon Icon;
     }
+
+    /// <summary>A row's icon in the scene panel: what the object is (a light, a camera, a sound, a shape), a folder for
+    /// a group with nothing on it but its place, else a cube.</summary>
+    static Icon IconOf(ObjectData o)
+    {
+        foreach (var comp in o.Components)
+            switch (comp.Type)
+            {
+                case "Light": return Icon.Light;
+                case "Camera": return Icon.Camera;
+                case "AudioSource": return Icon.Sound;
+                case "Terrain": return Icon.Terrain;
+            }
+        if (o.GetComponent("Shape")?.Get("mesh")?.AsString is { } mesh)
+            return mesh switch { "sphere" => Icon.Sphere, "plane" => Icon.Plane, _ => Icon.Cube };
+        bool bare = true;
+        foreach (var comp in o.Components) if (comp.Type != "Transform") bare = false;
+        return bare && o.Children.Count > 0 ? Icon.Folder : Icon.Cube;
+    }
+
+    /// <summary>A hierarchy row's height: 28 in the scene panel, 22 docked.</summary>
+    float TreeRowH => Panels == PanelMode.Focus ? 28 : 22;
 
     readonly List<TreeRow> treeRows = new();
     readonly HashSet<ObjectId> expanded = new();
@@ -1343,14 +1396,14 @@ public sealed class StudioShell : IShell
             // search: every object whose name has the text, flat, with where it is
             foreach (var o in scene.DepthFirst())
                 if (o.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
-                    treeRows.Add(new TreeRow { Id = o.Id, Depth = 0, Name = o.Name, Label = o.Name });
+                    treeRows.Add(new TreeRow { Id = o.Id, Depth = 0, Name = o.Name, Label = o.Name, Icon = IconOf(o) });
             return;
         }
         void Walk(ObjectId id, int depth)
         {
             var o = scene.Get(id);
             bool open = Open(id);
-            treeRows.Add(new TreeRow { Id = id, Depth = depth, HasChildren = o.Children.Count > 0, Name = o.Name,
+            treeRows.Add(new TreeRow { Id = id, Depth = depth, HasChildren = o.Children.Count > 0, Name = o.Name, Icon = IconOf(o),
                 Label = (o.Children.Count == 0 ? "  " : open ? "- " : "+ ") + o.Name });
             if (open) foreach (var child in o.Children) Walk(child, depth + 1);
         }
@@ -1369,29 +1422,17 @@ public sealed class StudioShell : IShell
         RefreshTree();
         int index = treeRows.FindIndex(t => t.Id == id);
         if (index < 0) return;
-        float y = index * 22, scroll = ui.ScrollOf("hierarchy");
-        if (y < scroll || y + 22 > scroll + area.H) ui.ScrollTo("hierarchy", y - area.H / 2);
+        float rowH = TreeRowH, y = index * rowH, scroll = ui.ScrollOf("hierarchy");
+        if (y < scroll || y + rowH > scroll + area.H) ui.ScrollTo("hierarchy", y - area.H / 2);
     }
 
     void Hierarchy(Rect r)
     {
-        ui.Panel(r);
-        c_EdgeRight(r);
-        var area = r.Inset(Theme.Pad);
         bool focus = Panels == PanelMode.Focus;
+        if (!focus) { ui.Panel(r); c_EdgeRight(r); }
+        var area = r.Inset(Theme.Pad);
         bool add;
-        if (focus)
-        {
-            // its title, + (add an object) and the chevron back to the left edge
-            if (FocusChrome.PanelHeader(ui, r, "Hierarchy", Edge.Left, "hierarchy away", out var hh)) PinLeft = false;
-            if (FocusChrome.IconButton(ui, new Rect(hh.Right - 10 - 30 - 6 - 30, hh.Y + 10, 30, 30), Icon.Plus, "new object", lit: Showing == Menu.Add))
-            {
-                if (Showing == Menu.Add) Showing = Menu.None; else OpenAdd();
-            }
-            add = false;
-            area = new Rect(r.X + Theme.Pad, hh.Bottom, Math.Max(0, r.W - 2 * Theme.Pad), Math.Max(0, r.Bottom - hh.Bottom - Theme.Pad));
-        }
-        else
+        if (focus) { ScenePanel(r); return; }
         {
             var (head, rest) = area.TakeTop(Theme.Row);
             ui.Canvas.Text(head.X, head.Y + 5, "Hierarchy", Theme.Dim);
@@ -1452,6 +1493,153 @@ public sealed class StudioShell : IShell
         ui.EndScroll(area, "hierarchy", treeRows.Count * 22);
     }
 
+    // ---- the scene panel: the scene corner grown down (round 3) ----
+
+    readonly List<(string path, string name, string id, string count)> sceneRows = new();
+    object sceneRowsOf;
+    string sceneRowsActive;
+    int sceneRowsLoaded = -1, sceneRowsEdits = -1;
+    readonly List<(string name, Icon icon)> keptRows = new();
+    int keptSeen = -1;
+    const float PanelRowH = 28;
+
+    /// <summary>The scene panel: Scenes (the build's and the others open, each with its object count; + makes a new
+    /// one), the Hierarchy (+ adds an object; a filter; the tree), and at the bottom what the game keeps between
+    /// scenes.</summary>
+    void ScenePanel(Rect r)
+    {
+        var c = ui.Canvas;
+        float y = r.Y + 6;
+        // Scenes
+        if (FocusChrome.Section(ui, new Rect(r.X + 8, y, r.W - 16, 32), "Scenes", "new scene")) OpenSceneFile("+new");
+        y += 34;
+        RefreshSceneRows();
+        int shownScenes = Math.Min(sceneRows.Count, 6);
+        for (int i = 0; i < shownScenes; i++)
+        {
+            var (path, name, id, count) = sceneRows[i];
+            var row = new Rect(r.X + 6, y, r.W - 12, PanelRowH);
+            bool open = path == k.ActiveScene;
+            ui.Place(id, row);
+            bool hover = row.Contains(ui.Input.Pointer);
+            if (hover) ui.Over(row);
+            if (open) c.RoundFill(row, 8, new Color(1, 1, 1, 0.14f));
+            else if (hover) c.RoundFill(row, 8, new Color(1, 1, 1, 0.08f));
+            Icons.Draw(c, Icon.Layers, new Vector2(row.X + 16, row.Center.Y), 13, Theme.Text);
+            c.Text(row.X + 31, ui.TextY(row), name, Theme.Text);
+            if (count != null) c.Text(row.Right - 10 - c.Measure(count, TextSize.Small), row.Y + MathF.Round((row.H - c.LineHeight(TextSize.Small)) / 2), count, Theme.Dim, TextSize.Small);
+            if (ui.Clicked(row) && !open) OpenSceneFile(path);
+            y += PanelRowH;
+        }
+        y += 6;
+        c.Fill(new Rect(r.X + 10, y, r.W - 20, 1), new Color(1, 1, 1, 0.1f));
+        y += 6;
+        // the Hierarchy
+        if (FocusChrome.Section(ui, new Rect(r.X + 8, y, r.W - 16, 32), "Hierarchy", "new object", Showing == Menu.Add))
+        {
+            if (Showing == Menu.Add) Showing = Menu.None; else OpenAdd();
+        }
+        y += 34;
+        if (k.ActiveScene == null) return;
+        // what the game keeps between scenes, at the bottom
+        RefreshKept();
+        float bottom = r.Bottom - 8;
+        if (keptRows.Count > 0)
+        {
+            float keptTop = bottom - 22 - keptRows.Count * PanelRowH;
+            c.Text(r.X + 16, keptTop + 4, "KEPT BETWEEN SCENES", Theme.Dim, TextSize.Small);
+            float ky = keptTop + 22;
+            foreach (var (name, icon) in keptRows)
+            {
+                Icons.Draw(c, icon, new Vector2(r.X + 22, ky + PanelRowH / 2), 13, Theme.Text);
+                c.Text(r.X + 37, ky + MathF.Round((PanelRowH - c.LineHeight()) / 2), name, Theme.Text);
+                ky += PanelRowH;
+            }
+            bottom = keptTop - 8;
+        }
+        var filterRow = new Rect(r.X + 10, y, r.W - 20, 28);
+        if (ui.TextField(filterRow, "hierarchy search", search, out var typed, "Filter...")) { search = typed.Trim(); ui.ScrollTo("hierarchy", 0); }
+        y = filterRow.Bottom + 4;
+        var area = new Rect(r.X + 6, y, r.W - 12, Math.Max(0, bottom - y));
+        Reveal(area);
+        RefreshTree();
+        var scene = k.Scene;
+        var selected = k.Selection.Selected;
+        float top = ui.BeginScroll(area, "hierarchy");
+        int first = Math.Max(0, (int)((area.Y - top) / PanelRowH));
+        int last = Math.Min(treeRows.Count, first + (int)(area.H / PanelRowH) + 2);
+        var was = c.ClipWithin(area);
+        for (int i = first; i < last; i++)
+        {
+            var t = treeRows[i];
+            if (!scene.Contains(t.Id)) continue;
+            var row = new Rect(area.X, top + i * PanelRowH, area.W - 4, PanelRowH);
+            t.WidgetId ??= "hierarchy " + scene.PathOf(t.Id);
+            ui.Place(t.WidgetId, row);
+            string locked = Lines.LockedBy(k, t.Id);
+            bool on = selected.Contains(t.Id), hover = row.Contains(ui.Input.Pointer);
+            if (hover) ui.Over(row);
+            if (on) c.RoundFill(row, 8, Theme.Accent);
+            else if (hover) c.RoundFill(row, 8, new Color(1, 1, 1, 0.08f));
+            float x = row.X + 6 + t.Depth * 16;
+            var toggle = new Rect(x, row.Y, 14, row.H);
+            if (t.HasChildren && search.Length == 0)
+                Icons.Draw(c, Open(t.Id) ? Icon.ChevronDown : Icon.ChevronRight, toggle.Center, 10, on ? Theme.OnAccent : Theme.Dim);
+            var ink = on ? Theme.OnAccent : locked != null ? Theme.Warn : Theme.Text;
+            Icons.Draw(c, t.Icon, new Vector2(x + 24, row.Center.Y), 13, ink);
+            var shadow = c.TextShadow;
+            if (on) c.TextShadow = default;
+            c.Text(x + 38, ui.TextY(row), t.Name, ink);
+            c.TextShadow = shadow;
+            if (t.HasChildren && search.Length == 0 && ui.Clicked(toggle)) SetOpen(t.Id, !Open(t.Id));
+            else if (ui.Clicked(row) && (selected.Count != 1 || selected[0] != t.Id)) Commands.Send("select " + Ref(t.Id));
+            if (People.Shared && People.SelectedBy(t.Id) is { } by)
+                FocusChrome.Avatar(c, new Vector2(row.Right - 14, row.Center.Y), by, 8);
+            else if (search.Length > 0)
+            {
+                // where a found object is: its parent's path, dim, at the right
+                t.Path ??= scene.Get(t.Id).Parent.IsNone ? "" : scene.PathOf(scene.Get(t.Id).Parent);
+                float pw = c.Measure(t.Path, TextSize.Small);
+                if (pw < row.W - c.Measure(t.Name) - 60) c.Text(row.Right - pw - 8, row.Y + MathF.Round((row.H - c.LineHeight(TextSize.Small)) / 2), t.Path, on ? Theme.OnAccent : Theme.Dim, TextSize.Small);
+            }
+        }
+        c.Clip(was);
+        if (search.Length > 0 && treeRows.Count == 0) c.Text(area.X + 10, area.Y + 4, "Nothing called that.", Theme.Dim);
+        ui.EndScroll(area, "hierarchy", treeRows.Count * PanelRowH);
+    }
+
+    void RefreshSceneRows()
+    {
+        var build = k.Project?.Scenes;
+        int loaded = k.Workspace?.Scenes.Count ?? 0;
+        int edits = k.History.Timeline.Count;
+        if (ReferenceEquals(sceneRowsOf, build) && sceneRowsActive == k.ActiveScene && loaded == sceneRowsLoaded && edits == sceneRowsEdits) return;
+        sceneRowsOf = build; sceneRowsActive = k.ActiveScene; sceneRowsLoaded = loaded; sceneRowsEdits = edits;
+        sceneRows.Clear();
+        void Add(string path)
+        {
+            foreach (var row in sceneRows) if (row.path == path) return;
+            string count = k.Workspace != null && k.Workspace.Scenes.TryGetValue(path, out var doc) ? doc.Data.Count.ToString("N0", CultureInfo.InvariantCulture) : null;
+            sceneRows.Add((path, FocusChrome.SceneTitle(path), "scene " + FocusChrome.SceneTitle(path), count));
+        }
+        if (build != null) foreach (var path in build) Add(path);
+        if (k.Workspace != null) foreach (var path in k.Workspace.Scenes.Keys.OrderBy(p => p, StringComparer.OrdinalIgnoreCase)) Add(path);
+        if (k.ActiveScene != null) Add(k.ActiveScene);
+    }
+
+    /// <summary>The game's kept objects (Unity's DontDestroyOnLoad), read from the running game when its count changes.</summary>
+    void RefreshKept()
+    {
+        var rt = k.Live?.Runtime;
+        Kettle.LiveScene kept = null;
+        if (rt != null) foreach (var sc in rt.Scenes) if (rt.IsPersistent(sc)) kept = sc;
+        int n = kept?.roots.Count ?? 0;
+        if (n == keptSeen) return;
+        keptSeen = n;
+        keptRows.Clear();
+        for (int i = 0; i < n && keptRows.Count < 3; i++) keptRows.Add((kept.roots[i].name, Icon.Cube));
+    }
+
     void c_Chevron(Rect r)
     {
         var c = ui.Canvas;
@@ -1466,19 +1654,14 @@ public sealed class StudioShell : IShell
 
     void Inspector(Rect r)
     {
-        ui.Panel(r);
-        if (Theme.Margin <= 0) ui.Canvas.Fill(new Rect(r.X, r.Y, 1, r.H), Theme.PanelEdge);
+        if (Panels == PanelMode.Focus) { FocusInspector(r); return; }
         var c = ui.Canvas;
         var area = r.Inset(Theme.Pad);
-        if (Panels == PanelMode.Focus)
         {
-            if (FocusChrome.PanelHeader(ui, r, "Inspector", Edge.Right, "inspector away", out var ih))
-            {
-                PinRight = false; inspectorAway = true; inspectorAwayFor = Selected();
-            }
-            area = new Rect(r.X + Theme.Pad, ih.Bottom - 6, Math.Max(0, r.W - 2 * Theme.Pad), Math.Max(0, r.Bottom - ih.Bottom + 6 - Theme.Pad));
+            ui.Panel(r);
+            if (Theme.Margin <= 0) c.Fill(new Rect(r.X, r.Y, 1, r.H), Theme.PanelEdge);
+            ui.Heading(ref area, "Inspector");
         }
-        else ui.Heading(ref area, "Inspector");
         var id = Selected();
         if (id.IsNone) { FileInspector(area); return; }
         var o = k.Scene.Get(id);
@@ -1597,6 +1780,297 @@ public sealed class StudioShell : IShell
         if (hoveredField is { } hf) FieldCard(hf.comp, hf.field, hf.tooltip, hf.fallback, hoveredAt, r);
     }
 
+    /// <summary>"walkSpeed" → "Walk speed"; a type's name keeps its capitals ("PlayerMovement" → "Player Movement").</summary>
+    static string Words(string name, bool title)
+    {
+        var sb = new System.Text.StringBuilder(name.Length + 4);
+        for (int i = 0; i < name.Length; i++)
+        {
+            char ch = name[i];
+            if (ch == '_') { if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' '); continue; }
+            bool boundary = i > 0 && char.IsUpper(ch) && (char.IsLower(name[i - 1]) || i + 1 < name.Length && char.IsLower(name[i + 1]) && char.IsUpper(name[i - 1]));
+            if (boundary && sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
+            sb.Append(sb.Length == 0 ? char.ToUpperInvariant(ch) : title || !boundary ? ch : char.ToLowerInvariant(ch));
+        }
+        return sb.ToString();
+    }
+
+    // ---- the inspector, round 3: the session corner grown down ----
+
+    bool addingBehaviour;
+    const float FieldH = 32, LabelW = 76;
+
+    /// <summary>The inspector inside the session corner: the object's name with its switch and where it is; Transform
+    /// (Position, Rotation, Scale); each component as a card (▸/▾, its name and switch; a summary when folded); + Add
+    /// component at the bottom. With nothing selected, the scene's own settings.</summary>
+    void FocusInspector(Rect r)
+    {
+        var c = ui.Canvas;
+        var id = Selected();
+        if (id.IsNone)
+        {
+            if (File != null) FileInspector(new Rect(r.X + 14, r.Y + 12, r.W - 28, r.H - 24));
+            else SceneSettings(r);
+            return;
+        }
+        var o = k.Scene.Get(id);
+        var model = Model(id);
+        string me = model.Me;
+        float x = r.X + 14, w = r.W - 28, y = r.Y + 10;
+        // the name (click to rename), the object's switch, delete
+        var sw = new Rect(r.Right - 14 - 30, y + 2, 30, 17);
+        if (FocusChrome.Switch(ui, sw, "object active", model.Active)) Commands.Send(model.ActiveCommand);
+        var del = new Rect(sw.X - 6 - 24, y - 2, 24, 24);
+        if (FocusChrome.IconButton(ui, del, Icon.Close, "inspector delete")) Commands.Send("delete " + me);
+        var nameRow = new Rect(x - 4, y - 3, del.X - 4 - x + 4, 26);
+        if (ui.Focused == "inspector name")
+        {
+            if (ui.TextField(nameRow, "inspector name", o.Name, out var name) && name.Trim().Length > 0) Commands.Send($"rename {me} {Lines.Quote(name.Trim())}");
+        }
+        else
+        {
+            ui.Place("inspector name", nameRow);
+            var was = c.ClipWithin(nameRow);
+            c.Text(x, y, o.Name, Theme.Text, TextSize.Large);
+            c.Clip(was);
+            if (nameRow.Contains(ui.Input.Pointer)) ui.Over(nameRow);
+            if (ui.Clicked(nameRow)) ui.Focus("inspector name");
+        }
+        y += c.LineHeight(TextSize.Large) + 1;
+        var clip = c.ClipWithin(new Rect(x, y, w, 18));
+        c.Text(x, y, model.Where, Theme.Dim, TextSize.Small);
+        c.Clip(clip);
+        y += c.LineHeight(TextSize.Small) + 2;
+        if (Lines.LockedBy(k, id) is { } lockedBy) { c.Text(x, y, "locked by " + lockedBy, Theme.Warn, TextSize.Small); y += 16; }
+        y += 8;
+        Rule(r, y);
+        // + Add component at the bottom (or its field, once clicked)
+        var addRow = new Rect(r.X + 6, r.Bottom - 6 - 32, r.W - 12, 32);
+        if (addingBehaviour || ui.Focused == "add component")
+        {
+            if (ui.TextField(addRow, "add component", addType, out var type) && type.Trim().Length > 0) { Commands.Send($"add {me} {type.Trim()}"); addingBehaviour = false; }
+            if (ui.Focused != "add component") addingBehaviour = false;
+            if (!ui.Typing && addType.Length == 0) { }
+        }
+        else
+        {
+            ui.Place("add component button", addRow);
+            bool hover = addRow.Contains(ui.Input.Pointer);
+            if (hover) ui.Over(addRow);
+            c.RoundFill(addRow, 10, new Color(1, 1, 1, hover ? 0.16f : 0.09f));
+            float tw = 20 + c.Measure("Add component");
+            float tx = addRow.X + (addRow.W - tw) / 2;
+            Icons.Draw(c, Icon.Plus, new Vector2(tx + 6, addRow.Center.Y), 12, Theme.Text);
+            c.Text(tx + 20, ui.TextY(addRow), "Add component", Theme.Text);
+            if (ui.Clicked(addRow)) { addingBehaviour = true; ui.Focus("add component"); }
+        }
+        // the cards, scrolled
+        var list = new Rect(r.X, y + 1, r.W, Math.Max(0, addRow.Y - 6 - y - 1));
+        float top = ui.BeginScroll(list, "inspector");
+        var was2 = c.ClipWithin(list);
+        float cy = top + 4;
+        foreach (var card in model.Cards)
+        {
+            var comp = card.Comp;
+            bool transform = comp.Type == "Transform";
+            bool open = transform || IsOpen(comp);
+            var head = new Rect(r.X + 6, cy, r.W - 12, 30);
+            if (head.Bottom >= list.Y && head.Y <= list.Bottom)
+            {
+                float hx = head.X + 8;
+                if (!transform)
+                {
+                    Icons.Draw(c, open ? Icon.ChevronDown : Icon.ChevronRight, new Vector2(hx + 4, head.Center.Y), 10, Theme.Dim);
+                    hx += 16;
+                }
+                hx += c.Text(hx, ui.TextY(head), card.Nice, card.On ? Theme.Text : Theme.Dim) + 8;
+                if (People.Shared && People.EditingIn(model.Id, comp.Id) is { } inHere)
+                    FocusChrome.Avatar(c, new Vector2(hx + 6, head.Center.Y), inHere, 8);
+                float right = head.Right - 6;
+                if (card.EnabledId != null)
+                {
+                    var tick = new Rect(right - 26, head.Center.Y - 7.5f, 26, 15);
+                    if (FocusChrome.Switch(ui, tick, card.EnabledId, card.On)) Commands.Send(card.On ? card.OffCommand : card.OnCommand);
+                    right = tick.X - 6;
+                    // remove: only under the pointer, beside the switch
+                    var rm = new Rect(right - 20, head.Center.Y - 10, 20, 20);
+                    if (head.Contains(ui.Input.Pointer) && FocusChrome.IconButton(ui, rm, Icon.Close, card.RemoveId)) Commands.Send("remove " + card.Address);
+                    right = rm.X - 4;
+                }
+                if (!transform)
+                {
+                    var fold = new Rect(head.X, head.Y, right - head.X, head.H);
+                    ui.Place(card.FoldId, fold);
+                    if (fold.Contains(ui.Input.Pointer)) ui.Over(fold);
+                    if (ui.Clicked(fold)) folded[comp.Id] = open;
+                }
+            }
+            cy += 30;
+            if (!open)
+            {
+                var line = c.ClipWithin(new Rect(r.X + 30, cy - 4, r.W - 44, 18));
+                c.Text(r.X + 30, cy - 4, card.Summary, Theme.Dim, TextSize.Small);
+                c.Clip(line);
+                cy += 16;
+            }
+            else
+                foreach (var f in card.Fields)
+                {
+                    var row = new Rect(r.X + 10, cy, r.W - 20, FieldH);
+                    cy += FieldH;
+                    if (f.F.range) cy += 4;
+                    if (row.Bottom < list.Y || row.Y > list.Bottom) continue;
+                    FieldRow(row, model.Id, comp, f);
+                }
+            cy += 8;
+            Rule(r, cy);
+            cy += 4;
+        }
+        c.Clip(was2);
+        ui.EndScroll(list, "inspector", cy - top);
+        if (hoveredField is { } hf) FieldCard(hf.comp, hf.field, hf.tooltip, hf.fallback, hoveredAt, r);
+        hoveredField = null;
+    }
+
+    void Rule(Rect panel, float y) => ui.Canvas.Fill(new Rect(panel.X + 8, y, panel.W - 16, 1), new Color(1, 1, 1, 0.1f));
+
+    /// <summary>One field's row: the changed dot, its name, its value. While someone else edits it, the whole row is
+    /// lit in their colour with their name on a tab at its top left; nothing in the row moves.</summary>
+    void FieldRow(Rect row, ObjectId obj, ComponentData comp, FieldModel f)
+    {
+        var c = ui.Canvas;
+        var edit = new Rect(row.X + LabelW + 8, row.Y + 3, row.W - LabelW - 8, FieldH - 6);
+        if (People.Shared && People.EditingAt(obj, comp.Id, f.F.name) is { } editor)
+        {
+            var lit = new Rect(row.X - 4, row.Y, row.W + 8, row.H);
+            c.RoundFill(lit, 7, editor.Colour with { a = 0.16f });
+            c.Outline(lit, editor.Colour, 1.5f);
+            var tag = editor.EditTag;
+            float tw = FocusChrome.TagWidth(c, tag);
+            var tab = new Rect(lit.X, lit.Y - 16, tw, 16);
+            c.RoundFill(tab, 5, editor.Colour);
+            var shadow = c.TextShadow;
+            c.TextShadow = default;
+            c.Text(tab.X + 7, tab.Y + MathF.Round((tab.H - c.LineHeight(TextSize.Small)) / 2), tag, new Color(1, 1, 1, 1), TextSize.Small);
+            c.TextShadow = shadow;
+        }
+        // the blue dot: changed from the default (click it to put the default back)
+        if (f.F.changed)
+        {
+            var dot = new Rect(row.X - 3, row.Center.Y - 3, 6, 6);
+            c.RoundFill(dot, 3, Theme.Accent);
+            var hit = new Rect(dot.X - 4, dot.Y - 4, 14, 14);
+            ui.Place(f.ResetId, hit);
+            if (ui.Clicked(hit)) Commands.Send(f.ClearCommand);
+        }
+        var nameCell = new Rect(row.X + 6, row.Y, LabelW, row.H);
+        var cut = c.ClipWithin(nameCell);
+        c.Text(nameCell.X, ui.TextY(row), f.Label, f.F.value == null ? Theme.Dim : Theme.Text);
+        c.Clip(cut);
+        if (nameCell.Contains(ui.Input.Pointer) && c.Clipped.Contains(ui.Input.Pointer)) { hoveredField = (comp, f.F.name, f.F.tooltip, f.F.fallback); hoveredAt = nameCell; }
+        if (f.Value.Kind == ValueKind.Bool)
+        {
+            // a monochrome switch, as the cards' own
+            if (FocusChrome.Switch(ui, new Rect(edit.X, edit.Center.Y - 7.5f, 26, 15), f.Id, f.Value.AsBool))
+                Commands.Send($"set {f.Address} {(f.Value.AsBool ? "false" : "true")}");
+        }
+        else if (f.One)
+        {
+            // Rotation and Scale as one number
+            if (ui.TextField(edit, f.Id, f.OneText, out var t) && float.TryParse(t.Trim().TrimEnd('°'), NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
+            {
+                var v = f.Vector;
+                Commands.Send($"set {f.Address} {Lines.V(f.F.name == "localScale" ? new Vector3(n) : v with { Y = n })}");
+            }
+        }
+        else Field(edit, f);
+        if (ui.Focused is { } focused && (focused == f.Id || f.PartIds != null && Array.IndexOf(f.PartIds, focused) >= 0)) editingNow = (comp.Id, f.F.name);
+        if (f.F.range && f.Value.Kind == ValueKind.Number) RangeBar(new Rect(edit.X, edit.Bottom + 1, edit.W, 3), (float)f.Value.AsNumber, f.F.min, f.F.max, f.F.fallback);
+    }
+
+    // ---- nothing selected: the scene's own settings ----
+
+    sealed class SettingsSection
+    {
+        public string Title;
+        public ObjectId Object;
+        public ComponentData Comp;
+        public List<FieldModel> Fields;
+    }
+
+    readonly List<SettingsSection> settings = new();
+    int settingsSeen = -1;
+    object settingsOf;
+    string settingsTitle;
+
+    /// <summary>With nothing selected: the scene's name and its settings, gathered from what holds them in the scene:
+    /// the sun (the first directional light), the fog (a Fog component), the sky, and the music (a looping sound).</summary>
+    void SceneSettings(Rect r)
+    {
+        var c = ui.Canvas;
+        float x = r.X + 14, y = r.Y + 10;
+        RefreshSettings();
+        c.Text(x, y, settingsTitle, Theme.Text, TextSize.Large);
+        y += c.LineHeight(TextSize.Large) + 1;
+        c.Text(x, y, "Nothing selected · the scene's own settings", Theme.Dim, TextSize.Small);
+        y += c.LineHeight(TextSize.Small) + 10;
+        Rule(r, y);
+        y += 6;
+        var hint = "Click something in the world, or press Ctrl K";
+        float bottom = r.Bottom - 30;
+        var list = new Rect(r.X, y, r.W, Math.Max(0, bottom - y));
+        var was = c.ClipWithin(list);
+        foreach (var sec in settings)
+        {
+            c.Text(x, y + 6, sec.Title, Theme.Text);
+            y += 30;
+            foreach (var f in sec.Fields)
+            {
+                var row = new Rect(r.X + 10, y, r.W - 20, FieldH);
+                if (row.Bottom <= list.Bottom) FieldRow(row, sec.Object, sec.Comp, f);
+                y += FieldH;
+            }
+            y += 8;
+            Rule(r, y);
+            y += 6;
+        }
+        if (settings.Count == 0) c.Text(x, y + 4, "This scene has no sun, fog or music yet.", Theme.Dim);
+        c.Clip(was);
+        c.Text(x, r.Bottom - 12 - c.LineHeight(TextSize.Small), hint, Theme.Dim, TextSize.Small);
+    }
+
+    void RefreshSettings()
+    {
+        int seen = k.History.Timeline.Count;
+        if (seen == settingsSeen && ReferenceEquals(settingsOf, k.Scene)) return;
+        settingsSeen = seen; settingsOf = k.Scene;
+        settingsTitle = FocusChrome.SceneTitle(k.ActiveScene);
+        settings.Clear();
+        if (k.ActiveScene == null) return;
+        ObjectData sun = null, fog = null, music = null, sky = null;
+        foreach (var o in k.Scene.DepthFirst())
+        {
+            if (sun == null && o.GetComponent("Light") is { } light && (light.Get("type")?.AsString ?? light.Get("kind")?.AsString ?? "Directional").Equals("Directional", StringComparison.OrdinalIgnoreCase)) sun = o;
+            if (fog == null && o.GetComponent("Fog") != null) fog = o;
+            if (sky == null && o.GetComponent("Sky") != null) sky = o;
+            if (music == null && o.GetComponent("AudioSource") is { } a && a.Get("loop") is { Kind: ValueKind.Bool, AsBool: true }) music = o;
+        }
+        void Add(string title, ObjectData o, string type, params string[] only)
+        {
+            if (o == null) return;
+            var m = Model(o.Id);
+            foreach (var card in m.Cards)
+                if (card.Comp.Type == type)
+                    settings.Add(new SettingsSection { Title = title, Object = o.Id, Comp = card.Comp,
+                        Fields = only.Length == 0 ? card.Fields : card.Fields.Where(f => Array.IndexOf(only, f.F.name) >= 0).ToList() });
+        }
+        Add("Sky and light", sun, "Light", "color", "intensity");
+        Add("Sky", sky, "Sky");
+        Add("Fog", fog, "Fog", "color", "start", "end", "density");
+        Add("Music", music, "AudioSource", "clip", "volume");
+        model = null;   // the inspector's own model is for the selection
+    }
+
     // ---- the inspector's model: every string a frame needs, made when the selection or the scene changes ----
 
     sealed class InspectorModel
@@ -1605,13 +2079,16 @@ public sealed class StudioShell : IShell
         public int Seen;
         public object Scene;
         public string Me, Path, Parent;
+        /// <summary>Round 3's header: "Bard.prefab · Overworld › Player", and the object's switch.</summary>
+        public string Where, ActiveCommand;
+        public bool Active;
         public readonly List<CardModel> Cards = new();
     }
 
     sealed class CardModel
     {
         public ComponentData Comp;
-        public string Address, Title, Summary, FoldId, RemoveId, EnabledId, OffCommand, OnCommand;
+        public string Address, Title, Summary, FoldId, RemoveId, EnabledId, OffCommand, OnCommand, Nice;
         public bool On;
         public readonly List<FieldModel> Fields = new();
         public bool AnyField(string text) { foreach (var f in Fields) if (f.F.name.Contains(text, StringComparison.OrdinalIgnoreCase)) return true; return false; }
@@ -1621,7 +2098,10 @@ public sealed class StudioShell : IShell
     {
         public CardField F;
         public Value Value;
-        public string Id, Address, ResetId, ClearCommand, ShortName, Text;
+        public string Id, Address, ResetId, ClearCommand, ShortName, Text, Label;
+        /// <summary>Rotation and Scale as one number when they can be ("184°", "1"): the text, and whether it applies.</summary>
+        public string OneText;
+        public bool One;
         public string Asset, PingId;         // a text field naming one of the project's files (a sprite, a material)
         public string[] PartIds, PartText;   // a vector's three numbers
         public Vector3 Vector;
@@ -1636,7 +2116,12 @@ public sealed class StudioShell : IShell
         if (model != null && model.Id == id && model.Seen == seen && ReferenceEquals(model.Scene, k.Scene)) return model;
         var o = k.Scene.Get(id);
         var m = new InspectorModel { Id = id, Seen = seen, Scene = k.Scene, Me = Ref(id), Path = k.Scene.PathOf(id),
-            Parent = o.Parent.IsNone ? "root" : k.Scene.PathOf(o.Parent) };
+            Parent = o.Parent.IsNone ? "root" : k.Scene.PathOf(o.Parent), Active = o.Active };
+        m.ActiveCommand = $"active {m.Me} {(o.Active ? "off" : "on")}";
+        string prefab = null;
+        foreach (var x in o.Extra) if (x.Key == "prefab" && x.Value.Kind == ValueKind.String) prefab = x.Value.AsString;
+        if (prefab != null) { prefab = prefab[(prefab.LastIndexOf('/') + 1)..]; if (prefab.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) prefab = prefab[..^5]; }
+        m.Where = (prefab != null ? prefab + " · " : "") + FocusChrome.SceneTitle(k.ActiveScene) + (o.Parent.IsNone ? "" : " › " + k.Scene.Get(o.Parent).Name);
         var index = new Dictionary<string, int>();
         foreach (var comp in o.Components)
         {
@@ -1649,6 +2134,7 @@ public sealed class StudioShell : IShell
             {
                 Comp = comp, Address = address, FoldId = "card " + label,
                 Title = comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type,
+                Nice = Words(comp.Type, true) + (comp.Name != null ? $" \"{comp.Name}\"" : ""),
                 On = comp.Get(LiveScene.EnabledKey) is not { Kind: ValueKind.Bool, AsBool: false },
                 Summary = Summary(comp, fields),
             };
@@ -1666,12 +2152,15 @@ public sealed class StudioShell : IShell
                 {
                     F = f, Value = value, Id = $"field {label}.{f.name}", Address = $"{address}.{f.name}",
                     ResetId = $"reset {label}.{f.name}", ClearCommand = $"clear {address}.{f.name}", ShortName = Lines.Short(f.name, 13),
+                    Label = comp.Type == "Transform" ? f.name switch { "localPosition" => "Position", "localRotation" => "Rotation", "localScale" => "Scale", _ => f.name } : Lines.Short(Words(f.name, false), 16),
                 };
                 if (value.Kind == ValueKind.Array && value.TryVector3(out var v))
                 {
                     fm.Vector = v;
                     fm.PartIds = new[] { fm.Id + ".x", fm.Id + ".y", fm.Id + ".z" };
                     fm.PartText = new[] { Lines.N(v.X), Lines.N(v.Y), Lines.N(v.Z) };
+                    if (comp.Type == "Transform" && f.name == "localRotation" && v.X == 0 && v.Z == 0) { fm.One = true; fm.OneText = Lines.N(v.Y) + "°"; }
+                    if (comp.Type == "Transform" && f.name == "localScale" && v.X == v.Y && v.Y == v.Z) { fm.One = true; fm.OneText = Lines.N(v.X); }
                 }
                 else if (value.Kind == ValueKind.Number) fm.Text = Lines.N((float)value.AsNumber);
                 else if (value.Kind == ValueKind.String)

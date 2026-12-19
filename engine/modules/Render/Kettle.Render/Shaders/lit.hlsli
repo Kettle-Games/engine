@@ -129,7 +129,7 @@ cbuffer Material : register(b1, space3)
     float4 BaseColor;       // linear, a alpha
     float4 Emissive;        // linear
     float4 Params;          // x metallic, y roughness, z alpha cutoff (0: none), w normal scale
-    float4 Params2;         // x occlusion strength
+    float4 Params2;         // x occlusion strength, y LOD cross-fade (0 none)
 };
 #endif
 
@@ -213,6 +213,13 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     base *= i.tint;
 #endif
     if (Params.z > 0 && base.a < Params.z) discard;
+    // LOD cross-fade: the two levels keep complementary pixels of a screen-space dither (Params2.y: f keeps
+    // those under f, -f those at or over it)
+    if (Params2.y != 0)
+    {
+        float dither = frac(52.9829189 * frac(dot(i.position.xy, float2(0.06711056, 0.00583715))));
+        if (Params2.y > 0 ? dither >= Params2.y : dither < -Params2.y) discard;
+    }
     float3 n = normalize(i.normal);
     // a back face of a double-sided surface is lit from its own side
     float3 v = normalize(CameraPosition.xyz - i.world);
