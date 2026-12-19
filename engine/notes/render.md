@@ -140,6 +140,21 @@ Unity's and URP's shaders, sprites, UI, particles and Bards/Grass count as run. 
 **Renderer.m_Materials**: a renderer's materials are a saved field under Unity's name (asset paths, `Material[]`),
 internal so reflection on LineRenderer finds it, and kept ahead of time. `unity-render-odds` loads one.
 
+**LOD cross-fade** (render lane, 2026-12-19): with `LODFadeMode.CrossFade`, a level's `fadeTransitionWidth` (its
+share of the level's range of screen heights, at the far end) cross-fades it with the next level, or with nothing
+past the last one. The two levels draw complementary pixels of a screen-space dither (interleaved gradient noise).
+While they fade, only the outgoing level casts shadows. The fade follows the size on screen. `animateCrossFading`
+(Unity's fade over time) does the same for now. `unity-lods` checks that the shares are complementary and that the
+last level thins out. Picture: docs/status/render/lod-crossfade.png.
+
+**View culling** (render lane, 2026-12-19): a draw whose bounds lie wholly outside the main camera's view (its
+sides, behind it, past its far plane) is left out of the forward pass. That covers single renderers and each
+instanced group of 256 copies. Bards' ScatterField and GrassField submit per chunk, so their groups are compact
+patches that cull well. Shadows still come from casters outside the view, and overlays aren't culled.
+`SceneRenderer.FrustumCulling` (on) and `CulledDraws`. Check `render-culling`: 240 of 385 draws left out with the
+same picture; a caster behind the camera still shades; 0 B a frame. Bards does its own distance culling (draw and
+shadow distances per kind), so Kettle doesn't add any.
+
 ## Questions
 
 ### Bards' render API (19 Dec)

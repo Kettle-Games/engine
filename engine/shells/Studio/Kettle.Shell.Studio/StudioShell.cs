@@ -160,7 +160,7 @@ public sealed class StudioShell : IShell
 
     // ---- focus mode: the shell of docs/EditorLook.md "The shell (decided 2026-12-19)" ----
 
-    /// <summary>Play: only the game, through its own camera (F1 or the mode pill goes back to Edit).</summary>
+    /// <summary>Play: only the game, through its own camera (the key left of 1, or Edit in the session pill, goes back).</summary>
     public bool Playing { get; private set; }
     /// <summary>Q: picking only, no handles (W, E and R pick the gizmo's tool).</summary>
     public bool SelectOnly;
@@ -168,7 +168,7 @@ public sealed class StudioShell : IShell
     public bool LocalAxes;
     /// <summary>Snap: moves in steps of a quarter metre, turns of 15 degrees, scales of a tenth (as Ctrl held).</summary>
     public bool Snap;
-    public enum Menu { None, Scenes, Search, History, Tools, Add, People }
+    public enum Menu { None, Kettle, Scenes, Search, History, Tools, Add, People }
     /// <summary>The menu open under the pills (one at a time).</summary>
     public Menu Showing { get; set; }
     /// <summary>The inspector was put away for this selection (it comes back with the next one).</summary>
@@ -192,16 +192,16 @@ public sealed class StudioShell : IShell
         ("Top-down view", "!top-down", Icon.Frame), ("Frame selection", "!frame", Icon.Frame), ("Name this version", "!checkpoint", Icon.Pin),
     };
 
-    /// <summary>Only what's needed: the world, the scene selector, the mode pill, the tool pill and the panels' edge
-    /// tabs; the inspector slides in on a selection, the others open from their tabs (H, I, P); changes come as toasts.
-    /// In Play only the game shows.</summary>
+    /// <summary>Only what's needed: the world, the two corners and the tool pill. The scene corner grows into the
+    /// scene panel (H), the session corner into the inspector (I, or a selection); Library (P) opens over the middle;
+    /// changes come as toasts. In Play only the game and the session corner's compact pill show.</summary>
     void FocusFrame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
-        float m = FocusChrome.Margin, below = m + FocusChrome.Bar + PanelGap;
+        float m = FocusChrome.Margin, below = m + FocusChrome.Head + PanelGap;
         view = new Rect(0, 0, screenW, screenH);
         People.Sync();
         editingNow = default;
-        // Escape closes an open menu first (its own field too)
+        // Escape closes an open menu first (its own field too), then the library
         bool escaped = false;
         if (input.Key(ShellKeys.Escape) && Showing != Menu.None && (!ui.Typing || ui.Focused is "search field" or "scenes filter" or "add filter"))
         {
@@ -209,20 +209,24 @@ public sealed class StudioShell : IShell
             ui.Unfocus();
             escaped = true;
         }
+        if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && !ui.Typing) { PinBottom = false; escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
         bool keys = !ui.Typing;
-        // F1: play or edit; F2: pause; Ctrl R: restart (from anywhere, playing or not)
-        if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
-        if (keys && input.Tapped(ViewKeys.F2)) Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause");
-        if (keys && input.Tapped(ViewKeys.R) && input.Is(ViewKeys.Ctrl)) Commands.Send("restart scene");
+        // the key left of 1: play or edit; F2: pause; Ctrl R: restart (from anywhere, playing or not)
+        if (keys && input.Tapped(ViewKeys.Grave)) SetPlaying(!Playing, renderer);
+        if (keys && input.Tapped(ViewKeys.F2)) Pause();
+        if (keys && input.Tapped(ViewKeys.R) && input.Is(ViewKeys.Ctrl)) Restart();
         if (keys && input.Tapped(ViewKeys.K) && input.Is(ViewKeys.Ctrl)) { Showing = Menu.Search; chrome.OpenSearch(ui); keys = false; }
         if (keys && !Playing && input.Tapped(ViewKeys.N) && input.Is(ViewKeys.Ctrl | ViewKeys.Shift)) { OpenAdd(); keys = false; }
         if (Playing)
         {
-            // only the game: the mode pill comes back while the pointer is at the top
-            topSlide.Target = input.Pointer.Y >= 0 && input.Pointer.Y < below + 30 || Showing == Menu.Search;
-            topSlide.Step(input.Dt);
-            if (topSlide.Visible) ModePill(m - (1 - topSlide.Eased) * (FocusChrome.Bar + m + 20), renderer);
+            // only the game, and the session corner as one compact pill (the game owns the mouse: mostly its keys)
+            switch (chrome.PlayPill(ui, screenW, m, People, out _))
+            {
+                case FocusChrome.SessionAction.Pause: Pause(); break;
+                case FocusChrome.SessionAction.Restart: Restart(); break;
+                case FocusChrome.SessionAction.Edit: SetPlaying(false, renderer); break;
+            }
             if (Showing == Menu.Search) SearchMenu(new Rect(m, m, 0, 0));
             chrome.DrawToasts(ui, input.Dt, screenW, screenH);
             People.Share(Camera, null, null, default, default, null, true);
@@ -232,7 +236,7 @@ public sealed class StudioShell : IShell
         var selected = Selected();
         if (selected != inspectorAwayFor) inspectorAway = false;
         bool inspectorOpen = PinRight || (!selected.IsNone || File != null) && !inspectorAway;
-        // H, I, P: the panels; Q W E R: the tools; X: local or world
+        // H, I: the corners' panels; P: the library; Q W E R: the tools; X: local or world
         if (keys && !input.RightHeld && !input.Is(ViewKeys.Ctrl))
         {
             if (input.Tapped(ViewKeys.H)) PinLeft = !PinLeft;
@@ -265,32 +269,45 @@ public sealed class StudioShell : IShell
         ToolKeys(input);
         SceneOverlay(c, input);
 
-        // the panels, each from its own edge: the project window along the bottom, hierarchy and inspector down the
-        // sides, stopping above it
-        float bottomIn = bottomSlide.Eased * (ProjectH + m);
-        float sideBottom = bottomSlide.Visible ? screenH - bottomIn - PanelGap : screenH - 52;
-        if (bottomSlide.Visible)
-            Bottom(new Rect(m, screenH - bottomIn, screenW - 2 * m, ProjectH));
-        if (rightSlide.Visible)
-            Inspector(new Rect(screenW - rightSlide.Eased * (InspectorW + m), below, InspectorW, Math.Max(0, sideBottom - below)));
-        if (leftSlide.Visible)
+        // the two corners, each growing down from its header into its panel
+        float head = FocusChrome.Head, tall = screenH - 2 * m;
+        var left = new Rect(m, m, FocusChrome.Corner, head + (tall - head) * leftSlide.Eased);
+        leftShown = left;
+        switch (chrome.SceneCorner(ui, left, PinLeft, Showing == Menu.Kettle, Showing == Menu.Scenes, Showing == Menu.Search, Showing == Menu.History, out _))
         {
-            leftShown = new Rect(m - (1 - leftSlide.Eased) * (HierarchyW + m + 24), below, HierarchyW, Math.Max(0, sideBottom - below));
-            Hierarchy(leftShown);
+            case FocusChrome.SceneAction.Menu: NotYet("Kettle menu"); break;
+            case FocusChrome.SceneAction.Scenes: Showing = Showing == Menu.Scenes ? Menu.None : Menu.Scenes; break;
+            case FocusChrome.SceneAction.Search:
+                if (Showing == Menu.Search) Showing = Menu.None; else { Showing = Menu.Search; chrome.OpenSearch(ui); }
+                break;
+            case FocusChrome.SceneAction.History: Showing = Showing == Menu.History ? Menu.None : Menu.History; break;
+            case FocusChrome.SceneAction.Panel: PinLeft = !PinLeft; break;
         }
-        // the tabs of the panels put away
-        if (!leftSlide.Visible && FocusChrome.EdgeTab(ui, Edge.Left, screenH / 2, "Hierarchy", Icon.Hierarchy, "tab hierarchy")) PinLeft = true;
-        if (!rightSlide.Visible && FocusChrome.EdgeTab(ui, Edge.Right, screenH / 2, "Inspector", Icon.Inspector, "tab inspector")) SetInspector(true, selected, ref inspectorOpen);
-        if (!bottomSlide.Visible && FocusChrome.EdgeTab(ui, Edge.Bottom, 24, "Project", Icon.Project, "tab project")) PinBottom = true;
-        if (!rightSlide.Visible && !bottomSlide.Visible) FocusChrome.Hints(ui, screenW - 24, screenH - 22);
+        if (leftSlide.Visible) Grown(left, head, true);
+        var right = new Rect(screenW - m - FocusChrome.Corner, m, FocusChrome.Corner, head + (tall - head) * rightSlide.Eased);
+        switch (chrome.SessionCorner(ui, right, People, inspectorOpen, Showing == Menu.People, out var sessionHead))
+        {
+            case FocusChrome.SessionAction.Panel: SetInspector(!inspectorOpen, selected, ref inspectorOpen); break;
+            case FocusChrome.SessionAction.People:
+                if (People.Shared) Showing = Showing == Menu.People ? Menu.None : Menu.People; else Invite();
+                break;
+            case FocusChrome.SessionAction.Invite: Invite(); break;
+            case FocusChrome.SessionAction.Pause: Pause(); break;
+            case FocusChrome.SessionAction.Restart: Restart(); break;
+            case FocusChrome.SessionAction.Play: SetPlaying(true, renderer); break;
+        }
+        if (rightSlide.Visible) Grown(right, head, false);
 
-        // the pills: the tools above the project window, the scene selector and the mode pill at the top
-        float toolsBottom = bottomSlide.Visible ? screenH - bottomIn - 14 : screenH - m;
-        string tool = chrome.ToolPill(ui, screenW, toolsBottom, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
-                                      LocalAxes, Snap, Showing == Menu.Tools, out var toolPill);
+        // the library over the middle, the game dimmed behind it
+        if (bottomSlide.Visible) Library(bottomSlide.Eased);
+
+        // the tool pill at the bottom centre
+        string tool = chrome.ToolPill(ui, screenW, screenH - m, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
+                                      LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill);
         if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
         switch (tool)
         {
+            case "library": PinBottom = !PinBottom; break;
             case "select": SelectOnly = true; break;
             case "move": SelectOnly = false; Tool = GizmoTool.Move; break;
             case "rotate": SelectOnly = false; Tool = GizmoTool.Rotate; break;
@@ -302,23 +319,7 @@ public sealed class StudioShell : IShell
             case "rect" or "measure": NotYet(tool); break;
             case { } other when other.Length > 0: GameTool?.Invoke(other); break;
         }
-        switch (chrome.ScenePill(ui, m, Showing == Menu.Scenes, Showing == Menu.Search, Showing == Menu.History, out var scenePill))
-        {
-            case FocusChrome.SceneAction.Scenes: Showing = Showing == Menu.Scenes ? Menu.None : Menu.Scenes; break;
-            case FocusChrome.SceneAction.Search:
-                if (Showing == Menu.Search) Showing = Menu.None; else { Showing = Menu.Search; chrome.OpenSearch(ui); }
-                break;
-            case FocusChrome.SceneAction.History: Showing = Showing == Menu.History ? Menu.None : Menu.History; break;
-        }
-        ModePill(m, renderer);
-        if (People.Following is { } following && chrome.FollowBar(ui, screenW, screenH, m + FocusChrome.Bar + 8, following)) People.Following = null;
-        var peoplePill = default(Rect);
-        if (People.Shared)
-            switch (chrome.PeoplePill(ui, screenW, m, People, Showing == Menu.People, out peoplePill))
-            {
-                case FocusChrome.PeopleAction.Menu: Showing = Showing == Menu.People ? Menu.None : Menu.People; break;
-                case FocusChrome.PeopleAction.Invite: Invite(); break;
-            }
+        if (People.Following is { } following && chrome.FollowBar(ui, screenW, screenH, m + 4, following)) People.Following = null;
         var under = new Rect(m, below, 0, 0);
         switch (Showing)
         {
@@ -332,7 +333,7 @@ public sealed class StudioShell : IShell
                 Versions.Draw(ui, new Rect(m, below, 0, 0), screenH - below - 70, versionsTitle);
                 break;
             case Menu.People when People.Shared:
-                switch (chrome.PeopleMenu(ui, peoplePill, People, out var who))
+                switch (chrome.PeopleMenu(ui, sessionHead, People, out var who))
                 {
                     case FocusChrome.PersonAction.Follow or FocusChrome.PersonAction.Watch:
                         People.Following = ReferenceEquals(People.Following, who) ? null : who;
@@ -346,22 +347,47 @@ public sealed class StudioShell : IShell
                 }
                 break;
         }
-        // a press outside an open menu closes it
         // a press outside an open menu closes it (and does nothing else: it doesn't deselect)
         if (input.Pressed && Showing is Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add or Menu.People && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
         bool closing = menuClosedAt.X >= 0;
         if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
-        chrome.DrawToasts(ui, input.Dt, screenW, (bottomSlide.Visible ? screenH - bottomIn : screenH) - FocusChrome.Bar - m - 6);
-        PeerNote(input.Dt, m, (bottomSlide.Visible ? screenH - bottomIn - PanelGap : screenH - 40) - 8);
+        chrome.DrawToasts(ui, input.Dt, screenW, screenH - FocusChrome.Bar - m - 6);
+        PeerNote(input.Dt, leftSlide.Visible ? left.Right + PanelGap : m, screenH - m);
         People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
                      dragAxis >= 0 ? DragWord : editingNow.field != null ? "editing" : null, Selected(), editingNow.comp, editingNow.field, false);
 
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing) ViewInput(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom) ViewInput(input);
         AltPick(input);
     }
 
-    Slide topSlide;
+    /// <summary>A corner grown into its panel: below the header, a rule, then the scene panel or the inspector,
+    /// clipped to what's grown so far.</summary>
+    void Grown(Rect panel, float head, bool scene)
+    {
+        var c = ui.Canvas;
+        var body = new Rect(panel.X, panel.Y + head, panel.W, Math.Max(0, panel.H - head));
+        if (body.H < 2) return;
+        c.Fill(new Rect(body.X + 10, body.Y, body.W - 20, 1), FocusChrome.Separator with { a = 0.16f });
+        var was = c.ClipWithin(body);
+        if (scene) Hierarchy(body); else Inspector(body);
+        c.Clip(was);
+    }
+
+    /// <summary>The library (P): for now the project window, centred over the game with the game dimmed behind it.
+    /// (Round 3's tiles, categories and editing come next.)</summary>
+    void Library(float t)
+    {
+        var c = ui.Canvas;
+        c.Fill(new Rect(0, 0, screenW, screenH), new Color(0, 0, 0, 0.18f * t));
+        float w = MathF.Round(screenW * 0.675f), h = MathF.Round(screenH * 0.787f);
+        var r = new Rect(MathF.Round((screenW - w) / 2), MathF.Round(screenH * 0.063f) + (1 - t) * 30, w, h);
+        Bottom(r);
+    }
+
+    void Pause() => Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause");
+    void Restart() => Commands.Send("restart scene");
+
     /// <summary>History with nothing to save (the clock in the scene selector).</summary>
     public Versions Versions { get; private set; }
     string versionsOf, versionsTitle;
@@ -600,18 +626,7 @@ public sealed class StudioShell : IShell
         if (play == Playing) return;
         Playing = play;
         Showing = Menu.None;
-        if (play) { renderer?.UseSceneCamera(); Toasts.Say("Playing · F1 to edit"); }
-    }
-
-    void ModePill(float top, SceneRenderer renderer)
-    {
-        switch (chrome.ModePill(ui, screenW, top, Playing, out _))
-        {
-            case FocusChrome.ModeAction.Play: SetPlaying(true, renderer); break;
-            case FocusChrome.ModeAction.Edit: SetPlaying(false, renderer); break;
-            case FocusChrome.ModeAction.Pause: Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause"); break;
-            case FocusChrome.ModeAction.Restart: Commands.Send("restart scene"); break;
-        }
+        if (play) { renderer?.UseSceneCamera(); Toasts.Say("Playing · ~ to edit"); }
     }
 
     void SearchMenu(Rect under)
@@ -1310,7 +1325,7 @@ public sealed class StudioShell : IShell
         x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
         if (k.Session is { } s) x += c.Text(x, ty, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
         if (Commands.LastAnswer.Length > 0)
-            c.Text(x, ty, Lines.Short(Commands.LastAnswer.Replace('\n', ' '), Math.Max(8, (int)((r.Right - x) / 7))), Commands.LastOk ? Theme.Good : Theme.Warn);
+            c.Text(x, ty, Lines.Short(Commands.LastAnswer.Replace('\n', ' '), Math.Max(8, (int)((r.Right - x) / 7))), Commands.LastOk ? Theme.Text : Theme.Warn);
     }
 
     // ---- the hierarchy: a flat list of the open rows, rebuilt when the scene or what's open changes; only the rows
@@ -1390,21 +1405,20 @@ public sealed class StudioShell : IShell
 
     void Hierarchy(Rect r)
     {
-        ui.Panel(r);
-        c_EdgeRight(r);
-        var area = r.Inset(Theme.Pad);
         bool focus = Panels == PanelMode.Focus;
+        if (!focus) { ui.Panel(r); c_EdgeRight(r); }
+        var area = r.Inset(Theme.Pad);
         bool add;
         if (focus)
         {
-            // its title, + (add an object) and the chevron back to the left edge
-            if (FocusChrome.PanelHeader(ui, r, "Hierarchy", Edge.Left, "hierarchy away", out var hh)) PinLeft = false;
-            if (FocusChrome.IconButton(ui, new Rect(hh.Right - 10 - 30 - 6 - 30, hh.Y + 10, 30, 30), Icon.Plus, "new object", lit: Showing == Menu.Add))
+            // inside the scene panel: its title and + (add an object)
+            var title = new Rect(r.X + 8, r.Y + 8, r.W - 16, 32);
+            if (FocusChrome.Section(ui, title, "Hierarchy", "new object", Showing == Menu.Add))
             {
                 if (Showing == Menu.Add) Showing = Menu.None; else OpenAdd();
             }
             add = false;
-            area = new Rect(r.X + Theme.Pad, hh.Bottom, Math.Max(0, r.W - 2 * Theme.Pad), Math.Max(0, r.Bottom - hh.Bottom - Theme.Pad));
+            area = new Rect(r.X + 10, title.Bottom + 4, Math.Max(0, r.W - 20), Math.Max(0, r.Bottom - title.Bottom - 4 - 10));
         }
         else
         {
@@ -1481,19 +1495,15 @@ public sealed class StudioShell : IShell
 
     void Inspector(Rect r)
     {
-        ui.Panel(r);
-        if (Theme.Margin <= 0) ui.Canvas.Fill(new Rect(r.X, r.Y, 1, r.H), Theme.PanelEdge);
         var c = ui.Canvas;
         var area = r.Inset(Theme.Pad);
-        if (Panels == PanelMode.Focus)
+        if (Panels == PanelMode.Focus) area = new Rect(r.X + 10, r.Y + 10, Math.Max(0, r.W - 20), Math.Max(0, r.H - 20));   // inside the session corner
+        else
         {
-            if (FocusChrome.PanelHeader(ui, r, "Inspector", Edge.Right, "inspector away", out var ih))
-            {
-                PinRight = false; inspectorAway = true; inspectorAwayFor = Selected();
-            }
-            area = new Rect(r.X + Theme.Pad, ih.Bottom - 6, Math.Max(0, r.W - 2 * Theme.Pad), Math.Max(0, r.Bottom - ih.Bottom + 6 - Theme.Pad));
+            ui.Panel(r);
+            if (Theme.Margin <= 0) c.Fill(new Rect(r.X, r.Y, 1, r.H), Theme.PanelEdge);
+            ui.Heading(ref area, "Inspector");
         }
-        else ui.Heading(ref area, "Inspector");
         var id = Selected();
         if (id.IsNone) { FileInspector(area); return; }
         var o = k.Scene.Get(id);

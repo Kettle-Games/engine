@@ -47,9 +47,10 @@ public sealed class Versions
     public Versions(K kernel, CommandSender sender) { k = kernel; send = sender; }
 
     // the people's colours: you copper, agents blue, others green
-    public static readonly Color You = new(0xD9 / 255f, 0x8A / 255f, 0x4E / 255f, 1);
+    /// <summary>You: the theme's highlight (blue).</summary>
+    public static Color You => Theme.Accent;
     public static readonly Color AgentBlue = new(0x7A / 255f, 0xA7 / 255f, 0xFF / 255f, 1);
-    public static readonly Color Other = new(0x6B / 255f, 0xD3 / 255f, 0x9A / 255f, 1);
+    public static readonly Color Other = new(0xE8 / 255f, 0x6F / 255f, 0xA8 / 255f, 1);
 
     /// <summary>The session's people, for a peer's name and colour (null outside a session).</summary>
     public People People;
@@ -277,7 +278,7 @@ public sealed class Versions
             c.Text(nameButton.X + 32, ui.TextY(nameButton), "Name this version", Theme.Text);
             if (ui.Clicked(nameButton)) { naming = true; ui.Focus("version name"); }
         }
-        c.RoundFill(new Rect(panel.X + 20, panel.Y + 52, 6, 6), 3, Theme.Good);
+        c.RoundFill(new Rect(panel.X + 20, panel.Y + 52, 6, 6), 3, Theme.Dim);
         c.Text(panel.X + 32, panel.Y + 46, "Every change is kept as you make it. Nothing to save.", Theme.Dim);
         float y = panel.Y + 74, bottom = panel.Bottom - 52;
         var list = new Rect(panel.X, y, w, bottom - y);

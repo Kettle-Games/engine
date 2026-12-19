@@ -11,6 +11,7 @@ public enum Icon
     None, Layers, Search, Clock, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Play, Pencil, Pause, Restart,
     Select, Move, Rotate, Scale, Rect, Plus, Globe, Snap, Frame, Measure, Hierarchy, Inspector, Project, Pin, Link,
     Terrain, Brush, Water, Folder, Cube, Sphere, Plane, Light, Camera, Sound, Empty, Close,
+    Kettle, PanelLeft, PanelRight, Library, Grid, List,
 }
 
 public static class Icons
@@ -138,6 +139,35 @@ public static class Icons
             case Icon.Water:
                 p.Arc(4, 5.5f, 2, 180, 360); p.Arc(8, 5.5f, 2, 0, 180); p.Arc(12, 5.5f, 2, 180, 360);
                 p.Arc(4, 10.5f, 2, 180, 360); p.Arc(8, 10.5f, 2, 0, 180); p.Arc(12, 10.5f, 2, 180, 360);
+                break;
+            case Icon.Kettle:
+                // a kettle: the body, its lid knob, the handle over it and the spout
+                p.Poly(3, 13.5f, 13, 13.5f, 12, 7, 4, 7, close: true);
+                p.L(7, 5, 9, 5);
+                p.Arc(8, 7, 3.6f, 180, 360);
+                p.L(3.4f, 10, 1.2f, 7.4f);
+                break;
+            case Icon.PanelLeft:
+                p.Poly(2, 3, 14, 3, 14, 13, 2, 13, close: true);
+                p.L(6.5f, 3, 6.5f, 13);
+                break;
+            case Icon.PanelRight:
+                p.Poly(2, 3, 14, 3, 14, 13, 2, 13, close: true);
+                p.L(9.5f, 3, 9.5f, 13);
+                break;
+            case Icon.Library:
+                // books on a shelf, the last one leaning
+                p.L(2.5f, 3, 2.5f, 13.5f); p.L(5.5f, 3, 5.5f, 13.5f);
+                p.L(2.5f, 3, 5.5f, 3);
+                p.L(8, 3, 8, 13.5f);
+                p.L(10, 3.6f, 13.6f, 13);
+                break;
+            case Icon.Grid:
+                p.Poly(2.5f, 2.5f, 7, 2.5f, 7, 7, 2.5f, 7, close: true); p.Poly(9, 2.5f, 13.5f, 2.5f, 13.5f, 7, 9, 7, close: true);
+                p.Poly(2.5f, 9, 7, 9, 7, 13.5f, 2.5f, 13.5f, close: true); p.Poly(9, 9, 13.5f, 9, 13.5f, 13.5f, 9, 13.5f, close: true);
+                break;
+            case Icon.List:
+                p.L(2.5f, 4, 13.5f, 4); p.L(2.5f, 8, 13.5f, 8); p.L(2.5f, 12, 13.5f, 12);
                 break;
             case Icon.Folder:
                 p.Poly(1.8f, 3.5f, 6.2f, 3.5f, 7.8f, 5.2f, 14.2f, 5.2f, 14.2f, 12.8f, 1.8f, 12.8f, close: true);

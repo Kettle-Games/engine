@@ -38,10 +38,10 @@ static partial class EditorChecks
         var helper = people.Find("Helper");
         Expect.That(miraP != null && !miraP.Agent && helper is { Agent: true, Initials: "AI" }, "Mira, and the agent marked as one");
         Expect.That(miraP.Colour != people.You.Colour && helper.Colour == Versions.AgentBlue, "each in their own colour; agents blue");
-        var pill = At("people");
-        var invite = At("invite");
+        var faces = At("people");
         float m = FocusChrome.Margin;
-        Expect.That(invite.Right <= 1280 - m && invite.X > pill.Right && MathF.Abs(pill.Y - m - FocusChrome.BarPad) < 1, $"the people pill at the top right, Invite last ({pill}, {invite})");
+        Expect.That(faces.X > At("session panel").Right && faces.Right < At("pause").X && faces.Y < m + FocusChrome.Head && !Shown("invite"),
+            $"the faces in the session corner, between its toggle and Pause; no invite circle with others here ({faces})");
         Click("people");
         Expect.That(Shown("person Mira") && Shown("person Helper") && Shown("copy link"), "the menu: Follow for Mira, Watch for the agent, the link");
 
@@ -61,7 +61,7 @@ static partial class EditorChecks
 
         // ---- follow: your camera takes hers until you stop (Stop, Esc or moving it yourself) ----
         Click("person Mira");
-        Expect.That(people.Following == miraP && Shown("stop following"), "Follow: the bar under the mode pill");
+        Expect.That(people.Following == miraP && Shown("stop following"), "Follow: the bar at the top centre");
         Expect.That(Vector3.Distance(studio.Camera.Pivot, new Vector3(3, 0, 2)) < 0.01f && MathF.Abs(studio.Camera.Yaw - 120) < 0.01f, $"the camera is hers ({studio.Camera.Pivot}, {studio.Camera.Yaw}, {studio.Camera.Pitch})");
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
         Run(5);
@@ -107,7 +107,7 @@ static partial class EditorChecks
         long bytes = Steady(studio, c, rest);
         Expect.That(bytes < 512, $"in a session: {bytes} B a frame");
         studio.Dispose();
-        Note.Add("people pill and menu, others' selections, pointers and edits, follow, Put back, an agent's area; through a real session");
+        Note.Add("faces in the session corner and the menu, others' selections, pointers and edits, follow, Put back, an agent's area; through a real session");
     }
 
     static Vector3 Pos(Kernel.Kernel k, ObjectId id)

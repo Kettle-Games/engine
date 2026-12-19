@@ -246,7 +246,7 @@ sealed class ScriptRunner
             case "hotkey":
             {
                 // hotkey KEY[+KEY…]: the shell's keys tapped once (h, i, p, ctrl+k, f1, f2, q, w, e, r, x …)
-                if (w.Length != 2) throw new FormatException("hotkey KEY[+KEY…] (h, i, p, ctrl+k, ctrl+shift+n, f1, f2, q, w, e, r, x)");
+                if (w.Length != 2) throw new FormatException("hotkey KEY[+KEY…] (h, i, p, ctrl+k, ctrl+shift+n, grave, f2, q, w, e, r, x)");
                 var keys = Kettle.Shells.ViewKeys.None;
                 foreach (var part in w[1].Split('+'))
                     keys |= Enum.TryParse<Kettle.Shells.ViewKeys>(part, true, out var vk) ? vk : throw new FormatException("no key " + part);
