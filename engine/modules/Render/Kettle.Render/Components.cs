@@ -96,7 +96,18 @@ public abstract class Renderer : Behaviour
     }
 
     /// <summary>The box around what it draws, in its object's space.</summary>
-    public virtual Bounds localBounds => default;
+    public Bounds localBounds
+    {
+        get => localBoundsSet ? localBoundsOverride : OwnBounds;
+        set { localBoundsOverride = value; localBoundsSet = true; }
+    }
+    Bounds localBoundsOverride;
+    bool localBoundsSet;
+    /// <summary>Lets the bounds follow what's drawn again after <see cref="localBounds"/> was set.</summary>
+    public void ResetLocalBounds() => localBoundsSet = false;
+
+    /// <summary>The box around what it draws, from its mesh or shape.</summary>
+    private protected virtual Bounds OwnBounds => default;
 
     /// <summary>The values to draw sub-mesh <paramref name="index"/> with: material, then property block.</summary>
     internal void Inputs(int index, ref Color color, ref Color emissive, ref float metallic, ref float roughness)
@@ -123,7 +134,7 @@ public sealed class MeshRenderer : Renderer, IDrawsMeshes
     bool casts = true;
     internal override bool CastsShadows { get => casts; set => casts = value; }
 
-    public override Bounds localBounds => Filter()?.sharedMesh?.bounds ?? default;
+    private protected override Bounds OwnBounds => Filter()?.sharedMesh?.bounds ?? default;
 
     MeshFilter Filter()
     {
@@ -162,7 +173,7 @@ public sealed class Shape : Renderer
     public bool castShadows = true;
 
     internal override bool CastsShadows { get => castShadows; set => castShadows = value; }
-    public override Bounds localBounds => mesh switch
+    private protected override Bounds OwnBounds => mesh switch
     {
         "plane" => new Bounds(Vector3.Zero, new Vector3(1, 0, 1)),
         "cylinder" or "capsule" => new Bounds(Vector3.Zero, new Vector3(1, 2, 1)),
@@ -190,6 +201,8 @@ public enum LightKind { Directional, Point, Spot }
 
 public sealed class Light : Behaviour
 {
+    /// <summary>Kept for scripts: lights reach every layer.</summary>
+    public int cullingMask = -1;
     public LightKind kind = LightKind.Point;
     public Color color = Color.white;
     public float intensity = 1;
@@ -252,6 +265,17 @@ public sealed class Camera : Behaviour
     public bool allowHDR = true, allowMSAA = true;
     /// <summary>Draws into this texture instead of the screen (live only: textures are made by scripts).</summary>
     [NonSerialized] public RenderTexture targetTexture;
+
+    /// <summary>Cameras asked to draw into their target texture once (<see cref="Render"/>), switched on or not.</summary>
+    internal static readonly List<Camera> requested = new();
+
+    /// <summary>Draws this camera into its <see cref="targetTexture"/> once, even while switched off (a preview). The
+    /// picture is made with the next frame's, before the screen's, not during the call as in Unity.</summary>
+    public void Render()
+    {
+        if (targetTexture == null) { Log.Warn($"{name}: Camera.Render without a target texture draws nothing"); return; }
+        lock (requested) if (!requested.Contains(this)) requested.Add(this);
+    }
 
     public CameraType cameraType => CameraType.Game;
     /// <summary>Width over height of what it draws to: its target texture, else the screen.</summary>
@@ -397,6 +421,7 @@ public static class RenderModule
         types.Register<SkinnedMeshRenderer>();
         types.Register<SpriteRenderer>();
         types.Register<LODGroup>();
+        types.Register<ColorCurves>();
         types.Register<Light>();
         types.Register<Camera>();
         types.Register<UniversalAdditionalCameraData>();

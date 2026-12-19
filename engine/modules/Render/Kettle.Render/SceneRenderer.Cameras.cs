@@ -101,6 +101,17 @@ public sealed partial class SceneRenderer
 
         cameras.Clear();
         for (int i = 0; i < scene.roots.Count; i++) FindCameras(scene.roots[i]);
+        // cameras asked to draw once (Camera.Render), switched on or not
+        lock (Camera.requested)
+        {
+            for (int i = 0; i < Camera.requested.Count; i++)
+            {
+                var c = Camera.requested[i];
+                if (c.isDestroyed || c.entity?.scene != scene) continue;
+                if (!cameras.Contains(c)) cameras.Add(c);
+                Camera.requested.RemoveAt(i--);
+            }
+        }
         for (int i = 0; i < cameras.Count; i++)
         {
             var c = cameras[i];

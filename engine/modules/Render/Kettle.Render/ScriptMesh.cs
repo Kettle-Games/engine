@@ -158,6 +158,38 @@ public sealed class Mesh : Object, ITriangleSource
         Touch();
     }
 
+    /// <summary>Indices of a sub-mesh. Kettle draws triangles: other topologies are kept (and read back) but not
+    /// drawn as lines or points yet.</summary>
+    public void SetIndices(int[] indices, MeshTopology topology, int submesh, bool calculateBounds = true, int baseVertex = 0)
+        => SetIndices((IReadOnlyList<int>)(indices ?? []), topology, submesh, calculateBounds, baseVertex);
+    public void SetIndices(List<int> indices, MeshTopology topology, int submesh, bool calculateBounds = true, int baseVertex = 0)
+        => SetIndices((IReadOnlyList<int>)(indices ?? []), topology, submesh, calculateBounds, baseVertex);
+
+    void SetIndices(IReadOnlyList<int> indices, MeshTopology topology, int submesh, bool calculateBounds, int baseVertex)
+    {
+        if (topology == MeshTopology.Quads)
+        {
+            // each quad as two triangles
+            var tris = new List<int>(indices.Count / 4 * 6);
+            for (int i = 0; i + 3 < indices.Count; i += 4)
+                tris.AddRange(new[] { indices[i], indices[i + 1], indices[i + 2], indices[i], indices[i + 2], indices[i + 3] });
+            indices = tris;
+        }
+        else if (topology != MeshTopology.Triangles) NotTriangles(topology);
+        while (subs.Length <= submesh) subs = [.. subs, new()];
+        if (topology == MeshTopology.Triangles || topology == MeshTopology.Quads) { SetTriangles(indices, submesh, calculateBounds, baseVertex); topologies[submesh & 63] = topology; return; }
+        var s = subs[submesh];
+        s.Clear();
+        topologies[submesh & 63] = topology;
+        Touch();
+    }
+
+    readonly MeshTopology[] topologies = new MeshTopology[64];
+    public MeshTopology GetTopology(int submesh) => topologies[submesh & 63];
+
+    static readonly HashSet<MeshTopology> warned = new();
+    static void NotTriangles(MeshTopology t) { lock (warned) if (warned.Add(t)) Log.Info($"not yet: meshes of {t} (drawn as nothing)"); }
+
     public int[] GetTriangles(int submesh) => subs[submesh].ToArray();
     public int[] GetIndices(int submesh) => subs[submesh].ToArray();
     public uint GetIndexCount(int submesh) => (uint)subs[submesh].Count;
@@ -323,3 +355,5 @@ public sealed class MeshFilter : Behaviour
     /// same mesh as <see cref="sharedMesh"/>.</summary>
     public Mesh mesh { get => shared ??= new Mesh(); set => shared = value; }
 }
+
+public enum MeshTopology { Triangles = 0, Quads = 2, Lines = 3, LineStrip = 4, Points = 5 }

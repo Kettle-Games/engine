@@ -5,6 +5,6 @@
   "layer": "module",
   "assembly": "Kettle.Render",
   "depends": ["Core"],
-  "checks": ["render-graph", "meshes", "render-meadow", "render-shadows", "render-lights", "render-post", "render-quality", "render-taa", "render-fsr", "render-allocations", "skin-import", "render-skinned", "render-hdr", "render-callbacks", "render-graphics", "render-instancing", "unity-lods", "render-gpu-timings", "unity-property-blocks", "render-cameras", "unity-lights", "unity-render-enums", "unity-renderers", "unity-volumes", "render-backdrop", "texture-compression", "render-texture-compression", "capture-sync", "unity-meshes"],
+  "checks": ["render-graph", "meshes", "render-meadow", "render-shadows", "render-lights", "render-post", "render-quality", "render-taa", "render-fsr", "render-allocations", "skin-import", "render-skinned", "render-hdr", "render-callbacks", "render-graphics", "render-instancing", "unity-lods", "render-gpu-timings", "unity-render-odds", "unity-property-blocks", "render-cameras", "unity-lights", "unity-render-enums", "unity-renderers", "unity-volumes", "render-backdrop", "texture-compression", "render-texture-compression", "capture-sync", "unity-meshes"],
   "budget": {"assemblyKB": 256, "frameMs": 50}
 }

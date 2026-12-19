@@ -88,6 +88,21 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
   also "gpu ms <pass>" plots in Tracy. Same picture, 0 B a frame. `render-gpu-timings`.
 - The valley at 960×540 on lavapipe: forward 22.6 ms, post 15.9, shadows 9.7, bloom 4.6, depth of field ~8 (of 73).
 
+**Bards' remaining render names** (render lane, 2026-12-19): the compile errors SlotPreviews, GroundFog, Atmosphere
+and BardOutfit had.
+
+- `UniversalAdditionalCameraData.requiresDepthTexture/requiresColorTexture/antialiasing/antialiasingQuality`
+  (`AntialiasingMode`, `AntialiasingQuality`), `Light.cullingMask` and `DepthOfField.highQualitySampling` are all
+  kept for scripts.
+- `Camera.Render()` draws a camera, even a switched-off one, into its target texture once. It happens with the next
+  frame, not during the call.
+- `Graphics.Blit` copies nothing yet: it logs "not yet" once.
+- `SystemInfo.SupportsRenderTextureFormat/SupportsTextureFormat` are a C# 14 extension on Kettle.Core's SystemInfo.
+- `Mesh.SetIndices` with `MeshTopology`: quads become triangles. Lines and points are kept but not drawn yet.
+- `ColorCurves` is kept; no effect draws it. `VolumeProfile.Add<T>` no longer needs `new()`.
+- `Renderer.localBounds` has a setter (`ResetLocalBounds` undoes it).
+- Check: `unity-render-odds`. `render-cameras` covers `Camera.Render`.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
@@ -130,3 +145,8 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones (skinne
   the base camera chose.
 - Instancing takes opaque copies only, and the property block's `_BaseColor`/`_Color` arrays only; other per-instance
   arrays a shader of Bards' might read (wind phase, say) aren't passed on yet.
+
+### Bards' remaining names (19 Dec)
+- GroundFog's `Graphics.Blit` with its own material can't run (Unity shaders): the fog it builds is missing until
+  Bards' ground-fog shader is rewritten in HLSL here (M3 list: ground fog).
+- `Camera.Render` is a frame late: a script that reads the texture right after the call sees last frame's picture.

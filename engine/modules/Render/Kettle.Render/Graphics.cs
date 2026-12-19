@@ -106,6 +106,21 @@ public static class Graphics
         }
     }
 
+    // ---- Blit: kept for scripts (GroundFog); nothing is copied yet ----
+
+    static bool blitWarned;
+    static void BlitNotYet()
+    {
+        if (blitWarned) return;
+        blitWarned = true;
+        Log.Info("not yet: Graphics.Blit (Unity shaders can't run here; the destination keeps what its camera drew)");
+    }
+
+    public static void Blit(Texture source, RenderTexture dest) => BlitNotYet();
+    public static void Blit(Texture source, RenderTexture dest, Material mat, int pass = -1) => BlitNotYet();
+    public static void Blit(Texture source, Material mat, int pass = -1) => BlitNotYet();
+    public static void Blit(Texture source, RenderTexture dest, Vector2 scale, Vector2 offset) => BlitNotYet();
+
     static ref Command Add(in RenderParams p, Mesh mesh, int subMesh, int instances)
     {
         if (frame != Time.frameCount || !ReferenceEquals(runtime, Runtime.Current)) { Array.Clear(queue, 0, count); count = 0; worldCount = 0; frame = Time.frameCount; runtime = Runtime.Current; }
@@ -125,3 +140,4 @@ public static class Graphics
         return ref c;
     }
 }
+

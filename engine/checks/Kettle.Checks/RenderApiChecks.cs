@@ -395,6 +395,42 @@ static class RenderApiChecks
         Note.Add($"GPU ms a pass at {Wt}x{Ht} on lavapipe: {string.Join(", ", top)} (of {total:F1} ms; frame {frameMs:F1} ms timed); same picture; 0 B");
     }
 
+    [Check("unity-render-odds", Order = 41)]
+    static void Odds()
+    {
+        var (rr, r, scene) = Valley();
+        using var _ = rr;
+        // what Bards' SlotPreviews, GroundFog, Atmosphere and BardOutfit name
+        var cam = Find(scene, "Camera").GetComponent<Camera>();
+        var data = cam.GetUniversalAdditionalCameraData();
+        data.requiresDepthTexture = true; data.requiresColorTexture = false;
+        data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+        var sun = scene.Entities.Select(e => e.GetComponent<Light>()).First(l => l != null);
+        Expect.Equal(-1, sun.cullingMask, "Light.cullingMask: every layer");
+        Expect.That(SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf), "SystemInfo.SupportsRenderTextureFormat");
+        var m = new Mesh();
+        m.vertices = new[] { new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(1, 1, 0), new Vector3(0, 1, 0) };
+        m.SetIndices(new[] { 0, 1, 2, 3 }, MeshTopology.Quads, 0);
+        Expect.That(m.GetTriangles(0).SequenceEqual(new[] { 0, 1, 2, 0, 2, 3 }) && m.GetTopology(0) == MeshTopology.Quads, "SetIndices: a quad becomes two triangles");
+        m.SetIndices(new[] { 0, 1 }, MeshTopology.Lines, 0);
+        Expect.That(m.GetIndexCount(0) == 0 && m.GetTopology(0) == MeshTopology.Lines, "lines are kept as their topology (not drawn yet)");
+        var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+        var curves = AddEffect<ColorCurves>(profile);
+        var dof = AddEffect<DepthOfField>(profile);
+        dof.highQualitySampling = true;
+        Expect.That(curves.master.value.Evaluate(0.25f) is > 0.24f and < 0.26f && profile.Has<ColorCurves>(), "ColorCurves: identity master curve, added through a generic without new()");
+        var shape = scene.Spawn("Bounded").AddComponent<Shape>();
+        shape.localBounds = new Bounds(Vector3.Zero, new Vector3(4));
+        Expect.Equal(new Vector3(4), shape.localBounds.size, "localBounds can be set (BardOutfit)");
+        shape.ResetLocalBounds();
+        Expect.Equal(Vector3.One, shape.localBounds.size, "and follows the mesh again once reset");
+        Graphics.Blit(Texture2D.whiteTexture, new RenderTexture(4, 4, 0));
+        rr.RenderAndRead(scene);
+        Note.Add("camera data flags, Light.cullingMask, SupportsRenderTextureFormat, SetIndices/MeshTopology, ColorCurves, highQualitySampling, Add<T> without new(), localBounds setter, Blit (not yet)");
+    }
+
+    static T AddEffect<T>(VolumeProfile p) where T : VolumeComponent => p.Add<T>();
+
     static int Count(byte[] px) { int n = 0; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (Red(Px(px, x, y))) n++; return n; }
 
     [Check("unity-property-blocks", Order = 41)]
@@ -537,6 +573,16 @@ static class RenderApiChecks
         rt.Release();
         rr.RenderAndRead(scene);
         Expect.That(rt.IsCreated() && rr.TextureOf(rt) != null && rt.updateCount == 2, "released, it is made again when drawn to");
+        // a switched-off camera draws into its texture once when asked (Camera.Render: SlotPreviews' previews)
+        mirror.enabled = false;
+        rr.RenderAndRead(scene);
+        int was = rt.updateCount;
+        mirror.Render();
+        rr.RenderAndRead(scene);
+        int asked = rt.updateCount;
+        rr.RenderAndRead(scene);
+        Expect.That(was == 2 && asked == 3 && rt.updateCount == 3, $"Camera.Render draws a switched-off camera once: {was} → {asked} → {rt.updateCount}");
+        mirror.enabled = true;
 
         // all of it, frame after frame, without allocating
         var into = new byte[W * H * 4];
