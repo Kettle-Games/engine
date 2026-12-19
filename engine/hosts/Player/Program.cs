@@ -107,10 +107,14 @@ static class Player
                 string click = ArgValue(args, "--click");
                 int clickAt = 60;
                 if (click != null && click.LastIndexOf('@') is int at and > 0 && int.TryParse(click[(at + 1)..], out int f)) { clickAt = f; click = click[..at]; }
+                // --hold "w@60-180": holds a key (a letter, or space) from one frame to another, as if pressed
+                var (holdKey, holdFrom, holdTo) = HoldArg(ArgValue(args, "--hold"));
                 for (int i = 0; i < frames; i++)
                 {
+                    if (holdKey > 0 && (i == holdFrom || i == holdTo)) { Keyboard.Hold(holdKey, i == holdFrom); Log.Info($"{(i == holdFrom ? "holding" : "let go of")} key {holdKey} at frame {i}"); }
                     if (click != null && i == clickAt)
                         Log.Info(Kettle.GameUI.Selectable.ClickLabelled(click) ? $"clicked \"{click}\" at frame {i}" : $"no button reads \"{click}\" at frame {i}");
+                    if (holdKey > 0) InputDevices.Read();   // the held key, read as the keyboard
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;
@@ -363,6 +367,16 @@ static class Player
     {
         var parts = s.Split('x');
         return (int.Parse(parts[0]), int.Parse(parts[1]));
+    }
+
+    /// <summary>"w@60-180" → (W's scancode, 60, 180); a letter or "space"; (0, …) when absent or unreadable.</summary>
+    static (int key, int from, int to) HoldArg(string arg)
+    {
+        if (arg == null || arg.Split('@') is not [var name, var span] || span.Split('-') is not [var a, var b]
+            || !int.TryParse(a, out int from) || !int.TryParse(b, out int to)) return (0, 0, 0);
+        name = name.Trim().ToLowerInvariant();
+        int key = name == "space" ? 44 : name.Length == 1 && name[0] is >= 'a' and <= 'z' ? 4 + (name[0] - 'a') : 0;
+        return (key, from, to);
     }
 
     static string ArgValue(string[] a, string name)

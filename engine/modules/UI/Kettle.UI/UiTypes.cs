@@ -20,7 +20,7 @@ public readonly record struct Rect(float X, float Y, float W, float H)
     public (Rect right, Rect rest) TakeRight(float w) => (new(Math.Max(X, Right - w), Y, Math.Min(w, W), H), new(X, Y, Math.Max(0, W - w), H));
 }
 
-public enum TextSize { Normal, Large }
+public enum TextSize { Normal, Large, Small }
 
 [StructLayout(LayoutKind.Sequential)]
 public struct UiVertex

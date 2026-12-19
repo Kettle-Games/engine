@@ -30,6 +30,7 @@ cbuffer Object : register(b0, space1)
     row_major float4x4 NormalMatrix;
 };
 
+#ifndef GRASS   // grass.hlsl has its own vertex and pixel shaders and material, and shares the rest
 #ifdef SKINNED
 #include "skin.hlsli"
 VSOut VSMain(VSIn i, uint vertex : SV_VertexID)
@@ -69,6 +70,7 @@ VSOut VSMain(VSIn i)
 #endif
     return o;
 }
+#endif
 
 struct PointLight
 {
@@ -121,13 +123,15 @@ cbuffer Frame : register(b0, space3)
     float4 FogParams;       // x mode (1 linear, 2 exp, 3 exp²), y start, z end, w density
 };
 
+#ifndef GRASS
 cbuffer Material : register(b1, space3)
 {
     float4 BaseColor;       // linear, a alpha
     float4 Emissive;        // linear
     float4 Params;          // x metallic, y roughness, z alpha cutoff (0: none), w normal scale
-    float4 Params2;         // x occlusion strength
+    float4 Params2;         // x occlusion strength, y LOD cross-fade (0 none)
 };
+#endif
 
 static const float PI = 3.14159265;
 
@@ -201,6 +205,7 @@ float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, fl
     return Brdf(n, v, l, albedo, metallic, roughness) * p.color.rgb * fall * PI;
 }
 
+#ifndef GRASS
 float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
     float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, i.uv);
@@ -208,6 +213,13 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     base *= i.tint;
 #endif
     if (Params.z > 0 && base.a < Params.z) discard;
+    // LOD cross-fade: the two levels keep complementary pixels of a screen-space dither (Params2.y: f keeps
+    // those under f, -f those at or over it)
+    if (Params2.y != 0)
+    {
+        float dither = frac(52.9829189 * frac(dot(i.position.xy, float2(0.06711056, 0.00583715))));
+        if (Params2.y > 0 ? dither >= Params2.y : dither < -Params2.y) discard;
+    }
     float3 n = normalize(i.normal);
     // a back face of a double-sided surface is lit from its own side
     float3 v = normalize(CameraPosition.xyz - i.world);
@@ -264,3 +276,4 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     }
     return float4(color, base.a);
 }
+#endif

@@ -112,10 +112,11 @@ public sealed partial class SceneRenderer : IDisposable
         public int Skin;         // skinned: its first bone in this frame's palette + 1 (0: rigid)
         public int Order;        // its renderer's sorting order (see-through draws sort by it first)
         public int InstanceFirst, InstanceCount;   // instanced: its copies in this frame's instance list (count 0: one)
+        public int Grass;        // grass (Bards/Grass): its uniforms in this frame's grass list + 1 (0: not grass)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
-    [StructLayout(LayoutKind.Sequential)] struct MaterialUniforms { public Vector4 BaseColor, Emissive, Params, Params2; }
+    [StructLayout(LayoutKind.Sequential)] struct MaterialUniforms { public Vector4 BaseColor, Emissive, Params, Params2; }   // Params2: x occlusion strength, y LOD fade
     [StructLayout(LayoutKind.Sequential)] struct PointLightData { public Vector4 PositionRange, Color, Spot; }   // Color.w, Spot.w: cone offset and scale
     [StructLayout(LayoutKind.Sequential)] struct FrameData
     {
@@ -154,6 +155,7 @@ public sealed partial class SceneRenderer : IDisposable
             }
             CreateSkinning(attributes);
             CreateInstancing(attributes);
+            CreateGrass(attributes);
         }
         CreatePostPipelines();
         CreateTaaPipelines();
@@ -387,6 +389,7 @@ public sealed partial class SceneRenderer : IDisposable
         gathered.Clear();
         paletteCount = 0; SkinnedDraws = 0;
         instanceCount = 0; InstancedDraws = 0;
+        BeginGrass();
         frameData = default;
         cameras.Clear();
         facing.Clear();
@@ -601,6 +604,12 @@ public sealed partial class SceneRenderer : IDisposable
                 case IDrawsMeshes m: m.Draw(this, world); break;
                 case IFacesView f: facing.Add((f, world)); break;
             }
+            if (renderer != null && renderer.lodFade != 0)
+                for (int k = first; k < drawCount; k++)
+                {
+                    draws[k].Material.Params2.Y = renderer.lodFade;
+                    if (renderer.lodFade < 0) draws[k].CastsShadows = false;   // the level fading out casts them
+                }
             if (renderer != null && (drawCount > first || b is IFacesView)) gathered.Add((renderer, first, drawCount));
         }
         gatherOrder = 0;
@@ -667,6 +676,7 @@ public sealed partial class SceneRenderer : IDisposable
         d.CastsShadows = castShadows && material.Pipeline < 2;   // see-through surfaces cast none
         d.Skin = 0;
         d.InstanceFirst = d.InstanceCount = 0;
+        d.Grass = 0;
         d.Order = gatherOrder;
         var b = meshes[mesh].Sphere;
         float scale = MathF.Sqrt(MathF.Max(new Vector3(world.M11, world.M12, world.M13).LengthSquared(),
@@ -782,11 +792,11 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
-        int pipeline = d.Pipeline + (d.Skin != 0 ? 4 : d.InstanceCount > 0 ? 8 : 0);
+        int pipeline = d.Grass != 0 ? 16 : d.Pipeline + (d.Skin != 0 ? 4 : d.InstanceCount > 0 ? 8 : 0);
         if (pipeline != boundPipeline)
         {
             // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
-            pass.Bind(d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
+            pass.Bind(d.Grass != 0 ? grassPipeline : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
             if (boundPipeline < 0)
             {
                 pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
@@ -802,6 +812,7 @@ public sealed partial class SceneRenderer : IDisposable
         if (d.Mesh != boundMesh) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); boundMesh = d.Mesh; }
         pass.VertexUniforms(0, d.Object);
         if (d.Skin != 0) BindSkin(pass, d);
+        if (d.Grass != 0) { BindGrass(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); return; }
         pass.FragmentUniforms(1, d.Material);
         if (d.InstanceCount > 0) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
         else pass.DrawIndexed(d.IndexCount, d.FirstIndex);
@@ -859,6 +870,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeParticles();
         DisposeSkinning();
         DisposeInstancing();
+        DisposeGrass();
         DisposeHdr();
         DisposeTextures();
         DisposeBackdrop();

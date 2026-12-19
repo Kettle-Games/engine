@@ -15,7 +15,8 @@ public enum ShadowCastingMode { Off, On, TwoSided, ShadowsOnly }
 /// </summary>
 public abstract class Renderer : Behaviour
 {
-    Material[] shared = [];
+    /// <summary>Its materials (Unity's saved name): saved as asset paths, e.g. a converted LineRenderer's.</summary>
+    [SerializeField] internal Material[] m_Materials = [];   // internal, not private: reflection on a derived type finds it
     bool ownCopies;
     internal MaterialPropertyBlock block;
 
@@ -32,6 +33,9 @@ public abstract class Renderer : Behaviour
     internal long visibleFrame = long.MinValue;
     /// <summary>Not the level its <see cref="LODGroup"/> draws for the camera now.</summary>
     internal bool lodHidden;
+    /// <summary>A LODGroup's cross-fade: 0 none; f (0..1) the fading-out level, keeping that share of its pixels;
+    /// -f the fading-in level, keeping the rest.</summary>
+    internal float lodFade;
     /// <summary>Whether a camera drew it (inside its view, on a layer it sees) this frame or the last.</summary>
     public bool isVisible => visibleFrame >= Time.frameCount - 1;
 
@@ -47,27 +51,27 @@ public abstract class Renderer : Behaviour
 
     public Material sharedMaterial
     {
-        get => shared.Length > 0 ? shared[0] : null;
-        set { if (shared.Length == 0) shared = new Material[1]; shared[0] = value; ownCopies = false; }
+        get => m_Materials.Length > 0 ? m_Materials[0] : null;
+        set { if (m_Materials.Length == 0) m_Materials = new Material[1]; m_Materials[0] = value; ownCopies = false; }
     }
 
-    public Material[] sharedMaterials { get => (Material[])shared.Clone(); set { shared = value == null ? [] : (Material[])value.Clone(); ownCopies = false; } }
+    public Material[] sharedMaterials { get => (Material[])m_Materials.Clone(); set { m_Materials = value == null ? [] : (Material[])value.Clone(); ownCopies = false; } }
 
     /// <summary>This renderer's own copy of its first material, made the first time it is read (as in Unity).</summary>
     public Material material
     {
-        get { OwnCopies(); return shared.Length > 0 ? shared[0] : null; }
+        get { OwnCopies(); return m_Materials.Length > 0 ? m_Materials[0] : null; }
         set => sharedMaterial = value;
     }
 
-    public Material[] materials { get { OwnCopies(); return (Material[])shared.Clone(); } set => sharedMaterials = value; }
+    public Material[] materials { get { OwnCopies(); return (Material[])m_Materials.Clone(); } set => sharedMaterials = value; }
 
     void OwnCopies()
     {
         if (ownCopies) return;
         ownCopies = true;
-        if (shared.Length == 0) shared = [new Material(Shader.Find("Lit"))];
-        for (int i = 0; i < shared.Length; i++) if (shared[i] != null) shared[i] = new Material(shared[i]) { name = shared[i].name + " (Instance)" };
+        if (m_Materials.Length == 0) m_Materials = [new Material(Shader.Find("Lit"))];
+        for (int i = 0; i < m_Materials.Length; i++) if (m_Materials[i] != null) m_Materials[i] = new Material(m_Materials[i]) { name = m_Materials[i].name + " (Instance)" };
     }
 
     public void SetPropertyBlock(MaterialPropertyBlock properties)
@@ -112,17 +116,17 @@ public abstract class Renderer : Behaviour
     /// <summary>The values to draw sub-mesh <paramref name="index"/> with: material, then property block.</summary>
     internal void Inputs(int index, ref Color color, ref Color emissive, ref float metallic, ref float roughness)
     {
-        var m = index < shared.Length ? shared[index] : shared.Length > 0 ? shared[^1] : null;
+        var m = index < m_Materials.Length ? m_Materials[index] : m_Materials.Length > 0 ? m_Materials[^1] : null;
         m?.Apply(ref color, ref emissive, ref metallic, ref roughness);
         block?.Apply(ref color, ref emissive, ref metallic, ref roughness);
     }
 
-    internal bool HasInputs => shared.Length > 0 || block != null;
+    internal bool HasInputs => m_Materials.Length > 0 || block != null;
 
     /// <summary>Whether sub-mesh <paramref name="index"/>'s material is drawn see-through (its queue).</summary>
     internal bool TransparentAt(int index)
     {
-        var m = index < shared.Length ? shared[index] : shared.Length > 0 ? shared[^1] : null;
+        var m = index < m_Materials.Length ? m_Materials[index] : m_Materials.Length > 0 ? m_Materials[^1] : null;
         return m != null && m.Transparent;
     }
 }
@@ -407,6 +411,8 @@ public static class GeometryUtility
 /// <summary>Registers the module's components with a runtime.</summary>
 public static class RenderModule
 {
+    // a base class's saved private fields are kept ahead of time only if named here (trim-kept-fields)
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields, typeof(Renderer))]
     public static void Register(ComponentTypes types)
     {
         Resources.BuiltinLoader ??= Builtin;

@@ -320,6 +320,47 @@ static class RenderApiChecks
         Expect.That(all.red > 0 && all.blue > 0 && all.green > 0, $"a group switched off draws every level: {Show(all)}");
         group.enabled = true;
 
+        // cross-fading: in a level's fade zone it and the next draw complementary dithered pixels
+        group.fadeMode = LODFadeMode.CrossFade;
+        var faded = group.GetLODs();
+        for (int i = 0; i < faded.Length; i++) faded[i].fadeTransitionWidth = 0.5f;
+        group.SetLODs(faded);
+        float crossZ = float.NaN; (int red, int blue, int green) cross = default;
+        var full0 = (0, 0, 0); var full1 = (0, 0, 0);
+        for (float z = -9; z <= -4; z += 0.25f)
+        {
+            tree.transform.position = new Vector3(0, 1.2f, z);
+            var c = Seen();
+            // the most even mix of the two
+            if (c.red > 20 && c.blue > 20 && c.green == 0 && Math.Min(c.red, c.blue) > Math.Min(cross.red, cross.blue)) { crossZ = z; cross = c; }
+        }
+        Expect.That(!float.IsNaN(crossZ), "somewhere between the first two levels both show, dithered");
+        tree.transform.position = new Vector3(0, 1.2f, crossZ);
+        group.fadeMode = LODFadeMode.None;
+        var single = Seen();
+        Expect.That(single.red == 0 || single.blue == 0, $"without CrossFade one level at a time there: {Show(single)}");
+        // the same place, each level on its own: the fade keeps a share of each, not the whole of both
+        group.fadeMode = LODFadeMode.CrossFade;
+        group.ForceLOD(0); full0 = (Seen().red, 0, 0);
+        group.ForceLOD(1); full1 = (0, Seen().blue, 0);
+        group.ForceLOD(-1);
+        double shares = (double)cross.red / full0.Item1 + (double)cross.blue / full1.Item2;
+        Expect.That(cross.red < full0.Item1 * 0.9 && cross.blue < full1.Item2 * 0.9 && Math.Abs(shares - 1) < 0.1,
+            $"complementary shares: red {cross.red} of {full0.Item1}, blue {cross.blue} of {full1.Item2} (sum {shares:F2})");
+        GpuDevice.WritePng(Paths.Of("docs/status/render/lod-crossfade.png"), rr.RenderAndRead(scene), W, H);
+        // past the last level it dithers away to nothing
+        bool thinning = false;
+        int lastGreen = int.MaxValue;
+        for (float z = 20; z <= 80; z += 4)
+        {
+            tree.transform.position = new Vector3(0, 1.2f, z);
+            var c = Seen();
+            if (c.green > 0 && c.green < lastGreen * 0.8 && lastGreen != int.MaxValue) thinning = true;
+            lastGreen = c.green;
+        }
+        Expect.That(thinning, "the last level thins out before it goes");
+        Note.Add($"cross-fade at {Vector3.Distance(new Vector3(0, 1.2f, crossZ), new Vector3(0, 1.7f, -10)):F1} m: {Show(cross)}");
+
         // moving between levels allocates nothing
         var into = new byte[W * H * 4];
         long bytes = 0;
@@ -332,6 +373,7 @@ static class RenderApiChecks
             if (f >= 5) bytes += GC.GetAllocatedBytesForCurrentThread() - before;
         }
         Expect.Equal(0L, bytes, "bytes allocated over 20 frames switching levels");
+        group.fadeMode = LODFadeMode.None;
         tree.transform.position = new Vector3(0, 1.2f, -5);
         r.Step();
         GpuDevice.WritePng(Paths.Of("docs/status/render/lods.png"), rr.RenderAndRead(scene), W, H);
@@ -439,11 +481,17 @@ static class RenderApiChecks
             && mat.renderQueue == 3000 && mat.IsKeywordEnabled("_EMISSION") && mat.mainTexture is Texture2D { width: 8 }, "a .mat path loads as a Material, its picture too");
         Expect.That(ReferenceEquals(mat, r.Asset<Material>("Assets/Body.mat")), "once per runtime");
         Expect.That(FieldBinding.Supported(typeof(Material)) && FieldBinding.Supported(typeof(Material[])), "Material fields are saved as asset paths");
+        // a renderer's materials are saved by Unity's name (a converted LineRenderer's "Overlay Line")
+        var field = typeof(LineRenderer).GetField("m_Materials", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+        Expect.That(field?.FieldType == typeof(Material[]), "Renderer.m_Materials, found from LineRenderer by reflection");
+        var saved = r.Load(SceneFormat.Read("""{"kettle": "scene", "version": 2, "name": "lines", "objects": [{"$id": "4c696e6530000001", "name": "Line", "components": [{"$type": "Transform", "$id": "4c696e6531000001"}, {"$type": "LineRenderer", "$id": "4c696e6531000002", "m_Materials": ["Assets/Body.mat"]}]}]}""", "lines"), "lines");
+        var line = saved.roots[0].GetComponent<LineRenderer>();
+        Expect.That(line != null && ReferenceEquals(line.sharedMaterial, mat) && line.sharedMaterials.Length == 1, $"a saved m_Materials loads its materials: {line?.sharedMaterial?.name}");
         int warned = Log.Warnings;
         Expect.That(r.Asset<Material>("Assets/Unity.mat") == null && Log.Warnings > warned, "an unconverted Unity .mat warns and gives null");
         Graphics.Blit(Texture2D.whiteTexture, new RenderTexture(4, 4, 0));
         rr.RenderAndRead(scene);
-        Note.Add("camera data flags, Light.cullingMask, SupportsRenderTextureFormat, SetIndices/MeshTopology, ColorCurves, highQualitySampling, Add<T> without new(), localBounds setter, Blit (not yet), .mat assets");
+        Note.Add("camera data flags, Light.cullingMask, SupportsRenderTextureFormat, SetIndices/MeshTopology, ColorCurves, highQualitySampling, Add<T> without new(), localBounds setter, Blit (not yet), .mat assets, Renderer.m_Materials");
     }
 
     static T AddEffect<T>(VolumeProfile p) where T : VolumeComponent => p.Add<T>();

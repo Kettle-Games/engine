@@ -210,14 +210,21 @@ public sealed partial class FocusChrome
     /// <summary>Whether a tool's handle is being dragged in the Tools menu.</summary>
     public bool DraggingTool => dragging != null;
 
-    /// <summary>An on/off switch: green and to the right when on.</summary>
+    /// <summary>An on/off switch, monochrome so a card full of them stays quiet: on, a near-white track with a dark
+    /// knob at the right; off, a faint outlined track with a dim knob at the left.</summary>
     public static bool Switch(Widgets ui, Rect r, string id, bool on)
     {
         ui.Place(id, r);
         var c = ui.Canvas;
-        c.RoundFill(r, r.H / 2, on ? Theme.Good : new Color(1, 1, 1, 0.18f));
+        if (on) c.RoundFill(r, r.H / 2, On);
+        else
+        {
+            c.RoundFill(r, r.H / 2, new Color(1, 1, 1, 0.28f));
+            c.RoundFill(r.Inset(1), r.H / 2 - 1, new Color(0.16f, 0.19f, 0.18f, 1));
+            c.RoundFill(r.Inset(1), r.H / 2 - 1, new Color(1, 1, 1, 0.16f));
+        }
         float k = r.H - 4;
-        c.RoundFill(new Rect(on ? r.Right - 2 - k : r.X + 2, r.Y + 2, k, k), k / 2, new Color(1, 1, 1, 0.95f));
+        c.RoundFill(new Rect(on ? r.Right - 2 - k : r.X + 2, r.Y + 2, k, k), k / 2, on ? OnInk : new Color(1, 1, 1, 0.75f));
         if (r.Contains(ui.Input.Pointer)) ui.Over(r);
         return ui.Clicked(r);
     }

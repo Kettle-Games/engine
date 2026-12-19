@@ -98,6 +98,10 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
     and its box on a child.
   - The converter keeps a Rigidbody's damping (Unity 6's names and the old ones), frozen axes (the player's frozen
     turning), interpolation and continuous sweep.
+- The built game walks too: `./Bards --deterministic --frames 300 --click "Play Offline@30" --hold "w@150-270"`
+  (the player's new `--hold "key@from-to"`) takes the bard 7 m, the camera follows and the game's arrival notice
+  shows (docs/status/m13-bards-built-walk.png). Without --deterministic a headless run ticks by the wall clock, so
+  fast frames add up to little game time.
 - Ahead-of-time keeping reads only saved fields (public or [SerializeField]): Bards' build keeps 90 list and array
   types and leaves none out. The rewriter makes private nested [Serializable] types and enums internal (13 in Bards)
   so the keep file can name lists of them. Headless, the built Overworld steps 150 frames in about a second.

@@ -90,6 +90,49 @@ sealed class ScriptRunner
         return 0;
     }
 
+    /// <summary>person NAME [agent] [select PATH,PATH…] [at X Y Z] [doing "WORDS"] [editing PATH.Component.field]
+    /// [progress 0.6] [play] [scene PATH] [gone]: someone else in the studio's presence, as a session would show
+    /// them (for screenshots of presence without a second editor).</summary>
+    void Person(string line)
+    {
+        if (shells.Current is not Kettle.Shells.Studio.StudioShell studio) throw new InvalidOperationException("person: only the studio shows people");
+        var t = new List<string>();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(line, "\"([^\"]*)\"|(\\S+)"))
+            t.Add(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);
+        if (t.Count < 2) throw new FormatException("person NAME [agent] [select PATH,…] [at X Y Z] [doing \"WORDS\"] [editing PATH.Component.field] [progress N] [play] [scene PATH] [gone]");
+        bool agent = t.Contains("agent");
+        var p = studio.People.Add(t[1], agent);
+        var scene = s.Kernel.Scene;
+        for (int i = 2; i < t.Count; i++)
+            switch (t[i])
+            {
+                case "agent": break;
+                case "play": p.Playing = true; break;
+                case "gone": p.Online = false; break;
+                case "select":
+                    p.Selection.Clear();
+                    foreach (var path in t[++i].Split(','))
+                        p.Selection.Add(scene.FindPath(path)?.Id ?? throw new FormatException("person: no " + path));
+                    break;
+                case "at": p.Pointer = new System.Numerics.Vector3(F(t[i + 1]), F(t[i + 2]), F(t[i + 3])); i += 3; break;
+                case "doing": p.Doing = t[++i]; break;
+                case "progress": p.Progress = F(t[++i]); break;
+                case "scene": p.Scene = t[++i]; break;
+                case "editing":
+                {
+                    string a = t[++i];
+                    int f = a.LastIndexOf('.'), c = a.LastIndexOf('.', f - 1);
+                    var o = scene.FindPath(a[..c]) ?? throw new FormatException("person: no " + a[..c]);
+                    p.EditingObject = o.Id;
+                    p.EditingComponent = o.GetComponent(a[(c + 1)..f])?.Id ?? throw new FormatException("person: no " + a[(c + 1)..f]);
+                    p.EditingField = a[(f + 1)..];
+                    break;
+                }
+                default: throw new FormatException("person: what's " + t[i] + "?");
+            }
+        Console.WriteLine($"      person {p.Name} ({p.Initials}{(agent ? ", agent" : "")}): {p.Selection.Count} selected");
+    }
+
     /// <summary>A host line: returns the frames to wait (0 for none), or -1 if the line is for the kernel.</summary>
     int Host(string line)
     {
@@ -203,7 +246,7 @@ sealed class ScriptRunner
             case "hotkey":
             {
                 // hotkey KEY[+KEY…]: the shell's keys tapped once (h, i, p, ctrl+k, f1, f2, q, w, e, r, x …)
-                if (w.Length != 2) throw new FormatException("hotkey KEY[+KEY…] (h, i, p, ctrl+k, ctrl+shift+n, f1, f2, q, w, e, r, x)");
+                if (w.Length != 2) throw new FormatException("hotkey KEY[+KEY…] (h, i, p, ctrl+k, ctrl+shift+n, grave, f2, q, w, e, r, x)");
                 var keys = Kettle.Shells.ViewKeys.None;
                 foreach (var part in w[1].Split('+'))
                     keys |= Enum.TryParse<Kettle.Shells.ViewKeys>(part, true, out var vk) ? vk : throw new FormatException("no key " + part);
@@ -219,6 +262,9 @@ sealed class ScriptRunner
                 shells.Hover(at);
                 return 0;
             }
+            case "person":
+                Person(line);
+                return 0;
             case "panels":
                 if (w.Length != 2) throw new FormatException("panels focus|all");
                 shells.Panels = Kettle.Shells.EditorSettings.ParsePanels(w[1]);
