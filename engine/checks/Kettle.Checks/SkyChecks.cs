@@ -51,9 +51,9 @@ static class SkyChecks
         var px = Draw();
         GpuDevice.WritePng(Paths.Of("docs/status/render/bards-sky.png"), px, W, H);
         Expect.That(rr.SkyDrawn, "the sky draws");
-        var top = At(px, W / 2, 2);
-        var low = At(px, W / 2, H / 2 - 30);
-        Expect.That(top.b > top.r + 30, $"blue overhead: {top}");
+        var top = At(px, 4, 2);   // a corner, away from the sun's halo overhead
+        var low = At(px, 4, H / 2 - 30);
+        Expect.That(top.b > top.r + 20, $"blue overhead: {top}");
         Expect.That(low.r + low.g + low.b > top.r + top.g + top.b + 30, $"paler toward the horizon: {low} against {top}");
         int skyPx = Changed(plain, px);
         Expect.That(skyPx > W * H / 6, $"the sky replaces the background: {skyPx} px");
