@@ -220,6 +220,8 @@ public class NetworkTransform : Behaviour
     public float ScaleThreshold = 0.01f;
     public bool UseHalfFloatPrecision, UseQuaternionSynchronization, UseQuaternionCompression, SlerpPosition;
     public bool SwitchTransformSpaceWhenParented, TickSyncChildren, UseUnreliableDeltas;
+    public bool PositionLerpSmoothing = true, RotationLerpSmoothing = true, ScaleLerpSmoothing = true, AutoOwnerAuthorityTickOffset = true;
+    public bool NetworkTransformExpanded;   // Unity's inspector foldout
     public InterpolationTypes PositionInterpolationType, RotationInterpolationType, ScaleInterpolationType;
     public float PositionMaxInterpolationTime = 0.1f, RotationMaxInterpolationTime = 0.1f, ScaleMaxInterpolationTime = 0.1f;
 
