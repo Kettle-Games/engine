@@ -17,6 +17,7 @@ added when the milestone that uses it starts, and its licence is re-checked then
 | Microsoft.CodeAnalysis.CSharp (Roslyn) | 5.0.0 | MIT | compiling a game's scripts in the editor, and the Unity converter's script inventory and rewriter (editor side only; never in the player) | 5 |
 | JoltPhysicsSharp (C# bindings) + JoltPhysics.Native (joltc + Jolt Physics) | 2.30.0 / 1.4.0 | MIT (bindings, joltc, Jolt) | rigid bodies, colliders and queries (the Physics module) | 8 |
 | LiteNetLib | 2.1.5 | MIT | UDP rooms for networked games: reliable-ordered and unreliable messages (the Net module; in the player) | 12b |
+| Steamworks.NET | 2024.8.0 | MIT | C# bindings to Steam for the Net module's optional Steam transport (`modules/Net/Kettle.Net.Steam`; in the player). Ships no native code: Valve's `steam_api` library is under the Steamworks SDK agreement, not a permissive licence, so it is never in this repository; a game that uses Steam ships its own, and the player loads it only with `--steam` | 12b |
 | Tracy-CSharp (native TracyClient only) + Tracy | 0.13.1 | MIT (package) / BSD-3-Clause (Tracy) | the profiler: zones, frame marks and plots, loaded only with `--profile` or `KETTLE_PROFILE=1` (Windows and Linux x64; the engine's own bindings in `platform/Kettle.Platform/Diagnostics/Profiler.cs`) | 4 |
 | Newtonsoft.Json | 13.0.3 | MIT | carried into a converted Unity game's plugins when it uses Unity's `com.unity.nuget.newtonsoft-json` package (the Unity converter; in that game's player) | 13 |
 

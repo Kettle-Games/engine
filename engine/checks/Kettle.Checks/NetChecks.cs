@@ -61,7 +61,7 @@ static class NetChecks
         void Cheered(NetReader r) => cheers += r.ReadInt();
     }
 
-    static (Runtime r, NetworkSession net) Machine()
+    internal static (Runtime r, NetworkSession net) Machine()
     {
         var r = new Runtime { Deterministic = true };
         var net = NetModule.Register(r);
@@ -73,7 +73,7 @@ static class NetChecks
         return (r, net);
     }
 
-    static NetworkObject Own(NetworkSession s) => s.Objects.Values.FirstOrDefault(o => o.prefab != null && o.ownerClientId == s.LocalClientId);
+    internal static NetworkObject Own(NetworkSession s) => s.Objects.Values.FirstOrDefault(o => o.prefab != null && o.ownerClientId == s.LocalClientId);
 
     [Check("net-messages", Order = 72)]
     static void Messages()

@@ -39,6 +39,12 @@ public sealed class NetworkSession : IRuntimeSystem
     public IReadOnlyList<int> Clients => clients;
     public IReadOnlyDictionary<ulong, NetworkObject> Objects => objects;
     public int Port => transport?.LocalPort ?? 0;
+    /// <summary>The code others type to join this room: the transport's own (Steam), else this machine's LAN address
+    /// and port packed by <see cref="Net.RoomCode"/> (host only). Null until known.</summary>
+    public string RoomCode => transport is IRoomCodes r ? r.RoomCode
+        : IsServer && transport != null ? Net.RoomCode.Encode(Net.RoomCode.LocalLanAddress(), transport.LocalPort) : null;
+    /// <summary>The connection layer in use (null offline).</summary>
+    public IPeerTransport Transport => transport;
     /// <summary>Why the session ended or failed (null while fine).</summary>
     public string Ended { get; private set; }
     bool ready;
@@ -248,7 +254,7 @@ public sealed class NetworkSession : IRuntimeSystem
     {
         if (!IsServer)
         {
-            Ended = "the host went away: " + reason;
+            Ended = (ready ? "the host went away: " : "couldn't join: ") + reason;
             Log.Warn("net: " + Ended);
             ready = false;
             return;

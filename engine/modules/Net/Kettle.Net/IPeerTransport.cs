@@ -32,4 +32,12 @@ namespace Kettle.Net
         void Disconnect(int connectionId);
         void Shutdown();
     }
+
+    /// <summary>A transport whose rooms have codes of their own (Steam's lobbies); LAN rooms' codes come from the
+    /// host's address (<see cref="RoomCode"/>).</summary>
+    public interface IRoomCodes
+    {
+        /// <summary>The room's code (null until known).</summary>
+        string RoomCode { get; }
+    }
 }

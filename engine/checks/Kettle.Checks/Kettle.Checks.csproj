@@ -15,6 +15,7 @@
     <ProjectReference Include="../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
     <ProjectReference Include="../../modules/Physics/Kettle.Physics/Kettle.Physics.csproj" />
     <ProjectReference Include="../../modules/Net/Kettle.Net/Kettle.Net.csproj" />
+    <ProjectReference Include="../../modules/Net/Kettle.Net.Steam/Kettle.Net.Steam.csproj" />
     <ProjectReference Include="../../modules/Animation/Kettle.Animation/Kettle.Animation.csproj" />
     <ProjectReference Include="../../modules/Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
     <ProjectReference Include="../../modules/GameUI/Kettle.GameUI/Kettle.GameUI.csproj" />

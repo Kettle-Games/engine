@@ -226,6 +226,20 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - The Meadow network player is a separate prefab (`prefabs/hero.prefab.json`, project setting `netPlayer`). The
   scene's own Player (the walker) stays as it was.
 
+## Steam (2026-12-19)
+
+- **Steamworks.NET 2024.8.0 from NuGet** (MIT), not Facepunch.Steamworks (its NuGet package is Windows-only, from 2021,
+  and carries Valve's steam_api64.dll). Main compiled Bards' own Steamworks.NET copy (2025.164.1) instead. If the Bards
+  move does the same, Bards' copy and ours both define `Steamworks.*`: C# picks the game's own types (warning CS0436)
+  and both call the same steam_api, so it builds and runs, but one copy is better. Options: drop ours from the player
+  for that game, or have the converter leave Bards' copy out and use ours. Left for the engine lane and Coordinator.
+- **Version:** our bindings are 2024.8.0; Bards ships the steam_api64 of 2025.164.1. Steam keeps old interface versions
+  in newer libraries as a rule, but this pairing hasn't run against real Steam.
+- **Rooms are public lobbies** found by code, as main did. Friends-only rooms, invites through the Steam overlay and a
+  lobby browser can come when a menu needs them.
+- **Room codes are random** (6 characters, about a billion), not derived from the lobby id, so they stay short; two rooms
+  with one code would join the first Steam lists. A clash is unlikely enough at this scale.
+
 ## Animation, terrain and game UI (2026-12-19)
 
 - The Animator's skeleton is its object and the objects under it, and it moves their transforms. There is no skinned

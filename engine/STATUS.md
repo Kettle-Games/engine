@@ -776,10 +776,42 @@ Quest headset aren't tried yet)
 - The player is 3611 KB (was 2738 KB), within its budget.
 
 **Not yet** (the rest of 12b)
-- Steam relay, and room codes in a menu (RoomCode is there, unused).
+- ~~Steam relay~~: see "Online play over Steam" below. Room codes in a menu are still to come.
 - Prediction and lag compensation. Movement is owner-authoritative, which suits co-op, not competitive play.
 - RPCs are called by name; a source generator for typed RPCs (main has one) can come later.
 - Nothing of 12b's module list: animation, terrain, the game UI and XR are below.
+
+## Online play over Steam (12b, 2026-12-19)
+
+**Works**
+- `modules/Net/Kettle.Net.Steam` (optional part of Net): `SteamTransport`, an `IPeerTransport` over Steam Networking
+  Sockets, peer to peer through Steam's relay (virtual port 0), so nobody forwards ports or types an address.
+  - Rooms have codes: the host opens a public Steam lobby holding a six-character code (Crockford base 32, as LAN codes
+    are typed: case, O/0, I/L/1, U/V, spaces and dashes are forgiven) and its Steam id; a player looks the code up
+    worldwide and connects to that Steam id. `--join` also takes a Steam id.
+  - The connection key is the first message on a connection; the host drops one with the wrong key. Reliable and
+    unreliable messages keep their kind. Received messages are read in place from Steam's buffers: 0 bytes a frame.
+  - Behind a small `ISteamNetworking` seam: `SteamworksNetworking` is Steam (Steamworks.NET 2024.8.0, MIT, chosen over
+    Facepunch.Steamworks, whose NuGet package is Windows-only, from 2021, and bundles Valve's DLL); `LoopbackSteam` is a
+    stand-in Steam in one process (users, lobbies, connections, callbacks only from `RunCallbacks`) for checks.
+- `kettle-player --host --steam` / `--join <code or Steam id> --steam`. Steam's library is loaded only then, and only if
+  the game ships it: without it the player says "no Steam: Steam's library (steam_api) isn't beside the game".
+- `NetworkSession.RoomCode`: the Steam room's code, or for UDP the LAN code of this machine's address and port (the
+  player logs it when hosting); `kettle-player --room CODE` joins a LAN room by code.
+- NativeAOT: Steamworks.NET reads callbacks with `Marshal.PtrToStructure(ptr, Type)`, which in an AOT build throws for
+  structs whose marshalling the compiler didn't see (tested: the connection-status callback does). The binding roots
+  the three structs it uses, and a test program confirmed the callback then reads. The player is 4.6 MB (budget 8 MB).
+
+**Checked**
+- `net-steam` (against `LoopbackSteam`): a host opens a room; two players find it by code (one typing it loosely) and
+  join; a code nobody hosts and a wrong key are refused; moves both ways, an RPC and a variable; 0 bytes a frame while
+  moving; a player leaving and the host leaving (the other player is told, the lobby closes).
+
+**Needs a real Steam account to prove** (two machines or accounts, Steam running, the game's app id, its steam_api):
+- that lobbies are created, carry their data and are found worldwide by code; that the relay connects two players
+  behind NATs; the message layout read in place (offsets come from Steamworks.NET's struct, checked only at compile
+  time); persona names; that `SteamAPI.Init` succeeds with the app id; Steam's own ping. The loopback stand-in follows
+  Steam's documented behaviour, not Steam.
 
 ## Milestone 12b: animation (2026-12-19)
 

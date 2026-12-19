@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Net module's optional Steam part: a transport over Steam Networking Sockets (peer to peer through Steam's
+       relay) and room codes over Steam lobbies, behind ISteamNetworking. SteamworksNetworking is the real one
+       (Steamworks.NET, MIT; Valve's steam_api library is the game's to ship and is loaded only with -steam);
+       LoopbackSteam is an in-process stand-in for checks. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Kettle.Net/Kettle.Net.csproj" />
+    <PackageReference Include="Steamworks.NET" />
+  </ItemGroup>
+</Project>
