@@ -141,6 +141,10 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
     its own path, and the Render module loads it as a Mesh object (Unity's UVs, colours, channels 1 and 2,
     sub-meshes). Check: unity-convert (a Spinner's `Mesh shape` field) and bards-convert.
   - Converted .mats keep "GPU instancing" (`enableInstancing`): ScatterField skips every kind whose material lacks it.
+- TerrainData.heightmapTexture: the heights as one of render's FloatTextures, normalised as Unity's (metres ÷ size.y
+  × 32766/65535), one per terrain, refreshed when the heights change. Bards' GroundFog lies on it; its mistMap already
+  loaded as a Texture2D. bards-play asserts both; unity-odds checks the values. With render's fog passes, the built
+  Overworld's ground fog lies in the meadow (docs/status/m13-bards-built-fog.png).
 - Cameras keep their culling mask and clear flags. Bards' Instrument Overlay camera draws only "Instrument UI" and
   clears nothing; before, it drew the world again from the player's view on top. That double draw was the "second
   horse sunk in the ground", the "squashed bard" and the grass floating over the horse in

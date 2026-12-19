@@ -83,8 +83,14 @@ static class UnityOddsChecks
         td.Rebuild();
         Expect.That(td.size == new Vector3(64, 20, 64) && td.heightmapResolution == 33, "size and resolution");
         Expect.That(MathF.Abs(td.GetInterpolatedHeight(0.5f, 0.5f) - 3) < 1e-4f && td.GetInterpolatedNormal(0.2f, 0.7f) == Vector3.UnitY, "interpolated height and normal");
+        var hm = td.heightmapTexture as Kettle.Render.FloatTexture;
+        Expect.That(hm is { width: 33, height: 33 } && MathF.Abs(hm.values[17 * 33 + 5] - 3f / 20 * 32766f / 65535f) < 1e-6f,
+            $"heightmapTexture: Unity's normalised heights (3 m of 20 → {hm?.values[0]})");
         td.size = new Vector3(128, 20, 128);
         Expect.That(MathF.Abs(td.StepX - 4) < 1e-5f, $"a new size spreads the samples: step {td.StepX}");
+        td.size = new Vector3(128, 40, 128);
+        Expect.That(ReferenceEquals(td.heightmapTexture, hm) && MathF.Abs(hm.values[0] - 3f / 40 * 32766f / 65535f) < 1e-6f,
+            "the same heightmapTexture, refreshed when the heights change");
 
         // Application
         Expect.That(!Application.isEditor && Application.isPlaying && Application.targetFrameRate == -1, "Application's flags");

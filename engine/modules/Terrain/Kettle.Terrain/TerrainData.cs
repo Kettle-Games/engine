@@ -106,8 +106,32 @@ public sealed class TerrainData : Object
     public Vector3 GetInterpolatedNormal(float x, float y) => Normal(x * Size.X, y * Size.Z);
     /// <summary>The height of sample (x, y), in metres.</summary>
     public float GetHeight(int x, int y) => H(Math.Clamp(x, 0, Resolution - 1), Math.Clamp(y, 0, Resolution - 1));
-    /// <summary>Unity's GPU copy of the heights: Kettle has none (null), so shaders that want it fall back.</summary>
-    public Texture heightmapTexture => null;
+    /// <summary>Unity's GPU copy of the heights, normalised as Unity's: metres ÷ size.y × 32766/65535 (so the
+    /// highest a terrain goes reads just under 0.5), one float a sample, row = z from the terrain's corner (as
+    /// <see cref="GetHeight"/>). One per terrain, refreshed when the heights change (Bards' ground fog lies on it).</summary>
+    public Texture heightmapTexture
+    {
+        get
+        {
+            if (Heights == null) Rebuild();
+            if (heightTexture == null || heightTexture.width != Resolution)
+            {
+                heightTexture = new Kettle.Render.FloatTexture(Resolution, Resolution) { name = name + " heights" };
+                heightTextureVersion = -1;
+            }
+            if (heightTextureVersion != Version)
+            {
+                float scale = Size.Y > 0 ? 32766f / 65535f / Size.Y : 0;
+                var values = heightTexture.values;
+                for (int i = 0; i < values.Length; i++) values[i] = Heights[i] * scale;
+                heightTexture.Apply();
+                heightTextureVersion = Version;
+            }
+            return heightTexture;
+        }
+    }
+    Kettle.Render.FloatTexture heightTexture;
+    int heightTextureVersion = -1;
 
     /// <summary>The terrain's box in its own space: from its corner across its size, as high as its heights reach.</summary>
     public Bounds bounds

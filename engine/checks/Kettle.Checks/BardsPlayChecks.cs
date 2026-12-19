@@ -100,6 +100,13 @@ static class BardsPlayChecks
         Expect.Equal("Overworld", world?.name, "Play Offline loads the Overworld");
         for (int i = 0; i < 120; i++) r.Step();
         worldObjects = world.Count;
+        // the ground fog's data: its mist map as a picture (rows as Unity keeps them) and the terrain's heights as floats
+        var fog = All(r, "GroundFog").FirstOrDefault() ?? throw new CheckFailed("the Overworld has its GroundFog");
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var mist = fog.GetType().GetField("mistMap", Any)?.GetValue(fog) as Texture2D;
+        Expect.That(mist is { width: 512, height: 512 }, $"GroundFog's mistMap loads as a Texture2D ({mist?.width}×{mist?.height})");
+        var heights = Kettle.Terrain.Terrain.activeTerrain?.terrainData?.heightmapTexture as Kettle.Render.FloatTexture;
+        Expect.That(heights != null && heights.values.Max() is > 0 and < 0.5f, $"the terrain's heightmapTexture for the fog (highest {heights?.values.Max()})");
 
         // walking: W held for two seconds, read as the player reads the keyboard; the bard goes forward on the ground
         var bard = r.Scenes.SelectMany(sc => sc.Entities).Select(e => e.GetComponents<Behaviour>().FirstOrDefault(b => b.GetType().Name == "PlayerController"))
