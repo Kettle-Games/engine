@@ -160,7 +160,7 @@ public sealed unsafe class GpuSampler : IDisposable
     internal SDL_GPUSampler* Handle;
     readonly GpuDevice device;
 
-    internal GpuSampler(GpuDevice device, bool linear, bool clamp, bool mirror)
+    internal GpuSampler(GpuDevice device, bool linear, bool clamp, bool mirror, bool compare = false)
     {
         this.device = device;
         var filter = linear ? SDL_GPUFilter.SDL_GPU_FILTER_LINEAR : SDL_GPUFilter.SDL_GPU_FILTER_NEAREST;
@@ -170,6 +170,8 @@ public sealed unsafe class GpuSampler : IDisposable
         {
             min_filter = filter, mag_filter = filter, mipmap_mode = SDL_GPUSamplerMipmapMode.SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
             address_mode_u = mode, address_mode_v = mode, address_mode_w = mode,
+            // shadow maps: the sample is lit (1) where the reference depth is nearer than the stored one
+            enable_compare = compare, compare_op = compare ? SDL_GPUCompareOp.SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPUCompareOp.SDL_GPU_COMPAREOP_INVALID,
         };
         Handle = SDL_CreateGPUSampler(device.Handle, &ci);
         if (Handle == null) throw new InvalidOperationException("sampler: " + SDL_GetError());
@@ -253,6 +255,8 @@ public sealed unsafe class GpuPipeline : IDisposable
                 // left-handed, Unity's way: clockwise triangles face the camera
                 front_face = SDL_GPUFrontFace.SDL_GPU_FRONTFACE_CLOCKWISE,
                 enable_depth_clip = true,
+                enable_depth_bias = d.DepthBias != 0 || d.SlopeBias != 0,
+                depth_bias_constant_factor = d.DepthBias, depth_bias_slope_factor = d.SlopeBias,
             },
             multisample_state = new SDL_GPUMultisampleState { sample_count = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 },
             depth_stencil_state = new SDL_GPUDepthStencilState
@@ -268,7 +272,7 @@ public sealed unsafe class GpuPipeline : IDisposable
             },
             target_info = new SDL_GPUGraphicsPipelineTargetInfo
             {
-                color_target_descriptions = &color, num_color_targets = 1,
+                color_target_descriptions = d.DepthOnly ? null : &color, num_color_targets = d.DepthOnly ? 0u : 1u,
                 depth_stencil_format = d.HasDepth ? SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT : SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID,
                 has_depth_stencil_target = d.HasDepth,
             },

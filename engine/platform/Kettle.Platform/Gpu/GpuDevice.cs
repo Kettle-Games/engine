@@ -121,6 +121,10 @@ public sealed unsafe class GpuDevice : IDisposable
     /// <summary>A sampler: linear or nearest; clamped, repeated or (with <paramref name="mirror"/> and not clamped) mirrored.</summary>
     public GpuSampler CreateSampler(bool linear = true, bool clamp = true, bool mirror = false) => new(this, linear, clamp, mirror);
 
+    /// <summary>A comparison sampler for shadow maps (HLSL SampleCmp): linear, clamped, 1 where the reference depth
+    /// is at or nearer than the stored one, so one tap filters 2×2 texels.</summary>
+    public GpuSampler CreateShadowSampler() => new(this, linear: true, clamp: true, mirror: false, compare: true);
+
     // ---- frames ----
 
     /// <summary>Starts a frame: picks up window resizes and acquires the command buffer. Reuses one frame object, so

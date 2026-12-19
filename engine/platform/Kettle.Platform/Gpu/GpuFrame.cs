@@ -69,11 +69,12 @@ public sealed unsafe class GpuFrame : IDisposable
         if (pass != null) throw new InvalidOperationException("a pass is already open");
         var c = new SDL_GPUColorTargetInfo
         {
-            texture = color.Texture.Handle,
+            texture = color.Texture != null ? color.Texture.Handle : null,
             load_op = color.Load ? SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD : SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
             store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE,
             clear_color = new SDL_FColor { r = color.Clear.X, g = color.Clear.Y, b = color.Clear.Z, a = color.Clear.W },
         };
+        int colors = color.Texture != null ? 1 : 0;   // none: depth only
         if (depth.Texture != null)
         {
             var d = new SDL_GPUDepthStencilTargetInfo
@@ -84,7 +85,7 @@ public sealed unsafe class GpuFrame : IDisposable
                 clear_depth = depth.Clear,
                 stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, stencil_store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE,
             };
-            pass = SDL_BeginGPURenderPass(Cmd, &c, 1, &d);
+            pass = SDL_BeginGPURenderPass(Cmd, colors > 0 ? &c : null, (uint)colors, &d);
         }
         else pass = SDL_BeginGPURenderPass(Cmd, &c, 1, null);
         if (pass == null) throw new InvalidOperationException("SDL_BeginGPURenderPass: " + SDL_GetError());
@@ -156,6 +157,13 @@ public readonly unsafe struct GpuPass
     {
         var r = new SDL_Rect { x = x, y = y, w = Math.Max(0, width), h = Math.Max(0, height) };
         SDL_SetGPUScissor(frame.Pass, &r);
+    }
+
+    /// <summary>Draws into this rectangle of the target (a tile of a shadow atlas); depth 0..1.</summary>
+    public void Viewport(int x, int y, int width, int height)
+    {
+        var v = new SDL_GPUViewport { x = x, y = y, w = width, h = height, min_depth = 0, max_depth = 1 };
+        SDL_SetGPUViewport(frame.Pass, &v);
     }
 
     public void DrawIndexed(int indices, int firstIndex = 0) => SDL_DrawGPUIndexedPrimitives(frame.Pass, (uint)indices, 1, (uint)firstIndex, 0, 0);

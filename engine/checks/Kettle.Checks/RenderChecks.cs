@@ -171,6 +171,60 @@ static class RenderChecks
         Note.Add($"matches the golden picture ({differ} pixels off, mean {mean:F2}); {rr.Device.Adapter}");
     }
 
+    /// <summary>A rotation that looks from <paramref name="eye"/> at <paramref name="target"/> (Unity's LookRotation).</summary>
+    internal static System.Numerics.Quaternion Look(System.Numerics.Vector3 eye, System.Numerics.Vector3 target)
+    {
+        var view = System.Numerics.Matrix4x4.CreateLookAtLeftHanded(eye, target, System.Numerics.Vector3.UnitY);
+        System.Numerics.Matrix4x4.Invert(view, out var world);
+        world.Translation = default;
+        return System.Numerics.Quaternion.Normalize(System.Numerics.Quaternion.CreateFromRotationMatrix(world));
+    }
+
+    [Check("render-shadows", Order = 35)]
+    static void Shadows()
+    {
+        using var rr = NewRenderer(W, H);
+        var scene = Meadow(out _);
+        scene.Find("Sun").transform.localEulerAngles = new System.Numerics.Vector3(20, -60, 0);   // late afternoon: long shadows
+        var eye = new System.Numerics.Vector3(-2.5f, 2.6f, -4.5f);
+        rr.SetCamera(eye, Look(eye, new System.Numerics.Vector3(0, 0.3f, 2.5f)), 55);
+        var lit = rr.RenderAndRead(scene);
+        Expect.Equal(4, rr.ShadowCascades, "cascades by default");
+        int casters = rr.ShadowDraws;
+        Expect.That(casters >= 3, $"casters drawn into the atlas: {casters}");
+        GpuDevice.WritePng(Paths.Of("docs/status/m4-shadows.png"), lit, W, H);
+
+        rr.ShadowCascades = 0;
+        var flat = rr.RenderAndRead(scene);
+        Expect.Equal(0, rr.ShadowDraws, "no casters with shadows off");
+        GpuDevice.WritePng(Path.Combine(Paths.Scratch("shadows"), "off.png"), flat, W, H);
+        rr.ShadowCascades = 4;
+
+        // shadows only ever darken, and only some of the picture: acne would darken much of the lit ground
+        int darker = 0, lighter = 0;
+        for (int i = 0; i < lit.Length; i += 4)
+        {
+            int d = (lit[i] + lit[i + 1] + lit[i + 2]) - (flat[i] + flat[i + 1] + flat[i + 2]);
+            if (d < -24) darker++;
+            else if (d > 6) lighter++;
+        }
+        int total = W * H;
+        Expect.Equal(0, lighter, "pixels made lighter by shadows");
+        Expect.That(darker > total / 100, $"shadowed pixels: {darker} of {total}");
+        Expect.That(darker < total / 6, $"too much in shadow (acne?): {darker} of {total}");
+        // open ground near the camera is in sun: the same with and without shadows
+        var a = Px(lit, W / 2, H - 4); var b = Px(flat, W / 2, H - 4);
+        Expect.That(Math.Abs(a.g - b.g) <= 2, $"open ground unchanged: {a} vs {b}");
+
+        // a sun that casts none
+        var sun = scene.Find("Sun").GetComponent<Light>();
+        sun.shadows = false;
+        var off = rr.RenderAndRead(scene);
+        Expect.That(off.AsSpan().SequenceEqual(flat), "Light.shadows = false matches shadows off");
+        sun.shadows = true;
+        Note.Add($"{darker * 100.0 / total:F1}% of the picture in shadow, {casters} caster draws over 4 cascades");
+    }
+
     [Check("render-allocations", Order = 34)]
     static void Allocations()
     {

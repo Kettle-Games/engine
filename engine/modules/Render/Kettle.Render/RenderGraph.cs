@@ -22,6 +22,7 @@ public sealed class RenderGraph : IDisposable
         public string Name;
         public GpuFormat Format;
         public bool Imported;
+        public int Width, Height;   // 0: the output's size
         public GpuTexture Texture;
     }
 
@@ -58,6 +59,16 @@ public sealed class RenderGraph : IDisposable
     public RenderGraph(GpuDevice device) { this.device = device; }
 
     public Handle Texture(string name, GpuFormat format) => Add(new Resource { Name = name, Format = format });
+    /// <summary>A texture of its own size, whatever the output's (a shadow atlas).</summary>
+    public Handle Texture(string name, GpuFormat format, int width, int height) => Add(new Resource { Name = name, Format = format, Width = width, Height = height });
+
+    /// <summary>Changes a fixed-size texture's size (a quality change); compile again after.</summary>
+    public void Resize(Handle h, int width, int height)
+    {
+        var r = resources[h.Index];
+        if (r.Width == width && r.Height == height) return;
+        r.Width = width; r.Height = height; Compiled = false;
+    }
     public Handle Import(string name, GpuTexture texture) => Add(new Resource { Name = name, Format = texture.Format, Imported = true, Texture = texture });
 
     Handle Add(Resource r) { resources.Add(r); Compiled = false; return new Handle(resources.Count - 1); }
@@ -100,14 +111,17 @@ public sealed class RenderGraph : IDisposable
         }
         // transient textures, only for resources a kept pass touches
         var used = new HashSet<int>();
+        var read = new HashSet<int>();
         foreach (var p in passes)
-            if (!p.Culled) { if (p.Color.Valid) used.Add(p.Color.Index); if (p.Depth.Valid) used.Add(p.Depth.Index); foreach (var r in p.ReadList) used.Add(r.Index); }
+            if (!p.Culled) { if (p.Color.Valid) used.Add(p.Color.Index); if (p.Depth.Valid) used.Add(p.Depth.Index); foreach (var r in p.ReadList) { used.Add(r.Index); read.Add(r.Index); } }
         for (int i = 0; i < resources.Count; i++)
         {
             var r = resources[i];
             if (r.Imported) continue;
             r.Texture?.Dispose();
-            r.Texture = used.Contains(i) && device != null ? device.CreateTarget(width, height, r.Format, sampled: r.Format != GpuFormat.Depth32F, name: r.Name) : null;
+            bool sampled = r.Format != GpuFormat.Depth32F || read.Contains(i);
+            r.Texture = used.Contains(i) && device != null
+                ? device.CreateTarget(r.Width > 0 ? r.Width : width, r.Height > 0 ? r.Height : height, r.Format, sampled, name: r.Name) : null;
         }
         Compiled = true;
     }
@@ -120,7 +134,7 @@ public sealed class RenderGraph : IDisposable
         {
             var p = passes[i];
             if (p.Culled) continue;
-            var color = new ColorTarget { Texture = resources[p.Color.Index].Texture, Load = p.LoadColor, Clear = p.ClearColor };
+            var color = p.Color.Valid ? new ColorTarget { Texture = resources[p.Color.Index].Texture, Load = p.LoadColor, Clear = p.ClearColor } : default;
             var depth = p.Depth.Valid ? new DepthTarget { Texture = resources[p.Depth.Index].Texture, Load = p.LoadDepth, Clear = p.ClearDepth } : default;
             var gp = frame.BeginPass(color, depth);
             p.Run(gp);

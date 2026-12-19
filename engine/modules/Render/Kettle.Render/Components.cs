@@ -10,6 +10,8 @@ public sealed class Shape : Behaviour
     public float metallic = 0;
     public float roughness = 0.6f;
     public Color emissive = Color.black;
+    /// <summary>Whether it darkens what is behind it from the sun.</summary>
+    public bool castShadows = true;
 
     [LiveOnly] public int meshIndex = -1;   // resolved by the renderer when mesh changes
     internal string resolved;
@@ -24,6 +26,9 @@ public sealed class Light : Behaviour
     public float intensity = 1;
     /// <summary>Point lights: the distance where the light reaches zero.</summary>
     public float range = 10;
+    /// <summary>The sun: whether it casts shadows, and how dark they are (0 to 1).</summary>
+    public bool shadows = true;
+    public float shadowStrength = 1;
 }
 
 public sealed class Camera : Behaviour

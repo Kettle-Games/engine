@@ -28,6 +28,10 @@ public struct PipelineDesc
     public bool DepthWrite;
     public CullMode Cull;
     public BlendMode Blend;
+    /// <summary>No colour target: a depth-only pass (shadow maps).</summary>
+    public bool DepthOnly;
+    /// <summary>Depth bias in depth units and per unit of slope (shadow casters, against acne).</summary>
+    public float DepthBias, SlopeBias;
     public string Name;
 }
 

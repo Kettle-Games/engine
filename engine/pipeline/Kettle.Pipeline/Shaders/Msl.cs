@@ -45,12 +45,17 @@ public static unsafe class Msl
             var model = spvc_compiler_get_execution_model(compiler);
             var sampled = spvc_resources_get_resource_list_for_type(resources, ResourceType.SampledImage);
             var images = spvc_resources_get_resource_list_for_type(resources, ResourceType.StorageImage);
+            // HLSL's Texture2D and SamplerState come through DXC as separate images and samplers
+            var separateImages = spvc_resources_get_resource_list_for_type(resources, ResourceType.SeparateImage);
+            var separateSamplers = spvc_resources_get_resource_list_for_type(resources, ResourceType.SeparateSamplers);
             var uniforms = spvc_resources_get_resource_list_for_type(resources, ResourceType.UniformBuffer);
             var storage = spvc_resources_get_resource_list_for_type(resources, ResourceType.StorageBuffer);
-            uint textures = (uint)(sampled.Length + images.Length);
+            uint textures = (uint)(sampled.Length + images.Length + separateImages.Length);
 
             foreach (var r in sampled) Bind(compiler, ctx, model, r, buffer: 0, texture: B(compiler, r), sampler: B(compiler, r));
             foreach (var r in images) Bind(compiler, ctx, model, r, buffer: 0, texture: B(compiler, r), sampler: 0);
+            foreach (var r in separateImages) Bind(compiler, ctx, model, r, buffer: 0, texture: B(compiler, r), sampler: 0);
+            foreach (var r in separateSamplers) Bind(compiler, ctx, model, r, buffer: 0, texture: 0, sampler: B(compiler, r));
             foreach (var r in uniforms) Bind(compiler, ctx, model, r, buffer: B(compiler, r), texture: 0, sampler: 0);
             foreach (var r in storage)
             {

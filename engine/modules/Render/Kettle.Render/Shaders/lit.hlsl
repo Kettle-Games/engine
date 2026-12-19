@@ -1,6 +1,6 @@
 // The lit surface: glTF's PBR metallic-roughness (GGX, Smith, Schlick) with a sun, point lights from a storage
-// buffer and a sky/ground ambient. Writes linear HDR; tonemap.hlsl turns it into the picture.
-// SDL3 GPU bindings: vertex uniforms at space1; fragment storage at space2, uniforms at space3.
+// buffer, a sky/ground ambient and cascaded sun shadows. Writes linear HDR; tonemap.hlsl turns it into the picture.
+// SDL3 GPU bindings: vertex uniforms at space1; fragment textures then storage at space2, uniforms at space3.
 
 struct VSIn
 {
@@ -38,7 +38,9 @@ struct PointLight
     float4 color;           // rgb × intensity
 };
 
-StructuredBuffer<PointLight> Lights : register(t0, space2);
+Texture2D<float> ShadowMap : register(t0, space2);          // the cascades' tiles, 2×2 when there are several
+SamplerComparisonState ShadowSampler : register(s0, space2);
+StructuredBuffer<PointLight> Lights : register(t1, space2);
 
 cbuffer Frame : register(b0, space3)
 {
@@ -48,6 +50,11 @@ cbuffer Frame : register(b0, space3)
     float4 Sky;             // ambient from above
     float4 Ground;          // ambient from below
     uint4 Counts;           // x = point lights
+    row_major float4x4 ShadowMatrix[4];   // world → (atlas u, v, depth) for each cascade
+    float4 CascadeEnds;     // view distance where each cascade ends
+    float4 CascadeTexel;    // world size of a shadow texel in each cascade (for the normal offset)
+    float4 ShadowParams;    // x cascades (0: no shadows), y atlas texel size, z filter radius in texels, w strength
+    float4 CameraForward;
 };
 
 cbuffer Material : register(b1, space3)
@@ -78,6 +85,38 @@ float3 Brdf(float3 n, float3 v, float3 l, float3 albedo, float metallic, float r
     return (diffuse + specular) * nl;
 }
 
+// 1 lit, 0 in shadow. The cascade is picked by view distance; the last one fades out towards its end.
+float SunShadow(float3 world, float3 n, float3 l)
+{
+    uint count = (uint)ShadowParams.x;
+    if (count == 0) return 1;
+    float depth = dot(world - CameraPosition.xyz, CameraForward.xyz);
+    uint c = 0;
+    [unroll] for (uint k = 0; k < 3; k++) if (k + 1 < count && depth > CascadeEnds[k]) c = k + 1;
+    float end = CascadeEnds[count - 1];
+    if (depth > end) return 1;
+    // push the point off the surface along its normal, more where the light grazes it
+    float nl = saturate(dot(n, l));
+    float3 p = world + n * CascadeTexel[c] * (1.5 + 2 * (1 - nl));
+    float3 s = mul(float4(p, 1), ShadowMatrix[c]).xyz;
+    // stay inside this cascade's tile so the filter doesn't read its neighbour
+    float tile = count > 1 ? 0.5 : 1;
+    float2 lo = float2(c % 2, c / 2) * tile;
+    float texel = ShadowParams.y;
+    float2 uv = clamp(s.xy, lo + texel * 2, lo + tile - texel * 2);
+    int r = (int)ShadowParams.z;
+    float sum = 0, taps = 0;
+    for (int y = -r; y <= r; y++)
+        for (int x = -r; x <= r; x++)
+        {
+            sum += ShadowMap.SampleCmpLevelZero(ShadowSampler, uv + float2(x, y) * texel, s.z);
+            taps += 1;
+        }
+    float lit = sum / taps;
+    float fade = saturate((end - depth) / (end * 0.1));
+    return lerp(1, lerp(1, lit, ShadowParams.w), fade);
+}
+
 float4 PSMain(VSOut i) : SV_Target0
 {
     float3 n = normalize(i.normal);
@@ -88,7 +127,11 @@ float4 PSMain(VSOut i) : SV_Target0
 
     float3 color = 0;
     // lights are "π-scaled" as in Unity and glTF viewers: intensity 1 on white at normal incidence gives white
-    if (SunDirection.w > 0) color += Brdf(n, v, normalize(SunDirection.xyz), albedo, metallic, roughness) * SunColor.rgb * PI;
+    if (SunDirection.w > 0)
+    {
+        float3 l = normalize(SunDirection.xyz);
+        color += Brdf(n, v, l, albedo, metallic, roughness) * SunColor.rgb * PI * SunShadow(i.world, n, l);
+    }
     for (uint li = 0; li < Counts.x; li++)
     {
         PointLight p = Lights[li];

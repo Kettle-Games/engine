@@ -130,8 +130,24 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - `render-allocations`: 0 bytes over 60 rendered frames (~4 ms a frame at 640x360 on lavapipe).
 - `build-two-targets` now also has the AOT player draw a screenshot from its cooked shaders.
 
+**Sun shadows** (2026-12-19)
+
+![Long sun shadows in the Meadow](docs/status/m4-shadows.png)
+
+- Cascaded shadow maps: up to 4 cascades fitted to slices of the view (mostly logarithmic splits), each a tile of
+  one Depth32F atlas drawn by a depth-only pass in the render graph. Cascades are bounding spheres snapped to whole
+  texels, so edges don't shimmer as the camera turns. Comparison sampling with a 3×3 filter, slope-scaled depth bias
+  plus a normal offset against acne, and a fade at the shadow distance. Casters outside a cascade's box are skipped.
+- Settings on the renderer (what quality tiers will set): `ShadowCascades` (0–4), `ShadowResolution`,
+  `ShadowDistance`, `ShadowFilter`, `ShadowStrength`. `Light.shadows` / `shadowStrength`, `Shape.castShadows`.
+- The platform gained depth-only pipelines, depth bias, viewports and a shadow (comparison) sampler; the graph
+  gained fixed-size textures and depth-only passes. Metal: separate HLSL textures and samplers now count when
+  storage buffers are placed after them.
+- `render-shadows` check: shadows only darken, cover 1–17% of the shot (no acne), open ground unchanged,
+  `Light.shadows = false` gives the unshadowed picture; still 0 bytes a frame.
+
 **Not yet**
-- Shadows, Forward+ light clustering (every point light is shaded per pixel for now; fine below ~64), textures,
+- Forward+ light clustering (every point light is shaded per pixel for now; fine below ~64), textures,
   glTF models and materials as assets, quality tiers, TAA/FSR, HDR output, Tracy. Metal (milestone 10).
 - The window path is written but can't be seen here (no display); it's the same renderer as the shots.
 

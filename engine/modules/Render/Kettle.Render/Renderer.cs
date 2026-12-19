@@ -34,11 +34,11 @@ public sealed class Renderer : IDisposable
     public readonly GpuDevice Device;
     /// <summary>Where the renderer's shaders came from (overlays make their pipelines from it too).</summary>
     public readonly Func<string, ShaderStage, byte[]> Shaders;
-    readonly GpuPipeline lit, tonemap;
-    readonly GpuSampler linear;
+    readonly GpuPipeline lit, tonemap, shadowCaster;
+    readonly GpuSampler linear, shadowSampler;
     readonly GpuBuffer lightBuffer;
     readonly RenderGraph graph;
-    readonly RenderGraph.Handle hdr, depth, output;
+    readonly RenderGraph.Handle hdr, depth, output, shadowMap;
     readonly RenderGraph.Pass forward;
     readonly List<Mesh> meshes = new();
     readonly Dictionary<string, int> meshByName = new();
@@ -47,6 +47,18 @@ public sealed class Renderer : IDisposable
     public int Width { get; private set; }
     public int Height { get; private set; }
     public float Exposure = 1;
+
+    /// <summary>Sun shadow cascades, 0 to 4 (0: no shadows). Quality tiers set these; a change takes effect on the next frame.</summary>
+    public int ShadowCascades = 4;
+    /// <summary>Each cascade's tile, in texels.</summary>
+    public int ShadowResolution = 1024;
+    /// <summary>How far from the camera shadows reach, in metres.</summary>
+    public float ShadowDistance = 60;
+    /// <summary>Filter radius in texels (0: one hardware 2×2 tap; 1: 3×3 taps).</summary>
+    public int ShadowFilter = 1;
+    /// <summary>How dark shadows are, 0 to 1 (a light's own strength multiplies it).</summary>
+    public float ShadowStrength = 1;
+    int appliedCascades = -1, appliedResolution = -1;
 
     // per-frame working sets, grown when needed, reused every frame
     Draw[] draws = new Draw[256];
@@ -66,6 +78,7 @@ public sealed class Renderer : IDisposable
         public GpuBuffer Vertices, Indices;
         public int IndexCount;
         public int Version;
+        public Vector4 Sphere;   // bounds in the mesh's own space
     }
 
     struct Draw
@@ -73,12 +86,20 @@ public sealed class Renderer : IDisposable
         public int Mesh;
         public ObjectUniforms Object;
         public MaterialUniforms Material;
+        public Vector4 Sphere;   // world bounds: centre, radius
+        public bool CastsShadows;
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
     [StructLayout(LayoutKind.Sequential)] struct MaterialUniforms { public Vector4 BaseColor, Emissive, Params; }
     [StructLayout(LayoutKind.Sequential)] struct PointLightData { public Vector4 PositionRange, Color; }
-    [StructLayout(LayoutKind.Sequential)] struct FrameData { public Vector4 CameraPosition, SunDirection, SunColor, Sky, Ground; public uint LightCount, Pad0, Pad1, Pad2; }
+    [StructLayout(LayoutKind.Sequential)] struct FrameData
+    {
+        public Vector4 CameraPosition, SunDirection, SunColor, Sky, Ground;
+        public uint LightCount, Pad0, Pad1, Pad2;
+        public Matrix4x4 Shadow0, Shadow1, Shadow2, Shadow3;
+        public Vector4 CascadeEnds, CascadeTexel, ShadowParams, CameraForward;
+    }
     [StructLayout(LayoutKind.Sequential)] struct TonemapData { public Vector4 Settings; }
 
     /// <param name="shaders">Compiled shader bytecode by name and stage: cooked files in a build, the pipeline's
@@ -88,7 +109,7 @@ public sealed class Renderer : IDisposable
         Device = device; Shaders = shaders;
         Width = width; Height = height;
         using (var vs = device.CreateShader(shaders("lit", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
-        using (var ps = device.CreateShader(shaders("lit", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", uniformBuffers: 2, storageBuffers: 1))
+        using (var ps = device.CreateShader(shaders("lit", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 2, storageBuffers: 1))
             lit = device.CreatePipeline(new PipelineDesc
             {
                 Name = "lit", Vertex = vs, Fragment = ps,
@@ -98,7 +119,18 @@ public sealed class Renderer : IDisposable
         using (var vs = device.CreateShader(shaders("tonemap", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = device.CreateShader(shaders("tonemap", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1))
             tonemap = device.CreatePipeline(new PipelineDesc { Name = "tonemap", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8Srgb });
+        using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
+        using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
+            shadowCaster = device.CreatePipeline(new PipelineDesc
+            {
+                Name = "shadow", Vertex = vs, Fragment = ps, DepthOnly = true,
+                Attributes = new[] { new VertexAttribute(0, VertexFormat.Float3, 0) },
+                Stride = Vertex.Stride, HasDepth = true, DepthTest = DepthTest.LessEqual, DepthWrite = true,
+                Cull = CullMode.None,   // planes and open meshes cast from both sides
+                DepthBias = 1, SlopeBias = 1.5f,
+            });
         linear = device.CreateSampler();
+        shadowSampler = device.CreateShadowSampler();
         lightBuffer = device.CreateBuffer(BufferUsage.Storage, MaxPointLights * Marshal.SizeOf<PointLightData>(), "lights");
 
         foreach (var d in MeshData.Builtins())
@@ -112,10 +144,26 @@ public sealed class Renderer : IDisposable
         hdr = graph.Texture("hdr", GpuFormat.Rgba16F);
         depth = graph.Texture("depth", GpuFormat.Depth32F);
         output = graph.Import("output", Output);
-        forward = graph.AddPass("forward").Writes(hdr).WritesDepth(depth).Execute(DrawForward);
+        shadowMap = graph.Texture("shadows", GpuFormat.Depth32F, 1, 1);
+        graph.AddPass("shadows").WritesDepth(shadowMap).Execute(DrawShadows);
+        forward = graph.AddPass("forward").Reads(shadowMap).Writes(hdr).WritesDepth(depth).Execute(DrawForward);
         graph.AddPass("tonemap").Reads(hdr).Writes(output).Execute(DrawTonemap);
         graph.AddPass("overlay").Writes(output, load: true).Execute(DrawOverlay);
-        graph.Compile(output, width, height);
+        ApplyShadowSize();
+    }
+
+    int ShadowAtlasSize => ShadowCascades <= 0 ? 16 : ShadowCascades == 1 ? ShadowResolution : ShadowResolution * 2;
+
+    /// <summary>Makes the shadow atlas the size the settings ask for (only when they changed).</summary>
+    void ApplyShadowSize()
+    {
+        ShadowCascades = Math.Clamp(ShadowCascades, 0, 4);
+        ShadowResolution = Math.Clamp(ShadowResolution, 64, 4096);
+        if (appliedCascades == ShadowCascades && appliedResolution == ShadowResolution && graph.Compiled) return;
+        if (appliedCascades >= 0) Device.WaitIdle();
+        appliedCascades = ShadowCascades; appliedResolution = ShadowResolution;
+        graph.Resize(shadowMap, ShadowAtlasSize, ShadowAtlasSize);
+        graph.Compile(output, Width, Height);
     }
 
     /// <summary>A new output size (a window resize): textures remade, pipelines kept.</summary>
@@ -169,11 +217,23 @@ public sealed class Renderer : IDisposable
     {
         m.Vertices?.Dispose(); m.Indices?.Dispose();
         m.Name = d.Name; m.IndexCount = d.Indices.Count; m.Version = d.Version;
+        m.Sphere = Bounds(d);
         m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count) * Vertex.Stride, d.Name);
         m.Vertices.UploadNow<Vertex>(CollectionsMarshal.AsSpan(d.Vertices));
         m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count) * 4, d.Name);
         m.Indices.UploadNow<uint>(CollectionsMarshal.AsSpan(d.Indices));
         return m;
+    }
+
+    static Vector4 Bounds(MeshData d)
+    {
+        if (d.Vertices.Count == 0) return default;
+        var min = new Vector3(float.MaxValue); var max = new Vector3(float.MinValue);
+        foreach (var v in d.Vertices) { min = Vector3.Min(min, v.Position); max = Vector3.Max(max, v.Position); }
+        var c = (min + max) * 0.5f;
+        float r = 0;
+        foreach (var v in d.Vertices) r = MathF.Max(r, Vector3.DistanceSquared(v.Position, c));
+        return new Vector4(c, MathF.Sqrt(r));
     }
 
     /// <summary>Draws a mesh made in code this frame (call from <see cref="IDrawsMeshes.Draw"/>). It is uploaded the
@@ -206,7 +266,8 @@ public sealed class Renderer : IDisposable
 
     void Prepare(LiveScene scene)
     {
-        drawCount = 0; pointCount = 0;
+        ApplyShadowSize();
+        drawCount = 0; pointCount = 0; sunShadows = 0;
         frameData = default;
         cameras.Clear();
         for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
@@ -231,6 +292,109 @@ public sealed class Renderer : IDisposable
         frameData.Ground = new Vector4(new Vector3(0.20f, 0.18f, 0.15f) * 0.35f, 0);
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = viewProjection;
+
+        // the camera as the shadows see it: where it is and which way it looks, whatever made the view
+        Matrix4x4.Invert(customView ? viewOverride : view, out var eyeWorld);
+        var eyeForward = Vector3.Normalize(new Vector3(eyeWorld.M31, eyeWorld.M32, eyeWorld.M33));
+        frameData.CameraForward = new Vector4(eyeForward, 0);
+        FitCascades(camPos, eyeForward);
+    }
+
+    // ---- sun shadows: cascades fitted to slices of the view, each a tile of one depth atlas ----
+
+    float sunShadows;   // the sun's shadow strength this frame (0: none)
+    int cascadeCount;
+    readonly Matrix4x4[] cascadeViewProj = new Matrix4x4[4];
+    readonly Matrix4x4[] cascadeLightView = new Matrix4x4[4];
+    readonly Vector4[] cascadeBox = new Vector4[4];   // light space: centre x, y, half size, near z
+    readonly float[] cascadeFar = new float[4];
+    readonly Vector3[] corners = new Vector3[8];
+    /// <summary>Shadow casters drawn into the atlas last frame (all cascades).</summary>
+    public int ShadowDraws { get; private set; }
+
+    void FitCascades(Vector3 eye, Vector3 forward)
+    {
+        cascadeCount = sunShadows > 0 ? ShadowCascades : 0;
+        frameData.ShadowParams = default;
+        if (cascadeCount == 0) return;
+        // the view's corners at its near and far planes
+        Matrix4x4.Invert(viewProjection, out var inv);
+        for (int i = 0; i < 8; i++)
+        {
+            var ndc = new Vector4((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, i < 4 ? 0 : 1, 1);
+            var w = Vector4.Transform(ndc, inv);
+            corners[i] = new Vector3(w.X, w.Y, w.Z) / w.W;
+        }
+        float near = MathF.Max(1e-3f, Vector3.Dot(corners[0] - eye, forward));
+        float far = Vector3.Dot(corners[4] - eye, forward);
+        float reach = MathF.Min(ShadowDistance, far);
+        if (reach <= near) { cascadeCount = 0; return; }
+
+        var toSun = new Vector3(frameData.SunDirection.X, frameData.SunDirection.Y, frameData.SunDirection.Z);
+        var up = MathF.Abs(toSun.Y) > 0.99f ? Vector3.UnitZ : Vector3.UnitY;
+        var lightView = Matrix4x4.CreateLookAtLeftHanded(Vector3.Zero, -toSun, up);
+        int tileSize = ShadowResolution;
+        float tileScale = cascadeCount > 1 ? 0.5f : 1;
+        float start = near;
+        for (int c = 0; c < cascadeCount; c++)
+        {
+            // practical split: mostly logarithmic, partly even
+            float t = (c + 1f) / cascadeCount;
+            float end = 0.75f * near * MathF.Pow(reach / near, t) + 0.25f * (near + (reach - near) * t);
+            // a sphere round the slice: its size doesn't change as the camera turns, so edges don't shimmer
+            var centre = Vector3.Zero;
+            for (int i = 0; i < 4; i++)
+            {
+                centre += Slice(i, start, near, far, eye, forward);
+                centre += Slice(i, end, near, far, eye, forward);
+            }
+            centre /= 8;
+            float radius = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                radius = MathF.Max(radius, Vector3.Distance(centre, Slice(i, start, near, far, eye, forward)));
+                radius = MathF.Max(radius, Vector3.Distance(centre, Slice(i, end, near, far, eye, forward)));
+            }
+            radius = MathF.Ceiling(radius * 16) / 16;
+            float texel = 2 * radius / tileSize;
+            // snap to whole texels in light space, so moving the camera doesn't crawl the edges
+            var lc = Vector3.Transform(centre, lightView);
+            lc.X = MathF.Floor(lc.X / texel) * texel;
+            lc.Y = MathF.Floor(lc.Y / texel) * texel;
+            float zNear = lc.Z - radius - CasterReach, zFar = lc.Z + radius;
+            var proj = Matrix4x4.CreateOrthographicOffCenterLeftHanded(lc.X - radius, lc.X + radius, lc.Y - radius, lc.Y + radius, zNear, zFar);
+            cascadeLightView[c] = lightView;
+            cascadeViewProj[c] = lightView * proj;
+            cascadeBox[c] = new Vector4(lc.X, lc.Y, radius, zNear);
+            cascadeFar[c] = zFar;
+            // NDC → this cascade's tile of the atlas (u right, v down)
+            float ox = (c % 2) * tileScale * (cascadeCount > 1 ? 1 : 0), oy = (c / 2) * tileScale;
+            var toTile = new Matrix4x4(
+                0.5f * tileScale, 0, 0, 0,
+                0, -0.5f * tileScale, 0, 0,
+                0, 0, 1, 0,
+                0.5f * tileScale + ox, 0.5f * tileScale + oy, 0, 1);
+            var m = cascadeViewProj[c] * toTile;
+            switch (c) { case 0: frameData.Shadow0 = m; break; case 1: frameData.Shadow1 = m; break; case 2: frameData.Shadow2 = m; break; default: frameData.Shadow3 = m; break; }
+            Set(ref frameData.CascadeEnds, c, end);
+            Set(ref frameData.CascadeTexel, c, texel);
+            start = end;
+        }
+        frameData.ShadowParams = new Vector4(cascadeCount, 1f / ShadowAtlasSize, ShadowFilter, Math.Clamp(ShadowStrength * sunShadows, 0, 1));
+    }
+
+    /// <summary>How far behind a cascade (towards the sun) casters still count, in metres.</summary>
+    public float CasterReach = 100;
+
+    Vector3 Slice(int corner, float distance, float near, float far, Vector3 eye, Vector3 forward)
+    {
+        var a = corners[corner]; var b = corners[corner + 4];
+        return Vector3.Lerp(a, b, (distance - near) / (far - near));
+    }
+
+    static void Set(ref Vector4 v, int i, float value)
+    {
+        switch (i) { case 0: v.X = value; break; case 1: v.Y = value; break; case 2: v.Z = value; break; default: v.W = value; break; }
     }
 
     static Matrix4x4 Normalized(Matrix4x4 m)
@@ -268,10 +432,10 @@ public sealed class Renderer : IDisposable
             s.resolved = s.mesh;
         }
         if (s.meshIndex < 0) return;
-        AddDraw(s.meshIndex, world, s.color, s.emissive, s.metallic, s.roughness);
+        AddDraw(s.meshIndex, world, s.color, s.emissive, s.metallic, s.roughness, s.castShadows);
     }
 
-    void AddDraw(int mesh, in Matrix4x4 world, Color color, Color emissive, float metallic, float roughness)
+    void AddDraw(int mesh, in Matrix4x4 world, Color color, Color emissive, float metallic, float roughness, bool castShadows = true)
     {
         if (drawCount == draws.Length) Array.Resize(ref draws, draws.Length * 2);
         ref var d = ref draws[drawCount++];
@@ -282,6 +446,11 @@ public sealed class Renderer : IDisposable
         d.Material.BaseColor = new Vector4(Linear(color), color.a);
         d.Material.Emissive = new Vector4(Linear(emissive), 0);
         d.Material.Params = new Vector4(metallic, roughness, 0, 0);
+        d.CastsShadows = castShadows;
+        var b = meshes[mesh].Sphere;
+        float scale = MathF.Sqrt(MathF.Max(new Vector3(world.M11, world.M12, world.M13).LengthSquared(),
+            MathF.Max(new Vector3(world.M21, world.M22, world.M23).LengthSquared(), new Vector3(world.M31, world.M32, world.M33).LengthSquared())));
+        d.Sphere = new Vector4(Vector3.Transform(new Vector3(b.X, b.Y, b.Z), world), b.W * scale);
     }
 
     void AddLight(Light l, in Matrix4x4 world)
@@ -293,6 +462,7 @@ public sealed class Renderer : IDisposable
             var forwardDir = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitZ, world));
             frameData.SunDirection = new Vector4(-forwardDir, 1);
             frameData.SunColor = new Vector4(color, 0);
+            sunShadows = l.shadows ? l.shadowStrength : 0;
             return;
         }
         if (pointCount == MaxPointLights) return;
@@ -304,9 +474,44 @@ public sealed class Renderer : IDisposable
 
     // ---- the passes ----
 
+    void DrawShadows(GpuPass pass)
+    {
+        int drawn = 0;
+        if (cascadeCount > 0)
+        {
+            pass.Bind(shadowCaster);
+            int tile = ShadowResolution;
+            for (int c = 0; c < cascadeCount; c++)
+            {
+                pass.Viewport(cascadeCount > 1 ? (c % 2) * tile : 0, (c / 2) * tile, tile, tile);
+                var box = cascadeBox[c];
+                var lightView = cascadeLightView[c];
+                int bound = -1;
+                for (int i = 0; i < drawCount; i++)
+                {
+                    ref var d = ref draws[i];
+                    if (!d.CastsShadows) continue;
+                    // outside the cascade's box (seen from the sun): skip
+                    var p = Vector3.Transform(new Vector3(d.Sphere.X, d.Sphere.Y, d.Sphere.Z), lightView);
+                    float r = d.Sphere.W;
+                    if (MathF.Abs(p.X - box.X) > box.Z + r || MathF.Abs(p.Y - box.Y) > box.Z + r || p.Z + r < box.W || p.Z - r > cascadeFar[c]) continue;
+                    var m = meshes[d.Mesh];
+                    if (d.Mesh != bound) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); bound = d.Mesh; }
+                    var o = d.Object;
+                    o.ViewProjection = cascadeViewProj[c];
+                    pass.VertexUniforms(0, o);
+                    pass.DrawIndexed(m.IndexCount);
+                    drawn++;
+                }
+            }
+        }
+        ShadowDraws = drawn;
+    }
+
     void DrawForward(GpuPass pass)
     {
         pass.Bind(lit);
+        pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
         pass.BindFragmentStorage(0, lightBuffer);
         pass.FragmentUniforms(0, frameData);
         int bound = -1;
@@ -365,6 +570,8 @@ public sealed class Renderer : IDisposable
         foreach (var m in meshes) { m.Vertices?.Dispose(); m.Indices?.Dispose(); }
         lightBuffer.Dispose();
         linear.Dispose();
+        shadowSampler.Dispose();
+        shadowCaster.Dispose();
         lit.Dispose();
         tonemap.Dispose();
     }
