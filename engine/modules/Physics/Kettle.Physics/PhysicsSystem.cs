@@ -78,6 +78,68 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         }
     }
 
+    /// <summary>Keeps only one collider's hits (<see cref="Physics.ComputePenetration"/>).</summary>
+    internal sealed class OnlyFilter : IHitFilter
+    {
+        public Part Part;
+        public Collider Collider;
+        public bool Accept(object owner, uint subShape) => ReferenceEquals(owner, Part) && ReferenceEquals(Part.Collider(subShape), Collider);
+    }
+    internal readonly OnlyFilter Only = new();
+
+    /// <summary>The body a collider is part of now, or null (disabled, or not yet built).</summary>
+    internal Part PartOf(Collider c)
+    {
+        if (c.entity == null) return null;
+        var table = c.isTrigger ? triggerParts : parts;
+        return table.TryGetValue(c.entity, out var p) && Array.IndexOf(p.colliders, c) >= 0 ? p : null;
+    }
+
+    /// <summary>A collider's shape for a query, its center offset apart: a cached one for boxes, spheres and capsules,
+    /// a new one (<paramref name="owned"/>: the caller disposes it) for the rest.</summary>
+    internal Shape QueryShapeOf(Collider c, out Vector3 offset, out bool owned)
+    {
+        var scale = Vector3.Abs(c.transform.lossyScale);
+        offset = c.center * scale;
+        owned = false;
+        _ = World;
+        if ((c.custom ?? c as ICollisionShape) == null)
+        {
+            var size = Vector3.Abs(c.size);
+            switch (c.shape)
+            {
+                case ColliderShape.Sphere: return QueryShapes.Sphere(0.5f * size.X * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z)));
+                case ColliderShape.Capsule:
+                {
+                    float r = 0.5f * size.X * MathF.Max(scale.X, scale.Z);
+                    return QueryShapes.CapsuleY(MathF.Max(0, 0.5f * size.Y * scale.Y - r), r);
+                }
+                default: return QueryShapes.Box(0.5f * size * scale);
+            }
+        }
+        owned = true;
+        return ShapeOf(c, scale);
+    }
+
+    bool watchingIgnores;
+
+    /// <summary>Starts checking contacts against colliders' ignore lists (from the first IgnoreCollision on).</summary>
+    internal void WatchIgnores()
+    {
+        if (watchingIgnores) return;
+        watchingIgnores = true;
+        World.System.OnContactValidate += Validate;
+    }
+
+    // From the step's worker threads: reads the ignore lists only (scripts change them between steps).
+    ValidateResult Validate(JoltPhysicsSharp.PhysicsSystem system, in Body body1, in Body body2, RVector3 baseOffset, in CollideShapeResult result)
+    {
+        if (world.OwnerOf(body1.ID) is not Part p1 || world.OwnerOf(body2.ID) is not Part p2) return ValidateResult.AcceptAllContactsForThisBodyPair;
+        var c1 = p1.Collider(result.SubShapeID1.Value);
+        if (c1.ignoring is not { } list) return ValidateResult.AcceptContact;
+        return Physics.Has(list, p2.Collider(result.SubShapeID2.Value)) ? ValidateResult.RejectContact : ValidateResult.AcceptContact;
+    }
+
     internal sealed class LayerFilter : IHitFilter
     {
         public int Mask = ~0;
@@ -152,6 +214,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         compound.Clear();
         foreach (var c in p.colliders)
         {
+            if (c.ignoring != null) WatchIgnores();
             var s = ShapeOf(c, scale);
             p.shapes.Add(s);
             compound.Add((s, c.center * scale, Quaternion.Identity));

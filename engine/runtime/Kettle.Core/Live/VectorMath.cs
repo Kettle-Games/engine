@@ -102,6 +102,24 @@ public static class VectorMath
         }
         /// <summary>Unity's Lerp clamps t (System.Numerics' Lerp doesn't; the converter adds the clamp).</summary>
         public static Vector3 LerpUnclamped(Vector3 a, Vector3 b, float t) => a + (b - a) * t;
+        /// <summary>Turns <paramref name="current"/> toward <paramref name="target"/> by at most
+        /// <paramref name="maxRadiansDelta"/> (radians, as Unity's), and moves its length toward the target's by at most
+        /// <paramref name="maxMagnitudeDelta"/>.</summary>
+        public static Vector3 RotateTowards(Vector3 current, Vector3 target, float maxRadiansDelta, float maxMagnitudeDelta)
+        {
+            float a = current.Length(), b = target.Length();
+            float length = a + Math.Clamp(b - a, -maxMagnitudeDelta, maxMagnitudeDelta);
+            if (a < 1e-6f || b < 1e-6f) return MoveTowards(current, target, maxMagnitudeDelta);
+            var from = current / a;
+            var to = target / b;
+            float angle = MathF.Acos(Math.Clamp(Vector3.Dot(from, to), -1f, 1f));
+            if (angle <= maxRadiansDelta || angle < 1e-6f) return to * length;
+            var axis = Vector3.Cross(from, to);
+            if (axis.LengthSquared() < 1e-12f)   // opposite: any axis across
+                axis = Vector3.Cross(MathF.Abs(from.Y) < 0.99f ? Vector3.UnitY : Vector3.UnitX, from);
+            var turned = Vector3.Transform(from, Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), maxRadiansDelta));
+            return turned * length;
+        }
         public static Vector3 SmoothDamp(Vector3 current, Vector3 target, ref Vector3 currentVelocity, float smoothTime, float maxSpeed, float deltaTime)
         {
             float x = Mathf.SmoothDamp(current.X, target.X, ref currentVelocity.X, smoothTime, maxSpeed, deltaTime);
