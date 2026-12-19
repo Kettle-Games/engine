@@ -210,10 +210,12 @@ Each ends in a commit, a push to `next` and a `STATUS.md` entry.
 | 6 | **Level shell:** palette, top-down snapped grid, Play from here, prefab palette, small inspector | scripted clicks reach the kernel only as commands; switching shells mid-session changes nothing |
 | 7 | **Hot reload** (editor only): Roslyn compile, swap under running objects | behaviour changes, state survives, old load context collected; a compile error keeps old code |
 | 8 | **Physics, input, audio** as standard modules | a ball rolls; the character stands on a rock; sound plays in order |
+| 6b | **Changes and merging** (§16), right after 8 | two branches editing different objects, and different properties of one object, merge with no hand fixes; a real conflict comes back with both values |
 | 8b | **Capture** (§11) | a replay renders to video with all render checks passing |
+| 8c | **Live sessions** (§17) | two editors and an agent edit Meadow at once with no screen, all end with byte-identical saved files, and each one's undo removes only its own edits |
 | 9 | **Ship to PC and Deck** | Meadow runs from a clean folder (Windows, Linux) |
 | 10 | **Apple:** Metal, macOS, iPhone/iPad | Meadow on a Mac and an iPhone |
-| 11 | **Studio shell** (Unity-familiar, full project window) | both shells edit the same game |
+| 11 | **Studio shell** (Unity-familiar, full project window), with the Changes panel, before-and-after pictures of scene changes, history and locks in both shells, and a CI check that posts those pictures on pull requests | both shells edit the same game |
 | 12 | **Android and Quest** | Meadow on a phone and a headset |
 | 12b | **Networking** (rooms, synced objects, RPCs, Steam relay), **full UI, animation, terrain, XR** as modules carried over from main | each module's checks pass; two players join Meadow |
 | 13 | **Bards moves over** (converter for scenes and scripts) | Bards plays on this engine; `next` becomes `main` |
@@ -245,3 +247,25 @@ hosts, the pipeline and build targets.
 for NativeAOT. GPU checks use SDL's offscreen video driver and lavapipe with throttled frames in flight. Every kernel
 and runtime check is pixel-free (state dumps, feed logs, saved files) and runs in seconds; pixel checks run when
 Vulkan is present and are skipped with a note when it isn't.
+
+## 16. Changes and merging (milestone 6b)
+
+- A source control interface in the kernel; underneath, the `git` program runs as a separate process. No libgit2 (GPL
+  with a linking exception isn't on the allowed licence list).
+- Kernel commands for the Changes panel: a list of changes in plain words from the command log; save checkpoint (a
+  commit with a suggested message); get latest / share (pull and push, reloading only the objects that changed);
+  branch and merge; history of any object, file or property; restore an object or file from an earlier checkpoint as
+  an undoable command.
+- A Kettle merge driver for scenes, prefabs and data files, registered through `.gitattributes`: objects matched by
+  ID, each property merged separately, a conflict only when the same property of the same object changed on both
+  sides. Conflicts come back as data the inspector can show side by side.
+- `kettle new` writes a `.gitattributes` with LFS for image, model and sound types.
+
+## 17. Live sessions (milestone 8c)
+
+- `kettle serve` holds the project and gives each command the next number in one shared order. Editors apply their
+  own edits at once and reapply them on top when another edit landed first. The last write to a property wins; edits
+  that can't apply are refused with a message.
+- Presence (selection, camera, follow), a change feed, soft locks while dragging or typing, hard locks through LFS,
+  undo per person, roles (owner, editor, viewer, an agent limited to given folders), catching up from the command log
+  after being offline. Only saved data is shared; each person runs their own game.
