@@ -6,9 +6,9 @@ on:
     branches: [next]
   workflow_dispatch:
 
-# A newer push to the same branch cancels the run still going on an older one.
+# A newer push to a lane branch cancels the run still going on an older one; on `next` every merge runs to the end.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/next' && github.sha || '' }}
   cancel-in-progress: true
 
 jobs:
