@@ -285,3 +285,16 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - Each converted model embeds its textures (as cooked models do). Bards' 149 Overworld models come to 77 MB, mostly
   repeated textures. Shared texture files are the fix.
 - Trigger colliders are left out, not made solid: Kettle's physics has no triggers yet.
+- Milestone 13 scripts: Unity's PascalCase vector and quaternion statics (`Quaternion.Euler`, `LookRotation`,
+  `Vector3.Angle`, `rotation * vector`) are C# 14 extension members on System.Numerics in Kettle.Core
+  (`VectorMath`), so they keep Unity's names. Lowercase ones (`Vector3.up`, `.x`, `.magnitude`) are rewritten to
+  .NET's names instead, as agreed (no lowercase layer).
+- `Application.isPlaying` is rewritten to `true`: Kettle has no play mode, so scripts always run. Code that Bards
+  guards with `!Application.isPlaying` (editor-time previews) becomes dead code; it needs a look by hand.
+- `OnValidate` is called before Awake and after each change to a saved field, in the editor and in the player alike
+  (Unity calls it only in its editor). It's meant for clamping fields, so running it in the player should be harmless.
+- `Time.time` stays a double in Kettle; the rewrite casts it to float where Unity code expects one.
+- `[RequireComponent]` and `[DisallowMultipleComponent]` are read by nothing yet; the editor's "add component" should
+  honour them.
+- `Rigidbody.velocity` was renamed `linearVelocity` (Unity 6's name, which Bards uses).
+

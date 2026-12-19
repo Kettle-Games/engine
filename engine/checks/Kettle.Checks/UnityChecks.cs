@@ -11,6 +11,14 @@ namespace Kettle.Checks;
 /// <summary>Milestone 13: the Unity converter. A small made-up Unity project checks each piece; Bards itself is
 /// converted and drawn when a clone is at hand (KETTLE_BARDS, a "bards" folder beside the engine's repository, or
 /// C:\Projects\bards). Bards is only ever read.</summary>
+public sealed class PrefsProbe : Behaviour
+{
+    [Range(0, 10), Tooltip("how fast"), FormerlySerializedAs("pace")] public float speed = 1;
+    [SerializeField] float secret = 2;
+    [NonSerialized] public float scratch;
+    public float Secret => secret;
+}
+
 static class UnityChecks
 {
     static bool Near(Vector3 a, Vector3 b) => Vector3.Distance(a, b) < 1e-3f;
@@ -80,6 +88,32 @@ static class UnityChecks
         Expect.That(leaf.transform.IsChildOf(root.transform) && !root.transform.IsChildOf(leaf.transform), "IsChildOf");
         leaf.transform.LookAt(leaf.transform.position + new Vector3(0, 0, -4));
         Expect.That(Near(leaf.transform.forward, -Vector3.UnitZ), $"LookAt {leaf.transform.forward}");
+        Expect.That(root.transform.Find("Mid/Leaf") == leaf.transform && root.transform.Find("Nope") == null && leaf.transform.root == root.transform, "Find and root");
+        var leafWorld = leaf.transform.position;
+        leaf.transform.SetParent(null);
+        Expect.That(leaf.parent == null && Near(leaf.transform.position, leafWorld) && Near(leaf.transform.lossyScale, new Vector3(2, 2, 2)), "SetParent keeps the world place and scale");
+        leaf.transform.parent = mid.transform;
+        Expect.That(leaf.parent == mid && Near(leaf.transform.position, leafWorld), "setting parent does too");
+
+        // Unity's field attributes: [SerializeField] saves a private field, [NonSerialized] keeps a public one out
+        var types = new ComponentTypes();
+        var prefsType = types.Register<PrefsProbe>();
+        Expect.That(prefsType.Field("secret") != null && prefsType.Field("scratch") == null && prefsType.Field("speed") != null, "SerializeField and NonSerialized");
+        Expect.That(prefsType.Field("pace") == prefsType.Field("speed"), "FormerlySerializedAs finds the field by its old name");
+        Expect.That(prefsType.Field("speed").Min == 0 && prefsType.Field("speed").Max == 10 && prefsType.Field("speed").Tooltip == "how fast", "Range and Tooltip read");
+        // PlayerPrefs: kept in memory, written by Save, read back after a reload
+        PlayerPrefs.path = Path.Combine(Paths.Scratch("prefs"), "prefs.json");
+        if (File.Exists(PlayerPrefs.path)) File.Delete(PlayerPrefs.path);
+        PlayerPrefs.Reload();
+        PlayerPrefs.SetInt("level", 3); PlayerPrefs.SetFloat("volume", 0.5f); PlayerPrefs.SetString("name", "Bard");
+        PlayerPrefs.Save();
+        PlayerPrefs.Reload();
+        Expect.That(PlayerPrefs.GetInt("level") == 3 && PlayerPrefs.GetFloat("volume") == 0.5f && PlayerPrefs.GetString("name") == "Bard", "PlayerPrefs round trip");
+        Expect.That(PlayerPrefs.GetInt("volume", 7) == 7 && !PlayerPrefs.HasKey("missing") && PlayerPrefs.GetString("missing", "x") == "x", "wrong type or missing key gives the default");
+        PlayerPrefs.DeleteKey("level");
+        Expect.That(!PlayerPrefs.HasKey("level"), "DeleteKey");
+        PlayerPrefs.path = null;
+        PlayerPrefs.Reload();
         Note.Add("Mathf, Unity's vector and quaternion statics, Transform's point helpers and GetComponentIn* keep Unity's names and meanings");
     }
 
@@ -258,7 +292,27 @@ static class UnityChecks
         Write(root, "Assets/Materials/Blue.mat", Material("Blue", "{r: 0.2, g: 0.4, b: 0.9, a: 1}"), "aaaa0000000000000000000000000003");
         Write(root, "Assets/Materials/Gold.mat", Material("Gold", "{r: 0.9, g: 0.7, b: 0.2, a: 1}"), "aaaa0000000000000000000000000004");
         Write(root, "Assets/Materials/Red.mat", Material("Red", "{r: 0.9, g: 0.15, b: 0.1, a: 1}"), "aaaa0000000000000000000000000007");
-        Write(root, "Assets/Scripts/Spinner.cs", "public class Spinner : UnityEngine.MonoBehaviour { public float speed; }", "aaaa0000000000000000000000000005");
+        Write(root, "Assets/Scripts/Spinner.cs", """
+            using System.Collections.Generic;
+            using UnityEngine;
+
+            public class Spinner : MonoBehaviour
+            {
+                [Range(0, 360)] public float speed;
+                public Vector3 axis = Vector3.up;
+                public Color tint;
+                public GameObject target;
+                public List<string> tags;
+                [SerializeField] float turned;
+
+                void Update()
+                {
+                    float step = Mathf.Min(speed * Time.deltaTime, 360f);
+                    transform.Rotate(axis.normalized * step);
+                    turned += step;
+                }
+            }
+            """, "aaaa0000000000000000000000000005");
         const string mat = "guid: aaaa00000000000000000000000000";
         Write(root, "Assets/Lamp.prefab", Header + $$"""
             --- !u!1 &10
@@ -335,9 +389,10 @@ static class UnityChecks
         return "Assets/Scenes/Yard.unity";
     }
 
-    static Runtime Load(string folder, string scenePath, out LiveScene scene)
+    static Runtime Load(string folder, string scenePath, out LiveScene scene, System.Reflection.Assembly scripts = null)
     {
         var r = new Runtime { Deterministic = true };
+        if (scripts != null) r.Types.Register(scripts);
         RenderModule.Register(r.Types);
         Kettle.Physics.PhysicsModule.Register(r, simulate: false);
         Kettle.Terrain.TerrainModule.Register(r, folder);
@@ -345,7 +400,47 @@ static class UnityChecks
         return r;
     }
 
-    [Check("unity-convert", Order = 45)]
+    // A MonoBehaviour around a rule's "before" statements; the fields give the snippets something to work on.
+    const string Probe = "using UnityEngine;\npublic class Probe : MonoBehaviour\n{\n    public Vector3 v; public Vector2 v2; public Quaternion q; public float f; public Transform other;\n    void Check()\n    {\n%BODY%\n    }\n}\n";
+
+    [Check("unity-rewrite", Order = 45)]
+    static void UnityRewrite()
+    {
+        // every rule is data with its own before → after, rewritten as Bards' scripts are and compiled against Kettle
+        var rules = RewriteRule.Load();
+        var failures = new List<string>();
+        foreach (var rule in rules)
+        {
+            bool whole = rule.Before.Contains("class ") || rule.Before.StartsWith("using ");
+            string source = whole ? rule.Before : Probe.Replace("%BODY%", rule.Before);
+            var rewriter = new ScriptRewriter(rules);
+            var output = rewriter.Rewrite(new Dictionary<string, string> { ["probe.cs"] = source }, out var errors)["probe.cs"];
+            string got = whole ? output : Body(output);
+            if (Squash(got) != Squash(rule.After)) failures.Add($"{rule.Id}: got `{Squash(got)}`, want `{Squash(rule.After)}`");
+            else if (errors.Count > 0) failures.Add($"{rule.Id}: `{Squash(got)}` doesn't compile: {errors[0]}");
+            else if (!rewriter.Applied.ContainsKey(rule.Id)) failures.Add($"{rule.Id}: matched without the rule being used");
+        }
+        Expect.That(failures.Count == 0, $"{failures.Count} of {rules.Count} rules: " + string.Join("; ", failures.Take(6)));
+
+        // a game's own names win: a Bards-style struct with lowercase x keeps it
+        var own = new ScriptRewriter(rules).Rewrite(new Dictionary<string, string>
+        {
+            ["own.cs"] = "using UnityEngine;\npublic struct Cell { public int x, y; }\npublic class Grid : MonoBehaviour\n{\n    public Cell c;\n    int Sum() => c.x + c.y;\n    public void zero() { }\n    void Use() { zero(); }\n}\n",
+        }, out var ownErrors)["own.cs"];
+        Expect.That(own.Contains("c.x + c.y") && own.Contains("zero();") && ownErrors.Count == 0, "the game's own names are left alone: " + Squash(own));
+        Note.Add($"{rules.Count} rewrite rules, each rewriting its own before into its after and compiling against Kettle");
+    }
+
+    static string Body(string probe)
+    {
+        int start = probe.IndexOf("void Check()", StringComparison.Ordinal);
+        int open = probe.IndexOf('{', start), close = probe.LastIndexOf('}', probe.LastIndexOf('}') - 1);
+        return probe[(open + 1)..close];
+    }
+
+    static string Squash(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
+
+    [Check("unity-convert", Order = 46)]
     static void ConvertYard()
     {
         string root = Paths.Scratch("unity-project"), outDir = Paths.Scratch("unity-converted");
@@ -417,12 +512,35 @@ static class UnityChecks
         Expect.Equal(1, inv.BaseTypes.GetValueOrDefault("MonoBehaviour"), "MonoBehaviour seen as a base class");
         Expect.That(inv.ToMarkdown("Yard", ScriptInventory.GameAssemblies()).Contains("| `MonoBehaviour` | 1 | ✓ `Behaviour` |"), "its Kettle counterpart named");
 
+        // the script rewritten for Kettle and compiled; the converted scene's data then runs as the real behaviour
+        var rewriter = new ScriptRewriter();
+        rewriter.RewriteProject(root, outDir, out var scriptErrors, out _);
+        Expect.That(scriptErrors.Count == 0, "the rewritten Spinner compiles: " + string.Join("; ", scriptErrors.Take(3)));
+        string rewritten = File.ReadAllText(Path.Combine(outDir, "scripts/Scripts/Spinner.cs"));
+        Expect.That(rewritten.Contains("protected override void Update()") && rewritten.Contains("Vector3.NormalizeSafe(axis)") && rewritten.Contains("Vector3.UnitY"), "Spinner rewritten:\n" + rewritten);
+        var game = ScriptRewriter.Build(ScriptRewriter.GameScripts(root), rewriter, "Yard.Scripts", out var buildErrors)
+            ?? throw new CheckFailed("the yard's scripts don't build: " + string.Join("; ", buildErrors.Take(3)));
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("yard-scripts", isCollectible: true);
+        try
+        {
+            var asm = alc.LoadFromStream(new MemoryStream(game));
+            var live = Load(outDir, written, out var running, asm);
+            var spun = running.roots.SelectMany(Walk).First(e => e.name == "Crate");
+            var startAngles = spun.transform.localEulerAngles;
+            var behaviour = spun.components.FirstOrDefault(c => c.GetType().Name == "Spinner") ?? throw new CheckFailed("Spinner isn't a live behaviour");
+            Expect.Equal(45.0, (double)(float)behaviour.GetType().GetField("speed")!.GetValue(behaviour)!, "its saved speed loads into the field");
+            for (int i = 0; i < 60; i++) live.Tick(1.0 / 60);
+            float turned = MathF.Abs(Mathf.DeltaAngle(startAngles.Y, spun.transform.localEulerAngles.Y));
+            Expect.That(MathF.Abs(turned - 45) < 2, $"the crate turned {turned:F1}° in a second at 45°/s");
+        }
+        finally { alc.Unload(); }
+
         using var rr = RenderChecks.NewRenderer(640, 360);
         rr.ContentRoot = outDir;
         var px = rr.RenderAndRead(scene);
         GpuDevice.WritePng(Paths.Of("docs/status/m13-yard.png"), px, 640, 360);
         Expect.Equal(6, rr.Draws, "drawn: ground, crate, 4 pyramid sides + base in 2 draws, 2 lamps");
-        Note.Add($"{data.Count} objects; report: {conv.Report.Converted.Values.Sum()} things brought over, {conv.Report.SkippedCount} left behind");
+        Note.Add($"{data.Count} objects; report: {conv.Report.Converted.Values.Sum()} things brought over, {conv.Report.SkippedCount} left behind; its script rewritten, compiled and turning the crate");
     }
 
     internal static string BardsRoot()
@@ -432,7 +550,7 @@ static class UnityChecks
         return null;
     }
 
-    [Check("bards-convert", Order = 46, Slow = true)]
+    [Check("bards-convert", Order = 47, Slow = true)]
     static void Bards()
     {
         string bards = BardsRoot() ?? throw new SkipCheck("no Bards clone (KETTLE_BARDS, ../bards or C:\\Projects\\bards)");
@@ -489,7 +607,16 @@ static class UnityChecks
         var (names, have, uses, haveUses) = scripts.Coverage(kettleApi);
         Expect.That(scripts.Files > 300 && names > 100, $"scripts read: {scripts.Files}, Unity names: {names}");
         Expect.That(scripts.Messages.ContainsKey("Update") && scripts.Types.ContainsKey("Vector3") && scripts.BaseTypes.ContainsKey("MonoBehaviour"), "the usual Unity names are seen");
-        File.WriteAllText(Paths.Of("docs/bards-unity-api.md"), scripts.ToMarkdown("Bards: the Unity APIs its scripts use", kettleApi, minUses: 3));
+        string apiReport = scripts.ToMarkdown("Bards: the Unity APIs its scripts use", kettleApi, minUses: 3);
+        // the scripts rewritten for Kettle (into the scratch folder, never into Bards), then compiled against Kettle
+        var rewriter = new ScriptRewriter();
+        var rsw = Stopwatch.StartNew();
+        string rewriteReport = rewriter.RewriteProject(bards, outDir, out var left, out int scriptFiles);
+        Expect.Equal(head, Git(bards, "status --porcelain"), "Bards' working tree unchanged after the rewrite");
+        int clean = scriptFiles - left.Select(e => e.Location.SourceTree?.FilePath).Distinct().Count();
+        Expect.That(rewriter.Applied.Values.Sum() > 5000, $"rewrites: {rewriter.Applied.Values.Sum()}");
+        File.WriteAllText(Paths.Of("docs/bards-unity-api.md"), apiReport + "\n" + rewriteReport);
+        Note.Add($"scripts rewritten: {rewriter.Applied.Values.Sum():N0} rewrites in {rsw.Elapsed.TotalSeconds:F1} s; {clean} of {scriptFiles} compile clean; {left.Count:N0} errors left by hand");
         Note.Add($"scripts: {scripts.Files} read, Kettle has {have} of {names} Unity names ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses)");
         Note.Add($"{written.Count} scenes, {conv.Report.Converted.GetValueOrDefault("object")} objects, {conv.Report.Converted.GetValueOrDefault("model written")} models in {convertMs:F0} ms; {rr.Draws} draws; {conv.Report.SkippedCount} left behind");
     }

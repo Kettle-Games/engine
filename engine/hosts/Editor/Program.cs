@@ -488,9 +488,13 @@ static class Cli
         Console.WriteLine($"{conv.Report.SkippedCount} things left behind; see {Path.Combine(conv.Out, "convert-report.md")}");
         var scripts = Kettle.Unity.Import.ScriptInventory.Read(project.Root);
         var kettleApi = Kettle.Unity.Import.ScriptInventory.GameAssemblies();
-        File.WriteAllText(Path.Combine(conv.Out, "scripts-report.md"), scripts.ToMarkdown($"{name}: Unity APIs its scripts use", kettleApi));
+        string apiReport = scripts.ToMarkdown($"{name}: Unity APIs its scripts use", kettleApi);
         var (names, have, uses, haveUses) = scripts.Coverage(kettleApi);
-        Console.WriteLine($"scripts: {scripts.Files} read; Kettle has {have} of {names} Unity names they use ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses); see scripts-report.md");
+        Console.WriteLine($"scripts: {scripts.Files} read; Kettle has {have} of {names} Unity names they use ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses)");
+        var rewriter = new Kettle.Unity.Import.ScriptRewriter();
+        string rewriteReport = rewriter.RewriteProject(project.Root, conv.Out, out var left, out int scriptFiles);
+        File.WriteAllText(Path.Combine(conv.Out, "scripts-report.md"), apiReport + "\n" + rewriteReport);
+        Console.WriteLine($"scripts rewritten into {Path.Combine(conv.Out, "scripts")}: {rewriter.Applied.Values.Sum()} rewrites; {left.Count} compiler errors left by hand; see scripts-report.md");
         return 0;
     }
 

@@ -56,12 +56,19 @@ public abstract class Behaviour
     protected internal virtual void OnDestroy() { }
     /// <summary>A command changed a saved field of this component; the live field already has the new value.</summary>
     protected internal virtual void OnFieldChanged(string field) { }
+    /// <summary>Unity's OnValidate: called before Awake and after every change to a saved field (after
+    /// <see cref="OnFieldChanged"/>), so a component can keep its fields in range.</summary>
+    protected internal virtual void OnValidate() { }
     /// <summary>Code was hot-reloaded; live fields were carried over (milestone 7).</summary>
     protected internal virtual void OnReloaded() { }
 
     public T GetComponent<T>() where T : Behaviour => entity.GetComponent<T>();
     public T GetComponentInParent<T>() where T : Behaviour => entity.GetComponentInParent<T>();
     public T GetComponentInChildren<T>() where T : Behaviour => entity.GetComponentInChildren<T>();
+    public T GetComponentInChildren<T>(bool includeInactive) where T : Behaviour => entity.GetComponentInChildren<T>();
+    public T GetComponentInParent<T>(bool includeInactive) where T : Behaviour => entity.GetComponentInParent<T>();
+    public T[] GetComponentsInChildren<T>(bool includeInactive) where T : Behaviour => entity.GetComponentsInChildren<T>();
+    public void GetComponentsInChildren<T>(bool includeInactive, List<T> into) where T : Behaviour => entity.GetComponentsInChildren(into);
     public void GetComponents<T>(List<T> into) where T : Behaviour => entity.GetComponents(into);
     public void GetComponentsInChildren<T>(List<T> into) where T : Behaviour => entity.GetComponentsInChildren(into);
     public void GetComponentsInParent<T>(List<T> into) where T : Behaviour => entity.GetComponentsInParent(into);
@@ -97,7 +104,40 @@ public sealed class Transform : Behaviour
     public Quaternion localRotation = Quaternion.Identity;
     public Vector3 localScale = Vector3.One;
 
-    public Transform parent => entity.parent?.transform;
+    /// <summary>Setting it keeps the world position, rotation and scale, as Unity's does.</summary>
+    public Transform parent { get => entity.parent?.transform; set => SetParent(value, true); }
+    /// <summary>The topmost transform above this one (itself at the top).</summary>
+    public Transform root { get { var t = this; while (t.parent != null) t = t.parent; return t; } }
+    public int childCount => entity.children.Count;
+    public Transform GetChild(int index) => entity.children[index].transform;
+    /// <summary>A child by name, or a descendant by a path of names ("Arm/Hand"); null if there's none.</summary>
+    public Transform Find(string path)
+    {
+        var e = entity;
+        foreach (var part in path.Split('/'))
+        {
+            Entity next = null;
+            foreach (var c in e.children) if (c.name == part) { next = c; break; }
+            if (next == null) return null;
+            e = next;
+        }
+        return e.transform;
+    }
+
+    /// <summary>Moves this object under <paramref name="newParent"/> (null: to the top). With
+    /// <paramref name="worldPositionStays"/> it keeps its place in the world, otherwise its local values.</summary>
+    public void SetParent(Transform newParent, bool worldPositionStays = true)
+    {
+        if (newParent == parent) return;
+        Vector3 p = position, s = lossyScale;
+        Quaternion r = rotation;
+        scene.Reparent(entity, newParent?.entity);
+        if (!worldPositionStays) return;
+        position = p;
+        rotation = r;
+        var ps = newParent?.lossyScale ?? Vector3.One;
+        localScale = new Vector3(ps.X != 0 ? s.X / ps.X : s.X, ps.Y != 0 ? s.Y / ps.Y : s.Y, ps.Z != 0 ? s.Z / ps.Z : s.Z);
+    }
 
     /// <summary>Local to parent space.</summary>
     public Matrix4x4 localMatrix => Matrix4x4.CreateScale(localScale) * Matrix4x4.CreateFromQuaternion(localRotation) * Matrix4x4.CreateTranslation(localPosition);
@@ -250,6 +290,8 @@ public static class Time
     public static float unscaledDeltaTime { get; internal set; }
     public static float fixedDeltaTime { get; internal set; } = 1f / 50f;
     public static double time { get; internal set; }
+    /// <summary>Seconds since the game started, not slowed by <see cref="timeScale"/> or pause.</summary>
+    public static double unscaledTime { get; internal set; }
     public static long frameCount { get; internal set; }
     public static float timeScale { get; internal set; } = 1f;
     /// <summary>True inside FixedUpdate.</summary>

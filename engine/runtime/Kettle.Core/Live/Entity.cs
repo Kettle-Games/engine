@@ -49,6 +49,12 @@ public sealed class Entity
         return null;
     }
 
+    /// <summary>Unity's includeInactive forms: Kettle has no inactive entities, so the flag changes nothing.</summary>
+    public T GetComponentInChildren<T>(bool includeInactive) where T : Behaviour => GetComponentInChildren<T>();
+    public T GetComponentInParent<T>(bool includeInactive) where T : Behaviour => GetComponentInParent<T>();
+    public T[] GetComponentsInChildren<T>(bool includeInactive) where T : Behaviour => GetComponentsInChildren<T>();
+    public void GetComponentsInChildren<T>(bool includeInactive, List<T> into) where T : Behaviour => GetComponentsInChildren(into);
+
     /// <summary>Every <typeparamref name="T"/> on this entity and below it, depth first, added to <paramref name="into"/>.</summary>
     public void GetComponentsInChildren<T>(List<T> into) where T : Behaviour
     {

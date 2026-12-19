@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 124 under the same name (10%), covering 42% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 201 under the same name (17%), covering 68% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -65,7 +65,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `OnDisable` | 115 | ✓ |
 | `Awake` | 100 | ✓ |
 | `Update` | 78 | ✓ |
-| `OnValidate` | 75 |  |
+| `OnValidate` | 75 | ✓ |
 | `LateUpdate` | 53 | ✓ |
 | `Start` | 33 | ✓ |
 | `OnNetworkSpawn` | 30 |  |
@@ -83,7 +83,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | Name | Uses | Kettle |
 |---|---|---|
 | `Vector3` | 5457 | ✓ (System.Numerics) |
-| `Mathf` | 3724 |  |
+| `Mathf` | 3724 | ✓ |
 | `Vector2` | 1842 | ✓ (System.Numerics) |
 | `Quaternion` | 668 | ✓ (System.Numerics) |
 | `Transform` | 384 | ✓ |
@@ -103,7 +103,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Matrix4x4` | 72 | ✓ (System.Numerics) |
 | `TextAlignmentOptions` | 68 |  |
 | `Gizmos` | 67 |  |
-| `PlayerPrefs` | 67 |  |
+| `PlayerPrefs` | 67 | ✓ |
 | `Sprite` | 67 |  |
 | `NetworkVariable<>` | 64 | ✓ |
 | `InputAction` | 61 |  |
@@ -265,17 +265,17 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 
 | Name | Uses | Kettle |
 |---|---|---|
-| `Mathf.Max` | 842 |  |
+| `Mathf.Max` | 842 | ✓ |
 | `Vector3.up` | 532 |  |
-| `Mathf.Lerp` | 345 |  |
-| `Mathf.Sin` | 267 |  |
-| `Mathf.Min` | 257 |  |
-| `Mathf.Clamp01` | 236 |  |
-| `Mathf.Abs` | 233 |  |
-| `Mathf.PI` | 228 |  |
+| `Mathf.Lerp` | 345 | ✓ |
+| `Mathf.Sin` | 267 | ✓ |
+| `Mathf.Min` | 257 | ✓ |
+| `Mathf.Clamp01` | 236 | ✓ |
+| `Mathf.Abs` | 233 | ✓ |
+| `Mathf.PI` | 228 | ✓ |
 | `Vector3.zero` | 219 |  |
-| `Mathf.Cos` | 192 |  |
-| `Mathf.Clamp` | 189 |  |
+| `Mathf.Cos` | 192 | ✓ |
+| `Mathf.Clamp` | 189 | ✓ |
 | `Quaternion.identity` | 184 |  |
 | `Vector3.forward` | 166 |  |
 | `Shader.PropertyToID` | 157 |  |
@@ -287,28 +287,28 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Time.time` | 121 | ✓ |
 | `Vector3.Cross` | 118 | ✓ |
 | `Vector3.right` | 103 |  |
-| `Mathf.Exp` | 91 |  |
-| `Mathf.Pow` | 91 |  |
-| `Mathf.Sqrt` | 90 |  |
+| `Mathf.Exp` | 91 | ✓ |
+| `Mathf.Pow` | 91 | ✓ |
+| `Mathf.Sqrt` | 90 | ✓ |
 | `Vector3.down` | 82 |  |
-| `Mathf.RoundToInt` | 78 |  |
+| `Mathf.RoundToInt` | 78 | ✓ |
 | `Time.deltaTime` | 78 | ✓ |
-| `Mathf.Deg2Rad` | 77 |  |
-| `Mathf.InverseLerp` | 73 |  |
+| `Mathf.Deg2Rad` | 77 | ✓ |
+| `Mathf.InverseLerp` | 73 | ✓ |
 | `Vector3.one` | 69 |  |
 | `Vector2.one` | 64 |  |
-| `Mathf.FloorToInt` | 58 |  |
+| `Mathf.FloorToInt` | 58 | ✓ |
 | `HideFlags.DontSave` | 52 |  |
-| `Mathf.SmoothStep` | 50 |  |
+| `Mathf.SmoothStep` | 50 | ✓ |
 | `Quaternion.LookRotation` | 50 |  |
 | `Shader.SetGlobalVector` | 50 |  |
-| `Time.unscaledTime` | 50 |  |
+| `Time.unscaledTime` | 50 | ✓ |
 | `Quaternion.AngleAxis` | 49 |  |
 | `Vector3.back` | 46 |  |
 | `HideFlags.HideAndDontSave` | 45 |  |
-| `Mathf.Repeat` | 44 |  |
+| `Mathf.Repeat` | 44 | ✓ |
 | `Vector3.Distance` | 43 | ✓ |
-| `Mathf.MoveTowards` | 41 |  |
+| `Mathf.MoveTowards` | 41 | ✓ |
 | `Random.Range` | 40 |  |
 | `NetworkVariableReadPermission.Everyone` | 35 |  |
 | `Quaternion.Slerp` | 34 | ✓ |
@@ -319,12 +319,12 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Shader.Find` | 31 |  |
 | `Vector3.ProjectOnPlane` | 31 |  |
 | `FontStyles.Bold` | 29 |  |
-| `Mathf.CeilToInt` | 29 |  |
-| `Mathf.Approximately` | 28 |  |
-| `Mathf.Rad2Deg` | 28 |  |
+| `Mathf.CeilToInt` | 29 | ✓ |
+| `Mathf.Approximately` | 28 | ✓ |
+| `Mathf.Rad2Deg` | 28 | ✓ |
 | `Gizmos.color` | 26 |  |
-| `Mathf.Atan2` | 26 |  |
-| `Mathf.Sign` | 26 |  |
+| `Mathf.Atan2` | 26 | ✓ |
+| `Mathf.Sign` | 26 | ✓ |
 | `Quaternion.Inverse` | 26 | ✓ |
 | `GUILayout.Button` | 25 |  |
 | `NetworkVariableWritePermission.Owner` | 25 |  |
@@ -335,11 +335,11 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Vector3.Angle` | 22 |  |
 | `GUILayout.Width` | 21 |  |
 | `Physics.DefaultRaycastLayers` | 20 |  |
-| `PlayerPrefs.Save` | 19 |  |
+| `PlayerPrefs.Save` | 19 | ✓ |
 | `Quaternion.FromToRotation` | 19 |  |
 | `AudioSettings.outputSampleRate` | 18 |  |
-| `Mathf.Round` | 18 |  |
-| `Mathf.Tan` | 18 |  |
+| `Mathf.Round` | 18 | ✓ |
+| `Mathf.Tan` | 18 | ✓ |
 | `Time.frameCount` | 18 | ✓ |
 | `Random.value` | 17 |  |
 | `Time.timeAsDouble` | 17 |  |
@@ -352,10 +352,10 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GUILayout.EndHorizontal` | 15 |  |
 | `Gizmos.DrawLine` | 15 |  |
 | `GUI.skin` | 14 |  |
-| `Mathf.DeltaAngle` | 14 |  |
-| `Mathf.PerlinNoise` | 14 |  |
-| `PlayerPrefs.GetInt` | 14 |  |
-| `PlayerPrefs.SetInt` | 14 |  |
+| `Mathf.DeltaAngle` | 14 | ✓ |
+| `Mathf.PerlinNoise` | 14 | ✓ |
+| `PlayerPrefs.GetInt` | 14 | ✓ |
+| `PlayerPrefs.SetInt` | 14 | ✓ |
 | `Vector2.Distance` | 14 | ✓ |
 | `Time.fixedDeltaTime` | 13 | ✓ |
 | `Vector3.Slerp` | 13 |  |
@@ -382,7 +382,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GUILayout.BeginVertical` | 9 |  |
 | `GUILayout.EndVertical` | 9 |  |
 | `GUILayout.Toggle` | 9 |  |
-| `Mathf.Acos` | 9 |  |
+| `Mathf.Acos` | 9 | ✓ |
 | `GUILayout.Height` | 8 |  |
 | `InputGlyphs.Sprite` | 8 |  |
 | `Rendering.BlendMode` | 8 |  |
@@ -396,7 +396,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Matrix4x4.identity` | 7 |  |
 | `Object.Destroy` | 7 |  |
 | `Physics.SphereCastNonAlloc` | 7 |  |
-| `PlayerPrefs.HasKey` | 7 |  |
+| `PlayerPrefs.HasKey` | 7 | ✓ |
 | `Resources.Load` | 7 |  |
 | `TextAlignmentOptions.MidlineLeft` | 7 |  |
 | `TextOverflowModes.Ellipsis` | 7 |  |
@@ -409,7 +409,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GUI.enabled` | 6 |  |
 | `GUILayout.EndArea` | 6 |  |
 | `Gizmos.DrawWireCube` | 6 |  |
-| `Mathf.Ceil` | 6 |  |
+| `Mathf.Ceil` | 6 | ✓ |
 | `Parallel.For` | 6 |  |
 | `RenderPipelineManager.beginContextRendering` | 6 |  |
 | `SpriteMeshType.FullRect` | 6 |  |
@@ -420,13 +420,13 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GUILayout.BeginArea` | 5 |  |
 | `GUILayout.HorizontalSlider` | 5 |  |
 | `LightProbeUsage.Off` | 5 |  |
-| `Mathf.Asin` | 5 |  |
-| `Mathf.LerpUnclamped` | 5 |  |
+| `Mathf.Asin` | 5 | ✓ |
+| `Mathf.LerpUnclamped` | 5 | ✓ |
 | `ParticleSystemSimulationSpace.World` | 5 |  |
 | `ParticleSystemStopBehavior.StopEmittingAndClear` | 5 |  |
 | `Physics.OverlapBoxNonAlloc` | 5 |  |
-| `PlayerPrefs.GetFloat` | 5 |  |
-| `PlayerPrefs.SetFloat` | 5 |  |
+| `PlayerPrefs.GetFloat` | 5 | ✓ |
+| `PlayerPrefs.SetFloat` | 5 | ✓ |
 | `SceneManager.GetActiveScene` | 5 |  |
 | `Shader.SetGlobalFloat` | 5 |  |
 | `TextAlignmentOptions.TopLeft` | 5 |  |
@@ -448,7 +448,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `InputFamily.Keyboard` | 4 |  |
 | `InputFamily.Mouse` | 4 |  |
 | `JsonConvert.DeserializeObject` | 4 |  |
-| `Mathf.LerpAngle` | 4 |  |
+| `Mathf.LerpAngle` | 4 | ✓ |
 | `ParticleSystemRenderMode.Billboard` | 4 |  |
 | `Physics.BoxCastNonAlloc` | 4 |  |
 | `Quaternion.RotateTowards` | 4 |  |
@@ -480,7 +480,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `LineAlignment.TransformZ` | 3 |  |
 | `LineAlignment.View` | 3 |  |
 | `LineTextureMode.Stretch` | 3 |  |
-| `Mathf.Floor` | 3 |  |
+| `Mathf.Floor` | 3 | ✓ |
 | `MissingMemberHandling.Ignore` | 3 |  |
 | `Netcode.NetworkManager` | 3 |  |
 | `NetworkManager.SpawnManager` | 3 |  |
@@ -511,18 +511,18 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 |---|---|---|
 | `transform` | 470 | ✓ |
 | `GetComponent<>` | 233 | ✓ |
-| `GetComponentInParent<>` | 124 |  |
+| `GetComponentInParent<>` | 124 | ✓ |
 | `gameObject` | 99 |  |
 | `hideFlags` | 74 |  |
 | `IsOwner` | 65 | ✓ |
-| `GetComponentInChildren<>` | 47 |  |
+| `GetComponentInChildren<>` | 47 | ✓ |
 | `IsSpawned` | 32 |  |
 | `DestroyImmediate` | 30 |  |
 | `IsServer` | 23 | ✓ |
 | `wrapMode` | 17 |  |
 | `isActiveAndEnabled` | 15 | ✓ |
 | `filterMode` | 10 |  |
-| `GetComponentsInChildren<>` | 8 |  |
+| `GetComponentsInChildren<>` | 8 | ✓ |
 | `FindFirstObjectByType<>` | 6 |  |
 | `Instantiate` | 6 | ✓ |
 | `StartCoroutine` | 5 |  |
@@ -530,7 +530,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `camera` | 4 |  |
 | `receiveShadows` | 4 |  |
 | `shadowCastingMode` | 4 |  |
-| `GetComponentsInChildren` | 3 |  |
+| `GetComponentsInChildren` | 3 | ✓ |
 | `MissingMemberHandling` | 3 |  |
 | `ObjectCreationHandling` | 3 |  |
 | `StopCoroutine` | 3 |  |
@@ -560,9 +560,9 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `anchorMin` | 136 |  |
 | `sizeDelta` | 115 |  |
 | `anchoredPosition` | 106 |  |
-| `GetComponentInChildren` | 74 |  |
-| `GetComponentInChildren<>` | 74 |  |
-| `TransformPoint` | 73 |  |
+| `GetComponentInChildren` | 74 | ✓ |
+| `GetComponentInChildren<>` | 74 | ✓ |
+| `TransformPoint` | 73 | ✓ |
 | `raycastTarget` | 71 |  |
 | `alignment` | 70 |  |
 | `OnValueChanged` | 62 | ✓ |
@@ -573,10 +573,10 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `activeSelf` | 48 |  |
 | `isActiveAndEnabled` | 44 | ✓ |
 | `SetVector` | 41 |  |
-| `linearVelocity` | 38 |  |
+| `linearVelocity` | 38 | ✓ |
 | `WasPressedThisFrame` | 36 |  |
-| `GetComponentInParent` | 30 |  |
-| `GetComponentInParent<>` | 30 |  |
+| `GetComponentInParent` | 30 | ✓ |
+| `GetComponentInParent<>` | 30 | ✓ |
 | `Override` | 30 |  |
 | `lossyScale` | 30 | ✓ |
 | `ReadValue` | 29 |  |
@@ -584,11 +584,11 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `textWrappingMode` | 29 |  |
 | `renderMode` | 27 |  |
 | `sharedMaterial` | 26 |  |
-| `InverseTransformPoint` | 25 |  |
-| `IsChildOf` | 25 |  |
+| `InverseTransformPoint` | 25 | ✓ |
+| `IsChildOf` | 25 | ✓ |
 | `ReadValue<>` | 25 |  |
-| `GetComponentsInChildren` | 23 |  |
-| `GetComponentsInChildren<>` | 23 |  |
+| `GetComponentsInChildren` | 23 | ✓ |
+| `GetComponentsInChildren<>` | 23 | ✓ |
 | `ScaleWithScreenSize` | 23 |  |
 | `hideFlags` | 23 |  |
 | `matchWidthOrHeight` | 23 |  |
@@ -601,7 +601,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `HasProperty` | 17 |  |
 | `actionMap` | 17 |  |
 | `SetPixels32` | 16 |  |
-| `SetPositionAndRotation` | 16 |  |
+| `SetPositionAndRotation` | 16 | ✓ |
 | `With` | 16 |  |
 | `shadowCastingMode` | 16 |  |
 | `IsPressed` | 15 |  |
@@ -616,7 +616,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `overflowMode` | 13 |  |
 | `playOnAwake` | 13 | ✓ |
 | `positionCount` | 13 |  |
-| `SetInt` | 12 |  |
+| `SetInt` | 12 | ✓ |
 | `eulerAngles` | 12 | ✓ |
 | `navigation` | 12 |  |
 | `spatialBlend` | 12 | ✓ |
@@ -624,11 +624,11 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `activeControl` | 11 |  |
 | `activeInHierarchy` | 11 |  |
 | `cameraType` | 11 |  |
-| `childCount` | 11 |  |
+| `childCount` | 11 | ✓ |
 | `sharedMaterials` | 11 |  |
 | `targetGraphic` | 11 |  |
 | `GetBuiltinResource<>` | 10 |  |
-| `GetChild` | 10 |  |
+| `GetChild` | 10 | ✓ |
 | `IsServer` | 10 | ✓ |
 | `SetAsLastSibling` | 10 |  |
 | `childControlHeight` | 10 |  |
@@ -654,7 +654,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `rigidbody` | 7 | ✓ |
 | `useWorldSpace` | 7 |  |
 | `AddBinding` | 6 |  |
-| `InverseTransformVector` | 6 |  |
+| `InverseTransformVector` | 6 | ✓ |
 | `MarkDynamic` | 6 |  |
 | `PreferredSize` | 6 |  |
 | `SetPosition` | 6 |  |
@@ -663,7 +663,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `minDistance` | 6 | ✓ |
 | `performed` | 6 |  |
 | `GetPosition` | 5 |  |
-| `InverseTransformDirection` | 5 |  |
+| `InverseTransformDirection` | 5 | ✓ |
 | `PatchNumber` | 5 |  |
 | `lightProbeUsage` | 5 |  |
 | `materialTemplate` | 5 |  |
@@ -714,11 +714,11 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `Presets` | 3 |  |
 | `RemovedFromSession` | 3 |  |
 | `SetAsFirstSibling` | 3 |  |
-| `SetLocalPositionAndRotation` | 3 |  |
+| `SetLocalPositionAndRotation` | 3 | ✓ |
 | `SetValueWithoutNotify` | 3 |  |
 | `SpawnedObjects` | 3 |  |
 | `SqrDistance` | 3 |  |
-| `TransformDirection` | 3 |  |
+| `TransformDirection` | 3 | ✓ |
 | `WorldToScreenPoint` | 3 |  |
 | `collisionDetectionMode` | 3 |  |
 | `currentSelectedGameObject` | 3 |  |
@@ -762,3 +762,166 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 4 more used fewer than 3 times.
 
+
+## Rewritten for Kettle
+
+6,957 rewrites by 54 rules. Compiled against Kettle afterwards: 100 of 404 scripts compile clean; 4,970 errors are left by hand.
+
+| Rule | Rewrites |
+|---|---|
+| `.y on Vector2/Vector3/Vector4/Quaternion` | 930 |
+| `.x on Vector2/Vector3/Vector4/Quaternion` | 768 |
+| `message` | 588 |
+| `Vector3.up` | 532 |
+| `.z on Vector3/Vector4/Quaternion` | 461 |
+| `using UnityEngine` | 350 |
+| `.normalized on Vector3` | 299 |
+| `GameObject → Entity` | 243 |
+| `Vector3.zero` | 219 |
+| `.sqrMagnitude on Vector2/Vector3/Vector4` | 194 |
+| `Quaternion.identity` | 184 |
+| `Vector3.forward` | 166 |
+| `MonoBehaviour → Behaviour` | 165 |
+| `.magnitude on Vector2/Vector3/Vector4` | 151 |
+| `Vector2.zero` | 147 |
+| `.gameObject on Behaviour` | 134 |
+| `Application.isPlaying` | 125 |
+| `Vector3.Lerp(3)` | 122 |
+| `Time.time` | 121 |
+| `Vector3.right` | 103 |
+| `gameObject` | 99 |
+| `Vector3.down` | 82 |
+| `new Entity(1)` | 81 |
+| `Vector3.one` | 69 |
+| `Vector2.one` | 64 |
+| `UnityEngine.` | 63 |
+| `Time.unscaledTime` | 50 |
+| `Destroy(1)` | 47 |
+| `Vector3.back` | 46 |
+| `using Unity.Netcode` | 41 |
+| `Debug.LogWarning(2)` | 41 |
+| `DefaultExecutionOrder → Order` | 40 |
+| `Quaternion.Slerp(3)` | 34 |
+| `Vector4.zero` | 34 |
+| `Random.Range(2)` | 31 |
+| `Time.frameCount` | 18 |
+| `Time.timeAsDouble` | 17 |
+| `.Normalize(0) on Vector3` | 17 |
+| `Random.value` | 14 |
+| `Debug.Log(2)` | 13 |
+| `Component → Behaviour` | 12 |
+| `Debug.LogWarning(1)` | 10 |
+| `.normalized on Vector2` | 8 |
+| `Vector2.Lerp(3)` | 5 |
+| `.w on Vector4/Quaternion` | 5 |
+| `Vector3.left` | 5 |
+| `.Normalize(0) on Vector2` | 2 |
+| `using UnityEngine.Serialization` | 1 |
+| `.normalized on Quaternion` | 1 |
+| `Vector4.one` | 1 |
+| `Debug.LogError(2)` | 1 |
+| `Debug.Log(1)` | 1 |
+| `Debug.LogError(1)` | 1 |
+| `Debug.LogException(1)` | 1 |
+
+### Left by hand (compiler errors, grouped)
+
+| Error | Count |
+|---|---|
+| `CS0103 Shader` | 251 |
+| `CS0246 RectTransform` | 206 |
+| `CS0103 GUILayout` | 182 |
+| `CS0246 Unity` | 130 |
+| `CS0246 Image` | 128 |
+| `CS0246 UnityEngine` | 113 |
+| `CS0246 Material` | 105 |
+| `CS0246 TextMeshProUGUI` | 100 |
+| `CS0103 HideFlags` | 99 |
+| `CS1729 Entity` | 99 |
+| `CS0246 Mesh` | 98 |
+| `CS0246 CreateAssetMenu` | 69 |
+| `CS0103 TextAlignmentOptions` | 68 |
+| `CS0103 Gizmos` | 67 |
+| `CS0246 InputAction` | 62 |
+| `CS1061 Entity.layer` | 60 |
+| `CS1061 Entity.SetActive` | 59 |
+| `CS0103 GUI` | 59 |
+| `CS0246 Sprite` | 57 |
+| `CS0103 FontStyles` | 51 |
+| `CS0246 Canvas` | 45 |
+| `CS0246 Rect` | 45 |
+| `CS0246 FixedString128Bytes` | 44 |
+| `CS0246 CanvasGroup` | 42 |
+| `CS0246 Bounds` | 40 |
+| `CS0246 MaterialPropertyBlock` | 39 |
+| `CS0246 Texture2D` | 38 |
+| `CS0103 NetworkVariableReadPermission` | 35 |
+| `CS0103 NetworkVariableWritePermission` | 35 |
+| `CS0246 Color32` | 34 |
+| `CS8852 a, this` | 34 |
+| `CS0103 InputActionType` | 34 |
+| `CS0103 QueryTriggerInteraction` | 33 |
+| `CS0246 ParticleSystem` | 32 |
+| `CS0246 LineRenderer` | 32 |
+| `CS0103 IsSpawned` | 32 |
+| `CS0246 TMPro` | 31 |
+| `CS0115 OnNetworkSpawn()` | 30 |
+| `CS0103 DestroyImmediate` | 30 |
+| `CS0115 OnNetworkDespawn()` | 29 |
+| `CS0246 CanvasScaler` | 29 |
+| `CS0103 TextWrappingModes` | 29 |
+| `CS0246 ScriptableObject` | 28 |
+| `CS0246 InputActionReference` | 26 |
+| `CS0103 AudioSettings` | 26 |
+| `CS1061 Song.name` | 26 |
+| `CS0103 Rendering` | 26 |
+| `CS0246 Button` | 24 |
+| `CS0246 FixedString512Bytes` | 24 |
+| `CS0246 MeshFilter` | 24 |
+| `CS0117 Entity.hideFlags` | 23 |
+| `CS0246 Keyframe` | 23 |
+| `CS0103 RenderMode` | 23 |
+| `CS0103 CanvasScaler` | 23 |
+| `CS0246 MeshRenderer` | 22 |
+| `CS0117 Physics.DefaultRaycastLayers` | 20 |
+| `CS0103 NetworkManager` | 20 |
+| `CS0246 FixedString4096Bytes` | 19 |
+| `CS1061 LiveScene.IsValid` | 19 |
+| `CS0103 TextureWrapMode` | 19 |
+| `CS1061 Entity.activeSelf` | 19 |
+| `CS0103 Key` | 19 |
+| `CS0246 Vector2Int` | 18 |
+| `CS0117 Color.Lerp` | 17 |
+| `CS0120 scene` | 17 |
+| `CS0103 Resources` | 17 |
+| `CS0246 TextMeshPro` | 16 |
+| `CS0103 RenderPipelineManager` | 16 |
+| `CS0103 RenderSettings` | 16 |
+| `CS1061 Collider.bounds` | 16 |
+| `CS0103 TextureFormat` | 16 |
+| `CS0246 FixedString64Bytes` | 15 |
+| `CS0311 Renderer, T` | 15 |
+| `CS1061 Rigidbody.rotation` | 14 |
+| `CS1061 float.Override` | 14 |
+| `CS1061 TerrainData.size` | 14 |
+| `CS1061 Matrix4x4.MultiplyPoint3x4` | 14 |
+| `CS0117 Vector3.Slerp` | 13 |
+| `CS0103 SceneManager` | 13 |
+| `CS0246 GradientAlphaKey` | 13 |
+
+461 more kinds, 1,408 errors.
+
+| Error code | Count |
+|---|---|
+| CS0246 | 2,180 |
+| CS0103 | 1,724 |
+| CS1061 | 495 |
+| CS0117 | 210 |
+| CS1729 | 131 |
+| CS0115 | 61 |
+| CS0311 | 45 |
+| CS8852 | 34 |
+| CS1503 | 27 |
+| CS0120 | 17 |
+| CS0200 | 12 |
+| CS0616 | 9 |

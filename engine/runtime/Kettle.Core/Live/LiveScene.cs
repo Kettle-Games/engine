@@ -427,7 +427,7 @@ public sealed class LiveScene
         {
             switch (phase)
             {
-                case Phase.Awake: if (b.awake) return; b.awake = true; b.Awake(); break;
+                case Phase.Awake: if (b.awake) return; b.awake = true; b.OnValidate(); b.Awake(); break;
                 case Phase.OnEnable: b.OnEnable(); break;
                 case Phase.Start: b.Start(); break;
                 case Phase.FixedUpdate: b.FixedUpdate(); break;
@@ -435,7 +435,7 @@ public sealed class LiveScene
                 case Phase.LateUpdate: b.LateUpdate(); break;
                 case Phase.OnDisable: b.OnDisable(); break;
                 case Phase.OnDestroy: b.OnDestroy(); break;
-                case Phase.OnFieldChanged: b.OnFieldChanged(field); break;
+                case Phase.OnFieldChanged: b.OnFieldChanged(field); b.OnValidate(); break;
             }
         }
         catch (Exception ex)

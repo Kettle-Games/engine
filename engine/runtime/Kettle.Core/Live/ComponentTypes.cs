@@ -18,7 +18,19 @@ public sealed class FieldBinding
     {
         field = f; Name = f.Name; FieldType = f.FieldType;
         StartupOnly = f.GetCustomAttribute<StartupOnlyAttribute>() != null;
+        Hidden = f.IsDefined(typeof(HideInInspectorAttribute), false);
+        Tooltip = f.GetCustomAttribute<TooltipAttribute>()?.tooltip;
+        if (f.GetCustomAttribute<RangeAttribute>() is { } r) { Min = r.min; Max = r.max; }
+        else if (f.GetCustomAttribute<MinAttribute>() is { } m) Min = m.min;
+        var former = f.GetCustomAttributes<FormerlySerializedAsAttribute>().Select(a => a.oldName).ToArray();
+        FormerNames = former.Length > 0 ? former : Array.Empty<string>();
     }
+
+    /// <summary>From Unity's field attributes: [HideInInspector], [Tooltip], [Range]/[Min], [FormerlySerializedAs].</summary>
+    public readonly bool Hidden;
+    public readonly string Tooltip;
+    public readonly float? Min, Max;
+    public readonly string[] FormerNames;
 
     public static bool Supported(Type t) =>
         t == typeof(float) || t == typeof(double) || t == typeof(int) || t == typeof(long) || t == typeof(bool) || t == typeof(string)
@@ -130,19 +142,29 @@ public sealed class ComponentType
         var fields = new List<FieldBinding>();
         foreach (var f in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
         {
-            if (f.IsInitOnly || f.IsLiteral || f.GetCustomAttribute<LiveOnlyAttribute>() != null || !FieldBinding.Supported(f.FieldType)) continue;
+            if (f.IsInitOnly || f.IsLiteral || f.GetCustomAttribute<LiveOnlyAttribute>() != null || f.IsNotSerialized || !FieldBinding.Supported(f.FieldType)) continue;
             fields.Add(new FieldBinding(f));
         }
+        // Unity's [SerializeField]: private and protected fields saved too, the base classes' included
+        for (var t = type; t != null && t != typeof(Behaviour); t = t.BaseType)
+            foreach (var f in t.GetFields(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                if (!f.IsInitOnly && !f.IsNotSerialized && f.IsDefined(typeof(SerializeFieldAttribute), false) && FieldBinding.Supported(f.FieldType))
+                    fields.Add(new FieldBinding(f));
         Fields = fields;
         // the code's defaults, for `clear` and for fields a file doesn't mention
         var sample = make();
         foreach (var f in fields) defaults[f.Name] = f.Raw(sample);
     }
 
-    internal const DynamicallyAccessedMemberTypes Members = DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor;
+    internal const DynamicallyAccessedMemberTypes Members = DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor;
 
     public Behaviour Create() => make();
-    public FieldBinding Field(string name) { foreach (var f in Fields) if (f.Name == name) return f; return null; }
+    public FieldBinding Field(string name)
+    {
+        foreach (var f in Fields) if (f.Name == name) return f;
+        foreach (var f in Fields) if (Array.IndexOf(f.FormerNames, name) >= 0) return f;   // [FormerlySerializedAs]
+        return null;
+    }
     public object Default(string field) => defaults.TryGetValue(field, out var d) ? d : null;
 }
 

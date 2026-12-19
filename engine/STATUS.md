@@ -900,7 +900,7 @@ new macOS runner, which had been building for linux-x64).
 - Each eye is its own render and submit (four command buffers a frame); one pass per eye in a shared frame is the
   speed-up.
 
-## Milestone 13: Bards moves over — the scene converter (in progress, 2026-12-19)
+## Milestone 13: Bards moves over — the scene and script converter (in progress, 2026-12-19)
 
 ![Bards' castle town, converted from Overworld.unity and drawn by Kettle](docs/status/m13-overworld.png)
 
@@ -924,13 +924,38 @@ new macOS runner, which had been building for linux-x64).
     global volume, terrains;
   - game scripts kept on their objects as data under their class name, with their fields (numbers, vectors,
     colours, lists, references to objects; assets by path), ready for when the scripts come over.
-- The scripts: `convert-unity` also writes `scripts-report.md`, an inventory (Roslyn, syntax only) of the Unity APIs
-  the scripts use and which Kettle has, under the same name or a counterpart (`MonoBehaviour` → `Behaviour`,
-  `GameObject` → `Entity`, vectors from System.Numerics). For Bards (404 scripts, 94k lines; 45 editor scripts
-  aside): Kettle has 124 of 1,197 names, covering 42% of the uses. The list is in
-  [docs/bards-unity-api.md](docs/bards-unity-api.md). The biggest gaps: `Mathf` (3,724 uses), Unity's lowercase
-  vector members (`.x`, `.normalized`), shaders and materials, UI and TextMesh Pro, `GetComponentInParent`/`InChildren`,
-  `gameObject`, `OnValidate`, Netcode's spawn callbacks, `ProfilerMarker`, `PlayerPrefs`.
+- The scripts: `convert-unity` rewrites the game's scripts for Kettle into `<out>/scripts/` and writes
+  `scripts-report.md`: an inventory of the Unity APIs they use (which Kettle has, under the same name or a
+  counterpart), what the rewrite did, and what still doesn't compile, grouped. The rewrite (Roslyn) follows
+  [rewrite-rules.json](modules/Unity/Kettle.Unity.Import/rewrite-rules.json): 62 rules, each data with its own
+  before/after snippet. Usings by name; then, pass by pass, only names the compiler can't bind against Kettle, matched
+  on what it knows (`v.x` → `v.X` only where `v` is a vector), so a game's own names are never touched:
+  `Vector3.up` → `Vector3.UnitY`, `.magnitude` → `.Length()`, `.normalized` → `Vector3.NormalizeSafe(v)`,
+  `gameObject` → `entity`, `new GameObject(n)` → `scene.Spawn(n)`, `Debug.Log` → `Log.Info`, Unity's message methods
+  (`void Update()`) → `protected override`. A few rules change calls that do bind but mean something else in Unity:
+  `Vector3.Lerp` and `Quaternion.Slerp` get Unity's clamp, `Time.time` its float.
+- Kettle filled the real gaps under Unity's names and meanings (written from Unity's documentation):
+  - `Mathf` (all of it Bards uses, SmoothDamp and PerlinNoise included);
+  - Unity's PascalCase vector and quaternion statics as C# 14 extension members on System.Numerics:
+    `Quaternion.Euler`, `AngleAxis`, `LookRotation`, `FromToRotation`, `Angle`, `RotateTowards`, `Vector3.Angle`,
+    `SignedAngle`, `ProjectOnPlane`, `MoveTowards`, `SmoothDamp`, `ClampMagnitude`, and `rotation * vector`;
+  - `Transform`: `TransformPoint` and its kin, `SetParent`, a settable `parent`, `root`, `childCount`, `GetChild`,
+    `Find`, `IsChildOf`, `LookAt`, `SetPositionAndRotation`;
+  - `GetComponentInParent`/`InChildren`, `GetComponentsInChildren`/`InParent` (list and array forms);
+  - `OnValidate` (before Awake and after each change to a saved field), `Time.unscaledTime`, `PlayerPrefs`
+    (prefs.json in the per-user data folder, saved on a clean quit), `Rigidbody.linearVelocity` (Unity 6's name);
+  - field attributes: `[SerializeField]` saves a private field, .NET's `[NonSerialized]` keeps a public one out,
+    `[FormerlySerializedAs]` loads old names, and `[Range]`, `[Min]`, `[Tooltip]`, `[Header]`, `[Space]`,
+    `[TextArea]`, `[HideInInspector]` describe fields for the inspector; class attributes `[ExecuteAlways]` (a no-op:
+    Kettle has no play mode), `[DisallowMultipleComponent]`, `[RequireComponent]`; Unity's `[DefaultExecutionOrder]`
+    becomes Kettle's `[Order]`.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 6,957 rewrites in about 35 s; afterwards 100 of 404 scripts compile
+  clean against Kettle and 4,970 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 201 of the 1,197 Unity names the scripts use, covering 68% of uses (42% before). What's
+  left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
+  System, `HideFlags`, `Gizmos`, active/inactive objects (`SetActive`, `activeSelf`, layers), Netcode's spawn
+  callbacks, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
+- Roslyn moved to 5.0.0, which reads C# 14 extension members.
 - Bards' two build scenes convert in about 3.5 s: 2,698 objects, 149 models, 1 terrain, 25 prefab instances, 119
   game scripts kept as data.
 - Fixed on the way: a Model or Shape drawn by two renderers took the first renderer's mesh indices.
@@ -942,6 +967,12 @@ new macOS runner, which had been building for linux-x64).
   sub-meshes and vertex colours, two prefab instances, one recoloured by an override, a script with fields, a
   switched-off object, fog) converts, the Unity files are unchanged, a second conversion gives the same file, and it
   loads and draws: ![made-up yard](docs/status/m13-yard.png)
+- `unity-names`: Mathf, the vector and quaternion statics, Transform's helpers, the component lookups, the field
+  attributes and PlayerPrefs, against Unity's documented results.
+- `unity-rewrite`: every rule rewrites its own before into its after, and the result compiles against Kettle; a
+  game's own lowercase `x` and its own `zero()` are left alone.
+- `unity-convert` now also rewrites the made-up project's script, compiles it, loads it in a collectible load context,
+  and the converted scene's saved script data runs as that behaviour: the crate turns 45° in a second.
 - `bards-convert` (slow; skipped without a Bards clone: `KETTLE_BARDS`, `../bards` or `C:\Projects\bards`): converts
   Bards, leaves its working tree unchanged, props stand on the terrain (median gap 0.01 m), and draws the town and
   the whole world.
@@ -953,4 +984,5 @@ new macOS runner, which had been building for linux-x64).
 - Package scripts (Netcode, TextMesh Pro, UI): 57 left out, named by GUID in the report.
 - Bards' own shaders (foliage wind, water, grass, ground fog, god rays) and its run-time builders (GrassField,
   ScatterField, RoadNetwork, GroundDetail): they are game scripts, which come over next.
-- The scripts themselves: the inventory says what Kettle lacks; closing those gaps, in the API's own way, comes next.
+- The scripts: 4,970 compiler errors are left after the rewrite (see above). The big ones are whole systems (UI,
+  materials and shaders, input actions), which come as Kettle grows them, each with a rule where the names differ.

@@ -85,6 +85,9 @@ public static class VectorMath
         }
         public static Vector3 ProjectOnPlane(Vector3 vector, Vector3 planeNormal) => vector - Project(vector, planeNormal);
         public static Vector3 Scale(Vector3 a, Vector3 b) => a * b;
+        /// <summary>Unity's normalize: zero for a vector too short to have a direction (System.Numerics' Normalize
+        /// gives NaN there).</summary>
+        public static Vector3 NormalizeSafe(Vector3 v) { float l = v.Length(); return l > 1e-5f ? v / l : Vector3.Zero; }
         public static Vector3 ClampMagnitude(Vector3 vector, float maxLength)
         {
             float sq = vector.LengthSquared();
@@ -120,6 +123,7 @@ public static class VectorMath
         /// <summary>Positive when the turn is counter-clockwise.</summary>
         public static float SignedAngle(Vector2 from, Vector2 to) => Angle(from, to) * (from.X * to.Y - from.Y * to.X < 0 ? -1f : 1f);
         public static Vector2 Scale(Vector2 a, Vector2 b) => a * b;
+        public static Vector2 NormalizeSafe(Vector2 v) { float l = v.Length(); return l > 1e-5f ? v / l : Vector2.Zero; }
         public static Vector2 ClampMagnitude(Vector2 vector, float maxLength)
         {
             float sq = vector.LengthSquared();

@@ -140,6 +140,7 @@ static class Player
                 audio.Dispose();   // before the window closes SDL
             }
             net.Shutdown();
+            PlayerPrefs.Save();   // as Unity does on a clean quit
             if (ArgValue(args, "--record-input") is { } rec && recording != null && !recording.Playing) { recording.Stop(); recording.Save(rec); Log.Info($"input → {rec} ({recording.Frames} frames)"); }
             return 0;
         }

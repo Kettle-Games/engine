@@ -131,6 +131,7 @@ public sealed partial class Runtime
         Time.time = Seconds;
         Time.deltaTime = dt;
         Time.unscaledDeltaTime = unscaled;
+        Time.unscaledTime += unscaled;
         Time.timeScale = Speed;
         Time.fixedDeltaTime = FixedStep;
         var scenes = Scenes;

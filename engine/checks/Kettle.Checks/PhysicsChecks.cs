@@ -92,7 +92,7 @@ static class PhysicsChecks
             // teleporting the ball by its transform
             var ball = a.Scene.Find("Ball");
             ball.transform.position = new Vector3(5, 3, 5);
-            ball.GetComponent<Rigidbody>().velocity = Vector3.Zero;
+            ball.GetComponent<Rigidbody>().linearVelocity = Vector3.Zero;
             ball.GetComponent<Rigidbody>().angularVelocity = Vector3.Zero;
             for (int i = 0; i < 120; i++) a.Runtime.Tick(0);
             var q = ball.transform.position;

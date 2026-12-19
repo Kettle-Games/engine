@@ -14,7 +14,7 @@ added when the milestone that uses it starts, and its licence is re-checked then
 | StbImageSharp | 2.30.16 | public domain / MIT | reading PNG and JPEG images (model and texture import, golden-picture checks) | 4 |
 | SharpGLTF.Core | 1.0.7 | MIT | reading glTF (.glb) models in the editor and build (the Render module's import part; never in the player) | 4 |
 | StbTrueTypeSharp | 1.26.13 | public domain / MIT | baking font atlases for the UI | 6 |
-| Microsoft.CodeAnalysis.CSharp (Roslyn) | 4.14.0 | MIT | compiling a game's scripts in the editor, and the Unity converter's script inventory (editor side only; never in the player) | 5 |
+| Microsoft.CodeAnalysis.CSharp (Roslyn) | 5.0.0 | MIT | compiling a game's scripts in the editor, and the Unity converter's script inventory and rewriter (editor side only; never in the player) | 5 |
 | JoltPhysicsSharp (C# bindings) + JoltPhysics.Native (joltc + Jolt Physics) | 2.30.0 / 1.4.0 | MIT (bindings, joltc, Jolt) | rigid bodies, colliders and queries (the Physics module) | 8 |
 | LiteNetLib | 2.1.5 | MIT | UDP rooms for networked games: reliable-ordered and unreliable messages (the Net module; in the player) | 12b |
 | Tracy-CSharp (native TracyClient only) + Tracy | 0.13.1 | MIT (package) / BSD-3-Clause (Tracy) | the profiler: zones, frame marks and plots, loaded only with `--profile` or `KETTLE_PROFILE=1` (Windows and Linux x64; the engine's own bindings in `platform/Kettle.Platform/Diagnostics/Profiler.cs`) | 4 |

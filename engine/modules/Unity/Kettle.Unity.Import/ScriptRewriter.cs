@@ -1,0 +1,452 @@
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Kettle.Unity.Import;
+
+/// <summary>One way of rewriting Unity code for Kettle, read from rewrite-rules.json.</summary>
+public sealed class RewriteRule
+{
+    public string Kind, From, To, Before, After;
+    public string[] On = [];
+    public string[] Usings = [];
+    public int? Args;
+    public bool Bound, InBehaviour;
+
+    public string Id => Kind switch
+    {
+        "using" => "using " + From,
+        "static" => $"{string.Join("/", On)}.{From}{(Args is int n ? "(" + n + ")" : "")}",
+        "member" => $".{From}{(Args is int m ? "(" + m + ")" : "")} on {string.Join("/", On)}",
+        "inherited" => From + (Args is int n ? "(" + n + ")" : ""),
+        "type" => From + " → " + To,
+        "prefix" => From + ".",
+        "new" => $"new {string.Join("/", On)}({Args})",
+        _ => Kind,
+    };
+
+    public static List<RewriteRule> Load()
+    {
+        using var stream = typeof(RewriteRule).Assembly.GetManifestResourceStream("Kettle.Unity.Import.rewrite-rules.json")
+            ?? throw new InvalidOperationException("rewrite-rules.json isn't embedded");
+        using var doc = JsonDocument.Parse(stream);
+        var list = new List<RewriteRule>();
+        foreach (var r in doc.RootElement.GetProperty("rules").EnumerateArray())
+        {
+            var rule = new RewriteRule
+            {
+                Kind = r.GetProperty("kind").GetString(),
+                From = r.GetProperty("from").GetString(),
+                Before = r.GetProperty("before").GetString(),
+                After = r.GetProperty("after").GetString(),
+                Bound = r.TryGetProperty("bound", out var b) && b.GetBoolean(),
+                InBehaviour = r.TryGetProperty("inBehaviour", out var ib) && ib.GetBoolean(),
+                Args = r.TryGetProperty("args", out var a) ? a.GetInt32() : null,
+            };
+            var to = r.GetProperty("to");
+            if (to.ValueKind == JsonValueKind.Array) rule.Usings = to.EnumerateArray().Select(e => e.GetString()).ToArray();
+            else rule.To = to.GetString();
+            if (r.TryGetProperty("on", out var on)) rule.On = on.EnumerateArray().Select(e => e.GetString()).ToArray();
+            list.Add(rule);
+        }
+        return list;
+    }
+}
+
+/// <summary>
+/// Rewrites a Unity game's scripts for Kettle with Roslyn: usings by their names, then, pass by pass, every name the
+/// compiler can't bind against Kettle that a rule knows (Vector3.up → Vector3.UnitY, v.x → v.X, gameObject → entity),
+/// and Unity's message methods into overrides. Rules match on what the compiler knows (a member's receiver type), so a
+/// game's own names are never touched. What still doesn't compile afterwards is the work left by hand.
+/// </summary>
+public sealed class ScriptRewriter
+{
+    public readonly List<RewriteRule> Rules;
+    public readonly Dictionary<string, int> Applied = new(StringComparer.Ordinal);
+    public int MaxPasses = 6;
+
+    public ScriptRewriter(List<RewriteRule> rules = null) { Rules = rules ?? RewriteRule.Load(); }
+
+    /// <summary>A Unity project's game scripts (relative path → text), leaving out editor scripts, TextMesh Pro and
+    /// plugins as the inventory does.</summary>
+    public static Dictionary<string, string> GameScripts(string projectRoot)
+    {
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(projectRoot, "Assets"), "*.cs", SearchOption.AllDirectories))
+        {
+            string rel = Path.GetRelativePath(projectRoot, file).Replace('\\', '/');
+            if (rel.Contains("/Editor/", StringComparison.Ordinal) || rel.Contains("/TextMesh Pro/", StringComparison.Ordinal)
+                || rel.Contains("/Plugins/", StringComparison.Ordinal)) continue;
+            files[rel] = File.ReadAllText(file);
+        }
+        return new Dictionary<string, string>(files, StringComparer.Ordinal);
+    }
+
+    /// <summary>Rewrites a Unity project's game scripts into <paramref name="outDir"/>/scripts (same relative paths)
+    /// and returns the report section. Reads the Unity project; writes only under outDir.</summary>
+    public string RewriteProject(string projectRoot, string outDir, out IReadOnlyList<Diagnostic> errors, out int files)
+    {
+        var scripts = GameScripts(projectRoot);
+        files = scripts.Count;
+        var output = Rewrite(scripts, out errors);
+        string root = Path.Combine(outDir, "scripts");
+        foreach (var (rel, text) in output)
+        {
+            string path = Path.Combine(root, rel.StartsWith("Assets/", StringComparison.Ordinal) ? rel["Assets/".Length..] : rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+        }
+        return ErrorsMarkdown(errors, files, Applied);
+    }
+
+    /// <summary>Rewrites and compiles a game's scripts into an assembly (null, with the errors, if it doesn't build).</summary>
+    public static byte[] Build(IReadOnlyDictionary<string, string> files, ScriptRewriter rewriter, string assemblyName, out IReadOnlyList<Diagnostic> errors)
+    {
+        var output = rewriter.Rewrite(files, out errors);
+        if (errors.Count > 0) return null;
+        var trees = output.Select(f => CSharpSyntaxTree.ParseText(f.Value, ParseOptions, path: f.Key));
+        var compilation = Compile(trees, References()).WithAssemblyName(assemblyName).WithOptions(
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable,
+                optimizationLevel: OptimizationLevel.Release));
+        using var ms = new MemoryStream();
+        var result = compilation.Emit(ms);
+        errors = result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        return result.Success ? ms.ToArray() : null;
+    }
+
+    public static CSharpParseOptions ParseOptions => new(LanguageVersion.Latest);
+
+    /// <summary>Rewrites the files (relative path → text) as one compilation; returns path → new text.</summary>
+    public Dictionary<string, string> Rewrite(IReadOnlyDictionary<string, string> files, out IReadOnlyList<Diagnostic> errors)
+    {
+        var trees = files.Select(f => RewriteUsings(CSharpSyntaxTree.ParseText(f.Value, ParseOptions, path: f.Key))).ToList();
+        var refs = References();
+        CSharpCompilation compilation = null;
+        for (int pass = 0; ; pass++)
+        {
+            compilation = Compile(trees, refs);
+            if (pass >= MaxPasses) break;
+            bool changed = false;
+            for (int i = 0; i < trees.Count; i++)
+            {
+                var model = compilation.GetSemanticModel(trees[i]);
+                var root = trees[i].GetRoot();
+                var edits = Collect(model, root, pass == 0);
+                if (edits.Count == 0) continue;
+                changed = true;
+                var newRoot = root.ReplaceNodes(edits.Keys, (o, r) => Apply(o, r, edits[o]));
+                trees[i] = trees[i].WithRootAndOptions(newRoot, trees[i].Options);
+            }
+            if (!changed) break;
+        }
+        // one error per place and kind ([Tooltip] is reported as both Tooltip and TooltipAttribute)
+        errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+            .DistinctBy(d => (d.Location.SourceTree?.FilePath, d.Location.SourceSpan.Start, ErrorKey(d))).ToList();
+        return trees.ToDictionary(t => t.FilePath, t => t.GetText().ToString(), StringComparer.Ordinal);
+    }
+
+    public static CSharpCompilation Compile(IEnumerable<SyntaxTree> trees, IEnumerable<MetadataReference> refs) =>
+        CSharpCompilation.Create("Game", trees, refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+            allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
+
+    static List<MetadataReference> cachedRefs;
+
+    /// <summary>.NET's assemblies plus Kettle's runtime and modules: what a game's scripts compile against.</summary>
+    public static List<MetadataReference> References()
+    {
+        if (cachedRefs != null) return cachedRefs;
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is string tpa)
+            foreach (var p in tpa.Split(Path.PathSeparator))
+            {
+                string n = Path.GetFileNameWithoutExtension(p);
+                if (n.StartsWith("System", StringComparison.Ordinal) || n is "mscorlib" or "netstandard" || n.StartsWith("Microsoft.CSharp", StringComparison.Ordinal)
+                    || n.StartsWith("Microsoft.Win32", StringComparison.Ordinal)) paths.Add(p);
+            }
+        foreach (var a in ScriptInventory.GameAssemblies())
+        {
+            if (!string.IsNullOrEmpty(a.Location)) paths.Add(a.Location);
+            foreach (var r in a.GetReferencedAssemblies())
+                if (r.Name!.StartsWith("Kettle", StringComparison.Ordinal))
+                    try { var ra = Assembly.Load(r); if (!string.IsNullOrEmpty(ra.Location)) paths.Add(ra.Location); }
+                    catch (Exception e) when (e is FileNotFoundException or FileLoadException) { }
+        }
+        return cachedRefs = paths.Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
+    }
+
+    // ---- usings (by name, before anything binds) ----
+
+    SyntaxTree RewriteUsings(SyntaxTree tree)
+    {
+        var root = (CompilationUnitSyntax)tree.GetRoot();
+        var have = new HashSet<string>(root.Usings.Select(u => u.Name?.ToString() ?? ""), StringComparer.Ordinal);
+        var list = new List<UsingDirectiveSyntax>();
+        bool changed = false;
+        foreach (var u in root.Usings)
+        {
+            var rule = u.Alias == null && u.StaticKeyword.IsKind(SyntaxKind.None)
+                ? Rules.FirstOrDefault(r => r.Kind == "using" && r.From == u.Name?.ToString()) : null;
+            if (rule == null) { list.Add(u); continue; }
+            changed = true;
+            Count(rule);
+            bool first = true;
+            foreach (var ns in rule.Usings)
+            {
+                if (!have.Add(ns) && ns != rule.From) continue;
+                var nu = SyntaxFactory.UsingDirective(SyntaxFactory.ParseName(" " + ns)).WithTrailingTrivia(SyntaxFactory.EndOfLine("\n"));
+                if (first) nu = nu.WithLeadingTrivia(u.GetLeadingTrivia());
+                first = false;
+                list.Add(nu);
+            }
+        }
+        if (!changed) return tree;
+        return tree.WithRootAndOptions(root.WithUsings(SyntaxFactory.List(list)), tree.Options);
+    }
+
+    // ---- the semantic passes ----
+
+    sealed record Edit(RewriteRule Rule, string Kind);
+
+    Dictionary<SyntaxNode, Edit> Collect(SemanticModel model, SyntaxNode root, bool firstPass)
+    {
+        var edits = new Dictionary<SyntaxNode, Edit>();
+        var game = model.Compilation.Assembly;
+        foreach (var node in root.DescendantNodes())
+        {
+            switch (node)
+            {
+                case MemberAccessExpressionSyntax ma when ma.IsKind(SyntaxKind.SimpleMemberAccessExpression) && ma.Name is IdentifierNameSyntax:
+                    CollectMember(model, ma, firstPass, game, edits);
+                    break;
+                case IdentifierNameSyntax id when !(id.Parent is MemberAccessExpressionSyntax pm && pm.Name == id) && !(id.Parent is QualifiedNameSyntax pq && pq.Right == id)
+                                                  && !id.Ancestors().Any(a => a is UsingDirectiveSyntax):
+                    CollectIdentifier(model, id, edits);
+                    break;
+                case MethodDeclarationSyntax m:
+                    CollectMessage(model, m, game, edits);
+                    break;
+                case ObjectCreationExpressionSyntax oc when oc.ArgumentList != null && oc.Initializer == null:
+                    CollectNew(model, oc, edits);
+                    break;
+            }
+        }
+        return edits;
+    }
+
+    static bool Binds(SymbolInfo info) => info.Symbol != null || info.CandidateSymbols.Length > 0;
+
+    void CollectMember(SemanticModel model, MemberAccessExpressionSyntax ma, bool firstPass, IAssemblySymbol game, Dictionary<SyntaxNode, Edit> edits)
+    {
+        var info = model.GetSymbolInfo(ma);
+        // bound: resolved, or only a near miss (wrong arguments: v.Normalize() finds the static Normalize(Vector3))
+        bool bound = info.Symbol != null || firstPass && info.CandidateSymbols.Length > 0 && Rules.Any(r => r.Bound && r.From == ma.Name.Identifier.Text);
+        var symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+        if (bound && (!firstPass || SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, game))) return;
+        string name = ma.Name.Identifier.Text;
+        var invocation = ma.Parent is InvocationExpressionSyntax inv && inv.Expression == ma ? inv : null;
+
+        var receiver = model.GetSymbolInfo(ma.Expression).Symbol;
+        string staticType = receiver is INamedTypeSymbol t ? t.Name
+            : receiver == null && ma.Expression is IdentifierNameSyntax rid && model.GetTypeInfo(ma.Expression).Type is null or IErrorTypeSymbol ? rid.Identifier.Text
+            : null;
+        RewriteRule rule;
+        if (staticType != null)
+            rule = Rules.FirstOrDefault(r => r.Kind == "static" && r.From == name && r.On.Contains(staticType) && r.Bound == bound && Fits(r, invocation, model, ma));
+        else
+        {
+            if (bound) return;
+            var type = model.GetTypeInfo(ma.Expression).Type;
+            if (type == null || type is IErrorTypeSymbol) return;
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            for (var bt = type; bt != null; bt = bt.BaseType) names.Add(bt.Name);
+            rule = Rules.FirstOrDefault(r => r.Kind == "member" && r.From == name && r.On.Any(names.Contains) && Fits(r, invocation, model, ma));
+        }
+        if (rule == null) return;
+        edits[rule.Args != null ? invocation : ma] = new Edit(rule, "member");
+    }
+
+    // UnityEngine.Vector3 → Vector3: an unbound namespace in front of a name
+    void CollectPrefix(SemanticModel model, SyntaxNode qualified, IdentifierNameSyntax left, Dictionary<SyntaxNode, Edit> edits)
+    {
+        var rule = Rules.FirstOrDefault(r => r.Kind == "prefix" && r.From == left.Identifier.Text);
+        if (rule == null || Binds(model.GetSymbolInfo(left))) return;
+        edits[qualified] = new Edit(rule, "prefix");
+    }
+
+    void CollectIdentifier(SemanticModel model, IdentifierNameSyntax id, Dictionary<SyntaxNode, Edit> edits)
+    {
+        if (id.Parent is QualifiedNameSyntax qn && qn.Left == id && qn.Parent is not UsingDirectiveSyntax && qn.Parent is not QualifiedNameSyntax) { CollectPrefix(model, qn, id, edits); return; }
+        if (id.Parent is MemberAccessExpressionSyntax pa && pa.Expression == id) CollectPrefix(model, pa, id, edits);
+        if (Binds(model.GetSymbolInfo(id))) return;
+        string name = id.Identifier.Text;
+        var type = Rules.FirstOrDefault(r => r.Kind == "type" && r.From == name);
+        if (type != null) { edits[id] = new Edit(type, "type"); return; }
+        var invocation = id.Parent is InvocationExpressionSyntax inv && inv.Expression == id ? inv : null;
+        var rule = Rules.FirstOrDefault(r => r.Kind == "inherited" && r.From == name && Fits(r, invocation, model, id));
+        if (rule == null || !InBehaviour(model, id)) return;
+        edits[rule.Args != null ? invocation : id] = new Edit(rule, "inherited");
+    }
+
+    // a constructor Kettle doesn't have: new GameObject("x") → scene.Spawn("x")
+    void CollectNew(SemanticModel model, ObjectCreationExpressionSyntax oc, Dictionary<SyntaxNode, Edit> edits)
+    {
+        if (model.GetSymbolInfo(oc).Symbol != null) return;
+        if (model.GetTypeInfo(oc).Type is not INamedTypeSymbol t || t is IErrorTypeSymbol) return;
+        int n = oc.ArgumentList.Arguments.Count;
+        var rule = Rules.FirstOrDefault(r => r.Kind == "new" && r.On.Contains(t.Name) && r.Args == n && (!r.InBehaviour || InBehaviour(model, oc)));
+        if (rule != null) edits[oc] = new Edit(rule, "new");
+    }
+
+    bool Fits(RewriteRule r, InvocationExpressionSyntax invocation, SemanticModel model, SyntaxNode at)
+    {
+        if (r.Args is int n) { if (invocation == null || invocation.ArgumentList.Arguments.Count != n) return false; }
+        else if (invocation != null) return false;
+        return !r.InBehaviour || InBehaviour(model, at);
+    }
+
+    static bool InBehaviour(SemanticModel model, SyntaxNode at)
+    {
+        var cls = at.Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
+        if (cls == null || model.GetDeclaredSymbol(cls) is not INamedTypeSymbol t) return false;
+        for (var b = t.BaseType; b != null; b = b.BaseType)
+            if (b.Name == "Behaviour" && b.ContainingNamespace?.ToDisplayString() == "Kettle") return true;
+        return false;
+    }
+
+    // Unity calls Update, Awake, OnValidate... by name; Kettle's are virtual, so a game's become overrides.
+    void CollectMessage(SemanticModel model, MethodDeclarationSyntax m, IAssemblySymbol game, Dictionary<SyntaxNode, Edit> edits)
+    {
+        var rule = Rules.FirstOrDefault(r => r.Kind == "message");
+        if (rule == null || m.Parent is not ClassDeclarationSyntax || !InBehaviour(model, m)) return;
+        if (m.ReturnType is not PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.VoidKeyword } || m.TypeParameterList != null) return;
+        if (m.Modifiers.Any(SyntaxKind.StaticKeyword) || m.Modifiers.Any(SyntaxKind.NewKeyword) || m.Modifiers.Any(SyntaxKind.AbstractKeyword)) return;
+        bool already = m.Modifiers.Any(SyntaxKind.ProtectedKeyword) && m.Modifiers.Any(SyntaxKind.OverrideKeyword) && !m.Modifiers.Any(SyntaxKind.InternalKeyword);
+        if (already) return;
+        var symbol = model.GetDeclaredSymbol(m);
+        if (symbol == null) return;
+        string name = m.Identifier.Text;
+        int count = m.ParameterList.Parameters.Count;
+        for (var b = symbol.ContainingType.BaseType; b != null; b = b.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(b.ContainingAssembly, game)) continue;
+            foreach (var member in b.GetMembers(name))
+                if (member is IMethodSymbol bm && (bm.IsVirtual || bm.IsAbstract || bm.IsOverride) && bm.Parameters.Length == count
+                    && bm.DeclaredAccessibility is Accessibility.Protected or Accessibility.ProtectedOrInternal)
+                {
+                    edits[m] = new Edit(rule, "message");
+                    return;
+                }
+        }
+    }
+
+    // ---- applying ----
+
+    SyntaxNode Apply(SyntaxNode original, SyntaxNode rewritten, Edit edit)
+    {
+        Count(edit.Rule);
+        if (edit.Kind == "message")
+        {
+            var m = (MethodDeclarationSyntax)rewritten;
+            var keep = m.Modifiers.Where(t => t.IsKind(SyntaxKind.AsyncKeyword) || t.IsKind(SyntaxKind.UnsafeKeyword) || t.IsKind(SyntaxKind.SealedKeyword));
+            var lead = m.GetLeadingTrivia();
+            var mods = new List<SyntaxToken>
+            {
+                SyntaxFactory.Token(SyntaxKind.ProtectedKeyword).WithLeadingTrivia(lead).WithTrailingTrivia(SyntaxFactory.Space),
+                SyntaxFactory.Token(SyntaxKind.OverrideKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+            };
+            mods.AddRange(keep.Select(k => k.WithLeadingTrivia().WithTrailingTrivia(SyntaxFactory.Space)));
+            return m.WithModifiers(SyntaxFactory.TokenList(mods)).WithReturnType(m.ReturnType.WithLeadingTrivia());
+        }
+        if (edit.Kind == "prefix")
+        {
+            SyntaxNode right = rewritten switch { QualifiedNameSyntax q => q.Right, MemberAccessExpressionSyntax m => m.Name, _ => rewritten };
+            return right.WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
+        }
+        if (edit.Kind == "type")
+        {
+            var id = (IdentifierNameSyntax)rewritten;
+            return id.WithIdentifier(SyntaxFactory.Identifier(id.Identifier.LeadingTrivia, edit.Rule.To, id.Identifier.TrailingTrivia));
+        }
+
+        // a template: $self is what the member is read off, $0, $1... the arguments
+        string self = null;
+        List<string> args = null;
+        switch (rewritten)
+        {
+            case InvocationExpressionSyntax inv:
+                args = inv.ArgumentList.Arguments.Select(a => a.ToString()).ToList();
+                if (inv.Expression is MemberAccessExpressionSyntax im) self = im.Expression.ToString();
+                break;
+            case MemberAccessExpressionSyntax ma:
+                self = ma.Expression.ToString();
+                break;
+            case ObjectCreationExpressionSyntax oc:
+                args = oc.ArgumentList!.Arguments.Select(a => a.ToString()).ToList();
+                break;
+        }
+        string text = Placeholder.Replace(edit.Rule.To, m =>
+            m.Value == "$self" ? self ?? "" : args != null && int.TryParse(m.Value.AsSpan(1), out int i) && i < args.Count ? args[i] : m.Value);
+        var expr = SyntaxFactory.ParseExpression(text);
+        if (!IsPrimary(expr) && NeedsParens(original)) expr = SyntaxFactory.ParenthesizedExpression(expr);
+        return expr.WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
+    }
+
+    static readonly Regex Placeholder = new(@"\$(self|\d)", RegexOptions.Compiled);
+
+    static bool IsPrimary(ExpressionSyntax e) => e is IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or InvocationExpressionSyntax
+        or LiteralExpressionSyntax or ParenthesizedExpressionSyntax or ObjectCreationExpressionSyntax or ElementAccessExpressionSyntax
+        or InterpolatedStringExpressionSyntax or ThisExpressionSyntax or PredefinedTypeSyntax;
+
+    static bool NeedsParens(SyntaxNode original) => original.Parent is MemberAccessExpressionSyntax or BinaryExpressionSyntax
+        or PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or ElementAccessExpressionSyntax or CastExpressionSyntax
+        or ConditionalAccessExpressionSyntax or InvocationExpressionSyntax;
+
+    void Count(RewriteRule rule) => Applied[rule.Id] = Applied.GetValueOrDefault(rule.Id) + 1;
+
+    // ---- what's left ----
+
+    /// <summary>A compiler error grouped by what it's about: "CS0246 InputAction", "CS1061 Vector3.Set".</summary>
+    public static string ErrorKey(Diagnostic d)
+    {
+        string msg = d.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+        var quoted = Regex.Matches(msg, "'([^']*)'").Select(m => m.Groups[1].Value).ToList();
+        string what = d.Id switch
+        {
+            "CS1061" or "CS0117" when quoted.Count >= 2 => Short(quoted[0]) + "." + quoted[1],
+            "CS0246" or "CS0103" or "CS0234" when quoted.Count >= 1 => quoted[0],
+            _ => quoted.Count > 0 ? string.Join(", ", quoted.Take(2).Select(Short)) : msg.Length > 60 ? msg[..60] : msg,
+        };
+        if (d.Id == "CS0246" && what.EndsWith("Attribute", StringComparison.Ordinal)) what = what[..^"Attribute".Length];
+        return d.Id + " " + what;
+    }
+
+    static string Short(string type)
+    {
+        int dot = type.LastIndexOf('.');
+        return dot >= 0 && !type.Contains('<') ? type[(dot + 1)..] : type;
+    }
+
+    public static string ErrorsMarkdown(IReadOnlyList<Diagnostic> errors, int files, Dictionary<string, int> applied, int top = 80)
+    {
+        var sb = new StringBuilder();
+        int dirty = errors.Select(e => e.Location.SourceTree?.FilePath).Distinct().Count();
+        sb.AppendLine($"## Rewritten for Kettle\n");
+        sb.AppendLine($"{applied.Values.Sum():N0} rewrites by {applied.Count} rules. Compiled against Kettle afterwards: " +
+                      $"{files - dirty:N0} of {files:N0} scripts compile clean; {errors.Count:N0} errors are left by hand.\n");
+        sb.AppendLine("| Rule | Rewrites |\n|---|---|");
+        foreach (var (k, v) in applied.OrderByDescending(p => p.Value)) sb.AppendLine($"| `{k}` | {v:N0} |");
+        sb.AppendLine("\n### Left by hand (compiler errors, grouped)\n");
+        sb.AppendLine("| Error | Count |\n|---|---|");
+        var groups = errors.GroupBy(ErrorKey).OrderByDescending(g => g.Count()).ToList();
+        foreach (var g in groups.Take(top)) sb.AppendLine($"| `{g.Key}` | {g.Count():N0} |");
+        if (groups.Count > top) sb.AppendLine($"\n{groups.Count - top:N0} more kinds, {groups.Skip(top).Sum(g => g.Count()):N0} errors.");
+        sb.AppendLine("\n| Error code | Count |\n|---|---|");
+        foreach (var g in errors.GroupBy(e => e.Id).OrderByDescending(g => g.Count()).Take(12))
+            sb.AppendLine($"| {g.Key} | {g.Count():N0} |");
+        return sb.ToString();
+    }
+}

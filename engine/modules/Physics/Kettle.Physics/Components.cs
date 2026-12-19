@@ -70,7 +70,8 @@ public sealed class Rigidbody : Behaviour
     BodyID Id { get { system?.Sync(); return body?.id ?? default; } }
     bool Live => Id.IsInvalid == false && system != null;
 
-    public Vector3 velocity
+    /// <summary>Unity 6's name (its older <c>velocity</c>).</summary>
+    public Vector3 linearVelocity
     {
         get => Live ? system.World.Bodies.GetLinearVelocity(Id) : Vector3.Zero;
         set { if (Live) system.World.Bodies.SetLinearVelocity(Id, value); }
