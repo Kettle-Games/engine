@@ -102,6 +102,11 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (the player's new `--hold "key@from-to"`) takes the bard 7 m, the camera follows and the game's arrival notice
   shows (docs/status/m13-bards-built-walk.png). Without --deterministic a headless run ticks by the wall clock, so
   fast frames add up to little game time.
+- A saved value for a field that a game script doesn't have at all (Bards' CrowGuard fields that moved to
+  CrowGuardProfile, and fields the port dropped) is now one line per script, not one per object. Unity ignores these
+  values too. Engine types and fields that exist but can't be set keep the old "no public field" warning.
+  bards-play: 119 → 15 problems, all of that kind. 0 saved fields have nowhere to go, now that the net lane has the
+  NetworkTransform fields.
 - Climbing, by recorded input in bards-play. The bard stands before the nearest wall that faces the camera (a
   3.6 m Ruin Wall) and holds Shift (Dash, which is also Climb) and W for 3 s. Bards' ClimbController grabs on and
   climbs 2.7 m. That's its sphere-sweep climbing on Kettle's physics queries, unchanged.

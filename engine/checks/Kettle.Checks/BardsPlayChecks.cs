@@ -43,7 +43,7 @@ static class BardsPlayChecks
     static void Report(int types, int objects, int worldObjects, int worldProblems, float walked, float climbed, float rode, IReadOnlyList<string> problems, List<string> log, string root)
     {
         var faults = problems.Where(p => p.Contains(" threw in ")).ToList();
-        Note.Add($"{types} script types; the menu: {objects} objects; Play Offline: the Overworld, {worldObjects} objects, W walks the bard {walked:F1} m, Shift+W climbs a wall {climbed:F1} m, E hitches a caravan to a horse and mounts it, W rides it {rode:F1} m with the caravan in tow; {problems.Count} problems ({worldProblems} in the Overworld; {faults.Count} scripts threw), listed in play-problems.txt");
+        Note.Add($"{types} script types; the menu: {objects} objects; Play Offline: the Overworld, {worldObjects} objects, W walks the bard {walked:F1} m, Shift+W climbs a wall {climbed:F1} m, E hitches a caravan to a horse and mounts it, W rides it {rode:F1} m with the caravan in tow; {problems.Count} problems ({worldProblems} in the Overworld; {faults.Count} scripts threw; {problems.Count(p => p.Contains("no public field"))} saved fields with nowhere to go, {problems.Count(p => p.Contains("isn't a field of the script"))} left from older scripts), listed in play-problems.txt");
         foreach (var f in faults.Take(3)) Note.Add(f);
     }
 
