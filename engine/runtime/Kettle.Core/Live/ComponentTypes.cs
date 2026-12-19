@@ -35,7 +35,8 @@ public sealed class FieldBinding
     public static bool Supported(Type t) =>
         t == typeof(float) || t == typeof(double) || t == typeof(int) || t == typeof(long) || t == typeof(bool) || t == typeof(string)
         || t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color)
-        || t == typeof(ObjectId) || t == typeof(LayerMask) || t.IsEnum || t == typeof(Entity) || typeof(Behaviour).IsAssignableFrom(t);
+        || t == typeof(ObjectId) || t == typeof(LayerMask) || t.IsEnum || t == typeof(Entity) || typeof(Behaviour).IsAssignableFrom(t)
+        || typeof(NamedAsset).IsAssignableFrom(t) && !t.IsAbstract;
 
     public Value Get(Behaviour b) => ToValue(field.GetValue(b), FieldType);
 
@@ -63,6 +64,7 @@ public sealed class FieldBinding
             if (t == typeof(LayerMask)) return new LayerMask(checked((int)(long)v.AsNumber));
             if (t.IsEnum) return Enum.Parse(t, v.AsString, ignoreCase: true);
             if (t == typeof(Entity)) return v.IsNull ? null : scene?.Find(v.RefId);
+            if (typeof(NamedAsset).IsAssignableFrom(t)) return v.IsNull ? null : MakeNamed(t, v.AsString);
             if (typeof(Behaviour).IsAssignableFrom(t))
             {
                 if (v.IsNull) return null;
@@ -77,6 +79,16 @@ public sealed class FieldBinding
             throw new FormatException($"{name}: {v.ToJson()} doesn't fit a {t.Name} ({e.Message})");
         }
         throw new FormatException($"{name}: fields of type {t.Name} aren't authorable yet");
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "named asset types are made by the module that declares them, which keeps their constructors")]
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "as above")]
+    static NamedAsset MakeNamed(Type t, string name)
+    {
+        var a = (NamedAsset)ScriptableObject.CreateInstance(t);
+        a.assetName = name;
+        a.name = name;
+        return a;
     }
 
     public static Value ToValue(object o, Type t)
@@ -100,6 +112,7 @@ public sealed class FieldBinding
             case Enum en: return Value.Of(en.ToString());
             case Entity e: return Value.Ref(e.id, e.path);
             case Behaviour b: return Value.Ref(b.entity.id, b.entity.path);
+            case NamedAsset n: return n.assetName == null ? Value.Null : Value.Of(n.assetName);
         }
         return Value.Of(o.ToString());
     }
@@ -137,6 +150,7 @@ public sealed class ComponentType
     readonly Func<Behaviour> make;
     readonly Dictionary<string, object> defaults = new();
 
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "a behaviour's base classes are in the game or in Kettle, both rooted in the player build")]
     internal ComponentType(string name, [DynamicallyAccessedMembers(Members)] Type type, Func<Behaviour> make)
     {
         Name = name; Type = type; this.make = make;

@@ -51,6 +51,8 @@ static class AndroidChecks
 
         // an emulator: one already running (a developer's), else a headless one on a fresh virtual device
         Process started = null;
+        var said = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        string Said() => string.Join("\n", said.TakeLast(40));
         string serial = Devices(adb).FirstOrDefault(d => d.StartsWith("emulator-", StringComparison.Ordinal));
         try
         {
@@ -68,20 +70,25 @@ static class AndroidChecks
                 foreach (var a in new[] { "-avd", "kettle", "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot", "-gpu", "swiftshader_indirect", "-port", "5584" })
                     psi.ArgumentList.Add(a);
                 started = Process.Start(psi)!;
-                started.OutputDataReceived += (_, _) => { };
-                started.ErrorDataReceived += (_, _) => { };
+                started.OutputDataReceived += (_, e) => { if (e.Data != null) said.Enqueue(e.Data); };
+                started.ErrorDataReceived += (_, e) => { if (e.Data != null) said.Enqueue(e.Data); };
                 started.BeginOutputReadLine();
                 started.BeginErrorReadLine();
                 serial = "emulator-5584";
             }
             var boot = Stopwatch.StartNew();
-            AppleChecks.Tool(adb, 600, "-s", serial, "wait-for-device");
-            while (boot.Elapsed.TotalSeconds < 600 && Adb(adb, serial, "shell", "getprop", "sys.boot_completed").Trim() != "1")
+            // poll rather than wait-for-device, so an emulator that quits is reported at once, with what it said
+            while (boot.Elapsed.TotalSeconds < 600 && AppleChecks.Tool(adb, 30, "-s", serial, "get-state").output.Trim() != "device")
             {
-                Expect.That(started == null || !started.HasExited, "the emulator kept running");
+                Expect.That(started == null || !started.HasExited, $"the emulator kept running (it quit with {(started?.HasExited == true ? started.ExitCode : 0)})\n{Said()}");
                 Thread.Sleep(2000);
             }
-            Expect.Equal("1", Adb(adb, serial, "shell", "getprop", "sys.boot_completed").Trim(), $"the emulator booted in {boot.Elapsed.TotalSeconds:F0} s");
+            while (boot.Elapsed.TotalSeconds < 600 && Adb(adb, serial, "shell", "getprop", "sys.boot_completed").Trim() != "1")
+            {
+                Expect.That(started == null || !started.HasExited, $"the emulator kept running\n{Said()}");
+                Thread.Sleep(2000);
+            }
+            Expect.Equal("1", Adb(adb, serial, "shell", "getprop", "sys.boot_completed").Trim(), $"the emulator booted in {boot.Elapsed.TotalSeconds:F0} s\n{Said()}");
             string device = $"{Adb(adb, serial, "shell", "getprop", "ro.product.model").Trim()} (Android {Adb(adb, serial, "shell", "getprop", "ro.build.version.release").Trim()})";
 
             var (installed, installText) = AppleChecks.Tool(adb, 600, "-s", serial, "install", "-r", "-g", r.Player);

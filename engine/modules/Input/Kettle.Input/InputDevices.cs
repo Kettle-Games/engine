@@ -21,6 +21,7 @@ public static class InputDevices
         Input.SetButton(Input.Jump, Keyboard.Down(Keyboard.Key.Space) || Gamepad.Down(Gamepad.Button.South));
         Input.SetButton(Input.Fire, Keyboard.Down(Keyboard.Key.Enter) || Gamepad.Down(Gamepad.Button.West)
             || Gamepad.Read(Gamepad.Axis.RightTrigger) > 0.5f);
+        Kettle.InputSystem.Devices.Read();   // the Unity-style controls in use
     }
 
     /// <summary>Dead zone, rescaled so just past it reads near 0 and full tilt reads 1.</summary>

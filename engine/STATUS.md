@@ -927,7 +927,7 @@ new macOS runner, which had been building for linux-x64).
 - The scripts: `convert-unity` rewrites the game's scripts for Kettle into `<out>/scripts/` and writes
   `scripts-report.md`: an inventory of the Unity APIs they use (which Kettle has, under the same name or a
   counterpart), what the rewrite did, and what still doesn't compile, grouped. The rewrite (Roslyn) follows
-  [rewrite-rules.json](modules/Unity/Kettle.Unity.Import/rewrite-rules.json): 62 rules, each data with its own
+  [rewrite-rules.json](modules/Unity/Kettle.Unity.Import/rewrite-rules.json): 79 rules, each data with its own
   before/after snippet. Usings by name; then, pass by pass, only names the compiler can't bind against Kettle, matched
   on what it knows (`v.x` → `v.X` only where `v` is a vector), so a game's own names are never touched:
   `Vector3.up` → `Vector3.UnitY`, `.magnitude` → `.Length()`, `.normalized` → `Vector3.NormalizeSafe(v)`,
@@ -986,11 +986,22 @@ new macOS runner, which had been building for linux-x64).
     (a host-set loader; none yet, so Bards' design assets fall back to their code defaults), `AnimationCurve`,
     `Keyframe`, `Gradient` and its keys, and Unity's static `Destroy` / `DestroyImmediate` (with a delay too), so
     static code and ScriptableObjects can call them.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,370 rewrites in about 38 s; afterwards 219 of 404 scripts compile
-  clean against Kettle and 1,933 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 436 of the 1,197 Unity names the scripts use, covering 83% of uses (42% before). The
-  largest gaps left: IMGUI (`GUILayout`, `GUI`: Bards' debug panels), the Input System (`InputAction`), particles,
-  `LineRenderer`, audio settings, UI buttons and navigation. What's
+  - the Input System, as Bards uses it (namespace `Kettle.InputSystem`; `using UnityEngine.InputSystem` and its
+    sub-namespaces map there, written-out names too): `Keyboard.current` (by `Key` and by name), `Mouse.current`,
+    `Gamepad.current`, their controls (`isPressed`, `wasPressedThisFrame`, `ReadValue`), `InputAction` with bindings,
+    composites (2D vector / WASD, 1D axis, button with a modifier), overrides and display strings, phases and the
+    started/performed/canceled callbacks, `InputActionMap`, `InputActionAsset` read from `.inputactions` files (the
+    player loads the project's), `InputActionReference` (the converter turns Unity's reference into
+    `"<asset>:<Map>/<Action>"` and copies the asset), `InputSystem.onEvent`/`onDeviceChange`/`AddDevice`. Each leaf
+    control is an input slot named by its path (`<Gamepad>/leftStick/x`), so recordings, replays and checks drive
+    it like any other input. Nothing allocates a frame.
+  - `ProfilerMarker` (`Auto()`, `Begin`/`End`) as a Tracy zone; `Unity.Profiling` maps to Kettle.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,503 rewrites in about 36 s; afterwards 249 of 404 scripts compile
+  clean against Kettle and 1,603 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 492 of the 1,197 Unity names the scripts use, covering 84% of uses (42% before). The
+  largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), particles, `LineRenderer`, audio
+  settings, UI buttons and navigation, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
+  the Bards clone. What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
   System, `HideFlags`, `Gizmos`, layers, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
 - Roslyn moved to 5.0.0, which reads C# 14 extension members.

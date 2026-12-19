@@ -178,6 +178,7 @@ public sealed class LiveScene
 
     /// <summary>A script's new object with these components added in order (Unity's <c>new GameObject(name,
     /// typeof(A), typeof(B))</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "the game's behaviour types are rooted in the player build")]
     public Entity Spawn(string name, params Type[] components)
     {
         var e = Spawn(name);

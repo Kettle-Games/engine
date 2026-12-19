@@ -78,7 +78,7 @@ public sealed class Entity
 
     /// <summary>Unity's untyped form: <paramref name="type"/> must be a behaviour with a parameterless constructor. A
     /// Transform is already there, so asking for one gives it back; a RectTransform takes its place.</summary>
-    public Behaviour AddComponent(Type type)
+    public Behaviour AddComponent([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
     {
         if (type.IsInstanceOfType(transform)) return transform;
         if (!typeof(Behaviour).IsAssignableFrom(type) || type.IsAbstract)

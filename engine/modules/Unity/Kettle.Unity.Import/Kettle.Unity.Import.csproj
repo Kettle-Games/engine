@@ -9,6 +9,7 @@
     <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
     <ProjectReference Include="../../Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
     <PackageReference Include="StbImageSharp" />
+    <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <EmbeddedResource Include="rewrite-rules.json" LogicalName="Kettle.Unity.Import.rewrite-rules.json" />
   </ItemGroup>

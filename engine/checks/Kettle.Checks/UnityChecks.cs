@@ -380,9 +380,16 @@ static class UnityChecks
         Write(root, "Assets/Materials/Blue.mat", Material("Blue", "{r: 0.2, g: 0.4, b: 0.9, a: 1}"), "aaaa0000000000000000000000000003");
         Write(root, "Assets/Materials/Gold.mat", Material("Gold", "{r: 0.9, g: 0.7, b: 0.2, a: 1}"), "aaaa0000000000000000000000000004");
         Write(root, "Assets/Materials/Red.mat", Material("Red", "{r: 0.9, g: 0.15, b: 0.1, a: 1}"), "aaaa0000000000000000000000000007");
+        // an Input System asset (one action, with the id whose reference file ID Unity's importer was seen to give)
+        Write(root, "Assets/Controls.inputactions", """
+            { "name": "Controls", "maps": [ { "name": "Player", "id": "0cb06583-14d6-4e1a-9d19-8ea9795e480d",
+              "actions": [ { "name": "Move", "type": "Value", "id": "b676bf21-aa34-449f-a3eb-952dfbd0e0b9", "expectedControlType": "Vector2" } ],
+              "bindings": [ { "name": "", "path": "<Gamepad>/leftStick", "action": "Move", "isComposite": false, "isPartOfComposite": false } ] } ] }
+            """, "aaaa0000000000000000000000000020");
         Write(root, "Assets/Scripts/Spinner.cs", """
             using System.Collections.Generic;
             using UnityEngine;
+            using UnityEngine.InputSystem;
 
             public class Spinner : MonoBehaviour
             {
@@ -391,6 +398,7 @@ static class UnityChecks
                 public Color tint;
                 public GameObject target;
                 public List<string> tags;
+                public InputActionReference move;
                 [SerializeField] float turned;
 
                 void Update()
@@ -456,7 +464,7 @@ static class UnityChecks
         sb.Append(Go(400, "Crate", 401, 402, 403, 404, 405)).Append(Tr(401, 400, "{x: -2.5, y: 0.5, z: 0}", "{x: 0, y: 0.38268343, z: 0, w: 0.9238795}"));
         sb.Append(Mesh(402, 403, 400, "{fileID: 10202, " + builtIn, "03"));
         sb.Append("--- !u!65 &404\nBoxCollider:\n  m_GameObject: {fileID: 400}\n  m_IsTrigger: 0\n  m_Enabled: 1\n  m_Size: {x: 1, y: 1, z: 1}\n  m_Center: {x: 0, y: 0, z: 0}\n");
-        sb.Append($"--- !u!114 &405\nMonoBehaviour:\n  m_GameObject: {{fileID: 400}}\n  m_Enabled: 1\n  m_Script: {{fileID: 11500000, {mat}05, type: 3}}\n  m_Name: \n  speed: 45\n  axis: {{x: 0, y: 1, z: 0}}\n  tint: {{r: 1, g: 0, b: 0, a: 1}}\n  target: {{fileID: 500}}\n  tags:\n  - one\n  - two\n");
+        sb.Append($"--- !u!114 &405\nMonoBehaviour:\n  m_GameObject: {{fileID: 400}}\n  m_Enabled: 1\n  m_Script: {{fileID: 11500000, {mat}05, type: 3}}\n  m_Name: \n  speed: 45\n  axis: {{x: 0, y: 1, z: 0}}\n  tint: {{r: 1, g: 0, b: 0, a: 1}}\n  target: {{fileID: 500}}\n  tags:\n  - one\n  - two\n  move: {{fileID: 6527754025528827111, guid: aaaa0000000000000000000000000020, type: 3}}\n");
         sb.Append(Go(500, "Pyramid", 501, 502, 503)).Append(Tr(501, 500, "{x: 2.5, y: 0, z: 0}", scale: "{x: 2, y: 2, z: 2}"));
         sb.Append(Mesh(502, 503, 500, "{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}", "07"));
         sb.Append(Go(600, "Hidden", 601, 602, 603).Replace("m_IsActive: 1", "m_IsActive: 0\n  m_Layer: 4"));
@@ -586,6 +594,8 @@ static class UnityChecks
         Expect.Equal("#FF0000", fields["tint"].AsString, "script colour field");
         Expect.Equal(Find("Pyramid").id, fields["target"].RefId, "script reference to another object");
         Expect.Equal(2, fields["tags"].Count, "script list field");
+        Expect.Equal("Controls:Player/Move", fields["move"].AsString, "an InputActionReference by its action's file ID");
+        Expect.That(File.Exists(Path.Combine(outDir, "input", "Controls.inputactions")), "the .inputactions asset copied into input/");
         var ground = Find("Ground");
         Expect.Equal("plane", ground.children[0].GetComponent<Shape>().mesh, "plane under the object");
         Expect.Equal(new Vector3(10, 1, 10), ground.children[0].transform.localScale, "Unity's plane is 10 by 10");

@@ -11,6 +11,8 @@ public static unsafe class Mouse
     public enum Button { Left, Middle, Right }
     public static Vector2 Position { get; private set; }
     public static float Wheel { get; private set; }
+    /// <summary>How far the mouse moved since the last pump, in pixels (y down), relative mode included.</summary>
+    public static Vector2 Delta { get; private set; }
     static readonly bool[] held = new bool[3], pressed = new bool[3], released = new bool[3];
 
     public static bool Held(Button b) => held[(int)b];
@@ -20,6 +22,7 @@ public static unsafe class Mouse
     internal static void BeginFrame()
     {
         Wheel = 0;
+        Delta = Vector2.Zero;
         Array.Clear(pressed);
         Array.Clear(released);
     }
@@ -28,7 +31,10 @@ public static unsafe class Mouse
     {
         switch (e->Type)
         {
-            case SDL_EventType.SDL_EVENT_MOUSE_MOTION: Position = new Vector2(e->motion.x, e->motion.y); break;
+            case SDL_EventType.SDL_EVENT_MOUSE_MOTION:
+                Position = new Vector2(e->motion.x, e->motion.y);
+                Delta += new Vector2(e->motion.xrel, e->motion.yrel);
+                break;
             case SDL_EventType.SDL_EVENT_MOUSE_WHEEL: Wheel += e->wheel.y; break;
             case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN:
             case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP:

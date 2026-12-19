@@ -347,3 +347,11 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   ScriptableObject `.asset` files over yet. Bards' design assets (`DesignAsset.Load`) fall back to their classes'
   defaults until it does. `AnimationCurve` ignores wrap modes and key weights (Bards makes its curves in code and
   uses neither).
+- Unity names a sub-asset of an imported `.inputactions` file by a hash: an `InputActionReference`'s file ID is
+  XxHash64 (seed 0) of `"Type:MonoBehaviour->" + actionId + "0"`. Worked out from Bards' 17 references, all of which
+  it matches; a reference it doesn't match is left as a missing reference in the report.
+- Bards uses three packages from Kettle-Games/core (`com.kettle.inputicons`, `.buildtools`, `.editor`) whose sources
+  aren't in the Bards clone, so their names (`InputGlyphs`, `InputFamily`) stay as errors. Next step: read them from
+  that repository, or a local packages folder, the same way as Bards' own scripts.
+- The Input System's gamepad is one pad (the first connected); `Gamepad.all` and several local players aren't there
+  (Bards doesn't use them). Interactions and processors in `.inputactions` (hold, tap, invert) are read but ignored.

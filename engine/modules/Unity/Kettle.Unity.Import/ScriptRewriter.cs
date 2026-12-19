@@ -286,6 +286,7 @@ public sealed class ScriptRewriter
 
     void CollectIdentifier(SemanticModel model, IdentifierNameSyntax id, Dictionary<SyntaxNode, Edit> edits)
     {
+        if (CollectNamespace(model, id, edits)) return;
         if (id.Parent is QualifiedNameSyntax qn && qn.Left == id && qn.Parent is not UsingDirectiveSyntax && qn.Parent is not QualifiedNameSyntax) { CollectPrefix(model, qn, id, edits); return; }
         if (id.Parent is MemberAccessExpressionSyntax pa && pa.Expression == id) CollectPrefix(model, pa, id, edits);
         if (Binds(model.GetSymbolInfo(id))) return;
@@ -296,6 +297,31 @@ public sealed class ScriptRewriter
         var rule = Rules.FirstOrDefault(r => r.Kind == "inherited" && r.From == name && Fits(r, invocation, model, id));
         if (rule == null || !InBehaviour(model, id)) return;
         edits[rule.Args != null ? invocation : id] = new Edit(rule, "inherited");
+    }
+
+    // UnityEngine.InputSystem.Gamepad → Kettle.InputSystem.Gamepad: a written-out namespace that a using rule maps to
+    // exactly one of Kettle's (the longest that matches)
+    bool CollectNamespace(SemanticModel model, IdentifierNameSyntax id, Dictionary<SyntaxNode, Edit> edits)
+    {
+        if (id.Parent is not (QualifiedNameSyntax or MemberAccessExpressionSyntax)) return false;
+        SyntaxNode node = id, best = null;
+        string dotted = id.Identifier.Text;
+        RewriteRule bestRule = null;
+        while (true)
+        {
+            var p = node.Parent;
+            string right;
+            if (p is QualifiedNameSyntax q && q.Left == node) right = q.Right.Identifier.Text;
+            else if (p is MemberAccessExpressionSyntax m && m.Expression == node && m.IsKind(SyntaxKind.SimpleMemberAccessExpression)) right = m.Name.Identifier.Text;
+            else break;
+            dotted += "." + right;
+            node = p;
+            var rule = Rules.FirstOrDefault(r => r.Kind == "using" && r.From == dotted && r.Usings.Length == 1);
+            if (rule != null) { best = node; bestRule = rule; }
+        }
+        if (best == null || Binds(model.GetSymbolInfo(id))) return false;
+        edits[best] = new Edit(bestRule, "namespace");
+        return true;
     }
 
     // a constructor Kettle doesn't have: new GameObject("x") → scene.Spawn("x")
@@ -413,6 +439,11 @@ public sealed class ScriptRewriter
                 _ => (ExpressionSyntax)rewritten,
             };
             return swapped.WithAdditionalAnnotations(Swapped).WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
+        }
+        if (edit.Kind == "namespace")
+        {
+            SyntaxNode ns = rewritten is QualifiedNameSyntax ? SyntaxFactory.ParseName(edit.Rule.Usings[0]) : SyntaxFactory.ParseExpression(edit.Rule.Usings[0]);
+            return ns.WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
         }
         if (edit.Kind == "type")
         {

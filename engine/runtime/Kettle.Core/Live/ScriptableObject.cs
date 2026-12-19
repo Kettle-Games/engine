@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Kettle;
 
 /// <summary>
@@ -17,9 +19,11 @@ public abstract class ScriptableObject
     protected internal virtual void OnDestroy() { }
     protected internal virtual void OnValidate() { }
 
-    public static T CreateInstance<T>() where T : ScriptableObject => (T)CreateInstance(typeof(T));
+    const DynamicallyAccessedMemberTypes Made = DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.NonPublicConstructors;
 
-    public static ScriptableObject CreateInstance(Type type)
+    public static T CreateInstance<[DynamicallyAccessedMembers(Made)] T>() where T : ScriptableObject => (T)CreateInstance(typeof(T));
+
+    public static ScriptableObject CreateInstance([DynamicallyAccessedMembers(Made)] Type type)
     {
         var o = (ScriptableObject)Activator.CreateInstance(type, nonPublic: true)!;
         o.Awake();
@@ -39,6 +43,14 @@ public abstract class ScriptableObject
     public static void DestroyImmediate(object thing) => Behaviour.Destroy(thing);
 
     public override string ToString() => $"{name} ({GetType().Name})";
+}
+
+/// <summary>An asset saved in a field by its name (an input action as "Input Actions:Player/Move"): a field of a
+/// NamedAsset type is saved as the name and made from it when the scene loads; the type finds what the name means
+/// when it's used.</summary>
+public abstract class NamedAsset : ScriptableObject
+{
+    public string assetName;
 }
 
 /// <summary>Unity's Resources: assets loaded by name at run time. A game's host sets <see cref="Loader"/> to its

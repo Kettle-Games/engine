@@ -451,6 +451,8 @@ public sealed class UnityConverter
                         return cx.ObjectOf.TryGetValue(goId, out var id) ? Value.Ref(id, null) : Value.Null;
                     }
                     string p = Project.PathOf(r.Guid);
+                    if (p != null && p.EndsWith(".inputactions", StringComparison.OrdinalIgnoreCase) && InputActionOf(p, r.FileId) is { } action)
+                        return Value.Of(action);
                     return Value.Of(p == null ? $"unity:{r.Guid}#{r.FileId}" : p);
                 }
                 if (m.Count is 2 or 3 or 4 && m["x"] != null && m["y"] != null)
@@ -462,6 +464,45 @@ public sealed class UnityConverter
                 return Value.Object(m.Items.Select(kv => new KeyValuePair<string, Value>(kv.Key, FieldValue(cx, kv.Value, depth + 1))).ToList());
         }
         return Value.Null;
+    }
+
+    // ---- input actions ----
+
+    readonly Dictionary<string, Dictionary<long, string>> inputActions = new(StringComparer.Ordinal);
+
+    /// <summary>An InputActionReference into a .inputactions asset as Kettle saves it ("Input Actions:Player/Move").
+    /// Unity's importer makes one reference per action, its file ID the XxHash64 of "Type:MonoBehaviour->" + the
+    /// action's id + "0". The asset is copied into the converted project (input/), where the player loads it.</summary>
+    string InputActionOf(string assetPath, long fileId)
+    {
+        if (!inputActions.TryGetValue(assetPath, out var byId))
+        {
+            byId = new Dictionary<long, string>();
+            string asset = Path.GetFileNameWithoutExtension(assetPath);
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Project.Root, assetPath)));
+                foreach (var map in doc.RootElement.GetProperty("maps").EnumerateArray())
+                    foreach (var a in map.GetProperty("actions").EnumerateArray())
+                    {
+                        string id = a.GetProperty("id").GetString();
+                        long fid = unchecked((long)System.IO.Hashing.XxHash64.HashToUInt64(Encoding.UTF8.GetBytes("Type:MonoBehaviour->" + id + "0")));
+                        byId[fid] = $"{asset}:{map.GetProperty("name").GetString()}/{a.GetProperty("name").GetString()}";
+                    }
+                string dst = Path.Combine(Out, "input", Path.GetFileName(assetPath));
+                Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                File.Copy(Path.Combine(Project.Root, assetPath), dst, overwrite: true);
+                Report.Count("input actions asset");
+            }
+            catch (Exception e) when (e is IOException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                Report.Skip("InputActionAsset", $"{assetPath} unreadable ({e.Message})");
+            }
+            inputActions[assetPath] = byId;
+        }
+        if (byId.TryGetValue(fileId, out var name)) { Report.Count("input action reference"); return name; }
+        Report.Skip("InputActionReference", "not an action of its asset");
+        return null;
     }
 
     void RenderSettings(Context cx, UnityObject rs)

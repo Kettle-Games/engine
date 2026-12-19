@@ -28,6 +28,14 @@ public static unsafe class Keyboard
         return keys != null && i < n && keys[i];
     }
 
+    /// <summary>Whether the key at a USB HID usage code (SDL's scancode: A is 4, Space 44, Left Shift 225) is held.</summary>
+    public static bool DownScancode(int scancode)
+    {
+        int n;
+        var keys = SDL_GetKeyboardState(&n);
+        return keys != null && scancode > 0 && scancode < n && keys[scancode];
+    }
+
     static readonly bool[] was = new bool[16];
 
     /// <summary>True on the frame <paramref name="k"/> went down (call once a frame per key).</summary>

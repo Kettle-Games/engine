@@ -42,6 +42,8 @@ static class Player
             var net = Kettle.Net.NetModule.Register(runtime);
             Kettle.Animation.AnimationModule.Register(runtime);
             Kettle.Terrain.TerrainModule.Register(runtime, project.Root);
+            int inputAssets = Kettle.InputSystem.InputActionAsset.LoadAll(project.Root);   // Unity .inputactions the converter brought over
+            if (inputAssets > 0) Log.Info($"input: {inputAssets} action asset(s)");
             var gameUi = Kettle.GameUI.GameUiModule.Register(runtime);
             var xrRig = Kettle.XR.XrModule.Register(runtime);
             string shot = ArgValue(args, "--shot");

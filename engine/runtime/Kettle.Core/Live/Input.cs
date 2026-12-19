@@ -7,7 +7,7 @@ namespace Kettle;
 /// <c>hold</c>/<c>press</c> lines. The device layer (milestone 8) will feed the same names. Reading allocates nothing.</summary>
 public static class Input
 {
-    const int Max = 32;
+    const int Max = 512;
     static readonly string[] names = new string[Max];
     static readonly float[] axis = new float[Max];
     static readonly bool[] held = new bool[Max], tapped = new bool[Max];   // fed between frames
@@ -50,7 +50,23 @@ public static class Input
     /// <summary>True on the one frame the button came up.</summary>
     public static bool GetButtonUp(string name) { int i = Find(name); return i >= 0 && before[i] && !now[i]; }
 
+    // ---- by slot (the Input System's controls read these; nothing allocates) ----
+
+    /// <summary>The value fed to a slot: its axis (unclamped for a value fed with <see cref="SetValue"/>), else 1 while
+    /// its button is down.</summary>
+    public static float ValueAt(int slot) => axis[slot] != 0 ? axis[slot] : now[slot] ? 1 : 0;
+    public static bool HeldAt(int slot) => now[slot];
+    public static bool PressedAt(int slot) => now[slot] && !before[slot];
+    public static bool ReleasedAt(int slot) => before[slot] && !now[slot];
+
+    /// <summary>Called at the start of each frame once the slots have their new values (the Input System updates its
+    /// actions here, before any phase runs).</summary>
+    public static Action FrameStarted;
+
     // ---- feeding (hosts) ----
+
+    /// <summary>Holds a value without clamping it (mouse movement in pixels, scroll). Takes effect from the next frame.</summary>
+    public static void SetValue(string name, float value) => axis[Slot(name)] = value;
 
     /// <summary>Holds an axis at a value (0 lets go). Takes effect from the next frame.</summary>
     public static void SetAxis(string name, float value) => axis[Slot(name)] = Math.Clamp(value, -1f, 1f);
@@ -105,5 +121,6 @@ public static class Input
             now[i] = held[i] || tapped[i];
             tapped[i] = false;
         }
+        FrameStarted?.Invoke();
     }
 }

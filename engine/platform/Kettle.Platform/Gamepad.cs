@@ -8,7 +8,7 @@ namespace Kettle.Platform;
 public static unsafe class Gamepad
 {
     public enum Axis { LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger }
-    public enum Button { South, East, West, North, Back, Start, LeftShoulder, RightShoulder, DpadUp, DpadDown, DpadLeft, DpadRight }
+    public enum Button { South, East, West, North, Back, Start, LeftShoulder, RightShoulder, DpadUp, DpadDown, DpadLeft, DpadRight, LeftStick, RightStick }
 
     static SDL_Gamepad* pad;
     static SDL_JoystickID padId;
@@ -64,7 +64,8 @@ public static unsafe class Gamepad
             Button.Back => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_BACK, Button.Start => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_START,
             Button.LeftShoulder => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, Button.RightShoulder => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
             Button.DpadUp => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_UP, Button.DpadDown => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_DOWN,
-            Button.DpadLeft => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_LEFT, _ => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+            Button.DpadLeft => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_LEFT, Button.DpadRight => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+            Button.LeftStick => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_LEFT_STICK, _ => SDL_GamepadButton.SDL_GAMEPAD_BUTTON_RIGHT_STICK,
         };
         return SDL_GetGamepadButton(pad, sdl);
     }
