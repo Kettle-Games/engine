@@ -151,6 +151,10 @@ public sealed class ScriptRewriter
             }
             if (!changed) break;
         }
+        // Unity Netcode's [Rpc] methods: sent by a first line and received by a static method (NetcodeRpcs)
+        int rpcs = 0;
+        for (int i = 0; i < trees.Count; i++) { trees[i] = NetcodeRpcs.Rewrite(trees[i], out int n); rpcs += n; }
+        if (rpcs > 0) { Applied["netcode-rpc"] = rpcs; compilation = Compile(trees, refs); }
         // one error per place and kind ([Tooltip] is reported as both Tooltip and TooltipAttribute)
         errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
             .DistinctBy(d => (d.Location.SourceTree?.FilePath, d.Location.SourceSpan.Start, ErrorKey(d))).ToList();

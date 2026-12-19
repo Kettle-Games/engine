@@ -36,6 +36,8 @@ public sealed partial class UnityConverter
         ["UnityEngine.EventSystems.EventSystem"] = "EventSystem",
         ["UnityEngine.EventSystems.StandaloneInputModule"] = "StandaloneInputModule",
         ["UnityEngine.InputSystem.UI.InputSystemUIInputModule"] = "InputSystemUIInputModule",
+        ["Unity.Netcode.NetworkObject"] = "NetworkObject",
+        ["Unity.Netcode.Components.NetworkTransform"] = "NetworkTransform",
     };
 
     /// <summary>The package class a MonoBehaviour names ("TMPro.TMP_InputField"), or null.</summary>
@@ -69,6 +71,12 @@ public sealed partial class UnityConverter
             case "TextMeshProUGUI": case "TextMeshPro": Graphic(c, b, "m_fontColor"); TextFields(c, b); break;
             case "Button": case "Toggle": case "Slider": case "Selectable": SelectableFields(cx, c, b); break;
             case "ToggleGroup": Flag(c, b, "m_AllowSwitchOff", "allowSwitchOff"); break;
+            case "NetworkObject": Flag(c, b, "DontDestroyWithOwner", "DontDestroyWithOwner"); break;
+            case "NetworkTransform":
+                // Unity's is moved by the server unless its AuthorityMode is Owner (Kettle's default is the owner)
+                c.Fields.Add(new("ownerAuthority", Value.Of(b["AuthorityMode"]?.Int() == 1)));
+                if (b["Interpolate"]?.Int(1) == 0) c.Fields.Add(new("smoothing", Value.Of(0.0)));
+                break;
             case "CanvasScaler":
                 Enum<CanvasScaler.ScaleMode>(c, b, "m_UiScaleMode", "uiScaleMode");
                 Num(c, b, "m_ScaleFactor", "scaleFactor");
