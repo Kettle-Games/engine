@@ -10,6 +10,9 @@ public sealed class Entry
     public Who Who;
     public string Label;
     public Command Forward, Inverse;
+    /// <summary>The command that takes back this entry's own effect, captured when it was applied (null: it changed
+    /// nothing itself). Unlike <see cref="Inverse"/> it never changes later; <see cref="Kernel.ViewAt"/> walks these.</summary>
+    public Command Reverse;
     public IReadOnlyList<Delta> Deltas = Array.Empty<Delta>();
     public long Of;                  // for Undo/Redo/Revert: the entry it acts on
     public DateTime Time;

@@ -24,7 +24,7 @@ public sealed partial class CommandText
                   set <obj>.<Type>.<field> <value> · clear <obj>.<Type>.<field> · begin <label> … end
         files:    file create <path> [<text>] · file move <from> <to> · file rename <path> <name> · file duplicate <from> <to>
                   file delete <path> · file label <path> [labels …]
-        timeline: undo · redo · checkpoint <name> · back <name> · revert <#seq> · history · feed [n]
+        timeline: undo · redo · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
         playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game
                   bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
@@ -99,6 +99,7 @@ public sealed partial class CommandText
                 case "redo": { s.End(); var e = k.Redo(who); return Answer.Yes(e.Label); }
                 case "checkpoint": { string n = Unquote(s.Rest()); k.Checkpoint(n, who); return Answer.Yes($"checkpoint \"{n}\""); }
                 case "back": { string n = Unquote(s.Rest()); var e = k.Back(n, who); return Answer.Yes(e.Label); }
+                case "restore" when s.Peek() is { } r && (r.StartsWith('#') || r.StartsWith('"')): return Restore(s, who);
                 case "revert": { string t = s.Word().TrimStart('#'); s.End(); var e = k.Revert(long.Parse(t, CultureInfo.InvariantCulture), who); return Answer.Yes(e.Label); }
                 case "select": return Select(s, who);
                 case "lock" or "unlock":

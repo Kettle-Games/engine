@@ -81,6 +81,8 @@ public sealed class StudioShell : IShell
         changesPanel = new ChangesPanel(kernel, Commands);
         chrome = new FocusChrome(kernel, Commands);
         Versions = new Versions(kernel, Commands);
+        People = new People(kernel);
+        Versions.People = People;
         listen = (level, text) =>
         {
             lock (consoleGate)
@@ -166,7 +168,7 @@ public sealed class StudioShell : IShell
     public bool LocalAxes;
     /// <summary>Snap: moves in steps of a quarter metre, turns of 15 degrees, scales of a tenth (as Ctrl held).</summary>
     public bool Snap;
-    public enum Menu { None, Scenes, Search, History, Tools, Add }
+    public enum Menu { None, Scenes, Search, History, Tools, Add, People }
     /// <summary>The menu open under the pills (one at a time).</summary>
     public Menu Showing { get; set; }
     /// <summary>The inspector was put away for this selection (it comes back with the next one).</summary>
@@ -197,6 +199,8 @@ public sealed class StudioShell : IShell
     {
         float m = FocusChrome.Margin, below = m + FocusChrome.Bar + PanelGap;
         view = new Rect(0, 0, screenW, screenH);
+        People.Sync();
+        editingNow = default;
         // Escape closes an open menu first (its own field too)
         bool escaped = false;
         if (input.Key(ShellKeys.Escape) && Showing != Menu.None && (!ui.Typing || ui.Focused is "search field" or "scenes filter" or "add filter"))
@@ -205,6 +209,7 @@ public sealed class StudioShell : IShell
             ui.Unfocus();
             escaped = true;
         }
+        if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
         bool keys = !ui.Typing;
         // F1: play or edit; F2: pause; Ctrl R: restart (from anywhere, playing or not)
         if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
@@ -220,6 +225,7 @@ public sealed class StudioShell : IShell
             if (topSlide.Visible) ModePill(m - (1 - topSlide.Eased) * (FocusChrome.Bar + m + 20), renderer);
             if (Showing == Menu.Search) SearchMenu(new Rect(m, m, 0, 0));
             chrome.DrawToasts(ui, input.Dt, screenW, screenH);
+            People.Share(Camera, null, null, default, default, null, true);
             return;
         }
 
@@ -246,7 +252,14 @@ public sealed class StudioShell : IShell
             if (k.Selection.Selected.Count > 0) Commands.Send("select none");
             File = null;
         }
+        if (People.Following is { HasView: true } followed)
+        {
+            Camera.Pivot = followed.Pivot; Camera.Yaw = followed.Yaw; Camera.Pitch = followed.Pitch;
+            if (followed.Distance > 0) Camera.Distance = followed.Distance;
+        }
         bool cameraBusy = dragAxis < 0 && Camera.Update(input, view, screenW, screenH, false, ui.Typing);
+        // moving your own camera stops following
+        if (cameraBusy && People.Following != null && Camera.Active != SceneCamera.Gesture.None) People.Following = null;
         if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (keys) Shortcuts(input);
         ToolKeys(input);
@@ -298,6 +311,14 @@ public sealed class StudioShell : IShell
             case FocusChrome.SceneAction.History: Showing = Showing == Menu.History ? Menu.None : Menu.History; break;
         }
         ModePill(m, renderer);
+        if (People.Following is { } following && chrome.FollowBar(ui, screenW, screenH, m + FocusChrome.Bar + 8, following)) People.Following = null;
+        var peoplePill = default(Rect);
+        if (People.Shared)
+            switch (chrome.PeoplePill(ui, screenW, m, People, Showing == Menu.People, out peoplePill))
+            {
+                case FocusChrome.PeopleAction.Menu: Showing = Showing == Menu.People ? Menu.None : Menu.People; break;
+                case FocusChrome.PeopleAction.Invite: Invite(); break;
+            }
         var under = new Rect(m, below, 0, 0);
         switch (Showing)
         {
@@ -310,14 +331,31 @@ public sealed class StudioShell : IShell
                 if (!ReferenceEquals(versionsOf, k.ActiveScene)) { versionsOf = k.ActiveScene; versionsTitle = FocusChrome.SceneTitle(k.ActiveScene); }
                 Versions.Draw(ui, new Rect(m, below, 0, 0), screenH - below - 70, versionsTitle);
                 break;
+            case Menu.People when People.Shared:
+                switch (chrome.PeopleMenu(ui, peoplePill, People, out var who))
+                {
+                    case FocusChrome.PersonAction.Follow or FocusChrome.PersonAction.Watch:
+                        People.Following = ReferenceEquals(People.Following, who) ? null : who;
+                        Showing = Menu.None;
+                        break;
+                    case FocusChrome.PersonAction.GoTo:
+                        Showing = Menu.None;
+                        GoTo(who);
+                        break;
+                    case FocusChrome.PersonAction.CopyLink: Invite(); break;
+                }
+                break;
         }
         // a press outside an open menu closes it
         // a press outside an open menu closes it (and does nothing else: it doesn't deselect)
-        if (input.Pressed && Showing is Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
+        if (input.Pressed && Showing is Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add or Menu.People && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
         bool closing = menuClosedAt.X >= 0;
         if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
         chrome.DrawToasts(ui, input.Dt, screenW, (bottomSlide.Visible ? screenH - bottomIn : screenH) - FocusChrome.Bar - m - 6);
+        PeerNote(input.Dt, m, (bottomSlide.Visible ? screenH - bottomIn - PanelGap : screenH - 40) - 8);
+        People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
+                     dragAxis >= 0 ? DragWord : editingNow.field != null ? "editing" : null, Selected(), editingNow.comp, editingNow.field, false);
 
         if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing) ViewInput(input);
         AltPick(input);
@@ -327,6 +365,70 @@ public sealed class StudioShell : IShell
     /// <summary>History with nothing to save (the clock in the scene selector).</summary>
     public Versions Versions { get; private set; }
     string versionsOf, versionsTitle;
+
+    // ---- presence: the people in the session ----
+
+    /// <summary>Who's here, where they are and what they're doing (from the session, or set by checks).</summary>
+    public People People { get; }
+    /// <summary>The value you're editing this frame (the inspector sets it).</summary>
+    (ObjectId comp, string field) editingNow;
+    string DragWord => dragTool switch { GizmoTool.Rotate => "rotating", GizmoTool.Scale => "scaling", _ => "moving" };
+
+    /// <summary>Invite: copies the session's link (once a host gives one).</summary>
+    void Invite()
+    {
+        if (People.Link == null) { NotYet("invite links"); return; }
+        Clipboard?.Invoke(People.Link);
+        chrome.Toasts.Say("Link copied: anyone with it can join and edit");
+    }
+
+    /// <summary>Puts text on the system clipboard (the host sets it).</summary>
+    public Action<string> Clipboard;
+
+    /// <summary>Go to: opens the scene someone is in and frames what they have selected.</summary>
+    void GoTo(Person p)
+    {
+        if (p.Scene != null && p.Scene != k.ActiveScene) OpenSceneFile(p.Scene);
+        if (k.ActiveScene != null && p.Selection.Count > 0) Camera.FrameObjects(k.Scene, p.Selection);
+        else if (p.HasView) { Camera.Pivot = p.Pivot; Camera.Yaw = p.Yaw; Camera.Pitch = p.Pitch; }
+    }
+
+    // someone else's latest change, bottom left, with Put back
+    long noteSeq, noteSeen;
+    float noteAge;
+    string noteText;
+    Person noteBy = new();
+
+    void PeerNote(float dt, float m, float bottom)
+    {
+        var t = k.History.Timeline;
+        if (t.Count > 0 && t[^1].Seq != noteSeen)
+        {
+            var e = t[^1];
+            noteSeen = e.Seq;
+            if (e.Who == Who.Peer && e.Kind is EntryKind.Shared or EntryKind.Do && e.Deltas.Count > 0)
+            {
+                var (who, colour, line) = Versions.Describe(e);
+                // in a session, revert takes the session's number for the edit: the latest one, as it's just come in
+                noteSeq = k.Session?.Seq ?? e.Seq; noteText = line; noteAge = 0;
+                noteBy = People.Find(who) ?? new Person { Name = who, Initials = who.Length >= 2 ? who[..2].ToUpperInvariant() : who, Colour = colour };
+            }
+        }
+        if (noteText == null) return;
+        noteAge += dt;
+        if (noteAge > 8) { noteText = null; return; }
+        var c = ui.Canvas;
+        float tw = MathF.Ceiling(c.Measure(noteText));
+        var r = new Rect(m, bottom - 44, 6 + 28 + 10 + tw + 12 + 84 + 6, 44);
+        ui.Panel(r, 18);
+        FocusChrome.Avatar(c, new Vector2(r.X + 6 + 14, r.Center.Y), noteBy);
+        c.Text(r.X + 44, ui.TextY(r), noteText, Theme.Text);
+        var back = new Rect(r.Right - 6 - 84, r.Y + 7, 84, 30);
+        ui.Place("put back", back);
+        c.RoundFill(back, 10, new Color(1, 1, 1, back.Contains(ui.Input.Pointer) ? 0.24f : 0.14f));
+        c.Text(back.X + (back.W - c.Measure("Put back")) / 2, ui.TextY(back), "Put back", Theme.Text);
+        if (ui.Clicked(back)) { Commands.Send("revert #" + noteSeq.ToString(CultureInfo.InvariantCulture)); noteText = null; }
+    }
 
     // ---- adding an object: the hierarchy's + (Ctrl Shift N) ----
 
@@ -828,17 +930,102 @@ public sealed class StudioShell : IShell
             var origin = world.Translation;
             bool mine = dragAxis >= 0 && id == dragging;
             var at = origin + (mine && dragTool == GizmoTool.Move ? dragDelta : Vector3.Zero);
-            if (ScreenBox(id) is { } sb) { c.Outline(sb, Theme.Accent, 2); c.Text(sb.X, sb.Bottom + 3, k.Scene.Get(id).Name, Theme.Text); }
+            if (ScreenBox(id) is { } sb)
+            {
+                c.Outline(sb, Theme.Accent, 2);
+                if (People.Shared) FocusChrome.Tag(c, sb.X, sb.Bottom + 4, People.You.SelectionTag(id, k.Scene.Get(id).Name), People.You.Colour);
+                else c.Text(sb.X, sb.Bottom + 3, k.Scene.Get(id).Name, Theme.Text);
+            }
             if (!mine) GizmoLength = LengthAt(at);
             AimAxes(id);
             if (!NoHandles && ScreenOf(at) is { } o) Handles(c, input, world, at, o, mine);
         }
+        if (People.Shared) Others(c);
         // History's chosen row: what changed since then, outlined in your colour
         if (Showing == Menu.History && Versions.Chosen != 0)
             foreach (var since in Versions.Since)
-                if (k.Scene.Contains(since) && ScreenBox(since) is { } box)
-                    c.Outline(box, Kettle.Shells.Versions.You with { a = 0.8f }, 1.5f);
+            {
+                var now = k.Scene.Contains(since) ? ScreenBox(since) : null;
+                if (now is { } box) c.Outline(box, Kettle.Shells.Versions.You with { a = 0.8f }, 1.5f);
+                // the preview: where it was then, a dashed ghost (and a line to where it is now)
+                if (Versions.Past?.Get(since) == null) continue;
+                var then = Placement.World(Versions.Past, since).Translation;
+                if (ScreenOf(then) is not { } ts) continue;
+                if (now is { } nb && ScreenOf(Placement.World(k.Scene, since).Translation) is { } ns)
+                {
+                    var d = ts - ns;
+                    if (d.LengthSquared() < 4) continue;
+                    var ghost = new Rect(nb.X + d.X, nb.Y + d.Y, nb.W, nb.H);
+                    FocusChrome.Dashed(c, ghost, new Color(1, 1, 1, 0.85f));
+                    c.Line(ghost.Center, nb.Center, new Color(1, 1, 1, 0.5f), 1);
+                }
+                else FocusChrome.Dashed(c, new Rect(ts.X - 18, ts.Y - 18, 36, 36), new Color(1, 1, 1, 0.85f));
+            }
         c.NoClip();
+    }
+
+    /// <summary>The others in this scene: their selections outlined in their colour and tagged, an agent's area
+    /// dashed with what it's doing, and their pointers.</summary>
+    void Others(UiCanvas c)
+    {
+        for (int i = 1; i < People.All.Count; i++)
+        {
+            var p = People.All[i];
+            if (!p.Online || p.Scene != null && p.Scene != k.ActiveScene) continue;
+            if (p.Agent)
+            {
+                // its area: round everything it has in hand
+                Rect area = default;
+                bool any = false;
+                foreach (var a in p.Selection)
+                    if (k.Scene.Contains(a) && ScreenBox(a) is { } ab) { area = any ? Union(area, ab) : ab; any = true; }
+                if (any)
+                {
+                    area = new Rect(area.X - 8, area.Y - 8, area.W + 16, area.H + 16);
+                    c.RoundFill(area, 10, p.Colour with { a = 0.08f });
+                    FocusChrome.Dashed(c, area, p.Colour);
+                    AgentBar(c, p, area.X, area.Bottom + 8);
+                }
+            }
+            else
+                foreach (var s in p.Selection)
+                    if (k.Scene.Contains(s) && ScreenBox(s) is { } box)
+                    {
+                        c.Outline(box, p.Colour, 2);
+                        FocusChrome.Tag(c, box.X, box.Bottom + 4, p.SelectionTag(s, k.Scene.Get(s).Name), p.Colour);
+                        break;
+                    }
+            if (p.Pointer is { } at && ScreenOf(at) is { } sp && view.Contains(sp)) FocusChrome.Cursor(c, sp, p);
+        }
+    }
+
+    static Rect Union(Rect a, Rect b)
+    {
+        float x = MathF.Min(a.X, b.X), y = MathF.Min(a.Y, b.Y);
+        return new Rect(x, y, MathF.Max(a.Right, b.Right) - x, MathF.Max(a.Bottom, b.Bottom) - y);
+    }
+
+    string agentLine, agentLineFor;
+    float agentProgressFor = -2;
+
+    /// <summary>"Agent · scattering flowers 62% · Stop" under an agent's area.</summary>
+    void AgentBar(UiCanvas c, Person p, float x, float y)
+    {
+        if (!ReferenceEquals(agentLineFor, p.Doing) || agentProgressFor != p.Progress)
+        {
+            agentLineFor = p.Doing; agentProgressFor = p.Progress;
+            agentLine = p.Name + (p.Doing != null ? " · " + p.Doing : "") + (p.Progress >= 0 ? $"  {(int)(p.Progress * 100)}%" : "");
+        }
+        float tw = MathF.Ceiling(c.Measure(agentLine));
+        var bar = new Rect(x, y, 6 + 22 + 8 + tw + 10 + 50 + 4, 34);
+        ui.Panel(bar, 14);
+        FocusChrome.Avatar(c, new Vector2(bar.X + 6 + 11, bar.Center.Y), p, 10);
+        c.Text(bar.X + 36, ui.TextY(bar), agentLine, Theme.Text);
+        var stop = new Rect(bar.Right - 4 - 50, bar.Y + 4, 50, 26);
+        ui.Place("stop agent", stop);
+        c.RoundFill(stop, 9, new Color(1, 1, 1, stop.Contains(ui.Input.Pointer) ? 0.24f : 0.14f));
+        c.Text(stop.X + (stop.W - c.Measure("Stop")) / 2, ui.TextY(stop), "Stop", Theme.Text);
+        if (ui.Clicked(stop)) NotYet("stopping an agent");
     }
 
     // ---- clicks and drags in the view ----
@@ -1266,6 +1453,8 @@ public sealed class StudioShell : IShell
             else if (ui.Row(row, locked != null ? $"{t.Label} ({locked})" : t.Label, selected.Contains(t.Id), t.WidgetId, t.Depth * 14, locked != null ? Theme.Warn : null)
                      && (selected.Count != 1 || selected[0] != t.Id))
                 Commands.Send("select " + Ref(t.Id));
+            if (People.Shared && People.SelectedBy(t.Id) is { } by)
+                FocusChrome.Avatar(c, new Vector2(row.Right - 12, row.Center.Y), by, 8);
             if (search.Length > 0)
             {
                 // where a found object is: its parent's path, dim, at the right
@@ -1372,6 +1561,8 @@ public sealed class StudioShell : IShell
                     hx += 20;
                 }
                 hx += c.Text(hx, ui.TextY(head), card.Title, card.On ? Theme.Text : Theme.Dim) + 8;
+                if (People.Shared && People.EditingIn(model.Id, comp.Id) is { } inHere)
+                    FocusChrome.Avatar(c, new Vector2(hx + 6, head.Center.Y), inHere, 8);
                 float right = head.Right - (card.RemoveId != null ? 26 : 4);
                 if (!open)
                 {
@@ -1406,6 +1597,13 @@ public sealed class StudioShell : IShell
                 if (nameCell.Contains(ui.Input.Pointer) && c.Clipped.Contains(ui.Input.Pointer)) { hoveredField = (comp, f.F.name, f.F.tooltip, f.F.fallback); hoveredAt = nameCell; }
                 var edit = new Rect(row.X + 108, row.Y, row.W - 108, row.H);
                 Field(edit, f);
+                if (ui.Focused is { } focused && (focused == f.Id || f.PartIds != null && Array.IndexOf(f.PartIds, focused) >= 0)) editingNow = (comp.Id, f.F.name);
+                if (People.Shared && People.EditingAt(model.Id, comp.Id, f.F.name) is { } editor)
+                {
+                    c.Outline(new Rect(edit.X - 2, edit.Y - 2, edit.W + 4, edit.H + 4), editor.Colour, 2);
+                    var tag = editor.EditTag;
+                    FocusChrome.Tag(c, edit.Right - FocusChrome.TagWidth(c, tag, Icon.Pencil) - 4, edit.Y - 14, tag, editor.Colour, Icon.Pencil);
+                }
                 if (f.F.range && f.Value.Kind == ValueKind.Number) RangeBar(new Rect(edit.X, edit.Bottom + 2, edit.W, 3), (float)f.Value.AsNumber, f.F.min, f.F.max, f.F.fallback);
             }
             y += Theme.Gap;

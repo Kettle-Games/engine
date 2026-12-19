@@ -10,7 +10,7 @@ using Rect = Kettle.UI.Rect;
 
 /// <summary>History with nothing to save (docs/EditorLook.md, "No saving"): every change to the scene, newest first, by
 /// whom; earlier days folded into one row each; named versions pinned. Choosing a row shows what changed since it (the
-/// shell outlines those objects); Restore goes back to it (the kernel's undo, or `back` to a named version). It sits on
+/// shell outlines those objects); Restore goes back to it as one new change (the kernel's `restore`). It sits on
 /// the kernel's timeline and checkpoints and holds nothing of its own but the rows it shows.</summary>
 public sealed class Versions
 {
@@ -51,6 +51,21 @@ public sealed class Versions
     public static readonly Color AgentBlue = new(0x7A / 255f, 0xA7 / 255f, 0xFF / 255f, 1);
     public static readonly Color Other = new(0x6B / 255f, 0xD3 / 255f, 0x9A / 255f, 1);
 
+    /// <summary>The session's people, for a peer's name and colour (null outside a session).</summary>
+    public People People;
+
+    /// <summary>Who made an entry: a peer's comes in labelled "Mira: set …".</summary>
+    (string name, Color colour) Person(Entry e)
+    {
+        if (e.Who == Who.Peer && e.Label is { } l && l.IndexOf(": ", StringComparison.Ordinal) is > 0 and var colon)
+        {
+            string name = l[..colon];
+            if (People?.Find(name) is { } p) return (p.Name, p.Colour);
+            return (name, Other);
+        }
+        return Person(e.Who);
+    }
+
     static (string name, Color colour) Person(Who who) => who switch
     {
         Who.Agent => ("Agent", AgentBlue),
@@ -89,7 +104,7 @@ public sealed class Versions
                 }
                 day.Count++;
                 dayPeople.Add(PersonKey(e.Who));
-                var (who1, colour) = Person(e.Who);
+                var (who1, colour) = Person(e);
                 day.Who = e.Who; day.Colour = dayPeople.Count == 1 ? colour : You;
                 if (dayPeople.Count == 1) day.Who1 = who1;
                 else day.Who1 = (dayPeople.Contains(Who.Mouse) ? "You" : who1) + $" and {dayPeople.Count - 1} other{(dayPeople.Count == 2 ? "" : "s")}";
@@ -98,7 +113,7 @@ public sealed class Versions
                 continue;
             }
             var row = new Row { Seq = e.Seq, Who = e.Who, Time = local, When = Ago(now - e.Time), Id = "version #" + e.Seq.ToString(CultureInfo.InvariantCulture) };
-            (row.Who1, row.Colour) = Person(e.Who);
+            (row.Who1, row.Colour) = Person(e);
             if (named)
             {
                 row.Kind = RowKind.Named;
@@ -110,6 +125,13 @@ public sealed class Versions
             rows.Add(row);
         }
         if (Chosen != 0 && !rows.Exists(r => r.Seq == Chosen)) Choose(0);
+    }
+
+    /// <summary>One entry as a line: "Mira moved Horse 2.4 m", with the person's name and colour.</summary>
+    public (string who, Color colour, string line) Describe(Entry e)
+    {
+        var (who, colour) = Person(e);
+        return (who, colour, who + " " + Plain(e).what);
     }
 
     static Who PersonKey(Who w) => w is Who.Agent or Who.Peer or Who.Disk ? w : Who.Mouse;
@@ -184,33 +206,32 @@ public sealed class Versions
     {
         Chosen = seq;
         Since.Clear();
-        if (seq == 0) return;
-        foreach (var e in k.History.UndoStack)
-            if (e.Seq > seq)
-                foreach (var d in e.Deltas)
-                    if (!d.Object.IsNone) Since.Add(d.Object);
+        Past = null; PastWhy = null; steps = 0;
+        if (seq == 0 || k.ActiveScene == null) return;
+        var since = TimeTravel.Since(k, seq);
+        steps = since.Count;
+        foreach (var e in since)
+            foreach (var d in e.Deltas)
+                if (!d.Object.IsNone) Since.Add(d.Object);
+        try { Past = TimeTravel.ViewAt(k, seq); }
+        catch (CommandError e) { PastWhy = e.Message; }
     }
 
-    /// <summary>How many changes Restore takes back: those applied after the chosen row.</summary>
-    public int StepsBack
-    {
-        get
-        {
-            if (Chosen == 0) return 0;
-            var undo = k.History.UndoStack;
-            int n = 0;
-            for (int i = undo.Count - 1; i >= 0 && undo[i].Seq > Chosen; i--) n++;
-            return n;
-        }
-    }
+    int steps;
+    /// <summary>The scene as it was at the chosen row (null: none chosen, or nothing has changed since).</summary>
+    public SceneData Past { get; private set; }
+    /// <summary>Why the past can't be shown, if it can't (a later change touched files).</summary>
+    public string PastWhy { get; private set; }
 
-    /// <summary>Goes back to the chosen row: `back` to a named version, else undo the changes after it.</summary>
+    /// <summary>How many changes Restore takes back: those made to the scene after the chosen row, by anyone.</summary>
+    public int StepsBack => Chosen == 0 ? 0 : steps;
+
+    /// <summary>Goes back to the chosen row as one new change ("restored to …"), which undo takes back.</summary>
     public void Restore()
     {
         if (Chosen == 0) return;
         var row = RowOf(Chosen);
-        if (row?.Kind == RowKind.Named) send.Send("back " + Lines.Quote(row.What));
-        else for (int i = StepsBack; i > 0; i--) send.Send("undo");
+        send.Send(row?.Kind == RowKind.Named ? "restore " + Lines.Quote(row.What) : "restore #" + Chosen.ToString(CultureInfo.InvariantCulture));
         Choose(0);
     }
 
