@@ -40,6 +40,29 @@ public class Collider : Behaviour
     protected override void OnDestroy() => system?.Dirty(entity);
     protected override void OnFieldChanged(string field) => system?.Dirty(entity);
 
+    /// <summary>The local axis a capsule stands along (0 X, 1 Y, 2 Z): its <see cref="CapsuleCollider.direction"/>.</summary>
+    internal int CapsuleAxis => this is CapsuleCollider { direction: 0 or 2 } cc ? cc.direction : 1;
+
+    /// <summary>How the shape is turned inside the object: a capsule along X or Z is Jolt's upright one, turned.</summary>
+    internal Quaternion ShapeTurn => shape != ColliderShape.Capsule ? Quaternion.Identity : CapsuleAxis switch
+    {
+        0 => Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2),   // Y onto X
+        2 => Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2),   // Y onto Z
+        _ => Quaternion.Identity,
+    };
+
+    /// <summary>A capsule's half straight part and radius once the object's <paramref name="scale"/> is applied, as
+    /// Unity does: the length takes the scale along its axis, the radius the larger of the other two.</summary>
+    internal void CapsuleSize(Vector3 scale, out float half, out float radius)
+    {
+        var size = Vector3.Abs(this.size);
+        int axis = CapsuleAxis;
+        float along = axis == 0 ? scale.X : axis == 2 ? scale.Z : scale.Y;
+        float across = axis == 0 ? MathF.Max(scale.Y, scale.Z) : axis == 2 ? MathF.Max(scale.X, scale.Y) : MathF.Max(scale.X, scale.Z);
+        radius = 0.5f * size.X * across;
+        half = MathF.Max(0, 0.5f * size.Y * along - radius);
+    }
+
     /// <summary>The box around the shape in world space (a custom shape's is a point at the object).</summary>
     public virtual Bounds bounds
     {
@@ -49,7 +72,12 @@ public class Collider : Behaviour
             var local = Vector3.Abs(size);
             if (custom != null) local = Vector3.Zero;
             else if (shape == ColliderShape.Sphere) local = new Vector3(local.X);
-            else if (shape == ColliderShape.Capsule) local = new Vector3(local.X, MathF.Max(local.Y, local.X), local.X);
+            else if (shape == ColliderShape.Capsule)
+            {
+                float r2 = local.X, h = MathF.Max(local.Y, local.X);
+                int axis = CapsuleAxis;
+                local = new Vector3(axis == 0 ? h : r2, axis == 1 ? h : r2, axis == 2 ? h : r2);
+            }
             var e = local * 0.5f;
             var b = new Bounds(Vector3.Transform(center, m), Vector3.Zero);
             for (int i = 0; i < 8; i++)
@@ -78,11 +106,9 @@ public class Collider : Behaviour
             }
             case ColliderShape.Capsule:
             {
-                var s = Vector3.Abs(t.lossyScale);
-                float r = 0.5f * size.X * MathF.Max(s.X, s.Z);
-                float half = MathF.Max(0, 0.5f * size.Y * s.Y - r);
+                CapsuleSize(Vector3.Abs(t.lossyScale), out float half, out float r);
                 var c = t.TransformPoint(center);
-                var up = Vector3.Normalize(t.TransformDirection(Vector3.UnitY));
+                var up = Vector3.Normalize(t.TransformDirection(CapsuleAxis switch { 0 => Vector3.UnitX, 2 => Vector3.UnitZ, _ => Vector3.UnitY }));
                 float along = Math.Clamp(Vector3.Dot(position - c, up), -half, half);
                 var onAxis = c + up * along;
                 var d = position - onAxis;
@@ -122,20 +148,15 @@ public sealed class SphereCollider : Collider
 }
 
 /// <summary>Unity's CapsuleCollider: a <see cref="Collider"/> that is an upright capsule of <see cref="radius"/> and
-/// <see cref="height"/> (end to end). Kettle's capsules stand along Y: another <see cref="direction"/> is kept but
-/// warned about.</summary>
+/// <see cref="height"/> (end to end), standing along its object's <see cref="direction"/> axis.</summary>
 public sealed class CapsuleCollider : Collider
 {
     public CapsuleCollider() { shape = ColliderShape.Capsule; size = new Vector3(1, 2, 1); }
     public float radius { get => size.X * 0.5f; set { size = new Vector3(value * 2, size.Y, value * 2); Rebuild(); } }
     public float height { get => size.Y; set { size = new Vector3(size.X, value, size.Z); Rebuild(); } }
     int dir = 1;
-    /// <summary>0 X, 1 Y, 2 Z: Kettle makes every capsule upright (Y).</summary>
-    public int direction
-    {
-        get => dir;
-        set { dir = value; if (value != 1) Log.Warn($"{this}: CapsuleCollider.direction {value}: Kettle's capsules stand along Y"); }
-    }
+    /// <summary>The local axis the capsule stands along: 0 X, 1 Y (the default), 2 Z.</summary>
+    public int direction { get => dir; set { dir = value; Rebuild(); } }
 }
 
 /// <summary>Unity's TerrainCollider: the <see cref="Collider"/> a terrain adds for its heightfield (a custom shape).</summary>

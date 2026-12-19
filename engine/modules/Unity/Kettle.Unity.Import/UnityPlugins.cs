@@ -41,6 +41,30 @@ public static class UnityPlugins
         return found.Count;
     }
 
+    /// <summary>Copies Assets/StreamingAssets (the files a game opens itself by path: Bards' sound fonts and MIDI) to
+    /// <paramref name="outDir"/>/StreamingAssets, which the player names <c>Application.streamingAssetsPath</c> and a
+    /// build ships uncooked. Skips .meta files, and files already there with the same size and time. Returns how many
+    /// files the folder holds.</summary>
+    public static int CopyStreamingAssets(string projectRoot, string outDir)
+    {
+        string from = Path.Combine(projectRoot, "Assets", "StreamingAssets");
+        if (!Directory.Exists(from)) return 0;
+        int n = 0;
+        foreach (var f in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            if (f.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
+            string dst = Path.Combine(outDir, "StreamingAssets", Path.GetRelativePath(from, f));
+            n++;
+            var src = new FileInfo(f);
+            var had = new FileInfo(dst);
+            if (had.Exists && had.Length == src.Length && had.LastWriteTimeUtc == src.LastWriteTimeUtc) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+            File.Copy(f, dst, overwrite: true);
+            File.SetLastWriteTimeUtc(dst, src.LastWriteTimeUtc);
+        }
+        return n;
+    }
+
     static bool IsManaged(string file)
     {
         try

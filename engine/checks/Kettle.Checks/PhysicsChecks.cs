@@ -200,7 +200,19 @@ static class PhysicsChecks
             static string Kind(Collider c) => c switch { BoxCollider b => "box " + b.size.X, CapsuleCollider k => "capsule " + k.height, SphereCollider s => "sphere " + s.radius, _ => "other" };
             Expect.That(Kind(bc) == "box 2" && Kind(cc) == "capsule 4" && Kind(sc) == "sphere 1.5" && Kind(a.Scene.Find("Ground").GetComponent<Collider>()) == "other",
                 "typed colliders match by type, a plain Collider matches none");
-            a.Scene.Destroy(orb); a.Scene.Destroy(pole); a.Scene.Destroy(crate);
+            // a capsule lying along Z (Unity's direction 2, Bards' horse): long along Z, thin from above
+            var log = a.Scene.Spawn("Lying Log");
+            log.transform.position = new Vector3(-15, 3, 25);
+            var lc = log.AddComponent<CapsuleCollider>();
+            lc.radius = 0.25f; lc.height = 4; lc.direction = 2;
+            a.Runtime.Tick(0);
+            Expect.That(Phys.Raycast(new Vector3(-15, 10, 25), -Vector3.UnitY, out hit, 100) && hit.collider == lc && MathF.Abs(hit.point.Y - 3.25f) < 0.01f,
+                $"a capsule along Z is hit its radius above its centre from above ({hit.point.Y})");
+            Expect.That(Phys.Raycast(new Vector3(-15, 3, 40), -Vector3.UnitZ, out hit, 100) && hit.collider == lc && MathF.Abs(hit.point.Z - 27) < 0.01f,
+                $"and half its height along Z ({hit.point.Z})");
+            Expect.That(MathF.Abs(lc.bounds.size.Z - 4) < 0.01f && MathF.Abs(lc.bounds.size.Y - 0.5f) < 0.01f, $"its bounds lie along Z ({lc.bounds.size})");
+            Expect.That(Vector3.Distance(lc.ClosestPoint(new Vector3(-15, 3, 35)), new Vector3(-15, 3, 27)) < 0.01f, "its closest point is at its Z end");
+            a.Scene.Destroy(orb); a.Scene.Destroy(pole); a.Scene.Destroy(crate); a.Scene.Destroy(log);
             a.Runtime.Tick(0);
 
             // mesh colliders: a deck made in code (Unity's winding), solid from above, open from below

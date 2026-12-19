@@ -75,6 +75,16 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 - `bards-play` (slow): bards-convert's output played with its own scripts, as the player runs it; the menu, 120 frames.
   Its problems go to play-problems.txt in that folder. Now: 0 scripts throw; what's left is fields with nowhere to
   go (Netcode's NetworkTransform settings, editor-only ones, Material fields).
+  It then presses Play Offline: the session controller loads the Overworld (3606 objects), 120 more frames, 0 scripts
+  throw. The Overworld's only problems left: Graphics.Blit (render lane), DayNightCycle's editor-only debugKeys, and
+  no microphone (headless).
+- TextMesh Pro's world text keeps its MeshRenderer (the converter writes it; TextMeshPro requires one), so scripts that
+  hide a nameplate through `GetComponent<Renderer>()` find it.
+- Fields a script declares as `string` keep their scalars as text (ComposerTuning's count-in words `1, 2, Ready, Go`).
+- The converter copies Assets/StreamingAssets (Bards' 25 sound fonts and 27 MIDI files, 142 MB) into the project's
+  StreamingAssets, skipping unchanged files; builds ship that folder uncooked.
+- CapsuleCollider.direction: capsules lie along X or Z as Unity's do (Bards' horse), for bodies, queries, bounds and
+  closest points.
 - Bards after the latest merges: 404 of 404 scripts compile clean, with the player's usings.
 - Bards after the net lane's batch: 398 of 404 scripts clean, 16 errors left, all render or net names: MusicClock's
   `ServerTime`, PlayerController's `NetworkConfig`, SlotPreviews' studio camera, GroundFog's Blit and SetIndices,
