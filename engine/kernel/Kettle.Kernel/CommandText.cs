@@ -29,7 +29,7 @@ public sealed class CommandText
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
         queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>
                   files [name=…] [type=…] [label=…] · uses <path> · scene · open <scene>
-        other:    save · expect <query> == <value> · help
+        other:    save · expect <query> == <value> (~= within 0.001) · help
         """;
 
     static readonly HashSet<string> Edits = new() { "create", "delete", "rename", "reparent", "add", "remove", "set", "clear", "file" };
@@ -198,24 +198,37 @@ public sealed class CommandText
         return Answer.Yes("selected " + string.Join(", ", ids.Select(i => k.Scene.Get(i).Name)));
     }
 
+    /// <summary><c>expect QUERY == VALUE</c> (exact) or <c>expect QUERY ~= VALUE</c> (numbers and vectors within
+    /// 0.001, for live values that went through float arithmetic).</summary>
     Answer Expect(Scanner s, Who who)
     {
         string rest = s.Rest();
         int at = rest.LastIndexOf(" == ", StringComparison.Ordinal);
-        if (at < 0) throw new CommandError("expect <query> == <value>");
-        string query = rest[..at], wanted = rest[(at + 4)..].Trim();
+        bool near = false;
+        int approx = rest.LastIndexOf(" ~= ", StringComparison.Ordinal);
+        if (approx > at) { at = approx; near = true; }
+        if (at < 0) throw new CommandError("expect <query> == <value> (or ~= for within 0.001)");
+        string query = rest[..at], wanted = rest[(at + 4)..].Trim(), op = near ? "~=" : "==";
         var a = Run(query, who);
         if (!a.Ok) return Answer.No($"expect {query}: {a.Text}");
-        bool same = a.Text == wanted;
+        bool same = !near && a.Text == wanted;
         if (!same)
             try
             {
                 var got = new Scanner(a.Text).Value(k);
                 var want = new Scanner(wanted).Value(k);
-                same = got.Equals(want);
+                same = near ? Near(got, want) : got.Equals(want);
             }
             catch (Exception) { }
-        return same ? Answer.Yes($"ok: {query} == {wanted}") : Answer.No($"expected {query} == {wanted}, got {a.Text}");
+        return same ? Answer.Yes($"ok: {query} {op} {wanted}") : Answer.No($"expected {query} {op} {wanted}, got {a.Text}");
+    }
+
+    static bool Near(Value a, Value b)
+    {
+        const double tolerance = 1e-3;
+        if (a.Kind == ValueKind.Number && b.Kind == ValueKind.Number) return Math.Abs(a.AsNumber - b.AsNumber) <= tolerance;
+        if (a.TryVector3(out var u) && b.TryVector3(out var v)) return System.Numerics.Vector3.Distance(u, v) <= tolerance;
+        return a.Equals(b);
     }
 
     // ---- queries ----

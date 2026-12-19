@@ -72,6 +72,7 @@ static class Player
                 double last = 0;
                 while (device.Pump())
                 {
+                    Input.ReadKeyboard();
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;

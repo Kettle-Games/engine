@@ -2,7 +2,9 @@
   "kettle": "assets",
   "version": 2,
   "assets": {
+    "checks/shape.kcmd": {"id": "7c283ccf201d293e"},
     "scenes/meadow.scene.json": {"id": "d2976053d3dda76e"},
+    "scripts/Hero.cs": {"id": "1a822ece91df2c33"},
     "scripts/Walker.cs": {"id": "e31a38cfd58f32f1"}
   }
 }

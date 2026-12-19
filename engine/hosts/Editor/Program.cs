@@ -2,14 +2,15 @@ using Kettle;
 using Kettle.Pipeline;
 using Kettle.Platform;
 
-// kettle: the editor program. Commands: build, targets, do. (Running a project arrives with the live scenes, milestone 3.)
+// kettle: the editor program. Opens a project and runs its game live (a window, or headless with a script), or:
+// build, targets, do.
 return Cli.Run(args);
 
 static class Cli
 {
     public static int Run(string[] args)
     {
-        if (args.Length == 0 || args[0] is "-h" or "--help") { Help(); return 0; }
+        if (args.Length == 0 || args[0] is "-h" or "--help" or "help") { Help(); return 0; }
         if (args[0] == "--version") { Console.WriteLine($"kettle {KettleInfo.Version} {PlatformInfo.Describe()}"); return 0; }
         try
         {
@@ -18,6 +19,7 @@ static class Cli
                 case "build": return Build(args);
                 case "targets": return ListTargets(args);
                 case "do": return Do(args);
+                case var a when a.StartsWith("--", StringComparison.Ordinal): return Open(args);
                 default: Console.Error.WriteLine("unknown command: " + args[0]); Help(); return 2;
             }
         }
@@ -29,6 +31,9 @@ static class Cli
     }
 
     static void Help() => Console.WriteLine("""
+        kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--out <folder>] [--size WxH] [--no-render]
+                                                 open the project and run it live; with --headless the script
+                                                 drives it (frames at a fixed step) and the program exits at its end
         kettle build [--project <folder>] (--target <name> | --all) [--out <folder>]
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
@@ -85,6 +90,61 @@ static class Cli
         }
         if (!args.Contains("--no-save")) { int n = k.Save(); if (n > 0) Console.WriteLine($"saved {n} file{(n == 1 ? "" : "s")}"); }
         return refused == 0 ? 0 : 1;
+    }
+
+    /// <summary>Opens a project and runs it live. Headless: runs the script to its end at a fixed step, saves, exits
+    /// (1 if a line was refused). In a window: the script plays out frame by frame while the game runs.</summary>
+    static int Open(string[] args)
+    {
+        bool headless = args.Contains("--headless");
+        string script = Arg(args, "--script");
+        if (headless && script == null) throw new ArgumentException("--headless needs --script <file.kcmd> (it decides when to stop)");
+        using var session = Session.Open(Arg(args, "--project") ?? ".", deterministic: headless);
+        string scriptPath = script == null ? null : Path.GetFullPath(Path.Combine(session.Project.Root, script));
+        if (scriptPath != null && !File.Exists(scriptPath)) scriptPath = Path.GetFullPath(script);
+        string output = Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "script", script == null ? "window" : Path.GetFileNameWithoutExtension(script));
+        var runner = scriptPath == null ? null : new ScriptRunner(session, File.ReadAllLines(scriptPath), output);
+        var (w, h) = Size(Arg(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
+        if (!args.Contains("--no-render")) session.OpenRenderer(headless, w, h);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        if (headless)
+        {
+            int frames;
+            while ((frames = runner.Advance()) > 0)
+                for (int i = 0; i < frames; i++) session.Runtime.Tick(0);
+        }
+        else
+        {
+            var device = session.Device;
+            int waiting = 0;
+            double last = 0;
+            while (device.Pump())
+            {
+                if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
+                if (runner == null || runner.Done) Input.ReadKeyboard();   // the script's input until it ends, then yours
+                double now = clock.Elapsed.TotalSeconds;
+                session.Runtime.Tick(now - last);
+                last = now;
+                if (waiting > 0) waiting--;
+                session.Renderer.Resize(device.Width, device.Height);
+                if (session.Live.Active != null) session.Renderer.Render(session.Live.Active);
+            }
+        }
+
+        int saved = session.Kernel.Save();
+        foreach (var p in session.Runtime.Problems) Log.Warn("problem: " + p);
+        if (runner?.Failure != null) { Log.Error(runner.Failure); return 1; }
+        if (runner != null)
+            Log.Info($"script {Path.GetFileName(scriptPath)}: {runner.Commands} commands, {runner.Frames} frames, {runner.Written.Count} files written, " +
+                     $"{saved} saved, in {clock.Elapsed.TotalSeconds:F1} s");
+        return 0;
+    }
+
+    static (int, int) Size(string s)
+    {
+        var parts = s.Split('x');
+        return (int.Parse(parts[0]), int.Parse(parts[1]));
     }
 
     static string Arg(string[] a, string name)

@@ -106,11 +106,6 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - Tracy (see QUESTIONS): zones arrive with the renderer.
 - Bookmarks remember authorable fields; private fields come back as Awake/Start set them.
 
-## Alongside: consoles and web research ✅ (2026-12-19)
-
-Written answer in [docs/ConsolesAndWeb.md](docs/ConsolesAndWeb.md): consoles yes (NativeAOT + SDL3 ports under
-NDA, as private modules); web later (needs a WebGPU back end; SDL3 GPU has none).
-
 ## Milestone 4 — Pictures ✅ (2026-12-19)
 
 ![Meadow on lavapipe](docs/status/m4-meadow.png)
@@ -139,3 +134,43 @@ NDA, as private modules); web later (needs a WebGPU back end; SDL3 GPU has none)
 - Shadows, Forward+ light clustering (every point light is shaded per pixel for now; fine below ~64), textures,
   glTF models and materials as assets, quality tiers, TAA/FSR, HDR output, Tracy. Metal (milestone 10).
 - The window path is written but can't be seen here (no display); it's the same renderer as the shots.
+
+## Alongside: consoles and web research ✅ (2026-12-19)
+
+Written answer in [docs/ConsolesAndWeb.md](docs/ConsolesAndWeb.md): consoles yes (NativeAOT + SDL3 ports under
+NDA, as private modules); web later (needs a WebGPU back end; SDL3 GPU has none).
+
+## Milestone 5 — Meadow ✅ (2026-12-19)
+
+![Meadow shaped by a script: start, mid-jump, end](docs/status/m5-meadow.png)
+
+`kettle --headless --project games/Meadow --script checks/shape.kcmd` (the script is
+[games/Meadow/checks/shape.kcmd](games/Meadow/checks/shape.kcmd)) builds onto the scene by commands while the game
+runs (a Hero and a stone; later a taller oak, a lighter ground and a faster Hero), steers the Hero with scripted input
+(walks right, walks forward and jumps 1.5 m), and writes the saved scene, three screenshots and three state dumps.
+The left picture is the start, the middle is mid-jump, the right is the end with the edits.
+
+**Works**
+- `kettle` opens a project and runs it live: compiles the game's scripts in memory (Roslyn) into a collectible load
+  context (ready for hot reload), starts the runtime under the kernel's live bridge, and renders. `--headless --script`
+  runs at a fixed step and exits at the script's end; without `--headless` the game runs in a window (script first,
+  then the keyboard).
+- Scripts (`.kcmd`): every line is a command-language line, plus host lines `wait N`, `hold NAME [VALUE]`,
+  `release NAME|all`, `press NAME`, `shot FILE`, `dump FILE`. Stops at the first refused line (exit 1).
+- `Input` with Unity's names (`GetAxis`, `GetButton`, `GetButtonDown`, `GetButtonUp`; Horizontal, Vertical, Jump,
+  Fire). Fed by the script runner or the keyboard (WASD/arrows, Space, Enter); allocation-free reads.
+- `expect QUERY ~= VALUE`: numbers and vectors within 0.001.
+- Meadow's `Hero` script: walk, turn to face, jump with gravity, land.
+- LF line endings for every engine file on every OS (`engine/.gitattributes`); CI is green on Linux and Windows.
+
+**Checked** (1 new check, all 29 pass on Linux):
+- `meadow`: runs the real `kettle` program on a copy of Meadow; every output is written; the saved scene equals the
+  script's command lines replayed on a fresh copy with no game running (ids aside), so it holds exactly the commands'
+  edits; the Hero's and Walker's movement is in the dumps but not in the file; the saved file reads back unchanged and
+  the live scene rebuilt from it differs from it nowhere; `kettle-player` reaches only runtime/platform/module
+  projects and its AOT program names no kernel, shell, pipeline or compiler type.
+
+**Not yet**
+- Scripted input is the host's, not a kernel playback command, so the recorder doesn't capture it yet (milestone 8).
+- The window editor can't be seen here (no display); it is the same loop as the headless one plus the keyboard.
+- The Hero stands on a fixed ground height; physics comes with milestone 8.

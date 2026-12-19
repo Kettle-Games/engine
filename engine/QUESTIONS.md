@@ -49,3 +49,13 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - Web: SDL3 GPU has no WebGPU back end, so the web needs a second GPU back end; kept at milestone 14.
 - Before any console port, behaviour registration should move from reflection to a source generator (noted, not
   started).
+
+## Meadow and scripts (2026-12-19)
+- Scripted input (`hold`, `press`, …) is handled by the host, not the kernel: input isn't saved data and the plan
+  puts input recording with the input module (milestone 8). The recorder will capture it then.
+- `Input` lives in the runtime with a fixed set of up to 32 names, fed by hosts. The device layer of milestone 8
+  feeds the same names, so game code written now keeps working.
+- `kettle` without a subcommand opens the project (`--project`, default the current folder). `--headless` needs a
+  script, which decides when to stop.
+- The `meadow` check builds `kettle` in the checks' own configuration and runs it as a separate program, so it tests
+  the real command line rather than an in-process copy.

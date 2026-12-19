@@ -119,6 +119,7 @@ public sealed class Runtime
     void RunFrame(float dt, float unscaled)
     {
         Progress();
+        Input.NewFrame();
         Frame++;
         Seconds += dt;
         Time.frameCount = Frame;

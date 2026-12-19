@@ -1,0 +1,50 @@
+# Meadow, shaped live: commands build onto the scene while the game runs, the hero is steered by scripted input,
+# and pictures and state dumps are written along the way.
+#   kettle --headless --project games/Meadow --script checks/shape.kcmd
+# Commands (create, set, …) are saved. The hero's walking and jumping, and the Walker's walk, stay live.
+
+shot 1-start.png
+
+begin "a hero and a stone"
+create Hero with Shape mesh=capsule color=#D04A3A Hero speed=4
+set Hero.Transform.localPosition (-4, 1, -3)
+create Stone in World with Shape mesh=sphere color=#9A9A9A
+set World/Stone.Transform.localPosition (-2, 0.4, 3)
+set World/Stone.Transform.localScale (0.8, 0.8, 0.8)
+end
+wait 1
+expect live Hero.Transform.localPosition == (-4, 1, -3)
+
+# walk right for a second at 4 m/s
+hold Horizontal 1
+wait 60
+release Horizontal
+wait 1
+expect live Hero.Transform.localPosition ~= (0, 1, -3)
+expect get Hero.Transform.localPosition == (-4, 1, -3)
+dump 2-walked.json
+
+# walk forward and jump
+hold Vertical 1
+press Jump
+wait 15
+dump 3-jumping.json
+shot 3-jumping.png
+wait 45
+release all
+wait 1
+
+# shape the world while it runs
+set World/Oak.Transform.localScale (1.5, 2, 1.5)
+set World/Ground.Shape.color #86C060
+set Hero.Hero.speed 6
+hold Horizontal -1
+wait 30
+release all
+wait 1
+expect get Hero.Hero.speed == 6
+expect live Hero.Hero.speed == 6
+
+save
+dump 4-end.json
+shot 4-end.png
