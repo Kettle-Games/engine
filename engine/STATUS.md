@@ -546,9 +546,10 @@ runner; the UI overlay is now made only when a shell is used.
 - `kettle pictures --from REV [--to REV]` makes before-and-after pictures of every scene that changed: before.png,
   after.png, and compare.png side by side, with changed objects outlined (amber before, green after). It also
   writes a markdown summary in plain words.
-- `ci/pr-pictures.sh` and a `pictures` job in `ci/engine.yml` post that summary and the pictures as one comment on
-  a pull request that changes a game's scenes, updated on each push. The pictures are kept on a `kettle-pictures`
-  branch so the comment can show them. The Coordinator places the job.
+- `ci/pr-pictures.sh` and a `pictures` job in `ci/engine.yml`: on a pull request that changes a game's scenes, one
+  comment (updated on each push) says the changes in plain words and links to the run. The pictures are the run's
+  `scene-pictures` artifact, and the job summary lists the scenes. No branch is made and CI only reads the code.
+  The Coordinator places the job.
 
 **Checked** (4 new checks; all 52 pass on Linux):
 - `both-shells` is the proof that both shells edit the same game. `games/Meadow/checks/studio.kcmd` runs in the real

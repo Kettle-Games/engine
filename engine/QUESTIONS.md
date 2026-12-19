@@ -151,9 +151,12 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   checked at build time. The clean-folder run is what proves they load.
 
 ## Studio shell (2026-12-19)
-- Pull-request pictures need somewhere GitHub can show them from: a comment can't upload images. They're pushed to a
-  `kettle-pictures` branch (one folder per pull request) and linked by `github.com/…/raw/…`, which shows for anyone
-  who can read the repository. The other choice, workflow artifacts, would need a download to look at.
+- Pull-request pictures: a comment can't upload images. The default (the Coordinator's call) makes no new branch
+  and gives CI no write access to the code: the pictures are the run's `scene-pictures` artifact, the job summary
+  lists the changed scenes, and one comment says the changes in plain words and links to the run (permissions
+  `contents: read`, `pull-requests: write`). Seeing a picture takes a download. The other way, pictures pushed to a
+  `kettle-pictures` branch and shown inline in the comment, needs `contents: write` and that branch; the user can
+  switch to it later.
 - Picking in the 3D view uses a sphere per object, sized from its saved scale. Objects over 6 m across (grounds) and
   suns are picked in the hierarchy, so they don't swallow clicks meant for what stands on them.
 - The UI font is ASCII only, so panels avoid other characters.
