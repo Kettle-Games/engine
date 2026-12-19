@@ -693,9 +693,10 @@ runner; the UI overlay is now made only when a shell is used.
 Also in this step: `Directory.Build.props` picks this machine's runtime by OS and architecture (osx-arm64 on the
 new macOS runner, which had been building for linux-x64).
 
-## Milestone 12: Android and Quest (in progress, 2026-12-19)
+## Milestone 12: Android and Quest (done on the emulator, 2026-12-19)
 
-**Written, not yet proved**
+**Done** (proved on CI's emulator: `android-emulator` passed in 339 s, run 50504202454; a real phone and the
+Quest headset aren't tried yet)
 - `android` and `quest` targets are buildable. `hosts/PlayerAndroid` is the same player program as a .NET for
   Android app (Mono ahead-of-time compile), started by SDL's Java activity. The game's files go in the APK's assets
   and are copied out on the first start.
