@@ -47,8 +47,8 @@ public sealed class Widgets
     public bool Typing => focus != null;
 
     /// <summary>A one-line text field. Clicking it takes the keyboard with all its text selected; Enter or clicking
-    /// elsewhere commits (returns true with the text), Escape drops the edit.</summary>
-    public bool TextField(Rect r, string id, string value, out string committed)
+    /// elsewhere commits (returns true with the text), Escape drops the edit. An empty field shows the dim hint.</summary>
+    public bool TextField(Rect r, string id, string value, out string committed, string hint = null)
     {
         committed = null;
         placed[id] = r;
@@ -60,7 +60,8 @@ public sealed class Widgets
         if (!mine)
         {
             var was = canvas.ClipWithin(r);
-            canvas.Text(r.X + inset, TextY(r), value, Theme.Text);
+            if (string.IsNullOrEmpty(value) && hint != null) canvas.Text(r.X + inset, TextY(r), hint, Theme.Dim);
+            else canvas.Text(r.X + inset, TextY(r), value, Theme.Text);
             canvas.Clip(was);
             return false;
         }

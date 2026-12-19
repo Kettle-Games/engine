@@ -24,6 +24,18 @@ public static partial class Lines
     public static string V(Vector3 v) => $"({N(v.X)}, {N(v.Y)}, {N(v.Z)})";
     public static string N(float f) => (MathF.Abs(f) < 1e-5f ? 0 : f).ToString("0.###", CultureInfo.InvariantCulture);
 
+    /// <summary>A saved value as a person reads it: text without quotes, numbers tidied, vectors as "x, y, z", on/off.</summary>
+    public static string Plain(Value v)
+    {
+        if (v == null) return "";
+        if (v.Kind == ValueKind.String) return v.AsString;
+        if (v.Kind == ValueKind.Number) return N((float)v.AsNumber);
+        if (v.Kind == ValueKind.Bool) return v.AsBool ? "on" : "off";
+        if (v.TryVector3(out var p) && v.Kind == ValueKind.Array) return $"{N(p.X)}, {N(p.Y)}, {N(p.Z)}";
+        if (v.IsRef) return "-> " + (v.RefPath ?? v.RefId.ToString());
+        return Short(v.ToJson(), 20);
+    }
+
     [GeneratedRegex("^[A-Za-z0-9_/]+$")]
     private static partial Regex SimplePath();
 
@@ -51,6 +63,25 @@ public sealed class HistoryPanel
     ObjectId historyOf;
     int historyAt = -1;
     List<string> objectHistory;
+    // the rows in plain words, made when the timeline moves (not every frame)
+    readonly List<(long Seq, string Text, Color Color)> rows = new();
+    int rowsAt = -1;
+    long rowsUndone = -1;
+    float rowsWidth = -1;
+
+    readonly Dictionary<long, string> entryIds = new();
+    string EntryId(long seq)
+    {
+        if (!entryIds.TryGetValue(seq, out var id)) entryIds[seq] = id = "entry #" + seq.ToString(CultureInfo.InvariantCulture);
+        return id;
+    }
+
+    /// <summary>The row the panel shows for entry <paramref name="seq"/> as of its last draw, or null.</summary>
+    public string RowText(long seq)
+    {
+        foreach (var (s, text, _) in rows) if (s == seq) return text;
+        return null;
+    }
 
     public HistoryPanel(K kernel, CommandSender sender) { k = kernel; send = sender; }
 
@@ -71,7 +102,7 @@ public sealed class HistoryPanel
         var (row, rest2) = area.TakeTop(Theme.Row);
         area = rest2.TakeTop(Theme.Gap).rest;
         var (button, field) = row.TakeRight(90);
-        if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint name", checkpointName, out var typed)) checkpointName = typed.Trim();
+        if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint name", checkpointName, out var typed, "name a checkpoint")) checkpointName = typed.Trim();
         if (ui.Button(button, "Checkpoint", id: "history checkpoint") && checkpointName.Length > 0) { send.Send("checkpoint " + Lines.Quote(checkpointName)); checkpointName = ""; }
         foreach (var (name, _) in k.History.Checkpoints.OrderByDescending(p => p.Value).ToList())
         {
@@ -130,22 +161,39 @@ public sealed class HistoryPanel
             }
         }
 
-        // the timeline, newest first
-        float top = ui.BeginScroll(area, "timeline");
+        // the timeline, newest first, in plain words
         var t = k.History.Timeline;
-        float yy = top;
-        for (int i = t.Count - 1; i >= 0; i--)
+        long undone = 0;
+        for (int i = t.Count - 1, n = 0; i >= 0 && n < 64; i--, n++) if (t[i].Undone || t[i].Reverted) undone += t[i].Seq;
+        int fit = (int)((area.W - 6) / 7);
+        if (rowsAt != t.Count || rowsUndone != undone || rowsWidth != fit)
         {
-            var e = t[i];
-            if (e.Kind is EntryKind.Context or EntryKind.Playback) continue;
+            rowsAt = t.Count;
+            rowsUndone = undone;
+            rowsWidth = fit;
+            rows.Clear();
+            for (int i = t.Count - 1; i >= 0; i--)
+            {
+                var e = t[i];
+                string words = Toasts.Describe(k, e);
+                if (words == null) continue;
+                string tail = e.Undone ? " (undone)" : e.Reverted ? " (reverted)" : "";
+                // someone else's change says so first, so it survives the cut in a narrow panel
+                string who = e.Who is Who.Peer or Who.Agent ? e.Who.ToString().ToLowerInvariant() + ": " : "";
+                var color = e.Undone || e.Reverted ? Theme.Dim : e.Kind == EntryKind.Checkpoint ? Theme.Good : e.Kind == EntryKind.Shared ? Theme.Accent : Theme.Text;
+                rows.Add((e.Seq, Lines.Short(who + words + tail, fit), color));
+            }
+        }
+        float top = ui.BeginScroll(area, "timeline");
+        float yy = top;
+        if (rows.Count == 0) c.Text(area.X + 6, top + 3, "No changes yet.", Theme.Dim);
+        foreach (var (seq, text, color) in rows)
+        {
             var r = new Rect(area.X, yy, area.W - 6, 20);
             yy += 20;
             if (r.Bottom < area.Y || r.Y > area.Bottom) continue;
-            string who = e.Who.ToString().ToLowerInvariant();
-            string text = $"#{e.Seq} {who}: {e.Label}";
-            var color = e.Undone || e.Reverted ? Theme.Dim : e.Kind == EntryKind.Checkpoint ? Theme.Good : e.Kind == EntryKind.Shared ? Theme.Accent : Theme.Text;
-            if (ui.Row(r, Lines.Short(text + (e.Undone ? " (undone)" : e.Reverted ? " (reverted)" : ""), (int)(r.W / 7)), picked == e.Seq, "entry #" + e.Seq, 0, color))
-                picked = e.Seq;
+            if (ui.Row(r, text, picked == seq, EntryId(seq), 0, color))
+                picked = seq;
         }
         ui.EndScroll(area, "timeline", yy - top);
     }
@@ -206,7 +254,7 @@ public sealed class ChangesPanel
         area = rest2.TakeTop(Theme.Gap).rest;
         message ??= changes.Count == 0 ? "" : k.Changes.Suggest();
         var (button, field) = row.TakeRight(120);
-        if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint message", message, out var typed)) message = typed;
+        if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint message", message, out var typed, "what changed")) message = typed;
         if (ui.Button(button, "Save checkpoint") && changes.Count > 0 && message.Length > 0) { send.Send("changes save " + "\"" + message.Replace("\"", "'") + "\""); message = null; }
         var (row2, rest3) = area.TakeTop(Theme.Row);
         area = rest3.TakeTop(Theme.Gap).rest;

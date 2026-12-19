@@ -21,6 +21,8 @@ public sealed class StudioShell : IShell
     public CommandSender Commands { get; }
     readonly Widgets ui = new();
     readonly HistoryPanel history;
+    /// <summary>The History panel (checks read its rows).</summary>
+    public HistoryPanel History => history;
     readonly ChangesPanel changesPanel;
     // focus mode: the hierarchy shows when asked for (the pill, or the pointer at the left edge), the inspector
     // slides in on a selection or a chosen file, the project window and console open from the pill
@@ -796,7 +798,8 @@ public sealed class StudioShell : IShell
         var addField = new Rect(addRow.X, addRow.Y, addRow.W, Theme.Row);
         c.Text(addField.X, addField.Y - 18, "add component", Theme.Dim);
         if (ui.TextField(addField, "add component", addType, out var type) && type.Trim().Length > 0) Commands.Send($"add {me} {type.Trim()}");
-        list = list.TakeBottom(list.H - 20).bottom;
+        if (addType.Length == 0 && !ui.Typing) c.Text(addField.X + 8, ui.TextY(addField), "a type, such as Light or Collider", Theme.Dim with { a = Theme.Dim.a * 0.7f });
+        list = list.TakeTop(list.H - 24).top;   // room for the "add component" label above its field
 
         // a filter, then each component as a card: its one-line summary when folded, its fields when open
         var (filterRow, cardArea) = list.TakeTop(Theme.Row);
@@ -974,6 +977,18 @@ public sealed class StudioShell : IShell
         ("localPosition", Value.Of(Vector3.Zero)), ("localRotation", Value.Of(Vector3.Zero)), ("localScale", Value.Of(Vector3.One)),
     };
 
+    static readonly System.Reflection.Assembly[] EngineAssemblies = { typeof(Behaviour).Assembly, typeof(Kettle.Render.Renderer).Assembly };
+
+    /// <summary>Whether a component's field comes from one of the engine's base classes rather than the component's own
+    /// type (a game script's own base classes count as its own).</summary>
+    static bool InheritedFromEngine(Type type, string name)
+    {
+        var members = type.GetMember(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (members.Length == 0) return false;
+        var declaring = members[0].DeclaringType;
+        return declaring != null && declaring != type && Array.IndexOf(EngineAssemblies, declaring.Assembly) >= 0;
+    }
+
     /// <summary>A card's fields: every field its type has (in the code's order, with the code's default where the file
     /// doesn't set one), then any the file has that the type doesn't know. Transform always shows position, rotation
     /// and scale.</summary>
@@ -994,6 +1009,9 @@ public sealed class StudioShell : IShell
             {
                 if (b.Hidden || b.Name == LiveScene.EnabledKey) continue;
                 var v = comp.Get(b.Name);
+                // the engine's base classes' Unity-compatible settings (a renderer's sorting layers, probes...) only
+                // when the file sets them: they are rarely what a card is about
+                if (v == null && InheritedFromEngine(type.Type, b.Name)) continue;
                 Value d;
                 try { d = FieldBinding.ToValue(type.Default(b.Name), b.FieldType); }
                 catch (Exception e) when (e is InvalidCastException or ArgumentException or NotSupportedException) { d = null; }
@@ -1031,15 +1049,7 @@ public sealed class StudioShell : IShell
         return text;
     }
 
-    static string Short(Value v)
-    {
-        if (v.Kind == ValueKind.String) return v.AsString;
-        if (v.Kind == ValueKind.Number) return Lines.N((float)v.AsNumber);
-        if (v.Kind == ValueKind.Bool) return v.AsBool ? "on" : "off";
-        if (v.TryVector3(out var p) && v.Kind == ValueKind.Array) return $"{Lines.N(p.X)}, {Lines.N(p.Y)}, {Lines.N(p.Z)}";
-        if (v.IsRef) return "-> " + (v.RefPath ?? v.RefId.ToString());
-        return Lines.Short(v.ToJson(), 20);
-    }
+    static string Short(Value v) => Lines.Plain(v);
 
     /// <summary>A number's place in its designer range ([Range]), with the default marked.</summary>
     void RangeBar(Rect r, float value, float min, float max, Value fallback)
@@ -1144,7 +1154,13 @@ public sealed class StudioShell : IShell
     void FileInspector(Rect area)
     {
         var c = ui.Canvas;
-        if (File == null) { c.Text(area.X, area.Y + 4, "Nothing selected", Theme.Dim); return; }
+        if (File == null)
+        {
+            c.Text(area.X, area.Y + 4, "Nothing selected", Theme.Dim);
+            c.Text(area.X, area.Y + 24, "Click an object in the scene or the hierarchy,", Theme.Dim);
+            c.Text(area.X, area.Y + 42, "or a file in the project.", Theme.Dim);
+            return;
+        }
         var e = k.Workspace.Files.All.FirstOrDefault(f => f.Path == File);
         if (e == null) { File = null; return; }
         c.Text(area.X, area.Y, Path.GetFileName(e.Path), Theme.Text, TextSize.Large);
@@ -1296,7 +1312,7 @@ public sealed class StudioShell : IShell
         var c = ui.Canvas;
         var (barRow, lines) = area.TakeBottom(Theme.Row);
         lines = lines.TakeBottom(lines.H - Theme.Gap).bottom;
-        if (ui.TextField(barRow, "command bar", bar, out var line))
+        if (ui.TextField(barRow, "command bar", bar, out var line, "type a command (help lists them)"))
         {
             bar = "";
             if (line.Trim().Length > 0)

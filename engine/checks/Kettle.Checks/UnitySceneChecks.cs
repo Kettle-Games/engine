@@ -19,6 +19,15 @@ static class OnLoadProbe
     public static Entity Make() => SceneManager.GetActiveScene().Spawn("Made");
 }
 
+// counts its frames, in Update and in a coroutine, to show they go on in the persistent scene
+sealed class KeptCounter : Behaviour
+{
+    public int starts, updates, ticks;
+    protected override void Start() { starts++; StartCoroutine(Tick()); }
+    protected override void Update() => updates++;
+    System.Collections.IEnumerator Tick() { while (true) { ticks++; yield return null; } }
+}
+
 static class UnitySceneChecks
 {
     static void Destroy(Entity e) => e.scene.Destroy(e);
@@ -91,6 +100,34 @@ static class UnitySceneChecks
             SceneManager.LoadScene("Nowhere");
             r.Step();
             Expect.That(r.Problems.Any(p => p.Contains("no scene called Nowhere")) && r.Scenes.Count == 1, "a missing scene is reported, nothing unloaded");
+
+            // DontDestroyOnLoad: the whole top-level object moves to the persistent scene between phases, and a Single
+            // load leaves it, its Update and its coroutines going
+            var here = SceneManager.GetActiveScene();
+            var keeper = here.Spawn("Keeper");
+            var kid = here.Spawn("Kid", keeper);
+            var counter = keeper.AddComponent<KeptCounter>();
+            Object.DontDestroyOnLoad(kid);
+            Expect.That(keeper.scene == here, "kept at the next point between phases, not at once");
+            r.Step();
+            Expect.That(keeper.scene == r.PersistentScene && kid.scene == r.PersistentScene && r.PersistentScene.name == "DontDestroyOnLoad",
+                "a child's top-level object and its children move to the persistent scene");
+            Expect.That(SceneManager.GetActiveScene() == here && SceneManager.sceneCount == 1 && SceneManager.GetSceneAt(0) == here,
+                "the persistent scene isn't active or counted");
+            int updates = counter.updates, ticks = counter.ticks;
+            SceneManager.LoadScene("Cave");
+            r.Step(); r.Step();
+            Expect.That(!here.IsValid() && SceneManager.GetActiveScene().name == "Cave" && !keeper.destroyed && keeper.scene == r.PersistentScene,
+                "a Single load unloads the scene, not the kept object");
+            Expect.That(counter.starts == 1 && counter.updates == updates + 2 && counter.ticks == ticks + 2,
+                $"it keeps running: one Start, Update and its coroutine every frame ({counter.starts}, {counter.updates - updates}, {counter.ticks - ticks})");
+            Expect.That(Object.FindFirstObjectByType<KeptCounter>() == counter, "found in the persistent scene");
+            var moved = SceneManager.GetActiveScene().Spawn("Moved");
+            SceneManager.MoveGameObjectToScene(moved, r.PersistentScene);
+            r.Step();
+            Expect.That(moved.scene == r.PersistentScene, "MoveGameObjectToScene");
+            r.PersistentScene.Destroy(moved);
+            r.PersistentScene.Destroy(keeper);
         }
         finally
         {
@@ -99,6 +136,15 @@ static class UnitySceneChecks
             SceneManager.activeSceneChanged -= onChanged;
             OnLoadProbe.Armed = false;
         }
+
+        // before any scene: objects made in a BeforeSceneLoad method land in the persistent scene and stay
+        var early = new Runtime { Deterministic = true };
+        early.Step();
+        var menu = SceneManager.GetActiveScene().Spawn("Game Menu");
+        Expect.That(menu.scene == early.PersistentScene && early.ActiveScene == null, "with no scene loaded, new objects go to the persistent scene");
+        early.Load(new SceneData { Name = "Title" }, "scenes/Title.scene.json");
+        Expect.That(early.ActiveScene?.name == "Title" && !menu.destroyed && SceneManager.sceneCount == 1, "the first scene becomes the active one, the early object stays");
+        r.Step();
 
         // Camera.main: the switched-on camera with the highest depth
         var scene = SceneManager.GetActiveScene();

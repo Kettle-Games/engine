@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 894 under the same name (75%), covering 89% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 922 under the same name (77%), covering 89% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -144,7 +144,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `FixedString4096Bytes` | 22 | ✓ |
 | `MeshRenderer` | 22 | ✓ |
 | `Object` | 22 | ✓ |
-| `NetworkManager` | 20 |  |
+| `NetworkManager` | 20 | ✓ |
 | `TextureWrapMode` | 19 | ✓ |
 | `TextMeshPro` | 18 | ✓ |
 | `Vector2Int` | 18 | ✓ |
@@ -197,7 +197,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `InputDevice` | 6 | ✓ |
 | `InputFamilies` | 6 |  |
 | `LineAlignment` | 6 | ✓ |
-| `NetworkList<>` | 6 |  |
+| `NetworkList<>` | 6 | ✓ |
 | `NetworkObject` | 6 | ✓ |
 | `Parallel` | 6 |  |
 | `ParticleSystemStopBehavior` | 6 | ✓ |
@@ -205,7 +205,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `AudioRolloffMode` | 5 | ✓ |
 | `BoneWeight` | 5 | ✓ |
 | `BoxCollider` | 5 | ✓ |
-| `EventType` | 5 |  |
+| `EventType` | 5 | ✓ |
 | `JArray` | 5 |  |
 | `JTokenType` | 5 |  |
 | `JsonConvert` | 5 |  |
@@ -228,8 +228,8 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `ParticleSystemRenderMode` | 4 | ✓ |
 | `ParticleSystemScalingMode` | 4 | ✓ |
 | `RequireComponent` | 4 |  |
-| `RpcDelivery` | 4 |  |
-| `SendTo` | 4 |  |
+| `RpcDelivery` | 4 | ✓ |
+| `SendTo` | 4 | ✓ |
 | `SkinnedMeshRenderer` | 4 | ✓ |
 | `SphereCollider` | 4 | ✓ |
 | `TMP_InputField` | 4 | ✓ |
@@ -246,7 +246,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `LineTextureMode` | 3 | ✓ |
 | `MeshCollider` | 3 | ✓ |
 | `MissingMemberHandling` | 3 |  |
-| `NetworkListEvent<>` | 3 |  |
+| `NetworkListEvent<>` | 3 | ✓ |
 | `ObjectCreationHandling` | 3 |  |
 | `RectOffset` | 3 | ✓ |
 | `RectTransformUtility` | 3 | ✓ |
@@ -343,7 +343,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Time.frameCount` | 18 | ✓ |
 | `Random.value` | 17 |  |
 | `Time.timeAsDouble` | 17 |  |
-| `NetworkManager.Singleton` | 16 |  |
+| `NetworkManager.Singleton` | 16 | ✓ |
 | `ShadowCastingMode.Off` | 16 | ✓ |
 | `TextureFormat.RGBA32` | 16 | ✓ |
 | `TextureWrapMode.Clamp` | 16 | ✓ |
@@ -457,7 +457,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Rendering.RenderQueue` | 4 |  |
 | `RuntimeInitializeLoadType.SubsystemRegistration` | 4 | ✓ |
 | `SceneManager.sceneLoaded` | 4 | ✓ |
-| `SendTo.NotMe` | 4 |  |
+| `SendTo.NotMe` | 4 | ✓ |
 | `ShadowCastingMode.On` | 4 | ✓ |
 | `Terrain.activeTerrains` | 4 | ✓ |
 | `TextAlignmentOptions.Bottom` | 4 | ✓ |
@@ -483,7 +483,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Mathf.Floor` | 3 | ✓ |
 | `MissingMemberHandling.Ignore` | 3 |  |
 | `Netcode.NetworkManager` | 3 |  |
-| `NetworkManager.SpawnManager` | 3 |  |
+| `NetworkManager.SpawnManager` | 3 | ✓ |
 | `Object.DestroyImmediate` | 3 | ✓ |
 | `ObjectCreationHandling.Replace` | 3 |  |
 | `ParticleSystemScalingMode.Hierarchy` | 3 | ✓ |
@@ -492,7 +492,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `QualitySettings.vSyncCount` | 3 | ✓ |
 | `Random.insideUnitCircle` | 3 |  |
 | `RigidbodyInterpolation.None` | 3 | ✓ |
-| `RpcDelivery.Reliable` | 3 |  |
+| `RpcDelivery.Reliable` | 3 | ✓ |
 | `RuntimeInitializeLoadType.BeforeSceneLoad` | 3 | ✓ |
 | `SceneManager.LoadScene` | 3 | ✓ |
 | `Shader.SetGlobalColor` | 3 | ✓ |
@@ -526,7 +526,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `FindFirstObjectByType<>` | 6 | ✓ |
 | `Instantiate` | 6 | ✓ |
 | `StartCoroutine` | 5 | ✓ |
-| `NetworkManager` | 4 |  |
+| `NetworkManager` | 4 | ✓ |
 | `camera` | 4 | ✓ |
 | `receiveShadows` | 4 | ✓ |
 | `shadowCastingMode` | 4 | ✓ |
@@ -680,7 +680,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `GetColumn` | 4 | ✓ |
 | `GetInstanceID` | 4 | ✓ |
 | `PlayScheduled` | 4 | ✓ |
-| `SerializeValue` | 4 |  |
+| `SerializeValue` | 4 | ✓ |
 | `SetKeys` | 4 | ✓ |
 | `SetMatrix` | 4 | ✓ |
 | `SetOverrideTag` | 4 | ✓ |
@@ -716,7 +716,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `SetAsFirstSibling` | 3 | ✓ |
 | `SetLocalPositionAndRotation` | 3 | ✓ |
 | `SetValueWithoutNotify` | 3 | ✓ |
-| `SpawnedObjects` | 3 |  |
+| `SpawnedObjects` | 3 | ✓ |
 | `SqrDistance` | 3 | ✓ |
 | `TransformDirection` | 3 | ✓ |
 | `WorldToScreenPoint` | 3 | ✓ |
@@ -765,41 +765,41 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-The port plan: 3 dropped, 2 replaced, 3 added by the port plan.
+The port plan: 3 dropped, 3 replaced, 3 added by the port plan.
 
-7,492 rewrites by 86 rules. Compiled against Kettle afterwards: 378 of 404 scripts compile clean; 97 errors are left by hand.
+7,490 rewrites by 89 rules. Compiled against Kettle afterwards: 398 of 404 scripts compile clean; 16 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
 | `.y on Vector2/Vector3/Vector4/Quaternion` | 957 |
 | `.x on Vector2/Vector3/Vector4/Quaternion` | 794 |
-| `message` | 589 |
+| `message` | 585 |
 | `Vector3.up` | 532 |
 | `.z on Vector3/Vector4/Quaternion` | 469 |
 | `.gameObject on Behaviour` | 347 |
-| `using UnityEngine` | 345 |
+| `using UnityEngine` | 344 |
 | `.normalized on Vector3` | 309 |
 | `GameObject → Entity` | 242 |
 | `Vector3.zero` | 219 |
 | `.sqrMagnitude on Vector2/Vector3/Vector4` | 196 |
 | `Quaternion.identity` | 184 |
 | `Vector3.forward` | 166 |
-| `MonoBehaviour → Behaviour` | 163 |
+| `MonoBehaviour → Behaviour` | 162 |
 | `.magnitude on Vector2/Vector3/Vector4` | 157 |
 | `Vector2.zero` | 147 |
 | `Vector3.Lerp(3)` | 122 |
 | `Time.time` | 121 |
 | `using Unity.Profiling` | 103 |
 | `Vector3.right` | 103 |
-| `gameObject` | 99 |
+| `gameObject` | 97 |
 | `new Entity(1)` | 83 |
 | `Vector3.down` | 82 |
 | `Vector3.one` | 69 |
 | `Vector2.one` | 64 |
 | `new Entity(2)` | 50 |
-| `using Unity.Netcode` | 46 |
 | `Vector3.back` | 46 |
 | `Time.unscaledTime` | 46 |
+| `using Unity.Netcode` | 45 |
 | `Debug.LogWarning(2)` | 41 |
 | `using UnityEngine.Rendering` | 40 |
 | `DefaultExecutionOrder → Order` | 40 |
@@ -822,8 +822,8 @@ The port plan: 3 dropped, 2 replaced, 3 added by the port plan.
 | `.farClipPlane on Camera` | 9 |
 | `Debug.LogWarning(1)` | 9 |
 | `.normalized on Vector2` | 8 |
-| `using UnityEngine.SceneManagement` | 7 |
 | `Matrix4x4.identity` | 7 |
+| `using UnityEngine.SceneManagement` | 6 |
 | `.inverse on Matrix4x4` | 6 |
 | `Vector2.Lerp(3)` | 5 |
 | `.fieldOfView on Camera` | 5 |
@@ -838,6 +838,7 @@ The port plan: 3 dropped, 2 replaced, 3 added by the port plan.
 | `new Vector4(2)` | 4 |
 | `.nearClipPlane on Camera` | 4 |
 | `new Entity(4)` | 4 |
+| `netcode-rpc` | 4 |
 | `using UnityEngine.InputSystem.Controls` | 3 |
 | `Vector4 → Vector3` | 3 |
 | `Vector2 → Vector3` | 3 |
@@ -846,15 +847,17 @@ The port plan: 3 dropped, 2 replaced, 3 added by the port plan.
 | `using UnityEngine.InputSystem.UI` | 2 |
 | `using UnityEngine.Serialization` | 2 |
 | `using UnityEngine.Events` | 2 |
+| `.GetComponent(0) on NetworkManager` | 2 |
+| `GetComponent<NetworkManager>(0)` | 2 |
 | `Matrix4x4[Int32]` | 2 |
 | `.Normalize(0) on Vector2` | 2 |
 | `using UnityEngine.InputSystem.LowLevel` | 1 |
+| `using Unity.Netcode.Components` | 1 |
 | `Vector4.one` | 1 |
 | `.backgroundColor on Camera` | 1 |
 | `Debug.LogError(2)` | 1 |
 | `Debug.Log(1)` | 1 |
 | `Debug.LogError(1)` | 1 |
-| `Debug.LogException(1)` | 1 |
 | `.transpose on Matrix4x4` | 1 |
 | `Random.insideUnitSphere` | 1 |
 
@@ -862,30 +865,6 @@ The port plan: 3 dropped, 2 replaced, 3 added by the port plan.
 
 | Error | Count |
 |---|---|
-| `CS0103 NetworkManager` | 20 |
-| `CS0246 NetworkList<>` | 6 |
-| `CS0246 Unity` | 4 |
-| `CS0246 Rpc` | 4 |
-| `CS0103 SendTo` | 4 |
-| `CS0103 RpcDelivery` | 4 |
-| `CS0246 NetworkManager` | 4 |
-| `CS0246 NetworkListEvent<>` | 3 |
-| `CS0234 NetworkManager` | 3 |
-| `CS1061 NetworkObject.NetworkObjectId` | 3 |
-| `CS0246 ISession` | 2 |
-| `CS0311 ClientNetworkTransform, T` | 2 |
-| `CS1061 ClientNetworkTransform.transform` | 2 |
-| `CS0103 SceneEventType` | 2 |
-| `CS0103 MultiplayerService` | 2 |
-| `CS0103 UnityServices` | 2 |
-| `CS0103 AuthenticationService` | 2 |
-| `CS0246 NetworkTransform` | 1 |
-| `CS0115 OnGainedOwnership()` | 1 |
-| `CS0115 OnLostOwnership()` | 1 |
-| `CS0246 SceneEvent` | 1 |
-| `CS0246 INetworkSerializable` | 1 |
-| `CS0246 BufferSerializer<>` | 1 |
-| `CS0246 IReaderWriter` | 1 |
 | `CS0246 ColorCurves` | 1 |
 | `CS1061 DepthOfField.highQualitySampling` | 1 |
 | `CS0310 T, T` | 1 |
@@ -899,24 +878,15 @@ The port plan: 3 dropped, 2 replaced, 3 added by the port plan.
 | `CS0103 AntialiasingMode` | 1 |
 | `CS1061 Light.cullingMask` | 1 |
 | `CS1061 Camera.Render` | 1 |
-| `CS0266 int, ulong` | 1 |
-| `CS1061 NetworkObject.SpawnAsPlayerObject` | 1 |
-| `CS0246 SessionException` | 1 |
-| `CS0246 SessionOptions` | 1 |
-| `CS0103 ServicesInitializationState` | 1 |
-| `CS0246 InitializationOptions` | 1 |
-| `CS1061 NetworkObject.OwnerClientId` | 1 |
+| `CS1061 NetworkManager.ServerTime` | 1 |
+| `CS1061 NetworkManager.NetworkConfig` | 1 |
 | `CS0200 localBounds` | 1 |
 
 | Error code | Count |
 |---|---|
-| CS0103 | 39 |
-| CS0246 | 32 |
-| CS1061 | 14 |
-| CS0234 | 3 |
-| CS0115 | 2 |
+| CS1061 | 9 |
 | CS0117 | 2 |
-| CS0311 | 2 |
+| CS0103 | 2 |
+| CS0246 | 1 |
 | CS0310 | 1 |
-| CS0266 | 1 |
 | CS0200 | 1 |

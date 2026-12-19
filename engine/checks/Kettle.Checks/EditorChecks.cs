@@ -319,9 +319,16 @@ static class EditorChecks
             canvas.Text(30, 44, "Frosted", frost.Text);
         }
         for (int i = 0; i < 10; i++) Draw();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) Draw();
-        Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a steady Frost panel allocates nothing");
+        // the JIT tiering up mid-run can allocate on this thread, so a real per-frame allocation is one that shows
+        // in every one of three runs
+        long least = long.MaxValue;
+        for (int run = 0; run < 3 && least > 0; run++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) Draw();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Expect.Equal(0L, least, "a steady Frost panel allocates nothing");
 
         // both shells in both themes: Frost's panels float clear of the window's edge, Dark's are docked to it
         using var rig = new Rig("themes-shells");
@@ -648,6 +655,23 @@ static class EditorChecks
         Expect.That(studio.Find("field Lamp.brightness") != null && studio.Find("field Lamp.lit") == null && studio.Find("field Transform.localPosition.x") == null,
             "filtering \"bri\" leaves Lamp's brightness alone");
         studio.Dispose();
+
+        // a Shape card: its own fields, not the engine's Renderer settings (sorting layers, probes) unless the file sets them
+        Kettle.Render.RenderModule.Register(k.Live.Runtime.Types);
+        k.Run("set World/Oak.Shape.sortingOrder 3", Who.Script);
+        studio = new StudioShell(k);
+        d = new Driver(studio, c);
+        k.Run("select World/Oak", Who.Script);
+        Idle();
+        if (studio.Find("field Shape.mesh") == null) { d.Click(studio.Find("card Shape")!.Value.Center); Idle(); }   // three saved fields: folded
+        Expect.That(studio.Find("field Shape.metallic") != null && studio.Find("field Shape.sortingOrder") != null && studio.Find("field Shape.sortingLayerName") == null,
+            "Shape shows its own fields and a saved base setting, not the unsaved ones");
+        studio.Dispose();
+
+        // the level shell's inspector writes values plainly: no quotes, vectors as x, y, z
+        Expect.Equal("cylinder", Lines.Plain(Value.Of("cylinder")), "text without quotes");
+        Expect.Equal("1, 4, 1", Lines.Plain(Value.Of(new Vector3(1, 4, 1))), "a vector");
+        Expect.Equal("on", Lines.Plain(Value.True), "a switch");
         Note.Add("Transform's three fields always; every declared field with defaults; copper dots reset; hover card; folding; filter");
     }
 

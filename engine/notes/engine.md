@@ -41,9 +41,18 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   UiStyle.frost; GlassBackdropFeature (URP's blur) is dropped by the port plan.
 - A RawImage shows a camera's RenderTexture. The game UI keeps its own GPU copies of textures and leaves
   `Texture2D.gpu` to the renderer, as the render lane asked.
-- Bards after the render lane's batch: 378 of 404 scripts clean, 97 errors left. Nearly all are net names
-  (NetworkManager, NetworkList, Rpc, sessions). The rest: SlotPreviews' studio camera, GroundFog's Blit and
-  SetIndices, two Atmosphere members, and BardOutfit setting a skinned mesh's bounds.
+- DontDestroyOnLoad: kept objects move (as whole trees, at the next point between phases) into a scene called
+  "DontDestroyOnLoad" that Single loads leave alone; it isn't counted by sceneCount or GetSceneAt and isn't the active
+  scene. `SceneManager.MoveGameObjectToScene` moves a root to another loaded scene. Objects made before any scene
+  loads land there too. Only the active scene is drawn, so a kept renderer isn't shown (none of Bards' kept objects
+  draws).
+- Rewrite rules: a new `generic` kind (a type argument, `$T` in the template). `GetComponent<NetworkManager>()` in a
+  behaviour becomes `NetworkManager.Singleton`; `networkManager.GetComponent<T>()` finds the scene's one T.
+- Bards' SessionController is a clean-rewrite replacement on Kettle.Net: no Unity Services or Relay; a room code is
+  the host's LAN address and port (RoomCode). Joining counts as connected once the host's room arrives.
+- Bards after the net lane's batch: 398 of 404 scripts clean, 16 errors left, all render or net names: MusicClock's
+  `ServerTime`, PlayerController's `NetworkConfig`, SlotPreviews' studio camera, GroundFog's Blit and SetIndices,
+  three Atmosphere members, and BardOutfit setting a skinned mesh's bounds.
 
 ## Questions
 
@@ -60,3 +69,5 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   yet: they're 3D meshes, not UI.
 - The game UI's texture copies stay until the overlay is disposed, even after their Texture2D is destroyed. Bards
   makes few UI textures, so this is fine for now.
+- Rooms are LAN or forwarded-port only (no relay), so playing across the internet needs a port forward until a relay
+  or Steam transport goes under NetworkManager.Transport. The room codes stay the same either way.
