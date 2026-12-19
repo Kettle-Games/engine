@@ -71,7 +71,10 @@ public sealed class SessionServer : IDisposable
     readonly List<(IWire wire, long since)> waiting = new();   // connected, no hello yet
     readonly List<Op> ops = new();
     readonly Dictionary<ObjectId, Person> locks = new();
-    readonly Dictionary<string, long> checkpoints = new();               // name → the last op before it
+    readonly Dictionary<string, long> checkpoints = new();
+    readonly SortedDictionary<string, Person> fileLocks = new(StringComparer.Ordinal);   // hard locks (Git LFS), by path
+    /// <summary>Who holds each file's hard lock (taken with Git LFS in their own copy; see <see cref="SessionLocks"/>).</summary>
+    public IReadOnlyDictionary<string, Person> FileLocks => fileLocks;               // name → the last op before it
     readonly SortedSet<string> filesTouched = new(StringComparer.Ordinal); // paths file commands changed (late joiners get them)
     /// <summary>Shared checkpoints: each name is the place in the order (the last op's number) it was set at.</summary>
     public IReadOnlyDictionary<string, long> Checkpoints => checkpoints;
@@ -212,6 +215,7 @@ public sealed class SessionServer : IDisposable
         Tell($"{p.Name} joined as {p.Role.ToString().ToLowerInvariant()}");
         SendPeople();
         SendLocks();
+        SendFileLocks();
     }
 
     void Left(Person p, string why)
@@ -240,6 +244,7 @@ public sealed class SessionServer : IDisposable
                 p.Presence = m;
                 Broadcast(Msg("presence", ("person", Value.Of(p.Id)), ("selection", m.Get("selection") ?? Value.Null), ("camera", m.Get("camera") ?? Value.Null), ("follow", m.Get("follow") ?? Value.Null)));
                 break;
+            case "filelock": FileLock(p, m); break;
             case "lock": Lock(p, m, true); break;
             case "unlock": Lock(p, m, false); break;
             case "save":
@@ -297,10 +302,39 @@ public sealed class SessionServer : IDisposable
                 return $"{Kernel.Workspace.Scenes.GetValueOrDefault(d.Scene)?.Data.PathOf(d.Object) ?? d.Object.ToString()} is being edited by {holder.Name}";
             if (p.Role == Role.Agent && d.Scene != null && !p.Folders.Any(f => d.Scene.StartsWith(f, StringComparison.Ordinal)))
                 return $"{p.Name} may only edit in {string.Join(", ", p.Folders)}";
+            if (IsFile(d) && (LockedByOther(p, d.Path) ?? LockedByOther(p, d.OldPath)) is { } locked)
+                return locked;
             if (p.Role == Role.Agent && IsFile(d) && !(In(p, d.Path) && (d.OldPath == null || In(p, d.OldPath))))
                 return $"{p.Name} may only change files in {string.Join(", ", p.Folders)}";
         }
         return null;
+    }
+
+    string LockedByOther(Person p, string path) => path != null && fileLocks.TryGetValue(path, out var holder) && holder != p
+        ? $"{path} is locked by {holder.Name} (Git LFS)" : null;
+
+    /// <summary>A person took (or gave back) a file's hard lock in their own copy; the session shares it and refuses
+    /// others' file commands on it. Locks stay when their holder leaves: they live in Git LFS.</summary>
+    void FileLock(Person p, Value m)
+    {
+        string path = S(m, "path");
+        bool on = m.Get("on") is { Kind: ValueKind.Bool } b && b.AsBool;
+        if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers don't lock"); return; }
+        if (string.IsNullOrEmpty(path)) { Refuse(p, -1, "which file?"); return; }
+        fileLocks.TryGetValue(path, out var holder);
+        if (on)
+        {
+            if (holder != null && holder != p) { Refuse(p, -1, $"{path} is locked by {holder.Name} (Git LFS)"); return; }
+            fileLocks[path] = p;
+            Tell($"{p.Name} locked {path}");
+        }
+        else
+        {
+            if (holder != p && !(holder != null && p.Role == Role.Owner)) { Refuse(p, -1, holder == null ? $"{path} isn't locked" : $"{path} is {holder.Name}'s lock"); return; }
+            fileLocks.Remove(path);
+            Tell($"{p.Name} unlocked {path}");
+        }
+        SendFileLocks();
     }
 
     static bool In(Person p, string path) => p.Folders.Any(f => path.StartsWith(f, StringComparison.Ordinal));
@@ -461,6 +495,8 @@ public sealed class SessionServer : IDisposable
         ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("online", Value.Of(p.Online)), ("edits", Value.Of(p.Edits))))))));
 
     void SendLocks() => Broadcast(Msg("locks", ("locks", Value.Object(locks.Select(l => new KeyValuePair<string, Value>(l.Key.ToString(), Value.Of(l.Value.Id))).ToList()))));
+
+    void SendFileLocks() => Broadcast(Msg("filelocks", ("locks", Value.Object(fileLocks.Select(l => new KeyValuePair<string, Value>(l.Key, Value.Of(l.Value.Id))).ToList()))));
 
     void Broadcast(Value m) { foreach (var p in people) p.Wire?.Send(m); }
 

@@ -53,6 +53,8 @@ public sealed class SessionClient : IDisposable
     public readonly Dictionary<ObjectId, string> Locks = new();
     /// <summary>The session's checkpoints: name → the place in the shared order it was set at.</summary>
     public readonly Dictionary<string, long> Checkpoints = new();
+    /// <summary>Hard locks on files (Git LFS): path → who holds it.</summary>
+    public readonly Dictionary<string, string> FileLocks = new();
     public string Ended { get; private set; }
     long pingSent, pongGot;
 
@@ -106,6 +108,8 @@ public sealed class SessionClient : IDisposable
                 wire.Send(SessionServer.Msg(verb, ("name", Value.Of(name))));
                 return Answer.Yes(verb == "back" ? $"back to \"{name}\" sent (your edits since it only)" : $"checkpoint \"{name}\" sent (for everyone)");
             }
+            case "file" when line.TrimStart().Split(' ', 3) is [_, "lock" or "unlock", _]:
+                return LockFile(line.TrimStart().Split(' ', 3));
             case "revert":
             {
                 string t = line.TrimStart()[verb.Length..].Trim().TrimStart('#');
@@ -143,6 +147,34 @@ public sealed class SessionClient : IDisposable
         }
         if (verb is "select") Present();
         return a;
+    }
+
+    /// <summary><c>file lock PATH</c> / <c>file unlock PATH</c>: a hard lock through Git LFS in this copy (this person's
+    /// own credentials), then shared with the session.</summary>
+    Answer LockFile(string[] words)
+    {
+        bool on = words[1] == "lock";
+        string path = words[2].Trim();
+        if (path.Length >= 2 && path[0] == '"' && path[^1] == '"') path = path[1..^1];
+        if (Role == Role.Viewer) return Answer.No("viewers don't lock");
+        if (!Connected) return Answer.No($"offline: file {words[1]} needs the session (reconnecting)");
+        string root = Kernel.Workspace.Root;
+        if (root == null) return Answer.No("this copy has no folder");
+        FileLocks.TryGetValue(path, out string holder);
+        if (on)
+        {
+            if (holder != null && holder != Name) return Answer.No($"{path} is locked by {holder} (Git LFS)");
+            if (!SessionLocks.Lockable(root, path)) return Answer.No($"{path} isn't in Git LFS: only binary files lock (text files merge); see .gitattributes");
+            if (holder == null && SessionLocks.Lock(root, path) is { } why) return Answer.No($"git lfs lock {path}: {why}");
+        }
+        else
+        {
+            if (holder == null) return Answer.No($"{path} isn't locked");
+            if (holder != Name && Role != Role.Owner) return Answer.No($"{path} is {holder}'s lock");
+            if (holder == Name && SessionLocks.Unlock(root, path) is { } why) return Answer.No($"git lfs unlock {path}: {why}");
+        }
+        wire.Send(SessionServer.Msg("filelock", ("path", Value.Of(path)), ("on", Value.Of(on))));
+        return Answer.Yes(on ? $"locked {path} (Git LFS): nobody else can change it until you unlock it" : $"unlocked {path}");
     }
 
     static bool IsEdit(string verb) => verb is "create" or "place" or "delete" or "rename" or "active" or "reparent" or "add" or "remove" or "set" or "clear" or "begin" or "end" or "file";
@@ -252,6 +284,10 @@ public sealed class SessionClient : IDisposable
             case "checkpoint":
                 Checkpoints[m.Get("name").AsString] = (long)m.Get("seq").AsNumber;
                 Messages.Add($"{m.Get("by").AsString} set checkpoint \"{m.Get("name").AsString}\"");
+                break;
+            case "filelocks":
+                FileLocks.Clear();
+                foreach (var (k, v) in m.Get("locks").Members) FileLocks[k] = v.AsString;
                 break;
             case "saved": Messages.Add($"{m.Get("by").AsString} saved the shared project"); break;
             case "beat": break;

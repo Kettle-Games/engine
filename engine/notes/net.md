@@ -5,12 +5,32 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Hard locks on binary files through Git LFS (19 Dec)
+
+`file lock PATH` and `file unlock PATH` in a session. `kernel/Kettle.Kernel/SessionLocks.cs` holds the git side;
+SessionServer and SessionClient share the locks.
+- **Locking:** the person's client runs `git lfs lock` in its own copy, so the lock is held on the LFS server under
+  that person's git credentials. Outside the session, too, LFS refuses others' pushes of that file. Then the session
+  shares it (`FileLocks` on the server and on every client), and the server refuses others' file commands on that
+  path: move, delete, label, or a create over it.
+- **Who may lock:** only files Git LFS tracks lock (binary assets; text files merge). Viewers don't lock.
+- **Unlocking:** the holder unlocks. The owner can clear someone else's lock from the session, but not from LFS
+  (that's `git lfs unlock --force` with their own rights).
+- **Leaving:** locks stay when their holder leaves, because they live in Git LFS.
+- **Check `live-sessions-lfs-locks`:** the real `git lfs` against a small in-check LFS locking server, which tells
+  people apart by a header their git sends.
+  - ada's lock lands on the server and in the session.
+  - bo's move of the file and his own lock are refused, both by the session and by LFS itself.
+  - A scene doesn't lock.
+  - Once unlocked, bo's move goes through.
+  - The check skips with "not yet here" when git-lfs isn't installed.
+
 ### 8c's "Not yet", as it stands (19 Dec)
 
 - ~~File commands in a session~~: done (live-sessions-files).
 - ~~`checkpoint`/`back`/`revert` in a session~~: done (live-sessions-files).
 - ~~A limit on wrong invites~~: done (live-sessions-limit, below).
-- Hard locks through LFS (`git lfs lock`) for binary files: next.
+- ~~Hard locks through LFS (`git lfs lock`) for binary files~~: done (live-sessions-lfs-locks, below).
 - The panels (who's here, their selections and cameras in the view, following someone): the editor lane's
   milestone 11.
 
@@ -178,6 +198,11 @@ arrive (`Synced`).
   check covers this yet: `bards-convert` will, when it runs where Bards is.
 
 ## Questions
+
+- **Unlocking a file with uncommitted changes.** Git LFS won't unlock one unless forced. In a session the
+  changes have already gone to everyone through the session, so the holder's unlock forces it (only ever for their
+  own lock). The alternative is to make people commit before unlocking. That's safer for a lone LFS user, but in a
+  session it would leave locks stuck.
 
 - **`back` in a session takes back only your own edits.** A whole-room "back to the checkpoint for everyone" would
   undo other people's work without asking. If it's wanted, it should be the owner's, with everyone told first.
