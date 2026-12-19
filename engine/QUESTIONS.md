@@ -2,6 +2,9 @@
 
 Small decisions taken while working unattended: the safer, simpler option, written down so the user can overturn it.
 
+From 19 Dec each lane writes its new notes in its own file in [notes/](notes/README.md): [engine](notes/engine.md),
+[editor](notes/editor.md), [render](notes/render.md), [net](notes/net.md).
+
 ## Scene format version 2 (2026-12-19)
 - Version 1 (root `docs/Formats.md`) is Unity-shaped (fileIDs, `m_` fields, one document per component). Version 2
   keeps its envelope (`kettle`, `version`, `objects`, `$`-keys) and makes it native: one block per object with its

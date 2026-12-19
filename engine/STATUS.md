@@ -2,6 +2,9 @@
 
 How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow`
 
+From 19 Dec each lane writes its new notes in its own file in [notes/](notes/README.md): [engine](notes/engine.md),
+[editor](notes/editor.md), [render](notes/render.md), [net](notes/net.md).
+
 ## Milestone 1 — Foundations ✅ (2026-12-19)
 
 **Works**
