@@ -1,15 +1,16 @@
 # The engine's CI. Lives in engine/ci/; the Coordinator places it in .github/workflows/ (outside this lane).
-# To keep the Actions bill small it runs only when started by hand (workflow_dispatch), by the Coordinator after
-# merging lane work into `next`. Every lane runs the full Linux suite in its own cloud container before pushing, so
-# Linux here is optional; Windows and Android are what only CI can check. Going over a budget fails like a test.
+# The repo is public, so standard runners are free: it runs on every push to `next` and the lane branches.
+# Started by hand (workflow_dispatch), the inputs choose which jobs run. Going over a budget fails like a test.
 name: engine
 on:
+  push:
+    branches: [next, editor, render, net]
   workflow_dispatch:
     inputs:
       linux:
-        description: Linux checks (the lanes already run these locally)
+        description: Linux checks
         type: boolean
-        default: false
+        default: true
       windows:
         description: Windows checks
         type: boolean
@@ -26,7 +27,7 @@ concurrency:
 
 jobs:
   linux:
-    if: inputs.linux
+    if: github.event_name == 'push' || inputs.linux
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +44,7 @@ jobs:
         with: { name: meadow-linux, path: build }
 
   windows:
-    if: inputs.windows
+    if: github.event_name == 'push' || inputs.windows
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +59,7 @@ jobs:
         with: { name: meadow-windows, path: build }
 
   android:
-    if: inputs.android
+    if: github.event_name == 'push' || inputs.android
     runs-on: ubuntu-24.04
     steps:
       # the runner's 14 GB fill up with the Android workload, the build and the system image (the emulator then
