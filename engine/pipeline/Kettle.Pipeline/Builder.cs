@@ -231,23 +231,28 @@ public static class Builder
         var native = Directory.EnumerateFiles(bundle, "*", SearchOption.AllDirectories)
             .Where(f => !f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && new FileInfo(f).LinkTarget == null && Binaries.IsNative(f))
             .OrderByDescending(f => f.Count(c => c == '/')).ToList();
-        // codesign refuses a file dated in the future ("timestamps differ … check your system clock"), which files
-        // unpacked from SDK packs can be on a machine whose clock trails: date them now
-        var now = DateTime.UtcNow;
-        foreach (var f in native) if (File.GetLastWriteTimeUtc(f) > now) File.SetLastWriteTimeUtc(f, now);
-        foreach (var f in native) Sign(f);
+        // a library's old signature goes first: codesign won't replace one whose signing time and secure timestamp
+        // disagree ("timestamps differ by 182 seconds - check your system clock", on a Mono library from the iOS SDK)
+        foreach (var f in native) { Codesign(f, "--remove-signature"); Sign(f); }
         foreach (var fw in Directory.EnumerateDirectories(bundle, "*.framework", SearchOption.AllDirectories).OrderByDescending(d => d.Count(c => c == '/')))
             Sign(fw);
         Sign(bundle);
 
         static void Sign(string path)
         {
+            var (code, err) = Codesign(path, "--force", "--timestamp=none", "--sign", "-");
+            if (code != 0) throw new InvalidOperationException($"codesign {path} failed: {err}");
+        }
+
+        static (int, string) Codesign(string path, params string[] args)
+        {
             var psi = new ProcessStartInfo("codesign") { RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (var a in new[] { "--force", "--timestamp=none", "--sign", "-", path }) psi.ArgumentList.Add(a);
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            psi.ArgumentList.Add(path);
             using var p = Process.Start(psi)!;
             string err = p.StandardError.ReadToEnd();
             p.WaitForExit();
-            if (p.ExitCode != 0) throw new InvalidOperationException($"codesign {path} failed: {err}");
+            return (p.ExitCode, err);
         }
     }
 
