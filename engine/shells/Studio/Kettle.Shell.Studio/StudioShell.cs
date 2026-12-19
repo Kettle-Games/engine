@@ -24,13 +24,11 @@ public sealed class StudioShell : IShell
     readonly ChangesPanel changesPanel;
 
     // view state only
-    public Vector3 Pivot;
-    public float Yaw = 35, Pitch = 32, Distance = 22;
-    const float Fov = 50;
+    /// <summary>The scene view's camera (Unity's controls; see <see cref="SceneCamera"/>).</summary>
+    public SceneCamera Camera { get; } = new();
+    public Vector3 Pivot { get => Camera.Pivot; set => Camera.Pivot = value; }
     Rect view;
     float screenW = 1280, screenH = 720;
-    Matrix4x4 viewMatrix, projection, viewProjection, inverse;
-    Vector3 eye;
     public int BottomTab;
     static readonly string[] BottomTabs = { "Project", "Console", "Changes", "History" };
     readonly HashSet<ObjectId> collapsed = new();
@@ -74,6 +72,7 @@ public sealed class StudioShell : IShell
     }
 
     public Rect? Find(string label) => ui.Find(label);
+    public Rect ViewRect => view;
 
     // ---- the frame ----
 
@@ -90,15 +89,10 @@ public sealed class StudioShell : IShell
         var (left, viewRect) = upper.TakeLeft(230);
         view = viewRect;
 
-        // camera: orbit with the right (or middle) button, zoom with the wheel; view state, never commands
-        if (input.PanHeld && view.Contains(input.Pointer - input.PanDelta))
-        {
-            Yaw += input.PanDelta.X * 0.3f;
-            Pitch = Math.Clamp(Pitch + input.PanDelta.Y * 0.3f, -10, 89);
-        }
-        if (input.Wheel != 0 && view.Contains(input.Pointer)) Distance = Math.Clamp(Distance * MathF.Pow(0.87f, input.Wheel), 1.5f, 400);
-        Camera();
-        if (renderer != null) renderer.SetView(viewMatrix, projection, eye);
+        // the camera (Unity's scene view controls): view state, never commands
+        if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
+        bool cameraBusy = dragAxis < 0 && Camera.Update(input, view, screenW, screenH, false, ui.Typing);
+        if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (!ui.Typing) Shortcuts(input);
 
         SceneOverlay(c, input);
@@ -106,7 +100,8 @@ public sealed class StudioShell : IShell
         Hierarchy(left);
         Inspector(right);
         Bottom(bottom);
-        if (!ui.PointerOverUi || dragAxis >= 0) ViewInput(input);
+        ViewToggle();
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
         ui.End();
     }
 
@@ -118,48 +113,19 @@ public sealed class StudioShell : IShell
         else if (input.Key(ShellKeys.Delete) && Selected() is { IsNone: false } id) Commands.Send("delete " + Ref(id));
     }
 
-    // ---- the camera and its maths ----
+    // ---- the camera ----
 
-    void Camera()
+    public Vector2? ScreenOf(Vector3 w) => Camera.ScreenOf(w);
+    (Vector3 from, Vector3 dir) Ray(Vector2 s) => Camera.Ray(s);
+    static Vector3? OnPlane((Vector3 from, Vector3 dir) ray, float height) => SceneCamera.OnPlane(ray, height);
+    public Vector3? WorldAt(Vector2 screen) => Camera.Ground(screen);
+
+    /// <summary>The view's corner switch between the perspective scene view and the straight-down one.</summary>
+    void ViewToggle()
     {
-        float yaw = Yaw * MathF.PI / 180, pitch = Pitch * MathF.PI / 180;
-        var back = new Vector3(MathF.Cos(pitch) * MathF.Sin(yaw), MathF.Sin(pitch), -MathF.Cos(pitch) * MathF.Cos(yaw));
-        eye = Pivot + back * Distance;
-        viewMatrix = Matrix4x4.CreateLookAtLeftHanded(eye, Pivot, Vector3.UnitY);
-        // an off-centre frustum, so the scene view's middle is the camera's middle though the picture fills the window
-        const float near = 0.1f, far = 2000;
-        var vc = view.H > 0 ? view.Center : new Vector2(screenW / 2, screenH / 2);
-        float s = near * MathF.Tan(Fov * MathF.PI / 360) / Math.Max(1, view.H / 2);
-        projection = Matrix4x4.CreatePerspectiveOffCenterLeftHanded(-vc.X * s, (screenW - vc.X) * s, -(screenH - vc.Y) * s, vc.Y * s, near, far);
-        viewProjection = viewMatrix * projection;
-        Matrix4x4.Invert(viewProjection, out inverse);
+        var r = new Rect(view.Right - 112, view.Y + 8, 104, 24);
+        if (ui.Button(r, Camera.TopDown ? "Perspective" : "Top-down", id: "view mode")) Camera.TopDown = !Camera.TopDown;
     }
-
-    public Vector2? ScreenOf(Vector3 w)
-    {
-        var p = Vector4.Transform(new Vector4(w, 1), viewProjection);
-        if (p.W <= 1e-4f) return null;
-        return new Vector2((p.X / p.W * 0.5f + 0.5f) * screenW, (0.5f - p.Y / p.W * 0.5f) * screenH);
-    }
-
-    (Vector3 from, Vector3 dir) Ray(Vector2 s)
-    {
-        float x = s.X / screenW * 2 - 1, y = 1 - s.Y / screenH * 2;
-        var a = Vector4.Transform(new Vector4(x, y, 0, 1), inverse);
-        var b = Vector4.Transform(new Vector4(x, y, 1, 1), inverse);
-        var from = new Vector3(a.X, a.Y, a.Z) / a.W;
-        var to = new Vector3(b.X, b.Y, b.Z) / b.W;
-        return (from, Vector3.Normalize(to - from));
-    }
-
-    static Vector3? OnPlane((Vector3 from, Vector3 dir) ray, float height)
-    {
-        if (MathF.Abs(ray.dir.Y) < 1e-5f) return null;
-        float t = (height - ray.from.Y) / ray.dir.Y;
-        return t < 0 ? null : ray.from + ray.dir * t;
-    }
-
-    public Vector3? WorldAt(Vector2 screen) => OnPlane(Ray(screen), 0);
 
     // ---- what the scene view shows over the picture ----
 
@@ -221,23 +187,14 @@ public sealed class StudioShell : IShell
     static readonly Color[] AxisColors = { new(0.95f, 0.3f, 0.3f, 1), new(0.4f, 0.9f, 0.35f, 1), new(0.3f, 0.55f, 1, 1) };
     static readonly string[] AxisIds = { "move x", "move y", "move z" };
     static readonly Vector3[] Axes = { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ };
-    float GizmoLength => Distance * 0.11f;
+    float GizmoLength => Camera.TopDown ? 55 / Camera.Zoom2D : Camera.Distance * 0.11f;
 
     void SceneOverlay(UiCanvas c, in ShellInput input)
     {
         c.Clip(view);
         if (k.ActiveScene == null) { c.Text(view.X + 12, view.Y + 12, "No scene open: open one from the Project window.", Theme.Dim); c.NoClip(); return; }
         // a metre grid on the ground around the pivot, then the axes
-        float gx = MathF.Round(Pivot.X), gz = MathF.Round(Pivot.Z);
-        int reach = (int)Math.Clamp(Distance, 10, 40);
-        for (int i = -reach; i <= reach; i++)
-        {
-            var faint = new Color(1, 1, 1, i % 5 == 0 ? 0.12f : 0.05f);
-            if (ScreenOf(new Vector3(gx + i, 0, gz - reach)) is { } a0 && ScreenOf(new Vector3(gx + i, 0, gz + reach)) is { } a1) c.Line(a0, a1, faint);
-            if (ScreenOf(new Vector3(gx - reach, 0, gz + i)) is { } b0 && ScreenOf(new Vector3(gx + reach, 0, gz + i)) is { } b1) c.Line(b0, b1, faint);
-        }
-        if (ScreenOf(new Vector3(-50, 0, 0)) is { } ax0 && ScreenOf(new Vector3(50, 0, 0)) is { } ax1) c.Line(ax0, ax1, new Color(1, 0.4f, 0.4f, 0.35f));
-        if (ScreenOf(new Vector3(0, 0, -50)) is { } az0 && ScreenOf(new Vector3(0, 0, 50)) is { } az1) c.Line(az0, az1, new Color(0.4f, 0.6f, 1, 0.35f));
+        GroundGrid.Draw(c, Camera, view, 1);
 
         // locks held by others, the object under the pointer, the selection
         foreach (var o in k.Scene.Objects)

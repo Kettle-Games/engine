@@ -717,6 +717,26 @@ The editor's own work, in the order the user asked for it. Folders: `shells/`, `
   points (to a point), text is baked at 15 × scale px and measures the same in points, no text run is cut off or
   wider than its button in any tab, clips stay on the canvas; the settings file reads auto, 1.5 and 150%.
 
+**2. Unity-style scene view controls ✅**
+- One camera for both shells (`shells/Common/SceneCamera`), view state only:
+  - right-drag looks around (the camera turns where it stands, ¼° a point); with W A S D, and Q E for down and up,
+    held it flies (6 m/s, Shift ×3); the wheel while the right button is held sets the fly speed (×1.2 a notch);
+  - middle-drag pans (the world stays under the pointer);
+  - Alt + left-drag orbits the pivot; Alt + right-drag zooms (right or up is closer);
+  - the wheel dollies towards the pivot; F frames the selection (eased over 0.15 s).
+  The right and middle buttons are no longer merged (that was why nothing panned). A gesture starts only in the view,
+  lasts until its button is let go, and while one runs the tools leave the left button alone.
+- The level shell is a perspective scene view now, with its grid, markers and hover cell drawn in perspective; a
+  **Top-down** switch in the view's corner brings back the straight-down orthographic grid (right- or middle-drag
+  pans, the wheel zooms at the pointer). The studio shell has the same controls and switch.
+- The window reads W A S D Q E F, Shift, Alt and Ctrl by scancode, so the controls are where the keys are on any
+  layout. Script lines `look|pan|zoom|orbit by DX DY`, `fly KEYS FRAMES`, `wheel N [fly]`, `frame`.
+- Check `scene-camera`, in both shells: look keeps the eye and turns 25° for 100 points; W for a second flies the fly
+  speed forward, Shift three times that, Q down, W alone nothing; the wheel with the right button changes the speed
+  only; a middle-drag keeps the pivot under the pointer; Alt + left-drag orbits at a fixed distance and sends no
+  command; Alt + right-drag zooms by e^±0.5 for 100 points; a wheel notch dollies 13%; F centres the oak; top-down
+  zooms at the pointer and pans with the right button; a plain click still picks.
+
 ## Milestone 12: Android and Quest (done on the emulator, 2026-12-19)
 
 **Done** (proved on CI's emulator: `android-emulator` passed in 339 s, run 50504202454; a real phone and the

@@ -16,7 +16,11 @@ using Kettle.Platform;
 /// type TEXT              type into the text field that has the keyboard (click one first)
 /// key NAME[+NAME]        press editing keys: enter, escape, backspace, tab, delete, ctrl+z, ctrl+s …
 /// drag LABEL by DX DY    press on a widget or handle (e.g. "move x"), move, release · drag at X Y to X Y
-/// orbit by DX DY         turn a 3D view's camera (the right button)
+/// orbit by DX DY         the scene view's camera: Alt + left-drag from the view's middle (orbit the pivot);
+/// look|pan|zoom by DX DY   right-drag (look), middle-drag (pan), Alt + right-drag (zoom)
+/// fly KEYS FRAMES        right button held with view keys (w+a+shift …) held for FRAMES frames
+/// wheel N [fly]          the wheel over the view (with "fly": while the right button is held, the fly speed)
+/// frame                  press F (frame the selection) and let the move finish
 /// click LABEL            click a shell's widget by its label (Pine, Select, x +, …)
 /// click cell X Z         click the shell's view at a world point
 /// click at X Y           click at a screen point (pixels)
@@ -176,15 +180,43 @@ sealed class ScriptRunner
                 Console.WriteLine("      key " + w[1]);
                 return 0;
             }
-            case "drag" or "orbit":
+            case "fly":
             {
-                // drag LABEL by DX DY · drag at X Y to X Y · orbit by DX DY (the view's camera, right button)
+                if (w.Length != 3) throw new FormatException("fly KEYS FRAMES (keys: w a s d q e shift, joined with +)");
+                var keys = Kettle.Shells.ViewKeys.None;
+                foreach (var part in w[1].Split('+'))
+                    keys |= Enum.TryParse<Kettle.Shells.ViewKeys>(part, true, out var vk) ? vk : throw new FormatException("no view key " + part);
+                shells.Fly(keys, int.Parse(w[2], CultureInfo.InvariantCulture));
+                Console.WriteLine($"      fly {w[1]} {w[2]}");
+                return 0;
+            }
+            case "wheel":
+                if (w.Length is < 2 or > 3) throw new FormatException("wheel N [fly]");
+                shells.Wheel(F(w[1]), rightHeld: w.Length == 3 && w[2] == "fly");
+                return 0;
+            case "frame":
+                shells.Tap(Kettle.Shells.ViewKeys.F);
+                return 0;
+            case "drag" or "orbit" or "look" or "pan" or "zoom":
+            {
+                // drag LABEL by DX DY · drag at X Y to X Y · orbit|look|pan|zoom by DX DY (the view's camera)
                 System.Numerics.Vector2 from, to;
                 int by = Array.IndexOf(w, "by");
-                if (w[0] == "orbit" && by == 1 && w.Length == 4)
+                if (w[0] != "drag")
                 {
-                    from = new(shells.Current?.ScreenOf(System.Numerics.Vector3.Zero)?.X ?? 640, 360);
+                    if (by != 1 || w.Length != 4) throw new FormatException(w[0] + " by DX DY");
+                    from = shells.ViewCentre();
                     to = from + new System.Numerics.Vector2(F(w[2]), F(w[3]));
+                    var (button, hold) = w[0] switch
+                    {
+                        "orbit" => (ShellHost.Button.Left, Kettle.Shells.ViewKeys.Alt),
+                        "look" => (ShellHost.Button.Right, Kettle.Shells.ViewKeys.None),
+                        "pan" => (ShellHost.Button.Middle, Kettle.Shells.ViewKeys.None),
+                        _ => (ShellHost.Button.Right, Kettle.Shells.ViewKeys.Alt),
+                    };
+                    shells.Drag(from, to, button, hold);
+                    Console.WriteLine($"      {w[0]} ({from.X:0}, {from.Y:0}) → ({to.X:0}, {to.Y:0})");
+                    return 0;
                 }
                 else if (w.Length == 7 && w[1] == "at" && w[4] == "to") { from = new(F(w[2]), F(w[3])); to = new(F(w[5]), F(w[6])); }
                 else if (by > 1 && by == w.Length - 3)
@@ -192,8 +224,8 @@ sealed class ScriptRunner
                     from = shells.Locate(string.Join(' ', w[1..by]).Trim('"'));
                     to = from + new System.Numerics.Vector2(F(w[by + 1]), F(w[by + 2]));
                 }
-                else throw new FormatException("drag LABEL by DX DY | drag at X Y to X Y | orbit by DX DY");
-                shells.Drag(from, to, orbit: w[0] == "orbit");
+                else throw new FormatException("drag LABEL by DX DY | drag at X Y to X Y");
+                shells.Drag(from, to);
                 Console.WriteLine($"      {w[0]} ({from.X:0}, {from.Y:0}) → ({to.X:0}, {to.Y:0})");
                 return 0;
             }

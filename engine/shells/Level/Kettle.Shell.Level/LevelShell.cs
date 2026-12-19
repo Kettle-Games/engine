@@ -11,7 +11,8 @@ namespace Kettle.Shells.Level;
 // the shell's own rectangle, not Unity's Kettle.Rect
 using Rect = Kettle.UI.Rect;
 
-/// <summary>The level shell: the scene seen from above on a snapped grid. Tools: select (and move by dragging),
+/// <summary>The level shell: the scene on a snapped ground grid, in a perspective scene view with Unity's controls
+/// (<see cref="SceneCamera"/>), or straight down (the view's Top-down switch). Tools: select (and move by dragging),
 /// place the chosen prefab, erase, play from here. A small inspector for the selection. Everything it changes goes
 /// to the kernel as a command line; what it keeps is only how it looks (view, tool, prefab).</summary>
 public sealed partial class LevelShell : IShell
@@ -24,8 +25,8 @@ public sealed partial class LevelShell : IShell
     readonly Widgets ui = new();
 
     // view state only
-    public Vector2 Center;               // world X, Z at the middle of the view
-    public float PixelsPerMeter = 28;
+    /// <summary>The view's camera: perspective with Unity's controls, or top-down.</summary>
+    public SceneCamera Camera { get; } = new() { Yaw = 0, Pitch = 55, Distance = 26 };
     public float Grid = 1;
     public Tool Current = Tool.Select;
     public string Prefab;                // file path of the prefab the place tool puts down
@@ -51,6 +52,7 @@ public sealed partial class LevelShell : IShell
     }
 
     public Rect? Find(string label) => ui.Find(label);
+    public Rect ViewRect => view;
 
     // ---- the frame ----
 
@@ -65,96 +67,88 @@ public sealed partial class LevelShell : IShell
         var (right, viewRect) = centre.TakeRight(300);
         view = viewRect;
 
-        // view first (under the panels): zoom and pan are view state, never commands
-        if (input.Wheel != 0 && view.Contains(input.Pointer))
-            PixelsPerMeter = Math.Clamp(PixelsPerMeter * MathF.Pow(1.15f, input.Wheel), 6, 160);
-        if (input.PanHeld) Center += new Vector2(-input.PanDelta.X, input.PanDelta.Y) / PixelsPerMeter;
-        if (renderer != null) SetView(renderer, c);
-        DrawGrid(c, input);
+        // the camera first (under the panels): view state, never commands
+        if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
+        bool cameraBusy = Camera.Update(input, view, c.Width, c.Height, false, ui.Typing);
+        if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
+        DrawGrid(c, input, cameraBusy);
 
         TopBar(top);
         Palette(left);
         RightPanel(right);
         StatusBar(status, input);
+        ViewToggle();
 
-        if (!ui.PointerOverUi) ViewInput(input);
+        if (!ui.PointerOverUi && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        else if (input.Released) dragging = ObjectId.None;
         ui.End();
     }
 
-    void SetView(SceneRenderer r, UiCanvas c)
+    void ViewToggle()
     {
-        var eye = new Vector3(Center.X, 60, Center.Y);
-        var v = Matrix4x4.CreateLookAtLeftHanded(eye, new Vector3(Center.X, 0, Center.Y), Vector3.UnitZ);
-        var vc = view.Center;
-        // in points, as the canvas lays out (the picture fills the window whatever the UI scale)
-        float l = -vc.X / PixelsPerMeter, rgt = (c.Width - vc.X) / PixelsPerMeter;
-        float t = vc.Y / PixelsPerMeter, b = -(c.Height - vc.Y) / PixelsPerMeter;
-        var p = Matrix4x4.CreateOrthographicOffCenterLeftHanded(l, rgt, b, t, 0.1f, 200);
-        r.SetView(v, p, eye);
+        var r = new Rect(view.Right - 112, view.Y + 8, 104, 24);
+        if (ui.Button(r, Camera.TopDown ? "Perspective" : "Top-down", id: "view mode")) Camera.TopDown = !Camera.TopDown;
     }
 
-    public Vector3? WorldAt(Vector2 s)
-    {
-        var vc = view.Center;
-        return new Vector3(Center.X + (s.X - vc.X) / PixelsPerMeter, 0, Center.Y - (s.Y - vc.Y) / PixelsPerMeter);
-    }
-
-    public Vector2? ScreenOf(Vector3 w)
-    {
-        var vc = view.Center;
-        return new Vector2(vc.X + (w.X - Center.X) * PixelsPerMeter, vc.Y - (w.Z - Center.Y) * PixelsPerMeter);
-    }
+    public Vector3? WorldAt(Vector2 s) => Camera.Ground(s);
+    public Vector2? ScreenOf(Vector3 w) => Camera.ScreenOf(w);
 
     Vector3 Snap(Vector3 w) => new(MathF.Floor(w.X / Grid) * Grid + Grid / 2, 0, MathF.Floor(w.Z / Grid) * Grid + Grid / 2);
 
     // ---- the grid and what is on it ----
 
-    void DrawGrid(UiCanvas c, in ShellInput input)
+    void DrawGrid(UiCanvas c, in ShellInput input, bool cameraBusy)
     {
         c.Clip(view);
-        var a = WorldAt(new Vector2(view.X, view.Bottom)).Value;
-        var b = WorldAt(new Vector2(view.Right, view.Y)).Value;
-        float step = Grid;
-        while (step * PixelsPerMeter < 8) step *= 2;
-        for (float x = MathF.Floor(a.X / step) * step; x <= b.X; x += step)
-        {
-            float sx = ScreenOf(new Vector3(x, 0, 0)).Value.X;
-            bool axis = MathF.Abs(x) < step / 2;
-            c.Line(new(sx, view.Y), new(sx, view.Bottom), axis ? new Color(1, 0.4f, 0.4f, 0.55f) : new Color(1, 1, 1, Major(x, step) ? 0.22f : 0.1f));
-        }
-        for (float z = MathF.Floor(a.Z / step) * step; z <= b.Z; z += step)
-        {
-            float sy = ScreenOf(new Vector3(0, 0, z)).Value.Y;
-            bool axis = MathF.Abs(z) < step / 2;
-            c.Line(new(view.X, sy), new(view.Right, sy), axis ? new Color(0.4f, 0.6f, 1, 0.55f) : new Color(1, 1, 1, Major(z, step) ? 0.22f : 0.1f));
-        }
+        GroundGrid.Draw(c, Camera, view, Grid);
 
         var scene = k.ActiveScene == null ? null : k.Scene;
         if (scene != null)
             foreach (var (id, pos, _) in Pickable(scene))
             {
                 bool selected = k.Selection.Selected.Contains(id);
-                var s = ScreenOf(pos).Value;
-                float half = MathF.Max(5, PixelsPerMeter * 0.45f);
-                var r = new Rect(s.X - half, s.Y - half, half * 2, half * 2);
                 string lockedBy = Lines.LockedBy(k, id);
-                c.Outline(r, lockedBy != null ? Theme.Warn : selected ? Theme.Accent : new Color(1, 1, 1, 0.28f), selected || lockedBy != null ? 2 : 1);
-                if (lockedBy != null) c.Text(r.X, r.Y - 18, $"{scene.Get(id).Name}: {lockedBy}", Theme.Warn);
-                else if (selected) c.Text(r.X, r.Bottom + 2, scene.Get(id).Name, Theme.Text);
+                var color = lockedBy != null ? Theme.Warn : selected ? Theme.Accent : Theme.Marker;
+                if (!Square(c, pos with { Y = 0 }, 0.45f, color, selected || lockedBy != null ? 2 : 1, out var box)) continue;
+                if (lockedBy != null) c.Text(box.X, box.Y - 18, $"{scene.Get(id).Name}: {lockedBy}", Theme.Warn);
+                else if (selected) c.Text(box.X, box.Bottom + 2, scene.Get(id).Name, Theme.Text);
             }
 
-        if (view.Contains(input.Pointer) && !ui.PointerOverUi)
+        if (view.Contains(input.Pointer) && !ui.PointerOverUi && !cameraBusy && WorldAt(input.Pointer) is { } under)
         {
-            var cell = Snap(WorldAt(input.Pointer).Value);
-            var s = ScreenOf(cell).Value;
-            float h = Grid * PixelsPerMeter / 2;
-            c.Fill(new Rect(s.X - h, s.Y - h, 2 * h, 2 * h), new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.18f));
-            if (Current == Tool.Place && Prefab != null) c.Text(s.X + h + 4, s.Y - 8, PrefabName(Prefab), Theme.Text);
+            var cell = Snap(under);
+            float h = Grid / 2;
+            if (ScreenOf(cell + new Vector3(-h, 0, -h)) is { } a && ScreenOf(cell + new Vector3(h, 0, -h)) is { } b
+                && ScreenOf(cell + new Vector3(h, 0, h)) is { } d && ScreenOf(cell + new Vector3(-h, 0, h)) is { } e)
+            {
+                c.FillQuad(a, b, d, e, Theme.Accent with { a = 0.18f });
+                if (Current == Tool.Place && Prefab != null) c.Text(MathF.Max(b.X, d.X) + 4, (b.Y + d.Y) / 2 - 8, PrefabName(Prefab), Theme.Text);
+            }
         }
         c.NoClip();
     }
 
-    static bool Major(float v, float step) => MathF.Abs(MathF.IEEERemainder(v, step * 5)) < step / 2;
+    /// <summary>A square of <paramref name="half"/> metres around a ground point, outlined as the camera sees it;
+    /// <paramref name="box"/> is its screen bounds.</summary>
+    bool Square(UiCanvas c, Vector3 at, float half, Color color, float thickness, out Rect box)
+    {
+        box = default;
+        Span<Vector2> s = stackalloc Vector2[4];
+        for (int i = 0; i < 4; i++)
+        {
+            var corner = at + new Vector3(i is 0 or 3 ? -half : half, 0, i < 2 ? -half : half);
+            if (ScreenOf(corner) is not { } p) return false;
+            s[i] = p;
+        }
+        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+        for (int i = 0; i < 4; i++)
+        {
+            c.Line(s[i], s[(i + 1) % 4], color, thickness);
+            x0 = MathF.Min(x0, s[i].X); y0 = MathF.Min(y0, s[i].Y); x1 = MathF.Max(x1, s[i].X); y1 = MathF.Max(y1, s[i].Y);
+        }
+        box = new Rect(x0, y0, x1 - x0, y1 - y0);
+        return true;
+    }
 
     /// <summary>Objects the grid shows and picks: roots and their children (a prefab's parts are picked with it),
     /// leaving out the camera's helpers and anything wider than 4 m (grounds).</summary>
@@ -212,8 +206,7 @@ public sealed partial class LevelShell : IShell
 
     void ViewInput(in ShellInput input)
     {
-        if (!view.Contains(input.Pointer)) { if (input.Released) dragging = ObjectId.None; return; }
-        var w = WorldAt(input.Pointer).Value;
+        if (!view.Contains(input.Pointer) || WorldAt(input.Pointer) is not { } w) { if (input.Released) dragging = ObjectId.None; return; }
         var cell = Snap(w);
         switch (Current)
         {
@@ -413,9 +406,9 @@ public sealed partial class LevelShell : IShell
         float x = r.X + 10;
         long frame = k.Live?.Runtime.Frame ?? k.Frame;
         x += c.Text(x, r.Y + 5, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 16;
-        if (view.Contains(input.Pointer))
+        if (view.Contains(input.Pointer) && WorldAt(input.Pointer) is { } under)
         {
-            var cell = Snap(WorldAt(input.Pointer).Value);
+            var cell = Snap(under);
             x += c.Text(x, r.Y + 5, $"cell ({cell.X.ToString("0.##", CultureInfo.InvariantCulture)}, {cell.Z.ToString("0.##", CultureInfo.InvariantCulture)})", Theme.Dim) + 16;
         }
         if (Commands.LastAnswer.Length > 0)

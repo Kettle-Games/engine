@@ -129,4 +129,142 @@ static class EditorChecks
                 $"{what}: \"{label}\" moved in points: {r} at 1x, {o}");
         }
     }
+
+    // ---- the scene view's camera ----
+
+    sealed class Driver
+    {
+        readonly IShell shell; readonly UiCanvas c;
+        public Driver(IShell shell, UiCanvas c) { this.shell = shell; this.c = c; Frame(Idle); }
+        public void Frame(ShellInput i) => shell.Frame(i, c, null);
+        public Vector2 Mid => shell.ViewRect.Center;
+        /// <summary>A drag from the view's middle by (dx, dy) with a button and keys held, in 10 steps.</summary>
+        public void Drag(float dx, float dy, char button, ViewKeys hold = ViewKeys.None)
+        {
+            var from = Mid; var to = from + new Vector2(dx, dy);
+            bool l = button == 'l', r = button == 'r', m = button == 'm';
+            Frame(new ShellInput { Pointer = from, Down = hold });
+            Frame(new ShellInput { Pointer = from, Pressed = l, Held = l, RightHeld = r, MiddleHeld = m, Down = hold });
+            var last = from;
+            for (int i = 1; i <= 10; i++)
+            {
+                var p = Vector2.Lerp(from, to, i / 10f);
+                Frame(new ShellInput { Pointer = p, Held = l, RightHeld = r, MiddleHeld = m, Delta = p - last, Down = hold });
+                last = p;
+            }
+            Frame(new ShellInput { Pointer = to, Released = l, Down = hold });
+            Frame(new ShellInput { Pointer = to });
+        }
+        public void Hold(ViewKeys keys, int frames, bool right = true)
+        {
+            for (int i = 0; i < frames; i++) Frame(new ShellInput { Pointer = Mid, RightHeld = right, Down = keys, Dt = 1 / 60f });
+            Frame(new ShellInput { Pointer = Mid });
+        }
+        public void Wheel(float n, bool right = false) => Frame(new ShellInput { Pointer = Mid, RightHeld = right, Wheel = n });
+        public void Tap(ViewKeys k) { Frame(new ShellInput { Pointer = new(-1, -1), Down = k, Hit = k }); for (int i = 0; i < 20; i++) Frame(new ShellInput { Pointer = new(-1, -1), Dt = 1 / 60f }); }
+        public void Click(Vector2 at) { Frame(new ShellInput { Pointer = at }); Frame(new ShellInput { Pointer = at, Pressed = true, Released = true }); Frame(new ShellInput { Pointer = at }); }
+    }
+
+    static bool Near(Vector3 a, Vector3 b, float e = 1e-3f) => Vector3.Distance(a, b) < e;
+    static bool Near(float a, float b, float e = 1e-3f) => MathF.Abs(a - b) < e;
+
+    [Check("scene-camera", Order = 53)]
+    static void CameraControls()
+    {
+        using var rig = new Rig("scene-camera");
+        var k = rig.K;
+        var c = CanvasAt(1, out _);
+        foreach (var shell in new IShell[] { new StudioShell(k), new LevelShell(k) })
+        {
+            string n = shell.Name;
+            var d = new Driver(shell, c);
+            var cam = shell.Camera;
+            int sent = shell.Commands.Sent.Count;
+
+            // right-drag: look. The camera turns where it stands (a quarter degree a point)
+            var eye = cam.Eye; float yaw = cam.Yaw, pitch = cam.Pitch;
+            d.Drag(100, 40, 'r');
+            Expect.That(Near(cam.Eye, eye, 1e-2f), $"{n}: looking keeps the eye where it is ({eye} → {cam.Eye})");
+            Expect.That(Near(cam.Yaw, yaw - 25) && Near(cam.Pitch, pitch + 10), $"{n}: look 100, 40 points turns 25° right and 10° down (yaw {yaw} → {cam.Yaw}, pitch {pitch} → {cam.Pitch})");
+
+            // right + W for a second flies forward at the fly speed; Shift is three times faster; Q goes down
+            eye = cam.Eye; var forward = cam.Forward; float speed = cam.FlySpeed;
+            d.Hold(ViewKeys.W, 60);
+            Expect.That(Near(cam.Eye, eye + forward * speed, 0.02f), $"{n}: W for a second flies {speed} m forward ({eye} → {cam.Eye})");
+            eye = cam.Eye;
+            d.Hold(ViewKeys.W | ViewKeys.Shift, 30);
+            Expect.That(Near(cam.Eye, eye + forward * speed * 1.5f, 0.02f), $"{n}: Shift+W for half a second flies {speed * 1.5f} m");
+            eye = cam.Eye;
+            d.Hold(ViewKeys.Q, 60);
+            Expect.That(Near(cam.Eye, eye - Vector3.UnitY * speed, 0.02f), $"{n}: Q flies down");
+            // the wheel with the right button held changes the fly speed, not the distance
+            float dist = cam.Distance;
+            d.Wheel(2, right: true);
+            Expect.That(Near(cam.FlySpeed, speed * 1.44f) && Near(cam.Distance, dist), $"{n}: the wheel while flying sets the speed ({speed} → {cam.FlySpeed})");
+            // W without the right button does nothing (it's a key, not flying)
+            eye = cam.Eye;
+            d.Hold(ViewKeys.W, 30, right: false);
+            Expect.That(Near(cam.Eye, eye), $"{n}: W alone doesn't fly");
+
+            // middle-drag: pan. The pivot slides in the view's plane and stays under the pointer
+            var pivot = cam.Pivot; var from = d.Mid;
+            Expect.That(cam.ScreenOf(pivot) is { } ps && Vector2.Distance(ps, from) < 0.5f, $"{n}: the pivot is at the view's middle");
+            d.Drag(120, -60, 'm');
+            Expect.That(cam.ScreenOf(pivot) is { } moved && Vector2.Distance(moved, from + new Vector2(120, -60)) < 0.5f,
+                $"{n}: panning 120, -60 carries the world with the pointer (pivot now at {cam.ScreenOf(pivot)})");
+            Expect.That(Near(cam.Yaw, yaw - 25) && Near(cam.Distance, dist), $"{n}: panning doesn't turn or zoom");
+
+            // Alt + left-drag: orbit the pivot. Nothing is picked or selected
+            pivot = cam.Pivot; yaw = cam.Yaw; pitch = cam.Pitch;
+            d.Drag(-80, -20, 'l', ViewKeys.Alt);
+            Expect.That(Near(cam.Pivot, pivot) && Near(cam.Distance, dist), $"{n}: orbiting keeps the pivot and distance");
+            Expect.That(Near(cam.Yaw, yaw + 20) && Near(cam.Pitch, pitch - 5), $"{n}: orbit -80, -20 points turns 20° left and 5° up");
+            Expect.That(Near(Vector3.Distance(cam.Eye, cam.Pivot), dist, 1e-2f), $"{n}: the eye stays {dist} m from the pivot");
+            Expect.Equal(sent, shell.Commands.Sent.Count, $"{n}: Alt+left-drag sent no command (no pick, no select)");
+
+            // Alt + right-drag: zoom (right or up is closer)
+            d.Drag(100, 0, 'r', ViewKeys.Alt);
+            Expect.That(Near(cam.Distance, dist * MathF.Exp(-0.5f), 1e-2f) && Near(cam.Pivot, pivot), $"{n}: Alt+right-drag 100 points zooms in to {dist * MathF.Exp(-0.5f)} m, got {cam.Distance}");
+            dist = cam.Distance;
+            d.Drag(0, 100, 'r', ViewKeys.Alt);
+            Expect.That(Near(cam.Distance, dist * MathF.Exp(0.5f), 1e-2f), $"{n}: dragging down zooms out");
+            dist = cam.Distance;
+
+            // the wheel: dolly towards the pivot
+            d.Wheel(1);
+            Expect.That(Near(cam.Distance, dist * 0.87f, 1e-3f) && Near(cam.Pivot, pivot), $"{n}: a wheel notch dollies 13% closer");
+
+            // F frames the selection (eased over 0.15 s)
+            Expect.That(k.Run("select World/Oak", Who.Check).Ok, "select the oak");
+            var oak = Placement.World(k.Scene, k.Scene.FindPath("World/Oak").Id).Translation;
+            d.Tap(ViewKeys.F);
+            Expect.That(Vector3.Distance(cam.Pivot, oak) < 2, $"{n}: F frames the oak at {oak}: pivot {cam.Pivot}");
+            Expect.That(cam.ScreenOf(cam.Pivot) is { } fs && Vector2.Distance(fs, d.Mid) < 0.5f, $"{n}: framed in the view's middle");
+            Expect.That(cam.Distance > 1 && cam.Distance < 30, $"{n}: framed close: {cam.Distance} m");
+            k.Run("select none", Who.Check);
+            sent = shell.Commands.Sent.Count;
+
+            // top-down: the view's switch. Right- or middle-drag pans, the wheel zooms at the pointer
+            d.Click(shell.Find("view mode")!.Value.Center);
+            Expect.That(cam.TopDown, $"{n}: the view's switch goes top-down");
+            var at = d.Mid + new Vector2(60, 30);
+            var under = cam.Ground(at).Value;
+            d.Frame(new ShellInput { Pointer = at, Wheel = 2 });
+            Expect.That(cam.ScreenOf(under) is { } still && Vector2.Distance(still, at) < 0.5f, $"{n}: zooming top-down keeps the ground under the pointer");
+            under = cam.Ground(d.Mid).Value;
+            d.Drag(50, 40, 'r');
+            Expect.That(cam.ScreenOf(under) is { } dragged && Vector2.Distance(dragged, d.Mid + new Vector2(50, 40)) < 0.5f, $"{n}: right-drag pans top-down");
+            d.Click(shell.Find("view mode")!.Value.Center);
+            Expect.That(!cam.TopDown, $"{n}: and back to perspective");
+            Expect.Equal(sent, shell.Commands.Sent.Count, $"{n}: the camera sent no commands");
+
+            // a plain left click on an object still selects it (the camera leaves the left button alone)
+            var oakAt = cam.ScreenOf(oak).Value;
+            d.Click(oakAt);
+            Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]).StartsWith("World/Oak"), $"{n}: a click picks the oak");
+            k.Run("select none", Who.Check);
+            shell.Dispose();
+        }
+        Note.Add("look, fly (W/Shift/Q, wheel speed), pan, Alt orbit, Alt zoom, dolly, F frame and top-down, in both shells");
+    }
 }

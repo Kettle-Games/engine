@@ -107,22 +107,59 @@ sealed class ShellHost : IDisposable
         Frame(new ShellInput { Pointer = new(-1, -1), Keys = keys });
     }
 
-    /// <summary>A drag with the left button: press at <paramref name="from"/>, move in steps, release at
-    /// <paramref name="to"/>; or, with <paramref name="orbit"/>, the right button (the views' camera).</summary>
-    public void Drag(Vector2 from, Vector2 to, bool orbit = false, int steps = 8)
+    public enum Button { Left, Right, Middle }
+
+    /// <summary>A drag: press <paramref name="button"/> at <paramref name="from"/>, move in steps, release at
+    /// <paramref name="to"/>, with <paramref name="hold"/> keys held throughout (Alt for orbit and zoom).</summary>
+    public void Drag(Vector2 from, Vector2 to, Button button = Button.Left, ViewKeys hold = ViewKeys.None, int steps = 8)
     {
         if (Current == null) throw new InvalidOperationException("no shell to drag in");
-        Frame(new ShellInput { Pointer = from });
-        if (!orbit) Frame(new ShellInput { Pointer = from, Pressed = true, Held = true });
+        bool left = button == Button.Left, right = button == Button.Right, middle = button == Button.Middle;
+        Frame(new ShellInput { Pointer = from, Down = hold });
+        Frame(new ShellInput { Pointer = from, Pressed = left, Held = left, RightHeld = right, MiddleHeld = middle, Down = hold });
         var last = from;
         for (int i = 1; i <= steps; i++)
         {
             var p = Vector2.Lerp(from, to, i / (float)steps);
-            Frame(new ShellInput { Pointer = p, Held = !orbit, PanHeld = orbit, PanDelta = p - last });
+            Frame(new ShellInput { Pointer = p, Held = left, RightHeld = right, MiddleHeld = middle, Delta = p - last, Down = hold });
             last = p;
         }
-        Frame(new ShellInput { Pointer = to, Released = !orbit });
+        Frame(new ShellInput { Pointer = to, Released = left, Down = hold });
         Frame(new ShellInput { Pointer = to });
+    }
+
+    /// <summary>Flying: the right button held at the view's middle with <paramref name="keys"/> held for
+    /// <paramref name="frames"/> frames (a sixtieth of a second each).</summary>
+    public void Fly(ViewKeys keys, int frames)
+    {
+        var at = ViewCentre();
+        Frame(new ShellInput { Pointer = at });
+        for (int i = 0; i < frames; i++) Frame(new ShellInput { Pointer = at, RightHeld = true, Down = keys, Dt = 1 / 60f });
+        Frame(new ShellInput { Pointer = at });
+    }
+
+    /// <summary>The wheel turned <paramref name="notches"/> over the view's middle (with the right button: fly speed).</summary>
+    public void Wheel(float notches, bool rightHeld = false)
+    {
+        var at = ViewCentre();
+        Frame(new ShellInput { Pointer = at, RightHeld = rightHeld });
+        Frame(new ShellInput { Pointer = at, RightHeld = rightHeld, Wheel = notches });
+        Frame(new ShellInput { Pointer = at });
+    }
+
+    /// <summary>View keys pressed for one frame (F frames the selection), then frames for the move to finish.</summary>
+    public void Tap(ViewKeys keys, int frames = 20)
+    {
+        var at = new Vector2(-1, -1);
+        Frame(new ShellInput { Pointer = at, Down = keys, Hit = keys });
+        for (int i = 0; i < frames; i++) Frame(new ShellInput { Pointer = at, Dt = 1 / 60f });
+    }
+
+    public Vector2 ViewCentre()
+    {
+        if (Current == null) throw new InvalidOperationException("no shell");
+        Frame(new ShellInput { Pointer = new(-1, -1) });
+        return Current.ViewRect.Center;
     }
 
     public Vector2 Locate(string label)

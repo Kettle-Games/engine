@@ -97,6 +97,13 @@ public sealed class UiCanvas
         Quad(new(r.X, r.Y), new(r.Right, r.Y), new(r.Right, r.Bottom), new(r.X, r.Bottom), w, w, w, w, V(color));
     }
 
+    /// <summary>A filled four-cornered shape (corners in order round it): a ground cell seen in perspective.</summary>
+    public void FillQuad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color color)
+    {
+        var w = WhitePoint;
+        Quad(a, b, c, d, w, w, w, w, V(color));
+    }
+
     public void Outline(Rect r, Color color, float thickness = 1)
     {
         Fill(new Rect(r.X, r.Y, r.W, thickness), color);

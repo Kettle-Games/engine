@@ -414,6 +414,7 @@ static class Cli
             // the pointer in points: the mouse comes in window coordinates (pixels on Windows, points on macOS)
             Vector2 Pointer() => Kettle.Platform.Mouse.Position * device.PixelDensity / shells.Scale;
             var pointer = Pointer();
+            var viewKeys = Kettle.Shells.ViewKeys.None;
             device.StartTextInput();
             while (device.Pump())
             {
@@ -427,14 +428,20 @@ static class Cli
                 }
                 shells.SetScale(uiScale ?? device.DisplayScale);   // a no-op unless it changed
                 var p = Pointer();
+                var viewKeysWas = viewKeys;
+                viewKeys = ViewKeysDown();
                 var input = new Kettle.Shells.ShellInput
                 {
                     Pointer = p,
                     Pressed = Kettle.Platform.Mouse.Pressed(Kettle.Platform.Mouse.Button.Left),
                     Released = Kettle.Platform.Mouse.Released(Kettle.Platform.Mouse.Button.Left),
                     Held = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Left),
-                    PanHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Right) || Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Middle),
-                    PanDelta = p - pointer,
+                    RightHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Right),
+                    MiddleHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Middle),
+                    Delta = p - pointer,
+                    Dt = (float)Math.Clamp(clock.Elapsed.TotalSeconds - last, 0, 0.1),
+                    Down = viewKeys,
+                    Hit = viewKeys & ~viewKeysWas,
                     Wheel = Kettle.Platform.Mouse.Wheel,
                     Typed = Kettle.Platform.TextInput.Typed.Length > 0 ? new string(Kettle.Platform.TextInput.Typed) : null,
                     Keys = (Kettle.Shells.ShellKeys)(int)Kettle.Platform.TextInput.Pressed,
@@ -476,6 +483,23 @@ static class Cli
             Log.Info($"script {Path.GetFileName(scriptPath)}: {runner.Commands} commands, {runner.Frames} frames, {runner.Written.Count} files written, " +
                      $"{saved} saved, in {clock.Elapsed.TotalSeconds:F1} s");
         return 0;
+    }
+
+    /// <summary>The scene view's keys held now (by USB HID usage, as SDL's scancodes).</summary>
+    static Kettle.Shells.ViewKeys ViewKeysDown()
+    {
+        var k = Kettle.Shells.ViewKeys.None;
+        if (Keyboard.DownScancode(26)) k |= Kettle.Shells.ViewKeys.W;
+        if (Keyboard.DownScancode(4)) k |= Kettle.Shells.ViewKeys.A;
+        if (Keyboard.DownScancode(22)) k |= Kettle.Shells.ViewKeys.S;
+        if (Keyboard.DownScancode(7)) k |= Kettle.Shells.ViewKeys.D;
+        if (Keyboard.DownScancode(20)) k |= Kettle.Shells.ViewKeys.Q;
+        if (Keyboard.DownScancode(8)) k |= Kettle.Shells.ViewKeys.E;
+        if (Keyboard.DownScancode(9)) k |= Kettle.Shells.ViewKeys.F;
+        if (Keyboard.DownScancode(225) || Keyboard.DownScancode(229)) k |= Kettle.Shells.ViewKeys.Shift;
+        if (Keyboard.DownScancode(226) || Keyboard.DownScancode(230)) k |= Kettle.Shells.ViewKeys.Alt;
+        if (Keyboard.DownScancode(224) || Keyboard.DownScancode(228)) k |= Kettle.Shells.ViewKeys.Ctrl;
+        return k;
     }
 
     static bool scaleKeyWas;

@@ -17,6 +17,10 @@ public static class Theme
     public static readonly Color Dim = new(0.60f, 0.64f, 0.68f, 1);
     public static readonly Color Good = new(0.45f, 0.82f, 0.50f, 1);
     public static readonly Color Warn = new(1.00f, 0.70f, 0.35f, 1);
+    public static readonly Color Marker = new(1, 1, 1, 0.28f);
+    public static readonly Color GridLine = new(1, 1, 1, 0.07f);
+    public static readonly Color AxisX = new(1, 0.4f, 0.4f, 0.5f);
+    public static readonly Color AxisZ = new(0.4f, 0.6f, 1, 0.5f);
     public const float Row = 26, Pad = 8, Gap = 4;
     /// <summary>Text sizes in points (baked at these times the UI scale).</summary>
     public const float TextNormal = 15, TextLarge = 22;
@@ -185,6 +189,7 @@ public sealed class Widgets
     {
         placed[id ?? label] = r;
         bool hover = r.Contains(input.Pointer);
+        if (hover) PointerOverUi = true;
         canvas.Fill(r, active ? Theme.Accent : hover ? Theme.ButtonHover : Theme.Button);
         canvas.TextIn(r, label, active ? new Color(1, 1, 1) : Theme.Text);
         return Clicked(r);

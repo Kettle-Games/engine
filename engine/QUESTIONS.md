@@ -405,3 +405,14 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - Game plugins: the editor and `unity-convert` load them; a player build references the plugins folder, but no player
   with a plugin has been built yet, and NativeAOT's trimming of Newtonsoft.Json (which reflects) isn't rooted or checked.
   The safer guess: root the plugin assemblies whole when the first player needs them.
+
+## Editor lane (2026-12-19)
+- UI scale: headless runs read only `--ui-scale` (not the user's editor.json), so checks come out the same on every
+  machine. Ctrl with +, - or 0 changes the scale in the window and saves it.
+- The mouse is in window coordinates; the editor maps it to points with `GpuDevice.PixelDensity`. Games reading
+  `Mouse.Position` on macOS or scaled Wayland still get points, not the pixels its comment promises (the engine lane's
+  call).
+- Scene view: looking with the right button doesn't hide or capture the cursor (Unity does). It would need SDL's
+  relative mouse mode from the platform; the cursor can leave the window mid-look for now.
+- Q and E fly straight down and up (world up), not along the camera's tilted up. Alt + right-drag zooms in when
+  dragged right or up. Both are guesses at Unity's feel; easy to flip.
