@@ -231,6 +231,10 @@ public static class Builder
         var native = Directory.EnumerateFiles(bundle, "*", SearchOption.AllDirectories)
             .Where(f => !f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && new FileInfo(f).LinkTarget == null && Binaries.IsNative(f))
             .OrderByDescending(f => f.Count(c => c == '/')).ToList();
+        // codesign refuses a file dated in the future ("timestamps differ … check your system clock"), which files
+        // unpacked from SDK packs can be on a machine whose clock trails: date them now
+        var now = DateTime.UtcNow;
+        foreach (var f in native) if (File.GetLastWriteTimeUtc(f) > now) File.SetLastWriteTimeUtc(f, now);
         foreach (var f in native) Sign(f);
         foreach (var fw in Directory.EnumerateDirectories(bundle, "*.framework", SearchOption.AllDirectories).OrderByDescending(d => d.Count(c => c == '/')))
             Sign(fw);
@@ -360,14 +364,7 @@ public static class Builder
             made = copy;
         }
         foreach (var ipa in Directory.EnumerateFiles(output, "*.ipa").ToList()) File.Delete(ipa); // Pack makes the shipped one
-        if (simulator)
-        {
-            // a simulator build runs on Mono, which loads its debugging components if they're there and does without
-            // them if not; they don't ship, and one of them won't take a new signature
-            foreach (var f in Directory.EnumerateFiles(made, "libmono-component-*.dylib").Where(f => f.Contains("hot_reload") || f.Contains("debugger") || f.Contains("diagnostics_tracing")).ToList())
-                File.Delete(f);
-            AdHocSign(made);
-        }
+        if (simulator) AdHocSign(made);
         return made;
     }
 
