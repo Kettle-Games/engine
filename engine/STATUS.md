@@ -1116,8 +1116,16 @@ Quest headset aren't tried yet)
   replacements that stand in for a game's script, or add an API from a package Kettle lacks. Kept in this repository,
   never in the game's. Bards' plan drops SoundGym (an IMGUI dev tool); its choices are in QUESTIONS.md ("Bards port
   choices").
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside; SoundGym's 2 dropped): 7,477 rewrites; afterwards 307
-  of 402 scripts compile clean against Kettle and 449 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+- Unity's smaller core names, for Bards (`unity-core`): `Space` for turns and moves, Vector3's four-argument
+  `RotateTowards`, `hierarchyCount`, a scene's `GetRootGameObjects`, `JsonUtility` (saved fields as Unity writes them),
+  `ColorUtility`, `PropertyAttribute` (a game's own attributes derive from it), `ColorUsage`, `ContextMenu`. The
+  window: `Screen.fullScreenMode`, `resolutions` and `SetResolution`, `Cursor.lockState`/`visible` (Locked is SDL's
+  relative mouse mode, freed while the window is out of focus), `QualitySettings` (its levels are the renderer's tiers,
+  `vSyncCount` the swapchain's present mode) and the clipboard (`GUIUtility.systemCopyBuffer`); the player applies
+  them each frame, only when they change. Physics: `ComputePenetration` (one collider against another, each at a
+  pose given) and `IgnoreCollision` (per collider pair, checked in Jolt's contact validation).
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside; SoundGym's 2 dropped): 7,477 rewrites; afterwards 325
+  of 402 scripts compile clean against Kettle and 406 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
   the rest). Kettle now has 741 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Netcode (`NetworkManager`, `NetworkObject`),
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in

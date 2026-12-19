@@ -9,7 +9,7 @@ namespace Kettle.Platform;
 /// none when headless (Linux without a display uses SDL's offscreen video driver, which still offers Vulkan: lavapipe
 /// renders on a CPU-only machine). Driver choice and the headless path follow main's Vulkan work.
 /// </summary>
-public sealed unsafe class GpuDevice : IDisposable
+public sealed unsafe partial class GpuDevice : IDisposable
 {
     internal SDL_GPUDevice* Handle;
     internal SDL_Window* Window;

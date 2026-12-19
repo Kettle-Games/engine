@@ -75,12 +75,3 @@ public static class Resources
     public static T GetBuiltinResource<T>(string path) where T : class => BuiltinLoader?.Invoke(path, typeof(T)) as T;
     public static object GetBuiltinResource(Type type, string path) => BuiltinLoader?.Invoke(path, type);
 }
-
-/// <summary>The window's size in pixels (Unity's Screen); hosts set it each frame.</summary>
-public static class Screen
-{
-    public static int width { get; set; } = 1280;
-    public static int height { get; set; } = 720;
-    public static float dpi { get; set; } = 96;
-    public static bool fullScreen { get; set; }
-}

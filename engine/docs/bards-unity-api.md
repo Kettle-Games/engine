@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 741 under the same name (62%), covering 88% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 770 under the same name (64%), covering 88% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -192,7 +192,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `AnimationCurve` | 6 | ✓ |
 | `CombineInstance` | 6 | ✓ |
 | `Event` | 6 |  |
-| `GUIUtility` | 6 |  |
+| `GUIUtility` | 6 | ✓ |
 | `Graphics` | 6 |  |
 | `InputDevice` | 6 | ✓ |
 | `InputFamilies` | 6 |  |
@@ -213,14 +213,14 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `LightShadows` | 5 |  |
 | `LightType` | 5 |  |
 | `Plane` | 5 |  |
-| `QualitySettings` | 5 |  |
+| `QualitySettings` | 5 | ✓ |
 | `RectMask2D` | 5 | ✓ |
 | `RenderParams` | 5 |  |
 | `RigidbodyInterpolation` | 5 | ✓ |
 | `TextureHandle` | 5 |  |
 | `AdditionalCanvasShaderChannels` | 4 | ✓ |
 | `AudioListener` | 4 | ✓ |
-| `FullScreenMode` | 4 |  |
+| `FullScreenMode` | 4 | ✓ |
 | `GraphicRaycaster` | 4 | ✓ |
 | `JToken` | 4 |  |
 | `LightProbeUsage` | 4 | ✓ |
@@ -471,7 +471,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `FixedString512Bytes.UTF8MaxLengthInBytes` | 3 | ✓ |
 | `GUILayout.Space` | 3 |  |
 | `GUIUtility.keyboardControl` | 3 |  |
-| `GUIUtility.systemCopyBuffer` | 3 |  |
+| `GUIUtility.systemCopyBuffer` | 3 | ✓ |
 | `GeometryUtility.CalculateFrustumPlanes` | 3 | ✓ |
 | `InputGlyphs.Text` | 3 |  |
 | `InputSystem.ListEnabledActions` | 3 | ✓ |
@@ -489,7 +489,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `ParticleSystemScalingMode.Hierarchy` | 3 | ✓ |
 | `ParticleSystemSimulationSpace.Local` | 3 | ✓ |
 | `Physics.Raycast` | 3 | ✓ |
-| `QualitySettings.vSyncCount` | 3 |  |
+| `QualitySettings.vSyncCount` | 3 | ✓ |
 | `Random.insideUnitCircle` | 3 |  |
 | `RigidbodyInterpolation.None` | 3 | ✓ |
 | `RpcDelivery.Reliable` | 3 |  |
@@ -724,7 +724,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `currentSelectedGameObject` | 3 | ✓ |
 | `dopplerLevel` | 3 | ✓ |
 | `endWidth` | 3 | ✓ |
-| `fullScreenMode` | 3 |  |
+| `fullScreenMode` | 3 | ✓ |
 | `green` | 3 | ✓ |
 | `handleRect` | 3 | ✓ |
 | `heightmapResolution` | 3 | ✓ |
@@ -767,7 +767,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 
-7,477 rewrites by 84 rules. Compiled against Kettle afterwards: 307 of 402 scripts compile clean; 449 errors are left by hand.
+7,477 rewrites by 83 rules. Compiled against Kettle afterwards: 325 of 402 scripts compile clean; 406 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -778,7 +778,7 @@ The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 | `.z on Vector3/Vector4/Quaternion` | 469 |
 | `using UnityEngine` | 348 |
 | `.gameObject on Behaviour` | 340 |
-| `.normalized on Vector3` | 308 |
+| `.normalized on Vector3` | 309 |
 | `GameObject → Entity` | 242 |
 | `Vector3.zero` | 219 |
 | `.sqrMagnitude on Vector2/Vector3/Vector4` | 196 |
@@ -846,7 +846,6 @@ The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 | `using UnityEngine.Events` | 2 |
 | `.Normalize(0) on Vector2` | 2 |
 | `using UnityEngine.InputSystem.LowLevel` | 1 |
-| `.normalized on Quaternion` | 1 |
 | `Vector4.one` | 1 |
 | `.backgroundColor on Camera` | 1 |
 | `Debug.LogError(2)` | 1 |
@@ -872,65 +871,54 @@ The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 | `CS0246 RenderTexture` | 8 |
 | `CS0234 BlendMode` | 8 |
 | `CS0103 Microphone` | 8 |
-| `CS0616 InspirationTagAttribute` | 6 |
 | `CS0246 NetworkList<>` | 6 |
 | `CS0103 Graphics` | 6 |
 | `CS0103 InputFamilies` | 6 |
 | `CS0246 RenderParams` | 5 |
 | `CS0246 TextureHandle` | 5 |
 | `CS0246 BoneWeight` | 5 |
+| `CS1061 Light.type` | 5 |
 | `CS0103 LightType` | 5 |
 | `CS0103 LightShadows` | 5 |
-| `CS0103 QualitySettings` | 5 |
 | `CS0246 TMP_InputField` | 4 |
 | `CS0246 Unity` | 4 |
 | `CS0246 Rpc` | 4 |
 | `CS0103 SendTo` | 4 |
 | `CS0103 RpcDelivery` | 4 |
-| `CS1061 Light.type` | 4 |
 | `CS0246 SkinnedMeshRenderer` | 4 |
 | `CS0234 RenderQueue` | 4 |
 | `CS0246 NetworkManager` | 4 |
 | `CS1061 MaterialPropertyBlock.SetMatrix` | 4 |
-| `CS0616 StreamingAssetFileAttribute` | 3 |
 | `CS0246 UniversalRenderPipelineAsset` | 3 |
 | `CS0246 RequireComponent` | 3 |
 | `CS0246 NetworkListEvent<>` | 3 |
 | `CS0103 CameraRenderType` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
 | `CS0103 color` | 3 |
-| `CS0103 RectTransformUtility` | 3 |
-| `CS0103 FullScreenMode` | 3 |
-| `CS0117 Screen.fullScreenMode` | 3 |
 | `CS0103 graphic` | 3 |
 | `CS0234 NetworkManager` | 3 |
+| `CS0103 RectTransformUtility` | 3 |
 | `CS1061 NetworkObject.NetworkObjectId` | 3 |
 | `CS1061 InputActionReference.asset` | 3 |
 | `CS0103 TMPro` | 3 |
 | `CS0246 VolumeProfile` | 2 |
-| `CS0246 Property` | 2 |
 | `CS0246 VertexHelper` | 2 |
 | `CS0246 Scrollbar` | 2 |
 | `CS0246 RasterGraphContext` | 2 |
 | `CS0246 InputFamily` | 2 |
 | `CS0246 ISession` | 2 |
 | `CS0246 TMPro` | 2 |
-| `CS0246 ContextMenu` | 2 |
-| `CS0117 Physics.ComputePenetration` | 2 |
 | `CS0246 UniversalAdditionalCameraData` | 2 |
 | `CS1061 Material.SetVectorArray` | 2 |
 | `CS1061 Shader.isSupported` | 2 |
 | `CS1061 TextMeshProUGUI.alpha` | 2 |
 | `CS1061 T.gameObject` | 2 |
-| `CS0103 GUIUtility` | 2 |
-| `CS1503 method group, Action` | 2 |
 | `CS0266 Texture, Texture2D` | 2 |
-| `CS1061 MapTrail.gameObject` | 2 |
 | `CS0103 ScrollRect` | 2 |
-| `CS0103 Cursor` | 2 |
-| `CS0103 CursorLockMode` | 2 |
 | `CS0103 CoreUtils` | 2 |
+| `CS1503 method group, Action` | 2 |
 | `CS0311 GlassPanel, T` | 2 |
+| `CS1061 MapTrail.gameObject` | 2 |
 | `CS1061 Camera.targetTexture` | 2 |
 | `CS1061 AudioSource.outputAudioMixerGroup` | 2 |
 | `CS0311 ClientNetworkTransform, T` | 2 |
@@ -940,20 +928,29 @@ The port plan: 2 dropped, 0 replaced, 0 added by the port plan.
 | `CS0103 UnityServices` | 2 |
 | `CS0103 AuthenticationService` | 2 |
 | `CS1061 Camera.GetUniversalAdditionalCameraData` | 2 |
+| `CS1061 InputControl.valueType` | 2 |
+| `CS1061 LineRenderer.lightProbeUsage` | 2 |
+| `CS0234 RenderPipelineManager` | 2 |
+| `CS1061 TextMeshPro.sortingOrder` | 2 |
+| `CS1061 MeshRenderer.lightProbeUsage` | 2 |
+| `CS1061 MeshRenderer.sortingOrder` | 2 |
+| `CS0117 Canvas.willRenderCanvases` | 2 |
+| `CS0246 VolumeComponent` | 1 |
+| `CS0246 BaseMeshEffect` | 1 |
+| `CS0246 MaskableGraphic` | 1 |
+| `CS0246 ScriptableRendererFeature` | 1 |
 
-113 more kinds, 120 errors.
+90 more kinds, 90 errors.
 
 | Error code | Count |
 |---|---|
-| CS0103 | 170 |
-| CS0246 | 141 |
-| CS1061 | 74 |
+| CS0103 | 152 |
+| CS0246 | 135 |
+| CS1061 | 73 |
 | CS0234 | 19 |
-| CS0117 | 12 |
 | CS0311 | 12 |
-| CS0616 | 9 |
 | CS1503 | 5 |
+| CS0117 | 4 |
 | CS0266 | 3 |
 | CS0115 | 2 |
-| CS1501 | 1 |
 | CS0119 | 1 |
