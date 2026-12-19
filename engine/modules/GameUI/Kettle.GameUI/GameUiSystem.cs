@@ -1,0 +1,104 @@
+using System.Numerics;
+
+namespace Kettle.GameUI
+{
+    /// <summary>The game UI of one runtime: a <see cref="Ui"/> tree that scripts declare each frame, laid out and turned
+    /// into a canvas at the frame's end, which the host's <see cref="GameUiOverlay"/> draws over the picture.
+    /// Scripts reach it with <see cref="GameUi.ui"/> from Update (the frame starts on first use):
+    /// <code>
+    /// var ui = GameUi.ui;
+    /// ui.Begin("hud", hudStyle); ui.Label("score", scoreText, labelStyle); ui.End();
+    /// </code>
+    /// The font is loaded on first use. Nothing is allocated per frame by the system itself.</summary>
+    public sealed class GameUiSystem : IRuntimeSystem
+    {
+        UiTextEngine text;
+        Ui ui;
+        bool begun;
+        float lastDt = 1 / 60f;
+        readonly Func<UiTextEngine> makeText;
+
+        /// <summary>What the UI reads: the host fills it each frame before the runtime steps (or <see cref="ReadWindow"/>).</summary>
+        public readonly UiInput Input = new();
+        /// <summary>The target's size in pixels and the pixels per UI unit (high-DPI, UI scale). The host sets these.</summary>
+        public float Width = 1280, Height = 720, Scale = 1;
+        /// <summary>Frames the UI was declared in (any script touched <see cref="GameUi.ui"/>).</summary>
+        public long FramesUsed { get; private set; }
+
+        public GameUiSystem(Func<UiTextEngine> text = null) { makeText = text ?? (() => new UiTextEngine(UiFontFamily.SystemSans())); }
+
+        /// <summary>The text engine (fonts, glyph atlas), made on first use.</summary>
+        public UiTextEngine Text => text ??= makeText();
+        /// <summary>The tree, made on first use (not begun: see <see cref="Frame"/>).</summary>
+        public Ui Tree => ui ??= new Ui(Text);
+        /// <summary>The canvas the overlay draws (null until the UI is first used).</summary>
+        public UiCanvas Canvas => ui?.Canvas;
+
+        /// <summary>This frame's UI: begins the frame on first use (matching input to last frame's layout).</summary>
+        public Ui Frame()
+        {
+            if (!begun)
+            {
+                var t = Tree;
+                float s = Scale > 0 ? Scale : 1;
+                t.Scale = s;
+                t.BeginFrame(Width / s, Height / s, lastDt, Input);
+                begun = true;
+                FramesUsed++;
+            }
+            return ui;
+        }
+
+        void IRuntimeSystem.FrameEnd(float dt)
+        {
+            lastDt = dt > 0 ? dt : lastDt;
+            if (begun) { ui.EndFrame(); begun = false; }
+            else if (ui != null) { Frame(); FramesUsed--; ui.EndFrame(); begun = false; }   // nobody drew: an empty canvas
+        }
+
+        bool up, down, left, right, submit, cancel;
+
+        /// <summary>Fills <see cref="Input"/> from the window: the mouse as a pointer, arrows and the runtime's
+        /// Vertical/Horizontal axes as focus moves, Enter or Fire to press, Escape to go back. Call once a frame after
+        /// pumping events (text typing into fields is fed by the host when a field has focus; not yet in the player).</summary>
+        public void ReadWindow()
+        {
+            float s = Scale > 0 ? Scale : 1;
+            Input.ClearPointers();
+            var m = Mouse.Position;
+            Input.AddPointer(0, m.X / s, m.Y / s, Mouse.Held(Mouse.Button.Left), Mouse.Wheel);
+            float v = Kettle.Input.GetAxis(Kettle.Input.Vertical), h = Kettle.Input.GetAxis(Kettle.Input.Horizontal);
+            Input.Up = Edge(ref up, v > 0.5f || Keyboard.Down(Keyboard.Key.Up));
+            Input.Down = Edge(ref down, v < -0.5f || Keyboard.Down(Keyboard.Key.Down));
+            Input.Left = Edge(ref left, h < -0.5f || Keyboard.Down(Keyboard.Key.Left));
+            Input.Right = Edge(ref right, h > 0.5f || Keyboard.Down(Keyboard.Key.Right));
+            Input.Submit = Edge(ref submit, Keyboard.Down(Keyboard.Key.Enter) || Kettle.Input.GetButton(Kettle.Input.Fire));
+            Input.Cancel = Edge(ref cancel, Keyboard.Down(Keyboard.Key.Escape));
+            if (Input.Up || Input.Down || Input.Left || Input.Right || Input.Submit) Input.NavDevice = true;
+            else if (Mouse.Pressed(Mouse.Button.Left)) Input.NavDevice = false;
+        }
+
+        static bool Edge(ref bool was, bool now) { bool e = now && !was; was = now; return e; }
+    }
+
+    /// <summary>Scripts' way in to the game UI: <c>GameUi.ui</c>, Unity-style lower case.</summary>
+    public static class GameUi
+    {
+        /// <summary>The game UI of the runtime last registered (one per player).</summary>
+        public static GameUiSystem Current { get; internal set; }
+        /// <summary>This frame's UI tree (the frame begins on first use).</summary>
+        public static Ui ui => Current?.Frame() ?? throw new InvalidOperationException("the GameUI module isn't registered");
+    }
+
+    public static class GameUiModule
+    {
+        /// <summary>Adds the game UI to a runtime (once); the host draws <see cref="GameUiSystem.Canvas"/> with a
+        /// <see cref="GameUiOverlay"/>.</summary>
+        public static GameUiSystem Register(Runtime runtime, Func<UiTextEngine> text = null)
+        {
+            var s = runtime.Add(new GameUiSystem(text));
+            GameUi.Current = s;
+            return s;
+        }
+    }
+}

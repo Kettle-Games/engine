@@ -32,6 +32,8 @@ public sealed class Renderer : IDisposable
     public const int MaxPointLights = 256;
 
     public readonly GpuDevice Device;
+    /// <summary>Where the renderer's shaders came from (overlays make their pipelines from it too).</summary>
+    public readonly Func<string, ShaderStage, byte[]> Shaders;
     readonly GpuPipeline lit, tonemap;
     readonly GpuSampler linear;
     readonly GpuBuffer lightBuffer;
@@ -83,7 +85,7 @@ public sealed class Renderer : IDisposable
     /// compiler (through the content cache) in the editor.</param>
     public Renderer(GpuDevice device, Func<string, ShaderStage, byte[]> shaders, int width, int height)
     {
-        Device = device;
+        Device = device; Shaders = shaders;
         Width = width; Height = height;
         using (var vs = device.CreateShader(shaders("lit", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("lit", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", uniformBuffers: 2, storageBuffers: 1))

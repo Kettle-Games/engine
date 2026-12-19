@@ -7,6 +7,7 @@ namespace Kettle.Platform;
 public sealed unsafe class GpuTexture : IDisposable
 {
     internal SDL_GPUTexture* Handle;
+    internal SDL_GPUTransferBuffer* Transfer;   // made on the first in-frame upload (GpuFrame.UploadRows)
     readonly GpuDevice device;
     public readonly int Width, Height;
     public readonly GpuFormat Format;
@@ -52,10 +53,25 @@ public sealed unsafe class GpuTexture : IDisposable
         SDL_ReleaseGPUTransferBuffer(device.Handle, transfer);
     }
 
+    internal SDL_GPUTransferBuffer* RowTransfer()
+    {
+        if (Transfer == null)
+        {
+            var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = (uint)(Width * Height * BytesPerPixel(Format)) };
+            Transfer = SDL_CreateGPUTransferBuffer(device.Handle, &tci);
+            if (Transfer == null) throw new InvalidOperationException($"texture {Name}: {SDL_GetError()}");
+        }
+        return Transfer;
+    }
+
     public void Dispose()
     {
-        if (Handle != null && device.Handle != null) SDL_ReleaseGPUTexture(device.Handle, Handle);
-        Handle = null;
+        if (device.Handle != null)
+        {
+            if (Handle != null) SDL_ReleaseGPUTexture(device.Handle, Handle);
+            if (Transfer != null) SDL_ReleaseGPUTransferBuffer(device.Handle, Transfer);
+        }
+        Handle = null; Transfer = null;
     }
 }
 
@@ -144,11 +160,12 @@ public sealed unsafe class GpuSampler : IDisposable
     internal SDL_GPUSampler* Handle;
     readonly GpuDevice device;
 
-    internal GpuSampler(GpuDevice device, bool linear, bool clamp)
+    internal GpuSampler(GpuDevice device, bool linear, bool clamp, bool mirror)
     {
         this.device = device;
         var filter = linear ? SDL_GPUFilter.SDL_GPU_FILTER_LINEAR : SDL_GPUFilter.SDL_GPU_FILTER_NEAREST;
-        var mode = clamp ? SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE : SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+        var mode = clamp ? SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE
+            : mirror ? SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_MIRRORED_REPEAT : SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
         var ci = new SDL_GPUSamplerCreateInfo
         {
             min_filter = filter, mag_filter = filter, mipmap_mode = SDL_GPUSamplerMipmapMode.SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
@@ -197,6 +214,14 @@ public sealed unsafe class GpuPipeline : IDisposable
             {
                 enable_blend = true,
                 src_color_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_SRC_ALPHA, dst_color_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+                color_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
+                src_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE, dst_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+                alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
+            },
+            BlendMode.Premultiplied => new SDL_GPUColorTargetBlendState
+            {
+                enable_blend = true,
+                src_color_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE, dst_color_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
                 color_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
                 src_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE, dst_alpha_blendfactor = SDL_GPUBlendFactor.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
                 alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,

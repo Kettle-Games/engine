@@ -112,7 +112,7 @@ sealed class Session : IDisposable
         try
         {
             var host = project.Scripts == null ? null : new ScriptHost(project.PathOf(project.Scripts), project.Name + ".Scripts",
-                new[] { typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(Kettle.Physics.Collider).Assembly, typeof(Kettle.Audio.AudioSource).Assembly, typeof(InputRecording).Assembly, typeof(PlatformInfo).Assembly, typeof(Kettle.Net.NetworkObject).Assembly, typeof(Kettle.Animation.Animator).Assembly, typeof(Kettle.Terrain.Terrain).Assembly }.Select(a => a.Location));
+                new[] { typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(Kettle.Physics.Collider).Assembly, typeof(Kettle.Audio.AudioSource).Assembly, typeof(InputRecording).Assembly, typeof(PlatformInfo).Assembly, typeof(Kettle.Net.NetworkObject).Assembly, typeof(Kettle.Animation.Animator).Assembly, typeof(Kettle.Terrain.Terrain).Assembly, typeof(Kettle.GameUI.Ui).Assembly }.Select(a => a.Location));
             var scripts = host?.Load();
             if (host != null) Log.Info($"compiled {host.Files} script file{(host.Files == 1 ? "" : "s")}");
             var runtime = new Runtime { Deterministic = deterministic };
@@ -121,6 +121,7 @@ sealed class Session : IDisposable
             Kettle.Net.NetModule.Register(runtime);
             Kettle.Animation.AnimationModule.Register(runtime);
             Kettle.Terrain.TerrainModule.Register(runtime, project.Root);
+            Kettle.GameUI.GameUiModule.Register(runtime);
             Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: deterministic);
             int types = scripts != null ? runtime.Types.Register(scripts) : 0;
             if (scripts != null) runtime.WatchStatics(scripts);

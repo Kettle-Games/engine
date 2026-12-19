@@ -713,9 +713,11 @@ new macOS runner, which had been building for linux-x64).
 - Holes, trees and grass scattering, and sculpting from the editor shells (kernel commands for strokes).
 - Converting Bards' Unity terrains (milestone 13).
 
-## Milestone 12b: game UI (in progress, 2026-12-19)
+## Milestone 12b: game UI (2026-12-19)
 
-**Works** (CPU side)
+![The game UI's menu over Meadow](docs/status/12b-gameui.png)
+
+**Works**
 - `modules/GameUI`: main's UI for a game's menus and HUD. It sits beside the editor's small `UI` module; see
   QUESTIONS.md.
   - The tree is declared in code each frame and kept by the engine: `ui.Begin`, `Label`, `Button`, `TextField`,
@@ -725,17 +727,29 @@ new macOS runner, which had been building for linux-x64).
   - Styles come in code or JSON style sheets (with `extends`), with hover, focus and press styles and motion.
   - Focus moves with a pad, the keyboard and the pointer. Text fields have selection and a clipboard.
   - Text comes from any TrueType font, as distance fields, with fallback fonts and kerning.
-- Style sheets now use source-generated JSON, so they work in the AOT player.
+- Drawing: main's one SDF shader (`gameui.hlsl`: rounded boxes, arcs, lines, shadows, glyphs, images, meshes, clips)
+  on the engine's GPU API. Every shape is an instance read from a storage buffer; the menu above is one draw.
+  - The platform gained what it needed: vertex storage buffers, instanced draws, premultiplied blending, mirrored
+    samplers and row uploads into a texture within a frame (for new glyphs).
+- Scripts use it through `GameUi.ui` in `Update`; the frame begins on first use and is laid out at the frame's end.
+  The player draws it over the scene, and makes the overlay (font and shader) only once a script uses the UI.
+  The mouse, arrows, the runtime's axes, Enter/Fire and Escape drive it.
+- Style sheets use source-generated JSON, so they work in the AOT player.
 
-**Checked** (2 new checks; all pass on Linux):
+**Checked** (3 new checks; all pass on Linux):
 - `gameui-menu`: a centred menu panel with a title, three buttons and a text field.
   - Buttons stretch to the panel and stack with their gap; the title is measured from its font.
   - A pad's down and submit press Options; a mouse click presses Quit; typing, backspace and enter fill the field.
   - A style sheet with `extends`, colours, edges, enums and focus styles reads right.
   - 300 steady frames allocate 0 bytes and don't lay out again.
 - `gameui-text`: shaping is cached, kerning applies (AV is narrower than A plus V), wrapping and ellipsis work.
+- `gameui-picture`: the menu, declared through the runtime, drawn over Meadow by lavapipe (the picture above).
+  Panel, focused and plain buttons and the title's glyphs are checked by pixel; one draw; 0 bytes a frame.
 
 **Not yet**
-- Drawing: the SDF shape renderer and its shader, on the engine's GPU API (next), and the game's UI over the scene
-  in the player.
+- Glass has no blurred backdrop (it shows its tint over grey): the engine has no blur chain yet.
+- Typing into a text field in the player (the editor's text input isn't turned on for games; it would raise the
+  on-screen keyboard on a Deck or a phone).
+- The editor compiles and runs games' UI code, but its viewport doesn't draw the game UI yet (the shells' overlay
+  holds that slot).
 - Shaping with HarfBuzz (see QUESTIONS.md).

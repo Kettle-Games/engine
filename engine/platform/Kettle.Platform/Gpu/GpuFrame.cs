@@ -43,6 +43,27 @@ public sealed unsafe class GpuFrame : IDisposable
         SDL_EndGPUCopyPass(copy);
     }
 
+    /// <summary>Streams rows [<paramref name="y"/>, y + rows) of a sampled texture (made by
+    /// <see cref="GpuDevice.CreateTexture"/>) from <paramref name="pixels"/>, which holds those rows tightly packed.
+    /// Before any pass that reads it this frame; the texture's own transfer buffer is cycled, so nothing is allocated.</summary>
+    public void UploadRows(GpuTexture texture, ReadOnlySpan<byte> pixels, int y, int rows)
+    {
+        if (pass != null) throw new InvalidOperationException("upload outside render passes");
+        if (rows <= 0) return;
+        if (y < 0 || y + rows > texture.Height) throw new ArgumentOutOfRangeException(nameof(rows), $"rows {y}..{y + rows} of {texture.Height}");
+        uint size = (uint)(rows * texture.Width * GpuTexture.BytesPerPixel(texture.Format));
+        if (pixels.Length < size) throw new ArgumentException($"texture {texture.Name}: {pixels.Length} bytes for {size}");
+        var transfer = texture.RowTransfer();
+        void* p = (void*)SDL_MapGPUTransferBuffer(device.Handle, transfer, true);
+        fixed (byte* src = pixels) System.Buffer.MemoryCopy(src, p, size, size);
+        SDL_UnmapGPUTransferBuffer(device.Handle, transfer);
+        var copy = SDL_BeginGPUCopyPass(Cmd);
+        var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = (uint)texture.Width, rows_per_layer = (uint)rows };
+        var to = new SDL_GPUTextureRegion { texture = texture.Handle, x = 0, y = (uint)y, w = (uint)texture.Width, h = (uint)rows, d = 1 };
+        SDL_UploadToGPUTexture(copy, &from, &to, true);
+        SDL_EndGPUCopyPass(copy);
+    }
+
     public GpuPass BeginPass(in ColorTarget color, in DepthTarget depth)
     {
         if (pass != null) throw new InvalidOperationException("a pass is already open");
@@ -108,6 +129,12 @@ public readonly unsafe struct GpuPass
         SDL_BindGPUFragmentSamplers(frame.Pass, (uint)slot, &binding, 1);
     }
 
+    public void BindVertexStorage(int slot, GpuBuffer b)
+    {
+        var h = b.Handle;
+        SDL_BindGPUVertexStorageBuffers(frame.Pass, (uint)slot, &h, 1);
+    }
+
     public void BindFragmentStorage(int slot, GpuBuffer b)
     {
         var h = b.Handle;
@@ -133,4 +160,7 @@ public readonly unsafe struct GpuPass
 
     public void DrawIndexed(int indices, int firstIndex = 0) => SDL_DrawGPUIndexedPrimitives(frame.Pass, (uint)indices, 1, (uint)firstIndex, 0, 0);
     public void Draw(int vertices, int firstVertex = 0) => SDL_DrawGPUPrimitives(frame.Pass, (uint)vertices, 1, (uint)firstVertex, 0);
+    /// <summary>Draws <paramref name="instances"/> copies of the first <paramref name="vertices"/> vertices (no vertex
+    /// buffer needed: the shader reads SV_VertexID and SV_InstanceID, which starts at 0).</summary>
+    public void DrawInstanced(int vertices, int instances) => SDL_DrawGPUPrimitives(frame.Pass, (uint)vertices, (uint)instances, 0, 0);
 }

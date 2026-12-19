@@ -1,3 +1,5 @@
+using Kettle.Platform;
+using Kettle.Render;
 using Kettle.GameUI;
 
 namespace Kettle.Checks;
@@ -26,14 +28,14 @@ static class GameUiChecks
     internal static readonly UiStyle Title = new() { Name = "title", Text = new UiTextStyle { Size = 30, Color = new UiColor(255, 236, 200) } };
     internal static readonly UiStyle Button = new()
     {
-        Name = "button", Height = UiSize.Px(44), Padding = new UiEdges(12, 0), Justify = UiJustify.Center, Focusable = true,
-        Background = new UiColor(60, 70, 96), Radius = new UiCorners(8), Text = new UiTextStyle { Size = 18 },
+        Name = "button", Height = UiSize.Px(44), Padding = new UiEdges(12, 0), Justify = UiJustify.Center, AlignItems = UiAlign.Center, Focusable = true,
+        Background = new UiColor(60, 70, 96), Radius = new UiCorners(8), Text = new UiTextStyle { Size = 18, Align = UiTextAlign.Center },
         Focus = new UiStateStyle { Background = new UiColor(232, 137, 74), Scale = 1.04f },
         Hover = new UiStateStyle { Background = new UiColor(80, 92, 124) },
     };
     internal static readonly UiStyle Field = new()
     {
-        Name = "field", Height = UiSize.Px(40), Padding = new UiEdges(10, 0), Justify = UiJustify.Center, Focusable = true,
+        Name = "field", Height = UiSize.Px(40), Padding = new UiEdges(10, 0), Justify = UiJustify.Center, AlignItems = UiAlign.Center, Focusable = true,
         Background = new UiColor(12, 14, 20), BorderWidth = 1, BorderColor = new UiColor(120, 130, 160), Radius = new UiCorners(6),
         Text = new UiTextStyle { Size = 17 },
     };
@@ -160,5 +162,61 @@ static class GameUiChecks
         var cut = t.Shape("A very long title that cannot fit", new UiTextStyle { Size = 20, Wrap = false }, 120);
         Expect.That(cut.Width <= 120.5f, $"a line too long is cut with an ellipsis ({cut.Width})");
         Note.Add($"text: cached shaping, {wrapped.LineCount} wrapped lines, ellipsis; atlas {t.Atlas.Size}²");
+    }
+
+    [Check("gameui-picture", Order = 83)]
+    static void PictureCheck()
+    {
+        const int W = 640, H = 360;
+        var r = new Runtime { Deterministic = true };
+        RenderModule.Register(r.Types);
+        var ui = GameUiModule.Register(r, Text);
+        ui.Width = W; ui.Height = H;
+        ui.Input.NavDevice = true;   // so Play shows its focus colour
+        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var menu = new Menu();
+        void Frame() { menu.Declare(GameUi.ui); r.Step(); }
+        for (int i = 0; i < 3; i++) Frame();
+        Expect.That(ui.Canvas != null && ui.Canvas.ShapeCount > 6, "a frame of the runtime turns the declared menu into a canvas");
+
+        Renderer rr;
+        try { rr = RenderChecks.NewRenderer(W, H); }
+        catch (SkipCheck e) { Note.Add("no picture: " + e.Message); return; }
+        using (rr)
+        using (var overlay = new GameUiOverlay(rr.Device, rr.Shaders, ui.Text, ui.Canvas))
+        {
+            rr.Overlay = overlay;
+            var px = rr.RenderAndRead(scene);
+            GpuDevice.WritePng(Paths.Of("docs/status/12b-gameui.png"), px, W, H);
+            (int r, int g, int b) At(float x, float y) { int i = ((int)y * W + (int)x) * 4; return (px[i], px[i + 1], px[i + 2]); }
+            static bool Near((int r, int g, int b) c, int r, int g, int b, int tol) => Math.Abs(c.r - r) <= tol && Math.Abs(c.g - g) <= tol && Math.Abs(c.b - b) <= tol;
+
+            var panel = Find(ui.Tree, "menu"); var play = Find(ui.Tree, "play"); var quit = Find(ui.Tree, "quit"); var title = Find(ui.Tree, "title");
+            // the panel's padding, between the title and Play: its colour over the scene at 90% opacity
+            // (90% opaque, blended in linear light, so the meadow shows through a little)
+            var pad = At(panel.X + 6, panel.Y + panel.Height / 2);
+            Expect.That(pad.r + pad.g + pad.b < 200 && pad.r < 70, $"the panel is drawn, dark ({pad})");
+            var focus = At(panel.X + play.X + 12, panel.Y + play.Y + play.Height / 2);
+            Expect.That(Near(focus, 232, 137, 74, 12), $"Play has focus, drawn orange ({focus})");
+            var plain = At(panel.X + quit.X + 8, panel.Y + quit.Y + quit.Height / 2);
+            Expect.That(Near(plain, 60, 70, 96, 12), $"Quit is the button colour ({plain})");
+            int ink = 0;
+            for (float y = panel.Y + title.Y; y < panel.Y + title.Y + title.Height; y++)
+                for (float x = panel.X + title.X; x < panel.X + title.X + title.Width; x++)
+                { var c = At(x, y); if (c.r > 180 && c.g > 170) ink++; }
+            Expect.That(ink > 40, $"the title's glyphs are drawn ({ink} light pixels)");
+            int lit = 0;
+            for (int y = 0; y < 40; y++) for (int x = 0; x < W; x++) { var c = At(x, y); if (c.r + c.g + c.b > 150) lit++; }
+            Expect.That(lit > W * 10, "the scene still shows around the menu");
+            Expect.That(overlay.DrawCalls == 1, $"one draw for the whole menu ({overlay.DrawCalls})");
+
+            for (int i = 0; i < 5; i++) { Frame(); rr.Render(scene); }
+            long b0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 30; i++) { Frame(); rr.Render(scene); }
+            rr.Device.WaitIdle();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - b0;
+            Expect.Equal(0L, bytes, "bytes allocated over 30 frames with the game UI drawn");
+            Note.Add($"game UI drawn over Meadow: {overlay.Instances} shapes in {overlay.DrawCalls} draw, glyphs from a {ui.Text.Atlas.Size}² atlas; 0 B a frame");
+        }
     }
 }

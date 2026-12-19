@@ -10,7 +10,8 @@ public enum ShaderStage { Vertex, Fragment }
 public enum VertexFormat { Float2, Float3, Float4 }
 public enum CullMode { None, Back, Front }
 public enum DepthTest { Off, Less, LessEqual, Always }
-public enum BlendMode { Opaque, Alpha, Additive }
+/// <summary>Premultiplied: the colour is already multiplied by its alpha (One, OneMinusSrcAlpha).</summary>
+public enum BlendMode { Opaque, Alpha, Additive, Premultiplied }
 [Flags] public enum BufferUsage { Vertex = 1, Index = 2, Storage = 4 }
 
 public readonly record struct VertexAttribute(int Location, VertexFormat Format, int Offset);

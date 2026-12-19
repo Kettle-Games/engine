@@ -97,7 +97,8 @@ public sealed unsafe class GpuDevice : IDisposable
 
     public GpuPipeline CreatePipeline(in PipelineDesc desc) => new(this, desc);
 
-    public GpuSampler CreateSampler(bool linear = true, bool clamp = true) => new(this, linear, clamp);
+    /// <summary>A sampler: linear or nearest; clamped, repeated or (with <paramref name="mirror"/> and not clamped) mirrored.</summary>
+    public GpuSampler CreateSampler(bool linear = true, bool clamp = true, bool mirror = false) => new(this, linear, clamp, mirror);
 
     // ---- frames ----
 

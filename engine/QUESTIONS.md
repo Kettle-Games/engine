@@ -233,3 +233,8 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - GameUI shapes text with stb_truetype (one glyph per character, with the font's kerning), not HarfBuzz as main did.
   HarfBuzz would add a native library on six platforms. Ligatures and complex scripts (Arabic, Indic) wait for a game
   that needs them; English and Japanese work.
+- GameUI's glass draws without its blurred backdrop: main blurred the target between passes, and the engine's renderer
+  draws overlays in one pass over its output. A blur pass in the render graph can come with the first game that
+  uses glass.
+- Game scripts reach the UI through a static, `GameUi.ui` (the runtime last registered), as Unity games reach
+  `Input`. One runtime per player makes that safe; the checks register their own.

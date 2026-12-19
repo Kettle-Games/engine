@@ -40,6 +40,7 @@ static class Player
             var net = Kettle.Net.NetModule.Register(runtime);
             Kettle.Animation.AnimationModule.Register(runtime);
             Kettle.Terrain.TerrainModule.Register(runtime, project.Root);
+            var gameUi = Kettle.GameUI.GameUiModule.Register(runtime);
             string shot = ArgValue(args, "--shot");
             bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null;
             using var audio = Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: headless);
@@ -71,6 +72,8 @@ static class Player
                     Log.Info($"GPU: {device.Driver} ({device.Adapter})");
                     renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), w, h);
                 }
+                gameUi.Width = w; gameUi.Height = h;
+                Kettle.GameUI.GameUiOverlay uiOverlay = null;
                 var clock = Stopwatch.StartNew();
                 double last = 0;
                 for (int i = 0; i < frames; i++)
@@ -78,6 +81,7 @@ static class Player
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;
+                    if (renderer != null) DrawGameUi(gameUi, renderer, ref uiOverlay);
                     if (renderer != null && scene != null && i < frames - 1) renderer.Render(scene);
                     // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
                     if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
@@ -94,6 +98,7 @@ static class Player
                 if (ArgValue(args, "--dump") is { } dump && scene != null) { File.WriteAllText(dump, SceneFormat.Write(scene.Dump())); Log.Info("state → " + dump); }
                 if (ArgValue(args, "--wav") is { } wav) { audio.WriteWav(wav); Log.Info($"sound → {wav} ({audio.CapturedFrames} samples)"); }
                 audio.Dispose();
+                uiOverlay?.Dispose();
                 renderer?.Dispose();
                 device?.Dispose();
             }
@@ -101,16 +106,20 @@ static class Player
             {
                 using var device = new GpuDevice(headless: false, w, h, project.Name, fullscreen);
                 using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height);
+                using var uiOverlay = new GameUiLayer();
                 var clock = Stopwatch.StartNew();
                 double last = 0;
                 while (device.Pump())
                 {
                     if (recording == null || !recording.Playing) InputDevices.Read();
+                    gameUi.Width = device.Width; gameUi.Height = device.Height;
+                    gameUi.ReadWindow();
                     if (Keyboard.Pressed(Keyboard.Key.F8) && recording is { Playing: false }) Log.Info($"mark {recording.Mark()} at frame {runtime.Frame}");
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;
                     renderer.Resize(device.Width, device.Height);
+                    DrawGameUi(gameUi, renderer, ref uiOverlay.Overlay);
                     if (scene != null) renderer.Render(scene);
                 }
                 audio.Dispose();   // before the window closes SDL
@@ -124,6 +133,21 @@ static class Player
             Log.Error(e.Message);
             return 1;
         }
+    }
+
+    /// <summary>The game UI's overlay, made the first frame a script declares UI (a game without UI never loads a font
+    /// or its shader).</summary>
+    static void DrawGameUi(Kettle.GameUI.GameUiSystem ui, Renderer renderer, ref Kettle.GameUI.GameUiOverlay overlay)
+    {
+        if (overlay != null || ui.Canvas == null) return;
+        overlay = new Kettle.GameUI.GameUiOverlay(renderer.Device, renderer.Shaders, ui.Text, ui.Canvas);
+        renderer.Overlay = overlay;
+    }
+
+    sealed class GameUiLayer : IDisposable
+    {
+        public Kettle.GameUI.GameUiOverlay Overlay;
+        public void Dispose() => Overlay?.Dispose();
     }
 
     /// <summary>--host [PORT] opens a room (--players N waits for N others first); --join HOST:PORT joins one. Each
