@@ -344,7 +344,7 @@ public static class SessionDial
             {
                 if (!ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
                     {
-                        TargetHost = "kettle serve",
+                        TargetHost = "kettle-serve",   // any valid DNS name (macOS refuses others): the certificate is checked by its pin
                         EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls13 | System.Security.Authentication.SslProtocols.Tls12,
                     }).Wait(timeoutMs))
                     throw new IOException($"{address}: the secure handshake took over {timeoutMs / 1000} s");

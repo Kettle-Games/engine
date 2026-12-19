@@ -245,9 +245,14 @@ static class Player
         bool steamed = args.Contains("--steam");
         if (steamed)
         {
+#if KETTLE_MOBILE
+            Log.Error("net: no Steam on " + PlatformInfo.Target);   // Steam has no mobile build
+            return false;
+#else
             var steam = Kettle.Net.Steam.SteamworksNetworking.TryStart(out string why);
             if (steam == null) { Log.Error("net: no Steam: " + why); return false; }
             via = new Kettle.Net.Steam.SteamTransport(steam);
+#endif
         }
         // --net-sim RTT[,LOSS%[,JITTER]]: play over a bad network (this end delays and drops what it sends)
         if (ArgValue(args, "--net-sim") is { } simText)
