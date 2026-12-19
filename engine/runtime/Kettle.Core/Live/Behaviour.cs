@@ -60,6 +60,14 @@ public abstract class Behaviour
     protected internal virtual void OnReloaded() { }
 
     public T GetComponent<T>() where T : Behaviour => entity.GetComponent<T>();
+    public T GetComponentInParent<T>() where T : Behaviour => entity.GetComponentInParent<T>();
+    public T GetComponentInChildren<T>() where T : Behaviour => entity.GetComponentInChildren<T>();
+    public void GetComponents<T>(List<T> into) where T : Behaviour => entity.GetComponents(into);
+    public void GetComponentsInChildren<T>(List<T> into) where T : Behaviour => entity.GetComponentsInChildren(into);
+    public void GetComponentsInParent<T>(List<T> into) where T : Behaviour => entity.GetComponentsInParent(into);
+    public T[] GetComponents<T>() where T : Behaviour => entity.GetComponents<T>();
+    public T[] GetComponentsInChildren<T>() where T : Behaviour => entity.GetComponentsInChildren<T>();
+    public T[] GetComponentsInParent<T>() where T : Behaviour => entity.GetComponentsInParent<T>();
 
     public override string ToString() => $"{entity?.name}.{TypeName}";
 }
@@ -150,6 +158,27 @@ public sealed class Transform : Behaviour
 
     /// <summary>Moves along the object's own axes (Unity's default, Space.Self).</summary>
     public void Translate(Vector3 by) => position += Vector3.Transform(by, rotation);
+    /// <summary>A point from this transform's local space to world space (Unity's meaning; scale included).</summary>
+    public Vector3 TransformPoint(Vector3 point) => Vector3.Transform(point, localToWorldMatrix);
+    public Vector3 InverseTransformPoint(Vector3 point) => Vector3.Transform(point, worldToLocalMatrix);
+    /// <summary>A direction from local to world space: rotation only, length kept.</summary>
+    public Vector3 TransformDirection(Vector3 direction) => Vector3.Transform(direction, rotation);
+    public Vector3 InverseTransformDirection(Vector3 direction) => Vector3.Transform(direction, Quaternion.Inverse(rotation));
+    /// <summary>A vector from local to world space: rotation and scale, no position.</summary>
+    public Vector3 TransformVector(Vector3 vector) => Vector3.TransformNormal(vector, localToWorldMatrix);
+    public Vector3 InverseTransformVector(Vector3 vector) => Vector3.TransformNormal(vector, worldToLocalMatrix);
+    public void SetPositionAndRotation(Vector3 position, Quaternion rotation) { this.position = position; this.rotation = rotation; }
+    public void SetLocalPositionAndRotation(Vector3 localPosition, Quaternion localRotation) { this.localPosition = localPosition; this.localRotation = localRotation; }
+    /// <summary>Whether this transform is <paramref name="parent"/> or below it.</summary>
+    public bool IsChildOf(Transform parent)
+    {
+        for (var t = this; t != null; t = t.parent) if (t == parent) return true;
+        return false;
+    }
+    /// <summary>Turns so forward points at <paramref name="worldPosition"/>.</summary>
+    public void LookAt(Vector3 worldPosition, Vector3 worldUp) => rotation = VectorMath.LookRotation(worldPosition - position, worldUp);
+    public void LookAt(Vector3 worldPosition) => LookAt(worldPosition, Vector3.UnitY);
+    public void LookAt(Transform target) => LookAt(target.position, Vector3.UnitY);
     /// <summary>Rotates about the object's own axes (Unity's default, Space.Self).</summary>
     public void Rotate(Vector3 eulerDegrees) => localRotation = Quaternion.Normalize(localRotation * Euler.ToQuaternion(eulerDegrees));
     public void Rotate(float x, float y, float z) => Rotate(new Vector3(x, y, z));

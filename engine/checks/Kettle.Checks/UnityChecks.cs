@@ -13,6 +13,76 @@ namespace Kettle.Checks;
 /// C:\Projects\bards). Bards is only ever read.</summary>
 static class UnityChecks
 {
+    static bool Near(Vector3 a, Vector3 b) => Vector3.Distance(a, b) < 1e-3f;
+
+    [Check("unity-names", Order = 43)]
+    static void UnityNames()
+    {
+        // Mathf with Unity's documented meanings
+        Expect.Equal(Mathf.Lerp(0, 10, 2f), 10f, "Lerp clamps t");
+        Expect.Equal(Mathf.LerpUnclamped(0, 10, 2f), 20f, "LerpUnclamped doesn't");
+        Expect.Equal(Mathf.InverseLerp(10, 20, 15), 0.5f, "InverseLerp");
+        Expect.Equal(Mathf.InverseLerp(3, 3, 5), 0f, "InverseLerp of an empty range");
+        Expect.Equal(Mathf.Repeat(-1, 3), 2f, "Repeat never goes negative");
+        Expect.Equal(Mathf.PingPong(4, 3), 2f, "PingPong");
+        Expect.Equal(Mathf.DeltaAngle(350, 10), 20f, "DeltaAngle takes the short way");
+        Expect.Equal(Mathf.LerpAngle(350, 10, 0.5f), 360f, "LerpAngle across 0");
+        Expect.Equal(Mathf.MoveTowards(0, 10, 3), 3f, "MoveTowards steps");
+        Expect.Equal(Mathf.MoveTowards(9, 10, 3), 10f, "MoveTowards stops at the target");
+        Expect.Equal(Mathf.MoveTowardsAngle(350, 10, 5), 355f, "MoveTowardsAngle");
+        Expect.Equal(Mathf.SmoothStep(0, 1, 0.5f), 0.5f, "SmoothStep middle");
+        Expect.Equal(Mathf.Sign(0), 1f, "Sign(0) is 1, as in Unity");
+        Expect.Equal(Mathf.RoundToInt(2.5f), 2, "RoundToInt rounds halves to even");
+        Expect.Equal(Mathf.FloorToInt(-0.5f), -1, "FloorToInt");
+        Expect.Equal(Mathf.Max(1, 5, 3), 5, "Max of many");
+        Expect.Equal(Mathf.ClosestPowerOfTwo(100), 128, "ClosestPowerOfTwo");
+        Expect.That(Mathf.Approximately(1f, 1f + 1e-7f) && !Mathf.Approximately(1f, 1.001f), "Approximately");
+        float v = 0, x = 0;
+        for (int i = 0; i < 120; i++) x = Mathf.SmoothDamp(x, 10, ref v, 0.3f, Mathf.Infinity, 1f / 60);
+        Expect.That(x > 9.9f && x <= 10f, $"SmoothDamp settles without overshooting ({x})");
+        float n1 = Mathf.PerlinNoise(1.3f, 2.7f), n2 = Mathf.PerlinNoise(1.31f, 2.7f);
+        Expect.That(n1 is >= 0 and <= 1 && MathF.Abs(n1 - n2) < 0.05f && n1 == Mathf.PerlinNoise(1.3f, 2.7f), "PerlinNoise is smooth, in 0–1 and repeatable");
+
+        // Unity's statics and q * v on System.Numerics (C# 14 extension members)
+        var look = Quaternion.LookRotation(new Vector3(1, 0, 1), Vector3.UnitY);
+        Expect.That(Near(look * Vector3.UnitZ, Vector3.Normalize(new Vector3(1, 0, 1))) && Near(look * Vector3.UnitY, Vector3.UnitY), "LookRotation turns +Z to forward and keeps up");
+        Expect.That(Near(Quaternion.Euler(0, 90, 0) * Vector3.UnitZ, Vector3.UnitX), "Euler(0, 90, 0) turns forward to right");
+        Expect.That(Near(Quaternion.AngleAxis(90, Vector3.UnitY) * Vector3.UnitZ, Vector3.UnitX), "AngleAxis");
+        Expect.That(Near(Quaternion.FromToRotation(Vector3.UnitX, Vector3.UnitY) * Vector3.UnitX, Vector3.UnitY), "FromToRotation");
+        Expect.That(MathF.Abs(Quaternion.Angle(Quaternion.Identity, Quaternion.Euler(0, 30, 0)) - 30) < 0.01f, "Quaternion.Angle");
+        Expect.That(MathF.Abs(Vector3.Angle(Vector3.UnitX, new Vector3(1, 1, 0)) - 45) < 0.01f, "Vector3.Angle");
+        Expect.That(Vector3.SignedAngle(Vector3.UnitZ, Vector3.UnitX, Vector3.UnitY) > 0, "SignedAngle: +Z to +X turns positive about +Y");
+        Expect.That(Near(Vector3.ProjectOnPlane(new Vector3(1, 2, 3), Vector3.UnitY), new Vector3(1, 0, 3)), "ProjectOnPlane");
+        Expect.That(Near(Vector3.MoveTowards(Vector3.Zero, new Vector3(10, 0, 0), 3), new Vector3(3, 0, 0)), "Vector3.MoveTowards");
+
+        // component lookups up and down the hierarchy
+        var r = new Runtime();
+        var s = r.Load(new SceneData(), "names");
+        var root = s.Spawn("Root");
+        var mid = s.Spawn("Mid", root);
+        var leaf = s.Spawn("Leaf", mid);
+        var top = root.AddComponent<Journal>();
+        var low = leaf.AddComponent<Journal>();
+        var walker = mid.AddComponent<Walker>();
+        Expect.That(leaf.GetComponentInParent<Journal>() == low, "InParent starts at the entity itself");
+        Expect.That(mid.GetComponentInParent<Journal>() == top, "InParent climbs");
+        Expect.That(leaf.GetComponentInParent<Walker>() == walker, "InParent finds a middle one");
+        Expect.That(root.GetComponentInChildren<Walker>() == walker, "InChildren goes down");
+        Expect.That(mid.GetComponentInChildren<Spinner>() == null, "InChildren finds nothing when there is none");
+        Expect.Equal(root.GetComponentsInChildren<Journal>().Length, 2, "GetComponentsInChildren");
+        Expect.Equal(walker.GetComponentsInParent<Journal>().Length, 1, "GetComponentsInParent from a behaviour");
+        root.transform.localPosition = new Vector3(5, 0, 0);
+        root.transform.localRotation = Quaternion.Euler(0, 90, 0);
+        root.transform.localScale = new Vector3(2, 2, 2);
+        Expect.That(Near(root.transform.TransformPoint(new Vector3(0, 0, 1)), new Vector3(7, 0, 0)), $"TransformPoint {root.transform.TransformPoint(new Vector3(0, 0, 1))}");
+        Expect.That(Near(root.transform.InverseTransformPoint(new Vector3(7, 0, 0)), new Vector3(0, 0, 1)), "InverseTransformPoint");
+        Expect.That(Near(root.transform.TransformDirection(Vector3.UnitZ), Vector3.UnitX), "TransformDirection keeps length");
+        Expect.That(leaf.transform.IsChildOf(root.transform) && !root.transform.IsChildOf(leaf.transform), "IsChildOf");
+        leaf.transform.LookAt(leaf.transform.position + new Vector3(0, 0, -4));
+        Expect.That(Near(leaf.transform.forward, -Vector3.UnitZ), $"LookAt {leaf.transform.forward}");
+        Note.Add("Mathf, Unity's vector and quaternion statics, Transform's point helpers and GetComponentIn* keep Unity's names and meanings");
+    }
+
     [Check("unity-yaml", Order = 44)]
     static void Yaml()
     {

@@ -33,6 +33,40 @@ public sealed class Entity
         for (int i = 0; i < components.Count; i++) if (components[i] is T t && !t.destroyed) into.Add(t);
     }
 
+    /// <summary>The first <typeparamref name="T"/> on this entity or the nearest ancestor that has one (Unity's meaning).</summary>
+    public T GetComponentInParent<T>() where T : Behaviour
+    {
+        for (var e = this; e != null; e = e.parent) { var t = e.GetComponent<T>(); if (t != null) return t; }
+        return null;
+    }
+
+    /// <summary>The first <typeparamref name="T"/> on this entity or below it, depth first (Unity's meaning).</summary>
+    public T GetComponentInChildren<T>() where T : Behaviour
+    {
+        var t = GetComponent<T>();
+        if (t != null) return t;
+        for (int i = 0; i < children.Count; i++) { t = children[i].GetComponentInChildren<T>(); if (t != null) return t; }
+        return null;
+    }
+
+    /// <summary>Every <typeparamref name="T"/> on this entity and below it, depth first, added to <paramref name="into"/>.</summary>
+    public void GetComponentsInChildren<T>(List<T> into) where T : Behaviour
+    {
+        GetComponents(into);
+        for (int i = 0; i < children.Count; i++) children[i].GetComponentsInChildren(into);
+    }
+
+    /// <summary>Every <typeparamref name="T"/> on this entity and its ancestors, nearest first.</summary>
+    public void GetComponentsInParent<T>(List<T> into) where T : Behaviour
+    {
+        for (var e = this; e != null; e = e.parent) e.GetComponents(into);
+    }
+
+    /// <summary>Unity's array forms; each call makes a new array, so keep them out of per-frame code.</summary>
+    public T[] GetComponents<T>() where T : Behaviour { var l = new List<T>(); GetComponents(l); return l.ToArray(); }
+    public T[] GetComponentsInChildren<T>() where T : Behaviour { var l = new List<T>(); GetComponentsInChildren(l); return l.ToArray(); }
+    public T[] GetComponentsInParent<T>() where T : Behaviour { var l = new List<T>(); GetComponentsInParent(l); return l.ToArray(); }
+
     /// <summary>Adds a live-only component (a script's; never saved).</summary>
     public T AddComponent<T>() where T : Behaviour, new() => (T)scene.AddBehaviour(this, new T(), ObjectId.New(), null, null);
 
