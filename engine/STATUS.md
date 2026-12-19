@@ -635,7 +635,7 @@ new macOS runner, which had been building for linux-x64).
 - Steam relay, and room codes in a menu (RoomCode is there, unused).
 - Prediction and lag compensation. Movement is owner-authoritative, which suits co-op, not competitive play.
 - RPCs are called by name; a source generator for typed RPCs (main has one) can come later.
-- The full UI and XR modules (animation and terrain are below).
+- XR (animation, terrain and the game UI are below).
 
 ## Milestone 12b: animation (2026-12-19)
 
@@ -712,3 +712,30 @@ new macOS runner, which had been building for linux-x64).
   textures; terrain paint strokes are kept in the file but not drawn yet.
 - Holes, trees and grass scattering, and sculpting from the editor shells (kernel commands for strokes).
 - Converting Bards' Unity terrains (milestone 13).
+
+## Milestone 12b: game UI (in progress, 2026-12-19)
+
+**Works** (CPU side)
+- `modules/GameUI`: main's UI for a game's menus and HUD. It sits beside the editor's small `UI` module; see
+  QUESTIONS.md.
+  - The tree is declared in code each frame and kept by the engine: `ui.Begin`, `Label`, `Button`, `TextField`,
+    `Image`, `End`.
+  - Layout is flex-like: rows and columns, fit, fixed, grow and percent sizes, gaps, alignment, anchoring, wrapping
+    and scrolling. It is skipped when nothing changed.
+  - Styles come in code or JSON style sheets (with `extends`), with hover, focus and press styles and motion.
+  - Focus moves with a pad, the keyboard and the pointer. Text fields have selection and a clipboard.
+  - Text comes from any TrueType font, as distance fields, with fallback fonts and kerning.
+- Style sheets now use source-generated JSON, so they work in the AOT player.
+
+**Checked** (2 new checks; all pass on Linux):
+- `gameui-menu`: a centred menu panel with a title, three buttons and a text field.
+  - Buttons stretch to the panel and stack with their gap; the title is measured from its font.
+  - A pad's down and submit press Options; a mouse click presses Quit; typing, backspace and enter fill the field.
+  - A style sheet with `extends`, colours, edges, enums and focus styles reads right.
+  - 300 steady frames allocate 0 bytes and don't lay out again.
+- `gameui-text`: shaping is cached, kerning applies (AV is narrower than A plus V), wrapping and ellipsis work.
+
+**Not yet**
+- Drawing: the SDF shape renderer and its shader, on the engine's GPU API (next), and the game's UI over the scene
+  in the player.
+- Shaping with HarfBuzz (see QUESTIONS.md).

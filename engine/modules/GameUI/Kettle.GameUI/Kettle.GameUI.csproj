@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The GameUI module: a game's menus and HUD. A tree declared in code each frame and kept by the engine (layout,
+       styles and style sheets, motion, focus for pads and keys, text fields), text from any TrueType font as
+       distance fields, and shapes drawn by one SDF shader. Carried over from main's Kettle.UI. The editor shells
+       keep using the small UI module. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
+    <PackageReference Include="StbTrueTypeSharp" />
+    <Using Include="Kettle.Platform" />
+  </ItemGroup>
+</Project>

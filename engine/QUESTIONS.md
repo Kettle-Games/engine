@@ -216,3 +216,20 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   network thread recycles. At a game's pace a moving player costs 0 bytes a frame (net-messages checks it).
 - The Meadow network player is a separate prefab (`prefabs/hero.prefab.json`, project setting `netPlayer`). The
   scene's own Player (the walker) stays as it was.
+
+## Animation, terrain and game UI (2026-12-19)
+
+- The Animator's skeleton is its object and the objects under it, and it moves their transforms. There is no skinned
+  mesh in the renderer yet, so it animates rigs of objects, not vertices. Skinning comes with imported meshes
+  (milestone 13).
+- Terrain is saved as a base plus sculpt strokes (`*.terrain.json`), not as a heightmap image. Strokes merge like
+  text, and the resolution can change without losing work. A converted Unity terrain will become a raw 16-bit base
+  file with no strokes.
+- Terrain is one mesh per terrain for now (no chunks or LOD). That suits terrains up to about 257², not Bards' big
+  ones. Chunking comes when a big terrain is converted.
+- Main's UI is in a new module, **GameUI** (namespace `Kettle.GameUI`), beside the editor's small `UI` module. Both
+  have a `UiCanvas` and a `UiFont`, and the editor shells stay on the small one. Moving the shells onto GameUI and
+  merging the two can come later.
+- GameUI shapes text with stb_truetype (one glyph per character, with the font's kerning), not HarfBuzz as main did.
+  HarfBuzz would add a native library on six platforms. Ligatures and complex scripts (Arabic, Indic) wait for a game
+  that needs them; English and Japanese work.

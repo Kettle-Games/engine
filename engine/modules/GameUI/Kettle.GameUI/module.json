@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "GameUI",
+  "layer": "module",
+  "assembly": "Kettle.GameUI",
+  "depends": ["Core", "Render"],
+  "checks": ["gameui-menu", "gameui-text"],
+  "budget": {"assemblyKB": 256}
+}
