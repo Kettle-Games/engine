@@ -989,6 +989,8 @@ Quest headset aren't tried yet)
 
 ![The whole Overworld from above, to set beside Bards' own map](docs/status/m13-overworld-map.png)
 
+![Bards' main menu, converted from Menu.unity (its scripts not running yet)](docs/status/m13-bards-menu.png)
+
 **Works**
 - `kettle convert-unity --from <unity project> --out <folder> [--scene …]` reads a Unity project in place (never
   writes to it) and makes a Kettle project: the build's scenes as `scenes/*.scene.json`, meshes as `models/*.kmodel`,
@@ -1175,13 +1177,29 @@ Quest headset aren't tried yet)
   - The script rewriter makes Unity's implicit vector conversions explicit where the compiler finds one missing
     (`v2 = v3` → `v3.AsVector2()`, `(Vector3)m.GetColumn(3)` → `.AsVector3()`, a Vector3 passed as a Vector4), and
     writes `new Vector3(x, y)` as `new Vector3(x, y, 0)` (Vector4 likewise).
+  - The converter brings Unity's UI, audio and lines over: RectTransforms (anchors, pivot, size and the anchored
+    position, which RectTransform now saves), Canvas, CanvasGroup, and the UI and TextMesh Pro package scripts, known
+    by the class name Unity writes beside them (Image, Button, Toggle, Slider, CanvasScaler, GraphicRaycaster,
+    RectMask2D, layout groups, TextMeshProUGUI and TextMeshPro with their text, size, style, alignment and wrapping,
+    EventSystem and its input module); AudioSource (its settings, its 2D–3D blend, a WAV clip copied over) and
+    AudioListener; LineRenderer (its points, loop, space, width and alignment). A component unticked in Unity is saved
+    `"enabled": false`, and loads switched off. Lists and arrays of the field types Kettle saves are saved too
+    (`List<string>`, `Vector3[]`, arrays of references), so scripts' list fields come over. `unity-convert-ui` converts a
+    made-up menu and checks its layout, texts, buttons and picture; `bards-convert` draws Bards' main menu as converted
+    (its title and three buttons, `docs/status/m13-bards-menu.png`). Not yet: sprites (an Image with one draws its
+    colour), a Selectable's tint colours, layout padding, a line's colour, material and width curve, TMP_InputField,
+    world-space canvases.
   - Game plugins: a project's `"plugins"` folder holds managed libraries its scripts use. The editor compiles against
     them and loads them beside the scripts; a player build references them. The converter copies a Unity game's own
     (managed DLLs under Assets, editor folders aside: Bards' MeltySynth) and Newtonsoft.Json when the game uses
     Unity's `com.unity.nuget.newtonsoft-json` package. `unity-convert` compiles a small plugin of its own and calls it
     from the yard's script.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,502 rewrites; afterwards 308 of 404 scripts compile
-  clean against Kettle and 728 errors are left by hand (279 of them in SoundGym, a dev tool) (from 17,906 with the rewrite alone, before the attributes and
+- A game's port plan (`games/<Game>/port.json`, `PortPlan`): scripts dropped from the port and hand-written Kettle
+  replacements that stand in for a game's script, or add an API from a package Kettle lacks. Kept in this repository,
+  never in the game's. Bards' plan drops SoundGym (an IMGUI dev tool); its choices are in QUESTIONS.md ("Bards port
+  choices").
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside; SoundGym's 2 dropped): 7,477 rewrites; afterwards 307
+  of 402 scripts compile clean against Kettle and 449 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
   the rest). Kettle now has 741 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Netcode (`NetworkManager`, `NetworkObject`),
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
@@ -1276,9 +1294,9 @@ Quest headset aren't tried yet)
 
 **Not yet** (counted in the report)
 - Region colours: Bards' terrain shader colours the four regions; Kettle's terrain is grass and rock for now.
-- Mesh colliders (167 in the Overworld), trigger colliders, UI (Canvas, RectTransform layout), audio sources, meshes
-  inside FBX/glTF files, skinned meshes, the Menu scene's 3D slots (built by its scripts at run time).
-- Package scripts (Netcode, TextMesh Pro, UI): 57 left out, named by GUID in the report.
+- Meshes inside FBX/glTF files, skinned meshes, the Menu scene's 3D slots (built by its scripts at run time); UI
+  sprites, Netcode's components (NetworkObject, NetworkManager), TMP_InputField (91 things left behind in all).
+- Package scripts Kettle has no counterpart for (Netcode's, URP's camera and light data, TMP_InputField): named by class in the report.
 - Bards' own shaders (foliage wind, water, grass, ground fog, god rays) and its run-time builders (GrassField,
   ScatterField, RoadNetwork, GroundDetail): they are game scripts, which come over next.
 - The scripts: 4,546 compiler errors are left after the rewrite (see above). The big ones are whole systems (UI,

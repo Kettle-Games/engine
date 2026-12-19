@@ -35,8 +35,9 @@ public sealed class TMP_FontAsset
 /// </summary>
 public abstract class TMP_Text : Graphic
 {
-    string source = "";
-    public string text { get => source; set { source = value ?? ""; shownFor = null; } }
+    /// <summary>What's saved (TextMesh Pro's own name for it); <see cref="text"/> reads it.</summary>
+    [SerializeField] string m_text = "";
+    public string text { get => m_text ??= ""; set { m_text = value ?? ""; shownFor = null; } }
     public float fontSize = 36;
     public FontStyles fontStyle;
     public TextAlignmentOptions alignment = TextAlignmentOptions.TopLeft;
@@ -65,12 +66,13 @@ public abstract class TMP_Text : Graphic
 
     internal string Shown()
     {
-        if (ReferenceEquals(shownFor, source) && shownStyle == fontStyle && shown != null) return shown;
-        string s = richText && source.Contains('<') ? StripTags(source) : source;
+        m_text ??= "";
+        if (ReferenceEquals(shownFor, m_text) && shownStyle == fontStyle && shown != null) return shown;
+        string s = richText && m_text.Contains('<') ? StripTags(m_text) : m_text;
         if ((fontStyle & FontStyles.UpperCase) != 0 || (fontStyle & FontStyles.SmallCaps) != 0) s = s.ToUpperInvariant();
         else if ((fontStyle & FontStyles.LowerCase) != 0) s = s.ToLowerInvariant();
         if (maxVisibleCharacters < s.Length) s = s[..Math.Max(0, maxVisibleCharacters)];
-        shown = s; shownFor = source; shownStyle = fontStyle;
+        shown = s; shownFor = m_text; shownStyle = fontStyle;
         return s;
     }
 
@@ -106,16 +108,16 @@ public abstract class TMP_Text : Graphic
     }
 
     /// <summary>The size the text would take: unbounded, or wrapped in the given width.</summary>
-    public Vector2 GetPreferredValues() => GetPreferredValues(source, 0, 0);
+    public Vector2 GetPreferredValues() => GetPreferredValues(m_text, 0, 0);
     public Vector2 GetPreferredValues(string value) => GetPreferredValues(value, 0, 0);
-    public Vector2 GetPreferredValues(float width, float height) => GetPreferredValues(source, width, height);
+    public Vector2 GetPreferredValues(float width, float height) => GetPreferredValues(m_text, width, height);
     public Vector2 GetPreferredValues(string value, float width, float height)
     {
         var drawer = CanvasDrawer.For(this);
         if (drawer == null || string.IsNullOrEmpty(value)) return Vector2.Zero;
         var st = Style(drawer, fontSize, 1);
         float inner = width > 0 ? MathF.Max(0, width - margin.X - margin.Z) : 0;
-        var m = drawer.Text.Measure(ReferenceEquals(value, source) ? Shown() : value, st, Wraps ? inner : 0);
+        var m = drawer.Text.Measure(ReferenceEquals(value, m_text) ? Shown() : value, st, Wraps ? inner : 0);
         return new Vector2(m.X + margin.X + margin.Z, m.Y + margin.Y + margin.W);
     }
 
@@ -124,7 +126,7 @@ public abstract class TMP_Text : Graphic
 
     internal override void Draw(UiCanvas canvas, UiRect r, float alpha, CanvasDrawer drawer)
     {
-        if (string.IsNullOrEmpty(source)) return;
+        if (string.IsNullOrEmpty(m_text)) return;
         var s = Shown();
         r = new UiRect(r.X + margin.X, r.Y + margin.Y, MathF.Max(0, r.W - margin.X - margin.Z), MathF.Max(0, r.H - margin.Y - margin.W));
         float size = enableAutoSizing ? AutoSize(drawer, s, r) : fontSize;

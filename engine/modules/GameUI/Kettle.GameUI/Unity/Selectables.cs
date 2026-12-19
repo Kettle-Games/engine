@@ -45,8 +45,8 @@ public class Selectable : Behaviour
     public enum Transition { None, ColorTint, SpriteSwap, Animation }
     protected enum SelectionState { Normal, Highlighted, Pressed, Selected, Disabled }
 
-    public bool interactable { get => canInteract; set { canInteract = value; if (!value && EventSystem.current?.currentSelectedGameObject == entity) EventSystem.current.SetSelectedGameObject(null); } }
-    bool canInteract = true;
+    public bool interactable { get => m_Interactable; set { m_Interactable = value; if (!value && EventSystem.current?.currentSelectedGameObject == entity) EventSystem.current.SetSelectedGameObject(null); } }
+    [SerializeField] bool m_Interactable = true;
     public Transition transition = Transition.ColorTint;
     public ColorBlock colors = ColorBlock.defaultColorBlock;
     public Navigation navigation = Navigation.defaultNavigation;
@@ -77,7 +77,7 @@ public class Selectable : Behaviour
         Tint(Color.white);
     }
 
-    public virtual bool IsInteractable() => canInteract && GroupsAllow();
+    public virtual bool IsInteractable() => m_Interactable && GroupsAllow();
 
     // every CanvasGroup above allows interaction (up to one that ignores its parents)
     bool GroupsAllow()

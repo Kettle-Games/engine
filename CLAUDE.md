@@ -18,8 +18,9 @@ milestones; `STATUS.md` is where progress is recorded.
 - **Nothing allocates per frame** in the core loop, renderer or audio thread.
 - Dependencies from NuGet only (with their native binaries); permissive licences only (MIT, BSD,
   zlib, Apache, public domain). List each in `THIRD_PARTY.md`.
-- Commit to the local `main` after each working step. **Don't push, don't create remotes or
-  GitHub repositories** — the user decides that.
+- Commit after each checked step and **push it to your own lane's branch** on `Kettle-Games/engine`
+  (cloud sessions lose unpushed work). One writer per branch; the Coordinator session assigns lanes.
+  Only the main lane writes `main`. Don't create other remotes or GitHub repositories.
 
 ## Verifying (you can't play the game, so look at it)
 
