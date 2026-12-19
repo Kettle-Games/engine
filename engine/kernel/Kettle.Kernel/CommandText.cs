@@ -24,9 +24,10 @@ public sealed partial class CommandText
                   set <obj>.<Type>.<field> <value> · clear <obj>.<Type>.<field> · begin <label> … end
         files:    file create <path> [<text>] · file move <from> <to> · file rename <path> <name> · file duplicate <from> <to>
                   file delete <path> · file label <path> [labels …]
-        timeline: undo · redo · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
-        playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game
+        timeline: undo [mine] · redo [mine] · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
+        playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game · back to before
                   bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
+                  now <obj>.<Type>.<field> <value> (the running game only) · keep <obj>[.<Type>.<field>]|#id (live → start)
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
         session:  lock <obj> · unlock <obj>   (a soft lock while dragging or typing; nothing outside a session)
         queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>
@@ -82,9 +83,12 @@ public sealed partial class CommandText
                 case "step": { int n = s.AtEnd ? 1 : int.Parse(s.Word(), CultureInfo.InvariantCulture); s.End(); LiveOf().Step(n, who); k.Frame = LiveOf().Runtime.Frame; return Answer.Yes($"frame {LiveOf().Runtime.Frame}"); }
                 case "speed": { var v = s.Value(k); s.End(); if (v.Kind != ValueKind.Number) throw new CommandError("speed takes a number"); LiveOf().Speed((float)v.AsNumber, who); return Answer.Yes("speed " + v.ToJson()); }
                 case "reset": return Reset(s, who);
+                case "now": return Now(s, who);
+                case "keep": return Keep(s, who);
                 case "restart":
                 {
                     string what = s.Word(); s.End();
+                    if (what is "scene" or "game") LiveOf().KeepBefore(who);   // Restart can be undone: back to before
                     if (what == "scene") { LiveOf().RestartScene(k.ActiveScene, who); return Answer.Yes("restarted " + k.ActiveScene); }
                     if (what == "game") { LiveOf().RestartGame(who); return Answer.Yes("restarted the game"); }
                     throw new CommandError("restart scene or restart game");
@@ -95,9 +99,12 @@ public sealed partial class CommandText
                 case "begin": { string label = s.Rest(); k.BeginGroup(label.Length > 0 ? Unquote(label) : "group", who); return Answer.Yes("begin " + label); }
                 case "end": { s.End(); var e = k.EndGroup(); return Answer.Yes(e == null ? "empty group" : $"#{e.Seq} {e.Label} ({e.Deltas.Count} changes)"); }
                 case "file": return File(s, who);
+                case "undo" when s.Peek() == "mine": { s.Word(); s.End(); return UndoMine(who); }
+                case "redo" when s.Peek() == "mine": { s.Word(); s.End(); return RedoMine(who); }
                 case "undo": { s.End(); var e = k.Undo(who); return Answer.Yes(e.Label); }
                 case "redo": { s.End(); var e = k.Redo(who); return Answer.Yes(e.Label); }
                 case "checkpoint": { string n = Unquote(s.Rest()); k.Checkpoint(n, who); return Answer.Yes($"checkpoint \"{n}\""); }
+                case "back" when s.Peek() == "to": return BackToBefore(s, who);
                 case "back": { string n = Unquote(s.Rest()); var e = k.Back(n, who); return Answer.Yes(e.Label); }
                 case "restore" when s.Peek() is { } r && (r.StartsWith('#') || r.StartsWith('"')): return Restore(s, who);
                 case "revert": { string t = s.Word().TrimStart('#'); s.End(); var e = k.Revert(long.Parse(t, CultureInfo.InvariantCulture), who); return Answer.Yes(e.Label); }

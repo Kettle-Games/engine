@@ -5,6 +5,92 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 9: Restart with Back to before.** (`docs/status/editor/r4-restart.png`, `r4-back-to-before.png`)
+- Kernel: `restart scene|game` first remembers the running world as a bookmark does (`LiveBridge.KeepBefore`,
+  `kernel/Kettle.Kernel/LiveRestart.cs`); `back to before` returns to it with the saved edits made since applied
+  on top, and uses it up. Only the latest restart is kept. `Jump`'s body became `JumpTo(Bookmark)` and
+  `SetBookmark`'s snapshot `Remember()` so both share it.
+- Studio: Restart (the session corner, Ctrl R, the kettle menu, the classic bar) shows "Restarted meadow (it was
+  at frame 90)" with a **Back to before** button (toasts can now carry a button of their own: `Toasts.Offer`).
+  Restart is in the undo list too: Ctrl Z right after a restart, before any change of yours, is Back to before.
+- Not yet: a restart by someone else in a shared session doesn't reach your toasts; after `restart game` that
+  switches scene, going back restores only scenes that are still loaded.
+- Checks: `restart-back-to-before` (kernel) and a block in `editor-start-now` (the toast's button and Ctrl Z).
+
+**Round 4, step 8: undo your own changes.** (`docs/status/editor/r4-undo-mine.png`)
+- Kernel: `undo mine` / `redo mine` (`kernel/Kettle.Kernel/UndoMine.cs`; `Kernel` is now `partial`). Yours is
+  what the person at this machine made (`Kernel.Yours`: mouse, command bar, VR, shell); an agent's, a script's, a
+  peer's or the disk's are not. On top it is a plain undo; under others' later changes it is taken back alone (a
+  revert entry, skipped when looking for yours next) and theirs stay. If one of them changed the same thing,
+  yours is put back all the same and the answer ends "· the agent had changed it since"; `redo mine` puts back
+  what was there (theirs). A new change of yours ends redo.
+- Studio: Ctrl Z / Ctrl Shift Z / Ctrl Y, the kettle menu's Undo yours / Redo yours, the classic top bar and the
+  History panel use them. The toast reads "Undid: Oak - metallic nothing -> 0.7", then "The agent had changed it
+  since · Ctrl Shift Z puts theirs back". In a shared session `undo mine` is the session's per-person undo.
+- Script lines for screenshots: `as agent LINE`, `as me LINE`, and `undo mine` / `redo mine` through the studio
+  (with its toasts).
+- Checks: `undo-mine` (kernel) and a block in `editor-shell` (Ctrl Z past the agent's change, the toast, Ctrl
+  Shift Z).
+
+**Round 4, step 7: glass you can always read.** (`docs/status/editor/r4-glass-meadow.png`, `r4-glass-bright.png`)
+- Frost's panels sit at a .5 tint (was .64), and the tint rises with the light behind each pixel: `ui.hlsl`'s
+  `Readable` lifts the mix of panel and blurred scene to luminance 0.14 or lower, so white text keeps 5:1 over
+  anything (5.3:1 at worst over Meadow and over pure white), capped at .9 so the scene still shows. A light panel
+  (dark words) keeps its mix at 0.26 or over; a mid-grey tint isn't touched. Over a dark scene the panel keeps
+  its own tint exactly.
+- Simplification: it adapts per pixel from the quarter-res blur rather than per panel, and there is no 0.25 s
+  easing: the blur is wide and smooth, so the tint changes gently across a panel, and it follows the scene as fast
+  as the scene changes. Per-panel easing would need the shader to know the panel and keep state; not yet.
+- Check `editor-glass-readable`: Frost's tint over Meadow, a white scene (4.5:1 to 7:1: it rises as far as it
+  must and no further) and a dark one (the plain mix).
+
+**Round 4, step 6: the tool pill's second row.** (`docs/status/editor/r4-pill-second-row.png`, `r4-pill-tools.png`)
+- The pill has a maximum width of 520 pt (`FocusChrome.PillMaxW`). Past it, the tools after Transform's (View, From
+  this game) go to a second row above the first. The pill grows taller, not wider; toasts sit above it whatever its
+  height.
+- **The View group** is off by default and added from Tools in the pill:
+  - Colliders draws every collider in the world in green: boxes, spheres as three rings, capsules as rings and sides.
+  - Gizmos shows or hides the editor's marks in the world (the ground grid for now).
+  - Camera speed shows "6 m/s" and steps 1, 3, 6, 12, 24, 48.
+  - Field of view shows "50°" and steps 35, 50, 70, 90. `SceneCamera.Fov` is now per camera, not a constant.
+  - Navmesh and Wireframe say "not yet": there's no navmesh, and the renderer has no wireframe mode.
+- Tools in the pill fits its rows above the pill: 34 pt each, down to 26 when there are many.
+- Check: the `editor-shell` second-row block switches the View group on, then checks that it goes to a second row
+  within 520 pt, then Colliders, Camera speed, Field of view and Gizmos. It also checks under 512 B a frame with the
+  colliders drawn, and that Reset gives one row again.
+- Not yet: the game's own gizmos (`OnDrawGizmos`); the runtime's Gizmos calls are still no-ops.
+
+**Round 4, step 5: Start and Now.** (`docs/status/editor/r4-start-now.png`, `r4-for-now.png`)
+- **Kernel addition** (its own file, `kernel/Kettle.Kernel/LiveNow.cs`, plus two `case` lines in `CommandText.Run`, its
+  help, and `LiveBridge` made partial):
+  - `now <obj>.<Type>.<field> <value>` writes the running game only. It's a Playback entry, not History. It's counted
+    in `LiveBridge.NowEdits` and gone at Restart (a new live scene).
+  - `keep <obj>.<Type>.<field>` makes the running value the Start. `keep <obj>` keeps every value the game moved, as one
+    step. `keep #id` makes a spawned object a scene object with its values now.
+  - Check: `start-and-now`.
+- **The inspector.** It marks each value the game has taken over with a gear, what drives it and "now 6.8, 0, 2" in the
+  field's label row.
+  - The driver is Physics with a rigidbody, the Animator with one, else the object's first script that runs each frame
+    ("Trot"). A script's own field names that script.
+  - When Start and Now differ, a Start | Now switch shows under the header.
+  - On Now the fields show the running values, and an edit is sent as `now` (Reset on a field sends `reset`).
+  - A value changed for now gets a dashed outline and "for now 0.8". The bar counts them ("1 change for now") with
+    *Keep as start*.
+- **In the world.** The selection's Start is a ghost: the box filled in the highlight, labelled "start", with the
+  handles on it as before. A dotted line runs to the running object, outlined dashed and labelled "now".
+- **Objects the game spawned** are listed in the scene panel under "SPAWNED WHILE RUNNING": grey, tagged *runtime*,
+  with *Keep* (`keep #id`).
+- What the game moved is refreshed four times a second while the game runs, or when it's stepped, not per frame.
+- Check: `editor-start-now` covers no switch while equal, the Walker-driven position, Now editing the running game
+  only, the count, Keep as start as one step, and a spawned spark listed runtime then kept.
+- Not yet / simplified:
+  - On Now the move handles stay on the Start ghost; the spec moves them to the live object.
+  - The ghost is the selection's box, not a silhouette.
+  - Now changes aren't in the activity feed: they're Playback entries in the kernel's feed.
+  - Selecting a runtime row does nothing yet. Keep is on the row only, not in the inspector.
+- The Studio shell's assembly budget went from 160 KB to 224 KB. Round 4's library, console and Start and Now
+  brought it to 168 KB, and the round's rest is still to come.
+
 **Round 4, step 4: the console.** (`docs/status/editor/r4-console.png`, `r4-console-toast.png`)
 - **In the tool pill.** A console button (C) sits before ▾, with a red count of errors since the last look.
   - It's in Tools in the pill under a new group, ALWAYS, so it can be switched off, but it's on by default.
@@ -446,6 +532,10 @@ with the pointer now moving.
 
 ## Questions
 
+- Undo when editing together: the doc's toast says "Tomás had changed it since · Undo that too?". Read here as:
+  yours is put back over theirs and Ctrl Shift Z puts theirs back (there is nothing of theirs left to undo once
+  yours is put back). In a shared session the server still refuses an undo when someone changed the same thing
+  since (SessionServer.UndoRedo); making it put yours back there too is a server change, not done yet.
 - **Editing an asset's fields in the library needs a kernel command.** The library's pane shows a prefab's,
   material's or profile's fields read from the file. The kernel has `file create|move|rename|duplicate|delete|label`
   but nothing that sets one field of a file with undo. Something like `file set "path" Object.Component.field value`,

@@ -154,7 +154,7 @@ static partial class EditorChecks
         Run(5);
         Expect.That(At("tool scale").X < At("tool select").X, "dragging Scale above Select puts it first in the pill");
         var saved = studio.Tools.Save();
-        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure,console", string.Join(",", saved), "the saved order");
+        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure,-colliders,-navmesh,-wireframe,-gizmos,-speed,-fov,console", string.Join(",", saved), "the saved order");
         string settingsFile = Path.Combine(Paths.Scratch("shell-settings"), "editor.json");
         var settings = EditorSettings.Load(settingsFile);
         settings.Pills["default"] = saved;
@@ -523,6 +523,56 @@ static partial class EditorChecks
         k.Run("select none", Who.Script);
         if (!pausedOnError) Note.Add("Pause on errors not tried: no running game here");
 
+        // ---- the tool pill's second row (round 4): the View group, past the pill's width ----
+        Run(5);
+        Click("tool more");
+        foreach (var view in new[] { "colliders", "navmesh", "wireframe", "gizmos", "speed", "fov" })
+        {
+            Expect.That(!Shown("tool " + view), $"{view} is off in the pill by default");
+            Click("pill switch " + view);
+        }
+        Click("tool more");
+        Expect.That(studio.Showing == StudioShell.Menu.None, "the menu closes");
+        Expect.That(At("tool colliders").Y < At("tool move").Y - 20 && At("tool fov").Y == At("tool colliders").Y,
+            "past its width the View tools go to a second row, above the first");
+        Expect.That(At("tool more").Right - At("library").X <= FocusChrome.PillMaxW, $"the pill stays within {FocusChrome.PillMaxW} pt");
+        Click("tool colliders");
+        Expect.That(studio.ShowColliders, "Colliders draws every collider");
+        float speed0 = studio.Camera.FlySpeed;
+        Click("tool speed");
+        Expect.That(studio.Camera.FlySpeed > speed0, $"Camera speed: the next step up ({speed0} → {studio.Camera.FlySpeed})");
+        Click("tool fov");
+        Expect.Equal(70f, studio.Camera.Fov, "Field of view: the next step up from 50°");
+        Click("tool gizmos");
+        Expect.That(studio.HideGizmos, "Gizmos hides the editor's marks in the world");
+        long pillBytes = Steady(studio, c, rest);
+        Expect.That(pillBytes < 512, $"two rows and the colliders drawn: {pillBytes} B a frame");
+        Click("tool gizmos");
+        Click("tool colliders");
+        studio.Camera.Fov = SceneCamera.DefaultFov;
+        studio.Camera.FlySpeed = speed0;
+        Click("tool more");
+        Click("pill reset");
+        Click("tool more");
+        Expect.That(!Shown("tool colliders") && At("tool move").Y > At("library").Y - 5, "Reset: one row again");
+
+        // ---- Ctrl Z undoes your own changes only; the agent's stay, and a toast says when it had changed yours ----
+        string metal0 = k.Run("get World/Oak.Shape.metallic", Who.Check).Text, rough0 = k.Run("get World/Oak.Shape.roughness", Who.Check).Text;
+        k.Run("set World/Oak.Shape.roughness 0.2", Who.Mouse);
+        k.Run("set World/Oak.Shape.metallic 0.5", Who.Agent);
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(5);
+        Expect.Equal(rough0, k.Run("get World/Oak.Shape.roughness", Who.Check).Text, "Ctrl Z took back your change");
+        Expect.Equal("0.5", k.Run("get World/Oak.Shape.metallic", Who.Check).Text, "not the agent's later one");
+        Expect.That(studio.Toasts.Latest?.StartsWith("Undid: Oak - roughness", StringComparison.Ordinal) == true, $"the toast says what was undone (\"{studio.Toasts.Latest}\")");
+        k.Run("set World/Oak.Shape.metallic 0.7", Who.Mouse);
+        k.Run("set World/Oak.Shape.metallic 0.9", Who.Agent);
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(5);
+        Expect.Equal("0.5", k.Run("get World/Oak.Shape.metallic", Who.Check).Text, "yours is put back over the agent's later change");
+        Expect.That(studio.Toasts.Latest?.StartsWith("The agent had changed it since", StringComparison.Ordinal) == true, $"and a toast says the agent had changed it (\"{studio.Toasts.Latest}\")");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Shift | ShellKeys.Z }, c, null); Run(5);
+        Expect.Equal("0.9", k.Run("get World/Oak.Shape.metallic", Who.Check).Text, "Ctrl Shift Z puts theirs back");
+        k.Run(metal0 == "(default)" ? "clear World/Oak.Shape.metallic" : "set World/Oak.Shape.metallic " + metal0, Who.Check);
+
         // ---- a steady frame allocates nothing: at rest, and with a selection and the panels open ----
         k.Run("select none", Who.Script);
         Run(60);
@@ -539,7 +589,7 @@ static partial class EditorChecks
         bytes = Steady(studio, c, rest);
         Expect.That(bytes < 512, $"with the library and an asset's pane open: {bytes} B a frame");
         studio.Dispose();
-        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected, the kettle menu and the console; 0 B at rest");
+        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected, the kettle menu, the console, the pill's second row and Ctrl Z for your own changes; 0 B at rest");
     }
 
     static Vector3 Position(Kernel.Kernel k)
