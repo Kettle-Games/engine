@@ -348,6 +348,17 @@ Kettle's shaders unless `--project` names Bards; `tools/check-paths.ps1`.
 4. **S4 Look parity with Unity** at matched cameras and times (golden afternoon, noon, dusk at the castle, the swamp,
    the bard close up, the map screen), every visible difference listed and fixed in order of impact.
 
+**A — Authorship (candidates, 2026-12-19; not yet scheduled; see `docs/Authorship.md`).** Keep what the creator
+authors (intent, taste, the choices) separate from what's derived, and keep the reason with each choice.
+1. **The creative brief.** `brief.md` per project (what the game is, mood, palette, references, what it is not);
+   `kettle new` writes a template, and agents read it before any change to authored files.
+2. **Provenance on values.** Each authored value is marked human-set, AI-proposed and accepted, or an untouched
+   default, built on the command layer's who (M12.1). An inspector view and a query show the untouched ones.
+3. **Decisions keep their why.** A command can carry a short reason, saved next to the value it settles and shown in
+   the activity feed and the inspector.
+4. **Authored vs derived in the formats.** Kettle's own formats (M11) store intent, and generated data is rebuilt
+   rather than saved where it can be; a project lists which of its folders are authored.
+
 **M11 — Leaving Unity: the format converter (planned since 2026-12-18; compat is a bridge, see "The direction").**
 It runs once Kettle runs Bards at parity (S4) and the Kettle editor covers the work Unity did, on a Bards branch and
 with the user's say-so (never Bards' `main`). Until then both engines run off the same Unity-format files. Then one tool run

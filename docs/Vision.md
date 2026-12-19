@@ -111,5 +111,8 @@ and the AI can see the frame.
 - **One activity feed.** Whatever made a change (the mouse, the command bar, an agent, a script,
   a file changed on disk, a peer) shows in the same feed, with its target outlined a moment.
 
+Which files hold the human touch, and how the engine keeps the creator's choices (and the reasons for
+them) apart from everything derived: `docs/Authorship.md`.
+
 None of this replaces the editor UI. The editor stays fully usable by hand, and the AI is another
 way to drive the same commands.
