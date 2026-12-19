@@ -1,8 +1,8 @@
 // Frost: Kettle's default look (docs/EditorLook.md). A light layer floating over the game: panels are a dark,
 // see-through tint with room between them, rounded, lifted by a soft shadow, with a faint highlight on the top edge
 // and no hard borders. White text with a soft shadow, so it reads over any scene. One highlight, blue (#2270E8: white on it is 4.6:1), for what is selected, active or yours.
-// (The doc's panels blur the world under them; until the renderer offers that blur, the tint is a little stronger
-// than the doc's .35 so text stays legible over bright scenes.)
+// The panels blur the world under them at a .5 tint, and the tint rises with the light behind (up to .9 over snow
+// or sky) so white text keeps 4.5:1 anywhere: ui.hlsl's Readable.
 {
   "kettle": "theme",
   "version": 1,
@@ -40,6 +40,6 @@
   },
   "row": 26, "pad": 10, "gap": 4,
   "margin": 12, "radius": 16, "controlRadius": 10,
-  "glass": 0.64, "shadowSize": 18,
+  "glass": 0.5, "shadowSize": 18,
   "motion": 0.15
 }
