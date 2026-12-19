@@ -26,6 +26,10 @@ public static class PlatformInfo
         OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
 #endif
 
+    /// <summary>A phone, tablet or headset: the window is the whole screen, and the system owns it (no window modes,
+    /// sizes or mouse capture).</summary>
+    public static bool IsMobile => Target is "android" or "ios" or "quest";
+
     public static string Describe() =>
         $"{Target} ({RuntimeInformation.OSDescription.Trim()}, {RuntimeInformation.ProcessArchitecture}, " +
         $"{(RuntimeFeature.IsDynamicCodeSupported ? "JIT" : "ahead of time")})";

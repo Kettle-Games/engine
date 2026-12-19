@@ -102,6 +102,12 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (the player's new `--hold "key@from-to"`) takes the bard 7 m, the camera follows and the game's arrival notice
   shows (docs/status/m13-bards-built-walk.png). Without --deterministic a headless run ticks by the wall clock, so
   fast frames add up to little game time.
+- Platform: `GpuFrame.UploadRows` cycles the texture only on a whole upload. A partial upload to a texture the GPU
+  was still using lost every other row, as GameUI's glyph atlas could (random missing letters). New check:
+  gpu-partial-uploads, two partial uploads in consecutive frames, read back. It fails without the fix.
+- Player on Android, iOS and Quest: window requests (mode, size, vsync, cursor, mouse capture) only change what the
+  game sees, not SDL's window (`PlatformInfo.IsMobile`). Asking SDL could make Android recreate or finish the
+  activity, which was the "it drew a picture" failure. Not run here: it needs the Android CI run.
 - A saved value for a field that a game script doesn't have at all (Bards' CrowGuard fields that moved to
   CrowGuardProfile, and fields the port dropped) is now one line per script, not one per object. Unity ignores these
   values too. Engine types and fields that exist but can't be set keep the old "no public field" warning.
