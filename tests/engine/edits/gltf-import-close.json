@@ -1,0 +1,28 @@
+{
+ "commands": [
+  {
+   "f": 60,
+   "do": "import",
+   "path": "tests/models/kettle-arm.glb",
+   "near": "Player Spawn",
+   "offset": "1.6,0,4.5",
+   "play": "Wave"
+  },
+  {
+   "f": 120,
+   "do": "editor",
+   "mode": "edit"
+  },
+  {
+   "f": 125,
+   "do": "editor",
+   "select": "kettle-arm",
+   "frame": "true"
+  },
+  {
+   "f": 130,
+   "do": "editor",
+   "fly": "0,0,1.5,0,0"
+  }
+ ]
+}

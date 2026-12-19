@@ -1,0 +1,18 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "log",
+   "object": "Crate",
+   "field": "target",
+   "component": "Facing"
+  },
+  {
+   "f": 31,
+   "do": "editor",
+   "open": "true",
+   "select": "Crate",
+   "expand": "Facing"
+  }
+ ]
+}

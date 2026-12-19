@@ -1,0 +1,54 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "editor",
+   "open": "true"
+  },
+  {
+   "f": 38,
+   "do": "log",
+   "object": "Player Spawn",
+   "field": "m_LocalPosition",
+   "component": "Transform"
+  },
+  {
+   "f": 40,
+   "do": "set",
+   "object": "Player Spawn",
+   "component": "Transform",
+   "field": "m_LocalPosition",
+   "value": "7.5,0.5,-3"
+  },
+  {
+   "f": 100,
+   "do": "log",
+   "object": "Player Spawn",
+   "field": "m_LocalPosition",
+   "component": "Transform"
+  },
+  {
+   "f": 110,
+   "do": "run",
+   "line": "new-scene Test Meadow"
+  },
+  {
+   "f": 170,
+   "do": "editor",
+   "mode": "play"
+  },
+  {
+   "f": 175,
+   "do": "run",
+   "who": "agent",
+   "line": "scene Main"
+  },
+  {
+   "f": 230,
+   "do": "log",
+   "object": "Player Spawn",
+   "field": "m_LocalPosition",
+   "component": "Transform"
+  }
+ ]
+}

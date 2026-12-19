@@ -27,7 +27,7 @@
   {
    "f": 33,
    "do": "set",
-   "object": "Lamp",
+   "object": "Crate",
    "component": "MeshRenderer",
    "field": "m_CastShadows",
    "value": "Off"

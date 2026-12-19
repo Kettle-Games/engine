@@ -11,6 +11,7 @@
     "Assets/Scenes/Main.unity": {"id": "ddef480b588b4176b508da12984f896d"},
     "Assets/Scripts": {"id": "988205e7329c4376814f8eef0dd66e54", "folder": true},
     "Assets/Scripts/MovementTuning.cs": {"id": "f5b0b08522d846189c47c4aecea55635", "importer": "MonoImporter"},
+    "Assets/Scripts/Facing.cs": {"id": "1da47f20d15f4f2aa47860da32202adc", "importer": "MonoImporter"},
     "Assets/Scripts/Mover.cs": {"id": "b764b570dc3040468a6f71635156ec60", "importer": "MonoImporter"},
     "Assets/Scripts/Spinner.cs": {"id": "13fcdfab6952419dae16e8a3a3e7aea6", "importer": "MonoImporter"},
     "Assets/Tuning": {"id": "ce122a018ca04f519bcc9f477f126a5b", "folder": true},

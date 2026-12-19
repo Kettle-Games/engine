@@ -1,0 +1,38 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "add-component",
+   "object": "Crate",
+   "type": "Facing"
+  },
+  {
+   "f": 31,
+   "do": "set-ref",
+   "object": "Crate",
+   "component": "Facing",
+   "field": "target",
+   "ref": "scene:Walker:Transform"
+  },
+  {
+   "f": 32,
+   "do": "save"
+  },
+  {
+   "f": 33,
+   "do": "undo"
+  },
+  {
+   "f": 34,
+   "do": "save"
+  },
+  {
+   "f": 35,
+   "do": "redo"
+  },
+  {
+   "f": 36,
+   "do": "save"
+  }
+ ]
+}

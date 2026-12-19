@@ -14,7 +14,7 @@ function Check($ok, $what) { if ($ok) { Write-Host "ok   $what" } else { Write-H
 $run = @("run", "--no-build", "--project", "hosts/Bards", "--", "--headless", "--scene", "Assets/Overworld.unity", "--fixed-dt", "0.0166667", "--edits", $Edits)
 
 # 1. sculpt with every tool and paint, then save into the scratch edit layer
-& dotnet @run --frames 120 --edit-script tests/edit-scripts/world-save.json --log-dir "$Edits/logs-save" | Out-Null
+& dotnet @run --frames 120 --edit-script projects/bards/tests/edits/world-save.json --log-dir "$Edits/logs-save" | Out-Null
 Check ($LASTEXITCODE -eq 0) "the sculpting run exits 0"
 $log = Get-Content "$Edits/logs-save/latest.log"
 Check (@($log | Select-String "Exception").Count -eq 0) "no exceptions while sculpting"

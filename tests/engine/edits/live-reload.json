@@ -1,0 +1,25 @@
+{
+ "commands": [
+  {
+   "f": 60,
+   "do": "edit-layer-file",
+   "asset": "Assets/Materials/Accent.mat",
+   "find": "\"_Color\": {\"r\": 0.95, \"g\": 0.55, \"b\": 0.2, \"a\": 1}",
+   "with": "\"_Color\": {\"r\": 0.1, \"g\": 0.35, \"b\": 1, \"a\": 1}"
+  },
+  {
+   "f": 120,
+   "do": "edit-layer-file",
+   "asset": "Assets/Tuning/Movement.asset",
+   "find": "\"speed\": 2,",
+   "with": "\"speed\": 6,"
+  },
+  {
+   "f": 180,
+   "do": "log",
+   "object": "Walker",
+   "field": "tuning",
+   "component": "Mover"
+  }
+ ]
+}

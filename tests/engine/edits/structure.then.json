@@ -1,0 +1,57 @@
+{
+ "commands": [
+  {
+   "f": 30,
+   "do": "editor",
+   "select": "Kettle Lamp"
+  },
+  {
+   "f": 31,
+   "do": "editor",
+   "select": "Kettle Lamp/Lamp Child"
+  },
+  {
+   "f": 32,
+   "do": "editor",
+   "select": "Lamp (1)"
+  },
+  {
+   "f": 33,
+   "do": "editor",
+   "select": "Player Spawn"
+  },
+  {
+   "f": 34,
+   "do": "editor",
+   "select": "Crate"
+  },
+  {
+   "f": 35,
+   "do": "log",
+   "object": "Kettle Lamp",
+   "field": "m_Intensity",
+   "component": "Light"
+  },
+  {
+   "f": 36,
+   "do": "log",
+   "object": "Lamp (1)",
+   "field": "m_Range",
+   "component": "Light"
+  },
+  {
+   "f": 37,
+   "do": "log",
+   "object": "Walker",
+   "field": "m_Enabled",
+   "component": "Mover"
+  },
+  {
+   "f": 40,
+   "do": "editor",
+   "open": "true",
+   "select": "Kettle Lamp",
+   "expand": "Light"
+  }
+ ]
+}

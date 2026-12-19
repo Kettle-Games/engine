@@ -1,0 +1,32 @@
+{
+ "commands": [
+  {
+   "f": 60,
+   "do": "import",
+   "path": "tests/models/kettle-arm.glb",
+   "name": "Arm",
+   "near": "Player Spawn",
+   "offset": "-1.5,0,4",
+   "play": "Walk",
+   "root-motion": "true"
+  },
+  {
+   "f": 62,
+   "do": "track",
+   "object": "Arm"
+  },
+  {
+   "f": 200,
+   "do": "call",
+   "component": "ModelAnimator",
+   "method": "Play",
+   "args": [
+    "Idle"
+   ]
+  },
+  {
+   "f": 260,
+   "do": "report"
+  }
+ ]
+}

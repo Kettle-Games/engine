@@ -1,0 +1,3 @@
+# second run loads what the first saved
+Kettle Lamp\.m_Intensity is 6
+Lamp \(1\)\.m_Range is 8
