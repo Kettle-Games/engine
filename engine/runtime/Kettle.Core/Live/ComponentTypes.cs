@@ -32,7 +32,14 @@ public sealed class FieldBinding
     public readonly float? Min, Max;
     public readonly string[] FormerNames;
 
-    public static bool Supported(Type t) =>
+    public static bool Supported(Type t) => Single(t) || ElementOf(t) is { } e && Single(e);
+
+    /// <summary>A one-dimensional array or a List&lt;T&gt;'s element type (Unity saves both as lists), else null.</summary>
+    internal static Type ElementOf(Type t) =>
+        t.IsArray ? (t.GetArrayRank() == 1 ? t.GetElementType() : null)
+        : t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>) ? t.GetGenericArguments()[0] : null;
+
+    static bool Single(Type t) =>
         t == typeof(float) || t == typeof(double) || t == typeof(int) || t == typeof(long) || t == typeof(bool) || t == typeof(string)
         || t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color)
         || t == typeof(ObjectId) || t == typeof(LayerMask) || t.IsEnum || t == typeof(Entity) || typeof(Behaviour).IsAssignableFrom(t)
@@ -41,7 +48,24 @@ public sealed class FieldBinding
     public Value Get(Behaviour b) => ToValue(field.GetValue(b), FieldType);
 
     /// <summary>Sets the live field from a saved value (null = the type's default, as the code declares it).</summary>
-    public void Set(Behaviour b, Value v, object codeDefault) => field.SetValue(b, v == null ? codeDefault : FromValue(v, FieldType, b.scene, Name));
+    public void Set(Behaviour b, Value v, object codeDefault) => field.SetValue(b, v == null ? Fresh(codeDefault) : FromValue(v, FieldType, b.scene, Name));
+
+    // a list or array default is copied, so behaviours don't share the sample's
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "the list type is a field's own, which the behaviour's type keeps")]
+    static object Fresh(object d) => d switch
+    {
+        Array a => a.Clone(),
+        System.Collections.IList l => CopyList(l),
+        _ => d,
+    };
+
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "the list type is a field's own, which the behaviour's type keeps")]
+    static System.Collections.IList CopyList(System.Collections.IList l)
+    {
+        var copy = (System.Collections.IList)Activator.CreateInstance(l.GetType())!;
+        foreach (var x in l) copy.Add(x);
+        return copy;
+    }
 
     internal object Raw(Behaviour b) => field.GetValue(b);
 
@@ -49,6 +73,20 @@ public sealed class FieldBinding
     {
         try
         {
+            if (ElementOf(t) is { } element)
+            {
+                if (v.IsNull) return null;
+                if (v.Kind != ValueKind.Array) throw new FormatException("expected a list");
+                if (t.IsArray)
+                {
+                    var a = Array.CreateInstanceFromArrayType(t, v.Count);
+                    for (int i = 0; i < v.Count; i++) a.SetValue(FromValue(v[i], element, scene, $"{name}[{i}]"), i);
+                    return a;
+                }
+                var list = NewList(t);
+                for (int i = 0; i < v.Count; i++) list.Add(FromValue(v[i], element, scene, $"{name}[{i}]"));
+                return list;
+            }
             if (t == typeof(float)) return (float)v.AsNumber;
             if (t == typeof(double)) return v.AsNumber;
             if (t == typeof(int)) return checked((int)v.AsNumber);
@@ -80,6 +118,9 @@ public sealed class FieldBinding
         }
         throw new FormatException($"{name}: fields of type {t.Name} aren't authorable yet");
     }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "the list type is a field's own, which the behaviour's type keeps")]
+    static System.Collections.IList NewList(Type t) => (System.Collections.IList)Activator.CreateInstance(t)!;
 
     [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "named asset types are made by the module that declares them, which keeps their constructors")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "as above")]
@@ -113,6 +154,12 @@ public sealed class FieldBinding
             case Entity e: return e.scene?.PrefabPath(e) is { } prefab ? Value.Of(prefab) : Value.Ref(e.id, e.path);
             case Behaviour b: return b.entity.scene?.PrefabPath(b.entity) is { } held ? Value.Of(held) : Value.Ref(b.entity.id, b.entity.path);
             case NamedAsset n: return n.assetName == null ? Value.Null : Value.Of(n.assetName);
+        }
+        if (ElementOf(t) is { } element && o is System.Collections.IList items)
+        {
+            var values = new Value[items.Count];
+            for (int i = 0; i < values.Length; i++) values[i] = ToValue(items[i], element);
+            return Value.Array(values);
         }
         return Value.Of(o.ToString());
     }
