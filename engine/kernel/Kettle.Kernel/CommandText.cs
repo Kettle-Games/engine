@@ -23,7 +23,7 @@ public sealed partial class CommandText
                   reparent <obj> <parent|root> [at <n>] · add <obj> <Type> [as <name>] [k=v …] · remove <obj>.<Type>[i]
                   set <obj>.<Type>.<field> <value> · clear <obj>.<Type>.<field> · begin <label> … end
         files:    file create <path> [<text>] · file move <from> <to> · file rename <path> <name> · file duplicate <from> <to>
-                  file delete <path> · file label <path> [labels …]
+                  file delete <path> · file label <path> [labels …] · file set <path> <Obj.Type.field|key> <value> · file clear <path> <…>
         timeline: undo [mine] · redo [mine] · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
         playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game · back to before
                   bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
@@ -289,8 +289,10 @@ public sealed partial class CommandText
                 k.Do(new DeleteFile(a), who);
                 return Answer.Yes($"deleted {a}" + (users.Count == 0 ? "" : $"; still used by {string.Join(", ", users.Select(u => $"{u.Scene}: {u.Object}.{u.Component}.{u.Field}"))}"));
             }
+            case "set": return FileSet(s, who, clear: false);
+            case "clear": return FileSet(s, who, clear: true);
             case "label": { string a = s.Text(); var labels = new List<string>(); while (!s.AtEnd) labels.Add(s.Text()); k.Do(new LabelFile(a, labels), who); return Answer.Yes($"labelled {a}: {string.Join(", ", labels)}"); }
-            default: throw new CommandError($"file {sub}: expected create, move, rename, duplicate, delete or label");
+            default: throw new CommandError($"file {sub}: expected create, move, rename, duplicate, delete, label, set or clear");
         }
     }
 

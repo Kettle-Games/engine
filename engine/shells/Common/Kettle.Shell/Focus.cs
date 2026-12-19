@@ -197,6 +197,8 @@ public sealed class Toasts : IDisposable
                 case DeltaKind.ComponentRemoved: return $"{name} - removed a component";
                 case DeltaKind.FileCreated: return "New file " + first.Path;
                 case DeltaKind.FileDeleted: return "Deleted " + first.Path;
+                case DeltaKind.FileMoved when first.Field != null:   // file set: one field of an asset
+                    return $"{System.IO.Path.GetFileName(first.Path)} - {Field(first.Field[(first.Field.LastIndexOf('.') + 1)..])} {Show(first.Old)} -> {Show(first.New)}";
                 case DeltaKind.FileMoved: return $"Moved {first.OldPath} -> {first.Path}";
             }
         int made = d.Count(x => x.Kind == DeltaKind.ObjectCreated), gone = d.Count(x => x.Kind == DeltaKind.ObjectDeleted);

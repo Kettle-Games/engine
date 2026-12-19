@@ -606,6 +606,18 @@ static partial class EditorChecks
         Run(60);
         bytes = Steady(studio, c, rest);
         Expect.That(bytes < 512, $"with the library and an asset's pane open: {bytes} B a frame");
+        // the pane edits an asset's fields with `file set`, through History
+        string lampFile = k.Workspace.Abs("prefabs/lamp.prefab.json");
+        Click("pane Lamp/Post.Shape.metallic");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
+        studio.Frame(rest with { Typed = "0.2" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(10);
+        string Metal() => SceneFormat.Load(lampFile).FindPath("Lamp/Post").Components.First(x => x.Type == "Shape").Get("metallic")?.ToJson();
+        Expect.Equal("0.2", Metal(), "the pane's field changed the prefab file");
+        Expect.That(studio.Toasts.Latest?.Contains("metallic 0.6 -> 0.2") == true, $"and the toast says so (\"{studio.Toasts.Latest}\")");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(10);
+        Expect.Equal("0.6", Metal(), "Ctrl Z puts it back");
         studio.Dispose();
         Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected, the kettle menu, the console, the pill's second row and Ctrl Z for your own changes; 0 B at rest");
     }

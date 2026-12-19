@@ -5,6 +5,17 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**`file set`: the library pane edits assets.** (`docs/status/editor/r4-file-set.png`)
+- Kernel (`kernel/Kettle.Kernel/FileSet.cs`): `file set <path> <Obj/Path.Component.field> <value>` for a prefab,
+  `file set <path> <key> <value>` for a flat JSON asset (material, profile, data), and `file clear …`. One step in
+  History (undo, redo, `undo mine`), shared in sessions as op `file-set`; the file is rewritten in Kettle's format.
+  The delta is a file delta keyed on the path, carrying the field and old/new values, so the toast reads
+  "lamp.prefab.json - intensity 2 -> 3".
+- Studio: the library pane's values are fields; Enter sends `file set`. The "not yet" notes are gone.
+- Checks: `file-set` (prefab field, clear, refusals, a material's key) and a block in `editor-shell` (typing in the
+  pane, the toast, Ctrl Z).
+- Not yet: a running game doesn't pick up a changed prefab or profile until it is placed or restarted.
+
 **Round 4 fixes (the Coordinator's list).**
 - Shared sessions: Restart and Back to before go through the session (`SessionClient.Restart` /
   `BackToBeforeRestart`), so nobody's world forks. The studio follows `PlayChanged`: on "restart" its world keeps
@@ -557,11 +568,7 @@ with the pointer now moving.
   yours is put back over theirs and Ctrl Shift Z puts theirs back (there is nothing of theirs left to undo once
   yours is put back). In a shared session the server still refuses an undo when someone changed the same thing
   since (SessionServer.UndoRedo); making it put yours back there too is a server change, not done yet.
-- **Editing an asset's fields in the library needs a kernel command.** The library's pane shows a prefab's,
-  material's or profile's fields read from the file. The kernel has `file create|move|rename|duplicate|delete|label`
-  but nothing that sets one field of a file with undo. Something like `file set "path" Object.Component.field value`,
-  through history, would let the pane edit them (and a profile's sliders change the running game live). That's for
-  the engine lane. Until then the fields are read-only, with a "not yet" line.
+- ~~Editing an asset's fields in the library needs a kernel command.~~ Done: `file set` (see Status).
 
 - **Presence rides in "camera".** The server rebuilds presence messages with only selection, camera and follow.
   So the shell puts the pointer, doing, editing, playing, scene and progress inside the "camera" object, which the
