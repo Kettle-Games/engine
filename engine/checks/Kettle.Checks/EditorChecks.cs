@@ -768,6 +768,137 @@ static class EditorChecks
 
     // ---- kettle convert-unity --port ----
 
+    // ---- the project window's pictures ----
+
+    [Check("editor-thumbnails", Order = 59)]
+    static void Thumbs()
+    {
+        using var rr = RenderChecks.NewRenderer(320, 180);
+        string dir = Paths.Scratch("thumbnails");
+        KernelChecks.CopyMeadow(dir);
+        // one of each kind beside Meadow's prefabs: a red material, a purple cube model, a red-and-blue texture
+        File.WriteAllText(Path.Combine(dir, "red.mat.json"), """{ "color": "#D02828", "roughness": 0.5 }""");
+        var cube = Kettle.Render.MeshData.Cube();
+        if (cube.SubMeshes.Count == 0) cube.SubMeshes.Add(new Kettle.Render.SubMesh { FirstIndex = 0, IndexCount = cube.Indices.Count, Material = 0 });
+        var model = new Kettle.Render.ModelData { Name = "box" };
+        model.Meshes.Add(cube);
+        model.Materials.Add(new Kettle.Render.MaterialData { BaseColor = new Vector4(0.45f, 0.15f, 0.75f, 1), Metallic = 0, Roughness = 0.6f });
+        model.Nodes.Add(new Kettle.Render.ModelNode { Name = "box", Parent = -1, Local = Matrix4x4.CreateScale(2, 1, 1), Mesh = 0 });
+        File.WriteAllBytes(Path.Combine(dir, "box.glb"), Kettle.Render.ModelFormat.Write(model));
+        var tex = new byte[64 * 32 * 4];
+        for (int i = 0; i < 64 * 32; i++) { bool left = i % 64 < 32; tex[i * 4] = (byte)(left ? 220 : 20); tex[i * 4 + 2] = (byte)(left ? 20 : 220); tex[i * 4 + 3] = 255; }
+        Kettle.Platform.GpuDevice.WritePng(Path.Combine(dir, "halves.png"), tex, 64, 32);
+        string[] paths = { "prefabs/pine.prefab.json", "red.mat.json", "box.glb", "halves.png" };
+
+        var overlay = new UiOverlay(rr.Device, rr.Shaders, null);
+        Thumbnails Make() => new(dir, overlay, rr.Device, rr.Shaders, Kettle.Render.Import.RenderCookers.EditorLoader(dir),
+            (b, n) => Kettle.Render.Import.GltfImport.Image(b, n), watch: false);
+        byte[] Cached(string path)
+        {
+            var f = Directory.EnumerateFiles(Path.Combine(dir, ".kettle", "cache", "thumbs"), "*.png", SearchOption.AllDirectories)
+                .OrderByDescending(File.GetLastWriteTimeUtc).First();
+            return StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(f), StbImageSharp.ColorComponents.RedGreenBlueAlpha).Data;
+        }
+        (int r, int g, int b, int a) At(byte[] px, int x, int y) { int i = (y * Thumbnails.Size + x) * 4; return (px[i], px[i + 1], px[i + 2], px[i + 3]); }
+
+        // first sight: nothing yet, each made once (one a frame), then shown from its tile
+        using (var t = Make())
+        {
+            foreach (var p in paths) Expect.That(!t.TryGet(p, out _), $"{p}: no picture before it is made");
+            Expect.That(!t.TryGet("scenes/meadow.scene.json", out _) && t.Pending == paths.Length, "a scene has no picture; the four wait");
+            var pics = new Dictionary<string, byte[]>();
+            foreach (var p in paths) { t.Pump(); pics[p] = Cached(p); }
+            Expect.Equal(paths.Length, t.Rendered, $"each made once ({t.LastProblem})");
+            int[] tiles = paths.Select(p => t.TryGet(p, out int s) ? s : -1).ToArray();
+            Expect.That(tiles.All(s => s >= 0) && tiles.Distinct().Count() == tiles.Length, "each in a tile of its own: " + string.Join(", ", tiles));
+
+            // what each shows: the material's red and the model's purple in the middle, the pine's green, the
+            // texture's halves (fitted: the bands above and below are the backdrop)
+            var red = At(pics["red.mat.json"], 64, 64);
+            Expect.That(red.r > 2 * red.g && red.r > 2 * red.b, $"the material's sphere is red in the middle: {red}");
+            var purple = At(pics["box.glb"], 64, 64);
+            Expect.That(purple.b > purple.g && purple.r > purple.g, $"the model is purple in the middle: {purple}");
+            int green = 0;
+            var pine = pics["prefabs/pine.prefab.json"];
+            for (int y = 0; y < 128; y += 4) for (int x = 0; x < 128; x += 4) { var q = At(pine, x, y); if (q.g > q.r + 20 && q.g > q.b + 10) green++; }
+            Expect.That(green > 40, $"the pine's crown is green ({green} samples)");
+            var bg = At(pine, 2, 2);
+            Expect.That(Math.Abs(bg.r - bg.b) < 30 && bg.r < 110, $"behind it, the grey backdrop: {bg}");
+            var halves = pics["halves.png"];
+            var l = At(halves, 20, 64); var rgt = At(halves, 108, 64); var top = At(halves, 64, 8);
+            Expect.That(l.r > 180 && l.b < 60 && rgt.b > 180 && rgt.r < 60 && Math.Abs(top.r - bg.r) < 12 && Math.Abs(top.b - bg.b) < 12, $"the texture fitted: left {l}, right {rgt}, above {top} (the drawn backdrop {bg})");
+
+            // shown again: nothing allocated
+            for (int i = 0; i < 10; i++) foreach (var p in paths) t.TryGet(p, out _);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) { t.Pump(); foreach (var p in paths) t.TryGet(p, out _); }
+            Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a made picture costs nothing to show");
+
+            // drawn by the overlay over the scene: the material's tile appears where the canvas put it
+            var runtime = new Runtime { Deterministic = true };
+            Kettle.Render.RenderModule.Register(runtime.Types);
+            var empty = runtime.Load(new SceneData { Name = "empty" }, "empty");
+            overlay.Canvas.Pictures = t;
+            overlay.Canvas.Begin(320, 180);
+            Expect.That(overlay.Canvas.Picture(new Rect(100, 50, 80, 80), "red.mat.json", Color.white), "the canvas draws a made picture");
+            Expect.That(!overlay.Canvas.Picture(new Rect(0, 0, 8, 8), "sounds/jump.wav", Color.white), "and nothing for a sound");
+            rr.Overlay = overlay;
+            var shot = rr.RenderAndRead(empty);
+            rr.Overlay = null;
+            int o = (90 * 320 + 140) * 4;
+            Expect.That(shot[o] > 2 * shot[o + 1] && shot[o] > 2 * shot[o + 2], $"the picture is on screen in colour ({shot[o]}, {shot[o + 1]}, {shot[o + 2]})");
+            int sky = (20 * 320 + 20) * 4;
+            Expect.That(shot[sky + 2] > shot[sky], "and the scene around it");
+
+            // the material changes: only it is made again, and a file touched with the same bytes isn't
+            File.WriteAllText(Path.Combine(dir, "red.mat.json"), """{ "color": "#2850D0" }""");
+            t.Changed("red.mat.json");
+            t.Changed("box.glb");
+            t.Finish();
+            Expect.Equal(paths.Length + 1, t.Rendered, $"only the changed file is made again ({t.FromDisk} from disk, {t.LastProblem})");
+            var blue = At(Cached("red.mat.json"), 64, 64);
+            Expect.That(blue.b > 2 * blue.r, $"and shows its new colour: {blue}");
+
+            // drawn again: the new tile and an older one are both on screen (a tile's update keeps the others)
+            overlay.Canvas.Begin(320, 180);
+            overlay.Canvas.Picture(new Rect(100, 50, 80, 80), "red.mat.json", Color.white);
+            overlay.Canvas.Picture(new Rect(200, 50, 80, 80), "halves.png", Color.white);
+            rr.Overlay = overlay;
+            shot = rr.RenderAndRead(empty);
+            rr.Overlay = null;
+            int h = (90 * 320 + 210) * 4;
+            Expect.That(shot[o + 2] > 2 * shot[o] && shot[h] > 150 && shot[h + 2] < 80,
+                $"after a change both tiles show: the material ({shot[o]}, {shot[o + 1]}, {shot[o + 2]}), the texture ({shot[h]}, {shot[h + 1]}, {shot[h + 2]})");
+            runtime.Unload(empty);
+        }
+
+        // the next session: every picture read back from the cache by its content's hash, none drawn
+        using (var t = Make())
+        {
+            foreach (var p in paths) t.TryGet(p, out _);
+            t.Finish();
+            Expect.That(t.Rendered == 0 && t.FromDisk == paths.Length, $"from the disk cache: {t.FromDisk} read, {t.Rendered} drawn");
+            Expect.That(paths.All(p => t.TryGet(p, out _)), "all shown");
+
+            // the studio's project window shows them as tiles, and a tile picks its file
+            using var k = Kernel.Kernel.Open(dir);
+            new LiveBridge(k, new Runtime { Deterministic = true }).Start();
+            var studio = new StudioShell(k);
+            overlay.Canvas.Pictures = t;
+            overlay.Canvas.Begin(1280, 720);
+            var d = new Driver(studio, overlay.Canvas);
+            d.Click(studio.Find("folder prefabs")!.Value.Center);
+            d.Frame(Idle);
+            var tile = studio.Find("file prefabs/pine.prefab.json");
+            Expect.That(tile is { W: > 60 }, $"pine's tile is drawn ({tile})");
+            d.Click(tile!.Value.Center);
+            Expect.That(studio.Find("project place") != null, "clicking the tile picks the prefab (its Place button shows)");
+            studio.Dispose();
+        }
+        overlay.Dispose();
+        Note.Add("prefabs, materials, models and textures drawn once off-screen, kept by content hash, shown from an atlas tile");
+    }
+
     [Check("convert-unity-port", Slow = true, Order = 48)]
     static void ConvertWithPort()
     {

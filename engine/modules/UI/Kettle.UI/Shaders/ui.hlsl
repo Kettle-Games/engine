@@ -1,5 +1,7 @@
 // The UI overlay: pixel-space quads with a colour and a coverage texture (the font atlas; a white block for solid
 // fills). Colours arrive as sRGB values and are written linear to the sRGB target, so they come out as written.
+// Pictures (the editor's thumbnails) are colour: a quad whose u is 2 or more samples the pictures atlas at uv - 2,
+// tinted by its colour. (A u of -1 or less is the backdrop seam's; until there is a blur it clamps to the white block.)
 
 struct VSIn
 {
@@ -38,6 +40,14 @@ Texture2D<float4> Atlas : register(t0, space2);
 [[vk::combinedImageSampler]]
 #endif
 SamplerState AtlasSampler : register(s0, space2);
+#ifdef __spirv__
+[[vk::combinedImageSampler]]
+#endif
+Texture2D<float4> Pictures : register(t1, space2);
+#ifdef __spirv__
+[[vk::combinedImageSampler]]
+#endif
+SamplerState PicturesSampler : register(s1, space2);
 
 float3 ToLinear(float3 s)
 {
@@ -46,6 +56,11 @@ float3 ToLinear(float3 s)
 
 float4 PSMain(VSOut i) : SV_Target0
 {
+    if (i.uv.x >= 2)
+    {
+        float4 p = Pictures.SampleLevel(PicturesSampler, i.uv - float2(2, 0), 0);   // an sRGB texture: already linear
+        return float4(p.rgb * ToLinear(i.color.rgb), p.a * i.color.a);
+    }
     float coverage = Atlas.Sample(AtlasSampler, i.uv).r;
     return float4(ToLinear(i.color.rgb), i.color.a * coverage);
 }

@@ -31,6 +31,24 @@ missing key means on, so the file stays clean. An off component's name is dimmed
   every shell and panel mode, idle and with a selection. The check also covers the hierarchy starting folded, the
   selection being revealed, searching for "Prop 5" (300 found, click one to select it) and picking a prop in the view.
 
+**Thumbnails in the project window.** The studio's project window shows a folder's files as tiles, and each
+model, material, texture and prefab has a picture. The level shell's prefab buttons show the same pictures.
+- Each picture is made once, off-screen. A 128-pixel renderer of its own draws a private stage scene: a sun, a grey
+  backdrop and the asset at a three-quarter view, framed to its bounds. It runs in its own runtime, so no game code
+  or script sees it; a prefab keeps only its Transform, Shape and Model components. A material is drawn on a sphere,
+  using its color, metallic, roughness or smoothness, and emissive keys. A texture is the image fitted into the
+  square. One picture is made a frame, when it is first asked for.
+- Pictures are cached on disk in `.kettle/cache/thumbs/` under a hash of the file's bytes (plus a version), so the
+  next session reads them back and draws nothing. Editing a file makes its picture again; a file touched with the
+  same bytes doesn't. The window watches the project folder for changes.
+- They are drawn from a colour atlas in the UI overlay (8×8 tiles of 128 px, the least recently shown tile reused).
+  `ui.hlsl` samples it for any quad whose u is 2 or more; everything else draws as before. The SPIR-V was re-cooked
+  with `kettle shaders`. Showing a made picture allocates nothing.
+- Shots: `docs/status/editor/studio-thumbnails.png`, `docs/status/editor/level-thumbnails.png`.
+- Check `editor-thumbnails` covers it: one of each kind is made once and shows the right colours. The overlay draws a
+  tile in colour over the scene. Only a changed file is made again. The next session reads all four from the cache.
+  A project tile picks its file.
+
 ## Questions
 
 - Switching a component back on clears the key rather than saving `"enabled": true`, so the file goes back to
@@ -39,3 +57,14 @@ missing key means on, so the file stays clean. An off component's name is dimmed
   deeper overworld objects can be picked in the studio. Should the level shell pick at any depth (the nearest
   object on the grid), or stay at prefab level?
 - Studio hierarchy fold state and search are per session; neither is saved yet.
+- Thumbnails: `GpuFrame.UploadRows` uploads with `cycle: true`. When the texture is still in use, SDL gives a fresh
+  texture that holds only the rows just uploaded, so a partial upload loses the rest. The pictures atlas works around
+  this by uploading the whole atlas (4 MB) when a tile changes, at most once a frame and only while pictures are being
+  made. GameUI's glyph atlas uses partial uploads too, so it may lose glyphs the same way. A platform fix: cycle only
+  when the whole texture is uploaded.
+- Thumbnails: a prefab's picture is keyed on its own bytes only. If a model it uses changes, the picture isn't made
+  again until the prefab changes or the cache is cleared.
+- Thumbnails: metallic materials come out dark (black with a highlight), because the renderer has no environment
+  reflections yet. Should the stage get a reflection probe once the renderer has one?
+- Material files (`.mat.json`) have no format yet; nothing in the engine reads them. The picture reads `color` (or
+  `baseColor`, `_Color`), `metallic`, `roughness` (or `smoothness`) and `emissive`. Change it once the format is settled.

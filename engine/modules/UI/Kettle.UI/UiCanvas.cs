@@ -106,6 +106,32 @@ public sealed class UiCanvas
 
     Vector2 WhitePoint => Font?.White ?? UiFont.WhiteFor(512);
 
+    // ---- pictures: colour tiles from an atlas (the editor's thumbnails) ----
+
+    /// <summary>Where pictures are kept (the overlay's atlas); null when nothing draws them (no renderer).</summary>
+    public IPictureAtlas PictureAtlas;
+    /// <summary>What gives a picture for a key (a file's path); null: none.</summary>
+    public IPictureSource Pictures;
+
+    /// <summary>Draws atlas tile <paramref name="slot"/> over <paramref name="r"/>, tinted by <paramref name="tint"/>.</summary>
+    public void Picture(Rect r, int slot, Color tint)
+    {
+        if (PictureAtlas == null) return;
+        var uv = PictureAtlas.PictureUv(slot);
+        float u0 = uv.X + 2, u1 = uv.Right + 2;
+        Quad(new(r.X, r.Y), new(r.Right, r.Y), new(r.Right, r.Bottom), new(r.X, r.Bottom),
+            new(u0, uv.Y), new(u1, uv.Y), new(u1, uv.Bottom), new(u0, uv.Bottom), V(tint));
+    }
+
+    /// <summary>Draws the picture for <paramref name="key"/> if there is one yet (asking for it makes it, a little
+    /// later); false while there isn't.</summary>
+    public bool Picture(Rect r, string key, Color tint)
+    {
+        if (PictureAtlas == null || Pictures == null || !Pictures.TryGet(key, out int slot)) return false;
+        Picture(r, slot, tint);
+        return true;
+    }
+
     /// <summary>A rectangle of glass: a fill marked to show the blurred scene behind it once the renderer offers one
     /// (see the backdrop seam); until then, a plain fill.</summary>
     public void GlassFill(Rect r, Color color)
