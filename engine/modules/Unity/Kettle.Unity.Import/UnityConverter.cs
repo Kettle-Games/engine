@@ -175,6 +175,8 @@ public sealed class UnityConverter
         sb.Append($"  \"name\": \"{name}\",\n");
         if (scenes.Count > 0) sb.Append($"  \"start\": \"{scenes[0]}\",\n");
         sb.Append("  \"scenes\": [").Append(string.Join(", ", scenes.Select(s => $"\"{s}\""))).Append("],\n");
+        int plugins = UnityPlugins.Copy(Project.Root, Out);
+        if (plugins > 0) { sb.Append("  \"plugins\": \"plugins\",\n"); Report.Count("plugin library", plugins); }
         sb.Append("  \"shells\": [\"Level\"]\n}\n");
         File.WriteAllText(Path.Combine(Out, "kettle.project.json"), sb.ToString());
         Report.Notes.Insert(0, $"Converted from `{Project.Root}` ({Project.AssetCount} assets indexed). Made by `kettle convert-unity`; the Unity project is only read.");

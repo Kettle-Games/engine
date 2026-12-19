@@ -11,6 +11,7 @@ public sealed class ScriptHost : IDisposable
     readonly string folder, name;
     readonly string[] references;
     readonly string[] defines;
+    readonly string plugins;
     AssemblyLoadContext context;
     public Assembly Assembly { get; private set; }
     public int Generation { get; private set; }
@@ -19,10 +20,13 @@ public sealed class ScriptHost : IDisposable
     public IReadOnlyList<string> Errors { get; private set; } = Array.Empty<string>();
     public int Files { get; private set; }
 
-    public ScriptHost(string folder, string name, IEnumerable<string> references, IEnumerable<string> defines = null)
+    /// <param name="plugins">A folder of libraries the scripts use: compiled against, and loaded beside each
+    /// generation when the scripts first need them.</param>
+    public ScriptHost(string folder, string name, IEnumerable<string> references, IEnumerable<string> defines = null, string plugins = null)
     {
-        this.folder = folder; this.name = name;
-        this.references = references.ToArray();
+        this.folder = folder; this.name = name; this.plugins = plugins;
+        var pluginFiles = plugins != null && Directory.Exists(plugins) ? Directory.GetFiles(plugins, "*.dll") : [];
+        this.references = references.Concat(pluginFiles).ToArray();
         this.defines = (defines ?? new[] { "KETTLE_EDITOR" }).ToArray();
     }
 
@@ -48,6 +52,8 @@ public sealed class ScriptHost : IDisposable
     {
         Generation++;
         var c = new AssemblyLoadContext($"{name} {Generation}", isCollectible: true);
+        if (plugins != null)
+            c.Resolving += (ctx, asm) => File.Exists(Path.Combine(plugins, asm.Name + ".dll")) ? ctx.LoadFromStream(new MemoryStream(File.ReadAllBytes(Path.Combine(plugins, asm.Name + ".dll")))) : null;
         var a = c.LoadFromStream(new MemoryStream(r.Assembly), new MemoryStream(r.Symbols));
         return (c, a);
     }

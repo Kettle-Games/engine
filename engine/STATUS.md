@@ -1093,8 +1093,13 @@ Quest headset aren't tried yet)
   - The script rewriter makes Unity's implicit vector conversions explicit where the compiler finds one missing
     (`v2 = v3` → `v3.AsVector2()`, `(Vector3)m.GetColumn(3)` → `.AsVector3()`, a Vector3 passed as a Vector4), and
     writes `new Vector3(x, y)` as `new Vector3(x, y, 0)` (Vector4 likewise).
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,502 rewrites; afterwards 300 of 404 scripts compile
-  clean against Kettle and 787 errors are left by hand (285 of them in SoundGym, a dev tool) (from 17,906 with the rewrite alone, before the attributes and
+  - Game plugins: a project's `"plugins"` folder holds managed libraries its scripts use. The editor compiles against
+    them and loads them beside the scripts; a player build references them. The converter copies a Unity game's own
+    (managed DLLs under Assets, editor folders aside: Bards' MeltySynth) and Newtonsoft.Json when the game uses
+    Unity's `com.unity.nuget.newtonsoft-json` package. `unity-convert` compiles a small plugin of its own and calls it
+    from the yard's script.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,502 rewrites; afterwards 308 of 404 scripts compile
+  clean against Kettle and 728 errors are left by hand (279 of them in SoundGym, a dev tool) (from 17,906 with the rewrite alone, before the attributes and
   the rest). Kettle now has 741 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Netcode (`NetworkManager`, `NetworkObject`),
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in

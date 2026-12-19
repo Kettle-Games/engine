@@ -22,11 +22,23 @@ public sealed class Project
     public string NetPlayer { get; private set; }
     /// <summary>The folder of prefab files (<c>*.prefab.json</c>) the level shell offers.</summary>
     public string Prefabs { get; private set; }
+    /// <summary>A folder of managed libraries the game's scripts use (a Unity game's plugins and packages, such as
+    /// Newtonsoft.Json): compiled against and loaded with the scripts, and built into the player.</summary>
+    public string Plugins { get; private set; }
     /// <summary>Per-target overrides: target name → setting name → value (as JSON text). Only what the project sets.</summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> TargetOverrides { get; private set; }
         = new Dictionary<string, IReadOnlyDictionary<string, string>>();
 
     public string PathOf(string relative) => Path.GetFullPath(Path.Combine(Root, relative));
+
+    /// <summary>The plugin libraries (<c>*.dll</c> in <see cref="Plugins"/>), full paths, sorted; empty without any.</summary>
+    public IReadOnlyList<string> PluginFiles()
+    {
+        if (Plugins == null || !Directory.Exists(PathOf(Plugins))) return [];
+        var files = Directory.GetFiles(PathOf(Plugins), "*.dll");
+        Array.Sort(files, StringComparer.Ordinal);
+        return files;
+    }
 
     /// <summary>Loads a project from its folder or its project file. Throws <see cref="FormatException"/> with the
     /// file and the problem.</summary>
@@ -50,6 +62,7 @@ public sealed class Project
         p.Shells = List(r, "shells");
         p.Player = Str(r, "player");
         p.Prefabs = Str(r, "prefabs");
+        p.Plugins = Str(r, "plugins");
         p.NetPlayer = Str(r, "netPlayer");
         var targets = new Dictionary<string, IReadOnlyDictionary<string, string>>();
         if (r.TryGetProperty("targets", out var t) && t.ValueKind == JsonValueKind.Object)

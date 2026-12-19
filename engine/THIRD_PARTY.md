@@ -18,6 +18,7 @@ added when the milestone that uses it starts, and its licence is re-checked then
 | JoltPhysicsSharp (C# bindings) + JoltPhysics.Native (joltc + Jolt Physics) | 2.30.0 / 1.4.0 | MIT (bindings, joltc, Jolt) | rigid bodies, colliders and queries (the Physics module) | 8 |
 | LiteNetLib | 2.1.5 | MIT | UDP rooms for networked games: reliable-ordered and unreliable messages (the Net module; in the player) | 12b |
 | Tracy-CSharp (native TracyClient only) + Tracy | 0.13.1 | MIT (package) / BSD-3-Clause (Tracy) | the profiler: zones, frame marks and plots, loaded only with `--profile` or `KETTLE_PROFILE=1` (Windows and Linux x64; the engine's own bindings in `platform/Kettle.Platform/Diagnostics/Profiler.cs`) | 4 |
+| Newtonsoft.Json | 13.0.3 | MIT | carried into a converted Unity game's plugins when it uses Unity's `com.unity.nuget.newtonsoft-json` package (the Unity converter; in that game's player) | 13 |
 
 Copied from main (this repository, not third-party): `pipeline/Kettle.Pipeline/Shaders/DxcNative.cs` (DXC's
 `wchar_t` workaround on Linux/macOS), the headless Vulkan path in `platform/Kettle.Platform/Gpu/GpuDevice.cs`, the Jolt
@@ -42,3 +43,6 @@ AMD FidelityFX Super Resolution 1 (milestone 4): EASU and RCAS in `modules/Rende
 and `rcas.hlsl` are ported from `ffx_fsr1.h` v1.20210629 (github.com/GPUOpen-Effects/FidelityFX-FSR), © 2021 Advanced
 Micro Devices, MIT licence; the notice is kept at the top of both files. Only the 32-bit path, without AMD's
 portability header.
+
+A game's own plugins (managed DLLs it ships, such as Bards' MeltySynth, MIT) are copied by the converter as they are;
+their licences are the game's to keep.

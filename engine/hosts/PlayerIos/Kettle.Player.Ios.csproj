@@ -27,6 +27,10 @@
   <ItemGroup Condition="'$(KettleGameScripts)' != ''">
     <Compile Include="$(KettleGameScripts)/**/*.cs" />
   </ItemGroup>
+  <!-- the game's plugin libraries (KettleGamePlugins: a Unity game's Newtonsoft.Json, MeltySynth...) -->
+  <ItemGroup Condition="'$(KettleGamePlugins)' != ''">
+    <Reference Include="$(KettleGamePlugins)/*.dll" />
+  </ItemGroup>
   <ItemGroup Condition="'$(KettleBundle)' != ''">
     <BundleResource Include="$(KettleBundle)/**/*" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

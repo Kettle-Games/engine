@@ -12,6 +12,7 @@
     <PackageReference Include="StbImageSharp" />
     <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Newtonsoft.Json" />
     <EmbeddedResource Include="rewrite-rules.json" LogicalName="Kettle.Unity.Import.rewrite-rules.json" />
   </ItemGroup>
 </Project>

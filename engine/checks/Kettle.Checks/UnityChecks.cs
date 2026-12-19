@@ -386,6 +386,13 @@ static class UnityChecks
               "actions": [ { "name": "Move", "type": "Value", "id": "b676bf21-aa34-449f-a3eb-952dfbd0e0b9", "expectedControlType": "Vector2" } ],
               "bindings": [ { "name": "", "path": "<Gamepad>/leftStick", "action": "Move", "isComposite": false, "isPartOfComposite": false } ] } ] }
             """, "aaaa0000000000000000000000000020");
+        // a plugin library the script uses, as a Unity game keeps one under Assets/Plugins
+        var turns = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("Turns",
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("namespace Yard { public static class Turns { public static float AtMost(float a, float b) => a < b ? a : b; } }")],
+            ScriptRewriter.References(), new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+        Directory.CreateDirectory(Path.Combine(root, "Assets/Plugins"));
+        using (var dll = File.Create(Path.Combine(root, "Assets/Plugins/Turns.dll")))
+            if (!turns.Emit(dll).Success) throw new CheckFailed("the made-up plugin doesn't compile");
         Write(root, "Assets/Scripts/Spinner.cs", """
             using System.Collections.Generic;
             using UnityEngine;
@@ -403,7 +410,7 @@ static class UnityChecks
 
                 void Update()
                 {
-                    float step = Mathf.Min(speed * Time.deltaTime, 360f);
+                    float step = Yard.Turns.AtMost(speed * Time.deltaTime, 360f);   // from a plugin library
                     transform.Rotate(axis.normalized * step);
                     turned += step;
                 }
@@ -634,7 +641,10 @@ static class UnityChecks
         Expect.That(rewritten.Contains("protected override void Update()") && rewritten.Contains("Vector3.NormalizeSafe(axis)") && rewritten.Contains("Vector3.UnitY"), "Spinner rewritten:\n" + rewritten);
         var game = ScriptRewriter.Build(ScriptRewriter.GameScripts(root), rewriter, "Yard.Scripts", out var buildErrors)
             ?? throw new CheckFailed("the yard's scripts don't build: " + string.Join("; ", buildErrors.Take(3)));
+        Expect.That(File.Exists(Path.Combine(outDir, "plugins/Turns.dll")) && Kettle.Project.Load(Path.Combine(outDir, "kettle.project.json")).PluginFiles().Count == 1,
+            "the plugin library copied into plugins/ and named by the project");
         var alc = new System.Runtime.Loader.AssemblyLoadContext("yard-scripts", isCollectible: true);
+        alc.Resolving += (c, n) => File.Exists(Path.Combine(outDir, "plugins", n.Name + ".dll")) ? c.LoadFromStream(new MemoryStream(File.ReadAllBytes(Path.Combine(outDir, "plugins", n.Name + ".dll")))) : null;
         try
         {
             var asm = alc.LoadFromStream(new MemoryStream(game));

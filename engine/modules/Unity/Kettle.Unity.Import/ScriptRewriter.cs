@@ -73,6 +73,9 @@ public sealed class ScriptRewriter
 
     public ScriptRewriter(List<RewriteRule> rules = null) { Rules = rules ?? RewriteRule.Load(); }
 
+    /// <summary>The game's plugin libraries (<see cref="UnityPlugins"/>), compiled against with Kettle's.</summary>
+    public readonly List<string> Plugins = new();
+
     /// <summary>A Unity project's game scripts (relative path → text), leaving out editor scripts, TextMesh Pro and
     /// plugins as the inventory does.</summary>
     public static Dictionary<string, string> GameScripts(string projectRoot)
@@ -93,6 +96,7 @@ public sealed class ScriptRewriter
     public string RewriteProject(string projectRoot, string outDir, out IReadOnlyList<Diagnostic> errors, out int files)
     {
         var scripts = GameScripts(projectRoot);
+        if (Plugins.Count == 0) Plugins.AddRange(UnityPlugins.Find(projectRoot));
         files = scripts.Count;
         var output = Rewrite(scripts, out errors);
         string root = Path.Combine(outDir, "scripts");
@@ -111,7 +115,7 @@ public sealed class ScriptRewriter
         var output = rewriter.Rewrite(files, out errors);
         if (errors.Count > 0) return null;
         var trees = output.Select(f => CSharpSyntaxTree.ParseText(f.Value, ParseOptions, path: f.Key));
-        var compilation = Compile(trees, References()).WithAssemblyName(assemblyName).WithOptions(
+        var compilation = Compile(trees, References().Concat(rewriter.Plugins.Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)))).WithAssemblyName(assemblyName).WithOptions(
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable,
                 optimizationLevel: OptimizationLevel.Release));
         using var ms = new MemoryStream();
@@ -126,7 +130,7 @@ public sealed class ScriptRewriter
     public Dictionary<string, string> Rewrite(IReadOnlyDictionary<string, string> files, out IReadOnlyList<Diagnostic> errors)
     {
         var trees = files.Select(f => RewriteUsings(CSharpSyntaxTree.ParseText(f.Value, ParseOptions, path: f.Key))).ToList();
-        var refs = References();
+        var refs = References().Concat(Plugins.Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))).ToList();
         CSharpCompilation compilation = null;
         for (int pass = 0; ; pass++)
         {

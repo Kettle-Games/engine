@@ -765,7 +765,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-7,502 rewrites by 84 rules. Compiled against Kettle afterwards: 300 of 404 scripts compile clean; 787 errors are left by hand.
+7,502 rewrites by 84 rules. Compiled against Kettle afterwards: 308 of 404 scripts compile clean; 728 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -863,7 +863,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 NetworkManager` | 20 |
 | `CS0103 RenderPipelineManager` | 16 |
 | `CS0103 InputGlyphs` | 12 |
-| `CS0246 Newtonsoft` | 10 |
 | `CS0103 TMP_Settings` | 10 |
 | `CS0246 SpriteRenderer` | 9 |
 | `CS0103 InputFamily` | 9 |
@@ -871,7 +870,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 ScriptableRenderContext` | 8 |
 | `CS0246 TextureCurve` | 8 |
 | `CS0246 RenderTexture` | 8 |
-| `CS0246 SoundFont` | 8 |
 | `CS0234 BlendMode` | 8 |
 | `CS0103 Microphone` | 8 |
 | `CS0246 GUIStyle` | 7 |
@@ -885,14 +883,10 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 RenderParams` | 5 |
 | `CS0246 TextureHandle` | 5 |
 | `CS0246 BoneWeight` | 5 |
-| `CS0246 JsonSerializerSettings` | 5 |
 | `CS0103 LightType` | 5 |
 | `CS0103 LightShadows` | 5 |
-| `CS0246 JArray` | 5 |
 | `CS0103 QualitySettings` | 5 |
-| `CS0103 JsonConvert` | 5 |
 | `CS0103 EventType` | 5 |
-| `CS0103 JTokenType` | 5 |
 | `CS0246 TMP_InputField` | 4 |
 | `CS0246 Unity` | 4 |
 | `CS0246 Rpc` | 4 |
@@ -905,26 +899,21 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS1061 MaterialPropertyBlock.SetMatrix` | 4 |
 | `CS0616 StreamingAssetFileAttribute` | 3 |
 | `CS0246 UniversalRenderPipelineAsset` | 3 |
-| `CS0246 MeltySynth` | 3 |
-| `CS0246 Synthesizer` | 3 |
 | `CS0246 RequireComponent` | 3 |
 | `CS0246 NetworkListEvent<>` | 3 |
 | `CS0103 CameraRenderType` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
 | `CS0103 color` | 3 |
+| `CS0103 RectTransformUtility` | 3 |
 | `CS0103 FullScreenMode` | 3 |
 | `CS0117 Screen.fullScreenMode` | 3 |
 | `CS0103 graphic` | 3 |
 | `CS0234 NetworkManager` | 3 |
-| `CS0103 RectTransformUtility` | 3 |
-| `CS0103 MissingMemberHandling` | 3 |
-| `CS0103 ObjectCreationHandling` | 3 |
 | `CS1061 NetworkObject.NetworkObjectId` | 3 |
 | `CS1061 InputActionReference.asset` | 3 |
 | `CS0103 TMPro` | 3 |
 | `CS0246 VolumeProfile` | 2 |
 | `CS0246 Property` | 2 |
-| `CS0246 JToken` | 2 |
 | `CS0246 VertexHelper` | 2 |
 | `CS0246 Scrollbar` | 2 |
 | `CS0246 RasterGraphContext` | 2 |
@@ -938,13 +927,24 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS1061 Shader.isSupported` | 2 |
 | `CS1061 TextMeshProUGUI.alpha` | 2 |
 | `CS1061 T.gameObject` | 2 |
+| `CS0266 Texture, Texture2D` | 2 |
+| `CS0103 ScrollRect` | 2 |
+| `CS0103 Cursor` | 2 |
+| `CS0103 CursorLockMode` | 2 |
+| `CS1503 method group, Action` | 2 |
+| `CS1061 MapTrail.gameObject` | 2 |
+| `CS0103 CoreUtils` | 2 |
+| `CS0311 GlassPanel, T` | 2 |
+| `CS1061 Camera.targetTexture` | 2 |
+| `CS1061 AudioSource.outputAudioMixerGroup` | 2 |
+| `CS0311 ClientNetworkTransform, T` | 2 |
 
-143 more kinds, 170 errors.
+126 more kinds, 141 errors.
 
 | Error code | Count |
 |---|---|
-| CS0103 | 458 |
-| CS0246 | 187 |
+| CS0103 | 437 |
+| CS0246 | 149 |
 | CS1061 | 78 |
 | CS0234 | 19 |
 | CS0117 | 12 |

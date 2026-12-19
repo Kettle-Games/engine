@@ -402,3 +402,6 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   a convex one's is the nearest point of its bounds. A hollow mesh on a moving rigidbody becomes its hull.
 - `Time.realtimeSinceStartup` is the real clock even in deterministic runs; Bards reads it for hitch timing and
   editor-only animation, which a replay doesn't need to match.
+- Game plugins: the editor and `unity-convert` load them; a player build references the plugins folder, but no player
+  with a plugin has been built yet, and NativeAOT's trimming of Newtonsoft.Json (which reflects) isn't rooted or checked.
+  The safer guess: root the plugin assemblies whole when the first player needs them.

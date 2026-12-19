@@ -85,6 +85,7 @@ public static class Builder
         var cache = new ContentCache(Path.Combine(project.Root, ".kettle", "cache"));
         var manifest = new StringBuilder();
         string scripts = project.Scripts == null ? null : project.PathOf(project.Scripts);
+        string plugins = project.PluginFiles().Count > 0 ? project.PathOf(project.Plugins) : null;
         foreach (string file in Directory.EnumerateFiles(project.Root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             string rel = Path.GetRelativePath(project.Root, file).Replace('\\', '/');
@@ -128,7 +129,7 @@ public static class Builder
             if (publishPlayer)
             {
                 result.Aot = true;
-                result.Player = PublishAndroid(target, scripts, resources, output, project);
+                result.Player = PublishAndroid(target, scripts, plugins, resources, output, project);
                 result.Symbols = null;
             }
             Directory.Delete(resources, true);
@@ -139,7 +140,7 @@ public static class Builder
             if (publishPlayer)
             {
                 result.Aot = true;
-                string made = PublishIos(target, scripts, resources, output, project, simulator);
+                string made = PublishIos(target, scripts, plugins, resources, output, project, simulator);
                 string named = Path.Combine(output, ProgramName(project.Name) + ".app");
                 if (made != named) Directory.Move(made, named);
                 result.Player = Path.Combine(named, BundleExecutable(named) ?? "kettle-player");
@@ -159,7 +160,7 @@ public static class Builder
         else if (publishPlayer)
         {
             result.Aot = true;
-            Publish(target, scripts, home);
+            Publish(target, scripts, plugins, home);
             bool windows = target.Rid.StartsWith("win", StringComparison.Ordinal);
             string ext = windows ? ".exe" : "";
             string published = Path.Combine(home, "kettle-player" + ext);
@@ -345,7 +346,7 @@ public static class Builder
     /// it: the SDK publishes for devices only); returns the .app made.
     /// Needs a Mac with Xcode and the .NET iOS workload. A device build is signed with the identity the iOS SDK
     /// finds (KETTLE_IOS_CODESIGN_KEY names one); the simulator needs none.</summary>
-    static string PublishIos(TargetProfile target, string scripts, string staged, string output, Project project, bool simulator)
+    static string PublishIos(TargetProfile target, string scripts, string plugins, string staged, string output, Project project, bool simulator)
     {
         string engine = EngineRoot();
         string csproj = Path.Combine(engine, "hosts", "PlayerIos", "Kettle.Player.Ios.csproj");
@@ -365,6 +366,7 @@ public static class Builder
         if (simulator) args.Add("-p:EnableCodeSigning=false");
         if (Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 } key) args.Add("-p:CodesignKey=" + key);
         if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
+        if (plugins != null) args.Add("-p:KettleGamePlugins=" + plugins);
         // a build to profile keeps Tracy's client (shipped builds leave it out)
         if (Environment.GetEnvironmentVariable("KETTLE_PROFILE_BUILD") == "1") args.Add("-p:KettleProfile=true");
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
@@ -421,7 +423,7 @@ public static class Builder
     /// APK, put in the output as Name.apk. Needs the .NET Android workload and an Android SDK (ANDROID_HOME, or the one
     /// the workload finds). Signed with KETTLE_ANDROID_KEYSTORE (and _PASS, _ALIAS) when given, else with the SDK's
     /// debug key: enough to install it with adb, not for a store.</summary>
-    static string PublishAndroid(TargetProfile target, string scripts, string staged, string output, Project project)
+    static string PublishAndroid(TargetProfile target, string scripts, string plugins, string staged, string output, Project project)
     {
         string engine = EngineRoot();
         string csproj = Path.Combine(engine, "hosts", "PlayerAndroid", "Kettle.Player.Android.csproj");
@@ -438,6 +440,7 @@ public static class Builder
             "-p:KettleGameName=" + project.Name, "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
         };
         if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
+        if (plugins != null) args.Add("-p:KettleGamePlugins=" + plugins);
         if (Environment.GetEnvironmentVariable("ANDROID_HOME") is { Length: > 0 } sdk) args.Add("-p:AndroidSdkDirectory=" + sdk);
         if (Environment.GetEnvironmentVariable("KETTLE_ANDROID_KEYSTORE") is { Length: > 0 } store)
         {
@@ -503,7 +506,7 @@ public static class Builder
 
     static bool IsMachO(string path) => Binaries.IsNative(path) && !path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
 
-    static void Publish(TargetProfile target, string scripts, string output)
+    static void Publish(TargetProfile target, string scripts, string plugins, string output)
     {
         string engine = EngineRoot();
         string csproj = Path.Combine(engine, "hosts", "Player", "Kettle.Player.csproj");
@@ -515,6 +518,7 @@ public static class Builder
             "--artifacts-path", Path.Combine(engine, ".artifacts", "targets", target.Name),
         };
         if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
+        if (plugins != null) args.Add("-p:KettleGamePlugins=" + plugins);
         // a build to profile keeps Tracy's client (shipped builds leave it out)
         if (Environment.GetEnvironmentVariable("KETTLE_PROFILE_BUILD") == "1") args.Add("-p:KettleProfile=true");
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
