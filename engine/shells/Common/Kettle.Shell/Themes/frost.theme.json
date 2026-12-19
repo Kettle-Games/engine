@@ -1,6 +1,6 @@
 // Frost: Kettle's default look (docs/EditorLook.md). A light layer floating over the game: panels are a dark,
 // see-through tint with room between them, rounded, lifted by a soft shadow, with a faint highlight on the top edge
-// and no hard borders. White text with a soft shadow, so it reads over any scene. One accent, kettle copper.
+// and no hard borders. White text with a soft shadow, so it reads over any scene. One highlight, blue (#0D99FF), for what is selected, active or yours.
 // (The doc's panels blur the world under them; until the renderer offers that blur, the tint is a little stronger
 // than the doc's .35 so text stays legible over bright scenes.)
 {
@@ -17,9 +17,9 @@
     "buttonHover": "#FFFFFF2B",
     "field": "#0000004D",
     "tabStrip": "#00000000",
-    "accent": "#E8894A",
+    "accent": "#0D99FF",
     "onAccent": "#FFFFFF",
-    "selection": "#E8894A66",
+    "selection": "#0D99FF66",
     "text": "#FFFFFF",
     "dim": "#FFFFFFA8",
     "textShadow": "#0000008C",

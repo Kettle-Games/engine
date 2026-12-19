@@ -5,6 +5,32 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 3 of the shell, step 1: the corners, the tool pill and Play's pill (no green).**
+- **Two anchored corners replace the mode pill and the edge tabs.** Both are 256 wide, 12 from the edges, with a
+  48-high header.
+  - The scene corner (top left) holds the Kettle menu, the scene's name ▾ (the scene list), search, History and its
+    toggle. H or the toggle grows it down into the scene panel, with the hierarchy and its + inside.
+  - The session corner (top right) holds its toggle, the faces (you in blue, and a dashed invite circle while you're
+    alone), Pause, Restart and a blue Play. I, the toggle or a selection grows it into the inspector.
+- **The tool pill:** Library (P) first, then Select, Move, Rotate and Scale, with the active tool in blue. Local/World
+  and Snap appear with a selection. ▾ opens *Tools in the pill*.
+- **Library** for now is the old project window, centred over the game with the game dimmed behind it; Esc closes it.
+  The round-3 tiles and editing come in a later step.
+- **Play:** the key left of 1 (` / ~, scancode 53) toggles it; F1 does nothing now. In Play only the session corner
+  stays, as one compact pill: faces, ▶ Playing, Pause [F2], Restart [Ctrl R] and a white Edit [~]. The pill is always
+  shown; it no longer slides in at the top.
+- **No green.** The frost accent is #0D99FF, the one highlight. It's used for you, Play, the active tool, the
+  selection and the library button. Switches are monochrome (on: a near-white track with a dark knob; off: a faint
+  outlined track). Peer toasts, checkpoints and "OK" answers are white. Avatars and name tags have white text.
+- **The UI font has a third size, `TextSize.Small`** (normal × 0.77, 10 pt in Frost). Avatar initials and key chips
+  use it.
+- New icons: Kettle, PanelLeft, PanelRight, Library, Grid and List. A new view key, `ViewKeys.Grave` (kcmd: `hotkey
+  grave`).
+- The checks `editor-shell`, `editor-focus` and `editor-presence` were rewritten for the corners. Screenshots:
+  docs/status/editor/r3-rest.png, r3-both.png, r3-library.png, r3-play.png and r3-together.png.
+- Next: the scene panel (Scenes with counts, "Kept between scenes"), the inspector's round-3 cards, the library
+  overlay, then presence on the new layout.
+
 **History: Restore as one change, and the past in the preview.**
 - **The kernel now has `restore #seq` and `restore "name"`** (kernel/Kettle.Kernel/Restore.cs, `TimeTravel`). Each
   makes the open scene what it was just after that entry. It's one new undoable entry, labelled `restored to "name"`
@@ -279,10 +305,10 @@ with the pointer now moving.
   draws dashed ghosts where things were (from `TimeTravel.ViewAt`). It doesn't render the past scene.
 - **Named versions in a session.** A checkpoint made in a shared session lives on the server; the client has no
   timeline entry for it, so History shows no named row there yet. Net lane.
-- **New shell, Restart.** The mode pill's Restart (Ctrl R) restarts the open scene, as the old Restart did. *Play from
-  the start* (the first scene in the build) is in search's Do list. Should Restart mean the whole game instead?
-- **New shell, Play.** EditorLook says Play shows no editor UI at all. The mode pill slides back in while the pointer
-  is at the top, so a mouse can return without knowing F1. Say if Play should show nothing at all.
+- **New shell, Restart.** The session corner's Restart (Ctrl R) restarts the open scene, as the old Restart did. *Play
+  from the start* (the first scene in the build) is in search's Do list. Should Restart mean the whole game instead?
+- **The Kettle menu** (the kettle ▾ in the scene corner) has no contents in EditorLook yet; it says "not yet". It
+  could hold the project, settings, the theme and quit.
 - **Material fields in scripts.** The runtime doesn't take a `Material` field: "no public field look (saved value kept,
   not used)". The converter writes the field as `"Assets/Materials/Gold.mat"`, but doesn't bring the .mat over as a
   file. Engine lane: should a material field load the converted material, as Sprite fields do?

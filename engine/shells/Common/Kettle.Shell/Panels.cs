@@ -168,7 +168,7 @@ public sealed class HistoryPanel
             if (area.H < Theme.Row * 3) break;
             var (r, more) = area.TakeTop(22);
             area = more;
-            c.Text(r.X + 4, r.Y + 3, "* " + name, Theme.Good);
+            c.Text(r.X + 4, r.Y + 3, "* " + name, Theme.Accent);
             if (ui.Button(new Rect(r.Right - 60, r.Y, 60, r.H), "Back", id: "back " + name)) send.Send("back " + Lines.Quote(name));
         }
 
@@ -239,7 +239,7 @@ public sealed class HistoryPanel
                 string tail = e.Undone ? " (undone)" : e.Reverted ? " (reverted)" : "";
                 // someone else's change says so first, so it survives the cut in a narrow panel
                 string who = e.Who is Who.Peer or Who.Agent ? e.Who.ToString().ToLowerInvariant() + ": " : "";
-                var color = e.Undone || e.Reverted ? Theme.Dim : e.Kind == EntryKind.Checkpoint ? Theme.Good : e.Kind == EntryKind.Shared ? Theme.Accent : Theme.Text;
+                var color = e.Undone || e.Reverted ? Theme.Dim : e.Kind == EntryKind.Checkpoint ? Theme.Text : e.Kind == EntryKind.Shared ? Theme.Accent : Theme.Text;
                 rows.Add((e.Seq, Lines.Short(who + words + tail, fit), color));
             }
         }

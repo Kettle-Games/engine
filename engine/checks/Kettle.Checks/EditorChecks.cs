@@ -287,7 +287,7 @@ static partial class EditorChecks
         var frost = ThemeData.Load("frost");
         Expect.Equal("Frost", frost.Name, "the default theme");
         Expect.Equal("Frost", Theme.Current.Name, "Frost is in force unless something else is chosen");
-        Expect.Equal(ThemeData.ParseColor("#E8894A", "accent"), frost.Accent, "Frost's accent is kettle copper");
+        Expect.Equal(ThemeData.ParseColor("#0D99FF", "accent"), frost.Accent, "Frost's accent is the one highlight, blue");
         Expect.Equal(ThemeData.ParseColor("#6BD39A", "good"), frost.Good, "live green");
         Expect.That(frost.TextNormal == 13 && frost.Radius == 16 && frost.ControlRadius == 10, "13 pt type, 16 pt panels, 10 pt controls");
         Expect.That(frost.Margin > 0 && frost.Glass < 1 && frost.Glass > 0 && frost.TextShadow.a > 0 && frost.Highlight.a > 0,
@@ -421,27 +421,30 @@ static partial class EditorChecks
         Expect.Equal(0, level.Toasts.Count, "toasts fade after a few seconds");
         level.Dispose();
 
-        // the studio shell: the panels open from their edge tabs; the inspector on a selection (editor-shell has more)
+        // the studio shell: the corners grow into their panels; the inspector on a selection (editor-shell has more)
         var studio = new StudioShell(k) { Panels = PanelMode.Focus };
         k.Run("select none", Who.Script);
         Run(studio, 30);
         Fits(c, "studio at rest");
-        Expect.That(studio.Find("mode pause") != null && studio.Find("mode restart") != null && studio.Find("Save") == null,
-            "the studio's mode pill has Pause and Restart, and nothing to save");
+        Expect.That(studio.Find("pause") != null && studio.Find("restart") != null && studio.Find("play") != null && studio.Find("Save") == null,
+            "the studio's session corner has Pause, Restart and Play, and nothing to save");
         Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector delete") == null && studio.Find("tab Project") == null,
-            "at rest: no hierarchy, inspector or project window");
-        new Driver(studio, c).Click(studio.Find("tab hierarchy")!.Value.Center);
+            "at rest: no hierarchy, inspector or library");
+        new Driver(studio, c).Click(studio.Find("scene panel")!.Value.Center);
         Run(studio, 30);
-        Expect.That(studio.Find("hierarchy World") is { } h && h.X >= 0 && studio.Find("tab hierarchy") == null, "the hierarchy's tab opens it, and the tab goes");
-        new Driver(studio, c).Click(studio.Find("hierarchy away")!.Value.Center);
+        Expect.That(studio.Find("hierarchy World") is { } h && h.X >= 0, "the scene corner's toggle grows it into the scene panel");
+        new Driver(studio, c).Click(studio.Find("scene panel")!.Value.Center);
         Run(studio, 30);
-        Expect.That(studio.Find("hierarchy World") == null && studio.Find("tab hierarchy") != null, "its chevron puts it back on the edge");
+        Expect.That(studio.Find("hierarchy World") == null, "and back to its one line");
         k.Run("select World/Oak", Who.Script);
         Run(studio, 30);
-        Expect.That(studio.Find("inspector delete") is { } del && del.Right <= c.Width, "the inspector slides in on a selection");
-        new Driver(studio, c).Click(studio.Find("tab project")!.Value.Center);
+        Expect.That(studio.Find("inspector delete") is { } del && del.Right <= c.Width, "the session corner grows into the inspector on a selection");
+        new Driver(studio, c).Click(studio.Find("library")!.Value.Center);
         Run(studio, 30);
-        Expect.That(studio.Find("tab Project") is { } pt && pt.Bottom <= c.Height, "the Project tab opens the project window");
+        Expect.That(studio.Find("tab Project") is { } pt && pt.Bottom <= c.Height, "Library opens the project over the game");
+        studio.Frame(new ShellInput { Pointer = new(640, 400), Keys = ShellKeys.Escape, Dt = 1 / 60f }, c, null);
+        Run(studio, 30);
+        Expect.That(studio.Find("tab Project") == null && k.Selection.Selected.Count == 1, "Escape closes the library first");
         // Escape deselects (and the inspector goes)
         studio.Frame(new ShellInput { Pointer = new(640, 400), Keys = ShellKeys.Escape, Dt = 1 / 60f }, c, null);
         Run(studio, 30);
@@ -469,7 +472,7 @@ static partial class EditorChecks
         for (int i = 0; i < 200; i++) Chrome(buttons);
         Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a steady pill with a toast allocates nothing");
         Expect.That(ui.Find("toast undo") != null, "(the toast was up, with its Undo)");
-        Note.Add("focus: pills and edge tabs at rest, inspector on selection, panels from their tabs, toasts with Undo, 0 B steady");
+        Note.Add("focus: corners and pills at rest, the corners growing into their panels, the library, toasts with Undo, 0 B steady");
     }
 
     // ---- gizmos: move, rotate, scale ----
