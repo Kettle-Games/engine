@@ -7,8 +7,10 @@ namespace Kettle.Unity.Import;
 /// <summary>
 /// A Unity Mesh object (class 43, text-serialized) into Kettle's <see cref="MeshData"/>. Unity and Kettle share the
 /// left-handed space and clockwise front faces, so positions and triangles carry over; V is flipped (Unity's UV origin
-/// is the bottom-left, Kettle's the top-left as in glTF). Kettle's vertex has no colour, so each sub-mesh's average
-/// vertex colour is returned for its material to take (Bards' shaders multiply albedo by it).
+/// is the bottom-left, Kettle's the top-left as in glTF). Kettle's lit vertex has no colour, so each sub-mesh's
+/// average vertex colour is returned for its material to take (Bards' shaders multiply albedo by it); the colours and
+/// UV channels 1 and 2 are also kept per vertex, as Unity has them (<see cref="MeshData.Extras"/>, up to four numbers
+/// each, not flipped), for the shaders that read them (Bards' foliage: a card's centre and corner).
 /// </summary>
 public static class UnityMesh
 {
@@ -21,7 +23,7 @@ public static class UnityMesh
     }
 
     // Unity's vertex channels, in m_Channels order
-    const int Position = 0, Normal = 1, Tangent = 2, Color = 3, UV0 = 4;
+    const int Position = 0, Normal = 1, Tangent = 2, Color = 3, UV0 = 4, UV1 = 5, UV2 = 6;
 
     public static Result Read(UnityObject mesh, out string problem)
     {
@@ -89,6 +91,15 @@ public static class UnityMesh
             m.Vertices.Add(vert);
             if (colors != null) colors[v] = new Vector4(Get(Color, v, 0), Get(Color, v, 1), Get(Color, v, 2), ch[Color].dim == 4 ? Get(Color, v, 3) : 1);
         }
+        Vector4 Four(int channel, int v)
+        {
+            if (!Has(channel)) return default;
+            int dim = ch[channel].dim;
+            return new Vector4(Get(channel, v, 0), dim > 1 ? Get(channel, v, 1) : 0, dim > 2 ? Get(channel, v, 2) : 0, dim > 3 ? Get(channel, v, 3) : 0);
+        }
+        if (colors != null || Has(UV1) || Has(UV2))
+            for (int v = 0; v < count; v++)
+                m.Extras.Add(new VertexExtra { Color = colors?[v] ?? Vector4.One, Uv1 = Four(UV1, v), Uv2 = Four(UV2, v) });
 
         byte[] ib = Hex(b["m_IndexBuffer"]?.Text);
         bool wide = (b["m_IndexFormat"]?.Int() ?? 0) == 1;
