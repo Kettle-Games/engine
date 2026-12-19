@@ -77,12 +77,37 @@ public sealed partial class SceneRenderer
         }
     }
 
+    // Every loaded scene is drawn, as in Unity: the one given and the rest of its runtime's, DontDestroyOnLoad's
+    // included (not the prefab templates). A scene its runtime doesn't hold (a check's own) is drawn alone.
+    static int SceneCount(LiveScene scene) => scene.runtime != null && scene.runtime.Scenes.Contains(scene) ? scene.runtime.Scenes.Count : 1;
+    static LiveScene SceneAt(LiveScene scene, int k) => scene.runtime != null && scene.runtime.Scenes.Contains(scene) ? scene.runtime.Scenes[k] : scene;
+
+    void FindCamerasIn(LiveScene scene)
+    {
+        for (int k = 0, n = SceneCount(scene); k < n; k++)
+        {
+            var s = SceneAt(scene, k);
+            if (s.holdsPrefabs) continue;
+            for (int i = 0; i < s.roots.Count; i++) FindCameras(s.roots[i]);
+        }
+    }
+
+    void GatherIn(LiveScene scene)
+    {
+        for (int k = 0, n = SceneCount(scene); k < n; k++)
+        {
+            var s = SceneAt(scene, k);
+            if (s.holdsPrefabs) continue;
+            for (int i = 0; i < s.roots.Count; i++) Gather(s.roots[i], Matrix4x4.Identity);
+        }
+    }
+
     /// <summary>An overlay camera's renderers, from its own view, nearer than everything the base camera drew.</summary>
     void AddOverlay(LiveScene scene, Camera overlay)
     {
         int first = drawCount;
         gatherMask = overlay.cullingMask; drawsOnly = true;
-        for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
+        GatherIn(scene);
         DrawQueued(overlay);
         gatherMask = -1; drawsOnly = false;
         for (int i = 0; i < gathered.Count; i++) if (gathered[i].first >= first) gathered[i].renderer.visibleFrame = Time.frameCount;
@@ -109,14 +134,14 @@ public sealed partial class SceneRenderer
         releasedTextures.Clear();
 
         cameras.Clear();
-        for (int i = 0; i < scene.roots.Count; i++) FindCameras(scene.roots[i]);
+        FindCamerasIn(scene);
         // cameras asked to draw once (Camera.Render), switched on or not
         lock (Camera.requested)
         {
             for (int i = 0; i < Camera.requested.Count; i++)
             {
                 var c = Camera.requested[i];
-                if (c.isDestroyed || c.entity?.scene != scene) continue;
+                if (c.isDestroyed || c.entity?.scene?.runtime != scene.runtime) continue;
                 if (!cameras.Contains(c)) cameras.Add(c);
                 Camera.requested.RemoveAt(i--);
             }

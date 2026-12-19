@@ -121,7 +121,29 @@ cbuffer Frame : register(b0, space3)
     float4 Screen;          // width, height, 1/width, 1/height
     float4 FogColor;        // linear rgb, w how much (0: no fog)
     float4 FogParams;       // x mode (1 linear, 2 exp, 3 exp²), y start, z end, w density
+    // Bards' fog (bardsfog.hlsli), zero without its Atmosphere
+    float4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
 };
+
+#include "bardsfog.hlsli"
+
+// The fog over a lit surface at world: the scene's distance fog (capped as Bards caps it), faded to full toward a
+// draw distance (drawFade x to y metres; 0, 0 none), then Bards' height fog, both in the colour of the sky behind.
+float3 Fogged(float3 color, float3 world, float2 drawFade)
+{
+    if (FogColor.w <= 0) return color;
+    float3 ray = world - CameraPosition.xyz;
+    float dist = length(ray);
+    float3 d = ray / max(dist, 1e-4);
+    float f = FogParams.x < 1.5 ? saturate((dist - FogParams.y) / max(FogParams.z - FogParams.y, 1e-3))
+            : FogParams.x < 2.5 ? 1 - exp(-FogParams.w * dist)
+            : 1 - exp(-(FogParams.w * dist) * (FogParams.w * dist));
+    f = BardsFogCap(f * FogColor.w);
+    if (drawFade.y > drawFade.x) f = max(f, smoothstep(drawFade.x, drawFade.y, dist));
+    float3 fogColor = BardsFogColor(d);
+    color = lerp(color, fogColor, f);
+    return lerp(color, fogColor, BardsHeightFogAmount(d, dist));
+}
 
 #ifndef GRASS
 cbuffer Material : register(b1, space3)
@@ -266,14 +288,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 ambient = lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
     color += ambient * albedo * (1 - metallic * 0.5) * occlusion;
     color += Emissive.rgb * EmissiveMap.Sample(EmissiveSampler, i.uv).rgb;
-    if (FogColor.w > 0)
-    {
-        float dist = distance(i.world, CameraPosition.xyz);
-        float f = FogParams.x < 1.5 ? saturate((dist - FogParams.y) / max(FogParams.z - FogParams.y, 1e-3))
-                : FogParams.x < 2.5 ? 1 - exp(-FogParams.w * dist)
-                : 1 - exp(-(FogParams.w * dist) * (FogParams.w * dist));
-        color = lerp(color, FogColor.rgb, f * FogColor.w);
-    }
+    color = Fogged(color, i.world, 0);
     return float4(color, base.a);
 }
 #endif
