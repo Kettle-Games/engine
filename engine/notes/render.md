@@ -107,6 +107,12 @@ and BardOutfit had.
 has in Unity unless HDR is asked for. Users can flip it: `KETTLE_HDR=auto` (HDR10 or scRGB when the screen is in HDR),
 `hdr10`, `scrgb`, or `SceneRenderer.Hdr` from a setting. `render-hdr` checks the default.
 
+**Material assets** (render lane, 2026-12-19): a script's `Material` field names a material file by path
+(RadialMenu.segmentMaterial, SongbirdRig.bodyMaterial). `MaterialFile` is the format: a Kettle document with shader,
+render queue, keywords, sRGB colours, floats, vectors and texture paths. The Render module adds its loader to
+`Runtime.AssetLoaders`. A Unity YAML .mat at the path warns ("the converter writes Kettle material documents"); the
+converter (engine lane) writes them with `MaterialFile.Write`. `unity-render-odds`.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
@@ -132,9 +138,10 @@ has in Unity unless HDR is asked for. Users can flip it: `KETTLE_HDR=auto` (HDR1
 ### Compressed textures (19 Dec)
 - Lavapipe has no ASTC, so ASTC is checked through the CPU decoder (and once against an independent decoder); a real
   phone or Quest should show the same picture. Worth one look on a device.
-- Cooked: .glb models, loose .png/.jpg, and .kmodel files (the Unity converter's models, so Bards' mesh textures).
-  Pictures a game loads itself at run time (`Texture2D` from PNG bytes, UI sprites) stay RGBA8, and loose cooked
-  images are only shipped as KTX2: nothing loads a loose KTX2 at run time yet.
+- Compressed: textures inside .glb and .kmodel files (the Unity converter's models, so Bards' mesh textures). Loose
+  .png/.jpg stay RGBA8 KTX2 for every target (Coordinator, 19 Dec): scripts read them on the CPU as `Texture2D` and
+  `Sprite` (Bards' Menu UI), and Kettle.Core reads only RGBA8 KTX2. Compressing UI sprites waits for a GPU-side sprite
+  path.
 - ASTC normal maps keep three channels (33 dB on the bump test against BC5's 47); a two-channel ASTC mode would
   close that if normals look soft on phones.
 - BC7 encoding uses BCnEncoder's Balanced quality: cooking is slower than before (seconds for a 2K texture), cached by
