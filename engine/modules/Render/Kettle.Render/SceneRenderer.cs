@@ -144,6 +144,7 @@ public sealed partial class SceneRenderer : IDisposable
         CreateTaaPipelines();
         CreateUpscalePipelines();
         CreateHdrPipelines();
+        CreateBackdropPipeline();
         CreateParticles();
         using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
@@ -760,7 +761,11 @@ public sealed partial class SceneRenderer : IDisposable
         pass.DrawIndexed(d.IndexCount, d.FirstIndex);
     }
 
-    void DrawOverlay(GpuPass pass) => Overlay?.Draw(pass, Width, Height);
+    void DrawOverlay(GpuPass pass)
+    {
+        if (Overlay is IBackdropOverlay b && backdrop.Valid) b.SetBackdrop(graph.Get(backdrop), linear);
+        Overlay?.Draw(pass, Width, Height);
+    }
 
     // ---- a view other than the scene's camera (editor shells) ----
 
@@ -809,6 +814,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeSkinning();
         DisposeHdr();
         DisposeTextures();
+        DisposeBackdrop();
     }
 }
 

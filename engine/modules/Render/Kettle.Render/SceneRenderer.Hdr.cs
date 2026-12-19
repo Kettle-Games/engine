@@ -99,7 +99,9 @@ public sealed partial class SceneRenderer
         picture = graph.Scaled("picture", GpuFormat.Rgba16F);
         uiLayer = graph.Texture("ui", GpuFormat.Rgba8Srgb);
         hdrOutput = graph.Import("hdr-output", HdrOutput);
-        graph.AddPass("overlay").Writes(uiLayer).Execute(DrawOverlay);   // cleared to transparent
+        var blurred = AddBackdropPasses(picture);
+        var overlay = graph.AddPass("overlay").Writes(uiLayer).Execute(DrawOverlay);   // cleared to transparent
+        if (blurred.Valid) overlay.Reads(blurred);
         graph.AddPass("hdr-encode").Reads(picture).Reads(uiLayer).Writes(hdrOutput).Execute(DrawEncode);
         return picture;
     }

@@ -57,8 +57,9 @@ public static class Graphics
     static Command[] queue = new Command[64];
     static int count;
     static long frame = -1;
+    static Runtime runtime;   // frames are counted per game
 
-    internal static ReadOnlySpan<Command> Queued => frame == Time.frameCount ? queue.AsSpan(0, count) : default;
+    internal static ReadOnlySpan<Command> Queued => frame == Time.frameCount && ReferenceEquals(runtime, Runtime.Current) ? queue.AsSpan(0, count) : default;
 
     /// <summary>Draws one sub-mesh this frame at <paramref name="objectToWorld"/>.</summary>
     public static void RenderMesh(in RenderParams rparams, Mesh mesh, int submeshIndex, Matrix4x4 objectToWorld, Matrix4x4? prevObjectToWorld = null)
@@ -89,7 +90,7 @@ public static class Graphics
 
     static void Add(in RenderParams p, Mesh mesh, int subMesh, in Matrix4x4 world)
     {
-        if (frame != Time.frameCount) { Array.Clear(queue, 0, count); count = 0; frame = Time.frameCount; }
+        if (frame != Time.frameCount || !ReferenceEquals(runtime, Runtime.Current)) { Array.Clear(queue, 0, count); count = 0; frame = Time.frameCount; runtime = Runtime.Current; }
         if (count == queue.Length) Array.Resize(ref queue, queue.Length * 2);
         queue[count++] = new Command
         {

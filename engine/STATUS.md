@@ -286,6 +286,39 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
   shoulder match SDR at paper white (worst 1.6/255); highlights pass paper white and stay under peak; the UI sits on
   top; 30 HDR frames allocate 0 B; SDR is the same after HDR.
 
+**Bards' render API** (render lane, 2026-12-19): Unity's names and meanings, each with a no-screen check.
+
+![Overlay camera (green, its own layer) over the main camera's red cube](docs/status/render/cameras.png)
+![What the texture camera drew](docs/status/render/cameras-texture.png)
+![A sprite](docs/status/render/sprite.png)
+![The picture and its blurred quarter-size backdrop](docs/status/render/backdrop.png)
+
+- `RenderPipelineManager.begin/endContextRendering`, `begin/endCameraRendering` (with `ScriptableRenderContext`):
+  begin runs before the scene is gathered (what a handler moves shows that frame); a throwing handler is logged.
+  `render-callbacks`.
+- `Graphics.RenderMesh` / `RenderMeshInstanced` (matrices, or structs with the matrix first) with `RenderParams`
+  (material, property block, camera, layer, shadows): drawn by every render of that game frame, then dropped. Instances
+  are drawn one by one (no GPU instancing yet). `render-graphics`.
+- `MaterialPropertyBlock`/`Material`: `SetMatrix`, float/vector/matrix arrays, `HasColor/HasFloat/HasVector/HasInt/
+  HasMatrix`. `unity-property-blocks`.
+- `Camera`: `orthographic`/`orthographicSize`, `cullingMask` (honoured, saved), `clearFlags`, `allowHDR/MSAA`,
+  `targetTexture`, `pixelWidth/Height`; URP's `UniversalAdditionalCameraData` (`renderType`, `cameraStack`) and
+  `CameraRenderType`: overlay cameras in a base camera's stack draw their layers on top. `RenderTexture`
+  (`RenderTextureFormat`, `GetTemporary`, `Create/Release`): a camera with a target texture draws into it through a
+  renderer of its own. `render-cameras`.
+- `Light.type` (`LightType`), `Light.shadows` (`LightShadows`); the saved bool is now `castShadows` (old scenes'
+  `shadows` still read). `unity-lights`.
+- `BlendMode` (blend factors) and `RenderQueue`; a material past `GeometryLast` draws see-through. `Shader.isSupported`.
+  `unity-render-enums`.
+- `Renderer.sortingOrder` (see-through meshes, sprites and particles sort by it first), `sortingLayerID/Name`,
+  `lightProbeUsage`, `reflectionProbeUsage`, `isVisible`; `SpriteRenderer` (sprite, colour, flips, size), unlit and
+  blended with the billboards. `unity-renderers`.
+- `VolumeComponent` (the effects' base, `active`), `VolumeProfile` (`Add/Has/TryGet/Remove`), `Volume.sharedProfile`
+  and `profile`; `TextureCurve`/`TextureCurveParameter` (kept, CPU-evaluated). `unity-volumes`.
+- A quarter-size blurred copy of the finished picture for frosted UI: an overlay implementing `IBackdropOverlay`
+  (`WantsBackdrop`) gets it each frame in `SetBackdrop` before drawing; the passes exist only while wanted, in SDR and
+  HDR. The UI shaders sampling it (at `-uv - 1` where uv < 0) are the UI lanes' side. `render-backdrop`.
+
 **Not yet**
 - Texture compression (Basis/BC7/ASTC). Morph targets. Metal (milestone 10).
 - The window path is written but can't be seen here (no display); it's the same renderer as the shots. HDR on a

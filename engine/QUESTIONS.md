@@ -493,3 +493,23 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
 - Rotate rings turn about the world axes (Unity's default "Global" handle); scale works on the object's own axes
   (as Unity always does). A Local/Global switch for rotate can come with the inspector work.
 - The Kettle.Shell module budget is now 96 KB (was 64): it's editor-only and never ships in a game.
+
+## Render lane: Bards' render API (2026-12-19)
+- Overlay cameras draw into the base camera's frame with their depth squeezed in front (Unity clears depth between
+  them). They're lit by the base camera's light clusters (a point light may be missed on them), TAA reprojects them
+  with the base camera's motion, and lines, particles and sprites aren't drawn by overlays yet.
+- A camera's `RenderTexture` is drawn as 8-bit sRGB, tone mapped, whatever `RenderTextureFormat` says. Nothing samples
+  it yet except `SceneRenderer.TextureOf` (a `RawImage` showing it would be the game UI's hook). Each texture camera
+  has its own renderer (its own pipelines and models): fine for a minimap or a portrait, not for dozens.
+- `Camera.clearFlags` Depth and Nothing on the base camera clear to the background colour; Skybox is the background
+  colour too (no skybox yet).
+- `Kettle.Render.BlendMode` (Unity's blend factors) shares its name with `Kettle.Platform.BlendMode`: engine code that
+  imports both namespaces names the platform one in full (GameUiOverlay.cs and UiOverlay.cs do now).
+- The converter (engine lane) has no rule for `using UnityEngine.Rendering.Universal` yet: mapping it to
+  `Kettle.Render` brings in `UniversalAdditionalCameraData`, `CameraRenderType` and the volume types. It could also
+  write `castShadows` instead of `shadows` for lights (both read).
+- `Texture2D.gpu` is one cache slot shared by every renderer and the game UI. The renderer now only reuses a texture
+  it made and clears the slot when it's disposed (a freed texture was being drawn by the next renderer: a crash in the
+  full check run). `GameUiOverlay.Texture` reuses and disposes whatever is in the slot; it should do the same.
+- `Graphics.RenderMeshInstanced` draws each instance as its own draw; per-parameter override flags of volume effects
+  aren't kept (an active effect overrides all its settings); `TextureCurve` has no colour-curves effect behind it.

@@ -529,4 +529,89 @@ static class RenderApiChecks
     }
 
     static float Mean(byte[] px) { double t = 0; for (int i = 0; i < px.Length; i += 4) t += px[i] + px[i + 1] + px[i + 2]; return (float)(t / (px.Length / 4 * 3)); }
+
+    /// <summary>A UI stand-in that wants frosted glass: draws nothing, keeps what it was handed.</summary>
+    sealed class Glass : IBackdropOverlay
+    {
+        public bool WantsBackdrop { get; set; } = true;
+        public GpuTexture Given;
+        public int Calls;
+        public void SetBackdrop(GpuTexture blurred, GpuSampler sampler) { Given = blurred; Calls++; }
+        public void Upload(GpuFrame frame) { }
+        public void Draw(GpuPass pass, int width, int height) { }
+    }
+
+    static Vector3[] Halves(byte[] raw)
+    {
+        var h = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, Half>(raw);
+        var v = new Vector3[h.Length / 4];
+        for (int i = 0; i < v.Length; i++) v[i] = new Vector3((float)h[i * 4], (float)h[i * 4 + 1], (float)h[i * 4 + 2]);
+        return v;
+    }
+    static float Lin(byte b) { float s = b / 255f; return s <= 0.04045f ? s / 12.92f : MathF.Pow((s + 0.055f) / 1.055f, 2.4f); }
+    static byte Srgb(float l) { l = Math.Clamp(l, 0, 1); return (byte)MathF.Round((l <= 0.0031308f ? l * 12.92f : 1.055f * MathF.Pow(l, 1 / 2.4f) - 0.055f) * 255); }
+
+    [Check("render-backdrop", Order = 41)]
+    static void Backdrop()
+    {
+        var (rr, r, scene) = Valley();
+        using var _ = rr;
+        var plain = rr.RenderAndRead(scene);
+        Expect.That(rr.Backdrop == null && !rr.Graph.Contains("backdrop"), "no blur without an overlay that wants it");
+        var glass = new Glass();
+        rr.Overlay = glass;
+        var px = rr.RenderAndRead(scene);
+        Expect.That(px.AsSpan().SequenceEqual(plain), "the picture itself is unchanged");
+        var b = rr.Backdrop;
+        Expect.That(b != null && b.Width == W / 4 && b.Height == H / 4 && ReferenceEquals(glass.Given, b) && glass.Calls == 1, $"a quarter-size blurred copy handed to the overlay: {b?.Width}×{b?.Height}");
+        Expect.That(rr.Graph.Contains("backdrop-small") && rr.Graph.Contains("backdrop-across"), "its passes are in the frame");
+        rr.Device.BeginFrame();
+        var blur = Halves(rr.Device.EndFrameAndRead(b));
+        int bw = b.Width, bh = b.Height;
+
+        // against the picture: the same light on average, region by region, and smoother
+        var lin = new Vector3[W * H];
+        for (int i = 0; i < lin.Length; i++) lin[i] = new Vector3(Lin(px[i * 4]), Lin(px[i * 4 + 1]), Lin(px[i * 4 + 2]));
+        Vector3 Mean(Func<int, int, Vector3> at, int x0, int y0, int x1, int y1) { var t = Vector3.Zero; for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) t += at(x, y); return t / ((x1 - x0) * (y1 - y0)); }
+        float worst = 0;
+        for (int ry = 0; ry < 3; ry++)
+            for (int rx = 0; rx < 4; rx++)
+            {
+                var a = Mean((x, y) => lin[y * W + x], rx * W / 4 + 8, ry * H / 3 + 8, (rx + 1) * W / 4 - 8, (ry + 1) * H / 3 - 8);
+                var c = Mean((x, y) => blur[y * bw + x], (rx * W / 4 + 8) / 4, (ry * H / 3 + 8) / 4, ((rx + 1) * W / 4 - 8) / 4, ((ry + 1) * H / 3 - 8) / 4);
+                worst = MathF.Max(worst, Vector3.Distance(a, c) / MathF.Max(0.05f, a.Length()));
+            }
+        Expect.That(worst < 0.15f, $"region means match the picture's (worst {worst:P0} off)");
+        float Edges(Func<int, int, Vector3> at, int w, int h) { float t = 0; for (int y = 0; y < h; y++) for (int x = 1; x < w; x++) t += Vector3.Distance(at(x, y), at(x - 1, y)); return t / (h * (w - 1)); }
+        float sharp = Edges((x, y) => lin[(y * 4) * W + x * 4], bw, bh), soft = Edges((x, y) => blur[y * bw + x], bw, bh);
+        Expect.That(soft < sharp * 0.6f, $"blurred: neighbours differ {soft:F4} against {sharp:F4} for the picture at the same size");
+
+        // the picture beside the backdrop (blown up), for the status page
+        var view = new byte[W * 2 * H * 4];
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                int o = (y * W * 2 + x) * 4, i = (y * W + x) * 4, o2 = o + W * 4;
+                var c = blur[Math.Min(bh - 1, y / 4) * bw + Math.Min(bw - 1, x / 4)];
+                view[o] = px[i]; view[o + 1] = px[i + 1]; view[o + 2] = px[i + 2]; view[o + 3] = 255;
+                view[o2] = Srgb(c.X); view[o2 + 1] = Srgb(c.Y); view[o2 + 2] = Srgb(c.Z); view[o2 + 3] = 255;
+            }
+        GpuDevice.WritePng(Paths.Of("docs/status/render/backdrop.png"), view, W * 2, H);
+
+        // no allocation; in HDR too; and it goes when the overlay stops wanting it
+        var into = new byte[W * H * 4];
+        rr.RenderAndRead(scene, into);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++) rr.RenderAndRead(scene, into);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Expect.That(bytes <= 480 && glass.Calls == 22, $"20 frames with the backdrop: {bytes} B, {glass.Calls} hand-overs");
+        rr.Hdr = HdrMode.Hdr10;
+        rr.RenderAndRead(scene);
+        Expect.That(rr.Backdrop is { Width: W / 4 } && rr.Graph.Contains("backdrop") && rr.Graph.Contains("hdr-encode"), "in HDR the backdrop blurs the picture before encoding");
+        rr.Hdr = HdrMode.Off;
+        glass.WantsBackdrop = false;
+        rr.RenderAndRead(scene);
+        Expect.That(rr.Backdrop == null && !rr.Graph.Contains("backdrop"), "gone when not wanted");
+        Note.Add($"quarter-size σ3 blur of the finished picture for frosted UI; regions within {worst:P0}; neighbours {sharp:F3} → {soft:F3}; {bytes} B over 20 frames");
+    }
 }

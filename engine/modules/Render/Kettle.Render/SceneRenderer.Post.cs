@@ -116,7 +116,9 @@ public sealed partial class SceneRenderer
         {
             picture = uiLayer = hdrOutput = RenderGraph.Handle.None;
             composite.Writes(AddUpscalePasses(builtScale < 1)).Execute(p => DrawPost(p, bloomTop, dofV));
-            graph.AddPass("overlay").Writes(output, load: true).Execute(DrawOverlay);
+            var blurred = AddBackdropPasses(output);
+            var overlay = graph.AddPass("overlay").Writes(output, load: true).Execute(DrawOverlay);
+            if (blurred.Valid) overlay.Reads(blurred);
             result = output;
         }
         CompileGraph();
@@ -145,7 +147,7 @@ public sealed partial class SceneRenderer
         // levels no smaller than a few pixels
         while (wantBloom > 1 && Math.Min(RenderWidth, RenderHeight) >> wantBloom < 4) wantBloom--;
         bool wantDof = post.DofOn && AllowDepthOfField;
-        if (wantBloom != builtBloom || wantDof != builtDof || TemporalAntialiasing != builtTaa || ClampedScale != builtScale || ActiveOutput != builtOutput)
+        if (wantBloom != builtBloom || wantDof != builtDof || TemporalAntialiasing != builtTaa || ClampedScale != builtScale || ActiveOutput != builtOutput || WantBackdrop != builtBackdrop)
             BuildGraph(wantBloom, wantDof, TemporalAntialiasing);
 
         if (post.Fog != 0 && post.FogAmount > 0)

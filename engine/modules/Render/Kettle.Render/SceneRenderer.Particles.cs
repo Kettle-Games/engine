@@ -52,6 +52,7 @@ public sealed partial class SceneRenderer
     Vector3 viewRight = Vector3.UnitX, viewUp = Vector3.UnitY, viewEye;
     Matrix4x4 particleViewProjection;
     readonly List<GpuTexture> madeTextures = new();
+    readonly List<Texture2D> madeFor = new();   // the script textures they were made for (same order)
 
     /// <summary>Billboards drawn last frame (for checks).</summary>
     public int BillboardsDrawn { get; private set; }
@@ -129,14 +130,16 @@ public sealed partial class SceneRenderer
     GpuTexture ResolveTexture(Texture2D t)
     {
         if (t == null) return whiteTexture;
-        if (t.gpu is GpuTexture g && t.gpuVersion == t.version) return g;
-        if (t.gpu is GpuTexture old && madeTextures.Remove(old)) old.Dispose();
+        // only a texture this renderer made (another renderer, or the UI, may have cached its own there)
+        if (t.gpu is GpuTexture g && t.gpuVersion == t.version && madeTextures.Contains(g)) return g;
+        int was = t.gpu is GpuTexture old ? madeTextures.IndexOf(old) : -1;
+        if (was >= 0) { madeTextures[was].Dispose(); madeTextures.RemoveAt(was); madeFor.RemoveAt(was); }
         int w = t.width, h = t.height, row = w * 4;
         var flipped = new byte[row * h];
         var src = t.Pixels;
         for (int y = 0; y < h; y++) src.Slice(y * row, row).CopyTo(flipped.AsSpan((h - 1 - y) * row, row));
         var tex = Device.CreateTexture(w, h, GpuFormat.Rgba8Srgb, flipped, string.IsNullOrEmpty(t.name) ? "Texture2D" : t.name);
-        madeTextures.Add(tex);
+        madeTextures.Add(tex); madeFor.Add(t);
         t.gpu = tex; t.gpuVersion = t.version;
         return tex;
     }
@@ -202,7 +205,12 @@ public sealed partial class SceneRenderer
         particlePipeline?.Dispose();
         particleVertices?.Dispose(); particleIndices?.Dispose();
         whiteTexture?.Dispose();
-        foreach (var t in madeTextures) t.Dispose();
-        madeTextures.Clear();
+        // let go of the script textures' handles to what is freed here, so nothing else draws with them
+        for (int i = 0; i < madeTextures.Count; i++)
+        {
+            if (ReferenceEquals(madeFor[i].gpu, madeTextures[i])) { madeFor[i].gpu = null; madeFor[i].gpuVersion = -1; }
+            madeTextures[i].Dispose();
+        }
+        madeTextures.Clear(); madeFor.Clear();
     }
 }
