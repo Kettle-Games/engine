@@ -86,6 +86,7 @@ sealed class Session : IDisposable
         if (Renderer == null) throw new InvalidOperationException("no renderer (run without --no-render)");
         if (Capture != null) throw new InvalidOperationException("a capture is already running: " + Capture.Path);
         Capture = new Kettle.Capture.LiveCapture(Renderer, path, (int)Math.Round(1 / Runtime.FrameStep));
+        Capture.Lossless = Device.Headless;   // a scripted run keeps every frame
         return path;
     }
 

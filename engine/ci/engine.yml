@@ -53,6 +53,8 @@ jobs:
         run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
       - name: Build the macos target
         run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target macos --out build
+      - name: Meadow on Metal (a picture from the built app)
+        run: build/Meadow.app/Contents/MacOS/Meadow --frames 60 --shot build/meadow-metal.png --size 960x540
       - uses: actions/upload-artifact@v4
         with: { name: meadow-macos, path: build }
 

@@ -158,3 +158,13 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   suns are picked in the hierarchy, so they don't swallow clicks meant for what stands on them.
 - The UI font is ASCII only, so panels avoid other characters.
 - The studio places a prefab at the view's centre, on the ground.
+
+## Apple (2026-12-19)
+- DXC has no macOS build on NuGet, so a Mac can't compile HLSL. Each engine shader's SPIR-V is kept in the
+  repository (`Shaders/spirv/`, with its source key); a Mac turns it into MSL with SPIRV-Cross. After changing a
+  shader, `kettle shaders` on Linux or Windows rewrites them, and the `shaders` check fails until they're committed.
+  Game-written shaders on a Mac would need the same, or Slang (which has Mac builds) once shaders move to it.
+- One MSL serves macOS and iOS (written for macOS); an iOS-specific translation can come if a shader needs it.
+- Mac builds are ad-hoc signed on the build machine. Real signing and notarizing need an Apple developer account
+  and CI secrets; until then a downloaded build needs right-click, Open the first time.
+- The bundle identifier defaults to `games.kettle.<name>`; a project sets its own with `targets.macos.bundleId`.

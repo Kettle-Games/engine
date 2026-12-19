@@ -29,6 +29,9 @@ public sealed class LiveCapture : IDisposable
     public long Dropped => readback.Dropped + droppedFull;
     long droppedFull;
     public GpuReadback Readback => readback;
+    /// <summary>Wait for the GPU and the writer instead of dropping a frame (a headless run, where time is fixed-step
+    /// and nobody watches: every frame is wanted, however slow the GPU).</summary>
+    public bool Lossless;
 
     /// <summary>Starts capturing the renderer's output (its size now) into <paramref name="path"/> (.y4m).</summary>
     public LiveCapture(Renderer renderer, string path, int fps = 60, int buffers = 8)
@@ -55,15 +58,16 @@ public sealed class LiveCapture : IDisposable
             int slot;
             lock (gate)
             {
-                if (filled == ring.Length)
+                if (filled == ring.Length && !Lossless)
                 {
                     // the writer is behind: take the picture anyway (freeing the GPU buffer) and drop it
                     if (readback.TryTake(scratch, out _)) droppedFull++;
                     return;
                 }
+                if (filled == ring.Length) break;   // lossless: the wait below makes room
                 slot = writeAt;
             }
-            if (!readback.TryTake(ring[slot], out long frame)) return;
+            if (!readback.TryTake(ring[slot], out long frame)) break;
             lock (gate)
             {
                 ringFrame[slot] = frame;
@@ -72,6 +76,25 @@ public sealed class LiveCapture : IDisposable
                 Monitor.Pulse(gate);
             }
         }
+        // lossless: the next frame's copy needs a free readback buffer, so wait for the oldest one now
+        while (Lossless && readback.Pending >= readback.Slots) TakeWaiting();
+    }
+
+    /// <summary>Waits for room in the ring and the oldest picture in flight, and hands it to the writer.</summary>
+    bool TakeWaiting()
+    {
+        while (true)
+        {
+            bool room;
+            lock (gate) room = filled < ring.Length;
+            if (room) break;
+            Thread.Sleep(1);
+        }
+        int slot;
+        lock (gate) slot = writeAt;
+        if (!readback.TryTake(ring[slot], out long frame, wait: true)) return false;
+        lock (gate) { ringFrame[slot] = frame; writeAt = (writeAt + 1) % ring.Length; filled++; Monitor.Pulse(gate); }
+        return true;
     }
 
     readonly byte[] scratch;
