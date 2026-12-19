@@ -438,3 +438,11 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   it does for glTF). `Mesh.bindposes` are row-vector (System.Numerics) matrices: the converter transposes Unity's.
   Bones' world matrices are read through `Transform.localToWorldMatrix` (walks the parents per bone); fine for Bards'
   few characters, worth a cached pass if crowds come.
+
+## Render lane: HDR output (2026-12-19)
+- Auto picks HDR only when the window's display reports HDR on (SDL_PROP_DISPLAY_HDR_ENABLED); scRGB is the fallback.
+  If a game should stay SDR, set `renderer.Hdr = HdrMode.Off` or `KETTLE_HDR=off`.
+- In HDR, FSR's upscale is skipped (the encode pass stretches the scaled picture) and live frame capture is skipped
+  (one "not yet:" warning). XR renders to its own targets and should keep `Hdr = Off`.
+- The platform layer gained a small hook: `DisplayOutput`, `GpuDevice.Output/SupportsOutput/SetOutput`,
+  `DisplayHdrEnabled/DisplayPaperWhite/DisplayHeadroom`, and `EndFrameAndRead` sizes rows by the target's format.

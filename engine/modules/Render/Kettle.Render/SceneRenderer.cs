@@ -141,6 +141,7 @@ public sealed partial class SceneRenderer : IDisposable
         CreatePostPipelines();
         CreateTaaPipelines();
         CreateUpscalePipelines();
+        CreateHdrPipelines();
         CreateParticles();
         using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
@@ -168,6 +169,7 @@ public sealed partial class SceneRenderer : IDisposable
         ShadowCascades = Math.Clamp(ShadowCascades, 0, 4);
         ShadowResolution = Math.Clamp(ShadowResolution, 64, 4096);
         appliedCascades = ShadowCascades; appliedResolution = ShadowResolution;
+        ChooseOutput();
         BuildGraph(0, false, false);
     }
 
@@ -208,11 +210,11 @@ public sealed partial class SceneRenderer : IDisposable
         UploadParticles(frame);
         Overlay?.Upload(frame);
         using (executeZone.Begin()) graph.Execute(frame);
-        using (presentZone.Begin()) Device.EndFrame(Output, readback);
+        using (presentZone.Begin()) Device.EndFrame(Presented, CaptureIn(readback));
     }
 
     /// <summary>Draws the scene and reads the picture into <paramref name="into"/> (RGBA8, rows top to bottom,
-    /// Width×Height×4 bytes): offline rendering, no allocation.</summary>
+    /// Width×Height×4 bytes; in HDR the encoded 16-bit picture, ×8): offline rendering, no allocation.</summary>
     public void RenderAndRead(LiveScene scene, Span<byte> into)
     {
         Prepare(scene);
@@ -223,7 +225,7 @@ public sealed partial class SceneRenderer : IDisposable
         UploadParticles(frame);
         Overlay?.Upload(frame);
         using (executeZone.Begin()) graph.Execute(frame);
-        using (presentZone.Begin()) Device.EndFrameAndRead(Output, into);
+        using (presentZone.Begin()) Device.EndFrameAndRead(Presented, into);
     }
 
     /// <summary>Draws the scene and reads the picture back (RGBA8, rows top to bottom).</summary>
@@ -237,7 +239,7 @@ public sealed partial class SceneRenderer : IDisposable
         UploadParticles(frame);
         Overlay?.Upload(frame);
         graph.Execute(frame);
-        return Device.EndFrameAndRead(Output);
+        return Device.EndFrameAndRead(Presented);
     }
 
     // meshes made in code that changed this frame, streamed in with the frame's other uploads
@@ -772,6 +774,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeUpscale();
         DisposeParticles();
         DisposeSkinning();
+        DisposeHdr();
     }
 }
 

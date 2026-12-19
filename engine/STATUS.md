@@ -270,9 +270,26 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
   pixels 1.000, for the model and for a code mesh); three CesiumMen walk with shadows against a golden picture;
   60 frames of animating and drawing allocate 0 B.
 
+**HDR output** (render lane, 2026-12-19)
+
+![SDR picture beside the HDR10 one shown two stops darker, so its highlights show](docs/status/render/hdr.png)
+
+- HDR10 (BT.2020 + PQ) and scRGB (linear BT.709, 1.0 = 80 nits) swapchains through SDL3's swapchain compositions.
+  `SceneRenderer.Hdr` is `Auto` (HDR10 when the window's display has HDR on, else scRGB if offered, else SDR),
+  `Off`, `Hdr10` or `ScRgb`; the `KETTLE_HDR` environment variable (off / hdr10 / scrgb) overrides it. Paper white
+  and peak come from the display (`PaperWhite`, `PeakBrightness`, `RefreshDisplay()` after a display change).
+  Headless picks SDR on Auto. The SDR path is unchanged (same graph, same pictures).
+- In HDR the post pass tone maps to the SDR curve's look and scales bright colours by how much more a shoulder to
+  the screen's peak keeps than one to paper white: tones under the shoulder are SDR's exactly, highlights reach the
+  peak, hues stay SDR's. The UI draws into its own sRGB layer and an encode pass composites it at paper white.
+- `render-hdr`: Off presents 8-bit with no encode pass; HDR10 and scRGB decode to the same nits; tones under the
+  shoulder match SDR at paper white (worst 1.6/255); highlights pass paper white and stay under peak; the UI sits on
+  top; 30 HDR frames allocate 0 B; SDR is the same after HDR.
+
 **Not yet**
-- HDR output. Texture compression (Basis/BC7/ASTC). Morph targets. Metal (milestone 10).
-- The window path is written but can't be seen here (no display); it's the same renderer as the shots.
+- Texture compression (Basis/BC7/ASTC). Morph targets. Metal (milestone 10).
+- The window path is written but can't be seen here (no display); it's the same renderer as the shots. HDR on a
+  real HDR screen is unseen too (checks decode the HDR frames). FSR doesn't run in HDR (the encode stretches).
 
 ## Alongside: consoles and web research ✅ (2026-12-19)
 

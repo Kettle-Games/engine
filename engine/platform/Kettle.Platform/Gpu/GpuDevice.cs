@@ -138,6 +138,46 @@ public sealed unsafe class GpuDevice : IDisposable
     /// is at or nearer than the stored one, so one tap filters 2×2 texels.</summary>
     public GpuSampler CreateShadowSampler() => new(this, linear: true, clamp: true, mirror: false, compare: true);
 
+    // ---- the screen's colour space (HDR) ----
+
+    /// <summary>How the swapchain is set up now (SDR unless <see cref="SetOutput"/> changed it).</summary>
+    public DisplayOutput Output { get; private set; } = DisplayOutput.Sdr;
+
+    static SDL_GPUSwapchainComposition Composition(DisplayOutput o) => o switch
+    {
+        DisplayOutput.Hdr10 => SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084,
+        DisplayOutput.ScRgb => SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_HDR_EXTENDED_LINEAR,
+        _ => SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+    };
+
+    /// <summary>Whether the window's swapchain can take this colour space (only SDR without a window).</summary>
+    public bool SupportsOutput(DisplayOutput o) => o == DisplayOutput.Sdr || Window != null && SDL_WindowSupportsGPUSwapchainComposition(Handle, Window, Composition(o));
+
+    /// <summary>Whether the window is on a screen the system has switched to HDR (false without a window).</summary>
+    public bool DisplayHdrEnabled => Window != null && SDL_GetBooleanProperty(SDL_GetWindowProperties(Window), SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+
+    /// <summary>The screen's white for SDR content (paper white), in nits: what the system's SDR brightness is set to
+    /// (80 nits × SDL's SDR white level), or 0 when the system doesn't say.</summary>
+    public float DisplayPaperWhite => Window == null ? 0 : 80 * SDL_GetFloatProperty(SDL_GetWindowProperties(Window), SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 0);
+
+    /// <summary>How many times brighter than paper white the screen can go (1 on an SDR screen, 0 when unknown).</summary>
+    public float DisplayHeadroom => Window == null ? 0 : SDL_GetFloatProperty(SDL_GetWindowProperties(Window), SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 0);
+
+    /// <summary>Sets the swapchain's colour space (keeping vsync); false, changing nothing, where it isn't supported.
+    /// The picture presented must then be encoded for it (the renderer does that).</summary>
+    public bool SetOutput(DisplayOutput o)
+    {
+        if (o == Output) return true;
+        if (!SupportsOutput(o)) return false;
+        if (Window != null)
+        {
+            SDL_WaitForGPUIdle(Handle);
+            if (!SDL_SetGPUSwapchainParameters(Handle, Window, Composition(o), SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC)) return false;
+        }
+        Output = o;
+        return true;
+    }
+
     // ---- frames ----
 
     /// <summary>Starts a frame: picks up window resizes and acquires the command buffer. Reuses one frame object, so
@@ -181,10 +221,11 @@ public sealed unsafe class GpuDevice : IDisposable
         if (Headless && FrameIndex % 3 == 0) SDL_WaitForGPUIdle(Handle);   // a software GPU queues without limit
     }
 
-    /// <summary>Ends the frame and reads <paramref name="target"/> back (RGBA8): screenshots and pixel checks.</summary>
+    /// <summary>Ends the frame and reads <paramref name="target"/> back (RGBA8; 8 bytes a pixel for Rgba16F):
+    /// screenshots and pixel checks.</summary>
     public byte[] EndFrameAndRead(GpuTexture target)
     {
-        var pixels = new byte[target.Width * target.Height * 4];
+        var pixels = new byte[target.Width * target.Height * GpuTexture.BytesPerPixel(target.Format)];
         EndFrameAndRead(target, pixels);
         return pixels;
     }
@@ -197,7 +238,7 @@ public sealed unsafe class GpuDevice : IDisposable
     public void EndFrameAndRead(GpuTexture target, Span<byte> into)
     {
         var cmd = frame.Cmd;
-        uint size = (uint)(target.Width * target.Height * 4);
+        uint size = (uint)(target.Width * target.Height * GpuTexture.BytesPerPixel(target.Format));
         if (into.Length < size) throw new ArgumentException($"{into.Length} bytes can't hold a {target.Width}x{target.Height} picture");
         if (readSize != size)
         {
