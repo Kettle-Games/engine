@@ -248,11 +248,12 @@ Edit with a selection) and 10–13 (selecting, moving, handles, adding a behavio
 https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutral theme and widgets in
 `Kettle.Editor` / `Kettle.UI`, never Bards' UI code or styles. Each step ends with headless screenshots compared with
 the boards and an edit-script check.
-- **E1 Play and Edit modes.** The key left of 1 (`~`, bound by position; was F1) flips them; the game runs in both. Play: no editor UI, the game's camera and input
+- **E1 Play and Edit modes.** F1 flips them (per person); the game runs in both. Play: no editor UI, the game's camera and input
   (Ctrl K and change toasts still work). Edit: a free fly camera with Unity's scene-view controls (right-drag look,
   WASD/QE fly, Shift faster, Alt-drag orbit, F frame the selection, scroll dolly), click to pick, gizmos, panels.
   Back to Play eases the camera back to the player. "Edit with the game camera" is a toggle. Play keeps the
-  session corner as one compact pill (people, "Playing", Pause F2, Restart Ctrl R, `~` Edit, keys shown on it).
+  session corner as one compact pill (people, "Playing", Pause F2, Restart Ctrl R, F1 Edit, keys shown on it).
+  Pause and Restart act on the one world with a toast saying who; Restart keeps a snapshot (*Back to before*).
 - **E2 The theme file and tokens.** One theme data file (colours, radii, spacing, type, glass strength, motion), live
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
   under a light tint that darkens over bright scenes; no hard borders; one highlight (blue, a theme value) for selected/active/yours,
@@ -267,6 +268,15 @@ the boards and an edit-script check.
   to place it. One highlight colour, blue, white text on it, a theme value. Nothing to save (every change is kept as
   it's made). A tool's options show only while it's in use; each change is a toast that fades, with the full
   History on demand.
+- **E3b The gaps (fourth round, 2026-12-19; docs/EditorLook.md).** Start and Now: a scene object's Start is its
+  authored state; edits change the Start and reach the running game unless the game drives that value (a gear mark
+  "driven by …" and the live value under it); a moved object shows its Start as a ghost carrying the handles; a
+  Start | Now switch edits the running game only (dashed values, *Keep as start*); runtime-spawned objects are grey
+  *runtime* rows with Keep. The console: a button with an error count in the tool pill, one toast per new error, a
+  console overlay with stack traces. Inspector: labels above values, fixed 256 px, two short fields a line, *Open
+  large* for big data; several selected with — for differing values; Position/Rotation/Scale and "component". The
+  kettle menu (project, settings, build, preferences, theme). The tool pill grows a second row past 520 px; a View
+  group. Glass tint from the light behind each panel, *Measure without the editor*, solid panels as a theme.
 - **E4 Selecting and moving.** Click selects: an outline, a name tag, a pivot dot with a ring on the ground that drags
   the thing along what it stands on. Shift-click adds, a drag box selects many, Esc deselects. Handles show one of
   three ways, a setting: fade in near the cursor (default), W/E/R pinned (Unity), or G/R/S modal with X/Y/Z locks
