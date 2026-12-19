@@ -126,6 +126,8 @@ The caravan (2026-12-19, cloud, lavapipe): its side icons with the door selected
 ![caravan outfits](docs/status/caravan-outfits.png)
 ![settings](docs/status/settings-screen.png)
 
+The same screens at golden hour (18:00) and night (23:00), the clock paused by `DayNightCycle.SetPaused`/`SetHour` calls in `tools/edits/golden-hour-ui.json` / `night-ui.json` with `tools/replays/ui-tour.json` (caravan, then map, journal, settings): `docs/status/time-of-day/`. At night the journal gains "Out Past Dark" and the feed says "Night falls."
+
 Renderer features: god rays off/on looking toward the morning sun (`--camera 150,50,-250,135,-10`), and SSAO off/on
 around the bard:
 
