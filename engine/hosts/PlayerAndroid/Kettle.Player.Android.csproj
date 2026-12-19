@@ -20,9 +20,9 @@
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AndroidLinkMode>SdkOnly</AndroidLinkMode>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
-    <!-- arm64 for phones and Quest; x64 for Chromebooks and the emulator (KettleAbis narrows it, e.g. quest) -->
-    <KettleAbis Condition="'$(KettleAbis)' == ''">android-arm64;android-x64</KettleAbis>
-    <RuntimeIdentifiers>$(KettleAbis)</RuntimeIdentifiers>
+    <!-- arm64 for phones and Quest; x64 too for Chromebooks and the emulator, unless KettleArm64Only (quest) -->
+    <RuntimeIdentifiers Condition="'$(KettleArm64Only)' == 'true'">android-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifiers Condition="'$(KettleArm64Only)' != 'true'">android-arm64;android-x64</RuntimeIdentifiers>
     <ApplicationTitle Condition="'$(KettleGameName)' != ''">$(KettleGameName)</ApplicationTitle>
     <ApplicationTitle Condition="'$(KettleGameName)' == ''">Kettle</ApplicationTitle>
     <ApplicationId Condition="'$(KettleBundleId)' != ''">$(KettleBundleId)</ApplicationId>

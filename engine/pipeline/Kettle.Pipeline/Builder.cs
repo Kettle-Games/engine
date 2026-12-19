@@ -429,11 +429,10 @@ public static class Builder
         string id = !string.IsNullOrEmpty(target.BundleId) ? target.BundleId
             : "games.kettle." + new string(ProgramName(project.Name).Where(c => char.IsAsciiLetterOrDigit(c)).ToArray()).ToLowerInvariant();
         // a Quest is arm64 only; a phone build also carries x64 (Chromebooks, the emulator)
-        string abis = target.Name == "quest" ? target.Rid : target.Rid + "%3Bandroid-x64";
         var args = new List<string>
         {
             "publish", csproj, "-c", "Release", "--nologo", "-v", "quiet", "-o", publish,
-            "-p:KettleDefines=" + string.Join("%3B", target.Defines), "-p:KettleBundle=" + staged, "-p:KettleAbis=" + abis,
+            "-p:KettleDefines=" + string.Join("%3B", target.Defines), "-p:KettleBundle=" + staged, "-p:KettleArm64Only=" + (target.Name == "quest" ? "true" : "false"),
             "-p:KettleGameName=" + project.Name, "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
         };
         if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
