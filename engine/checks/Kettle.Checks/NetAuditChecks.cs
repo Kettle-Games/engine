@@ -43,6 +43,7 @@ static class NetAuditChecks
 
             // every pawn walks a circle, the host scores each twice a second; paced at 60 frames a second
             int frame = 0;
+            long[] perFrame = null;   // while measuring: what the main thread allocated each frame
             void Play(int frames)
             {
                 long first = Stopwatch.GetTimestamp();   // (a Stopwatch would be an allocation of its own)
@@ -52,7 +53,9 @@ static class NetAuditChecks
                     for (int i = 0; i < Machines; i++)
                         pawns[i].transform.position = starts[i] + new Vector3(MathF.Cos(a + i), 0, MathF.Sin(a + i));
                     if (frame % (Fps / 2) == 0) foreach (var s in scorers) s.score.Value++;
+                    long at = GC.GetAllocatedBytesForCurrentThread();
                     Frame();
+                    if (perFrame != null) perFrame[f] = GC.GetAllocatedBytesForCurrentThread() - at;
                     long due = first + (long)((f + 1) * (double)Stopwatch.Frequency / Fps);
                     while (Stopwatch.GetTimestamp() < due) Thread.Sleep(1);
                 }
@@ -70,12 +73,20 @@ static class NetAuditChecks
             int scoreBefore = scorers[1].score.Value;
 
             const int Measured = 5 * Fps;
+            perFrame = new long[Measured];
+            NetAllocations.Reset();
+            NetAllocations.On = true;
             long thread0 = GC.GetAllocatedBytesForCurrentThread();
             long all0 = GC.GetTotalAllocatedBytes(precise: true);
             long began = Stopwatch.GetTimestamp();
             Play(Measured);
             double seconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
             long threadBytes = GC.GetAllocatedBytesForCurrentThread() - thread0;
+            NetAllocations.On = false;
+            // where they went, if anywhere: the net path's parts, the rest of the frame, and on which frames
+            var allocating = Enumerable.Range(0, Measured).Where(f => perFrame[f] != 0).ToList();
+            string where = $"{NetAllocations.Describe()}, the rest of the frame {threadBytes - NetAllocations.Total} B; on {allocating.Count} frame(s): " +
+                           string.Join(" ", allocating.Take(12).Select(f => $"{f}:{perFrame[f]}"));
             long allBytes = GC.GetTotalAllocatedBytes(precise: true) - all0;
 
             Expect.That(scorers[1].score.Value - scoreBefore >= 9, "the host scored as it went");
@@ -95,13 +106,15 @@ static class NetAuditChecks
             foreach (var l in lines) Note.Add(l);
             Note.Add($"{Measured} frames at {Fps} fps in {seconds:F2} s: {threadBytes} B on the main thread, {allBytes} B in the process");
 
-            // nothing on the main thread, and nothing on LiteNetLib's threads either (a little slack there for the
-            // runtime's one-offs, such as a late JIT tier-up; a per-packet cost would be 100s of KiB)
-            Expect.Equal(0L, threadBytes, $"the main thread allocates nothing over {Measured} frames ({threadBytes / (double)Measured:F1} B a frame)");
-            Expect.That(allBytes <= 2048, $"the whole process allocates nothing: {allBytes} B over {Measured} frames ({allBytes / (double)Measured:F1} B a frame)");
+            // nothing on the main thread. LiteNetLib's own threads (its logic and receive threads) may still make a little
+            // in the first seconds on some systems (2.5 KB over these 5 s on Windows CI before its pools were filled up
+            // front); a per-packet cost there would be tens of KB, so the whole process gets 16 KB
+            Expect.Equal(0L, threadBytes, $"the main thread allocates nothing over {Measured} frames ({threadBytes / (double)Measured:F1} B a frame; {where})");
+            Expect.That(allBytes <= 16 * 1024, $"the whole process allocates next to nothing: {allBytes} B over {Measured} frames ({allBytes / (double)Measured:F1} B a frame)");
         }
         finally
         {
+            NetAllocations.On = false;
             for (int i = Machines - 1; i >= 0; i--) sessions[i].Shutdown();
         }
     }

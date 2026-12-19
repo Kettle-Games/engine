@@ -216,6 +216,30 @@ public sealed class SessionServer : IDisposable
         SendPeople();
         SendLocks();
         SendFileLocks();
+        // where everyone else is looking and what they have, for the newcomer
+        foreach (var other in people) if (other != p && other.Online && other.Presence.Kind == ValueKind.Object) w.Send(other.Presence);
+    }
+
+    /// <summary>What a person shares about where they are (all optional, passed on as sent): their selection (object
+    /// ids), camera, whom they follow, pointer (a ray or a hit point), the field they're editing ({object, component,
+    /// field}) and, for an agent, the area it works in (a box or object ids).</summary>
+    static Value PresenceOf(Person p, Value m) => Msg("presence", ("person", Value.Of(p.Id)),
+        ("selection", m.Get("selection") ?? Value.Null), ("camera", m.Get("camera") ?? Value.Null), ("follow", m.Get("follow") ?? Value.Null),
+        ("pointer", m.Get("pointer") ?? Value.Null), ("editing", m.Get("editing") ?? Value.Null), ("area", m.Get("area") ?? Value.Null));
+
+    /// <summary>An owner asks for a new invite (secure sessions only): the token comes back to them alone.</summary>
+    void Invite(Person p, Value m)
+    {
+        bool known = Enum.TryParse<Role>(S(m, "role") ?? "editor", true, out var role);
+        string why = p.Role != Role.Owner ? "only an owner invites people"
+            : Invites == null ? "this session takes no invites (start it with kettle serve to have them)"
+            : !known ? $"no role \"{S(m, "role")}\""
+            : null;
+        if (why != null) { p.Wire.Send(Msg("invited", ("why", Value.Of(why)))); return; }
+        string[] folders = m.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : null;
+        string token = Invites.Make(role, S(m, "name"), folders);
+        Tell($"{p.Name} made an invite for {(S(m, "name") ?? "anyone")} as {role.ToString().ToLowerInvariant()}");
+        p.Wire.Send(Msg("invited", ("token", Value.Of(token)), ("role", Value.Of(role.ToString().ToLowerInvariant())), ("name", Value.Of(S(m, "name")))));
     }
 
     void Left(Person p, string why)
@@ -241,9 +265,10 @@ public sealed class SessionServer : IDisposable
             case "back": Back(p, m); break;
             case "revert": Revert(p, m); break;
             case "presence":
-                p.Presence = m;
-                Broadcast(Msg("presence", ("person", Value.Of(p.Id)), ("selection", m.Get("selection") ?? Value.Null), ("camera", m.Get("camera") ?? Value.Null), ("follow", m.Get("follow") ?? Value.Null)));
+                p.Presence = PresenceOf(p, m);
+                Broadcast(p.Presence);
                 break;
+            case "invite": Invite(p, m); break;
             case "filelock": FileLock(p, m); break;
             case "lock": Lock(p, m, true); break;
             case "unlock": Lock(p, m, false); break;
@@ -492,7 +517,8 @@ public sealed class SessionServer : IDisposable
         ("label", Value.Of(o.Label)), ("cmd", o.Entry.Forward.ToValue()));
 
     void SendPeople() => Broadcast(Msg("people", ("people", Value.Array(people.Select(p => Value.Object(
-        ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("online", Value.Of(p.Online)), ("edits", Value.Of(p.Edits))))))));
+        ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("online", Value.Of(p.Online)), ("edits", Value.Of(p.Edits)),
+        ("folders", Value.Array(p.Folders.Select(Value.Of)))))))));
 
     void SendLocks() => Broadcast(Msg("locks", ("locks", Value.Object(locks.Select(l => new KeyValuePair<string, Value>(l.Key.ToString(), Value.Of(l.Value.Id))).ToList()))));
 

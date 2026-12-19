@@ -79,10 +79,10 @@ public sealed class People
     /// <summary>Anyone else here (the pill, cursors and marks show only then).</summary>
     public bool Shared => All.Count > 1;
 
-    // the others' colours, in the order they arrive; agents are blue
+    // the others' colours, in the order they arrive, each at least 4.5:1 with white text; agents are violet
     static readonly Color[] Palette =
     {
-        Hex(0xE86FA8), Hex(0x45C8BE), Hex(0xE3C14B), Hex(0xA98BF0), Hex(0x6BD39A), Hex(0xF08A6C),
+        Hex(0xD03A70), Hex(0x0B7F6F), Hex(0xB4541F), Hex(0x4A6378), Hex(0xA3339B), Hex(0x6B7A1F),
     };
     static Color Hex(int rgb) => new(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 1);
 
@@ -163,6 +163,7 @@ public sealed class People
     /// <summary>Reads the session's people and presence (each frame while there is one).</summary>
     public void Sync()
     {
+        You.Colour = Theme.Accent;   // you: the highlight, whatever the theme makes it
         var s = k.Session;
         if (s == null) return;
         foreach (var (name, (role, online, _)) in s.People)
@@ -254,59 +255,17 @@ public sealed partial class FocusChrome
 {
     // ---- presence: the people pill, the people menu, cursors, tags and the follow bar ----
 
-    public enum PeopleAction { None, Menu, Invite }
-
-    string countFor;
-    int countOf = -1;
-
-    /// <summary>The people pill at the top right: up to four avatars and how many are here (the menu), then Invite.</summary>
-    public PeopleAction PeoplePill(Widgets ui, float screenW, float m, People people, bool menuOpen, out Rect pill)
-    {
-        var c = ui.Canvas;
-        int n = people.All.Count;
-        if (n != countOf) { countOf = n; countFor = n.ToString(CultureInfo.InvariantCulture); }
-        int shown = Math.Min(4, n);
-        float faces = 26 + (shown - 1) * 29;
-        float groupW = 8 + faces + 10 + MathF.Ceiling(c.Measure(countFor)) + 6 + 12 + 10;
-        float inviteW = WordWidth(c, Icon.Link, "Invite") + 26;
-        float w = BarPad + groupW + 9 + 1 + 9 + inviteW + BarPad;
-        pill = new Rect(screenW - m - w, m, w, Bar);
-        ui.Panel(pill, BarRadius);
-        var act = PeopleAction.None;
-        var group = new Rect(pill.X + BarPad, pill.Y + BarPad, groupW, Btn);
-        ui.Place("people", group);
-        bool hover = group.Contains(ui.Input.Pointer);
-        if (hover) ui.Over(group);
-        if (hover || menuOpen) c.RoundFill(group, 16, HoverFill);
-        float x = group.X + 8 + 13;
-        for (int i = 0; i < shown; i++)
-        {
-            var p = people.All[i];
-            Avatar(c, new Vector2(x, group.Center.Y), p, ring: ReferenceEquals(p, people.Following));
-            x += 29;
-        }
-        x += -13 + 10;
-        x += c.Text(x, ui.TextY(group), countFor, Theme.Text) + 6;
-        Icons.Draw(c, menuOpen ? Icon.ChevronUp : Icon.ChevronDown, new Vector2(x + 6, group.Center.Y), 13, Theme.Text);
-        if (ui.Clicked(group)) act = PeopleAction.Menu;
-        x = group.Right + 9;
-        Rule(c, x, pill);
-        x += 10;
-        if (WordButton(ui, new Rect(x, pill.Y + BarPad, inviteW, Btn), Icon.Link, "Invite", "invite")) act = PeopleAction.Invite;
-        return act;
-    }
-
-    /// <summary>A person's round badge: their initials on their colour, a white ring round it (a thicker one while
-    /// you follow them).</summary>
+    /// <summary>A person's round badge: their initials in white on their colour, a ring round it (white while you
+    /// follow them).</summary>
     public static void Avatar(UiCanvas c, Vector2 centre, Person p, float r = 12, bool ring = false)
     {
         float edge = ring ? 2.5f : 1.5f;
-        c.RoundFill(new Rect(centre.X - r - edge, centre.Y - r - edge, 2 * (r + edge), 2 * (r + edge)), r + edge, new Color(1, 1, 1, ring ? 1 : 0.85f));
+        c.RoundFill(new Rect(centre.X - r - edge, centre.Y - r - edge, 2 * (r + edge), 2 * (r + edge)), r + edge, ring ? new Color(1, 1, 1, 1) : new Color(0.13f, 0.17f, 0.15f, 1));
         c.RoundFill(new Rect(centre.X - r, centre.Y - r, 2 * r, 2 * r), r, p.Colour);
         var shadow = c.TextShadow;
         c.TextShadow = default;
-        var size = TextSize.Normal;
-        c.Text(centre.X - c.Measure(p.Initials, size) / 2, centre.Y - c.LineHeight(size) / 2, p.Initials, new Color(0.08f, 0.1f, 0.09f, 0.9f), size);
+        var size = r < 14 ? TextSize.Small : TextSize.Normal;
+        c.Text(centre.X - c.Measure(p.Initials, size) / 2, centre.Y - c.LineHeight(size) / 2, p.Initials, new Color(1, 1, 1, 1), size);
         c.TextShadow = shadow;
     }
 
@@ -371,7 +330,7 @@ public sealed partial class FocusChrome
         return id;
     }
 
-    /// <summary>A name tag: dark words on the person's colour ("Horse · Mira").</summary>
+    /// <summary>A name tag: white words on the person's colour ("Horse · Mira").</summary>
     public static Rect Tag(UiCanvas c, float x, float y, string text, Color colour, Icon icon = Icon.None)
     {
         float w = TagWidth(c, text, icon);
@@ -379,7 +338,7 @@ public sealed partial class FocusChrome
         c.RoundFill(r, 6, colour);
         var shadow = c.TextShadow;
         c.TextShadow = default;
-        var ink = new Color(0.1f, 0.1f, 0.1f, 0.92f);
+        var ink = new Color(1, 1, 1, 1);
         float tw = c.Text(r.X + 7, r.Y + (r.H - c.LineHeight()) / 2, text, ink);
         if (icon != Icon.None) Icons.Draw(c, icon, new Vector2(r.X + 7 + tw + 9, r.Center.Y), 11, ink);
         c.TextShadow = shadow;
@@ -418,7 +377,7 @@ public sealed partial class FocusChrome
 
     string followFor, followText;
 
-    /// <summary>"Following Mira's view · Stop Esc" under the mode pill, and the screen's edge in their colour. Returns
+    /// <summary>"Following Mira's view · Stop Esc" at the top centre, and the screen's edge in their colour. Returns
     /// true when Stop is clicked.</summary>
     public bool FollowBar(Widgets ui, float screenW, float screenH, float top, Person p)
     {

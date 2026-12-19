@@ -102,6 +102,23 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (the player's new `--hold "key@from-to"`) takes the bard 7 m, the camera follows and the game's arrival notice
   shows (docs/status/m13-bards-built-walk.png). Without --deterministic a headless run ticks by the wall clock, so
   fast frames add up to little game time.
+- Riding and the caravan, by recorded input in bards-play. The bard stands at the nearest caravan's coupler and
+  presses E (hitching starts), then at the horse's hitch and presses E (the caravan snaps behind it). Then E beside
+  the horse mounts it, and W for 3 s walks it 4.7 m. The caravan trails 4.45 m and keeps its 4.7 m reach behind the
+  hitch. All of it is Bards' own Horse, HorseController, HorseRider, Caravan and CaravanHitcher code, unchanged.
+  One physics fix: a collider switched off on a child of a body now leaves the body. Bards' hitch point turns its
+  trigger off after hitching, and the interactor still picked it over the horse.
+- bards-play unloads its scenes at the end, so Bards' scripts take their render and scene hooks off the static events.
+  Before this, the checks after it (unity-lines, terrain-scene, gameui-picture and others) ran Bards' callbacks and
+  failed on allocations and an extra draw.
+- The player's `--look "x,y,z>x,y,z"` takes the `--shot` from a chosen eye toward a point.
+  docs/status/m13-bards-built-horse.png is a horse up close in the built game: its legs (lines), socks and hooves
+  are there. From the game's camera, the meadow grass hides the legs of horses in it: Bards' grass map is 0.7 m
+  tall (median), up to the horse's belly.
+- The built Overworld after the render lane's Bards/Grass shader: green, tufted meadow
+  (docs/status/m13-bards-built-overworld.png). bards-play problems: 147 → 119. The rest are 5 NGO NetworkTransform
+  fields (sent to the net lane), stale saved fields (CrowGuard's, which moved to CrowGuardProfile, and
+  ScreenBorderUI.edges), dropped dev-only fields and Graphics.Blit.
 - Ahead-of-time keeping reads only saved fields (public or [SerializeField]): Bards' build keeps 90 list and array
   types and leaves none out. The rewriter makes private nested [Serializable] types and enums internal (13 in Bards)
   so the keep file can name lists of them. Headless, the built Overworld steps 150 frames in about a second.

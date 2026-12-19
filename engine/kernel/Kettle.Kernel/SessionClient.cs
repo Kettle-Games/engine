@@ -184,10 +184,34 @@ public sealed class SessionClient : IDisposable
 
     void Send(Pending p) => wire.Send(SessionServer.Msg("op", ("id", Value.Of(p.Id)), ("label", Value.Of(p.Label)), ("cmd", p.Command.ToValue())));
 
-    /// <summary>Shares what this person has selected, where their camera is and whom they follow.</summary>
-    public void Present(Value camera = null, string follow = null)
+    /// <summary>Shares what this person has selected, where their camera is and whom they follow; and, if given, their
+    /// pointer (a ray or a hit point), the field they're editing (<see cref="Editing"/>) and an agent's working area (a
+    /// box or object ids). The shapes of camera, pointer and area are the editor's: they're passed on as they are.
+    /// Send it when something changes, not every frame.</summary>
+    public void Present(Value camera = null, string follow = null, Value pointer = null, Value editing = null, Value area = null)
         => wire.Send(SessionServer.Msg("presence", ("selection", Value.Array(Kernel.Selection.Selected.Select(id => Value.Of(id.ToString())))),
-            ("camera", camera ?? Value.Null), ("follow", Value.Of(follow))));
+            ("camera", camera ?? Value.Null), ("follow", Value.Of(follow)), ("pointer", pointer ?? Value.Null), ("editing", editing ?? Value.Null), ("area", area ?? Value.Null)));
+
+    /// <summary>The field being edited, for <see cref="Present"/>.</summary>
+    public static Value Editing(ObjectId obj, string component, string field)
+        => Value.Object(("object", Value.Of(obj.ToString())), ("component", Value.Of(component)), ("field", Value.Of(field)));
+
+    /// <summary>Owners only, in a secure session: asks the server for a new invite. The answer lands in
+    /// <see cref="Invites"/> ("kettle join ADDRESS TOKEN") or, refused, in <see cref="Messages"/>.</summary>
+    public void RequestInvite(Role role = Role.Editor, string name = null, string[] folders = null)
+        => wire.Send(SessionServer.Msg("invite", ("role", Value.Of(role.ToString().ToLowerInvariant())), ("name", Value.Of(name)),
+            ("folders", folders == null ? Value.Null : Value.Array(folders.Select(Value.Of)))));
+
+    /// <summary>The address others dial to join (shown in invites); the app sets it to what it connected to.</summary>
+    public string Address = "<host:port>";
+    /// <summary>Invites this owner asked for, newest last: "kettle join ADDRESS TOKEN".</summary>
+    public readonly List<string> Invites = new();
+    /// <summary>Each person's folders (an agent's: the scene paths it may edit; empty: everywhere).</summary>
+    public readonly Dictionary<string, string[]> Folders = new();
+
+    readonly Dictionary<long, string> madeBy = new();
+    /// <summary>Who made a history entry that came from the session (<see cref="Who.Peer"/>), or null.</summary>
+    public string MadeBy(Entry e) => e != null && madeBy.TryGetValue(e.Seq, out var person) ? person : null;
 
     /// <summary>A soft lock while dragging or typing: others' edits to the object are refused until unlocked.</summary>
     public void Lock(ObjectId id) => wire.Send(SessionServer.Msg("lock", ("object", Value.Of(id.ToString()))));
@@ -273,8 +297,16 @@ public sealed class SessionClient : IDisposable
             }
             case "people":
                 People.Clear();
+                Folders.Clear();
                 foreach (var p in m.Get("people").Items)
+                {
                     People[p.Get("person").AsString] = (Enum.Parse<Role>(p.Get("role").AsString, true), p.Get("online").AsBool, (int)p.Get("edits").AsNumber);
+                    Folders[p.Get("person").AsString] = p.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : Array.Empty<string>();
+                }
+                break;
+            case "invited":
+                if (SessionServer.S(m, "token") is { } token) Invites.Add($"kettle join {Address} {token}");
+                else Messages.Add("no invite: " + SessionServer.S(m, "why"));
                 break;
             case "presence": Presence[m.Get("person").AsString] = m; break;
             case "locks":
@@ -351,7 +383,7 @@ public sealed class SessionClient : IDisposable
     {
         var cmd = Command.FromValue(m.Get("cmd"));
         string label = $"{by}: {SessionServer.S(m, "label")}";
-        try { Kernel.ApplyShared(cmd, Who.Peer, label); }
+        try { if (Kernel.ApplyShared(cmd, Who.Peer, label) is { } e) madeBy[e.Seq] = by; }
         catch (CommandError e) { Messages.Add($"out of step: \"{label}\" didn't apply here ({e.Message})"); }
         if (SessionServer.TouchesFiles(cmd)) SaveFiles();
     }

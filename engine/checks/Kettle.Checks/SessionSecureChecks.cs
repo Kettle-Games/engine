@@ -161,7 +161,56 @@ static class SessionSecureChecks
         }
     }
 
-    [Check("live-sessions-tls", Order = 18)]
+    /// <summary>What the editor's shell shows of the others: who is here (agents and their folders), each one's
+    /// selection, camera, pointer, the field they edit and an agent's area (a newcomer gets them too), who made each
+    /// shared history entry, and an owner asking for an invite.</summary>
+    [Check("live-sessions-presence", Order = 18)]
+    static void Presence()
+    {
+        using var room = new Room("presence");
+        var ada = room.Join("ada", room.Direct, room.Invites.Make(Role.Owner, "ada"));
+        var bo = room.Join("bo", room.Direct, room.Invites.Make(Role.Editor, "bo"));
+        var scout = room.Join("scout", room.Direct, room.Invites.Make(Role.Agent, "scout", ["scenes/meadow"]));
+        room.Until(() => ada.People.Count == 3, "ada to hear of everyone");
+        Expect.That(ada.People["scout"].role == Role.Agent && ada.Folders["scout"].SequenceEqual(["scenes/meadow/"]) && ada.Folders["bo"].Length == 0,
+            $"people: roles, and an agent's folders ({ada.People["scout"].role}; {string.Join(",", ada.Folders["scout"])}; bo {ada.Folders["bo"].Length})");
+
+        // bo selects the oak, looks at it, points at it and edits its position; the agent marks its area
+        var oak = bo.Kernel.Scene.FindPath("World/Oak").Id;
+        bo.Kernel.Selection.Selected.Add(oak);
+        bo.Present(camera: Value.Vector(0, 2, -6), pointer: Value.Vector(5, 0, 2), editing: SessionClient.Editing(oak, "Transform", "localPosition"));
+        scout.Present(area: Value.Object(("min", Value.Vector(-10, 0, -10)), ("max", Value.Vector(10, 5, 10))));
+        room.Until(() => ada.Presence.ContainsKey("bo") && ada.Presence.ContainsKey("scout"), "ada to see bo's and scout's presence");
+        var seen = ada.Presence["bo"];
+        Expect.That(seen.Get("selection").Items.Single().AsString == oak.ToString(), "bo's selection");
+        Expect.That(seen.Get("pointer").ToJson() == Value.Vector(5, 0, 2).ToJson() && seen.Get("camera").ToJson() == Value.Vector(0, 2, -6).ToJson(), "bo's pointer and camera");
+        Expect.That(seen.Get("editing").Get("field").AsString == "localPosition" && seen.Get("editing").Get("object").AsString == oak.ToString(), "the field bo edits");
+        Expect.That(ada.Presence["scout"].Get("area").Get("max").ToJson() == Value.Vector(10, 5, 10).ToJson(), "the agent's area");
+        // someone joining later sees where everyone is at once
+        var cy = room.Join("cy", room.Direct, room.Invites.Make(Role.Viewer, "cy"));
+        room.Until(() => cy.Presence.ContainsKey("bo") && cy.Presence.ContainsKey("scout"), "cy to get everyone's presence on joining");
+
+        // who made a shared history entry
+        room.Ok("bo", "set World/Oak.Transform.localPosition (5, 0, 2)");
+        room.Settle("bo's edit");
+        var entry = ada.Kernel.History.Timeline.Last(e => e.Who == Who.Peer);
+        Expect.Equal("bo", ada.MadeBy(entry), "ada's history knows bo made it");
+
+        // an owner asks for an invite; it works; an editor can't ask
+        ada.Address = room.Direct;
+        ada.RequestInvite(Role.Viewer, "dee");
+        room.Until(() => ada.Invites.Count == 1, "ada's invite");
+        string[] line = ada.Invites[0].Split(' ');
+        Expect.That(line.Length == 4 && line[0] == "kettle" && line[1] == "join" && line[2] == room.Direct, "an invite line to show: " + ada.Invites[0]);
+        var dee = room.Join("someone", room.Direct, line[3]);
+        Expect.That(dee.Name == "dee" && dee.Role == Role.Viewer, $"the invite lets dee in as a viewer ({dee.Name}, {dee.Role})");
+        bo.RequestInvite(Role.Owner);
+        room.Until(() => bo.Messages.Any(m => m.StartsWith("no invite:")), "bo's refusal");
+        Expect.That(bo.Messages.Last(m => m.StartsWith("no invite:")).Contains("only an owner"), "only an owner invites");
+        Note.Add("people with roles and an agent's folders; selection, camera, pointer, the field being edited and an agent's area, also for a newcomer; who made each shared entry; an owner's invite that works");
+    }
+
+        [Check("live-sessions-tls", Order = 18)]
     static void Secure()
     {
         using var room = new Room("tls");

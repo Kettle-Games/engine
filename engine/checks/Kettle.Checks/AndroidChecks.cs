@@ -105,9 +105,26 @@ static class AndroidChecks
             Adb(adb, serial, "shell", "wm", "dismiss-keyguard");
             Adb(adb, serial, "shell", "input", "keyevent", "82");
             Adb(adb, serial, "shell", "settings", "put", "system", "screen_off_timeout", "1800000");
+            // boot_completed comes before a fresh emulator has settled: for a while after it, the system still applies
+            // overlays and configuration (the navigation bar's, the launcher's), and each relaunches the activity in front
+            // (onPause, onStop, onDestroy, onCreate), which SDL can't survive in one process. Wait for the home screen
+            // to have the focus, then a little longer.
+            var settle = Stopwatch.StartNew();
+            while (settle.Elapsed.TotalSeconds < 120 && !Adb(adb, serial, "shell", "dumpsys", "window").Contains("mCurrentFocus=Window{", StringComparison.Ordinal))
+                Thread.Sleep(2000);
+            Thread.Sleep(10_000);
 
             string shot = $"/sdcard/Android/data/{id}/files/meadow.png";
             string output = Play(adb, serial, id, "--frames 60 --shot " + shot + " --size 640x360");
+            // still relaunched under us (the system settling): once more, saying so
+            string retried = "";
+            if (!output.Contains("Meadow on android") && output.Contains("onDestroy()"))
+            {
+                retried = $"; launched twice (the first was relaunched by the system: {Relaunches(adb, serial)})";
+                Thread.Sleep(10_000);
+                output = Play(adb, serial, id, "--frames 60 --shot " + shot + " --size 640x360");
+            }
+            if (!output.Contains("Meadow on android")) output += "\nthe system's activity log:\n" + SystemLog(adb, serial);
             Expect.That(output.Contains("Meadow on android"), $"the player started on Android\n{output}");
             Expect.That(output.Contains("arguments: --frames 60"), $"the launch arguments reached the player\n{output}");
             Expect.That(output.Contains("Meadow loaded with"), $"it loaded the game from the APK\n{output}");
@@ -117,7 +134,7 @@ static class AndroidChecks
                 string why = output.Split('\n').First(l => l.Contains("no GPU device")).Trim();
                 output = Play(adb, serial, id, "--frames 60");
                 Expect.That(output.Contains("60 frames in"), $"it played 60 frames without a GPU\n{output}");
-                Note.Add($"Meadow played 60 frames on {device}; no picture: {why}{physics}");
+                Note.Add($"Meadow played 60 frames on {device}; no picture: {why}{physics}{retried}");
                 return;
             }
             string copy = Path.Combine(root, "meadow-android.png");
@@ -130,7 +147,7 @@ static class AndroidChecks
             var ground = Px(img.Width / 2, img.Height * 11 / 12);
             Expect.That(sky.B > sky.R && sky.B > 100, $"sky at the top: {sky}");
             Expect.That(ground.G > ground.B && ground.G > 60, $"meadow at the bottom: {ground}");
-            Note.Add($"Meadow on {device} through Vulkan: {img.Width}x{img.Height}, APK {new FileInfo(r.Player).Length / 1024} KB{physics}");
+            Note.Add($"Meadow on {device} through Vulkan: {img.Width}x{img.Height}, APK {new FileInfo(r.Player).Length / 1024} KB{physics}{retried}");
         }
         finally
         {
@@ -164,6 +181,15 @@ static class AndroidChecks
         if (!log.Contains(" frames in ")) log += $"\n(after {waited.Elapsed.TotalSeconds:F0} s)";
         return log;
     }
+
+    /// <summary>The activity manager's and window manager's lines (why an activity was paused, stopped or relaunched).</summary>
+    static string SystemLog(string adb, string serial) =>
+        string.Join("\n", Adb(adb, serial, "logcat", "-d", "-v", "brief", "ActivityTaskManager:I", "ActivityManager:I", "WindowManager:W", "*:S")
+            .Split('\n').TakeLast(40));
+
+    /// <summary>A one-line why from the system's log for the relaunch, if it said.</summary>
+    static string Relaunches(string adb, string serial) =>
+        SystemLog(adb, serial).Split('\n').LastOrDefault(l => l.Contains("onfig", StringComparison.Ordinal) || l.Contains("elaunch", StringComparison.Ordinal) || l.Contains("verlay", StringComparison.Ordinal))?.Trim() ?? "no reason logged";
 
     static string Logcat(string adb, string serial) =>
         Adb(adb, serial, "logcat", "-d", "-v", "raw", "DOTNET:V", "kettle:V", "SDL:V", "SDL/APP:V", "AndroidRuntime:E", "monodroid:W", "mono-rt:V", "*:S");

@@ -607,7 +607,7 @@ public sealed partial class LevelShell : IShell
             x += c.Text(x, ty, $"cell ({cell.X.ToString("0.##", CultureInfo.InvariantCulture)}, {cell.Z.ToString("0.##", CultureInfo.InvariantCulture)})", Theme.Dim) + 16;
         }
         if (Commands.LastAnswer.Length > 0)
-            c.Text(x, ty, Commands.LastAnswer.Length > 90 ? Commands.LastAnswer[..90] : Commands.LastAnswer, Commands.LastOk ? Theme.Good : Theme.Warn);
+            c.Text(x, ty, Commands.LastAnswer.Length > 90 ? Commands.LastAnswer[..90] : Commands.LastAnswer, Commands.LastOk ? Theme.Text : Theme.Warn);
     }
 
     // ---- helpers ----
