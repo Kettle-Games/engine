@@ -159,9 +159,9 @@ public sealed partial class LevelShell : IShell
     /// <summary>The tool rail's height: tools, prefabs while placing, the grid.</summary>
     float RailHeight()
     {
-        int prefabs = Current == Tool.Place ? Prefabs().Count() : 0;
-        int sections = prefabs > 0 ? 3 : 2;
-        int rows = ToolNames.Length + prefabs;
+        int prefabCount = Current == Tool.Place ? Prefabs().Count : 0;
+        int sections = prefabCount > 0 ? 3 : 2;
+        int rows = ToolNames.Length + prefabCount;
         return 2 * Theme.Pad + sections * Theme.Row + rows * (Theme.Row + Theme.Gap) + (sections - 1) * Theme.Pad + Theme.Row;
     }
 
@@ -233,9 +233,24 @@ public sealed partial class LevelShell : IShell
         return true;
     }
 
+    // what the grid shows and picks, worked out once per change to the scene (not per frame)
+    readonly List<(ObjectId id, Vector3 pos, int depth)> pickable = new();
+    int pickSeen = -1;
+    object pickScene;
+
+    List<(ObjectId id, Vector3 pos, int depth)> Pickable(SceneData scene)
+    {
+        int seen = k.History.Timeline.Count;
+        if (ReferenceEquals(scene, pickScene) && seen == pickSeen) return pickable;
+        pickScene = scene; pickSeen = seen;
+        pickable.Clear();
+        pickable.AddRange(PickableNow(scene));
+        return pickable;
+    }
+
     /// <summary>Objects the grid shows and picks: roots and their children (a prefab's parts are picked with it),
     /// leaving out the camera's helpers and anything wider than 4 m (grounds).</summary>
-    static IEnumerable<(ObjectId id, Vector3 pos, int depth)> Pickable(SceneData scene)
+    static IEnumerable<(ObjectId id, Vector3 pos, int depth)> PickableNow(SceneData scene)
     {
         foreach (var root in scene.Roots)
         {
@@ -503,8 +518,20 @@ public sealed partial class LevelShell : IShell
 
     // ---- helpers ----
 
-    IEnumerable<string> Prefabs()
-        => k.Workspace.Files.All.Where(e => e.Type == "prefab").Select(e => e.Path).OrderBy(p => p, StringComparer.Ordinal);
+    readonly List<string> prefabs = new();
+    int prefabsSeen = -1, prefabsCount = -1;
+
+    /// <summary>The project's prefabs by path, listed once per change.</summary>
+    List<string> Prefabs()
+    {
+        int seen = k.History.Timeline.Count;
+        int count = k.Workspace.Files.All is ICollection<Kettle.Kernel.FileIndex.Entry> all ? all.Count : -2;
+        if (seen == prefabsSeen && count == prefabsCount && count >= 0) return prefabs;
+        prefabsSeen = seen; prefabsCount = count;
+        prefabs.Clear();
+        prefabs.AddRange(k.Workspace.Files.All.Where(e => e.Type == "prefab").Select(e => e.Path).OrderBy(p => p, StringComparer.Ordinal));
+        return prefabs;
+    }
 
     static string PrefabName(string path)
     {

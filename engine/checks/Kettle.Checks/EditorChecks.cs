@@ -403,10 +403,13 @@ static class EditorChecks
         new Driver(level, c).Click(level.Find("toast undo")!.Value.Center);
         Expect.That(Near(Position(), was), "the toast's Undo takes the change back");
         Expect.That(level.Toasts.Latest?.StartsWith("Undid: Oak - position", StringComparison.Ordinal) == true, $"and says so (\"{level.Toasts.Latest}\")");
+        k.Run("set Player.Walker.speed 6", Who.Script);
+        Expect.Equal("Player - speed 4 -> 6", level.Toasts.Latest, "a script's field in plain words");
+        k.Run("undo", Who.Script);
         k.Run("select World/Oak", Who.Script);
-        Expect.Equal(2, level.Toasts.Count, "selecting isn't a change, so it isn't a toast");
+        Expect.Equal(4, level.Toasts.Count, "selecting isn't a change, so it isn't a toast");
         level.Commands.Send("set World/Nope.Transform.localPosition (1, 2, 3)");
-        Expect.That(level.Toasts.Count == 3 && level.Toasts.Latest.Contains("Nope"), "a refused line shows as a toast too");
+        Expect.That(level.Toasts.Count == 5 && level.Toasts.Latest.Contains("Nope"), "a refused line shows as a toast too");
         Run(level, (int)(Toasts.Life * 60) + 10);
         Expect.Equal(0, level.Toasts.Count, "toasts fade after a few seconds");
         level.Dispose();
@@ -565,6 +568,202 @@ static class EditorChecks
         Expect.That(Near(e, new Vector3(0, 30, 0), 0.02f), $"a world-y turn under a parent turned about y is a local-y turn ({e})");
         studio.Dispose();
         Note.Add("move/rotate/scale on W/E/R, 80 pt handles at any distance, hover fade, one command per drag, Ctrl snaps 15 deg");
+    }
+
+    // ---- the inspector's cards ----
+
+    /// <summary>A behaviour the inspector check registers: two fields with code defaults, a tooltip and a range.</summary>
+    public sealed class Lamp : Behaviour
+    {
+        [Tooltip("how bright, 0 to 10")][Range(0, 10)] public float brightness = 3;
+        public bool lit = true;
+        public float flicker;
+    }
+
+    [Check("editor-inspector", Order = 57)]
+    static void InspectorCards()
+    {
+        using var rig = new Rig("inspector");
+        var k = rig.K;
+        k.Live.Runtime.Types.Register<Lamp>();
+        var c = CanvasAt(1, out _);
+        var studio = new StudioShell(k);
+        var d = new Driver(studio, c);
+        void Idle(int n = 2) { for (int i = 0; i < n; i++) d.Frame(new ShellInput { Pointer = new(-1, -1) }); }
+        k.Run("add Player Lamp", Who.Script);
+        k.Run("set Player.Lamp.brightness 7", Who.Script);
+        var lamp = k.Scene.FindPath("Player")!.GetComponent("Lamp")!;
+        k.Run("select Player", Who.Script);
+        Idle();
+
+        // Transform always shows position, rotation and scale, set or not
+        Expect.That(studio.Find("field Transform.localRotation.x") != null && studio.Find("field Transform.localScale.y") != null,
+            "Transform shows rotation and scale though the file sets only position");
+        Expect.That(studio.Find("reset Transform.localPosition") == null, "a position at the default has no dot");
+        // a behaviour's card has every field its code declares; a value off the code's default has a copper dot
+        Expect.That(studio.Find("field Lamp.brightness") != null && studio.Find("reset Lamp.brightness") != null, "brightness 7 (code default 3) is marked changed");
+        Expect.That(studio.Find("field Lamp.lit") != null && studio.Find("field Lamp.flicker") != null && studio.Find("reset Lamp.lit") == null,
+            "fields the file doesn't set show at their code defaults, unmarked");
+        // a field the type doesn't know (or a type the runtime doesn't) still shows, from the file
+        Expect.That(studio.Find("field Walker.speed") != null, "an unregistered behaviour's saved fields still show");
+
+        // the card's switch: off saves "enabled": false; on again takes the key away (a missing key is on)
+        Expect.That(studio.Find("enabled Transform") == null && studio.Find("enabled Lamp") != null, "every card but Transform has an on/off switch");
+        d.Click(studio.Find("enabled Lamp")!.Value.Center);
+        Expect.That(lamp.Get("enabled") is { Kind: ValueKind.Bool, AsBool: false }, "switching Lamp off saves enabled: false");
+        Idle();
+        Expect.That(studio.Find("field Lamp.brightness") != null && studio.Find("field Lamp.enabled") == null, "the switch doesn't fold the card, and enabled isn't a field row");
+        d.Click(studio.Find("enabled Lamp")!.Value.Center);
+        Expect.That(lamp.Get("enabled") == null, "switching it on again clears the key");
+        Idle();
+
+        // the dot puts the default back (a clear: the file no longer sets it)
+        d.Click(studio.Find("reset Lamp.brightness")!.Value.Center);
+        Expect.That(lamp.Get("brightness") == null, "clicking the dot clears brightness to the code's default");
+        Idle();
+        Expect.That(studio.Find("reset Lamp.brightness") == null && studio.Find("field Lamp.brightness") != null, "and the dot goes; brightness still shows, at 3");
+        k.Run("undo", Who.Script);
+        Idle();
+
+        // hovering a field's name shows its card (tooltip, default, last change)
+        var bright = studio.Find("field Lamp.brightness")!.Value;
+        d.Frame(new ShellInput { Pointer = new(bright.X - 80, bright.Center.Y) });
+        d.Frame(new ShellInput { Pointer = new(bright.X - 80, bright.Center.Y) });
+        Expect.That(studio.Find("field card") is { } card && card.Right <= bright.X, "hovering a field's name opens its card beside the inspector");
+
+        // cards fold to a one-line summary
+        d.Click(studio.Find("card Transform")!.Value.Center);
+        Idle();
+        Expect.That(studio.Find("field Transform.localPosition.x") == null && studio.Find("card Transform") != null, "a folded card hides its fields");
+        Fits(c, "folded inspector");
+        d.Click(studio.Find("card Transform")!.Value.Center);
+        Idle();
+        Expect.That(studio.Find("field Transform.localPosition.x") != null, "and opens again");
+
+        // the filter keeps only the fields whose names match
+        d.Click(studio.Find("inspector filter")!.Value.Center);
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Typed = "bri" });
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Keys = ShellKeys.Enter });
+        Idle();
+        Expect.That(studio.Find("field Lamp.brightness") != null && studio.Find("field Lamp.lit") == null && studio.Find("field Transform.localPosition.x") == null,
+            "filtering \"bri\" leaves Lamp's brightness alone");
+        studio.Dispose();
+        Note.Add("Transform's three fields always; every declared field with defaults; copper dots reset; hover card; folding; filter");
+    }
+
+    // ---- a scene the size of a real game ----
+
+    /// <summary>Writes scenes/big.scene.json into a project: about 3,000 objects (30 areas of 10 blocks of 9 props,
+    /// three deep under World), each prop with a Shape, a Collider and a script-like component, spread over 300 m.</summary>
+    public static int WriteBigScene(string project)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("{\n  \"kettle\": \"scene\",\n  \"version\": 2,\n  \"name\": \"Big\",\n  \"objects\": [\n");
+        long next = 1;
+        string Id() => (0x4269670000000000L + next++).ToString("x16");
+        int count = 0;
+        void Obj(string id, string name, string parent, string parentPath, string comps)
+        {
+            if (count++ > 0) sb.Append(",\n");
+            sb.Append($"    {{\"$id\": \"{id}\", \"name\": \"{name}\"");
+            if (parent != null) sb.Append($", \"parent\": {{\"$ref\": \"{parent}\", \"path\": \"{parentPath}\"}}");
+            sb.Append($", \"components\": [{comps}]}}");
+        }
+        string T(float x, float z) => $"{{\"$type\": \"Transform\", \"$id\": \"{Id()}\", \"localPosition\": [{x}, 0, {z}]}}";
+        Obj(Id(), "Sun", null, null, $"{{\"$type\": \"Transform\", \"$id\": \"{Id()}\", \"localRotation\": [50, -30, 0]}}, {{\"$type\": \"Light\", \"$id\": \"{Id()}\", \"kind\": \"directional\"}}");
+        string world = Id();
+        Obj(world, "World", null, null, T(0, 0));
+        for (int a = 0; a < 30; a++)
+        {
+            string area = Id(), areaPath = $"World/Area {a}";
+            Obj(area, $"Area {a}", world, "World", T(a % 6 * 50 - 150, a / 6 * 50 - 125));
+            for (int b = 0; b < 10; b++)
+            {
+                string block = Id(), blockPath = $"{areaPath}/Block {b}";
+                Obj(block, $"Block {b}", area, areaPath, T(b % 5 * 9 - 18, b / 5 * 9 - 4));
+                for (int p = 0; p < 9; p++)
+                    Obj(Id(), $"Prop {p}", block, blockPath,
+                        T(p % 3 * 2.5f - 2.5f, p / 3 * 2.5f - 2.5f)
+                        + $", {{\"$type\": \"Shape\", \"$id\": \"{Id()}\", \"mesh\": \"{(p % 2 == 0 ? "cylinder" : "cube")}\", \"color\": \"#6B8A4B\"}}"
+                        + $", {{\"$type\": \"Collider\", \"$id\": \"{Id()}\", \"size\": [1, 2, 1]}}"
+                        + $", {{\"$type\": \"Sway\", \"$id\": \"{Id()}\", \"speed\": {p * 0.25f}, \"amount\": 0.1, \"tag\": \"tree\"}}");
+            }
+        }
+        sb.Append("\n  ]\n}\n");
+        File.WriteAllText(Path.Combine(project, "scenes", "big.scene.json"), sb.ToString());
+        return count;
+    }
+
+    [Check("editor-big-scene", Order = 58)]
+    static void BigScene()
+    {
+        string dir = Paths.Scratch("big-scene");
+        KernelChecks.CopyMeadow(dir);
+        int objects = WriteBigScene(dir);
+        using var k = Kernel.Kernel.Open(dir);
+        new LiveBridge(k, new Runtime { Deterministic = true }).Start();
+        var open = k.Run("open scenes/big.scene.json", Who.Script);
+        Expect.That(open.Ok, "the big scene opens: " + open.Text);
+        Expect.That(k.Scene.Count >= 3000, $"{k.Scene.Count} objects");
+        var c = CanvasAt(1, out _);
+        var prop = k.Scene.FindPath("World/Area 17/Block 4/Prop 5")!.Id;
+
+        // the studio's hierarchy: folded at the start, the selection revealed, a search across every object
+        var studio = new StudioShell(k);
+        var d = new Driver(studio, c);
+        void Idle(int n = 2) { for (int i = 0; i < n; i++) d.Frame(new ShellInput { Pointer = new(-1, -1), Dt = 1 / 60f }); }
+        k.Run("select none", Who.Script);
+        Idle();
+        Expect.That(studio.HierarchyRows <= 5, $"a big scene's hierarchy starts folded ({studio.HierarchyRows} rows)");
+        k.Run("select \"World/Area 17/Block 4/Prop 5\"", Who.Script);
+        Idle(3);
+        Expect.That(studio.Find("hierarchy World/Area 17/Block 4/Prop 5") is { } row && row.Y >= 0 && row.Bottom <= c.Height,
+            "selecting a deep object opens its parents and scrolls its row into view");
+        d.Click(studio.Find("hierarchy search")!.Value.Center);
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Typed = "Prop 5" });
+        d.Frame(new ShellInput { Pointer = new(-1, -1), Keys = ShellKeys.Enter });
+        Idle();
+        Expect.Equal(300, studio.HierarchyRows, "searching \"Prop 5\" finds the 300 of them");
+        var found = studio.Find("hierarchy World/Area 0/Block 0/Prop 5") ?? throw new CheckFailed("the first found row isn't drawn");
+        d.Click(found.Center);
+        Expect.Equal("World/Area 0/Block 0/Prop 5", k.Scene.PathOf(k.Selection.Selected[0]), "clicking a found row selects it");
+
+        // picking in the view among thousands
+        k.Run("select none", Who.Script);
+        studio.Camera.FrameObjects(k.Scene, new[] { prop });
+        Idle(30);
+        var at = studio.ScreenOf(Placement.World(k.Scene, prop).Translation)!.Value;
+        d.Click(at);
+        Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]) == "World/Area 17/Block 4/Prop 5",
+            $"clicking the prop picks it ({(k.Selection.Selected.Count > 0 ? k.Scene.PathOf(k.Selection.Selected[0]) : "nothing")})");
+        studio.Dispose();
+
+        // each shell, both panel modes: the shell's own frame (layout, picking under the pointer, drawing into the
+        // canvas) stays within budget, idle and with a prop selected
+        var report = new List<string>();
+        foreach (var shell in new IShell[] { new LevelShell(k), new StudioShell(k) })
+        foreach (var mode in new[] { PanelMode.All, PanelMode.Focus })
+        {
+            shell.Panels = mode;
+            var input = new ShellInput { Pointer = shell.ViewRect.Center + new Vector2(30, 20), Dt = 1 / 60f };
+            foreach (bool selected in new[] { false, true })
+            {
+                k.Run(selected ? $"select {Lines.Ref(k.Scene, prop)}" : "select none", Who.Script);
+                for (int i = 0; i < 120; i++) shell.Frame(input, c, null);   // past the JIT's first tier
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 0; i < 60; i++) shell.Frame(input, c, null);
+                double ms = sw.Elapsed.TotalMilliseconds / 60;
+                long bytes = (GC.GetAllocatedBytesForCurrentThread() - before) / 60;
+                string what = $"{shell.Name} {mode.ToString().ToLowerInvariant()}{(selected ? " selected" : "")}";
+                report.Add($"{what} {ms:0.00} ms {bytes} B");
+                Expect.That(ms < 8, $"{what}: {ms:0.00} ms a frame with {k.Scene.Count} objects (budget 8)");
+                Expect.That(bytes < 4096, $"{what}: {bytes} B a frame (budget 4 KB)");
+            }
+            shell.Dispose();
+        }
+        Console.WriteLine("      " + string.Join("; ", report));
+        Note.Add($"{k.Scene.Count} objects: hierarchy folded, reveal, search, pick; every shell and mode under 8 ms and 4 KB a frame");
     }
 
     // ---- kettle convert-unity --port ----
