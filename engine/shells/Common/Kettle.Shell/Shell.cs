@@ -16,19 +16,34 @@ public enum ShellKeys
     Home = 512, End = 1024, Z = 2048, Y = 4096, S = 8192, A = 16384, Ctrl = 1 << 20, Shift = 1 << 21,
 }
 
-/// <summary>The pointer and keyboard this frame, from the window or from a script.</summary>
+/// <summary>Keys the scene view reads while held (flying, Alt for orbit and zoom) or pressed (F frames).</summary>
+[Flags]
+public enum ViewKeys
+{
+    None = 0, W = 1, A = 2, S = 4, D = 8, Q = 16, E = 32, Shift = 64, Alt = 128, Ctrl = 256, F = 512, R = 1024,
+}
+
+/// <summary>The pointer and keyboard this frame, from the window or from a script. Positions are in points.</summary>
 public struct ShellInput
 {
     public Vector2 Pointer;
+    /// <summary>The left button: pressed or released this frame, held now.</summary>
     public bool Pressed, Released, Held;
-    public bool PanHeld;
-    public Vector2 PanDelta;
+    public bool RightHeld, MiddleHeld;
+    /// <summary>How far the pointer moved since the last frame, in points.</summary>
+    public Vector2 Delta;
     public float Wheel;
+    /// <summary>Seconds since the last frame (0: a sixtieth).</summary>
+    public float Dt;
+    /// <summary>View keys held now, and pressed this frame.</summary>
+    public ViewKeys Down, Hit;
     /// <summary>Characters typed this frame (null when none).</summary>
     public string Typed;
     public ShellKeys Keys;
 
     public readonly bool Key(ShellKeys k) => (Keys & k) == k;
+    public readonly bool Is(ViewKeys k) => (Down & k) == k;
+    public readonly bool Tapped(ViewKeys k) => (Hit & k) == k;
 }
 
 /// <summary>An editor shell: a way of looking at and editing the game. It holds no game state (only how it looks: the
@@ -46,8 +61,14 @@ public interface IShell : IDisposable
     Vector3? WorldAt(Vector2 screen);
     /// <summary>The screen point of a world point in the main view, if it has one.</summary>
     Vector2? ScreenOf(Vector3 world);
+    /// <summary>The main view's rectangle (points), as last laid out.</summary>
+    Rect ViewRect { get; }
+    /// <summary>The main view's camera, if it has one.</summary>
+    SceneCamera Camera { get; }
     /// <summary>The lines this shell sent the kernel.</summary>
     CommandSender Commands { get; }
+    /// <summary>Every panel up (<see cref="PanelMode.All"/>), or only what's needed (<see cref="PanelMode.Focus"/>).</summary>
+    PanelMode Panels { get; set; }
 }
 
 /// <summary>Sends command lines for a shell (as <see cref="Who.Mouse"/>, or the command bar's) and keeps what it sent and what came
@@ -64,7 +85,11 @@ public sealed class CommandSender
     public bool Send(string line) => Send(line, Who.Mouse);
 
     /// <summary>Shows a refusal the shell decided on itself (nothing was sent).</summary>
-    public void LastRefusal(string why) { LastAnswer = why; LastOk = false; }
+    public void LastRefusal(string why) { LastAnswer = why; LastOk = false; Refused?.Invoke(why); }
+
+    /// <summary>Raised with the reason whenever a line is refused (or the shell refuses something itself): focus mode
+    /// shows it as an amber toast.</summary>
+    public event Action<string> Refused;
 
     /// <summary>A line typed into the shell's command bar goes as <see cref="Who.Bar"/>.</summary>
     public bool Send(string line, Who who)
@@ -73,7 +98,7 @@ public sealed class CommandSender
         LastAnswer = a.Text;
         LastOk = a.Ok;
         if (a.Ok) Sent.Add(line);
-        else Log.Warn($"shell: `{line}` refused: {a.Text}");
+        else { Log.Warn($"shell: `{line}` refused: {a.Text}"); Refused?.Invoke(a.Text); }
         return a.Ok;
     }
 }

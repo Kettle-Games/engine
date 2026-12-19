@@ -22,7 +22,7 @@
     <DefineConstants>$(DefineConstants);KETTLE_IOS;KETTLE_MOBILE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Player/Program.cs" />
+    <Compile Include="../Player/*.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(KettleGameScripts)' != ''">
     <Compile Include="$(KettleGameScripts)/**/*.cs" />

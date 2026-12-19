@@ -1,0 +1,99 @@
+using SDL;
+using static SDL.SDL3;
+
+namespace Kettle.Platform;
+
+/// <summary>What a game asks of its window: the mouse held for mouse-look, the cursor shown or hidden, fullscreen or
+/// windowed, a size, vertical sync, and the display's sizes. Each does nothing without a window (headless).</summary>
+public sealed unsafe partial class GpuDevice
+{
+    public enum WindowMode { ExclusiveFullscreen, BorderlessFullscreen, Maximized, Windowed }
+
+    /// <summary>Mouse-look: the cursor hidden and held, the mouse reporting only movement (<see cref="Mouse.Delta"/>).</summary>
+    public void CaptureMouse(bool on) { if (Window != null) SDL_SetWindowRelativeMouseMode(Window, on); }
+
+    public void ShowCursor(bool on) { if (Window == null) return; if (on) SDL_ShowCursor(); else SDL_HideCursor(); }
+
+    /// <summary>Whether the window has the keyboard.</summary>
+    public bool Focused => Window == null || (SDL_GetWindowFlags(Window) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0;
+
+    public void SetWindowMode(WindowMode mode)
+    {
+        if (Window == null) return;
+        switch (mode)
+        {
+            case WindowMode.ExclusiveFullscreen:
+            {
+                // the display's own mode, at the window's size if the display offers it
+                var display = SDL_GetDisplayForWindow(Window);
+                SDL_DisplayMode closest;
+                int w, h;
+                SDL_GetWindowSize(Window, &w, &h);
+                if (SDL_GetClosestFullscreenDisplayMode(display, w, h, 0, false, &closest)) SDL_SetWindowFullscreenMode(Window, &closest);
+                else SDL_SetWindowFullscreenMode(Window, SDL_GetDesktopDisplayMode(display));
+                SDL_SetWindowFullscreen(Window, true);
+                break;
+            }
+            case WindowMode.BorderlessFullscreen:
+                SDL_SetWindowFullscreenMode(Window, null);
+                SDL_SetWindowFullscreen(Window, true);
+                break;
+            case WindowMode.Maximized:
+                SDL_SetWindowFullscreen(Window, false);
+                SDL_MaximizeWindow(Window);
+                break;
+            default:
+                SDL_SetWindowFullscreen(Window, false);
+                SDL_RestoreWindow(Window);
+                break;
+        }
+    }
+
+    /// <summary>Sizes the window (in exclusive fullscreen, picks the display mode nearest that size).</summary>
+    public void SetWindowSize(int width, int height)
+    {
+        if (Window == null || width <= 0 || height <= 0) return;
+        if ((SDL_GetWindowFlags(Window) & SDL_WindowFlags.SDL_WINDOW_FULLSCREEN) != 0 && SDL_GetWindowFullscreenMode(Window) != null)
+        {
+            SDL_DisplayMode closest;
+            if (SDL_GetClosestFullscreenDisplayMode(SDL_GetDisplayForWindow(Window), width, height, 0, false, &closest))
+                SDL_SetWindowFullscreenMode(Window, &closest);
+            return;
+        }
+        SDL_SetWindowSize(Window, width, height);
+    }
+
+    /// <summary>Waits for the display between frames (on), or shows each as it's ready (off, where the driver can).</summary>
+    public void SetVSync(bool on)
+    {
+        if (Window == null) return;
+        var mode = on ? SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC
+            : SDL_WindowSupportsGPUPresentMode(Handle, Window, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_IMMEDIATE) ? SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_IMMEDIATE
+            : SDL_WindowSupportsGPUPresentMode(Handle, Window, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_MAILBOX) ? SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_MAILBOX
+            : SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC;
+        SDL_SetGPUSwapchainParameters(Handle, Window, SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
+    }
+
+    /// <summary>The fullscreen sizes the window's display offers, largest first, and the display's own.</summary>
+    public (int Width, int Height, int Hz)[] DisplayModes(out (int Width, int Height, int Hz) desktop)
+    {
+        desktop = (Width, Height, 60);
+        if (Window == null) return [];
+        var display = SDL_GetDisplayForWindow(Window);
+        if (SDL_GetDesktopDisplayMode(display) is var d && d != null) desktop = (d->w, d->h, (int)MathF.Round(d->refresh_rate));
+        int count;
+        var modes = SDL_GetFullscreenDisplayModes(display, &count);
+        if (modes == null) return [];
+        var list = new (int, int, int)[count];
+        for (int i = 0; i < count; i++) list[i] = (modes[i]->w, modes[i]->h, (int)MathF.Round(modes[i]->refresh_rate));
+        SDL_free(modes);
+        return list;
+    }
+
+    /// <summary>The system clipboard's text ("" if none).</summary>
+    public static string ClipboardText
+    {
+        get => SDL_GetClipboardText() ?? "";
+        set => SDL_SetClipboardText(value ?? "");
+    }
+}

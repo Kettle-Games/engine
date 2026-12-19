@@ -2,29 +2,53 @@ using System.Numerics;
 
 namespace Kettle.UI;
 
-/// <summary>What to draw this frame: quads, lines and text in pixels, in order, with clip rectangles. Begin it each
-/// frame; drawing reuses its arrays (it only grows, so a steady UI allocates nothing).</summary>
+/// <summary>What to draw this frame: quads, lines and text in points, in order, with clip rectangles. A point is
+/// <see cref="Scale"/> pixels (the UI scale: 1 on a 100% display, 2 on a 200% one), so shells lay out in points and
+/// look the same size on any display. Begin it each frame; drawing reuses its arrays (it only grows, so a steady UI
+/// allocates nothing).</summary>
 public sealed class UiCanvas
 {
-    public UiFont Font { get; }
-    public int Width { get; private set; }
-    public int Height { get; private set; }
+    public UiFont Font { get; private set; }
+    /// <summary>The canvas in points (its pixels over <see cref="Scale"/>).</summary>
+    public float Width { get; private set; }
+    public float Height { get; private set; }
+    public int PixelWidth { get; private set; }
+    public int PixelHeight { get; private set; }
+    /// <summary>Pixels per point. Set it with <see cref="SetFont"/>, whose glyphs are baked for it.</summary>
+    public float Scale { get; private set; } = 1;
+    /// <summary>Text runs this frame that didn't fit: wider than the rectangle they're centred in, or running past
+    /// the clip's right edge (so cut off). A check reads it; 0 means nothing clipped.</summary>
+    public int Overflows { get; private set; }
+    /// <summary>When set, the first overflowing text of the frame is kept in <see cref="FirstOverflow"/> (checks only:
+    /// it allocates).</summary>
+    public bool RecordOverflows;
+    public string FirstOverflow { get; private set; }
     UiVertex[] vertices = new UiVertex[6 * 4096];
     UiBatch[] batches = new UiBatch[64];
     int vertexCount, batchCount;
     Rect clip;
 
-    public UiCanvas(UiFont font) { Font = font; }
+    public UiCanvas(UiFont font, float scale = 1) { Font = font; Scale = font?.Scale ?? scale; }
+
+    /// <summary>A new font (a scale or theme change, never per frame): the canvas takes its scale.</summary>
+    public void SetFont(UiFont font, float scale)
+    {
+        Font = font;
+        Scale = font?.Scale ?? scale;
+    }
 
     public ReadOnlySpan<UiVertex> Vertices => vertices.AsSpan(0, vertexCount);
     public ReadOnlySpan<UiBatch> Batches => batches.AsSpan(0, batchCount);
     public int Quads => vertexCount / 6;
 
-    public void Begin(int width, int height)
+    /// <summary>Starts a frame on a target of <paramref name="pixelWidth"/> × <paramref name="pixelHeight"/> pixels.</summary>
+    public void Begin(int pixelWidth, int pixelHeight)
     {
-        Width = width; Height = height;
+        PixelWidth = pixelWidth; PixelHeight = pixelHeight;
+        Width = pixelWidth / Scale; Height = pixelHeight / Scale;
         vertexCount = 0; batchCount = 0;
-        clip = new Rect(0, 0, width, height);
+        Overflows = 0; FirstOverflow = null;
+        clip = new Rect(0, 0, Width, Height);
         NewBatch();
     }
 
@@ -50,26 +74,133 @@ public sealed class UiCanvas
     }
 
     void Quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud, Vector4 color)
+        => Quad(a, b, c, d, ua, ub, uc, ud, color, color, color, color);
+
+    void Quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud, Vector4 ca, Vector4 cb, Vector4 cc, Vector4 cd)
     {
+        if (backdrop) { ua = BackdropUv(a); ub = BackdropUv(b); uc = BackdropUv(c); ud = BackdropUv(d); }
         if (vertexCount + 6 > vertices.Length) Array.Resize(ref vertices, vertices.Length * 2);
         var v = vertices.AsSpan(vertexCount, 6);
-        v[0] = new UiVertex { Position = a, Uv = ua, Color = color };
-        v[1] = new UiVertex { Position = b, Uv = ub, Color = color };
-        v[2] = new UiVertex { Position = c, Uv = uc, Color = color };
-        v[3] = new UiVertex { Position = a, Uv = ua, Color = color };
-        v[4] = new UiVertex { Position = c, Uv = uc, Color = color };
-        v[5] = new UiVertex { Position = d, Uv = ud, Color = color };
+        v[0] = new UiVertex { Position = a, Uv = ua, Color = ca };
+        v[1] = new UiVertex { Position = b, Uv = ub, Color = cb };
+        v[2] = new UiVertex { Position = c, Uv = uc, Color = cc };
+        v[3] = new UiVertex { Position = a, Uv = ua, Color = ca };
+        v[4] = new UiVertex { Position = c, Uv = uc, Color = cc };
+        v[5] = new UiVertex { Position = d, Uv = ud, Color = cd };
         vertexCount += 6;
         batches[batchCount - 1].Count += 6;
     }
 
     static Vector4 V(Color c) => new(c.r, c.g, c.b, c.a);
 
+    // ---- the backdrop seam ----
+    // A glass fill (a Frost panel) marks its vertices with a texture coordinate below zero that carries where it is
+    // on screen: uv = -(1 + position / size), so -1..-2 across the canvas. The ui shader samples its atlas with a
+    // clamping sampler, so today that reads the atlas's corner texel, which is white: exactly a solid fill. A blurred
+    // copy of the scene (the render lane's quarter-size blur) can later be sampled there by the shader: when uv < 0,
+    // colour = lerp(blur(-uv - 1), colour, alpha). Nothing else changes for the shells.
+    bool backdrop;
+
+    /// <summary>The backdrop coordinate of a canvas point (see the seam above).</summary>
+    public Vector2 BackdropUv(Vector2 p) => new(-1 - p.X / MathF.Max(1, Width), -1 - p.Y / MathF.Max(1, Height));
+
+    Vector2 WhitePoint => Font?.White ?? UiFont.WhiteFor(512);
+
+    /// <summary>A rectangle of glass: a fill marked to show the blurred scene behind it once the renderer offers one
+    /// (see the backdrop seam); until then, a plain fill.</summary>
+    public void GlassFill(Rect r, Color color)
+    {
+        backdrop = true;
+        Fill(r, color);
+        backdrop = false;
+    }
+
     public void Fill(Rect r, Color color)
     {
-        var w = UiFont.White;
+        var w = WhitePoint;
         Quad(new(r.X, r.Y), new(r.Right, r.Y), new(r.Right, r.Bottom), new(r.X, r.Bottom), w, w, w, w, V(color));
     }
+
+    /// <summary>A filled four-cornered shape (corners in order round it): a ground cell seen in perspective.</summary>
+    public void FillQuad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color color)
+    {
+        var w = WhitePoint;
+        Quad(a, b, c, d, w, w, w, w, V(color));
+    }
+
+    const int CornerSteps = 8;
+    static readonly Vector2[] Arc = MakeArc();
+    static Vector2[] MakeArc()
+    {
+        // a quarter circle from pointing left (-1, 0) to pointing up (0, -1)
+        var a = new Vector2[CornerSteps + 1];
+        for (int i = 0; i <= CornerSteps; i++)
+        {
+            float t = MathF.PI / 2 * i / CornerSteps;
+            a[i] = new Vector2(-MathF.Cos(t), -MathF.Sin(t));
+        }
+        return a;
+    }
+
+    /// <summary>A rounded rectangle, its edge smoothed over one pixel. <paramref name="feather"/> (points) widens
+    /// the fade to transparent outside it: a soft shadow.</summary>
+    public void RoundFill(Rect r, float radius, Color color, float feather = 0, bool backdrop = false)
+    {
+        this.backdrop = backdrop;
+        try { RoundFillQuads(r, radius, color, feather); } finally { this.backdrop = false; }
+    }
+
+    void RoundFillQuads(Rect r, float radius, Color color, float feather)
+    {
+        radius = MathF.Max(0, MathF.Min(radius, MathF.Min(r.W, r.H) / 2));
+        float aa = 1 / Scale, fade = MathF.Max(feather, aa);
+        // the inside shrinks by half the fade, so the colour's edge sits on the rectangle's edge
+        float shrink = feather > 0 ? 0 : aa / 2;
+        var inner = new Rect(r.X + shrink, r.Y + shrink, MathF.Max(0, r.W - 2 * shrink), MathF.Max(0, r.H - 2 * shrink));
+        float rad = MathF.Max(0, radius - shrink);
+        var w = WhitePoint;
+        var solid = V(color);
+        var clear = solid with { W = 0 };
+        // the middle: a cross of two rectangles
+        Quad(new(inner.X + rad, inner.Y), new(inner.Right - rad, inner.Y), new(inner.Right - rad, inner.Bottom), new(inner.X + rad, inner.Bottom), w, w, w, w, solid);
+        if (rad > 0)
+        {
+            Quad(new(inner.X, inner.Y + rad), new(inner.X + rad, inner.Y + rad), new(inner.X + rad, inner.Bottom - rad), new(inner.X, inner.Bottom - rad), w, w, w, w, solid);
+            Quad(new(inner.Right - rad, inner.Y + rad), new(inner.Right, inner.Y + rad), new(inner.Right, inner.Bottom - rad), new(inner.Right - rad, inner.Bottom - rad), w, w, w, w, solid);
+        }
+        // the edges' fades
+        Quad(new(inner.X + rad, inner.Y - fade), new(inner.Right - rad, inner.Y - fade), new(inner.Right - rad, inner.Y), new(inner.X + rad, inner.Y), w, w, w, w, clear, clear, solid, solid);
+        Quad(new(inner.X + rad, inner.Bottom), new(inner.Right - rad, inner.Bottom), new(inner.Right - rad, inner.Bottom + fade), new(inner.X + rad, inner.Bottom + fade), w, w, w, w, solid, solid, clear, clear);
+        Quad(new(inner.X - fade, inner.Y + rad), new(inner.X, inner.Y + rad), new(inner.X, inner.Bottom - rad), new(inner.X - fade, inner.Bottom - rad), w, w, w, w, clear, solid, solid, clear);
+        Quad(new(inner.Right, inner.Y + rad), new(inner.Right + fade, inner.Y + rad), new(inner.Right + fade, inner.Bottom - rad), new(inner.Right, inner.Bottom - rad), w, w, w, w, solid, clear, clear, solid);
+        // the corners: a fan and its fade, each a run of quads
+        Span<Vector2> centres = stackalloc Vector2[4];
+        centres[0] = new(inner.X + rad, inner.Y + rad); centres[1] = new(inner.Right - rad, inner.Y + rad);
+        centres[2] = new(inner.Right - rad, inner.Bottom - rad); centres[3] = new(inner.X + rad, inner.Bottom - rad);
+        for (int corner = 0; corner < 4; corner++)
+        {
+            var c = centres[corner];
+            for (int i = 0; i < CornerSteps; i++)
+            {
+                var d0 = Turn(Arc[i], corner); var d1 = Turn(Arc[i + 1], corner);
+                var p0 = c + d0 * rad; var p1 = c + d1 * rad;
+                if (rad > 0) Quad(c, p0, p1, p1, w, w, w, w, solid);
+                Quad(p0, p0 + d0 * fade, p1 + d1 * fade, p1, w, w, w, w, solid, clear, clear, solid);
+            }
+        }
+    }
+
+    /// <summary>A direction of the top-left corner's arc turned to corner 0..3 (clockwise from top left).</summary>
+    static Vector2 Turn(Vector2 d, int corner) => corner switch
+    {
+        0 => d,
+        1 => new Vector2(-d.Y, d.X),
+        2 => -d,
+        _ => new Vector2(d.Y, -d.X),
+    };
+
+    /// <summary>When its alpha is above 0, text gets this shadow, a point below it (legible over any picture).</summary>
+    public Color TextShadow;
 
     public void Outline(Rect r, Color color, float thickness = 1)
     {
@@ -85,7 +216,7 @@ public sealed class UiCanvas
         float len = d.Length();
         if (len < 1e-4f) return;
         var n = new Vector2(-d.Y, d.X) / len * (thickness / 2);
-        var w = UiFont.White;
+        var w = WhitePoint;
         Quad(a + n, b + n, b - n, a - n, w, w, w, w, V(color));
     }
 
@@ -93,7 +224,26 @@ public sealed class UiCanvas
     public float Text(float x, float y, ReadOnlySpan<char> text, Color color, TextSize size = TextSize.Normal)
     {
         if (Font == null) return 0;
-        float pen = MathF.Round(x), baseline = MathF.Round(y + Font.Ascent(size));
+        // glyphs start on whole pixels, so they stay as sharp as they were baked
+        float s = Scale;
+        float pen = MathF.Round(x * s) / s, baseline = MathF.Round((y + Font.Ascent(size)) * s) / s;
+        if (TextShadow.a > 0)
+        {
+            // every shadow first, so no shadow falls on a letter
+            var sc = V(TextShadow) with { W = TextShadow.a * color.a };
+            float sp = pen, sb = baseline + MathF.Max(1, MathF.Round(s)) / s;
+            foreach (char ch in text)
+            {
+                ref readonly var g = ref Font.Get(ch, size);
+                if (g.W > 0)
+                {
+                    float gx = sp + g.X, gy = sb + g.Y;
+                    Quad(new(gx, gy), new(gx + g.W, gy), new(gx + g.W, gy + g.H), new(gx, gy + g.H),
+                         new(g.U0, g.V0), new(g.U1, g.V0), new(g.U1, g.V1), new(g.U0, g.V1), sc);
+                }
+                sp += g.Advance;
+            }
+        }
         var c = V(color);
         foreach (char ch in text)
         {
@@ -106,7 +256,14 @@ public sealed class UiCanvas
             }
             pen += g.Advance;
         }
+        if (pen > clip.Right + 0.5f && x < clip.Right) Overflow(text);
         return pen - x;
+    }
+
+    void Overflow(ReadOnlySpan<char> text)
+    {
+        Overflows++;
+        if (RecordOverflows && FirstOverflow == null) FirstOverflow = text.ToString();
     }
 
     /// <summary>Text centred in a rectangle.</summary>
@@ -114,6 +271,7 @@ public sealed class UiCanvas
     {
         if (Font == null) return;
         float w = Font.Measure(text, size), h = Font.LineHeight(size);
+        if (w > r.W + 0.5f) Overflow(text);
         Text(r.X + (r.W - w) / 2, r.Y + (r.H - h) / 2, text, color, size);
     }
 

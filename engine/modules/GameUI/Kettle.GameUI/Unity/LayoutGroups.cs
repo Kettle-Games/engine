@@ -195,3 +195,85 @@ public abstract class HorizontalOrVerticalLayoutGroup : LayoutGroup
 
 public sealed class HorizontalLayoutGroup : HorizontalOrVerticalLayoutGroup { internal override int MainAxis => 0; }
 public sealed class VerticalLayoutGroup : HorizontalOrVerticalLayoutGroup { internal override int MainAxis => 1; }
+
+/// <summary>Unity's GridLayoutGroup: children in cells of one size, filled row by row (or column by column) from a
+/// corner, as many to a row as fit or as many as <see cref="constraintCount"/> says.</summary>
+public sealed class GridLayoutGroup : LayoutGroup
+{
+    public enum Corner { UpperLeft, UpperRight, LowerLeft, LowerRight }
+    public enum Axis { Horizontal, Vertical }
+    public enum Constraint { Flexible, FixedColumnCount, FixedRowCount }
+
+    public Vector2 cellSize = new(100, 100);
+    public Vector2 spacing;
+    public Corner startCorner;
+    public Axis startAxis;
+    public Constraint constraint;
+    public int constraintCount = 2;
+
+    static int Count(Entity e)
+    {
+        int n = 0;
+        foreach (var c in e.children) if (InLayout(c)) n++;
+        return n;
+    }
+
+    // columns and rows for n children in a group this wide (or tall)
+    (int cols, int rows) Grid(int n, Vector2 size)
+    {
+        if (n == 0) return (0, 0);
+        int k = Math.Max(1, constraintCount);
+        switch (constraint)
+        {
+            case Constraint.FixedColumnCount: return (Math.Min(k, n), (n + k - 1) / k);
+            case Constraint.FixedRowCount: return ((n + k - 1) / k, Math.Min(k, n));
+        }
+        if (startAxis == Axis.Horizontal)
+        {
+            int cols = Math.Max(1, (int)MathF.Floor((size.X - padding.horizontal + spacing.X + 0.001f) / (cellSize.X + spacing.X)));
+            cols = Math.Min(cols, n);
+            return (cols, (n + cols - 1) / cols);
+        }
+        int rows = Math.Max(1, (int)MathF.Floor((size.Y - padding.vertical + spacing.Y + 0.001f) / (cellSize.Y + spacing.Y)));
+        rows = Math.Min(rows, n);
+        return ((n + rows - 1) / rows, rows);
+    }
+
+    internal override float Size(Entity e, int axis, bool preferred)
+    {
+        int n = Count(e);
+        var rt = e.transform as RectTransform;
+        var size = rt != null ? new Vector2(rt.rect.width, rt.rect.height) : Vector2.Zero;
+        var (cols, rows) = Grid(n, size);
+        if (constraint == Constraint.Flexible && axis == 0 && startAxis == Axis.Horizontal)
+            cols = preferred ? (int)MathF.Ceiling(MathF.Sqrt(n)) : Math.Min(1, n);   // Unity's preferred: a square-ish grid
+        int count = axis == 0 ? cols : rows;
+        float cell = axis == 0 ? cellSize.X : cellSize.Y, gap = axis == 0 ? spacing.X : spacing.Y;
+        return (axis == 0 ? padding.horizontal : padding.vertical) + count * cell + Math.Max(0, count - 1) * gap;
+    }
+
+    internal override void Arrange(Entity e, Vector2 size)
+    {
+        int n = Count(e);
+        var (cols, rows) = Grid(n, size);
+        if (n == 0) return;
+        float usedW = cols * cellSize.X + (cols - 1) * spacing.X, usedH = rows * cellSize.Y + (rows - 1) * spacing.Y;
+        float x0 = padding.left + (size.X - padding.horizontal - usedW) * Align(childAlignment, 0);
+        float y0 = padding.top + (size.Y - padding.vertical - usedH) * Align(childAlignment, 1);
+        bool right = startCorner is Corner.UpperRight or Corner.LowerRight, bottom = startCorner is Corner.LowerLeft or Corner.LowerRight;
+        int i = 0;
+        foreach (var c in e.children)
+        {
+            if (!InLayout(c)) continue;
+            int col, row;
+            if (startAxis == Axis.Horizontal) { col = i % cols; row = i / cols; }
+            else { row = i % rows; col = i / rows; }
+            if (right) col = cols - 1 - col;
+            if (bottom) row = rows - 1 - row;
+            var rt = (RectTransform)c.transform;
+            Place(rt, 0, x0 + col * (cellSize.X + spacing.X), cellSize.X);
+            Place(rt, 1, y0 + row * (cellSize.Y + spacing.Y), cellSize.Y);
+            i++;
+        }
+    }
+}

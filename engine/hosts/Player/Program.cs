@@ -132,6 +132,7 @@ static class Player
                 using var device = new GpuDevice(headless: false, w, h, project.Name, fullscreen);
                 using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height) { ContentRoot = project.Root, Quality = quality };
                 using var uiOverlay = new GameUiLayer();
+                var windowRequests = new WindowRequests(device, renderer, fullscreen);
                 var clock = Stopwatch.StartNew();
                 double last = 0;
                 while (!Application.QuitRequested && device.Pump())
@@ -143,6 +144,7 @@ static class Player
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;
+                    windowRequests.Apply();
                     renderer.Resize(device.Width, device.Height);
                     DrawGameUi(gameUi, renderer, ref uiOverlay.Overlay);
                     if (runtime.ActiveScene != null) renderer.Render(runtime.ActiveScene);

@@ -260,8 +260,41 @@ public class Transform : Behaviour
     /// <summary>Rotates about the object's own axes (Unity's default, Space.Self).</summary>
     public void Rotate(Vector3 eulerDegrees) => localRotation = Quaternion.Normalize(localRotation * Euler.ToQuaternion(eulerDegrees));
     public void Rotate(float x, float y, float z) => Rotate(new Vector3(x, y, z));
+    /// <summary>Rotates about the object's own axes (Space.Self) or the world's (Space.World).</summary>
+    public void Rotate(Vector3 eulerDegrees, Space relativeTo)
+    {
+        if (relativeTo == Space.Self) Rotate(eulerDegrees);
+        else rotation = Quaternion.Normalize(Euler.ToQuaternion(eulerDegrees) * rotation);
+    }
+    public void Rotate(float x, float y, float z, Space relativeTo) => Rotate(new Vector3(x, y, z), relativeTo);
+    /// <summary>Turns <paramref name="degrees"/> about <paramref name="axis"/>, an axis of the object's own (Space.Self,
+    /// the default) or of the world's.</summary>
+    public void Rotate(Vector3 axis, float degrees, Space relativeTo = Space.Self)
+    {
+        var turn = VectorMath.AngleAxis(degrees, axis);
+        if (relativeTo == Space.Self) localRotation = Quaternion.Normalize(localRotation * turn);
+        else rotation = Quaternion.Normalize(turn * rotation);
+    }
     public void Translate(float x, float y, float z) => Translate(new Vector3(x, y, z));
+    /// <summary>Moves along the object's own axes (Space.Self) or the world's (Space.World).</summary>
+    public void Translate(Vector3 by, Space relativeTo)
+    {
+        if (relativeTo == Space.Self) Translate(by);
+        else position += by;
+    }
+    public void Translate(float x, float y, float z, Space relativeTo) => Translate(new Vector3(x, y, z), relativeTo);
+    /// <summary>Transforms in this one's hierarchy: its root's, with the root and every descendant.</summary>
+    public int hierarchyCount => Count(root.entity);
+    static int Count(Entity e)
+    {
+        int n = 1;
+        foreach (var c in e.children) n += Count(c);
+        return n;
+    }
 }
+
+/// <summary>The axes a move or turn is measured along: the object's own, or the world's.</summary>
+public enum Space { World, Self }
 
 /// <summary>Euler degrees ↔ quaternion in Unity's order (Z, then X, then Y).</summary>
 public static class Euler

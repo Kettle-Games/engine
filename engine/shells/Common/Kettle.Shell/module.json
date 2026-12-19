@@ -5,6 +5,6 @@
   "layer": "shell",
   "assembly": "Kettle.Shell",
   "depends": ["Core", "Kernel", "Render", "UI"],
-  "checks": ["level-shell"],
-  "budget": {"assemblyKB": 64}
+  "checks": ["level-shell", "scene-camera", "editor-themes", "editor-focus", "editor-gizmos"],
+  "budget": {"assemblyKB": 96}
 }
