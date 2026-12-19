@@ -147,6 +147,7 @@ public sealed class StudioShell : IShell
         Bottom(bottom);
         ViewToggle();
         if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        AltPick(input);
         ui.End();
     }
 
@@ -213,6 +214,7 @@ public sealed class StudioShell : IShell
         chrome.DrawToasts(ui, input.Dt, screenW, screenH - bottomIn);
 
         if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        AltPick(input);
     }
 
     void Shortcuts(in ShellInput input)
@@ -278,6 +280,21 @@ public sealed class StudioShell : IShell
         }
     }
 
+    Vector2 altFrom = new(-1, -1);
+
+    /// <summary>Alt-click (press and let go without moving; Alt-drag orbits): the deepest object under the pointer.</summary>
+    void AltPick(in ShellInput input)
+    {
+        if (!input.Is(ViewKeys.Alt)) return;
+        if (input.Pressed) altFrom = input.Pointer;
+        if (!input.Released || Vector2.Distance(altFrom, input.Pointer) > 4 || !view.Contains(input.Pointer) || ui.PointerOverUi) return;
+        var hit = PickAt(input.Pointer);
+        if (!hit.IsNone && (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit)) Commands.Send("select " + Ref(hit));
+    }
+
+    /// <summary>The open scene's data, or null with none open.</summary>
+    SceneData OpenScene => k.ActiveScene == null ? null : k.Scene;
+
     ObjectId PickAt(Vector2 screen)
     {
         RefreshPicks();
@@ -341,7 +358,7 @@ public sealed class StudioShell : IShell
                     c.Outline(lb, Theme.Warn, 2);
                     c.Text(lb.X, lb.Y - 18, $"{k.Scene.Get(lockedId).Name}: {by}", Theme.Warn);
                 }
-        if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && PickAt(input.Pointer) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
+        if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && Picking.Unit(OpenScene, PickAt(input.Pointer)) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
             c.Outline(hb, Theme.Hover, 1);
         var id = Selected();
         if (!id.IsNone)
@@ -473,7 +490,8 @@ public sealed class StudioShell : IShell
             }
             else
             {
-                var hit = PickAt(input.Pointer);
+                // the unit holding what was hit; again on what holds the selection, one level deeper (see Picking)
+                var hit = Picking.Choose(OpenScene, PickAt(input.Pointer), k.Selection.Selected);
                 if (hit.IsNone) { if (k.Selection.Selected.Count > 0) Commands.Send("select none"); }
                 else if (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit) Commands.Send("select " + Ref(hit));
             }
@@ -522,7 +540,10 @@ public sealed class StudioShell : IShell
                 break;
         }
         if (!input.Released) return;
+        // a click on the handle at the middle (no drag) is a click on the object: one level deeper (see Picking)
+        bool click = dragAxis == 3 && Vector2.Distance(dragStart, input.Pointer) <= 4;
         // one command for the whole drag
+        if (!click)
         switch (dragTool)
         {
             case GizmoTool.Move when dragDelta.Length() > 1e-3f:
@@ -551,6 +572,9 @@ public sealed class StudioShell : IShell
         Commands.Send("unlock " + Ref(dragging));
         dragAxis = -1;
         dragging = ObjectId.None;
+        if (click && Picking.Choose(OpenScene, PickAt(input.Pointer), k.Selection.Selected) is { IsNone: false } next
+            && (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != next))
+            Commands.Send("select " + Ref(next));
     }
 
     /// <summary>W, E and R pick move, rotate and scale (Unity's keys) when the right button isn't flying the camera;
@@ -772,7 +796,8 @@ public sealed class StudioShell : IShell
         var addField = new Rect(addRow.X, addRow.Y, addRow.W, Theme.Row);
         c.Text(addField.X, addField.Y - 18, "add component", Theme.Dim);
         if (ui.TextField(addField, "add component", addType, out var type) && type.Trim().Length > 0) Commands.Send($"add {me} {type.Trim()}");
-        list = list.TakeBottom(list.H - 20).bottom;
+        if (addType.Length == 0 && !ui.Typing) c.Text(addField.X + 8, ui.TextY(addField), "a type, such as Light or Collider", Theme.Dim with { a = Theme.Dim.a * 0.7f });
+        list = list.TakeTop(list.H - 24).top;   // room for the "add component" label above its field
 
         // a filter, then each component as a card: its one-line summary when folded, its fields when open
         var (filterRow, cardArea) = list.TakeTop(Theme.Row);
@@ -950,6 +975,18 @@ public sealed class StudioShell : IShell
         ("localPosition", Value.Of(Vector3.Zero)), ("localRotation", Value.Of(Vector3.Zero)), ("localScale", Value.Of(Vector3.One)),
     };
 
+    static readonly System.Reflection.Assembly[] EngineAssemblies = { typeof(Behaviour).Assembly, typeof(Kettle.Render.Renderer).Assembly };
+
+    /// <summary>Whether a component's field comes from one of the engine's base classes rather than the component's own
+    /// type (a game script's own base classes count as its own).</summary>
+    static bool InheritedFromEngine(Type type, string name)
+    {
+        var members = type.GetMember(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (members.Length == 0) return false;
+        var declaring = members[0].DeclaringType;
+        return declaring != null && declaring != type && Array.IndexOf(EngineAssemblies, declaring.Assembly) >= 0;
+    }
+
     /// <summary>A card's fields: every field its type has (in the code's order, with the code's default where the file
     /// doesn't set one), then any the file has that the type doesn't know. Transform always shows position, rotation
     /// and scale.</summary>
@@ -970,6 +1007,9 @@ public sealed class StudioShell : IShell
             {
                 if (b.Hidden || b.Name == LiveScene.EnabledKey) continue;
                 var v = comp.Get(b.Name);
+                // the engine's base classes' Unity-compatible settings (a renderer's sorting layers, probes...) only
+                // when the file sets them: they are rarely what a card is about
+                if (v == null && InheritedFromEngine(type.Type, b.Name)) continue;
                 Value d;
                 try { d = FieldBinding.ToValue(type.Default(b.Name), b.FieldType); }
                 catch (Exception e) when (e is InvalidCastException or ArgumentException or NotSupportedException) { d = null; }
@@ -1007,15 +1047,7 @@ public sealed class StudioShell : IShell
         return text;
     }
 
-    static string Short(Value v)
-    {
-        if (v.Kind == ValueKind.String) return v.AsString;
-        if (v.Kind == ValueKind.Number) return Lines.N((float)v.AsNumber);
-        if (v.Kind == ValueKind.Bool) return v.AsBool ? "on" : "off";
-        if (v.TryVector3(out var p) && v.Kind == ValueKind.Array) return $"{Lines.N(p.X)}, {Lines.N(p.Y)}, {Lines.N(p.Z)}";
-        if (v.IsRef) return "-> " + (v.RefPath ?? v.RefId.ToString());
-        return Lines.Short(v.ToJson(), 20);
-    }
+    static string Short(Value v) => Lines.Plain(v);
 
     /// <summary>A number's place in its designer range ([Range]), with the default marked.</summary>
     void RangeBar(Rect r, float value, float min, float max, Value fallback)

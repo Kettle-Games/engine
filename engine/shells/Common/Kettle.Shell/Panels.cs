@@ -24,6 +24,18 @@ public static partial class Lines
     public static string V(Vector3 v) => $"({N(v.X)}, {N(v.Y)}, {N(v.Z)})";
     public static string N(float f) => (MathF.Abs(f) < 1e-5f ? 0 : f).ToString("0.###", CultureInfo.InvariantCulture);
 
+    /// <summary>A saved value as a person reads it: text without quotes, numbers tidied, vectors as "x, y, z", on/off.</summary>
+    public static string Plain(Value v)
+    {
+        if (v == null) return "";
+        if (v.Kind == ValueKind.String) return v.AsString;
+        if (v.Kind == ValueKind.Number) return N((float)v.AsNumber);
+        if (v.Kind == ValueKind.Bool) return v.AsBool ? "on" : "off";
+        if (v.TryVector3(out var p) && v.Kind == ValueKind.Array) return $"{N(p.X)}, {N(p.Y)}, {N(p.Z)}";
+        if (v.IsRef) return "-> " + (v.RefPath ?? v.RefId.ToString());
+        return Short(v.ToJson(), 20);
+    }
+
     [GeneratedRegex("^[A-Za-z0-9_/]+$")]
     private static partial Regex SimplePath();
 

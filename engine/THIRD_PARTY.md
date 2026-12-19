@@ -20,6 +20,7 @@ added when the milestone that uses it starts, and its licence is re-checked then
 | Steamworks.NET | 2024.8.0 | MIT | C# bindings to Steam for the Net module's optional Steam transport (`modules/Net/Kettle.Net.Steam`; in the player). Ships no native code: Valve's `steam_api` library is under the Steamworks SDK agreement, not a permissive licence, so it is never in this repository; a game that uses Steam ships its own, and the player loads it only with `--steam` | 12b |
 | Tracy-CSharp (native TracyClient only) + Tracy | 0.13.1 | MIT (package) / BSD-3-Clause (Tracy) | the profiler: zones, frame marks and plots, loaded only with `--profile` or `KETTLE_PROFILE=1` (Windows and Linux x64; the engine's own bindings in `platform/Kettle.Platform/Diagnostics/Profiler.cs`) | 4 |
 | Newtonsoft.Json | 13.0.3 | MIT | carried into a converted Unity game's plugins when it uses Unity's `com.unity.nuget.newtonsoft-json` package (the Unity converter; in that game's player) | 13 |
+| BCnEncoder.Net + CommunityToolkit.HighPerformance + Microsoft.Bcl.Numerics | 2.3.0 / 8.4.0 / (its dependency) | MIT or Unlicense (BCnEncoder.Net), MIT (the others) | encoding BC7 and BC5 textures when cooking for desktop targets (the Render module's import part; build and editor only, never in the player) | render |
 
 Copied from main (this repository, not third-party): `pipeline/Kettle.Pipeline/Shaders/DxcNative.cs` (DXC's
 `wchar_t` workaround on Linux/macOS), the headless Vulkan path in `platform/Kettle.Platform/Gpu/GpuDevice.cs`, the Jolt
@@ -52,3 +53,9 @@ Check fixtures (not shipped): `checks/fixtures/gltf/SimpleSkin.gltf` from Khrono
 Marco Hutter, CC0 1.0; `checks/fixtures/gltf/CesiumMan.glb` from the same collection, © 2017 Cesium, CC-BY 4.0
 (https://creativecommons.org/licenses/by/4.0/), with the Cesium logo (Cesium's mark) on its texture. Used unchanged,
 only by the `skin-import` and `render-skinned` checks.
+
+Compressed textures (render lane): the BC7 partition and anchor-index tables in
+`modules/Render/Kettle.Render/TextureDecode.cs` are the BPTC specification's tables, dumped from BCnEncoder.Net 2.3.0
+(MIT); the BC7, BC5 and ASTC decoders and the ASTC 4×4 encoder (`Kettle.Render.Import/TextureCompression.cs`) are our
+own, written from Khronos' Data Format Specification. The checks compared Kettle's ASTC blocks with the
+texture2ddecoder Python package (MIT) once, outside the repository; it is not a dependency.

@@ -648,6 +648,23 @@ static class EditorChecks
         Expect.That(studio.Find("field Lamp.brightness") != null && studio.Find("field Lamp.lit") == null && studio.Find("field Transform.localPosition.x") == null,
             "filtering \"bri\" leaves Lamp's brightness alone");
         studio.Dispose();
+
+        // a Shape card: its own fields, not the engine's Renderer settings (sorting layers, probes) unless the file sets them
+        Kettle.Render.RenderModule.Register(k.Live.Runtime.Types);
+        k.Run("set World/Oak.Shape.sortingOrder 3", Who.Script);
+        studio = new StudioShell(k);
+        d = new Driver(studio, c);
+        k.Run("select World/Oak", Who.Script);
+        Idle();
+        if (studio.Find("field Shape.mesh") == null) { d.Click(studio.Find("card Shape")!.Value.Center); Idle(); }   // three saved fields: folded
+        Expect.That(studio.Find("field Shape.metallic") != null && studio.Find("field Shape.sortingOrder") != null && studio.Find("field Shape.sortingLayerName") == null,
+            "Shape shows its own fields and a saved base setting, not the unsaved ones");
+        studio.Dispose();
+
+        // the level shell's inspector writes values plainly: no quotes, vectors as x, y, z
+        Expect.Equal("cylinder", Lines.Plain(Value.Of("cylinder")), "text without quotes");
+        Expect.Equal("1, 4, 1", Lines.Plain(Value.Of(new Vector3(1, 4, 1))), "a vector");
+        Expect.Equal("on", Lines.Plain(Value.True), "a switch");
         Note.Add("Transform's three fields always; every declared field with defaults; copper dots reset; hover card; folding; filter");
     }
 
@@ -733,9 +750,13 @@ static class EditorChecks
         studio.Camera.FrameObjects(k.Scene, new[] { prop });
         Idle(30);
         var at = studio.ScreenOf(Placement.World(k.Scene, prop).Translation)!.Value;
+        string Picked() => k.Selection.Selected.Count > 0 ? k.Scene.PathOf(k.Selection.Selected[0]) : "nothing";
+        d.Click(at);
+        Expect.Equal("World/Area 17", Picked(), "a click on the prop picks its area first (the unit under World)");
+        d.Click(at);
         d.Click(at);
         Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]) == "World/Area 17/Block 4/Prop 5",
-            $"clicking the prop picks it ({(k.Selection.Selected.Count > 0 ? k.Scene.PathOf(k.Selection.Selected[0]) : "nothing")})");
+            $"two more clicks there reach the prop ({(k.Selection.Selected.Count > 0 ? k.Scene.PathOf(k.Selection.Selected[0]) : "nothing")})");
         studio.Dispose();
 
         // each shell, both panel modes: the shell's own frame (layout, picking under the pointer, drawing into the
@@ -764,6 +785,78 @@ static class EditorChecks
         }
         Console.WriteLine("      " + string.Join("; ", report));
         Note.Add($"{k.Scene.Count} objects: hierarchy folded, reveal, search, pick; every shell and mode under 8 ms and 4 KB a frame");
+    }
+
+    // ---- what a click in the view selects (both shells, Unity's rule) ----
+
+    [Check("editor-picking", Order = 60)]
+    static void Picks()
+    {
+        using var rig = new Rig("picking");
+        var k = rig.K;
+        // a cart under the World section, a wheel on it and a hub in the wheel, all at one spot
+        foreach (var line in new[]
+        {
+            "create Cart in World", "set World/Cart.Transform.localPosition (-3, 0.5, 3)",
+            "create Wheel in World/Cart with Shape mesh=cylinder", "create Hub in World/Cart/Wheel with Shape mesh=sphere",
+        })
+            Expect.That(k.Run(line, Who.Check).Ok, line);
+        var scene = k.Scene;
+        ObjectId Id(string path) => scene.FindPath(path)!.Id;
+        ObjectId cart = Id("World/Cart"), wheel = Id("World/Cart/Wheel"), hub = Id("World/Cart/Wheel/Hub"), oak = Id("World/Oak"), player = Id("Player");
+
+        // the rule on its own: the unit under a section, deeper on each click, back out after the hit; Alt deepest
+        Expect.That(Picking.IsSection(scene.Get(Id("World"))) && !Picking.IsSection(scene.Get(player)), "World only groups; Player isn't a section");
+        Expect.Equal(cart, Picking.Choose(scene, hub, Array.Empty<ObjectId>()), "first click: the cart");
+        Expect.Equal(wheel, Picking.Choose(scene, hub, new[] { cart }), "again: the wheel");
+        Expect.Equal(hub, Picking.Choose(scene, hub, new[] { wheel }), "again: the hub");
+        Expect.Equal(cart, Picking.Choose(scene, hub, new[] { hub }), "again: back out to the cart");
+        Expect.Equal(cart, Picking.Choose(scene, hub, new[] { oak }), "with something else selected: the cart");
+        Expect.Equal(hub, Picking.Choose(scene, hub, Array.Empty<ObjectId>(), deepest: true), "Alt: the hub itself");
+        Expect.Equal(player, Picking.Choose(scene, player, Array.Empty<ObjectId>()), "a root that draws is its own unit");
+        // a placed prefab's root (marked "prefab") is the unit wherever it sits
+        var data = new SceneData();
+        var section = new ObjectData { Id = ObjectId.New(), Name = "Town" };
+        section.Components.Add(new ComponentData { Id = ObjectId.New(), Type = "Transform" });
+        var street = new ObjectData { Id = ObjectId.New(), Name = "Street", Parent = section.Id };
+        street.Components.Add(new ComponentData { Id = ObjectId.New(), Type = "Transform" });
+        var house = new ObjectData { Id = ObjectId.New(), Name = "House", Parent = street.Id };
+        house.Extra.Add(new("prefab", Value.Of("prefabs/house.prefab.json")));
+        var door = new ObjectData { Id = ObjectId.New(), Name = "Door", Parent = house.Id };
+        foreach (var o in new[] { section, street, house, door }) data.Insert(o, -1);
+        Expect.Equal(house.Id, Picking.Choose(data, door.Id, Array.Empty<ObjectId>()), "a prefab instance's root, not the street under the section");
+        Expect.Equal(door.Id, Picking.Choose(data, door.Id, new[] { house.Id }), "then its part");
+
+        // in both views: click, click, click, click; Alt-click
+        foreach (var shell in new IShell[] { new LevelShell(k), new StudioShell(k) })
+        {
+            string n = shell.Name;
+            var c = CanvasAt(1, out _);
+            var d = new Driver(shell, c);
+            k.Run("select none", Who.Check);
+            var at = shell.ScreenOf(new Vector3(-3, 0.5f, 3))!.Value;
+            ObjectId Sel() => k.Selection.Selected.Count == 1 ? k.Selection.Selected[0] : ObjectId.None;
+            d.Click(at);
+            Expect.Equal(cart, Sel(), $"{n}: a click selects the cart");
+            d.Click(at);
+            Expect.Equal(wheel, Sel(), $"{n}: clicking again goes into the wheel (got {(Sel().IsNone ? "none" : scene.PathOf(Sel()))})");
+            d.Click(at);
+            Expect.Equal(hub, Sel(), $"{n}: and the hub");
+            d.Click(at);
+            Expect.Equal(cart, Sel(), $"{n}: and back out to the cart");
+            k.Run("select none", Who.Check);
+            d.Frame(new ShellInput { Pointer = at, Down = ViewKeys.Alt });
+            d.Frame(new ShellInput { Pointer = at, Pressed = true, Released = true, Down = ViewKeys.Alt });
+            d.Frame(new ShellInput { Pointer = at });
+            Expect.Equal(hub, Sel(), $"{n}: Alt-click picks the hub directly");
+            // the oak, a single object under World, is still one click
+            k.Run("select none", Who.Check);
+            var oakAt = Kettle.Shells.Level.LevelShell.SavedWorld(scene, oak);
+            d.Click(shell.ScreenOf(shell is LevelShell ? oakAt with { Y = 0 } : oakAt)!.Value);   // the level shell picks on the ground
+            Expect.Equal(oak, Sel(), $"{n}: one click picks the oak");
+            shell.Dispose();
+        }
+        Note.Add("unit first (prefab root, or the object under a section), deeper on each click, Alt deepest, both shells");
     }
 
     // ---- the project window's pictures ----
