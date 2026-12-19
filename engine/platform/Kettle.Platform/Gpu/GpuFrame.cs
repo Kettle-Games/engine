@@ -167,6 +167,9 @@ public readonly unsafe struct GpuPass
     }
 
     public void DrawIndexed(int indices, int firstIndex = 0) => SDL_DrawGPUIndexedPrimitives(frame.Pass, (uint)indices, 1, (uint)firstIndex, 0, 0);
+    /// <summary><paramref name="instances"/> copies of the indexed range; SV_InstanceID starts at 0 (pass where a draw's
+    /// instances start in a uniform: a first-instance offset isn't seen the same way by every back end).</summary>
+    public void DrawIndexedInstanced(int indices, int instances, int firstIndex = 0) => SDL_DrawGPUIndexedPrimitives(frame.Pass, (uint)indices, (uint)instances, (uint)firstIndex, 0, 0);
     public void Draw(int vertices, int firstVertex = 0) => SDL_DrawGPUPrimitives(frame.Pass, (uint)vertices, 1, (uint)firstVertex, 0);
     /// <summary>Draws <paramref name="instances"/> copies of the first <paramref name="vertices"/> vertices (no vertex
     /// buffer needed: the shader reads SV_VertexID and SV_InstanceID, which starts at 0).</summary>

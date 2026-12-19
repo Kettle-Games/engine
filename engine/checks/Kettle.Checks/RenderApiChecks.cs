@@ -127,7 +127,7 @@ static class RenderApiChecks
         for (int i = 0; i < row.Length; i++) row[i] = Matrix4x4.CreateScale(0.5f) * Matrix4x4.CreateTranslation(-1.5f + i * 0.75f - 0.75f, 1.2f, -6);
         Graphics.RenderMeshInstanced(red, cube, 0, row, 5, 1);
         px = rr.RenderAndRead(scene);
-        Expect.Equal(before + 5, rr.Draws, "instanceCount 5 from startInstance 1");
+        Expect.That(rr.Draws == before + 1 && rr.Instances == 5, $"instanceCount 5 from startInstance 1: {rr.Instances} copies in {rr.Draws - before} instanced draw");
         int reds = 0;
         for (int x = 0; x < W; x++) if (Red(Px(px, x, (int)(H * 0.62f)))) reds++;
         var structs = new Instance[3];
@@ -136,7 +136,7 @@ static class RenderApiChecks
         Graphics.RenderMeshInstanced(blue, cube, 0, structs);
         px = rr.RenderAndRead(scene);
         GpuDevice.WritePng(Paths.Of("docs/status/render/graphics-rendermesh.png"), px, W, H);
-        Expect.Equal(before + 8, rr.Draws, "and three from structs");
+        Expect.That(rr.Draws == before + 2 && rr.Instances == 8, $"and three from structs: {rr.Instances} copies in {rr.Draws - before} draws");
         Expect.That(Blue(Px(px, W / 2, (int)(H * 0.3f))), $"the struct instances are blue: {Px(px, W / 2, (int)(H * 0.3f))}");
 
         // only for a named camera, and only on layers the camera sees
@@ -166,6 +166,80 @@ static class RenderApiChecks
         }
         Expect.That(bytes <= 1024, $"20 frames of instanced draws allocate {bytes} B");
         Note.Add($"RenderMesh, RenderMeshInstanced (matrices and structs, count and start), per-camera and per-layer; {reds} px of the red row; {bytes} B over 20 frames");
+    }
+
+    [Check("render-instancing", Order = 41)]
+    static void Instancing()
+    {
+        const int Wi = 640, Hi = 360, Side = 64;
+        using var rr = RenderChecks.NewRenderer(Wi, Hi);
+        rr.TemporalAntialiasing = false;
+        var r = new Runtime { Deterministic = true };
+        RenderModule.Register(r.Types);
+        var scene = r.Load(SceneFormat.Read(PostChecks.Valley(false), "valley"), "valley");
+        var cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx") ?? throw new CheckFailed("no built-in cube");
+        // a field of blades: leaning, turned and sized at random, each its own green
+        var rng = new Random(11);
+        var blades = new Matrix4x4[Side * Side];
+        var greens = new Vector4[blades.Length];
+        for (int i = 0; i < blades.Length; i++)
+        {
+            float x = -4 + 8f * (i % Side) / Side + rng.NextSingle() * 0.1f, z = -6 + 8f * (i / Side) / Side + rng.NextSingle() * 0.1f;
+            float h = 0.25f + rng.NextSingle() * 0.35f;
+            blades[i] = Matrix4x4.CreateScale(0.04f, h, 0.025f) * Matrix4x4.CreateTranslation(0, h / 2, 0) * Matrix4x4.CreateRotationZ((rng.NextSingle() - 0.5f) * 0.5f)
+                * Matrix4x4.CreateRotationY(rng.NextSingle() * 6.28f) * Matrix4x4.CreateTranslation(x, 0, z);
+            greens[i] = new Vector4(0.15f + rng.NextSingle() * 0.25f, 0.45f + rng.NextSingle() * 0.4f, 0.05f + rng.NextSingle() * 0.1f, 1);
+        }
+        var props = new MaterialPropertyBlock();
+        props.SetVectorArray("_BaseColor", greens);
+        var grass = new RenderParams(Lit(Color.white)) { matProps = props, shadowCastingMode = ShadowCastingMode.On };
+
+        double Frame(bool instanced, out byte[] px, out int draws, out int shadowDraws)
+        {
+            rr.Instancing = instanced;
+            for (int f = 0; f < 3; f++) { r.Step(); Graphics.RenderMeshInstanced(grass, cube, 0, blades); rr.Render(scene); }
+            rr.Device.WaitIdle();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int f = 0; f < 10; f++) { r.Step(); Graphics.RenderMeshInstanced(grass, cube, 0, blades); rr.Render(scene); }
+            rr.Device.WaitIdle();
+            double ms = sw.Elapsed.TotalMilliseconds / 10;
+            r.Step(); Graphics.RenderMeshInstanced(grass, cube, 0, blades);
+            px = rr.RenderAndRead(scene);
+            draws = rr.Draws; shadowDraws = rr.ShadowDraws;
+            return ms;
+        }
+        double one = Frame(false, out var single, out int singleDraws, out int singleShadows);
+        double inst = Frame(true, out var batched, out int batchedDraws, out int batchedShadows);
+        GpuDevice.WritePng(Paths.Of("docs/status/render/instancing.png"), batched, Wi, Hi);
+        Expect.That(rr.Instances == blades.Length && rr.InstancedDraws == blades.Length / SceneRenderer.InstanceGroup,
+            $"{rr.Instances} copies in {rr.InstancedDraws} instanced draws");
+        Expect.That(batchedDraws < singleDraws - blades.Length + 32, $"draws: {batchedDraws} instanced against {singleDraws} one by one");
+
+        // the same picture: positions, normals (cofactors against the inverse transpose), tints and shadows
+        double sum = 0; int far = 0, green = 0;
+        for (int i = 0; i < batched.Length; i += 4)
+        {
+            int d = Math.Max(Math.Abs(batched[i] - single[i]), Math.Max(Math.Abs(batched[i + 1] - single[i + 1]), Math.Abs(batched[i + 2] - single[i + 2])));
+            sum += d; if (d > 16) far++;
+            if (batched[i + 1] > batched[i] + 20 && batched[i + 1] > batched[i + 2] + 40) green++;
+        }
+        double mean = sum / (Wi * Hi);
+        Expect.That(mean < 0.5 && far < Wi * Hi / 500, $"instanced against one by one: {mean:F2}/255 mean, {far} pixels more than 16 off");
+        Expect.That(green > Wi * Hi / 20, $"the field shows: {green} green pixels");
+
+        // nothing allocated a frame once grown
+        var into = new byte[Wi * Hi * 4];
+        long bytes = 0;
+        for (int f = 0; f < 25; f++)
+        {
+            r.Step();
+            long at = GC.GetAllocatedBytesForCurrentThread();
+            Graphics.RenderMeshInstanced(grass, cube, 0, blades);
+            rr.RenderAndRead(scene, into);
+            if (f >= 5) bytes += GC.GetAllocatedBytesForCurrentThread() - at;
+        }
+        Expect.Equal(0L, bytes, "bytes allocated over 20 frames of 4096 instanced blades");
+        Note.Add($"{blades.Length} blades: {batchedDraws} draws ({batchedShadows} shadow) and {inst:F1} ms a frame instanced, {singleDraws} draws ({singleShadows} shadow) and {one:F1} ms one by one (lavapipe, {Wi}x{Hi}); {mean:F2}/255 apart; 0 B");
     }
 
     static int Count(byte[] px) { int n = 0; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (Red(Px(px, x, y))) n++; return n; }

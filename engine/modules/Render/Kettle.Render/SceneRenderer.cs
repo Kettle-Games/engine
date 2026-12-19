@@ -98,6 +98,7 @@ public sealed partial class SceneRenderer : IDisposable
         public bool CastsShadows;
         public int Skin;         // skinned: its first bone in this frame's palette + 1 (0: rigid)
         public int Order;        // its renderer's sorting order (see-through draws sort by it first)
+        public int InstanceFirst, InstanceCount;   // instanced: its copies in this frame's instance list (count 0: one)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
@@ -139,6 +140,7 @@ public sealed partial class SceneRenderer : IDisposable
                 });
             }
             CreateSkinning(attributes);
+            CreateInstancing(attributes);
         }
         CreatePostPipelines();
         CreateTaaPipelines();
@@ -235,6 +237,7 @@ public sealed partial class SceneRenderer : IDisposable
         var frame = Device.BeginFrame();
         UploadLights(frame);
         UploadBones(frame);
+        UploadInstances(frame);
         UploadMeshes(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
@@ -315,13 +318,7 @@ public sealed partial class SceneRenderer : IDisposable
     public void DrawMesh(MeshData mesh, in Matrix4x4 world, Color color, float metallic = 0, float roughness = 0.8f)
     {
         if (mesh == null || mesh.Indices.Count == 0) return;
-        if (!meshByData.TryGetValue(mesh, out int index))
-        {
-            index = meshes.Count;
-            meshes.Add(Upload(mesh, new Mesh()));
-            meshByData[mesh] = index;
-        }
-        else if (meshes[index].Version != mesh.Version) Upload(mesh, meshes[index]);
+        int index = MeshIndex(mesh);
         AddDraw(index, world, color, Color.black, metallic, roughness);
     }
 
@@ -330,6 +327,17 @@ public sealed partial class SceneRenderer : IDisposable
     public void DrawMesh(MeshData mesh, int subMesh, in Matrix4x4 world, Color color, Color emissive, float metallic, float roughness, bool castShadows = true, bool transparent = false)
     {
         if (mesh == null || mesh.Indices.Count == 0) return;
+        int index = MeshIndex(mesh);
+        var subs = meshes[index].SubMeshes;
+        if ((uint)subMesh >= (uint)subs.Length || subs[subMesh].IndexCount == 0) return;
+        ref var d = ref AddDraw(index, subs[subMesh].FirstIndex, subs[subMesh].IndexCount, world, defaultMaterial, castShadows);
+        SetInputs(ref d, color, emissive, metallic, roughness);
+        if (transparent) { d.Pipeline = 2 + (d.Pipeline & 1); d.CastsShadows = false; }   // blended, sorted, no shadow
+    }
+
+    /// <summary>A mesh made in code on the GPU: uploaded the first time and again when it changes.</summary>
+    int MeshIndex(MeshData mesh)
+    {
         if (!meshByData.TryGetValue(mesh, out int index))
         {
             index = meshes.Count;
@@ -337,11 +345,7 @@ public sealed partial class SceneRenderer : IDisposable
             meshByData[mesh] = index;
         }
         else if (meshes[index].Version != mesh.Version) Upload(mesh, meshes[index]);
-        var subs = meshes[index].SubMeshes;
-        if ((uint)subMesh >= (uint)subs.Length || subs[subMesh].IndexCount == 0) return;
-        ref var d = ref AddDraw(index, subs[subMesh].FirstIndex, subs[subMesh].IndexCount, world, defaultMaterial, castShadows);
-        SetInputs(ref d, color, emissive, metallic, roughness);
-        if (transparent) { d.Pipeline = 2 + (d.Pipeline & 1); d.CastsShadows = false; }   // blended, sorted, no shadow
+        return index;
     }
 
     /// <summary>Lets go of a mesh made in code (its object is gone).</summary>
@@ -369,6 +373,7 @@ public sealed partial class SceneRenderer : IDisposable
         drawCount = 0; pointCount = 0; sunShadows = 0;
         gathered.Clear();
         paletteCount = 0; SkinnedDraws = 0;
+        instanceCount = 0; InstancedDraws = 0;
         frameData = default;
         cameras.Clear();
         facing.Clear();
@@ -623,6 +628,7 @@ public sealed partial class SceneRenderer : IDisposable
         d.Pipeline = material.Pipeline;
         d.CastsShadows = castShadows && material.Pipeline < 2;   // see-through surfaces cast none
         d.Skin = 0;
+        d.InstanceFirst = d.InstanceCount = 0;
         d.Order = gatherOrder;
         var b = meshes[mesh].Sphere;
         float scale = MathF.Sqrt(MathF.Max(new Vector3(world.M11, world.M12, world.M13).LengthSquared(),
@@ -708,14 +714,15 @@ public sealed partial class SceneRenderer : IDisposable
                     float r = d.Sphere.W;
                     if (MathF.Abs(p.X - box.X) > box.Z + r || MathF.Abs(p.Y - box.Y) > box.Z + r || p.Z + r < box.W || p.Z - r > cascadeFar[c]) continue;
                     var m = meshes[d.Mesh];
-                    int skinned = d.Skin != 0 ? 1 : 0;
-                    if (skinned != boundSkinned) { pass.Bind(skinned != 0 ? shadowSkinned : shadowCaster); boundSkinned = skinned; }
+                    int skinned = d.Skin != 0 ? 1 : d.InstanceCount > 0 ? 2 : 0;
+                    if (skinned != boundSkinned) { pass.Bind(skinned == 1 ? shadowSkinned : skinned == 2 ? shadowInstanced : shadowCaster); boundSkinned = skinned; }
                     if (d.Mesh != bound) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); bound = d.Mesh; }
                     var o = d.Object;
                     o.ViewProjection = cascadeViewProj[c];
                     pass.VertexUniforms(0, o);
-                    if (skinned != 0) BindSkin(pass, d);
-                    pass.DrawIndexed(d.IndexCount, d.FirstIndex);
+                    if (skinned == 1) BindSkin(pass, d);
+                    if (skinned == 2) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
+                    else pass.DrawIndexed(d.IndexCount, d.FirstIndex);
                     drawn++;
                 }
             }
@@ -737,11 +744,11 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
-        int pipeline = d.Pipeline + (d.Skin != 0 ? 4 : 0);
+        int pipeline = d.Pipeline + (d.Skin != 0 ? 4 : d.InstanceCount > 0 ? 8 : 0);
         if (pipeline != boundPipeline)
         {
             // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
-            pass.Bind(d.Skin != 0 ? litSkinned[d.Pipeline] : lit[d.Pipeline]);
+            pass.Bind(d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
             if (boundPipeline < 0)
             {
                 pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
@@ -758,7 +765,8 @@ public sealed partial class SceneRenderer : IDisposable
         pass.VertexUniforms(0, d.Object);
         if (d.Skin != 0) BindSkin(pass, d);
         pass.FragmentUniforms(1, d.Material);
-        pass.DrawIndexed(d.IndexCount, d.FirstIndex);
+        if (d.InstanceCount > 0) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
+        else pass.DrawIndexed(d.IndexCount, d.FirstIndex);
     }
 
     void DrawOverlay(GpuPass pass)
@@ -812,6 +820,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeUpscale();
         DisposeParticles();
         DisposeSkinning();
+        DisposeInstancing();
         DisposeHdr();
         DisposeTextures();
         DisposeBackdrop();
