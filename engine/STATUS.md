@@ -34,3 +34,39 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - Frame-time and zero-allocation budgets join with the loop (milestone 3). Tracy joins with the loop too.
 - The "API a target doesn't have" check needs platform APIs to exist first (milestone 4+).
 - Windows and macOS targets build only on their own runners (NativeAOT doesn't cross OSes); not run here.
+
+## Milestone 2 — Kernel and saved files ✅ (2026-12-19)
+
+**Works**
+- Data model in `runtime/Kettle.Core/Data`: `Value` (JSON-shaped, numbers keep their text), `ObjectId` (64-bit,
+  16 hex), `SceneData`/`ObjectData`/`ComponentData` (several components per type, by index or name).
+- Scene format v2 (`SceneFormat`): one block per object, one line per component (one field per line past 120
+  columns), refs `{"$ref": id, "path": …}` repaired by path when the id is gone and refreshed on write; versioned
+  upgrades step by step, v1 and newer versions refused with a reason. `games/Meadow/scenes/meadow.scene.json`.
+- Kernel (`kernel/Kettle.Kernel`): commands with inverses (create, delete, rename, reparent, add/remove component,
+  set/clear field, groups), history (undo, redo, checkpoints, back, revert-one with an overlap check), change feed,
+  selection/hover/point (in the feed, not the timeline), queries, file commands (create, move, rename, duplicate,
+  delete, label; IDs kept; delete reports users) over `kettle.assets.json`, command log `.kettle/session.log`
+  (replayed after a crash), recording stream (commands, inputs, seeds), lines posted from other threads.
+- Command language (`CommandText`, `kettle do help`): e.g. `set World/Oak.Collider["feet"].size (3, 1, 3)`,
+  `create Rock in World with Shape mesh=sphere color=#808080`, `expect get Player.Walker.speed == 6`.
+  Unknown lines go back to the host for its own directives.
+- `kettle do --project games/Meadow "<line>" …` runs lines on a project and saves.
+
+**Checked** (8 new checks, all 15 pass on Linux):
+- `scene-format`: Meadow reads and writes back byte for byte; broken ref and parent repaired by path; stale paths
+  refreshed; v1, newer versions and duplicate IDs refused.
+- `commands`: 18 lines (every command kind) each apply, undo to the exact text, redo, and survive save + reopen.
+- `refusals`: 14 bad lines change nothing; unknown lines are left to the host.
+- `groups-and-timeline`: a group is one undo and one feed entry; a refused line cancels the whole group;
+  checkpoint/back; revert keeps later changes and refuses when a later change touched the same thing; context
+  isn't undoable; `expect`.
+- `files`: IDs survive move, rename, delete + undo; scene asset paths follow a move; outside files indexed on open.
+- `crash-recovery`: a killed session's edits (incl. a group and an undo) come back from the log and stay undoable.
+- `recording`: a recorded session's commands replay to the same scene.
+- `posted-lines`: lines posted from another thread apply in order on the main thread.
+
+**Not yet**
+- The live game following the feed (the live bridge) is milestone 3.
+- Multi-scene editing exists in the workspace but the language edits the active scene only (`open <scene>` switches).
+- File watching for outside changes while open: files are reconciled on open for now.

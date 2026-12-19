@@ -1,0 +1,7 @@
+{
+  "kettle": "assets",
+  "version": 2,
+  "assets": {
+    "scenes/meadow.scene.json": {"id": "d2976053d3dda76e"}
+  }
+}

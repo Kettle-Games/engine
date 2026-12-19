@@ -1,0 +1,441 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Kettle.Kernel;
+
+/// <summary>
+/// The command language: one command per line, for scripts, the command bar, checks and agents. Objects are named by
+/// path (<c>World/Oak</c>, quoted if a name has spaces or dots), by ID (<c>#6f1c9a2be0d34a17</c>) or as <c>this</c>
+/// (the selection). Fields: <c>Oak.Shape.color</c>, <c>Oak.Collider[1].size</c>, <c>Oak.Collider["feet"].size</c>.
+/// Values: <c>1.5</c>, <c>(1, 2, 3)</c>, <c>#7DB35A</c>, <c>"text"</c>, <c>@Oak</c> (a reference), <c>asset:path</c>,
+/// <c>true</c>, JSON (<c>[…]</c>, <c>{…}</c>), or a bare word (a string).
+/// </summary>
+public sealed class CommandText
+{
+    readonly Kernel k;
+    public CommandText(Kernel kernel) { k = kernel; }
+
+    public static readonly string Help = """
+        edits:    create <name> [in <obj>] [at <n>] [with <Type> [as <name>] [k=v …] …] · delete <obj> · rename <obj> <name>
+                  reparent <obj> <parent|root> [at <n>] · add <obj> <Type> [as <name>] [k=v …] · remove <obj>.<Type>[i]
+                  set <obj>.<Type>.<field> <value> · clear <obj>.<Type>.<field> · begin <label> … end
+        files:    file create <path> [<text>] · file move <from> <to> · file rename <path> <name> · file duplicate <from> <to>
+                  file delete <path> · file label <path> [labels …]
+        timeline: undo · redo · checkpoint <name> · back <name> · revert <#seq> · history · feed [n]
+        context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
+        queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>
+                  files [name=…] [type=…] [label=…] · uses <path> · scene · open <scene>
+        other:    save · expect <query> == <value> · help
+        """;
+
+    static readonly HashSet<string> Edits = new() { "create", "delete", "rename", "reparent", "add", "remove", "set", "clear", "file" };
+
+    public Answer Run(string line, Who who)
+    {
+        line = line.Trim();
+        if (line.Length == 0 || line.StartsWith('#') && !line.StartsWith("#!")) return Answer.Yes("");
+        var s = new Scanner(line);
+        string verb = s.Word();
+        try
+        {
+            switch (verb)
+            {
+                case "create": return Create(s, who);
+                case "delete": { var o = Obj(s); s.End(); k.Do(new DeleteObject(k.ActiveScene, o.Id), who); return Answer.Yes($"deleted {o.Name}"); }
+                case "rename": { var o = Obj(s); string name = s.Text(); s.End(); k.Do(new RenameObject(k.ActiveScene, o.Id, name), who); return Answer.Yes($"renamed to {name}"); }
+                case "reparent": return Reparent(s, who);
+                case "add": return Add(s, who);
+                case "remove": { var (o, c, f) = Address(s); s.End(); Need(c, "a component"); if (f != null) throw new CommandError("remove takes <obj>.<Type>, not a field"); k.Do(new RemoveComponent(k.ActiveScene, o.Id, c.Id), who); return Answer.Yes($"removed {c.Type} from {o.Name}"); }
+                case "set": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); var v = s.Value(k); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, v), who); return Answer.Yes($"set {o.Name}.{c.Type}.{f} {v.ToJson()}"); }
+                case "clear": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, null), who); return Answer.Yes($"cleared {o.Name}.{c.Type}.{f}"); }
+                case "begin": { string label = s.Rest(); k.BeginGroup(label.Length > 0 ? Unquote(label) : "group", who); return Answer.Yes("begin " + label); }
+                case "end": { s.End(); var e = k.EndGroup(); return Answer.Yes(e == null ? "empty group" : $"#{e.Seq} {e.Label} ({e.Deltas.Count} changes)"); }
+                case "file": return File(s, who);
+                case "undo": { s.End(); var e = k.Undo(who); return Answer.Yes(e.Label); }
+                case "redo": { s.End(); var e = k.Redo(who); return Answer.Yes(e.Label); }
+                case "checkpoint": { string n = Unquote(s.Rest()); k.Checkpoint(n, who); return Answer.Yes($"checkpoint \"{n}\""); }
+                case "back": { string n = Unquote(s.Rest()); var e = k.Back(n, who); return Answer.Yes(e.Label); }
+                case "revert": { string t = s.Word().TrimStart('#'); s.End(); var e = k.Revert(long.Parse(t, CultureInfo.InvariantCulture), who); return Answer.Yes(e.Label); }
+                case "select": return Select(s, who);
+                case "hover": { if (s.Peek() == "none") { k.Hover(ObjectId.None, who); return Answer.Yes("hover none"); } var o = Obj(s); k.Hover(o.Id, who); return Answer.Yes("hover " + o.Name); }
+                case "point": { if (s.Peek() == "none") { k.Point(null, who); return Answer.Yes("point none"); } var v = s.Value(k); if (!v.TryVector3(out var p)) throw new CommandError("point takes (x, y, z)"); k.Point(p, who); return Answer.Yes("point " + v.ToJson()); }
+                case "save": { s.End(); int n = k.Save(); return Answer.Yes($"saved {n} file{(n == 1 ? "" : "s")}"); }
+                case "help": return Answer.Yes(Help);
+                case "expect": return Expect(s, who);
+                default:
+                    var q = QueryLine(verb, s);
+                    return q ?? new Answer(false, $"unknown command \"{verb}\"", Unknown: true);
+            }
+        }
+        catch (Exception e) when (e is CommandError or FormatException or OverflowException)
+        {
+            // a refused edit inside a group drops the whole group: groups are all or nothing
+            if (k.InGroup && Edits.Contains(verb)) { k.CancelGroup(); return Answer.No(e.Message + " (group cancelled; nothing changed)"); }
+            return Answer.No(e.Message);
+        }
+    }
+
+    // ---- edits ----
+
+    Answer Create(Scanner s, Who who)
+    {
+        string name = s.Text();
+        var parent = ObjectId.None;
+        int index = -1;
+        var snap = new Snapshot { Id = ObjectId.New(), Name = name };
+        while (!s.AtEnd)
+        {
+            string w = s.Word();
+            if (w == "in") parent = Obj(s).Id;
+            else if (w == "at") index = int.Parse(s.Word(), CultureInfo.InvariantCulture);
+            else if (w == "with") { while (!s.AtEnd) snap.Components.Add(ComponentSpec(s, s.Word())); }
+            else throw new CommandError($"create: unexpected \"{w}\" (expected in, at or with)");
+        }
+        if (!snap.Components.Any(c => c.Type == "Transform")) snap.Components.Insert(0, new ComponentData { Type = "Transform", Id = ObjectId.New() });
+        var e = k.Do(new CreateObject(k.ActiveScene, snap, parent, index), who);
+        return Answer.Yes($"created {name} #{snap.Id}");
+    }
+
+    ComponentData ComponentSpec(Scanner s, string type)
+    {
+        if (type.Length == 0 || !char.IsUpper(type[0])) throw new CommandError($"\"{type}\" isn't a component type (types start with a capital)");
+        var c = new ComponentData { Type = type, Id = ObjectId.New() };
+        while (!s.AtEnd)
+        {
+            string next = s.Peek();
+            if (next == "as") { s.Word(); c.Name = s.Text(); continue; }
+            int eq = next.IndexOf('=');
+            if (eq <= 0) break; // the next component type
+            string field = s.Until('=');
+            s.Expect('=');
+            c.Set(field, s.Value(k));
+        }
+        return c;
+    }
+
+    Answer Reparent(Scanner s, Who who)
+    {
+        var o = Obj(s);
+        if (s.Peek() == "to") s.Word();
+        var parent = s.Peek() == "root" ? (s.Word() == "root" ? ObjectId.None : default) : Obj(s).Id;
+        int index = -1;
+        if (s.Peek() == "at") { s.Word(); index = int.Parse(s.Word(), CultureInfo.InvariantCulture); }
+        s.End();
+        k.Do(new ReparentObject(k.ActiveScene, o.Id, parent, index), who);
+        return Answer.Yes($"moved {o.Name} under {(parent.IsNone ? "the root" : k.Scene.Get(parent).Name)}");
+    }
+
+    Answer Add(Scanner s, Who who)
+    {
+        var o = Obj(s);
+        var c = ComponentSpec(s, s.Word());
+        s.End();
+        k.Do(new AddComponent(k.ActiveScene, o.Id, c), who);
+        return Answer.Yes($"added {c.Type}{(c.Name != null ? $" \"{c.Name}\"" : "")} to {o.Name}");
+    }
+
+    Answer File(Scanner s, Who who)
+    {
+        string sub = s.Word();
+        switch (sub)
+        {
+            case "create":
+            {
+                string path = s.Text();
+                string body = s.AtEnd ? "" : s.Text();
+                s.End();
+                k.Do(new CreateFile(path, Encoding.UTF8.GetBytes(body)), who);
+                return Answer.Yes("created " + path);
+            }
+            case "move": { string a = s.Text(), b = s.Text(); s.End(); k.Do(new MoveFile(a, b), who); return Answer.Yes($"moved {a} to {b}"); }
+            case "rename":
+            {
+                string a = s.Text(), name = s.Text(); s.End();
+                if (name.Contains('/')) throw new CommandError("rename takes a new name; use file move to change folders");
+                string dir = Path.GetDirectoryName(a)?.Replace('\\', '/');
+                string b = string.IsNullOrEmpty(dir) ? name : dir + "/" + name;
+                k.Do(new MoveFile(a, b), who);
+                return Answer.Yes($"renamed {a} to {name}");
+            }
+            case "duplicate": { string a = s.Text(), b = s.Text(); s.End(); k.Do(new DuplicateFile(a, b), who); return Answer.Yes($"duplicated {a} as {b}"); }
+            case "delete":
+            {
+                string a = s.Text(); s.End();
+                var e = k.Workspace.Files.Get(a) ?? throw new CommandError("no file " + a);
+                var users = Query.Uses(k.Workspace, e.Id);
+                k.Do(new DeleteFile(a), who);
+                return Answer.Yes($"deleted {a}" + (users.Count == 0 ? "" : $"; still used by {string.Join(", ", users.Select(u => $"{u.Scene}: {u.Object}.{u.Component}.{u.Field}"))}"));
+            }
+            case "label": { string a = s.Text(); var labels = new List<string>(); while (!s.AtEnd) labels.Add(s.Text()); k.Do(new LabelFile(a, labels), who); return Answer.Yes($"labelled {a}: {string.Join(", ", labels)}"); }
+            default: throw new CommandError($"file {sub}: expected create, move, rename, duplicate, delete or label");
+        }
+    }
+
+    Answer Select(Scanner s, Who who)
+    {
+        if (s.Peek() == "none") { s.Word(); s.End(); k.Select(Array.Empty<ObjectId>(), who); return Answer.Yes("selected nothing"); }
+        var ids = new List<ObjectId>();
+        while (!s.AtEnd) ids.Add(Obj(s).Id);
+        k.Select(ids, who);
+        return Answer.Yes("selected " + string.Join(", ", ids.Select(i => k.Scene.Get(i).Name)));
+    }
+
+    Answer Expect(Scanner s, Who who)
+    {
+        string rest = s.Rest();
+        int at = rest.LastIndexOf(" == ", StringComparison.Ordinal);
+        if (at < 0) throw new CommandError("expect <query> == <value>");
+        string query = rest[..at], wanted = rest[(at + 4)..].Trim();
+        var a = Run(query, who);
+        if (!a.Ok) return Answer.No($"expect {query}: {a.Text}");
+        bool same = a.Text == wanted;
+        if (!same)
+            try
+            {
+                var got = new Scanner(a.Text).Value(k);
+                var want = new Scanner(wanted).Value(k);
+                same = got.Equals(want);
+            }
+            catch (Exception) { }
+        return same ? Answer.Yes($"ok: {query} == {wanted}") : Answer.No($"expected {query} == {wanted}, got {a.Text}");
+    }
+
+    // ---- queries ----
+
+    Answer? QueryLine(string verb, Scanner s)
+    {
+        var scene = k.ActiveScene == null ? null : k.Scene;
+        switch (verb)
+        {
+            case "get":
+            {
+                var (o, c, f) = Address(s);
+                s.End();
+                if (c == null) return Answer.Yes(Value.Object(("id", Value.Of(o.Id.ToString())), ("name", Value.Of(o.Name)), ("path", Value.Of(scene.PathOf(o.Id))),
+                    ("components", Value.Array(o.Components.Select(x => Value.Of(x.Type + (x.Name != null ? $"[\"{x.Name}\"]" : "")))))).ToJson());
+                if (f == null) return Answer.Yes(Value.Object(c.Fields).ToJson());
+                return Answer.Yes(c.Get(f)?.ToJson() ?? "(default)");
+            }
+            case "find": { var o = Obj(s); s.End(); return Answer.Yes(o.Id.ToString()); }
+            case "children":
+            {
+                var list = s.Peek() == "root" ? scene.Roots : Obj(s).Children;
+                return Answer.Yes(string.Join(", ", list.Select(i => scene.Get(i).Name)));
+            }
+            case "with": { string t = s.Word(); s.End(); return Answer.Yes(string.Join(", ", Query.WithComponent(scene, t).Select(o => scene.PathOf(o.Id)))); }
+            case "count":
+            {
+                string what = s.Word(); s.End();
+                int n = what == "objects" ? scene.Count : Query.WithComponent(scene, what).Count();
+                return Answer.Yes(n.ToString(CultureInfo.InvariantCulture));
+            }
+            case "files":
+            {
+                string name = null, type = null, label = null;
+                while (!s.AtEnd)
+                {
+                    string key = s.Until('='); s.Expect('='); string val = s.Text();
+                    if (key == "name") name = val; else if (key == "type") type = val; else if (key == "label") label = val;
+                    else throw new CommandError("files takes name=, type=, label=");
+                }
+                return Answer.Yes(string.Join(", ", Query.Files(k.Workspace, name, type, label).Select(e => e.Path)));
+            }
+            case "uses":
+            {
+                string path = s.Text(); s.End();
+                var e = k.Workspace.Files.Get(path) ?? throw new CommandError("no file " + path);
+                var uses = Query.Uses(k.Workspace, e.Id);
+                return Answer.Yes(uses.Count == 0 ? "nothing" : string.Join(", ", uses.Select(u => $"{u.Scene}: {u.Object}.{u.Component}.{u.Field}")));
+            }
+            case "history":
+                return Answer.Yes(string.Join("\n", k.History.Timeline.Select(e => e.ToString())));
+            case "feed":
+            {
+                int n = s.AtEnd ? 10 : int.Parse(s.Word(), CultureInfo.InvariantCulture);
+                return Answer.Yes(string.Join("\n", k.Feed.Recent.TakeLast(n).Select(e => e.ToString())));
+            }
+            case "selection": return Answer.Yes(k.Selection.ToString());
+            case "scene": return Answer.Yes(k.ActiveScene ?? "(none)");
+            case "open": { string p = s.Text(); s.End(); k.ActiveScene = k.Workspace.Open(p).Path; return Answer.Yes("opened " + p); }
+            default: return null;
+        }
+    }
+
+    // ---- addresses ----
+
+    static void Need(object x, string what) { if (x == null) throw new CommandError("expected " + what); }
+
+    ObjectData Obj(Scanner s)
+    {
+        var scene = k.Scene;
+        string token = s.ObjectToken();
+        if (token == "this")
+            return k.Selection.Selected.Count > 0 ? scene.Get(k.Selection.Selected[0]) : throw new CommandError("nothing is selected");
+        if (token.StartsWith('#') && ObjectId.TryParse(token.AsSpan(1), out var id))
+            return scene.Get(id) ?? throw new CommandError($"no object {token} in {k.ActiveScene}");
+        return scene.FindPath(token) ?? throw new CommandError($"no object \"{token}\" in {k.ActiveScene}");
+    }
+
+    /// <summary><c>obj[.Type[[i]|["name"]][.field]]</c></summary>
+    (ObjectData o, ComponentData c, string field) Address(Scanner s)
+    {
+        var o = Obj(s);
+        if (!s.TryChar('.')) return (o, null, null);
+        string type = s.Identifier();
+        ComponentData c;
+        if (s.TryChar('['))
+        {
+            if (s.PeekChar() == '"') { string name = s.Text(); s.Expect(']'); c = o.GetComponentNamed(type, name) ?? throw new CommandError($"{o.Name} has no {type} named \"{name}\""); }
+            else { int i = int.Parse(s.Until(']'), CultureInfo.InvariantCulture); s.Expect(']'); c = o.GetComponent(type, i) ?? throw new CommandError($"{o.Name} has no {type}[{i}]"); }
+        }
+        else c = o.GetComponent(type) ?? throw new CommandError($"{o.Name} has no {type}");
+        if (!s.TryChar('.')) return (o, c, null);
+        return (o, c, s.Identifier());
+    }
+
+    static string Unquote(string t)
+    {
+        t = t.Trim();
+        return t.Length >= 2 && t[0] == '"' && t[^1] == '"' ? JsonSerializer.Deserialize<string>(t, KernelJson.Default.String) : t;
+    }
+
+    /// <summary>A tiny scanner over one line.</summary>
+    sealed class Scanner
+    {
+        readonly string t;
+        int i;
+        public Scanner(string text) { t = text; }
+        public bool AtEnd { get { Skip(); return i >= t.Length; } }
+        void Skip() { while (i < t.Length && char.IsWhiteSpace(t[i])) i++; }
+        public char PeekChar() { Skip(); return i < t.Length ? t[i] : '\0'; }
+        public void End() { if (!AtEnd) throw new CommandError($"unexpected \"{t[i..]}\""); }
+        public string Rest() { Skip(); string r = t[i..].Trim(); i = t.Length; return r; }
+
+        public string Word()
+        {
+            Skip();
+            int start = i;
+            while (i < t.Length && !char.IsWhiteSpace(t[i])) i++;
+            return t[start..i];
+        }
+
+        public string Peek() { int save = i; string w = Word(); i = save; return w; }
+        public bool TryChar(char c) { if (i < t.Length && t[i] == c) { i++; return true; } return false; }
+        public void Expect(char c) { if (!TryChar(c)) throw new CommandError($"expected '{c}' at \"{(i < t.Length ? t[i..] : "the end")}\""); }
+
+        public string Until(char c)
+        {
+            Skip();
+            int start = i;
+            while (i < t.Length && t[i] != c && !char.IsWhiteSpace(t[i])) i++;
+            return t[start..i];
+        }
+
+        public string Identifier()
+        {
+            int start = i;
+            while (i < t.Length && (char.IsLetterOrDigit(t[i]) || t[i] == '_')) i++;
+            if (i == start) throw new CommandError($"expected a name at \"{(i < t.Length ? t[i..] : "the end")}\"");
+            return t[start..i];
+        }
+
+        /// <summary>A quoted JSON string or a bare word.</summary>
+        public string Text()
+        {
+            Skip();
+            if (i < t.Length && t[i] == '"') return JsonSerializer.Deserialize<string>(QuotedRaw(), KernelJson.Default.String);
+            string w = Word();
+            if (w.Length == 0) throw new CommandError("expected a name or \"text\"");
+            return w;
+        }
+
+        string QuotedRaw()
+        {
+            int start = i++;
+            while (i < t.Length && t[i] != '"') { if (t[i] == '\\') i++; i++; }
+            if (i >= t.Length) throw new CommandError("unclosed quote");
+            i++;
+            return t[start..i];
+        }
+
+        /// <summary>An object: #id, "quoted/path", or a bare path up to '.', whitespace or '='.</summary>
+        public string ObjectToken()
+        {
+            Skip();
+            if (i < t.Length && t[i] == '"') return JsonSerializer.Deserialize<string>(QuotedRaw(), KernelJson.Default.String);
+            int start = i;
+            while (i < t.Length && t[i] != '.' && !char.IsWhiteSpace(t[i]) && t[i] != '=') i++;
+            if (i == start) throw new CommandError("expected an object (a path, #id or this)");
+            return t[start..i];
+        }
+
+        static readonly Regex Number = new(@"\G-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?(?=[\s,)\]}]|$)", RegexOptions.Compiled);
+        static readonly Regex Colour = new(@"\G#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?=[\s,)\]}]|$)", RegexOptions.Compiled);
+
+        public Value Value(Kernel k)
+        {
+            Skip();
+            if (i >= t.Length) throw new CommandError("expected a value");
+            char c = t[i];
+            if (c == '(')
+            {
+                i++;
+                var items = new List<Value>();
+                while (true)
+                {
+                    Skip();
+                    if (TryChar(')')) break;
+                    items.Add(Value(k));
+                    Skip();
+                    if (TryChar(',')) continue;
+                    Expect(')');
+                    break;
+                }
+                return Kettle.Value.Array(items);
+            }
+            if (c == '[' || c == '{')
+            {
+                int start = i, depth = 0;
+                bool inString = false;
+                for (; i < t.Length; i++)
+                {
+                    char x = t[i];
+                    if (inString) { if (x == '\\') i++; else if (x == '"') inString = false; continue; }
+                    if (x == '"') inString = true;
+                    else if (x == '[' || x == '{') depth++;
+                    else if ((x == ']' || x == '}') && --depth == 0) { i++; break; }
+                }
+                return Kettle.Value.ParseJson(t[start..i]);
+            }
+            if (c == '"') return Kettle.Value.Of(JsonSerializer.Deserialize<string>(QuotedRaw(), KernelJson.Default.String));
+            if (c == '@')
+            {
+                i++;
+                var obj = ObjectToken();
+                var scene = k.Scene;
+                var o = obj.StartsWith('#') && ObjectId.TryParse(obj.AsSpan(1), out var id) ? scene.Get(id) : scene.FindPath(obj);
+                if (o == null) throw new CommandError($"no object \"{obj}\" to refer to");
+                return Kettle.Value.Ref(o.Id, scene.PathOf(o.Id));
+            }
+            var m = Number.Match(t, i);
+            if (m.Success) { i += m.Length; return Kettle.Value.Number(m.Value); }
+            m = Colour.Match(t, i);
+            if (m.Success) { i += m.Length; return Kettle.Value.Of(m.Value.ToUpperInvariant()); }
+            int s0 = i;
+            while (i < t.Length && !char.IsWhiteSpace(t[i]) && t[i] != ',' && t[i] != ')') i++;
+            string w = t[s0..i];
+            if (w.StartsWith("asset:", StringComparison.Ordinal))
+            {
+                string path = w[6..];
+                var e = k.Workspace.Files.Get(path) ?? throw new CommandError("no file " + path);
+                return Kettle.Value.Asset(e.Id, e.Path);
+            }
+            return w switch { "true" => Kettle.Value.True, "false" => Kettle.Value.False, "null" => throw new CommandError("use clear to go back to the default"), _ => Kettle.Value.Of(w) };
+        }
+    }
+}
+
+[System.Text.Json.Serialization.JsonSerializable(typeof(string))]
+partial class KernelJson : System.Text.Json.Serialization.JsonSerializerContext { }

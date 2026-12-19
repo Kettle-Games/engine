@@ -1,0 +1,332 @@
+using System.Text;
+using Kettle.Kernel;
+
+namespace Kettle.Checks;
+
+/// <summary>Milestone 2: the kernel and saved files. Every command applies, undoes, redoes and survives save+reload;
+/// a refused command changes nothing; the scene file reads and writes byte-stable.</summary>
+static class KernelChecks
+{
+    const string MeadowScene = "scenes/meadow.scene.json";
+
+    /// <summary>A fresh copy of the Meadow project in scratch, so checks never touch games/.</summary>
+    static string Meadow(string name)
+    {
+        string dir = Paths.Scratch(name);
+        Copy(Paths.Of("games/Meadow"), dir);
+        return dir;
+    }
+
+    static void Copy(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var d in Directory.GetDirectories(from))
+        {
+            string n = Path.GetFileName(d);
+            if (n is ".kettle" or "build" or "bin" or "obj") continue;
+            Copy(d, Path.Combine(to, n));
+        }
+    }
+
+    static string Ok(Kernel.Kernel k, string line)
+    {
+        var a = k.Run(line, Who.Check);
+        Expect.That(a.Ok, $"`{line}` was refused: {a.Text}");
+        return a.Text;
+    }
+
+    static string No(Kernel.Kernel k, string line, string contains = null)
+    {
+        var a = k.Run(line, Who.Check);
+        Expect.That(!a.Ok && !a.Unknown, $"`{line}` should have been refused, got {(a.Unknown ? "unknown" : a.Text)}");
+        if (contains != null) Expect.That(a.Text.Contains(contains), $"`{line}`: \"{a.Text}\" doesn't say \"{contains}\"");
+        return a.Text;
+    }
+
+    static string Text(Kernel.Kernel k) => SceneFormat.Write(k.Scene, k.Workspace.Files.PathOf);
+
+    [Check("scene-format", Order = 10)]
+    static void Format()
+    {
+        string path = Paths.Of("games/Meadow/" + MeadowScene);
+        string text = File.ReadAllText(path);
+        var report = new SceneFormat.ReadReport();
+        var s = SceneFormat.Read(text, path, report);
+        Expect.Equal(0, report.Repairs.Count, "repairs on a clean file");
+        Expect.Equal(6, s.Count, "objects");
+        Expect.Equal("World/Oak", s.PathOf(s.FindPath("World/Oak").Id), "path");
+        Expect.Equal(text, SceneFormat.Write(s), "the written file equals the hand-written one, byte for byte");
+        // a ref whose id is gone is repaired by its path; a parent too
+        string broken = text.Replace("{\"$ref\": \"4d65616430000005\", \"path\": \"World/Oak\"}", "{\"$ref\": \"00000000000000ff\", \"path\": \"World/Oak\"}")
+                            .Replace("\"parent\": {\"$ref\": \"4d65616430000003\", \"path\": \"World\"}, \"components\": [\n      {\"$type\": \"Transform\", \"$id\": \"4d65616431000008\"",
+                                     "\"parent\": {\"$ref\": \"00000000000000fe\", \"path\": \"World\"}, \"components\": [\n      {\"$type\": \"Transform\", \"$id\": \"4d65616431000008\"");
+        Expect.That(broken != text, "test edit applied");
+        report = new SceneFormat.ReadReport();
+        var r = SceneFormat.Read(broken, "broken", report);
+        Expect.That(report.Repairs.Count >= 2, $"two repairs reported, got {report.Repairs.Count}");
+        Expect.Equal(text, SceneFormat.Write(r), "repaired file writes back as the clean one");
+        // a path that moved is refreshed from the id on write
+        string moved = text.Replace("\"path\": \"World/Oak\"", "\"path\": \"Old/Place/Oak\"");
+        Expect.Equal(text, SceneFormat.Write(SceneFormat.Read(moved, "moved")), "stale ref path refreshed on write");
+        // versions
+        Expect.Throws<FormatException>(() => SceneFormat.Read(text.Replace("\"version\": 2,", "\"version\": 1,"), "v1"), "v1 refused", "converter");
+        Expect.Throws<FormatException>(() => SceneFormat.Read(text.Replace("\"version\": 2,", "\"version\": 3,"), "v3"), "newer refused", "newer");
+        Expect.Throws<FormatException>(() => SceneFormat.Read(text.Replace("\"4d65616430000006\"", "\"4d65616430000005\""), "dup"), "duplicate id refused");
+        Note.Add($"{text.Length} bytes round-trip; ref and parent repaired by path");
+    }
+
+    /// <summary>Each line is applied, then undone (scene back to the start), redone (scene as after), then the project
+    /// is saved, reopened, and compared.</summary>
+    [Check("commands", Order = 11)]
+    static void Commands()
+    {
+        string dir = Meadow("commands");
+        var lines = new[]
+        {
+            "create Rock in World with Shape mesh=sphere color=#808080",
+            "create Bush at 0",
+            "delete World/Oak",
+            "rename Player Hero",
+            "reparent Player World at 0",
+            "reparent World/Ground root",
+            "add Player Collider as body size=(1, 2, 1)",
+            "remove World/Oak.Collider[1]",
+            "remove World/Oak.Collider[\"feet\"]",
+            "set Player.Walker.speed 6.5",
+            "set Player.Walker.jump 2",
+            "set Player.Walker.target @Camera",
+            "set World/Oak.Collider[\"feet\"].size (3, 1, 3)",
+            "set World/Oak.Collider[1].size [3, 1, 3]",
+            "set Sun.Light.color #ffcc00",
+            "set Sun.Light.tags {\"a\": [1, 2], \"b\": \"x\"}",
+            "clear Player.Walker.speed",
+            "clear Sun.Transform.rotation",
+        };
+        int n = 0;
+        foreach (var line in lines)
+        {
+            using (var k = Kernel.Kernel.Open(dir))
+            {
+                string before = Text(k);
+                Ok(k, line);
+                string after = Text(k);
+                Expect.That(after != before, $"`{line}` changed nothing");
+                Ok(k, "undo");
+                Expect.Equal(before, Text(k), $"`{line}` undone");
+                Ok(k, "redo");
+                Expect.Equal(after, Text(k), $"`{line}` redone");
+                Ok(k, "undo"); Ok(k, "redo");
+                Expect.Equal(after, Text(k), $"`{line}` redone twice");
+                Ok(k, "save");
+                using var k2 = Kernel.Kernel.Open(dir);
+                Expect.Equal(after, Text(k2), $"`{line}` reloaded");
+                Expect.Equal(0, k2.Recovered, "nothing to recover after save");
+                // put the file back for the next line
+                File.WriteAllText(Path.Combine(dir, MeadowScene), before);
+            }
+            n++;
+        }
+        Note.Add($"{n} command lines apply, undo, redo and reload");
+    }
+
+    [Check("refusals", Order = 12)]
+    static void Refusals()
+    {
+        using var k = Kernel.Kernel.Open(Meadow("refusals"));
+        string start = Text(k);
+        int feed = k.Feed.Recent.Count();
+        No(k, "delete Nobody", "no object");
+        No(k, "set Player.Walker", "field");
+        No(k, "set Player.Light.color #fff000", "no Light");
+        No(k, "remove World/Oak.Collider[5]", "Collider[5]");
+        No(k, "reparent World World/Oak", "");    // a cycle
+        No(k, "set Player.Walker.speed null", "clear");
+        No(k, "create");
+        No(k, "undo", "nothing");
+        No(k, "redo", "nothing");
+        No(k, "back nowhere");
+        No(k, "end", "no group");
+        No(k, "rename Player");
+        No(k, "file delete nope.txt", "no file");
+        Expect.Equal(start, Text(k), "refused commands changed nothing");
+        var a = k.Run("frames 10", Who.Check);
+        Expect.That(a.Unknown, "unknown lines are left to the host");
+        Note.Add("refused lines change nothing; unknown lines go to the host");
+    }
+
+    [Check("groups-and-timeline", Order = 13)]
+    static void Groups()
+    {
+        using var k = Kernel.Kernel.Open(Meadow("groups"));
+        string start = Text(k);
+        var feed = new List<Entry>();
+        k.Feed.Changed += feed.Add;
+
+        // a group is one undo step and one feed entry
+        Ok(k, "begin drag oak");
+        Ok(k, "set World/Oak.Transform.position (4, 0, 2)");
+        Ok(k, "set World/Oak.Transform.position (5, 0, 2)");
+        Ok(k, "set World/Oak.Transform.position (6, 0, 2)");
+        No(k, "undo", "first");
+        Ok(k, "end");
+        Expect.Equal(1, feed.Count(e => e.Kind == EntryKind.Do), "one feed entry for the group");
+        Expect.Equal("[6, 0, 2]", Ok(k, "get World/Oak.Transform.position"), "group applied");
+        Ok(k, "undo");
+        Expect.Equal(start, Text(k), "group undone in one step");
+        Ok(k, "redo");
+
+        // a failing command inside a group cancels the whole group
+        string mid = Text(k);
+        Ok(k, "begin bad");
+        Ok(k, "rename Player Hero");
+        No(k, "delete Nobody");
+        Expect.That(!k.InGroup, "group closed after failure");
+        Expect.Equal(mid, Text(k), "failed group changed nothing");
+
+        // checkpoints
+        Ok(k, "checkpoint tidy");
+        Ok(k, "rename Player A");
+        Ok(k, "rename Camera B");
+        Ok(k, "set Sun.Light.intensity 3");
+        Ok(k, "back tidy");
+        Expect.Equal(mid, Text(k), "back to checkpoint");
+        Ok(k, "redo");
+        Expect.That(Ok(k, "find A").Length == 16, "redo after back");
+
+        // revert one change while keeping later ones
+        Ok(k, "redo"); // rename Camera B
+        long renameCam = k.History.UndoStack.Last().Seq;
+        Ok(k, "set A.Walker.speed 9");                           // touches the player, not the camera
+        Ok(k, $"revert #{renameCam}");
+        Expect.That(Ok(k, "find Camera").Length == 16, "camera name reverted");
+        Expect.Equal("9", Ok(k, "get A.Walker.speed"), "later change kept");
+        Ok(k, "undo");                                           // undo the revert
+        Expect.That(Ok(k, "find B").Length == 16, "revert undone");
+
+        long speed = k.History.UndoStack.Last().Seq;
+        Ok(k, "set A.Walker.speed 10");
+        No(k, $"revert #{speed}", "touched the same thing");
+
+        // selection and context are in the feed, not the timeline
+        int timeline = k.History.UndoStack.Count;
+        Ok(k, "select A B");
+        Ok(k, "set this.Walker.speed 11");
+        Ok(k, "hover World/Oak");
+        Ok(k, "point (1, 0, 2)");
+        Expect.Equal(timeline + 1, k.History.UndoStack.Count, "context isn't undoable");
+        Expect.That(feed.Count(e => e.Kind == EntryKind.Context) == 3, "context in the feed");
+        Expect.That(Ok(k, "expect get A.Walker.speed == 11").StartsWith("ok"), "expect passes");
+        No(k, "expect get A.Walker.speed == 12", "got 11");
+        Note.Add($"{k.History.Timeline.Count} timeline entries; groups atomic, revert refuses overlap");
+    }
+
+    [Check("files", Order = 14)]
+    static void FileCommands()
+    {
+        string dir = Meadow("files");
+        using var k = Kernel.Kernel.Open(dir);
+        Ok(k, "file create textures/bark.png PNG");
+        var bark = k.Workspace.Files.Get("textures/bark.png");
+        Expect.That(bark != null && bark.Type == "texture", "indexed as a texture");
+        Expect.That(File.Exists(Path.Combine(dir, "textures/bark.png")), "on disk");
+        Ok(k, "set World/Oak.Shape.texture asset:textures/bark.png");
+        Ok(k, "save");
+        Ok(k, "file move textures/bark.png art/oak-bark.png");
+        Expect.Equal(bark.Id, k.Workspace.Files.Get("art/oak-bark.png").Id, "id kept across a move");
+        Expect.That(Text(k).Contains("\"art/oak-bark.png\""), "scene's asset path refreshed");
+        Ok(k, "file rename art/oak-bark.png bark.png");
+        Ok(k, "file duplicate art/bark.png art/bark2.png");
+        Expect.That(k.Workspace.Files.Get("art/bark2.png").Id != bark.Id, "a duplicate gets a new id");
+        Ok(k, "file label art/bark2.png wood spare");
+        Expect.Equal("art/bark2.png", Ok(k, "files label=spare"), "query by label");
+        Expect.Equal("art/bark.png, art/bark2.png", Ok(k, "files type=texture"), "query by type");
+        Expect.That(Ok(k, "uses art/bark.png").Contains("Oak.Shape.texture"), "uses");
+        string del = Ok(k, "file delete art/bark.png");
+        Expect.That(del.Contains("still used by"), "delete reports users: " + del);
+        Expect.That(!File.Exists(Path.Combine(dir, "art/bark.png")), "deleted from disk");
+        Ok(k, "undo");
+        Expect.That(File.Exists(Path.Combine(dir, "art/bark.png")), "undo brings the file back");
+        Expect.Equal(bark.Id, k.Workspace.Files.Get("art/bark.png").Id, "with its id");
+        // files appearing from outside are picked up on open
+        File.WriteAllText(Path.Combine(dir, "notes.txt"), "hello");
+        k.Dispose();
+        using var k2 = Kernel.Kernel.Open(dir);
+        Expect.That(k2.Workspace.Files.Get("notes.txt") != null, "outside file indexed on open");
+        Expect.That(Text(k2).Contains("\"art/bark.png\""), "scene saved with the moved path");
+        Note.Add($"{k2.Workspace.Files.All.Count()} files indexed; ids survive move, rename, delete+undo");
+    }
+
+    [Check("crash-recovery", Order = 15)]
+    static void Recovery()
+    {
+        string dir = Meadow("recovery");
+        string expected;
+        {
+            var k = Kernel.Kernel.Open(dir);
+            Ok(k, "rename Player Hero");
+            Ok(k, "begin plant");
+            Ok(k, "create Pine in World with Shape mesh=cone");
+            Ok(k, "set World/Pine.Transform.position (5, 0, 5)");
+            Ok(k, "end");
+            Ok(k, "set Hero.Walker.speed 7");
+            Ok(k, "undo");
+            Ok(k, "set Hero.Walker.speed 8");
+            expected = Text(k);
+            k.Log.Dispose();   // "killed": no save, the log is all that's left
+        }
+        using (var k = Kernel.Kernel.Open(dir))
+        {
+            Expect.That(k.Recovered > 0, "recovered entries");
+            Expect.Equal(expected, Text(k), "recovered scene equals the one before the kill");
+            Ok(k, "undo");
+            Expect.Equal("4", Ok(k, "get Hero.Walker.speed"), "recovered steps are undoable");
+            Ok(k, "save");
+        }
+        using (var k = Kernel.Kernel.Open(dir))
+            Expect.Equal(0, k.Recovered, "nothing to recover after save");
+        Note.Add("killed session's edits replayed from .kettle/session.log");
+    }
+
+    [Check("recording", Order = 16)]
+    static void Recording()
+    {
+        string dir = Meadow("recording");
+        string rec = Path.Combine(dir, ".kettle", "take.jsonl");
+        string start, end;
+        using (var k = Kernel.Kernel.Open(dir))
+        {
+            start = Text(k);
+            k.Recorder = new Recorder(rec);
+            k.Recorder.Seed(0, MeadowScene, 12345);
+            k.Frame = 1; Ok(k, "create Stone in World");
+            k.Frame = 2; Ok(k, "set World/Stone.Transform.scale (2, 2, 2)");
+            k.Recorder.Input(3, Value.Object(("key", Value.Of("space"))));
+            k.Frame = 4; Ok(k, "undo");
+            k.Frame = 5; Ok(k, "rename Camera Eye");
+            end = Text(k);
+            k.Recorder.Dispose(); k.Recorder = null;
+        }
+        // replay the recorded commands onto the start
+        var events = Recorder.Read(rec);
+        Expect.That(events.Count == 6, $"6 events after the header, got {events.Count}");
+        var r = Kernel.Kernel.InMemory(MeadowScene, SceneFormat.Read(start));
+        foreach (var e in events)
+            if (e.Get("k")?.AsString == "cmd") r.Do(Command.FromValue(e.Get("cmd")), Who.Check);
+        Expect.Equal(end, SceneFormat.Write(r.Scene), "replay equals the recorded session");
+        Note.Add($"{events.Count} events replay to the same scene");
+    }
+
+    [Check("posted-lines", Order = 17)]
+    static void Posted()
+    {
+        using var k = Kernel.Kernel.Open(Meadow("posted"));
+        var answers = new List<Answer>();
+        var t = new Thread(() => { for (int i = 0; i < 50; i++) k.Post($"set Player.Walker.speed {i}", Who.Agent, a => { lock (answers) answers.Add(a); }); });
+        t.Start(); t.Join();
+        Expect.Equal(0, k.History.UndoStack.Count, "nothing applied until drained");
+        k.Drain();
+        Expect.Equal(50, answers.Count(a => a.Ok), "all applied on the main thread");
+        Expect.Equal("49", Ok(k, "get Player.Walker.speed"), "in order");
+    }
+}

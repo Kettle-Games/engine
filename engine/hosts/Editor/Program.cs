@@ -2,7 +2,7 @@ using Kettle;
 using Kettle.Pipeline;
 using Kettle.Platform;
 
-// kettle: the editor program. Commands: build. (Running a project arrives with the live scenes, milestone 3.)
+// kettle: the editor program. Commands: build, targets, do. (Running a project arrives with the live scenes, milestone 3.)
 return Cli.Run(args);
 
 static class Cli
@@ -17,6 +17,7 @@ static class Cli
             {
                 case "build": return Build(args);
                 case "targets": return ListTargets(args);
+                case "do": return Do(args);
                 default: Console.Error.WriteLine("unknown command: " + args[0]); Help(); return 2;
             }
         }
@@ -30,6 +31,8 @@ static class Cli
     static void Help() => Console.WriteLine("""
         kettle build [--project <folder>] (--target <name> | --all) [--out <folder>]
         kettle targets [--project <folder>]      list targets with the project's overrides applied
+        kettle do [--project <folder>] [--no-save] ["<line>" …]
+                                                 run command-language lines (or stdin) on the project; `kettle do help`
         kettle --version
         """);
 
@@ -58,6 +61,30 @@ static class Cli
             Console.WriteLine($"{t.Name,-10} {t.Graphics,-7} {t.Shaders,-6} {t.Textures,-6} {t.Quality,-7} {t.Resolution,-10} {(t.Ready ? "ready" : "later")}  builds on {string.Join("/", t.BuildOn)}");
         }
         return 0;
+    }
+
+    /// <summary>Runs command lines through the kernel, prints each answer, saves at the end (unless --no-save).
+    /// Exit 1 if any line was refused.</summary>
+    static int Do(string[] args)
+    {
+        var lines = new List<string>();
+        for (int i = 1; i < args.Length; i++)
+        {
+            if (args[i] == "--project") { i++; continue; }
+            if (args[i] == "--no-save") continue;
+            lines.Add(args[i]);
+        }
+        if (lines.Count == 0) { string l; while ((l = Console.ReadLine()) != null) lines.Add(l); }
+        using var k = Kettle.Kernel.Kernel.Open(Arg(args, "--project") ?? ".");
+        int refused = 0;
+        foreach (var line in lines)
+        {
+            var a = k.Run(line, Kettle.Kernel.Who.Bar);
+            if (a.Text.Length > 0) Console.WriteLine(a.ToString());
+            if (!a.Ok) refused++;
+        }
+        if (!args.Contains("--no-save")) { int n = k.Save(); if (n > 0) Console.WriteLine($"saved {n} file{(n == 1 ? "" : "s")}"); }
+        return refused == 0 ? 0 : 1;
     }
 
     static string Arg(string[] a, string name)

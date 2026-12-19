@@ -1,0 +1,202 @@
+using System.Globalization;
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+
+namespace Kettle;
+
+public enum ValueKind : byte { Null, Bool, Number, String, Array, Object }
+
+/// <summary>
+/// An authored value, shaped like JSON: null, bool, number, string, array or object (ordered members). Immutable and
+/// compared by content. Its meaning comes from the field it is bound to: <c>[x, y, z]</c> is a vector, <c>"#7DB35A"</c>
+/// a colour, <c>{"$ref": "&lt;id&gt;", "path": "World/Oak"}</c> an object reference. Numbers keep their exact text, so a
+/// value read and written again never changes (<c>0.50</c> stays <c>0.50</c>).
+/// </summary>
+public sealed class Value : IEquatable<Value>
+{
+    public readonly ValueKind Kind;
+    readonly bool b;
+    readonly double n;
+    readonly string s;              // string value, or the number's text
+    readonly Value[] items;         // array items, or object member values
+    readonly string[] keys;         // object member names
+
+    Value(ValueKind k, bool b = false, double n = 0, string s = null, Value[] items = null, string[] keys = null)
+    { Kind = k; this.b = b; this.n = n; this.s = s; this.items = items; this.keys = keys; }
+
+    public static readonly Value Null = new(ValueKind.Null);
+    public static readonly Value True = new(ValueKind.Bool, b: true);
+    public static readonly Value False = new(ValueKind.Bool, b: false);
+    public static Value Of(bool v) => v ? True : False;
+    public static Value Of(double v) => new(ValueKind.Number, n: v, s: FormatNumber(v));
+    public static Value Of(string v) => v == null ? Null : new(ValueKind.String, s: v);
+    public static Value Number(string text) => new(ValueKind.Number, n: double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture), s: text);
+    public static Value Array(params Value[] items) => new(ValueKind.Array, items: items ?? System.Array.Empty<Value>());
+    public static Value Array(IEnumerable<Value> items) => new(ValueKind.Array, items: items.ToArray());
+    public static Value Object(IReadOnlyList<KeyValuePair<string, Value>> members)
+        => new(ValueKind.Object, keys: members.Select(m => m.Key).ToArray(), items: members.Select(m => m.Value).ToArray());
+    public static Value Object(params (string key, Value value)[] members)
+        => new(ValueKind.Object, keys: members.Select(m => m.key).ToArray(), items: members.Select(m => m.value).ToArray());
+    public static Value Vector(params double[] v) => Array(v.Select(Of).ToArray());
+    public static Value Of(Vector3 v) => Vector(v.X, v.Y, v.Z);
+    public static Value Ref(ObjectId id, string path) => path == null
+        ? Object(("$ref", Of(id.ToString())))
+        : Object(("$ref", Of(id.ToString())), ("path", Of(path)));
+
+    public bool IsNull => Kind == ValueKind.Null;
+    public bool AsBool => Kind == ValueKind.Bool ? b : throw Wrong("a bool");
+    public double AsNumber => Kind == ValueKind.Number ? n : throw Wrong("a number");
+    public string AsString => Kind == ValueKind.String ? s : throw Wrong("a string");
+    public string NumberText => Kind == ValueKind.Number ? s : throw Wrong("a number");
+    public int Count => Kind is ValueKind.Array or ValueKind.Object ? items.Length : 0;
+    public Value this[int i] => Kind is ValueKind.Array or ValueKind.Object ? items[i] : throw Wrong("an array");
+    public string KeyAt(int i) => Kind == ValueKind.Object ? keys[i] : throw Wrong("an object");
+
+    public Value Get(string key)
+    {
+        if (Kind != ValueKind.Object) return null;
+        for (int i = 0; i < keys.Length; i++) if (keys[i] == key) return items[i];
+        return null;
+    }
+
+    public IEnumerable<Value> Items => Kind == ValueKind.Array ? items : System.Array.Empty<Value>();
+    public IEnumerable<KeyValuePair<string, Value>> Members
+    {
+        get { if (Kind == ValueKind.Object) for (int i = 0; i < keys.Length; i++) yield return new(keys[i], items[i]); }
+    }
+
+    /// <summary>An object reference: <c>{"$ref": id, "path": …}</c>.</summary>
+    public bool IsRef => Kind == ValueKind.Object && keys.Length >= 1 && keys[0] == "$ref";
+    public ObjectId RefId => IsRef && ObjectId.TryParse(items[0].s, out var id) ? id : ObjectId.None;
+    public string RefPath => IsRef ? Get("path")?.s : null;
+
+    /// <summary>A file reference: <c>{"$asset": id, "path": …}</c> (the ID from the project's file index).</summary>
+    public bool IsAsset => Kind == ValueKind.Object && keys.Length >= 1 && keys[0] == "$asset";
+    public ObjectId AssetId => IsAsset && ObjectId.TryParse(items[0].s, out var id) ? id : ObjectId.None;
+    public string AssetPath => IsAsset ? Get("path")?.s : null;
+    public static Value Asset(ObjectId id, string path) => Object(("$asset", Of(id.ToString())), ("path", Of(path)));
+
+    public bool TryVector3(out Vector3 v)
+    {
+        v = default;
+        if (Kind != ValueKind.Array || items.Length != 3) return false;
+        foreach (var x in items) if (x.Kind != ValueKind.Number) return false;
+        v = new Vector3((float)items[0].n, (float)items[1].n, (float)items[2].n);
+        return true;
+    }
+
+    InvalidOperationException Wrong(string what) => new($"{ToJson()} is not {what}");
+
+    /// <summary>Shortest text that reads back to the same number; a value that fits a float is written as the float
+    /// (0.1f is "0.1", not "0.10000000149011612").</summary>
+    public static string FormatNumber(double d)
+    {
+        if (double.IsNaN(d) || double.IsInfinity(d)) throw new ArgumentException("numbers must be finite");
+        if (d == Math.Floor(d) && Math.Abs(d) < 1e15) return ((long)d).ToString(CultureInfo.InvariantCulture);
+        float f = (float)d;
+        if ((double)f == d) return f.ToString("R", CultureInfo.InvariantCulture);
+        return d.ToString("R", CultureInfo.InvariantCulture);
+    }
+
+    // ---- JSON ----
+
+    public static Value FromJson(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.Null => Null,
+        JsonValueKind.True => True,
+        JsonValueKind.False => False,
+        JsonValueKind.Number => Number(e.GetRawText()),
+        JsonValueKind.String => Of(e.GetString()),
+        JsonValueKind.Array => Array(e.EnumerateArray().Select(FromJson).ToArray()),
+        JsonValueKind.Object => Object(e.EnumerateObject().Select(p => new KeyValuePair<string, Value>(p.Name, FromJson(p.Value))).ToList()),
+        _ => throw new FormatException("unexpected JSON " + e.ValueKind),
+    };
+
+    public static Value ParseJson(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return FromJson(doc.RootElement);
+    }
+
+    /// <summary>Compact JSON on one line, with a space after ':' and ',' (the scene files' style).</summary>
+    public string ToJson() { var sb = new StringBuilder(); WriteJson(sb); return sb.ToString(); }
+
+    public void WriteJson(StringBuilder sb)
+    {
+        switch (Kind)
+        {
+            case ValueKind.Null: sb.Append("null"); break;
+            case ValueKind.Bool: sb.Append(b ? "true" : "false"); break;
+            case ValueKind.Number: sb.Append(s); break;
+            case ValueKind.String: WriteString(sb, s); break;
+            case ValueKind.Array:
+                sb.Append('[');
+                for (int i = 0; i < items.Length; i++) { if (i > 0) sb.Append(", "); items[i].WriteJson(sb); }
+                sb.Append(']');
+                break;
+            case ValueKind.Object:
+                sb.Append('{');
+                for (int i = 0; i < items.Length; i++) { if (i > 0) sb.Append(", "); WriteString(sb, keys[i]); sb.Append(": "); items[i].WriteJson(sb); }
+                sb.Append('}');
+                break;
+        }
+    }
+
+    public static void WriteString(StringBuilder sb, string str)
+    {
+        sb.Append('"');
+        foreach (char c in str)
+        {
+            switch (c)
+            {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                    else sb.Append(c);
+                    break;
+            }
+        }
+        sb.Append('"');
+    }
+
+    public override string ToString() => ToJson();
+
+    // ---- equality: by content; numbers by value (0.50 equals 0.5) ----
+
+    public bool Equals(Value o)
+    {
+        if (ReferenceEquals(this, o)) return true;
+        if (o is null || o.Kind != Kind) return false;
+        switch (Kind)
+        {
+            case ValueKind.Null: return true;
+            case ValueKind.Bool: return b == o.b;
+            case ValueKind.Number: return n == o.n;
+            case ValueKind.String: return s == o.s;
+            case ValueKind.Array:
+                if (items.Length != o.items.Length) return false;
+                for (int i = 0; i < items.Length; i++) if (!items[i].Equals(o.items[i])) return false;
+                return true;
+            default:
+                if (items.Length != o.items.Length) return false;
+                for (int i = 0; i < items.Length; i++) if (keys[i] != o.keys[i] || !items[i].Equals(o.items[i])) return false;
+                return true;
+        }
+    }
+
+    public override bool Equals(object o) => o is Value v && Equals(v);
+    public override int GetHashCode() => Kind switch
+    {
+        ValueKind.Number => n.GetHashCode(),
+        ValueKind.String => s.GetHashCode(),
+        ValueKind.Bool => b ? 1 : 2,
+        ValueKind.Array or ValueKind.Object => HashCode.Combine(Kind, items.Length, items.Length > 0 ? items[0].GetHashCode() : 0),
+        _ => 0,
+    };
+    public static bool Same(Value a, Value b) => a is null ? b is null : a.Equals(b);
+}
