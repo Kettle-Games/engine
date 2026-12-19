@@ -69,6 +69,7 @@ public sealed partial class SceneRenderer : IDisposable
     int pointCount;
     FrameData frameData;
     readonly List<Camera> cameras = new();
+    readonly List<Camera> drawnCameras = new();   // what this frame draws to the screen, for the pipeline callbacks
 
     public int Draws => drawCount;
     public int PointLights => pointCount;
@@ -202,34 +203,30 @@ public sealed partial class SceneRenderer : IDisposable
     /// <paramref name="readback"/>, the picture is also copied out for reading a frame or two later (live capture).</summary>
     public void Render(LiveScene scene, GpuReadback readback = null)
     {
-        Prepare(scene);
-        var frame = Device.BeginFrame();
-        UploadLights(frame);
-        UploadBones(frame);
-        UploadMeshes(frame);
-        UploadParticles(frame);
-        Overlay?.Upload(frame);
-        using (executeZone.Begin()) graph.Execute(frame);
+        DrawFrame(scene);
         using (presentZone.Begin()) Device.EndFrame(Presented, CaptureIn(readback));
+        Drawn();
     }
 
     /// <summary>Draws the scene and reads the picture into <paramref name="into"/> (RGBA8, rows top to bottom,
     /// Width×Height×4 bytes; in HDR the encoded 16-bit picture, ×8): offline rendering, no allocation.</summary>
     public void RenderAndRead(LiveScene scene, Span<byte> into)
     {
-        Prepare(scene);
-        var frame = Device.BeginFrame();
-        UploadLights(frame);
-        UploadBones(frame);
-        UploadMeshes(frame);
-        UploadParticles(frame);
-        Overlay?.Upload(frame);
-        using (executeZone.Begin()) graph.Execute(frame);
+        DrawFrame(scene);
         using (presentZone.Begin()) Device.EndFrameAndRead(Presented, into);
+        Drawn();
     }
 
     /// <summary>Draws the scene and reads the picture back (RGBA8, rows top to bottom).</summary>
     public byte[] RenderAndRead(LiveScene scene)
+    {
+        DrawFrame(scene);
+        var picture = Device.EndFrameAndRead(Presented);
+        Drawn();
+        return picture;
+    }
+
+    GpuFrame DrawFrame(LiveScene scene)
     {
         Prepare(scene);
         var frame = Device.BeginFrame();
@@ -238,8 +235,15 @@ public sealed partial class SceneRenderer : IDisposable
         UploadMeshes(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
-        graph.Execute(frame);
-        return Device.EndFrameAndRead(Presented);
+        using (executeZone.Begin()) graph.Execute(frame);
+        return frame;
+    }
+
+    // the frame is done: the pipeline's end callbacks
+    void Drawn()
+    {
+        for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.EndCamera(drawnCameras[i]);
+        RenderPipelineManager.EndContext(drawnCameras);
     }
 
     // meshes made in code that changed this frame, streamed in with the frame's other uploads
@@ -363,10 +367,16 @@ public sealed partial class SceneRenderer : IDisposable
         frameData = default;
         cameras.Clear();
         facing.Clear();
-        for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
-
+        for (int i = 0; i < scene.roots.Count; i++) FindCameras(scene.roots[i]);
         Camera cam = null;
         for (int i = 0; i < cameras.Count; i++) if (cam == null || cameras[i].depth >= cam.depth) cam = cameras[i];
+        drawnCameras.Clear();
+        if (cam != null) drawnCameras.Add(cam);
+        // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame
+        RenderPipelineManager.BeginContext(drawnCameras);
+        for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.BeginCamera(drawnCameras[i]);
+        for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
+        DrawQueued(cam);
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
         var rot = Quaternion.CreateFromRotationMatrix(Normalized(camWorld));
@@ -523,6 +533,14 @@ public sealed partial class SceneRenderer : IDisposable
         return new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1);
     }
 
+    void FindCameras(Entity e)
+    {
+        if (!e.activeSelf) return;
+        var cs = e.components;
+        for (int i = 0; i < cs.Count; i++) if (cs[i] is Camera { isDestroyed: false, enabled: true } c) cameras.Add(c);
+        for (int i = 0; i < e.children.Count; i++) FindCameras(e.children[i]);
+    }
+
     void Gather(Entity e, Matrix4x4 parent)
     {
         if (!e.activeSelf) return;   // switched off, with its children
@@ -538,7 +556,6 @@ public sealed partial class SceneRenderer : IDisposable
                 case Model m: AddModel(m, world); break;
                 case SkinnedMeshRenderer r: AddSkinned(r, world); break;
                 case Light l: AddLight(l, world); break;
-                case Camera c: cameras.Add(c); break;
                 case Volume v: AddVolume(v, world); break;
                 case IDrawsMeshes m: m.Draw(this, world); break;
                 case IFacesView f: facing.Add((f, world)); break;
