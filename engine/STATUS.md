@@ -173,6 +173,23 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - `render-lights`: 196 lights; the clustered picture matches every-light shading exactly (worst difference 0),
   with at most 42 lights in a cluster. 38 ms a frame against 193 ms on lavapipe at 960×540, and 0 bytes a frame.
 
+**Post-processing volumes** (2026-12-19)
+
+![Valley with Bards' look: bloom, vignette, fog, far blur and a warm grade](docs/status/m4-post.png)
+
+- A `Volume` (global, or a box that fades in over `blendDistance`) with effect components beside it, named as in
+  URP: `Tonemapping` (None, Neutral, ACES), `ColorAdjustments`, `WhiteBalance`, `SplitToning`, `Bloom`, `Vignette`,
+  `DepthOfField` (Gaussian far blur) and `Fog` (linear, exp, exp²; Unity's RenderSettings fog as an effect). Volumes
+  blend by priority and weight at the camera each frame, with no allocation.
+- The graph gains bloom (prefilter, 6 halvings, tent upsampling with scatter) and depth of field (half-size circle
+  of confusion, separable blur) only while a volume uses them; the composite pass replaces the old tonemap and adds
+  a dither, which cleared the banding on the sky.
+- `render-post` switches each effect on alone against none: bloom brightens round the glowing block, vignette darkens
+  only the corners, fog covers the distance but not the near ground, the far blur softens only the distance,
+  saturation −100 is grey, a warmer white balance raises red. Volumes blend (exposure 1 then 3 at half weight is 2;
+  a local box is whole inside, half at half its blend distance). 41 ms a frame with everything on, 0 bytes.
+- The Meadow golden picture was stored again (the dither changes every pixel a little).
+
 **Not yet**
 - Quality tiers,
   TAA/FSR, HDR output, Tracy. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).

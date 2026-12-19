@@ -5,8 +5,8 @@ using Kettle.Platform;
 namespace Kettle.Render;
 
 /// <summary>
-/// Draws live scenes. One renderer for every platform and tier: a render graph of a lit forward pass into an HDR
-/// target and a tonemap pass into the output (sRGB). Pipelines and meshes are made when it starts (no shader
+/// Draws live scenes. One renderer for every platform and tier: a render graph of sun shadows, a lit forward pass
+/// into an HDR target, the post-processing the scene's volumes ask for, and a composite into the output (sRGB). Pipelines and meshes are made when it starts (no shader
 /// stutter); drawing a frame allocates nothing.
 /// </summary>
 /// <summary>Something drawn on top of the finished picture (the UI): uploads before the passes, draws in the overlay
@@ -35,12 +35,12 @@ public sealed partial class Renderer : IDisposable
     /// <summary>Where the renderer's shaders came from (overlays make their pipelines from it too).</summary>
     public readonly Func<string, ShaderStage, byte[]> Shaders;
     readonly GpuPipeline[] lit = new GpuPipeline[4];   // [blend * 2 + double-sided]
-    readonly GpuPipeline tonemap, shadowCaster;
+    readonly GpuPipeline shadowCaster;
     readonly GpuSampler linear, shadowSampler;
     readonly GpuBuffer lightBuffer;
-    readonly RenderGraph graph;
-    readonly RenderGraph.Handle hdr, depth, output, shadowMap;
-    readonly RenderGraph.Pass forward;
+    RenderGraph graph;
+    RenderGraph.Handle hdr, depth, output, shadowMap;
+    RenderGraph.Pass forward;
     readonly List<Mesh> meshes = new();
     readonly Dictionary<string, int> meshByName = new();
     readonly Dictionary<MeshData, int> meshByData = new();
@@ -105,8 +105,8 @@ public sealed partial class Renderer : IDisposable
         public Matrix4x4 Shadow0, Shadow1, Shadow2, Shadow3;
         public Vector4 CascadeEnds, CascadeTexel, ShadowParams, CameraForward;
         public Vector4 ClusterGrid, ClusterDepth, Screen;
+        public Vector4 FogColor, FogParams;
     }
-    [StructLayout(LayoutKind.Sequential)] struct TonemapData { public Vector4 Settings; }
 
     /// <param name="shaders">Compiled shader bytecode by name and stage: cooked files in a build, the pipeline's
     /// compiler (through the content cache) in the editor.</param>
@@ -134,9 +134,7 @@ public sealed partial class Renderer : IDisposable
                 });
             }
         }
-        using (var vs = device.CreateShader(shaders("tonemap", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
-        using (var ps = device.CreateShader(shaders("tonemap", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1))
-            tonemap = device.CreatePipeline(new PipelineDesc { Name = "tonemap", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8Srgb });
+        CreatePostPipelines();
         using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
             shadowCaster = device.CreatePipeline(new PipelineDesc
@@ -160,16 +158,10 @@ public sealed partial class Renderer : IDisposable
         }
 
         Output = device.CreateTarget(width, height, GpuFormat.Rgba8Srgb, sampled: true, name: "output");
-        graph = new RenderGraph(device);
-        hdr = graph.Texture("hdr", GpuFormat.Rgba16F);
-        depth = graph.Texture("depth", GpuFormat.Depth32F);
-        output = graph.Import("output", Output);
-        shadowMap = graph.Texture("shadows", GpuFormat.Depth32F, 1, 1);
-        graph.AddPass("shadows").WritesDepth(shadowMap).Execute(DrawShadows);
-        forward = graph.AddPass("forward").Reads(shadowMap).Writes(hdr).WritesDepth(depth).Execute(DrawForward);
-        graph.AddPass("tonemap").Reads(hdr).Writes(output).Execute(DrawTonemap);
-        graph.AddPass("overlay").Writes(output, load: true).Execute(DrawOverlay);
-        ApplyShadowSize();
+        ShadowCascades = Math.Clamp(ShadowCascades, 0, 4);
+        ShadowResolution = Math.Clamp(ShadowResolution, 64, 4096);
+        appliedCascades = ShadowCascades; appliedResolution = ShadowResolution;
+        BuildGraph(0, false);
     }
 
     int ShadowAtlasSize => ShadowCascades <= 0 ? 16 : ShadowCascades == 1 ? ShadowResolution : ShadowResolution * 2;
@@ -304,6 +296,10 @@ public sealed partial class Renderer : IDisposable
         var proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov, (float)Width / Height, cam?.near ?? 0.1f, cam?.far ?? 1000);
         viewProjection = customView ? viewOverride * projectionOverride : view * proj;
         if (customView) camPos = eyeOverride;
+        var finalProj = customView ? projectionOverride : proj;
+        clipNear = -finalProj.M43 / finalProj.M33;
+        clipFar = MathF.Abs(finalProj.M33 - 1) > 1e-6f ? clipNear + clipNear / (finalProj.M33 - 1) : 1e6f;
+        PreparePost(customView ? eyeOverride : camPos);
         var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
         var bgLinear = Linear(bg);
         forward.SetClear(new Vector4(bgLinear, 1));
@@ -450,6 +446,7 @@ public sealed partial class Renderer : IDisposable
                 case Model m: AddModel(m, world); break;
                 case Light l: AddLight(l, world); break;
                 case Camera c: cameras.Add(c); break;
+                case Volume v: AddVolume(v, world); break;
                 case IDrawsMeshes m: m.Draw(this, world); break;
             }
         }
@@ -586,14 +583,6 @@ public sealed partial class Renderer : IDisposable
         pass.DrawIndexed(d.IndexCount, d.FirstIndex);
     }
 
-    void DrawTonemap(GpuPass pass)
-    {
-        pass.Bind(tonemap);
-        pass.BindFragmentTexture(0, graph.Get(hdr), linear);
-        pass.FragmentUniforms(0, new TonemapData { Settings = new Vector4(Exposure, 0, 0, 0) });
-        pass.Draw(3);
-    }
-
     void DrawOverlay(GpuPass pass) => Overlay?.Draw(pass, Width, Height);
 
     // ---- a view other than the scene's camera (editor shells) ----
@@ -636,7 +625,7 @@ public sealed partial class Renderer : IDisposable
         shadowCaster.Dispose();
         foreach (var p in lit) p.Dispose();
         DisposeMaterials();
-        tonemap.Dispose();
+        DisposePost();
     }
 }
 

@@ -30,3 +30,9 @@ parameters (shelf and high-pass frequencies, gains and Qs, which give the standa
 are the published constants also used by libebur128 (MIT); no code was copied. Video masters are YUV4MPEG2, written
 by our own code. `kettle render --mp4` runs an ffmpeg the user installed (on PATH or `KETTLE_FFMPEG`) as a separate
 program. ffmpeg is never shipped or linked.
+
+Post-processing (milestone 4): no new packages, no code copied. Effect names and settings follow Unity's URP Volume
+documentation. Algorithms written from their published descriptions: Narkowicz's ACES fit (public blog, as before);
+the Khronos PBR Neutral tone mapper (from the Khronos specification text, Apache-2.0); Tanner Helland's black-body
+colour fit for white balance (public blog); W3C soft light for split toning; the 13-tap downsample and tent upsample
+bloom (Jimenez, SIGGRAPH 2014).

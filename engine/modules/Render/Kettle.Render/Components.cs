@@ -62,5 +62,14 @@ public static class RenderModule
         types.Register<Model>();
         types.Register<Light>();
         types.Register<Camera>();
+        types.Register<Volume>();
+        types.Register<Tonemapping>();
+        types.Register<ColorAdjustments>();
+        types.Register<WhiteBalance>();
+        types.Register<SplitToning>();
+        types.Register<Bloom>();
+        types.Register<Vignette>();
+        types.Register<DepthOfField>();
+        types.Register<Fog>();
     }
 }

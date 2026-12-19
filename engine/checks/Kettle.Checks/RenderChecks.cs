@@ -53,7 +53,7 @@ static class RenderChecks
     static void Shaders()
     {
         var sources = ShaderCompiler.Sources(Paths.Engine);
-        Expect.That(sources.ContainsKey("lit") && sources.ContainsKey("tonemap"), "engine shaders found");
+        Expect.That(sources.ContainsKey("lit") && sources.ContainsKey("post"), "engine shaders found");
         // SDL's Vulkan back end binds textures as combined image samplers: every fragment texture and sampler says so
         foreach (var (name, path) in sources)
         {
@@ -103,8 +103,8 @@ static class RenderChecks
         string lit = Fragment("lit");
         Expect.That(lit.Contains("[[buffer(0)]]") && lit.Contains("[[buffer(1)]]") && lit.Contains("[[buffer(2)]]"), "lit: uniforms at buffers 0 and 1, lights at 2");
         Expect.That(Vertex("lit").Contains("[[buffer(0)]]") && Vertex("lit").Contains("[[stage_in]]"), "lit vertex: Object at buffer 0, vertices through stage_in");
-        string tonemap = Fragment("tonemap");
-        Expect.That(tonemap.Contains("[[texture(0)]]") && tonemap.Contains("[[sampler(0)]]") && tonemap.Contains("[[buffer(0)]]"), "tonemap: texture and sampler 0, uniforms at buffer 0");
+        string post = Fragment("post");
+        Expect.That(post.Contains("[[texture(3)]]") && post.Contains("[[sampler(3)]]") && post.Contains("[[buffer(0)]]"), "post: textures and samplers 0 to 3, uniforms at buffer 0");
         Note.Add($"{n} programs compiled (SPIR-V, DXIL, MSL)");
     }
 

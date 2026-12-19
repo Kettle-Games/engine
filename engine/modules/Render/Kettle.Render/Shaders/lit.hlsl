@@ -1,5 +1,5 @@
 // The lit surface: glTF's PBR metallic-roughness (GGX, Smith, Schlick) with a sun, point lights from a storage
-// buffer, a sky/ground ambient and cascaded sun shadows. Writes linear HDR; tonemap.hlsl turns it into the picture.
+// buffer, a sky/ground ambient and cascaded sun shadows. Writes linear HDR (fogged); post.hlsl turns it into the picture.
 // SDL3 GPU bindings: vertex uniforms at space1; fragment textures then storage at space2, uniforms at space3.
 
 struct VSIn
@@ -84,6 +84,8 @@ cbuffer Frame : register(b0, space3)
     float4 ClusterGrid;     // tiles across, tiles down, depth slices
     float4 ClusterDepth;    // near, slices per log-depth, far
     float4 Screen;          // width, height, 1/width, 1/height
+    float4 FogColor;        // linear rgb, w how much (0: no fog)
+    float4 FogParams;       // x mode (1 linear, 2 exp, 3 exp²), y start, z end, w density
 };
 
 cbuffer Material : register(b1, space3)
@@ -204,5 +206,13 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 ambient = lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
     color += ambient * albedo * (1 - metallic * 0.5) * occlusion;
     color += Emissive.rgb * EmissiveMap.Sample(EmissiveSampler, i.uv).rgb;
+    if (FogColor.w > 0)
+    {
+        float dist = distance(i.world, CameraPosition.xyz);
+        float f = FogParams.x < 1.5 ? saturate((dist - FogParams.y) / max(FogParams.z - FogParams.y, 1e-3))
+                : FogParams.x < 2.5 ? 1 - exp(-FogParams.w * dist)
+                : 1 - exp(-(FogParams.w * dist) * (FogParams.w * dist));
+        color = lerp(color, FogColor.rgb, f * FogColor.w);
+    }
     return float4(color, base.a);
 }

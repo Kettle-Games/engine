@@ -264,3 +264,8 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   the editor and checks register them at start.
 - Skins, morph targets, animations, KHR_texture_transform and second UV sets in glTF aren't read yet. Alpha-masked
   surfaces cast solid shadows, and see-through ones cast none.
+- Post-processing: a local volume is a box (`size`, scaled by its transform), not a collider. Vignette has no
+  `rounded` option. White balance uses a black-body colour shift, not URP's exact LMS maths, so the same numbers look
+  close but not identical. Fog is a volume effect (the converter will turn Bards' RenderSettings fog into one); it
+  colours surfaces, not the sky, which keeps its camera colour.
+- The composite's dither is still (the same every frame). A moving one is better once TAA can average it away.

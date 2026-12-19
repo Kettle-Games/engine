@@ -23,6 +23,7 @@ public sealed class RenderGraph : IDisposable
         public GpuFormat Format;
         public bool Imported;
         public int Width, Height;   // 0: the output's size
+        public int Divisor = 1;     // with no size of its own: the output's, divided
         public GpuTexture Texture;
     }
 
@@ -61,6 +62,18 @@ public sealed class RenderGraph : IDisposable
     public Handle Texture(string name, GpuFormat format) => Add(new Resource { Name = name, Format = format });
     /// <summary>A texture of its own size, whatever the output's (a shadow atlas).</summary>
     public Handle Texture(string name, GpuFormat format, int width, int height) => Add(new Resource { Name = name, Format = format, Width = width, Height = height });
+
+    /// <summary>A texture a fraction of the output's size (rounded up, at least 1×1): bloom's and blur's levels.</summary>
+    public Handle Scaled(string name, GpuFormat format, int divisor) => Add(new Resource { Name = name, Format = format, Divisor = Math.Max(1, divisor) });
+
+    /// <summary>The size a texture gets at the compiled output size.</summary>
+    public (int Width, int Height) SizeOf(Handle h)
+    {
+        var r = resources[h.Index];
+        if (r.Imported && r.Texture != null) return (r.Texture.Width, r.Texture.Height);
+        if (r.Width > 0) return (r.Width, r.Height);
+        return (Math.Max(1, (width + r.Divisor - 1) / r.Divisor), Math.Max(1, (height + r.Divisor - 1) / r.Divisor));
+    }
 
     /// <summary>Changes a fixed-size texture's size (a quality change); compile again after.</summary>
     public void Resize(Handle h, int width, int height)
@@ -120,8 +133,8 @@ public sealed class RenderGraph : IDisposable
             if (r.Imported) continue;
             r.Texture?.Dispose();
             bool sampled = r.Format != GpuFormat.Depth32F || read.Contains(i);
-            r.Texture = used.Contains(i) && device != null
-                ? device.CreateTarget(r.Width > 0 ? r.Width : width, r.Height > 0 ? r.Height : height, r.Format, sampled, name: r.Name) : null;
+            var (w, h) = SizeOf(new Handle(i));
+            r.Texture = used.Contains(i) && device != null ? device.CreateTarget(w, h, r.Format, sampled, name: r.Name) : null;
         }
         Compiled = true;
     }
