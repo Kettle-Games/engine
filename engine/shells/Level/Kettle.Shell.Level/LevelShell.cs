@@ -8,6 +8,9 @@ using K = Kettle.Kernel.Kernel;
 
 namespace Kettle.Shells.Level;
 
+// the shell's own rectangle, not Unity's Kettle.Rect
+using Rect = Kettle.UI.Rect;
+
 /// <summary>The level shell: the scene seen from above on a snapped grid. Tools: select (and move by dragging),
 /// place the chosen prefab, erase, play from here. A small inspector for the selection. Everything it changes goes
 /// to the kernel as a command line; what it keeps is only how it looks (view, tool, prefab).</summary>

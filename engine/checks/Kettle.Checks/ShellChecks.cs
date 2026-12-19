@@ -4,6 +4,9 @@ using Kettle.UI;
 
 namespace Kettle.Checks;
 
+// the shell's own rectangle, not Unity's Kettle.Rect
+using Rect = Kettle.UI.Rect;
+
 /// <summary>Milestone 6: the UI canvas and the level shell driven by scripted clicks in the real program.</summary>
 static class ShellChecks
 {

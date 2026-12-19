@@ -948,10 +948,12 @@ new macOS runner, which had been building for linux-x64).
     `[FormerlySerializedAs]` loads old names, and `[Range]`, `[Min]`, `[Tooltip]`, `[Header]`, `[Space]`,
     `[TextArea]`, `[HideInInspector]` describe fields for the inspector; class attributes `[ExecuteAlways]` (a no-op:
     Kettle has no play mode), `[DisallowMultipleComponent]`, `[RequireComponent]`; Unity's `[DefaultExecutionOrder]`
-    becomes Kettle's `[Order]`.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 6,978 rewrites in about 35 s; afterwards 124 of 404 scripts compile
-  clean against Kettle and 4,546 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 219 of the 1,197 Unity names the scripts use, covering 69% of uses (42% before). What's
+    becomes Kettle's `[Order]`;
+  - Unity's small value types: `Color` (now mutable, like Unity's, with `Lerp`, `HSVToRGB`, `linear`/`gamma` and the
+    named colours), `Color32`, `Rect`, `Bounds`, `Vector2Int`, `Vector3Int`.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 6,993 rewrites in about 35 s; afterwards 125 of 404 scripts compile
+  clean against Kettle and 4,343 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 233 of the 1,197 Unity names the scripts use, covering 70% of uses (42% before). What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
   System, `HideFlags`, `Gizmos`, layers, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
 - Roslyn moved to 5.0.0, which reads C# 14 extension members.

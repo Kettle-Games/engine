@@ -261,10 +261,54 @@ public static class Euler
     }
 }
 
-/// <summary>An RGBA colour, saved as <c>"#RRGGBB"</c> or <c>"#RRGGBBAA"</c>.</summary>
-public readonly record struct Color(float r, float g, float b, float a = 1f)
+/// <summary>An RGBA colour, saved as <c>"#RRGGBB"</c> or <c>"#RRGGBBAA"</c>. Unity's names and meanings: settable
+/// channels, the named colours, Lerp, and arithmetic channel by channel.</summary>
+public record struct Color(float r, float g, float b, float a = 1f)
 {
-    public static readonly Color white = new(1, 1, 1), black = new(0, 0, 0), clear = new(0, 0, 0, 0);
+    public static readonly Color white = new(1, 1, 1), black = new(0, 0, 0), clear = new(0, 0, 0, 0),
+        red = new(1, 0, 0), green = new(0, 1, 0), blue = new(0, 0, 1), yellow = new(1, 0.92156863f, 0.015686275f),
+        cyan = new(0, 1, 1), magenta = new(1, 0, 1), gray = new(0.5f, 0.5f, 0.5f), grey = new(0.5f, 0.5f, 0.5f);
+
+    public static Color Lerp(Color a, Color b, float t) => LerpUnclamped(a, b, Math.Clamp(t, 0f, 1f));
+    public static Color LerpUnclamped(Color a, Color b, float t) => new(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
+    public static Color operator +(Color x, Color y) => new(x.r + y.r, x.g + y.g, x.b + y.b, x.a + y.a);
+    public static Color operator -(Color x, Color y) => new(x.r - y.r, x.g - y.g, x.b - y.b, x.a - y.a);
+    public static Color operator *(Color x, Color y) => new(x.r * y.r, x.g * y.g, x.b * y.b, x.a * y.a);
+    public static Color operator *(Color x, float k) => new(x.r * k, x.g * k, x.b * k, x.a * k);
+    public static Color operator *(float k, Color x) => x * k;
+    public static Color operator /(Color x, float k) => new(x.r / k, x.g / k, x.b / k, x.a / k);
+    public static implicit operator System.Numerics.Vector4(Color c) => new(c.r, c.g, c.b, c.a);
+    public static implicit operator Color(System.Numerics.Vector4 v) => new(v.X, v.Y, v.Z, v.W);
+
+    public readonly float maxColorComponent => MathF.Max(r, MathF.Max(g, b));
+    public readonly float grayscale => 0.299f * r + 0.587f * g + 0.114f * b;
+    /// <summary>The colour in linear space (taken as sRGB).</summary>
+    public readonly Color linear => new(ToLinear(r), ToLinear(g), ToLinear(b), a);
+    /// <summary>The colour in sRGB (taken as linear).</summary>
+    public readonly Color gamma => new(ToGamma(r), ToGamma(g), ToGamma(b), a);
+    static float ToLinear(float c) => c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
+    static float ToGamma(float c) => c <= 0.0031308f ? c * 12.92f : 1.055f * MathF.Pow(c, 1 / 2.4f) - 0.055f;
+
+    /// <summary>Hue, saturation and value in 0–1 to a colour.</summary>
+    public static Color HSVToRGB(float h, float s, float v)
+    {
+        h = (h - MathF.Floor(h)) * 6f;
+        int i = (int)h % 6;
+        float f = h - MathF.Floor(h), p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
+        return i switch { 0 => new(v, t, p), 1 => new(q, v, p), 2 => new(p, v, t), 3 => new(p, q, v), 4 => new(t, p, v), _ => new(v, p, q) };
+    }
+
+    public static void RGBToHSV(Color c, out float h, out float s, out float v)
+    {
+        float max = MathF.Max(c.r, MathF.Max(c.g, c.b)), min = MathF.Min(c.r, MathF.Min(c.g, c.b)), d = max - min;
+        v = max;
+        s = max > 0 ? d / max : 0;
+        if (d <= 0) { h = 0; return; }
+        if (max == c.r) h = (c.g - c.b) / d / 6f;
+        else if (max == c.g) h = (2 + (c.b - c.r) / d) / 6f;
+        else h = (4 + (c.r - c.g) / d) / 6f;
+        if (h < 0) h += 1;
+    }
 
     public static bool TryParse(string s, out Color c)
     {
@@ -276,7 +320,7 @@ public readonly record struct Color(float r, float g, float b, float a = 1f)
         return true;
     }
 
-    public override string ToString()
+    public override readonly string ToString()
     {
         static int B(float f) => (int)MathF.Round(Math.Clamp(f, 0, 1) * 255);
         return a >= 1f ? $"#{B(r):X2}{B(g):X2}{B(b):X2}" : $"#{B(r):X2}{B(g):X2}{B(b):X2}{B(a):X2}";

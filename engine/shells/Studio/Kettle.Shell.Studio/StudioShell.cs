@@ -7,6 +7,9 @@ using K = Kettle.Kernel.Kernel;
 
 namespace Kettle.Shells.Studio;
 
+// the shell's own rectangle, not Unity's Kettle.Rect
+using Rect = Kettle.UI.Rect;
+
 /// <summary>The studio shell: the whole project in Unity-familiar panels. Hierarchy on the left, a 3D scene view with
 /// a move gizmo in the middle, the full inspector on the right, and below them the project window, the console with a
 /// command bar, Changes and History. Like every shell it holds only how it looks (camera, open folders, tabs) and

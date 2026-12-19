@@ -101,6 +101,22 @@ static class UnityChecks
         Expect.That(prefsType.Field("secret") != null && prefsType.Field("scratch") == null && prefsType.Field("speed") != null, "SerializeField and NonSerialized");
         Expect.That(prefsType.Field("pace") == prefsType.Field("speed"), "FormerlySerializedAs finds the field by its old name");
         Expect.That(prefsType.Field("speed").Min == 0 && prefsType.Field("speed").Max == 10 && prefsType.Field("speed").Tooltip == "how fast", "Range and Tooltip read");
+        // Unity's small value types
+        var col = Color.red;
+        col.a = 0.5f;
+        Expect.That(col == new Color(1, 0, 0, 0.5f) && Color.Lerp(Color.black, Color.white, 2f) == Color.white && (Color.white * 0.5f).r == 0.5f, "Color: settable, Lerp clamps, arithmetic");
+        Color.RGBToHSV(Color.HSVToRGB(0.6f, 0.5f, 0.8f), out float hh, out float ss, out float vv);
+        Expect.That(MathF.Abs(hh - 0.6f) < 1e-4f && MathF.Abs(ss - 0.5f) < 1e-4f && MathF.Abs(vv - 0.8f) < 1e-4f, "HSV round trip");
+        Color32 c32 = new Color(1, 0.5f, 0, 1);
+        Expect.That(c32 == new Color32(255, 128, 0, 255) && ((Color)c32).g > 0.5f, "Color32 to and from Color");
+        var rect = new Rect(1, 2, 4, 6);
+        Expect.That(rect.Contains(new Vector2(4.9f, 7.9f)) && !rect.Contains(new Vector2(5, 3)) && rect.center == new Vector2(3, 5) && rect.Overlaps(Rect.MinMaxRect(4, 7, 9, 9)), "Rect");
+        var box = new Bounds(Vector3.Zero, new Vector3(2, 2, 2));
+        box.Encapsulate(new Vector3(3, 0, 0));
+        Expect.That(box.min == new Vector3(-1, -1, -1) && box.max == new Vector3(3, 1, 1) && box.Contains(new Vector3(2, 0, 0)) && box.SqrDistance(new Vector3(5, 0, 0)) == 4, "Bounds");
+        var cell = Vector2Int.FloorToInt(new Vector2(2.7f, -0.2f)) + Vector2Int.up;
+        Expect.That(cell == new Vector2Int(2, 0) && (Vector2)cell == new Vector2(2, 0) && (Vector3Int.one * 2).sqrMagnitude == 12, "Vector2Int and Vector3Int");
+
         // Unity.Collections' fixed strings: the size they say, UTF-8, cut at a character boundary
         Expect.Equal(64, System.Runtime.CompilerServices.Unsafe.SizeOf<FixedString64Bytes>(), "FixedString64Bytes is 64 bytes");
         Expect.Equal(4096, System.Runtime.CompilerServices.Unsafe.SizeOf<FixedString4096Bytes>(), "FixedString4096Bytes is 4096 bytes");

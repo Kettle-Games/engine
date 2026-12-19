@@ -7,6 +7,9 @@ using K = Kettle.Kernel.Kernel;
 
 namespace Kettle.Shells;
 
+// the shell's own rectangle, not Unity's Kettle.Rect
+using Rect = Kettle.UI.Rect;
+
 /// <summary>How shells write command lines: object references, values, quoting.</summary>
 public static partial class Lines
 {

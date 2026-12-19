@@ -5,6 +5,9 @@ using Kettle.UI;
 
 namespace Kettle.Shells;
 
+// the shell's own rectangle, not Unity's Kettle.Rect
+using Rect = Kettle.UI.Rect;
+
 /// <summary>Editing keys pressed this frame (the platform's TextInput.Keys, bit for bit).</summary>
 [Flags]
 public enum ShellKeys

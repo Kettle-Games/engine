@@ -3,6 +3,9 @@ using Kettle.UI;
 
 namespace Kettle.Shells;
 
+// the shell's own rectangle, not Unity's Kettle.Rect
+using Rect = Kettle.UI.Rect;
+
 public static class Theme
 {
     public static readonly Color Panel = new(0.118f, 0.129f, 0.149f, 1);

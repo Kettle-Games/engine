@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 219 under the same name (18%), covering 69% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 233 under the same name (19%), covering 70% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -118,7 +118,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Renderer` | 45 | ✓ |
 | `CanvasGroup` | 42 |  |
 | `Camera` | 41 | ✓ |
-| `Bounds` | 40 |  |
+| `Bounds` | 40 | ✓ |
 | `MaterialPropertyBlock` | 39 |  |
 | `InputActionType` | 36 |  |
 | `ScriptableObject` | 36 |  |
@@ -126,7 +126,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `NetworkVariableReadPermission` | 35 | ✓ |
 | `NetworkVariableWritePermission` | 35 | ✓ |
 | `Random` | 35 |  |
-| `Color32` | 34 |  |
+| `Color32` | 34 | ✓ |
 | `Terrain` | 34 | ✓ |
 | `AudioClip` | 33 | ✓ |
 | `QueryTriggerInteraction` | 33 |  |
@@ -147,7 +147,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `NetworkManager` | 20 |  |
 | `TextureWrapMode` | 19 |  |
 | `TextMeshPro` | 18 |  |
-| `Vector2Int` | 18 |  |
+| `Vector2Int` | 18 | ✓ |
 | `Resources` | 17 |  |
 | `RenderPipelineManager` | 16 |  |
 | `RenderSettings` | 16 | ✓ |
@@ -552,8 +552,8 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `AddComponent` | 274 | ✓ |
 | `AddComponent<>` | 274 | ✓ |
 | `rectTransform` | 208 |  |
-| `sqrMagnitude` | 196 |  |
-| `magnitude` | 157 |  |
+| `sqrMagnitude` | 196 | ✓ |
+| `magnitude` | 157 | ✓ |
 | `GetComponent<>` | 155 | ✓ |
 | `GetComponent` | 154 | ✓ |
 | `anchorMax` | 136 |  |
@@ -607,7 +607,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `IsPressed` | 15 |  |
 | `IsSpawned` | 15 | ✓ |
 | `MultiplyPoint3x4` | 15 |  |
-| `extents` | 14 |  |
+| `extents` | 14 | ✓ |
 | `localToWorldMatrix` | 14 | ✓ |
 | `startColor` | 14 |  |
 | `RecalculateBounds` | 13 |  |
@@ -717,7 +717,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `SetLocalPositionAndRotation` | 3 | ✓ |
 | `SetValueWithoutNotify` | 3 |  |
 | `SpawnedObjects` | 3 |  |
-| `SqrDistance` | 3 |  |
+| `SqrDistance` | 3 | ✓ |
 | `TransformDirection` | 3 | ✓ |
 | `WorldToScreenPoint` | 3 |  |
 | `collisionDetectionMode` | 3 |  |
@@ -725,7 +725,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `dopplerLevel` | 3 |  |
 | `endWidth` | 3 |  |
 | `fullScreenMode` | 3 |  |
-| `green` | 3 |  |
+| `green` | 3 | ✓ |
 | `handleRect` | 3 |  |
 | `heightmapResolution` | 3 |  |
 | `isPressed` | 3 |  |
@@ -734,7 +734,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `numCornerVertices` | 3 |  |
 | `pixelsPerUnitMultiplier` | 3 |  |
 | `preferredWidth` | 3 |  |
-| `red` | 3 |  |
+| `red` | 3 | ✓ |
 | `renderType` | 3 |  |
 | `startWidth` | 3 |  |
 | `textureMode` | 3 |  |
@@ -765,15 +765,15 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-6,978 rewrites by 55 rules. Compiled against Kettle afterwards: 124 of 404 scripts compile clean; 4,546 errors are left by hand.
+6,993 rewrites by 55 rules. Compiled against Kettle afterwards: 125 of 404 scripts compile clean; 4,343 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
-| `.y on Vector2/Vector3/Vector4/Quaternion` | 930 |
-| `.x on Vector2/Vector3/Vector4/Quaternion` | 768 |
+| `.y on Vector2/Vector3/Vector4/Quaternion` | 936 |
+| `.x on Vector2/Vector3/Vector4/Quaternion` | 773 |
 | `message` | 588 |
 | `Vector3.up` | 532 |
-| `.z on Vector3/Vector4/Quaternion` | 461 |
+| `.z on Vector3/Vector4/Quaternion` | 465 |
 | `using UnityEngine` | 350 |
 | `.normalized on Vector3` | 299 |
 | `GameObject → Entity` | 243 |
@@ -849,13 +849,9 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 Sprite` | 57 |
 | `CS0103 FontStyles` | 51 |
 | `CS0246 Canvas` | 45 |
-| `CS0246 Rect` | 45 |
 | `CS0246 CanvasGroup` | 42 |
-| `CS0246 Bounds` | 40 |
 | `CS0246 MaterialPropertyBlock` | 39 |
 | `CS0246 Texture2D` | 38 |
-| `CS0246 Color32` | 34 |
-| `CS8852 a, this` | 34 |
 | `CS0103 InputActionType` | 34 |
 | `CS0103 QueryTriggerInteraction` | 33 |
 | `CS0246 ParticleSystem` | 32 |
@@ -881,48 +877,52 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 TextureWrapMode` | 19 |
 | `CS1061 LiveScene.IsValid` | 19 |
 | `CS0103 Key` | 19 |
-| `CS0246 Vector2Int` | 18 |
-| `CS0117 Color.Lerp` | 17 |
 | `CS0120 scene` | 17 |
 | `CS0103 Resources` | 17 |
 | `CS0246 TextMeshPro` | 16 |
 | `CS0103 RenderPipelineManager` | 16 |
-| `CS0103 RenderSettings` | 16 |
 | `CS1061 Collider.bounds` | 16 |
+| `CS0103 RenderSettings` | 16 |
 | `CS0103 TextureFormat` | 16 |
 | `CS0311 Renderer, T` | 15 |
-| `CS1061 TerrainData.size` | 14 |
 | `CS1061 Rigidbody.rotation` | 14 |
+| `CS1061 TerrainData.size` | 14 |
 | `CS1061 float.Override` | 14 |
 | `CS1061 Matrix4x4.MultiplyPoint3x4` | 14 |
 | `CS0103 SceneManager` | 13 |
 | `CS0117 Vector3.Slerp` | 13 |
-| `CS0103 Screen` | 13 |
 | `CS0246 GradientAlphaKey` | 13 |
+| `CS0103 Screen` | 13 |
 | `CS0246 Object` | 12 |
 | `CS0117 Physics.RaycastNonAlloc` | 12 |
 | `CS0117 Matrix4x4.TRS` | 12 |
 | `CS0103 Texture2D` | 12 |
 | `CS0103 TextOverflowModes` | 12 |
-| `CS0103 Image` | 12 |
 | `CS0246 Navigation` | 12 |
 | `CS0103 Navigation` | 12 |
+| `CS0103 Image` | 12 |
 | `CS0103 InputGlyphs` | 12 |
+| `CS1061 Renderer.SetPropertyBlock` | 11 |
 | `CS0103 FilterMode` | 11 |
+| `CS0103 CameraType` | 11 |
+| `CS0246 RawImage` | 10 |
+| `CS0246 Newtonsoft` | 10 |
+| `CS1061 Camera.cameraType` | 10 |
+| `CS0103 ShadowCastingMode` | 10 |
 
-427 more kinds, 1,214 errors.
+414 more kinds, 1,137 errors.
 
 | Error code | Count |
 |---|---|
-| CS0246 | 2,048 |
+| CS0246 | 1,911 |
 | CS0103 | 1,614 |
-| CS1061 | 403 |
-| CS0117 | 210 |
+| CS1061 | 399 |
+| CS0117 | 187 |
 | CS1729 | 99 |
 | CS0311 | 45 |
-| CS8852 | 34 |
 | CS1503 | 27 |
 | CS0120 | 17 |
 | CS0200 | 12 |
 | CS0616 | 9 |
 | CS0029 | 5 |
+| CS1579 | 4 |

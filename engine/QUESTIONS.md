@@ -304,3 +304,6 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   (`ServerRpc(nameof(M), args)`), because a direct method call can't be sent without rewriting the IL. The converter
   could rewrite those 4 calls; they're left by hand for now.
 
+- `Color` became a mutable record struct (Unity code writes `c.a = 0.5f`). Kettle's own code only reads it, so nothing
+  changed there. Unity's `Rect` is now `Kettle.Rect`; the shells keep their own `Kettle.UI.Rect` through a
+  `using Rect = Kettle.UI.Rect;` alias, because a type in an enclosing namespace wins over a plain using.
