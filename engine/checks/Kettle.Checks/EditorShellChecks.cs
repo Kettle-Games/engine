@@ -154,7 +154,7 @@ static partial class EditorChecks
         Run(5);
         Expect.That(At("tool scale").X < At("tool select").X, "dragging Scale above Select puts it first in the pill");
         var saved = studio.Tools.Save();
-        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure,-colliders,-navmesh,-wireframe,-gizmos,-speed,-fov,console", string.Join(",", saved), "the saved order");
+        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure,-colliders,-navmesh,-wireframe,-gizmos,-speed,-fov,-game cost,console", string.Join(",", saved), "the saved order");
         string settingsFile = Path.Combine(Paths.Scratch("shell-settings"), "editor.json");
         var settings = EditorSettings.Load(settingsFile);
         settings.Pills["default"] = saved;
@@ -433,13 +433,20 @@ static partial class EditorChecks
         Click("kettle menu");
         Expect.That(studio.Showing == StudioShell.Menu.Kettle && Shown("kettle panel") && At("kettle panel").Y > At("kettle menu").Bottom,
             "the kettle opens the project's menu under the scene corner");
-        string[] rows = { "kettle switch project", "kettle project settings", "kettle build", "kettle preferences", "theme frost", "theme dark", "kettle shortcuts", "kettle help", "kettle quit" };
+        string[] rows = { "kettle switch project", "kettle project settings", "kettle build", "kettle preferences", "theme frost", "theme dark", "panels glass", "panels solid", "kettle shortcuts", "kettle help", "kettle quit" };
         for (int i = 1; i < rows.Length; i++)
             Expect.That(Shown(rows[i]) && At(rows[i]).Y >= At(rows[i - 1]).Y, $"{rows[i]} after {rows[i - 1]}");
         Click("theme dark");
         Expect.That(Theme.Current.Source == "builtin:dark", "Theme: Solid dark takes at once");
         Click("theme frost");
         Expect.That(Theme.Current.Source == "builtin:frost", "and Frost back");
+        Expect.That(c.BackdropQuads > 0, "Frost's panels are glass over the blurred scene");
+        Click("panels solid");
+        Expect.That(Theme.SolidPanels && !Theme.Current.Glassy && Theme.Panel.a == 1, "Panels: Solid draws the glass panels opaque");
+        Run(2);
+        Expect.Equal(0, c.BackdropQuads, "and asks for no blur");
+        Click("panels glass");
+        Expect.That(!Theme.SolidPanels && Theme.Current.Glassy, "Glass back");
         Click("kettle shortcuts");
         Expect.That(studio.ShortcutsOpen && studio.Showing == StudioShell.Menu.None && Shown("shortcuts"), "Keyboard shortcuts opens its window over the game");
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
@@ -556,6 +563,30 @@ static partial class EditorChecks
         Click("tool more");
         Expect.That(!Shown("tool colliders") && At("tool move").Y > At("library").Y - 5, "Reset: one row again");
 
+        // ---- Measure without the editor: it hides for about a second, then a toast compares the frame times ----
+        Run(70);   // frames with the editor, to compare
+        studio.MeasureWithoutEditor();
+        Run(3);
+        Expect.That(studio.Measuring && !Shown("tool more") && c.BackdropQuads == 0, "while measuring nothing of the editor is drawn (no glass, no blur)");
+        long before0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++) studio.Frame(rest, c, null);
+        long measureBytes = (GC.GetAllocatedBytesForCurrentThread() - before0) / 20;
+        Expect.That(measureBytes == 0 && studio.Measuring, $"measuring allocates nothing: {measureBytes} B a frame");
+        Run(80);
+        Expect.That(!studio.Measuring && studio.GameAloneMs > 0 && studio.WithEditorMs > 0 && Shown("tool more"), $"then the editor is back ({studio.GameAloneMs} ms alone, {studio.WithEditorMs} ms with it)");
+        Expect.That(studio.Toasts.Latest?.StartsWith("The game alone: ", StringComparison.Ordinal) == true, $"and a toast says how long a frame takes (\"{studio.Toasts.Latest}\")");
+
+        // ---- a group's box covers all of it: a pine's trunk and crown, not the empty root's cube at its base ----
+        k.Run("place prefabs/pine.prefab.json at (2, 0, 4) as BoxPine", Who.Script);
+        Run(5);
+        var pineBox = studio.BoxOnScreen(k.Scene.FindPath("BoxPine").Id);
+        var crownBox = studio.BoxOnScreen(k.Scene.FindPath("BoxPine/Crown").Id);
+        var trunkBox = studio.BoxOnScreen(k.Scene.FindPath("BoxPine/Trunk").Id);
+        Expect.That(pineBox is { } pb && crownBox is { } cb && trunkBox is { } tb && pb.Y <= cb.Y + 0.5f && pb.Bottom >= tb.Bottom - 0.5f && pb.H > tb.H * 2,
+            $"the pine's box covers its crown and trunk ({pineBox}; crown {crownBox}, trunk {trunkBox})");
+        k.Run("delete BoxPine", Who.Script);
+        Run(5);
+
         // ---- Ctrl Z undoes your own changes only; the agent's stay, and a toast says when it had changed yours ----
         string metal0 = k.Run("get World/Oak.Shape.metallic", Who.Check).Text, rough0 = k.Run("get World/Oak.Shape.roughness", Who.Check).Text;
         k.Run("set World/Oak.Shape.roughness 0.2", Who.Mouse);
@@ -588,6 +619,18 @@ static partial class EditorChecks
         Run(60);
         bytes = Steady(studio, c, rest);
         Expect.That(bytes < 512, $"with the library and an asset's pane open: {bytes} B a frame");
+        // the pane edits an asset's fields with `file set`, through History
+        string lampFile = k.Workspace.Abs("prefabs/lamp.prefab.json");
+        Click("pane Lamp/Post.Shape.metallic");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
+        studio.Frame(rest with { Typed = "0.2" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(10);
+        string Metal() => SceneFormat.Load(lampFile).FindPath("Lamp/Post").Components.First(x => x.Type == "Shape").Get("metallic")?.ToJson();
+        Expect.Equal("0.2", Metal(), "the pane's field changed the prefab file");
+        Expect.That(studio.Toasts.Latest?.Contains("metallic 0.6 -> 0.2") == true, $"and the toast says so (\"{studio.Toasts.Latest}\")");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(10);
+        Expect.Equal("0.6", Metal(), "Ctrl Z puts it back");
         studio.Dispose();
         Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected, the kettle menu, the console, the pill's second row and Ctrl Z for your own changes; 0 B at rest");
     }

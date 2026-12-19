@@ -180,8 +180,19 @@ With the globals unset (zero) the fog is Kettle's as before (the meadow golden i
 keeps a Camera's `m_CullingMask` and `m_ClearFlags` (engine lane's UnityConverter): Bards' Instrument Overlay camera
 (culling mask 256) had drawn the whole world again over the main camera, which put grass over the horse. Check
 `render-bards-sky`. Pictures: docs/status/render/bards-sky.png, bards-fog.png; the built Overworld at
-bards-built-horse.png and bards-built-far.png. "Bards/Ground Fog" (a ray-marched full-screen fog layer) is no longer
-drawn with the lit stand-in, which would cover the view; it isn't drawn yet.
+bards-overworld-horse.png and bards-built-far.png.
+
+**Bards' ground fog** (render lane, 2026-12-19): Bards' GroundFog script runs unchanged. Its full-screen
+`Graphics.RenderMesh` with "Bards/Ground Fog" becomes a pass of its own after the opaque scene (groundfog.hlsl, Kettle's
+take on Bards' shader). Each pixel ray-marches its view ray against the depth buffer over the terrain's heights and the
+mist map, with the billow and wisp noise, the sun (in its shadow) and the sky, under the distance fog, premultiplied.
+`Graphics.Blit(src, dst, material)` with "Hidden/Bards/Ground Fog Sim" runs groundfog-sim.hlsl (the fog's 2D fluid)
+into a half-float target the renderer keeps for each RenderTexture (cleared when made), before the frame's passes; blits wait for the next frame drawn, so one made in Update before the frame's step still runs once. Other blits are still
+"not yet". The graph gets the fog's pass only while something draws the fog. Data textures (the noise, the mist map) are
+read linear, rows as Unity has them. A terrain's heights reach the shader as a `FloatTexture` (Render's: floats, row 0 at
+the bottom); until `TerrainData.heightmapTexture` returns one, the fog lies level with GroundFog's own height. Check
+`render-ground-fog` (mist over the ground and not in the sky, nothing drawn with no amount, a body clears it through the
+blits, 0 B a frame). Pictures: docs/status/render/ground-fog.png, ground-fog-cleared.png; the built Overworld at bards-ground-fog.png (the player camera, with the terrain's heights). Seen through `--look` from elsewhere, the ground shows a wedge where Bards' grass is drawn: GrassField culls by the player camera's view, not the fog.
 
 **DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
 handed and in its runtime's persistent scene (DontDestroyOnLoad), as Unity draws them. The runtime's other scenes are

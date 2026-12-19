@@ -141,6 +141,16 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
     its own path, and the Render module loads it as a Mesh object (Unity's UVs, colours, channels 1 and 2,
     sub-meshes). Check: unity-convert (a Spinner's `Mesh shape` field) and bards-convert.
   - Converted .mats keep "GPU instancing" (`enableInstancing`): ScatterField skips every kind whose material lacks it.
+- Opening a scene is about 4× faster. Scene files are read from UTF-8 straight into Values with Utf8JsonReader (no
+  JsonDocument, no LINQ). Equal short strings and numbers become one Value, and names one string. The reader no
+  longer formats an "objects[i]" location string for every object and component: they're made only for an error.
+  The path index for repairs is built only when an ID needs repairing. editor-huge-scene (21,042 objects): open
+  1.1–2.5 s → about 0.3 s (Debug build). SceneFormat.Read in Release: 0.7–1.2 s → 0.09–0.26 s. Bards' Overworld
+  (2,686 objects, 17,736 scattered instances in one field) opens in about 0.1 s.
+- TerrainData.heightmapTexture: the heights as one of render's FloatTextures, normalised as Unity's (metres ÷ size.y
+  × 32766/65535), one per terrain, refreshed when the heights change. Bards' GroundFog lies on it; its mistMap already
+  loaded as a Texture2D. bards-play asserts both; unity-odds checks the values. With render's fog passes, the built
+  Overworld's ground fog lies in the meadow (docs/status/m13-bards-built-fog.png).
 - Cameras keep their culling mask and clear flags. Bards' Instrument Overlay camera draws only "Instrument UI" and
   clears nothing; before, it drew the world again from the player's view on top. That double draw was the "second
   horse sunk in the ground", the "squashed bard" and the grass floating over the horse in

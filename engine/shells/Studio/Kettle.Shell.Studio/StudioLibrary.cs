@@ -60,7 +60,9 @@ public sealed partial class StudioShell
     string paneFor, paneTitle, paneWhere, paneUsedBy, paneNote;
     int paneStamp = -1;
     readonly List<(ObjectId id, string label, string widget)> paneChips = new();
-    readonly List<(string label, string value, bool heading)> paneLines = new();
+    /// <summary>The pane's lines; an editable one has the widget id it draws with and the line `file set` sends before
+    /// the typed value.</summary>
+    readonly List<(string label, string value, bool heading, string id, string set)> paneLines = new();
 
     // a press on a tile, and the asset being placed
     LibAsset libPressed, placing;
@@ -448,7 +450,7 @@ public sealed partial class StudioShell
         c.Fill(new Rect(r.X, y, r.W, 1), new Color(1, 1, 1, 0.10f));
         y += 12;
         float noteTop = r.Bottom - (paneNote != null ? 40 : 0);
-        foreach (var (label, value, heading) in paneLines)
+        foreach (var (label, value, heading, id, set) in paneLines)
         {
             if (y + 26 > noteTop) break;
             if (heading)
@@ -461,6 +463,13 @@ public sealed partial class StudioShell
             c.Text(r.X + 12, y + 5, label, Theme.Text);
             c.Clip(was2);
             var box = new Rect(r.X + r.W * 0.5f, y + 1, r.W * 0.5f, 24);
+            if (id != null)
+            {
+                // editable: `file set` through History (undo puts it back)
+                if (ui.TextField(box, id, value, out var typed) && typed != null && typed != value) Commands.Send(set + typed);
+                y += 30;
+                continue;
+            }
             c.RoundFill(box, 6, new Color(1, 1, 1, 0.07f));
             var was3 = c.ClipWithin(new Rect(box.X + 6, box.Y, box.W - 12, box.H));
             c.Text(box.X + 8, ui.TextY(box, TextSize.Small), value, Theme.Text, TextSize.Small);
@@ -476,6 +485,8 @@ public sealed partial class StudioShell
         c.Clip(was);
     }
 
+    static string Quoted(string path) => path.Contains(' ') || path.Contains('"') ? "\"" + path.Replace("\"", "\\\"") + "\"" : path;
+
     void BuildPane()
     {
         paneFor = LibraryAsset; paneStamp = libStamp;
@@ -488,7 +499,7 @@ public sealed partial class StudioShell
         paneWhere = KindTitle(e.Type) + " · " + (slash < 0 ? Bare(e.Path) : e.Path[..slash] + "/" + Bare(e.Path[(slash + 1)..]));
         string text = null;
         try { if (e.Type is "prefab" or "material" or "data") text = System.IO.File.ReadAllText(k.Workspace.Abs(e.Path)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CommandError) { paneLines.Add(("Can't read it", ex.Message, false)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CommandError) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
         switch (e.Type)
         {
             case "prefab":
@@ -510,14 +521,14 @@ public sealed partial class StudioShell
                         foreach (var comp in o.Components)
                         {
                             if (comp.Type == "Transform") continue;
-                            paneLines.Add((o.Name + " · " + comp.Type, null, true));
+                            paneLines.Add((o.Name + " · " + comp.Type, null, true, null, null));
+                            string at = data.PathOf(o.Id) + "." + comp.Type + ".";
                             foreach (var f in comp.Fields)
-                                paneLines.Add((Words(f.Key, true), Lines.Short(Lines.Plain(f.Value), 40), false));
+                                paneLines.Add((Words(f.Key, true), Lines.Plain(f.Value), false, "pane " + at + f.Key, $"file set {Quoted(e.Path)} {at}{f.Key} "));
                         }
                     }
                 }
-                catch (Exception ex) when (ex is FormatException or JsonException or CommandError) { paneLines.Add(("Can't read it", ex.Message, false)); }
-                paneNote = "Changing a prefab's fields here: not yet";
+                catch (Exception ex) when (ex is FormatException or JsonException or CommandError) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
                 break;
             }
             case "material" or "data":
@@ -529,19 +540,19 @@ public sealed partial class StudioShell
                         foreach (var p in doc.RootElement.EnumerateObject())
                         {
                             if (p.Name.StartsWith('$') || p.Name == "kettle") continue;
-                            paneLines.Add((Words(p.Name, true), Lines.Short(p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText(), 40), false));
+                            paneLines.Add((Words(p.Name, true), p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText(), false,
+                                "pane " + p.Name, $"file set {Quoted(e.Path)} {p.Name} "));
                         }
                 }
-                catch (JsonException ex) { paneLines.Add(("Can't read it", ex.Message, false)); }
-                paneNote = "Changing these here: not yet";
+                catch (JsonException ex) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
                 break;
             case "scene":
                 paneUsedBy = null;
-                paneLines.Add((e.Path == k.ActiveScene ? "Open now" : "Open to edit it", null, true));
+                paneLines.Add((e.Path == k.ActiveScene ? "Open now" : "Open to edit it", null, true, null, null));
                 break;
             default:
-                paneLines.Add(("File", e.Path, false));
-                if (e.Labels.Count > 0) paneLines.Add(("Labels", string.Join(", ", e.Labels), false));
+                paneLines.Add(("File", e.Path, false, null, null));
+                if (e.Labels.Count > 0) paneLines.Add(("Labels", string.Join(", ", e.Labels), false, null, null));
                 break;
         }
     }
