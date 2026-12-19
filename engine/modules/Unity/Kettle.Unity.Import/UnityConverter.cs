@@ -223,6 +223,12 @@ public sealed partial class UnityConverter
                 c.Fields.Add(new("mass", Value.Of(b["m_Mass"]?.Float(1) ?? 1)));
                 if (b["m_UseGravity"]?.Int(1) == 0) c.Fields.Add(new("useGravity", Value.False));
                 if (b["m_IsKinematic"]?.Int() == 1) c.Fields.Add(new("isKinematic", Value.True));
+                // damping (Unity 6 names it so; earlier, drag), frozen axes (the same flags), interpolation, sweeping
+                if ((b["m_LinearDamping"] ?? b["m_Drag"]) is YNode drag && drag.Float() != 0) c.Fields.Add(new("drag", Value.Of(R(drag.Float()))));
+                if ((b["m_AngularDamping"] ?? b["m_AngularDrag"]) is YNode spin) c.Fields.Add(new("angularDrag", Value.Of(R(spin.Float(0.05f)))));
+                if (b["m_Constraints"]?.Int() is int frozen and not 0) c.Fields.Add(new("frozen", Value.Of(frozen)));
+                if (b["m_Interpolate"]?.Int() is int lerp and not 0) c.Fields.Add(new("interpolation", Value.Of(lerp)));
+                if (b["m_CollisionDetection"]?.Int() is int sweep and not 0) c.Fields.Add(new("continuous", Value.True));
                 Report.Count("Rigidbody");
                 return;
             }
