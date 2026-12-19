@@ -101,6 +101,14 @@ static class UnityChecks
         Expect.That(prefsType.Field("secret") != null && prefsType.Field("scratch") == null && prefsType.Field("speed") != null, "SerializeField and NonSerialized");
         Expect.That(prefsType.Field("pace") == prefsType.Field("speed"), "FormerlySerializedAs finds the field by its old name");
         Expect.That(prefsType.Field("speed").Min == 0 && prefsType.Field("speed").Max == 10 && prefsType.Field("speed").Tooltip == "how fast", "Range and Tooltip read");
+        // Unity.Collections' fixed strings: the size they say, UTF-8, cut at a character boundary
+        Expect.Equal(64, System.Runtime.CompilerServices.Unsafe.SizeOf<FixedString64Bytes>(), "FixedString64Bytes is 64 bytes");
+        Expect.Equal(4096, System.Runtime.CompilerServices.Unsafe.SizeOf<FixedString4096Bytes>(), "FixedString4096Bytes is 4096 bytes");
+        FixedString32Bytes fs = "héllo";
+        Expect.That(fs.ToString() == "héllo" && fs.Length == 6 && fs == new FixedString32Bytes("héllo") && fs != "hello", "round trip and equality");
+        var cut = new FixedString32Bytes(new string('é', 40));
+        Expect.That(cut.Length == 28 && cut.ToString() == new string('é', 14), $"cut whole: {cut.Length} bytes");
+
         // PlayerPrefs: kept in memory, written by Save, read back after a reload
         PlayerPrefs.path = Path.Combine(Paths.Scratch("prefs"), "prefs.json");
         if (File.Exists(PlayerPrefs.path)) File.Delete(PlayerPrefs.path);

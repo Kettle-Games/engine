@@ -321,18 +321,23 @@ public sealed class NetworkSession : IRuntimeSystem
                 if (IsServer) SendPose(o, exceptClient: from, pos, rot);
                 break;
             }
-            case Msg.Var when !IsServer:
+            case Msg.Var:
             {
                 ulong id = r.ReadULong();
                 int b = r.ReadByte();
                 if (!objects.TryGetValue(id, out var o) || b >= o.behaviours.Count) return;
                 var nb = o.behaviours[b];
+                // the host takes a player's write only for an owner-written variable of an object it owns, and passes it on
+                if (IsServer && o.ownerClientId != from) { Log.Warn($"net: player {from} wrote a variable of {o.name}, which it doesn't own"); return; }
                 int n = r.ReadByte();
                 for (int k = 0; k < n; k++)
                 {
                     int v = r.ReadByte();
                     if (v >= nb.variables.Count) return;
-                    nb.variables[v].Read(r);
+                    var variable = nb.variables[v];
+                    if (IsServer && variable.WritePerm != NetworkVariableWritePermission.Owner) { Log.Warn($"net: player {from} wrote {nb.GetType().Name}.{variable.name}, which only the host writes"); return; }
+                    variable.Read(r);
+                    if (IsServer) { variable.dirty = true; variable.writer = from; nb.MarkDirty(); }
                 }
                 break;
             }
@@ -393,6 +398,7 @@ public sealed class NetworkSession : IRuntimeSystem
         if (!nb.anyDirty) return;
         nb.anyDirty = false;
         if (IsServer) foreach (int c in clients) SendVariables(o, b, c, all: false);
+        else SendVariables(o, b, ServerClientId, all: false);   // the owner's own writes, to the host
         for (int i = 0; i < nb.variables.Count; i++) nb.variables[i].dirty = false;
     }
 
@@ -409,9 +415,16 @@ public sealed class NetworkSession : IRuntimeSystem
         int n = 0;
         for (int i = 0; i < nb.variables.Count; i++)
         {
-            if (!all && !nb.variables[i].dirty) continue;
+            var v = nb.variables[i];
+            if (!all && !v.dirty) continue;
+            if (IsServer)
+            {
+                if (v.ReadPerm == NetworkVariableReadPermission.Owner && client != o.ownerClientId) continue;
+                if (!all && v.writer == client) continue;   // its own write: it has it
+            }
+            else if (v.WritePerm != NetworkVariableWritePermission.Owner) continue;
             w.WriteByte((byte)i);
-            nb.variables[i].Write(w);
+            v.Write(w);
             n++;
         }
         w.Data[countAt] = (byte)n;

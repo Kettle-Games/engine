@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 203 under the same name (17%), covering 68% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 219 under the same name (18%), covering 69% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -114,7 +114,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Collider` | 52 | ✓ |
 | `Texture2D` | 50 |  |
 | `Canvas` | 48 |  |
-| `FixedString128Bytes` | 45 |  |
+| `FixedString128Bytes` | 45 | ✓ |
 | `Renderer` | 45 | ✓ |
 | `CanvasGroup` | 42 |  |
 | `Camera` | 41 | ✓ |
@@ -123,8 +123,8 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `InputActionType` | 36 |  |
 | `ScriptableObject` | 36 |  |
 | `NetworkBehaviour` | 35 | ✓ |
-| `NetworkVariableReadPermission` | 35 |  |
-| `NetworkVariableWritePermission` | 35 |  |
+| `NetworkVariableReadPermission` | 35 | ✓ |
+| `NetworkVariableWritePermission` | 35 | ✓ |
 | `Random` | 35 |  |
 | `Color32` | 34 |  |
 | `Terrain` | 34 | ✓ |
@@ -133,7 +133,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `LineRenderer` | 32 |  |
 | `TextWrappingModes` | 29 |  |
 | `AudioSource` | 28 | ✓ |
-| `FixedString512Bytes` | 27 |  |
+| `FixedString512Bytes` | 27 | ✓ |
 | `AudioSettings` | 26 |  |
 | `InputActionReference` | 26 |  |
 | `MeshFilter` | 24 |  |
@@ -141,7 +141,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Keyframe` | 23 |  |
 | `RenderMode` | 23 |  |
 | `Rigidbody` | 23 | ✓ |
-| `FixedString4096Bytes` | 22 |  |
+| `FixedString4096Bytes` | 22 | ✓ |
 | `MeshRenderer` | 22 |  |
 | `Object` | 22 |  |
 | `NetworkManager` | 20 |  |
@@ -153,7 +153,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `RenderSettings` | 16 | ✓ |
 | `Selectable` | 16 |  |
 | `TextureFormat` | 16 |  |
-| `FixedString64Bytes` | 15 |  |
+| `FixedString64Bytes` | 15 | ✓ |
 | `ParticleSystem` | 15 |  |
 | `GradientAlphaKey` | 13 |  |
 | `SceneManager` | 13 |  |
@@ -169,7 +169,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `RawImage` | 10 |  |
 | `ShadowCastingMode` | 10 |  |
 | `TMP_Settings` | 10 |  |
-| `FixedString32Bytes` | 9 |  |
+| `FixedString32Bytes` | 9 | ✓ |
 | `GradientColorKey` | 9 |  |
 | `HorizontalLayoutGroup` | 9 |  |
 | `ScriptableRenderContext` | 9 |  |
@@ -310,7 +310,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Vector3.Distance` | 43 | ✓ |
 | `Mathf.MoveTowards` | 41 | ✓ |
 | `Random.Range` | 40 |  |
-| `NetworkVariableReadPermission.Everyone` | 35 |  |
+| `NetworkVariableReadPermission.Everyone` | 35 | ✓ |
 | `Quaternion.Slerp` | 34 | ✓ |
 | `Vector4.zero` | 34 |  |
 | `TextAlignmentOptions.Center` | 33 |  |
@@ -327,7 +327,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Mathf.Sign` | 26 | ✓ |
 | `Quaternion.Inverse` | 26 | ✓ |
 | `GUILayout.Button` | 25 |  |
-| `NetworkVariableWritePermission.Owner` | 25 |  |
+| `NetworkVariableWritePermission.Owner` | 25 | ✓ |
 | `TextWrappingModes.NoWrap` | 25 |  |
 | `InputActionType.Button` | 24 |  |
 | `CanvasScaler.ScaleMode` | 23 |  |
@@ -369,7 +369,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GUI.backgroundColor` | 10 |  |
 | `Gizmos.DrawWireSphere` | 10 |  |
 | `InputActionType.Value` | 10 |  |
-| `NetworkVariableWritePermission.Server` | 10 |  |
+| `NetworkVariableWritePermission.Server` | 10 | ✓ |
 | `RenderPipelineManager.beginCameraRendering` | 10 |  |
 | `Rendering.ShadowCastingMode` | 10 |  |
 | `Resources.GetBuiltinResource` | 10 |  |
@@ -467,8 +467,8 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `CameraType.Preview` | 3 |  |
 | `CameraType.Reflection` | 3 |  |
 | `EventType.MouseDown` | 3 |  |
-| `FixedString4096Bytes.UTF8MaxLengthInBytes` | 3 |  |
-| `FixedString512Bytes.UTF8MaxLengthInBytes` | 3 |  |
+| `FixedString4096Bytes.UTF8MaxLengthInBytes` | 3 | ✓ |
+| `FixedString512Bytes.UTF8MaxLengthInBytes` | 3 | ✓ |
 | `GUILayout.Space` | 3 |  |
 | `GUIUtility.keyboardControl` | 3 |  |
 | `GUIUtility.systemCopyBuffer` | 3 |  |
@@ -516,7 +516,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `hideFlags` | 74 |  |
 | `IsOwner` | 65 | ✓ |
 | `GetComponentInChildren<>` | 47 | ✓ |
-| `IsSpawned` | 32 |  |
+| `IsSpawned` | 32 | ✓ |
 | `DestroyImmediate` | 30 |  |
 | `IsServer` | 23 | ✓ |
 | `wrapMode` | 17 |  |
@@ -605,7 +605,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `With` | 16 |  |
 | `shadowCastingMode` | 16 |  |
 | `IsPressed` | 15 |  |
-| `IsSpawned` | 15 |  |
+| `IsSpawned` | 15 | ✓ |
 | `MultiplyPoint3x4` | 15 |  |
 | `extents` | 14 |  |
 | `localToWorldMatrix` | 14 | ✓ |
@@ -765,7 +765,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-6,957 rewrites by 54 rules. Compiled against Kettle afterwards: 103 of 404 scripts compile clean; 4,889 errors are left by hand.
+6,978 rewrites by 55 rules. Compiled against Kettle afterwards: 124 of 404 scripts compile clean; 4,546 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -804,6 +804,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `Quaternion.Slerp(3)` | 34 |
 | `Vector4.zero` | 34 |
 | `Random.Range(2)` | 31 |
+| `using Unity.Collections` | 21 |
 | `Time.frameCount` | 18 |
 | `Time.timeAsDouble` | 17 |
 | `.Normalize(0) on Vector3` | 17 |
@@ -831,9 +832,9 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 Shader` | 251 |
 | `CS0246 RectTransform` | 206 |
 | `CS0103 GUILayout` | 182 |
-| `CS0246 Unity` | 130 |
 | `CS0246 Image` | 128 |
 | `CS0246 UnityEngine` | 113 |
+| `CS0246 Unity` | 109 |
 | `CS0246 Material` | 105 |
 | `CS0246 TextMeshProUGUI` | 100 |
 | `CS0103 HideFlags` | 99 |
@@ -849,24 +850,18 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 FontStyles` | 51 |
 | `CS0246 Canvas` | 45 |
 | `CS0246 Rect` | 45 |
-| `CS0246 FixedString128Bytes` | 44 |
 | `CS0246 CanvasGroup` | 42 |
 | `CS0246 Bounds` | 40 |
 | `CS0246 MaterialPropertyBlock` | 39 |
 | `CS0246 Texture2D` | 38 |
-| `CS0103 NetworkVariableReadPermission` | 35 |
-| `CS0103 NetworkVariableWritePermission` | 35 |
 | `CS0246 Color32` | 34 |
 | `CS8852 a, this` | 34 |
 | `CS0103 InputActionType` | 34 |
 | `CS0103 QueryTriggerInteraction` | 33 |
 | `CS0246 ParticleSystem` | 32 |
 | `CS0246 LineRenderer` | 32 |
-| `CS0103 IsSpawned` | 32 |
 | `CS0246 TMPro` | 31 |
-| `CS0115 OnNetworkSpawn()` | 30 |
 | `CS0103 DestroyImmediate` | 30 |
-| `CS0115 OnNetworkDespawn()` | 29 |
 | `CS0246 CanvasScaler` | 29 |
 | `CS0103 TextWrappingModes` | 29 |
 | `CS0246 ScriptableObject` | 28 |
@@ -875,7 +870,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS1061 Song.name` | 26 |
 | `CS0103 Rendering` | 26 |
 | `CS0246 Button` | 24 |
-| `CS0246 FixedString512Bytes` | 24 |
 | `CS0246 MeshFilter` | 24 |
 | `CS0117 Entity.hideFlags` | 23 |
 | `CS0246 Keyframe` | 23 |
@@ -884,9 +878,8 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 MeshRenderer` | 22 |
 | `CS0117 Physics.DefaultRaycastLayers` | 20 |
 | `CS0103 NetworkManager` | 20 |
-| `CS0246 FixedString4096Bytes` | 19 |
-| `CS1061 LiveScene.IsValid` | 19 |
 | `CS0103 TextureWrapMode` | 19 |
+| `CS1061 LiveScene.IsValid` | 19 |
 | `CS0103 Key` | 19 |
 | `CS0246 Vector2Int` | 18 |
 | `CS0117 Color.Lerp` | 17 |
@@ -897,31 +890,39 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 RenderSettings` | 16 |
 | `CS1061 Collider.bounds` | 16 |
 | `CS0103 TextureFormat` | 16 |
-| `CS0246 FixedString64Bytes` | 15 |
 | `CS0311 Renderer, T` | 15 |
+| `CS1061 TerrainData.size` | 14 |
 | `CS1061 Rigidbody.rotation` | 14 |
 | `CS1061 float.Override` | 14 |
-| `CS1061 TerrainData.size` | 14 |
 | `CS1061 Matrix4x4.MultiplyPoint3x4` | 14 |
 | `CS0103 SceneManager` | 13 |
 | `CS0117 Vector3.Slerp` | 13 |
-| `CS0246 GradientAlphaKey` | 13 |
 | `CS0103 Screen` | 13 |
+| `CS0246 GradientAlphaKey` | 13 |
 | `CS0246 Object` | 12 |
+| `CS0117 Physics.RaycastNonAlloc` | 12 |
+| `CS0117 Matrix4x4.TRS` | 12 |
+| `CS0103 Texture2D` | 12 |
+| `CS0103 TextOverflowModes` | 12 |
+| `CS0103 Image` | 12 |
+| `CS0246 Navigation` | 12 |
+| `CS0103 Navigation` | 12 |
+| `CS0103 InputGlyphs` | 12 |
+| `CS0103 FilterMode` | 11 |
 
-458 more kinds, 1,380 errors.
+427 more kinds, 1,214 errors.
 
 | Error code | Count |
 |---|---|
-| CS0246 | 2,180 |
-| CS0103 | 1,724 |
-| CS1061 | 414 |
+| CS0246 | 2,048 |
+| CS0103 | 1,614 |
+| CS1061 | 403 |
 | CS0117 | 210 |
-| CS1729 | 131 |
-| CS0115 | 61 |
+| CS1729 | 99 |
 | CS0311 | 45 |
 | CS8852 | 34 |
 | CS1503 | 27 |
 | CS0120 | 17 |
 | CS0200 | 12 |
 | CS0616 | 9 |
+| CS0029 | 5 |

@@ -38,7 +38,13 @@ static class NetChecks
     public sealed class Scorer : NetworkBehaviour
     {
         public NetworkVariable<int> score = new();
-        public int heard, cheers, pings;
+        // Unity Netcode's form: written by the object's owner, checked and passed on by the host
+        public NetworkVariable<int> mood = new(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        public NetworkVariable<FixedString64Bytes> title = new("");
+        public int heard, cheers, pings, spawned, despawned, startedAfterSpawn;
+        public override void OnNetworkSpawn() => spawned++;
+        public override void OnNetworkDespawn() => despawned++;
+        protected override void Start() { if (spawned == 1 && IsSpawned) startedAfterSpawn++; }
 
         protected override void Awake()
         {
@@ -128,6 +134,16 @@ static class NetChecks
             myScorer.score.Value = 50;
             Expect.Equal(1, myScorer.score.Value, "a player can't write a network variable");
 
+            // Netcode's spawn callbacks and owner-written variables
+            Expect.That(myScorer.spawned == 1 && myScorer.startedAfterSpawn == 1 && myScorer.IsSpawned, "OnNetworkSpawn once, before Start");
+            Expect.That(gateOnHost.spawned == 1 && gate.entity.GetComponent<Scorer>().spawned == 1, "a scene's networked objects spawn on both machines");
+            myScorer.mood.Value = 4;
+            Expect.That(Until(() => hostsCopy.mood.Value == 4), "an owner-written variable reaches the host");
+            hostsCopy.mood.Value = 9;
+            Expect.Equal(4, hostsCopy.mood.Value, "and only its owner writes it, not even the host");
+            hostsCopy.title.Value = "bard of the hill";
+            Expect.That(Until(() => myScorer.title.Value.ToString() == "bard of the hill"), "a fixed string in a network variable");
+
             // a steady stream of moves, at a game's pace (LiteNetLib's packet pool refills between frames; stepping flat
             // out it runs dry and allocates new packets), allocates next to nothing
             for (int i = 0; i < 300; i++) { mine.transform.position = new Vector3(i * 0.001f, 0, 0); Both(); }
@@ -138,7 +154,8 @@ static class NetChecks
             // leaving: the host takes the player's pawn away
             player.Shutdown();
             Expect.That(Until(() => host.Clients.Count == 0 && !host.Objects.ContainsKey(mine.netId), 15), "the host saw the player leave and removed its pawn");
-            Note.Add($"host and player over UDP: join, moves both ways, owner checks, RPCs, a variable, leave; {bytes / 120} bytes a frame while moving");
+            Expect.Equal(1, hostsCopy.despawned, "its OnNetworkDespawn ran on the host");
+            Note.Add($"host and player over UDP: join, moves both ways, owner checks, RPCs, variables (host- and owner-written, a fixed string), spawn and despawn callbacks, leave; {bytes / 120} bytes a frame while moving");
         }
         finally
         {

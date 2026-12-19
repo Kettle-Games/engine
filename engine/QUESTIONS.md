@@ -298,4 +298,9 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - `[RequireComponent]` and `[DisallowMultipleComponent]` are read by nothing yet; the editor's "add component" should
   honour them.
 - `Rigidbody.velocity` was renamed `linearVelocity` (Unity 6's name, which Bards uses).
+- Netcode: `OnNetworkSpawn` runs before Start, offline too (a game without a session is its own host, as Kettle's
+  Net module already treats it), so `IsSpawned` is true offline. Hosting or joining later doesn't call it again.
+  Unity's attribute RPCs (`[Rpc(SendTo.NotMe)]`, 4 in Bards) aren't supported: Kettle's RPCs are named calls
+  (`ServerRpc(nameof(M), args)`), because a direct method call can't be sent without rewriting the IL. The converter
+  could rewrite those 4 calls; they're left by hand for now.
 

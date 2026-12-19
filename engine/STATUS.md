@@ -949,12 +949,17 @@ new macOS runner, which had been building for linux-x64).
     `[TextArea]`, `[HideInInspector]` describe fields for the inspector; class attributes `[ExecuteAlways]` (a no-op:
     Kettle has no play mode), `[DisallowMultipleComponent]`, `[RequireComponent]`; Unity's `[DefaultExecutionOrder]`
     becomes Kettle's `[Order]`.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 6,957 rewrites in about 35 s; afterwards 103 of 404 scripts compile
-  clean against Kettle and 4,889 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 203 of the 1,197 Unity names the scripts use, covering 68% of uses (42% before). What's
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 6,978 rewrites in about 35 s; afterwards 124 of 404 scripts compile
+  clean against Kettle and 4,546 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 219 of the 1,197 Unity names the scripts use, covering 69% of uses (42% before). What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
-  System, `HideFlags`, `Gizmos`, layers, Netcode's spawn callbacks, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
+  System, `HideFlags`, `Gizmos`, layers, ScriptableObject. The lists are in [docs/bards-unity-api.md](docs/bards-unity-api.md).
 - Roslyn moved to 5.0.0, which reads C# 14 extension members.
+- Netcode, closer to Unity's: `OnNetworkSpawn` (before Start) and `OnNetworkDespawn`, `IsSpawned`, `IsHost`, and
+  network variables with read and write permissions (`new(0, NetworkVariableReadPermission.Everyone,
+  NetworkVariableWritePermission.Owner)`): an owner-written one goes to the host, which checks the writer owns the
+  object and passes it on; an owner-read one goes only to the owner. Unity.Collections' fixed strings
+  (`FixedString32Bytes` … `FixedString4096Bytes`: UTF-8 in a struct of that size) work in network variables.
 - Objects can be switched off, with Unity's meanings: `"active": false` is saved on the object (absent: on);
   `SetActive`, `activeSelf`, `activeInHierarchy`; a switched-off object's behaviours get no Awake until it is first
   switched on, OnEnable/OnDisable run down the hierarchy (reparenting too), they get no phases while off, and the
@@ -975,6 +980,8 @@ new macOS runner, which had been building for linux-x64).
   attributes and PlayerPrefs, against Unity's documented results.
 - `unity-rewrite`: every rule rewrites its own before into its after, and the result compiles against Kettle; a
   game's own lowercase `x` and its own `zero()` are left alone.
+- `net-messages` now also covers the spawn and despawn callbacks, an owner-written variable (the host can't write it),
+  and a fixed string sent in a variable.
 - `active-objects`: the lifecycle of switched-off objects against Unity's order (no Awake while off; OnDisable down
   the hierarchy; OnEnable, not a second Awake, when back on; reparenting under an off object), and the saved member.
   `commands` and `live-and-saved` cover the new command.
@@ -991,5 +998,5 @@ new macOS runner, which had been building for linux-x64).
 - Package scripts (Netcode, TextMesh Pro, UI): 57 left out, named by GUID in the report.
 - Bards' own shaders (foliage wind, water, grass, ground fog, god rays) and its run-time builders (GrassField,
   ScatterField, RoadNetwork, GroundDetail): they are game scripts, which come over next.
-- The scripts: 4,889 compiler errors are left after the rewrite (see above). The big ones are whole systems (UI,
+- The scripts: 4,546 compiler errors are left after the rewrite (see above). The big ones are whole systems (UI,
   materials and shaders, input actions), which come as Kettle grows them, each with a rule where the names differ.

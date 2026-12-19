@@ -15,6 +15,9 @@
     { "kind": "type", "from": "Component", "to": "Behaviour",
       "before": "Component c = this;", "after": "Behaviour c = this;" },
 
+    { "kind": "using", "from": "Unity.Collections", "to": ["Kettle"],
+      "before": "using UnityEngine;\nusing Unity.Collections;\nclass A : MonoBehaviour { FixedString64Bytes s = \"hi\"; }",
+      "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; class A : Behaviour { FixedString64Bytes s = \"hi\"; }" },
     { "kind": "using", "from": "UnityEngine.Serialization", "to": ["Kettle"],
       "before": "using UnityEngine;\nusing UnityEngine.Serialization;\nclass A : MonoBehaviour { [FormerlySerializedAs(\"speed\")] public float pace; }",
       "after": "using Kettle; using System.Numerics; using Kettle.Render; using Kettle.Physics; using Kettle.Audio; using Kettle.Terrain; using Kettle.Animation; class A : Behaviour { [FormerlySerializedAs(\"speed\")] public float pace; }" },

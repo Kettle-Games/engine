@@ -6,7 +6,10 @@ namespace Kettle.Net;
 
 /// <summary>Makes its object networked: the same object on every machine, with one owner (the host, client 0,
 /// unless it was spawned for a player). A scene's own networked objects keep their saved ID as network ID; spawned
-/// ones get theirs from the host. Without a session (single player) this machine is host and owner of everything.</summary>
+/// ones get theirs from the host. Without a session (single player) this machine is host and owner of everything.
+/// It's spawned (<see cref="IsSpawned"/>; its networked behaviours get OnNetworkSpawn) before any behaviour's Start, as
+/// in Unity's Netcode, and despawned when it goes away.</summary>
+[Order(-1000)]
 public sealed class NetworkObject : Behaviour
 {
     /// <summary>The network ID (the same on every machine).</summary>
@@ -22,6 +25,9 @@ public sealed class NetworkObject : Behaviour
     public bool IsOwner => session == null || !session.IsConnected || session.LocalClientId == ownerClientId;
     public bool IsServer => session == null || !session.IsConnected || session.IsServer;
     public bool IsClient => session == null || session.IsClient;
+    public bool IsHost => session == null || !session.IsConnected || session.IsHost;
+    /// <summary>Spawned on the network (offline too: there this machine is the whole network).</summary>
+    public bool IsSpawned { get; private set; }
     /// <summary>This machine's own player object.</summary>
     public bool IsLocalPlayer => IsOwner && prefab != null && session != null && prefab == session.PlayerPrefab;
 
@@ -39,7 +45,22 @@ public sealed class NetworkObject : Behaviour
         session?.Register(this);
     }
 
-    protected override void OnDestroy() => session?.Unregister(this);
+    protected override void Start()
+    {
+        if (IsSpawned) return;
+        IsSpawned = true;
+        foreach (var b in behaviours) if (!b.isDestroyed) b.CallNetwork(spawn: true);
+    }
+
+    protected override void OnDestroy()
+    {
+        if (IsSpawned)
+        {
+            IsSpawned = false;
+            foreach (var b in behaviours) b.CallNetwork(spawn: false);
+        }
+        session?.Unregister(this);
+    }
 }
 
 /// <summary>Keeps its object's position and rotation the same everywhere. The owner moves it (a player steering its
@@ -118,6 +139,8 @@ public abstract class NetworkBehaviour : Behaviour
     public bool IsOwner => NetworkObject?.IsOwner ?? true;
     public bool IsServer => NetworkObject?.IsServer ?? true;
     public bool IsClient => NetworkObject?.IsClient ?? true;
+    public bool IsHost => NetworkObject?.IsHost ?? true;
+    public bool IsSpawned => NetworkObject?.IsSpawned ?? false;
     public bool IsLocalPlayer => NetworkObject?.IsLocalPlayer ?? false;
     public int OwnerClientId => NetworkObject?.ownerClientId ?? 0;
     public ulong NetworkObjectId => NetworkObject?.netId ?? 0;
@@ -140,6 +163,18 @@ public abstract class NetworkBehaviour : Behaviour
     }
 
     internal void MarkDirty() => anyDirty = true;
+
+    /// <summary>Unity Netcode's: the object is now on the network (before Start); IsOwner, IsServer and the
+    /// variables are ready.</summary>
+    public virtual void OnNetworkSpawn() { }
+    /// <summary>The object is leaving the network (before OnDestroy's turn for the object).</summary>
+    public virtual void OnNetworkDespawn() { }
+
+    internal void CallNetwork(bool spawn)
+    {
+        try { if (spawn) OnNetworkSpawn(); else OnNetworkDespawn(); }
+        catch (Exception e) { Log.Warn($"{GetType().Name}.{(spawn ? nameof(OnNetworkSpawn) : nameof(OnNetworkDespawn))} threw: {e.Message}"); }
+    }
 
     /// <summary>Runs <paramref name="name"/> on the host, with arguments written by <paramref name="args"/>.</summary>
     protected void ServerRpc(string name, Action<NetWriter> args = null)
@@ -191,13 +226,25 @@ public abstract class NetworkBehaviour : Behaviour
     }
 }
 
-/// <summary>A value the host writes and every machine sees (<c>NetworkVariable&lt;int&gt; score</c>), with
-/// <see cref="OnValueChanged"/> where it changes.</summary>
+/// <summary>Who sees a network variable: everyone, or only the object's owner (and the host).</summary>
+public enum NetworkVariableReadPermission { Everyone, Owner }
+/// <summary>Who writes a network variable: the host, or the object's owner (the host checks and passes it on).</summary>
+public enum NetworkVariableWritePermission { Server, Owner }
+
+/// <summary>A value one machine writes and every machine sees (<c>NetworkVariable&lt;int&gt; score</c>), with
+/// <see cref="NetworkVariable{T}.OnValueChanged"/> where it changes. The host writes it, unless it was made with
+/// <see cref="NetworkVariableWritePermission.Owner"/>.</summary>
 public abstract class NetworkVariableBase
 {
     internal NetworkBehaviour owner;
     internal string name;
     internal bool dirty;
+    /// <summary>The client whose write this is (not sent back to it); -1 when it's this machine's.</summary>
+    internal int writer = -1;
+    public NetworkVariableReadPermission ReadPerm { get; protected set; }
+    public NetworkVariableWritePermission WritePerm { get; protected set; }
+
+    internal bool CanWrite => owner == null || (WritePerm == NetworkVariableWritePermission.Owner ? owner.IsOwner : owner.IsServer);
     internal abstract void Write(NetWriter w);
     internal abstract void Read(NetReader r);
 }
@@ -207,7 +254,13 @@ public sealed class NetworkVariable<T> : NetworkVariableBase where T : unmanaged
     T value;
 
     public NetworkVariable() { }
-    public NetworkVariable(T value) { this.value = value; }
+    public NetworkVariable(T value = default, NetworkVariableReadPermission readPerm = NetworkVariableReadPermission.Everyone,
+        NetworkVariableWritePermission writePerm = NetworkVariableWritePermission.Server)
+    {
+        this.value = value;
+        ReadPerm = readPerm;
+        WritePerm = writePerm;
+    }
 
     /// <summary>previous, current: on every machine where the value changed (the host when it writes it).</summary>
     public event Action<T, T> OnValueChanged;
@@ -217,11 +270,16 @@ public sealed class NetworkVariable<T> : NetworkVariableBase where T : unmanaged
         get => value;
         set
         {
-            if (owner != null && !owner.IsServer) { Log.Warn($"{owner.GetType().Name}.{name}: only the host writes a network variable"); return; }
+            if (!CanWrite)
+            {
+                Log.Warn($"{owner.GetType().Name}.{name}: only {(WritePerm == NetworkVariableWritePermission.Owner ? "the object's owner" : "the host")} writes this network variable");
+                return;
+            }
             if (this.value.Equals(value)) return;
             var was = this.value;
             this.value = value;
             dirty = true;
+            writer = -1;
             owner?.MarkDirty();
             OnValueChanged?.Invoke(was, value);
         }
