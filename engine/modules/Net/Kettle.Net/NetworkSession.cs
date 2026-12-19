@@ -11,11 +11,12 @@ namespace Kettle.Net;
 /// </summary>
 public sealed class NetworkSession : IRuntimeSystem
 {
-    enum Msg : byte { Hello = 1, Welcome, Spawn, Despawn, Pose, Var, Rpc, Call, Owner, Peer, Ready, Synced, Scene, SceneDone, SceneAll }
+    enum Msg : byte { Hello = 1, Welcome, Spawn, Despawn, Pose, Var, Rpc, Call, Owner, Peer, Ready, Synced, Scene, SceneDone, SceneAll, Input, State }
 
     public const int ServerClientId = 0;
-    // up with each change on the wire (2: poses carry the mover's time; 3: Unity's RPCs, ownership, scenes, lists)
-    const string Key = "kettle-net-3";
+    // up with each change on the wire (2: poses carry the mover's time; 3: Unity's RPCs, ownership, scenes, lists;
+    // 4: predicted movement's inputs and states)
+    const string Key = "kettle-net-4";
 
     readonly Runtime runtime;
     IPeerTransport transport;
@@ -516,7 +517,7 @@ public sealed class NetworkSession : IRuntimeSystem
                 // only its mover's poses count (a player may move only what it owns), and only the current mover's:
                 // one from before a change of hands is dropped
                 if (IsServer && from != mover) return;
-                if (mover != t.Mover || t.HasAuthority) return;
+                if (mover != t.Mover || t.HasAuthority || t.predicted) return;
                 // a pose older than one we have (late, or out of order) is dropped, and not passed on
                 if (!t.Receive(time, pos, rot, kind == NetworkTransform.SendTeleport)) return;
                 if (IsServer) SendPose(o, from, mover, pos, rot, time, kind, delivery);
@@ -564,6 +565,20 @@ public sealed class NetworkSession : IRuntimeSystem
             case Msg.Call:
                 ReceiveCall(from, r, delivery);
                 break;
+            case Msg.Input when IsServer:
+            case Msg.State when !IsServer:
+            {
+                ulong id = r.ReadULong();
+                int b = r.ReadByte();
+                if (!objects.TryGetValue(id, out var o) || b >= o.behaviours.Count || o.behaviours[b] is not PredictedBase p) return;
+                if (msg == Msg.Input)
+                {
+                    if (o.ownerClientId != from) return;   // only its owner steers it
+                    p.ReadInputs(r);
+                }
+                else p.ReadState(r);
+                break;
+            }
             case Msg.Scene when !IsServer:
             {
                 string scene = r.ReadString();
@@ -677,6 +692,22 @@ public sealed class NetworkSession : IRuntimeSystem
         if (!IsServer) transport.Send(0, w.Data, w.Length, delivery);
         else if (onlyClient >= 0) transport.Send(onlyClient, w.Data, w.Length, NetDelivery.Reliable);
         else foreach (int c in clients) if (c != exceptClient && c != mover) transport.Send(c, w.Data, w.Length, delivery);
+        NetWriter.Return(w);
+    }
+
+    /// <summary>Predicted movement: an input (owner to host) or a state (host to owner), sent unreliably.</summary>
+    internal NetWriter BeginPredicted(NetworkBehaviour nb, bool input)
+    {
+        var w = NetWriter.Rent();
+        w.WriteByte((byte)(input ? Msg.Input : Msg.State));
+        w.WriteULong(nb.NetworkObject.netId);
+        w.WriteByte((byte)nb.index);
+        return w;
+    }
+
+    internal void EndPredicted(NetWriter w, int to)
+    {
+        transport?.Send(to, w.Data, w.Length, NetDelivery.Unreliable);
         NetWriter.Return(w);
     }
 

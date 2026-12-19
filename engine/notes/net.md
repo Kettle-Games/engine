@@ -5,6 +5,36 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Predicted movement for host-moved objects (19 Dec)
+
+`modules/Net/Kettle.Net/Prediction.cs`: `PredictedMovement<TInput>`, a NetworkBehaviour for an object whose
+`NetworkTransform` the host moves (`ownerAuthority: false`). A game overrides `ReadInput()` (the owner's input for a
+step) and `Simulate(in input, dt)` (one fixed step; it may use only the input, the transform, `Velocity` and `dt`).
+- **The owner** runs each input at once, keeps the last 64, and sends each input to the host together with the 4
+  before it (`inputRedundancy`), unreliably.
+- **The host** runs the owner's inputs in step order, one per fixed step, or up to 3 when more than 4 are waiting.
+  It sends the result back to the owner with the step it reached; its `NetworkTransform` sends the poses on to
+  everyone as before. An input that is lost for good (3 later ones are already in) is replaced by the one before it.
+- **Reconciling:** if the host's result for a step differs from what the owner predicted (by more than `tolerance`,
+  1 mm), the owner takes the host's state and runs its later inputs again on top. `Corrections` counts these. The
+  host's poses don't move the owner's copy; other players interpolate them as usual.
+- The host's own object, and every object offline, just runs its input each step.
+- Nothing allocates per step. Wire key `kettle-net-4` (new messages Input and State).
+- **Check `net-predict`:** a host and two players, over a 100 ms round trip with 5% loss and jitter.
+  - The owner moves on its first frame, while the host's copy hasn't heard yet.
+  - A run, a jump and a turn: everyone ends within 0.1 mm of the owner, with no corrections (redundancy covered
+    every loss).
+  - A shove only the host applies is corrected on the owner.
+  - The host's own runner moves at once and the players see it.
+  - Under 64 B a frame for three machines.
+  - One-off runs (not in the check): at 40% loss, still 0 inputs lost for good. With no redundancy at 30% loss, 27
+    inputs were lost for good, 2 corrections were needed, and everyone still converged.
+- `Simulation.cs` keeps its own buffers for held packets. With many packets in flight, the shared pool's per-thread
+  cache overflowed and allocated.
+- **Not yet:** smoothing a correction (the owner jumps to the corrected place, which is the right place); other
+  objects in the owner's predicted world (it predicts only its own); physics bodies (`Simulate` moves the transform
+  itself). Bards moves its heroes owner-side (`ClientNetworkTransform`), so it doesn't need this today.
+
 ### File commands, checkpoints, back and revert in a live session (19 Dec)
 
 8c's other "not yet". `kernel/Kettle.Kernel/SessionServer.cs` and `SessionClient.cs`; check `live-sessions-files`
