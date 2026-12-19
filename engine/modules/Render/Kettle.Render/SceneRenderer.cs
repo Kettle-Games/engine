@@ -78,6 +78,7 @@ public sealed partial class SceneRenderer : IDisposable
     {
         public string Name;
         public GpuBuffer Vertices, Indices;
+        public GpuBuffer Skin;   // a skinned mesh's bone weights (storage, one SkinVertex a vertex)
         public int IndexCount;
         public int Version;
         public Vector4 Sphere;   // bounds in the mesh's own space
@@ -94,6 +95,7 @@ public sealed partial class SceneRenderer : IDisposable
         public int Pipeline;     // index into lit
         public Vector4 Sphere;   // world bounds: centre, radius
         public bool CastsShadows;
+        public int Skin;         // skinned: its first bone in this frame's palette + 1 (0: rigid)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
@@ -134,6 +136,7 @@ public sealed partial class SceneRenderer : IDisposable
                     Cull = twoSided ? CullMode.None : CullMode.Back, Blend = blend ? BlendMode.Alpha : BlendMode.Opaque,
                 });
             }
+            CreateSkinning(attributes);
         }
         CreatePostPipelines();
         CreateTaaPipelines();
@@ -200,6 +203,7 @@ public sealed partial class SceneRenderer : IDisposable
         Prepare(scene);
         var frame = Device.BeginFrame();
         UploadLights(frame);
+        UploadBones(frame);
         UploadMeshes(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
@@ -214,6 +218,7 @@ public sealed partial class SceneRenderer : IDisposable
         Prepare(scene);
         var frame = Device.BeginFrame();
         UploadLights(frame);
+        UploadBones(frame);
         UploadMeshes(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
@@ -227,6 +232,7 @@ public sealed partial class SceneRenderer : IDisposable
         Prepare(scene);
         var frame = Device.BeginFrame();
         UploadLights(frame);
+        UploadBones(frame);
         UploadMeshes(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
@@ -244,6 +250,7 @@ public sealed partial class SceneRenderer : IDisposable
             if (m.Vertices == null) continue;   // forgotten since
             frame.Upload<Vertex>(m.Vertices, CollectionsMarshal.AsSpan(d.Vertices));
             frame.Upload<uint>(m.Indices, CollectionsMarshal.AsSpan(d.Indices));
+            if (m.Skin != null && d.IsSkinned && d.Skin.Count * SkinVertex.Stride <= m.Skin.Size) frame.Upload<SkinVertex>(m.Skin, CollectionsMarshal.AsSpan(d.Skin));
         }
         streamed.Clear();
     }
@@ -252,6 +259,7 @@ public sealed partial class SceneRenderer : IDisposable
     {
         m.Name = d.Name; m.IndexCount = d.Indices.Count; m.Version = d.Version;
         m.Sphere = Bounds(d);
+        UploadSkin(d, m);
         if (d.SubMeshes.Count == 0) { if (m.SubMeshes is not { Length: 1 }) m.SubMeshes = new SubMesh[1]; m.SubMeshes[0] = new SubMesh { FirstIndex = 0, IndexCount = d.Indices.Count }; }
         else
         {
@@ -331,8 +339,8 @@ public sealed partial class SceneRenderer : IDisposable
     {
         if (mesh == null || !meshByData.Remove(mesh, out int index)) return;
         var m = meshes[index];
-        m.Vertices?.Dispose(); m.Indices?.Dispose();
-        m.Vertices = m.Indices = null; m.IndexCount = 0;
+        m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose();
+        m.Vertices = m.Indices = m.Skin = null; m.IndexCount = 0;
     }
 
     // ---- gathering the scene (no allocation) ----
@@ -349,6 +357,7 @@ public sealed partial class SceneRenderer : IDisposable
         using var zone = prepareZone.Begin();
         ApplyShadowSize();
         drawCount = 0; pointCount = 0; sunShadows = 0;
+        paletteCount = 0; SkinnedDraws = 0;
         frameData = default;
         cameras.Clear();
         facing.Clear();
@@ -525,6 +534,7 @@ public sealed partial class SceneRenderer : IDisposable
             {
                 case Shape s: AddDraw(s, world); break;
                 case Model m: AddModel(m, world); break;
+                case SkinnedMeshRenderer r: AddSkinned(r, world); break;
                 case Light l: AddLight(l, world); break;
                 case Camera c: cameras.Add(c); break;
                 case Volume v: AddVolume(v, world); break;
@@ -577,6 +587,7 @@ public sealed partial class SceneRenderer : IDisposable
         d.Material = material.Uniforms;
         d.Pipeline = material.Pipeline;
         d.CastsShadows = castShadows && material.Pipeline < 2;   // see-through surfaces cast none
+        d.Skin = 0;
         var b = meshes[mesh].Sphere;
         float scale = MathF.Sqrt(MathF.Max(new Vector3(world.M11, world.M12, world.M13).LengthSquared(),
             MathF.Max(new Vector3(world.M21, world.M22, world.M23).LengthSquared(), new Vector3(world.M31, world.M32, world.M33).LengthSquared())));
@@ -645,14 +656,13 @@ public sealed partial class SceneRenderer : IDisposable
         int drawn = 0;
         if (cascadeCount > 0)
         {
-            pass.Bind(shadowCaster);
             int tile = ShadowResolution;
             for (int c = 0; c < cascadeCount; c++)
             {
                 pass.Viewport(cascadeCount > 1 ? (c % 2) * tile : 0, (c / 2) * tile, tile, tile);
                 var box = cascadeBox[c];
                 var lightView = cascadeLightView[c];
-                int bound = -1;
+                int bound = -1, boundSkinned = -1;
                 for (int i = 0; i < drawCount; i++)
                 {
                     ref var d = ref draws[i];
@@ -662,10 +672,13 @@ public sealed partial class SceneRenderer : IDisposable
                     float r = d.Sphere.W;
                     if (MathF.Abs(p.X - box.X) > box.Z + r || MathF.Abs(p.Y - box.Y) > box.Z + r || p.Z + r < box.W || p.Z - r > cascadeFar[c]) continue;
                     var m = meshes[d.Mesh];
+                    int skinned = d.Skin != 0 ? 1 : 0;
+                    if (skinned != boundSkinned) { pass.Bind(skinned != 0 ? shadowSkinned : shadowCaster); boundSkinned = skinned; }
                     if (d.Mesh != bound) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); bound = d.Mesh; }
                     var o = d.Object;
                     o.ViewProjection = cascadeViewProj[c];
                     pass.VertexUniforms(0, o);
+                    if (skinned != 0) BindSkin(pass, d);
                     pass.DrawIndexed(d.IndexCount, d.FirstIndex);
                     drawn++;
                 }
@@ -688,10 +701,11 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
-        if (d.Pipeline != boundPipeline)
+        int pipeline = d.Pipeline + (d.Skin != 0 ? 4 : 0);
+        if (pipeline != boundPipeline)
         {
             // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
-            pass.Bind(lit[d.Pipeline]);
+            pass.Bind(d.Skin != 0 ? litSkinned[d.Pipeline] : lit[d.Pipeline]);
             if (boundPipeline < 0)
             {
                 pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
@@ -700,12 +714,13 @@ public sealed partial class SceneRenderer : IDisposable
                 pass.BindFragmentStorage(2, clusterIndexBuffer);
                 pass.FragmentUniforms(0, frameData);
             }
-            boundPipeline = d.Pipeline;
+            boundPipeline = pipeline;
         }
         if (!ReferenceEquals(d.Textures, boundMaterial)) { BindMaterial(pass, d.Textures); boundMaterial = d.Textures; }
         var m = meshes[d.Mesh];
         if (d.Mesh != boundMesh) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); boundMesh = d.Mesh; }
         pass.VertexUniforms(0, d.Object);
+        if (d.Skin != 0) BindSkin(pass, d);
         pass.FragmentUniforms(1, d.Material);
         pass.DrawIndexed(d.IndexCount, d.FirstIndex);
     }
@@ -743,7 +758,7 @@ public sealed partial class SceneRenderer : IDisposable
         Device.WaitIdle();
         graph.Dispose();
         Output.Dispose();
-        foreach (var m in meshes) { m.Vertices?.Dispose(); m.Indices?.Dispose(); }
+        foreach (var m in meshes) { m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); }
         lightBuffer.Dispose();
         clusterBuffer.Dispose();
         clusterIndexBuffer.Dispose();
@@ -756,6 +771,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeTaa();
         DisposeUpscale();
         DisposeParticles();
+        DisposeSkinning();
     }
 }
 

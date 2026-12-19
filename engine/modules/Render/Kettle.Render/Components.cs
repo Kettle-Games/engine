@@ -314,6 +314,7 @@ public static class RenderModule
         types.Register<ParticleSystem>();
         types.Register<ParticleSystemRenderer>();
         types.Register<Model>();
+        types.Register<SkinnedMeshRenderer>();
         types.Register<Light>();
         types.Register<Camera>();
         types.Register<Volume>();

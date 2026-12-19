@@ -22,6 +22,10 @@ public sealed partial class SceneRenderer
         public GpuTexture[] Textures;
         public int[] PartMesh;               // for each node that draws a mesh: the model's mesh index
         public Matrix4x4[] PartMatrix;       // and its transform relative to the model
+        public int[] PartSkin;               // and its skin (-1: rigid)
+        public string[] PartName;
+        public SkinData[] Skins;
+        public Matrix4x4[][] RestPalette;    // per skin: each bone's matrix at the model's own pose, relative to the model
     }
 
     /// <summary>Where model paths are read from (the project in the editor, the cooked content in a build).</summary>
@@ -84,13 +88,25 @@ public sealed partial class SceneRenderer
         for (int p = 0; p < lm.PartMesh.Length; p++)
         {
             int mesh = lm.Meshes[lm.PartMesh[p]];
-            var partWorld = lm.PartMatrix[p] * world;
+            // a skinned part is drawn in the model's own pose (its bones aren't objects here: a SkinnedMeshRenderer
+            // moves them); its node's transform is ignored, as glTF says
+            int skin = lm.PartSkin[p], first = 0;
+            var partWorld = skin >= 0 ? world : lm.PartMatrix[p] * world;
+            Vector4 sphere = default;
+            if (skin >= 0)
+            {
+                var rest = lm.RestPalette[skin];
+                first = ReserveBones(rest.Length);
+                rest.CopyTo(palette, first);
+                sphere = Sphere(SkinnedSphere(meshes[mesh].Sphere, first, rest.Length), world);
+            }
             var subs = meshes[mesh].SubMeshes;
             for (int s = 0; s < subs.Length; s++)
             {
                 var mat = subs[s].Material >= 0 && subs[s].Material < lm.Materials.Length ? lm.Materials[subs[s].Material] : defaultMaterial;
                 ref var d = ref AddDraw(mesh, subs[s].FirstIndex, subs[s].IndexCount, partWorld, mat, c.castShadows);
                 d.Material.BaseColor *= tint;
+                if (skin >= 0) Skinned(ref d, first, sphere);
             }
         }
     }
@@ -150,6 +166,11 @@ public sealed partial class SceneRenderer
         for (int i = 0; i < data.Nodes.Count; i++) if (data.Nodes[i].Mesh >= 0 && data.Nodes[i].Mesh < lm.Meshes.Length) parts.Add(i);
         lm.PartMesh = parts.Select(i => data.Nodes[i].Mesh).ToArray();
         lm.PartMatrix = parts.Select(i => worlds[i]).ToArray();
+        lm.PartName = parts.Select(i => data.Nodes[i].Name).ToArray();
+        // a part is skinned when its node names a skin that fits its mesh
+        lm.PartSkin = parts.Select(i => data.Nodes[i].Skin is int k && k >= 0 && k < data.Skins.Count && data.Meshes[data.Nodes[i].Mesh].IsSkinned ? k : -1).ToArray();
+        lm.Skins = data.Skins.ToArray();
+        lm.RestPalette = data.Skins.Select(s => s.InverseBind.Select((ib, j) => s.Joints[j] >= 0 && s.Joints[j] < worlds.Length ? ib * worlds[s.Joints[j]] : Matrix4x4.Identity).ToArray()).ToArray();
         return lm;
     }
 
@@ -159,7 +180,7 @@ public sealed partial class SceneRenderer
         if (!models.Remove(path, out var lm) || lm == null) return;
         Device.WaitIdle();
         foreach (var t in lm.Textures) t.Dispose();
-        foreach (int mi in lm.Meshes) { var m = meshes[mi]; m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Vertices = m.Indices = null; m.IndexCount = 0; }
+        foreach (int mi in lm.Meshes) { var m = meshes[mi]; m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Vertices = m.Indices = m.Skin = null; m.IndexCount = 0; }
     }
 
     /// <summary>See-through draws, far to near from the eye (sorting two arrays of numbers allocates nothing).</summary>

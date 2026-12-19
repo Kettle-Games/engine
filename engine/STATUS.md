@@ -241,8 +241,37 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 - `profiler`: 0 bytes a frame off and on, and the client listens for Tracy's viewer (port 8086). Use a Tracy
   viewer of the same version (0.13.x). No client for macOS, iOS or Android in the package yet.
 
+**Skinned meshes** (render lane, 2026-12-19)
+
+![CesiumMan walking: three moments of the walk, and the model in its own pose behind](docs/status/render/skinned-cesium.png)
+
+![SimpleSkin at rest and bent by its Animator](docs/status/render/skinned-simple.png)
+
+- GPU skinning, up to four bones a vertex. A skinned mesh keeps its vertex buffer and adds a storage buffer of bone
+  indices (16-bit) and weights, read in the vertex shader by vertex index; each frame every skinned draw's bones
+  (inverse bind × the bone's world) go into one palette, streamed with the frame's uploads. Skinned lit and shadow
+  pipelines (`lit-skinned`, `shadow-skinned`, sharing `skin.hlsli`) are made at start with the others. Culling uses
+  the bind-pose sphere carried by every bone, so a bent mesh is never culled wrongly. Nothing allocates a frame.
+- `SkinnedMeshRenderer`, Unity's shape: `sharedMesh`, `bones`, `rootBone`, `BakeMesh`, plus `quality`,
+  `updateWhenOffscreen` kept for scripts. Its own transform is ignored, as in Unity; whatever moves the bone objects
+  (the Animator, a script) bends the mesh. Saved form: `model` (a .glb or .kmodel), `mesh` (the node's name, empty for
+  the first skinned one), `rootBone`; bones are found by name under the root bone (or the object's topmost parent),
+  since arrays of references aren't authorable. A bone that isn't there stays where the model has it.
+- Unity's `Mesh` gained `boneWeights`, `bindposes` (row-vector order: the transpose of Unity's printout),
+  `BoneWeight`, `GetBoneWeights`/`SetBoneWeights`; weights are normalized and bones past the bind poses dropped.
+- glTF import reads `JOINTS_0`/`WEIGHTS_0`, skins (bones by node and by name, inverse binds) and node animations
+  (translation, rotation, scale; step, linear, cubic), mirrored into Kettle's space like everything else, and .gltf
+  files with embedded buffers. Unnamed nodes are named `node<index>`. `.kmodel` is version 2 (skins and animations);
+  version 1 files still read. A `Model` with a skinned mesh draws it in the model's own pose.
+- `skin-import`: Khronos' SimpleSkin (CC0) and CesiumMan (CC-BY 4.0) import with their bones, weights summing to 1,
+  inverse binds and animation; bending the upper bone by hand moves the top row and leaves the bottom; .kmodel 2
+  round-trips; a script mesh's weights reach the renderer. `render-skinned`: an Animator plays SimpleSkin's own clip
+  and the strip bends (overlap with its rest pose 0.44); GPU skinning matches `BakeMesh` on the CPU exactly (shared
+  pixels 1.000, for the model and for a code mesh); three CesiumMen walk with shadows against a golden picture;
+  60 frames of animating and drawing allocate 0 B.
+
 **Not yet**
-- HDR output. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
+- HDR output. Texture compression (Basis/BC7/ASTC). Morph targets. Metal (milestone 10).
 - The window path is written but can't be seen here (no display); it's the same renderer as the shots.
 
 ## Alongside: consoles and web research ✅ (2026-12-19)
@@ -776,7 +805,9 @@ Quest headset aren't tried yet)
 - The player is 3632 KB (was 3611 KB).
 
 **Not yet**
-- Skinned meshes: the renderer draws no skinned mesh yet, so the Animator moves objects, not vertices.
+- ~~Skinned meshes~~: the renderer skins on the GPU now (see milestone 4, Skinned meshes); bones are objects the
+  Animator moves. glTF animations import as plain keys (`ModelData.Animations`); turning them into clips is the
+  converter's (`render-skinned` shows the mapping in a few lines).
 - Clips come from code; a saved clip format and glTF import come with the converter (milestone 13).
 
 ## Milestone 12b: terrain (2026-12-19)

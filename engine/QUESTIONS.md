@@ -405,3 +405,10 @@ Small decisions taken while working unattended: the safer, simpler option, writt
 - Game plugins: the editor and `unity-convert` load them; a player build references the plugins folder, but no player
   with a plugin has been built yet, and NativeAOT's trimming of Newtonsoft.Json (which reflects) isn't rooted or checked.
   The safer guess: root the plugin assemblies whole when the first player needs them.
+- Render lane, skinned meshes: a saved `SkinnedMeshRenderer` finds its bones **by name** under `rootBone` (or the
+  object's topmost parent), because arrays of object references aren't authorable fields yet. Duplicate bone names
+  under one root would take the first found. If the converter needs Unity's exact `m_Bones` order, either Core gains
+  authorable reference arrays, or the converter writes the bone names into the .kmodel's `SkinData.JointNames` (what
+  it does for glTF). `Mesh.bindposes` are row-vector (System.Numerics) matrices: the converter transposes Unity's.
+  Bones' world matrices are read through `Transform.localToWorldMatrix` (walks the parents per bone); fine for Bards'
+  few characters, worth a cached pass if crowds come.
