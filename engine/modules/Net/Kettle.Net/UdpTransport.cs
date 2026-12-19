@@ -78,7 +78,15 @@ namespace Kettle.Net
             UnsyncedEvents = false,
             ChannelsCount = 1,
             UpdateTime = 5,
+            EnableStatistics = true,
         };
+
+        /// <summary>What the game handed to send (payload), and packets and bytes as LiteNetLib put them on the wire
+        /// (its headers, acks and pings included; not UDP/IP's 28 bytes a packet). Since the transport started.</summary>
+        public long PayloadBytesSent { get; private set; }
+        public long WireBytesSent => manager?.Statistics.BytesSent ?? 0;
+        public long WirePacketsSent => manager?.Statistics.PacketsSent ?? 0;
+        public long WireBytesReceived => manager?.Statistics.BytesReceived ?? 0;
 
         public void Poll() => manager?.PollEvents();
 
@@ -86,6 +94,7 @@ namespace Kettle.Net
         {
             NetPeer p = IsServer ? (peers.TryGetValue(connectionId, out var x) ? x : null) : serverPeer;
             if (p == null || p.ConnectionState != ConnectionState.Connected) return;
+            PayloadBytesSent += length;
             p.Send(data, 0, length, delivery == NetDelivery.Reliable ? DeliveryMethod.ReliableOrdered : DeliveryMethod.Unreliable);
         }
 
