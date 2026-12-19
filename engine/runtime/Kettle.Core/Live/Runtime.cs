@@ -117,8 +117,12 @@ public sealed partial class Runtime
         for (int i = 0; i < frames; i++) RunFrame(FrameStep * Speed, FrameStep);
     }
 
+    static readonly Kettle.Platform.Zone frameZone = Kettle.Platform.Profiler.Zone("game frame"), fixedZone = Kettle.Platform.Profiler.Zone("FixedUpdate"),
+        updateZone = Kettle.Platform.Profiler.Zone("Update"), lateZone = Kettle.Platform.Profiler.Zone("LateUpdate"), systemsZone = Kettle.Platform.Profiler.Zone("systems");
+
     void RunFrame(float dt, float unscaled)
     {
+        using var zone = frameZone.Begin();
         Progress();
         Frame++;
         Input.NewFrame(Frame);
@@ -138,6 +142,7 @@ public sealed partial class Runtime
         Time.deltaTime = FixedStep;
         while (accumulator >= FixedStep && steps < MaxFixedStepsPerFrame)
         {
+            using var fixedScope = fixedZone.Begin();
             for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.FixedUpdate);
             for (int i = 0; i < systems.Count; i++) systems[i].FixedStep(FixedStep);
             accumulator -= FixedStep;
@@ -147,10 +152,10 @@ public sealed partial class Runtime
         Time.inFixedTimeStep = false;
         Time.deltaTime = dt;
 
-        for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.Update);
-        for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.LateUpdate);
+        using (updateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.Update);
+        using (lateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.LateUpdate);
         for (int i = 0; i < scenes.Count; i++) scenes[i].EndFrame();
-        for (int i = 0; i < systems.Count; i++) systems[i].FrameEnd(dt);
+        using (systemsZone.Begin()) for (int i = 0; i < systems.Count; i++) systems[i].FrameEnd(dt);
     }
 
     /// <summary>Moves background loads along: builds the next section of each parsed scene.</summary>

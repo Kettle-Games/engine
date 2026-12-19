@@ -31,8 +31,9 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   by Awake/Start. Remembering private state needs a serializer per type; not worth it yet.
 - Behaviour types are found by reflection; `kettle-player` roots its own assembly (where the game's scripts are
   compiled) so their fields survive ahead-of-time compilation. A source generator can replace this later.
-- Tracy: `Tracy-CSharp` 0.13.1 is on NuGet (MIT); wiring it in waits for the renderer (milestone 4), where frame
-  zones are worth having. Until then the frame-time budget check covers the loop.
+- Tracy: wired in (milestone 4) with `Tracy-CSharp` 0.13.1's native client only. It is opt-in (`--profile`), not
+  always on as PLAN §10 says: a loaded client listens on a network port, which a shipped game shouldn't do unasked.
+  GPU zones (timestamp queries) need SDL3 GPU support that isn't there; CPU zones cover each pass's recording.
 
 ## Rendering basics (2026-12-19)
 - Built-in meshes are 1 unit (plane 1×1, not Unity's 10×10) and centred on the object, like Unity's other

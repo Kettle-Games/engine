@@ -6,5 +6,7 @@
   <ItemGroup>
     <PackageReference Include="ppy.SDL3-CS" />
     <PackageReference Include="StbImageWriteSharp" />
+    <!-- only Tracy's native client: the engine has its own few bindings (Diagnostics/Profiler.cs) -->
+    <PackageReference Include="Tracy-CSharp" IncludeAssets="native" PrivateAssets="none" />
   </ItemGroup>
 </Project>

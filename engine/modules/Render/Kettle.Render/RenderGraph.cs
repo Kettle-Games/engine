@@ -38,9 +38,10 @@ public sealed class RenderGraph : IDisposable
         internal readonly List<Handle> ReadList = new();
         internal Action<GpuPass> Run;
         internal bool Kept;
+        internal readonly Zone Zone;
         public bool Culled { get; internal set; }
 
-        internal Pass(string name) { Name = name; }
+        internal Pass(string name) { Name = name; Zone = Profiler.Named("pass " + name); }
 
         /// <summary>Writes this colour target (cleared, unless <paramref name="load"/>).</summary>
         public Pass Writes(Handle color, Vector4 clear = default, bool load = false) { Color = color; ClearColor = clear; LoadColor = load; return this; }
@@ -157,6 +158,7 @@ public sealed class RenderGraph : IDisposable
             if (p.Culled) continue;
             var color = p.Color.Valid ? new ColorTarget { Texture = resources[p.Color.Index].Texture, Load = p.LoadColor, Clear = p.ClearColor } : default;
             var depth = p.Depth.Valid ? new DepthTarget { Texture = resources[p.Depth.Index].Texture, Load = p.LoadDepth, Clear = p.ClearDepth } : default;
+            using var zone = p.Zone.Begin();
             var gp = frame.BeginPass(color, depth);
             p.Run(gp);
             frame.EndPass();

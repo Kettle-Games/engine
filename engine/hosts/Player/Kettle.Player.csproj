@@ -20,6 +20,11 @@
     <TrimmerRootAssembly Include="kettle-player" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Tracy's client stays out of what ships (a loaded client listens on a port, and it needs glibc 2.38):
+         `kettle build -p KettleProfile=true`, or the editor, profiles -->
+    <PackageReference Include="Tracy-CSharp" ExcludeAssets="all" Condition="'$(KettleProfile)' != 'true'" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
     <ProjectReference Include="../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
     <ProjectReference Include="../../modules/Physics/Kettle.Physics/Kettle.Physics.csproj" />

@@ -365,6 +365,8 @@ public static class Builder
         if (simulator) args.Add("-p:EnableCodeSigning=false");
         if (Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 } key) args.Add("-p:CodesignKey=" + key);
         if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
+        // a build to profile keeps Tracy's client (shipped builds leave it out)
+        if (Environment.GetEnvironmentVariable("KETTLE_PROFILE_BUILD") == "1") args.Add("-p:KettleProfile=true");
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         // each .NET iOS release needs a given Xcode: KETTLE_XCODE names one (an Xcode_N.app) when the Mac's default differs
@@ -513,6 +515,8 @@ public static class Builder
             "--artifacts-path", Path.Combine(engine, ".artifacts", "targets", target.Name),
         };
         if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
+        // a build to profile keeps Tracy's client (shipped builds leave it out)
+        if (Environment.GetEnvironmentVariable("KETTLE_PROFILE_BUILD") == "1") args.Add("-p:KettleProfile=true");
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;

@@ -32,6 +32,8 @@ static class Player
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("crashed: " + e.ExceptionObject);
             Log.Info($"kettle-player {KettleInfo.Version}: {project.Name} on {PlatformInfo.Describe()}");
             if (args.Length > 0) Log.Info("arguments: " + string.Join(' ', args));
+            if (args.Contains("--profile") || Environment.GetEnvironmentVariable("KETTLE_PROFILE") == "1")
+                Log.Info(Profiler.Start(out var noTracy) ? "profiling: Tracy is listening (open Tracy's viewer and connect)" : "not yet: profiling here (" + noTracy + ")");
             var runtime = new Runtime { Deterministic = args.Contains("--deterministic") };
             RenderModule.Register(runtime.Types);
             bool physics = Kettle.Physics.PhysicsModule.Available;
@@ -94,6 +96,7 @@ static class Player
                     last = now;
                     if (renderer != null) DrawGameUi(gameUi, renderer, ref uiOverlay);
                     if (renderer != null && scene != null && i < frames - 1) renderer.Render(scene);
+                    Profiler.Frame();
                     // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
                     if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
                 }
@@ -132,6 +135,7 @@ static class Player
                     renderer.Resize(device.Width, device.Height);
                     DrawGameUi(gameUi, renderer, ref uiOverlay.Overlay);
                     if (scene != null) renderer.Render(scene);
+                    Profiler.Frame();
                 }
                 audio.Dispose();   // before the window closes SDL
             }

@@ -199,8 +199,8 @@ public sealed partial class Renderer : IDisposable
         var frame = Device.BeginFrame();
         UploadLights(frame);
         Overlay?.Upload(frame);
-        graph.Execute(frame);
-        Device.EndFrame(Output, readback);
+        using (executeZone.Begin()) graph.Execute(frame);
+        using (presentZone.Begin()) Device.EndFrame(Output, readback);
     }
 
     /// <summary>Draws the scene and reads the picture into <paramref name="into"/> (RGBA8, rows top to bottom,
@@ -211,8 +211,8 @@ public sealed partial class Renderer : IDisposable
         var frame = Device.BeginFrame();
         UploadLights(frame);
         Overlay?.Upload(frame);
-        graph.Execute(frame);
-        Device.EndFrameAndRead(Output, into);
+        using (executeZone.Begin()) graph.Execute(frame);
+        using (presentZone.Begin()) Device.EndFrameAndRead(Output, into);
     }
 
     /// <summary>Draws the scene and reads the picture back (RGBA8, rows top to bottom).</summary>
@@ -278,8 +278,12 @@ public sealed partial class Renderer : IDisposable
 
     Matrix4x4 viewProjection;
 
+    static readonly Zone prepareZone = Profiler.Zone("render prepare"), executeZone = Profiler.Zone("render passes"), presentZone = Profiler.Zone("render present");
+    static readonly Plot drawsPlot = Profiler.Plot("draws"), lightsPlot = Profiler.Plot("point lights"), shadowPlot = Profiler.Plot("shadow draws");
+
     void Prepare(LiveScene scene)
     {
+        using var zone = prepareZone.Begin();
         ApplyShadowSize();
         drawCount = 0; pointCount = 0; sunShadows = 0;
         frameData = default;
@@ -323,6 +327,9 @@ public sealed partial class Renderer : IDisposable
         ViewCorners(camPos, eyeForward);
         FitCascades(camPos, eyeForward);
         AssignClusters(camPos, eyeForward);
+        drawsPlot.Set(drawCount);
+        lightsPlot.Set(pointCount);
+        shadowPlot.Set(ShadowDraws);
     }
 
     // ---- sun shadows: cascades fitted to slices of the view, each a tile of one depth atlas ----

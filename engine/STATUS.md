@@ -225,8 +225,20 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
   picture (0.92 against 0.97 off on average) and as sharp (edges 114% of full size, stretching 76%); 52 ms a frame
   against 84 ms at full size on lavapipe; 0 bytes.
 
+**Tracy** (2026-12-19)
+
+- `Profiler` in the platform layer: zones (`static readonly Zone z = Profiler.Zone("name")`, then
+  `using var _ = z.Begin();`), plots and frame marks, through Tracy's C API with the engine's own six bindings. The
+  client comes from the Tracy-CSharp package (native only) and loads only with `kettle-player --profile` or
+  `KETTLE_PROFILE=1` (the editor too); off, every zone is one branch. Shipped players leave the client out (it needs
+  glibc 2.38, over SteamOS's budget, and listens on a port): build with `KETTLE_PROFILE_BUILD=1` to keep it.
+- Zones: the game frame, FixedUpdate, Update, LateUpdate, systems, render prepare, every render-graph pass by name,
+  the passes and present; plots for draws, point lights and shadow draws; a frame mark after each presented frame.
+- `profiler`: 0 bytes a frame off and on, and the client listens for Tracy's viewer (port 8086). Use a Tracy
+  viewer of the same version (0.13.x). No client for macOS, iOS or Android in the package yet.
+
 **Not yet**
-- HDR output, Tracy. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
+- HDR output. Texture compression (Basis/BC7/ASTC), glTF skins and animation. Metal (milestone 10).
 - The window path is written but can't be seen here (no display); it's the same renderer as the shots.
 
 ## Alongside: consoles and web research ✅ (2026-12-19)
