@@ -8,7 +8,7 @@ static class SessionChecks
 {
     const string MeadowScene = "scenes/meadow.scene.json";
 
-    sealed class Room : IDisposable
+    internal sealed class Room : IDisposable
     {
         public readonly SessionServer Server;
         public readonly Dictionary<string, SessionClient> People = new();

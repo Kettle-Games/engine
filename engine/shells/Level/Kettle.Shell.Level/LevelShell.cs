@@ -29,6 +29,12 @@ public sealed partial class LevelShell : IShell
     Rect view;
     ObjectId dragging;
     Vector3 dragFrom;
+    Vector2 pressedAt;
+    bool locked;                         // a soft lock taken for this drag (in a shared session)
+    public int RightTab;                 // inspector, changes, history
+    static readonly string[] RightTabs = { "Inspector", "Changes", "History" };
+    readonly HistoryPanel history;
+    readonly ChangesPanel changes;
 
     static readonly string[] ToolNames = { "Select", "Place", "Erase", "Play here" };
 
@@ -36,6 +42,8 @@ public sealed partial class LevelShell : IShell
     {
         k = kernel;
         Commands = new CommandSender(kernel);
+        history = new HistoryPanel(kernel, Commands);
+        changes = new ChangesPanel(kernel, Commands);
         Prefab = Prefabs().FirstOrDefault();
     }
 
@@ -51,7 +59,7 @@ public sealed partial class LevelShell : IShell
         var (top, rest) = all.TakeTop(40);
         var (status, middle) = (new Rect(rest.X, rest.Bottom - 26, rest.W, 26), new Rect(rest.X, rest.Y, rest.W, rest.H - 26));
         var (left, centre) = middle.TakeLeft(190);
-        var (right, viewRect) = centre.TakeRight(250);
+        var (right, viewRect) = centre.TakeRight(300);
         view = viewRect;
 
         // view first (under the panels): zoom and pan are view state, never commands
@@ -63,7 +71,7 @@ public sealed partial class LevelShell : IShell
 
         TopBar(top);
         Palette(left);
-        Inspector(right);
+        RightPanel(right);
         StatusBar(status, input);
 
         if (!ui.PointerOverUi) ViewInput(input);
@@ -125,8 +133,10 @@ public sealed partial class LevelShell : IShell
                 var s = ScreenOf(pos).Value;
                 float half = MathF.Max(5, PixelsPerMeter * 0.45f);
                 var r = new Rect(s.X - half, s.Y - half, half * 2, half * 2);
-                c.Outline(r, selected ? Theme.Accent : new Color(1, 1, 1, 0.28f), selected ? 2 : 1);
-                if (selected) c.Text(r.X, r.Bottom + 2, scene.Get(id).Name, Theme.Text);
+                string lockedBy = Lines.LockedBy(k, id);
+                c.Outline(r, lockedBy != null ? Theme.Warn : selected ? Theme.Accent : new Color(1, 1, 1, 0.28f), selected || lockedBy != null ? 2 : 1);
+                if (lockedBy != null) c.Text(r.X, r.Y - 18, $"{scene.Get(id).Name}: {lockedBy}", Theme.Warn);
+                else if (selected) c.Text(r.X, r.Bottom + 2, scene.Get(id).Name, Theme.Text);
             }
 
         if (view.Contains(input.Pointer) && !ui.PointerOverUi)
@@ -207,13 +217,20 @@ public sealed partial class LevelShell : IShell
                 if (input.Pressed)
                 {
                     var hit = PickAt(w);
-                    if (!input.Released) { dragging = hit; dragFrom = cell; }
                     if (hit.IsNone) { if (k.Selection.Selected.Count > 0) Commands.Send("select none"); }
                     else if (!k.Selection.Selected.Contains(hit) || k.Selection.Selected.Count != 1) Commands.Send("select " + Ref(hit));
+                    // someone else holding it in a shared session: it can be selected, not dragged
+                    if (!input.Released && !hit.IsNone && Lines.LockedBy(k, hit) is { } by) Commands.LastRefusal($"{k.Scene.Get(hit).Name} is locked by {by}");
+                    else if (!input.Released) { dragging = hit; dragFrom = cell; pressedAt = input.Pointer; }
                 }
+                // a real drag takes a soft lock (others' edits to it are refused until it's let go)
+                if (input.Held && !dragging.IsNone && !locked && Vector2.Distance(input.Pointer, pressedAt) > 4 && k.Session != null)
+                    locked = Commands.Send("lock " + Ref(dragging));
                 if (input.Released && !dragging.IsNone)
                 {
                     if (Vector3.Distance(cell, dragFrom) > 1e-3f && k.Scene.Contains(dragging)) Move(dragging, cell - dragFrom);
+                    if (locked && k.Scene.Contains(dragging)) Commands.Send("unlock " + Ref(dragging));
+                    locked = false;
                     dragging = ObjectId.None;
                 }
                 break;
@@ -313,12 +330,24 @@ public sealed partial class LevelShell : IShell
         if (picked >= 0) Grid = picked == 0 ? 0.5f : picked == 1 ? 1 : 2;
     }
 
-    void Inspector(Rect r)
+    void RightPanel(Rect r)
     {
         ui.Panel(r);
+        var (tabs, body) = r.TakeTop(Theme.Row);
+        ui.Canvas.Fill(tabs, new Color(0.09f, 0.1f, 0.115f, 1));
+        RightTab = ui.Tabs(tabs, RightTabs, RightTab);
+        switch (RightTab)
+        {
+            case 1: changes.Draw(ui, body.Inset(Theme.Pad)); break;
+            case 2: history.Draw(ui, body.Inset(Theme.Pad)); break;
+            default: Inspector(body); break;
+        }
+    }
+
+    void Inspector(Rect r)
+    {
         var c = ui.Canvas;
         var area = r.Inset(Theme.Pad);
-        ui.Heading(ref area, "Inspector");
         var sel = k.Selection.Selected;
         if (sel.Count == 0 || k.ActiveScene == null || !k.Scene.Contains(sel[0]))
         {

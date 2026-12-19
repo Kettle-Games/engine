@@ -197,7 +197,7 @@ public sealed class ChangesPanel
         }
         var (head, rest) = area.TakeTop(20);
         area = rest;
-        c.Text(head.X + 4, head.Y + 2, $"on {branch ?? "?"} · {changes.Count} change{(changes.Count == 1 ? "" : "s")} since the last checkpoint", Theme.Dim);
+        c.Text(head.X + 4, head.Y + 2, $"on {branch ?? "?"}: {changes.Count} change{(changes.Count == 1 ? "" : "s")} since the last checkpoint", Theme.Dim);
 
         var (row, rest2) = area.TakeTop(Theme.Row);
         area = rest2.TakeTop(Theme.Gap).rest;
