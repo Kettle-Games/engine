@@ -69,6 +69,10 @@ public sealed class Kernel : IDisposable
 
     public SceneData Scene => Workspace.Scene(ActiveScene).Data;
 
+    Changes changes;
+    /// <summary>Source control: the Changes panel's commands (git underneath).</summary>
+    public Changes Changes => changes ??= new Changes(this);
+
     // ---- the commands ----
 
     /// <summary>Applies a command. Throws <see cref="CommandError"/> (nothing changed) if it is refused.</summary>

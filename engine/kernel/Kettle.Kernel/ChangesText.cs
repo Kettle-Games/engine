@@ -1,0 +1,105 @@
+namespace Kettle.Kernel;
+
+/// <summary>The command language's <c>changes …</c> lines (the Changes panel).</summary>
+public sealed partial class CommandText
+{
+    Answer ChangesLine(Scanner s, Who who)
+    {
+        var ch = k.Changes;
+        if (s.AtEnd)
+        {
+            var list = ch.List();
+            return Answer.Yes(list.Count == 0 ? "no changes since the last checkpoint" : string.Join("\n", list));
+        }
+        string verb = s.Word();
+        switch (verb)
+        {
+            case "save": return ChangesSave(s);
+            case "get":
+            {
+                if (!s.AtEnd && s.Peek() == "latest") s.Word();
+                s.End();
+                var (edits, conflicts) = ch.GetLatest(who);
+                return Merged("got the latest", edits, conflicts);
+            }
+            case "share": s.End(); return Answer.Yes("shared " + ch.Share());
+            case "branch": { string n = s.Word(); s.End(); ch.Branch(n); return Answer.Yes("on new branch " + n); }
+            case "branches": { s.End(); var g = ch.Git; return Answer.Yes(string.Join("\n", g.Branches().Select(b => (b == g.Branch ? "* " : "  ") + b))); }
+            case "switch": { string n = s.Word(); s.End(); int e = ch.SwitchTo(n, who); return Answer.Yes($"on {n}" + (e > 0 ? $"; {Changes.Plural(e, "object")} changed" : "")); }
+            case "merge": { string n = s.Word(); s.End(); var (edits, conflicts) = ch.MergeFrom(n, who); return Merged("merged " + n, edits, conflicts); }
+            case "conflicts":
+            {
+                s.End();
+                var c = ch.Conflicts();
+                return Answer.Yes(c.Count == 0 ? "no conflicts" : string.Join("\n", c.Select(x => x.ToString())));
+            }
+            case "resolve":
+            {
+                var (obj, comp, field) = LooseAddress(s);
+                string side = s.Word(); s.End();
+                if (side is not ("ours" or "theirs")) throw new CommandError("changes resolve <obj>[.<Type>[.<field>]] ours|theirs");
+                int n = ch.Resolve(obj, comp, field, side == "theirs", who);
+                int left = ch.Conflicts().Count;
+                return Answer.Yes($"resolved {Changes.Plural(n, "conflict")} with {side}; {(left == 0 ? "none left: `changes save` to finish the merge" : left + " left")}");
+            }
+            case "history":
+            {
+                if (FileArgument(s) is { } file) { s.End(); return Answer.Yes(string.Join("\n", ch.FileHistory(file))); }
+                var (obj, comp, field) = LooseAddress(s);
+                s.End();
+                return Answer.Yes(string.Join("\n", ch.ObjectHistory(k.ActiveScene, obj, comp, field)));
+            }
+            case "restore":
+            {
+                string file = FileArgument(s);
+                ObjectId obj = default;
+                if (file == null) { var (o, c, f) = LooseAddress(s); if (!c.IsNone) throw new CommandError("restore takes an object or a file"); obj = o; }
+                if (s.Word() != "from") throw new CommandError("changes restore <obj>|<file> from <checkpoint>");
+                string rev = s.Word(); s.End();
+                var e = file != null ? ch.RestoreFile(file, rev, who) : ch.RestoreObject(k.ActiveScene, obj, rev, who);
+                return Answer.Yes($"#{e.Seq} {e.Label} ({e.Deltas.Count} changes)");
+            }
+            case "setup": s.End(); return Answer.Yes(ch.SetUp());
+            default: throw new CommandError($"changes: unknown \"{verb}\" (see `help`)");
+        }
+    }
+
+    Answer ChangesSave(Scanner s)
+    {
+        string msg = s.AtEnd ? null : Unquote(s.Rest());
+        string rev = k.Changes.SaveCheckpoint(string.IsNullOrWhiteSpace(msg) ? null : msg);
+        return Answer.Yes($"checkpoint {rev} on {k.Changes.Git.Branch}");
+    }
+
+    static Answer Merged(string what, int edits, List<Conflict> conflicts)
+    {
+        string t = $"{what}; {Changes.Plural(edits, "object")} changed";
+        if (conflicts.Count == 0) return Answer.Yes(t);
+        return Answer.Yes($"{t}; {Changes.Plural(conflicts.Count, "conflict")}:\n" + string.Join("\n", conflicts.Select(c => c.ToString())));
+    }
+
+    /// <summary>A project file named as the next word (it must be in the file index or on disk), else null.</summary>
+    string FileArgument(Scanner s)
+    {
+        string w = s.Peek();
+        if (w.Length == 0 || w.StartsWith('#')) return null;
+        string p = Unquote(w);
+        bool known = k.Workspace.Files.Get(p) != null || k.Workspace.Scenes.ContainsKey(p) || (k.Workspace.Root != null && System.IO.File.Exists(k.Workspace.Abs(p)));
+        if (!known || !p.Contains('.')) return null;
+        s.Word();
+        return p;
+    }
+
+    /// <summary>An address whose object may be gone from the scene (named by #id): obj[.Type[.field]].</summary>
+    (ObjectId obj, ObjectId comp, string field) LooseAddress(Scanner s)
+    {
+        string peek = s.Peek();
+        if (peek.StartsWith('#') && ObjectId.TryParse(peek.AsSpan(1).TrimEnd('.'), out var gone) && !k.Scene.Contains(gone) && !peek.Contains('.'))
+        {
+            s.ObjectToken();
+            return (gone, ObjectId.None, null);
+        }
+        var (o, c, f) = Address(s);
+        return (o.Id, c?.Id ?? ObjectId.None, f);
+    }
+}

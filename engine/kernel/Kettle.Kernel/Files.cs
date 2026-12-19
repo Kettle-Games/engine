@@ -84,7 +84,7 @@ public sealed class FileIndex
     public static bool Ignored(string rel)
     {
         string top = rel.Split('/')[0];
-        return top is "build" or ".kettle" or "bin" or "obj" || rel == FileName || rel == "kettle.project.json" || rel.EndsWith(".tmp", StringComparison.Ordinal);
+        return top is "build" or ".kettle" or ".git" or ".svn" or ".hg" or "bin" or "obj" || rel == FileName || rel == "kettle.project.json" || rel is ".gitattributes" or ".gitignore" || rel.EndsWith(".tmp", StringComparison.Ordinal);
     }
 
     /// <summary>Reads the index, then adds any file on disk it doesn't know (new files from outside get an ID) and drops

@@ -10,7 +10,7 @@ static class KernelChecks
     const string MeadowScene = "scenes/meadow.scene.json";
 
     /// <summary>A fresh copy of the Meadow project in scratch, so checks never touch games/.</summary>
-    static string Meadow(string name)
+    internal static string Meadow(string name)
     {
         string dir = Paths.Scratch(name);
         CopyMeadow(dir);
@@ -31,14 +31,14 @@ static class KernelChecks
         }
     }
 
-    static string Ok(Kernel.Kernel k, string line)
+    internal static string Ok(Kernel.Kernel k, string line)
     {
         var a = k.Run(line, Who.Check);
         Expect.That(a.Ok, $"`{line}` was refused: {a.Text}");
         return a.Text;
     }
 
-    static string No(Kernel.Kernel k, string line, string contains = null)
+    internal static string No(Kernel.Kernel k, string line, string contains = null)
     {
         var a = k.Run(line, Who.Check);
         Expect.That(!a.Ok && !a.Unknown, $"`{line}` should have been refused, got {(a.Unknown ? "unknown" : a.Text)}");
@@ -46,7 +46,7 @@ static class KernelChecks
         return a.Text;
     }
 
-    static string Text(Kernel.Kernel k) => SceneFormat.Write(k.Scene, k.Workspace.Files.PathOf);
+    internal static string Text(Kernel.Kernel k) => SceneFormat.Write(k.Scene, k.Workspace.Files.PathOf);
 
     [Check("scene-format", Order = 10)]
     static void Format()

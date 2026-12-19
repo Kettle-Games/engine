@@ -99,3 +99,16 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   warning when there's no audio device.
 - Input recordings are text (`kettle-input 1`), changes only. The player takes `--record-input`/`--replay-input`;
   replay is exact in a deterministic runtime. Gamepads: SDL's standard layout, the first one connected.
+
+## Changes and merging (2026-12-19)
+- Two "checkpoint" words: the older `checkpoint NAME` is a mark in this session's undo timeline (for `back NAME`);
+  `changes save` / `save checkpoint` is a git commit. Kept both; the panel can show them differently.
+- Get latest, switch and merge refuse to start with unsaved checkpoint changes (save a checkpoint first), so a pull
+  never has to merge with work that's only on disk. The reload that follows is undoable like any edit; undoing it
+  leaves the scene different from the checkpoint, which `changes` then lists.
+- A merge with conflicts writes ours into the file and keeps the list in `.git/kettle-conflicts.json`; resolving
+  stages the file once its last conflict is settled. A file the driver can't merge (binary, or broken JSON) is one
+  whole-file conflict, resolved with git for now.
+- The merge driver doesn't refresh asset paths written in scenes; the next save in the editor does.
+- `kettle new` writes a project in format version 2, with LFS for png/jpg/tga/psd/exr/hdr, gltf/glb/fbx/obj and
+  wav/ogg/mp3/flac (see `SourceControl.Attributes`).

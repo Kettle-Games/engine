@@ -12,7 +12,7 @@ namespace Kettle.Kernel;
 /// Values: <c>1.5</c>, <c>(1, 2, 3)</c>, <c>#7DB35A</c>, <c>"text"</c>, <c>@Oak</c> (a reference), <c>asset:path</c>,
 /// <c>true</c>, JSON (<c>[…]</c>, <c>{…}</c>), or a bare word (a string).
 /// </summary>
-public sealed class CommandText
+public sealed partial class CommandText
 {
     readonly Kernel k;
     public CommandText(Kernel kernel) { k = kernel; }
@@ -31,6 +31,10 @@ public sealed class CommandText
                   files [name=…] [type=…] [label=…] · uses <path> · scene · open <scene>
         prefabs:  place FILE [in OBJ] [at (x, y, z)] [as NAME]
         playback: play from (x, y, z)   (restart, put the project's player there, run)
+        changes:  changes · changes save ["message"] (save checkpoint) · changes get (get latest) · changes share
+                  changes branch|switch|merge <name> · changes branches · changes history <obj>[.<Type>[.<field>]]|<file>
+                  changes restore <obj>|<file> from <checkpoint> · changes conflicts · changes resolve <obj>[.<Type>[.<field>]] ours|theirs
+                  changes setup (merge driver, .gitattributes)
         other:    save · expect <query> == <value> (~= within 0.001) · help
         """;
 
@@ -88,6 +92,9 @@ public sealed class CommandText
                 case "select": return Select(s, who);
                 case "hover": { if (s.Peek() == "none") { k.Hover(ObjectId.None, who); return Answer.Yes("hover none"); } var o = Obj(s); k.Hover(o.Id, who); return Answer.Yes("hover " + o.Name); }
                 case "point": { if (s.Peek() == "none") { k.Point(null, who); return Answer.Yes("point none"); } var v = s.Value(k); if (!v.TryVector3(out var p)) throw new CommandError("point takes (x, y, z)"); k.Point(p, who); return Answer.Yes("point " + v.ToJson()); }
+                case "changes": return ChangesLine(s, who);
+                case "save" when s.Peek() == "checkpoint": { s.Word(); return ChangesSave(s); }
+                case "share": { s.End(); return Answer.Yes("shared " + k.Changes.Share()); }
                 case "save": { s.End(); int n = k.Save(); return Answer.Yes($"saved {n} file{(n == 1 ? "" : "s")}"); }
                 case "help": return Answer.Yes(Help);
                 case "expect": return Expect(s, who);

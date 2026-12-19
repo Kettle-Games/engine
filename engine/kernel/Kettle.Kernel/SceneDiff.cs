@@ -1,0 +1,162 @@
+namespace Kettle.Kernel;
+
+/// <summary>
+/// What changed between two versions of a scene: as the commands that turn one into the other (so a file that changed
+/// on disk — get latest, a merge, a restore — reaches the open scene and the running game as ordinary, undoable edits,
+/// object by object), and as plain words for the Changes panel.
+/// </summary>
+public static class SceneDiff
+{
+    /// <summary>Commands that make the open scene <paramref name="scene"/> (currently <paramref name="from"/>) equal
+    /// to <paramref name="to"/>. Objects and components keep their IDs; only what differs is touched.</summary>
+    public static List<Command> Commands(string scene, SceneData from, SceneData to)
+    {
+        var list = new List<Command>();
+        var order = to.DepthFirst().ToList();
+
+        // 1. components that leave their object (removed, or moving to another one)
+        foreach (var f in from.Objects)
+        {
+            var t = to.Get(f.Id);
+            if (t == null) continue;
+            foreach (var c in f.Components)
+            {
+                var tc = t.GetComponent(c.Id);
+                if (tc == null || tc.Type != c.Type || tc.Name != c.Name) list.Add(new RemoveComponent(scene, f.Id, c.Id));
+            }
+        }
+        // 2. new objects, parents first (their children come one by one, below)
+        var removedComponents = new HashSet<ObjectId>(list.OfType<RemoveComponent>().Select(r => r.Component));
+        foreach (var t in order)
+        {
+            if (from.Contains(t.Id)) continue;
+            var snap = new Snapshot { Id = t.Id, Name = t.Name };
+            foreach (var c in t.Components)
+                if (!InUse(from, c.Id) || removedComponents.Contains(c.Id)) snap.Components.Add(c.Clone());
+            snap.Extra.AddRange(t.Extra);
+            list.Add(new CreateObject(scene, snap, t.Parent, -1));
+        }
+        // 3. objects that moved to another parent (ancestors first, so no loops)
+        foreach (var t in order)
+        {
+            var f = from.Get(t.Id);
+            if (f != null && f.Parent != t.Parent) list.Add(new ReparentObject(scene, t.Id, t.Parent, -1));
+        }
+        // 4. objects that are gone (their surviving children have moved out by now)
+        foreach (var f in from.DepthFirst())
+            if (!to.Contains(f.Id) && (f.Parent.IsNone || to.Contains(f.Parent))) list.Add(new DeleteObject(scene, f.Id));
+        // 5. renames, components added, fields
+        foreach (var t in order)
+        {
+            var f = from.Get(t.Id);
+            if (f == null) continue;
+            if (f.Name != t.Name) list.Add(new RenameObject(scene, t.Id, t.Name));
+            for (int i = 0; i < t.Components.Count; i++)
+            {
+                var tc = t.Components[i];
+                var fc = f.GetComponent(tc.Id);
+                if (fc == null || fc.Type != tc.Type || fc.Name != tc.Name) { list.Add(new AddComponent(scene, t.Id, tc, i)); continue; }
+                foreach (var field in fc.Fields)
+                    if (tc.Get(field.Key) == null) list.Add(new SetField(scene, t.Id, tc.Id, field.Key, null));
+                for (int j = 0; j < tc.Fields.Count; j++)
+                {
+                    var (k, v) = (tc.Fields[j].Key, tc.Fields[j].Value);
+                    if (!Value.Same(fc.Get(k), v)) list.Add(new SetField(scene, t.Id, tc.Id, k, v, j));
+                }
+            }
+        }
+        // components that came with a new object while still in use elsewhere were left out above: add them now
+        foreach (var t in order)
+        {
+            if (from.Contains(t.Id)) continue;
+            for (int i = 0; i < t.Components.Count; i++)
+                if (InUse(from, t.Components[i].Id) && !removedComponents.Contains(t.Components[i].Id))
+                    list.Add(new AddComponent(scene, t.Id, t.Components[i], i));
+        }
+        return list;
+    }
+
+    static bool InUse(SceneData s, ObjectId component)
+    {
+        foreach (var o in s.Objects) foreach (var c in o.Components) if (c.Id == component) return true;
+        return false;
+    }
+
+    /// <summary>Applies the commands and then puts every sibling list and component list in <paramref name="to"/>'s
+    /// order, as one undoable group. Returns null when nothing differs.</summary>
+    public static Entry Apply(Kernel k, string scene, SceneData to, Who who, string label)
+    {
+        var from = k.Workspace.Scene(scene).Data;
+        var cmds = Commands(scene, from, to);
+        k.BeginGroup(label, who);
+        try
+        {
+            foreach (var c in cmds) k.Do(c, who);
+            // order of siblings (and of roots)
+            var now = k.Workspace.Scene(scene).Data;
+            foreach (var parent in new[] { ObjectId.None }.Concat(to.DepthFirst().Select(o => o.Id)))
+            {
+                var want = parent.IsNone ? to.Roots : to.Get(parent).Children;
+                for (int i = 0; i < want.Count; i++)
+                {
+                    var have = now.SiblingsOf(parent);
+                    if (i < have.Count && have[i] == want[i]) continue;
+                    k.Do(new ReparentObject(scene, want[i], parent, i), who);
+                }
+            }
+            // order of components
+            foreach (var t in to.Objects)
+            {
+                var o = now.Get(t.Id);
+                for (int i = 0; i < t.Components.Count; i++)
+                {
+                    if (o.Components[i].Id == t.Components[i].Id) continue;
+                    var c = o.GetComponent(t.Components[i].Id);
+                    k.Do(new RemoveComponent(scene, t.Id, c.Id), who);
+                    k.Do(new AddComponent(scene, t.Id, c, i), who);
+                }
+            }
+            return k.EndGroup();
+        }
+        catch
+        {
+            if (k.InGroup) k.CancelGroup();
+            throw;
+        }
+    }
+
+    // ---- plain words ----
+
+    /// <summary>One line per object that changed: "added Pine2", "removed Rock", "Oak: moved, Shape.color changed".</summary>
+    public static List<string> Describe(SceneData from, SceneData to)
+    {
+        var lines = new List<string>();
+        foreach (var t in to.DepthFirst())
+        {
+            var f = from.Get(t.Id);
+            if (f == null) { if (t.Parent.IsNone || from.Contains(t.Parent)) lines.Add("added " + to.PathOf(t.Id)); continue; }
+            var what = new List<string>();
+            if (f.Name != t.Name) what.Add($"renamed from {f.Name}");
+            if (f.Parent != t.Parent) what.Add(t.Parent.IsNone ? "moved to the top" : $"put under {to.PathOf(t.Parent)}");
+            foreach (var c in f.Components) if (t.GetComponent(c.Id) == null) what.Add($"{c.Type} removed");
+            foreach (var c in t.Components)
+            {
+                var fc = f.GetComponent(c.Id);
+                if (fc == null) { what.Add($"{c.Type} added"); continue; }
+                var fields = c.Fields.Select(x => x.Key).Union(fc.Fields.Select(x => x.Key)).Where(k => !Value.Same(fc.Get(k), c.Get(k))).ToList();
+                if (fields.Count == 0) continue;
+                if (c.Type == "Transform")
+                {
+                    if (fields.Contains("localPosition")) what.Add("moved");
+                    if (fields.Contains("localRotation")) what.Add("turned");
+                    if (fields.Contains("localScale")) what.Add("resized");
+                }
+                else what.Add($"{c.Type}.{string.Join("/", fields)} changed");
+            }
+            if (what.Count > 0) lines.Add($"{to.PathOf(t.Id)}: {string.Join(", ", what.Distinct())}");
+        }
+        foreach (var f in from.DepthFirst())
+            if (!to.Contains(f.Id) && (f.Parent.IsNone || to.Contains(f.Parent))) lines.Add("removed " + from.PathOf(f.Id));
+        return lines;
+    }
+}

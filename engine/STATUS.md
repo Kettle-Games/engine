@@ -283,3 +283,51 @@ runner; the UI overlay is now made only when a shell is used.
 - Trigger colliders and collision callbacks; mesh and terrain colliders; joints; a character controller.
 - Audio buses, filters and stems (milestone 8b's capture wants stems).
 - Rebinding input (names are fixed to the standard four plus any a game feeds).
+
+## Milestone 6b: changes and merging (2026-12-19)
+
+**Works**
+- Source control in the kernel (`SourceControl`), running the `git` program (no libgit2). The `changes` commands are
+  the Changes panel's back end:
+  - `changes`: what changed since the last checkpoint, in plain words ("World/Oak: moved, Shape.color changed",
+    "added World/Rock"), then other changed files.
+  - `changes save ["message"]` (or `save checkpoint`): saves and commits, with a suggested message when none is given.
+  - `changes get latest` and `changes share` (pull and push); `changes branch|branches|switch|merge NAME`.
+    After a pull, switch or merge, the open scenes catch up through ordinary commands for the objects that changed:
+    one undoable step per scene, and the live game follows like any other edit.
+  - `changes history <object|object.Type.field|file>`: the checkpoints where it changed, and what it became.
+  - `changes restore <object|file> from <checkpoint>`: one undoable edit.
+  - `changes setup` registers the merge driver and writes `.gitattributes`/`.gitignore`.
+- Kettle's merge driver (`kettle merge-driver`, registered in `.gitattributes` for scenes, prefabs and data files):
+  - Objects and components are matched by ID, and each property merges on its own; a conflict happens only when the
+    same property of the same object changed on both sides.
+  - Deleted on one side and changed on the other is a conflict that keeps the changed object.
+  - Other JSON merges by key, and arrays of `$id` objects by ID.
+  - Conflicts are data: file, object, path, component, property, base, ours, theirs. `changes conflicts` lists them,
+    and `changes resolve <address> ours|theirs` settles them as an undoable edit.
+- `kettle new <folder>`: a new project (a camera and a sun), with `.gitattributes` putting images, models and sounds
+  in LFS and scenes through the merge driver.
+- The file index no longer picks up `.git/` (or `.svn`, `.hg`).
+
+**Checked** (2 new checks, all 42 pass on Linux):
+- `scene-merge`: two sides make ten edits, among them:
+  - different objects, plus Oak's mesh on one side and its colour on the other (one line of the file, which a line
+    merge would call a conflict);
+  - a new object on each side, a rename, a delete, and the same change made on both sides.
+  - Result: no conflicts, the same scene whichever side is "ours", and it lands in the open scene as one undoable step
+    that matches the file byte for byte.
+  - A colour changed both ways is one conflict, with base, ours and theirs; delete against change is one more.
+  - JSON data merges by key and by `$id`.
+- `changes-git`: a real repository, the real `kettle` as the merge driver.
+  - A feature branch (mesh, position, new rock) and main (colour, rename) merge with no hand fixes; git commits the
+    merge, and the open scene equals the file.
+  - Then a rival colour gives one conflict, showing all three values: saving is refused until
+    `changes resolve … theirs`, after which `changes save` finishes the merge.
+  - Property, object and file history; restoring Oak and then the whole scene from the first checkpoint, each undone.
+  - `kettle new` writes LFS rules, and the project loads.
+
+**Not yet**
+- The Changes panel itself (milestone 11) and pictures of what changed.
+- Restore works on open scenes and prefabs only.
+- No merge of moved-vs-moved sibling order beyond "ours, then theirs' new things".
+- `share`/`get latest` aren't checked against a remote here (they are plain `git push`/`git pull`).

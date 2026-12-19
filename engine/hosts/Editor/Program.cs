@@ -3,7 +3,7 @@ using Kettle.Pipeline;
 using Kettle.Platform;
 
 // kettle: the editor program. Opens a project and runs its game live (a window, or headless with a script), or:
-// build, targets, do.
+// build, targets, do, new, merge-driver (git runs this one).
 return Cli.Run(args);
 
 static class Cli
@@ -12,10 +12,13 @@ static class Cli
     {
         if (args.Length == 0 || args[0] is "-h" or "--help" or "help") { Help(); return 0; }
         if (args[0] == "--version") { Console.WriteLine($"kettle {KettleInfo.Version} {PlatformInfo.Describe()}"); return 0; }
+        Kettle.Kernel.Changes.DriverCommand = DriverCommand();
         try
         {
             switch (args[0])
             {
+                case "merge-driver": return MergeDriver(args);
+                case "new": return New(args);
                 case "build": return Build(args);
                 case "targets": return ListTargets(args);
                 case "do": return Do(args);
@@ -38,8 +41,67 @@ static class Cli
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
+        kettle new <folder> [--name <name>]      a new project: a scene, its file index, .gitattributes (LFS for big assets)
+        kettle merge-driver %O %A %B %P          git's merge driver for scenes, prefabs and data (`kettle do "changes setup"`)
         kettle --version
         """);
+
+    /// <summary>How git should start this program as its merge driver: the apphost, or dotnet and the dll.</summary>
+    static string DriverCommand()
+    {
+        static string Q(string p) => "\"" + p.Replace('\\', '/') + "\"";
+        string exe = Environment.ProcessPath ?? "kettle";
+        string dll = typeof(Cli).Assembly.Location;
+        bool host = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        return host ? $"{Q(exe)} {Q(dll)} merge-driver" : $"{Q(exe)} merge-driver";
+    }
+
+    /// <summary>git's merge driver: <c>merge-driver BASE OURS THEIRS PATH</c>. Writes the merge over OURS; exit 0 when
+    /// clean, 1 when properties conflict (they are recorded for <c>changes conflicts</c>; the file keeps ours).</summary>
+    static int MergeDriver(string[] args)
+    {
+        if (args.Length < 5) { Console.Error.WriteLine("merge-driver BASE OURS THEIRS PATH"); return 2; }
+        static string Read(string f) => File.Exists(f) && new FileInfo(f).Length > 0 ? File.ReadAllText(f) : null;
+        string path = args[4];
+        var r = Kettle.Kernel.Merge.File(path, Read(args[1]), Read(args[2]), Read(args[3]));
+        File.WriteAllText(args[2], r.Text ?? "");
+        var gitDir = Kettle.Kernel.SourceControl.Run(Directory.GetCurrentDirectory(), "rev-parse", "--absolute-git-dir");
+        if (gitDir.Code == 0) Kettle.Kernel.SourceControl.RecordConflicts(gitDir.Out.Trim(), path, r.Conflicts);
+        foreach (var c in r.Conflicts) Console.Error.WriteLine($"kettle: conflict in {path}: {c}");
+        return r.Conflicts.Count == 0 ? 0 : 1;
+    }
+
+    /// <summary>A new project folder with an empty scene, ready for source control.</summary>
+    static int New(string[] args)
+    {
+        if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException("kettle new <folder> [--name <name>]");
+        string dir = Path.GetFullPath(args[1]);
+        if (File.Exists(Path.Combine(dir, "kettle.project.json"))) throw new InvalidOperationException($"{dir} already has a project");
+        string name = Arg(args, "--name") ?? Path.GetFileName(dir.TrimEnd('/', '\\'));
+        Directory.CreateDirectory(Path.Combine(dir, "scenes"));
+        Directory.CreateDirectory(Path.Combine(dir, "scripts"));
+        var scene = new SceneData { Name = name };
+        var cam = new ObjectData { Id = ObjectId.New(), Name = "Camera" };
+        cam.Components.Add(new ComponentData { Type = "Transform", Id = ObjectId.New() });
+        cam.Components[0].Set("localPosition", Value.Vector(0, 2, -6));
+        cam.Components.Add(new ComponentData { Type = "Camera", Id = ObjectId.New() });
+        scene.Insert(cam, -1);
+        var sun = new ObjectData { Id = ObjectId.New(), Name = "Sun" };
+        sun.Components.Add(new ComponentData { Type = "Transform", Id = ObjectId.New() });
+        sun.Components[0].Set("localRotation", Value.Vector(50, -30, 0));
+        sun.Components.Add(new ComponentData { Type = "Light", Id = ObjectId.New() });
+        sun.Components[1].Set("kind", Value.Of("directional"));
+        scene.Insert(sun, -1);
+        SceneFormat.Save(scene, Path.Combine(dir, "scenes", "main.scene.json"));
+        var project = Kettle.Kernel.Merge.Pretty(Value.Object(("kettle", Value.Of("project")), ("version", Value.Of(2)), ("name", Value.Of(name)),
+            ("start", Value.Of("scenes/main.scene.json")), ("scenes", Value.Array(Value.Of("scenes/main.scene.json"))), ("scripts", Value.Of("scripts"))));
+        File.WriteAllText(Path.Combine(dir, "kettle.project.json"), project);
+        File.WriteAllText(Path.Combine(dir, ".gitattributes"), Kettle.Kernel.SourceControl.Attributes);
+        File.WriteAllText(Path.Combine(dir, ".gitignore"), Kettle.Kernel.SourceControl.Ignore);
+        using (var k = Kettle.Kernel.Kernel.Open(dir)) k.Save();
+        Console.WriteLine($"new project {name} in {dir}");
+        return 0;
+    }
 
     static int Build(string[] args)
     {

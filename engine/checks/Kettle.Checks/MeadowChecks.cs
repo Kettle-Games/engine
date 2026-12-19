@@ -187,6 +187,10 @@ static class MeadowChecks
 
     /// <summary>Runs the editor program (built here first, in the configuration the checks run in).</summary>
     internal static (int code, string output) Kettle(params string[] args)
+        => Run("dotnet", new[] { EditorPath() }.Concat(args).ToArray());
+
+    /// <summary>Builds kettle (the editor host) and returns its dll's path.</summary>
+    internal static string EditorPath()
     {
         string csproj = Paths.Of("hosts/Editor/Kettle.Editor.csproj");
         string config = AppContext.BaseDirectory.Contains($"{Path.DirectorySeparatorChar}Release{Path.DirectorySeparatorChar}") ? "Release" : "Debug";
@@ -194,10 +198,10 @@ static class MeadowChecks
         Expect.Equal(0, bc, "building kettle\n" + bo);
         var (pc, path) = Run("dotnet", "msbuild", csproj, "-p:Configuration=" + config, "-getProperty:TargetPath", "--nologo");
         Expect.Equal(0, pc, "kettle's path\n" + path);
-        return Run("dotnet", new[] { path.Trim() }.Concat(args).ToArray());
+        return path.Trim();
     }
 
-    static (int code, string output) Run(string exe, params string[] args)
+    internal static (int code, string output) Run(string exe, params string[] args)
     {
         var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
