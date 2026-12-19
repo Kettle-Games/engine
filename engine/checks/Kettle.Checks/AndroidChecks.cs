@@ -64,6 +64,10 @@ static class AndroidChecks
                     var (got, gotText) = Sh(sdkmanager, 1200, "--install", image, "emulator", "platform-tools");
                     Expect.Equal(0, got, $"sdkmanager fetched {image} ({Free(sdk)} free)\n{Tail(gotText)}");
                 }
+                // one folder for the virtual device, which avdmanager writes and the emulator reads (left to themselves,
+                // newer cmdline-tools and the emulator can look in different places)
+                if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_AVD_HOME")))
+                    Environment.SetEnvironmentVariable("ANDROID_AVD_HOME", Paths.Scratch("android-avd"));
                 var (made, madeText) = Sh(avdmanager, 300, "create", "avd", "--force", "-n", "kettle", "-k", image, "-d", "pixel_6");
                 Expect.Equal(0, made, "a virtual device\n" + madeText);
                 var psi = new ProcessStartInfo(emulator) { RedirectStandardOutput = true, RedirectStandardError = true };
