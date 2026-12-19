@@ -129,8 +129,16 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   The sync check holds both to the same frame exactly.
 
 ## Live sessions (2026-12-19)
-- The server is plain TCP on loopback by default (`--any` to listen on every address), with no sign-in or encryption.
-  Names are trusted. Fine for a studio LAN or an SSH tunnel; real accounts can come with the studio work.
+- The server is plain TCP on loopback by default, names trusted. Any other address (`--listen`, `--any`) or
+  `--secure` means TLS and invites; there is no way to run plain TCP off loopback (safer; a tunnel still works).
+  `--any` used to mean plain TCP on every address: it now means TLS with invites.
+- Trust is the invite token itself: it pins the server's self-signed certificate (128 bits of its SHA-256) and holds a
+  128-bit secret. No certificate authority, no accounts. Whoever has a token has its role until it's revoked; anyone
+  already joined stays until they leave. Real accounts can come with the studio work.
+- The certificate's private key and the invite hashes live in the served project's `.kettle/serve/` (git-ignored,
+  mode 600). Deleting `server.pfx` makes every invite stale.
+- `kettle join` doesn't fetch the project: the joiner works in their own clone and the session brings its scenes up to
+  date. It warns when the project names differ.
 - Undo in a session is refused, rather than merged, when someone else has since changed the same thing. That keeps
   "your undo only removes your edits" strict.
 - Locks are enforced by the server on what an edit touched (its deltas), not on what it names, so a parent's delete

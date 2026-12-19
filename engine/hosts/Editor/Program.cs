@@ -26,6 +26,8 @@ static class Cli
                 case "render": return Render(args);
                 case "pictures": return PicturesVerb.Run(args, Arg);
                 case "serve": return Serve(args);
+                case "invite": return Invite(args);
+                case "join": return JoinVerb(args);
                 case "build": return Build(args);
                 case "targets": return ListTargets(args);
                 case "shaders": return ShadersVerb();
@@ -35,7 +37,7 @@ static class Cli
                 default: Console.Error.WriteLine("unknown command: " + args[0]); Help(); return 2;
             }
         }
-        catch (Exception e) when (e is InvalidOperationException or FormatException or ArgumentException or FileNotFoundException)
+        catch (Exception e) when (e is InvalidOperationException or FormatException or ArgumentException or IOException)
         {
             Log.Error(e.Message);
             return 1;
@@ -53,10 +55,17 @@ static class Cli
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
-        kettle serve [--project <folder>] [--port N] [--owner <name>] [--any] [--until-empty]
+        kettle serve [--project <folder>] [--listen <addr[:port]>|--any] [--port N] [--secure] [--owner <name>] [--until-empty]
                                                  hold the project for a shared session (edits in one order, per-person
-                                                 undo, presence, locks); saves when it ends (Ctrl+C, or the last one leaves)
-        kettle … --join <host:port> --name <name> [--role editor|viewer|agent] [--folders a,b]
+                                                 undo, presence, locks); saves when it ends (Ctrl+C, or the last one leaves).
+                                                 Loopback by default. Any other address (or --secure) means TLS and sign-in
+                                                 by invite; the first run prints an owner's invite
+        kettle invite [--project <folder>] [--role owner|editor|viewer|agent] [--name <name>] [--folders a,b] [--at <host:port>]
+        kettle invite --list | --revoke <id>     invites to a secure session: the token gives the role (and name)
+        kettle join <host[:port]> <token> [--project <folder>] [editor options]
+                                                 open your copy of the project joined to a secure session (TLS, the
+                                                 server's certificate checked against the token); reconnects by itself
+        kettle … --join <host:port> [--token <token>] --name <name> [--role editor|viewer|agent] [--folders a,b]
                                                  (with the editor or `do`) join a shared session with your own copy
         kettle new <folder> [--name <name>]      a new project: a scene, its file index, .gitattributes (LFS for big assets)
         kettle pictures [--project <folder>] [--from <rev>] [--to <rev>] [--out <folder>] [--size WxH] [--markdown <file>]
@@ -271,7 +280,7 @@ static class Cli
         var lines = new List<string>();
         for (int i = 1; i < args.Length; i++)
         {
-            if (args[i] is "--project" or "--join" or "--name" or "--role" or "--folders") { i++; continue; }
+            if (args[i] is "--project" or "--join" or "--name" or "--role" or "--folders" or "--token") { i++; continue; }
             if (args[i] == "--no-save") continue;
             lines.Add(args[i]);
         }
@@ -281,8 +290,10 @@ static class Cli
         Kettle.Kernel.SessionClient client = null;
         if (Arg(args, "--join") is { } address)
         {
-            client = new Kettle.Kernel.SessionClient(k, Kettle.Kernel.TcpWire.Connect(address), Arg(args, "--name") ?? Environment.UserName,
-                Enum.Parse<Kettle.Kernel.Role>(Arg(args, "--role") ?? "editor", true), Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries));
+            string token = Arg(args, "--token");
+            client = new Kettle.Kernel.SessionClient(k, Kettle.Kernel.SessionDial.Connect(address, token), Arg(args, "--name") ?? Environment.UserName,
+                Enum.Parse<Kettle.Kernel.Role>(Arg(args, "--role") ?? "editor", true), Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries), token)
+            { Redial = () => Kettle.Kernel.SessionDial.Connect(address, token) };
             if (client.Role == Kettle.Kernel.Role.Agent) who = Kettle.Kernel.Who.Agent;
             Settle(client, () => client.Welcomed || client.Ended != null, "the welcome");
             if (client.Ended != null) throw new InvalidOperationException($"{address}: {client.Ended}");
@@ -326,21 +337,43 @@ static class Cli
         }
     }
 
-    /// <summary>Holds the project for a shared session: everyone's edits in one order (`kettle serve`).</summary>
+    /// <summary>Holds the project for a shared session: everyone's edits in one order (`kettle serve`). On loopback
+    /// it is plain TCP and names are trusted; on any other address (or with --secure) it is TLS and joining needs an
+    /// invite (`kettle invite`).</summary>
     static int Serve(string[] args)
     {
         using var k = Kettle.Kernel.Kernel.Open(Arg(args, "--project") ?? ".");
         var server = new Kettle.Kernel.SessionServer(k, Arg(args, "--owner"));
         server.Said += line => Log.Info(line);
         int port = int.Parse(Arg(args, "--port") ?? Kettle.Kernel.SessionServer.DefaultPort.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
-        using var host = new Kettle.Kernel.TcpHost(port, anyAddress: args.Contains("--any"));
+        var at = Kettle.Kernel.SessionListener.ParseListen(Arg(args, "--listen") ?? (args.Contains("--any") ? "any" : "localhost"), port);
+        bool secure = args.Contains("--secure") || !System.Net.IPAddress.IsLoopback(at.Address);
+        System.Security.Cryptography.X509Certificates.X509Certificate2 cert = null;
+        if (secure)
+        {
+            cert = Kettle.Kernel.SessionCertificate.LoadOrMake(k.Workspace.Root);
+            server.Invites = new Kettle.Kernel.SessionInvites(k.Workspace.Root, Kettle.Kernel.SessionCertificate.Pin(cert));
+        }
+        using var host = new Kettle.Kernel.SessionListener(at, cert);
         bool stop = false, untilEmpty = args.Contains("--until-empty");
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop = true; };
-        Console.WriteLine($"serving {k.Project?.Name ?? "the project"} on port {host.Port}");
+        string shown = JoinAddress(host.Address, host.Port);
+        Console.WriteLine($"serving {k.Project?.Name ?? "the project"} on port {host.Port} ({(secure ? "TLS" : "plain TCP")}, {FormatEndPoint(host.Address, host.Port)})");
+        if (secure)
+        {
+            var invites = server.Invites.Load();
+            if (!invites.Any(i => !i.Revoked && i.Role == Kettle.Kernel.Role.Owner))
+            {
+                string token = server.Invites.Make(Kettle.Kernel.Role.Owner, Arg(args, "--owner"));
+                Console.WriteLine($"owner's invite (shown once; keep it private): kettle join {shown} {token}");
+            }
+            Console.WriteLine($"invite others with: kettle invite --project {k.Workspace.Root} --role editor|viewer --at {shown}");
+        }
+        else Console.WriteLine("plain TCP on loopback: names are trusted. Use --listen <address> for TLS and invites");
         Console.Out.Flush();
         while (!stop)
         {
-            Kettle.Kernel.TcpWire w;
+            Kettle.Kernel.IWire w;
             while ((w = host.Accept()) != null) server.Connect(w);
             int n = server.Pump();
             if (untilEmpty && server.People.Count > 0 && server.People.All(p => !p.Online)) break;
@@ -350,6 +383,46 @@ static class Cli
         Log.Info($"session over: {server.Describe()}; saved {saved} file{(saved == 1 ? "" : "s")}");
         server.Dispose();
         return 0;
+    }
+
+    static string FormatEndPoint(System.Net.IPAddress a, int port) => new System.Net.IPEndPoint(a, port).ToString();
+
+    /// <summary>The address others type to join: this machine's name when listening on every address.</summary>
+    static string JoinAddress(System.Net.IPAddress a, int port)
+        => a.Equals(System.Net.IPAddress.Any) || a.Equals(System.Net.IPAddress.IPv6Any) ? $"{System.Net.Dns.GetHostName()}:{port}" : FormatEndPoint(a, port);
+
+    /// <summary>`kettle invite`: makes, lists or revokes invites to this project's secure session.</summary>
+    static int Invite(string[] args)
+    {
+        string root = Path.GetFullPath(Arg(args, "--project") ?? ".");
+        if (!File.Exists(Path.Combine(root, "kettle.project.json"))) throw new ArgumentException($"{root} isn't a Kettle project (no kettle.project.json)");
+        using var cert = Kettle.Kernel.SessionCertificate.LoadOrMake(root);
+        var invites = new Kettle.Kernel.SessionInvites(root, Kettle.Kernel.SessionCertificate.Pin(cert));
+        if (args.Contains("--list"))
+        {
+            foreach (var i in invites.Load())
+                Console.WriteLine($"{i.Id}  {i.Role.ToString().ToLowerInvariant(),-7} {i.Name ?? "(any name)",-12} {i.Made}{(i.Folders.Length > 0 ? "  folders " + string.Join(",", i.Folders) : "")}{(i.Revoked ? "  revoked" : "")}");
+            return 0;
+        }
+        if (Arg(args, "--revoke") is { } id)
+        {
+            if (!invites.Revoke(id)) throw new ArgumentException($"no single live invite starts with {id} (see kettle invite --list)");
+            Console.WriteLine($"revoked {id}: it can't join again (anyone using it now stays until they leave)");
+            return 0;
+        }
+        var role = Enum.Parse<Kettle.Kernel.Role>(Arg(args, "--role") ?? "editor", true);
+        string token = invites.Make(role, Arg(args, "--name"), Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries));
+        Console.WriteLine($"kettle join {Arg(args, "--at") ?? "<host:port>"} {token}");
+        return 0;
+    }
+
+    /// <summary>`kettle join host token [...]`: the editor (or a headless script) joined to a secure session.</summary>
+    static int JoinVerb(string[] args)
+    {
+        if (args.Length < 3 || args[1].StartsWith("--", StringComparison.Ordinal) || args[2].StartsWith("--", StringComparison.Ordinal))
+            throw new ArgumentException("kettle join <host[:port]> <token> [--project <folder>] [editor options]");
+        var rest = new List<string>(args[3..]) { "--join", args[1], "--token", args[2] };
+        return Open(rest.ToArray());
     }
 
     /// <summary>Opens a project and runs it live. Headless: runs the script to its end at a fixed step, saves, exits
@@ -367,7 +440,7 @@ static class Cli
         if (!args.Contains("--no-render")) session.OpenRenderer(headless, w, h);
         if (Arg(args, "--join") is { } address)
             session.Join(address, Arg(args, "--name") ?? Environment.UserName, Enum.Parse<Kettle.Kernel.Role>(Arg(args, "--role") ?? "editor", true),
-                Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries));
+                Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries), Arg(args, "--token"));
         using var shells = new ShellHost(session);
         shells.Switch(Arg(args, "--shell") ?? (headless ? "none" : "level"));
         var runner = scriptPath == null ? null : new ScriptRunner(session, shells, File.ReadAllLines(scriptPath), output);

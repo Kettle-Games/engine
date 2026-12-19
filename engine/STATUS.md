@@ -538,8 +538,41 @@ runner; the UI overlay is now made only when a shell is used.
 - Hard locks through LFS (`git lfs lock`) and file commands in a session (both refused for now: change files
   outside the session).
 - The panels: who's here, their selections and cameras in the view, and following someone (milestone 11).
-- Encryption and sign-in: the server listens on loopback unless `--any`. Use it on a trusted network or a tunnel.
+- ~~Encryption and sign-in~~: done in "Live sessions beyond one machine" below.
 - `checkpoint`/`back`/`revert` in a session.
+
+## Live sessions beyond one machine (8c's "not yet", 2026-12-19)
+
+**Works**
+- `kettle serve --listen <addr[:port]>` (or `--any`, or `--secure`): TLS through .NET's `SslStream` (no new library)
+  and sign-in by invite. Plain loopback stays as before (names trusted) when no address is given.
+  - The server makes a self-signed certificate on first use and keeps it, with the invites, in `.kettle/serve/`
+    (git-ignored, owner-only file mode). The first secure run prints an owner's invite.
+  - `kettle invite --role owner|editor|viewer|agent [--name n] [--folders a,b]` prints `kettle join <host> <token>`;
+    `--list` and `--revoke <id>` manage them, also while the server runs. Only a hash of each secret is stored.
+  - A token is `secret.pin`: the pin is part of the certificate's hash, so the client checks it reached the server the
+    invite came from (no certificate authority needed). The role, and the name if the invite has one, come from the
+    token; what the client claims is ignored. A person can only be resumed by the invite they joined with.
+- `kettle join <host[:port]> <token> [--project <copy>] [editor options]` opens your copy joined to the session;
+  `kettle do --join <host> --token <t>` for scripts and agents. A plain client to a TLS server fails at once with a hint.
+- Reconnecting: both sides beat every 2 s and take 20 s of silence as a dropped link. A dropped client redials by itself
+  (0.25 s, doubling to 5 s), the edits it missed come in, and edits made offline go out on top; undo waits for the
+  link. A client coming back while the server still thinks its old link is open replaces that link.
+
+**Checked**
+- `live-sessions-tls` (real sockets on loopback, through a relay that records the bytes and can cut or freeze the link):
+  an owner, an editor and a viewer join by invite, each claiming a different role than the token's and getting the
+  token's; a wrong token and a revoked one are turned away; a token pinned to another certificate is refused by the
+  client; plain TCP fails the handshake; no edit, name or token is readable in the ~24 KB on the wire; a viewer's edit
+  is refused at home and, sent raw, by the server; two clients are cut off while the owner edits and one edits offline,
+  both reconnect and catch up to identical scenes; a silent (frozen) link is noticed from the missing beats and
+  replaced. Passed 6 runs in a row.
+- By hand: `kettle serve --listen 0.0.0.0:7791`, `kettle invite`, `kettle do --join … --token`, and `kettle join`
+  with a headless script, against wrong tokens, a wrong pin and a plain client.
+
+**Not yet**
+- The joiner needs their own copy of the project (git); the session shares saved scenes, not project files.
+- No rate limit on wrong tokens beyond the 128-bit secret; no NAT traversal (forward a port, or use a tunnel/VPN).
 
 ## Milestone 9: ship to PC and Deck (2026-12-19)
 

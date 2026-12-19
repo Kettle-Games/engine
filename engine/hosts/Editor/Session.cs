@@ -23,11 +23,12 @@ sealed class Session : IDisposable
     /// <summary>The shared session this editor joined (`--join`), or null.</summary>
     public SessionClient Client { get; private set; }
 
-    public void Join(string address, string name, Role role, string[] folders)
+    public void Join(string address, string name, Role role, string[] folders, string token = null)
     {
-        Client = new SessionClient(Kernel, TcpWire.Connect(address), name, role, folders);
+        Client = new SessionClient(Kernel, SessionDial.Connect(address, token), name, role, folders, token) { Redial = () => SessionDial.Connect(address, token) };
         if (!Wait(() => Client.Welcomed || Client.Ended != null, 10)) throw new InvalidOperationException($"no answer from {address}");
         if (Client.Ended != null) throw new InvalidOperationException($"{address}: {Client.Ended}");
+        if (Client.Project != null && Project.Name != Client.Project) Log.Warn($"this copy is {Project.Name}, the session holds {Client.Project}");
         Log.Info($"joined {address} as {Client.Name} ({Client.Role.ToString().ToLowerInvariant()}) at edit {Client.Seq}");
     }
 
