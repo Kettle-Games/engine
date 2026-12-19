@@ -49,6 +49,17 @@ jobs:
   android:
     runs-on: ubuntu-24.04
     steps:
+      # the runner's 14 GB fill up with the Android workload, the build and the system image (the emulator then
+      # can't start), so drop toolchains this job never uses: Haskell, Swift, CodeQL, Boost, PowerShell, Miniconda,
+      # browsers and Docker's cached images. Java, the Android SDK and .NET stay.
+      - name: Room on the disk
+        run: |
+          df -h /
+          sudo rm -rf /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            /usr/local/share/powershell /usr/share/miniconda /opt/microsoft /opt/google /usr/local/share/chromium \
+            /usr/local/lib/node_modules /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby
+          docker image prune -af > /dev/null || true
+          df -h /
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
