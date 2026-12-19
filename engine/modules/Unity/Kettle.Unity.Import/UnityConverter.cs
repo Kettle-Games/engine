@@ -144,6 +144,7 @@ public sealed partial class UnityConverter
             var o = new ObjectData { Id = cx.ObjectOf[go.FileId], Name = go.Body["m_Name"]?.Text ?? "GameObject", Parent = parent };
             if (go.Body["m_IsActive"]?.Int(1) == 0) { o.Active = false; Report.Count("object switched off"); }
             if (go.Body["m_Layer"]?.Int() is int layer and > 0) { o.Layer = layer; Report.Count("object on a layer"); }
+            if (cx.A.InstanceRoots.TryGetValue(go, out string prefab)) { o.Extra.Add(new("prefab", Value.Of(PrefabPath(prefab)))); Report.Count("prefab instance root named"); }
             cx.Scene.Insert(o, -1);
             Report.Count("object");
             o.Components.Add(TransformData(cx, t));

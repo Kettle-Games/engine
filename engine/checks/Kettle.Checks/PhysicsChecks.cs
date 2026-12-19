@@ -230,6 +230,23 @@ static class PhysicsChecks
             walkerBody.linearVelocity = new Vector3(2, 0, 0);
             for (int i = 0; i < 30; i++) a.Runtime.Tick(0);
             Expect.That(walker.transform.position.X > -7.9f, $"its velocity moves it against the ground's friction ({walker.transform.position.X:F2})");
+            // a child's trigger switched on and off (Bards' hitch points, only there while hitching): it joins the body, then leaves it
+            var tag = a.Scene.Spawn("Tag");
+            tag.transform.SetParent(walker.transform, false);
+            tag.transform.localPosition = new Vector3(0, 1, -2);
+            var tagZone = tag.AddComponent<SphereCollider>();
+            tagZone.isTrigger = true;
+            tagZone.radius = 0.5f;
+            tagZone.enabled = false;
+            a.Runtime.Tick(0);
+            var tagAt = tag.transform.position;
+            var near = new Collider[8];
+            bool Tagged() { int n = Phys.OverlapSphereNonAlloc(tagAt, 0.2f, near, Phys.AllLayers, QueryTriggerInteraction.Collide); for (int i = 0; i < n; i++) if (near[i] == tagZone) return true; return false; }
+            Expect.That(!Tagged(), "a child's switched-off trigger isn't found");
+            tagZone.enabled = true; a.Runtime.Tick(0);
+            Expect.That(Tagged(), "switched on, it is");
+            tagZone.enabled = false; a.Runtime.Tick(0);
+            Expect.That(!Tagged(), "switched off again, it isn't (the body lets it go)");
             a.Scene.Destroy(walker);
             a.Scene.Destroy(orb); a.Scene.Destroy(pole); a.Scene.Destroy(crate); a.Scene.Destroy(log);
             a.Runtime.Tick(0);

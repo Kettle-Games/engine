@@ -6,13 +6,14 @@ namespace Kettle.Shells;
 using Rect = Kettle.UI.Rect;
 
 /// <summary>Which tools the tool pill holds, in what order: Transform (Select, Move, Rotate, Scale, Rect), With a
-/// selection (Local/World, Snap), View (Frame selection, Measure) and From this game (the host's own tools). Each has a
+/// selection (Local/World, Snap), View (Frame selection, Measure), From this game (the host's own tools) and Always
+/// (the console). Each has a
 /// switch; the order within a group is the user's (dragged in the Tools menu), kept per workspace in editor.json as a
 /// list of ids, "-" before one that's off.</summary>
 public sealed class PillTools
 {
-    public enum Group { Transform, Selection, View, Game }
-    public static readonly string[] GroupNames = { "TRANSFORM", "WITH A SELECTION", "VIEW", "FROM THIS GAME" };
+    public enum Group { Transform, Selection, View, Game, Always }
+    public static readonly string[] GroupNames = { "TRANSFORM", "WITH A SELECTION", "VIEW", "FROM THIS GAME", "ALWAYS" };
 
     public sealed class Tool
     {
@@ -34,6 +35,8 @@ public sealed class PillTools
     /// <summary>The tools the pill shows: always, and while something is selected (remade on a change, not per frame).</summary>
     public Tool[] Main { get; private set; } = Array.Empty<Tool>();
     public Tool[] WithSelection { get; private set; } = Array.Empty<Tool>();
+    /// <summary>The tools at the pill's right end whatever is selected (the console).</summary>
+    public Tool[] Always { get; private set; } = Array.Empty<Tool>();
     /// <summary>Goes up on every change (the host saves then).</summary>
     public int Version { get; private set; }
     public event Action Changed;
@@ -60,6 +63,7 @@ public sealed class PillTools
         tools.Add(new Tool("measure", "Measure", Icon.Measure, null, Group.View, false));
         if (gameTools != null) { game.Clear(); game.AddRange(gameTools); }
         foreach (var (id, name, icon) in game) tools.Add(new Tool(id, name, icon, null, Group.Game, false));
+        tools.Add(new Tool("console", "Console", Icon.Console, "C", Group.Always, true));
     }
 
     /// <summary>Back to the defaults (the menu's Reset).</summary>
@@ -108,8 +112,9 @@ public sealed class PillTools
 
     void Rebuild(bool changed)
     {
-        Main = tools.Where(t => t.On && t.Group != Group.Selection).ToArray();
+        Main = tools.Where(t => t.On && t.Group is not (Group.Selection or Group.Always)).ToArray();
         WithSelection = tools.Where(t => t.On && t.Group == Group.Selection).ToArray();
+        Always = tools.Where(t => t.On && t.Group == Group.Always).ToArray();
         Version++;
         if (changed) Changed?.Invoke();
     }

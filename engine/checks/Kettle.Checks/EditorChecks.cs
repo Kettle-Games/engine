@@ -287,7 +287,7 @@ static partial class EditorChecks
         var frost = ThemeData.Load("frost");
         Expect.Equal("Frost", frost.Name, "the default theme");
         Expect.Equal("Frost", Theme.Current.Name, "Frost is in force unless something else is chosen");
-        Expect.Equal(ThemeData.ParseColor("#0D99FF", "accent"), frost.Accent, "Frost's accent is the one highlight, blue");
+        Expect.Equal(ThemeData.ParseColor("#2270E8", "accent"), frost.Accent, "Frost's accent is the one highlight, an accessible blue");
         Expect.Equal(ThemeData.ParseColor("#6BD39A", "good"), frost.Good, "live green");
         Expect.That(frost.TextNormal == 13 && frost.Radius == 16 && frost.ControlRadius == 10, "13 pt type, 16 pt panels, 10 pt controls");
         Expect.That(frost.Margin > 0 && frost.Glass < 1 && frost.Glass > 0 && frost.TextShadow.a > 0 && frost.Highlight.a > 0,
@@ -428,7 +428,7 @@ static partial class EditorChecks
         Fits(c, "studio at rest");
         Expect.That(studio.Find("pause") != null && studio.Find("restart") != null && studio.Find("play") != null && studio.Find("Save") == null,
             "the studio's session corner has Pause, Restart and Play, and nothing to save");
-        Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector delete") == null && studio.Find("tab Project") == null,
+        Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector delete") == null && studio.Find("library search") == null,
             "at rest: no hierarchy, inspector or library");
         new Driver(studio, c).Click(studio.Find("scene panel")!.Value.Center);
         Run(studio, 30);
@@ -441,10 +441,10 @@ static partial class EditorChecks
         Expect.That(studio.Find("inspector delete") is { } del && del.Right <= c.Width, "the session corner grows into the inspector on a selection");
         new Driver(studio, c).Click(studio.Find("library")!.Value.Center);
         Run(studio, 30);
-        Expect.That(studio.Find("tab Project") is { } pt && pt.Bottom <= c.Height, "Library opens the project over the game");
+        Expect.That(studio.Find("library search") is { } pt && pt.Bottom <= c.Height, "Library opens the project over the game");
         studio.Frame(new ShellInput { Pointer = new(640, 400), Keys = ShellKeys.Escape, Dt = 1 / 60f }, c, null);
         Run(studio, 30);
-        Expect.That(studio.Find("tab Project") == null && k.Selection.Selected.Count == 1, "Escape closes the library first");
+        Expect.That(studio.Find("library search") == null && k.Selection.Selected.Count == 1, "Escape closes the library first");
         // Escape deselects (and the inspector goes)
         studio.Frame(new ShellInput { Pointer = new(640, 400), Keys = ShellKeys.Escape, Dt = 1 / 60f }, c, null);
         Run(studio, 30);

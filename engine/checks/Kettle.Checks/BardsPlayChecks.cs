@@ -32,19 +32,22 @@ static class BardsPlayChecks
         var log = new List<string>();   // the problems with the stack frames the runtime logs beside them
         Action<string, string> written = (level, line) => { lock (log) log.Add(line); };
         Log.Written += written;
-        try { Play(project, root, scripts, log, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out var problems); Report(types, objects, worldObjects, worldProblems, walked, problems, log, root); }
-        finally { Log.Written -= written; }
+        try { Play(project, root, scripts, log, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float climbed, out float rode, out var problems); Report(types, objects, worldObjects, worldProblems, walked, climbed, rode, problems, log, root); }
+        finally
+        {
+            Log.Written -= written;
+            lock (log) File.WriteAllLines(Path.Combine(root, "play-problems.txt"), log.Where(l => !l.Contains(": CS0")));   // a failure's steps too
+        }
     }
 
-    static void Report(int types, int objects, int worldObjects, int worldProblems, float walked, IReadOnlyList<string> problems, List<string> log, string root)
+    static void Report(int types, int objects, int worldObjects, int worldProblems, float walked, float climbed, float rode, IReadOnlyList<string> problems, List<string> log, string root)
     {
         var faults = problems.Where(p => p.Contains(" threw in ")).ToList();
-        lock (log) File.WriteAllLines(Path.Combine(root, "play-problems.txt"), log.Where(l => !l.Contains(": CS0")));
-        Note.Add($"{types} script types; the menu: {objects} objects; Play Offline: the Overworld, {worldObjects} objects, W walks the bard {walked:F1} m; {problems.Count} problems ({worldProblems} in the Overworld; {faults.Count} scripts threw), listed in play-problems.txt");
+        Note.Add($"{types} script types; the menu: {objects} objects; Play Offline: the Overworld, {worldObjects} objects, W walks the bard {walked:F1} m, Shift+W climbs a wall {climbed:F1} m, E hitches a caravan to a horse and mounts it, W rides it {rode:F1} m with the caravan in tow; {problems.Count} problems ({worldProblems} in the Overworld; {faults.Count} scripts threw; {problems.Count(p => p.Contains("no public field"))} saved fields with nowhere to go, {problems.Count(p => p.Contains("isn't a field of the script"))} left from older scripts), listed in play-problems.txt");
         foreach (var f in faults.Take(3)) Note.Add(f);
     }
 
-    static void Play(Kettle.Project project, string root, Assembly scripts, List<string> log, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out IReadOnlyList<string> problems)
+    static void Play(Kettle.Project project, string root, Assembly scripts, List<string> log, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float climbed, out float rode, out IReadOnlyList<string> problems)
     {
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
@@ -58,11 +61,17 @@ static class BardsPlayChecks
         using var audio = Kettle.Audio.AudioModule.Register(r, root, offline: true);   // as the headless player does
         string streaming = Application.streamingAssetsPath;
         Application.streamingAssetsPath = Path.Combine(root, "StreamingAssets");
-        try { Run(project, root, scripts, log, r, out types, out objects, out worldObjects, out worldProblems, out walked, out problems); }
-        finally { Application.streamingAssetsPath = streaming; }
+        try { Run(project, root, scripts, log, r, out types, out objects, out worldObjects, out worldProblems, out walked, out climbed, out rode, out problems); }
+        finally
+        {
+            Application.streamingAssetsPath = streaming;
+            // the game ends: every scene unloaded, so Bards' scripts take their hooks off the engine's static events
+            // (render callbacks, scene events) in OnDisable, as they do when Unity quits, and later checks don't run them
+            for (int i = r.Scenes.Count - 1; i >= 0; i--) r.Unload(r.Scenes[i]);
+        }
     }
 
-    static void Run(Kettle.Project project, string root, Assembly scripts, List<string> log, Runtime r, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out IReadOnlyList<string> problems)
+    static void Run(Kettle.Project project, string root, Assembly scripts, List<string> log, Runtime r, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float climbed, out float rode, out IReadOnlyList<string> problems)
     {
         types = r.Types.Register(scripts);
         r.ReadFile = path => File.Exists(Path.Combine(root, path)) ? File.ReadAllBytes(Path.Combine(root, path)) : null;
@@ -107,7 +116,157 @@ static class BardsPlayChecks
         lock (log) log.Add($"---- walked {walked:F2} m: {start} → {end} ----");
         Expect.That(walked > 4, $"holding W walks the bard (its pace is 3.5 m/s) ({start} → {end})");
         Expect.That(MathF.Abs(end.Y - start.Y) < 3, $"on the ground, not through it or flung ({start.Y:F2} → {end.Y:F2})");
+
+        climbed = Climb(r, bard, body, log);
+        rode = Ride(r, bard, body, log);
         problems = r.Problems.ToList();
         worldProblems = problems.Count - menuProblems;
+    }
+
+    /// <summary>Riding, as a player does it. The bard stands at the nearest caravan's coupler and presses E (Interact: attach
+    /// mode), then at the nearest horse's hitch and presses E (the caravan hitches behind it). Then E beside the horse
+    /// mounts it, and W held for three seconds rides it on, the caravan trailing. Returns how far the horse went.</summary>
+    static float Ride(Runtime r, Behaviour bard, Transform body, List<string> log)
+    {
+        var horses = All(r, "Horse");
+        Expect.That(horses.Count > 0, "the Overworld has horses");
+        var horse = horses.OrderBy(h => Vector3.DistanceSquared(h.transform.position, body.position)).First();
+        var root = bard.transform.root;
+        var interactor = root.GetComponentsInChildren<Behaviour>(true).FirstOrDefault(b => b.GetType().Name == "PlayerInteractor");
+        var rider = root.GetComponentsInChildren<Behaviour>(true).FirstOrDefault(b => b.GetType().Name == "HorseRider");
+        Expect.That(rider != null && interactor != null, "the player has a HorseRider and a PlayerInteractor");
+        object Get(object o, string name) => o?.GetType().GetProperty(name)?.GetValue(o);
+        string Facing() => (Get(interactor, "Current") as Behaviour) is { } c ? $"{c.GetType().Name} on {c.name}" : "nothing";
+
+        // hitching: E at the caravan's coupler, then E at the horse's hitch
+        var caravan = All(r, "Caravan").OrderBy(c => Vector3.DistanceSquared(c.transform.position, horse.transform.position)).FirstOrDefault();
+        Expect.That(caravan != null, "the Overworld has a caravan");
+        var coupler = (Get(caravan, "Coupler") as Behaviour)!.transform;
+        StandBy(r, body, coupler.position, caravan.transform.rotation * Vector3.UnitZ, 1.0f);
+        string facing = Facing();
+        Press(r, 8);   // E
+        lock (log) log.Add($"---- E at {caravan.name}'s coupler (facing {facing}): attaching {Get(Get(interactor, "Hitcher"), "Attaching") != null} ----");
+        Expect.That(Get(Get(interactor, "Hitcher"), "Attaching") == caravan, $"E at the coupler starts hitching {caravan.name} (facing {facing})");
+        var hitch = horse.transform.Find("Hitch");
+        StandBy(r, body, hitch.position, -(horse.transform.rotation * Vector3.UnitZ), 1.0f);
+        facing = Facing();
+        Press(r, 8);
+        for (int i = 0; i < 10; i++) r.Step();
+        var point = Get(caravan, "AttachedTo") as Behaviour;
+        lock (log) log.Add($"---- E at {horse.name}'s hitch (facing {facing}): {caravan.name} on {point?.name ?? "nothing"} at {caravan.transform.position} ----");
+        Expect.That(point != null && point.transform.parent == horse.transform, $"E at the horse's hitch hitches {caravan.name} to it (facing {facing})");
+
+        // mounting: E beside the horse
+        bool Riding() => Get(rider, "IsRiding") is true;
+        StandBy(r, body, horse.transform.position, horse.transform.rotation * -Vector3.UnitX, 1.6f);
+        facing = Facing();
+        Press(r, 8);
+        for (int i = 0; i < 120 && !Riding(); i++) { InputDevices.Read(); r.Step(); }
+        lock (log) log.Add($"---- E by {horse.name} (facing {facing}): riding {Riding()}, bard at {body.position}, horse at {horse.transform.position} ----");
+        Expect.That(Riding(), $"E beside {horse.name} mounts it (facing {facing})");
+
+        // riding: W, the caravan trailing
+        var start = horse.transform.position;
+        var cartStart = caravan.transform.position;
+        float Reach() { var d = hitch.position - caravan.transform.position; return new Vector2(d.X, d.Z).Length(); }
+        float reachStart = Reach();
+        Kettle.Platform.Keyboard.Hold(26, true);   // W
+        try { for (int i = 0; i < 180; i++) { InputDevices.Read(); r.Step(); } }
+        finally { Kettle.Platform.Keyboard.ReleaseHeld(); InputDevices.Read(); }
+        var end = horse.transform.position;
+        var cartEnd = caravan.transform.position;
+        float rode = new Vector2(end.X - start.X, end.Z - start.Z).Length();
+        float pulled = new Vector2(cartEnd.X - cartStart.X, cartEnd.Z - cartStart.Z).Length();
+        lock (log) log.Add($"---- rode {rode:F2} m: {start} → {end}; bard at {body.position}; {caravan.name} pulled {pulled:F2} m to {cartEnd}, {Reach():F2} m behind the hitch (was {reachStart:F2}) ----");
+        Expect.That(rode > 4, $"holding W rides the horse on ({start} → {end})");
+        Expect.That(Vector3.Distance(body.position, end) < 4, $"the bard stays in the saddle (bard {body.position}, horse {end})");
+        Expect.That(pulled > rode * 0.7f, $"the caravan trails the horse ({pulled:F2} m for the horse's {rode:F2} m)");
+        Expect.That(MathF.Abs(Reach() - reachStart) < 0.2f, $"the caravan keeps its tongue's reach behind the hitch ({reachStart:F2} → {Reach():F2} m)");
+        return rode;
+    }
+
+    /// <summary>Climbing, as a player does it: the bard stands before the nearest wall that faces the camera, then holds
+    /// Shift (Dash, which is also Climb) and W (into the wall, as the camera sees it) for three seconds. Bards' climbing
+    /// grabs on and goes up. Returns how high the bard got; it lets go and drops after.</summary>
+    static float Climb(Runtime r, Behaviour bard, Transform body, List<string> log)
+    {
+        var cam = Camera.main;
+        Expect.That(cam != null, "the Overworld has a main camera");
+        var camForward = cam.transform.rotation * Vector3.UnitZ;
+        camForward.Y = 0;
+        camForward = Vector3.Normalize(camForward);
+        // walls: tall boxes and meshes named as Bards' walls; the face the camera looks at, found with a ray along its forward
+        var hits = new Kettle.Physics.RaycastHit[16];
+        (Kettle.Physics.Collider wall, Vector3 point)? best = null;
+        float bestDistance = float.MaxValue;
+        foreach (var c in r.Scenes.SelectMany(sc => sc.Entities).Where(e => e.name is "Tower Wall" or "Ruin Wall" or "Wall")
+                     .SelectMany(e => e.GetComponents<Kettle.Physics.Collider>()))
+        {
+            if (!c.enabled || c.isTrigger) continue;
+            var b = c.bounds;
+            if (b.size.Y < 3f) continue;
+            var aim = new Vector3(b.center.X, b.min.Y + 1.2f, b.center.Z) - camForward * (b.extents.Length() + 2);
+            int n = Kettle.Physics.Physics.RaycastNonAlloc(aim, camForward, hits, b.extents.Length() * 2 + 4);
+            var hit = hits.Take(n).Where(h => h.collider == c).OrderBy(h => h.distance).FirstOrDefault();
+            if (hit.collider == null || Vector3.Dot(hit.normal, camForward) > -0.9f) continue;
+            float d = Vector3.Distance(hit.point, body.position);
+            if (d < bestDistance) { bestDistance = d; best = (c, hit.point); }
+        }
+        Expect.That(best != null, "a wall facing the camera");
+        var (wallCollider, face) = best!.Value;
+        StandBy(r, body, face, -camForward, 0.6f);
+        var climb = bard.transform.root.GetComponentsInChildren<Behaviour>(true).FirstOrDefault(b => b.GetType().Name == "ClimbState");
+        Expect.That(climb != null, "the player has a ClimbState");
+        bool Climbing() => climb!.GetType().GetProperty("IsClimbing")!.GetValue(climb) is true;
+        var start = body.position;
+        float top = start.Y;
+        bool grabbed = false;
+        Kettle.Platform.Keyboard.Hold(225, true);   // left Shift
+        Kettle.Platform.Keyboard.Hold(26, true);    // W
+        try
+        {
+            for (int i = 0; i < 180; i++)
+            {
+                InputDevices.Read(); r.Step();
+                grabbed |= Climbing();
+                top = MathF.Max(top, body.position.Y);
+            }
+        }
+        finally { Kettle.Platform.Keyboard.ReleaseHeld(); InputDevices.Read(); }
+        float climbed = top - start.Y;
+        lock (log) log.Add($"---- climbing {wallCollider.name} ({wallCollider.bounds.size.Y:F1} m tall) from {start}: grabbed {grabbed}, {climbed:F2} m up, now at {body.position}, climbing {Climbing()} ----");
+        for (int i = 0; i < 90; i++) { InputDevices.Read(); r.Step(); }   // let go: it drops or stands on top
+        Expect.That(grabbed, $"Shift+W into {wallCollider.name} grabs on");
+        Expect.That(climbed > 2f, $"and climbs it ({climbed:F2} m in 3 s)");
+        return climbed;
+    }
+
+    static List<Behaviour> All(Runtime r, string type) =>
+        r.Scenes.SelectMany(sc => sc.Entities).SelectMany(e => e.GetComponents<Behaviour>()).Where(b => b.GetType().Name == type).ToList();
+
+    /// <summary>Puts the bard <paramref name="distance"/> from <paramref name="target"/> along <paramref name="from"/> (flat),
+    /// facing it, dropped onto the ground there, and lets it settle.</summary>
+    static void StandBy(Runtime r, Transform body, Vector3 target, Vector3 from, float distance)
+    {
+        from.Y = 0;
+        from = Vector3.Normalize(from);
+        var stand = target + from * distance;
+        var hits = new Kettle.Physics.RaycastHit[16];
+        int n = Kettle.Physics.Physics.RaycastNonAlloc(new Vector3(stand.X, target.Y + 5, stand.Z), -Vector3.UnitY, hits, 20f);
+        float ground = hits.Take(n).Where(h => h.collider != null && h.collider.name.Contains("Terrain")).Select(h => h.point.Y).DefaultIfEmpty(target.Y).Max();
+        stand.Y = ground + 0.3f;
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-from.X, -from.Z));
+        if (body.GetComponent<Kettle.Physics.Rigidbody>() is { } rb) { rb.position = stand; rb.rotation = turn; rb.linearVelocity = Vector3.Zero; }
+        body.SetPositionAndRotation(stand, turn);
+        for (int i = 0; i < 30; i++) { InputDevices.Read(); r.Step(); }
+    }
+
+    /// <summary>A key pressed for a few frames, then let go, as the player's keyboard reads it.</summary>
+    static void Press(Runtime r, int scancode)
+    {
+        Kettle.Platform.Keyboard.Hold(scancode, true);
+        try { for (int i = 0; i < 4; i++) { InputDevices.Read(); r.Step(); } }
+        finally { Kettle.Platform.Keyboard.ReleaseHeld(); InputDevices.Read(); }
+        r.Step();
     }
 }

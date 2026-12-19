@@ -153,6 +153,9 @@ public sealed partial class CommandText
 
     /// <summary><c>place FILE [in OBJ] [at (x, y, z)] [as NAME]</c>: a copy of a prefab file's object (with its
     /// children) as a new object, fresh IDs, its Transform moved to the point. A taken name gets a number.</summary>
+    /// <summary>The key a placed prefab instance's root carries: the prefab file's path (the editor's picking reads it).</summary>
+    public const string PrefabKey = "prefab";
+
     Answer Place(Scanner s, Who who)
     {
         string file = s.Text();
@@ -170,6 +173,9 @@ public sealed partial class CommandText
         if (k.Workspace.Files.Get(file) == null) throw new CommandError($"{file} isn't a file of this project");
         var snap = Prefab(file);
         snap.Name = Unique(name ?? snap.Name, parent);
+        // the instance's root names its prefab: picking selects it as one unit, as Unity does
+        snap.Extra.RemoveAll(kv => kv.Key == PrefabKey);
+        snap.Extra.Add(new(PrefabKey, Value.Of(file)));
         if (at != null)
         {
             if (!at.TryVector3(out _)) throw new CommandError("place … at takes (x, y, z)");

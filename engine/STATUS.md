@@ -584,11 +584,14 @@ runner; the UI overlay is now made only when a shell is used.
   - The server and all three copies save byte-identical scenes, and each undo removed only its owner's edit.
 
 **Not yet**
-- Hard locks through LFS (`git lfs lock`) and file commands in a session (both refused for now: change files
-  outside the session).
-- The panels: who's here, their selections and cameras in the view, and following someone (milestone 11).
+- ~~Hard locks through LFS and file commands in a session~~: done by the net lane (checks live-sessions-files and
+  live-sessions-lfs-locks; see [notes/net.md](notes/net.md)). `file lock|unlock PATH` takes a real `git lfs lock`,
+  and edits to a path someone else holds are refused. Wrong invites are rate-limited per address
+  (live-sessions-limit).
+- The panels: who's here, their selections and cameras in the view, and following someone (milestone 11; the
+  editor lane).
 - ~~Encryption and sign-in~~: done in "Live sessions beyond one machine" below.
-- `checkpoint`/`back`/`revert` in a session.
+- ~~`checkpoint`/`back`/`revert` in a session~~: done by the net lane (live-sessions-files).
 
 ## Live sessions beyond one machine (8c's "not yet", 2026-12-19)
 

@@ -38,7 +38,7 @@ public sealed partial class FocusChrome
     public static readonly Color On = new(1, 1, 1, 0.92f);
     public static readonly Color OnInk = new(0x1d / 255f, 0x26 / 255f, 0x23 / 255f, 1);
     public static readonly Color Separator = new(1, 1, 1, 0.28f);
-    static Color HoverFill => new(1, 1, 1, 0.12f);
+    public static Color HoverFill => new(1, 1, 1, 0.12f);
 
     static float RadiusOf(Rect r) => r.H >= 36 ? 11 : BtnRadius;
 
@@ -82,7 +82,7 @@ public sealed partial class FocusChrome
 
     public static float WordWidth(UiCanvas c, Icon icon, string label) => (icon != Icon.None ? 20 : 0) + MathF.Ceiling(c.Measure(label));
 
-    /// <summary>A key's name on a small chip ("F2", "Ctrl R", "~").</summary>
+    /// <summary>A key's name on a small chip ("F2", "Ctrl R", "F1").</summary>
     public static float KeyChip(UiCanvas c, float x, float cy, string key, Color ink, Color fill)
     {
         float w = ChipW(c, key);
@@ -199,7 +199,8 @@ public sealed partial class FocusChrome
     {
         var c = ui.Canvas;
         int shown = Math.Min(4, people.All.Count);
-        const float r = 12, step = 17;
+        // four faces sit a little smaller, so the corner keeps its gap before Pause
+        float r = shown >= 3 ? 10.5f : 12, step = shown >= 3 ? 15 : 17;
         var group = new Rect(x - 2, cy - r - 2, 2 * r + (shown - 1) * step + 4, 2 * r + 4);
         ui.Place("people", group);
         bool hover = group.Contains(ui.Input.Pointer);
@@ -238,7 +239,7 @@ public sealed partial class FocusChrome
     }
 
     /// <summary>Play's one pill at the top right (it stays, in one state): the people here, Playing, Pause [F2],
-    /// Restart [Ctrl R] and Edit [~]. The game owns the mouse in Play, so these are mostly used by their keys.</summary>
+    /// Restart [Ctrl R] and Edit [F1]. The game owns the mouse in Play, so these are mostly used by their keys.</summary>
     public SessionAction PlayPill(Widgets ui, float screenW, float m, People people, out Rect pill)
     {
         var c = ui.Canvas;
@@ -248,7 +249,7 @@ public sealed partial class FocusChrome
         string state = paused && k.Live != null ? "Paused" : "Playing";
         float stateW = 12 + 6 + MathF.Ceiling(c.Measure(state));
         float pauseW = 8 + 14 + 6 + ChipW(c, "F2") + 8, restartW = 8 + 14 + 6 + ChipW(c, "Ctrl R") + 8;
-        float editW = 10 + 14 + 6 + MathF.Ceiling(c.Measure("Edit")) + 8 + ChipW(c, "~") + 8;
+        float editW = 10 + 14 + 6 + MathF.Ceiling(c.Measure("Edit")) + 8 + ChipW(c, "F1") + 8;
         float w = 8 + faces + 14 + stateW + 12 + pauseW + 4 + restartW + 10 + editW + CornerPad + 4;
         pill = new Rect(screenW - m - w, m, w, Head);
         ui.Panel(pill, CornerRadius);
@@ -275,13 +276,13 @@ public sealed partial class FocusChrome
         c.TextShadow = default;
         float ex = edit.X + 10 + 14 + 6;
         ex += c.Text(ex, ui.TextY(edit), "Edit", OnInk) + 8;
-        KeyChip(c, ex, cy, "~", OnInk, new Color(0, 0, 0, 0.12f));
+        KeyChip(c, ex, cy, "F1", OnInk, new Color(0, 0, 0, 0.12f));
         c.TextShadow = shadow;
         if (ui.Clicked(edit)) act = SessionAction.Edit;
         return act;
     }
 
-    static float ChipW(UiCanvas c, string key) => MathF.Ceiling(c.Measure(key, TextSize.Small)) + 10;
+    public static float ChipW(UiCanvas c, string key) => MathF.Ceiling(c.Measure(key, TextSize.Small)) + 10;
 
     /// <summary>An icon (and words) with its key on a chip after it.</summary>
     static bool KeyButton(Widgets ui, Rect r, Icon icon, string label, string key, string id, Color chip)
@@ -488,11 +489,16 @@ public sealed partial class FocusChrome
 
     // ---- bottom centre: the tool pill ----
 
+    int badgeOf;
+    string badgeText;
+
     /// <summary>The tool pill, centred with its bottom at <paramref name="bottom"/>: Library, then the tools (the one
-    /// in use in the highlight), then, while something is selected, the selection's (Local/World, Snap), then ▾ (Tools
-    /// in the pill). Returns the id clicked ("library", a tool's id, or "more").</summary>
+    /// in use in the highlight), then, while something is selected, the selection's (Local/World, Snap), then the ones
+    /// always there (the console, with its red count of <paramref name="errors"/>), then ▾ (Tools in the pill).
+    /// Returns the id clicked ("library", a tool's id, or "more").</summary>
     public string ToolPill(Widgets ui, float screenW, float bottom, PillTools.Tool[] tools, string current,
-                           PillTools.Tool[] selectionTools, bool local, bool snap, bool menuOpen, bool libraryOpen, out Rect pill)
+                           PillTools.Tool[] selectionTools, bool local, bool snap, bool menuOpen, bool libraryOpen, out Rect pill,
+                           PillTools.Tool[] alwaysTools = null, int errors = 0, bool consoleOpen = false)
     {
         var c = ui.Canvas;
         float libraryW = WordWidth(c, Icon.Library, "Library") + 24;
@@ -500,6 +506,8 @@ public sealed partial class FocusChrome
         float w = BarPad + libraryW + 6 + 1 + 6 + tools.Length * (ToolBtn + 2) - 2;
         for (int i = 0; i < selectionTools.Length; i++) w += (selectionTools[i].Id == "local" ? localW : ToolBtn) + 2;
         if (selectionTools.Length > 0) w += 6 + 1 + 6 - 2;
+        alwaysTools ??= Array.Empty<PillTools.Tool>();
+        if (alwaysTools.Length > 0) w += 4 + 7 + alwaysTools.Length * (ToolBtn + 2);
         w += 6 + 1 + 6 + 30 + BarPad;
         pill = new Rect(MathF.Round((screenW - w) / 2), bottom - Bar, w, Bar);
         ui.Panel(pill, BarRadius);
@@ -527,6 +535,27 @@ public sealed partial class FocusChrome
                     if (IconButton(ui, new Rect(x, y, ToolBtn, ToolBtn), t.Icon, t.WidgetId, lit: t.Id == "snap" && snap)) clicked = t.Id;
                     x += ToolBtn + 2;
                 }
+            }
+        }
+        if (alwaysTools.Length > 0)
+        {
+            x += 4; Rule(c, x, pill); x += 7;
+            foreach (var t in alwaysTools)
+            {
+                var b = new Rect(x, y, ToolBtn, ToolBtn);
+                bool console = t.Id == "console";
+                if (IconButton(ui, b, t.Icon, t.WidgetId, active: console && consoleOpen)) clicked = t.Id;
+                // the console's red count of errors since the last look
+                if (console && errors > 0)
+                {
+                    if (badgeOf != errors) { badgeOf = errors; badgeText = errors > 99 ? "99+" : errors.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+                    string n = badgeText;
+                    float bw = MathF.Max(16, MathF.Ceiling(c.Measure(n, TextSize.Small)) + 8);
+                    var badge = new Rect(b.Right - bw + 5, b.Y - 3, bw, 16);
+                    c.RoundFill(badge, 8, Theme.Error);
+                    c.Text(badge.X + MathF.Round((bw - c.Measure(n, TextSize.Small)) / 2), ui.TextY(badge, TextSize.Small), n, Color.white, TextSize.Small);
+                }
+                x += ToolBtn + 2;
             }
         }
         x += 4; Rule(c, x, pill); x += 7;

@@ -39,7 +39,7 @@ public sealed class Assembled
             var srcFile = project.File(src.Guid);
             if (srcFile == null || depth > 16) { report.Skip("prefab instance", $"source prefab {project.PathOf(src.Guid) ?? src.Guid} isn't a text prefab"); continue; }
             var source = Expand(project, srcFile, report, cache, depth + 1);
-            a.Instantiate(inst, source, report);
+            a.Instantiate(inst, source, report, project.PathOf(src.Guid));
             report.Count("prefab instance");
         }
         // the stand-ins: a stripped object is the copy that has its source object, made by its prefab instance
@@ -71,7 +71,11 @@ public sealed class Assembled
 
     readonly Dictionary<UnityObject, long> instanceOf = new();
 
-    void Instantiate(UnityObject inst, Assembled source, ConvertReport report)
+    /// <summary>Each prefab instance's root GameObject (copies of nested instances' roots too) → its source prefab's
+    /// project path: the root names its prefab in Kettle's data, so the editor picks the instance as one unit.</summary>
+    public readonly Dictionary<UnityObject, string> InstanceRoots = new();
+
+    void Instantiate(UnityObject inst, Assembled source, ConvertReport report, string sourcePath)
     {
         long p = inst.FileId;
         var copies = new Dictionary<long, UnityObject>();   // source ID → copy
@@ -111,6 +115,7 @@ public sealed class Assembled
 
         // the copied root goes under the instance's parent
         var parent = UnityRef.Of(mod?["m_TransformParent"]);
+        var rootsHere = new List<UnityObject>();
         foreach (var o in source.Objects)
         {
             var c = copies[o.FileId];
@@ -119,12 +124,15 @@ public sealed class Assembled
             {
                 var f = new YMap(); f.Items.Add(new("fileID", new YScalar(parent.FileId.ToString(CultureInfo.InvariantCulture))));
                 c.Body.Set("m_Father", f);
+                if (sourcePath != null && copies.TryGetValue(UnityRef.Of(o.Body["m_GameObject"]).FileId, out var root)) rootsHere.Add(root);
             }
+            if (source.InstanceRoots.TryGetValue(o, out string nested)) InstanceRoots[c] = nested;   // a nested instance's root keeps its own
             var from = new List<(string, long)> { (File.Guid, c.FileId) };
             from.AddRange(source.origins[o]);
             Add(c, from);
             instanceOf[c] = p;
         }
+        foreach (var root in rootsHere) if (!removed.Contains(root)) InstanceRoots[root] = sourcePath;
     }
 
     /// <summary>Rewrites every in-file reference (<c>{fileID: n}</c> with no GUID).</summary>

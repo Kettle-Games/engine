@@ -199,7 +199,7 @@ public sealed partial class SceneRenderer
         if (!models.Remove(path, out var lm) || lm == null) return;
         Device.WaitIdle();
         foreach (var t in lm.Textures) t.Dispose();
-        foreach (int mi in lm.Meshes) { var m = meshes[mi]; m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Vertices = m.Indices = m.Skin = null; m.IndexCount = 0; }
+        foreach (int mi in lm.Meshes) { var m = meshes[mi]; m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Extras?.Dispose(); m.Vertices = m.Indices = m.Skin = m.Extras = null; m.IndexCount = 0; }
     }
 
     /// <summary>See-through draws, far to near from the eye (sorting two arrays of numbers allocates nothing).</summary>

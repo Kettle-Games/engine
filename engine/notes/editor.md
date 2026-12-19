@@ -5,6 +5,160 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 4: the console.** (`docs/status/editor/r4-console.png`, `r4-console-toast.png`)
+- **In the tool pill.** A console button (C) sits before ▾, with a red count of errors since the last look.
+  - It's in Tools in the pill under a new group, ALWAYS, so it can be switched off, but it's on by default.
+- **The error toast.** A script's fault while running shows one toast above the pill: "NullReferenceException in
+  HorseGait.Update · line 7 · Oak", with Open and Pause on errors.
+  - The fault is parsed from the runtime's "… threw in …" line and the stack line after it.
+  - A repeat of the same error counts on the button but makes no new toast.
+- **The window** is an overlay like the library, and Esc closes it. It has:
+  - On the left, kinds (Everything, Errors, Warnings, Messages, Changes) and sources (This game, Engine, Agents,
+    People), each with a count.
+  - At the top, search, Pause on errors, Group repeats ("2×") and Clear.
+  - In the middle, the lines (newest at the bottom), with the command field under them.
+  - On the right, the chosen line: the message in full and the stack with the game's frames first and the engine's
+    folded. Then *Open HorseGait.cs:7*, *Select Oak* (selects the object by name and closes the window) and *Ask the
+    agent*.
+- **Where lines come from.**
+  - Changes come from the kernel's feed: an agent's land under Agents, a person's or a kcmd script's under People.
+  - Script faults and the compiler's warnings on the game's scripts are This game; the rest is Engine.
+  - A fault is logged as a warning (the game keeps running) but shown as an error.
+- Pause on errors pauses a running game on the next fault. Opening the window clears the count. `!console` now opens
+  the window.
+- 0 allocations a frame at rest. The window open costs under 512 B a frame: ids, counts and fitted text are made when
+  they change.
+- Not yet:
+  - Open (there's no code editor) and Ask the agent both say "not yet".
+  - Errors in the activity feed.
+  - Lines logged before the shell starts aren't in the window.
+- Check: the `editor-shell` console block covers the button's place, the count, the toast and its summary, repeats,
+  C, the Errors filter, choosing a line, Group repeats, Select, Pause on errors, the steady frame, Clear and Esc.
+
+**Round 4, step 3: the kettle menu.** (`docs/status/editor/r4-kettle-menu.png`, `r4-shortcuts.png`)
+- The kettle button opens a menu under it. At the top are the project's name and its size (files and bytes, counted
+  when the menu opens).
+- Rows: Switch project…, Project settings, Build and publish… and Preferences, then the Theme chips (Frost or
+  Solid dark, applied at once and saved to `editor.json` by the host), Keyboard shortcuts, Help and docs, and Quit with
+  its Ctrl Q chip.
+- Keyboard shortcuts opens a window that lists the editor's keys. Esc or its close button shuts it, and the view
+  takes no keys while it is open.
+- Quit and Ctrl Q ask the host to stop its loop. Invite's link now goes to the real clipboard.
+- Not yet: Switch project, Project settings, Build and publish, Preferences and Help each say "not yet".
+- Check: the `editor-shell` kettle-menu block covers the row order, both themes, the shortcuts window with Esc, and
+  Quit with Ctrl Q.
+
+**Round 4, steps 1 and 2: labels above values; several selected.**
+- **Labels above values.** Each field is a small label with its value across the inspector's width under it.
+  - Two short fields (a number, a switch, a short word, Rotation and Scale as one number) share a line, each half the
+    width.
+  - A vector is three chips, each with its X/Y/Z letter in the axis colour.
+  - A long field name gets the whole line (no more cutting at 16 characters).
+  - The changed dot sits before the label. Someone else editing lights the whole block, with their name on a tab at
+    its top right.
+  - The scene's own settings (nothing selected) use the same layout.
+  - *Open large* for long lists and nested classes isn't done yet: the inspector shows them inline as before.
+- **Several selected:**
+  - The hierarchy's rows are all blue, and every selected object is outlined in the world. The handles stay on the
+    first.
+  - The inspector's header says "3 objects", then "2 Lamp, 1 Oak", then a chip per object. A chip narrows the
+    selection to that object.
+  - It shows only the components they all have.
+  - A value that differs shows —. Per axis for vectors, so a shared Y shows while X and Z show —.
+  - Typing a value sets it on all of them as one undo step (`begin … end`). A vector's single axis keeps each
+    object's other two. Rotation's Y and a uniform Scale work the same way.
+  - The card switch turns the component on or off on all of them. There's no remove while several are selected.
+  - Components on only some are listed under "ON ONLY SOME" ("Shape · on 1 of 3") with *select only those*.
+  - Shift-click in the world or the hierarchy adds an object to the selection, or takes it out.
+- **Checks:** editor-shell covers the half-width pairs and the vector chips; and for several selected, the chips,
+  common components only, one step for all three, one undo, narrowing, *select only those*, and Shift-click.
+- **Screenshots:** docs/status/editor/r4-labels-above.png and r4-several-selected.png.
+
+**Round 3, step 5: presence on the new layout, through the session's own presence.**
+- **Your presence goes out through `SessionClient.Present`'s own members:** pointer, editing, scene, mode
+  (play/edit) and doing. "camera" now holds only the view (pivot, yaw, pitch, distance).
+- **Others' presence** is read from those members. An older editor's, with everything inside "camera", is still
+  read. An agent may name the component it edits by its type ("Transform"); the shell finds it on the object.
+- **An agent's area** comes from Present's `area`: object IDs, or a box `{min, max}` in the world. The area is
+  dashed round them in its colour, with its bar ("Agent · scattering flowers 62% · Stop"). With no area it
+  falls back to what the agent has selected.
+- **Stop** in an agent's bar sends `stop` for owners: the agent is sent away and its invite revoked. For others
+  it says "not yet".
+- **History names people** by the session's `MadeBy` when it knows them, then by the label as before.
+- **Invite (an owner with no link yet)** asks the session for one (`RequestInvite`). The link is copied when it
+  comes, and People.Link follows the session's newest invite link.
+- **Four faces sit slightly smaller** in the session corner, so there's still a gap before Pause.
+- **Checks:** editor-presence covers Present's own members, editing by type, mode, a box area, an ID area, and
+  Stop.
+- **Screenshot:** docs/status/editor/r3-together.png (Mira, Tomás and an agent with the scene panel and the
+  inspector open).
+
+**Round 3, step 4: the library.**
+- **P (or the pill's Library)** opens a large window over the middle of the game, with the game dimmed behind it.
+  Esc or its × closes it.
+- **The top row** has search ("Search everything in Meadow...", narrowing as you type), grid or list, New and Import.
+  New and Import say "not yet".
+- **The left column** lists the categories with counts: Everything, Prefabs, Models, Materials, Profiles (the
+  project's .json data), Sounds and music, Scripts, Scenes. Under them are the project's top folders.
+- **The middle** shows the assets as tiles with their picture (prefabs, models, materials and textures) or a
+  coloured tile with the kind's icon. Under each: its name and how often it's used, most used first.
+  - A prefab counts as used by the objects in the open scene named after it (Pine, Pine2 …).
+  - Other kinds show their kind. Counting their uses means reading every scene, which is too slow to do for each
+    tile.
+- **Clicking an asset** opens its pane on the right:
+  - Its name, its kind and where it lives.
+  - For a prefab: "Used by N in meadow" with chips that select those objects, and a Place button.
+  - Its fields, read from the file. They're read-only for now (see Questions).
+  - A scene's pane has Open.
+- **Dragging a prefab's tile** into the world places it:
+  - The library steps aside.
+  - A bar at the top says "Placing Rock from the library · release to drop [Esc] cancels".
+  - The tile follows the pointer, with a dashed ring on the ground and a readout of where it lands ("Rock · 1.5, 0,
+    0.3").
+  - Release sends `place "…" in World at (…)` and selects the new object. Esc brings the library back.
+- **The console, Changes and History** (from search) still open in the old tabbed panel in the same place. Round 4
+  moves the console into the tool pill.
+- **The editor's `drag … held`** keeps the button down, so a shot can show a drag under way.
+- **Checks:** editor-shell covers the categories, folders, search, the pane and its chips, list view, drag to place,
+  Esc while placing, and 0 B a frame with the library and a pane open.
+- **Screenshots:** docs/status/editor/r3-library.png, r3-library-edit.png and r3-placing.png.
+
+**Round 3, steps 2 and 3: the scene panel and the inspector; with round 4's quick corrections.**
+- **The scene panel** (H) has these sections:
+  - **Scenes** with + (New scene). It lists the build's scenes and the others open in the workspace, each with its
+    object count when it's loaded. Unloaded scenes show no count; reading a 20k-object file only to count it isn't
+    worth it.
+  - **Hierarchy** with + (the add menu), a "Filter..." field, and the tree in 28-point rows. Rows have ▸/▾ and an
+    icon for what the object is (light, camera, sound, shape, a folder for a bare group). The selected row is
+    blue.
+  - **Kept between scenes** at the bottom, read from the running game's DontDestroyOnLoad scene. It shows only when
+    that scene has something in it.
+- **The inspector** (I, or a selection) is laid out as follows:
+  - The header has the name (click it to rename), × (delete) and the object's switch (`active … on|off`). Under the
+    name: "Bard.prefab · scene › parent".
+  - Transform shows Position (three numbers), Rotation and Scale. Rotation and Scale are a single number while they
+    can be (a turn about Y only; a uniform scale).
+  - Each other component is a card: ▸/▾, its name in words ("Player Movement"), and a monochrome switch. × appears
+    when the pointer is over the header. A folded card shows its one-line summary.
+  - Fields have their names in words, a blue dot when changed, and monochrome switches for true/false fields.
+  - **+ Add component** is at the bottom.
+- **Someone editing a value:** the whole row is lit in their colour, with their name on a small tab at its top left.
+- **Nothing selected:** the scene's name and "Nothing selected · the scene's own settings". It shows what holds them
+  in the scene: the sun (the first directional Light: colour, intensity), a Sky, the Fog component (colour, start,
+  end, density) and the music (a looping AudioSource: clip, volume). Under them: "Click something in the world, or
+  press Ctrl K". Gravity isn't scene data here, so it isn't shown.
+- **Round 4's doc (next 0a3bef5) changed a few round-3 decisions, now followed:**
+  - The highlight is #2270E8.
+  - People are pink #D03A70, teal #0B7F6F and more, each 4.5:1 with white; agents are violet #7C4DEB.
+  - Errors are #D93A3F.
+  - **F1** is the Play/Edit key again (the ~ binding is gone), and the Edit chip in Play reads F1.
+  - The familiar names are back: Rotation, Scale, Add component.
+- Still label-beside-value: round 4's "labels above values" and the rest of round 4 come after round 3's library and
+  presence steps, unless told otherwise.
+- Checks: `editor-shell` now also drives the round-3 inspector: the switch, Scale as one number, folding, Add
+  component, and the scene's settings with nothing selected. Screenshots: docs/status/editor/r3-scene-panel.png,
+  r3-inspector.png and r3-nothing-selected.png (the r3-* shots were retaken in the new colours).
+
 **Round 3 of the shell, step 1: the corners, the tool pill and Play's pill (no green).**
 - **Two anchored corners replace the mode pill and the edge tabs.** Both are 256 wide, 12 from the edges, with a
   48-high header.
@@ -16,16 +170,15 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
   and Snap appear with a selection. ▾ opens *Tools in the pill*.
 - **Library** for now is the old project window, centred over the game with the game dimmed behind it; Esc closes it.
   The round-3 tiles and editing come in a later step.
-- **Play:** the key left of 1 (` / ~, scancode 53) toggles it; F1 does nothing now. In Play only the session corner
-  stays, as one compact pill: faces, ▶ Playing, Pause [F2], Restart [Ctrl R] and a white Edit [~]. The pill is always
-  shown; it no longer slides in at the top.
-- **No green.** The frost accent is #0D99FF, the one highlight. It's used for you, Play, the active tool, the
+- **Play:** F1 toggles it (step 1 briefly used the key left of 1; round 4 went back to F1). In Play only the session
+  corner stays, as one compact pill: faces, ▶ Playing, Pause [F2], Restart [Ctrl R] and a white Edit [F1]. The pill
+  is always shown; it no longer slides in at the top.
+- **No green.** The frost accent is the one highlight (#0D99FF then; #2270E8 since round 4). It's used for you, Play, the active tool, the
   selection and the library button. Switches are monochrome (on: a near-white track with a dark knob; off: a faint
   outlined track). Peer toasts, checkpoints and "OK" answers are white. Avatars and name tags have white text.
 - **The UI font has a third size, `TextSize.Small`** (normal × 0.77, 10 pt in Frost). Avatar initials and key chips
   use it.
-- New icons: Kettle, PanelLeft, PanelRight, Library, Grid and List. A new view key, `ViewKeys.Grave` (kcmd: `hotkey
-  grave`).
+- New icons: Kettle, PanelLeft, PanelRight, Library, Grid and List.
 - The checks `editor-shell`, `editor-focus` and `editor-presence` were rewritten for the corners. Screenshots:
   docs/status/editor/r3-rest.png, r3-both.png, r3-library.png, r3-play.png and r3-together.png.
 - Next: the scene panel (Scenes with counts, "Kept between scenes"), the inspector's round-3 cards, the library
@@ -292,6 +445,12 @@ selecting doesn't remake the list. `editor-big-scene` (3,000 objects) shares the
 with the pointer now moving.
 
 ## Questions
+
+- **Editing an asset's fields in the library needs a kernel command.** The library's pane shows a prefab's,
+  material's or profile's fields read from the file. The kernel has `file create|move|rename|duplicate|delete|label`
+  but nothing that sets one field of a file with undo. Something like `file set "path" Object.Component.field value`,
+  through history, would let the pane edit them (and a profile's sliders change the running game live). That's for
+  the engine lane. Until then the fields are read-only, with a "not yet" line.
 
 - **Presence rides in "camera".** The server rebuilds presence messages with only selection, camera and follow.
   So the shell puts the pointer, doing, editing, playing, scene and progress inside the "camera" object, which the

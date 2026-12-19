@@ -506,7 +506,7 @@ static class Cli
             var viewKeys = Kettle.Shells.ViewKeys.None;
             int themeTick = 0;
             device.StartTextInput();
-            while (device.Pump())
+            while (device.Pump() && !shells.QuitAsked)
             {
                 // ctrl and +, - or 0: a bigger, smaller or the display's UI scale, kept in the user's editor.json
                 int zoom = ScaleKeys();
@@ -596,9 +596,9 @@ static class Cli
         if (Keyboard.DownScancode(17)) k |= Kettle.Shells.ViewKeys.N;
         if (Keyboard.DownScancode(27)) k |= Kettle.Shells.ViewKeys.X;
         if (Keyboard.DownScancode(23)) k |= Kettle.Shells.ViewKeys.T;
+        if (Keyboard.DownScancode(6)) k |= Kettle.Shells.ViewKeys.C;
         if (Keyboard.DownScancode(58)) k |= Kettle.Shells.ViewKeys.F1;
         if (Keyboard.DownScancode(59)) k |= Kettle.Shells.ViewKeys.F2;
-        if (Keyboard.DownScancode(53)) k |= Kettle.Shells.ViewKeys.Grave;   // the key left of 1, on every layout
         if (Keyboard.DownScancode(225) || Keyboard.DownScancode(229)) k |= Kettle.Shells.ViewKeys.Shift;
         if (Keyboard.DownScancode(226) || Keyboard.DownScancode(230)) k |= Kettle.Shells.ViewKeys.Alt;
         if (Keyboard.DownScancode(224) || Keyboard.DownScancode(228)) k |= Kettle.Shells.ViewKeys.Ctrl;
