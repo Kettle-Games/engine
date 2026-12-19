@@ -220,9 +220,14 @@ public static class Builder
             </plist>
 
             """);
-        if (!OperatingSystem.IsMacOS()) return;
+        if (OperatingSystem.IsMacOS()) AdHocSign(bundle);
+    }
+
+    /// <summary>Signs an app ad hoc (no identity, no timestamp): enough for this Mac and for the simulator.</summary>
+    static void AdHocSign(string bundle)
+    {
         var psi = new ProcessStartInfo("codesign") { RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "--force", "--deep", "--sign", "-", bundle }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { "--force", "--deep", "--timestamp=none", "--sign", "-", bundle }) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         string err = p.StandardError.ReadToEnd();
         p.WaitForExit();
@@ -308,6 +313,8 @@ public static class Builder
             "-p:KettleGameName=" + project.Name, "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
         };
         if (!simulator) args.AddRange(new[] { "-o", output });   // a device build's .ipa; the .app stays in the build folder
+        // a simulator app is signed ad hoc below, without a trip to Apple's timestamp server (CI clocks drift)
+        if (simulator) args.Add("-p:EnableCodeSigning=false");
         if (Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 } key) args.Add("-p:CodesignKey=" + key);
         if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
@@ -340,6 +347,7 @@ public static class Builder
             made = copy;
         }
         foreach (var ipa in Directory.EnumerateFiles(output, "*.ipa").ToList()) File.Delete(ipa); // Pack makes the shipped one
+        if (simulator) AdHocSign(made);
         return made;
     }
 
