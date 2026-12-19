@@ -13,7 +13,7 @@ namespace Kettle.Unity.Import;
 /// named by their class, with their serialized fields, until the scripts themselves come over. What isn't brought
 /// over is counted in the report with the reason.
 /// </summary>
-public sealed class UnityConverter
+public sealed partial class UnityConverter
 {
     public readonly UnityProject Project;
     public readonly string Out;
@@ -187,6 +187,7 @@ public sealed class UnityConverter
 
     ComponentData TransformData(Context cx, UnityObject t)
     {
+        if (t.ClassId == 224) return RectTransformData(cx, t);
         var c = new ComponentData { Type = "Transform", Id = Id(cx, t.FileId, 0) };
         var b = t.Body;
         var p = Vec3(b["m_LocalPosition"], Vector3.Zero);
@@ -195,7 +196,6 @@ public sealed class UnityConverter
         if (p != Vector3.Zero) c.Fields.Add(new("localPosition", V(p)));
         if (!q.IsIdentity) { var e = Euler.FromQuaternion(q); c.Fields.Add(new("localRotation", V(e))); }
         if (s != Vector3.One) c.Fields.Add(new("localScale", V(s)));
-        if (t.ClassId == 224) Report.Skip("RectTransform", "UI layout isn't converted yet (kept as a plain transform)");
         Report.Count("Transform");
         return c;
     }
@@ -223,6 +223,12 @@ public sealed class UnityConverter
             case 218: Terrain(cx, co, o); return;
             case 154: Report.Count("TerrainCollider (the terrain's own)"); return;
             case 64: MeshCollider(cx, co, o); return;
+            case 222: Report.Count("CanvasRenderer (drawn by its graphic)"); return;
+            case 223: CanvasData(cx, co, o); return;
+            case 225: CanvasGroupData(cx, co, o); return;
+            case 82: AudioSourceData(cx, co, o); return;
+            case 81: BehaviourData(cx, o, co, "AudioListener"); Report.Count("AudioListener"); return;
+            case 120: LineRendererData(cx, co, o); return;
             case 137: Report.Skip("SkinnedMeshRenderer", "skinned meshes aren't converted yet"); return;
             default: Report.Skip(co.Type, "no Kettle counterpart yet"); return;
         }
@@ -494,13 +500,14 @@ public sealed class UnityConverter
         var b = co.Body;
         var script = UnityRef.Of(b["m_Script"]);
         string path = Project.PathOf(script.Guid);
+        if (path == null && PackageScript(cx, co, o)) return;
         if (path == null || !path.EndsWith(".cs", StringComparison.Ordinal))
         {
             Report.Skip("MonoBehaviour", path == null ? "script not in the project (a package's or missing)" : $"script in {Path.GetExtension(path)}");
             return;
         }
         string type = Path.GetFileNameWithoutExtension(path);
-        var c = Add(cx, o, co, type);
+        var c = BehaviourData(cx, o, co, type);
         foreach (var kv in ((YMap)b).Items)
         {
             if (UnitySerializedFields.Contains(kv.Key)) continue;

@@ -23,16 +23,29 @@ public interface IFacesView
 /// </summary>
 public sealed class LineRenderer : Renderer, IFacesView
 {
-    Vector3[] points = new Vector3[2];
-    int count = 2;
+    /// <summary>The points (Unity's saved names): the first <see cref="m_PositionCount"/> are the line's; the array
+    /// can be longer, as a buffer.</summary>
+    [SerializeField] Vector3[] m_Positions = new Vector3[2];
+    [SerializeField] int m_PositionCount = 2;
+    Vector3[] settledFor;
+
+    // after a load or a command set the saved fields: the count fits the points, and the mesh is rebuilt
+    void Settle()
+    {
+        if (ReferenceEquals(settledFor, m_Positions) && m_PositionCount <= (m_Positions?.Length ?? 0) && m_PositionCount >= 0) return;
+        m_Positions ??= [];
+        m_PositionCount = Math.Clamp(m_PositionCount, 0, m_Positions.Length);
+        settledFor = m_Positions;
+        dirty = true;
+    }
     bool casts = true;
     internal override bool CastsShadows { get => casts; set => casts = value; }
 
     protected override void CopiedFrom(Behaviour source, IReadOnlyDictionary<Object, Object> copies)
     {
         var s = (LineRenderer)source;
-        points = (Vector3[])s.points.Clone();
-        count = s.count;
+        m_Positions = (Vector3[])s.m_Positions.Clone();
+        m_PositionCount = s.m_PositionCount;
         casts = s.casts;
     }
 
@@ -53,12 +66,13 @@ public sealed class LineRenderer : Renderer, IFacesView
 
     public int positionCount
     {
-        get => count;
+        get { Settle(); return m_PositionCount; }
         set
         {
+            Settle();
             value = Math.Max(0, value);
-            if (value > points.Length) Array.Resize(ref points, Math.Max(value, points.Length * 2));
-            if (value != count) { count = value; dirty = true; }
+            if (value > m_Positions.Length) Array.Resize(ref m_Positions, Math.Max(value, m_Positions.Length * 2));
+            if (value != m_PositionCount) { m_PositionCount = value; dirty = true; }
         }
     }
 
@@ -95,25 +109,28 @@ public sealed class LineRenderer : Renderer, IFacesView
 
     public void SetPosition(int index, Vector3 position)
     {
-        if ((uint)index >= (uint)count) throw new ArgumentOutOfRangeException(nameof(index), $"{this}: point {index} of {count}");
-        if (points[index] != position) { points[index] = position; dirty = true; }
+        Settle();
+        if ((uint)index >= (uint)m_PositionCount) throw new ArgumentOutOfRangeException(nameof(index), $"{this}: point {index} of {m_PositionCount}");
+        if (m_Positions[index] != position) { m_Positions[index] = position; dirty = true; }
     }
 
-    public Vector3 GetPosition(int index) => points[index];
+    public Vector3 GetPosition(int index) { Settle(); return m_Positions[index]; }
 
     /// <summary>Sets the first <see cref="positionCount"/> points (as in Unity, the count isn't changed).</summary>
     public void SetPositions(Vector3[] positions)
     {
-        int n = Math.Min(count, positions?.Length ?? 0);
-        for (int i = 0; i < n; i++) points[i] = positions[i];
+        Settle();
+        int n = Math.Min(m_PositionCount, positions?.Length ?? 0);
+        for (int i = 0; i < n; i++) m_Positions[i] = positions[i];
         dirty = true;
     }
 
     /// <summary>Copies the points into <paramref name="positions"/>; returns how many.</summary>
     public int GetPositions(Vector3[] positions)
     {
-        int n = Math.Min(count, positions.Length);
-        Array.Copy(points, positions, n);
+        Settle();
+        int n = Math.Min(m_PositionCount, positions.Length);
+        Array.Copy(m_Positions, positions, n);
         return n;
     }
 
@@ -121,9 +138,10 @@ public sealed class LineRenderer : Renderer, IFacesView
     {
         get
         {
-            if (count == 0) return default;
-            var b = new Bounds(points[0], Vector3.Zero);
-            for (int i = 1; i < count; i++) b.Encapsulate(points[i]);
+            Settle();
+            if (m_PositionCount == 0) return default;
+            var b = new Bounds(m_Positions[0], Vector3.Zero);
+            for (int i = 1; i < m_PositionCount; i++) b.Encapsulate(m_Positions[i]);
             float w = widthMultiplier * MaxWidth() / 2;
             b.Expand(w * 2);
             if (!useWorldSpace) return b;
@@ -158,7 +176,8 @@ public sealed class LineRenderer : Renderer, IFacesView
 
     void IFacesView.Draw(SceneRenderer renderer, in Matrix4x4 world, Vector3 eye)
     {
-        if (count < 2) return;
+        Settle();
+        if (m_PositionCount < 2) return;
         drawnBy = renderer;
         var drawWorld = useWorldSpace ? Matrix4x4.Identity : world;
         Vector3 localEye = eye, forward = Vector3.UnitZ;
@@ -194,7 +213,7 @@ public sealed class LineRenderer : Renderer, IFacesView
         var idx = mesh.Indices;
         verts.Clear(); idx.Clear();
         if (mesh.SubMeshes.Count == 0) mesh.SubMeshes.Add(default);
-        int n = count + (loop ? 1 : 0);
+        int n = m_PositionCount + (loop ? 1 : 0);
         float total = 0;
         for (int i = 1; i < n; i++) total += Vector3.Distance(P(i - 1), P(i));
         float along = 0;
@@ -202,7 +221,7 @@ public sealed class LineRenderer : Renderer, IFacesView
         {
             var p = P(i);
             if (i > 0) along += Vector3.Distance(P(i - 1), p);
-            var prev = i > 0 ? P(i - 1) : loop ? P(count - 1) : p;
+            var prev = i > 0 ? P(i - 1) : loop ? P(m_PositionCount - 1) : p;
             var next = i < n - 1 ? P(i + 1) : loop ? P(1) : p;
             var dir = next - prev;
             dir = dir.LengthSquared() > 1e-12f ? Vector3.Normalize(dir) : Vector3.UnitY;
@@ -227,7 +246,7 @@ public sealed class LineRenderer : Renderer, IFacesView
         mesh.SubMeshes[0] = s;
         mesh.Version++;
 
-        Vector3 P(int i) => points[i >= count ? i - count : i];
+        Vector3 P(int i) => m_Positions[i >= m_PositionCount ? i - m_PositionCount : i];
     }
 
     /// <summary>A triangle wound clockwise seen from the side <paramref name="outward"/> points to.</summary>
