@@ -41,6 +41,8 @@
   </ItemGroup>
   <ItemGroup Condition="'$(KettleGameScripts)' != ''">
     <Compile Include="$(KettleGameScripts)/**/*.cs" />
+    <!-- the game's list and array types, kept for ahead-of-time code (made by the build: Kettle.Pipeline.AotKeep) -->
+    <Compile Include="$(KettleGameKeep)" Condition="'$(KettleGameKeep)' != ''" />
   </ItemGroup>
   <!-- the game's plugin libraries (KettleGamePlugins: a Unity game's Newtonsoft.Json, MeltySynth...) -->
   <ItemGroup Condition="'$(KettleGamePlugins)' != ''">

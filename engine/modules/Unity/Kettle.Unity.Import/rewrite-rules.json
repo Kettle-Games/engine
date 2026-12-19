@@ -15,6 +15,8 @@
       "before": "MonoBehaviour b = this;", "after": "Behaviour b = this;" },
     { "kind": "type", "from": "GameObject", "to": "Entity",
       "before": "GameObject g = null;", "after": "Entity g = null;" },
+    { "kind": "type", "from": "Object", "to": "Kettle.Object",
+      "before": "Object o = null;", "after": "Kettle.Object o = null;" },
     { "kind": "type", "from": "Component", "to": "Behaviour",
       "before": "Component c = this;", "after": "Behaviour c = this;" },
 

@@ -40,6 +40,10 @@ public sealed class Project
         return files;
     }
 
+    /// <summary>The implicit usings a game's scripts compile with, everywhere they compile (the player build's SDK
+    /// gives it the same, plus System.Net.Http): the editor's hot reload and the Unity converter's script check.</summary>
+    public const string ScriptUsings = "global using System; global using System.IO; global using System.Collections.Generic; global using System.Linq; global using System.Threading; global using System.Threading.Tasks;";
+
     /// <summary>Loads a project from its folder or its project file. Throws <see cref="FormatException"/> with the
     /// file and the problem.</summary>
     public static Project Load(string folderOrFile)

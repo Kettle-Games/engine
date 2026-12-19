@@ -767,7 +767,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 The port plan: 3 dropped, 3 replaced, 3 added by the port plan.
 
-7,490 rewrites by 89 rules. Compiled against Kettle afterwards: 398 of 404 scripts compile clean; 16 errors are left by hand.
+7,510 rewrites by 90 rules. Compiled against Kettle afterwards: 398 of 404 scripts compile clean; 16 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -811,6 +811,7 @@ The port plan: 3 dropped, 3 replaced, 3 added by the port plan.
 | `UnityEngine.` | 34 |
 | `using TMPro` | 29 |
 | `using Unity.Collections` | 21 |
+| `Object → Kettle.Object` | 20 |
 | `Time.frameCount` | 18 |
 | `Matrix4x4 * swapped` | 18 |
 | `new Entity(3)` | 18 |
