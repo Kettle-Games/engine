@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 706 under the same name (59%), covering 87% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 713 under the same name (60%), covering 87% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -143,7 +143,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Rigidbody` | 23 | ✓ |
 | `FixedString4096Bytes` | 22 | ✓ |
 | `MeshRenderer` | 22 | ✓ |
-| `Object` | 22 |  |
+| `Object` | 22 | ✓ |
 | `NetworkManager` | 20 |  |
 | `TextureWrapMode` | 19 | ✓ |
 | `TextMeshPro` | 18 | ✓ |
@@ -394,7 +394,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GUIContent.none` | 7 |  |
 | `Gizmos.matrix` | 7 | ✓ |
 | `Matrix4x4.identity` | 7 |  |
-| `Object.Destroy` | 7 |  |
+| `Object.Destroy` | 7 | ✓ |
 | `Physics.SphereCastNonAlloc` | 7 | ✓ |
 | `PlayerPrefs.HasKey` | 7 | ✓ |
 | `Resources.Load` | 7 | ✓ |
@@ -484,7 +484,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `MissingMemberHandling.Ignore` | 3 |  |
 | `Netcode.NetworkManager` | 3 |  |
 | `NetworkManager.SpawnManager` | 3 |  |
-| `Object.DestroyImmediate` | 3 |  |
+| `Object.DestroyImmediate` | 3 | ✓ |
 | `ObjectCreationHandling.Replace` | 3 |  |
 | `ParticleSystemScalingMode.Hierarchy` | 3 | ✓ |
 | `ParticleSystemSimulationSpace.Local` | 3 | ✓ |
@@ -678,7 +678,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `DeserializeObject<>` | 4 |  |
 | `EnableKeyword` | 4 | ✓ |
 | `GetColumn` | 4 |  |
-| `GetInstanceID` | 4 |  |
+| `GetInstanceID` | 4 | ✓ |
 | `PlayScheduled` | 4 | ✓ |
 | `SerializeValue` | 4 |  |
 | `SetKeys` | 4 | ✓ |
@@ -765,7 +765,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-7,477 rewrites by 78 rules. Compiled against Kettle afterwards: 280 of 404 scripts compile clean; 952 errors are left by hand.
+7,478 rewrites by 78 rules. Compiled against Kettle afterwards: 288 of 404 scripts compile clean; 884 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -775,7 +775,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `Vector3.up` | 532 |
 | `.z on Vector3/Vector4/Quaternion` | 469 |
 | `using UnityEngine` | 350 |
-| `.gameObject on Behaviour` | 339 |
+| `.gameObject on Behaviour` | 340 |
 | `.normalized on Vector3` | 308 |
 | `GameObject → Entity` | 243 |
 | `Vector3.zero` | 219 |
@@ -856,7 +856,6 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 GUI` | 59 |
 | `CS0103 NetworkManager` | 20 |
 | `CS0103 RenderPipelineManager` | 16 |
-| `CS0246 Object` | 12 |
 | `CS0103 InputGlyphs` | 12 |
 | `CS0246 Newtonsoft` | 10 |
 | `CS0103 TMP_Settings` | 10 |
@@ -867,18 +866,14 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 RenderTexture` | 8 |
 | `CS0246 SoundFont` | 8 |
 | `CS0246 UnityEngine` | 8 |
-| `CS0103 Object` | 8 |
 | `CS0234 BlendMode` | 8 |
 | `CS0103 Microphone` | 8 |
 | `CS0246 GUIStyle` | 7 |
-| `CS1503 Entity, Object` | 7 |
-| `CS0200 name` | 7 |
 | `CS0103 GUIContent` | 7 |
 | `CS0246 NetworkList<>` | 6 |
 | `CS0616 InspirationTagAttribute` | 6 |
 | `CS0103 Graphics` | 6 |
 | `CS0103 InputFamilies` | 6 |
-| `CS0103 Instantiate` | 6 |
 | `CS0103 GUIUtility` | 6 |
 | `CS1061 Collider.isTrigger` | 6 |
 | `CS0103 Event` | 6 |
@@ -887,16 +882,14 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 BoxCollider` | 5 |
 | `CS0246 BoneWeight` | 5 |
 | `CS0246 JsonSerializerSettings` | 5 |
-| `CS0311 Material, T` | 5 |
 | `CS0103 LightType` | 5 |
 | `CS0103 LightShadows` | 5 |
-| `CS0311 Mesh, T` | 5 |
 | `CS0246 JArray` | 5 |
 | `CS0103 QualitySettings` | 5 |
 | `CS0103 StartCoroutine` | 5 |
 | `CS0103 JsonConvert` | 5 |
-| `CS0103 JTokenType` | 5 |
 | `CS0103 EventType` | 5 |
+| `CS0103 JTokenType` | 5 |
 | `CS0246 TMP_InputField` | 4 |
 | `CS0246 SphereCollider` | 4 |
 | `CS0246 Unity` | 4 |
@@ -909,9 +902,9 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS1061 Matrix4x4.GetColumn` | 4 |
 | `CS0246 SkinnedMeshRenderer` | 4 |
 | `CS0246 TerrainCollider` | 4 |
-| `CS0234 RenderQueue` | 4 |
 | `CS1503 float, Vector2` | 4 |
 | `CS1503 float, Vector3` | 4 |
+| `CS0234 RenderQueue` | 4 |
 | `CS1579 Transform, Transform` | 4 |
 | `CS0246 NetworkManager` | 4 |
 | `CS0029 Vector3, Vector2` | 4 |
@@ -925,27 +918,34 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0246 MeltySynth` | 3 |
 | `CS0103 CameraRenderType` | 3 |
 | `CS0117 Time.realtimeSinceStartupAsDouble` | 3 |
-| `CS0403 T, default(T)` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
 | `CS0246 MeshCollider` | 3 |
 | `CS1061 Collider.ClosestPoint` | 3 |
 | `CS0103 color` | 3 |
 | `CS0103 FullScreenMode` | 3 |
 | `CS0117 Screen.fullScreenMode` | 3 |
+| `CS0103 graphic` | 3 |
+| `CS0234 NetworkManager` | 3 |
+| `CS0103 RectTransformUtility` | 3 |
+| `CS0103 MissingMemberHandling` | 3 |
+| `CS0103 ObjectCreationHandling` | 3 |
+| `CS1061 NetworkObject.NetworkObjectId` | 3 |
+| `CS0103 StopCoroutine` | 3 |
+| `CS1061 InputActionReference.asset` | 3 |
 
-200 more kinds, 274 errors.
+179 more kinds, 235 errors.
 
 | Error code | Count |
 |---|---|
-| CS0103 | 485 |
-| CS0246 | 224 |
-| CS1061 | 109 |
-| CS1503 | 32 |
-| CS0311 | 24 |
-| CS0117 | 22 |
+| CS0103 | 470 |
+| CS0246 | 212 |
+| CS1061 | 106 |
+| CS0117 | 20 |
 | CS0234 | 19 |
+| CS1503 | 19 |
+| CS0311 | 11 |
 | CS0616 | 9 |
-| CS0200 | 9 |
 | CS1579 | 4 |
 | CS0029 | 4 |
-| CS0403 | 3 |
+| CS0266 | 3 |
+| CS0115 | 2 |

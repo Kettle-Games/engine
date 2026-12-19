@@ -103,8 +103,8 @@ static class UnityOddsChecks
         b.SetActive(false);
         Expect.That(Behaviour.FindFirstObjectByType<FindMe>() == a.GetComponent<FindMe>(), "FindFirstObjectByType: the first in scene order");
         Expect.Equal(1, Behaviour.FindObjectsByType<FindMe>(FindObjectsSortMode.None).Length, "switched-off objects are left out");
-        Expect.Equal(2, object.FindObjectsByType<FindMe>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length, "unless asked (Object.FindObjectsByType)");
-        Expect.That(object.FindAnyObjectByType<Camera>() != null, "Object.FindAnyObjectByType finds the camera");
+        Expect.Equal(2, Kettle.Object.FindObjectsByType<FindMe>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length, "unless asked (Object.FindObjectsByType)");
+        Expect.That(Kettle.Object.FindAnyObjectByType<Camera>() != null, "Object.FindAnyObjectByType finds the camera");
         Note.Add($"fog {fogged}, red ambient {lit}; Override; Cube/Sphere/Capsule/Cylinder/Plane/Quad; textures kept; TerrainData's names; Application; Find* in scene order");
     }
 }

@@ -439,6 +439,14 @@ public sealed class ScriptRewriter
         if (edit.Kind == "prefix")
         {
             SyntaxNode right = rewritten switch { QualifiedNameSyntax q => q.Right, MemberAccessExpressionSyntax m => m.Name, _ => rewritten };
+            // UnityEngine.Object → Kettle.Object: a bare `Object` is ambiguous with C#'s object where the file says `using System;`
+            if (right is SimpleNameSyntax { Identifier.Text: "Object" })
+                right = rewritten switch
+                {
+                    QualifiedNameSyntax q => q.WithLeft(SyntaxFactory.IdentifierName("Kettle")),
+                    MemberAccessExpressionSyntax m => m.WithExpression(SyntaxFactory.IdentifierName("Kettle")),
+                    _ => right,
+                };
             return right.WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
         }
         if (edit.Kind == "operator")

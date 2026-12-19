@@ -28,6 +28,14 @@ public sealed class LineRenderer : Renderer, IFacesView
     bool casts = true;
     internal override bool CastsShadows { get => casts; set => casts = value; }
 
+    protected override void CopiedFrom(Behaviour source, IReadOnlyDictionary<Object, Object> copies)
+    {
+        var s = (LineRenderer)source;
+        points = (Vector3[])s.points.Clone();
+        count = s.count;
+        casts = s.casts;
+    }
+
     /// <summary>Points in world space (true, Unity's default) or in the object's space.</summary>
     public bool useWorldSpace = true;
     /// <summary>Joins the last point back to the first.</summary>

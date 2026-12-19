@@ -373,11 +373,15 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   halfway along (times its material); Bards' destination column fades to clear at the top in Unity and is evenly
   half-faded here. Caps and corners (`numCapVertices`, `numCornerVertices`) are square; `textureMode` is always
   Stretch. Vertex colours in the mesh format would fix the first (and Mesh.colors, which are averaged per sub-mesh).
-- Unity's `Object` as a type (`Object target = …`, `where T : Object`, 20 errors in Bards) has no Kettle
-  counterpart: Entity, behaviours, materials, meshes and textures share no base class. A small `Kettle.Object` base
-  (name, hideFlags) under all of them would fix it; left for now as it touches every asset type.
-- `Instantiate(prefab, position, rotation)` (6 errors) waits on prefab references in fields: the converter doesn't yet
-  write a prefab-typed field's value. Triggers (`Collider.isTrigger`, OnTriggerEnter) are their own piece of work.
+- `Kettle.Object` is now the base of objects, behaviours and assets. Unity's `== null` on a destroyed object isn't
+  copied (it would slow every comparison and hide real nulls); `if (thing)` and `!thing` are, and Bards' own
+  `obj == null` checks after Destroy see the object until the field is cleared. `MaterialPropertyBlock` is an Object
+  here (it shares its base with Material).
+- `Instantiate` copies a live object. A prefab in a field (Bards' player and wedge prefabs) still needs the converter
+  to write prefab-typed fields and Kettle to keep a prefab as a template object outside the scene; until then those
+  fields are null and Instantiate throws as Unity does on a missing prefab. Which assemblies count as Kettle's own
+  (their components' public properties copied) comes from an assembly mark that runtime/ and modules/ set in their
+  Directory.Build.props. Triggers (`Collider.isTrigger`, OnTriggerEnter) are their own piece of work.
 - `RenderSettings.skybox` and `sun` are kept, not drawn: the sky is the camera's clear colour and the sun the first
   directional light. Ambient's equator colour isn't used (Kettle's ambient is sky and ground).
 - `Application.isFocused` stays true: the player doesn't pass on window focus yet.

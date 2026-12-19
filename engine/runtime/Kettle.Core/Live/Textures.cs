@@ -8,10 +8,8 @@ public enum FilterMode { Point, Bilinear, Trilinear }
 public enum SpriteMeshType { FullRect, Tight }
 
 /// <summary>A picture's size and how it is sampled (Unity's Texture).</summary>
-public abstract class Texture
+public abstract class Texture : Object
 {
-    public string name = "";
-    public HideFlags hideFlags;
     public TextureWrapMode wrapMode;
     public FilterMode filterMode = FilterMode.Bilinear;
     public int anisoLevel = 1;
@@ -46,6 +44,13 @@ public sealed class Texture2D : Texture
     }
 
     public readonly TextureFormat format;
+
+    protected internal override Object Copy()
+    {
+        var t = new Texture2D(w, h, format, false) { wrapMode = wrapMode, filterMode = filterMode, anisoLevel = anisoLevel };
+        pixels.CopyTo(t.pixels, 0);
+        return t;
+    }
     public override int width => w;
     public override int height => h;
 
@@ -130,10 +135,8 @@ public sealed class Texture2D : Texture
 
 /// <summary>A region of a texture to draw in the UI (Unity's Sprite): its rectangle in pixels, pivot, pixels per
 /// unit, and border (left, bottom, right, top) for nine-slicing.</summary>
-public sealed class Sprite
+public sealed class Sprite : Object
 {
-    public string name = "";
-    public HideFlags hideFlags;
     public Texture2D texture { get; private init; }
     public Rect rect { get; private init; }
     /// <summary>In pixels from the rectangle's bottom-left.</summary>

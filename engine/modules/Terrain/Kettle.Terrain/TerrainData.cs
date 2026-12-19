@@ -11,7 +11,7 @@ namespace Kettle.Terrain;
 /// pixels: they are applied again on load at the terrain's resolution, and each one is a line of its own in the file,
 /// so two people's strokes merge like text. Heights are in metres, row = z, sample 0 at the terrain's corner.
 /// </summary>
-public sealed class TerrainData
+public sealed class TerrainData : Object
 {
     /// <summary>Samples a side (at least 2).</summary>
     public int Resolution = 129;

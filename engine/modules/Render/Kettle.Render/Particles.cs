@@ -94,6 +94,27 @@ public sealed class ParticleSystem : Behaviour
 
     protected override void OnEnable() { if (playOnAwake) Play(); }
 
+    /// <summary>Instantiate: the copy has the same settings and no particles (as Unity's).</summary>
+    protected override void CopiedFrom(Behaviour source, IReadOnlyDictionary<Object, Object> copies)
+    {
+        var s = (ParticleSystem)source;
+        duration = s.duration; simulationSpeed = s.simulationSpeed; gravityModifier = s.gravityModifier;
+        loop = s.loop; playOnAwake = s.playOnAwake; simulationSpace = s.simulationSpace; scalingMode = s.scalingMode;
+        maxParticles = s.maxParticles; startLifetime = s.startLifetime; startSpeed = s.startSpeed; startSize = s.startSize;
+        startRotation = s.startRotation; startColor = s.startColor;
+        emissionEnabled = s.emissionEnabled; rateOverTime = s.rateOverTime;
+        shapeEnabled = s.shapeEnabled; shapeType = s.shapeType; shapeRadius = s.shapeRadius; shapeAngle = s.shapeAngle;
+        radiusThickness = s.radiusThickness; shapePosition = s.shapePosition; shapeRotation = s.shapeRotation;
+        shapeScale = s.shapeScale; shapeTexture = s.shapeTexture;
+        velocityEnabled = s.velocityEnabled; velocitySpace = s.velocitySpace; velocityX = s.velocityX; velocityY = s.velocityY; velocityZ = s.velocityZ;
+        sizeEnabled = s.sizeEnabled; sizeOverLife = s.sizeOverLife;
+        colorEnabled = s.colorEnabled; colorOverLife = s.colorOverLife;
+        rotationEnabled = s.rotationEnabled; rotationOverLife = s.rotationOverLife;
+        noiseEnabled = s.noiseEnabled; noiseDamping = s.noiseDamping; noiseStrength = s.noiseStrength;
+        noiseFrequency = s.noiseFrequency; noiseScroll = s.noiseScroll; noiseQuality = s.noiseQuality;
+        limitEnabled = s.limitEnabled; dragBySize = s.dragBySize; dragByVelocity = s.dragByVelocity; drag = s.drag;
+    }
+
     public void Play(bool withChildren = true) { playing = true; emitting = true; paused = false; }
     public void Pause(bool withChildren = true) => paused = true;
     public void Stop(bool withChildren = true, ParticleSystemStopBehavior stopBehavior = ParticleSystemStopBehavior.StopEmitting)

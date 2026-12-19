@@ -20,10 +20,8 @@ public struct CombineInstance
 /// <see cref="MeshData"/> built from it when it changes. Kettle's vertices have no colour, so each sub-mesh is drawn
 /// with its vertices' average colour multiplied into the material's (as the converter does for imported meshes).
 /// </summary>
-public sealed class Mesh
+public sealed class Mesh : Object
 {
-    public string name = "";
-    public HideFlags hideFlags;
     /// <summary>Kept for code that sets it; Kettle's indices are always 32-bit.</summary>
     public IndexFormat indexFormat;
 
@@ -39,6 +37,18 @@ public sealed class Mesh
     Color[] subColors = [Color.white];
 
     public Mesh() { data = new MeshData("mesh"); }
+
+    protected override Object Copy()
+    {
+        var m = new Mesh
+        {
+            indexFormat = indexFormat, positions = Copy(positions), normalArray = Copy(normalArray), tangentArray = Copy(tangentArray),
+            uv0 = Copy(uv0), colorArray = Copy(colorArray), box = box,
+        };
+        m.subs = new List<int>[subs.Length];
+        for (int i = 0; i < subs.Length; i++) m.subs[i] = new List<int>(subs[i]);
+        return m;
+    }
 
     public int vertexCount => positions.Length;
     /// <summary>Kettle keeps every mesh's data: always true.</summary>

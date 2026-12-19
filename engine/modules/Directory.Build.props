@@ -1,0 +1,11 @@
+<Project>
+  <!-- the engine's build settings, then: these assemblies are Kettle's own (Instantiate copies their components'
+       public properties as Unity copies a built-in component's settings; a game's scripts copy their fields only) -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>Kettle.Engine</_Parameter1>
+      <_Parameter2>true</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

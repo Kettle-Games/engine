@@ -1,16 +1,16 @@
 namespace Kettle;
 
 /// <summary>A live object: an ID, a name, a place in the hierarchy, a transform and its behaviours.</summary>
-public sealed class Entity
+public sealed class Entity : Object
 {
     public readonly ObjectId id;
-    public string name;
     public Entity parent { get; internal set; }
     public readonly List<Entity> children = new();
     public readonly List<Behaviour> components = new();
     public Transform transform { get; internal set; }
     public LiveScene scene { get; internal set; }
     public bool destroyed { get; internal set; }
+    internal override bool gone => destroyed;
     /// <summary>Made by a script, not built from saved data (never saved).</summary>
     public bool spawned { get; internal set; }
 
@@ -101,8 +101,6 @@ public sealed class Entity
     internal bool selfActive = true, hierarchyActive = true;
 
     /// <summary>Switched on itself (Unity's activeSelf), whatever its parents are.</summary>
-    /// <summary>Unity's editor and save flags: kept, and nothing reads them yet (see <see cref="HideFlags"/>).</summary>
-    public HideFlags hideFlags { get; set; }
 
     internal int layerValue;
     /// <summary>Unity's layer, 0 to 31: physics queries take a mask of layers, and which layers collide is set per pair.

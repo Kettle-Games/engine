@@ -1053,10 +1053,21 @@ Quest headset aren't tried yet)
     blended after the see-through surfaces, fogged, sorted by distance if asked. That is a new billboard pass in the
     renderer (`DrawBillboards`, open to other modules): one vertex buffer streamed each frame. 0 bytes a frame for a
     300-particle plume simulated and drawn.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,477 rewrites in about 38 s; afterwards 280 of 404 scripts compile
-  clean against Kettle and 952 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 706 of the 1,197 Unity names the scripts use, covering 87% of uses (42% before). The
-  largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Unity's `Object` as a base type,
+  - Unity's `Object` as a base: `Kettle.Object` is under objects, behaviours, data made in code, textures, sprites,
+    meshes, materials, shaders and terrain data. It carries `name` (a behaviour's renames its object), `hideFlags`,
+    `GetInstanceID`, Unity's `if (thing)` (false once destroyed), and the statics: `Destroy`, `DestroyImmediate`,
+    `DontDestroyOnLoad`, the searches, and `Instantiate`. The converter writes `UnityEngine.Object` as `Kettle.Object`.
+  - `Instantiate` on a live object or behaviour: the object and its children made again (names, layers, switches),
+    each behaviour's state copied as Unity's serialisation would (public and `[SerializeField]` fields; lists, arrays
+    and `[Serializable]` classes copied, not shared; Kettle's own components also their public settable
+    properties), references inside the tree pointing into the copy, then Awake and OnEnable for the lot. With a
+    parent (local placement kept, or world with `instantiateInWorldSpace`), or at a position and rotation. On an
+    asset: a material, mesh, texture or ScriptableObject of its own (the last gets Awake). A particle system's copy
+    has its settings and no particles; a line's its points.
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,478 rewrites in about 36 s; afterwards 288 of 404 scripts compile
+  clean against Kettle and 884 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 713 of the 1,197 Unity names the scripts use, covering 87% of uses (42% before). The
+  largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Netcode (`NetworkManager`, `NetworkObject`),
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
   the Bards clone. What's
   left, largest first: shaders and materials, UI (RectTransform, Canvas, Image, TextMesh Pro), GUILayout, the Input
@@ -1106,6 +1117,11 @@ Quest headset aren't tried yet)
 - `unity-odds`: RenderSettings fog paints the ground and goes again when switched off, a red ambient reddens it;
   `Override`; the built-in meshes' sizes and winding; textures kept through copies; TerrainData's Unity names;
   Application's; the static searches (first in scene order, switched-off objects left out unless asked).
+- `unity-object`: objects, behaviours and assets share the base, its truth test, names and IDs; Bards' generic
+  `DestroyBuilt<T>(ref T) where T : Object` on a behaviour and on data; Instantiate's copy of a crate with a lid, a
+  switched-off child and a script (fields, a private one left at its default, a list and a [Serializable] class
+  copied, references in and out of the tree, one Awake), placed under a parent or at a position; materials, meshes,
+  textures, ScriptableObjects, particle systems and lines copied.
 - `unity-particles`: 30 a second for a second is 30 particles, levelling off at 60 with 2 s lives; Stop lets them
   finish, Stop-and-clear and `maxParticles`; a 1 m particle 5 m away is 50 pixels; local space moves with its object,
   world space stays; gravity; size and colour over the particle's life; a soft texture; a smoke plume over the meadow

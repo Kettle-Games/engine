@@ -8,12 +8,14 @@ namespace Kettle;
 /// Phases use Unity's names and order: Awake, OnEnable, Start, FixedUpdate, Update, LateUpdate, OnDisable, OnDestroy.
 /// A phase that throws is reported once and the behaviour is switched off; the game keeps running.
 /// </summary>
-public abstract class Behaviour
+public abstract class Behaviour : Object
 {
     public Entity entity { get; internal set; }
     public Transform transform => entity.transform;
     public LiveScene scene => entity.scene;
-    public string name => entity.name;
+    /// <summary>Its object's name (setting it renames the object, as in Unity).</summary>
+    public override string name { get => entity?.name ?? ""; set { if (entity != null) entity.name = value; } }
+    internal override bool gone => destroyed;
     /// <summary>The saved component this was built from (or a new ID for one a script added).</summary>
     public ObjectId componentId { get; internal set; }
     /// <summary>The component's name, when several of one type share an object.</summary>
@@ -30,8 +32,6 @@ public abstract class Behaviour
     public string TypeName => this is DataComponent d ? d.typeName : type?.Name ?? GetType().Name;
 
     /// <summary>Unity's switch: a disabled behaviour gets no phases. Changing it runs OnEnable/OnDisable.</summary>
-    /// <summary>Unity's editor and save flags: kept, and nothing reads them yet.</summary>
-    public HideFlags hideFlags { get; set; }
 
     public bool enabled
     {
@@ -57,6 +57,10 @@ public abstract class Behaviour
     protected internal virtual void LateUpdate() { }
     protected internal virtual void OnDisable() { }
     protected internal virtual void OnDestroy() { }
+    /// <summary>Instantiate copied this from <paramref name="source"/> (its serialised fields, and a Kettle component's
+    /// public settable properties); copy here what else a copy should have. <paramref name="copies"/> gives the copy of
+    /// an object or behaviour inside the copied tree. Runs before Awake.</summary>
+    protected internal virtual void CopiedFrom(Behaviour source, IReadOnlyDictionary<Object, Object> copies) { }
     /// <summary>A command changed a saved field of this component; the live field already has the new value.</summary>
     protected internal virtual void OnFieldChanged(string field) { }
     /// <summary>Unity's OnValidate: called before Awake and after every change to a saved field (after
@@ -78,40 +82,6 @@ public abstract class Behaviour
     public T[] GetComponents<T>() where T : Behaviour => entity.GetComponents<T>();
     public T[] GetComponentsInChildren<T>() where T : Behaviour => entity.GetComponentsInChildren<T>();
     public T[] GetComponentsInParent<T>() where T : Behaviour => entity.GetComponentsInParent<T>();
-
-    /// <summary>Unity's Destroy: an object (with its children), a component, or data made in code. Usable where there's
-    /// no scene at hand, as Unity's static is.</summary>
-    // Unity's static searches, as a behaviour's code calls them (see Finding)
-    public static T FindFirstObjectByType<T>() where T : class => Finding.First<T>();
-    public static T FindFirstObjectByType<T>(FindObjectsInactive inactive) where T : class => Finding.First<T>(inactive == FindObjectsInactive.Include);
-    public static T FindAnyObjectByType<T>() where T : class => Finding.First<T>();
-    public static T FindAnyObjectByType<T>(FindObjectsInactive inactive) where T : class => Finding.First<T>(inactive == FindObjectsInactive.Include);
-    public static T FindObjectOfType<T>() where T : class => Finding.First<T>();
-    public static T FindObjectOfType<T>(bool includeInactive) where T : class => Finding.First<T>(includeInactive);
-    public static T[] FindObjectsByType<T>(FindObjectsSortMode sortMode) where T : class => Finding.All<T>();
-    public static T[] FindObjectsByType<T>(FindObjectsInactive inactive, FindObjectsSortMode sortMode) where T : class => Finding.All<T>(inactive == FindObjectsInactive.Include);
-    public static T[] FindObjectsOfType<T>() where T : class => Finding.All<T>();
-    public static T[] FindObjectsOfType<T>(bool includeInactive) where T : class => Finding.All<T>(includeInactive);
-
-    public static void Destroy(object thing)
-    {
-        switch (thing)
-        {
-            case Entity e: e.scene?.Destroy(e); break;
-            case Behaviour b: b.entity?.scene?.Destroy(b); break;
-            case ScriptableObject s: s.Destroy(); break;
-        }
-    }
-    /// <summary>Destroys after <paramref name="t"/> seconds of game time (at once if t ≤ 0).</summary>
-    public static void Destroy(object thing, float t)
-    {
-        if (t <= 0) { Destroy(thing); return; }
-        var scene = thing switch { Entity e => e.scene, Behaviour b => b.entity?.scene, _ => null };
-        if (scene == null) Destroy(thing);
-        else scene.DestroyLater(thing, t);
-    }
-    public static void DestroyImmediate(object thing) => Destroy(thing);
-    public static void DestroyImmediate(object thing, bool allowDestroyingAssets) => Destroy(thing);
 
     public override string ToString() => $"{entity?.name}.{TypeName}";
 }

@@ -7,9 +7,8 @@ namespace Kettle.Render;
 /// a <see cref="Material"/> carries; <see cref="Find"/> gives one for any name. Property IDs and global values work as
 /// in Unity: the globals are kept for scripts to read back, and nothing draws with them yet.
 /// </summary>
-public sealed class Shader
+public sealed class Shader : Object
 {
-    public readonly string name;
     Shader(string name) { this.name = name; }
 
     static readonly Dictionary<string, Shader> byName = new(StringComparer.Ordinal);
@@ -88,7 +87,7 @@ public sealed class Shader
 
 /// <summary>Named values (floats, vectors, colours and textures) by property ID: what materials and property blocks
 /// hold. Textures are kept for scripts to read back; Kettle's lit shader doesn't sample a script's textures yet.</summary>
-public abstract class ShaderProperties
+public abstract class ShaderProperties : Object
 {
     internal readonly Dictionary<int, Vector4> values = new();
     internal readonly Dictionary<int, Texture> textures = new();
@@ -144,8 +143,7 @@ public abstract class ShaderProperties
 /// </summary>
 public sealed class Material : ShaderProperties
 {
-    public string name = "";
-    public HideFlags hideFlags;
+    protected override Object Copy() => new Material(this);
     public Shader shader;
     public int renderQueue = 2000;
     public bool enableInstancing;

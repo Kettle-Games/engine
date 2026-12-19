@@ -189,6 +189,29 @@ public sealed class LiveScene
         return e;
     }
 
+    /// <summary>Unity's Instantiate on a live object (see <see cref="Cloning"/>): a copy of <paramref name="source"/>
+    /// and its children under <paramref name="parent"/>, awake and enabled.</summary>
+    public Entity Clone(Entity source, Entity parent = null, bool worldPositionStays = false, System.Numerics.Vector3? position = null, System.Numerics.Quaternion rotation = default)
+        => Cloning.Clone(this, source, parent, worldPositionStays, position, position == null ? System.Numerics.Quaternion.Identity : rotation);
+
+    /// <summary>A script's object made with no components yet (not even a Transform) and no lifecycle run.</summary>
+    internal Entity Adopt(string name, Entity parent, bool active, int layer)
+    {
+        var e = new Entity(ObjectId.New(), name) { scene = this, spawned = true, selfActive = active, layerValue = layer };
+        entities[e.id] = e;
+        Attach(e, parent, -1);
+        return e;
+    }
+
+    /// <summary>Awake, then OnEnable, for every behaviour of these objects that is switched on (Unity's order for a
+    /// batch: all Awakes first).</summary>
+    internal void Wake(List<Entity> made)
+    {
+        foreach (var e in made) if (e.transform == null) AddBehaviour(e, new Transform(), ObjectId.New(), null, null, lifecycle: false);
+        foreach (var e in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) Call(e.components[i], Phase.Awake);
+        foreach (var e in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) { var b = e.components[i]; if (b.enabled && !b.faulted && !b.destroyed) Call(b, Phase.OnEnable); }
+    }
+
     /// <summary>One saved object, built live with its lifecycle (the live bridge, after a create command).</summary>
     public Entity Instantiate(ObjectData o, int index = -1)
     {

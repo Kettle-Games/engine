@@ -7,11 +7,10 @@ namespace Kettle;
 /// <see cref="CreateInstance{T}"/>, which calls Awake and OnEnable as Unity's does; <see cref="Behaviour.Destroy(object)"/>
 /// calls OnDisable and OnDestroy.
 /// </summary>
-public abstract class ScriptableObject
+public abstract class ScriptableObject : Object
 {
-    public string name = "";
-    public HideFlags hideFlags;
     internal bool destroyed;
+    internal override bool gone => destroyed;
 
     protected internal virtual void Awake() { }
     protected internal virtual void OnEnable() { }
@@ -39,8 +38,13 @@ public abstract class ScriptableObject
         OnDestroy();
     }
 
-    public static void Destroy(object thing) => Behaviour.Destroy(thing);
-    public static void DestroyImmediate(object thing) => Behaviour.Destroy(thing);
+    /// <summary>A copy made by Instantiate starts its life: Awake and OnEnable, as Unity's does.</summary>
+    internal void Created()
+    {
+        destroyed = false;
+        Awake();
+        OnEnable();
+    }
 
     public override string ToString() => $"{name} ({GetType().Name})";
 }

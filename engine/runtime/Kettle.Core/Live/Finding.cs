@@ -41,19 +41,4 @@ public static class Finding
             if (Walk(child, includeInactive, into) is { } found) return found;
         return null;
     }
-
-    // Unity's Object.FindFirstObjectByType<T>() and the rest, where `Object` is C#'s object
-    extension(object)
-    {
-        public static T FindFirstObjectByType<T>() where T : class => First<T>();
-        public static T FindFirstObjectByType<T>(FindObjectsInactive inactive) where T : class => First<T>(inactive == FindObjectsInactive.Include);
-        public static T FindAnyObjectByType<T>() where T : class => First<T>();
-        public static T FindAnyObjectByType<T>(FindObjectsInactive inactive) where T : class => First<T>(inactive == FindObjectsInactive.Include);
-        public static T FindObjectOfType<T>() where T : class => First<T>();
-        public static T FindObjectOfType<T>(bool includeInactive) where T : class => First<T>(includeInactive);
-        public static T[] FindObjectsByType<T>(FindObjectsSortMode sortMode) where T : class => All<T>();
-        public static T[] FindObjectsByType<T>(FindObjectsInactive inactive, FindObjectsSortMode sortMode) where T : class => All<T>(inactive == FindObjectsInactive.Include);
-        public static T[] FindObjectsOfType<T>() where T : class => All<T>();
-        public static T[] FindObjectsOfType<T>(bool includeInactive) where T : class => All<T>(includeInactive);
-    }
 }
