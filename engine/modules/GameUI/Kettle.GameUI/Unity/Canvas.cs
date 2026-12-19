@@ -40,6 +40,87 @@ public sealed class Canvas : Behaviour
     protected override void OnDestroy() => live.Remove(this);
 
     public static void ForceUpdateCanvases() { }
+
+    public delegate void WillRenderCanvases();
+    /// <summary>Raised each frame just before the canvases are laid out and drawn (after every LateUpdate).</summary>
+    public static event WillRenderCanvases willRenderCanvases;
+    internal static void RaiseWillRender() => willRenderCanvases?.Invoke();
+}
+
+/// <summary>
+/// Clips what's under it to its graphic's shape (Unity's Mask, which uses a stencil): its rectangle, or the round shape in
+/// it (a circle, or a pill when it is not square) when the graphic is an Image whose sprite is clear at its corners and solid in the middle (a disc). The graphic
+/// itself is drawn only with <see cref="showMaskGraphic"/>.
+/// </summary>
+public sealed class Mask : Behaviour
+{
+    public bool showMaskGraphic = true;
+    public Graphic graphic => GetComponent<Graphic>();
+    public RectTransform rectTransform => transform as RectTransform;
+    public bool MaskEnabled() => isActiveAndEnabled && graphic != null;
+
+    static readonly Dictionary<Sprite, bool> round = new();
+
+    /// <summary>Whether a sprite is a disc: clear at its four corners, solid in the middle.</summary>
+    internal static bool Round(Sprite s)
+    {
+        if (s?.texture == null) return false;
+        if (round.TryGetValue(s, out bool known)) return known;
+        var t = s.texture;
+        var r = s.rect;
+        float A(float u, float v) => t.GetPixel((int)Math.Clamp(r.x + u * (r.width - 1), 0, t.width - 1), (int)Math.Clamp(r.y + v * (r.height - 1), 0, t.height - 1)).a;
+        bool disc = A(0.5f, 0.5f) > 0.5f && A(0, 0) < 0.1f && A(1, 0) < 0.1f && A(0, 1) < 0.1f && A(1, 1) < 0.1f;
+        round[s] = disc;
+        return disc;
+    }
+}
+
+/// <summary>Screen points and UI rectangles (Unity's RectTransformUtility), by where the canvases were last drawn.
+/// Screen points are in pixels from the bottom left; the camera is ignored (overlay canvases).</summary>
+public static class RectTransformUtility
+{
+    static float ScaleOf(RectTransform rt) => rt.GetComponentInParent<Canvas>()?.rootCanvas.scaleFactor is > 0 and var k ? k : 1;
+
+    public static bool RectangleContainsScreenPoint(RectTransform rect, Vector2 screenPoint) => RectangleContainsScreenPoint(rect, screenPoint, null);
+    public static bool RectangleContainsScreenPoint(RectTransform rect, Vector2 screenPoint, Kettle.Render.Camera cam)
+    {
+        if (rect == null) return false;
+        var p = screenPoint / ScaleOf(rect);
+        var r = rect.drawn;
+        return p.X >= r.x && p.X <= r.x + r.width && p.Y >= r.y && p.Y <= r.y + r.height;
+    }
+
+    /// <summary>A screen point in the rectangle's own space (the pivot at 0, 0); false if the rectangle has no size.</summary>
+    public static bool ScreenPointToLocalPointInRectangle(RectTransform rect, Vector2 screenPoint, Kettle.Render.Camera cam, out Vector2 localPoint)
+    {
+        localPoint = Vector2.Zero;
+        if (rect == null) return false;
+        var p = screenPoint / ScaleOf(rect);
+        var drawn = rect.drawn;
+        var own = rect.rect;
+        if (drawn.width <= 0 || drawn.height <= 0 || own.width <= 0 || own.height <= 0)
+        {
+            // not drawn yet: as if unscaled, where its layout puts it
+            localPoint = p - new Vector2(drawn.x, drawn.y) - rect.pivot * new Vector2(own.width, own.height);
+            return true;
+        }
+        var pivot = new Vector2(drawn.x, drawn.y) + rect.pivot * new Vector2(drawn.width, drawn.height);
+        localPoint = (p - pivot) * new Vector2(own.width / drawn.width, own.height / drawn.height);
+        return true;
+    }
+
+    /// <summary>A screen point in canvas space (z 0).</summary>
+    public static bool ScreenPointToWorldPointInRectangle(RectTransform rect, Vector2 screenPoint, Kettle.Render.Camera cam, out Vector3 worldPoint)
+    {
+        worldPoint = rect == null ? Vector3.Zero : new Vector3(screenPoint / ScaleOf(rect), 0);
+        return rect != null;
+    }
+
+    /// <summary>A point in canvas space to screen pixels.</summary>
+    public static Vector2 WorldToScreenPoint(Kettle.Render.Camera cam, Vector3 worldPoint) =>
+        cam != null ? new Vector2(cam.WorldToScreenPoint(worldPoint).X, cam.WorldToScreenPoint(worldPoint).Y) : new Vector2(worldPoint.X, worldPoint.Y);
+
+    public static Rect PixelAdjustRect(RectTransform rectTransform, Canvas canvas) => rectTransform?.rect ?? default;
 }
 
 /// <summary>Sets its canvas's scale from the screen (Unity's CanvasScaler).</summary>

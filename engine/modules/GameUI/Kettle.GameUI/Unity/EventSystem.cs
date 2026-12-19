@@ -8,6 +8,10 @@ internal struct UiFrameInput
 {
     public bool HasPointer, Down, Submit, Cancel;
     public Vector2 Pointer, Move;
+    /// <summary>Wheel notches this frame (+y away from the user).</summary>
+    public Vector2 Scroll;
+    /// <summary>The game UI's raw input: typing and editing keys, for a focused input field.</summary>
+    public UiInput Raw;
 }
 
 /// <summary>Where the EventSystem's input comes from (Unity's BaseInputModule).</summary>
@@ -25,6 +29,7 @@ public abstract class BaseInputModule : Behaviour
             input.HasPointer = true;
             input.Pointer = new Vector2(i.Pointers[0].X * s, ui.Height - i.Pointers[0].Y * s);
             input.Down = i.Pointers[0].Down;
+            input.Scroll = new Vector2(i.Pointers[0].ScrollX, i.Pointers[0].ScrollY);
         }
         input.Move = new Vector2((i.Right ? 1 : 0) - (i.Left ? 1 : 0), (i.Up ? 1 : 0) - (i.Down ? 1 : 0));
         input.Submit = i.Submit;
@@ -102,11 +107,21 @@ public class EventSystem : Behaviour
     internal static void Process(GameUiSystem ui, float dt)
     {
         var es = current;
-        if (es == null || !es.isActiveAndEnabled || ui.Runtime == null || es.scene.runtime != ui.Runtime) return;
+        if (ui.Runtime == null) return;
+        if (es == null || !es.isActiveAndEnabled || es.scene?.runtime != ui.Runtime)
+        {
+            // another runtime's (an earlier run, a reloaded game): this runtime's own, latest first
+            es = null;
+            for (int i = systems.Count - 1; i >= 0 && es == null; i--)
+                if (systems[i].isActiveAndEnabled && systems[i].scene?.runtime == ui.Runtime) es = systems[i];
+            if (es == null) return;
+            current = es;
+        }
         var input = new UiFrameInput();
         var module = es.currentInputModule;
         if (module != null && module.enabled) module.Read(ui, ref input);
         else BaseInputModule.ReadDefault(ui, ref input);
+        input.Raw = ui.Input;
         es.Step(ui.Drawer, input, dt);
     }
 
@@ -149,6 +164,19 @@ public class EventSystem : Behaviour
             if (was == over) was.PointerClick();
         }
         wasDown = input.Down;
+
+        // the wheel: to the scroll view under the pointer
+        if (input.Scroll != Vector2.Zero && input.HasPointer && drawer.HitTest(input.Pointer) is { } under)
+            under.GetComponentInParent<ScrollRect>()?.OnScroll(input.Scroll);
+
+        // typing: to the focused input field (it takes Submit and the arrows itself)
+        var typing = currentSelectedGameObject?.GetComponent<TMP_InputField>();
+        if (typing != null && typing.isFocused && typing.isActiveAndEnabled)
+        {
+            typing.Type(input.Raw, dt);
+            wasSubmit = input.Submit;
+            return;
+        }
 
         // the pad and the arrows: a move on the first push, then again after half a second, ten a second
         var sel = Of(currentSelectedGameObject);

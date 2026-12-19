@@ -10,7 +10,7 @@ public sealed class UiOverlay : IOverlay, IDisposable
     public readonly UiCanvas Canvas;
     readonly GpuDevice device;
     readonly GpuPipeline pipeline;
-    readonly GpuTexture atlas;
+    GpuTexture atlas;
     readonly GpuSampler sampler;
     GpuBuffer buffer;
 
@@ -26,17 +26,26 @@ public sealed class UiOverlay : IOverlay, IDisposable
                 Attributes = new[] { new VertexAttribute(0, VertexFormat.Float2, 0), new VertexAttribute(1, VertexFormat.Float2, 8), new VertexAttribute(2, VertexFormat.Float4, 16) },
                 Stride = UiVertex.Stride, Color = GpuFormat.Rgba8Srgb, Blend = Kettle.Platform.BlendMode.Alpha, Cull = CullMode.None,
             });
-        var pixels = font?.Atlas ?? WhiteAtlas();
-        atlas = device.CreateTexture(UiFont.AtlasSize, UiFont.AtlasSize, GpuFormat.R8, pixels, "ui atlas");
+        atlas = MakeAtlas(font);
         sampler = device.CreateSampler(linear: true, clamp: true);
         buffer = device.CreateBuffer(BufferUsage.Vertex, 6 * 4096 * UiVertex.Stride, "ui vertices");
     }
 
-    static byte[] WhiteAtlas()
+    GpuTexture MakeAtlas(UiFont font)
     {
-        var a = new byte[UiFont.AtlasSize * UiFont.AtlasSize];
-        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) a[y * UiFont.AtlasSize + x] = 255;
-        return a;
+        if (font != null) return device.CreateTexture(font.AtlasSize, font.AtlasSize, GpuFormat.R8, font.Atlas, "ui atlas");
+        var a = new byte[512 * 512];
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) a[y * 512 + x] = 255;
+        return device.CreateTexture(512, 512, GpuFormat.R8, a, "ui atlas");
+    }
+
+    /// <summary>Swaps in a font baked for a new scale or theme (load time, never per frame).</summary>
+    public void SetFont(UiFont font, float scale)
+    {
+        device.WaitIdle();
+        atlas.Dispose();
+        atlas = MakeAtlas(font);
+        Canvas.SetFont(font, scale);
     }
 
     public void Upload(GpuFrame frame)
@@ -58,12 +67,14 @@ public sealed class UiOverlay : IOverlay, IDisposable
         pass.Bind(pipeline);
         pass.BindVertices(buffer);
         pass.BindFragmentTexture(0, atlas, sampler);
-        pass.VertexUniforms(0, new Vector4(width, height, 0, 0));
+        // the canvas is in points: the shader maps them over the whole target, and clips are scaled to pixels
+        float s = Canvas.Scale;
+        pass.VertexUniforms(0, new Vector4(width / s, height / s, 0, 0));
         foreach (ref readonly var b in Canvas.Batches)
         {
             if (b.Count == 0) continue;
-            int x = (int)MathF.Max(0, b.Clip.X), y = (int)MathF.Max(0, b.Clip.Y);
-            int r = (int)MathF.Min(width, MathF.Ceiling(b.Clip.Right)), btm = (int)MathF.Min(height, MathF.Ceiling(b.Clip.Bottom));
+            int x = (int)MathF.Max(0, MathF.Floor(b.Clip.X * s)), y = (int)MathF.Max(0, MathF.Floor(b.Clip.Y * s));
+            int r = (int)MathF.Min(width, MathF.Ceiling(b.Clip.Right * s)), btm = (int)MathF.Min(height, MathF.Ceiling(b.Clip.Bottom * s));
             if (r <= x || btm <= y) continue;
             pass.Scissor(x, y, r - x, btm - y);
             pass.Draw(b.Count, b.First);

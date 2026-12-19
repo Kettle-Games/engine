@@ -451,3 +451,44 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   (one "not yet:" warning). XR renders to its own targets and should keep `Hdr = Off`.
 - The platform layer gained a small hook: `DisplayOutput`, `GpuDevice.Output/SupportsOutput/SetOutput`,
   `DisplayHdrEnabled/DisplayPaperWhite/DisplayHeadroom`, and `EndFrameAndRead` sizes rows by the target's format.
+- **UI, smaller choices** for Bards' screens: a `ScrollRect` scrolls by the wheel and its scrollbars, not by dragging
+  its content (Bards' lists are short and read by mouse or pad); Elastic and Unrestricted clamp like Clamped. A
+  `TMP_InputField` has no drawn caret or selection yet (typing, limits and Enter work). A `Mask` clips to its rect, or
+  to a circle (a pill for non-square rects) when its sprite is a disc; other shapes clip to the rect. `BaseMeshEffect`
+  applies to script-made meshes (`MaskableGraphic`) only, not to images and text. The Input System's scroll wheel is
+  120 per notch, as Unity's, and the UI module divides it back to notches.
+
+## Editor lane (2026-12-19)
+- UI scale: headless runs read only `--ui-scale` (not the user's editor.json), so checks come out the same on every
+  machine. Ctrl with +, - or 0 changes the scale in the window and saves it.
+- The mouse is in window coordinates; the editor maps it to points with `GpuDevice.PixelDensity`. Games reading
+  `Mouse.Position` on macOS or scaled Wayland still get points, not the pixels its comment promises (the engine lane's
+  call).
+- Scene view: looking with the right button doesn't hide or capture the cursor (Unity does). It would need SDL's
+  relative mouse mode from the platform; the cursor can leave the window mid-look for now.
+- Q and E fly straight down and up (world up), not along the camera's tilted up. Alt + right-drag zooms in when
+  dragged right or up. Both are guesses at Unity's feel; easy to flip.
+- Frost wants the renderer's blur under its panels (EditorLook: "the renderer's own blur"). The overlay can't
+  sample the picture it draws over. Smallest hook that would do it: the renderer keeps a quarter-size blurred copy of
+  the finished picture when an overlay asks (`IOverlay.WantsBackdrop`) and passes it to `Draw`; the UI shader then
+  samples it under panels. That's in modules/Render (the engine lane's), so Frost ships as a tint for now.
+- Inter (and JetBrains Mono, which EditorLook names) are under the SIL Open Font License, which isn't on the
+  permissive list in CLAUDE.md, so they aren't bundled: Frost uses Inter when it's installed, else the system font.
+  Bundling them needs the user's OK.
+- The `level-shell` and `both-shells` checks expected the panels to be a solid dark colour; they now check that the
+  panel darkens what's under it, which holds for both themes.
+- Focus mode is the window's default, but scripts and `--headless` runs keep every panel (`--panels all`): the
+  Meadow and Bards `.kcmd` scripts (in games/, not the editor lane's) click panel widgets that focus mode hides. A
+  script can say `panels focus`. Flip the default for scripts once they're updated, if wanted.
+- The UI font is printable ASCII, so toasts say "Oak - position 2, 0, 2 -> 1, 0, 2" where EditorLook writes "·" and
+  "→". Widening the atlas to a few symbols is easy if wanted.
+- Blur seam (for the render lane): glass fills carry uv = -(1 + screen position / canvas size) (so -1..-2 across the
+  canvas). The UI shader can sample the blurred copy at `-uv - 1` wherever uv < 0 and blend the tint over it; today
+  it reads the atlas's white corner there, so nothing changes until then.
+- Scripted shell frames with no time now advance a fixed 1/60 s (the headless step), so slides, toasts and the
+  camera's framing ease move in headless runs; before, they stood still.
+- Gizmo hover fade: handles fade to 18%, not to nothing, when the pointer is away from the selection, so a newcomer
+  can see there's something to grab. Set the floor to 0 for a fully empty view (`Gizmo.Fade`'s floor).
+- Rotate rings turn about the world axes (Unity's default "Global" handle); scale works on the object's own axes
+  (as Unity always does). A Local/Global switch for rotate can come with the inspector work.
+- The Kettle.Shell module budget is now 96 KB (was 64): it's editor-only and never ships in a game.

@@ -33,7 +33,7 @@
     <NoWarn>$(NoWarn);CA1416;XA4218</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Player/Program.cs" />
+    <Compile Include="../Player/*.cs" />
     <!-- the Android SDK's implicit usings would make Application ambiguous with Kettle's -->
     <Using Remove="Android.App" />
     <Using Remove="Android.Widget" />

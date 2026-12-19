@@ -16,6 +16,13 @@ public sealed unsafe partial class GpuDevice : IDisposable
     public readonly bool Headless;
     public int Width { get; private set; }
     public int Height { get; private set; }
+    /// <summary>The display's content scale for the window (1 at 100%, 1.5 at 150%, 2 on a Retina display); 1 headless.
+    /// Followed through display and DPI changes by <see cref="Pump"/>, which counts them in <see cref="ScaleChanges"/>.</summary>
+    public float DisplayScale { get; private set; } = 1;
+    /// <summary>Pixels per window coordinate (mouse positions are in window coordinates): 2 on macOS Retina and
+    /// scaled Wayland, 1 on Windows, where window coordinates are already pixels.</summary>
+    public float PixelDensity { get; private set; } = 1;
+    public int ScaleChanges { get; private set; }
     public string Driver { get; }
     public string Adapter { get; }
     public ShaderBytecode Bytecode { get; }
@@ -66,6 +73,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
             int w, h;
             SDL_GetWindowSizeInPixels(Window, &w, &h);
             Width = w; Height = h;
+            ReadScale();
         }
         frame = new GpuFrame(this);
     }
@@ -283,15 +291,35 @@ public sealed unsafe partial class GpuDevice : IDisposable
         while (SDL_PollEvent(&e))
         {
             if (e.Type == SDL_EventType.SDL_EVENT_QUIT || e.Type == SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) open = false;
+            else if (e.Type is SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED or SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED
+                     or SDL_EventType.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) ReadScale();
             else { Mouse.Event(&e); Gamepad.Event(&e); TextInput.Event(&e); }
         }
+        bool wantText = textAlways || TextInput.Wanted;
+        if (Window != null && wantText != textOn)
+        {
+            if (wantText) SDL_StartTextInput(Window); else SDL_StopTextInput(Window);
+            textOn = wantText;
+        }
         return open;
+    }
+
+    void ReadScale()
+    {
+        if (Window == null) return;
+        float scale = SDL_GetWindowDisplayScale(Window), density = SDL_GetWindowPixelDensity(Window);
+        if (scale <= 0) scale = 1;
+        if (density <= 0) density = 1;
+        if (scale == DisplayScale && density == PixelDensity) return;
+        DisplayScale = scale; PixelDensity = density;
+        ScaleChanges++;
     }
 
     public void WaitIdle() => SDL_WaitForGPUIdle(Handle);
 
     /// <summary>Turns typing on for the window (the editor's text fields; see <see cref="TextInput"/>).</summary>
-    public void StartTextInput() { if (Window != null) SDL_StartTextInput(Window); }
+    public void StartTextInput() { if (Window != null) SDL_StartTextInput(Window); textAlways = textOn = true; }
+    bool textAlways, textOn;
 
     public void Dispose()
     {

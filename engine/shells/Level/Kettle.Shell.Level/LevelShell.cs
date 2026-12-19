@@ -11,7 +11,8 @@ namespace Kettle.Shells.Level;
 // the shell's own rectangle, not Unity's Kettle.Rect
 using Rect = Kettle.UI.Rect;
 
-/// <summary>The level shell: the scene seen from above on a snapped grid. Tools: select (and move by dragging),
+/// <summary>The level shell: the scene on a snapped ground grid, in a perspective scene view with Unity's controls
+/// (<see cref="SceneCamera"/>), or straight down (the view's Top-down switch). Tools: select (and move by dragging),
 /// place the chosen prefab, erase, play from here. A small inspector for the selection. Everything it changes goes
 /// to the kernel as a command line; what it keeps is only how it looks (view, tool, prefab).</summary>
 public sealed partial class LevelShell : IShell
@@ -24,8 +25,8 @@ public sealed partial class LevelShell : IShell
     readonly Widgets ui = new();
 
     // view state only
-    public Vector2 Center;               // world X, Z at the middle of the view
-    public float PixelsPerMeter = 28;
+    /// <summary>The view's camera: perspective with Unity's controls, or top-down.</summary>
+    public SceneCamera Camera { get; } = new() { Yaw = 0, Pitch = 55, Distance = 26 };
     public float Grid = 1;
     public Tool Current = Tool.Select;
     public string Prefab;                // file path of the prefab the place tool puts down
@@ -38,6 +39,15 @@ public sealed partial class LevelShell : IShell
     static readonly string[] RightTabs = { "Inspector", "Changes", "History" };
     readonly HistoryPanel history;
     readonly ChangesPanel changes;
+    // focus mode: the right panel slides in on a selection (or pinned from the pill)
+    public PanelMode Panels { get; set; }
+    readonly FocusChrome chrome;
+    Slide rightSlide;
+    public bool PinRight;
+    public Toasts Toasts => chrome.Toasts;
+    static readonly string[] PillButtonsPlay = { "Pause", "Restart", "Undo", "Redo", "Save" };
+    static readonly string[] PillButtonsPaused = { "Resume", "Restart", "Undo", "Redo", "Save" };
+    static readonly string[] PillSwitches = { "Panel" };
 
     static readonly string[] ToolNames = { "Select", "Place", "Erase", "Play here" };
 
@@ -47,113 +57,181 @@ public sealed partial class LevelShell : IShell
         Commands = new CommandSender(kernel);
         history = new HistoryPanel(kernel, Commands);
         changes = new ChangesPanel(kernel, Commands);
+        chrome = new FocusChrome(kernel, Commands);
         Prefab = Prefabs().FirstOrDefault();
     }
 
     public Rect? Find(string label) => ui.Find(label);
+    public Rect ViewRect => view;
+
+    /// <summary>A panel's tab row and the body below it: across the top (Dark), or inset in the rounded panel (Frost).</summary>
+    (Rect tabs, Rect body) TabRow(Rect r)
+    {
+        if (Theme.Margin <= 0)
+        {
+            var (t, rest) = r.TakeTop(Theme.Row);
+            ui.Canvas.Fill(t, Theme.TabStrip);
+            return (t, rest);
+        }
+        float p = Theme.Pad * 0.6f;
+        return (new Rect(r.X + p, r.Y + p, Math.Max(0, r.W - 2 * p), Theme.Row), r.Below(Theme.Row + p, 0));
+    }
 
     // ---- the frame ----
 
     public void Frame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
-        c.Begin(renderer?.Width ?? c.Width, renderer?.Height ?? c.Height);
+        c.Begin(renderer?.Width ?? c.PixelWidth, renderer?.Height ?? c.PixelHeight);
         ui.Begin(c, input);
-        var all = new Rect(0, 0, c.Width, c.Height);
-        var (top, rest) = all.TakeTop(40);
-        var (status, middle) = (new Rect(rest.X, rest.Bottom - 26, rest.W, 26), new Rect(rest.X, rest.Y, rest.W, rest.H - 26));
-        var (left, centre) = middle.TakeLeft(190);
-        var (right, viewRect) = centre.TakeRight(300);
-        view = viewRect;
+        if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); ui.End(); return; }
+        // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
+        float m = Theme.Margin;
+        var all = new Rect(0, 0, c.Width, c.Height).Inset(m);
+        var top = all.TakeTop(40).top;
+        var rest = all.Below(40, m);
+        var status = rest.TakeBottom(26).bottom;
+        var middle = new Rect(rest.X, rest.Y, rest.W, Math.Max(0, rest.H - 26 - m));
+        var left = middle.TakeLeft(190).left;
+        var centre = new Rect(middle.X + 190 + m, middle.Y, Math.Max(0, middle.W - 190 - m), middle.H);
+        var right = centre.TakeRight(300).right;
+        view = new Rect(centre.X, centre.Y, Math.Max(0, centre.W - 300 - m), centre.H);
 
-        // view first (under the panels): zoom and pan are view state, never commands
-        if (input.Wheel != 0 && view.Contains(input.Pointer))
-            PixelsPerMeter = Math.Clamp(PixelsPerMeter * MathF.Pow(1.15f, input.Wheel), 6, 160);
-        if (input.PanHeld) Center += new Vector2(-input.PanDelta.X, input.PanDelta.Y) / PixelsPerMeter;
-        if (renderer != null) SetView(renderer);
-        DrawGrid(c, input);
+        // the camera first (under the panels): view state, never commands
+        if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
+        bool cameraBusy = Camera.Update(input, view, c.Width, c.Height, false, ui.Typing);
+        if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
+        DrawGrid(c, input, cameraBusy);
 
         TopBar(top);
         Palette(left);
         RightPanel(right);
         StatusBar(status, input);
+        ViewToggle();
 
-        if (!ui.PointerOverUi) ViewInput(input);
+        if (!ui.PointerOverUi && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        else if (input.Released) dragging = ObjectId.None;
         ui.End();
     }
 
-    void SetView(SceneRenderer r)
+    /// <summary>Only what's needed: the world, the top pill and the tool rail; the inspector slides in on a selection
+    /// (or when pinned from the pill); prefabs show only while the Place tool is in use; changes come as toasts.</summary>
+    void FocusFrame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
-        var eye = new Vector3(Center.X, 60, Center.Y);
-        var v = Matrix4x4.CreateLookAtLeftHanded(eye, new Vector3(Center.X, 0, Center.Y), Vector3.UnitZ);
-        var vc = view.Center;
-        float l = -vc.X / PixelsPerMeter, rgt = (r.Width - vc.X) / PixelsPerMeter;
-        float t = vc.Y / PixelsPerMeter, b = -(r.Height - vc.Y) / PixelsPerMeter;
-        var p = Matrix4x4.CreateOrthographicOffCenterLeftHanded(l, rgt, b, t, 0.1f, 200);
-        r.SetView(v, p, eye);
+        float m = FocusChrome.Margin, below = m + FocusChrome.PillHeight + m;
+        view = new Rect(0, 0, c.Width, c.Height);
+        bool selected = k.ActiveScene != null && k.Selection.Selected.Count > 0 && k.Scene.Contains(k.Selection.Selected[0]);
+        rightSlide.Target = selected || PinRight;
+        rightSlide.Step(input.Dt);
+
+        if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
+        if (!ui.Typing && input.Key(ShellKeys.Escape) && k.Selection.Selected.Count > 0) Commands.Send("select none");
+        bool cameraBusy = Camera.Update(input, view, c.Width, c.Height, false, ui.Typing);
+        if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
+        DrawGrid(c, input, cameraBusy);
+
+        var labels = (k.Live?.Runtime.Paused ?? true) ? PillButtonsPaused : PillButtonsPlay;
+        switch (chrome.Pill(ui, c.Width, "level", labels, PillSwitches, PinRight ? 1 : 0, out _))
+        {
+            case 0: Commands.Send(labels == PillButtonsPaused ? "resume" : "pause"); break;
+            case 1: Commands.Send("restart scene"); break;
+            case 2: Commands.Send("undo"); break;
+            case 3: Commands.Send("redo"); break;
+            case 4: Commands.Send("save"); break;
+            case 5: PinRight = !PinRight; if (!PinRight) RightTab = 0; break;
+        }
+        const float railW = 132;
+        Palette(new Rect(m, below, railW, MathF.Min(RailHeight(), c.Height - below - m)), Current == Tool.Place);
+        if (rightSlide.Visible)
+        {
+            const float w = 300;
+            float x = c.Width - m - w + (1 - rightSlide.Eased) * (w + m + 24);
+            RightPanel(new Rect(x, below, w, Math.Max(0, c.Height - below - m)));
+        }
+        var toggle = new Rect(c.Width - m - 104, m + 8, 104, 24);
+        Theme.DrawControl(c, toggle, Theme.Panel);
+        if (ui.Button(toggle, Camera.TopDown ? "Perspective" : "Top-down", id: "view mode")) Camera.TopDown = !Camera.TopDown;
+        chrome.DrawToasts(ui, input.Dt, c.Width, c.Height);
+
+        if (!ui.PointerOverUi && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        else if (input.Released) dragging = ObjectId.None;
     }
 
-    public Vector3? WorldAt(Vector2 s)
+    /// <summary>The tool rail's height: tools, prefabs while placing, the grid.</summary>
+    float RailHeight()
     {
-        var vc = view.Center;
-        return new Vector3(Center.X + (s.X - vc.X) / PixelsPerMeter, 0, Center.Y - (s.Y - vc.Y) / PixelsPerMeter);
+        int prefabs = Current == Tool.Place ? Prefabs().Count() : 0;
+        int sections = prefabs > 0 ? 3 : 2;
+        int rows = ToolNames.Length + prefabs;
+        return 2 * Theme.Pad + sections * Theme.Row + rows * (Theme.Row + Theme.Gap) + (sections - 1) * Theme.Pad + Theme.Row;
     }
 
-    public Vector2? ScreenOf(Vector3 w)
+    void ViewToggle()
     {
-        var vc = view.Center;
-        return new Vector2(vc.X + (w.X - Center.X) * PixelsPerMeter, vc.Y - (w.Z - Center.Y) * PixelsPerMeter);
+        var r = new Rect(view.Right - 112, view.Y + 8, 104, 24);
+        // it sits on the world, so it gets the panels' glass under it (legible over sky or grass)
+        if (Theme.Margin > 0) Theme.DrawControl(ui.Canvas, r, Theme.Panel);
+        if (ui.Button(r, Camera.TopDown ? "Perspective" : "Top-down", id: "view mode")) Camera.TopDown = !Camera.TopDown;
     }
+
+    public Vector3? WorldAt(Vector2 s) => Camera.Ground(s);
+    public Vector2? ScreenOf(Vector3 w) => Camera.ScreenOf(w);
 
     Vector3 Snap(Vector3 w) => new(MathF.Floor(w.X / Grid) * Grid + Grid / 2, 0, MathF.Floor(w.Z / Grid) * Grid + Grid / 2);
 
     // ---- the grid and what is on it ----
 
-    void DrawGrid(UiCanvas c, in ShellInput input)
+    void DrawGrid(UiCanvas c, in ShellInput input, bool cameraBusy)
     {
         c.Clip(view);
-        var a = WorldAt(new Vector2(view.X, view.Bottom)).Value;
-        var b = WorldAt(new Vector2(view.Right, view.Y)).Value;
-        float step = Grid;
-        while (step * PixelsPerMeter < 8) step *= 2;
-        for (float x = MathF.Floor(a.X / step) * step; x <= b.X; x += step)
-        {
-            float sx = ScreenOf(new Vector3(x, 0, 0)).Value.X;
-            bool axis = MathF.Abs(x) < step / 2;
-            c.Line(new(sx, view.Y), new(sx, view.Bottom), axis ? new Color(1, 0.4f, 0.4f, 0.55f) : new Color(1, 1, 1, Major(x, step) ? 0.22f : 0.1f));
-        }
-        for (float z = MathF.Floor(a.Z / step) * step; z <= b.Z; z += step)
-        {
-            float sy = ScreenOf(new Vector3(0, 0, z)).Value.Y;
-            bool axis = MathF.Abs(z) < step / 2;
-            c.Line(new(view.X, sy), new(view.Right, sy), axis ? new Color(0.4f, 0.6f, 1, 0.55f) : new Color(1, 1, 1, Major(z, step) ? 0.22f : 0.1f));
-        }
+        GroundGrid.Draw(c, Camera, view, Grid);
 
         var scene = k.ActiveScene == null ? null : k.Scene;
         if (scene != null)
             foreach (var (id, pos, _) in Pickable(scene))
             {
                 bool selected = k.Selection.Selected.Contains(id);
-                var s = ScreenOf(pos).Value;
-                float half = MathF.Max(5, PixelsPerMeter * 0.45f);
-                var r = new Rect(s.X - half, s.Y - half, half * 2, half * 2);
                 string lockedBy = Lines.LockedBy(k, id);
-                c.Outline(r, lockedBy != null ? Theme.Warn : selected ? Theme.Accent : new Color(1, 1, 1, 0.28f), selected || lockedBy != null ? 2 : 1);
-                if (lockedBy != null) c.Text(r.X, r.Y - 18, $"{scene.Get(id).Name}: {lockedBy}", Theme.Warn);
-                else if (selected) c.Text(r.X, r.Bottom + 2, scene.Get(id).Name, Theme.Text);
+                var color = lockedBy != null ? Theme.Warn : selected ? Theme.Accent : Theme.Marker;
+                if (!Square(c, pos with { Y = 0 }, 0.45f, color, selected || lockedBy != null ? 2 : 1, out var box)) continue;
+                if (lockedBy != null) c.Text(box.X, box.Y - 18, $"{scene.Get(id).Name}: {lockedBy}", Theme.Warn);
+                else if (selected) c.Text(box.X, box.Bottom + 2, scene.Get(id).Name, Theme.Text);
             }
 
-        if (view.Contains(input.Pointer) && !ui.PointerOverUi)
+        if (view.Contains(input.Pointer) && !ui.PointerOverUi && !cameraBusy && WorldAt(input.Pointer) is { } under)
         {
-            var cell = Snap(WorldAt(input.Pointer).Value);
-            var s = ScreenOf(cell).Value;
-            float h = Grid * PixelsPerMeter / 2;
-            c.Fill(new Rect(s.X - h, s.Y - h, 2 * h, 2 * h), new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.18f));
-            if (Current == Tool.Place && Prefab != null) c.Text(s.X + h + 4, s.Y - 8, PrefabName(Prefab), Theme.Text);
+            var cell = Snap(under);
+            float h = Grid / 2;
+            if (ScreenOf(cell + new Vector3(-h, 0, -h)) is { } a && ScreenOf(cell + new Vector3(h, 0, -h)) is { } b
+                && ScreenOf(cell + new Vector3(h, 0, h)) is { } d && ScreenOf(cell + new Vector3(-h, 0, h)) is { } e)
+            {
+                c.FillQuad(a, b, d, e, Theme.Accent with { a = 0.18f });
+                if (Current == Tool.Place && Prefab != null) c.Text(MathF.Max(b.X, d.X) + 4, (b.Y + d.Y) / 2 - 8, PrefabName(Prefab), Theme.Text);
+            }
         }
         c.NoClip();
     }
 
-    static bool Major(float v, float step) => MathF.Abs(MathF.IEEERemainder(v, step * 5)) < step / 2;
+    /// <summary>A square of <paramref name="half"/> metres around a ground point, outlined as the camera sees it;
+    /// <paramref name="box"/> is its screen bounds.</summary>
+    bool Square(UiCanvas c, Vector3 at, float half, Color color, float thickness, out Rect box)
+    {
+        box = default;
+        Span<Vector2> s = stackalloc Vector2[4];
+        for (int i = 0; i < 4; i++)
+        {
+            var corner = at + new Vector3(i is 0 or 3 ? -half : half, 0, i < 2 ? -half : half);
+            if (ScreenOf(corner) is not { } p) return false;
+            s[i] = p;
+        }
+        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+        for (int i = 0; i < 4; i++)
+        {
+            c.Line(s[i], s[(i + 1) % 4], color, thickness);
+            x0 = MathF.Min(x0, s[i].X); y0 = MathF.Min(y0, s[i].Y); x1 = MathF.Max(x1, s[i].X); y1 = MathF.Max(y1, s[i].Y);
+        }
+        box = new Rect(x0, y0, x1 - x0, y1 - y0);
+        return true;
+    }
 
     /// <summary>Objects the grid shows and picks: roots and their children (a prefab's parts are picked with it),
     /// leaving out the camera's helpers and anything wider than 4 m (grounds).</summary>
@@ -211,8 +289,7 @@ public sealed partial class LevelShell : IShell
 
     void ViewInput(in ShellInput input)
     {
-        if (!view.Contains(input.Pointer)) { if (input.Released) dragging = ObjectId.None; return; }
-        var w = WorldAt(input.Pointer).Value;
+        if (!view.Contains(input.Pointer) || WorldAt(input.Pointer) is not { } w) { if (input.Released) dragging = ObjectId.None; return; }
         var cell = Snap(w);
         switch (Current)
         {
@@ -290,8 +367,9 @@ public sealed partial class LevelShell : IShell
     {
         ui.Panel(r);
         var c = ui.Canvas;
-        c.Text(r.X + 12, r.Y + 9, k.Project?.Name ?? "Kettle", Theme.Text, TextSize.Large);
-        c.Text(r.X + 120, r.Y + 13, "level", Theme.Dim);
+        float tx = r.X + 12 + Theme.Current.Radius / 2;
+        tx += c.Text(tx, ui.TextY(r, TextSize.Large), Lines.Short(k.Project?.Name ?? "Kettle", 12), Theme.Text, TextSize.Large) + 10;
+        c.Text(tx, ui.TextY(r), "level", Theme.Dim);
         var live = k.Live;
         bool paused = live?.Runtime.Paused ?? true;
         var row = new Rect(r.X + 190, r.Y + 7, 470, 26);
@@ -306,7 +384,7 @@ public sealed partial class LevelShell : IShell
         }
     }
 
-    void Palette(Rect r)
+    void Palette(Rect r, bool showPrefabs = true)
     {
         ui.Panel(r);
         var area = r.Inset(Theme.Pad);
@@ -317,13 +395,16 @@ public sealed partial class LevelShell : IShell
             if (ui.Button(row, ToolNames[i], (int)Current == i)) Current = (Tool)i;
             area = rest.TakeTop(Theme.Gap).rest;
         }
-        area = area.TakeTop(Theme.Pad).rest;
-        ui.Heading(ref area, "Prefabs");
-        foreach (var p in Prefabs())
+        if (showPrefabs)
         {
-            var (row, rest) = area.TakeTop(Theme.Row);
-            if (ui.Button(row, PrefabName(p), Current == Tool.Place && p == Prefab)) { Prefab = p; Current = Tool.Place; }
-            area = rest.TakeTop(Theme.Gap).rest;
+            area = area.TakeTop(Theme.Pad).rest;
+            ui.Heading(ref area, "Prefabs");
+            foreach (var p in Prefabs())
+            {
+                var (row, rest) = area.TakeTop(Theme.Row);
+                if (ui.Button(row, PrefabName(p), Current == Tool.Place && p == Prefab)) { Prefab = p; Current = Tool.Place; }
+                area = rest.TakeTop(Theme.Gap).rest;
+            }
         }
         area = area.TakeTop(Theme.Pad).rest;
         ui.Heading(ref area, "Grid");
@@ -336,8 +417,7 @@ public sealed partial class LevelShell : IShell
     void RightPanel(Rect r)
     {
         ui.Panel(r);
-        var (tabs, body) = r.TakeTop(Theme.Row);
-        ui.Canvas.Fill(tabs, new Color(0.09f, 0.1f, 0.115f, 1));
+        var (tabs, body) = TabRow(r);
         RightTab = ui.Tabs(tabs, RightTabs, RightTab);
         switch (RightTab)
         {
@@ -409,16 +489,16 @@ public sealed partial class LevelShell : IShell
     {
         ui.Panel(r);
         var c = ui.Canvas;
-        float x = r.X + 10;
+        float x = r.X + 10 + Theme.Current.Radius / 2, ty = ui.TextY(r);
         long frame = k.Live?.Runtime.Frame ?? k.Frame;
-        x += c.Text(x, r.Y + 5, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 16;
-        if (view.Contains(input.Pointer))
+        x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 16;
+        if (view.Contains(input.Pointer) && WorldAt(input.Pointer) is { } under)
         {
-            var cell = Snap(WorldAt(input.Pointer).Value);
-            x += c.Text(x, r.Y + 5, $"cell ({cell.X.ToString("0.##", CultureInfo.InvariantCulture)}, {cell.Z.ToString("0.##", CultureInfo.InvariantCulture)})", Theme.Dim) + 16;
+            var cell = Snap(under);
+            x += c.Text(x, ty, $"cell ({cell.X.ToString("0.##", CultureInfo.InvariantCulture)}, {cell.Z.ToString("0.##", CultureInfo.InvariantCulture)})", Theme.Dim) + 16;
         }
         if (Commands.LastAnswer.Length > 0)
-            c.Text(x, r.Y + 5, Commands.LastAnswer.Length > 90 ? Commands.LastAnswer[..90] : Commands.LastAnswer, Commands.LastOk ? Theme.Good : Theme.Warn);
+            c.Text(x, ty, Commands.LastAnswer.Length > 90 ? Commands.LastAnswer[..90] : Commands.LastAnswer, Commands.LastOk ? Theme.Good : Theme.Warn);
     }
 
     // ---- helpers ----
@@ -447,5 +527,5 @@ public sealed partial class LevelShell : IShell
     [GeneratedRegex("^[A-Za-z0-9_/]+$")]
     private static partial Regex SimplePath();
 
-    public void Dispose() { }
+    public void Dispose() => chrome.Dispose();
 }

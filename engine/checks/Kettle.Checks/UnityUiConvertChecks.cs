@@ -91,7 +91,7 @@ static class UnityUiConvertChecks
         new UnityConverter(new UnityProject(root), outDir).ConvertScene(menu, out _);
         Expect.Equal(first, File.ReadAllText(Path.Combine(outDir, written)), "converting twice gives the same scene");
         var report = conv.Report;
-        Expect.That(report.Skipped.ContainsKey("TMP_InputField"), "the input field is reported as left behind");
+        Expect.That(!report.Skipped.ContainsKey("TMP_InputField"), "the input field is brought over");
         Expect.That(!report.Skipped.ContainsKey("RectTransform") && !report.Skipped.ContainsKey("MonoBehaviour"), "nothing else is left behind: " + string.Join(", ", report.Skipped.Keys));
 
         const int W = 640, H = 360;
@@ -120,6 +120,8 @@ static class UnityUiConvertChecks
         Expect.That(play.interactable && play.targetGraphic == play.GetComponent<Image>(), "the play button, its image its target");
         var locked = Find("Locked").GetComponent<Button>();
         Expect.That(!locked.interactable && !locked.IsInteractable(), "the locked button can't be pressed");
+        var code = Find("Code").GetComponent<TMP_InputField>();
+        Expect.That(code != null && code.characterLimit == 6, "the room-code field, six characters at most");
         var ghost = Find("Ghost").GetComponent<Image>();
         Expect.That(ghost != null && !ghost.enabled, "the switched-off image stays off");
         var source = Find("Speaker").GetComponent<AudioSource>();
@@ -152,7 +154,7 @@ static class UnityUiConvertChecks
             for (int y = 92; y < 128; y++) for (int x = 250; x < 390; x++) { var c = At(x, y); if (c.r > 200 && c.g > 180) ink++; }
             Expect.That(ink > 40, $"the title's glyphs are drawn ({ink} light pixels)");
         }
-        Note.Add($"canvas, scaler, panel, title, two buttons (one locked), a switched-off image, a speaker and a ring brought over; left behind: {string.Join(", ", report.Skipped.Keys)}");
+        Note.Add($"canvas, scaler, panel, title, two buttons (one locked), a switched-off image, an input field, a speaker and a ring brought over; left behind: {string.Join(", ", report.Skipped.Keys)}");
     }
 
     static bool Near(Rect a, Rect b) => MathF.Abs(a.x - b.x) < 0.01f && MathF.Abs(a.y - b.y) < 0.01f && MathF.Abs(a.width - b.width) < 0.01f && MathF.Abs(a.height - b.height) < 0.01f;

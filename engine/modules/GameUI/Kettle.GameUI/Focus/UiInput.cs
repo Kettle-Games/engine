@@ -45,10 +45,9 @@ namespace Kettle.GameUI
         public readonly char[] Text = new char[128];
         public int TextLength;
         public void AddText(ReadOnlySpan<char> s) { int n = Math.Min(s.Length, Text.Length - TextLength); s.Slice(0, n).CopyTo(Text.AsSpan(TextLength)); TextLength += n; }
-        /// <summary>The system clipboard (the host sets these; the defaults keep a private one).</summary>
-        public static Func<string> GetClipboard = () => clip;
-        public static Action<string> SetClipboard = s => clip = s;
-        static string clip = "";
+        /// <summary>The system clipboard (by default the game's: <see cref="GUIUtility.systemCopyBuffer"/>, which the host connects).</summary>
+        public static Func<string> GetClipboard = () => GUIUtility.systemCopyBuffer;
+        public static Action<string> SetClipboard = s => GUIUtility.systemCopyBuffer = s;
     }
 
     /// <summary>The keys a text field understands.</summary>
