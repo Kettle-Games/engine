@@ -238,3 +238,11 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   uses glass.
 - Game scripts reach the UI through a static, `GameUi.ui` (the runtime last registered), as Unity games reach
   `Input`. One runtime per player makes that safe; the checks register their own.
+- XR's OpenXR code lives in the platform layer (it calls SDL's GPU and OpenXR functions, which only the platform
+  may); the XR module holds what a game sees (XR Origin, `Headset`, eye rendering). The mock runtime for checks is
+  managed code behind the same API table, plus two hooks for the session and swapchain images, instead of main's
+  jump-stub DLL and D3D12: it runs on every platform, but leaves SDL's own XR calls to a real headset.
+- The scripts' entry point is `Headset`, not `XR`: a class named `XR` would clash with the `Kettle.XR` namespace in
+  any script under `Kettle.*`.
+- The platform's size budget went from 64 to 96 KB for the OpenXR code (it is 78 KB now). Splitting XR into its own
+  platform assembly is the other way, if the budget should stay tight.

@@ -635,7 +635,7 @@ new macOS runner, which had been building for linux-x64).
 - Steam relay, and room codes in a menu (RoomCode is there, unused).
 - Prediction and lag compensation. Movement is owner-authoritative, which suits co-op, not competitive play.
 - RPCs are called by name; a source generator for typed RPCs (main has one) can come later.
-- XR (animation, terrain and the game UI are below).
+- Nothing of 12b's module list: animation, terrain, the game UI and XR are below.
 
 ## Milestone 12b: animation (2026-12-19)
 
@@ -753,3 +753,39 @@ new macOS runner, which had been building for linux-x64).
 - The editor compiles and runs games' UI code, but its viewport doesn't draw the game UI yet (the shells' overlay
   holds that slot).
 - Shaping with HarfBuzz (see QUESTIONS.md).
+
+## Milestone 12b: XR (2026-12-19)
+
+![Both eyes of the mock headset: the pillar ahead, the right controller in blue, the left in red](docs/status/12b-xr.png)
+
+**Works**
+- `platform/Kettle.Platform/Xr`: main's OpenXR slice carried over (the API table, the session's state machine and
+  frame loop, controllers through actions with bindings for four controller families, hand tracking).
+  - SDL makes the GPU device for the runtime (`new GpuDevice(..., xr: request)`), the session and the swapchains.
+    Each eye's picture is blitted into its swapchain image; nothing is allocated per frame.
+- `modules/XR`: the `XrOrigin` component (Unity's XR Origin): its `Head`, `LeftHand` and `RightHand` children follow
+  the headset. Both eyes are drawn by the ordinary renderer with asymmetric projections. Scripts read `Headset`
+  (`isPresent`, `headPosition`, `rightHand.trigger`, `Haptic`). Controllers feed the runtime's input names: the left
+  stick is Horizontal/Vertical, the right trigger Fire, A Jump.
+- `kettle-player --xr` plays the game in a headset through the system's OpenXR runtime (`--frames N` leaves after
+  N frames). CI's Linux job installs Monado for the check (mirrored in `ci/engine.yml`).
+
+**Checked** (3 new checks; all pass on Linux):
+- `xr-monado` (slow): the real path. Monado, the open-source OpenXR runtime, runs headless here with a simulated
+  headset (`apt install monado-service libopenxr-loader1`; skipped without it). The built player plays Meadow in it
+  with `--xr --frames 60`: SDL makes the device, session and swapchains on lavapipe, the session reaches FOCUSED,
+  60 frames reach the headset, and the player leaves through STOPPING to EXITING.
+- `xr-rig`: OpenXR's axes and rotations against the engine's; asymmetric eye projections land on their angles.
+- `xr-session`: a whole session against a mock runtime written in C# for the check (no loader or DLL): the
+  session walks to FOCUSED; the frame loop keeps OpenXR's order and every layer is well formed; head and hands
+  move the origin's children; trigger, stick and A reach the input names and let go again; haptics reach the
+  right hand; leaving walks to EXITING. Both eyes are read back from the swapchain images (the picture above).
+  0 bytes a frame.
+
+**Not yet**
+- A physical headset: only Monado's simulated one here. Main ran SteamVR and a Quest on Windows; Direct3D 12 and
+  Metal paths go through the same SDL calls but are untested from this machine.
+- Quest as a standalone headset (Android's OpenXR loader in the APK), passthrough and mixed reality (main had both;
+  they come back with the Quest build), hand-tracking gestures in the check.
+- Each eye is its own render and submit (four command buffers a frame); one pass per eye in a shared frame is the
+  speed-up.

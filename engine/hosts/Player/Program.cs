@@ -8,7 +8,7 @@ using Kettle.Render;
 // Opens a window and plays; or headless: --frames N runs N frames, --shot x.png renders and saves the last one,
 // --dump state.json writes the live state, --wav sound.wav writes what it heard (rendered in step with the frames).
 // --record-input FILE keeps every frame's input (F8 marks a moment for shot lists); --replay-input FILE plays one back
-// (with --deterministic, the same run). The window opens as build.json beside it says (the target's resolution,
+// (with --deterministic, the same run). --xr plays in a headset through the system's OpenXR runtime. The window opens as build.json beside it says (the target's resolution,
 // windowed or fullscreen); --windowed and --fullscreen override it. The log also goes to player.log in the per-user
 // folder (Application.persistentDataPath), the last run's to player-prev.log; the install folder is never written.
 #if KETTLE_IOS
@@ -41,6 +41,7 @@ static class Player
             Kettle.Animation.AnimationModule.Register(runtime);
             Kettle.Terrain.TerrainModule.Register(runtime, project.Root);
             var gameUi = Kettle.GameUI.GameUiModule.Register(runtime);
+            var xrRig = Kettle.XR.XrModule.Register(runtime);
             string shot = ArgValue(args, "--shot");
             bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null;
             using var audio = Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: headless);
@@ -60,6 +61,13 @@ static class Player
             var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : resolution ?? "1600x900"));
             bool fullscreen = args.Contains("--fullscreen") || (window == "fullscreen" && !args.Contains("--windowed"));
             string shaders = Path.Combine(project.Root, "shaders");
+            if (args.Contains("--xr"))
+            {
+                int code = RunXr(project, runtime, xrRig, scene, shaders, int.Parse(ArgValue(args, "--frames") ?? "0"));
+                audio.Dispose();
+                net.Shutdown();
+                return code;
+            }
             if (headless)
             {
                 int frames = int.Parse(ArgValue(args, "--frames") ?? "1");
@@ -133,6 +141,42 @@ static class Player
             Log.Error(e.Message);
             return 1;
         }
+    }
+
+    /// <summary>--xr: the game in a headset. SDL makes the GPU device for the system's OpenXR runtime; both eyes are
+    /// drawn at the runtime's size each frame, paced by the headset, until the runtime ends the session. With
+    /// <paramref name="frames"/>, the player asks to leave after that many frames in the headset (checks).</summary>
+    static int RunXr(Project project, Runtime runtime, Kettle.XR.XrRig rig, LiveScene scene, string shaders, int frames)
+    {
+        var request = new Kettle.Platform.Xr.XrDeviceRequest { AppName = project.Name, Log = Log.Info };
+        GpuDevice made = null;
+        try { made = new GpuDevice(headless: true, 64, 64, project.Name, xr: request); }
+        catch (InvalidOperationException e) { Log.Error("XR: " + e.Message); }
+        if (made == null || request.Instance == 0)
+        {
+            made?.Dispose();
+            Log.Error("XR: no OpenXR runtime answered (is the headset's runtime installed and set as the active one?)");
+            return 1;
+        }
+        using var device = made;
+        using var session = Kettle.Platform.Xr.XrSession.Create(device, request);
+        using var renderer = new Renderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight);
+        rig.Session = session;
+        var clock = Stopwatch.StartNew();
+        double last = 0;
+        while (!session.ExitRequested && device.Pump())
+        {
+            InputDevices.Read();
+            rig.BeforeFrame();
+            double now = clock.Elapsed.TotalSeconds;
+            runtime.Tick(now - last);
+            last = now;
+            rig.RenderEyes(renderer, scene);
+            if (frames > 0 && session.FramesSubmitted == frames) session.RequestExit();
+        }
+        rig.Session = null;
+        Log.Info($"XR: {session.FramesSubmitted} frames in the headset");
+        return 0;
     }
 
     /// <summary>The game UI's overlay, made the first frame a script declares UI (a game without UI never loads a font

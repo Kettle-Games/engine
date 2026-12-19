@@ -30,7 +30,9 @@ public sealed unsafe class GpuDevice : IDisposable
         return OperatingSystem.IsWindows() ? "direct3d12" : OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() ? "metal" : "vulkan";
     }
 
-    public GpuDevice(bool headless, int width, int height, string title, bool fullscreen = false)
+    /// <param name="xr">Ask SDL to create the device for OpenXR (it creates the instance and picks the adapter the
+    /// headset is on); the instance and system come back in it. Null: no XR.</param>
+    public GpuDevice(bool headless, int width, int height, string title, bool fullscreen = false, Xr.XrDeviceRequest xr = null)
     {
         Headless = headless;
         Width = width; Height = height;
@@ -48,7 +50,7 @@ public sealed unsafe class GpuDevice : IDisposable
             ShaderBytecode.Msl => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL,
             _ => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV,
         };
-        Handle = SDL_CreateGPUDevice(format, debug, driver);
+        Handle = xr == null ? SDL_CreateGPUDevice(format, debug, driver) : CreateForXr(format, debug, driver, xr);
         if (Handle == null) throw new InvalidOperationException($"no GPU device ({driver}): {SDL_GetError()}");
         Driver = SDL_GetGPUDeviceDriver(Handle);
         Adapter = DescribeAdapter();
@@ -66,6 +68,25 @@ public sealed unsafe class GpuDevice : IDisposable
             Width = w; Height = h;
         }
         frame = new GpuFrame(this);
+    }
+
+    static SDL_GPUDevice* CreateForXr(SDL_GPUShaderFormat format, bool debug, string driver, Xr.XrDeviceRequest xr)
+    {
+        var props = SDL_CreateProperties();
+        var outs = (ulong*)NativeMemory.AllocZeroed(2 * sizeof(ulong));
+        try
+        {
+            SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
+            SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, driver);
+            SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV);
+            SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXIL_BOOLEAN, format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL);
+            SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL);
+            Xr.XrSession.SetDeviceProperties(props, outs, xr);
+            var device = SDL_CreateGPUDeviceWithProperties(props);
+            xr.Instance = outs[0]; xr.SystemId = outs[1];
+            return device;
+        }
+        finally { NativeMemory.Free(outs); SDL_DestroyProperties(props); }
     }
 
     string DescribeAdapter()

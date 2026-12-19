@@ -4,7 +4,7 @@
   "name": "PlayerIos",
   "layer": "host-player",
   "assembly": "kettle-player",
-  "depends": ["Core", "Render", "Physics", "Audio", "Input", "Net", "Animation", "Terrain", "GameUI"],
+  "depends": ["Core", "Render", "Physics", "Audio", "Input", "Net", "Animation", "Terrain", "GameUI", "XR"],
   "checks": ["ios-simulator"],
   "budget": {"playerKB": 16384}
 }

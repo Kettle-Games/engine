@@ -15,6 +15,9 @@
   <Folder Name="/modules/Capture/">
     <Project Path="modules/Capture/Kettle.Capture/Kettle.Capture.csproj" />
   </Folder>
+  <Folder Name="/modules/XR/">
+    <Project Path="modules/XR/Kettle.XR/Kettle.XR.csproj" />
+  </Folder>
   <Folder Name="/modules/GameUI/">
     <Project Path="modules/GameUI/Kettle.GameUI/Kettle.GameUI.csproj" />
   </Folder>

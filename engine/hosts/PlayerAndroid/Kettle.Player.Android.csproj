@@ -58,5 +58,6 @@
     <ProjectReference Include="../../modules/Animation/Kettle.Animation/Kettle.Animation.csproj" />
     <ProjectReference Include="../../modules/Terrain/Kettle.Terrain/Kettle.Terrain.csproj" />
     <ProjectReference Include="../../modules/GameUI/Kettle.GameUI/Kettle.GameUI.csproj" />
+    <ProjectReference Include="../../modules/XR/Kettle.XR/Kettle.XR.csproj" />
   </ItemGroup>
 </Project>

@@ -5,6 +5,6 @@
   "layer": "platform",
   "assembly": "Kettle.Platform",
   "depends": [],
-  "checks": ["layers", "capture-sync"],
-  "budget": {"assemblyKB": 64}
+  "checks": ["layers", "capture-sync", "xr-rig", "xr-session"],
+  "budget": {"assemblyKB": 96}
 }
