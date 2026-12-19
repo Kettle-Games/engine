@@ -410,6 +410,8 @@ public static class RenderModule
     public static void Register(ComponentTypes types)
     {
         Resources.BuiltinLoader ??= Builtin;
+        lock (Runtime.AssetLoaders)
+            if (!Runtime.AssetLoaders.Contains(MaterialFile.Load)) Runtime.AssetLoaders.Add(MaterialFile.Load);
         types.Register<Shape>();
         types.Register<MeshFilter>();
         types.Register<MeshRenderer>();

@@ -424,9 +424,25 @@ static class RenderApiChecks
         Expect.Equal(new Vector3(4), shape.localBounds.size, "localBounds can be set (BardOutfit)");
         shape.ResetLocalBounds();
         Expect.Equal(Vector3.One, shape.localBounds.size, "and follows the mesh again once reset");
+        // a material a script's field names by path (RadialMenu.segmentMaterial): a Kettle material document
+        var files = new Dictionary<string, byte[]>
+        {
+            ["Assets/Body.mat"] = MaterialFile.Write("Body", "Universal Render Pipeline/Lit", 3000, new[] { "_EMISSION" },
+                new Dictionary<string, Color> { ["_BaseColor"] = new Color(0.8f, 0.2f, 0.1f, 1) }, new Dictionary<string, float> { ["_Metallic"] = 0.3f },
+                null, new Dictionary<string, string> { ["_BaseMap"] = "Assets/pic.png" }),
+            ["Assets/pic.png"] = GltfFixture.Checker(8, 2, (0, 0, 0), (255, 255, 255)),
+            ["Assets/Unity.mat"] = "%YAML 1.1\n--- !u!21 &2100000\nMaterial:\n"u8.ToArray(),
+        };
+        r.ReadFile = p => files.GetValueOrDefault(p);
+        var mat = r.Asset<Material>("Assets/Body.mat");
+        Expect.That(mat != null && mat.name == "Body" && mat.color.r is > 0.79f and < 0.81f && mat.GetFloat("_Metallic") is > 0.29f and < 0.31f
+            && mat.renderQueue == 3000 && mat.IsKeywordEnabled("_EMISSION") && mat.mainTexture is Texture2D { width: 8 }, "a .mat path loads as a Material, its picture too");
+        Expect.That(ReferenceEquals(mat, r.Asset<Material>("Assets/Body.mat")), "once per runtime");
+        int warned = Log.Warnings;
+        Expect.That(r.Asset<Material>("Assets/Unity.mat") == null && Log.Warnings > warned, "an unconverted Unity .mat warns and gives null");
         Graphics.Blit(Texture2D.whiteTexture, new RenderTexture(4, 4, 0));
         rr.RenderAndRead(scene);
-        Note.Add("camera data flags, Light.cullingMask, SupportsRenderTextureFormat, SetIndices/MeshTopology, ColorCurves, highQualitySampling, Add<T> without new(), localBounds setter, Blit (not yet)");
+        Note.Add("camera data flags, Light.cullingMask, SupportsRenderTextureFormat, SetIndices/MeshTopology, ColorCurves, highQualitySampling, Add<T> without new(), localBounds setter, Blit (not yet), .mat assets");
     }
 
     static T AddEffect<T>(VolumeProfile p) where T : VolumeComponent => p.Add<T>();

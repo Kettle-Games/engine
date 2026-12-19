@@ -125,10 +125,10 @@ static class TextureChecks
         var png = GltfFixture.Checker(64, 4, (230, 60, 50), (250, 240, 220));
         var linux = Kettle.Pipeline.Targets.Default("linux");
         var android = Kettle.Pipeline.Targets.Default("android");
-        Expect.Equal(146u, BitConverter.ToUInt32(Kettle.Pipeline.Cookers.Cook("textures/c.png", png, linux), 12), "a .png cooked for linux is BC7");
-        Expect.Equal(158u, BitConverter.ToUInt32(Kettle.Pipeline.Cookers.Cook("textures/c.png", png, android), 12), "a .png cooked for android is ASTC");
-        Expect.Equal(43u, BitConverter.ToUInt32(Kettle.Pipeline.Cookers.Cook("textures/c.png", png, null), 12), "a .png cooked without a target is RGBA8");
-        Expect.That(Kettle.Pipeline.Cookers.Settings("a.png", linux) != Kettle.Pipeline.Cookers.Settings("a.png", android), "texture cache keys differ by family");
+        // loose pictures stay RGBA8 everywhere (scripts read them on the CPU as Texture2D and Sprite)
+        foreach (var t in new[] { linux, android, null })
+            Expect.Equal(43u, BitConverter.ToUInt32(Kettle.Pipeline.Cookers.Cook("textures/c.png", png, t), 12), $"a .png cooked for {t?.Name ?? "no target"} is RGBA8 sRGB");
+        Expect.That(Kettle.Pipeline.Cookers.Settings("m.glb", linux) != Kettle.Pipeline.Cookers.Settings("m.glb", android), "model cache keys differ by family");
         var model = ModelFormat.Read(Kettle.Pipeline.Cookers.Cook("models/t.glb", GltfFixture.TestModel(), linux), "t");
         Expect.Equal(TextureEncoding.Bc7, model.Textures[0].Encoding, "a model's textures cook to BC7 for linux");
         var kmodel = ModelFormat.Write(GltfImport.Import(GltfFixture.TestModel(), "t"));
