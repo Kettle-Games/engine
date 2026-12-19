@@ -83,6 +83,9 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 - Fields a script declares as `string` keep their scalars as text (ComposerTuning's count-in words `1, 2, Ready, Go`).
 - The converter copies Assets/StreamingAssets (Bards' 25 sound fonts and 27 MIDI files, 142 MB) into the project's
   StreamingAssets, skipping unchanged files; builds ship that folder uncooked.
+- A .mat a script's field names (43 in Bards: RadialMenu's segments, the generated foliage) is written at its own path
+  as the render lane's Kettle material document: shader name (from the .shader file, or "Shader Graphs/…"), queue,
+  keywords, colours, floats, textures with their tiling.
 - CapsuleCollider.direction: capsules lie along X or Z as Unity's do (Bards' horse), for bodies, queries, bounds and
   closest points.
 - Bards after the latest merges: 404 of 404 scripts compile clean, with the player's usings.

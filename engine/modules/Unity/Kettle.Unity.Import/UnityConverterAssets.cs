@@ -1,3 +1,5 @@
+using System.Numerics;
+using Kettle.Render;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -33,6 +35,11 @@ public sealed partial class UnityConverter
             Report.Skip("sprite", $"{unityPath}: one sprite of a sheet (only whole-picture sprites come over)");
             return Value.Null;
         }
+        if (unityPath.EndsWith(".mat", StringComparison.OrdinalIgnoreCase))
+        {
+            if (dataAsked.Add(unityPath)) dataToWrite.Enqueue(unityPath);   // written as a Kettle material document
+            return Value.Of(unityPath);
+        }
         if (unityPath.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) && DataScript(unityPath) != null)
         {
             if (dataAsked.Add(unityPath)) dataToWrite.Enqueue(unityPath);
@@ -60,6 +67,7 @@ public sealed partial class UnityConverter
     {
         while (dataToWrite.TryDequeue(out var unityPath))
         {
+            if (unityPath.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)) { WriteMaterial(unityPath); continue; }
             var main = DataObject(unityPath, out string type);
             if (main == null) continue;
             var fields = new List<KeyValuePair<string, Value>>();
@@ -74,6 +82,68 @@ public sealed partial class UnityConverter
             File.WriteAllText(target, Pretty(doc.ToJson()) + "\n");
             Report.Count("data asset");
         }
+    }
+
+    /// <summary>A Unity .mat a script's field names, as the Kettle material document <see cref="MaterialFile"/> reads,
+    /// at the same path: its shader's name, render queue, keywords, colours (Unity keeps vectors with them), floats,
+    /// and textures (pictures copied over; a tiling or offset as the texture's <c>_ST</c> vector).</summary>
+    void WriteMaterial(string unityPath)
+    {
+        var mat = Project.FileAt(unityPath)?.Objects.FirstOrDefault(o => o.ClassId == 21);
+        if (mat == null) { Report.Skip("material", $"{unityPath}: no material in it"); return; }
+        var b = mat.Body;
+        var props = b["m_SavedProperties"];
+        IEnumerable<(string key, YNode value)> List(string name) =>
+            props?[name] is YSeq seq ? seq.Items.OfType<YMap>().Where(m => m.Items.Count == 1).Select(m => (m.Items[0].Key, m.Items[0].Value)) : [];
+
+        var keywords = new SortedSet<string>(StringComparer.Ordinal);
+        if (b["m_ValidKeywords"] is YSeq valid) foreach (var k in valid.Items) if (k.Text is { Length: > 0 } t) keywords.Add(t);
+        if (b["m_ShaderKeywords"]?.Text is string old) foreach (var k in old.Split(' ', StringSplitOptions.RemoveEmptyEntries)) keywords.Add(k);
+        var colors = List("m_Colors").Select(c => new KeyValuePair<string, Color>(c.key,
+            new Color(c.value["r"].Float(), c.value["g"].Float(), c.value["b"].Float(), c.value["a"]?.Float(1) ?? 1))).ToList();
+        var floats = List("m_Floats").Concat(List("m_Ints")).Select(f => new KeyValuePair<string, float>(f.key, f.value.Float())).ToList();
+        var vectors = new List<KeyValuePair<string, Vector4>>();
+        var textures = new List<KeyValuePair<string, string>>();
+        foreach (var (key, env) in List("m_TexEnvs"))
+        {
+            var r = UnityRef.Of(env["m_Texture"]);
+            string path = r.IsNone || r.BuiltIn ? null : Project.PathOf(r.Guid);
+            if (path == null || !IsPicture(path)) continue;
+            if (Picture(path) is string kettlePath) textures.Add(new(key, kettlePath));
+            var scale = env["m_Scale"]; var offset = env["m_Offset"];
+            var st = new Vector4(scale?["x"]?.Float(1) ?? 1, scale?["y"]?.Float(1) ?? 1, offset?["x"]?.Float() ?? 0, offset?["y"]?.Float() ?? 0);
+            if (st != new Vector4(1, 1, 0, 0)) vectors.Add(new(key + "_ST", st));
+        }
+        float F(string name, float fallback) => floats.FirstOrDefault(f => f.Key == name) is { Key: not null } kv ? kv.Value : fallback;
+        int queue = b["m_CustomRenderQueue"]?.Int(-1) ?? -1;
+        if (queue < 0) queue = F("_Surface", 0) >= 0.5f ? 3000 : keywords.Contains("_ALPHATEST_ON") || F("_AlphaClip", 0) >= 0.5f ? 2450 : 2000;
+        byte[] doc = MaterialFile.Write(b["m_Name"]?.Text ?? Path.GetFileNameWithoutExtension(unityPath), ShaderName(UnityRef.Of(b["m_Shader"])),
+            queue, keywords, colors, floats, vectors, textures);
+        string target = Path.Combine(Out, unityPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllBytes(target, doc);
+        Report.Count("material (for script fields)");
+    }
+
+    /// <summary>The name a shader goes by: a .shader file's <c>Shader "…"</c>, a Shader Graph's "Shader Graphs/file";
+    /// URP's Lit when it can't be told (Unity's built-in shaders).</summary>
+    string ShaderName(UnityRef shader)
+    {
+        string path = shader.IsNone || shader.BuiltIn ? null : Project.PathOf(shader.Guid);
+        if (path == null) return "Universal Render Pipeline/Lit";
+        if (path.EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase)) return "Shader Graphs/" + Path.GetFileNameWithoutExtension(path);
+        try
+        {
+            foreach (var line in File.ReadLines(Project.FullPath(path)).Take(40))
+            {
+                var t = line.TrimStart();
+                if (!t.StartsWith("Shader ", StringComparison.Ordinal)) continue;
+                int a = t.IndexOf('"'), z = a < 0 ? -1 : t.IndexOf('"', a + 1);
+                if (z > a) return t[(a + 1)..z];
+            }
+        }
+        catch (IOException) { }
+        return "Universal Render Pipeline/Lit";
     }
 
     /// <summary>Copies a picture into the converted project; its path there (a PNG beside it for formats the
