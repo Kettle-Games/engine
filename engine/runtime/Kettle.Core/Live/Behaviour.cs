@@ -8,7 +8,7 @@ namespace Kettle;
 /// Phases use Unity's names and order: Awake, OnEnable, Start, FixedUpdate, Update, LateUpdate, OnDisable, OnDestroy.
 /// A phase that throws is reported once and the behaviour is switched off; the game keeps running.
 /// </summary>
-public abstract class Behaviour : Object
+public abstract partial class Behaviour : Object
 {
     public Entity entity { get; internal set; }
     public Transform transform => entity.transform;
@@ -70,6 +70,7 @@ public abstract class Behaviour : Object
     protected internal virtual void OnReloaded() { }
 
     public T GetComponent<T>() where T : Behaviour => entity.GetComponent<T>();
+    public bool TryGetComponent<T>(out T component) where T : Behaviour => entity.TryGetComponent(out component);
     public T GetComponentInParent<T>() where T : Behaviour => entity.GetComponentInParent<T>();
     public T GetComponentInChildren<T>() where T : Behaviour => entity.GetComponentInChildren<T>();
     public T GetComponentInChildren<T>(bool includeInactive) where T : Behaviour => entity.GetComponentInChildren<T>();
@@ -118,6 +119,17 @@ public class Transform : Behaviour
     public Transform root { get { var t = this; while (t.parent != null) t = t.parent; return t; } }
     public int childCount => entity.children.Count;
     public Transform GetChild(int index) => entity.children[index].transform;
+    /// <summary>Unity's <c>foreach (Transform child in transform)</c>: the direct children, in order (no allocation).</summary>
+    public Children GetEnumerator() => new(entity.children);
+
+    public struct Children
+    {
+        readonly List<Entity> list;
+        int index;
+        internal Children(List<Entity> list) { this.list = list; index = -1; }
+        public bool MoveNext() => ++index < list.Count;
+        public readonly Transform Current => list[index].transform;
+    }
     /// <summary>A child by name, or a descendant by a path of names ("Arm/Hand"); null if there's none.</summary>
     public Transform Find(string path)
     {
@@ -215,9 +227,12 @@ public class Transform : Behaviour
     public Vector3 eulerAngles { get => Euler.FromQuaternion(rotation); set => rotation = Euler.ToQuaternion(value); }
     public Vector3 localEulerAngles { get => Euler.FromQuaternion(localRotation); set => localRotation = Euler.ToQuaternion(value); }
 
-    public Vector3 forward => Vector3.Transform(Vector3.UnitZ, rotation);
-    public Vector3 right => Vector3.Transform(Vector3.UnitX, rotation);
-    public Vector3 up => Vector3.Transform(Vector3.UnitY, rotation);
+    /// <summary>Its +Z in world space; setting it turns the object to face that way (Unity's LookRotation with world up).</summary>
+    public Vector3 forward { get => Vector3.Transform(Vector3.UnitZ, rotation); set => rotation = Quaternion.LookRotation(value); }
+    /// <summary>Its +X in world space; setting it turns the shortest way to point +X there.</summary>
+    public Vector3 right { get => Vector3.Transform(Vector3.UnitX, rotation); set => rotation = Quaternion.FromToRotation(Vector3.UnitX, value); }
+    /// <summary>Its +Y in world space; setting it turns the shortest way to point +Y there.</summary>
+    public Vector3 up { get => Vector3.Transform(Vector3.UnitY, rotation); set => rotation = Quaternion.FromToRotation(Vector3.UnitY, value); }
 
     /// <summary>Moves along the object's own axes (Unity's default, Space.Self).</summary>
     public void Translate(Vector3 by) => position += Vector3.Transform(by, rotation);
@@ -355,7 +370,21 @@ public static class Time
 {
     public static float deltaTime { get; internal set; }
     public static float unscaledDeltaTime { get; internal set; }
-    public static float fixedDeltaTime { get; internal set; } = 1f / 50f;
+    /// <summary>The fixed step's length. Setting it changes the running game's step (<see cref="Runtime.FixedStep"/>).</summary>
+    public static float fixedDeltaTime
+    {
+        get => fixedStep;
+        set { if (!(value > 0)) return; fixedStep = value; if (Runtime.Current is { } r) r.FixedStep = value; }
+    }
+    static float fixedStep = 1f / 50f;
+    internal static void SetFixedStep(float step) => fixedStep = step;
+    /// <summary>Game time at the start of the latest fixed step (what <see cref="time"/> reads inside FixedUpdate).</summary>
+    public static float fixedTime => (float)fixedTimeAsDouble;
+    public static double fixedTimeAsDouble { get; internal set; }
+    /// <summary>Real seconds since the process started, whatever the game's speed, pause or deterministic mode.</summary>
+    public static float realtimeSinceStartup => (float)realtimeSinceStartupAsDouble;
+    public static double realtimeSinceStartupAsDouble => System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds;
+    static readonly long started = System.Diagnostics.Stopwatch.GetTimestamp();
     public static double time { get; internal set; }
     /// <summary>Seconds since the game started, not slowed by <see cref="timeScale"/> or pause.</summary>
     public static double unscaledTime { get; internal set; }

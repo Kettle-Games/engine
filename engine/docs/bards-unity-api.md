@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 724 under the same name (60%), covering 88% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 740 under the same name (62%), covering 88% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -204,7 +204,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `SpriteMeshType` | 6 | ✓ |
 | `AudioRolloffMode` | 5 | ✓ |
 | `BoneWeight` | 5 |  |
-| `BoxCollider` | 5 |  |
+| `BoxCollider` | 5 | ✓ |
 | `EventType` | 5 |  |
 | `JArray` | 5 |  |
 | `JTokenType` | 5 |  |
@@ -231,15 +231,15 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `RpcDelivery` | 4 |  |
 | `SendTo` | 4 |  |
 | `SkinnedMeshRenderer` | 4 |  |
-| `SphereCollider` | 4 |  |
+| `SphereCollider` | 4 | ✓ |
 | `TMP_InputField` | 4 |  |
-| `TerrainCollider` | 4 |  |
+| `TerrainCollider` | 4 | ✓ |
 | `TerrainData` | 4 | ✓ |
 | `AudioLowPassFilter` | 3 | ✓ |
 | `CameraRenderType` | 3 |  |
-| `CapsuleCollider` | 3 |  |
+| `CapsuleCollider` | 3 | ✓ |
 | `CollisionDetectionMode` | 3 | ✓ |
-| `Coroutine` | 3 |  |
+| `Coroutine` | 3 | ✓ |
 | `Gamepad` | 3 | ✓ |
 | `InputSystemUIInputModule` | 3 | ✓ |
 | `Keyboard` | 3 | ✓ |
@@ -257,7 +257,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Synthesizer` | 3 |  |
 | `UniversalRenderPipelineAsset` | 3 |  |
 | `VerticalLayoutGroup` | 3 | ✓ |
-| `WaitForSeconds` | 3 |  |
+| `WaitForSeconds` | 3 | ✓ |
 
 101 more used fewer than 3 times.
 
@@ -498,7 +498,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `Shader.SetGlobalColor` | 3 | ✓ |
 | `Shader.SetGlobalVectorArray` | 3 | ✓ |
 | `TextAlignmentOptions.Top` | 3 | ✓ |
-| `Time.realtimeSinceStartupAsDouble` | 3 |  |
+| `Time.realtimeSinceStartupAsDouble` | 3 | ✓ |
 | `Vector3.SignedAngle` | 3 |  |
 
 194 more used fewer than 3 times.
@@ -525,7 +525,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GetComponentsInChildren<>` | 8 | ✓ |
 | `FindFirstObjectByType<>` | 6 | ✓ |
 | `Instantiate` | 6 | ✓ |
-| `StartCoroutine` | 5 |  |
+| `StartCoroutine` | 5 | ✓ |
 | `NetworkManager` | 4 |  |
 | `camera` | 4 |  |
 | `receiveShadows` | 4 | ✓ |
@@ -533,7 +533,7 @@ Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a
 | `GetComponentsInChildren` | 3 | ✓ |
 | `MissingMemberHandling` | 3 |  |
 | `ObjectCreationHandling` | 3 |  |
-| `StopCoroutine` | 3 |  |
+| `StopCoroutine` | 3 | ✓ |
 | `startLifetime` | 3 | ✓ |
 | `startSize` | 3 | ✓ |
 | `wordWrap` | 3 |  |
@@ -677,7 +677,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `AddVert` | 4 |  |
 | `DeserializeObject<>` | 4 |  |
 | `EnableKeyword` | 4 | ✓ |
-| `GetColumn` | 4 |  |
+| `GetColumn` | 4 | ✓ |
 | `GetInstanceID` | 4 | ✓ |
 | `PlayScheduled` | 4 | ✓ |
 | `SerializeValue` | 4 |  |
@@ -686,8 +686,8 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `SetOverrideTag` | 4 | ✓ |
 | `SetPositions` | 4 | ✓ |
 | `Sliced` | 4 | ✓ |
-| `TryGetComponent` | 4 |  |
-| `TryGetComponent<>` | 4 |  |
+| `TryGetComponent` | 4 | ✓ |
+| `TryGetComponent<>` | 4 | ✓ |
 | `WasReleasedThisFrame` | 4 | ✓ |
 | `additionalShaderChannels` | 4 | ✓ |
 | `colorOverLifetime` | 4 | ✓ |
@@ -765,7 +765,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-7,479 rewrites by 78 rules. Compiled against Kettle afterwards: 290 of 404 scripts compile clean; 862 errors are left by hand.
+7,502 rewrites by 84 rules. Compiled against Kettle afterwards: 300 of 404 scripts compile clean; 790 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -783,7 +783,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `Quaternion.identity` | 184 |
 | `Vector3.forward` | 166 |
 | `MonoBehaviour → Behaviour` | 165 |
-| `.magnitude on Vector2/Vector3/Vector4` | 156 |
+| `.magnitude on Vector2/Vector3/Vector4` | 157 |
 | `Vector2.zero` | 147 |
 | `Vector3.Lerp(3)` | 122 |
 | `Time.time` | 121 |
@@ -828,9 +828,15 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `.w on Vector4/Quaternion` | 5 |
 | `Vector3.left` | 5 |
 | `using UnityEngine.EventSystems` | 4 |
+| `Vector3 → Vector4` | 4 |
+| `new Vector3(2)` | 4 |
+| `new Vector4(2)` | 4 |
 | `.nearClipPlane on Camera` | 4 |
+| `Vector3 → Vector2` | 4 |
 | `new Entity(4)` | 4 |
 | `using UnityEngine.InputSystem.Controls` | 3 |
+| `Vector4 → Vector3` | 3 |
+| `Vector2 → Vector3` | 3 |
 | `Scene → LiveScene` | 3 |
 | `Random.insideUnitCircle` | 3 |
 | `using UnityEngine.InputSystem.UI` | 2 |
@@ -861,91 +867,91 @@ Matched by name only: Kettle having `position` somewhere counts.
 | `CS0103 TMP_Settings` | 10 |
 | `CS0246 SpriteRenderer` | 9 |
 | `CS0103 InputFamily` | 9 |
+| `CS0246 UnityEngine` | 8 |
 | `CS0246 ScriptableRenderContext` | 8 |
 | `CS0246 TextureCurve` | 8 |
 | `CS0246 RenderTexture` | 8 |
 | `CS0246 SoundFont` | 8 |
-| `CS0246 UnityEngine` | 8 |
 | `CS0234 BlendMode` | 8 |
 | `CS0103 Microphone` | 8 |
 | `CS0246 GUIStyle` | 7 |
 | `CS0103 GUIContent` | 7 |
-| `CS0246 NetworkList<>` | 6 |
 | `CS0616 InspirationTagAttribute` | 6 |
+| `CS0246 NetworkList<>` | 6 |
 | `CS0103 Graphics` | 6 |
 | `CS0103 GUIUtility` | 6 |
 | `CS0103 InputFamilies` | 6 |
 | `CS0103 Event` | 6 |
 | `CS0246 RenderParams` | 5 |
 | `CS0246 TextureHandle` | 5 |
-| `CS0246 BoxCollider` | 5 |
 | `CS0246 BoneWeight` | 5 |
 | `CS0246 JsonSerializerSettings` | 5 |
 | `CS0103 LightType` | 5 |
 | `CS0103 LightShadows` | 5 |
 | `CS0246 JArray` | 5 |
 | `CS0103 QualitySettings` | 5 |
-| `CS0103 StartCoroutine` | 5 |
 | `CS0103 JsonConvert` | 5 |
 | `CS0103 EventType` | 5 |
 | `CS0103 JTokenType` | 5 |
 | `CS0246 TMP_InputField` | 4 |
-| `CS0246 SphereCollider` | 4 |
 | `CS0246 Unity` | 4 |
 | `CS0246 Rpc` | 4 |
 | `CS0103 SendTo` | 4 |
 | `CS0103 RpcDelivery` | 4 |
 | `CS1061 Light.type` | 4 |
-| `CS1503 Vector3, Vector4` | 4 |
-| `CS1061 Matrix4x4.GetColumn` | 4 |
 | `CS0246 SkinnedMeshRenderer` | 4 |
-| `CS0246 TerrainCollider` | 4 |
 | `CS0234 RenderQueue` | 4 |
-| `CS1503 float, Vector2` | 4 |
-| `CS1503 float, Vector3` | 4 |
-| `CS1579 Transform, Transform` | 4 |
 | `CS0246 NetworkManager` | 4 |
-| `CS0029 Vector3, Vector2` | 4 |
 | `CS1061 MaterialPropertyBlock.SetMatrix` | 4 |
+| `CS0616 StreamingAssetFileAttribute` | 3 |
 | `CS0246 UniversalRenderPipelineAsset` | 3 |
+| `CS0246 MeltySynth` | 3 |
 | `CS0246 Synthesizer` | 3 |
 | `CS0246 RequireComponent` | 3 |
 | `CS0246 NetworkListEvent<>` | 3 |
-| `CS0246 Coroutine` | 3 |
-| `CS0616 StreamingAssetFileAttribute` | 3 |
-| `CS0246 MeltySynth` | 3 |
 | `CS0103 CameraRenderType` | 3 |
-| `CS0117 Time.realtimeSinceStartupAsDouble` | 3 |
 | `CS0103 RenderTextureFormat` | 3 |
 | `CS0246 MeshCollider` | 3 |
-| `CS0103 RectTransformUtility` | 3 |
 | `CS0103 color` | 3 |
+| `CS0103 graphic` | 3 |
 | `CS0103 FullScreenMode` | 3 |
 | `CS0117 Screen.fullScreenMode` | 3 |
-| `CS0103 graphic` | 3 |
 | `CS0234 NetworkManager` | 3 |
+| `CS0103 RectTransformUtility` | 3 |
 | `CS0103 MissingMemberHandling` | 3 |
 | `CS0103 ObjectCreationHandling` | 3 |
 | `CS1061 NetworkObject.NetworkObjectId` | 3 |
-| `CS0103 StopCoroutine` | 3 |
-| `CS0246 WaitForSeconds` | 3 |
 | `CS1061 InputActionReference.asset` | 3 |
-| `CS0246 CapsuleCollider` | 3 |
 | `CS0103 TMPro` | 3 |
+| `CS0246 VolumeProfile` | 2 |
+| `CS0246 Property` | 2 |
+| `CS0246 JToken` | 2 |
+| `CS0246 VertexHelper` | 2 |
+| `CS0246 Scrollbar` | 2 |
+| `CS0246 RasterGraphContext` | 2 |
+| `CS0246 InputFamily` | 2 |
+| `CS0246 ISession` | 2 |
+| `CS0246 TMPro` | 2 |
+| `CS0246 ContextMenu` | 2 |
+| `CS0117 Physics.ComputePenetration` | 2 |
+| `CS0246 UniversalAdditionalCameraData` | 2 |
+| `CS1061 Material.SetVectorArray` | 2 |
+| `CS1061 Shader.isSupported` | 2 |
+| `CS1061 TextMeshProUGUI.alpha` | 2 |
 
-171 more kinds, 217 errors.
+144 more kinds, 172 errors.
 
 | Error code | Count |
 |---|---|
-| CS0103 | 466 |
-| CS0246 | 212 |
-| CS1061 | 88 |
-| CS0117 | 20 |
+| CS0103 | 458 |
+| CS0246 | 190 |
+| CS1061 | 78 |
 | CS0234 | 19 |
-| CS1503 | 19 |
-| CS0311 | 11 |
+| CS0117 | 12 |
+| CS0311 | 12 |
 | CS0616 | 9 |
-| CS1579 | 4 |
-| CS0029 | 4 |
+| CS1503 | 5 |
 | CS0266 | 3 |
 | CS0115 | 2 |
+| CS0119 | 1 |
+| CS1501 | 1 |

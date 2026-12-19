@@ -413,7 +413,7 @@ public sealed class UnityConverter
     {
         var b = co.Body;
         if (b["m_Enabled"]?.Int(1) == 0) { Report.Skip(co.Type, "switched off"); return; }
-        var c = Add(cx, o, co, "Collider");
+        var c = Add(cx, o, co, co.ClassId switch { 65 => "BoxCollider", 135 => "SphereCollider", _ => "CapsuleCollider" });
         if (b["m_IsTrigger"]?.Int() == 1) { c.Fields.Add(new("isTrigger", Value.Of(true))); Report.Count("trigger"); }
         var center = Vec3(b["m_Center"], Vector3.Zero);
         switch (co.ClassId)
@@ -423,13 +423,11 @@ public sealed class UnityConverter
                 break;
             case 135:
                 float r = b["m_Radius"]?.Float(0.5f) ?? 0.5f;
-                c.Fields.Add(new("shape", Value.Of("Sphere")));
                 c.Fields.Add(new("size", V(new Vector3(2 * r))));
                 break;
             default:
                 float cr = b["m_Radius"]?.Float(0.5f) ?? 0.5f, h = b["m_Height"]?.Float(2) ?? 2;
                 if ((b["m_Direction"]?.Int(1) ?? 1) != 1) Report.Skip("CapsuleCollider", "lying along X or Z (made upright)");
-                c.Fields.Add(new("shape", Value.Of("Capsule")));
                 c.Fields.Add(new("size", V(new Vector3(2 * cr, h, 2 * cr))));
                 break;
         }

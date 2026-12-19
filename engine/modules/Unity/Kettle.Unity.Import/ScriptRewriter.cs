@@ -27,6 +27,7 @@ public sealed class RewriteRule
         "prefix" => From + ".",
         "new" => $"new {string.Join("/", On)}({Args})",
         "operator" => $"{string.Join("/", On)} {From} {To}",
+        "conversion" => $"{From} → {string.Join("/", On)}",
         _ => Kind,
     };
 
@@ -216,6 +217,7 @@ public sealed class ScriptRewriter
     {
         var edits = new Dictionary<SyntaxNode, Edit>();
         var game = model.Compilation.Assembly;
+        CollectConversions(model, root, edits);
         foreach (var node in root.DescendantNodes())
         {
             switch (node)
@@ -329,11 +331,39 @@ public sealed class ScriptRewriter
     void CollectNew(SemanticModel model, ObjectCreationExpressionSyntax oc, Dictionary<SyntaxNode, Edit> edits)
     {
         if (oc.Initializer != null) return;
-        if (model.GetTypeInfo(oc).Type is not INamedTypeSymbol t || t is IErrorTypeSymbol || t.ContainingNamespace?.ToDisplayString() != "Kettle") return;
+        if (model.GetTypeInfo(oc).Type is not INamedTypeSymbol t || t is IErrorTypeSymbol) return;
+        string ns = t.ContainingNamespace?.ToDisplayString();
+        // Kettle's types by rule; System.Numerics' only where Unity's constructor has no match (new Vector3(x, y))
+        if (ns != "Kettle" && !(ns == "System.Numerics" && model.GetSymbolInfo(oc).Symbol == null)) return;
         int n = oc.ArgumentList?.Arguments.Count ?? 0;
         var rule = Rules.FirstOrDefault(r => r.Kind == "new" && r.On.Contains(t.Name) && r.Args == n && (!r.InBehaviour || InBehaviour(model, oc)));
         if (rule != null) edits[oc] = new Edit(rule, "new");
     }
+
+    // Unity converts between Vector2, Vector3 and Vector4 implicitly (new parts 0, extra parts dropped); System.Numerics
+    // doesn't. Where the compiler says such a conversion is missing, it's made explicit: v.AsVector3() and so on.
+    static readonly Regex Quoted = new("'([^']*)'", RegexOptions.Compiled);
+
+    void CollectConversions(SemanticModel model, SyntaxNode root, Dictionary<SyntaxNode, Edit> edits)
+    {
+        foreach (var d in model.GetDiagnostics())
+        {
+            if (d.Id is not ("CS1503" or "CS0029" or "CS0030") || d.Location.SourceTree != root.SyntaxTree) continue;
+            var quoted = Quoted.Matches(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Select(m => m.Groups[1].Value).ToList();
+            if (quoted.Count < 2) continue;
+            string from = VectorName(quoted[^2]), to = VectorName(quoted[^1]);
+            if (from == null || to == null || from == to) continue;
+            var rule = Rules.FirstOrDefault(r => r.Kind == "conversion" && r.From == from && r.On.Contains(to));
+            if (rule == null) continue;
+            var node = root.FindNode(d.Location.SourceSpan, getInnermostNodeForTie: true);
+            if (node is ArgumentSyntax arg) node = arg.Expression;
+            var value = node is CastExpressionSyntax cast ? cast.Expression : node as ExpressionSyntax;
+            if (value == null || model.GetTypeInfo(value).Type?.ToDisplayString() != "System.Numerics." + from) continue;
+            edits[node] = new Edit(rule, "conversion");
+        }
+    }
+
+    static string VectorName(string type) => type is "System.Numerics.Vector2" or "System.Numerics.Vector3" or "System.Numerics.Vector4" ? type[16..] : null;
 
     // Unity's matrices multiply the other way round (a * b applies b first): a product of two System.Numerics
     // matrices swaps its operands, once (the swapped node is marked so later passes leave it).
@@ -468,6 +498,14 @@ public sealed class ScriptRewriter
         {
             SyntaxNode ns = rewritten is QualifiedNameSyntax ? SyntaxFactory.ParseName(edit.Rule.Usings[0]) : SyntaxFactory.ParseExpression(edit.Rule.Usings[0]);
             return ns.WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
+        }
+        if (edit.Kind == "conversion")
+        {
+            var value = rewritten is CastExpressionSyntax c ? c.Expression : (ExpressionSyntax)rewritten;
+            var operand = value.WithoutTrivia();
+            if (!IsPrimary(operand)) operand = SyntaxFactory.ParenthesizedExpression(operand);
+            var made = SyntaxFactory.ParseExpression(edit.Rule.To.Replace("$self", operand.ToFullString()));
+            return made.WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
         }
         if (edit.Kind == "type")
         {

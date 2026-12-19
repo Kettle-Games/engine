@@ -392,3 +392,11 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   as nothing different); `maxParticleSize` (a share of the screen) isn't applied; bursts, sub-emitters, collision,
   trails, texture-sheet animation and colouring by the shape's texture aren't there. Mesh and Box shells emit from
   the volume. Bards' smoke and weather should read; sparks that stretch will look round.
+- Coroutines: only what Bards yields (null, `WaitForSeconds`, a `Coroutine`, an `IEnumerator`) is understood;
+  anything else waits a frame, with a warning. A hot reload stops the coroutines of the behaviours it swaps (their
+  iterators belong to the old code), with a warning; a game can start them again in `OnReloaded`. A coroutine waiting on
+  a nested one resumes the frame after it ends.
+- `MeshCollider` isn't there yet (Bards' ScatterField merges rock meshes into one, and two scripts test `convex`): it
+  needs mesh data in the physics module, which depends only on Kettle.Core. Next physics step.
+- `Time.realtimeSinceStartup` is the real clock even in deterministic runs; Bards reads it for hitch timing and
+  editor-only animation, which a replay doesn't need to match.

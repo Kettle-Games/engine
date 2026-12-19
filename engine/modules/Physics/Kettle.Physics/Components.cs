@@ -8,8 +8,9 @@ public enum ColliderShape { Box, Sphere, Capsule }
 /// <summary>A solid shape on its object, scaled with it. Without a <see cref="Rigidbody"/> on the same object it is
 /// static (the ground, rocks, walls); with one it moves with the body. Box: <see cref="size"/> is the box; sphere: the
 /// diameter is size.x; capsule (upright): the height is size.y and the diameter size.x. A non-uniform scale makes a
-/// sphere's radius the largest axis, as in Unity.</summary>
-public sealed class Collider : Behaviour
+/// sphere's radius the largest axis, as in Unity. Unity's typed colliders (<see cref="BoxCollider"/>,
+/// <see cref="SphereCollider"/>, <see cref="CapsuleCollider"/>, <see cref="TerrainCollider"/>) are this with the shape fixed.</summary>
+public class Collider : Behaviour
 {
     /// <summary>A shape made in code instead of <see cref="shape"/> (a terrain's heightfield). Call
     /// <see cref="Rebuild"/> when what it makes changes.</summary>
@@ -104,6 +105,39 @@ public sealed class Collider : Behaviour
 
     public Rigidbody attachedRigidbody { get { var r = GetComponent<Rigidbody>(); return r != null && r.isActiveAndEnabled ? r : null; } }
 }
+
+/// <summary>Unity's BoxCollider: a <see cref="Collider"/> that is a box of <see cref="Collider.size"/>.</summary>
+public sealed class BoxCollider : Collider
+{
+    public BoxCollider() { shape = ColliderShape.Box; }
+}
+
+/// <summary>Unity's SphereCollider: a <see cref="Collider"/> that is a ball of <see cref="radius"/>.</summary>
+public sealed class SphereCollider : Collider
+{
+    public SphereCollider() { shape = ColliderShape.Sphere; }
+    public float radius { get => size.X * 0.5f; set { size = new Vector3(value * 2); Rebuild(); } }
+}
+
+/// <summary>Unity's CapsuleCollider: a <see cref="Collider"/> that is an upright capsule of <see cref="radius"/> and
+/// <see cref="height"/> (end to end). Kettle's capsules stand along Y: another <see cref="direction"/> is kept but
+/// warned about.</summary>
+public sealed class CapsuleCollider : Collider
+{
+    public CapsuleCollider() { shape = ColliderShape.Capsule; size = new Vector3(1, 2, 1); }
+    public float radius { get => size.X * 0.5f; set { size = new Vector3(value * 2, size.Y, value * 2); Rebuild(); } }
+    public float height { get => size.Y; set { size = new Vector3(size.X, value, size.Z); Rebuild(); } }
+    int dir = 1;
+    /// <summary>0 X, 1 Y, 2 Z: Kettle makes every capsule upright (Y).</summary>
+    public int direction
+    {
+        get => dir;
+        set { dir = value; if (value != 1) Log.Warn($"{this}: CapsuleCollider.direction {value}: Kettle's capsules stand along Y"); }
+    }
+}
+
+/// <summary>Unity's TerrainCollider: the <see cref="Collider"/> a terrain adds for its heightfield (a custom shape).</summary>
+public sealed class TerrainCollider : Collider { }
 
 /// <summary>Makes a collision shape in code (sizes already scaled by <paramref name="scale"/>, the object's).</summary>
 public interface ICollisionShape
@@ -408,6 +442,10 @@ public static class PhysicsModule
     public static PhysicsSystem Register(Runtime runtime, bool simulate = true)
     {
         runtime.Types.Register<Collider>();
+        runtime.Types.Register<BoxCollider>();
+        runtime.Types.Register<SphereCollider>();
+        runtime.Types.Register<CapsuleCollider>();
+        runtime.Types.Register<TerrainCollider>();
         runtime.Types.Register<Rigidbody>();
         return simulate ? runtime.Add(new PhysicsSystem(runtime)) : null;
     }

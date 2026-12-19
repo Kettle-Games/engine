@@ -169,6 +169,34 @@ public static class VectorMath
         /// <summary>A direction: rotation and scale, no translation.</summary>
         public Vector3 MultiplyVector(Vector3 vector) => Vector3.TransformNormal(vector, m);
         public Vector3 GetPosition() => m.Translation;
+        /// <summary>Unity's column <paramref name="index"/> (0 to 2: the axes, 3: the position), which is
+        /// System.Numerics' row of that index.</summary>
+        public Vector4 GetColumn(int index) => index switch
+        {
+            0 => new(m.M11, m.M12, m.M13, m.M14),
+            1 => new(m.M21, m.M22, m.M23, m.M24),
+            2 => new(m.M31, m.M32, m.M33, m.M34),
+            3 => new(m.M41, m.M42, m.M43, m.M44),
+            _ => throw new IndexOutOfRangeException("Matrix4x4 column " + index),
+        };
+    }
+
+    extension(ref Matrix4x4 m)
+    {
+        /// <summary>Sets Unity's column <paramref name="index"/> (System.Numerics' row).</summary>
+        public void SetColumn(int index, Vector4 column)
+        {
+            switch (index)
+            {
+                case 0: m.M11 = column.X; m.M12 = column.Y; m.M13 = column.Z; m.M14 = column.W; break;
+                case 1: m.M21 = column.X; m.M22 = column.Y; m.M23 = column.Z; m.M24 = column.W; break;
+                case 2: m.M31 = column.X; m.M32 = column.Y; m.M33 = column.Z; m.M34 = column.W; break;
+                case 3: m.M41 = column.X; m.M42 = column.Y; m.M43 = column.Z; m.M44 = column.W; break;
+                default: throw new IndexOutOfRangeException("Matrix4x4 column " + index);
+            }
+        }
+        /// <summary>A Vector3 column gets w = 0, as Unity's conversion gives.</summary>
+        public void SetColumn(int index, Vector3 column) => m.SetColumn(index, new Vector4(column, 0));
     }
 
     extension(Vector2)

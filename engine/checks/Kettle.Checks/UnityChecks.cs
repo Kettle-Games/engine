@@ -498,7 +498,7 @@ static class UnityChecks
     }
 
     // A MonoBehaviour around a rule's "before" statements; the fields give the snippets something to work on.
-    const string Probe = "using UnityEngine;\npublic class Probe : MonoBehaviour\n{\n    public Vector3 v; public Vector2 v2; public Quaternion q; public float f; public Transform other; public Matrix4x4 m;\n    void Check()\n    {\n%BODY%\n    }\n}\n";
+    const string Probe = "using UnityEngine;\npublic class Probe : MonoBehaviour\n{\n    public Vector3 v; public Vector2 v2; public Quaternion q; public float f; public Transform other; public Matrix4x4 m; public Vector4 v4;\n    void Check()\n    {\n%BODY%\n    }\n}\n";
 
     [Check("unity-rewrite", Order = 45)]
     static void UnityRewrite()
@@ -586,7 +586,7 @@ static class UnityChecks
         var crate = Find("Crate");
         Expect.Equal("cube", crate.GetComponent<Shape>().mesh, "built-in cube");
         Expect.Equal("#3366E6", crate.GetComponent<Shape>().color.ToString(), "cube colour from its material");
-        Expect.That(crate.GetComponent<Kettle.Physics.Collider>() != null, "box collider");
+        Expect.That(crate.GetComponent<Kettle.Physics.BoxCollider>() != null, "a BoxCollider stays one");
         var spinner = crate.components.OfType<DataComponent>().FirstOrDefault(d => d.typeName == "Spinner") ?? throw new CheckFailed("the script kept as data");
         var fields = spinner.fields.ToDictionary(f => f.Key, f => f.Value);
         Expect.Equal(45.0, fields["speed"].AsNumber, "script number field");

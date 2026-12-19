@@ -497,6 +497,7 @@ public sealed partial class LiveScene
             for (int i = 0; i < list.Count; i++) if (map.TryGetValue(list[i], out var n)) list[i] = (Behaviour)n;
         }
         In(behaviours, map); In(added, map); In(toStart, map);
+        StopSwappedCoroutines(map);
         foreach (var e in entities.Values)
         {
             In(e.components, map);

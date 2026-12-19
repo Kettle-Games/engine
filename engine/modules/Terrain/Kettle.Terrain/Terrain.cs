@@ -8,7 +8,7 @@ namespace Kettle.Terrain;
 /// <summary>
 /// Ground made from a heightmap, as Unity's Terrain: <see cref="data"/> is a <c>*.terrain.json</c> file in the project
 /// (or a script sets <see cref="terrainData"/>). It draws itself, ground in <see cref="color"/> and slopes steeper
-/// than <see cref="steepAngle"/> in <see cref="steepColor"/>, and is solid: it adds a static <see cref="Collider"/>
+/// than <see cref="steepAngle"/> in <see cref="steepColor"/>, and is solid: it adds a static <see cref="TerrainCollider"/>
 /// whose shape is its heightfield. The terrain starts at its object's position and runs along +x and +z; like Unity's,
 /// it isn't meant to be rotated. A sculpted change shows, and collides, from the next frame.
 /// </summary>
@@ -74,7 +74,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         if (!enabledTerrains.Contains(this)) enabledTerrains.Add(this);
         activeTerrain = this;
         if (!collide) return;
-        collider = GetComponent<Collider>() ?? entity.AddComponent<Collider>();
+        collider = GetComponent<TerrainCollider>() ?? entity.AddComponent<TerrainCollider>();
         collider.custom = this;
         collided = _data?.Version ?? -1;
     }

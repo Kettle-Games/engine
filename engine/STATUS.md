@@ -1073,10 +1073,22 @@ Quest headset aren't tried yet)
     along with their object (beside its solid colliders on one rigidbody); queries see them when asked or by
     `Physics.queriesHitTriggers` (true, as in Unity). `Collider.ClosestPoint` (box, sphere, capsule) and
     `ClosestPointOnBounds`; `Rigidbody.constraints` (frozen axes), `detectCollisions`, `collisionDetectionMode`.
-    No OnTriggerEnter/OnCollisionEnter: Bards uses none.
-- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,479 rewrites in about 37 s; afterwards 290 of 404 scripts compile
-  clean against Kettle and 862 errors are left by hand (from 17,906 with the rewrite alone, before the attributes and
-  the rest). Kettle now has 724 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
+    No OnTriggerEnter/OnCollisionEnter: Bards uses none. Unity's typed colliders `BoxCollider`, `SphereCollider`
+    (`radius`), `CapsuleCollider` (`radius`, `height`, `direction`) and `TerrainCollider` (what a terrain adds) are a
+    `Collider` with its shape fixed; the converter writes Unity's as the matching type, so `case BoxCollider box:` works.
+  - Coroutines: `StartCoroutine` (runs to the first `yield` at once), `yield return null`, `new WaitForSeconds(s)`
+    (game time), another `Coroutine` or an `IEnumerator` (waits for it), `StopCoroutine` by handle or iterator,
+    `StopAllCoroutines`. They resume after Update, end with their behaviour or when its object is switched off, keep
+    running while it's disabled (as in Unity), and a throw ends only that coroutine. Nothing allocates per frame.
+  - Time: `fixedTime`/`fixedTimeAsDouble` (and `time` reads it inside FixedUpdate), a settable `fixedDeltaTime` (the
+    runtime's step), `realtimeSinceStartup`/`AsDouble`. `foreach (Transform child in transform)`, settable
+    `forward`/`right`/`up`, `TryGetComponent`, `Matrix4x4.GetColumn`/`SetColumn`.
+  - The script rewriter makes Unity's implicit vector conversions explicit where the compiler finds one missing
+    (`v2 = v3` → `v3.AsVector2()`, `(Vector3)m.GetColumn(3)` → `.AsVector3()`, a Vector3 passed as a Vector4), and
+    writes `new Vector3(x, y)` as `new Vector3(x, y, 0)` (Vector4 likewise).
+- For Bards (404 scripts, 94k lines; 45 editor scripts aside): 7,502 rewrites; afterwards 300 of 404 scripts compile
+  clean against Kettle and 790 errors are left by hand (285 of them in SoundGym, a dev tool) (from 17,906 with the rewrite alone, before the attributes and
+  the rest). Kettle now has 740 of the 1,197 Unity names the scripts use, covering 88% of uses (42% before). The
   largest gaps left: IMGUI (`GUILayout`, `GUI`: only SoundGym, a dev tool), Netcode (`NetworkManager`, `NetworkObject`),
   `Microphone`, render-pipeline hooks and settings, and Kettle-Games/core's packages (`InputGlyphs`), whose sources aren't in
   the Bards clone. What's
@@ -1140,10 +1152,16 @@ Quest headset aren't tried yet)
   finish, Stop-and-clear and `maxParticles`; a 1 m particle 5 m away is 50 pixels; local space moves with its object,
   world space stays; gravity; size and colour over the particle's life; a soft texture; a smoke plume over the meadow
   allocates nothing over 60 frames; a destroyed system draws nothing. ![smoke](docs/status/m13-particles.png)
+- `unity-coroutines`: a Composer-style reveal (waits 0.5 s to the frame, runs a nested iterator, waits for a sweep it
+  started), stopping by handle, by iterator, all at once, by switching the object off and by destroying; a disabled
+  behaviour's coroutines going on; a throwing one reported and ended; the fixed clock and a settable step; real
+  time; `foreach` over a transform, setting `forward` and `up`, `TryGetComponent`, matrix columns.
+- `unity-rewrite` covers the six vector conversions and the short vector constructors (111 rules).
 - `physics-ball` now also covers the NonAlloc queries (each collider once), a collider's world bounds, and layers:
   Ignore Raycast left out by default, masks picking a layer, a script moving an object between layers; and
   triggers (hit by default, passed by Ignore and by queriesHitTriggers off, a ball falling through one, one beside a
-  solid on a moving body), closest points, a frozen axis and a body with detectCollisions off.
+  solid on a moving body), closest points, a frozen axis and a body with detectCollisions off; typed colliders (a SphereCollider's radius and a
+  CapsuleCollider's height as rays find them, matched by type).
 - `unity-ui`: a HUD built as Bards builds its own (`new GameObject(name, typeof(Canvas), typeof(CanvasScaler))`, then
   RectTransforms parented under it): the scale against a 1280×720 reference, each element's rectangle from its
   anchors and offsets, localPosition and anchoredPosition kept together, preferred text sizes, rich text, and the

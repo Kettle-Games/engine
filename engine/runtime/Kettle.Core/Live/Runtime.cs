@@ -25,7 +25,7 @@ public sealed partial class Runtime
     public float Speed = 1f;
     public long Frame { get; private set; }
     public double Seconds { get; private set; }
-    double accumulator;
+    double accumulator, fixedSeconds;
 
     /// <summary>Behaviours switched off after throwing, and other warnings (each reported once).</summary>
     public readonly List<string> Problems = new();
@@ -139,7 +139,7 @@ public sealed partial class Runtime
         Time.unscaledDeltaTime = unscaled;
         Time.unscaledTime += unscaled;
         Time.timeScale = Speed;
-        Time.fixedDeltaTime = FixedStep;
+        Time.SetFixedStep(FixedStep);
         var scenes = Scenes;
         for (int i = 0; i < scenes.Count; i++) scenes[i].StartPending();
         for (int i = 0; i < systems.Count; i++) systems[i].FrameStart(dt);
@@ -151,16 +151,20 @@ public sealed partial class Runtime
         while (accumulator >= FixedStep && steps < MaxFixedStepsPerFrame)
         {
             using var fixedScope = fixedZone.Begin();
+            Time.time = Time.fixedTimeAsDouble = fixedSeconds;
             for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.FixedUpdate);
             for (int i = 0; i < systems.Count; i++) systems[i].FixedStep(FixedStep);
             accumulator -= FixedStep;
+            fixedSeconds += FixedStep;
             steps++;
         }
+        Time.time = Seconds;
         if (steps == MaxFixedStepsPerFrame && accumulator > FixedStep) accumulator = 0;   // too slow to catch up: drop time
         Time.inFixedTimeStep = false;
         Time.deltaTime = dt;
 
         using (updateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.Update);
+        for (int i = 0; i < scenes.Count; i++) scenes[i].RunCoroutines();
         using (lateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.LateUpdate);
         for (int i = 0; i < scenes.Count; i++) scenes[i].EndFrame();
         using (systemsZone.Begin()) for (int i = 0; i < systems.Count; i++) systems[i].FrameEnd(dt);

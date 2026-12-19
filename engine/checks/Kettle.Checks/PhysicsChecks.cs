@@ -179,6 +179,30 @@ static class PhysicsChecks
             a.Scene.Destroy(zone); a.Scene.Destroy(drop); a.Scene.Destroy(cart);
             a.Runtime.Tick(0);
 
+            // Unity's typed colliders: the shape is fixed, sizes read as Unity names them
+            var orb = a.Scene.Spawn("Typed Ball");
+            orb.transform.position = new Vector3(15, 3, 15);
+            var sc = orb.AddComponent<SphereCollider>();
+            sc.radius = 1.5f;
+            var pole = a.Scene.Spawn("Typed Pole");
+            pole.transform.position = new Vector3(-15, 3, 15);
+            var cc = pole.AddComponent<CapsuleCollider>();
+            cc.radius = 0.25f; cc.height = 4;
+            var crate = a.Scene.Spawn("Typed Crate");
+            crate.transform.position = new Vector3(0, 3, 15);
+            var bc = crate.AddComponent<BoxCollider>();
+            bc.size = new Vector3(2, 2, 2);
+            a.Runtime.Tick(0);
+            Expect.That(Phys.Raycast(new Vector3(15, 10, 15), -Vector3.UnitY, out hit, 100) && hit.collider == sc && MathF.Abs(hit.point.Y - 4.5f) < 0.01f,
+                $"a SphereCollider of radius 1.5 is hit 1.5 above its centre ({hit.point.Y})");
+            Expect.That(Phys.Raycast(new Vector3(-15, 10, 15), -Vector3.UnitY, out hit, 100) && hit.collider == cc && MathF.Abs(hit.point.Y - 5) < 0.01f,
+                $"a CapsuleCollider of height 4 is hit 2 above its centre ({hit.point.Y})");
+            static string Kind(Collider c) => c switch { BoxCollider b => "box " + b.size.X, CapsuleCollider k => "capsule " + k.height, SphereCollider s => "sphere " + s.radius, _ => "other" };
+            Expect.That(Kind(bc) == "box 2" && Kind(cc) == "capsule 4" && Kind(sc) == "sphere 1.5" && Kind(a.Scene.Find("Ground").GetComponent<Collider>()) == "other",
+                "typed colliders match by type, a plain Collider matches none");
+            a.Scene.Destroy(orb); a.Scene.Destroy(pole); a.Scene.Destroy(crate);
+            a.Runtime.Tick(0);
+
             // steady stepping allocates nothing
             Expect.That(rb.IsSleeping(), "a ball at rest goes to sleep");
             for (int i = 0; i < 20; i++) { a.Runtime.Tick(0); rb.AddForce(new Vector3(1, 0, 0)); Phys.Raycast(Vector3.UnitY * 5, -Vector3.UnitY, out _); }
@@ -191,7 +215,7 @@ static class PhysicsChecks
             var s2 = a.Runtime.Restart(a.Scene, SceneFormat.Read(RampScene, "ramp"));
             for (int i = 0; i < 2; i++) a.Runtime.Tick(0);
             Expect.Equal(4, a.Physics.Bodies, "a restarted scene has its four bodies again (had " + bodies + ")");
-            Note.Add($"ball rolled to ({p.X:F2}, {p.Y:F3}, {p.Z:F2}), spin up to {a.MaxSpin:F1} rad/s; same twice; rays, sweeps, overlaps; triggers, closest points, frozen axes, detectCollisions; 0 bytes a frame");
+            Note.Add($"ball rolled to ({p.X:F2}, {p.Y:F3}, {p.Z:F2}), spin up to {a.MaxSpin:F1} rad/s; same twice; rays, sweeps, overlaps; triggers, closest points, frozen axes, detectCollisions, typed colliders; 0 bytes a frame");
         }
         finally { a.Physics.Dispose(); }
     }

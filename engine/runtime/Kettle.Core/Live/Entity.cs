@@ -32,6 +32,8 @@ public sealed class Entity : Object
         return null;
     }
 
+    public bool TryGetComponent<T>(out T component) where T : Behaviour => (component = GetComponent<T>()) != null;
+
     public Behaviour GetComponent(ObjectId componentId)
     {
         for (int i = 0; i < components.Count; i++) if (components[i].componentId == componentId) return components[i];
