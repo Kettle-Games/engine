@@ -47,7 +47,7 @@ public sealed class Toasts : IDisposable
         public long Seq;          // the entry, for its Undo button (0: none)
         public bool Refusal;
         public float Age;
-        public string Action, ActionLabel;   // a button of its own (Back to before): the line it sends
+        public Action Action; public string ActionLabel;   // a button of its own (Back to before)
     }
 
     public const float Life = 3.5f;
@@ -79,13 +79,13 @@ public sealed class Toasts : IDisposable
     /// <summary>A plain answer (a query from the command field), in the neutral colour.</summary>
     public void Say(string text) => Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = Who.Kernel });
 
-    /// <summary>A toast with a button of its own: <paramref name="label"/> sends <paramref name="line"/> (while it's
+    /// <summary>A toast with a button of its own: <paramref name="label"/> runs <paramref name="act"/> (while it's
     /// the newest).</summary>
-    public void Offer(string text, string label, string line) =>
-        Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = Who.Mouse, Action = line, ActionLabel = label });
+    public void Offer(string text, string label, Action act, Who who = Who.Mouse) =>
+        Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label });
 
-    /// <summary>The line of the toast button clicked in the last <see cref="Draw"/>, or null.</summary>
-    public string Chosen { get; private set; }
+    /// <summary>The toast button clicked in the last <see cref="Draw"/>, or null.</summary>
+    public Action Chosen { get; private set; }
 
     void Add(Toast t)
     {
@@ -324,8 +324,7 @@ public sealed partial class FocusChrome : IDisposable
     {
         Toasts.Step(dt);
         if (Toasts.Draw(ui, screenW / 2, screenH - Margin)) commands.Send("undo");
-        if (Toasts.Chosen is { } line && commands.Send(line) && commands.LastAnswer.Length > 0)
-            Toasts.Say(char.ToUpperInvariant(commands.LastAnswer[0]) + commands.LastAnswer[1..]);
+        Toasts.Chosen?.Invoke();
     }
 
     public void Dispose()

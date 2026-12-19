@@ -5,6 +5,16 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4 fixes (the Coordinator's list).**
+- Shared sessions: Restart and Back to before go through the session (`SessionClient.Restart` /
+  `BackToBeforeRestart`), so nobody's world forks. The studio follows `PlayChanged`: on "restart" its world keeps
+  what it was and restarts, and the toast offers Back to before ("Mira restarted meadow …"); on "back" it returns.
+  Toast buttons now run a callback (`Toasts.Offer(text, label, Action)`). Check `editor-session-restart`.
+- A group's selection box covers all its parts (a pine's trunk and crown, not the empty root's cube at its base):
+  `ScreenBox` unions the children. `docs/status/editor/r4-group-box.png`; a block in `editor-shell`.
+- On Now the handles sit on the running object, and a drag sends `now` (move, rotate, scale), counted as a change
+  for now. `docs/status/editor/r4-now-handles.png`; a block in `editor-start-now`.
+
 **Fix: `undo mine` in replays.** CI's `both-shells` replays recorded shell lines as a script, and `undo mine` found
 nothing "yours". Now `undo mine` means the asker's own party: the person at this machine for any of their inputs,
 else the same source (`Kernel.SameParty`). Lesson: run the suite with `--slow` before pushing, as CI does.

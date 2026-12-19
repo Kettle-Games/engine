@@ -13,13 +13,63 @@ public sealed partial class StudioShell
     long mineAtRestart = -1;
 
     /// <summary>Restarts the scene, remembering the world just before: the toast offers Back to before, and so does
-    /// Ctrl Z until you change something.</summary>
+    /// Ctrl Z until you change something. In a shared session the restart is the session's (everyone's world
+    /// restarts, and the toast comes when the session says so).</summary>
     public void Restart()
     {
-        if (!Commands.Send("restart scene")) return;
         mineAtRestart = k.NewestMine()?.Seq ?? 0;
-        if (k.Live?.CanGoBack == true)
-            Toasts.Offer($"Restarted {FocusChrome.SceneTitle(k.ActiveScene)} (it was at frame {k.Live.BeforeFrame})", "Back to before", "back to before");
+        if (k.Session is { Connected: true } session) { session.Restart(); return; }
+        if (!Commands.Send("restart scene")) return;
+        OfferBack(null);
+    }
+
+    Action backToBefore;
+    void OfferBack(string by)
+    {
+        if (k.Live?.CanGoBack != true) return;
+        backToBefore ??= BackToBefore;
+        string who = by == null ? "Restarted" : by + " restarted";
+        Toasts.Offer($"{who} {FocusChrome.SceneTitle(k.ActiveScene)} (it was at frame {k.Live.BeforeFrame})", "Back to before", backToBefore,
+            by == null ? Who.Mouse : Who.Peer);
+    }
+
+    /// <summary>Back to the world from before the last restart: everyone's, through the session, when shared.</summary>
+    public void BackToBefore()
+    {
+        mineAtRestart = -1;
+        if (k.Session is { Connected: true } session) { session.BackToBeforeRestart(); return; }
+        if (Commands.Send("back to before")) Toasts.Say(char.ToUpperInvariant(Commands.LastAnswer[0]) + Commands.LastAnswer[1..]);
+    }
+
+    // ---- a shared session's Restart and Back to before: everyone's world follows ----
+
+    SessionClient playSession;
+    Action<string, string, string> onPlay;
+
+    /// <summary>Follows the session this kernel is in (call each frame; cheap when nothing changed).</summary>
+    void FollowSessionPlay()
+    {
+        if (ReferenceEquals(k.Session, playSession)) return;
+        if (playSession != null) playSession.PlayChanged -= onPlay;
+        playSession = k.Session;
+        onPlay ??= SessionPlay;
+        if (playSession != null) playSession.PlayChanged += onPlay;
+    }
+
+    void SessionPlay(string action, string by, string previous)
+    {
+        if (k.Live == null) return;
+        string who = by == playSession?.Name ? null : by;
+        switch (action)
+        {
+            case "restart":
+                if (k.RunHere("restart scene", Who.Peer).Ok) OfferBack(who);
+                break;
+            case "back":
+                var a = k.RunHere("back to before", Who.Peer);
+                if (a.Ok) Toasts.Say((who == null ? "Back" : who + ": back") + " to before the restart");
+                break;
+        }
     }
 
     /// <summary>Undo (or redo) your newest change; says so when someone had changed the same thing since. Right after
@@ -28,8 +78,7 @@ public sealed partial class StudioShell
     {
         if (!redo && mineAtRestart >= 0 && k.Live?.CanGoBack == true && (k.NewestMine()?.Seq ?? 0) == mineAtRestart)
         {
-            mineAtRestart = -1;
-            if (Commands.Send("back to before")) Toasts.Say(char.ToUpperInvariant(Commands.LastAnswer[0]) + Commands.LastAnswer[1..]);
+            BackToBefore();
             return;
         }
         mineAtRestart = -1;

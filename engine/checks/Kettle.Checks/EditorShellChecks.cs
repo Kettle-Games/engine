@@ -563,6 +563,17 @@ static partial class EditorChecks
         Click("tool more");
         Expect.That(!Shown("tool colliders") && At("tool move").Y > At("library").Y - 5, "Reset: one row again");
 
+        // ---- a group's box covers all of it: a pine's trunk and crown, not the empty root's cube at its base ----
+        k.Run("place prefabs/pine.prefab.json at (2, 0, 4) as BoxPine", Who.Script);
+        Run(5);
+        var pineBox = studio.BoxOnScreen(k.Scene.FindPath("BoxPine").Id);
+        var crownBox = studio.BoxOnScreen(k.Scene.FindPath("BoxPine/Crown").Id);
+        var trunkBox = studio.BoxOnScreen(k.Scene.FindPath("BoxPine/Trunk").Id);
+        Expect.That(pineBox is { } pb && crownBox is { } cb && trunkBox is { } tb && pb.Y <= cb.Y + 0.5f && pb.Bottom >= tb.Bottom - 0.5f && pb.H > tb.H * 2,
+            $"the pine's box covers its crown and trunk ({pineBox}; crown {crownBox}, trunk {trunkBox})");
+        k.Run("delete BoxPine", Who.Script);
+        Run(5);
+
         // ---- Ctrl Z undoes your own changes only; the agent's stay, and a toast says when it had changed yours ----
         string metal0 = k.Run("get World/Oak.Shape.metallic", Who.Check).Text, rough0 = k.Run("get World/Oak.Shape.roughness", Who.Check).Text;
         k.Run("set World/Oak.Shape.roughness 0.2", Who.Mouse);
