@@ -291,6 +291,26 @@ public sealed partial class LevelShell : IShell
         return Matrix4x4.CreateScale(s) * Matrix4x4.CreateFromQuaternion(Euler.ToQuaternion(r)) * Matrix4x4.CreateTranslation(p);
     }
 
+    // the inspector's component lines, written once per change to the selection or the scene, not per frame
+    readonly List<(string text, string value)> componentLines = new();
+    ObjectId linesFor;
+    ObjectData linesObject;
+    int linesSeen = -1;
+
+    List<(string text, string value)> ComponentLines(ObjectId id, ObjectData o)
+    {
+        int seen = k.History.Timeline.Count;
+        if (id == linesFor && seen == linesSeen && ReferenceEquals(o, linesObject)) return componentLines;
+        linesFor = id; linesSeen = seen; linesObject = o;
+        componentLines.Clear();
+        foreach (var comp in o.Components)
+        {
+            componentLines.Add((comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type, null));
+            foreach (var f in comp.Fields) componentLines.Add((f.Key, Lines.Short(Lines.Plain(f.Value), 22)));
+        }
+        return componentLines;
+    }
+
     ObjectId stepHit = ObjectId.None;
     Vector2 altFrom = new(-1, -1);
 
@@ -511,20 +531,13 @@ public sealed partial class LevelShell : IShell
         area = area.TakeTop(Theme.Pad).rest;
 
         ui.Heading(ref area, "Components");
-        foreach (var comp in o.Components)
+        foreach (var (text, value) in ComponentLines(id, o))
         {
             if (area.H < 40) break;
-            c.Text(area.X, area.Y, comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type, Theme.Text);
-            area = area.TakeTop(20).rest;
-            foreach (var f in comp.Fields)
-            {
-                if (area.H < 40) break;
-                string v = f.Value.ToJson();
-                if (v.Length > 22) v = v[..19] + "...";
-                c.Text(area.X + 10, area.Y, f.Key, Theme.Dim);
-                c.Text(area.X + 110, area.Y, v, Theme.Text);
-                area = area.TakeTop(18).rest;
-            }
+            if (value == null) { c.Text(area.X, area.Y, text, Theme.Text); area = area.TakeTop(20).rest; continue; }
+            c.Text(area.X + 10, area.Y, text, Theme.Dim);
+            c.Text(area.X + 110, area.Y, value, Theme.Text);
+            area = area.TakeTop(18).rest;
         }
         var (del, _) = new Rect(r.X + Theme.Pad, r.Bottom - Theme.Pad - Theme.Row, r.W - 2 * Theme.Pad, Theme.Row).TakeTop(Theme.Row);
         if (ui.Button(del, "Delete")) Commands.Send("delete " + Ref(id));

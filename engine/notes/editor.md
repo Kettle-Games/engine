@@ -68,6 +68,12 @@ deeper happens only on a click without a drag. In the studio, a click on the mov
 click on the object. The studio's hover box shows the unit. Erase removes the unit. Check `editor-picking`;
 `editor-big-scene` now clicks three times to reach a prop.
 
+**Polish.** In the studio inspector, the "add component" label no longer overlaps the last field. Its field shows a
+hint ("a type, such as Light or Collider"). Cards leave out the settings a component inherits from an engine base class
+(a Shape's sorting layers and light probes) unless the file sets them. A game script's own base classes still show.
+The level shell's inspector writes values plainly ("cylinder", "1, 4, 1", "on" rather than raw JSON). It builds those
+lines once per change instead of every frame. `editor-inspector` covers both.
+
 **Smaller requests.** The editor host now sets `runtime.ReadFile` and `Resources.Loader` as the player does (check
 `editor-assets`). `kettle convert-unity --packages <dir>[;<dir>]` names folders that hold git-sourced packages
 (check `convert-unity-packages`).
