@@ -309,6 +309,12 @@ public static class Builder
         if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
+        // each .NET iOS release needs a given Xcode: KETTLE_XCODE names one (an Xcode_N.app) when the Mac's default differs
+        if (Environment.GetEnvironmentVariable("KETTLE_XCODE") is { Length: > 0 } xcode)
+        {
+            psi.Environment["MD_APPLE_SDK_ROOT"] = xcode;
+            psi.Environment["DEVELOPER_DIR"] = Path.Combine(xcode, "Contents", "Developer");
+        }
         using var p = Process.Start(psi)!;
         var err = p.StandardError.ReadToEndAsync();
         string stdout = p.StandardOutput.ReadToEnd();

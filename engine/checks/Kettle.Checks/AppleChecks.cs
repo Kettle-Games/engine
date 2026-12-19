@@ -32,9 +32,20 @@ static class AppleChecks
             }
         if (udid == null) throw new SkipCheck("no simulated iPhone available");
 
+        // .NET for iOS wants a given Xcode, which may not be the Mac's default: use the newest installed
+        var xcodes = Directory.EnumerateDirectories("/Applications", "Xcode*.app")
+            .Select(x => (path: x, version: Version.TryParse(PlistString(Path.Combine(x, "Contents", "version.plist"), "CFBundleShortVersionString") ?? "", out var v) ? v : new Version(0, 0)))
+            .OrderByDescending(x => x.version).ToList();
+        string xcodeList = string.Join(", ", xcodes.Select(x => $"{Path.GetFileName(x.path)} {x.version}"));
+        if (Environment.GetEnvironmentVariable("KETTLE_XCODE") is not { Length: > 0 } && xcodes.Count > 0)
+            Environment.SetEnvironmentVariable("KETTLE_XCODE", xcodes[0].path);
+
         var meadow = Project.Load(Paths.Of("games/Meadow"));
         string root = Paths.Scratch("ios");
-        var r = Builder.Build(meadow, "ios", Path.Combine(root, "ios"), pack: true, simulator: true);
+        Builder.Result r;
+        try { r = Builder.Build(meadow, "ios", Path.Combine(root, "ios"), pack: true, simulator: true); }
+        catch (InvalidOperationException e) when (e.Message.Contains("requires Xcode"))
+        { throw new InvalidOperationException($"{e.Message}\nXcodes on this Mac: {xcodeList}"); }
         string app = Path.GetDirectoryName(r.Player)!;
         Expect.Equal("Meadow.app", Path.GetFileName(app), "the app is named after the game");
         Expect.That(File.Exists(Path.Combine(app, "Info.plist")) && Directory.Exists(Path.Combine(app, "content")) && File.Exists(Path.Combine(app, "build.json")),
