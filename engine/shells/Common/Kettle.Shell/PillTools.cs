@@ -68,6 +68,7 @@ public sealed class PillTools
         tools.Add(new Tool("gizmos", "Gizmos", Icon.Gizmos, null, Group.View, false));
         tools.Add(new Tool("speed", "Camera speed", Icon.Speed, null, Group.View, false));
         tools.Add(new Tool("fov", "Field of view", Icon.Fov, null, Group.View, false));
+        tools.Add(new Tool("game cost", "Measure without the editor", Icon.Clock, null, Group.View, false));
         if (gameTools != null) { game.Clear(); game.AddRange(gameTools); }
         foreach (var (id, name, icon) in game) tools.Add(new Tool(id, name, icon, null, Group.Game, false));
         tools.Add(new Tool("console", "Console", Icon.Console, "C", Group.Always, true));

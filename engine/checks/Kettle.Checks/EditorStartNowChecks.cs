@@ -13,6 +13,8 @@ using Rect = Kettle.UI.Rect;
 /// Keep.</summary>
 static partial class EditorChecks
 {
+    static Vector3 V3(string json) { Expect.That(Value.ParseJson(json).TryVector3(out var v), json + " isn't a vector"); return v; }
+
     [Check("editor-start-now", Order = 56)]
     static void StartAndNowShell()
     {
@@ -54,6 +56,20 @@ static partial class EditorChecks
         int undo = k.History.UndoStack.Count;
         Click("inspector now");
         Expect.That(studio.EditNow, "Now is on");
+        // the handles sit on the running object, not its Start; a drag moves it for now
+        var handle = At("move xz").Center;
+        var startBox = studio.BoxOnScreen(player.Id) ?? throw new CheckFailed("no box for the player");
+        Expect.That(!startBox.Contains(handle), $"on Now the handles are on the running player ({handle}), not the Start ({startBox})");
+        var xEnd = At("move x").Center;
+        d.Frame(rest with { Pointer = xEnd });
+        d.Frame(rest with { Pointer = xEnd, Pressed = true, Held = true });
+        for (int i = 1; i <= 10; i++) d.Frame(rest with { Pointer = xEnd + new Vector2(6 * i, 0), Held = true });
+        d.Frame(rest with { Pointer = xEnd + new Vector2(60, 0), Released = true });
+        Run(5);
+        var dragged = V3(k.Run("live Player.Transform.localPosition", Who.Check).Text);
+        Expect.That(MathF.Abs(dragged.X) > 0.05f && MathF.Abs(dragged.Z - 2) < 0.01f, $"the drag moved the running player along x ({dragged})");
+        Expect.Equal("[0, 0, 0]", transform.Get("localPosition")?.ToJson(), "not its Start");
+        Expect.Equal(undo, k.History.UndoStack.Count, "nor History");
         Click("field Walker.speed");
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
         studio.Frame(rest with { Typed = "9" }, c, null);
@@ -62,13 +78,13 @@ static partial class EditorChecks
         Expect.Equal("9", k.Run("live Player.Walker.speed", Who.Check).Text, "on Now an edit changes the running game");
         Expect.Equal("4", walker.Get("speed")?.ToJson(), "not the Start");
         Expect.Equal(undo, k.History.UndoStack.Count, "nor History");
-        Expect.That(studio.ForNowCount == 1 && studio.NowFields[(walker.Id, "speed")].ForNow, "it's counted as a change for now");
+        Expect.That(studio.ForNowCount == 2 && studio.NowFields[(walker.Id, "speed")].ForNow, $"it's counted as a change for now (with the drag: {studio.ForNowCount})");
         Click("inspector start");
         Expect.That(!studio.EditNow && Shown("inspector keep"), "back on Start: Keep as start offered");
         Click("inspector keep");
         Expect.Equal("9", walker.Get("speed")?.ToJson(), "Keep as start: the running values are the Start");
-        Expect.That(Vector3.Distance(transform.Get("localPosition").TryVector3(out var kept) ? kept : default, new Vector3(0, 0, 2)) < 1e-3f,
-            "the walked position too");
+        Expect.That(Vector3.Distance(transform.Get("localPosition").TryVector3(out var kept) ? kept : default, dragged) < 0.02f,
+            $"the walked and dragged position too ({kept}, {dragged})");
         Expect.Equal(undo + 1, k.History.UndoStack.Count, "as one step");
         Run(30);
         Expect.That(!Shown("inspector start"), "and now they're the same again");

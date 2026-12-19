@@ -234,6 +234,16 @@ public sealed partial class StudioShell
         c.RoundFill(new Rect(at.X - 1.5f, at.Y - 1.5f, 3, 3), 1.5f, Theme.Panel with { a = 1 });
     }
 
+    // ---- on Now, the handles are on the running object, and a drag moves it for now ----
+
+    /// <summary>The running object the handles hold: on Now, the selection's live copy; otherwise null (the Start).</summary>
+    Entity HandleLive(ObjectId id) => EditNow && id == nowOf && LiveNow?.Find(id) is { transform: not null } e ? e : null;
+    /// <summary>Where the handles sit: the running object on Now, else the saved one.</summary>
+    Matrix4x4 HandleWorld(ObjectId id) => HandleLive(id) is { } e ? e.transform.localToWorldMatrix : Placement.World(k.Scene, id);
+    Matrix4x4 HandleParentWorld(ObjectId id) => HandleLive(id) is { } e
+        ? e.parent?.transform?.localToWorldMatrix ?? Matrix4x4.Identity
+        : Placement.ParentWorld(k.Scene, id);
+
     /// <summary>In the world: a moved object's Start as a ghost (filled in the highlight) and a dotted line to where it
     /// is now, its running copy outlined lightly.</summary>
     void StartGhost(UiCanvas c, ObjectId id, Rect startBox)

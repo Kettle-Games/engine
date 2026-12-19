@@ -5,6 +5,38 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4: Measure without the editor.** (`docs/status/editor/r4-measuring.png`, `r4-measure.png`)
+- View group > Measure without the editor (tool "game cost", off in the pill by default), or Ctrl K "Measure
+  without the editor". The studio draws nothing for about a second (6 frames to settle, then 60 measured; no glass,
+  so the renderer drops its blur too), then a toast: "The game alone: 4.1 ms a frame · with the editor 5.3 ms (the
+  editor 1.2 ms)". Frame time is the wall-clock gap between frames, compared with the 60 frames before. Esc stops it.
+  Allocation-free (a ring of floats).
+- The numbers only mean something in the window: headless script frames skip the GPU unless they take a shot,
+  so the screenshot's numbers are not a measurement.
+- Check: a block in `editor-shell` (nothing drawn, 0 B a frame, the editor back, the toast).
+- Not yet: a Perf workspace to hold it (workspaces aren't built).
+
+**`file set`: the library pane edits assets.** (`docs/status/editor/r4-file-set.png`)
+- Kernel (`kernel/Kettle.Kernel/FileSet.cs`): `file set <path> <Obj/Path.Component.field> <value>` for a prefab,
+  `file set <path> <key> <value>` for a flat JSON asset (material, profile, data), and `file clear …`. One step in
+  History (undo, redo, `undo mine`), shared in sessions as op `file-set`; the file is rewritten in Kettle's format.
+  The delta is a file delta keyed on the path, carrying the field and old/new values, so the toast reads
+  "lamp.prefab.json - intensity 2 -> 3".
+- Studio: the library pane's values are fields; Enter sends `file set`. The "not yet" notes are gone.
+- Checks: `file-set` (prefab field, clear, refusals, a material's key) and a block in `editor-shell` (typing in the
+  pane, the toast, Ctrl Z).
+- Not yet: a running game doesn't pick up a changed prefab or profile until it is placed or restarted.
+
+**Round 4 fixes (the Coordinator's list).**
+- Shared sessions: Restart and Back to before go through the session (`SessionClient.Restart` /
+  `BackToBeforeRestart`), so nobody's world forks. The studio follows `PlayChanged`: on "restart" its world keeps
+  what it was and restarts, and the toast offers Back to before ("Mira restarted meadow …"); on "back" it returns.
+  Toast buttons now run a callback (`Toasts.Offer(text, label, Action)`). Check `editor-session-restart`.
+- A group's selection box covers all its parts (a pine's trunk and crown, not the empty root's cube at its base):
+  `ScreenBox` unions the children. `docs/status/editor/r4-group-box.png`; a block in `editor-shell`.
+- On Now the handles sit on the running object, and a drag sends `now` (move, rotate, scale), counted as a change
+  for now. `docs/status/editor/r4-now-handles.png`; a block in `editor-start-now`.
+
 **Fix: `undo mine` in replays.** CI's `both-shells` replays recorded shell lines as a script, and `undo mine` found
 nothing "yours". Now `undo mine` means the asker's own party: the person at this machine for any of their inputs,
 else the same source (`Kernel.SameParty`). Lesson: run the suite with `--slow` before pushing, as CI does.
@@ -547,11 +579,7 @@ with the pointer now moving.
   yours is put back over theirs and Ctrl Shift Z puts theirs back (there is nothing of theirs left to undo once
   yours is put back). In a shared session the server still refuses an undo when someone changed the same thing
   since (SessionServer.UndoRedo); making it put yours back there too is a server change, not done yet.
-- **Editing an asset's fields in the library needs a kernel command.** The library's pane shows a prefab's,
-  material's or profile's fields read from the file. The kernel has `file create|move|rename|duplicate|delete|label`
-  but nothing that sets one field of a file with undo. Something like `file set "path" Object.Component.field value`,
-  through history, would let the pane edit them (and a profile's sliders change the running game live). That's for
-  the engine lane. Until then the fields are read-only, with a "not yet" line.
+- ~~Editing an asset's fields in the library needs a kernel command.~~ Done: `file set` (see Status).
 
 - **Presence rides in "camera".** The server rebuilds presence messages with only selection, camera and follow.
   So the shell puts the pointer, doing, editing, playing, scene and progress inside the "camera" object, which the
