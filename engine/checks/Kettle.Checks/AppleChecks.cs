@@ -65,10 +65,23 @@ static class AppleChecks
             Expect.Equal(0, cc, "the app's data folder\n" + container);
             string shot = Path.Combine(container.Trim(), "Documents", "meadow.png");
             Directory.CreateDirectory(Path.GetDirectoryName(shot)!);
-            var (ran, output) = Tool("xcrun", 600, "simctl", "launch", "--console", "--terminate-running-process", udid, id,
+            // simctl hands back as soon as the app starts; the player's log and picture land in its container
+            var (ran, launched) = Tool("xcrun", 300, "simctl", "launch", "--terminate-running-process", udid, id,
                 "--frames", "60", "--shot", shot, "--size", "640x360");
-            Expect.That(output.Contains("Meadow on ios"), $"the player started on iOS (exit {ran})\n{output}");
-            Expect.That(File.Exists(shot), $"it drew a picture\n{output}");
+            Expect.Equal(0, ran, "launched\n" + launched);
+            string log = Path.Combine(container.Trim(), "Library", "Application Support", "Meadow", "player.log");
+            string output = "";
+            var waited = Stopwatch.StartNew();
+            while (waited.Elapsed.TotalSeconds < 300)
+            {
+                output = File.Exists(log) ? ReadShared(log) : "";
+                if (File.Exists(shot) && output.Contains("crashed:") == false && new FileInfo(shot).Length > 0 && waited.Elapsed.TotalSeconds > 2
+                    && (DateTime.UtcNow - File.GetLastWriteTimeUtc(shot)).TotalSeconds > 2) break;
+                if (output.Contains("crashed:")) break;
+                Thread.Sleep(1000);
+            }
+            Expect.That(output.Contains("Meadow on ios"), $"the player started on iOS (its log: {log})\n{output}");
+            Expect.That(File.Exists(shot), $"it drew a picture in {waited.Elapsed.TotalSeconds:F0} s\n{output}");
             string copy = Path.Combine(root, "meadow-ios-simulator.png");
             File.Copy(shot, copy, true);
             var img = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(copy), StbImageSharp.ColorComponents.RedGreenBlue);
@@ -81,6 +94,12 @@ static class AppleChecks
             Note.Add($"Meadow on {device} through Metal: {img.Width}x{img.Height}, {new FileInfo(r.Archive).Length / 1024} KB zipped{physics}");
         }
         finally { Tool("xcrun", 120, "simctl", "shutdown", udid); }
+    }
+
+    static string ReadShared(string path)
+    {
+        using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return new StreamReader(f).ReadToEnd();
     }
 
     static string PlistString(string plist, string key)
