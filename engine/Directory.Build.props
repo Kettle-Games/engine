@@ -11,7 +11,11 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- a build target's defines (KETTLE_LINUX, KETTLE_STEAMDECK …), passed by the pipeline to every project -->
     <DefineConstants>$(DefineConstants);$(KettleDefines)</DefineConstants>
-    <KettleRid Condition="'$(OS)' == 'Windows_NT'">win-x64</KettleRid>
-    <KettleRid Condition="'$(OS)' != 'Windows_NT'">linux-x64</KettleRid>
+    <!-- this machine's runtime (the editor, checks and tools run here; the pipeline publishes the player per target) -->
+    <KettleArch>x64</KettleArch>
+    <KettleArch Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">arm64</KettleArch>
+    <KettleRid Condition="$([MSBuild]::IsOSPlatform('Windows'))">win-$(KettleArch)</KettleRid>
+    <KettleRid Condition="$([MSBuild]::IsOSPlatform('OSX'))">osx-$(KettleArch)</KettleRid>
+    <KettleRid Condition="'$(KettleRid)' == ''">linux-$(KettleArch)</KettleRid>
   </PropertyGroup>
 </Project>

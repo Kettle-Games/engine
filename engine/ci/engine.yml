@@ -55,3 +55,26 @@ jobs:
         run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target macos --out build
       - uses: actions/upload-artifact@v4
         with: { name: meadow-macos, path: build }
+
+  # Milestone 11: a pull request that changes a game's scenes gets one comment with before-and-after pictures of
+  # each changed scene and its changes in plain words (updated on each push). Not for pull requests from forks,
+  # whose token can't write.
+  pictures:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions: { contents: write, pull-requests: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Software Vulkan for the pictures
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: dotnet build engine/Kettle.slnx
+      - name: Before-and-after pictures, posted on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.number }}
+          BASE: ${{ github.base_ref }}
+        run: engine/ci/pr-pictures.sh

@@ -6,6 +6,7 @@
     "checks/physics.kcmd": {"id": "c54a173fec7b6bf0"},
     "checks/reload.kcmd": {"id": "309cc99819e9dee3"},
     "checks/shape.kcmd": {"id": "7c283ccf201d293e"},
+    "checks/studio.kcmd": {"id": "b02b0e590d861c82"},
     "prefabs/fence.prefab.json": {"id": "84795786508943be"},
     "prefabs/lamp.prefab.json": {"id": "fa29ba25c0f7f3f6"},
     "prefabs/pine.prefab.json": {"id": "b52aa2beffa6f27c"},

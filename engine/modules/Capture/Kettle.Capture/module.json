@@ -5,6 +5,6 @@
   "layer": "module",
   "assembly": "Kettle.Capture",
   "depends": ["Audio", "Core", "Platform", "Render"],
-  "checks": ["capture-measures", "capture-sync", "capture-replay"],
+  "checks": ["capture-measures", "capture-sync", "capture-replay", "scene-pictures"],
   "budget": {"assemblyKB": 128}
 }

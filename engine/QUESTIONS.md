@@ -149,3 +149,12 @@ Small decisions taken while working unattended: the safer, simpler option, writt
   redistributable is not assumed: a DLL that needs it fails the build.
 - Libraries loaded later by name (Vulkan, X11, Wayland, ALSA or PulseAudio, D3D12) are the system's own and aren't
   checked at build time. The clean-folder run is what proves they load.
+
+## Studio shell (2026-12-19)
+- Pull-request pictures need somewhere GitHub can show them from: a comment can't upload images. They're pushed to a
+  `kettle-pictures` branch (one folder per pull request) and linked by `github.com/…/raw/…`, which shows for anyone
+  who can read the repository. The other choice, workflow artifacts, would need a download to look at.
+- Picking in the 3D view uses a sphere per object, sized from its saved scale. Objects over 6 m across (grounds) and
+  suns are picked in the hierarchy, so they don't swallow clicks meant for what stands on them.
+- The UI font is ASCII only, so panels avoid other characters.
+- The studio places a prefab at the view's centre, on the ground.

@@ -20,6 +20,7 @@ static class Cli
                 case "merge-driver": return MergeDriver(args);
                 case "new": return New(args);
                 case "render": return Render(args);
+                case "pictures": return PicturesVerb.Run(args, Arg);
                 case "serve": return Serve(args);
                 case "build": return Build(args);
                 case "targets": return ListTargets(args);
@@ -51,6 +52,10 @@ static class Cli
         kettle … --join <host:port> --name <name> [--role editor|viewer|agent] [--folders a,b]
                                                  (with the editor or `do`) join a shared session with your own copy
         kettle new <folder> [--name <name>]      a new project: a scene, its file index, .gitattributes (LFS for big assets)
+        kettle pictures [--project <folder>] [--from <rev>] [--to <rev>] [--out <folder>] [--size WxH] [--markdown <file>]
+                        [--image-url <base>]
+                                                 before-and-after pictures of each scene changed between two revisions
+                                                 (default HEAD and the files on disk), and the changes in plain words
         kettle render [--project <folder>] [--replay <file.input>] [--shots <file.shots>] [--frames N] [--size WxH]
                       [--supersample N] [--camera <file.camera>] [--layers all|no-ui] [--pictures] [--mp4] [--out <folder>]
                                                  render a recorded run offline (fixed step, sound in lockstep): Y4M + WAV

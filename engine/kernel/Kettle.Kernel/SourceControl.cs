@@ -100,6 +100,18 @@ public sealed class SourceControl
         return r.Code == 0 ? r.Out : null;
     }
 
+    /// <summary>Project files that differ between two revisions (<paramref name="to"/> null: the files on disk),
+    /// as project paths.</summary>
+    public List<string> ChangedBetween(string from, string to)
+    {
+        var args = new List<string> { "diff", "--name-only", "-z", from };
+        if (to != null) args.Add(to);
+        args.Add("--"); args.Add(Scope);
+        var r = Must(args.ToArray());
+        return r.Out.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => p.StartsWith(Prefix, StringComparison.Ordinal)).Select(p => p[Prefix.Length..]).ToList();
+    }
+
     /// <summary>Changed files in the project (not .kettle/), with git's two-letter status.</summary>
     public List<(string Status, string Path)> Status()
     {

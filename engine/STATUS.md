@@ -472,3 +472,68 @@ runner; the UI overlay is now made only when a shell is used.
 - Fullscreen on a real Deck screen. The checks run headless, so the window flag is untested on a display.
 - A Steam depot upload script and a launch options file. The packed folder is what SteamPipe would upload.
 - Signing the Windows program, and a macOS app bundle (milestone 10).
+
+## Milestone 11: Studio shell (2026-12-19)
+
+**Works**
+- `kettle --shell studio` (or the script line `shell studio`): the whole project in Unity-familiar panels.
+  - Hierarchy: a tree with fold arrows, click to select, `+ Object`.
+  - Scene view: a 3D view orbiting a pivot (right button, wheel to zoom), on a metre grid. Clicking picks the object
+    under the pointer. The selection gets a box and a move gizmo with x, y and z handles plus a ground-plane
+    handle. A whole drag is one `set …localPosition` command.
+  - Inspector: rename, reparent, and every component's fields: numbers, toggles, vectors as three numbers, text,
+    and references shown. You can also remove a component or add one by typing its type, and delete the object.
+  - Project window: folders and files. A prefab places at the view's centre, a scene opens, a file deletes.
+  - Console: the log, plus a command bar for any command line (sent as `bar`).
+  - Changes and History tabs.
+  - Keys: ctrl+z, ctrl+shift+z and ctrl+y, ctrl+s, delete.
+- Shared by both shells (`shells/Common`):
+  - Changes panel: what changed since the last checkpoint, in plain words; a suggested message and Save checkpoint;
+    Get latest, Share; the branch; conflicts with mine/theirs buttons.
+  - History panel: undo and redo, naming a checkpoint and going back to one, reverting an entry, the timeline (who
+    did what; undone entries dimmed), the people in a shared session and their locks, and the selection's history
+    across checkpoints.
+  - Locks: in a shared session, dragging takes a soft lock (`lock`/`unlock` lines). Others see the object outlined
+    with the holder's name, and their drags of it are refused.
+- The level shell's right panel now has Inspector, Changes and History tabs.
+- Text fields: click to edit with everything selected, type, Enter or a click elsewhere commits, Escape drops the
+  edit. Typing comes from the window (SDL text input, turned on only in the editor).
+- Script lines `type TEXT`, `key enter|ctrl+z|…`, `drag LABEL by DX DY`, `orbit by DX DY`.
+- `kettle pictures --from REV [--to REV]` makes before-and-after pictures of every scene that changed: before.png,
+  after.png, and compare.png side by side, with changed objects outlined (amber before, green after). It also
+  writes a markdown summary in plain words.
+- `ci/pr-pictures.sh` and a `pictures` job in `ci/engine.yml` post that summary and the pictures as one comment on
+  a pull request that changes a game's scenes, updated on each push. The pictures are kept on a `kettle-pictures`
+  branch so the comment can show them. The Coordinator places the job.
+
+**Checked** (4 new checks; all 52 pass on Linux):
+- `both-shells` is the proof that both shells edit the same game. `games/Meadow/checks/studio.kcmd` runs in the real
+  editor:
+  - the level shell places a rock;
+  - the studio selects it in the hierarchy, drags its gizmo, renames it in the inspector, types its x and z, adds a
+    Collider, places a pine from the project window, makes an object and renames it from the command bar, undoes
+    that with ctrl+z, and names a checkpoint;
+  - the level shell picks the moved rock on its grid and nudges it.
+  Every timeline entry came from a shell. The 18 lines, replayed on a fresh copy, save the same scene. The Changes
+  tab lists the changes (the copy is a git repository).
+- `shell-locks`: in a shared session, ada's studio drag locks the oak. Bo's level shell sees the lock and its drag is
+  refused, saying who holds it. On release there's one move command, the lock is gone and both copies match. Both
+  History panels list the move.
+- `scene-pictures`: two commits apart (oak moved, rock added), `kettle pictures` writes the plain words, the
+  comment's link and three pictures. Before and after differ where things changed (2.7% of the picture). With
+  nothing changed it says so.
+- `level-shell` still passes with the new tabs.
+
+![The studio shell: hierarchy, scene view with the move gizmo, inspector](docs/status/m11-studio.png)
+![The Changes tab in the studio](docs/status/m11-studio-changes.png)
+![The level shell's History tab after both shells edited](docs/status/m11-level-history.png)
+![kettle pictures: before and after](docs/status/m11-pictures.png)
+
+**Not yet**
+- Rotate and scale gizmos; multi-select; dragging in the hierarchy to reparent (the inspector's parent field does it).
+- The Changes panel has no picture button yet. The pictures come from `kettle pictures` and pull requests.
+- Material and texture previews in the inspector wait for the importers.
+- The PR picture job runs only when the Coordinator places it. It's untested against GitHub until then.
+
+Also in this step: `Directory.Build.props` picks this machine's runtime by OS and architecture (osx-arm64 on the
+new macOS runner, which had been building for linux-x64).

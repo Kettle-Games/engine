@@ -161,3 +161,58 @@ static class StudioChecks
         return System.Text.RegularExpressions.Regex.Replace(text, "\"[0-9a-f]{16}\"", m => map.TryGetValue(m.Value, out int i) ? $"\"id{i}\"" : $"\"id{map[m.Value] = map.Count}\"");
     }
 }
+
+/// <summary>Milestone 11: before-and-after pictures of scene changes between two checkpoints, as a pull request's CI
+/// posts them (engine/ci/pr-pictures.sh).</summary>
+static class PictureChecks
+{
+    [Check("scene-pictures", Slow = true, Order = 54)]
+    static void ScenePictures()
+    {
+        if (SourceControl.Run(Path.GetTempPath(), "--version").Code != 0) throw new SkipCheck("git isn't installed");
+        string dir = Paths.Scratch("scene-pictures");
+        KernelChecks.CopyMeadow(dir);
+        string Git(params string[] args)
+        {
+            var r = SourceControl.Run(dir, args);
+            Expect.Equal(0, r.Code, $"git {string.Join(" ", args)}: {r.Message}");
+            return r.Out.Trim();
+        }
+        Git("init", "-q", "-b", "main");
+        Git("config", "user.name", "Kettle Checks");
+        Git("config", "user.email", "checks@kettle.invalid");
+        Git("config", "commit.gpgsign", "false");
+        Git("add", "-A");
+        Git("commit", "-q", "-m", "start");
+        var (code, text) = MeadowChecks.Kettle("do", "--project", dir, "set World/Oak.Transform.localPosition (1, 0, 5)", "place prefabs/rock.prefab.json in World at (-3, 0, 2)");
+        Expect.Equal(0, code, "kettle do\n" + text);
+        Git("add", "-A");
+        Git("commit", "-q", "-m", "move the oak, add a rock");
+
+        string outDir = Path.Combine(dir, "build", "pr");
+        (code, text) = MeadowChecks.Kettle("pictures", "--project", dir, "--from", "HEAD~1", "--to", "HEAD", "--out", outDir, "--size", "480x270",
+            "--image-url", "https://example.invalid/pr-1/Meadow");
+        Expect.Equal(0, code, "kettle pictures\n" + text);
+        string md = File.ReadAllText(Path.Combine(outDir, "pictures.md"));
+        Expect.That(md.Contains("scenes/meadow.scene.json") && md.Contains("Oak") && md.Contains("added World/Rock"), "the changes in plain words:\n" + md);
+        Expect.That(md.Contains("](https://example.invalid/pr-1/Meadow/meadow/compare.png)"), "the picture's link for the comment:\n" + md);
+        string pics = Path.Combine(outDir, "meadow");
+        foreach (var f in new[] { "before.png", "after.png", "compare.png" }) Expect.That(File.Exists(Path.Combine(pics, f)), f + " made");
+        var before = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(Path.Combine(pics, "before.png")), StbImageSharp.ColorComponents.RedGreenBlue);
+        var after = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(Path.Combine(pics, "after.png")), StbImageSharp.ColorComponents.RedGreenBlue);
+        var compare = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(Path.Combine(pics, "compare.png")), StbImageSharp.ColorComponents.RedGreenBlue);
+        Expect.Equal(480, before.Width, "picture width");
+        Expect.That(compare.Width > 2 * 480 && compare.Height >= 270, $"side by side: {compare.Width}x{compare.Height}");
+        int differ = 0;
+        for (int i = 0; i < before.Data.Length; i += 3)
+            if (Math.Abs(before.Data[i] - after.Data[i]) + Math.Abs(before.Data[i + 1] - after.Data[i + 1]) + Math.Abs(before.Data[i + 2] - after.Data[i + 2]) > 30) differ++;
+        double share = differ / (double)(before.Width * before.Height);
+        Expect.That(share > 0.002 && share < 0.25, $"before and after differ where things changed ({share:P1} of the picture)");
+
+        // nothing changed: a summary that says so and no picture
+        (code, text) = MeadowChecks.Kettle("pictures", "--project", dir, "--from", "HEAD", "--to", "HEAD", "--out", Path.Combine(dir, "build", "none"));
+        Expect.Equal(0, code, "kettle pictures with nothing changed\n" + text);
+        Expect.That(File.ReadAllText(Path.Combine(dir, "build", "none", "pictures.md")).Contains("No scene changed"), "says nothing changed");
+        Note.Add($"two commits apart: {share:P1} of the picture changed; summary and link ready for a pull request comment");
+    }
+}
