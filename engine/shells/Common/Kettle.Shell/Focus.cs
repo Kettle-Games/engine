@@ -153,7 +153,14 @@ public sealed class Toasts : IDisposable
             case EntryKind.Undo or EntryKind.Redo or EntryKind.Revert or EntryKind.Back:
             {
                 string what = k.History.Find(e.Of) is { } of ? Words(k, of) : e.Label;
-                string verb = e.Kind switch { EntryKind.Undo => "Undid", EntryKind.Redo => "Redid", EntryKind.Revert => "Reverted", _ => "Back" };
+                string verb = e.Kind switch
+                {
+                    EntryKind.Undo => "Undid", EntryKind.Redo => "Redid",
+                    // undo mine / redo mine out of order are reverts labelled as what they are
+                    EntryKind.Revert when e.Label.StartsWith("undo ", StringComparison.Ordinal) => "Undid",
+                    EntryKind.Revert when e.Label.StartsWith("redo ", StringComparison.Ordinal) => "Redid",
+                    EntryKind.Revert => "Reverted", _ => "Back",
+                };
                 return Lines.Short($"{verb}: {what}", 90);
             }
             default: return Lines.Short(Words(k, e), 90);

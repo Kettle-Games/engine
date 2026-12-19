@@ -24,7 +24,7 @@ public sealed partial class CommandText
                   set <obj>.<Type>.<field> <value> · clear <obj>.<Type>.<field> · begin <label> … end
         files:    file create <path> [<text>] · file move <from> <to> · file rename <path> <name> · file duplicate <from> <to>
                   file delete <path> · file label <path> [labels …]
-        timeline: undo · redo · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
+        timeline: undo [mine] · redo [mine] · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
         playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game
                   bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
                   now <obj>.<Type>.<field> <value> (the running game only) · keep <obj>[.<Type>.<field>]|#id (live → start)
@@ -98,6 +98,8 @@ public sealed partial class CommandText
                 case "begin": { string label = s.Rest(); k.BeginGroup(label.Length > 0 ? Unquote(label) : "group", who); return Answer.Yes("begin " + label); }
                 case "end": { s.End(); var e = k.EndGroup(); return Answer.Yes(e == null ? "empty group" : $"#{e.Seq} {e.Label} ({e.Deltas.Count} changes)"); }
                 case "file": return File(s, who);
+                case "undo" when s.Peek() == "mine": { s.Word(); s.End(); return UndoMine(who); }
+                case "redo" when s.Peek() == "mine": { s.Word(); s.End(); return RedoMine(who); }
                 case "undo": { s.End(); var e = k.Undo(who); return Answer.Yes(e.Label); }
                 case "redo": { s.End(); var e = k.Redo(who); return Answer.Yes(e.Label); }
                 case "checkpoint": { string n = Unquote(s.Rest()); k.Checkpoint(n, who); return Answer.Yes($"checkpoint \"{n}\""); }

@@ -5,6 +5,21 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4, step 8: undo your own changes.** (`docs/status/editor/r4-undo-mine.png`)
+- Kernel: `undo mine` / `redo mine` (`kernel/Kettle.Kernel/UndoMine.cs`; `Kernel` is now `partial`). Yours is
+  what the person at this machine made (`Kernel.Yours`: mouse, command bar, VR, shell); an agent's, a script's, a
+  peer's or the disk's are not. On top it is a plain undo; under others' later changes it is taken back alone (a
+  revert entry, skipped when looking for yours next) and theirs stay. If one of them changed the same thing,
+  yours is put back all the same and the answer ends "· the agent had changed it since"; `redo mine` puts back
+  what was there (theirs). A new change of yours ends redo.
+- Studio: Ctrl Z / Ctrl Shift Z / Ctrl Y, the kettle menu's Undo yours / Redo yours, the classic top bar and the
+  History panel use them. The toast reads "Undid: Oak - metallic nothing -> 0.7", then "The agent had changed it
+  since · Ctrl Shift Z puts theirs back". In a shared session `undo mine` is the session's per-person undo.
+- Script lines for screenshots: `as agent LINE`, `as me LINE`, and `undo mine` / `redo mine` through the studio
+  (with its toasts).
+- Checks: `undo-mine` (kernel) and a block in `editor-shell` (Ctrl Z past the agent's change, the toast, Ctrl
+  Shift Z).
+
 **Round 4, step 7: glass you can always read.** (`docs/status/editor/r4-glass-meadow.png`, `r4-glass-bright.png`)
 - Frost's panels sit at a .5 tint (was .64), and the tint rises with the light behind each pixel: `ui.hlsl`'s
   `Readable` lifts the mix of panel and blurred scene to luminance 0.14 or lower, so white text keeps 5:1 over
@@ -505,6 +520,10 @@ with the pointer now moving.
 
 ## Questions
 
+- Undo when editing together: the doc's toast says "Tomás had changed it since · Undo that too?". Read here as:
+  yours is put back over theirs and Ctrl Shift Z puts theirs back (there is nothing of theirs left to undo once
+  yours is put back). In a shared session the server still refuses an undo when someone changed the same thing
+  since (SessionServer.UndoRedo); making it put yours back there too is a server change, not done yet.
 - **Editing an asset's fields in the library needs a kernel command.** The library's pane shows a prefab's,
   material's or profile's fields read from the file. The kernel has `file create|move|rename|duplicate|delete|label`
   but nothing that sets one field of a file with undo. Something like `file set "path" Object.Component.field value`,

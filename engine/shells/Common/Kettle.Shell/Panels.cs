@@ -151,8 +151,8 @@ public sealed class HistoryPanel
         string[] labels = { "Undo", "Redo", "Revert" };
         switch (ui.Buttons(new Rect(bar.X, bar.Y, Math.Min(bar.W, 260), bar.H), labels, -1, "history "))
         {
-            case 0: send.Send("undo"); break;
-            case 1: send.Send("redo"); break;
+            case 0: send.Send("undo mine"); break;
+            case 1: send.Send("redo mine"); break;
             case 2: if (picked > 0) send.Send("revert #" + picked.ToString(CultureInfo.InvariantCulture)); break;
         }
         area = rest.TakeTop(Theme.Gap).rest;
