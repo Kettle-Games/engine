@@ -154,3 +154,23 @@ public static class ColorUtility
         }
     }
 }
+
+/// <summary>The machine the game runs on (Unity's SystemInfo). The host fills in the graphics device; the rest comes
+/// from .NET. A class with no instances rather than a static one, so modules can add their own (render formats).</summary>
+public sealed class SystemInfo
+{
+    SystemInfo() { }
+
+    /// <summary>The GPU API in use ("vulkan", "metal", "direct3d12"), or "none" headless.</summary>
+    public static string graphicsDeviceName { get; set; } = "none";
+    public static string graphicsDeviceVersion => graphicsDeviceName;
+    public static string operatingSystem => System.Runtime.InteropServices.RuntimeInformation.OSDescription;
+    public static string deviceModel => System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString();
+    public static string deviceName => Environment.MachineName;
+    public static string deviceUniqueIdentifier => "";
+    public static int processorCount => Environment.ProcessorCount;
+    /// <summary>Megabytes, as Unity gives it.</summary>
+    public static int systemMemorySize => (int)(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024 * 1024));
+    public static bool supportsComputeShaders => graphicsDeviceName != "none";
+    public static bool supportsInstancing => true;
+}

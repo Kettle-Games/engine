@@ -28,6 +28,7 @@ public sealed class RewriteRule
         "new" => $"new {string.Join("/", On)}({Args})",
         "operator" => $"{string.Join("/", On)} {From} {To}",
         "conversion" => $"{From} → {string.Join("/", On)}",
+        "indexer" => $"{string.Join("/", On)}[{From}]",
         _ => Kind,
     };
 
@@ -263,6 +264,10 @@ public sealed class ScriptRewriter
                 case AssignmentExpressionSyntax ae when !ae.HasAnnotation(Swapped):
                     CollectOperator(model, ae, edits);
                     break;
+                case ElementAccessExpressionSyntax ea when ea.ArgumentList.Arguments.Count == 1
+                                                          && !(ea.Parent is AssignmentExpressionSyntax pa && pa.Left == ea):
+                    CollectIndexer(model, ea, edits);
+                    break;
             }
         }
         return edits;
@@ -301,6 +306,16 @@ public sealed class ScriptRewriter
         }
         if (rule == null) return;
         edits[rule.Args != null ? invocation : ma] = new Edit(rule, "member");
+    }
+
+    // m[i] on a type whose indexer means something else in Kettle (Unity's Matrix4x4[int]): From is the index's type
+    void CollectIndexer(SemanticModel model, ElementAccessExpressionSyntax ea, Dictionary<SyntaxNode, Edit> edits)
+    {
+        var type = model.GetTypeInfo(ea.Expression).Type;
+        if (type == null || type is IErrorTypeSymbol) return;
+        var index = model.GetTypeInfo(ea.ArgumentList.Arguments[0].Expression).Type;
+        var rule = Rules.FirstOrDefault(r => r.Kind == "indexer" && r.On.Contains(type.Name) && r.From == index?.Name);
+        if (rule != null) edits[ea] = new Edit(rule, "indexer");
     }
 
     // UnityEngine.Vector3 → Vector3: an unbound namespace in front of a name
@@ -553,15 +568,29 @@ public sealed class ScriptRewriter
             case ObjectCreationExpressionSyntax oc:
                 args = oc.ArgumentList!.Arguments.Select(a => a.ToString()).ToList();
                 break;
+            case ElementAccessExpressionSyntax ea:
+                self = ea.Expression.ToString();
+                args = ea.ArgumentList.Arguments.Select(a => a.ToString()).ToList();
+                break;
         }
         string text = Placeholder.Replace(edit.Rule.To, m =>
             m.Value == "$self" ? self ?? "" : args != null && int.TryParse(m.Value.AsSpan(1), out int i) && i < args.Count ? args[i] : m.Value);
+        // Log.Info(…) inside a class with its own Log member: Kettle's Log, by its full name
+        if (text.StartsWith("Log.", StringComparison.Ordinal) && HasMember(original, "Log")) text = "Kettle." + text;
         var expr = SyntaxFactory.ParseExpression(text);
         if (!IsPrimary(expr) && NeedsParens(original)) expr = SyntaxFactory.ParenthesizedExpression(expr);
         return expr.WithLeadingTrivia(rewritten.GetLeadingTrivia()).WithTrailingTrivia(rewritten.GetTrailingTrivia());
     }
 
     static readonly Regex Placeholder = new(@"\$(self|\d)", RegexOptions.Compiled);
+
+    static bool HasMember(SyntaxNode at, string name) => at.Ancestors().OfType<TypeDeclarationSyntax>().Any(t => t.Members.Any(m => m switch
+    {
+        MethodDeclarationSyntax md => md.Identifier.Text == name,
+        PropertyDeclarationSyntax pd => pd.Identifier.Text == name,
+        FieldDeclarationSyntax fd => fd.Declaration.Variables.Any(v => v.Identifier.Text == name),
+        _ => false,
+    }));
 
     static bool IsPrimary(ExpressionSyntax e) => e is IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or InvocationExpressionSyntax
         or LiteralExpressionSyntax or ParenthesizedExpressionSyntax or ObjectCreationExpressionSyntax or ElementAccessExpressionSyntax

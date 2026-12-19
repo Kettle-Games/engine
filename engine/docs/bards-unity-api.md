@@ -1,6 +1,6 @@
 # Bards: the Unity APIs its scripts use
 
-404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 823 under the same name (69%), covering 88% of the 33,083 uses.
+404 scripts (94,360 lines) read; 45 editor scripts left aside. Of the 1,197 Unity names they use, Kettle has 824 under the same name (69%), covering 88% of the 33,083 uses.
 
 Read from the syntax alone (no Unity assemblies): a name counts as Unity's (or a package's) when the scripts don't declare it and .NET doesn't have it; members read off a value are matched by name. ✓ = Kettle has the name (types: or .NET's, where Kettle's API uses System.Numerics); a name after it is Kettle's counterpart.
 
@@ -767,7 +767,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 
-7,490 rewrites by 84 rules. Compiled against Kettle afterwards: 354 of 405 scripts compile clean; 285 errors are left by hand.
+7,492 rewrites by 85 rules. Compiled against Kettle afterwards: 356 of 405 scripts compile clean; 283 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -845,6 +845,7 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `using UnityEngine.InputSystem.UI` | 2 |
 | `using UnityEngine.Serialization` | 2 |
 | `using UnityEngine.Events` | 2 |
+| `Matrix4x4[Int32]` | 2 |
 | `.Normalize(0) on Vector2` | 2 |
 | `using UnityEngine.InputSystem.LowLevel` | 1 |
 | `Vector4.one` | 1 |
@@ -936,22 +937,21 @@ The port plan: 2 dropped, 0 replaced, 3 added by the port plan.
 | `CS0311 Vignette, T` | 1 |
 | `CS1061 Volume.sharedProfile` | 1 |
 | `CS1061 T.active` | 1 |
-| `CS0103 SystemInfo` | 1 |
+| `CS0117 SystemInfo.SupportsRenderTextureFormat` | 1 |
 | `CS0103 RenderTextureReadWrite` | 1 |
 | `CS0103 MeshTopology` | 1 |
 | `CS1061 Mesh.SetIndices` | 1 |
 
-39 more kinds, 39 errors.
+37 more kinds, 37 errors.
 
 | Error code | Count |
 |---|---|
 | CS0246 | 113 |
-| CS0103 | 88 |
+| CS0103 | 87 |
 | CS1061 | 50 |
 | CS0234 | 18 |
 | CS0311 | 9 |
 | CS0115 | 2 |
-| CS1503 | 2 |
-| CS0119 | 1 |
-| CS0117 | 1 |
+| CS0117 | 2 |
 | CS0266 | 1 |
+| CS1503 | 1 |

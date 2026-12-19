@@ -18,6 +18,7 @@ sealed class WindowRequests
     {
         this.device = device;
         this.renderer = renderer;
+        SystemInfo.graphicsDeviceName = device.Driver ?? "none";
         var modes = device.DisplayModes(out var desktop);
         var offered = new Resolution[modes.Length];
         // smallest first, as Unity lists them

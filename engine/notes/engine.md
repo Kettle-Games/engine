@@ -20,6 +20,10 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   `KETTLE_UNITY_PACKAGES` names (`/home/user/core` gives the input glyphs' Kenney sprites). For Bards: 140 data assets,
   10 pictures named in fields, and 18 Resources entries; with the core packages, 242 pictures.
 
+- Smaller Bards names: Unity's `m[i]` on a Matrix4x4 (a new rewrite kind, `indexer`, to `m.Element(i)`), `Debug.Log` in
+  a class with its own `Log` method (written `Kettle.Log`), and `SystemInfo` (the GPU API from the player). Bards:
+  356 of 405 scripts clean, 283 errors left.
+
 ## Questions
 
 - A sprite that is one of a sheet's (Unity's Multiple sprite mode) isn't brought over: only whole-picture sprites.
