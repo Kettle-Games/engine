@@ -187,12 +187,12 @@ bards-overworld-horse.png and bards-built-far.png.
 take on Bards' shader). Each pixel ray-marches its view ray against the depth buffer over the terrain's heights and the
 mist map, with the billow and wisp noise, the sun (in its shadow) and the sky, under the distance fog, premultiplied.
 `Graphics.Blit(src, dst, material)` with "Hidden/Bards/Ground Fog Sim" runs groundfog-sim.hlsl (the fog's 2D fluid)
-into a half-float target the renderer keeps for each RenderTexture, before the frame's passes. Other blits are still
+into a half-float target the renderer keeps for each RenderTexture (cleared when made), before the frame's passes; blits wait for the next frame drawn, so one made in Update before the frame's step still runs once. Other blits are still
 "not yet". The graph gets the fog's pass only while something draws the fog. Data textures (the noise, the mist map) are
 read linear, rows as Unity has them. A terrain's heights reach the shader as a `FloatTexture` (Render's: floats, row 0 at
 the bottom); until `TerrainData.heightmapTexture` returns one, the fog lies level with GroundFog's own height. Check
 `render-ground-fog` (mist over the ground and not in the sky, nothing drawn with no amount, a body clears it through the
-blits, 0 B a frame). Pictures: docs/status/render/ground-fog.png, ground-fog-cleared.png; the built Overworld at bards-ground-fog.png (level fog, no heights yet).
+blits, 0 B a frame). Pictures: docs/status/render/ground-fog.png, ground-fog-cleared.png; the built Overworld at bards-ground-fog.png (the player camera, with the terrain's heights). Seen through `--look` from elsewhere, the ground shows a wedge where Bards' grass is drawn: GrassField culls by the player camera's view, not the fog.
 
 **DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
 handed and in its runtime's persistent scene (DontDestroyOnLoad), as Unity draws them. The runtime's other scenes are
