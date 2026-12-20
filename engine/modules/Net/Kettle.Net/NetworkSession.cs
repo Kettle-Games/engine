@@ -16,8 +16,8 @@ public sealed class NetworkSession : IRuntimeSystem
 
     public const int ServerClientId = 0;
     // up with each change on the wire (2: poses carry the mover's time; 3: Unity's RPCs, ownership, scenes, lists;
-    // 4: predicted movement's inputs and states; 5: the host's clock)
-    const string Key = "kettle-net-5";
+    // 4: predicted movement's inputs and states; 5: the host's clock; 6: compact poses)
+    const string Key = "kettle-net-6";
 
     readonly Runtime runtime;
     IPeerTransport transport;
@@ -35,6 +35,15 @@ public sealed class NetworkSession : IRuntimeSystem
     /// <summary>Where the first player's object goes; each next one stands <see cref="PlayerSpacing"/> further on.</summary>
     public Vector3 PlayerStart = new(0, 1, -3);
     public Vector3 PlayerSpacing = new(2, 0, 0);
+
+    /// <summary>Interest (host side): another player gets a moving object's poses at its full rate within
+    /// <see cref="NearDistance"/> metres of their own player, at <see cref="FarRate"/> a second out to
+    /// <see cref="FarDistance"/>, and none further off (where it stops, and teleports, still go to everyone). 0 for
+    /// <see cref="FarDistance"/>: everything at its full rate to everyone.</summary>
+    public float NearDistance = 50, FarDistance = 200, FarRate = 5;
+    // each client's player position this frame, by its place in clients (host side)
+    Vector3[] clientAt = new Vector3[4];
+    bool[] clientHasAt = new bool[4];
 
     public bool IsServer { get; private set; }
     public bool IsClient { get; private set; }
@@ -278,6 +287,7 @@ public sealed class NetworkSession : IRuntimeSystem
             nextClock = now + 1;
             foreach (int c in clients) SendClock(c);
         }
+        if (IsServer) WherePlayersAre();
         foreach (var o in objects.Values)
         {
             for (int k = 0; k < o.transforms.Count; k++)
@@ -290,6 +300,40 @@ public sealed class NetworkSession : IRuntimeSystem
             for (int i = 0; i < o.behaviours.Count; i++) FlushVariables(o, i);
         }
         return polled;
+    }
+
+    /// <summary>Where each other player is (their player object's first networked transform: the part that walks),
+    /// for interest.</summary>
+    void WherePlayersAre()
+    {
+        if (clientAt.Length < clients.Count)
+        {
+            clientAt = new Vector3[clients.Count * 2];
+            clientHasAt = new bool[clients.Count * 2];
+        }
+        Array.Clear(clientHasAt);
+        foreach (var o in objects.Values)
+        {
+            if (!o.isPlayerObject || !o.IsSpawned) continue;
+            int slot = clients.IndexOf(o.ownerClientId);
+            if (slot < 0) continue;
+            clientAt[slot] = o.transforms.Count > 0 ? o.transforms[0].transform.position : o.transform.position;
+            clientHasAt[slot] = true;
+        }
+    }
+
+    /// <summary>Whether a moving pose goes to the client in that place of clients now (interest; see
+    /// <see cref="NearDistance"/>).</summary>
+    bool Wanted(NetworkTransform t, int slot, int client, double now)
+    {
+        if (FarDistance <= 0 || slot >= clientAt.Length || !clientHasAt[slot]) return true;
+        float d2 = Vector3.DistanceSquared(clientAt[slot], t.transform.position);
+        if (d2 <= NearDistance * NearDistance) return true;
+        if (d2 > FarDistance * FarDistance) return false;
+        ref double next = ref t.NextTo(client);
+        if (now < next) return false;
+        next = now + 1.0 / Math.Max(0.1f, FarRate);
+        return true;
     }
 
     void FlushAll()
@@ -590,12 +634,12 @@ public sealed class NetworkSession : IRuntimeSystem
             case Msg.Pose:
             {
                 ulong id = r.ReadULong();
-                int index = r.ReadByte();
-                int mover = r.ReadInt();
-                byte kind = r.ReadByte();
-                double time = r.ReadUnmanaged<double>();
+                int head = r.ReadByte(), index = head & 63;
+                byte kind = (byte)(head >> 6);
+                int mover = (int)r.ReadVarUInt();
+                double time = r.ReadUInt() / 10000.0;
                 var pos = r.ReadUnmanaged<Vector3>();
-                var rot = r.ReadUnmanaged<Quaternion>();
+                var rot = kind == NetworkTransform.SendMoving ? UnpackRotation(r.ReadUInt()) : r.ReadUnmanaged<Quaternion>();
                 if (!objects.TryGetValue(id, out var o) || index >= o.transforms.Count) return;
                 var t = o.transforms[index];
                 // only its mover's poses count (a player may move only what it owns), and only the current mover's:
@@ -770,22 +814,79 @@ public sealed class NetworkSession : IRuntimeSystem
         }
     }
 
+    // A pose on the wire: netId (8), kind in the top 2 bits and the transform's index below (1), mover (varint), the
+    // mover's time in 0.1 ms (4), position (12), rotation: a moving pose's in 4 bytes (smallest three), a rest's or a
+    // teleport's whole (16), so a stop lands exactly. 31 bytes moving, 43 at rest (51 and 51 before).
     void SendPose(NetworkObject o, int index, int exceptClient, int mover, Vector3 pos, Quaternion rot, double time, byte kind, NetDelivery delivery, int onlyClient = -1)
     {
         var w = NetWriter.Rent();
         w.WriteByte((byte)Msg.Pose);
         w.WriteULong(o.netId);
-        w.WriteByte((byte)index);
-        w.WriteInt(mover);
-        w.WriteByte(kind);
-        w.WriteUnmanaged(time);
+        w.WriteByte((byte)(kind << 6 | index & 63));
+        w.WriteVarUInt((uint)mover);
+        w.WriteUInt(PoseTime(time));
         w.WriteUnmanaged(pos);
-        w.WriteUnmanaged(rot);
+        if (kind == NetworkTransform.SendMoving) w.WriteUInt(PackRotation(rot));
+        else w.WriteUnmanaged(rot);
         if (!IsServer) Send(0, w.Data, w.Length, delivery);
         else if (onlyClient >= 0) Send(onlyClient, w.Data, w.Length, NetDelivery.Reliable);
-        else foreach (int c in clients) if (c != exceptClient && c != mover) Send(c, w.Data, w.Length, delivery);
+        else
+        {
+            double now = runtime.Seconds;
+            var t = o.transforms[index];
+            for (int slot = 0; slot < clients.Count; slot++)
+            {
+                int c = clients[slot];
+                if (c == exceptClient || c == mover) continue;
+                if (kind == NetworkTransform.SendMoving && !Wanted(t, slot, c, now)) continue;
+                Send(c, w.Data, w.Length, delivery);
+            }
+        }
         NetWriter.Return(w);
     }
+
+    /// <summary>A pose's time on the wire: tenths of a millisecond (119 hours before it wraps).</summary>
+    internal static uint PoseTime(double seconds) => (uint)Math.Round(Math.Max(0, seconds) * 10000);
+
+    /// <summary>A unit rotation in 32 bits: which component is largest (2 bits), and the other three in 10 bits each
+    /// (they lie within ±1/√2), the largest made positive. About 0.1° off.</summary>
+    public static uint PackRotation(Quaternion q)
+    {
+        q = Quaternion.Normalize(q);
+        float x = q.X, y = q.Y, z = q.Z, w = q.W;
+        float ax = MathF.Abs(x), ay = MathF.Abs(y), az = MathF.Abs(z), aw = MathF.Abs(w);
+        uint largest = 0; float big = ax;
+        if (ay > big) { largest = 1; big = ay; }
+        if (az > big) { largest = 2; big = az; }
+        if (aw > big) { largest = 3; }
+        float sign = (largest switch { 0 => x, 1 => y, 2 => z, _ => w }) < 0 ? -1 : 1;
+        float a, b, c;
+        switch (largest)
+        {
+            case 0: a = y; b = z; c = w; break;
+            case 1: a = x; b = z; c = w; break;
+            case 2: a = x; b = y; c = w; break;
+            default: a = x; b = y; c = z; break;
+        }
+        return largest << 30 | Ten(a * sign) << 20 | Ten(b * sign) << 10 | Ten(c * sign);
+    }
+
+    public static Quaternion UnpackRotation(uint v)
+    {
+        float a = Unten(v >> 20), b = Unten(v >> 10), c = Unten(v);
+        float d = MathF.Sqrt(MathF.Max(0, 1 - a * a - b * b - c * c));
+        return (v >> 30) switch
+        {
+            0 => Quaternion.Normalize(new Quaternion(d, a, b, c)),
+            1 => Quaternion.Normalize(new Quaternion(a, d, b, c)),
+            2 => Quaternion.Normalize(new Quaternion(a, b, d, c)),
+            _ => Quaternion.Normalize(new Quaternion(a, b, c, d)),
+        };
+    }
+
+    const float RotationRange = 0.70710678f;
+    static uint Ten(float v) => (uint)Math.Clamp((int)MathF.Round((v / RotationRange * 0.5f + 0.5f) * 1023), 0, 1023);
+    static float Unten(uint v) => ((v & 1023) / 1023f * 2 - 1) * RotationRange;
 
     // ---- the host's clock ----
 
