@@ -2636,7 +2636,7 @@ public sealed partial class StudioShell : IShell
         Folder = slash < 0 ? "" : path[..slash];
         File = path;
         BottomTab = 0;
-        LibraryAsset = path; LibraryCategory = 0; LibraryFolder = null;
+        LibraryAsset = path; LibraryCategory = 0; LibraryFolder = null; libQuery = ""; libReveal = true;   // among all, scrolled to
     }
 
     void FileInspector(Rect area)
@@ -2649,13 +2649,24 @@ public sealed partial class StudioShell : IShell
             c.Text(area.X, area.Y + 42, "or a file in the project.", Theme.Dim);
             return;
         }
-        var e = k.Workspace.Files.All.FirstOrDefault(f => f.Path == File);
+        var e = k.Workspace.Files.Get(File);
         if (e == null) { File = null; return; }
-        c.Text(area.X, area.Y, Path.GetFileName(e.Path), Theme.Text, TextSize.Large);
+        if (fileWordsFor != e || fileWordsW != area.W)
+        {
+            // made once per file shown (and width), not per frame
+            fileWordsFor = e; fileWordsW = area.W;
+            fileWords[0] = Path.GetFileName(e.Path);
+            fileWords[1] = Lines.Short(e.Path, (int)(area.W / 7));
+            fileWords[2] = e.Labels.Count > 0 ? "labels: " + string.Join(", ", e.Labels) : null;
+        }
+        c.Text(area.X, area.Y, fileWords[0], Theme.Text, TextSize.Large);
         c.Text(area.X, area.Y + 30, e.Type, Theme.Dim);
-        c.Text(area.X, area.Y + 50, Lines.Short(e.Path, (int)(area.W / 7)), Theme.Dim);
-        if (e.Labels.Count > 0) c.Text(area.X, area.Y + 70, "labels: " + string.Join(", ", e.Labels), Theme.Dim);
+        c.Text(area.X, area.Y + 50, fileWords[1], Theme.Dim);
+        if (fileWords[2] != null) c.Text(area.X, area.Y + 70, fileWords[2], Theme.Dim);
     }
+    FileIndex.Entry fileWordsFor;
+    float fileWordsW;
+    readonly string[] fileWords = new string[3];
 
     void Bottom(Rect r)
     {
