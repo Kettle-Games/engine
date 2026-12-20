@@ -10,7 +10,8 @@ namespace Kettle;
 // once per runtime. Pictures are PNG or JPEG files; a sprite reads its settings from a sidecar next to its picture
 // (`<picture>.sprite.json`, from the texture's import settings); a data asset (a ScriptableObject) is a Kettle asset
 // document, `{"kettle": "asset", "version": 1, "type": "<class>", "fields": {…}}`, at the path itself.
-// `Resources.Load` finds assets by name through `resources.json` (`{"kettle": "resources", "names": {name: path}}`).
+// `Resources.Load` finds assets by name through `resources.json` (`{"kettle": "resources", "names": {name: path}}`);
+// a shader's path is "shader:" and the name it declares, for the renderer's loader.
 public sealed partial class Runtime
 {
     /// <summary>Reads a project file's bytes by its path in the project (the host sets it; null: no assets load).</summary>

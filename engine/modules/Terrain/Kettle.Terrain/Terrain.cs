@@ -205,7 +205,11 @@ public sealed class TerrainSystem : IRuntimeSystem
     public TerrainData Get(string path)
     {
         if (loaded.TryGetValue(path, out var d)) return d;
-        try { d = TerrainData.Load(Path.Combine(ProjectRoot, path)); }
+        try
+        {
+            d = TerrainData.Load(Path.Combine(ProjectRoot, path));
+            d.LoadPicture = picture => runtime.Asset<Texture2D>(picture);   // its paint's pictures, through the project's assets
+        }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
         {
             Log.Warn($"terrain: can't read {path}: {e.Message}");
