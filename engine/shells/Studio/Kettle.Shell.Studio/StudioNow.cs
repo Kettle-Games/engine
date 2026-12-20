@@ -208,7 +208,7 @@ public sealed partial class StudioShell
     void SayRunOnly(string label, string before, string after, string keepLine, Action forget)
     {
         string text = before != null && before != after ? $"For this run only · {label} {before} → {after}" : $"For this run only · {label} {after}";
-        Toasts.OfferOnce(RunOnlyKey, text, "Keep", () => { forget(); Commands.Send(keepLine); });
+        Toasts.OfferOnce(RunOnlyKey, text, "Keep", () => { forget(); Commands.Send(keepLine); }, icon: Icon.LiveEditOff);
     }
 
     static string PlainOf(string json)
@@ -318,7 +318,7 @@ public sealed partial class StudioShell
         const string tail = " for now (Stop takes it away)";
         if (answer.EndsWith(tail, StringComparison.Ordinal)) answer = answer[..^tail.Length];
         if (answer.Length > 0) answer = char.ToUpperInvariant(answer[0]) + answer[1..];
-        Toasts.OfferOnce("for this run only", "For this run only · " + Lines.Short(answer, 70), null, null, Who.Mouse);
+        Toasts.OfferOnce("for this run only", "For this run only · " + Lines.Short(answer, 70), null, null, Who.Mouse, Icon.LiveEditOff);
     }
 
     /// <summary>Before Stop: your changes this run that only reached the running game, with their values now.</summary>
@@ -351,7 +351,7 @@ public sealed partial class StudioShell
             Commands.Send("end");
         };
         Toasts.Offer(lines.Length == 1 ? "Stopped · 1 change from this run wasn't kept" : $"Stopped · {lines.Length} changes from this run weren't kept",
-            lines.Length == 1 ? "Keep it" : "Keep them", keepThem, Who.Mouse);
+            lines.Length == 1 ? "Keep it" : "Keep them", keepThem, Who.Mouse, Icon.Stop);
         unkept.Clear();
     }
 
