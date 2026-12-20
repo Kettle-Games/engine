@@ -23,7 +23,11 @@ public sealed class NetworkObject : Behaviour
     public bool DontDestroyWithOwner;
 
     internal NetworkSession session;
-    internal NetworkTransform netTransform;
+    /// <summary>The NetworkTransforms on the object and its children (not under another networked object), in
+    /// hierarchy order: a pose names its transform by its place here. A player's body may be a child (Bards').</summary>
+    internal readonly List<NetworkTransform> transforms = new();
+    /// <summary>The first of <see cref="transforms"/> (the object's own, when it has one).</summary>
+    internal NetworkTransform netTransform => transforms.Count > 0 ? transforms[0] : null;
     internal readonly List<NetworkBehaviour> behaviours = new();
     internal bool isPlayerObject, awaitingSpawn;
 
@@ -99,7 +103,7 @@ public sealed class NetworkObject : Behaviour
     internal void OwnerChanged(int was, int now, int local)
     {
         ownerClientId = now;
-        netTransform?.OwnerChanged();
+        foreach (var t in transforms) t.OwnerChanged();
         if (was == now) return;
         foreach (var b in behaviours)
         {
@@ -118,13 +122,15 @@ public sealed class NetworkObject : Behaviour
         // every networked behaviour on the object and its children (not those under another networked object), in
         // hierarchy order: the same index on every machine
         Collect(entity);
-        netTransform = GetComponent<NetworkTransform>();
     }
 
     void Collect(Entity e)
     {
         foreach (var b in e.components)
+        {
             if (b is NetworkBehaviour nb) { nb.index = behaviours.Count; nb.net = this; behaviours.Add(nb); }
+            else if (b is NetworkTransform nt) { nt.poseIndex = transforms.Count; nt.net = this; transforms.Add(nt); }
+        }
         foreach (var child in e.children)
             if (child.GetComponent<NetworkObject>() == null) Collect(child);
     }
@@ -245,7 +251,9 @@ public class NetworkTransform : Behaviour
 
     struct Snap { public double T; public Vector3 P; public Quaternion R; }
 
-    NetworkObject net;
+    internal NetworkObject net;
+    /// <summary>Its place among its networked object's transforms (what a pose names).</summary>
+    internal int poseIndex;
     double nextSend;
     Vector3 lastSentPos, targetPos;
     Quaternion lastSentRot = Quaternion.Identity, targetRot = Quaternion.Identity;
@@ -257,7 +265,7 @@ public class NetworkTransform : Behaviour
     int first, count;
     double playAt;
 
-    protected override void Awake() => net = GetComponent<NetworkObject>();
+    protected override void Awake() => net ??= GetComponentInParent<NetworkObject>();
 
     internal bool HasAuthority => net == null || (OnIsServerAuthoritative() ? net.IsServer : net.IsOwner);
     /// <summary>The client whose poses count: the owner, or the host.</summary>

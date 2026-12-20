@@ -280,10 +280,13 @@ public sealed class NetworkSession : IRuntimeSystem
         }
         foreach (var o in objects.Values)
         {
-            var t = o.netTransform;
-            byte due = t != null && t.HasAuthority && o.IsSpawned ? t.Due(now) : (byte)0;
-            if (due != 0) SendPose(o, -1, t.Mover, t.SentPosition, t.SentRotation, now, due,
-                due == NetworkTransform.SendMoving ? NetDelivery.Unreliable : NetDelivery.Reliable);
+            for (int k = 0; k < o.transforms.Count; k++)
+            {
+                var t = o.transforms[k];
+                byte due = t.HasAuthority && o.IsSpawned && t.isActiveAndEnabled ? t.Due(now) : (byte)0;
+                if (due != 0) SendPose(o, k, -1, t.Mover, t.SentPosition, t.SentRotation, now, due,
+                    due == NetworkTransform.SendMoving ? NetDelivery.Unreliable : NetDelivery.Reliable);
+            }
             for (int i = 0; i < o.behaviours.Count; i++) FlushVariables(o, i);
         }
         return polled;
@@ -358,7 +361,7 @@ public sealed class NetworkSession : IRuntimeSystem
         var w = NetWriter.Rent();
         w.WriteByte((byte)Msg.Despawn);
         w.WriteULong(o.netId);
-        foreach (int c in clients) transport.Send(c, w.Data, w.Length, NetDelivery.Reliable);
+        foreach (int c in clients) Send(c, w.Data, w.Length, NetDelivery.Reliable);
         NetWriter.Return(w);
     }
 
@@ -381,7 +384,7 @@ public sealed class NetworkSession : IRuntimeSystem
         w.WriteByte((byte)Msg.Owner);
         w.WriteULong(o.netId);
         w.WriteInt(owner);
-        foreach (int c in clients) transport.Send(c, w.Data, w.Length, NetDelivery.Reliable);
+        foreach (int c in clients) Send(c, w.Data, w.Length, NetDelivery.Reliable);
         NetWriter.Return(w);
         o.OwnerChanged(was, owner, LocalClientId);
     }
@@ -446,7 +449,7 @@ public sealed class NetworkSession : IRuntimeSystem
     {
         var w = NetWriter.Rent();
         w.WriteByte((byte)Msg.Hello);
-        transport.Send(0, w.Data, w.Length, NetDelivery.Reliable);
+        Send(0, w.Data, w.Length, NetDelivery.Reliable);
         NetWriter.Return(w);
     }
 
@@ -481,8 +484,20 @@ public sealed class NetworkSession : IRuntimeSystem
         PlayerLeft?.Invoke(connection);
     }
 
+    /// <summary>What this session handed its transport to send, and what it was given, in bytes (payload: no
+    /// headers, acks or resends). Since it started; for measuring a game's bandwidth.</summary>
+    public long BytesSent { get; private set; }
+    public long BytesReceived { get; private set; }
+
+    void Send(int connection, byte[] data, int length, NetDelivery delivery)
+    {
+        BytesSent += length;
+        transport.Send(connection, data, length, delivery);
+    }
+
     void OnReceived(int from, NetReader r, NetDelivery delivery)
     {
+        BytesReceived += r.Remaining;
         if (!NetAllocations.On || r.Remaining < 1) { Handle(from, r, delivery); return; }
         int kind = r.RemainingSpan[0] & 31;
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -512,7 +527,7 @@ public sealed class NetworkSession : IRuntimeSystem
                 w.WriteByte((byte)Msg.Welcome);
                 w.WriteInt(from);
                 w.WriteString(SceneName(runtime.ActiveScene) ?? "");
-                transport.Send(from, w.Data, w.Length, NetDelivery.Reliable);
+                Send(from, w.Data, w.Length, NetDelivery.Reliable);
                 NetWriter.Return(w);
                 break;
             }
@@ -575,20 +590,21 @@ public sealed class NetworkSession : IRuntimeSystem
             case Msg.Pose:
             {
                 ulong id = r.ReadULong();
+                int index = r.ReadByte();
                 int mover = r.ReadInt();
                 byte kind = r.ReadByte();
                 double time = r.ReadUnmanaged<double>();
                 var pos = r.ReadUnmanaged<Vector3>();
                 var rot = r.ReadUnmanaged<Quaternion>();
-                if (!objects.TryGetValue(id, out var o) || o.netTransform == null) return;
-                var t = o.netTransform;
+                if (!objects.TryGetValue(id, out var o) || index >= o.transforms.Count) return;
+                var t = o.transforms[index];
                 // only its mover's poses count (a player may move only what it owns), and only the current mover's:
                 // one from before a change of hands is dropped
                 if (IsServer && from != mover) return;
                 if (mover != t.Mover || t.HasAuthority || t.predicted) return;
                 // a pose older than one we have (late, or out of order) is dropped, and not passed on
                 if (!t.Receive(time, pos, rot, kind == NetworkTransform.SendTeleport, kind == NetworkTransform.SendRest)) return;
-                if (IsServer) SendPose(o, from, mover, pos, rot, time, kind, delivery);
+                if (IsServer) SendPose(o, index, from, mover, pos, rot, time, kind, delivery);
                 break;
             }
             case Msg.Var:
@@ -698,7 +714,7 @@ public sealed class NetworkSession : IRuntimeSystem
         w.WriteByte((byte)Msg.Synced);
         w.WriteInt(peers.Count);
         foreach (int p in peers) w.WriteInt(p);
-        transport.Send(client, w.Data, w.Length, NetDelivery.Reliable);
+        Send(client, w.Data, w.Length, NetDelivery.Reliable);
         NetWriter.Return(w);
         SendClock(client);
         Log.Info($"net: player {client} joined");
@@ -714,7 +730,7 @@ public sealed class NetworkSession : IRuntimeSystem
         w.WriteByte((byte)Msg.Peer);
         w.WriteBool(joined);
         w.WriteInt(client);
-        foreach (int c in clients) if (c != client) transport.Send(c, w.Data, w.Length, NetDelivery.Reliable);
+        foreach (int c in clients) if (c != client) Send(c, w.Data, w.Length, NetDelivery.Reliable);
         NetWriter.Return(w);
     }
 
@@ -722,7 +738,7 @@ public sealed class NetworkSession : IRuntimeSystem
     {
         var w = NetWriter.Rent();
         w.WriteByte((byte)msg);
-        transport.Send(0, w.Data, w.Length, NetDelivery.Reliable);
+        Send(0, w.Data, w.Length, NetDelivery.Reliable);
         NetWriter.Return(w);
     }
 
@@ -738,7 +754,7 @@ public sealed class NetworkSession : IRuntimeSystem
         w.WriteString(o.prefab);
         w.WriteUnmanaged(o.transform.position);
         w.WriteUnmanaged(o.transform.rotation);
-        transport.Send(client, w.Data, w.Length, NetDelivery.Reliable);
+        Send(client, w.Data, w.Length, NetDelivery.Reliable);
         NetWriter.Return(w);
     }
 
@@ -746,24 +762,28 @@ public sealed class NetworkSession : IRuntimeSystem
     /// move it, else the time of the newest pose we have from its mover).</summary>
     void SendPoseTo(NetworkObject o, int client)
     {
-        var t = o.netTransform;
-        double time = t == null || t.HasAuthority ? runtime.Seconds : t.NewestTime;
-        SendPose(o, -1, t?.Mover ?? ServerClientId, t?.SentPosition ?? o.transform.position, t?.SentRotation ?? o.transform.rotation, time, NetworkTransform.SendRest, NetDelivery.Reliable, client);
+        for (int k = 0; k < o.transforms.Count; k++)
+        {
+            var t = o.transforms[k];
+            double time = t.HasAuthority ? runtime.Seconds : t.NewestTime;
+            SendPose(o, k, -1, t.Mover, t.SentPosition, t.SentRotation, time, NetworkTransform.SendRest, NetDelivery.Reliable, client);
+        }
     }
 
-    void SendPose(NetworkObject o, int exceptClient, int mover, Vector3 pos, Quaternion rot, double time, byte kind, NetDelivery delivery, int onlyClient = -1)
+    void SendPose(NetworkObject o, int index, int exceptClient, int mover, Vector3 pos, Quaternion rot, double time, byte kind, NetDelivery delivery, int onlyClient = -1)
     {
         var w = NetWriter.Rent();
         w.WriteByte((byte)Msg.Pose);
         w.WriteULong(o.netId);
+        w.WriteByte((byte)index);
         w.WriteInt(mover);
         w.WriteByte(kind);
         w.WriteUnmanaged(time);
         w.WriteUnmanaged(pos);
         w.WriteUnmanaged(rot);
-        if (!IsServer) transport.Send(0, w.Data, w.Length, delivery);
-        else if (onlyClient >= 0) transport.Send(onlyClient, w.Data, w.Length, NetDelivery.Reliable);
-        else foreach (int c in clients) if (c != exceptClient && c != mover) transport.Send(c, w.Data, w.Length, delivery);
+        if (!IsServer) Send(0, w.Data, w.Length, delivery);
+        else if (onlyClient >= 0) Send(onlyClient, w.Data, w.Length, NetDelivery.Reliable);
+        else foreach (int c in clients) if (c != exceptClient && c != mover) Send(c, w.Data, w.Length, delivery);
         NetWriter.Return(w);
     }
 
@@ -782,7 +802,7 @@ public sealed class NetworkSession : IRuntimeSystem
         var w = NetWriter.Rent();
         w.WriteByte((byte)Msg.Clock);
         w.WriteUnmanaged(runtime.Seconds);
-        transport.Send(client, w.Data, w.Length, NetDelivery.Unreliable);
+        Send(client, w.Data, w.Length, NetDelivery.Unreliable);
         NetWriter.Return(w);
     }
 
@@ -855,7 +875,7 @@ public sealed class NetworkSession : IRuntimeSystem
             n++;
         }
         w.Data[countAt] = (byte)n;
-        if (n > 0) transport.Send(client, w.Data, w.Length, NetDelivery.Reliable);
+        if (n > 0) Send(client, w.Data, w.Length, NetDelivery.Reliable);
         NetWriter.Return(w);
     }
 
@@ -870,8 +890,8 @@ public sealed class NetworkSession : IRuntimeSystem
         w.WriteString(name);
         int argsAt = w.Length;
         args?.Invoke(w);
-        if (toServer) transport.Send(0, w.Data, w.Length, NetDelivery.Reliable);
-        else foreach (int c in clients) transport.Send(c, w.Data, w.Length, NetDelivery.Reliable);
+        if (toServer) Send(0, w.Data, w.Length, NetDelivery.Reliable);
+        else foreach (int c in clients) Send(c, w.Data, w.Length, NetDelivery.Reliable);
         // the host runs it too, from the same bytes
         if (!toServer && IsHost)
         {
@@ -911,10 +931,10 @@ public sealed class NetworkSession : IRuntimeSystem
             if (IsServer)
             {
                 foreach (int c in clients)
-                    if (RpcTable.Includes(target, c, me, o.ownerClientId)) transport.Send(c, w.Data, w.Length, delivery);
+                    if (RpcTable.Includes(target, c, me, o.ownerClientId)) Send(c, w.Data, w.Length, delivery);
             }
             else if (!(target == SendTo.Me || target == SendTo.Owner && o.ownerClientId == me))
-                transport.Send(0, w.Data, w.Length, delivery);
+                Send(0, w.Data, w.Length, delivery);
             bool here = RpcTable.Includes(target, me, me, o.ownerClientId);
             if (here) p.Receive.SenderClientId = (ulong)me;
             return here;
@@ -943,7 +963,7 @@ public sealed class NetworkSession : IRuntimeSystem
         w.WriteBytes(new ReadOnlySpan<byte>(r.Data, start, r.End - start));
         BinaryPrimitivesWriteInt(w.Data, start: CallSenderAt, from);
         foreach (int c in clients)
-            if (c != from && RpcTable.Includes(target, c, from, o.ownerClientId)) transport.Send(c, w.Data, w.Length, delivery);
+            if (c != from && RpcTable.Includes(target, c, from, o.ownerClientId)) Send(c, w.Data, w.Length, delivery);
         NetWriter.Return(w);
         if (RpcTable.Includes(target, ServerClientId, from, o.ownerClientId)) nb.Receive(info, r, from);
     }
@@ -987,7 +1007,7 @@ public sealed class NetworkSession : IRuntimeSystem
         w.WriteByte((byte)Msg.Scene);
         w.WriteString(name);
         w.WriteByte((byte)mode);
-        foreach (int c in clients) transport.Send(c, w.Data, w.Length, NetDelivery.Reliable);
+        foreach (int c in clients) Send(c, w.Data, w.Length, NetDelivery.Reliable);
         NetWriter.Return(w);
         Manager.SceneManager.Raise(SceneEventType.Load, name, mode, LocalClientId);
         LoadHere(name, mode, syncing: false);
@@ -1034,7 +1054,7 @@ public sealed class NetworkSession : IRuntimeSystem
                 var w = NetWriter.Rent();
                 w.WriteByte((byte)Msg.SceneDone);
                 w.WriteString(load.Name);
-                transport.Send(0, w.Data, w.Length, NetDelivery.Reliable);
+                Send(0, w.Data, w.Length, NetDelivery.Reliable);
                 NetWriter.Return(w);
             }
         }
@@ -1056,7 +1076,7 @@ public sealed class NetworkSession : IRuntimeSystem
         w.WriteByte((byte)load.Mode);
         w.WriteInt(load.Completed.Count);
         foreach (ulong c in load.Completed) w.WriteInt((int)c);
-        foreach (int c in clients) transport.Send(c, w.Data, w.Length, NetDelivery.Reliable);
+        foreach (int c in clients) Send(c, w.Data, w.Length, NetDelivery.Reliable);
         NetWriter.Return(w);
         Manager.SceneManager.Raise(SceneEventType.LoadEventCompleted, load.Name, load.Mode, ServerClientId, runtime.ActiveScene, new List<ulong>(load.Completed));
     }

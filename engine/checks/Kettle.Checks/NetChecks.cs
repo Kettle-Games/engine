@@ -31,7 +31,8 @@ static class NetChecks
         {"$type": "Scorer", "$id": "7061776e01000004", "body": {"$ref": "7061776e00000002", "path": "Pawn/Body"}}
       ]},
       {"$id": "7061776e00000002", "name": "Body", "parent": {"$ref": "7061776e00000001", "path": "Pawn"}, "components": [
-        {"$type": "Transform", "$id": "7061776e02000001"}
+        {"$type": "Transform", "$id": "7061776e02000001"},
+        {"$type": "NetworkTransform", "$id": "7061776e02000002", "smoothing": 0, "InLocalSpace": true}
       ]}
     ]}
     """;
@@ -139,6 +140,13 @@ static class NetChecks
             var hostPawn = Own(host);
             hostPawn.transform.position = new Vector3(-3, 0, 1);
             Expect.That(Until(() => Vector3.Distance(player.Objects[hostPawn.netId].transform.position, new Vector3(-3, 0, 1)) < 1e-4f), "the player sees the host's move");
+            // a NetworkTransform on a child (Bards' player body is one): its owner moves it, the others see it
+            var myBody = mine.entity.children.First(c => c.name == "Body");
+            var myBodyOnHost = mineOnHost.entity.children.First(c => c.name == "Body");
+            myBody.transform.localPosition = new Vector3(0, 1, 3);
+            Expect.That(Until(() => Vector3.Distance(myBodyOnHost.transform.localPosition, new Vector3(0, 1, 3)) < 1e-4f),
+                $"the host sees the player's pawn's body (a child with its own NetworkTransform) move: {myBodyOnHost.transform.localPosition}");
+            Expect.That(Vector3.Distance(mineOnHost.transform.position, new Vector3(5, 0, 2)) < 1e-4f, "and its root stays where it was");
             // a player can't move what it doesn't own
             player.Objects[hostPawn.netId].transform.position = new Vector3(100, 0, 0);
             for (int i = 0; i < 20; i++) Both();

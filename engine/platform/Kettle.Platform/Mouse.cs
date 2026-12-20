@@ -19,6 +19,17 @@ public static unsafe class Mouse
     public static bool Pressed(Button b) => pressed[(int)b];
     public static bool Released(Button b) => released[(int)b];
 
+    /// <summary>Holds a button down (or lets it go) as if pressed, for checks and scripted runs.</summary>
+    public static void Hold(Button b, bool down)
+    {
+        if (held[(int)b] == down) return;
+        held[(int)b] = down;
+        if (down) pressed[(int)b] = true; else released[(int)b] = true;
+    }
+
+    /// <summary>Sets this frame's movement, as if the mouse moved that far, for checks and scripted runs.</summary>
+    public static void Move(Vector2 delta) => Delta = delta;
+
     internal static void BeginFrame()
     {
         Wheel = 0;

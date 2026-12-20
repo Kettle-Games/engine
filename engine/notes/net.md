@@ -397,6 +397,56 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## Bards' shared systems with two built players (20 Dec)
+
+Two built players on one machine (host by Bards' menu, join by room code), each driven only through Bards' own input:
+held keys, mouse buttons and mouse movement. The harness also stands the player beside a named object. Each run
+logs bytes sent and received. Pictures from both sides are in `docs/status/net/`.
+
+| What | Result | Pictures |
+|---|---|---|
+| Horse: the joiner gets on and rides (W, Shift for faster) | Works after two fixes (below). The host sees horse and rider on the same path about 1 s later. | `bards-ride-*.png` |
+| Caravan: E at the coupler, E at the horse's hitch, E to mount, ride | Works. The joiner gets "Username hitched the caravan."; the host sees the horse pull it away. | `bards-caravan-*.png` |
+| Day/night | Same hour on both. At the same wall-clock time the joiner's clock is 12 ms behind the host's (0.0002 game hours). No jump on joining. | — |
+| Songs: hold the voice button (right mouse) and move the mouse round the wheel | Works both ways. Each note arrives 4–8 ms after it's played (same machine). The singer's pose shows on both sides. | `bards-song-*.png` |
+| Names | Sync both ways (the remote copy is empty, then the owner's name). Both are "Username": Bards' name when there's no Steam. | — |
+| Journal | Syncs both ways. Each side gets the other's "arrived in Swell" line as backlog when it joins. | — |
+
+Ranked by how much each matters:
+1. **Fixed: other players never moved.** Kettle synced only a NetworkTransform on the network object's root. Bards
+   keeps the player's ClientNetworkTransform on a child (`Shared/Player View`), and the crows and boars keep theirs on
+   children too. So each side saw the other's body stand where it spawned. A body left standing beside the host's
+   bard made the host's bard "land" on the horse and ride it away. Every NetworkTransform under a network object is
+   now synced, and each pose carries its index (1 byte). `net-messages` checks a child transform moves for the host
+   while the root stays (it failed before).
+2. **Fixed: a body made dynamic at runtime stayed kinematic** (physics, the engine's file). The joiner's horse is
+   kinematic until its rider's machine simulates it. Kettle's physics noticed a layer change but not an `isKinematic`
+   change, so the horse never moved for its rider. A change of `isKinematic` or FreezeAll now rebuilds the body.
+   There is a new check, `physics-kinematic-switch` (it failed before).
+3. **Bandwidth: the host sends each joiner about 15–20 KB/s from the moment they arrive, riding or standing.** Most
+   of it is the 18 crows and boars, now synced for the first time: 30 poses a second each, about 51 bytes a pose.
+   The rider sends 1.2–1.8 KB/s (riding with the caravan: about 18 s, 20 KB up, 264 KB down). The host's upload grows
+   with each joiner (about 60 KB/s for four). Next: smaller poses (float32 position, smallest-three rotation, a short
+   time field: about 20 bytes), and a lower rate for creatures far from everyone.
+4. The host's view of the ridden horse sways up to ~0.3 m sideways along the path. It looks like the host's own
+   physics fighting the received pose for a moment. Small; to look at.
+5. The note wheel wasn't drawn in the singer's picture: only the slot bar shows, though the notes play. It's meant
+   to be Bards' Instrument Overlay camera drawing layer 8. That's for the render lane to look at (the culling-mask fix
+   4113f4a is close).
+6. Without Steam every player is "Username", so names and journal lines can't tell two players apart. That's Bards'
+   default, not the network; it's for Bards to decide.
+
+The player, for scripted runs (hosts/Player, the engine's file):
+- `--hold KEY@a-b` can be given more than once. KEY can be a letter, a digit, space, shift, tab, ctrl, mouse1 or
+  mouse2.
+- `--aim "dx,dy@a-b"` moves the mouse that many pixels each frame. The platform Mouse gains `Hold` and `Move` for
+  this.
+- `--stand "Name:axis:m@f"` stands the player beside an object.
+- `--place "Name+dx,dy,dz@f"` puts the player at an offset from an object.
+- `--watch Name` logs where every object with that name is.
+- `--net-stats N` logs bytes sent and received every N frames, from `NetworkSession.BytesSent` and `BytesReceived`.
+- `--dump-shot file` writes the scene's state at the shot.
+
 ## Followers set off from rest without a jump (19 Dec)
 
 net-lossy began failing on CI about one run in four (a 0.17 m step in one frame, "biggest step 0.170 m"). This was a

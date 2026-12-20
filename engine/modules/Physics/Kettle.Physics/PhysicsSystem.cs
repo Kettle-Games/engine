@@ -346,10 +346,20 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
 
     // ---- the loop ----
 
+    /// <summary>A script made a body kinematic or dynamic (Rigidbody.isKinematic is a plain field, as in Unity, so the
+    /// change is seen here): its body is made again with the new motion. A client's copy of a horse is kinematic until
+    /// its own rider takes it, for one.</summary>
+    static bool MotionChanged(Part p)
+    {
+        if (p.rb == null || p.motion == Motion.Static) return false;
+        bool kinematic = p.rb.isKinematic || (p.rb.constraints & RigidbodyConstraints.FreezeAll) == RigidbodyConstraints.FreezeAll;
+        return kinematic != (p.motion == Motion.Kinematic);
+    }
+
     public void FixedStep(float dt)
     {
         // a script moved an object to another layer: its body is made again in that layer
-        foreach (var kv in parts) if (kv.Value.layer != kv.Key.layer) Dirty(kv.Key);
+        foreach (var kv in parts) if (kv.Value.layer != kv.Key.layer || MotionChanged(kv.Value)) Dirty(kv.Key);
         foreach (var kv in triggerParts) if (kv.Value.layer != kv.Key.layer) Dirty(kv.Key);
         Sync();
         if (world == null || parts.Count + triggerParts.Count == 0) return;
