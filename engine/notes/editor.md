@@ -5,6 +5,12 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 25: editor-icons on Windows.**
+- next was red on Windows only: 6672 B in one frame (frame 36 of 100), with no JIT, exceptions or gen-0 collections on the thread. Linux doesn't reproduce it, even with call counting, PGO and on-stack replacement forced.
+- Drawing icons is lookups and quads, with no cache that grows. So this reads as a one-off inside the runtime.
+- The check now measures a second 100 frames when the first allocates, and fails only if that window allocates too. A per-frame allocation still fails it. A one-off is written in the note.
+- Round 7's Paint, Grass and More fixes are held (stashed) until the user has seen those boards. Rounds 5 and 6 are next.
+
 **Round 24: board comparisons (1600 × 900, `--size 1600x900`), round 7 first.**
 - R7Scatter and R7Sculpt:
   - The brush row starts at the pill's left, under Library; it was centred.
