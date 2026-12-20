@@ -5,6 +5,15 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Component IDs in one lookup (20 Dec, net's ask through the Coordinator):** `SceneData.UsesComponentId(id)`
+  replaces `Workspace.UsesComponentId`'s walk of every component (CreateObject asked once per ID: about 4 ms a create
+  in 21k objects). The scene keeps component ID → object as objects are inserted and removed. `ObjectData.Components`
+  is now a `ComponentList` (a Collection that tells its object's scene what comes and goes; `foreach` uses List's
+  struct enumerator, so still 0 B; `RemoveAll` kept). A hit is checked against its object, so a stale entry never
+  refuses an undo. A component's ID must be set before it joins a scene, as the reader and commands do. 0.9 µs an ask
+  against 1.2 ms walking 21k objects (`component-ids`). live-sessions-scale: a frame with messages, 99th percentile
+  2.1 ms → 0.12–0.15 ms.
+
 - **The Play Offline load frame, looked at (20 Dec):** 1.6–1.7 s on this 4-core machine, 410 MB allocated on the
   main thread. Of that, Bards' own building is most: ItemInventory.Start 270–290 ms (Bards builds the item wheel's
   instrument models during loading on purpose, as its comment says), HorseRig.OnEnable about 200 ms, six BoarRig.OnEnable
