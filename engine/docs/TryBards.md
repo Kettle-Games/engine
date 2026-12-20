@@ -1,0 +1,93 @@
+# Try Bards on Kettle
+
+One command converts the Bards Unity project, builds the game for your PC and starts it, or opens it in Kettle's
+Studio editor. Bards is only read: nothing is written into its folder, and nothing converted goes into this
+repository.
+
+## What you need (Windows)
+
+1. **The .NET 10 SDK, x64**: <https://dotnet.microsoft.com/download/dotnet/10.0> (the SDK, not just the runtime).
+   Open a new PowerShell window after installing it.
+2. **Microsoft's C++ build tools.** The game is compiled ahead of time and linked with them. If you have Visual
+   Studio 2022, add the **Desktop development with C++** workload in the Visual Studio Installer. If you don't,
+   install **Build Tools for Visual Studio 2022** from <https://visualstudio.microsoft.com/downloads/> with that
+   workload.
+3. **Bards** at `C:\Projects\bards`, opened in Unity at least once (Unity downloads the packages Bards takes from
+   git into `Library\PackageCache`, and Kettle reads them there). Bards somewhere else? Give its folder to the
+   command.
+4. This repository, cloned anywhere (`git clone`, then work from its top folder).
+
+## The command
+
+In PowerShell, from the repository's top folder:
+
+```powershell
+.\engine\try-bards.ps1
+```
+
+PowerShell may refuse to run scripts on a fresh PC. If it says running scripts is disabled, run this instead:
+`powershell -ExecutionPolicy Bypass -File .\engine\try-bards.ps1`.
+
+The command:
+
+1. Checks the .NET SDK, the C++ tools and the Bards folder, and stops with what to install if one is missing.
+2. Compiles the Kettle editor (a minute or two the first time).
+3. Converts Bards into `%LOCALAPPDATA%\Kettle\bards\project` (a few minutes).
+4. Builds the game into `%LOCALAPPDATA%\Kettle\bards\project\build\windows` (several minutes the first time; much
+   less after, because files that haven't changed come from the build cache).
+5. Asks: **p** to play, **s** to open the Studio editor, **q** to stop.
+
+Options:
+
+| | |
+|---|---|
+| `.\engine\try-bards.ps1 D:\Work\bards` | Bards in another folder |
+| `-Play` / `-Studio` / `-BuildOnly` | skip the question |
+| `-Reuse` | use the last build: no converting or building (for example `-Studio -Reuse`) |
+| `-Out D:\KettleBards` | another output folder (outside Bards and this repository, empty or made by this command) |
+
+Run it again after pulling a newer engine, or after changing Bards in Unity: it converts and builds again.
+The built game is a normal folder: run `Bards.exe` in `%LOCALAPPDATA%\Kettle\bards\project\build\windows` any time.
+
+On Linux or macOS: `./engine/try-bards.sh` (same options with two dashes: `--play`, `--studio`, `--reuse`,
+`--out`). On Linux the build also needs `clang` and `zlib1g-dev`.
+
+## What you should see
+
+- **The menu**: Bards, with Play Offline, Host Game and Join Game (plain white buttons: Bards' own menu scene).
+- **Play Offline** → the Overworld, in Swell: your bard by the caravan and the horse, with the zone's name and key
+  ("Swell, G major, 4/4") fading in at the top.
+- **Walk** with WASD and the mouse, **Space** to jump, **Shift** to dash. **E** at the caravan opens it: take an
+  instrument (the lute, say) from its Instruments tab. **M** opens the map and **J** the journal (Q and E
+  switch their tabs). **F1** hides the HUD.
+- **Two players**: start the game twice (or on two PCs on the same network). In one, press **Host Game**: it shows
+  a 6-letter room code. In the other, press **Join Game**, type the code and press **Join**. Each sees the other's
+  bard. Over the internet the host's port (UDP 7777) has to be reachable.
+- **The Studio editor** (`s`, or `-Studio`): the converted Bards in Kettle's editor, on its first scene (the menu);
+  the tabs above the hierarchy switch to the Overworld. **F1** plays the game in the editor and goes back to
+  editing; **F2** pauses; **Ctrl+Z** undoes. What you change is in the converted project, never in Bards (the next
+  `try-bards` run converts afresh and replaces it).
+- **Windows Firewall** asks about `Bards.exe` the first time you host: allow it on private networks for rooms on your
+  network.
+
+## Where things are
+
+| | |
+|---|---|
+| Converted project | `%LOCALAPPDATA%\Kettle\bards\project` (`convert-report.md` and `scripts-report.md` say what was converted and what was left behind) |
+| Built game | `%LOCALAPPDATA%\Kettle\bards\project\build\windows\Bards.exe` |
+| The game's log and settings | `%LOCALAPPDATA%\Bards\player.log`, `prefs.json` |
+
+To start over, delete `%LOCALAPPDATA%\Kettle\bards`.
+
+## Known gaps
+
+- **Not yet seen on a real GPU.** Everything above is checked on Linux with a software GPU and on Windows CI with
+  WARP (Microsoft's software renderer). An RTX 4070 should be far faster, but D3D12 on real hardware hasn't been
+  run; if the window is black or the game stops, `%LOCALAPPDATA%\Bards\player.log` says why.
+- **Ground detail**: the roads' cobbles, ruts and moss near the camera aren't drawn yet (the painted ground map is).
+- **3D sound levels**: sounds placed in the world (muses, songbirds) may be up to 3 dB louder than in Unity.
+- **No microphone** is fine: Bards' voice chat is just silent without one.
+- **The first run is slow**: the editor compiles, then Bards converts and the game compiles ahead of time.
+- **Steam** rooms need Steam running and a Steam build; rooms by code work without it.
+- What the converter leaves behind, and why, is listed in the converted project's `convert-report.md`.

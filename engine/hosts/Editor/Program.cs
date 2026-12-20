@@ -34,6 +34,7 @@ static class Cli
                 case "shaders": return ShadersVerb();
                 case "do": return Do(args);
                 case "convert-unity": return ConvertUnity(args);
+                case "bards": return TryBards.Run(args);
                 case var a when a.StartsWith("--", StringComparison.Ordinal): return Open(args);
                 default: Console.Error.WriteLine("unknown command: " + args[0]); Help(); return 2;
             }
@@ -59,6 +60,11 @@ static class Cli
                                                  a folder that runs on a clean machine (symbols beside it, in
                                                  <folder>.symbols); --pack also makes Name-target.zip / .tar.gz / .ipa / .apk;
                                                  --simulator builds ios for the iOS simulator on this Mac
+        kettle bards [<bards folder>] [--out <folder>] [--play | --studio | --build-only] [--reuse]
+                                                 Bards on Kettle: finds Bards (else KETTLE_BARDS, C:\Projects\bards, ../bards)
+                                                 and only reads it, converts it into --out (default: local app data,
+                                                 Kettle/bards), builds the player for this machine, then plays it or
+                                                 opens it in the Studio editor (asked, unless an option says)
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`

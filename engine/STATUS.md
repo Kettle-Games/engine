@@ -1,5 +1,19 @@
 # Kettle — status (engine/, branch next)
 
+## Try it
+
+Bards on Kettle, on Windows, from a fresh clone: install the .NET 10 SDK and Visual Studio's C++ build tools, then
+from the repository's top folder run
+
+```powershell
+.\engine\try-bards.ps1
+```
+
+It finds Bards at `C:\Projects\bards` (or takes a folder), only reads it, converts it into
+`%LOCALAPPDATA%\Kettle\bards`, builds the game and asks whether to play it or open it in the Studio editor.
+Linux and macOS: `./engine/try-bards.sh`. The steps, what you should see and the known gaps:
+[docs/TryBards.md](docs/TryBards.md).
+
 How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow`
 
 From 19 Dec each lane writes its new notes in its own file in [notes/](notes/README.md): [engine](notes/engine.md),
