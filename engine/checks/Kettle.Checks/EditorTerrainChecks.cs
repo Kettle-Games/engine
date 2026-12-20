@@ -108,6 +108,14 @@ static partial class EditorChecks
             Run(3);
             Expect.That(studio.Find("brush into Landform") != null, "Strokes go into: Landform, listed once it has a stroke");
 
+            // + New layer: the next stroke goes into it
+            Click("brush new layer");
+            Expect.That(studio.Find("brush into new") != null, "+ makes a new layer, chosen, with no strokes yet");
+            studio.Frame(rest with { Pointer = mid, Pressed = true, Held = true }, c, null);
+            studio.Frame(rest with { Pointer = mid, Released = true }, c, null);
+            Run(2);
+            Expect.That(File.ReadAllText(file).Contains("\"New layer\"") && studio.Find("brush into New layer") != null, "the next stroke goes into New layer");
+
             // the size: ] and the slider
             float size = studio.BrushRadius;
             studio.Frame(rest with { Down = ViewKeys.BracketRight, Hit = ViewKeys.BracketRight }, c, null); Run(2);
@@ -155,6 +163,13 @@ static partial class EditorChecks
             var hit = SceneCamera.Surface(ray.from, ray.dir) ?? under;   // the raised ground meets the ray sooner now
             Expect.That(MathF.Abs(studio.BrushHeight - hit.Y) < 0.2f && !k.Terrain.Drawing,
                 $"Pick: the height under the click ({studio.BrushHeight:F2}, the ground {hit.Y:F2}), no stroke");
+
+            // Alt-click picks too (Alt is the camera's for drags)
+            studio.BrushHeight = 0;
+            studio.Frame(rest with { Pointer = mid, Down = ViewKeys.Alt }, c, null);
+            studio.Frame(rest with { Pointer = mid, Down = ViewKeys.Alt, Pressed = true, Held = true }, c, null);
+            studio.Frame(rest with { Pointer = mid, Down = ViewKeys.Alt, Released = true }, c, null);
+            Expect.That(MathF.Abs(studio.BrushHeight - hit.Y) < 0.2f, $"Alt-click picks the height ({studio.BrushHeight:F2})");
 
             // Move puts the brush down; T takes it up again
             Click("tool move");
