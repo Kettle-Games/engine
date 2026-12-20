@@ -457,7 +457,7 @@ static class Player
         {
             foreach (var e in list)
             {
-                if (e.name == name) { var p = e.transform.position; found.Add(FormattableString.Invariant($"({p.X:F2}, {p.Y:F2}, {p.Z:F2})")); }
+                if (e.name == name) { var p = e.transform.position; found.Add(FormattableString.Invariant($"({p.X:F2}, {p.Y:F2}, {p.Z:F2}) yaw {e.transform.eulerAngles.Y:F1}")); }
                 Walk(e.children);
             }
         }

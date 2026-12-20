@@ -397,6 +397,19 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## A ridden horse swayed on the host (20 Dec)
+
+Riding straight, the rider's own view of the horse kept x within 0.01 m; the host's swung 0.5 m from side to side.
+The host's copy of the rider's `Player View` keeps its dynamic Rigidbody. Bards has no NetworkRigidbody, and Unity
+doesn't make it kinematic either. Each physics step pushed it out of the horse's colliders and pulled it down. Its
+NetworkTransform put it back only in LateUpdate (order 0). But `Horse.LateUpdate` (−90) places a ridden horse under
+the rider's copy before that, so it read the pushed pose: 159.07–160.18 for a rider at 159.52.
+
+Unity's NetworkTransform applies a follower's pose in Update. Kettle's now does too, after the physics step and
+before every LateUpdate. The host's horse now holds 159.52–159.55 along the whole ride. `net-follower-physics`
+(new): another player's copy with a dynamic body sits half inside a collider, and a script reads it in LateUpdate at
+−90. Standing, then after riding on, it is 0.00 mm off. With the old LateUpdate placement it is 0.217 m off.
+
 ## macOS: 152 B in the transport poll (20 Dec)
 
 engine-apple at next 2f93822 failed net-predict: "transport poll 152 B". LiteNetLib (2.1.5) keeps each peer's
@@ -546,8 +559,8 @@ Ranked by how much each matters:
    The rider sends 1.2–1.8 KB/s (riding with the caravan: about 18 s, 20 KB up, 264 KB down). The host's upload grows
    with each joiner (about 60 KB/s for four). Next: smaller poses (float32 position, smallest-three rotation, a short
    time field: about 20 bytes), and a lower rate for creatures far from everyone.
-4. The host's view of the ridden horse sways up to ~0.3 m sideways along the path. It looks like the host's own
-   physics fighting the received pose for a moment. Small; to look at.
+4. ~~The host's view of the ridden horse sways up to ~0.3 m sideways along the path.~~ Fixed (20 Dec): see "A
+   ridden horse swayed on the host" above.
 5. The note wheel wasn't drawn in the singer's picture: only the slot bar shows, though the notes play. It's meant
    to be Bards' Instrument Overlay camera drawing layer 8. That's for the render lane to look at (the culling-mask fix
    4113f4a is close).
