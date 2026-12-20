@@ -126,10 +126,17 @@ static class ConvertedProjectChecks
             frames 2
             snapshot opened.json
             """);
+        // the project's Unity .inputactions (the converter's input/Controls and this one) load in the editor as in the player (Bards' player reads its actions from it)
+        File.WriteAllText(Path.Combine(dir, "Probe.inputactions"), """
+            { "name": "Probe", "maps": [ { "name": "Player", "id": "11111111-0000-0000-0000-000000000001",
+              "actions": [ { "name": "Jump", "type": "Button", "id": "11111111-0000-0000-0000-000000000003" } ],
+              "bindings": [ { "name": "", "path": "<Keyboard>/space", "action": "Jump", "isComposite": false, "isPartOfComposite": false } ] } ] }
+            """);
         string outDir = Path.Combine(dir, "out");
         var (code, text) = MeadowChecks.Kettle("--headless", "--project", dir, "--script", "play.kcmd", "--no-render", "--out", outDir);
         Expect.Equal(0, code, "kettle --script play.kcmd\n" + text);
         Expect.That(text.Contains("compiled 2 script files") && text.Contains("2 script types"), "the converted scripts compile in the editor:\n" + text);
+        Expect.That(text.Contains("input: 2 action asset(s)"), "the editor loads the project's .inputactions, as the player does:\n" + text);
         string Scene(string file, string part)
         {
             using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(outDir, file)));
