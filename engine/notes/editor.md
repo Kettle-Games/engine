@@ -5,6 +5,18 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 7: Play on the Overworld.** (`docs/status/editor/r7-bards-play.png`, `r7-bards-edit-after-play.png`)
+- With net bf053bc, Play from the studio on the re-converted Overworld spawns Bards' offline player and the third-person
+  camera follows it. Before the fix here, seven of the player's scripts threw at start (ThirdPersonCamera, PlayerController,
+  PlayerInventory, MapScreen …): the editor didn't load the project's Unity `.inputactions` as the player host does, and
+  its StreamingAssets pointed into the editor's own folder (no SoundFonts). FIXED in the editor's session: both as the
+  player does. Now the only warning on Play is "no microphone".
+- F1 back to editing shows the player where it stood. The scatter trees, grass and ground detail now show in the editor
+  view as soon as the Overworld opens: the live game has a camera again (the offline player's), and its
+  beginCameraRendering builds them. Ranked item 3 is so half-solved: they show, but stay unpickable data (a tree is an
+  item of ScatterField's `instances`), and a scene with no game camera would still show none.
+- Check: editor-converted-project (the editor loads the project's .inputactions).
+
 **Round 6: an asset's lists open large; the session's undo note.** (`docs/status/editor/r6-asset-list-pane.png`,
 `r6-asset-list-large.png`, `r6-asset-list-history.png`)
 - In the library's pane for a `.asset`, a list or nested class (the Day Cycle's hour looks, `keys`) shows its size and
