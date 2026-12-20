@@ -159,7 +159,7 @@ public sealed partial class FocusChrome
 
     // ---- top right: the session corner, and in Play its compact pill ----
 
-    public enum SessionAction { None, Panel, People, Invite, Pause, Restart, Play, Stop, Edit }
+    public enum SessionAction { None, Panel, People, Invite, Pause, Play, Stop, Edit }
 
     /// <summary>Running (Play) or stopped: the kernel's, no live game counting as stopped.</summary>
     bool Running => k.Live?.Running ?? false;
@@ -256,7 +256,7 @@ public sealed partial class FocusChrome
     }
 
     /// <summary>The editor hidden: one pill at the top right (it stays, in one state): the people here, Running (its
-    /// time) or Paused or Stopped; while running Pause [F2], Restart [Ctrl R] and Stop; then Editor [F1]. The game owns
+    /// time) or Paused or Stopped; while running Pause [F2] and Stop [Ctrl P]; then Editor [F1]. The game owns
     /// the mouse while the editor is hidden, so these are mostly used by their keys.</summary>
     public SessionAction PlayPill(Widgets ui, float screenW, float m, People people, out Rect pill)
     {
