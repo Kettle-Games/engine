@@ -121,6 +121,7 @@ public sealed partial class SceneRenderer : IDisposable
         public bool OutOfView;   // wholly outside the main camera's view (and past its far plane): not drawn
         public int Grass;        // grass (Bards/Grass): its uniforms in this frame's grass list + 1 (0: not grass)
         public int Foliage;      // foliage (Bards/Foliage): its uniforms in this frame's foliage list + 1 (0: not foliage)
+        public int Ground;       // a terrain with Bards' ground detail (1; 0: not)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
@@ -168,6 +169,7 @@ public sealed partial class SceneRenderer : IDisposable
             CreateInstancing(attributes);
             CreateGrass(attributes);
             CreateFoliage(attributes);
+            CreateTerrain(attributes);
         }
         CreatePostPipelines();
         CreateTaaPipelines();
@@ -716,6 +718,7 @@ public sealed partial class SceneRenderer : IDisposable
         d.InstanceFirst = d.InstanceCount = 0;
         d.Grass = 0;
         d.Foliage = 0;
+        d.Ground = 0;
         d.OutOfView = false;
         d.Order = gatherOrder;
         var b = meshes[mesh].Sphere;
@@ -844,11 +847,11 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
-        int pipeline = d.Grass != 0 ? 20 : d.Foliage != 0 ? 21 + (d.Pipeline & 1) : d.Pipeline + (d.Skin != 0 ? 6 : d.InstanceCount > 0 ? 12 : 0);
+        int pipeline = d.Grass != 0 ? 20 : d.Foliage != 0 ? 21 + (d.Pipeline & 1) : d.Ground != 0 ? 23 : d.Pipeline + (d.Skin != 0 ? 6 : d.InstanceCount > 0 ? 12 : 0);
         if (pipeline != boundPipeline)
         {
             // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
-            pass.Bind(d.Grass != 0 ? grassPipeline : d.Foliage != 0 ? foliagePipelines[d.Pipeline & 1] : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
+            pass.Bind(d.Grass != 0 ? grassPipeline : d.Foliage != 0 ? foliagePipelines[d.Pipeline & 1] : d.Ground != 0 ? groundPipeline : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
             if (boundPipeline < 0)
             {
                 pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
@@ -873,6 +876,13 @@ public sealed partial class SceneRenderer : IDisposable
             return;
         }
         pass.FragmentUniforms(1, d.Material);
+        if (d.Ground != 0)
+        {
+            BindGround(pass);
+            boundMaterial = null;   // its road mask took the normal map's slot
+            pass.DrawIndexed(d.IndexCount, d.FirstIndex);
+            return;
+        }
         if (d.InstanceCount > 0) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
         else pass.DrawIndexed(d.IndexCount, d.FirstIndex);
     }
@@ -930,6 +940,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeParticles();
         DisposeSkinning();
         DisposeFoliage();
+        DisposeTerrain();
         DisposeSky();
         DisposeGroundFog();
         DisposeInstancing();

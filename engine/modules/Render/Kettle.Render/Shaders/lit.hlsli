@@ -241,6 +241,35 @@ float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, fl
 }
 
 #ifndef GRASS
+// Bards' flat lighting of one point: the sky and ground ambient (tinted by Params x, y and Emissive.w on the sunless
+// side), the sun wrapped round the terminator by Params2.w in its shadows, point lights, emission (before fog)
+float3 FlatShade(float3 albedoF, float3 n, float3 world, float3 v, float4 position)
+{
+    float3 colorF = albedoF * AmbientAt(n) * float3(Params.x, Params.y, Emissive.w);
+    if (SunDirection.w > 0)
+    {
+        float3 l = normalize(SunDirection.xyz);
+        float diffuse = saturate((dot(n, l) + Params2.w) / (1 + Params2.w));
+        colorF += albedoF * SunColor.rgb * diffuse * SunShadow(world, n, l);
+    }
+    if (Counts.y != 0)
+    {
+        for (uint lf = 0; lf < Counts.x; lf++) colorF += PointLightAt(lf, world, n, v, albedoF, 0, 1);
+    }
+    else if (Counts.x > 0)
+    {
+        uint tx = min((uint)(position.x * ClusterGrid.x * Screen.z), (uint)ClusterGrid.x - 1);
+        uint ty = min((uint)(position.y * ClusterGrid.y * Screen.w), (uint)ClusterGrid.y - 1);
+        float depth = max(dot(world - CameraPosition.xyz, CameraForward.xyz), ClusterDepth.x);
+        uint tz = min((uint)(log(depth / ClusterDepth.x) * ClusterDepth.y), (uint)ClusterGrid.z - 1);
+        uint2 range = Clusters[(tz * (uint)ClusterGrid.y + ty) * (uint)ClusterGrid.x + tx];
+        for (uint k = 0; k < range.y; k++) colorF += PointLightAt(ClusterLights[range.x + k], world, n, v, albedoF, 0, 1);
+    }
+    return colorF + Emissive.rgb;
+}
+#endif
+
+#if !defined(GRASS) && !defined(LIT_NO_PS)   // terrain.hlsl: lit's vertices and material, its own pixels
 float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
     if (Params2.z > 2.5)
@@ -282,29 +311,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
             f = len > 1e-12 ? f / len : v;
             n = dot(f, v) < 0 ? -f : f;
         }
-        float3 albedoF = base.rgb;
-        float3 colorF = albedoF * AmbientAt(n) * float3(Params.x, Params.y, Emissive.w);
-        if (SunDirection.w > 0)
-        {
-            float3 l = normalize(SunDirection.xyz);
-            float diffuse = saturate((dot(n, l) + Params2.w) / (1 + Params2.w));
-            colorF += albedoF * SunColor.rgb * diffuse * SunShadow(i.world, n, l);
-        }
-        if (Counts.y != 0)
-        {
-            for (uint lf = 0; lf < Counts.x; lf++) colorF += PointLightAt(lf, i.world, n, v, albedoF, 0, 1);
-        }
-        else if (Counts.x > 0)
-        {
-            uint tx = min((uint)(i.position.x * ClusterGrid.x * Screen.z), (uint)ClusterGrid.x - 1);
-            uint ty = min((uint)(i.position.y * ClusterGrid.y * Screen.w), (uint)ClusterGrid.y - 1);
-            float depth = max(dot(i.world - CameraPosition.xyz, CameraForward.xyz), ClusterDepth.x);
-            uint tz = min((uint)(log(depth / ClusterDepth.x) * ClusterDepth.y), (uint)ClusterGrid.z - 1);
-            uint2 range = Clusters[(tz * (uint)ClusterGrid.y + ty) * (uint)ClusterGrid.x + tx];
-            for (uint k = 0; k < range.y; k++) colorF += PointLightAt(ClusterLights[range.x + k], i.world, n, v, albedoF, 0, 1);
-        }
-        colorF += Emissive.rgb;
-        return float4(Fogged(colorF, i.world, 0), base.a);
+        return float4(Fogged(FlatShade(base.rgb, n, i.world, v, i.position), i.world, 0), base.a);
     }
     float tlen = dot(i.tangent.xyz, i.tangent.xyz);
     if (tlen > 1e-8 && Params.w != 0)
