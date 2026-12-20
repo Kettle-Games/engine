@@ -101,6 +101,8 @@ static partial class EditorChecks
             Expect.That(!k.Terrain.Drawing && k.History.UndoStack.Count == undo + 1 && Lines() == lines + 1,
                 $"letting go: one History entry ({k.History.UndoStack.Count - undo}), one stroke in the file ({Lines() - lines})");
             Expect.That(File.ReadAllText(file).Contains("\"Landform\""), "sculpting goes into the Landform layer");
+            string said = Toasts.Describe(k, k.History.UndoStack[^1]);
+            Expect.Equal("Terrain · Raise", said, "the stroke's toast and History words");
             Expect.Equal(0L, least, "bytes allocated by 10 frames of a stroke (the shell's whole frame, ring, label and inspector)");
             Expect.That(studio.Camera.Pivot == new Vector3(0, 2, 0), "drawing doesn't move the camera or pick");
             Run(3);
