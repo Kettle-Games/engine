@@ -131,6 +131,11 @@ public sealed partial class SceneRenderer
         }
     }
 
+    /// <summary>Reads and uploads a model now (outside a frame) so the first frame that draws it has nothing to load:
+    /// a host calls it for a scene's models as the scene comes in. Kept as a drawn model is; a model already loaded,
+    /// or one that fails to load (warned once), is left as it is. Returns whether it is on the GPU.</summary>
+    public bool Preload(string modelPath) => !string.IsNullOrEmpty(modelPath) && Load(modelPath) != null;
+
     LoadedModel Load(string path)
     {
         if (models.TryGetValue(path, out var known)) return known;

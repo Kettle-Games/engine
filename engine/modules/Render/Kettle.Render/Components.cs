@@ -279,11 +279,17 @@ public sealed class Camera : Behaviour
     /// <summary>Cameras asked to draw into their target texture once (<see cref="Render"/>), switched on or not.</summary>
     internal static readonly List<Camera> requested = new();
 
-    /// <summary>Draws this camera into its <see cref="targetTexture"/> once, even while switched off (a preview). The
-    /// picture is made with the next frame's, before the screen's, not during the call as in Unity.</summary>
+    /// <summary>The renderer's way of drawing a camera into its target texture at once (set by the renderer drawing
+    /// the screen; false when it can't now, inside its own frame).</summary>
+    internal static Func<Camera, bool> drawNow;
+
+    /// <summary>Draws this camera into its <see cref="targetTexture"/> once, even while switched off (a preview), as
+    /// the scene stands now: during the call, as in Unity, so a script can pose a subject, draw it and put it away.
+    /// Called while a frame is being drawn (a render callback), the picture is made with the next frame's instead.</summary>
     public void Render()
     {
         if (targetTexture == null) { Log.Warn($"{name}: Camera.Render without a target texture draws nothing"); return; }
+        if (drawNow is { } now && now(this)) return;
         lock (requested) if (!requested.Contains(this)) requested.Add(this);
     }
 

@@ -155,14 +155,7 @@ public sealed partial class SceneRenderer
             var t = c.targetTexture;
             if (t == null) continue;
             if (!t.created) t.Create();
-            if (!textureRenderers.TryGetValue(t, out var r))
-            {
-                makingTextureRenderer = true;
-                try { r = new SceneRenderer(Device, Shaders, t.width, t.height) { forTexture = true }; }
-                finally { makingTextureRenderer = false; }
-                r.TemporalAntialiasing = TemporalAntialiasing;
-                textureRenderers[t] = r;
-            }
+            var r = TextureRenderer(t);
             r.forcedCamera = c;
             r.DrawFrame(scene);
             Device.EndFrame(null);
@@ -171,6 +164,48 @@ public sealed partial class SceneRenderer
             t.gpu = r.Output;
             t.updateCount++;
         }
+    }
+
+    // Camera.Render, during the call: outside a frame of the screen's, the camera draws into its texture at once
+    [ThreadStatic] static int framesOpen;   // screen frames being drawn on this thread
+    Func<Camera, bool> drawNowHook;
+    LiveScene lastScene;
+    int drawThread;   // the thread the screen is drawn on: only there may a camera draw at once
+
+    bool DrawNow(Camera c)
+    {
+        if (framesOpen > 0 || Device == null || Environment.CurrentManagedThreadId != drawThread) return false;
+        var t = c.targetTexture;
+        var scene = c.entity?.scene;
+        if (t == null || scene == null || c.isDestroyed) return false;
+        if (lastScene != null && scene.runtime != null && scene.runtime.IsPersistent(scene)) scene = lastScene;   // DontDestroyOnLoad's: drawn with the scene shown
+        if (!t.created) t.Create();
+        bool fresh = !textureRenderers.ContainsKey(t);
+        var r = TextureRenderer(t);
+        if (fresh) r.TemporalAntialiasing = false;   // a picture drawn once has no history to blend
+        framesOpen++;
+        try
+        {
+            r.forcedCamera = c;
+            r.DrawFrame(scene);
+            Device.EndFrame(null);
+            r.Drawn();
+        }
+        finally { r.forcedCamera = null; framesOpen--; }
+        t.gpu = r.Output;
+        t.updateCount++;
+        return true;
+    }
+
+    SceneRenderer TextureRenderer(RenderTexture t)
+    {
+        if (textureRenderers.TryGetValue(t, out var r)) return r;
+        makingTextureRenderer = true;
+        try { r = new SceneRenderer(Device, Shaders, t.width, t.height) { forTexture = true }; }
+        finally { makingTextureRenderer = false; }
+        r.TemporalAntialiasing = TemporalAntialiasing;
+        textureRenderers[t] = r;
+        return r;
     }
 
     /// <summary>The GPU picture a camera last drew into <paramref name="texture"/> (null before its first frame).</summary>
@@ -186,6 +221,7 @@ public sealed partial class SceneRenderer
 
     void DisposeTextures()
     {
+        if (drawNowHook != null && Camera.drawNow == drawNowHook) Camera.drawNow = null;
         foreach (var (t, r) in textureRenderers) { r.Dispose(); t.gpu = null; }
         textureRenderers.Clear();
     }
