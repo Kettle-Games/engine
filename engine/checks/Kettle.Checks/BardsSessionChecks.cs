@@ -9,7 +9,8 @@ namespace Kettle.Checks;
 /// --secure</c>, two headless Studios (Ada and Bo) and an agent (<c>kettle do</c>) joining by invite, and a third
 /// Studio (Cy) joining late. One person's Play runs everyone's game; with Live edit on, Ada moves the Old Oak and Bo
 /// tunes the Day Cycle's start hour, and both see both, running and in the base; with Live edit off, Bo places a flower
-/// only Bo sees, and Stop's "Keep them" shares it; the agent places three rocks by command; Ada's undo takes back only
+/// only Bo sees, and Stop's "Keep them" shares it; the agent places three rocks and paints the terrain (a mound,
+/// a paint layer and a stripe of it) by command; Ada's undo takes back only
 /// hers; Cy catches up while the game runs. Then every copy's files are the server's, byte for byte. The server's
 /// <c>--stats</c> give each person's bytes and what a pump costs. Pictures in docs/status/bards/session-*.png.
 /// Needs the converted Bards (bards-convert), so it's skipped where Bards isn't (CI).</summary>
@@ -19,6 +20,7 @@ static class BardsSessionChecks
     const string DayCycle = "Assets/Settings/Atmosphere/Day Cycle.asset";
     const string Bard = "live \"NetworkPlayer (Offline)\".Transform.localPosition";
     const string Rocks = "look at 150 41 -232 14 200 20";
+    const string Ground = "\"Overworld Terrain\"";
     static readonly string[] People = { "server", "ada", "bo", "cy", "bot" };
 
     [Check("bards-session", Order = 66, Slow = true)]
@@ -53,14 +55,14 @@ static class BardsSessionChecks
         bo.Probe("bo flower", "live Flower");
         bo.L(Rocks); bo.L("frames 3"); bo.Shot("bo-live-off");
         bo.Probe("bo placed", "count objects");                                                        // → the agent starts
-        bo.L("await 8 900");                                                                           // Cy's edit
+        bo.L("await 11 900");                                                                          // Cy's edit
         bo.Probe("bo rock", "live \"Agent Rock 1\".Transform.localPosition");
         bo.L("click stop"); bo.L("frames 10");
         bo.L("dump bo-stopped.json");
         bo.Shot("bo-stop-offer");
-        bo.L("click \"toast action\""); bo.L("frames 5"); bo.L("sync");                               // Keep them: edit 9
+        bo.L("click \"toast action\""); bo.L("frames 5"); bo.L("sync");                               // Keep them: edit 12
         bo.Probe("bo flower kept", "get Flower");
-        bo.L("await 9 600");
+        bo.L("await 12 600");
 
         // Ada stops and plays everyone's game, moves the oak, reads Bo's hour
         ada.L("click stop"); ada.L("frames 5");
@@ -74,18 +76,20 @@ static class BardsSessionChecks
         ada.Probe("ada oak live", $"live {Oak}.Transform.localPosition");
         ada.Probe("ada hour", $"live file \"{DayCycle}\" startHour");
         ada.L("select none"); ada.L("look at 99 50 148 40 -135 20"); ada.L("frames 3"); ada.Shot("ada-live-on");
-        ada.L("await 5 900");                                                                          // the agent's rocks
+        ada.L("await 8 900");                                                                          // the agent's rocks and strokes
         ada.Probe("ada diff", "diff");
         ada.Probe("ada rock", "live \"Agent Rock 1\".Transform.localPosition");
+        ada.Probe("ada strokes", $"terrain strokes {Ground}");
         ada.L(Rocks); ada.L("frames 3"); ada.Shot("ada-rocks");
-        ada.L("undo mine"); ada.L("sync");                                                             // edit 6
+        ada.L("look at 148 41 -236 30 160 35"); ada.L("frames 3"); ada.Shot("ada-terrain");                // from above: the strokes
+        ada.L("undo mine"); ada.L("sync");                                                             // edit 9
         ada.Probe("ada oak undone", $"get {Oak}.Transform.localPosition");
         ada.Probe("ada oak undone live", $"live {Oak}.Transform.localPosition");
         ada.Probe("ada hour after undo", $"live file \"{DayCycle}\" startHour");
         ada.Probe("ada rock after undo", "get \"Agent Rock 1\"");
-        ada.L("redo mine"); ada.L("sync");                                                             // edit 7
+        ada.L("redo mine"); ada.L("sync");                                                             // edit 10
         ada.Probe("ada oak redone", $"get {Oak}.Transform.localPosition");                             // → Cy starts
-        ada.L("await 9 900");
+        ada.L("await 12 900");
         ada.Probe("ada flower kept", "get Flower");
 
         // Cy, late: the game already running
@@ -95,10 +99,11 @@ static class BardsSessionChecks
         cy.Probe("cy oak live", $"live {Oak}.Transform.localPosition");
         cy.Probe("cy hour", $"live file \"{DayCycle}\" startHour");
         cy.Probe("cy rock", "live \"Agent Rock 2\".Transform.localPosition");
+        cy.Probe("cy strokes", $"terrain strokes {Ground}");
         cy.Probe("cy diff", "diff");
         cy.L(Rocks); cy.L("frames 3"); cy.Shot("cy-joined");
-        cy.L("set \"Agent Rock 2\".Transform.localScale (2.5, 2.5, 2.5)"); cy.L("sync");              // edit 8
-        cy.L("await 9 600");
+        cy.L("set \"Agent Rock 2\".Transform.localScale (2.5, 2.5, 2.5)"); cy.L("sync");              // edit 11
+        cy.L("await 12 600");
         cy.Probe("cy flower kept", "get Flower");
         foreach (var s in new[] { ada, bo, cy }) File.WriteAllLines(Path.Combine(dir, s.Who + ".kcmd"), s.Lines);
 
@@ -128,7 +133,12 @@ static class BardsSessionChecks
             string Rock(int i, float x, float z) => string.Create(CultureInfo.InvariantCulture,
                 $"create \"Agent Rock {i}\" with Transform localPosition=({x}, 40.6, {z}) localScale=(1.5, 1.5, 1.5) Model model=models/boulder-lod0-419feaad.kmodel m_Materials=[\"Assets/World/Generated/Materials/Boulder Stone.mat\"]");
             var pBot = new Proc(dll, "bot", "do", "--project", copies["bot"], "--join", address, "--token", Invite("bot", "agent"), "--name", "bot", "--role", "agent",
-                "open scenes/Overworld.scene.json", "await 2 600", Rock(1, 146, -230), Rock(2, 150, -228), Rock(3, 154, -230), "sync", "await 9 900");
+                "open scenes/Overworld.scene.json", "await 2 600", Rock(1, 146, -230), Rock(2, 150, -228), Rock(3, 154, -230),
+                // the terrain brushes: a mound beyond the rocks, a paint layer, and a stripe of it behind them (edits 6-8)
+                $"terrain raise {Ground} at (138, -246) radius 5 strength 2",
+                $"terrain paint-layer {Ground} \"Trodden\" color #7A5A3A",
+                $"terrain paint {Ground} along (140, -235) (160, -235) every 1 radius 1.5 layer \"Trodden\"",
+                "sync", "await 12 900");
             procs.Add(pBot);
             pAda.WaitFor(ada.Echo("ada oak redone"), 900);
             var pCy = Studio("cy"); procs.Add(pCy);
@@ -162,6 +172,8 @@ static class BardsSessionChecks
         Want(A("ada rock") != null && A("bo rock") != null && A("cy rock") != null, "the agent's rocks aren't running for everyone");
         Want(X(A("ada oak undone")) == Was && X(A("ada oak undone live")) == Was && A("ada hour after undo") == "18" && A("ada rock after undo") != null,
             $"Ada's undo: the oak at {A("ada oak undone")} ({A("ada oak undone live")} running), the hour {A("ada hour after undo")}, the rock {(A("ada rock after undo") != null ? "kept" : "gone")} (want {Was}, 18, kept)");
+        Want(A("ada strokes") is { } st && st.Contains("1 raise") && st.Contains("paint") && A("cy strokes") is { } cs && cs.Contains("1 raise"),
+            $"the agent's terrain strokes: Ada has \"{A("ada strokes")}\", Cy \"{A("cy strokes")}\"");
         Want(X(A("ada oak redone")) == 99, $"Ada's redo: the oak at {A("ada oak redone")}");
         Want(Spawned("cy", "cy-joined") == true && A("cy bard") != null, "Cy, joining late, isn't running the game");
         Want(X(A("cy oak saved")) == 99 && X(A("cy oak live")) == 99 && A("cy hour") == "18", $"Cy caught up: the oak at {A("cy oak saved")} ({A("cy oak live")} running), the hour {A("cy hour")}");
@@ -176,18 +188,20 @@ static class BardsSessionChecks
         }
         string saved = File.ReadAllText(Path.Combine(copies["server"], "scenes/Overworld.scene.json"));
         Want(saved.Contains("\"Agent Rock 3\"") && saved.Contains("\"name\": \"Flower\""), "the saved Overworld lacks the rocks or the flower");
+        string terrain = File.ReadAllText(Path.Combine(copies["server"], "terrains/overworld-terrain.terrain.json"));
+        Want(terrain.Contains("\"Raise\"") && terrain.Contains("\"Trodden\""), "the saved terrain lacks the agent's strokes");
         Want(Regex.IsMatch(File.ReadAllText(Path.Combine(copies["server"], DayCycle)), "\"startHour\": 18\\b"), "the saved Day Cycle's start hour isn't 18");
 
         string serverText = File.ReadAllText(Path.Combine(dir, "server.out"));
-        Want(serverText.Contains("9 edits in order") && serverText.Contains(", 0 refused"), "the server's summary: " + Regex.Match(serverText, "session over: .*").Value);
+        Want(serverText.Contains("12 edits in order") && serverText.Contains(", 0 refused"), "the server's summary: " + Regex.Match(serverText, "session over: .*").Value);
         foreach (Match m in Regex.Matches(serverText, @"stats: (.*)")) Note.Add(m.Groups[1].Value.Trim());
         Want(Regex.IsMatch(serverText, @"quiet pumps \d+: [\d.]+ µs each, 0 B allocated"), "a quiet server pump allocated");
 
         foreach (var (shot, name) in new[] { ("out-ada/ada-live-on.png", "session-live-on.png"), ("out-bo/bo-live-off.png", "session-live-off.png"),
-                     ("out-ada/ada-rocks.png", "session-agent.png"), ("out-cy/cy-joined.png", "session-late.png"), ("out-bo/bo-stop-offer.png", "session-keep.png") })
+                     ("out-ada/ada-rocks.png", "session-agent.png"), ("out-ada/ada-terrain.png", "session-terrain.png"), ("out-cy/cy-joined.png", "session-late.png"), ("out-bo/bo-stop-offer.png", "session-keep.png") })
             if (File.Exists(Path.Combine(dir, shot))) File.Copy(Path.Combine(dir, shot), Paths.Of("docs/status/bards/" + name), overwrite: true);
         if (problems.Count > 0) throw new CheckFailed($"{problems.Count} problem{(problems.Count == 1 ? "" : "s")} (output in {dir}):\n  " + string.Join("\n  ", problems));
-        Note.Add($"Bards' Overworld over TLS: serve, two Studios, an agent and a late joiner; 9 edits, per-person undo, Keep them shared; {People.Length} identical copies in {clock.Elapsed.TotalSeconds:0} s");
+        Note.Add($"Bards' Overworld over TLS: serve, two Studios, an agent and a late joiner; 12 edits (three rocks and three terrain edits by the agent), per-person undo, Keep them shared; {People.Length} identical copies in {clock.Elapsed.TotalSeconds:0} s");
     }
 
     sealed class Script(string who, Dictionary<string, (string who, int line)> probes)
@@ -260,7 +274,7 @@ static class BardsSessionChecks
         foreach (var d in Directory.GetDirectories(from))
         {
             string name = Path.GetFileName(d), at = Path.Combine(to, name);
-            if (name is "models" or "StreamingAssets" or "terrains" or "collision" or "shots") Directory.CreateSymbolicLink(at, d);
+            if (name is "models" or "StreamingAssets" or "collision" or "shots") Directory.CreateSymbolicLink(at, d);   // terrains: the agent's strokes
             else if (name == ".kettle")
             {
                 Directory.CreateDirectory(at);
@@ -295,7 +309,7 @@ static class BardsSessionChecks
             foreach (var d in Directory.GetDirectories(da))
             {
                 string name = Path.GetFileName(d);
-                if (rel.Length == 0 && name is ".kettle" or "build" or "models" or "StreamingAssets" or "terrains" or "collision" or "shots") continue;
+                if (rel.Length == 0 && name is ".kettle" or "build" or "models" or "StreamingAssets" or "collision" or "shots") continue;
                 if (Directory.Exists(Path.Combine(db, name))) Walk(Path.Combine(rel, name)); else differ.Add(Path.Combine(rel, name) + "/");
             }
         }
