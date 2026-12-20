@@ -679,7 +679,11 @@ runner; the UI overlay is now made only when a shell is used.
 
 **Not yet**
 - Fullscreen on a real Deck screen. The checks run headless, so the window flag is untested on a display.
-- A Steam depot upload script and a launch options file. The packed folder is what SteamPipe would upload.
+- ~~A Steam depot upload script and a launch options file~~: done 20 Dec. `kettle.project.json` holds
+  `"steam": {"appId", "depot", "libraries"}`, and the converter fills it from Bards' `BuildPipeline/Steam`. Builds carry
+  the app id in build.json and Steam's library beside the program. `Builder.Build(..., steam: true)` lays them out in
+  `steam/` for Steam's content builder, with app and depot scripts that only preview. Upload steps and launch options
+  are in [docs/Steam.md](docs/Steam.md). Checked by `steam-content`.
 - Signing the Windows program, and a macOS app bundle (milestone 10).
 
 ## Milestone 10: Apple (2026-12-19)
@@ -1751,8 +1755,14 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   of the view, and after the undos it differs from before by 0.34 %.
 - The API for the editor lane's brush UI is in [notes/engine.md](notes/engine.md).
 
+- Scatter and erase show dab by dab. Props scattered while running get colliders. A ground picture that tiles is laid
+  out over the terrain once when first painted. Erase takes props out of the list: Bards draws a scale of 0 at full
+  size, so the first version's erase hid nothing in Bards.
+  ![Two oaks, then erased](docs/status/bards/terrain-erase-before.png)
+  ![](docs/status/bards/terrain-erase-after.png)
+
 **Not yet**
-- Scatter and erase show at the stroke's end, not per dab. Props scattered while running have no colliders.
+- A scatter dab allocates (the game's list and Bards' chunk rebuild).
 - Ground Fog draws a pale rim on steep sculpted slopes (render lane).
 - Painting re-uploads the whole ground picture each dab (render: `Texture2D.ChangedRows` gives the rows).
 

@@ -385,6 +385,7 @@ static class Player
             Log.Error("net: no Steam on " + PlatformInfo.Target);   // Steam has no mobile build
             return false;
 #else
+            SteamAppId();
             var steam = Kettle.Net.Steam.SteamworksNetworking.TryStart(out string why);
             if (steam == null) { Log.Error("net: no Steam: " + why); return false; }
             via = new Kettle.Net.Steam.SteamTransport(steam);
@@ -459,6 +460,21 @@ static class Player
         if (File.Exists(here) || Directory.Exists(here)) return here;
         string resources = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources", name));
         return File.Exists(resources) || Directory.Exists(resources) ? resources : here;
+    }
+
+    /// <summary>The game's Steam app id from build.json, for Steam to start with when the game wasn't launched by Steam
+    /// (Steam sets <c>SteamAppId</c> itself when it launches a game). It does what a steam_appid.txt beside the program does
+    /// in development, without one being shipped.</summary>
+    static void SteamAppId()
+    {
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SteamAppId"))) return;
+        string file = Beside("build.json");
+        if (!File.Exists(file)) return;
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+        if (!doc.RootElement.TryGetProperty("steamAppId", out var id) || id.GetString() is not { Length: > 0 } app) return;
+        Environment.SetEnvironmentVariable("SteamAppId", app);
+        Environment.SetEnvironmentVariable("SteamGameId", app);
+        Log.Info($"steam: app {app} (from build.json; not launched by Steam)");
     }
 
     /// <summary>The target's window settings from build.json beside the program (none when run unbuilt).</summary>

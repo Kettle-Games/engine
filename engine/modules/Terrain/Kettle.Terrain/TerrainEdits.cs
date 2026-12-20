@@ -6,8 +6,7 @@ namespace Kettle.Terrain;
 /// Brush strokes on the loaded terrains (the kernel's <c>terrain</c> commands write the file; this keeps the running
 /// copies in step). A stroke being drawn shows dab by dab: heights move in place (the mesh patches the samples it
 /// changed; the collider and the flat/steep split wait for the stroke's end), paint goes into the terrain's ground
-/// picture and detail into its detail map, rows at a time. Scatter and erase change the props when the stroke ends
-/// (the prop field rebuilds its chunks then). Strokes made for now (Live edit off while running) go at Stop or Play.
+/// picture and detail into its detail map, rows at a time, and scatter and erase change the props. Strokes made for now (Live edit off while running) go at Stop or Play.
 /// </summary>
 public sealed partial class TerrainSystem : ITerrainEditing
 {
@@ -49,7 +48,7 @@ public sealed partial class TerrainSystem : ITerrainEditing
         {
             case TerrainTool.Paint: PaintOf(drawingData)?.Dab(drawing, dab, opacity, apply: true); break;
             case TerrainTool.Detail: DetailOf(drawingData, drawing.Kind)?.Dab(drawing, dab, opacity, apply: true); break;
-            case TerrainTool.Scatter or TerrainTool.Erase: break;   // at the stroke's end
+            case TerrainTool.Scatter or TerrainTool.Erase: ScatterDab(drawingData, drawing, dab, drawing.Dabs.Count - 1, opacity); break;
             default: drawingData.DrawDab(drawing, dab, opacity); break;
         }
     }
@@ -64,6 +63,7 @@ public sealed partial class TerrainSystem : ITerrainEditing
             int at = drawingLayer.Strokes.LastIndexOf(s);
             if (at >= 0) d.RemoveStroke(drawingLayer.Name, at);
             Redo(d, s.Tool);
+            if (s.Tool is TerrainTool.Scatter or TerrainTool.Erase) Scatter();   // its props go again
             return;
         }
         Settled(d, s.Tool);
@@ -111,7 +111,7 @@ public sealed partial class TerrainSystem : ITerrainEditing
         d.Take(f);
         // the pictures' brushes stay (they keep each picture as it loaded); a detail map the file no longer names goes back
         foreach (var k in details.Keys.Where(k => k.data == d && !d.Detail.Any(m => m.Name == k.name)).ToList()) { details[k].PutBack(); runtime.AssetChanged(details[k].Map); details.Remove(k); }
-        if (paints.TryGetValue(d, out var paint)) paint.Redo(); else PaintOf(d, quiet: true)?.Redo();
+        if (paints.TryGetValue(d, out var paint)) paint.Redo(); else if (Has(d, TerrainTool.Paint)) PaintOf(d, quiet: true)?.Redo();
         foreach (var m in d.Detail) DetailOf(d, m.Name)?.Redo(changed: true);
         Shaped(d);
         Scatter();
@@ -157,6 +157,12 @@ public sealed partial class TerrainSystem : ITerrainEditing
         foreach (var t in Terrain.activeTerrains) if (t.terrainData == d) runtime.AssetChanged(t);
     }
 
+    static bool Has(TerrainData d, TerrainTool tool)
+    {
+        foreach (var l in d.Layers) foreach (var s in l.Strokes) if (s.Tool == tool) return true;
+        return false;
+    }
+
     /// <summary>A loaded terrain's painted pictures and props, from its strokes (as it loads, and as scenes load).</summary>
     void Strokes(TerrainData d)
     {
@@ -178,8 +184,10 @@ public sealed partial class TerrainSystem : ITerrainEditing
         if (warned.Add(what)) Log.Warn("not yet: " + what);
     }
 
-    /// <summary>The terrain's ground picture brush: its first paint layer's picture, when it covers the terrain once (a
-    /// converted Unity terrain's baked ground map, as Bards' is).</summary>
+    /// <summary>The terrain's ground picture brush: its first paint layer's picture when it covers the terrain once (a
+    /// converted Unity terrain's baked ground map, as Bards' is). A picture that tiles is first laid out over the whole
+    /// terrain as one picture of its own (<see cref="TerrainData.PaintedGround"/>, at the tile's own detail up to
+    /// <see cref="MaxGround"/> a side), which is painted and drawn instead.</summary>
     PictureBrush PaintOf(TerrainData d, bool quiet = false)
     {
         if (paints.TryGetValue(d, out var p)) return p;
@@ -188,11 +196,37 @@ public sealed partial class TerrainSystem : ITerrainEditing
         if (t == null || d.Paint.Count == 0) { if (!quiet) NotYet($"painting a terrain with no ground picture ({d.name})"); return null; }
         var tile = d.Paint[0].TileSize;
         if (MathF.Abs(tile.X - d.Size.X) > 0.01f * d.Size.X || MathF.Abs(tile.Y - d.Size.Z) > 0.01f * d.Size.Z)
-        {
-            NotYet($"painting a terrain whose ground picture tiles ({d.name}: every {tile.X} m)");
-            return null;
-        }
+            t = d.PaintedGround = LaidOut(d, t, tile);
         return paints[d] = new PictureBrush(this, d, t, -1);
+    }
+
+    /// <summary>The largest side of a tiled ground laid out to be painted (16 MB a picture).</summary>
+    public const int MaxGround = 2048;
+
+    /// <summary>A tiled picture as the terrain draws it, laid out over the whole terrain once: the renderer repeats it
+    /// <c>size.x / tile.x</c> times along both sides, rows down (GPU), and pictures here keep rows up.</summary>
+    static Texture2D LaidOut(TerrainData d, Texture2D pic, Vector2 tile)
+    {
+        float tiling = d.Size.X / Math.Max(tile.X, 0.01f);
+        int w = Math.Clamp((int)MathF.Ceiling(pic.width * tiling), 16, MaxGround);
+        int h = Math.Clamp((int)MathF.Ceiling(pic.height * tiling * d.Size.Z / d.Size.X), 16, MaxGround);
+        var o = new Texture2D(w, h) { name = pic.name + " (painted)", wrapMode = TextureWrapMode.Clamp };
+        var src = pic.Pixels; var dst = o.PixelsToChange;
+        int sw = pic.width, sh = pic.height;
+        for (int y = 0; y < h; y++)
+        {
+            float vg = (1 - (y + 0.5f) / h) * tiling;            // the GPU's v at this row
+            float vb = 1 - (vg - MathF.Floor(vg));                // as a row of the picture, counted up
+            int sy = Math.Clamp((int)(vb * sh), 0, sh - 1);
+            for (int x = 0; x < w; x++)
+            {
+                float u = (x + 0.5f) / w * tiling;
+                int sx = Math.Clamp((int)((u - MathF.Floor(u)) * sw), 0, sw - 1);
+                src.Slice((sy * sw + sx) * 4, 4).CopyTo(dst.Slice((y * w + x) * 4, 4));
+            }
+        }
+        o.Apply();
+        return o;
     }
 
     PictureBrush DetailOf(TerrainData d, string name)

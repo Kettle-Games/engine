@@ -41,6 +41,51 @@ public static class UnityPlugins
         return found.Count;
     }
 
+    /// <summary>
+    /// The game's Steam settings for its Kettle project (<c>"steam"</c>, without the braces' name), or null when it has
+    /// none: the app and depot ids from <c>BuildPipeline/Steam/steam.config.json</c> (Bards' build pipeline keeps them
+    /// there; ids of 0 are none), and Steam's libraries for Windows and Linux (64-bit) from the Steamworks.NET package
+    /// Unity fetched, copied to <paramref name="outDir"/>/natives/steam so a build ships them beside its program.
+    /// </summary>
+    public static string Steam(string projectRoot, string steamworksPackage, string outDir, out string note)
+    {
+        note = null;
+        string config = Path.Combine(projectRoot, "BuildPipeline", "Steam", "steam.config.json");
+        if (!File.Exists(config)) return null;
+        string app, depot;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(config));
+            string Id(string name) => doc.RootElement.TryGetProperty(name, out var v) && (v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetRawText() : v.GetString()) is { } s
+                && ulong.TryParse(s, out ulong n) && n > 0 ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+            app = Id("appId"); depot = Id("depotId");
+        }
+        catch (System.Text.Json.JsonException e) { note = $"{config} isn't JSON: {e.Message}"; return null; }
+        if (app == null) return null;
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"{{\"appId\": \"{app}\"");
+        if (depot != null) sb.Append($", \"depot\": \"{depot}\"");
+        var libs = new List<string>();
+        if (steamworksPackage != null && Directory.Exists(steamworksPackage))
+        {
+            string dir = Path.Combine(outDir, "natives", "steam");
+            foreach (var (rid, file) in new[] { ("win-x64", "steam_api64.dll"), ("linux-x64", "libsteam_api.so") })
+            {
+                var found = Directory.EnumerateFiles(steamworksPackage, file, SearchOption.AllDirectories)
+                    .OrderByDescending(f => f.Replace('\\', '/').Contains("x86_64", StringComparison.Ordinal)).ThenBy(f => f, StringComparer.Ordinal).FirstOrDefault();
+                if (found == null) continue;
+                Directory.CreateDirectory(dir);
+                File.Copy(found, Path.Combine(dir, file), overwrite: true);
+                libs.Add($"\"{rid}\": \"natives/steam/{file}\"");
+            }
+        }
+        if (libs.Count > 0) sb.Append(", \"libraries\": {").Append(string.Join(", ", libs)).Append('}');
+        else note = "Steam's library (steam_api64.dll, libsteam_api.so) wasn't found: Unity fetches it into Library/PackageCache "
+                    + "(com.rlabrecque.steamworks.net) when the project opens. Builds run without Steam until it's there.";
+        sb.Append('}');
+        return sb.ToString();
+    }
+
     /// <summary>Copies Assets/StreamingAssets (the files a game opens itself by path: Bards' sound fonts and MIDI) to
     /// <paramref name="outDir"/>/StreamingAssets, which the player names <c>Application.streamingAssetsPath</c> and a
     /// build ships uncooked. Skips .meta files, and files already there with the same size and time. Returns how many

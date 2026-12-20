@@ -33,12 +33,15 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
       `terrain detail-map Terrain "Grass" "Assets/…/Grass.png" [channel r|g|b|a]`; `terrain strokes Terrain`.
   - Runtime: `ITerrainEditing` (Kettle.Core.Live), implemented by the Terrain module's system. The kernel calls
     it; a UI shouldn't need to.
+  - Scatter and erase change the props dab by dab. Erase takes props out of the field's list, because Bards draws a
+    scale of 0 at full size. Running, a field that builds its colliders at Awake (Bards' `BuildColliders()` under
+    `colliderRoot`) builds them again at the stroke's end.
+  - A ground picture that tiles is laid out over the whole terrain once, the first time it is painted
+    (`TerrainData.PaintedGround`, at the tile's own detail, up to 2048² or 16 MB). The terrain then draws that.
   - Not yet:
-    - Scatter and erase show at the stroke's end, not dab by dab.
-    - Props scattered while running have no colliders.
     - Grass re-reads its map at the stroke's end (Bards' GrassField rebuilds on OnValidate).
-    - Painting a ground picture that tiles is refused with a `not yet:` line. Bards' Ground.png covers the
-      terrain once.
+    - A scatter dab allocates: the game's field list grows, and Bards' Rebuild makes its chunks again at the next
+      draw. Sculpt and paint dabs stay at 0 B.
     - For render: a paint dab re-uploads the whole picture today. `Texture2D.ChangedRows(since, out y0, out y1)` gives
       the rows to send. A sculpt dab streams the whole vertex buffer.
   - Checks: `terrain-brush` (fast, Meadow with a 64 m terrain) and `bards-terrain-brush` (slow, the Overworld).

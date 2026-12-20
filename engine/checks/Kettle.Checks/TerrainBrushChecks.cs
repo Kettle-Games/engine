@@ -16,6 +16,17 @@ public sealed class BrushProps : Behaviour
     public List<Instance> instances = new();
     [NonSerialized] public int rebuilt;
     public void Rebuild() => rebuilt++;
+    // as Bards' does: one box a prop under a child made at Awake, play only
+    Entity colliderRoot;
+    public int Boxes => colliderRoot == null ? 0 : colliderRoot.GetComponents<BoxCollider>().Length;
+    protected override void Awake() { if (Application.isPlaying) BuildColliders(); }
+    void BuildColliders()
+    {
+        if (colliderRoot != null) return;
+        colliderRoot = new Entity("Prop Colliders");
+        colliderRoot.transform.SetParent(transform, false);
+        foreach (var i in instances) colliderRoot.AddComponent<BoxCollider>().center = i.position;
+    }
 }
 
 /// <summary>A script reading a detail map, as Bards' GrassField does: told (OnValidate) when a brush changes it.</summary>
@@ -53,6 +64,11 @@ static class TerrainBrushChecks
         var data = new TerrainData { Resolution = 65, Size = new Vector3(64, 16, 64), BaseHeight = 2 };
         data.Paint.Add(new TerrainPaint { Name = "Ground", Diffuse = "ground.png", TileSize = new Vector2(64, 64) });
         data.Save(Path.Combine(dir, "ground.terrain.json"));
+        // and a 32 m one whose ground picture tiles every 8 m
+        var tiles = new TerrainData { Resolution = 33, Size = new Vector3(32, 8, 32), BaseHeight = 1 };
+        tiles.Paint.Add(new TerrainPaint { Name = "Ground", Diffuse = "ground.png", TileSize = new Vector2(8, 8) });
+        tiles.Save(Path.Combine(dir, "tiles.terrain.json"));
+
         var green = new byte[64 * 64 * 4];
         for (int i = 0; i < green.Length; i += 4) { green[i] = 60; green[i + 1] = 140; green[i + 2] = 50; green[i + 3] = 255; }
         GpuDevice.WritePng(Path.Combine(dir, "ground.png"), green, 64, 64);
@@ -185,17 +201,49 @@ static class TerrainBrushChecks
         Expect.That(placed > 20 && props.instances.All(p => p.kind == 1 && new Vector2(p.position.X, p.position.Z).Length() <= 10.01f), $"scatter: {placed} trees inside the brush");
         Expect.That(props.instances.All(p => Near(p.position.Y, H(p.position.X, p.position.Z), 0.05f)), "standing on the ground");
         Expect.That(props.rebuilt > rebuilt, "the field rebuilt");
+        var trees = props.instances.ToList();
         Ok(k, "terrain erase Ground at (5, 0) radius 4 falloff 0");
-        int hidden = props.instances.Count(p => p.scale == 0);
-        Expect.That(hidden > 0 && props.instances.Where(p => p.scale == 0).All(p => Vector2.Distance(new(p.position.X, p.position.Z), new(5, 0)) <= 4.01f), $"erase hides the props under it ({hidden})");
+        var gone = trees.Where(t => !props.instances.Contains(t)).ToList();
+        Expect.That(gone.Count > 0 && gone.All(p => Vector2.Distance(new(p.position.X, p.position.Z), new(5, 0)) <= 4.01f), $"erase takes the props under it out ({gone.Count})");
+        int left = props.instances.Count;
         Ok(k, "terrain erase Ground at (0, 0) radius 20 kind bush falloff 0");
-        Expect.Equal(hidden, props.instances.Count(p => p.scale == 0), "erasing one kind leaves the others");
+        Expect.Equal(left, props.instances.Count, "erasing one kind leaves the others");
         Ok(k, "undo"); Ok(k, "undo");
-        Expect.That(props.instances.Count == placed && props.instances.All(p => p.scale > 0), "undo: the trees back");
+        Expect.That(props.instances.SequenceEqual(trees), "undo: the trees back, as they were");
         Ok(k, "undo");
         Expect.Equal(0, props.instances.Count, "undo the scatter: none");
         Ok(k, "redo");
         Expect.Equal(placed, props.instances.Count, "redo: the same trees again (placement is a function of the dab)");
+        // dab by dab, as a shell's brush draws it: the props come as the brush moves
+        brush.Begin(target, new TerrainStroke { Tool = TerrainTool.Scatter, Kind = "bush", Radius = 4, Strength = 1, Hardness = 1, Density = 40 }, Who.Check);
+        brush.Dab(-10, 10);
+        int one = props.instances.Count;
+        brush.Dab(-4, 10);
+        int two = props.instances.Count;
+        Expect.That(one > placed && two > one, $"scatter shows dab by dab ({placed} → {one} → {two})");
+        brush.End();
+        Expect.Equal(two, props.instances.Count, "and the stroke's end keeps them");
+        brush.Begin(target, new TerrainStroke { Tool = TerrainTool.Erase, Kind = "bush", Radius = 5, Strength = 1, Hardness = 1 }, Who.Check);
+        brush.Dab(-10, 10);
+        Expect.That(props.instances.Count < two, "erase too");
+        brush.Cancel();
+        Expect.Equal(two, props.instances.Count, "a stroke thrown away puts them back");
+        Ok(k, "undo");
+        Expect.Equal(placed, props.instances.Count, "undo: the bushes gone");
+
+        // a ground picture that tiles: laid out over the terrain once, then painted
+        Ok(k, "create Tiles with Transform localPosition=(100, 0, 100) Terrain data=\"tiles.terrain.json\"");
+        var tiled = live.Find("Tiles").GetComponent<Kettle.Terrain.Terrain>();
+        Ok(k, "terrain paint Tiles at (116, 116) radius 3 strength 1 color #ff0000 falloff 0");
+        var laid = tiled.terrainData.PaintedGround;
+        Expect.That(laid != null && laid.width == 256 && laid.height == 256, $"a tiled ground is laid out to paint, at its own detail ({laid?.width}×{laid?.height}, 4 tiles of 64 px)");
+        var lp = laid.Pixels;
+        int ci = (128 * 256 + 128) * 4, ei = (16 * 256 + 16) * 4;
+        Expect.That(lp[ci] == 255 && lp[ci + 1] == 0 && lp[ei] == 60 && lp[ei + 1] == 140, $"painted red at the dab ({lp[ci]}, {lp[ci + 1]}), the tiles' green elsewhere ({lp[ei]}, {lp[ei + 1]})");
+        Ok(k, "undo");
+        Expect.That(laid.Pixels[ci] == 60, "undo: painted away");
+        Ok(k, "undo");   // the Tiles object
+
 
         // ---- the file: one line a stroke; read again it makes the same ground ----
         var again = TerrainData.Load(file);
@@ -227,8 +275,15 @@ static class TerrainBrushChecks
         Ok(k, "play");
         terrain = bridge.Active.Find("Ground").GetComponent<Kettle.Terrain.Terrain>();
         Expect.That(Near(H(20, -20), h0 + 1), "and plays");
+        // running, props scattered get colliders (the field builds them again at the stroke's end)
+        props = bridge.Active.Find("Props").GetComponent<BrushProps>();
+        int boxes = props.Boxes;
+        Expect.Equal(props.instances.Count, boxes, "running, each prop has its box");
+        Ok(k, "terrain scatter Ground at (10, 10) radius 5 kind bush density 30 falloff 0");
+        r.Step();
+        Expect.That(props.instances.Count > boxes && props.Boxes == props.instances.Count, $"props scattered while running have colliders ({boxes} → {props.Boxes} for {props.instances.Count})");
         Expect.That(!k.Run("terrain paint Ground at (0, 0)", Who.Check).Ok, "paint without a layer or colour is refused");
         Expect.That(!k.Run("terrain scatter Ground at (0, 0) radius 3", Who.Check).Ok, "scatter without a kind is refused");
-        Note.Add($"raise/lower/set/flatten/smooth, paint (layer, colour), detail, scatter ({placed} trees)/erase; one entry and one line a stroke; undo/redo; 0 B for 200 dabs; now terrain gone at Stop; works stopped");
+        Note.Add($"raise/lower/set/flatten/smooth, paint (layer, colour), detail, scatter ({placed} trees, dab by dab, with colliders while running)/erase; a tiled ground painted; one entry and one line a stroke; undo/redo; 0 B for 200 dabs; now terrain gone at Stop; works stopped");
     }
 }
