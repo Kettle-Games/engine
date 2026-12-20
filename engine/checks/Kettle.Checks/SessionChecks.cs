@@ -23,12 +23,17 @@ static class SessionChecks
             Server = new SessionServer(Kernel.Kernel.Open(ServerFolder));
         }
 
-        public SessionClient Join(string person, Role role, params string[] folders)
+        public SessionClient Join(string person, Role role, params string[] folders) => Join(person, role, null, folders);
+
+        /// <summary>Joins with <paramref name="ready"/> run on the person's kernel first (a running game for it, say).</summary>
+        public SessionClient Join(string person, Role role, Action<Kernel.Kernel> ready, params string[] folders)
         {
             string dir = KernelChecks.Meadow($"{name}-{person}");
             var (a, b) = MemoryWire.Pair();
             Server.Connect(b);
-            var c = new SessionClient(Kernel.Kernel.Open(dir), a, person, role, folders);
+            var kernel = Kernel.Kernel.Open(dir);
+            ready?.Invoke(kernel);
+            var c = new SessionClient(kernel, a, person, role, folders);
             People[person] = c; Folders[person] = dir;
             Settle();
             return c;

@@ -1,0 +1,426 @@
+# Building the editor's look: the measured spec
+
+`docs/EditorLook.md` says **what** the editor is and **why**. This file says **exactly how it looks**,
+so an agent can build it without the mockup canvas. Where the two disagree, EditorLook wins on
+behaviour and this file wins on pixels. Written 2026-12-20 from the round-6 boards.
+
+What's here:
+
+- `docs/editor-look/boards/*.jpg`: the target screens, 1600 × 900, one per state (list below).
+  Put your headless screenshot next to the matching board and compare.
+- `docs/editor-look/icons/*.svg`: every icon the shell uses (65 + the remote cursor), with
+  `icons.json` (name → SVG, stroke width, filled or not) and `sheet.png` (all of them at 24 and
+  16 px, so you can see them without a viewer). They were drawn for Kettle and carry the engine's
+  licence; nothing to add to `THIRD_PARTY.md`.
+- The live canvas (pages "Round 3" to "Round 6"): https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR
+
+All sizes are logical pixels at UI scale 1 on a 1600 × 900 window; multiply by the editor's UI
+scale (DPI). Colours are written as CSS (`#RRGGBB`, `rgba(r,g,b,a)` with `a` from 0 to 1).
+
+## 1. Tokens
+
+These go in the theme file (`src/Kettle.Editor/Themes/Frost.json`). The **Key** column names the
+existing key where there is one; **new** means add it. Other themes (Solid dark, Daylight, High
+contrast) set the same keys.
+
+| Token | Frost value | Key | Notes |
+|---|---|---|---|
+| Highlight | `#2270E8` | `accent` (today `#E8894A`: change it) | Selected, active, yours. White on it is 4.6:1. The only UI colour. |
+| Text on highlight | `#FFFFFF` | new `onAccent` | Never dark text on blue. |
+| Text | `#FFFFFF` | `text` | |
+| Text, secondary | white at .85–.88 | `textDim` (`#FFFFFFB0` today: raise to `#FFFFFFE0`) | Subtitles, counts, field labels. Never below .8 on glass: it must stay 4.5:1. |
+| Text on light | `#1D2623` | `textOnLight` | Dark text on near-white chips (keycaps, switches' knob, "Keep"). |
+| Text shadow | `0 1px 2px rgba(0,0,0,.45)` | new `textShadow` | On all white text on glass; none on blue or white fills. |
+| Danger | `#D93A3F` | `danger` (today `#FF7A70`: change it) | Error badge, error icon tile. 4.5:1 with white. |
+| Warning | `#F2B84B` | `waiting` | Amber, warnings only. |
+| Glass tint | `rgba(20,26,24,.50)` over a dark scene, up to `.74` over a bright one | `panel` + new `panelTintMax` | Adaptive per panel (§2). |
+| Overlay tint | `rgba(20,26,24,.66)` | `panelBright` | Library, console, kettle-menu windows. |
+| Solid panel | `#1E2422` | `panelSolid` | When Panels = Solid. |
+| Scrim behind an overlay | `rgba(10,14,12,.28)` | `scrim` (today `#00000000`) | |
+| Glass top edge | inset `0 1px 0 rgba(255,255,255,.20)` | new `panelEdge` | A 1 px highlight inside the top edge. No other border. |
+| Panel shadow | `0 8px 30px rgba(0,0,0,.18)` | `shadow` | |
+| Control fill | `rgba(255,255,255,.12)` (chips, inputs), `.14` (buttons) | `control` | |
+| Control hover | `rgba(255,255,255,.16)`, | `controlHover` | |
+| Control on (toggled, not the tool) | `rgba(255,255,255,.20)` | new `controlOn` | Panel toggles when open, grid/list. |
+| Near-white fill | `rgba(255,255,255,.92)` | `controlActive` | Switch track on, strong buttons ("Keep", "Copy invite link"), "Editor F1". |
+| Separator | `rgba(255,255,255,.16)` (rules), `.28` (pill dividers) | `separator` + new `separatorStrong` | |
+| People | you `#2270E8` (follows `accent`), then `#D03A70`, `#0B7F6F`, agents `#7C4DEB` | new `people` (a list) | Each ≥ 4.5:1 with white. More people: `#B4532A`, then repeat. |
+| Highlight choices | `#2270E8`, `#7C4DEB`, `#D03A70`, `#0B7F6F`, `#B4532A` | new `accentChoices` | The kettle menu's swatches. |
+| Axis letters | X `#F08A8A`, Y `#9BD98A`, Z `#8AB8F5` | `axisX/Y/Z` (close enough today) | Only the small letter in a vector chip. |
+| Radius | panels 16; overlays 22; menus and popovers 14; toasts 13; tool buttons 11; buttons, rows, inputs 9; value chips 7; key caps 5 | `radius` (add `overlay`, `menu`, `chip`) | |
+| Spacing | 4 px grid; screen inset 12 | `spacing` | |
+| Motion | 150 ms ease-out (120–180) | `motionMs` | Off under reduced motion. |
+
+**Type.** The mockups use Inter; Kettle uses the theme's `ui` font (Segoe UI Variable on
+Windows). Match the size and weight, not the face. Numbers, times, paths and key caps use the
+`mono` font.
+
+| Use | Size | Weight |
+|---|---|---|
+| Overlay title ("Library", "Console") | 15 | 700 |
+| Inspector title ("Bard"), menu items, popover names | 14 / 13 / 13 | 700 / 400 / 600 |
+| Scene name in the corner | 13 | 700 |
+| Rows, buttons, section titles, toasts | 12 | 400; section titles 600 |
+| Field labels, subtitles, counts, captions under switches | 11 | 400 at .85–.88 |
+| Value chips | 11 | mono 400 |
+| Small caps headings ("KEPT BETWEEN SCENES", "FOLDERS") | 10 | 600, upper case, letter spacing .06 em, .8 |
+| Key caps ("F1", "Ctrl P"), badges, avatar initials | 10 (initials 9) | 700, mono for keys |
+
+## 2. Glass
+
+- **Every floating thing is glass:** the world behind, blurred (24 px radius in the mockups;
+  Kettle's quarter-resolution blur level that looks the same), saturation ×1.4, then the tint,
+  then `panelEdge` and `shadow`. Text on it is white with `textShadow`.
+- **Adaptive tint.** Per panel, read the average luminance behind it from the blur's smallest
+  level. Map it to the tint's alpha: .50 over dark and mid scenes, rising to .74 over bright ones
+  (also dim the blurred world by ×.8 there). Ease changes over 250 ms. The test: R4BrightAdaptive
+  must read as well as R3Both.
+- **Solid** (Kettle menu › Theme › Panels): no blur, `panelSolid`, same layout. Board R4Solid.
+- Nothing has a visible border except the 1 px top-edge highlight.
+
+## 3. The screen
+
+```
+12 ┌──────────────┐                                         ┌──────────────┐ 12
+   │ scene corner │  256 wide                    256 wide   │session corner│
+   │  (48 high)   │                                         │  (48 high)   │
+   └──────────────┘                                         └──────────────┘
+          open: full height, 12 from top and bottom              open: the inspector
+
+                         ┌ toast (bottom 86) ┐
+                ┌──────── tool pill (bottom 16, centred) ────────┐
+```
+
+- Corners: `left/right: 12`, `top: 12`, width **256**, padding 4, radius 16. Collapsed, a corner
+  is one 40 px row (so 48 tall). Opened, the same panel grows to `bottom: 12`; its first row
+  doesn't move.
+- Tool pill: centred, `bottom: 16`, padding 5, radius 16, max width 520 (then a second row).
+- Toasts: centred, `bottom: 86` (just above the tool pill), padding `8 8 8 12`, radius 13,
+  gap 10, one line.
+- Overlays (library, console): 1080 × 710, centred, `top: 56`, padding 14, radius 22,
+  `panelBright`, the scrim over the whole game behind it.
+- Menus and popovers from a corner: `top: 62`, aligned to the corner's outer edge, radius 14,
+  padding 6. Kettle menu 280 wide, run settings 290, people 300.
+
+## 4. Components
+
+Each lists its anatomy left to right, then sizes. "Button" = 30 × 30, radius 9, icon 15–16,
+transparent until hovered unless said otherwise.
+
+### 4.1 Scene corner (top left) — boards R3Rest, R3Both
+
+Row (40 high, padding 0 4, gap 2):
+1. **Kettle menu** — `kettle` 18 + `chevron-down` 11, 32 high, padding 0 6, gap 4.
+2. **Scene name** — "Overworld" 13/700 + `chevron-down` 11, fills the rest (flex 1), 32 high,
+   left aligned, ellipsis.
+3. **Search** (`search` 15, Ctrl K), **History** (`history` 15), **Panel toggle** (`panel-left` 16,
+   H; `controlOn` fill while open).
+
+Opened, under the row: a rule (1 px `separator`, margin 6 0), then:
+- **Section header** "Scenes" (30 high, padding 0 6 0 10, 12/600) with a 24 × 24 `add` 13 button
+  (radius 7) at the right.
+- **Scene rows** — 28 high, radius 9, padding 0 10, gap 8: `scene` 13, the name (12), the object
+  count (11, .8) right aligned. The open scene: `rgba(255,255,255,.16)` fill, 600.
+- Rule, then "Hierarchy" header with `add` (Ctrl Shift N), then a **filter**: 28 high, margin 0 4 4,
+  radius 9, `control` fill, `search` 12 + placeholder "Filter…".
+- **Tree rows** — 28 high, radius 9, left padding 8 + 16 per level; a 10 px twisty (▸/▾ at 10 px,
+  .85), the type icon 13 (`object`, `camera`, `sun`, `sky`, `terrain`, `folder`, `effect`, `music`),
+  the name (12). **Selected:** `accent` fill, white 600 text, no shadow. **Runtime objects:**
+  italic at .62 with a "runtime" tag (10) and, on hover, a near-white "Keep" chip (10/700).
+  **Someone's selection:** their 18 px avatar (initials 8, 1.5 px border) at the right of the row.
+- At the bottom: "KEPT BETWEEN SCENES" small caps (padding 6 10 2), then those rows.
+
+### 4.2 Session corner (top right) — boards R6Stopped, R6Running, R6LiveOff
+
+Row (40 high, padding 0 4, gap 2):
+1. **Inspector toggle** — `panel-right` 16 (I; `controlOn` while open).
+2. **People** — avatars 24 × 24, overlapping by 7, 2 px border `rgba(20,26,24,.6)`, initials 9/700
+   white on the person's colour. Alone: a dashed invite circle (`add` 11 on white .2). Clicking
+   opens *People and sharing*.
+3. Spacer.
+4. **The run control** — one `accent` capsule, 30 high, radius 9, white 12/700, no shadow, its
+   parts split by 1 × 16 dividers `rgba(255,255,255,.4)`. Each part is its own button (hover
+   `rgba(255,255,255,.16)`, clipped to the capsule's radius at the ends). **No ▾ menu.**
+   - **Stopped:** **Play** (padding 0 9, gap 6, `play` 10 filled + "Play"; Ctrl P) | **Live edit**.
+   - **Running:** **Pause** (28 wide, `pause` 13 stroke 2.6; `play` 10 when paused, it resumes; F2)
+     | **Stop** (padding 0 8, gap 6: a 9 × 9 white square radius 2 and the run time `02:14`, mono
+     12/600; Ctrl P) | **Live edit**.
+   - **Live edit** — a switch, 30 wide: `live-edit` 13 (stroke 2.3) when on, `live-edit-off` 13
+     (stroke 2.2) at .8 when off. Click or Ctrl L toggles it; remembered per person, on by default.
+
+### 4.3 Key reminders — boards R6LiveTip, R6Hidden
+
+**Keys are never printed on buttons**; they would cost width.
+- **Editor shown:** hovering any button shows a tooltip under it (glass, radius 9, padding
+  6 6 6 10, 12) with what it does and a key cap: "Live edit on · your changes are kept · Ctrl L",
+  "Live edit off · changes last until Stop · Ctrl L", "Stop · Ctrl P", "Pause · F2".
+- **Editor hidden:** the mouse belongs to the game, so the key caps show all the time, each
+  floating 9 px under its part of the pill, centred on it, on its own small glass (`rgba(20,26,24,.6)`,
+  blur 12).
+- *Pause on errors* is in the console window and on the error toast; *Hide the editor* is F1 and
+  in the command bar. Nothing else needs a menu.
+
+### 4.4 People and sharing — board R6People
+
+Popover 300 wide. A row per person (padding 7 10, gap 10): a 28 px avatar, the name (13/600) over
+where they are and what they're doing (11, .88), and "Editing" / "Playing" (11) at the right.
+A rule, then buttons (26 high, radius 8, 11): **Copy invite link** (strong: near-white, dark
+700 text), *Invite by name*, *Follow…* (`control` fill).
+
+### 4.5 The pill when the editor is hidden — board R6Hidden
+
+Top right, radius 14, padding 4, gap 4, no avatars. **The game has the mouse; this shows keys.**
+1. The run control as 4.2 (Pause | Stop + time | Live edit).
+2. **Editor**: near-white fill, padding 0 9, dark text 12/600, `eye` 13 + "Editor".
+3. Under them, floating (4.3): F2, Ctrl P, Ctrl L, F1.
+
+Key caps: 16 high, padding 0 5, radius 5, 10/700 mono; `rgba(255,255,255,.2)` inside glass
+(tooltips), their own small glass when floating.
+
+### 4.6 Inspector — boards R6Running, R3Both, R3NothingSelected, R4Multi
+
+The session corner, opened. Under its row: a rule, then:
+- **Title row** — padding 2 10 0: the name 14/700 (ellipsis) and a 30 × 17 switch (the object
+  active).
+- **Subtitle** — 11, .85, padding 2 10 6: "Bard.prefab · Overworld › Player".
+- A rule, then **sections and components**:
+  - **Section header** (Transform): as 4.1's.
+  - **Component header** — 30 high, padding 0 10, gap 6: twisty 10, the title 12/600 (flex 1),
+    the avatar of whoever is in it (18 px), a switch (26 × 15). **Folded: nothing under it.**
+    Open: 5 px space, its fields, then a rule.
+- **Field** — the label **above** the value, never beside:
+  - Wrapper padding 4 8 6. Label row 15 high, 11 at .88, margin under 3; a 5 px `accent` dot
+    before it when the value differs from the default.
+  - Values: one row of chips, gap 4, each flex 1: 26 high, radius 7, `control` fill, 11 mono,
+    padding 0 7. Vectors: three chips, each starting with its axis letter (10/700, axis colour).
+    Differing values in a multi-selection show **—** at .75.
+  - **What drives it**, when the game writes this value: a line under the chips, 10 at .88, padding
+    3 2 0: `settings` 10 (stroke 2.2) + "Player Controller".
+  - Two short fields share a row (each flex 1). A row of fields has padding 0 2.
+- **Profile line** under a component that reads one: 11, .85, padding 2 10 6, "Profile: Player
+  Movement · shared by 3".
+- **Add component** at the bottom: full width, 32 high, radius 9, `control` fill, centred
+  `add` 12 + "Add component" 12.
+- **Several selected:** title "3 objects", subtitle "2 Birch, 1 Stone · Wood 3", then chips per
+  object (22 high, radius 7, 11) that narrow the selection; only shared components; a note at the
+  bottom (11, .88).
+- **Nothing selected:** the scene's settings as label/value rows (label 88 wide, 12; chip flex 1,
+  26 high, with a 14 × 14 colour swatch where it's a colour) and at the bottom "Click something
+  in the world, or press Ctrl K" (11, .88).
+
+**Switch** (monochrome, never coloured): 26 × 15 (17 high for the title's 30 × 17), fully
+rounded. On: track `rgba(255,255,255,.92)`, knob `#1D2623` 11 × 11 at the right, 2 px in.
+Off: track `rgba(255,255,255,.16)` with a 1 px inner ring `rgba(255,255,255,.28)`, knob
+`rgba(255,255,255,.75)` at the left.
+
+### 4.7 Someone else editing a value — board R3Together
+
+The whole field (label and value) gets a rounded highlight (radius 9, inset 0 2): a 1.5 px inner
+ring in their colour and a fill of their colour at 20 %. Their name sits on a **tab** attached
+to the highlight's top-left: 12 high, padding 0 5, radius 5 5 0 0, their colour, 10/700 white,
+11 px above the field's top. Nothing in the row moves or shrinks. Their cursor in the world is
+`cursor-remote` (20 × 22, their colour, white 1.5 px edge) with a label (their colour, 11/600,
+radius 6, padding 2 7) "Mira · moving". Their selection: outline in their colour with a tag.
+
+### 4.8 Selection in the world
+
+Outline 2 px `accent`, radius 10, glow `0 0 14px` accent at 53 %. Tag 6 px under it: `accent`
+fill, 11/600 white, radius 6, padding 2 7 ("Bard"). Hover only (not selected): a 1.5 px dashed
+white outline and a plain white label with a text shadow.
+
+### 4.9 Tool pill — boards R3Both, R4Error, R4Tools
+
+Padding 5, gap 2, radius 16. Tool buttons 38 × 38, radius 11, icon 18 (stroke 1.8).
+1. **Library** — 38 high, padding 0 12, gap 7, `library` 17 + "Library" 12/600. `accent` while
+   open. P.
+2. Divider: 1 px `separatorStrong`, margin 8 4.
+3. **Select** Q, **Move** W, **Rotate** E, **Scale** R. The active one: `accent` fill.
+4. With a selection: a divider, **Local** (`space-local-world` 15 + "Local"/"World", padding 0 10, X)
+   and **Snap** (`snap` 17, Ctrl).
+5. Divider, **Console** (`console` 18, C) with the error badge: top 3 right 2, min 16 × 16,
+   radius 8, `danger`, 10/700 white, the count.
+6. **▾** — 30 × 38, `chevron-down` 13: *Tools in the pill*.
+
+**Second row** (View tools, when added): under a 1 px `separator` line with 4 px above and below:
+`colliders`, `navmesh`, `wireframe`, `gizmos` (38 × 38, icon 17), a divider, `camera-speed` +
+"1×" and `field-of-view` + "60°" (padding 0 10).
+
+**Tools in the pill** popover (R4Tools): 520 wide, `bottom: 136`, two columns. Small caps group
+headings (Transform, With a selection, Always, View, From this game); a row per tool (30 high,
+icon 15, name and key, a switch); footer (11, .9, top rule): "Drag to reorder · past its width
+the pill grows a row · saved per workspace" and *Reset*.
+
+### 4.10 Toasts — boards R6Running, R6LiveOff, R4Error, R5StopToast
+
+One line, centred above the tool pill, gap 10. An icon 13, the text 12 (the key words **700**),
+then 26-high buttons (radius 8, padding 0 9, 11): plain `rgba(255,255,255,.14)`, strong
+near-white with dark 700 text.
+
+| When | Icon | Text | Buttons |
+|---|---|---|---|
+| Edit while running, Live edit off | `live-edit-off` | **For this run only** · Walk speed 3.2 → 4.0 | **Keep** (strong) |
+| Stop after Live-edit-off edits | `stop` | Stopped · **3 changes** from this run weren't kept | **Keep them** (strong) |
+| An error while running | `error` 14 in a 22 × 22 `danger` tile, radius 7 | **NullReferenceException** in `HorseGait.Update` · line 88 · Horse 2 | Open, Pause on errors |
+| Someone else's change | their avatar 18 | **Mira** changed Fog · Thickness 0.30 → 0.35 | Put back |
+
+Edits in quick succession update the same toast; it fades after 4 s (paused while hovered).
+Fade in 120 ms, out 300 ms, rising 6 px.
+
+### 4.11 Library — boards R3Library, R3LibraryEdit, R3Placing
+
+The overlay (§3), column gap 12.
+- **Top row** (gap 10): `library` 17 + "Library" 15/700; the search field (flex 1, 38 high,
+  radius 11, 14, `search` 16, "Search everything in Bards…"); grid / list (30 × 30 buttons,
+  `controlOn` on the current one); **New** and **Import** (36 high, radius 10, padding 0 12,
+  `control` fill, 12); close (`close` 14 + "Esc" key cap).
+- **Left, 180 wide** (right rule, padding-right 10): categories as rows 30 high with counts
+  (current one `accent`); "FOLDERS" small caps; folder rows 28 high.
+- **Middle:** "**Prefabs** · 48 · most used first" (12), then a grid of tiles: 6 columns (4 with
+  the edit pane), gap 4. A tile: padding 10 4 8, radius 12, a 84 × 84 thumbnail (radius 14),
+  the name (12) and use count (10, .85, "used 212×", "not used"). Selected: 2 px inner `accent`
+  ring, `rgba(255,255,255,.14)` fill.
+- **Edit pane, 320 wide** (left rule, padding-left 14): name 15/700 with *Open script*; the path
+  (11); "Used by 3 in Overworld" and chips per user; group titles (12/600); value rows 32 high:
+  changed dot, label 92 wide (12), a slider (4 high track `rgba(255,255,255,.25)`, `accent` fill,
+  12 px white knob) or space, the value chip (mono, min 56, right aligned). Footer note in a
+  `rgba(255,255,255,.1)` box.
+- **Bottom line** (12, .92): "Click to edit · Drag into the world to place · …".
+- **Placing:** the overlay hides; the asset follows the cursor as a ghost with a 2 px `accent`
+  edge over a dashed `accent` ellipse on the ground (fill accent at 18 %); a small glass readout
+  near the cursor ("Horse · on the path · 412, 18, -88", mono numbers); a banner at the top
+  centre: "Placing **Horse** from the library · release to drop · Esc cancels".
+
+### 4.12 Console — board R4Console
+
+The same overlay frame. Top row: `console` + "Console", a filter field, *Pause on errors* and
+*Group repeats* (label 12 + switch), *Clear*, close. Left 170 wide: Everything, Errors, Warnings,
+Messages, Changes, then "FROM": This game, Engine, Agents, people. Middle: entries (padding 6 8,
+radius 9, gap 9): a 20 × 20 icon tile (radius 6: `danger` for errors, white .22 warnings, .12
+messages; icon 12), the text (12, ellipsis), where (11, .85), a repeat count chip ("14×", 10/700),
+the time (mono 10, 52 wide, right). The selected entry: `accent`. Right 330 wide: the exception
+(14/700), the message (12), buttons (*Open HorseGait.cs:88* strong, *Select Horse 2*, *Ask the
+agent*), the stack in a `rgba(0,0,0,.22)` box (mono 11, line height 1.7, the game's frames first,
+engine frames folded "… 3 engine frames"), a hint line.
+
+### 4.13 Kettle menu — board R4Menu
+
+280 wide from the scene corner. Header (padding 8 10 10): a 34 × 34 project tile (radius 9, the
+project's colour, its initial 800), the name (bold) over "Kettle project · 1,204 assets" (11).
+Items 32 high, 13, icon 15, key or › at the right (11, .85), rules between groups:
+`switch-project` Switch project… Ctrl O · `settings` Project settings › · `build` Build and
+publish… Ctrl B | `profile` Preferences Ctrl , · `theme` Theme › · `keyboard` Keyboard shortcuts
+Ctrl / | `help` Help and docs F12 · `quit` Quit Kettle Ctrl Q.
+Theme submenu (250 wide): a check by the current theme (Frost, Solid dark, Daylight, High
+contrast); a rule; *Highlight* with five 18 px swatches (the current one ringed 2 px white);
+*Panels* Glass · Solid.
+
+### 4.14 States every control has
+
+These aren't drawn on the boards; use these.
+- Hover: `controlHover` fill (a strong/blue control: 8 % lighter).
+- Pressed: `rgba(255,255,255,.22)` (blue: 8 % darker).
+- Keyboard and pad focus: a 2 px white ring 2 px outside the control, plus the `accent` fill on
+  list rows.
+- Disabled: .45 opacity, no hover.
+- Tooltips: after 500 ms, popover style (radius 9, padding 6 9, 12): the name and its key, e.g.
+  "Move (W)". Every icon-only button has one. Use the labels in §6.
+
+## 5. Icons
+
+`docs/editor-look/icons/`: 24 × 24 grid, stroked (no fill) with `currentColor`, round caps and
+joins, stroke 1.8 at 17–20 px. Smaller icons need a thicker stroke to stay crisp: use
+**stroke = clamp(1.3 × 24 / size, 1.8, 2.6)** (12 px → 2.6; 15 px → 2.1; 18 px → 1.8). Exceptions:
+`play` is filled (no stroke); `theme` has one filled half; `colliders` has one dashed rect
+(dash 3, gap 2.4); `cursor-remote` is filled with a white edge.
+
+**What the files use**, so the loader can stay small: `<path>`, `<circle>`, `<rect>` (with `rx`);
+path commands M L H V C S A Z in both cases; the attributes `d`, `cx cy r`, `x y width height rx`,
+`fill`, `stroke-dasharray`. Nothing else (no transforms, gradients, text or `<g>`).
+
+**How to draw them in Kettle** (our code, no new dependency): at load, parse each SVG into
+polylines (flatten curves and arcs to 0.1 units), and for each size and UI scale in use, stroke
+them into an 8-bit coverage atlas (round caps and joins, 4× supersampled or analytic AA) once;
+draw an icon as a tinted quad from that atlas, so changing colour is free and nothing allocates
+per frame. Re-bake when the UI scale changes. This replaces the line-drawn shapes in
+`src/Kettle.Editor/Icons.cs`; keep the `Icon` enum, with one entry per file name.
+
+| Icon | Where |
+|---|---|
+| `kettle` | Kettle menu (scene corner, far left) |
+| `chevron-down/right/left/up` | Menus, twisties |
+| `search`, `history`, `panel-left`, `panel-right` | Corners |
+| `scene`, `add`, `object`, `camera`, `sun`, `sky`, `terrain`, `folder`, `effect`, `music` | Scene panel, hierarchy |
+| `play`, `pause`, `stop`, `live-edit`, `live-edit-off`, `eye`, `eye-off` | Run control, hidden pill |
+| `library`, `select`, `move`, `rotate`, `scale`, `space-local-world`, `snap`, `console` | Tool pill |
+| `colliders`, `navmesh`, `wireframe`, `gizmos`, `camera-speed`, `field-of-view` | Tool pill, View row |
+| `paint`, `water` | Game tools (Bards: Paint and scatter, Water) |
+| `settings` | What drives a value (under a field); Project settings |
+| `profile`, `material`, `script`, `import`, `view-grid`, `view-list`, `close` | Library |
+| `empty`, `sphere`, `plane`, `light`, `sound` | Add an object: Basic |
+| `error`, `warning`, `info` | Console, error toast |
+| `switch-project`, `build`, `theme`, `keyboard`, `help`, `quit` | Kettle menu |
+| `cursor-remote` | Other people's cursors |
+
+## 6. Labels, keys and tooltips
+
+| Control | Tooltip / name | Key |
+|---|---|---|
+| Kettle menu | Kettle menu | |
+| Scene name | Scene: Overworld. Switch scene | |
+| Search | Search the scene | Ctrl K |
+| History | History | |
+| Scene panel toggle | Scene panel | H |
+| Inspector toggle | Inspector | I |
+| Avatars | People and sharing | |
+| Play / Stop | Play / Stop | Ctrl P |
+| Pause / Resume | Pause / Resume | F2 |
+| Live edit switch | Live edit on · your changes are kept / Live edit off · changes last until Stop | Ctrl L |
+| Show / hide the editor | Show the editor / Hide the editor | F1 |
+| Library | Library | P |
+| Select, Move, Rotate, Scale | Select, Move, Rotate, Scale | Q W E R |
+| Local / World | Local, click for world | X |
+| Snap | Snap | Ctrl (hold) |
+| Console | Console (3 errors) | C |
+| Tools ▾ | Add or remove tools | |
+| Add an object | Add an object | Ctrl Shift N |
+| Close an overlay | Close | Esc |
+
+## 7. The reference boards
+
+| Board | Shows |
+|---|---|
+| R6Stopped | Stopped: both corners collapsed, the selection, Play \| Live edit |
+| R6Running | Running, scene panel and inspector open, Live edit on (no toast) |
+| R6LiveTip | Hovering the Live edit switch: the tooltip with its key |
+| R6LiveOff | Live edit off: the crossed pen and the "For this run only" toast |
+| R6People | People and sharing |
+| R6Hidden | Editor hidden: the pill, keys floating under it |
+| R3Rest | At rest, nothing selected (the hover outline) |
+| R3Both | Both corners open while stopped |
+| R3NothingSelected | The inspector showing the scene's settings |
+| R3Library, R3LibraryEdit, R3Placing | The library, editing a profile in it, placing from it |
+| R3Together | Editing together: cursors, coloured selections, a field being edited by Tomás |
+| R4Error, R4Console | The error toast and badge; the console |
+| R4Multi | Several selected |
+| R4Menu | The kettle menu and Theme submenu |
+| R4Tools | Tools in the pill, the second row |
+| R4BrightAdaptive, R4Solid | Glass over a bright scene (adaptive tint); solid panels |
+| R5StopToast | Stopped after a run with Live edit off |
+
+Boards on the canvas but **not** here are superseded (Start/Now, Apply buttons, Restart, the
+top-centre mode pill, round 2's pills, the ▾ run menu): don't build them. In the R3–R5 boards
+the stopped session corner still shows Play alone; build it as Play | Live edit (R6Stopped). Some R3/R4 boards still show the
+stopped session corner, which is unchanged in round 6.
+
+## 8. Checking your work
+
+1. Get the editor into the board's state with an edit script (`tools/edits/*.json`, e.g.
+   `editor-look.json`; `tools/check-menus.ps1` shows a replayed click), then
+   `dotnet run --project hosts/Bards -- --editor --headless --frames 300 --edit-script tools/edits/<state>.json --shot docs/status/editor-<board>.png`.
+2. Put it beside `docs/editor-look/boards/<board>.jpg` and check, in order: positions and sizes of
+   the corners, pill and panels (within 2 px at scale 1); the highlight is `#2270E8` and only on
+   selected/active/yours; text sizes and weights; icon shapes; the glass reads like the board.
+   The game behind will differ (the boards were drawn over a still); the chrome must not.
+3. Contrast: sample the panel behind white text in your shot over the bright test scene; it must
+   be ≥ 4.5:1.
+4. `logs/latest.log` has no exceptions; record what's done in `STATUS.md` with the screenshot.

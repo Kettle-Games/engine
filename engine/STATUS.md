@@ -1672,3 +1672,37 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   castle town and from the caravan by the spawn. The town differs in 0.05 % of pixels and the spawn in 1.9 %,
   which is about TAA's own jitter between two frames. The check `bards-stopped-look` makes the same comparison
   through the editor's `stop` and `play` (town 0.03 %, spawn 1.67 %).
+
+## Bards coverage sweep: every scene and system in the built player (2026-12-20)
+
+Driven in the built Linux player (`Bards --headless --deterministic`) with Bards' own input: the keys and clicks a
+player uses, `--stand`/`--place` to reach a spot, and a picture at each step (`--snap file@frame`, new). Bards' build
+settings have two scenes, Menu and Overworld. Pictures are in [docs/status/bards](docs/status/bards).
+
+| system | state | what was done, what was seen |
+|---|---|---|
+| Title screen (Menu scene) | works | Play Offline, Host Game, Join Game. ![](docs/status/bards/title.jpg) |
+| Overworld | works | Loads from Play Offline; Swell's zone title, compass, event feed. ![](docs/status/bards/overworld.jpg) |
+| Settings (Esc) | works | Audio, Display, Controls, Interface, Debug and Game pages, arrows to move, Enter to go in. ![](docs/status/bards/settings.jpg) |
+| Settings kept between runs | works | The outfit worn in one run is worn in the next (prefs.json). |
+| Map (M) | works | The world map with roads, Chorus, the player's marker and the hints. ![](docs/status/bards/map.jpg) |
+| Journal (J) | works | Places found and what happened there. As in Bards, it lasts for the session; it isn't saved. ![](docs/status/bards/journal.jpg) |
+| Songs tab | works | A song's loops; Enter plays one (STOP shows) and its lyrics come up; it's heard. ![](docs/status/bards/songs.jpg) |
+| HUD off (F1) | works | ![](docs/status/bards/hud-off.jpg) |
+| Caravan screen (E at the caravan) | partly | The bard walks to the step; the Instruments and Outfits tabs, equipping the lute and wearing the Jester work. The slot pictures are blank (render lane: `Camera.Render` draws a frame later and doesn't create the texture; sent). The camera holds the bard in the middle, cut at the knees, not whole on the right. ![](docs/status/bards/caravan-instruments.jpg) ![](docs/status/bards/caravan-outfits.jpg) |
+| Playing an instrument | works | The left button raises the lute's note wheel; moving the mouse plays notes (quiet in this run's mix: peak 0.03). ![](docs/status/bards/note-wheel.jpg) |
+| Muses (Tab) | works | At The Old Bell, Tab listens: its phrase on the staff. ![](docs/status/bards/muse.jpg) |
+| Riding | works | Landing on the horse mounts it; W rides. Just after mounting, the camera passes inside the caravan, whose walls draw from inside (Bards lets the horse and caravan never block the rider's view; Unity would cull the back faces, to check with render). ![](docs/status/bards/riding.jpg) ![](docs/status/bards/mounting-camera.jpg) |
+| Water | works | Bards has no swimming: the bard wades, and the journal says "waded into Bellow". ![](docs/status/bards/wading.jpg) |
+| Climbing | works | Shift+W into High Keep's wall grabs on and climbs 6 m. ![](docs/status/bards/climbing.jpg) |
+| Day and night | works | The Debug page's time slider to 18:39: dusk. ![](docs/status/bards/dusk.jpg) |
+| Crows | works | Perched on their posts at Knell. ![](docs/status/bards/crow.jpg) |
+| Wild boars | works | A boar in Bellow Woods charges the bard ("A wild boar charged"). ![](docs/status/bards/boar.jpg) |
+| Back to Title and in again | works | Game → Back to Title, then Play Offline. ![](docs/status/bards/back-to-title.jpg) |
+| Two players | works | Host and join by room code (net lane, `net-bards-room`); see the Two players line above. |
+| Summoning songbirds (R), composing (L) | not reached | Nothing came up from the keys alone; they need songbirds nearby and an instrument out. Next sweep. |
+| Weather, interiors, NPC talk, quests, swimming | not in Bards | No such systems. The King, chime balloons and instrument tables have scripts but aren't placed in the build scenes. |
+
+Found on the way: a headless player's frames run at wall-clock pace, so without `--deterministic` a scripted walk
+covers a tenth of the ground. `--stand` and `--place` now find the body beside the controller, as Bards keeps it.
+0 problems logged in any run.
