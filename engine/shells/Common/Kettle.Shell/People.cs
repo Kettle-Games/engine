@@ -414,11 +414,10 @@ public sealed partial class FocusChrome
     /// <summary>Someone's pointer: an arrow in their colour with their name tag.</summary>
     public static void Cursor(UiCanvas c, Vector2 at, Person p)
     {
-        var tip = at;
-        Vector2 a = tip + new Vector2(0, 15), b = tip + new Vector2(4, 11), d = tip + new Vector2(11, 11);
-        // a white edge, then the colour
-        c.FillQuad(tip + new Vector2(-1.5f, -2.5f), a + new Vector2(-1.5f, 2.5f), b, d + new Vector2(2.5f, 1), new Color(1, 1, 1, 0.9f));
-        c.FillQuad(tip, a, b, d, p.Colour);
+        // cursor-remote.svg (20 × 22, its tip at 2, 2) at 20 points: filled in their colour with a white edge; the
+        // picture keeps its shape in the 20-point square, so the tip sits 2.7, 1.8 in from its corner
+        const float size = 20, k = size / 22;
+        Icons.Draw(c, Icon.CursorRemote, at + new Vector2(size / 2 - (2 * k + (size - 20 * k) / 2), size / 2 - 2 * k), size, p.Colour);
         Tag(c, at.X + 20, at.Y + 14, p.CursorTag, p.Colour);
     }
 
