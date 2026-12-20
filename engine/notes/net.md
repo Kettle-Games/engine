@@ -397,6 +397,19 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## live-sessions-lfs-locks on Windows: "bo's move is refused: " (20 Dec)
+
+Windows CI (next 2fbefd3) failed with an empty reason. Bo had no messages at all. The check sets up git and LFS for
+three people with nobody pumping the session, which takes about 20 s on Windows. The server lets a silent person go
+after 20 s (`SilenceMs`). It dropped bo in the same pump that delivered ada's lock, so bo still saw the lock. But a
+check's in-memory client has no `Redial`, and a client that couldn't dial again never said its link had dropped. So
+bo's move went into a closed link: no refusal, no word. With a 500 ms silence, Linux fails the same way.
+
+- `SessionClient`: a link that drops with no way to dial again now ends the client and says so ("the link to the
+  session dropped (and this copy can't dial it again)"), rather than taking edits silently.
+- The check settles the session between each person's git setup, and allows 2 min of silence for its slow git. It
+  now expects everyone still in the session before the locking starts.
+
 ## net-meadow-4 under load: a slow third player, and jumps nobody heard (20 Dec)
 
 It failed once in the engine lane's loaded suite ("player 1 saw players 2 and 3 where they stopped"). I couldn't

@@ -306,6 +306,13 @@ public sealed class SessionClient : IDisposable
             else if (now - beatSent >= BeatMs) { beatSent = now; wire.Send(Beat); }
         }
         if (!wire.Open && Redial != null) n += Redialling(now);
+        else if (!wire.Open)
+        {
+            // dropped (the server let us go after a silence, or the link broke) with no way to dial again: say so, or
+            // edits would go nowhere without a word
+            Ended = "the link to the session dropped (and this copy can't dial it again)";
+            Messages.Add(Ended);
+        }
         return n;
     }
 
