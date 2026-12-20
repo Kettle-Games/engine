@@ -76,8 +76,13 @@ static class NetLossyChecks
             int frames = 60;
             var wall = Stopwatch.StartNew();
             double readAt = 0;
-            // each walker's first pose on the move is lost: the others hold it where it stood until it set off, then glide
+            // each walker's first pose on the move is lost, and then more: the second (walker 1), the third (walker 2),
+            // the second, third and fifth (walker 3). The others hold it where it stood until it set off, then glide:
+            // never through the guess of when it set off (too fast), nor jumping on to where a better guess puts it
             for (int i = 1; i < 4; i++) transports[i].DropUnreliable = 1;
+            transports[1].DropPattern = 0b1;
+            transports[2].DropPattern = 0b10;
+            transports[3].DropPattern = 0b1011;
             for (int f = 1; f <= frames + 45; f++)
             {
                 if (f <= frames) for (int i = 0; i < 3; i++) mine[i].transform.position = starts[i] + dirs[i] * (4f * f / 60);
@@ -110,6 +115,13 @@ static class NetLossyChecks
             var ends = mine.Select(o => o.transform.position).ToArray();
             Expect.That(Until(() => sessions.All(s => Enumerable.Range(0, 3).All(i => Vector3.Distance(s.Objects[mine[i].netId].transform.position, ends[i]) < 1e-4f))),
                 "every machine sees each player exactly where it stopped: " + string.Join(" / ", sessions.Select(s => s.Describe())));
+            // one step whose only moving pose is lost, then a stop: the stop alone brings it there (nothing waits for a
+            // pose after it to tell its speed)
+            transports[1].DropUnreliable = 1;
+            mine[0].transform.position += new Vector3(0.5f, 0, 0);
+            var stepped = mine[0].transform.position;
+            Expect.That(Until(() => sessions.All(s => Vector3.Distance(s.Objects[mine[0].netId].transform.position, stepped) < 1e-4f), 3),
+                "a single step whose moving pose was lost still arrives: " + string.Join(" / ", sessions.Select(s => s.Describe())));
             Expect.That(Until(() => sessions.All(s => Enumerable.Range(0, 3).All(i => s.Objects[mine[i].netId].entity.GetComponent<NetChecks.Scorer>().score.Value == (i == 0 ? 6 : 5)))),
                 "every RPC arrived and every machine has every score");
             int dropped = transports.Sum(t => t.Dropped), resent = transports.Sum(t => t.Resent), sent = transports.Sum(t => t.Sent);
