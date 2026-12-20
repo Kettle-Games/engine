@@ -385,8 +385,12 @@ public class NetworkTransform : Behaviour
         if (fromRest && !teleport && count > 0 && time - 1.0 / Math.Max(1, sendRate) > NewestTime)
         {
             var still = snaps[(first + count - 1) % snaps.Length];
-            Add(new Snap { T = time - 1.0 / Math.Max(1, sendRate), P = still.P, R = still.R });
-            holdPending = true;
+            double holdAt = time - 1.0 / Math.Max(1, sendRate);
+            Add(new Snap { T = holdAt, P = still.P, R = still.R });
+            holdPending = !rest;   // a stop gives no speed to wait for: it glides there at the guess
+            // playback waited at the rest; the idle time since is no use to glide through (it stood still), so skip it
+            // now, up to the hold: catching up later would jump it part way along the path it has set off on
+            playAt = Math.Max(playAt, Math.Min(time - interpolationDelay, holdAt));
         }
         else if (refine && !teleport && !rest && count >= 3)
         {
@@ -397,7 +401,18 @@ public class NetworkTransform : Behaviour
             if (speed > 1e-4)
             {
                 double setOff = a.T - Vector3.Distance(a.P, hold.P) / speed;
-                if (setOff < hold.T) hold.T = Math.Max(setOff, before + (hold.T - before) * 0.001);
+                if (setOff < hold.T)
+                {
+                    double was = hold.T, now = Math.Max(setOff, before + (hold.T - before) * 0.001);
+                    // already played past the new set-off: keep the copy where it is (still at the hold, or part way to
+                    // a), retiming the playback rather than jumping it on; it catches up at the usual pace
+                    if (playAt > now)
+                    {
+                        double f = Math.Clamp((playAt - was) / Math.Max(1e-6, a.T - was), 0, 1);
+                        playAt = now + f * (a.T - now);
+                    }
+                    hold.T = now;
+                }
             }
         }
         Add(new Snap { T = time, P = pos, R = rot });
@@ -431,6 +446,9 @@ public class NetworkTransform : Behaviour
         if (behind > 3 * interpolationDelay + 0.1) playAt = want;
         else playAt += Time.deltaTime * (1 + Math.Clamp(behind * 2, -0.2, 0.2));
         if (playAt > newest) playAt = newest;
+        // set off from rest, but when is still a guess (the next pose gives the speed): wait at the hold rather than
+        // play the guess, which is too fast when the poses on the move before it were lost
+        if (holdPending && count >= 2) playAt = Math.Min(playAt, snaps[(first + count - 2) % snaps.Length].T);
         // the two poses either side of playAt
         int n = snaps.Length;
         var a = snaps[first];

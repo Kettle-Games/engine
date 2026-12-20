@@ -59,8 +59,9 @@ Written 2026-12-17, before a long unattended run. The user is out for ~8 hours a
    `#pragma`, properties) plus our own include files that provide the URP functions Bards' HLSL
    calls (`TransformObjectToHClip`, `GetMainLight`, shadow sampling, `ComputeFogFactor`, the
    `UNITY_*` macros, instancing). Bards' `.shader` / `.hlsl` files compile as they are.
-6. **No play mode.** One process: the game runs; F1 (or the editor key chosen in STATUS) toggles
-   the in-game editor: hierarchy, inspector, gizmos, free camera, pause / step / slow-mo, undo,
+6. **Play and Stop in the same window, no boot.** (Was "no play mode" until 2026-12-20.) One
+   process: Play (Ctrl P) runs the scene from its base state, Stop returns to it; edits while
+   running stay live until applied (docs/EditorLook.md). F1 shows or hides the in-game editor: hierarchy, inspector, gizmos, free camera, pause / step / slow-mo, undo,
    save. Assets on disk are watched: a changed `.asset` / `.json` / `.shader` / `.png` reloads live
    (and fires `TuningProfile.Edited` the way the editor's OnValidate did). Code: .NET hot reload
    (`MetadataUpdateHandler`) for method-body edits; structural changes rebuild the game assembly
@@ -248,12 +249,11 @@ Edit with a selection) and 10–13 (selecting, moving, handles, adding a behavio
 https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutral theme and widgets in
 `Kettle.Editor` / `Kettle.UI`, never Bards' UI code or styles. Each step ends with headless screenshots compared with
 the boards and an edit-script check.
-- **E1 Play and Edit modes.** F1 flips them (per person); the game runs in both. Play: no editor UI, the game's camera and input
-  (Ctrl K and change toasts still work). Edit: a free fly camera with Unity's scene-view controls (right-drag look,
-  WASD/QE fly, Shift faster, Alt-drag orbit, F frame the selection, scroll dolly), click to pick, gizmos, panels.
-  Back to Play eases the camera back to the player. "Edit with the game camera" is a toggle. Play keeps the
-  session corner as one compact pill (people, "Playing", Pause F2, Restart Ctrl R, F1 Edit, keys shown on it).
-  Pause and Restart act on the one world with a toast saying who; Restart keeps a snapshot (*Back to before*).
+- **E1 Running or stopped, editor shown or hidden** (revised 2026-12-20). Two switches: Play/Stop (Ctrl P; Pause F2,
+  Restart Ctrl R with *Back to before*) and the editor shown/hidden (F1). Stopped, edits change the scene's base;
+  running, they change the running game only until applied. Editor shown: a free fly camera with Unity's
+  scene-view controls, picking, gizmos, panels, and the game gets no input; hidden: the game's camera and all input.
+  How the states are shown is one of four options on the Round 5 board page (A, the session corner, recommended).
 - **E2 The theme file and tokens.** One theme data file (colours, radii, spacing, type, glass strength, motion), live
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
   under a light tint that darkens over bright scenes; no hard borders; one highlight (blue, a theme value) for selected/active/yours,
@@ -268,11 +268,11 @@ the boards and an edit-script check.
   to place it. One highlight colour, blue, white text on it, a theme value. Nothing to save (every change is kept as
   it's made). A tool's options show only while it's in use; each change is a toast that fades, with the full
   History on demand.
-- **E3b The gaps (fourth round, 2026-12-19; docs/EditorLook.md).** Start and Now: a scene object's Start is its
-  authored state; edits change the Start and reach the running game unless the game drives that value (a gear mark
-  "driven by …" and the live value under it); a moved object shows its Start as a ghost carrying the handles; a
-  Start | Now switch edits the running game only (dashed values, *Keep as start*); runtime-spawned objects are grey
-  *runtime* rows with Keep. The console: a button with an error count in the tool pill, one toast per new error, a
+- **E3b The gaps (fourth round, 2026-12-19; docs/EditorLook.md).** (Start and Now were replaced on 2026-12-20 by
+  *Apply live values*: while running, a value that differs from its base has Apply; components show Apply N; the
+  inspector's top has Apply all / Revert; the session corner counts every change while running and lists them;
+  Stop's toast keeps changes not applied; what drives a value is written under it; folded components show no
+  preview.) Runtime-spawned objects are grey *runtime* rows with Keep. The console: a button with an error count in the tool pill, one toast per new error, a
   console overlay with stack traces. Inspector: labels above values, fixed 256 px, two short fields a line, *Open
   large* for big data; several selected with — for differing values; Position/Rotation/Scale and "component". The
   kettle menu (project, settings, build, preferences, theme). The tool pill grows a second row past 520 px; a View
