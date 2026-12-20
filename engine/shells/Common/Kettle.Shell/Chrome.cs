@@ -176,8 +176,8 @@ public sealed partial class FocusChrome
 
     /// <summary>The session corner at the top right, drawn as <paramref name="panel"/> (its header alone, or grown into
     /// the inspector): the panel's toggle, the people here (an invite circle while you're alone), then (option A of
-    /// the fifth round) a blue Play while stopped; while running a blue Stop with the run's time, Pause and Restart
-    /// before it.</summary>
+    /// the fifth round) a blue Play while stopped; while running a blue Stop with the run's time and Pause before it
+    /// (no Restart: Stop, then Play).</summary>
     public SessionAction SessionCorner(Widgets ui, Rect panel, People people, bool open, bool peopleOpen, out Rect head)
     {
         var c = ui.Canvas;
@@ -189,7 +189,7 @@ public sealed partial class FocusChrome
         if (IconButton(ui, new Rect(x, y, Btn, Btn), Icon.PanelRight, "session panel", lit: open)) act = SessionAction.Panel;
         x += Btn + 6;
         act = Faces(ui, x, head.Center.Y, people, peopleOpen, act);
-        // stopped: Play; running: Stop with the run's time, then Restart and Pause to its left
+        // stopped: Play; running: Stop with the run's time, Pause to its left
         bool running = Running;
         string word = running ? RunTime() : "Play";
         float playW = 9 + 12 + 5 + MathF.Ceiling(c.Measure(running ? "00:00" : "Play")) + 10;
@@ -205,9 +205,7 @@ public sealed partial class FocusChrome
         c.TextShadow = shadow;
         if (ui.Clicked(play)) act = running ? SessionAction.Stop : SessionAction.Play;
         if (!running) return act;
-        var restart = new Rect(play.X - 6 - Btn, y, Btn, Btn);
-        if (IconButton(ui, restart, Icon.Restart, "restart")) act = SessionAction.Restart;
-        if (IconButton(ui, new Rect(restart.X - 2 - Btn, y, Btn, Btn), paused && k.Live != null ? Icon.Play : Icon.Pause, "pause", lit: paused && k.Live != null))
+        if (IconButton(ui, new Rect(play.X - 6 - Btn, y, Btn, Btn), paused && k.Live != null ? Icon.Play : Icon.Pause, "pause", lit: paused && k.Live != null))
             act = SessionAction.Pause;
         return act;
     }
@@ -268,9 +266,9 @@ public sealed partial class FocusChrome
         float faces = 24 + (shown - 1) * 17;
         string state = !running ? "Stopped" : paused ? "Paused" : RunTime();
         float stateW = 12 + 6 + MathF.Ceiling(c.Measure(running && !paused ? "00:00" : state));
-        float pauseW = 8 + 14 + 6 + ChipW(c, "F2") + 8, restartW = 8 + 14 + 6 + ChipW(c, "Ctrl R") + 8, stopW = 8 + 14 + 6 + ChipW(c, "Ctrl P") + 8;
+        float pauseW = 8 + 14 + 6 + ChipW(c, "F2") + 8, stopW = 8 + 14 + 6 + ChipW(c, "Ctrl P") + 8;
         float editW = 10 + 14 + 6 + MathF.Ceiling(c.Measure("Editor")) + 8 + ChipW(c, "F1") + 8;
-        float w = 8 + faces + 14 + stateW + 12 + (running ? pauseW + 4 + restartW + 4 + stopW : stopW) + 10 + editW + CornerPad + 4;
+        float w = 8 + faces + 14 + stateW + 12 + (running ? pauseW + 4 + stopW : stopW) + 10 + editW + CornerPad + 4;
         pill = new Rect(screenW - m - w, m, w, Head);
         ui.Panel(pill, CornerRadius);
         var act = SessionAction.None;
@@ -286,8 +284,6 @@ public sealed partial class FocusChrome
         {
             if (KeyButton(ui, new Rect(x, by, pauseW, Btn), paused ? Icon.Play : Icon.Pause, null, "F2", "pause", chip)) act = SessionAction.Pause;
             x += pauseW + 4;
-            if (KeyButton(ui, new Rect(x, by, restartW, Btn), Icon.Restart, null, "Ctrl R", "restart", chip)) act = SessionAction.Restart;
-            x += restartW + 4;
         }
         if (KeyButton(ui, new Rect(x, by, stopW, Btn), running ? Icon.Stop : Icon.Play, null, "Ctrl P", running ? "stop" : "play", chip))
             act = running ? SessionAction.Stop : SessionAction.Play;

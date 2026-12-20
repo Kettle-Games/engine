@@ -6,58 +6,55 @@ namespace Kettle.Shells.Studio;
 
 using Rect = Kettle.UI.Rect;
 
-/// <summary>Start and Now (docs/EditorLook.md round 4). Saved data is each object's Start; the running game is its Now.
-/// The inspector marks the values the game has taken over (a gear, what drives them, "now …"); a Start | Now switch,
-/// shown when they differ, makes its fields edit the running game only (<c>now</c>, dashed, counted, Keep as start);
-/// in the world a moved object's Start is a ghost with a dotted line to where it is now; objects the game spawned are
-/// in the hierarchy, marked runtime, with Keep.</summary>
+/// <summary>Running and Live edit (docs/EditorLook.md, fifth round; it replaced Start and Now). Stopped, the inspector
+/// edits the scene. Running, it shows the running game's values; with Live edit on (the default) an edit changes the
+/// running game and the scene both; off, the running game only, and Stop offers to keep them. A value the game moved
+/// says what drives it under it (a gear and "Physics", "Walker"). Objects the game spawned are in the hierarchy, marked
+/// runtime, with Keep.</summary>
 public sealed partial class StudioShell
 {
-    /// <summary>The inspector edits the running game only (the Start | Now switch on Now).</summary>
-    public bool EditNow;
-
-    /// <summary>A field where the running game differs from the Start.</summary>
+    /// <summary>A field where the running game differs from the scene.</summary>
     public sealed class NowField
     {
         public Value Live;
-        /// <summary>"now 412.6, 18, -96.3"; what drives it ("Physics", "Player Controller"); changed with <c>now</c>.</summary>
-        public string Text, Driver;
+        /// <summary>What drives it ("Physics", "Player Controller"), null for a person's change.</summary>
+        public string Driver;
         public bool ForNow;
     }
 
     /// <summary>The selected object's fields that differ, by component and field (remade a few times a second while
     /// it runs, not per frame).</summary>
     public readonly Dictionary<(ObjectId comp, string field), NowField> NowFields = new();
-    /// <summary>How many of its values were changed for now; its Keep as start text.</summary>
+    /// <summary>How many of its values were changed by a person this run.</summary>
     public int ForNowCount;
     ObjectId nowOf;
     int nowSeen = -1, nowEditsSeen = -1, nowStamp;
     float nowLeft;
     long nowFrame = -1;
-    string forNowText;
     object nowScene;
+    bool nowRunning;
 
-    /// <summary>The running scene, when there's one for the open scene.</summary>
+    /// <summary>The running scene (or, stopped, the scene held at its start), when there's one for the open scene.</summary>
     LiveScene LiveNow => k.Live?.Active;
 
-    /// <summary>Remakes <see cref="NowFields"/> when the selection, the Start or the changes for now change, and
-    /// four times a second while the game runs.</summary>
+    /// <summary>Remakes <see cref="NowFields"/> when the selection, the base or the run's changes change, and four
+    /// times a second while the game runs. Stopped there's nothing to apply: the held scene is the base.</summary>
     void RefreshNow(ObjectId id, float dt)
     {
         var live = LiveNow;
+        bool running = Running;
         nowLeft -= dt;
         int seen = k.History.Timeline.Count, edits = k.Live?.NowEdits.Version ?? -1;
         long frame = k.Live?.Runtime.Frame ?? -1;   // the game moved on (running, or stepped while paused)
         bool moved = frame != nowFrame && nowLeft <= 0;
-        if (id == nowOf && seen == nowSeen && edits == nowEditsSeen && ReferenceEquals(nowScene, live) && !moved) return;
-        if (id != nowOf) EditNow = false;
-        nowOf = id; nowSeen = seen; nowEditsSeen = edits; nowScene = live; nowLeft = 0.25f; nowFrame = frame;
+        if (id == nowOf && seen == nowSeen && edits == nowEditsSeen && ReferenceEquals(nowScene, live) && running == nowRunning && !moved) return;
+        nowOf = id; nowSeen = seen; nowEditsSeen = edits; nowScene = live; nowLeft = 0.25f; nowFrame = frame; nowRunning = running;
+        int before = NowFields.Count;
         NowFields.Clear();
         ForNowCount = 0;
-        nowStamp++;
-        var e = live?.Find(id);
+        var e = running ? live?.Find(id) : null;
         var o = k.ActiveScene != null && k.Scene.Contains(id) ? k.Scene.Get(id) : null;
-        if (e == null || o == null) { EditNow = false; return; }
+        if (e == null || o == null) { if (before > 0) nowStamp++; return; }
         foreach (var c in o.Components)
         {
             var b = e.GetComponent(c.Id);
@@ -72,11 +69,14 @@ public sealed partial class StudioShell
                 if (now == null || saved != null && (Value.Same(saved, now) || FieldBinding.Same(saved, now) || SameSwitch(saved, now) || SameAsFloats(saved, now))) continue;
                 bool forNow = k.Live.NowEdits.Has(live, id, c.Id, name);
                 if (forNow) ForNowCount++;
-                NowFields[(c.Id, name)] = new NowField { Live = now, Text = (forNow ? "for now " : "now ") + NowText(now), Driver = forNow ? null : Driver(e, c.Type, name), ForNow = forNow };
+                NowFields[(c.Id, name)] = new NowField
+                {
+                    Live = now, ForNow = forNow,
+                    Driver = forNow ? null : Driver(e, c.Type, name),
+                };
             }
         }
-        forNowText = ForNowCount == 1 ? "1 change for now" : $"{ForNowCount} changes for now";
-        if (NowFields.Count == 0) EditNow = false;
+        nowStamp++;
     }
 
     const int LongList = 256;
@@ -131,12 +131,6 @@ public sealed partial class StudioShell
         }
     }
 
-    static string NowText(Value v)
-    {
-        if (v.TryVector3(out var p)) return $"{Lines.N(p.X)}, {Lines.N(p.Y)}, {Lines.N(p.Z)}";
-        if (v.Kind == ValueKind.Number) return Lines.N((float)v.AsNumber);
-        return Lines.Short(v.Kind == ValueKind.String ? v.AsString : v.ToJson(), 24);
-    }
 
     /// <summary>What has taken a value over: a script's own field is that script; an object's place is Physics with a
     /// rigidbody, the Animator with one, else its first script ("Player Controller").</summary>
@@ -170,7 +164,7 @@ public sealed partial class StudioShell
         return moves[t] = m;
     }
 
-    /// <summary>A copy of the object with the running game's values, for the inspector on Now.</summary>
+    /// <summary>A copy of the object with the running game's values, for the inspector while running.</summary>
     ObjectData LiveCopy(ObjectId id)
     {
         var e = LiveNow?.Find(id);
@@ -188,69 +182,91 @@ public sealed partial class StudioShell
         return copy;
     }
 
-    /// <summary>The verb a field's edit is sent with: the Start (set), or the running game only (now).</summary>
-    string SetVerb => EditNow ? "now" : "set";
+    /// <summary>Live edit (one editor-wide setting, kept per person, on by default): while running, your edits change the
+    /// running game and are kept in the scene too, as stopped (History records them). Off, they last until Stop, and
+    /// Stop offers to keep them.</summary>
+    public bool LiveEdit = true;
+    /// <summary>The Live edit switch was flipped (the host keeps the choice).</summary>
+    public event Action<bool> LiveEditChosen;
 
-    /// <summary>The Start | Now switch at the top of the inspector, shown when they differ, with the changes for now
-    /// and Keep as start. Returns the y under it.</summary>
-    float StartNowBar(float x, float w, float y, string me)
+    /// <summary>The verb a field's edit is sent with: the scene's base (set; the running game follows it), or with Live
+    /// edit off while running, the running game only (now).</summary>
+    string SetVerb => Running && !LiveEdit ? "now" : "set";
+
+    /// <summary>Under the object's name while running: the Live edit switch. Returns the y under it.</summary>
+    float LiveEditBar(float x, float w, float y)
     {
-        if (NowFields.Count == 0) return y;
+        if (!Running) return y;
         var c = ui.Canvas;
-        var seg = new Rect(x, y, 132, 26);
-        c.RoundFill(seg, 9, new Color(1, 1, 1, 0.08f));
-        var start = new Rect(seg.X + 2, seg.Y + 2, 63, 22);
-        var now = new Rect(start.Right + 2, seg.Y + 2, 63, 22);
-        ui.Place("inspector start", start);
-        ui.Place("inspector now", now);
-        c.RoundFill(EditNow ? now : start, 7, Theme.Accent);
-        c.TextIn(start, "Start", EditNow ? Theme.Text : Theme.OnAccent);
-        c.TextIn(now, "Now", EditNow ? Theme.OnAccent : Theme.Text);
-        if (ui.Clicked(start) && EditNow) { EditNow = false; model = null; }
-        if (ui.Clicked(now) && !EditNow) { EditNow = true; model = null; }
-        if (ForNowCount == 0)
-        {
-            if (!EditNow) c.Text(seg.Right + 10, ui.TextY(seg, TextSize.Small), "the game moved it", Theme.Dim, TextSize.Small);
-            return y + 26 + 8;
-        }
-        // the changes for now, counted, with Keep as start
-        y += 26 + 6;
-        float kw = FocusChrome.WordWidth(c, Icon.None, "Keep as start") + 20;
-        var keep = new Rect(x + w - kw, y, kw, 24);
-        c.Text(x, ui.TextY(keep, TextSize.Small), forNowText, DriverInk, TextSize.Small);
-        c.RoundFill(keep, 8, new Color(1, 1, 1, 0.10f));
-        if (FocusChrome.WordButton(ui, keep, Icon.None, "Keep as start", "inspector keep")) { Commands.Send("keep " + me); EditNow = false; model = null; }
+        var row = new Rect(x, y, w, 24);
+        var tick = new Rect(x, row.Center.Y - 7.5f, 26, 15);
+        if (FocusChrome.Switch(ui, tick, "live edit", LiveEdit)) { LiveEdit = !LiveEdit; LiveEditChosen?.Invoke(LiveEdit); }
+        c.Text(tick.Right + 8, ui.TextY(row), "Live edit", Theme.Text);
+        c.Text(tick.Right + 8 + c.Measure("Live edit") + 8, ui.TextY(row, TextSize.Small), LiveEdit ? LiveEditOn : LiveEditOff, Theme.Dim, TextSize.Small);
         return y + 24 + 8;
     }
+    const string LiveEditOn = "your changes are kept", LiveEditOff = "your changes last until Stop";
 
-    static readonly Color DriverInk = new(0.62f, 0.78f, 1f, 1);
+    const float DriverLineH = 15;
 
-    /// <summary>A field's Start and Now marks, in its label row: a gear and what drives it with "now …", or "for now"
-    /// with a dashed outline round the value.</summary>
-    void NowMark(Rect nameCell, Rect edit, ComponentData comp, FieldModel f)
+    /// <summary>Whether a field has a line under it saying what drives it (the game moved it, running).</summary>
+    bool DrivenLine(ComponentData comp, FieldModel f) =>
+        f != null && Running && NowFields.Count > 0 && NowFields.TryGetValue((comp.Id, f.F.name), out var nf) && nf.Driver != null;
+
+    /// <summary>Under a value the game moved while running: a gear and what drives it ("Physics", "Walker").</summary>
+    void DriverLine(Rect edit, ComponentData comp, FieldModel f)
     {
-        if (NowFields.Count == 0 || !NowFields.TryGetValue((comp.Id, f.F.name), out var nf)) return;
+        if (!Running || NowFields.Count == 0 || !NowFields.TryGetValue((comp.Id, f.F.name), out var nf) || nf.Driver == null) return;
         var c = ui.Canvas;
-        if (nf.ForNow)
+        float gy = edit.Bottom + 3;
+        Gear(c, new Vector2(edit.X + 5, gy + 6), Theme.Dim);
+        c.Text(edit.X + 15, gy, nf.Driver, Theme.Dim, TextSize.Small);
+    }
+
+    // ---- Stop with Live edit off: your changes from the run, offered to keep ----
+
+    readonly List<(string address, string value)> unkept = new();
+    /// <summary>What you changed this run in the running game only (Live edit off): the addresses, in order.</summary>
+    readonly List<string> runOnly = new();
+    object runOnlyOf;
+    Action keepThem;
+
+    /// <summary>Sends an edit; one that only reaches the running game (Live edit off) is remembered for Stop.</summary>
+    bool SendEdit(string verb, string address, string value)
+    {
+        bool ok = Commands.Send($"{verb} {address} {value}");
+        if (ok && verb == "now" && !LiveEdit)   // with Live edit on the scene has it already
         {
-            FocusChrome.Dashed(c, new Rect(edit.X - 2, edit.Y - 2, edit.W + 4, edit.H + 4), Theme.Accent);
-            if (EditNow) return;
+            if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyOf = LiveNow; }   // a new run
+            if (!runOnly.Contains(address)) runOnly.Add(address);
         }
-        if (EditNow) return;   // on Now the values are the running ones already
-        string text = nf.Text;
-        float tw = c.Measure(text, TextSize.Small);
-        float right = nameCell.Right;
-        var was = c.ClipWithin(nameCell);
-        float ty = nameCell.Y + MathF.Round((FieldLabelH - 2 - c.LineHeight(TextSize.Small)) / 2);
-        c.Text(right - tw, ty, text, DriverInk, TextSize.Small);
-        if (nf.Driver != null)
+        return ok;
+    }
+
+    /// <summary>Before Stop: your changes this run that only reached the running game, with their values now.</summary>
+    void NoteUnkept()
+    {
+        unkept.Clear();
+        if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); return; }
+        foreach (var address in runOnly)
+            if (k.Run("live " + address, Who.Check) is { Ok: true } a) unkept.Add((address, a.Text));
+        runOnly.Clear();
+    }
+
+    /// <summary>After Stop: "N changes from this run weren't kept · Keep them" (one undo step).</summary>
+    void OfferUnkept()
+    {
+        if (unkept.Count == 0) return;
+        var lines = unkept.ToArray();
+        keepThem = () =>
         {
-            float dw = c.Measure(nf.Driver, TextSize.Small);
-            float gx = right - tw - 8 - dw;
-            c.Text(gx, ty, nf.Driver, Theme.Dim, TextSize.Small);
-            Gear(c, new Vector2(gx - 8, nameCell.Center.Y - 1), Theme.Dim);
-        }
-        c.Clip(was);
+            Commands.Send($"begin {Lines.Quote($"keep {lines.Length} change{(lines.Length == 1 ? "" : "s")} from the run")}");
+            foreach (var (address, value) in lines) Commands.Send($"set {address} {value}");
+            Commands.Send("end");
+        };
+        Toasts.Offer(lines.Length == 1 ? "1 change from this run wasn't kept" : $"{lines.Length} changes from this run weren't kept",
+            lines.Length == 1 ? "Keep it" : "Keep them", keepThem, Who.Mouse);
+        unkept.Clear();
     }
 
     static void Gear(UiCanvas c, Vector2 at, Color ink)
@@ -265,11 +281,10 @@ public sealed partial class StudioShell
         c.RoundFill(new Rect(at.X - 1.5f, at.Y - 1.5f, 3, 3), 1.5f, Theme.Panel with { a = 1 });
     }
 
-    // ---- on Now, the handles are on the running object, and a drag moves it for now ----
+    // ---- running, the handles are on the running object, and a drag moves it there only ----
 
-    /// <summary>The running object the handles hold: on Now, the selection's live copy; otherwise null (the Start).</summary>
-    Entity HandleLive(ObjectId id) => EditNow && id == nowOf && LiveNow?.Find(id) is { transform: not null } e ? e : null;
-    /// <summary>Where the handles sit: the running object on Now, else the saved one.</summary>
+    /// <summary>The running object the handles hold: while running, the selection's live copy; stopped, null (the base).</summary>
+    Entity HandleLive(ObjectId id) => Running && !ItemOf(id) && LiveNow?.Find(id) is { transform: not null } e ? e : null;
     /// <summary>Where the selected object's handles are on screen (their centre: the move tool's ground square), or null.</summary>
     public Vector2? HandleOnScreen() => Selected() is { IsNone: false } id ? ScreenOf(HandleWorld(id).Translation) : null;
 
@@ -277,39 +292,6 @@ public sealed partial class StudioShell
     Matrix4x4 HandleParentWorld(ObjectId id) => ItemOf(id) ? Placement.World(k.Scene, id) : HandleLive(id) is { } e
         ? e.parent?.transform?.localToWorldMatrix ?? Matrix4x4.Identity
         : Placement.ParentWorld(k.Scene, id);
-
-    /// <summary>In the world: a moved object's Start as a ghost (filled in the highlight) and a dotted line to where it
-    /// is now, its running copy outlined lightly.</summary>
-    void StartGhost(UiCanvas c, ObjectId id, Rect startBox)
-    {
-        var e = LiveNow?.Find(id);
-        if (e?.transform == null) return;
-        var nowWorld = e.transform.localToWorldMatrix;
-        var startAt = Placement.World(k.Scene, id).Translation;
-        if (Vector3.DistanceSquared(nowWorld.Translation, startAt) < 1e-4f) return;
-        if (ScreenBoxOf(nowWorld) is not { } nowBox) return;
-        c.Fill(startBox, Theme.Accent with { a = 0.18f });
-        c.Text(startBox.X, startBox.Y - 17, "start", Theme.Accent, TextSize.Small);
-        FocusChrome.Dashed(c, nowBox, Theme.Text with { a = 0.7f });
-        c.Text(nowBox.X, nowBox.Y - 17, "now", Theme.Text with { a = 0.8f }, TextSize.Small);
-        // dots from the start to now
-        var a = startBox.Center; var b = nowBox.Center;
-        float len = Vector2.Distance(a, b);
-        int n = Math.Min(80, (int)(len / 8));
-        for (int i = 1; i < n; i++)
-        {
-            var p = Vector2.Lerp(a, b, i / (float)n);
-            c.RoundFill(new Rect(p.X - 1.5f, p.Y - 1.5f, 3, 3), 1.5f, Theme.Accent);
-        }
-    }
-
-    /// <summary>After an edit on Now: a toast saying it's for now (Keep as start is in the inspector).</summary>
-    void NowSaid(FieldModel f)
-    {
-        if (!EditNow) return;
-        string name = k.Scene.Contains(nowOf) ? k.Scene.Get(nowOf).Name : "it";
-        Toasts.Say($"Changed {name}'s {f.Label} for now · Keep as start in the inspector · gone at Restart");
-    }
 
     // ---- runtime objects: what the game spawned, in the hierarchy with Keep ----
 

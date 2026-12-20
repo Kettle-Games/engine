@@ -5,6 +5,24 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 14 (fifth round, simplified): one Live edit switch, no Apply, no Restart.**
+- One "Live edit" switch under the object's name, shown only while running; editor-wide, saved per person
+  in the editor settings (`liveEdit`), on by default. On: your edits while running are `set` (they reach the
+  base and, through LiveBridge.Follow, the running game; History records them). Off: they are `now` (the
+  running game only) and last until Stop.
+- Only your own edits are kept, never what the game did: a typed axis keeps the base's other axes; a drag sets
+  the base moved/turned/scaled by your gesture only (not where the game walked it), then the running value.
+- Stop with Live edit off: the toast "N changes from this run weren't kept · Keep them" (one begin/end, so one
+  undo). The shell tracks which addresses were yours (NowEdits isn't per person).
+- All Apply UI is gone (per-value Apply, Apply N, the changes bar). The gear line under a driven value stays;
+  folded components show the title and switch only.
+- Restart is removed: no button, no Ctrl R, no "Back to before"; Stop then Play does the same. (The docked
+  "All panels" top bar, used by scripts, still has Restart and From start: legacy.)
+- Fix: windows drawn over the panels (the library, Open large) no longer let clicks through to the inspector
+  under them (`Widgets.Covered`); a remove in Open large was toggling the Live edit switch beneath it.
+- Checks: editor-live-edit (was editor-start-now), editor-shell, editor-focus, editor-presence, run-and-stop.
+- Not yet: assets edited while running following the switch (needs a live-only file edit in the kernel).
+
 **Round 13 (redesign step S3): running or stopped, and the editor shown or hidden, as two switches.**
 (`docs/status/editor/r13-stopped.png`, `r13-running.png`, `r13-running-hidden.png`)
 - Kernel (new file kernel/Kettle.Kernel/LiveRun.cs, told to engine): `LiveBridge.Running`, `RunSeconds`, `Play` (the
