@@ -125,6 +125,18 @@ static class RenderChecks
         return new SceneRenderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache), width, height);
     }
 
+    /// <summary>After a check threw (not a failed expectation): the device may be lost (D3D12 removes it on a GPU
+    /// fault, and every later pipeline fails), so the checks' device is let go and made afresh for the next check.
+    /// One fault then fails one check, not every GPU check after it.</summary>
+    internal static void AfterFault(Exception e)
+    {
+        if (device == null) return;
+        Console.WriteLine($"      (the GPU device is made afresh after {e.GetType().Name})");
+        try { renderer?.Dispose(); } catch (Exception) { }
+        try { device.Dispose(); } catch (Exception) { }
+        renderer = null; device = null;
+    }
+
     static SceneRenderer Gpu()
     {
         if (renderer != null) return renderer;

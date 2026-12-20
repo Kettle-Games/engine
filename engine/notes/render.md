@@ -212,7 +212,8 @@ comes from the position's and uv's screen derivatives. It fades to the flat aver
 A converted model (`Model`, a .kmodel) now draws a sub-mesh with the flat look when its saved `m_Materials` names a
 Flat Lit (or Foliage) material; without them it keeps the .kmodel's own material as before. Check
 `render-flat-lit-masonry`. Picture: docs/status/render/flat-lit-masonry.png. Not yet in the built world: the converter
-writes the landmarks' walls as Models without `m_Materials` (see Questions). With a local trial of that converter
+writes the landmarks' walls as Models without `m_Materials` (see Questions). Skinned meshes on Flat Lit draw with the
+lit shader's flat mode (same look; checked in `render-flat-lit`). With a local trial of that converter
 hook, the built ruins look like docs/status/render/bards-masonry.png (and the run's logged problems fell from 86 to 15).
 
 **DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
@@ -289,4 +290,6 @@ not drawn with it: checks and the editor keep scenes side by side in one runtime
   The render side is ready: a Model with `m_Materials` (Unity's .mat paths, written as material documents, as script
   fields already are) draws those sub-meshes with the flat look. Asked the engine lane (UnityConverter.MeshRenderer)
   to add `m_Materials` for materials whose shader is one Kettle draws itself (`ScriptMaterial.Runs`).
-- Skinned meshes on Flat Lit still use the lit stand-in (the foliage path takes rigid and instanced meshes).
+- Skinned meshes on Flat Lit (20 Dec): drawn by the lit shader's own flat mode (Material Params2.z), since the foliage
+  shader can't move bones. Same look as the rigid path (the check compares them: 0 px apart). No wind sway or draw
+  fade on skinned ones (Bards' skinned Flat Lit meshes are characters, which don't sway).
