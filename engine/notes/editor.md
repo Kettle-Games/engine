@@ -5,6 +5,24 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 11: the library scrolls to the asset it shows.** Round 5's list, item 11 (the rest of it): a click on an
+asset field's picture showed the asset's pane, but in "Everything" (hundreds of files in Bards) its tile was usually
+off screen, so a designer couldn't see where it lived. Now the library clears its search, and scrolls once to put that
+tile in the middle of the view (outlined as chosen); scrolling afterwards is free again.
+- Found on the way: with a file shown, the file inspector made its strings every frame (and searched the whole index
+  with a lambda): made once per file now. The shell at rest allocates nothing again.
+- Check: editor-shell (a file whose tile is off screen in Everything, shown from elsewhere, is on screen; the steady
+  frame after it allocates nothing).
+
+**Round 10: a picked tree's box hugs it.** (`docs/status/editor/r10-tree-box-hugs.png`; before: `r9-tree-dragging.png`)
+- The Coordinator saw the box round birch 609 reach from the top of the view to the tool pill. Its LOD0 bounds are
+  right (4.6 × 9.3 × 4.8 m, × 1.29), but a box's corners near the camera project far wider than the tree. Now the box
+  is the screen extent of the mesh's outermost points along 26 directions (found once per kind from its vertices),
+  turned, scaled and dragged with the tree: 235 × 485 px where it was ~380 × 590. With no vertices, the bounds box
+  as before.
+- The kinds' looks are cached per component, not per object (two fields on one object no longer share).
+- Check: editor-bards-pass (a spindle-shaped mesh in 4 m bounds: its box is under 0.3 as wide as tall).
+
 **Round 9: a picked tree in the inspector, picked by its look, and followed while dragged.**
 (`docs/status/editor/r9-tree-crown-picked.png`, `r9-tree-dragging.png`, `r9-tree-released.png`) The Coordinator's three asks on Round 8.
 - The inspector shows the picked tree, not its field's object: "birch 609", "in Props · a placed item of its Scatter

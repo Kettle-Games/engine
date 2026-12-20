@@ -30,6 +30,18 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
     `RecalculateNormals` (hat 17 KB, horse hair 19–31 KB a frame), and render prepare allocates 2–74 KB a frame
     (74 KB in the town). Left in Bards' own scripts, under 100 B a frame: PlayerController.FixedUpdate 32,
     Atmosphere.Update 48, CompassBar.LateUpdate 48.
+  - Re-measured on next at 4d8e49e (20 Dec, after render's mesh fix): the built player in the castle town (`--player
+    PlayerController --place "High Keep+0,2,-30@60" --look "30,64,-50>0,50,0"`, windows of 30–45 frames from 130 to
+    235) allocates 174–192 B a frame on the main thread, and the hat and horse hair allocate nothing. Render prepare's
+    74 KB doesn't come back. Without `--player` the player isn't found offline ("place: no local player"), so it
+    stays at spawn.
+  - BardHat.Rebuild and BardOutfit.Wear don't run every frame. Each runs once a window: the hat at spawn (OnEnable),
+    then the outfit when its background bake finishes, which puts the hat on again (`SetOutfit` queues a rebuild).
+    That is Bards' own design and matches Unity. A table's "B/frame" is the window's total over its frames, so one
+    500 KB rebuild in 60 frames reads as 9 KB a frame; "calls/frame" shows 0.0.
+  - Kettle calls OnValidate before Awake, in the player too, where Unity calls it only in the editor. For Bards that
+    sets BardHat's rebuild flag, which OnEnable clears straight away, so it costs nothing. Left as it is for now,
+    because the editor's base/running-copy change touches the same kernel calls.
 
 - **Masonry, GPU loss, audio-order** (20 Dec):
   - The converter names a model's materials (`m_Materials`) when one is "Bards/Flat Lit" or "Bards/Foliage": 169 of the

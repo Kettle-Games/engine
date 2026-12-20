@@ -1,0 +1,111 @@
+<#
+.SYNOPSIS
+  Bards on Kettle in one command: converts the Bards Unity project (only read, never changed), builds the game for
+  this PC, then plays it or opens it in the Studio editor.
+
+.EXAMPLE
+  .\engine\try-bards.ps1                      # finds C:\Projects\bards, converts, builds, then asks: play or Studio
+  .\engine\try-bards.ps1 D:\Work\bards -Play  # Bards somewhere else; play straight away
+  .\engine\try-bards.ps1 -Studio -Reuse       # open the last build in the Studio editor, without converting again
+
+.NOTES
+  The converted project and the built game go in %LOCALAPPDATA%\Kettle\bards (or -Out), never in Bards or in this
+  repository. See engine\docs\TryBards.md.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Position = 0)] [string] $Bards,
+    [string] $Out,
+    [switch] $Play,
+    [switch] $Studio,
+    [switch] $BuildOnly,
+    [switch] $Reuse,
+    # stop after checking what's needed (used by the engine's checks)
+    [switch] $CheckOnly
+)
+$ErrorActionPreference = 'Stop'
+$engine = $PSScriptRoot
+
+function Fail([string] $message) {
+    Write-Host "error: $message" -ForegroundColor Red
+    exit 1
+}
+
+# 1. the .NET 10 SDK
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+    Fail ("the .NET 10 SDK isn't installed (there's no 'dotnet' command).`n" +
+          "  Install the .NET 10 SDK (x64) from https://dotnet.microsoft.com/download/dotnet/10.0,`n" +
+          "  then open a new PowerShell window and run this again.")
+}
+$sdks = @(& dotnet --list-sdks 2>$null)
+$sdk10 = $sdks | Where-Object { $_ -match '^(\d+)\.' -and [int]$Matches[1] -ge 10 }
+if (-not $sdk10) {
+    $have = if ($sdks.Count) { ($sdks -join '; ') } else { 'none' }
+    Fail ("Kettle needs the .NET 10 SDK; this PC has: $have.`n" +
+          "  Install the .NET 10 SDK (x64) from https://dotnet.microsoft.com/download/dotnet/10.0, then run this again.")
+}
+
+# 2. on Windows, Microsoft's C++ linker: the game is compiled ahead of time (NativeAOT), which links with it
+$onWindows = ($env:OS -eq 'Windows_NT')
+if ($onWindows) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $vc = $null
+    if (Test-Path $vswhere) {
+        $vc = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    }
+    if (-not $vc) {
+        Fail ("building the game needs Microsoft's C++ build tools, and none were found.`n" +
+              "  Install 'Build Tools for Visual Studio 2022' from https://visualstudio.microsoft.com/downloads/`n" +
+              "  with the 'Desktop development with C++' workload (or add that workload to your Visual Studio),`n" +
+              "  then run this again.")
+    }
+}
+
+# 3. Bards: the folder given, else the usual places (the same rules as `kettle bards`)
+function Test-UnityProject([string] $dir) {
+    return (Test-Path -LiteralPath (Join-Path $dir 'Assets') -PathType Container) -and
+           (Test-Path -LiteralPath (Join-Path $dir 'ProjectSettings') -PathType Container)
+}
+if ($Bards) {
+    if (-not (Test-Path -LiteralPath $Bards -PathType Container)) {
+        Fail "no folder at $Bards. Give the Bards Unity project's folder (the one holding Assets and ProjectSettings)."
+    }
+    $Bards = (Resolve-Path -LiteralPath $Bards).Path
+    if (-not (Test-UnityProject $Bards)) {
+        Fail "$Bards isn't a Unity project: it has no Assets and ProjectSettings folders. Give the Bards folder itself."
+    }
+} else {
+    $tried = @()
+    $candidates = @()
+    if ($env:KETTLE_BARDS) { $candidates += $env:KETTLE_BARDS }
+    if ($onWindows) { $candidates += 'C:\Projects\bards' }
+    $candidates += (Join-Path $engine (Join-Path '..' (Join-Path '..' 'bards')))
+    foreach ($c in $candidates) {
+        $tried += $c
+        if ((Test-Path -LiteralPath $c -PathType Container) -and (Test-UnityProject $c)) { $Bards = (Resolve-Path -LiteralPath $c).Path; break }
+    }
+    if (-not $Bards) {
+        Fail ("couldn't find Bards. Looked in:`n  " + ($tried -join "`n  ") +
+              "`n  Give its folder: .\engine\try-bards.ps1 <folder>   (or set KETTLE_BARDS)")
+    }
+}
+
+$picked = @($Play, $Studio, $BuildOnly) | Where-Object { $_ }
+if ($picked.Count -gt 1) { Fail 'choose one of -Play, -Studio and -BuildOnly.' }
+
+if ($CheckOnly) {
+    Write-Host "ready: .NET SDK $(($sdk10 | Select-Object -First 1) -replace ' .*', ''), Bards at $Bards"
+    exit 0
+}
+
+# 4. kettle bards: convert, build, then play or open the Studio editor
+$kettleArgs = @('bards', $Bards)
+if ($Out) { $kettleArgs += @('--out', $Out) }
+if ($Play) { $kettleArgs += '--play' }
+if ($Studio) { $kettleArgs += '--studio' }
+if ($BuildOnly) { $kettleArgs += '--build-only' }
+if ($Reuse) { $kettleArgs += '--reuse' }
+$env:KETTLE_BARDS_COMMAND = '.\engine\try-bards.ps1'
+Write-Host 'compiling the Kettle editor (a minute or two the first time)...'
+& dotnet run --project (Join-Path $engine 'hosts/Editor') -c Release -- @kettleArgs
+exit $LASTEXITCODE

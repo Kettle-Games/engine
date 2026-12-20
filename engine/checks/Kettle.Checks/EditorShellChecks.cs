@@ -228,6 +228,19 @@ static partial class EditorChecks
         Expect.That(studio.LibraryList && At(rock).H < 40 && At(rock).W > At("library search").W * 0.5f, "list: one row per asset");
         Click("library grid");
 
+        // an asset shown from elsewhere (an inspector's asset field) is scrolled to among them all, and marked
+        Click("library Everything");
+        Run(3);
+        var hidden = k.Workspace.Files.All.Select(f => f.Path).Where(p => !p.StartsWith('.') && !Shown("asset " + p)).ToList();
+        Expect.That(hidden.Count > 0, "Everything has more tiles than fit (" + k.Workspace.Files.All.Count() + " files)");
+        string far = hidden[^1];
+        studio.ShowFile(far);
+        Run(3);
+        Expect.That(studio.LibraryAsset == far && Shown("asset " + far),
+            $"ShowFile scrolls the library to {far}'s tile");
+        Click("library Prefabs");
+        Click(pine);
+
         // drag the rock out: the library steps aside, the ghost follows, release places it where it's dropped
         int count0 = k.Scene.Count;
         var target = studio.ScreenOf(new Vector3(-3, 0, -3)) ?? throw new CheckFailed("(-3, 0, -3) isn't on screen");

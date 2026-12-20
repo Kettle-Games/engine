@@ -69,6 +69,9 @@ namespace Kettle.Net
 
         /// <summary>For checks: the next this many unreliable sends are lost, whatever the dice say.</summary>
         public int DropUnreliable;
+        /// <summary>For checks: which of the next unreliable sends are lost, after <see cref="DropUnreliable"/>'s: bit 0
+        /// the next one, bit 1 the one after, and so on (0b101: the next and the third).</summary>
+        public ulong DropPattern;
 
         double Now => clock.Elapsed.TotalMilliseconds;
 
@@ -80,6 +83,9 @@ namespace Kettle.Net
             if (delivery == NetDelivery.Unreliable)
             {
                 if (DropUnreliable > 0) { DropUnreliable--; Dropped++; return; }
+                bool forced = (DropPattern & 1) != 0;
+                DropPattern >>= 1;
+                if (forced) { Dropped++; return; }
                 if (random.NextDouble() < Sim.Loss) { Dropped++; return; }
             }
             else

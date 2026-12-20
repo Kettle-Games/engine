@@ -84,7 +84,7 @@ buttons and windows is what we're getting away from.
 ## The shell (decided 2026-12-19, third round)
 
 The user's direction after three rounds of mockups
-(https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, pages "Round 3 · the shell" and "Round 4 · the gaps"; round 2
+(https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, pages "Round 3 · the shell", "Round 4 · the gaps" and "Round 5 · play and apply"; round 2
 is kept on its own page for comparison). Figma's proportions: two side panels that grow out of
 two anchored corners, a tool pill at the bottom, and the project as a library you call up.
 Everything floats over the full-screen game as frost, 12 px from the edges; the side panels are
@@ -99,7 +99,8 @@ Everything floats over the full-screen game as frost, 12 px from the edges; the 
     and the **hierarchy** under them (filter, tree, + to add an object), and what the game keeps
     between scenes at the bottom.
   - **Top right: the session corner.** A panel toggle, the people here (overlapping avatars; an
-    invite circle while you're alone), **Pause** (F2), **Restart** (Ctrl R) and **Play** (blue).
+    invite circle while you're alone) and **Play** (blue); while running, Pause, Restart and Stop
+    (see *Running or stopped*).
     Nothing under it. Opened (I, its toggle, or selecting something), it grows down into the
     full-height **inspector**; with nothing selected the inspector shows the scene's own settings
     (sun, sky, fog, music).
@@ -142,50 +143,50 @@ Everything floats over the full-screen game as frost, 12 px from the edges; the 
   frame in their colour and "Following Mira's view · Stop (Esc)"). Someone in Play sees edits
   live. An agent's area of work is outlined dashed in its colour with its progress and Stop.
 
-## Two modes: Play and Edit
+## Running or stopped, editor shown or hidden (fifth round, 2026-12-20)
 
-The game never stops or reboots: it runs the same in both. The modes only decide who gets your
-keyboard, mouse and pad, which camera you look through, and whether the editor's UI is up.
-Switching is instant and loses nothing, so there is no third, in-between state (no Unity-style
-"Esc frees the cursor while still in Play"): to reach the editor, go to Edit, where the game is
-still running exactly where you left it.
+The user dropped "the game is always running". There are two separate switches, and any mix of
+them is allowed:
 
-- **Play** (the blue Play button in the session corner). You're playing: the game's input, the
-  game's camera, the game's HUD; the panels and the tool pill hide. **The session corner stays**,
-  in one state (it doesn't fade or change), as a compact pill: the people here, "Playing",
-  Pause, Restart and an **Edit** button, each with its key shown on it: **F1** Edit,
-  **F2** Pause, **Ctrl R** Restart. The game owns the mouse in Play, so these are used by their
-  keys; to click, go to Edit. Ctrl K still opens the command bar over the game, and a change
-  still shows as a brief toast.
-- **The Play/Edit key is F1.** The key left of 1 (`~`) was considered and dropped: on Japanese
-  keyboards that key switches the input method, and on others it prints different characters.
-  F1 is on every keyboard, games almost never bind it, and it sits next to F2 (Pause). In the
-  editor it always belongs to the editor. Remappable. On laptops whose F-keys need Fn, the
-  remap is the answer. No editor buttons
-  on a gamepad by default (the game owns the whole pad); an optional chord (hold Select + Start)
-  and a VR button can stand in for the key.
-- **Edit.** The scene view. The camera leaves the player and flies freely from where it was:
-  right-drag to look, WASD/QE to fly, Alt-drag to orbit, F to frame the selection, scroll to
-  dolly. These are Unity's controls, so your hands already know them. Click picks things in the
-  world; gizmos move, rotate and scale them. The corners, the tool pill and the library are
-  here. The world keeps running (Pause is one key), so you see the horse trot while you tune it.
-- **Switching back** to Play puts the camera back on the player smoothly, where they are now.
-- **Per person.** When editing together each person has their own mode and their own editor
-  (camera, selection, open panels): Tomás can be playing, walking the bard, while you edit beside
-  him. Play only changes who has *your* controls; nobody is pulled into or out of Play.
-- **Who controls what in Play.** In a multiplayer game, each person who presses Play controls
-  their own player, as the game's own multiplayer does. In a single-player game there is one
-  player: the first to press Play controls it; anyone else who presses Play watches through the
-  game camera and can **Take over** (the one playing sees a toast and goes back to Edit).
-- **Pause and Restart belong to the world, not to a person.** There is one running world, so
-  pausing pauses it for everyone. That's fine (people look at the same thing), but it must
-  never be a surprise: a toast tells everyone who paused or restarted. **Restart can be undone:**
-  it keeps a snapshot of the world just before, and the toast has *Back to before*, so someone
-  restarting mid-playtest costs nobody their run.
-- **Edit with the game camera** (a toggle in Edit): keep the play camera but get picking and
-  panels. Good for tuning a HUD or framing.
-- **Split** (optional, later): a second view, picture-in-picture, showing the game camera while
-  you fly in Edit, or the other way round.
+- **The game is running or stopped.** *Play* (Ctrl P) starts the scene from its base state in the
+  same window, with no build and no boot screen; *Stop* (Ctrl P again) ends the run and the scene
+  is back exactly as it starts. While running there are also **Pause** (F2) and **Restart** (Ctrl R,
+  Stop and Play in one; it keeps a snapshot, so its toast has *Back to before*).
+- **The editor is shown or hidden** (F1), whether running or not. Hidden while running is
+  "playing": the game's camera, its HUD, and all of the mouse, keys and pad. Shown while running
+  is the editor over the running game: the free camera (right-drag look, WASD/QE fly, Alt-drag
+  orbit, F frame, scroll dolly; Unity's scene-view keys), picking, gizmos, panels, and the game
+  doesn't get input. Hidden while stopped is a clean view of the scene. Showing the editor
+  doesn't pause the game; F2 does.
+- **Stopped, edits change the scene itself** (its base state). Nothing to save, as before: every
+  change is kept as it's made, with History.
+- **Running, edits change only the running game,** and the inspector offers to keep them
+  (*Apply live values*, below). Values the game itself changes are shown live too.
+- **Keys:** Ctrl P Play/Stop, F1 editor shown/hidden, F2 Pause, Ctrl R Restart. F1 rather than the
+  key left of 1: on Japanese keyboards that key switches the input method. Remappable; no editor
+  buttons on a gamepad by default (an optional Select + Start chord and a VR button).
+- **Editing together.** There is one world, so running or stopped, paused or not, is the
+  session's: a toast says who pressed what, and Restart can be undone (*Back to before*). Showing
+  or hiding the editor is per person. In a multiplayer game each person who hides the editor
+  while running plays their own player; in a single-player game the first one plays and anyone
+  else can watch through the game camera or **Take over**.
+
+**How to show these states: four options, the user to choose** (boards on the "Round 5" page):
+
+- **A · In the session corner (recommended).** Stopped: a blue *Play*. Running: it becomes a blue
+  *Stop* with the run time (■ 02:14), with Pause and Restart before it, and a count of changes made
+  while running. Editor hidden: the session corner shrinks to one compact pill: avatars, Pause
+  F2, Restart Ctrl R, Stop, and *Editor F1*. It stays in one state (no fading). Keeps the shell as
+  it is; running is visible but quiet.
+- **B · In the tool pill.** Play/Stop, Pause and Restart at the right end of the bottom pill;
+  the top corners stay places and people only. Editor hidden: the bottom pill shrinks to the
+  transport and *Editor F1*.
+- **C · A running frame.** While running, a 3 px blue edge around the window and a tab at the top
+  centre (Running 02:14, Pause, Restart, Stop); stopped, no frame. Impossible to mistake running
+  for stopped (Unity tints its editor in Play for that reason), at the cost of a frame around the
+  game.
+- **D · One three-way switch** at the top centre: Stopped · Running · Playing (running with the
+  editor hidden). The most explicit, but it brings back a top-centre control.
 
 ## Show only what's needed
 
@@ -222,9 +223,8 @@ still running exactly where you left it.
 - **While dragging,** the panels fade back so you see the world. A ghost stays where the thing
   was, and a readout near the cursor shows the offset and what it snapped to. Ctrl snaps to the
   grid, and Alt-drag leaves a copy.
-- **The inspector lists the thing's components** as cards. Each has a one-line
-  summary when folded ("Rigidbody · dynamic · 450 kg"), an on/off switch, and only the key fields
-  when open. A behaviour that reads a profile shows the profile and how many share it, and links
+- **The inspector lists the thing's components** as cards: a title and an on/off switch, and the
+  fields when open. A folded card shows nothing under its title (no value preview). A behaviour that reads a profile shows the profile and how many share it, and links
   to its script. Below the cards: what it's linked to ("pulls Caravan 0").
 - **Use the familiar names.** Position, Rotation, Scale, Component, Add component: the words
   Unity users already search for. A name changes only where the familiar one is wrong.
@@ -244,34 +244,35 @@ still running exactly where you left it.
 - **Add component** is a search grouped Engine / This game, plus "New component…". That writes a
   C# file from a template and adds it at once, live through hot reload.
 
-## Start and Now: what's authored, what's live
+## Apply live values (replaces "Start and Now")
 
-The game never stops, so things in it move and change while you edit. Every object that is part
-of the scene has a **Start**: its values when the scene begins (what Restart gives you, what
-the scene file stores). While the game runs, the object has a **Now** that drifts from it: the
-bard walks, the horse trots, a bandit loses health.
+Stopped, the scene is its base state and edits change it directly. Running, the game changes
+things and so do you, and none of that touches the base until you choose to keep it, as with
+Unity's play mode, except that keeping it is one click instead of copying values by hand.
 
-- **You edit the Start, and the running game takes the change at once** wherever the game hasn't
-  taken that value over: tuning a speed, a colour or a material feels exactly live. This is the
-  default and needs no thought.
-- **Values the game has taken over are marked** with a small gear and what drives them
-  ("Player Controller", "Physics", "Animator"), and the value under the field reads "now 412.6,
-  18.0, -96.3". Editing such a value changes the Start; the running copy keeps doing what the
-  game tells it until Restart, or *Reset to start* on that object.
-- **In the world, a moved object shows its Start as a ghost**: a blue silhouette where it
-  begins, a dotted line to where it is now, with the handles on the ghost. So "where does the
-  horse start?" is answered by dragging the ghost, and placing things that must be in a set spot
-  when the game boots is the same as in Unity's edit mode. An object that hasn't moved has no
-  ghost: Start and Now are the same place.
-- **Now** (a Start | Now switch at the top of the inspector, shown only when they differ) edits
-  the running game only: a nudge or a cheat for testing. Those values get a dashed outline, the
-  handles move to the live object, and a toast says "Moved Bard for now · Keep as start · Undo".
-  The inspector counts them ("1 change") with *Keep as start*. They're gone at Restart.
-- **Objects the game spawned while running** (projectiles, effects, a spawned enemy) are listed
-  in the hierarchy in grey italics marked *runtime*. They have only a Now. **Keep** (on the row,
-  or in the inspector) turns one into a scene object with its current values as its Start.
-- **History holds Start changes** (they're the authored data). Now changes go to the activity
-  feed only.
+- **What drives a value is written under it** while running or stopped: a small gear and
+  "Player Controller", "Physics", "Animator". No second "now" value: the field shows the value
+  in the running game while running, the base value while stopped.
+- **A value that differs from its base while running** gets the blue dot before its label and an
+  **Apply** button (an arrow into a line) at the right of the label: it writes the current value
+  into the base. Its tooltip says what would change ("3.2 → 4.0"). This works for values the game
+  moved too: apply the horse's position where it ended up and that becomes where it starts.
+- **Each component** with values that differ shows **Apply N** in its header.
+- **The top of the inspector** says how many changes this object has ("2 changes") with *Revert*
+  (back to the base values in the running game) and *Apply all*.
+- **Every change in the scene:** while running, the session corner shows a count (⤒ 5). It opens a
+  list of every change people made while running, across objects and assets ("Bard › Player
+  Movement › Walk speed 3.2 → 4.0", who made it, an Apply per line), with *Apply all* and *Revert
+  all*. Values the game itself moved aren't listed (they'd be most of the world); those are applied
+  one by one in the inspector.
+- **Stopping never loses changes by accident.** If changes weren't applied, Stop's toast says so
+  ("5 changes from the run weren't applied · Review · Apply all"); the list stays until the next
+  Play.
+- **Objects the game spawned while running** are grey italic rows marked *runtime* in the
+  hierarchy; **Keep** adds one to the scene as it is now. They go at Stop.
+- **Assets edited while running** (profiles, materials in the library) follow the same rule: live
+  until applied.
+- **History** records what reaches the base: edits while stopped and every Apply.
 
 ## The console
 
@@ -318,8 +319,8 @@ Undo that too?"). Restart is in the undo list too (*Back to before*).
 
 ## How it behaves
 
-- **Always live, never saved.** Pause and Restart sit in the session corner; step and speed are in
-  the command bar. Every change is kept as it's made; History replaces saving (The shell).
+- **Never saved.** Play/Stop, Pause and Restart are in the session corner (option A); step and speed are in
+  the command bar. Every change to the base is kept as it's made; History replaces saving (The shell).
 - **One command bar.** Type or talk. It finds anything (a value, an object, a file, an action)
   and takes asks ("make the mist thicker by the pond"). Results come grouped: Values, Objects,
   Do, Ask.
@@ -384,9 +385,13 @@ Undo that too?"). Restart is in the undo list too (*Back to before*).
     highlight as a theme value; Play keeping a compact session pill with its keys, and F1
     to switch; + in the hierarchy and the scenes;
     no saving (History, named versions, Restore); presence for editing together.
-11. The fourth round (the gaps): Start and Now (start ghosts, driven-by marks, the Start | Now
-    switch, runtime objects with Keep); the console (button and count in the tool pill, error
+11. The fourth round (the gaps): runtime objects with Keep; the console (button and count in the tool pill, error
     toast, console window); labels above values in a fixed-width inspector with *Open large*;
     several selected; the kettle menu; the tool pill growing a second row with the View group;
     the adaptive glass tint, *Measure without the editor* and solid panels; undo your own
     changes; Restart with *Back to before*; the accessible highlight and people colours.
+12. The fifth round: Play/Stop (Ctrl P) and the editor shown/hidden (F1) as two switches, shown
+    by the option the user picks (A recommended); edits while running stay live until applied:
+    Apply per value, Apply N per component, Apply all at the top of the inspector, the count in
+    the session corner with the list of every change, Stop's toast for changes not applied;
+    what drives a value written under it; no previews under folded components.
