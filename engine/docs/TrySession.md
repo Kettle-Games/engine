@@ -137,6 +137,18 @@ This converts Bards on this machine (`-Reuse` skips that) and opens the Studio e
 - **Where the edits end up:** in each machine's converted project, never in Bards. The next `try-bards` run without
   `-Reuse` converts afresh and replaces them.
 
+**When the connection has trouble**, the Studio says so in a toast, and nothing you do is lost:
+- **Wi-Fi drops, or a cable is pulled:** "Lost the link to the session: reconnecting". Keep editing. Your edits wait
+  and go out once it's back: "Back in the session: caught up with 3 edits; 2 of yours sent".
+- **A laptop sleeps and wakes:** the same. The session let it go while it slept, and it comes back with what it
+  missed.
+- **The host stops and starts the session again** (closes `-Share` and runs it again with `-Reuse`, or restarts
+  `kettle serve`): "The host stopped the session: reconnecting when it's back", then "The host restarted the session:
+  …". Undo starts afresh from there: edits made before the restart can't be undone with Ctrl+Z.
+- **No edit is made twice,** even one sent at the moment the link went.
+- **Restarting without `-Reuse`** converts Bards afresh on the host, so the session starts from Bards as it is. A
+  joiner whose copy has the old session's edits is sent the session as it is now.
+
 **The link is a key.** Anyone who has it can edit, until it's revoked:
 - `-Share` makes a new link each time, and the old ones keep working.
 - To list the links: `dotnet run --project engine\hosts\Editor -c Release -- invite --project "$env:LOCALAPPDATA\Kettle\bards\project\.kettle\share" --list`
@@ -168,6 +180,14 @@ dotnet run --project engine\hosts\Editor -c Release -- share --project "$env:LOC
 
 ## How it's checked
 
+- **Connection trouble:** `live-sessions-drop`, `live-sessions-sleep` and `live-sessions-host-restart` run on every
+  push, over TLS:
+  - five dropped links, each with an edit in flight;
+  - a joiner that stops running while the others edit and the server lets it go;
+  - the host stopping and starting again on the same port, with edits made while it was away and one it took just
+    before stopping.
+
+  Each ends with every copy the same, every edit made once, and the message the Studio shows.
 - **Edit together:** `live-sessions-share` runs on Linux and on Windows CI on every push, with Meadow standing in for
   Bards. It runs `kettle share`, then a second copy joins over TLS using the printed link, at the machine's own network
   address rather than loopback. The check runs twice: the second time only what changed is copied.

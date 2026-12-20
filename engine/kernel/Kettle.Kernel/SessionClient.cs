@@ -35,6 +35,24 @@ public sealed class SessionClient : IDisposable
     public int BeatMs = 2000;
     /// <summary>The project the server holds, from its welcome.</summary>
     public string Project { get; private set; }
+    /// <summary>The run of the session last welcomed by (a restarted host starts a new one).</summary>
+    string epoch;
+    /// <summary>Times this copy found the host had restarted the session.</summary>
+    public int Restarts { get; private set; }
+
+    // ---- what the person is told about the link (the editor shows these as they come) ----
+
+    public const string LostLink = "Lost the link to the session: reconnecting. Your edits wait and go out once it's back";
+    public const string HostStopped = "The host stopped the session: reconnecting when it's back. Your edits wait";
+    public const string BackIn = "Back in the session";
+    public const string HostRestarted = "The host restarted the session";
+    /// <summary>The session went quiet (a sleeping laptop, a dead network): a message starting so.</summary>
+    public const string WentQuiet = "The session went quiet";
+    /// <summary>True for a message about the link itself (lost, quiet, back, restarted), which an editor shows plainly.</summary>
+    public static bool AboutTheLink(string message) => message != null && (message.StartsWith(LostLink, StringComparison.Ordinal)
+        || message.StartsWith(HostStopped, StringComparison.Ordinal) || message.StartsWith(BackIn, StringComparison.Ordinal)
+        || message.StartsWith(HostRestarted, StringComparison.Ordinal) || message.StartsWith(WentQuiet, StringComparison.Ordinal));
+    bool lostSaid;
 
     // Waits: a file command, which changes the disk; it applies here only once it comes back in its place (so files
     // aren't taken off and put back each time someone else's edit slips in underneath)
@@ -98,7 +116,7 @@ public sealed class SessionClient : IDisposable
         var hello = new List<(string, Value)> { ("name", Value.Of(Name)), ("role", Value.Of(Role.ToString().ToLowerInvariant())), ("instance", Value.Of(instance)) };
         if (token != null) hello.Add(("token", Value.Of(token)));
         if (folders.Length > 0) hello.Add(("folders", Value.Array(folders.Select(Value.Of))));
-        if (Seq >= 0) hello.Add(("since", Value.Of(Seq)));
+        if (Seq >= 0) { hello.Add(("since", Value.Of(Seq))); hello.Add(("epoch", Value.Of(epoch))); }
         wire.Send(SessionServer.Msg("hello", hello.ToArray()));
     }
 
@@ -334,7 +352,12 @@ public sealed class SessionClient : IDisposable
         }
         if (wire.Open)
         {
-            if (now - heard > SilenceMs) { Messages.Add($"the server was silent for {SilenceMs / 1000} s: reconnecting"); wire.Dispose(); }
+            if (now - heard > SilenceMs)
+            {
+                Messages.Add($"{WentQuiet} for {(now - heard + 500) / 1000} s: reconnecting. Your edits wait and go out once it's back");
+                lostSaid = true;
+                wire.Dispose();
+            }
             else if (now - beatSent >= BeatMs) { beatSent = now; wire.Send(Beat); }
         }
         if (!wire.Open && Redial != null) n += Redialling(now);
@@ -355,7 +378,8 @@ public sealed class SessionClient : IDisposable
         if (dialing == null)
         {
             if (now < nextDial) return 0;
-            if (dialDelay == 0) Messages.Add("the link to the session dropped: reconnecting");
+            if (dialDelay == 0 && !lostSaid) Messages.Add(LostLink);
+            lostSaid = true;
             var redial = Redial;
             dialing = Task.Run(redial);
             return 0;
@@ -448,7 +472,17 @@ public sealed class SessionClient : IDisposable
             case "saved": Messages.Add($"{m.Get("by").AsString} saved the shared project"); break;
             case "beat": break;
             case "pong": pongGot = Math.Max(pongGot, (long)m.Get("n").AsNumber); break;
-            case "bye": Ended = SessionServer.S(m, "why") ?? "the session ended"; Messages.Add(Ended); break;
+            case "bye":
+                // a host stopping may start the session again: keep trying, quietly, with what's waiting kept
+                if (m.Get("again") is { Kind: ValueKind.Bool, AsBool: true } && Redial != null && !leaving)
+                {
+                    Messages.Add(HostStopped);
+                    lostSaid = true;
+                    wire.Dispose();
+                    break;
+                }
+                Ended = SessionServer.S(m, "why") ?? "the session ended"; Messages.Add(Ended);
+                break;
         }
     }
 
@@ -461,10 +495,19 @@ public sealed class SessionClient : IDisposable
             wire.Send(SessionServer.Msg("full"));
             return;
         }
+        // another run of the session (the host restarted it): its numbers start again, so this copy's do too
+        string runOf = SessionServer.S(m, "epoch");
+        bool restarted = epoch != null && runOf != epoch;
+        if (restarted) { Restarts++; Seq = -1; sessionSeq.Clear(); }
+        epoch = runOf;
+        bool coming = everWelcomed;
         Role = Enum.Parse<Role>(m.Get("role").AsString, true);
         if (m.Get("name") is { Kind: ValueKind.String } named) Name = named.AsString;
         if (m.Get("project") is { Kind: ValueKind.String } project) Project = project.AsString;
         long lastId = (long)m.Get("lastId").AsNumber;
+        // after a restart, edits of ours the host took just before it stopped (we never heard back) are in its copy now:
+        // they stay applied here and aren't sent again
+        if (restarted) pending.RemoveAll(p => p.Id <= lastId && p.Applied);
         if (m.Get("checkpoints") is { Kind: ValueKind.Object } cps)
         {
             Checkpoints.Clear();
@@ -485,10 +528,20 @@ public sealed class SessionClient : IDisposable
             Seq = (long)m.Get("seq").AsNumber;
         }
         // edits of ours the server already has come back in the catch-up as ours; the rest are sent again
-        if (m.Get("ops") is { Kind: ValueKind.Array } ops) foreach (var o in ops.Items) Op(o);
-        else Seq = (long)m.Get("seq").AsNumber;
+        int caughtUp = 0;
+        if (m.Get("ops") is { Kind: ValueKind.Array } ops) foreach (var o in ops.Items) { if (SessionServer.S(o, "by") != Name) caughtUp++; Op(o); }
+        Seq = (long)m.Get("seq").AsNumber;   // every op up to the welcome came with it (none at all: an empty run)
         Welcomed = everWelcomed = true;
-        foreach (var p in pending) if (p.Id > lastId) Send(p);
+        int resent = 0;
+        foreach (var p in pending) if (p.Id > lastId) { Send(p); resent++; }
+        if (coming)
+        {
+            string theirs = caughtUp == 0 ? "nothing missed" : $"caught up with {caughtUp} edit{(caughtUp == 1 ? "" : "s")}";
+            if (m.Get("scenes") is { Kind: ValueKind.Object }) theirs = "caught up with the session as it is now";
+            string mine = resent == 0 ? "" : $"; {resent} of yours sent";
+            Messages.Add(restarted ? $"{HostRestarted}: {theirs}{mine}. Undo starts afresh from here" : $"{BackIn}: {theirs}{mine}");
+            lostSaid = false;
+        }
         // a ping that went out on the old link may never be answered: ask again (the answer covers all before it)
         if (pongGot < pingSent) wire.Send(SessionServer.Msg("ping", ("n", Value.Of(pingSent))));
     }
