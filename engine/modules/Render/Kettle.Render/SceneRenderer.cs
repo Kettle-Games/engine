@@ -409,6 +409,7 @@ public sealed partial class SceneRenderer : IDisposable
         frameData = default;
         cameras.Clear();
         facing.Clear();
+        glassLineCount = 0;
         groundFog = null;
         FindCamerasIn(scene);
         var cam = PickCameras();
@@ -442,6 +443,7 @@ public sealed partial class SceneRenderer : IDisposable
         BeginBillboards(finalView, drawViewProjection, camPos);
         FoliageView(finalView);
         for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
+        for (int i = 0; i < glassLineCount; i++) glassLines[i].ViewProjection = unjittered;
         PrepareTaa();
         var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
         var bgLinear = Linear(bg);
@@ -612,7 +614,7 @@ public sealed partial class SceneRenderer : IDisposable
             var b = cs[i];
             if (b.isDestroyed || !b.enabled || b is Renderer { forceRenderingOff: true } or Renderer { lodHidden: true }) continue;
             if (b is Renderer ? !seen : drawsOnly) continue;   // a layer the camera doesn't see; an overlay takes only renderers
-            if (drawsOnly && b is IFacesView) continue;
+            if (drawsOnly && b is IFacesView && (baseMask & (1 << e.layer)) != 0) continue;   // lines the base camera drew already
             var renderer = b as Renderer;
             gatherOrder = renderer?.sortingOrder ?? 0;
             int first = drawCount;
@@ -862,6 +864,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOverlay(GpuPass pass)
     {
+        DrawGlassLines(pass);
         if (Overlay is IBackdropOverlay b && backdrop.Valid) b.SetBackdrop(graph.Get(backdrop), linear);
         Overlay?.Draw(pass, Width, Height);
     }
@@ -919,6 +922,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeHdr();
         DisposeTextures();
         DisposeBackdrop();
+        DisposeGlassLines();
     }
 }
 
