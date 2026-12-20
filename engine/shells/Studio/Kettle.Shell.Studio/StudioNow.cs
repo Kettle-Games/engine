@@ -64,9 +64,12 @@ public sealed partial class StudioShell
             if (b == null || b.isDestroyed) continue;
             foreach (var (name, saved) in StartValues(c, b))
             {
+                // a long list (a ScatterField's 17,736 trees) isn't read back from the game four times a second: the game
+                // doesn't move those, and reading it would make thousands of values each time
+                if (saved is { Kind: ValueKind.Array, Count: > LongList }) continue;
                 Value now;
                 try { now = live.Read(b, name); } catch (KeyNotFoundException) { continue; }
-                if (now == null || saved != null && (Value.Same(saved, now) || FieldBinding.Same(saved, now) || SameSwitch(saved, now))) continue;
+                if (now == null || saved != null && (Value.Same(saved, now) || FieldBinding.Same(saved, now) || SameSwitch(saved, now) || SameAsFloats(saved, now))) continue;
                 bool forNow = k.Live.NowEdits.Has(live, id, c.Id, name);
                 if (forNow) ForNowCount++;
                 NowFields[(c.Id, name)] = new NowField { Live = now, Text = (forNow ? "for now " : "now ") + NowText(now), Driver = forNow ? null : Driver(e, c.Type, name), ForNow = forNow };
@@ -74,6 +77,30 @@ public sealed partial class StudioShell
         }
         forNowText = ForNowCount == 1 ? "1 change for now" : $"{ForNowCount} changes for now";
         if (NowFields.Count == 0) EditNow = false;
+    }
+
+    const int LongList = 256;
+
+    /// <summary>The same once both are floats, as the game holds them: the file's 152.47723 and the game's
+    /// 152.477234 (lists and nested classes member by member, over the members both have; a switch's 0/1 as
+    /// false/true).</summary>
+    static bool SameAsFloats(Value saved, Value now)
+    {
+        if (saved.Kind == ValueKind.Number && now.Kind == ValueKind.Number) return (float)saved.AsNumber == (float)now.AsNumber;
+        if (SameSwitch(saved, now)) return true;
+        if (saved.Kind != now.Kind || saved.Kind == ValueKind.Array && saved.Count != now.Count) return Value.Same(saved, now);
+        if (saved.Kind == ValueKind.Array)
+        {
+            for (int i = 0; i < saved.Count; i++) if (!SameAsFloats(saved[i], now[i])) return false;
+            return true;
+        }
+        if (saved.Kind == ValueKind.Object && !saved.IsRef)
+        {
+            for (int i = 0; i < saved.Count; i++)
+                if (now.Get(saved.KeyAt(i)) is { } n && !SameAsFloats(saved[i], n)) return false;   // a member the game can't read back (Bounds) isn't a change
+            return true;
+        }
+        return Value.Same(saved, now);
     }
 
     /// <summary>A switch saved as Unity writes it (0 or 1) against the running game's true or false.</summary>
@@ -246,8 +273,8 @@ public sealed partial class StudioShell
     /// <summary>Where the selected object's handles are on screen (their centre: the move tool's ground square), or null.</summary>
     public Vector2? HandleOnScreen() => Selected() is { IsNone: false } id ? ScreenOf(HandleWorld(id).Translation) : null;
 
-    Matrix4x4 HandleWorld(ObjectId id) => HandleLive(id) is { } e ? e.transform.localToWorldMatrix : Placement.World(k.Scene, id);
-    Matrix4x4 HandleParentWorld(ObjectId id) => HandleLive(id) is { } e
+    Matrix4x4 HandleWorld(ObjectId id) => ItemOf(id) ? ItemWorld() : HandleLive(id) is { } e ? e.transform.localToWorldMatrix : Placement.World(k.Scene, id);
+    Matrix4x4 HandleParentWorld(ObjectId id) => ItemOf(id) ? Placement.World(k.Scene, id) : HandleLive(id) is { } e
         ? e.parent?.transform?.localToWorldMatrix ?? Matrix4x4.Identity
         : Placement.ParentWorld(k.Scene, id);
 

@@ -121,6 +121,7 @@ public sealed partial class StudioShell : IShell
         ui.Begin(c, input);
         FollowSessionPlay();
         FollowSceneView();
+        FollowItem();
         TimeFrame();
         if (MeasureFrame(input)) { ui.End(); return; }   // Measure without the editor: nothing of it drawn
         if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); ui.End(); return; }
@@ -878,8 +879,12 @@ public sealed partial class StudioShell : IShell
                 if (t < bestT - 0.05f || (t < bestT + 0.05f && depth > bestDepth)) { best = id; bestT = t; bestDepth = depth; }
             }
         }
+        lastPickT = bestT;
         return best;
     }
+
+    /// <summary>How far along the ray the last <see cref="PickAt"/> hit (MaxValue: nothing).</summary>
+    float lastPickT = float.MaxValue;
 
     // the picks in runs of PickChunk (in hierarchy order, so a run is mostly one place) with the box round each
     const int PickChunk = 32;
@@ -996,7 +1001,12 @@ public sealed partial class StudioShell : IShell
             var origin = world.Translation;
             bool mine = dragAxis >= 0 && id == dragging;
             var at = origin + (mine && dragTool == GizmoTool.Move ? dragDelta : Vector3.Zero);
-            if (ScreenBox(id) is { } sb)
+            if (ItemOf(id) && ItemScreenBox() is { } ib)
+            {
+                c.Outline(ib, Theme.Accent, 2);
+                c.Text(ib.X, ib.Bottom + 3, item.Label, Theme.Text);
+            }
+            else if (ScreenBox(id) is { } sb)
             {
                 StartGhost(c, id, sb);
                 c.Outline(sb, Theme.Accent, 2);
@@ -1233,6 +1243,7 @@ public sealed partial class StudioShell : IShell
                     t?.Get("localRotation")?.TryVector3(out dragEuler);
                     if (t?.Get("localScale") is { } sv) sv.TryVector3(out dragScaleFrom);
                 }
+                if (ItemOf(id)) { dragScaleFrom = new Vector3(item.Scale); dragNow = false; }
                 if (ScreenOf(dragOrigin) is { } o) lastAngle = Gizmo.Angle(input.Pointer - o);
                 if (dragTool == GizmoTool.Rotate) turnSense = Gizmo.ScreenSense(Camera, dragOrigin, Axes[axis], GizmoLength);
                 Commands.Send("lock " + Ref(id));
@@ -1240,7 +1251,10 @@ public sealed partial class StudioShell : IShell
             else
             {
                 // the unit holding what was hit; again on what holds the selection, one level deeper (see Picking)
-                var hit = Picking.Choose(OpenScene, PickAt(input.Pointer), k.Selection.Selected);
+                var picked = PickAt(input.Pointer);
+                // a scattered item (a tree of a ScatterField) nearer than any object: that item
+                if (!input.Is(ViewKeys.Shift) && PickItem(input.Pointer)) return;
+                var hit = Picking.Choose(OpenScene, picked, k.Selection.Selected);
                 if (hit.IsNone) { if (k.Selection.Selected.Count > 0 && !input.Is(ViewKeys.Shift)) Commands.Send("select none"); }
                 else if (input.Is(ViewKeys.Shift)) ToggleSelected(hit);
                 else if (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit) Commands.Send("select " + Ref(hit));
@@ -1301,7 +1315,8 @@ public sealed partial class StudioShell : IShell
         // a click on the handle at the middle (no drag) is a click on the object: one level deeper (see Picking)
         bool click = dragAxis == 3 && Vector2.Distance(dragStart, input.Pointer) <= 4;
         // one command for the whole drag
-        if (!click)
+        if (!click && ItemOf(dragging)) CommitItem(input);
+        else if (!click)
         switch (dragTool)
         {
             case GizmoTool.Move when dragDelta.Length() > 1e-3f:
@@ -2457,7 +2472,7 @@ public sealed partial class StudioShell : IShell
         {
             if (f.value == null) continue;
             if (sb.Length > 0) sb.Append(" - ");
-            sb.Append(f.name).Append(' ').Append(Short(f.value));
+            sb.Append(ListWords.Words(f.name)).Append(' ').Append(Short(f.value));   // "is kinematic on", not "isKinematic on"
             if (sb.Length > 60) break;
         }
         string text = sb.Length == 0 ? "all defaults" : sb.ToString();
@@ -2466,7 +2481,8 @@ public sealed partial class StudioShell : IShell
         return text;
     }
 
-    static string Short(Value v) => Lines.Plain(v);
+    /// <summary>A value in a folded card's line: a list or nested class by its size ("17736 items"), the rest plainly.</summary>
+    static string Short(Value v) => NeedsRoom(v, null) && !(v.Kind == ValueKind.Array && v.TryVector3(out _)) ? RoomSummary(v).ToLowerInvariant() : Lines.Plain(v);
 
     /// <summary>A number's place in its designer range ([Range]), with the default marked.</summary>
     void RangeBar(Rect r, float value, float min, float max, Value fallback)
