@@ -190,7 +190,13 @@ static class LiveChecks
         s.Destroy(s.Find("B"));
         Expect.That(Journal.Lines[0] == "a:OnDisable" && !Journal.Lines.Contains("a:Update"), "disable runs OnDisable and stops phases");
         Expect.That(Journal.Lines.Contains("a:OnEnable") && Journal.Lines.Contains("b:OnDisable") && Journal.Lines.Contains("b:OnDestroy"), "enable and destroy");
-        Note.Add("Unity's phase order; [Order]; a thrower is switched off once");
+        // phases a type doesn't override aren't called; inherited and base-calling ones are
+        Obj("D", ("InheritsPhase", null), ("CallsBasePhase", null));
+        var s2 = r.Load(data, "phases 2");
+        r.Step(3);
+        Expect.Equal(3, s2.Find("D").GetComponent<InheritsPhase>().lates, "a LateUpdate inherited from a base script runs");
+        Expect.Equal(3, s2.Find("D").GetComponent<CallsBasePhase>().updates, "an Update that calls base.Update() runs");
+        Note.Add("Unity's phase order; [Order]; a thrower is switched off once; phases a type lacks are skipped");
     }
 
     [Check("playback", Order = 22)]
@@ -420,7 +426,16 @@ static class LiveChecks
     [Check("loop-allocations", Order = 25)]
     static void Allocations()
     {
-        var (r, _) = Busy(1000);
+        var (r, s) = Busy(1000);
+        // a path found every frame (Bards' rigs look up their parts so) walks the names in place
+        var arm = s.Spawn("Arm"); s.Spawn("Elbow", arm); var hand = s.Spawn("Hand", s.Spawn("Forearm", arm));
+        Transform found = null;
+        for (int i = 0; i < 3; i++) found = arm.transform.Find("Forearm/Hand");
+        long findBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) found = arm.transform.Find("Forearm/Hand");
+        Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - findBefore, "bytes allocated by 100 Find(\"Forearm/Hand\")");
+        Expect.That(found == hand.transform && arm.transform.Find("Forearm/Foot") == null && arm.transform.Find("Elbow") != null,
+            "Find walks a path, and misses a name that isn't there");
         // warm up: first calls and Start, then long enough for the JIT's second tier and any pool's first growth
         // (a 30-frame warm-up once saw 6 KB, after other checks had run)
         for (int i = 0; i < 300; i++) r.Tick(1 / 60.0);
@@ -446,4 +461,20 @@ static class LiveChecks
         Expect.That(ms <= limit, $"frame {ms:F3} ms over budget {limit} ms");
         Note.Add($"{ms:F3} ms a frame with {objects} behaviours (budget {limit} ms)");
     }
+}
+
+public class PhaseBase : Behaviour
+{
+    public int lates;
+    protected override void LateUpdate() => lates++;
+}
+
+/// <summary>Has its LateUpdate from <see cref="PhaseBase"/> (phases).</summary>
+public sealed class InheritsPhase : PhaseBase { }
+
+/// <summary>An Update that calls the base's empty one (phases).</summary>
+public sealed class CallsBasePhase : Behaviour
+{
+    public int updates;
+    protected override void Update() { base.Update(); updates++; }
 }

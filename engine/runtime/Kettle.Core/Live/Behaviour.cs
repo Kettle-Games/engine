@@ -52,6 +52,7 @@ public abstract partial class Behaviour : Object
     protected internal virtual void Awake() { }
     protected internal virtual void OnEnable() { }
     protected internal virtual void Start() { }
+    // a type that doesn't override one of these isn't called for that phase (ComponentType.phaseUse)
     protected internal virtual void FixedUpdate() { }
     protected internal virtual void Update() { }
     protected internal virtual void LateUpdate() { }
@@ -133,15 +134,20 @@ public class Transform : Behaviour
     /// <summary>A child by name, or a descendant by a path of names ("Arm/Hand"); null if there's none.</summary>
     public Transform Find(string path)
     {
+        // walked over the path's parts in place: no part is copied out (called every frame by some scripts)
         var e = entity;
-        foreach (var part in path.Split('/'))
+        var rest = path.AsSpan();
+        while (true)
         {
+            int slash = rest.IndexOf('/');
+            var part = slash < 0 ? rest : rest[..slash];
             Entity next = null;
-            foreach (var c in e.children) if (c.name == part) { next = c; break; }
+            foreach (var c in e.children) if (part.SequenceEqual(c.name)) { next = c; break; }
             if (next == null) return null;
             e = next;
+            if (slash < 0) return e.transform;
+            rest = rest[(slash + 1)..];
         }
-        return e.transform;
     }
 
     /// <summary>Moves this object under <paramref name="newParent"/> (null: to the top). With

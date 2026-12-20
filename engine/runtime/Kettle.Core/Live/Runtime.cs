@@ -124,7 +124,8 @@ public sealed partial class Runtime
     }
 
     static readonly Kettle.Platform.Zone frameZone = Kettle.Platform.Profiler.Zone("game frame"), fixedZone = Kettle.Platform.Profiler.Zone("FixedUpdate"),
-        updateZone = Kettle.Platform.Profiler.Zone("Update"), lateZone = Kettle.Platform.Profiler.Zone("LateUpdate"), systemsZone = Kettle.Platform.Profiler.Zone("systems");
+        updateZone = Kettle.Platform.Profiler.Zone("Update"), lateZone = Kettle.Platform.Profiler.Zone("LateUpdate"), systemsZone = Kettle.Platform.Profiler.Zone("systems"),
+        coroutineZone = Kettle.Platform.Profiler.Zone("coroutines");
 
     void RunFrame(float dt, float unscaled)
     {
@@ -144,7 +145,7 @@ public sealed partial class Runtime
         Time.SetFixedStep(FixedStep);
         var scenes = Scenes;
         for (int i = 0; i < scenes.Count; i++) scenes[i].StartPending();
-        for (int i = 0; i < systems.Count; i++) systems[i].FrameStart(dt);
+        for (int i = 0; i < systems.Count; i++) using (systemZones[i].start.Begin()) systems[i].FrameStart(dt);
 
         accumulator += dt;
         int steps = 0;
@@ -155,7 +156,7 @@ public sealed partial class Runtime
             using var fixedScope = fixedZone.Begin();
             Time.time = Time.fixedTimeAsDouble = fixedSeconds;
             for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.FixedUpdate);
-            for (int i = 0; i < systems.Count; i++) systems[i].FixedStep(FixedStep);
+            for (int i = 0; i < systems.Count; i++) using (systemZones[i].step.Begin()) systems[i].FixedStep(FixedStep);
             accumulator -= FixedStep;
             fixedSeconds += FixedStep;
             steps++;
@@ -166,11 +167,11 @@ public sealed partial class Runtime
         Time.deltaTime = dt;
 
         using (updateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.Update);
-        for (int i = 0; i < scenes.Count; i++) scenes[i].RunCoroutines();
+        using (coroutineZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].RunCoroutines();
         using (lateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.LateUpdate);
         for (int i = 0; i < scenes.Count; i++) scenes[i].EndFrame();
         MoveKept();
-        using (systemsZone.Begin()) for (int i = 0; i < systems.Count; i++) systems[i].FrameEnd(dt);
+        using (systemsZone.Begin()) for (int i = 0; i < systems.Count; i++) using (systemZones[i].end.Begin()) systems[i].FrameEnd(dt);
     }
 
     /// <summary>Moves background loads along: builds the next section of each parsed scene.</summary>

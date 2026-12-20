@@ -1265,6 +1265,21 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   ![the horse up close](docs/status/m13-bards-built-horse.png)
 - **Faster scene open.** Scenes open about 4× faster: Bards' 21k-object Overworld opens in about 0.1 s in the kernel,
   and the editor's huge-scene check went from 1.1–2.5 s to 0.29 s.
+- **Profiled.** The built player times every zone, system and script type in the process with `--stats
+  "label@a-b"` and logs a table (ms a frame, worst, calls, bytes a frame). Over a fixed-seed playthrough (100–160
+  warm frames each, Linux, software GPU):
+
+  | where | game frame | allocated a frame | mostly |
+  |---|---|---|---|
+  | walking at spawn | 3.3 ms | 36 KB | horse hair 19 KB, hat 17 KB (meshes reshaped every frame) |
+  | riding | 2.7 ms | 17 KB | hat |
+  | among the crows | 1.7 ms | 17 KB | hat |
+  | the castle town | 1.9 ms | 47 KB + 74 KB in render prepare | horse hair 31 KB, hat 17 KB |
+
+  Scripts no longer cost anything for the Unity phases they don't have: 3,561 Transforms and 2,600 colliders had
+  each been called three times a frame, about 0.6 ms as timed. `Transform.Find("a/b")` no longer allocates. The
+  reshaped meshes and render's bytes are with the render lane. The GPU's own time isn't measured here: the software
+  renderer takes 0.7 s a frame. ![the castle town, profiled](docs/status/m13-bards-profile-town.png)
 - **0 stale fields.** The converter leaves out saved values that a script no longer declares (Unity ignores them
   too), and follows `[FormerlySerializedAs]`. bards-play reports 0 problems: no script throws, and no saved field
   is left with nowhere to go.
