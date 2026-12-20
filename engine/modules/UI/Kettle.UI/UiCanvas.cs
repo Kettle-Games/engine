@@ -256,6 +256,21 @@ public sealed class UiCanvas
         Quad(a + n, b + n, b - n, a - n, w, w, w, w, V(color));
     }
 
+    /// <summary>A sprite the font baked (an icon) centred on <paramref name="centre"/>, at the baked size nearest
+    /// <paramref name="points"/>, tinted <paramref name="color"/>; its corner sits on a whole pixel so it stays as sharp
+    /// as it was baked. False when the font has no such sprite.</summary>
+    public bool Sprite(int image, int layer, Vector2 centre, float points, Color color)
+    {
+        if (Font == null) return false;
+        ref readonly var g = ref Font.Sprite(image, layer, points);
+        if (g.W <= 0) return false;
+        float s = Scale;
+        float x = MathF.Round((centre.X - g.W / 2) * s) / s, y = MathF.Round((centre.Y - g.H / 2) * s) / s;
+        Quad(new(x, y), new(x + g.W, y), new(x + g.W, y + g.H), new(x, y + g.H),
+             new(g.U0, g.V0), new(g.U1, g.V0), new(g.U1, g.V1), new(g.U0, g.V1), V(color));
+        return true;
+    }
+
     /// <summary>Text with its top-left corner at (x, y); returns its width. No font: nothing is drawn.</summary>
     public float Text(float x, float y, ReadOnlySpan<char> text, Color color, TextSize size = TextSize.Normal)
     {

@@ -187,9 +187,9 @@ public sealed partial class StudioShell : IShell
     {
         ("Pause or resume", "!pause", Icon.Pause), ("Play or stop", "!play", Icon.Play),
         ("Play from the start", "!from start", Icon.Play), ("Undo yours", "!undo", Icon.ChevronLeft), ("Redo yours", "!redo", Icon.ChevronRight),
-        ("Show hierarchy", "!hierarchy", Icon.Hierarchy), ("Show inspector", "!inspector", Icon.Inspector), ("Show project", "!project", Icon.Project),
-        ("Show console", "!console", Icon.Project), ("Measure without the editor", "!measure", Icon.Clock), ("Show changes", "!changes", Icon.Clock),
-        ("Top-down view", "!top-down", Icon.Frame), ("Frame selection", "!frame", Icon.Frame), ("Name this version", "!checkpoint", Icon.Pin),
+        ("Show hierarchy", "!hierarchy", Icon.PanelLeft), ("Show inspector", "!inspector", Icon.PanelRight), ("Show project", "!project", Icon.Library),
+        ("Show console", "!console", Icon.Library), ("Measure without the editor", "!measure", Icon.History), ("Show changes", "!changes", Icon.History),
+        ("Top-down view", "!top-down", Icon.FieldOfView), ("Frame selection", "!frame", Icon.FieldOfView), ("Name this version", "!checkpoint", Icon.History),
     };
 
     /// <summary>Only what's needed: the world, the two corners and the tool pill. The scene corner grows into the
@@ -551,7 +551,7 @@ public sealed partial class StudioShell : IShell
 
     static readonly (string label, Icon icon, string with)[] Basics =
     {
-        ("Empty", Icon.Empty, ""), ("Cube", Icon.Cube, " Shape mesh=cube"), ("Sphere", Icon.Sphere, " Shape mesh=sphere"),
+        ("Empty", Icon.Empty, ""), ("Cube", Icon.Object, " Shape mesh=cube"), ("Sphere", Icon.Sphere, " Shape mesh=sphere"),
         ("Plane", Icon.Plane, " Shape mesh=plane"), ("Light", Icon.Light, " Light"), ("Camera", Icon.Camera, " Camera"),
         ("Sound", Icon.Sound, " AudioSource"),
     };
@@ -648,10 +648,10 @@ public sealed partial class StudioShell : IShell
             {
                 var r = new Rect(panel.X + 10, y, w - 20, rowH - 2);
                 var p = prefabs[i];
-                if (FocusChrome.ItemRow(ui, r, Icon.Cube, p.name, p.note, p.id, row == addPick)) chosen = row;
+                if (FocusChrome.ItemRow(ui, r, Icon.Object, p.name, p.note, p.id, row == addPick)) chosen = row;
                 y += rowH; row++;
             }
-            if (FocusChrome.ItemRow(ui, new Rect(panel.X + 10, y, w - 20, rowH - 2), Icon.Project, allPrefabs, "P", "add all prefabs", row == addPick)) chosen = row;
+            if (FocusChrome.ItemRow(ui, new Rect(panel.X + 10, y, w - 20, rowH - 2), Icon.Library, allPrefabs, "P", "add all prefabs", row == addPick)) chosen = row;
         }
         c.Clip(was);
         if (enter && chosen < 0 && rows > 0) chosen = Math.Clamp(addPick, 0, rows - 1);
@@ -1536,10 +1536,10 @@ public sealed partial class StudioShell : IShell
                 case "Terrain": return Icon.Terrain;
             }
         if (o.GetComponent("Shape")?.Get("mesh")?.AsString is { } mesh)
-            return mesh switch { "sphere" => Icon.Sphere, "plane" => Icon.Plane, _ => Icon.Cube };
+            return mesh switch { "sphere" => Icon.Sphere, "plane" => Icon.Plane, _ => Icon.Object };
         bool bare = true;
         foreach (var comp in o.Components) if (comp.Type != "Transform") bare = false;
-        return bare && o.Children.Count > 0 ? Icon.Folder : Icon.Cube;
+        return bare && o.Children.Count > 0 ? Icon.Folder : Icon.Object;
     }
 
     /// <summary>A hierarchy row's height: 28 in the scene panel, 22 docked.</summary>
@@ -1708,7 +1708,7 @@ public sealed partial class StudioShell : IShell
             if (hover) ui.Over(row);
             if (open) c.RoundFill(row, 8, new Color(1, 1, 1, 0.14f));
             else if (hover) c.RoundFill(row, 8, new Color(1, 1, 1, 0.08f));
-            Icons.Draw(c, Icon.Layers, new Vector2(row.X + 16, row.Center.Y), 13, Theme.Text);
+            Icons.Draw(c, Icon.Scene, new Vector2(row.X + 16, row.Center.Y), 13, Theme.Text);
             c.Text(row.X + 31, ui.TextY(row), name, Theme.Text);
             if (count != null) c.Text(row.Right - 10 - c.Measure(count, TextSize.Small), row.Y + MathF.Round((row.H - c.LineHeight(TextSize.Small)) / 2), count, Theme.Dim, TextSize.Small);
             if (ui.Clicked(row) && !open) OpenSceneFile(path);
@@ -1823,7 +1823,7 @@ public sealed partial class StudioShell : IShell
         if (n == keptSeen) return;
         keptSeen = n;
         keptRows.Clear();
-        for (int i = 0; i < n && keptRows.Count < 3; i++) keptRows.Add((kept.roots[i].name, Icon.Cube));
+        for (int i = 0; i < n && keptRows.Count < 3; i++) keptRows.Add((kept.roots[i].name, Icon.Object));
     }
 
     void c_Chevron(Rect r)
@@ -1950,7 +1950,7 @@ public sealed partial class StudioShell : IShell
                 {
                     c.Outline(new Rect(edit.X - 2, edit.Y - 2, edit.W + 4, edit.H + 4), editor.Colour, 2);
                     var tag = editor.EditTag;
-                    FocusChrome.Tag(c, edit.Right - FocusChrome.TagWidth(c, tag, Icon.Pencil) - 4, edit.Y - 14, tag, editor.Colour, Icon.Pencil);
+                    FocusChrome.Tag(c, edit.Right - FocusChrome.TagWidth(c, tag, Icon.LiveEdit) - 4, edit.Y - 14, tag, editor.Colour, Icon.LiveEdit);
                 }
                 if (f.F.range && f.Value.Kind == ValueKind.Number) RangeBar(new Rect(edit.X, edit.Bottom + 2, edit.W, 3), (float)f.Value.AsNumber, f.F.min, f.F.max, f.F.fallback);
             }
@@ -2044,7 +2044,7 @@ public sealed partial class StudioShell : IShell
             c.RoundFill(addRow, 10, new Color(1, 1, 1, hover ? 0.16f : 0.09f));
             float tw = 20 + c.Measure("Add component");
             float tx = addRow.X + (addRow.W - tw) / 2;
-            Icons.Draw(c, Icon.Plus, new Vector2(tx + 6, addRow.Center.Y), 12, Theme.Text);
+            Icons.Draw(c, Icon.Add, new Vector2(tx + 6, addRow.Center.Y), 12, Theme.Text);
             c.Text(tx + 20, ui.TextY(addRow), "Add component", Theme.Text);
             if (ui.Clicked(addRow)) { addingBehaviour = true; ui.Focus("add component"); }
         }

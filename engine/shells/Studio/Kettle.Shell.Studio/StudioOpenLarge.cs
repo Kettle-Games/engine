@@ -33,7 +33,7 @@ public sealed partial class StudioShell
     void RoomField(Rect r, FieldModel f)
     {
         var c = ui.Canvas;
-        float bw = FocusChrome.WordWidth(c, Icon.List, "Open large") + 20;
+        float bw = FocusChrome.WordWidth(c, Icon.ViewList, "Open large") + 20;
         var button = new Rect(r.Right - bw, r.Y, bw, r.H);
         var text = new Rect(r.X, r.Y, button.X - 8 - r.X, r.H);
         Theme.DrawControl(c, text, Theme.Button);
@@ -41,7 +41,7 @@ public sealed partial class StudioShell
         c.Text(text.X + 8, ui.TextY(text), f.Text, f.Mixed ? Theme.Dim : Theme.Text);
         c.Clip(was);
         c.RoundFill(button, 8, new Color(1, 1, 1, 0.08f));
-        if (FocusChrome.WordButton(ui, button, Icon.List, "Open large", f.LargeId)) OpenLarge(f);
+        if (FocusChrome.WordButton(ui, button, Icon.ViewList, "Open large", f.LargeId)) OpenLarge(f);
     }
 
     /// <summary>Opens a field in the library's window.</summary>
@@ -198,7 +198,7 @@ public sealed partial class StudioShell
         if (!ReferenceEquals(largeFor, large.Value)) MakeLargeRows();
         const float pad = 14, headH = 34;
         var head = new Rect(r.X + pad, r.Y + 12, r.W - 2 * pad, headH);
-        Icons.Draw(c, Icon.List, new Vector2(head.X + 12, head.Center.Y), 16, Theme.Text);
+        Icons.Draw(c, Icon.ViewList, new Vector2(head.X + 12, head.Center.Y), 16, Theme.Text);
         c.Text(head.X + 26, ui.TextY(head, TextSize.Large), largeTitle, Theme.Text, TextSize.Large);
         float tx = head.X + 26 + c.Measure(largeTitle, TextSize.Large) + 12;
         c.Text(tx, ui.TextY(head), largeWhere + " · " + large.Text, Theme.Dim);
@@ -249,10 +249,10 @@ public sealed partial class StudioShell
         c.ClipWithin(r);
         if (!obj)
         {
-            float aw = FocusChrome.WordWidth(c, Icon.Plus, "Add") + 24;
+            float aw = FocusChrome.WordWidth(c, Icon.Add, "Add") + 24;
             var add = new Rect(body.X + indexW, r.Bottom - 42, aw, 30);
             c.RoundFill(add, 10, new Color(1, 1, 1, 0.08f));
-            if (FocusChrome.WordButton(ui, add, Icon.Plus, "Add", "large add")) SetLarge(-1, NewItem(v), add: true);
+            if (FocusChrome.WordButton(ui, add, Icon.Add, "Add", "large add")) SetLarge(-1, NewItem(v), add: true);
         }
         c.Text(r.Right - pad - c.Measure(LargeHint) - 6, r.Bottom - 34, LargeHint, Theme.Dim);
     }

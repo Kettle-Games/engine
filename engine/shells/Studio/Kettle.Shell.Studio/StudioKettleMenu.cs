@@ -28,15 +28,15 @@ public sealed partial class StudioShell
 
     static readonly (Icon icon, string label, string id, string key)[] KettleRows =
     {
-        (Icon.Folder, "Switch project...", "kettle switch project", null),
-        (Icon.Sliders, "Project settings", "kettle project settings", null),
-        (Icon.Download, "Build and publish...", "kettle build", null),
-        (Icon.Pencil, "Preferences", "kettle preferences", null),
+        (Icon.SwitchProject, "Switch project...", "kettle switch project", null),
+        (Icon.Settings, "Project settings", "kettle project settings", null),
+        (Icon.Build, "Build and publish...", "kettle build", null),
+        (Icon.Profile, "Preferences", "kettle preferences", null),
     };
     static readonly (Icon icon, string label, string id, string key)[] KettleRowsAfter =
     {
-        (Icon.Script, "Keyboard shortcuts", "kettle shortcuts", null),
-        (Icon.Globe, "Help and docs", "kettle help", null),
+        (Icon.Keyboard, "Keyboard shortcuts", "kettle shortcuts", null),
+        (Icon.Help, "Help and docs", "kettle help", null),
     };
     static readonly (string name, string label)[] ThemeChoices = { ("frost", "Frost"), ("dark", "Solid dark") };
 
@@ -156,7 +156,7 @@ public sealed partial class StudioShell
             y += rowH;
         }
         Separator(panel, ref y);
-        if (FocusChrome.ItemRow(ui, new Rect(panel.X + 8, y, w - 16, rowH - 2), Icon.Close, "Quit", "Ctrl Q", "kettle quit")) KettleAction("kettle quit");
+        if (FocusChrome.ItemRow(ui, new Rect(panel.X + 8, y, w - 16, rowH - 2), Icon.Quit, "Quit", "Ctrl Q", "kettle quit")) KettleAction("kettle quit");
     }
 
     void Separator(Rect panel, ref float y)

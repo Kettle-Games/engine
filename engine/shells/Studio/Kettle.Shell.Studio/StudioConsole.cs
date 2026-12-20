@@ -311,7 +311,7 @@ public sealed partial class StudioShell
         ui.Place("console toast", r);
         ui.Panel(r, 16);
         ui.Over(r);
-        Icons.Draw(c, Icon.Warn, new Vector2(r.X + 24, r.Center.Y), 16, Theme.Error);
+        Icons.Draw(c, Icon.Warning, new Vector2(r.X + 24, r.Center.Y), 16, Theme.Error);
         c.Text(r.X + 40, ui.TextY(r), text, Theme.Text);
         float x = r.X + 40 + MathF.Ceiling(c.Measure(text)) + 14;
         var open = new Rect(x, r.Y + 8, openW, 28);
@@ -461,8 +461,8 @@ public sealed partial class StudioShell
             if (chosen) c.RoundFill(row, 8, Theme.Accent);
             else if (hover) c.RoundFill(row, 8, FocusChrome.HoverFill);
             var ink = chosen ? Theme.OnAccent : Theme.Text;
-            var (icon, tint) = e.IsError ? (Icon.Warn, Theme.Error) : e.Kind == ConsoleEntry.Kinds.Warning ? (Icon.Warn, Theme.Warn)
-                             : e.Kind == ConsoleEntry.Kinds.Change ? (Icon.Pencil, Theme.Dim) : (Icon.Info, Theme.Dim);
+            var (icon, tint) = e.IsError ? (Icon.Warning, Theme.Error) : e.Kind == ConsoleEntry.Kinds.Warning ? (Icon.Warning, Theme.Warn)
+                             : e.Kind == ConsoleEntry.Kinds.Change ? (Icon.LiveEdit, Theme.Dim) : (Icon.Info, Theme.Dim);
             Icons.Draw(c, icon, new Vector2(row.X + 14, row.Center.Y), 14, chosen ? ink : tint);
             int n = e.First.Count;
             if (e.CountOf != n) { e.CountOf = n; e.CountText = n > 1 ? n.ToString(CultureInfo.InvariantCulture) + "×" : null; }
@@ -552,12 +552,12 @@ public sealed partial class StudioShell
         if (e.File != null)
         {
             e.OpenText ??= $"Open {e.File}{(e.Line > 0 ? ":" + e.Line.ToString(CultureInfo.InvariantCulture) : "")}";
-            if (PaneButton(new Rect(r.X, by, r.W, 30), Icon.Code, e.OpenText, "console open")) NotYet("code editor");
+            if (PaneButton(new Rect(r.X, by, r.W, 30), Icon.Script, e.OpenText, "console open")) NotYet("code editor");
         }
         by += 36;
         if (e.Object != null && PaneButton(new Rect(r.X, by, r.W, 30), Icon.Select, e.SelectText ??= "Select " + e.Object, "console select")) SelectNamed(e.Object);
         by += 36;
-        if (e.Kind is ConsoleEntry.Kinds.Error or ConsoleEntry.Kinds.Warning && PaneButton(new Rect(r.X, by, r.W, 30), Icon.Pencil, "Ask the agent", "console ask"))
+        if (e.Kind is ConsoleEntry.Kinds.Error or ConsoleEntry.Kinds.Warning && PaneButton(new Rect(r.X, by, r.W, 30), Icon.LiveEdit, "Ask the agent", "console ask"))
             NotYet("agent from the console");
     }
 
