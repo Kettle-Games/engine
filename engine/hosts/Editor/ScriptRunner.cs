@@ -256,6 +256,22 @@ sealed class ScriptRunner
             case "frame":
                 shells.Tap(Kettle.Shells.ViewKeys.F);
                 return 0;
+            case "look" when w.Length == 1:
+            {
+                var cam = shells.Current?.Camera ?? throw new InvalidOperationException("this shell has no view");
+                Console.WriteLine($"      camera on ({cam.Pivot.X:0.##}, {cam.Pivot.Y:0.##}, {cam.Pivot.Z:0.##}), {cam.Distance:0.#} m away, yaw {cam.Yaw:0} pitch {cam.Pitch:0}");
+                return 0;
+            }
+            case "look" when w.Length >= 5 && w[1] == "at":
+            {
+                // look at X Y Z [DISTANCE [YAW PITCH]]: the view's camera on a point, at once
+                var cam = shells.Current?.Camera ?? throw new InvalidOperationException("this shell has no view");
+                cam.Pivot = new System.Numerics.Vector3(F(w[2]), F(w[3]), F(w[4]));
+                if (w.Length >= 6) cam.Distance = F(w[5]);
+                if (w.Length >= 8) { cam.Yaw = F(w[6]); cam.Pitch = F(w[7]); }
+                Console.WriteLine($"      camera on ({w[2]}, {w[3]}, {w[4]})");
+                return 0;
+            }
             case "hotkey":
             {
                 // hotkey KEY[+KEY…]: the shell's keys tapped once (h, i, p, ctrl+k, f1, f2, q, w, e, r, x …)
@@ -311,12 +327,18 @@ sealed class ScriptRunner
                     return 0;
                 }
                 else if (w.Length == 7 && w[1] == "at" && w[4] == "to") { from = new(F(w[2]), F(w[3])); to = new(F(w[5]), F(w[6])); }
+                else if (w.Length == 5 && w[1] == "handle" && by == 2)
+                {
+                    // drag handle by DX DY: the selected object's handles from their centre (the move tool's ground square)
+                    from = (shells.Current as Kettle.Shells.Studio.StudioShell)?.HandleOnScreen() ?? throw new InvalidOperationException("no handles on screen (select something in the studio)");
+                    to = from + new System.Numerics.Vector2(F(w[3]), F(w[4]));
+                }
                 else if (by > 1 && by == w.Length - 3)
                 {
                     from = shells.Locate(string.Join(' ', w[1..by]).Trim('"'));
                     to = from + new System.Numerics.Vector2(F(w[by + 1]), F(w[by + 2]));
                 }
-                else throw new FormatException("drag LABEL by DX DY | drag at X Y to X Y [held]");
+                else throw new FormatException("drag LABEL by DX DY | drag handle by DX DY | drag at X Y to X Y [held]");
                 shells.Drag(from, to, release: !held);
                 Console.WriteLine($"      {w[0]} ({from.X:0}, {from.Y:0}) → ({to.X:0}, {to.Y:0})");
                 return 0;

@@ -194,7 +194,7 @@ public sealed class Versions
         return null;
     }
 
-    static string Field(string f) => f switch { "localPosition" => "position", "localRotation" => "rotation", "localScale" => "scale", _ => f };
+    static string Field(string f) => ListWords.Words(f);
 
     static string Show(Value v)
     {

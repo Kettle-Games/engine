@@ -7,7 +7,7 @@ namespace Kettle.Kernel;
 /// <summary><c>file set "path" ADDRESS value</c> (and <c>file clear "path" ADDRESS</c>): one field of a project file
 /// changed through History, so the library's pane can edit an asset with undo. For a prefab (a scene-format file) the
 /// address is <c>Object/Path.Component.field</c>; for a flat JSON asset (a material, a profile, data) it is the
-/// top-level key. The file is rewritten in Kettle's own format; undo puts the old value back.</summary>
+/// top-level key, or a dotted path into it (<c>fields.fogEnd</c>: a converted Unity asset). The file is rewritten in Kettle's own format; undo puts the old value back.</summary>
 public sealed class SetFileField : Command
 {
     public readonly string Path, Address;
@@ -41,9 +41,20 @@ public sealed class SetFileField : Command
             JsonObject root;
             try { root = JsonNode.Parse(text) as JsonObject ?? throw new CommandError($"{Path} isn't a JSON object"); }
             catch (JsonException ex) { throw new CommandError($"{Path}: {ex.Message}"); }
-            old = root[Address] is { } node ? Value.ParseJson(node.ToJsonString()) : null;
-            if (NewValue == null) root.Remove(Address);
-            else root[Address] = JsonNode.Parse(NewValue.ToJson());
+            // "fields.sunColor": a key inside an object (a converted Unity asset keeps its fields under "fields"),
+            // when the file has no key with the dot in it
+            var at = root;
+            string key = Address;
+            if (root[Address] == null && Address.IndexOf('.') > 0)
+            {
+                var parts = Address.Split('.');
+                for (int i = 0; i < parts.Length - 1; i++)
+                    at = at[parts[i]] as JsonObject ?? throw new CommandError($"{Path} has no {string.Join('.', parts[..(i + 1)])}");
+                key = parts[^1];
+            }
+            old = at[key] is { } node ? Value.ParseJson(node.ToJsonString()) : null;
+            if (NewValue == null) at.Remove(key);
+            else at[key] = JsonNode.Parse(NewValue.ToJson());
             written = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         }
         File.WriteAllText(abs, written, new UTF8Encoding(false));

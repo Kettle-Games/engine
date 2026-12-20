@@ -451,9 +451,14 @@ public sealed partial class StudioShell
         c.Fill(new Rect(r.X, y, r.W, 1), new Color(1, 1, 1, 0.10f));
         y += 12;
         float noteTop = r.Bottom - (paneNote != null ? 40 : 0);
+        // the lines scroll (a profile has seventy)
+        var linesArea = new Rect(r.X, y, r.W, Math.Max(0, noteTop - y));
+        float top = y;
+        var outer = c.Clipped;
+        y = ui.BeginScroll(linesArea, "library pane lines");
         foreach (var (label, value, heading, id, set) in paneLines)
         {
-            if (y + 26 > noteTop) break;
+            if (y + 30 < linesArea.Y || y > linesArea.Bottom) { y += heading ? 26 : 30; continue; }
             if (heading)
             {
                 c.Text(r.X, y + 2, label, Theme.Text);
@@ -477,6 +482,8 @@ public sealed partial class StudioShell
             c.Clip(was3);
             y += 30;
         }
+        ui.EndScroll(linesArea, "library pane lines", y - (top - ui.ScrollOf("library pane lines")));
+        c.Clip(outer);
         if (paneNote != null)
         {
             var note = new Rect(r.X, r.Bottom - 32, r.W, 32);
@@ -485,6 +492,15 @@ public sealed partial class StudioShell
         }
         c.Clip(was);
     }
+
+    /// <summary>A pane line's value: a word or number as it is, an asset by its name, a list by its size, the rest
+    /// JSON.</summary>
+    static string PaneValue(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.String => v.GetString() is { } t && t.Contains('/') && t.Contains('.') ? AssetName(t) : v.GetString(),
+        JsonValueKind.Array => v.GetArrayLength() is 3 && v[0].ValueKind == JsonValueKind.Number ? v.GetRawText() : RoomSummary(Value.ParseJson(v.GetRawText())),
+        _ => v.GetRawText(),
+    };
 
     static string Quoted(string path) => path.Contains(' ') || path.Contains('"') ? "\"" + path.Replace("\"", "\\\"") + "\"" : path;
 
@@ -499,7 +515,9 @@ public sealed partial class StudioShell
         int slash = e.Path.LastIndexOf('/');
         paneWhere = KindTitle(e.Type) + " · " + (slash < 0 ? Bare(e.Path) : e.Path[..slash] + "/" + Bare(e.Path[(slash + 1)..]));
         string text = null;
-        try { if (e.Type is "prefab" or "material" or "data") text = System.IO.File.ReadAllText(k.Workspace.Abs(e.Path)); }
+        // a converted Unity asset (Bards' profiles: "kettle": "asset", its fields under "fields") is data too
+        bool unityAsset = e.Path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase);
+        try { if (e.Type is "prefab" or "material" or "data" || unityAsset) text = System.IO.File.ReadAllText(k.Workspace.Abs(e.Path)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CommandError) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
         switch (e.Type)
         {
@@ -533,17 +551,34 @@ public sealed partial class StudioShell
                 break;
             }
             case "material" or "data":
+            case not null when unityAsset && text != null && text.TrimStart().StartsWith('{'):
                 if (text == null) break;
                 try
                 {
                     using var doc = JsonDocument.Parse(text);
-                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                        foreach (var p in doc.RootElement.EnumerateObject())
+                    var root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object) break;
+                    // a converted asset: its type as the heading and its fields (at "fields.NAME")
+                    string at = "";
+                    if (root.TryGetProperty("fields", out var fields) && fields.ValueKind == JsonValueKind.Object)
+                    {
+                        if (root.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String)
                         {
-                            if (p.Name.StartsWith('$') || p.Name == "kettle") continue;
-                            paneLines.Add((Words(p.Name, true), p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText(), false,
-                                "pane " + p.Name, $"file set {Quoted(e.Path)} {p.Name} "));
+                            paneWhere = Words(type.GetString(), true) + " · " + (slash < 0 ? e.Path : e.Path[..slash]);
+                            paneLines.Add((Words(type.GetString(), true), null, true, null, null));
                         }
+                        root = fields; at = "fields.";
+                    }
+                    foreach (var p in root.EnumerateObject())
+                    {
+                        if (p.Name.StartsWith('$') || p.Name == "kettle") continue;
+                        // a list, a nested class or another asset is shown, not typed into (Open large and picking an
+                        // asset in the pane: not yet)
+                        bool typed = p.Value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False
+                                     || p.Value.ValueKind == JsonValueKind.String && PaneValue(p.Value) == p.Value.GetString()
+                                     || p.Value.ValueKind == JsonValueKind.Array && p.Value.GetArrayLength() == 3 && p.Value[0].ValueKind == JsonValueKind.Number;
+                        paneLines.Add((Words(p.Name, true), PaneValue(p.Value), false, typed ? "pane " + p.Name : null, typed ? $"file set {Quoted(e.Path)} {at}{p.Name} " : null));
+                    }
                 }
                 catch (JsonException ex) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
                 break;
