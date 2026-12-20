@@ -397,6 +397,24 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## NetworkManager.Singleton is null without a NetworkManager (20 Dec)
+
+Playing Bards' Overworld directly (the editor's Play, no menu) gave no player. Kettle's `NetworkManager.Singleton` was
+the session's manager whenever the net module was there, so Bards' `OfflinePlayerSpawner` ("a NetworkManager exists:
+the session spawns players") stood down. In Unity, Singleton is null until a NetworkManager in a loaded scene wakes,
+and null again once it's destroyed. Kettle now matches:
+- `NetworkManagerBehaviour` is Unity Netcode's NetworkManager as a scene's component. The converter maps
+  `Unity.Netcode.NetworkManager` to it (it used to drop it as "no Kettle counterpart"). Its settings aren't read:
+  the session's are used.
+- The first one to wake claims Singleton, and destroying it gives it up. Another copy (the menu's, when the menu
+  loads again) stays inert, as in Unity.
+- A session started through Kettle's own `NetworkSession.Host`/`Join` counts as a manager while it runs. So Kettle's
+  own games (Meadow), which have no scene manager, keep their Singleton.
+- `bards-overworld-alone` (slow; skips without bards-convert's output) opens the converted Overworld by itself. It
+  checks that Singleton is null and that one player stands at the start. It then loads the converted menu (its
+  manager is the Singleton) and destroys that manager (null again). Without the fix it fails on the first check.
+  bards-play and net-bards-room pass with the new conversion.
+
 ## Smaller poses, and fewer from far off (20 Dec)
 
 The Coordinator asked for under 5 KB/s per joiner with Bards' 18 creatures, with net-audit kept at 0 B. Two changes
