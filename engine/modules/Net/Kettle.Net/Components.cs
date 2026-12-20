@@ -641,6 +641,9 @@ public abstract partial class NetworkBehaviour : Behaviour
 
     internal void Invoke(string name, NetReader args, int sender)
     {
+        // the handler may write variables: they must know this behaviour first, or the write isn't sent. A host waiting
+        // for players runs no frames, so an object that has just come on may not have had its spawn callbacks yet
+        FindVariables();
         var m = Handler(name);
         if (m == null) { Log.Warn($"{GetType().Name}: no RPC method {name}"); return; }
         var ps = m.GetParameters();
