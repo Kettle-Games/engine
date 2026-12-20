@@ -44,9 +44,15 @@ static class TerrainChecks
         spike.AddStroke(Stroke(TerrainTool.Smooth, 6, 1, 0, (16, 16), (16, 16)));
         Expect.That(Near(peak, 5) && spike.Height(16, 16) < peak - 0.5f, $"smoothing lowers a spike ({peak} → {spike.Height(16, 16)})");
 
-        // the file: one line per stroke, and reading it back gives the same heights
+        // the file: one line per stroke, and reading it back gives the same heights (and the same paint)
+        d.Paint.Add(new TerrainPaint { Name = "Ground", Diffuse = "Assets/Ground.png", TileSize = new Vector2(2400, 2400), TileOffset = new Vector2(1, 2) });
         string text = d.ToJson();
         var again = TerrainData.Parse(text);
+        var painted = again.Paint.SingleOrDefault();
+        Expect.That(painted is { Name: "Ground", Diffuse: "Assets/Ground.png" } && painted.TileSize == new Vector2(2400, 2400) && painted.TileOffset == new Vector2(1, 2),
+            "the paint (a picture tiled over the terrain) read back");
+        again.LoadPicture = path => path == "Assets/Ground.png" ? new Texture2D(4, 4) : null;
+        Expect.That(again.terrainLayers is [{ diffuseTexture.width: 4 } layer] && layer.tileSize.X == 2400, "terrainLayers loads the paint's picture when asked");
         again.Rebuild();
         Expect.Equal(text, again.ToJson(), "the file reads back to the same text");
         Expect.That(d.Heights.AsSpan().SequenceEqual(again.Heights), "and to the same heights");

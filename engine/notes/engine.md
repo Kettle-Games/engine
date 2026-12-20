@@ -5,6 +5,17 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Glass globals, Resources shaders, terrain layers** (20 Dec, the Coordinator's queue):
+  - resources.json names each Resources .shader by the name it declares, as "shader:Bards/Inspiration Glow" (17 in
+    Bards). Resources.Load<Shader> needs a loader in the Render module (Shader.Find on the rest): asked of render.
+  - GlassBackdropFeature is a replacement now, not dropped: before each drawn frame, while glass holds a claim, it
+    calls GlassBackdrop.ApplyGlobals (Bards' look for the glass shaders) and sets _BardsGlassReady. It unsubscribes
+    when a hot reload unloads it. bards-play checks the globals with the note wheel up.
+  - A converted terrain's layers come over as the terrain file's `"paint"` list (picture path, tileSize,
+    tileOffset); `terrainData.terrainLayers` loads the pictures when first asked for. Bards: Ground.png at 2400 m,
+    which its world map also shows. The binary asset reader now reads a file's externals table, so a PPtr into
+    another asset carries its GUID (the terrain data's layer did not resolve before).
+
 - **Profiling the built game** (20 Dec):
   - `Profiler.StartStats()` times every zone in the process with the bytes the main thread allocated in it, with no
     Tracy viewer and nothing allocated a frame (`profiler-stats`). The player's `--stats "label@a-b"` logs the table

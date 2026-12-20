@@ -110,7 +110,14 @@ static partial class BardsPlayChecks
                 float a = i * 0.12f;
                 Kettle.Platform.Mouse.Move(i < 10 ? new Vector2(0, -40) : new Vector2(-MathF.Sin(a), MathF.Cos(a)) * 40);
                 InputDevices.Read(); r.Step();
-                if (i == 200) shoot?.Invoke("notes");
+                if (i == 200 && shoot != null)
+                {
+                    shoot("notes");
+                    // the glass wheel's look, set as globals each drawn frame by the stand-in for GlassBackdropFeature
+                    var look = Shader.GetGlobalVector(Shader.PropertyToID("_BardsGlassLook"));
+                    float ready = Shader.GetGlobalFloat(Shader.PropertyToID("_BardsGlassReady"));
+                    Expect.That(look != Vector4.Zero && ready == 1, $"the frosted wheel's look is set for the glass shaders (_BardsGlassLook {look}, ready {ready})");
+                }
                 up |= wheel != null && wheel.isActiveAndEnabled;
                 holding |= Member(state, "IsHolding") is true;
                 overlayOn |= overlay != null && overlay.isActiveAndEnabled;
