@@ -371,3 +371,9 @@ Kettle.Render reached its 256 KB assembly budget with Bards' shaders (glass line
 the shader loader). Raised to 320 KB. It holds the renderer and Unity's render API, and grows with what Bards uses.
 Ground detail (roads) will add more. If that's not wanted, the Unity-facing half (ScriptMesh, ScriptMaterial,
 Components) could split into its own module.
+
+### The built world by day (20 Dec)
+With the converted Ground layer, the Overworld's ground is Bards' painted map, drawn by Flat Terrain: roads, the
+river, the town's grey plaza (docs/status/render/bards-ground-map.png, bards-town-day.png, bards-ruins-day.png).
+The town's pale ground is the map's plaza under the morning ground fog, not missing paint. Still to come: Bards'
+GroundDetail (cobbles, ruts, moss and specks near the camera, from the road mask), which needs its own terrain shader.
