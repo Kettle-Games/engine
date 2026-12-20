@@ -87,7 +87,34 @@ public sealed partial class Runtime
     static object LoadPicture(Runtime r, string path, Type type)
     {
         if (!type.IsAssignableFrom(typeof(Texture2D)) || !IsPicture(path)) return null;
+        // read ahead on a worker as the scene was being built: taken once (a failed one is read again here, with its warning)
+        if (r.picturesAhead.TryRemove(path, out var ahead) && ahead.GetAwaiter().GetResult() is { } early) return early;
         return r.Read(path) is { } bytes ? Texture2D.Decode(bytes, Path.GetFileNameWithoutExtension(path)) : null;
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<Texture2D>> picturesAhead = new(StringComparer.Ordinal);
+
+    /// <summary>Starts reading and decoding, on workers, every picture a scene's saved fields name that isn't loaded yet,
+    /// so building the scene doesn't wait for them one after another (Unity's scene load brings its textures in with
+    /// it). Each is handed over the first time the picture is asked for. Returns how many were started.</summary>
+    public int ReadAhead(SceneData scene)
+    {
+        if (ReadFile == null) return 0;
+        var read = ReadFile;
+        int started = 0;
+        foreach (var o in scene.Objects)
+            foreach (var c in o.Components)
+                foreach (var f in c.Fields)
+                    if (f.Value is { Kind: ValueKind.String } v && v.AsString is var path && IsPicture(path)
+                        && !assets.ContainsKey((path, typeof(Texture2D))) && !picturesAhead.ContainsKey(path)
+                        && picturesAhead.TryAdd(path, Task.Run(() => Decoded(read, path)))) started++;
+        return started;
+
+        static Texture2D Decoded(Func<string, byte[]> read, string path)
+        {
+            try { return read(path) is { } bytes ? Texture2D.Decode(bytes, Path.GetFileNameWithoutExtension(path)) : null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or InvalidOperationException or ArgumentException) { return null; }
+        }
     }
 
     // "Assets/UI/icons.png" (the picture's one sprite) or "Assets/UI/icons.png#leaf" (one of a sheet's)
