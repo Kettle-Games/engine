@@ -407,7 +407,8 @@ public sealed partial class SceneRenderer : IDisposable
     // drawn once the view is known (lines facing the camera)
     readonly List<(IFacesView what, Matrix4x4 world)> facing = new();
 
-    static readonly Zone prepareZone = Profiler.Zone("render prepare"), executeZone = Profiler.Zone("render passes"), presentZone = Profiler.Zone("render present");
+    static readonly Zone prepareZone = Profiler.Zone("render prepare"), executeZone = Profiler.Zone("render passes"), presentZone = Profiler.Zone("render present"),
+        callbacksZone = Profiler.Zone("render callbacks"), gatherZone = Profiler.Zone("render gather"), facingZone = Profiler.Zone("render facing");
     static readonly Plot drawsPlot = Profiler.Plot("draws"), lightsPlot = Profiler.Plot("point lights"), shadowPlot = Profiler.Plot("shadow draws");
 
     void Prepare(LiveScene scene)
@@ -430,12 +431,18 @@ public sealed partial class SceneRenderer : IDisposable
         // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame (the editor's
         // view is its own SceneView camera, as Unity's scene view is; the game's cameras don't draw it)
         var called = CallbackCameras(scene);
-        if (!forTexture) RenderPipelineManager.BeginContext(called);
-        for (int i = 0; i < called.Count; i++) RenderPipelineManager.BeginCamera(called[i]);
+        using (callbacksZone.Begin())   // Bards' scripts (scatter fields, grass) run here
+        {
+            if (!forTexture) RenderPipelineManager.BeginContext(called);
+            for (int i = 0; i < called.Count; i++) RenderPipelineManager.BeginCamera(called[i]);
+        }
         gatherMask = customView && !forTexture ? -1 : cam?.cullingMask ?? -1;
         LodView(cam);
-        GatherIn(scene);
-        DrawQueued(customView && !forTexture ? sceneView : cam);
+        using (gatherZone.Begin())
+        {
+            GatherIn(scene);
+            DrawQueued(customView && !forTexture ? sceneView : cam);
+        }
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
         var rot = Quaternion.CreateFromRotationMatrix(Normalized(camWorld));
@@ -458,7 +465,8 @@ public sealed partial class SceneRenderer : IDisposable
         // what faces the camera is built now that the view is known (lines, particles)
         BeginBillboards(finalView, drawViewProjection, camPos);
         FoliageView(finalView);
-        for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
+        using (facingZone.Begin())
+            for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
         for (int i = 0; i < glassLineCount; i++) glassLines[i].ViewProjection = unjittered;
         PrepareTaa();
         var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
