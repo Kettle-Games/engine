@@ -352,6 +352,9 @@ static partial class EditorChecks
                     var save = shell.Find("Save")!.Value;
                     float m = Theme.Margin;
                     Expect.That(name == "frost" ? save.Y >= m && shell.ViewRect.X > 190 + m : save.Y < 12, $"{name} {shell.Name}: the top bar {(m > 0 ? "floats" : "is docked")} (Save at {save})");
+                    if (shell is StudioShell)
+                        Expect.That(shell.Find("Restart") == null && shell.Find("Stop") != null && shell.Find("From start") != null,
+                            $"{name}: the studio's top bar has Stop and From start, and no Restart (Stop, then Play)");
                     shell.Dispose();
                 }
             }

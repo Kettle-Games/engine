@@ -93,6 +93,12 @@ public sealed class SessionClient : IDisposable
         string verb = line.TrimStart().Split(' ', 2)[0];
         switch (verb)
         {
+            case "play" or "stop" when line.Trim() == verb:
+                // the session's Play and Stop: everyone's game, not just this copy's
+                if (Role == Role.Viewer) return Answer.No("viewers watch: they don't play or stop the session");
+                if (!Connected) return Answer.No($"offline: {verb} needs the session (reconnecting)");
+                SendPlay(verb == "play" ? "run" : "halt");
+                return Answer.Yes($"{verb} sent (for everyone)");
             case "undo" or "redo":
                 if (line.Trim() != verb && line.Trim() != verb + " mine") return Answer.No(verb + " takes nothing in a shared session (it is yours only already)");
                 if (!Connected) return Answer.No($"offline: {verb} needs the session (reconnecting)");
@@ -227,9 +233,19 @@ public sealed class SessionClient : IDisposable
     /// <summary>Raised from <see cref="Pump"/> when the play state changes: (action, by, previous). The editor acts on
     /// it: "pause"/"resume" its world; "restart": snapshot its world under <see cref="Snapshot"/>, then restart;
     /// "back": return its world to <see cref="Snapshot"/>; "take"/"release": the input moved (previous: who had it);
-    /// "state": the state on joining. A toast can name <c>by</c>.</summary>
+    /// "state": the state on joining; "run"/"halt": someone pressed Play or Stop (this copy's game has already followed,
+    /// through the kernel's own play and stop: the shell reads the state from the kernel; the event is for a toast,
+    /// "Mira stopped"). A toast can name <c>by</c>.</summary>
     public event Action<string, string, string> PlayChanged;
 
+    /// <summary>Play for everyone: every member's open scene starts from its base and runs.</summary>
+    public void PlayGame() => SendPlay("run");
+    /// <summary>Stop for everyone: every member's open scene back as it starts, held.</summary>
+    public void StopGame() => SendPlay("halt");
+    /// <summary>The session is running (someone pressed Play) or stopped, and who did it last; null until the first
+    /// Play or Stop (each copy runs as it opened).</summary>
+    public bool? Running { get; private set; }
+    public string RunBy { get; private set; }
     public void Pause() => SendPlay("pause");
     public void Resume() => SendPlay("resume");
     public void Restart() => SendPlay("restart");
@@ -376,6 +392,15 @@ public sealed class SessionClient : IDisposable
                 PausedBy = SessionServer.S(m, "pausedBy");
                 Snapshot = SessionServer.S(m, "snapshot");
                 InputOwner = SessionServer.S(m, "input");
+                bool? running = m.Get("running") is { Kind: ValueKind.Bool } rv ? rv.AsBool : null;
+                RunBy = SessionServer.S(m, "runBy");
+                // Play and Stop are the session's: this copy's game follows (on joining too), the kernel's own way
+                if (running is bool run && Kernel.Live is { } live && (run != live.Running || action == "run"))
+                {
+                    try { if (run) live.Play(Who.Peer); else live.Stop(Who.Peer); }
+                    catch (CommandError ce) { Messages.Add($"{(run ? "play" : "stop")} here: {ce.Message}"); }
+                }
+                Running = running;
                 PlayChanged?.Invoke(action, SessionServer.S(m, "by"), SessionServer.S(m, "previous"));
                 break;
             }

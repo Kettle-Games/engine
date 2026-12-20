@@ -5,6 +5,23 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Play and Stop are the session's (20 Dec)
+
+EditorLook's fifth round: Play and Stop belong to the whole session, not to one copy. A member's `play` or `stop`
+line (or `SessionClient.PlayGame()` / `StopGame()`) goes to the server as the play actions `run` and `halt`. The
+server keeps `Running` (null until the first Play or Stop, so a session nobody has stopped keeps its Pause and Restart
+as before) and `RunBy`, and broadcasts them in every play state. On every member, `SessionClient` then calls the
+kernel's own `LiveBridge.Play` or `Stop` itself (the Coordinator's ruling), joining included: a late joiner opens to the
+session's state. `PlayChanged` fires with the action `run` or `halt` and who did it, for the toast.
+- Stopped: pause, resume and restart are refused ("stopped: play first"). A second Play or Stop is refused too.
+- Stop lets go of the player's input (nobody drives a stopped game). Viewers can't press either.
+- There is no shared list of run changes. Each person's "Live edit" is the editor's: on, edits are ordinary shared
+  `set`s and reach every running game; off, they stay local (`now`), and Keep at Stop sends ordinary sets.
+- Restart and Back stay in the session until the editor's UI no longer uses them.
+- Check: `session-play-stop` (a room of four with real runtimes: Stop holds everyone's game at its start, Play starts
+  them together and they run alike, late joiners follow either state, the refusals, input let go, a shared set reaching
+  every running game). With the client's follow-up removed it fails "Bo's game stopped with Bo's Stop".
+
 ### Presence for the editor's shell (19 Dec)
 
 The editor lane asked for the presence API behind the new shell's avatars, follow camera, edit rings, agent areas,

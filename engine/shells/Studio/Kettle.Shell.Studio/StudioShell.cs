@@ -32,10 +32,10 @@ public sealed partial class StudioShell : IShell
     public bool PinLeft, PinRight, PinBottom;
     Rect leftShown;
     public Toasts Toasts => chrome.Toasts;
-    static readonly string[] TopButtonsPlay = { "Pause", "Step", "Restart", "From start", "Undo", "Redo", "Save" };
-    static readonly string[] TopButtonsPaused = { "Resume", "Step", "Restart", "From start", "Undo", "Redo", "Save" };
-    static readonly string[] PillButtonsPlay = { "Pause", "Step", "Restart", "Undo", "Redo", "Save" };
-    static readonly string[] PillButtonsPaused = { "Resume", "Step", "Restart", "Undo", "Redo", "Save" };
+    // the docked top bar (no Restart: Stop, then Play); stopped, it has Play and no Pause or Step
+    static readonly string[] TopButtonsPlay = { "Stop", "Pause", "Step", "From start", "Undo", "Redo", "Save" };
+    static readonly string[] TopButtonsPaused = { "Stop", "Resume", "Step", "From start", "Undo", "Redo", "Save" };
+    static readonly string[] TopButtonsStopped = { "Play", "From start", "Undo", "Redo", "Save" };
     static readonly string[] PillSwitches = { "Hierarchy", "Project", "Inspector" };
 
     // view state only
@@ -1433,12 +1433,14 @@ public sealed partial class StudioShell : IShell
         tx += c.Text(tx, ui.TextY(r, TextSize.Large), Lines.Short(k.Project?.Name ?? "Kettle", 12), Theme.Text, TextSize.Large) + 10;
         c.Text(tx, ui.TextY(r), "studio", Theme.Dim);
         bool paused = k.Live?.Runtime.Paused ?? true;
-        var labels = paused ? TopButtonsPaused : TopButtonsPlay;
-        switch (ui.Buttons(new Rect(r.X + 190, r.Y + 7, 610, 26), labels))
+        var labels = !Running ? TopButtonsStopped : paused ? TopButtonsPaused : TopButtonsPlay;
+        int pick = ui.Buttons(new Rect(r.X + 190, r.Y + 7, 610, 26), labels);
+        if (!Running && pick >= 1) pick += 2;   // stopped: no Pause or Step
+        switch (pick)
         {
-            case 0: Commands.Send(paused ? "resume" : "pause"); break;
-            case 1: Commands.Send("step"); break;
-            case 2: Restart(); break;
+            case 0: PlayStop(); break;
+            case 1: Commands.Send(paused ? "resume" : "pause"); break;
+            case 2: Commands.Send("step"); break;
             case 3: PlayFromStart(); break;
             case 4: UndoMine(redo: false); break;
             case 5: UndoMine(redo: true); break;
