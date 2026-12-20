@@ -114,6 +114,41 @@ static class FlatTerrainChecks
             var near = At(painted, 250, 150, 300, 178);
             Expect.That(near.b < right.b * 0.75, $"the near rows darker (Unity's row 0 at z = 0): {near} vs {right}");
 
+            // a brush painting rows of it (Texture2D.ApplyRows): only those rows go up, flipped as the whole picture
+            // was, and the frame allocates nothing once the row buffer has grown; the same picture as a whole Apply
+            void PaintNear(Color c, bool whole)
+            {
+                var px = picture.PixelsToChange;
+                for (int y = 2; y < 6; y++) for (int x = 16; x < 32; x++)
+                {
+                    int i = (y * 32 + x) * 4;
+                    px[i] = (byte)(c.r * 255); px[i + 1] = (byte)(c.g * 255); px[i + 2] = (byte)(c.b * 255); px[i + 3] = 255;
+                }
+                if (whole) picture.Apply(); else picture.ApplyRows(2, 5);
+            }
+            var green = new Color(0.1f, 0.7f, 0.1f);
+            PaintNear(green, whole: false);
+            var rowsPainted = rr.RenderAndRead(scene);
+            var nearGreen = At(rowsPainted, 250, 118, 300, 140);
+            Expect.That(nearGreen.g > nearGreen.b * 1.3 && nearGreen.g > nearGreen.r * 1.3, $"rows 2..5 painted green: {nearGreen}");
+            var farStill = At(rowsPainted, 250, 92, 300, 104);
+            Expect.That(Math.Abs(farStill.b - right.b) < 3, $"the rows not painted kept: {farStill} vs {right}");
+            PaintNear(green, whole: true);
+            Expect.Equal(0, Changed(rowsPainted, rr.RenderAndRead(scene)), "rows painted = the whole picture applied");
+            var rowsInto = new byte[W * H * 4];
+            long rowBytes = 0;
+            for (int f = 0; f < 4; f++)
+            {
+                PaintNear(f % 2 == 0 ? new Color(0.1f, 0.2f, 0.8f) : green, whole: false);
+                long at = GC.GetAllocatedBytesForCurrentThread();
+                rr.RenderAndRead(scene, rowsInto);
+                if (f >= 1) rowBytes += GC.GetAllocatedBytesForCurrentThread() - at;
+            }
+            Expect.That(rowBytes <= 256, $"3 frames painting rows allocate {rowBytes} B");
+            // back as it was (the near rows dark blue)
+            for (int y = 0; y < 8; y++) for (int x = 16; x < 32; x++) picture.SetPixel(x, y, new Color(0.1f * 0.35f, 0.2f * 0.35f, 0.8f * 0.35f));
+            picture.Apply();
+
             // _Brightness scales it
             template.SetFloat("_Brightness", 1.6f);
             var bright = At(rr.RenderAndRead(scene), 250, 150, 300, 178);   // the dark band, clear of the tonemapper's top
