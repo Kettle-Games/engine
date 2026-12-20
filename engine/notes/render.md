@@ -202,8 +202,17 @@ normal from the position's screen derivatives, turned to the viewer), else smoot
 plus Atmosphere's `_BardsSunParams.x`, in its shadows, with the sky and ground ambient tinted on the sunless side by
 `_BardsShadowTint`, and point lights. `_EmissionColor` adds light. They sway with `_WindSway`/`_WindHeight` in Bards'
 wind and fade into Bards' fog by `_DrawFade`, and cast shadows. A property block's `_BaseColor` tints them, as in Unity.
-Not yet: Masonry (`_Masonry`: blocks, joints and relief from metre UVs), drawn plain for now. Check `render-flat-lit`.
-Pictures: docs/status/render/flat-lit.png; the built Overworld's ruins at bards-flat-lit.png.
+Check `render-flat-lit`. Pictures: docs/status/render/flat-lit.png; the built Overworld's ruins at bards-flat-lit.png.
+
+**Bards' masonry** (render lane, 2026-12-20): Flat Lit's `_Masonry` is reimplemented in the foliage shader's flat mode
+from Bards' shader: stone courses in an irregular bond laid out in uv0 read as metres (`_BlockSize`), each block its own
+tone (`_BlockVariation`), lean toward `_BlockTint`, depth, tilt, chipped and rolled edges and hewn face, in recessed
+joints of `_MortarColor` that the sun's shadow falls into (`_JointShadow`), with two steps of parallax; the tangent frame
+comes from the position's and uv's screen derivatives. It fades to the flat average where a block is a few pixels.
+A converted model (`Model`, a .kmodel) now draws a sub-mesh with the flat look when its saved `m_Materials` names a
+Flat Lit (or Foliage) material; without them it keeps the .kmodel's own material as before. Check
+`render-flat-lit-masonry`. Picture: docs/status/render/flat-lit-masonry.png. Not yet in the built world: the converter
+writes the landmarks' walls as Models without `m_Materials` (see Questions).
 
 **DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
 handed and in its runtime's persistent scene (DontDestroyOnLoad), as Unity draws them. The runtime's other scenes are
@@ -274,6 +283,9 @@ not drawn with it: checks and the editor keep scenes side by side in one runtime
   loads Single, so this is the safer choice; additive scenes would need the host to say which scenes are "loaded".
 
 ### Bards' flat look (19 Dec)
-- Masonry (22 of Bards' materials) draws as plain flat colour. Its per-pixel relief (blocks, joints, parallax, joint
-  shadow) is a sizeable shader of its own; next if the built world's walls need it.
+- Masonry is done in the renderer (20 Dec), but the built world's landmark walls (ruins, castle town) are scene
+  MeshRenderers the converter turns into `Model` components with a plain PBR .kmodel material, so they don't reach it.
+  The render side is ready: a Model with `m_Materials` (Unity's .mat paths, written as material documents, as script
+  fields already are) draws those sub-meshes with the flat look. Asked the engine lane (UnityConverter.MeshRenderer)
+  to add `m_Materials` for materials whose shader is one Kettle draws itself (`ScriptMaterial.Runs`).
 - Skinned meshes on Flat Lit still use the lit stand-in (the foliage path takes rigid and instanced meshes).
