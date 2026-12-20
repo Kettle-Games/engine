@@ -193,14 +193,35 @@ public sealed partial class StudioShell
     /// edit off while running, the running game only (now).</summary>
     string SetVerb => Running && !LiveEdit ? "now" : "set";
 
-    /// <summary>Live edit (Ctrl L, or the run control's ▾ menu): flips it, says so, and the host keeps the choice.</summary>
+    /// <summary>Live edit (Ctrl L, or the run control's last part): flips it; the host keeps the choice. The pen on the
+    /// run control says which (its tooltip says what it means).</summary>
     public void ToggleLive()
     {
         LiveEdit = !LiveEdit;
         LiveEditChosen?.Invoke(LiveEdit);
-        Toasts.Say(LiveEdit ? LiveOnSaid : LiveOffSaid);
     }
-    const string LiveOnSaid = "Live edit on · your changes are kept", LiveOffSaid = "Live edit off · changes last until Stop";
+
+    const string RunOnlyKey = "for this run only";
+
+    /// <summary>Live edit off, an edit while running: one quiet toast, "For this run only · Walk speed 3.2 → 4.0 · Keep"
+    /// (edits in quick succession update it); Keep keeps that change in the scene (EditorSpec 4.10).</summary>
+    void SayRunOnly(string label, string before, string after, string keepLine, Action forget)
+    {
+        string text = before != null && before != after ? $"For this run only · {label} {before} → {after}" : $"For this run only · {label} {after}";
+        Toasts.OfferOnce(RunOnlyKey, text, "Keep", () => { forget(); Commands.Send(keepLine); });
+    }
+
+    static string PlainOf(string json)
+    {
+        try { return Lines.Plain(Value.ParseJson(json)); }
+        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or InvalidOperationException) { return json; }
+    }
+
+    static string FieldLabel(string address)
+    {
+        int dot = address.LastIndexOf('.');
+        return Words(dot < 0 ? address : address[(dot + 1)..], true);
+    }
 
     const float DriverLineH = 15;
 
@@ -236,11 +257,15 @@ public sealed partial class StudioShell
     /// <summary>Sends an edit; one that only reaches the running game (Live edit off) is remembered for Stop.</summary>
     bool SendEdit(string verb, string address, string value)
     {
+        bool runOnlyEdit = verb == "now" && !LiveEdit;   // with Live edit on the scene has it already
+        string before = runOnlyEdit && k.Run("live " + address, Who.Check) is { Ok: true } was ? PlainOf(was.Text) : null;
         bool ok = Commands.Send($"{verb} {address} {value}");
-        if (ok && verb == "now" && !LiveEdit)   // with Live edit on the scene has it already
+        if (ok && runOnlyEdit)
         {
             NewRun();
             if (!runOnly.Contains(address)) runOnly.Add(address);
+            string after = k.Run("live " + address, Who.Check) is { Ok: true } now ? now.Text : value;
+            SayRunOnly(FieldLabel(address), before, PlainOf(after), $"set {address} {after}", () => runOnly.Remove(address));
         }
         return ok;
     }
@@ -264,6 +289,9 @@ public sealed partial class StudioShell
             NewRun();
             int at = runOnlyFiles.FindIndex(p => p.prefix == prefix);
             if (at >= 0) runOnlyFiles[at] = (prefix, value); else runOnlyFiles.Add((prefix, value));
+            string field = prefix.TrimEnd();
+            SayRunOnly(FieldLabel(field[(field.LastIndexOf(' ') + 1)..]), null, value, prefix + value,
+                       () => runOnlyFiles.RemoveAll(p => p.prefix == prefix));
         }
         return ok;
     }
@@ -291,7 +319,7 @@ public sealed partial class StudioShell
             foreach (var line in lines) Commands.Send(line);
             Commands.Send("end");
         };
-        Toasts.Offer(lines.Length == 1 ? "1 change from this run wasn't kept" : $"{lines.Length} changes from this run weren't kept",
+        Toasts.Offer(lines.Length == 1 ? "Stopped · 1 change from this run wasn't kept" : $"Stopped · {lines.Length} changes from this run weren't kept",
             lines.Length == 1 ? "Keep it" : "Keep them", keepThem, Who.Mouse);
         unkept.Clear();
     }

@@ -47,7 +47,8 @@ public sealed class Toasts : IDisposable
         public long Seq;          // the entry, for its Undo button (0: none)
         public bool Refusal;
         public float Age;
-        public Action Action; public string ActionLabel;   // a button of its own (Back to before)
+        public Action Action; public string ActionLabel;   // a button of its own (Keep them)
+        public string Key;        // toasts with one key update one another (edits in quick succession)
     }
 
     public const float Life = 3.5f;
@@ -83,6 +84,22 @@ public sealed class Toasts : IDisposable
     /// the newest).</summary>
     public void Offer(string text, string label, Action act, Who who = Who.Mouse) =>
         Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label });
+
+    /// <summary>Like <see cref="Offer"/>, but while the newest toast has the same <paramref name="key"/> it is updated
+    /// in place (edits in quick succession update one toast) and starts its life again.</summary>
+    public void OfferOnce(string key, string text, string label, Action act, Who who = Who.Mouse)
+    {
+        var t = new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label, Key = key };
+        lock (gate)
+        {
+            if (count > 0)
+            {
+                ref var newest = ref ring[(next - 1 + ring.Length) % ring.Length];
+                if (newest.Key == key && newest.Age < Life) { t.Age = MathF.Min(newest.Age, 0.12f); newest = t; return; }
+            }
+        }
+        Add(t);
+    }
 
     /// <summary>Drops the toasts saying <paramref name="text"/> (one that's no longer true: "Playing" once it stops).</summary>
     public void Expire(string text)
