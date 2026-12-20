@@ -235,34 +235,30 @@ public sealed class SessionServer : IDisposable
 
     public const int MaxPresenceBytes = 4096;
 
-    // ---- playing together: the session's Pause and Restart, and who drives the player ----
+    // ---- playing together: the session's Play, Stop and Pause, and who drives the player ----
 
-    /// <summary>The session's play state: paused (and by whom), the snapshot the last restart kept (for "Back to
-    /// before"), and who has the game's input (in a single-player game, one person drives the player).</summary>
+    /// <summary>The session's play state: paused (and by whom), and who has the game's input (in a single-player game, one person drives the player).</summary>
     public bool Paused { get; private set; }
     public string PausedBy { get; private set; }
-    public string LastSnapshot { get; private set; }
     public string InputOwner { get; private set; }
     /// <summary>Running (someone pressed Play) or stopped (Stop); who did it last. Null until the first Play or Stop:
     /// each copy then runs as it opened (a kernel on its own runs from the start; the editor opens stopped).</summary>
     public bool? Running { get; private set; }
     public string RunBy { get; private set; }
-    int restarts;
 
     Value PlayState(string action, Person by, string previous = null) => Msg("play", ("action", Value.Of(action)), ("by", Value.Of(by?.Id)),
-        ("paused", Value.Of(Paused)), ("pausedBy", Value.Of(PausedBy)), ("snapshot", Value.Of(LastSnapshot)), ("input", Value.Of(InputOwner)),
+        ("paused", Value.Of(Paused)), ("pausedBy", Value.Of(PausedBy)), ("input", Value.Of(InputOwner)),
         ("previous", Value.Of(previous)), ("running", Running is bool run ? Value.Of(run) : Value.Null), ("runBy", Value.Of(RunBy)));
 
     /// <summary>run (Play: everyone's open scene starts from its base and runs), halt (Stop: back as it starts, held),
-    /// pause, resume, restart (everyone's world restarts; each keeps a snapshot first, named in the message), back
-    /// (everyone's world returns to the last restart's snapshot), take (this person drives the player: the first to
+    /// pause, resume, take (this person drives the player: the first to
     /// play, or a take-over), release.</summary>
     void Play(Person p, Value m)
     {
         string action = S(m, "action");
-        if (p.Role == Role.Viewer && action is not ("take" or "release")) { Refuse(p, -1, "viewers watch: they don't pause or restart the session"); return; }
+        if (p.Role == Role.Viewer && action is not ("take" or "release")) { Refuse(p, -1, "viewers watch: they don't play, stop or pause the session"); return; }
         string previous = null;
-        if (Running == false && action is "pause" or "resume" or "restart") { Refuse(p, -1, "stopped: play first"); return; }
+        if (Running == false && action is "pause" or "resume") { Refuse(p, -1, "stopped: play first"); return; }
         switch (action)
         {
             case "run":
@@ -277,10 +273,6 @@ public sealed class SessionServer : IDisposable
                 break;
             case "pause": Paused = true; PausedBy = p.Id; break;
             case "resume": Paused = false; PausedBy = null; break;
-            case "restart": LastSnapshot = $"before restart {++restarts}"; break;
-            case "back":
-                if (LastSnapshot == null) { Refuse(p, -1, "nothing to go back to: the session hasn't restarted"); return; }
-                break;
             case "take":
                 if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers watch: they don't take the player"); return; }
                 if (InputOwner == p.Id) return;
@@ -295,7 +287,7 @@ public sealed class SessionServer : IDisposable
         }
         if (action is "run") Tell($"{p.Name} played");
         else if (action is "halt") Tell($"{p.Name} stopped");
-        else if (action is "pause" or "resume" or "restart" or "back") Tell($"{p.Name}: {action}");
+        else if (action is "pause" or "resume") Tell($"{p.Name}: {action}");
         Broadcast(PlayState(action, p, previous));
     }
 
