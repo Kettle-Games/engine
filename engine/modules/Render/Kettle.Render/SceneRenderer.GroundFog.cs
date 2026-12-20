@@ -84,19 +84,19 @@ public sealed partial class SceneRenderer
     {
         using (var vs = Device.CreateShader(Shaders("groundfog", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = Device.CreateShader(Shaders("groundfog", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 6, uniformBuffers: 2, storageBuffers: 3))
-            groundFogPipeline = Device.CreatePipeline(new PipelineDesc
+            groundFogPipeline = Pipeline(new PipelineDesc
             {
                 Name = "ground fog", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F, Blend = Platform.BlendMode.Premultiplied,
             });
         using (var vs = Device.CreateShader(Shaders("groundfog-sim", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = Device.CreateShader(Shaders("groundfog-sim", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1))
-            fogSimPipeline = Device.CreatePipeline(new PipelineDesc { Name = "ground fog sim", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
+            fogSimPipeline = Pipeline(new PipelineDesc { Name = "ground fog sim", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
         repeatSampler = Device.CreateSampler(linear: true, clamp: false);
     }
 
     void DisposeGroundFog()
     {
-        groundFogPipeline?.Dispose(); fogSimPipeline?.Dispose(); repeatSampler?.Dispose();
+        Release(groundFogPipeline); Release(fogSimPipeline); repeatSampler?.Dispose();
         foreach (var t in blitTargets.Values) t.Dispose();
         blitTargets.Clear();
         foreach (var (t, _) in linearTextures.Values) t.Dispose();

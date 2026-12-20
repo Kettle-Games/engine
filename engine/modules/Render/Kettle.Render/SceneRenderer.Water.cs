@@ -57,14 +57,14 @@ public sealed partial class SceneRenderer
     {
         using var vs = Device.CreateShader(Shaders("water", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 2, storageBuffers: 1);
         using var ps = Device.CreateShader(Shaders("water", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 6, uniformBuffers: 2, storageBuffers: 3);
-        waterPipeline = Device.CreatePipeline(new PipelineDesc
+        waterPipeline = Pipeline(new PipelineDesc
         {
             Name = "water", Vertex = vs, Fragment = ps, Attributes = attributes, Stride = Vertex.Stride,
             Color = GpuFormat.Rgba16F, Cull = CullMode.Back, Blend = Platform.BlendMode.Opaque,
         });
     }
 
-    void DisposeWater() => waterPipeline?.Dispose();
+    void DisposeWater() => Release(waterPipeline);
 
     /// <summary>A sub-mesh on "Bards/Water": drawn in the water pass, with the material's look.</summary>
     void AddWater(int mesh, int firstIndex, int indexCount, in Matrix4x4 world, Material m)

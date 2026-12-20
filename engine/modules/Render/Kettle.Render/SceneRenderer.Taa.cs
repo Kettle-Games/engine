@@ -44,15 +44,15 @@ public sealed partial class SceneRenderer
         var d = Device;
         using (var vs = d.CreateShader(Shaders("taa", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = d.CreateShader(Shaders("taa", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 3, uniformBuffers: 1))
-            taaPipeline = d.CreatePipeline(new PipelineDesc { Name = "taa", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
+            taaPipeline = Pipeline(new PipelineDesc { Name = "taa", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
         using (var vs = d.CreateShader(Shaders("copy", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = d.CreateShader(Shaders("copy", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1))
-            copyPipeline = d.CreatePipeline(new PipelineDesc { Name = "copy", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
+            copyPipeline = Pipeline(new PipelineDesc { Name = "copy", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
     }
 
     void DisposeTaa()
     {
-        taaPipeline.Dispose(); copyPipeline.Dispose(); taaHistory?.Dispose();
+        Release(taaPipeline); Release(copyPipeline); taaHistory?.Dispose();
     }
 
     /// <summary>Forgets the history (a camera cut): the next frame starts fresh.</summary>

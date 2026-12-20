@@ -32,7 +32,7 @@ public sealed partial class SceneRenderer
             for (int i = 0; i < 6; i++)
             {
                 bool blend = i >= 2, twoSided = (i & 1) != 0;
-                litSkinned[i] = Device.CreatePipeline(new PipelineDesc
+                litSkinned[i] = Pipeline(new PipelineDesc
                 {
                     Name = "lit-skinned" + (i >= 4 ? "-add" : blend ? "-blend" : "") + (twoSided ? "-2s" : ""), Vertex = vs, Fragment = ps,
                     Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
@@ -43,7 +43,7 @@ public sealed partial class SceneRenderer
             }
         using (var vs = Device.CreateShader(Shaders("shadow-skinned", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 2, storageBuffers: 2))
         using (var ps = Device.CreateShader(Shaders("shadow-skinned", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
-            shadowSkinned = Device.CreatePipeline(new PipelineDesc
+            shadowSkinned = Pipeline(new PipelineDesc
             {
                 Name = "shadow-skinned", Vertex = vs, Fragment = ps, DepthOnly = true,
                 Attributes = new[] { new VertexAttribute(0, VertexFormat.Float3, 0) },
@@ -236,8 +236,8 @@ public sealed partial class SceneRenderer
 
     void DisposeSkinning()
     {
-        foreach (var p in litSkinned) p?.Dispose();
-        shadowSkinned?.Dispose();
+        foreach (var p in litSkinned) Release(p);
+        Release(shadowSkinned);
         paletteBuffer?.Dispose();
     }
 }

@@ -57,7 +57,7 @@ public sealed partial class SceneRenderer
     {
         using var vs = Device.CreateShader(Shaders("sky", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain");
         using var ps = Device.CreateShader(Shaders("sky", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", uniformBuffers: 1);
-        skyPipeline = Device.CreatePipeline(new PipelineDesc
+        skyPipeline = Pipeline(new PipelineDesc
         {
             Name = "sky", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F,
             HasDepth = true, DepthTest = DepthTest.Always, DepthWrite = false,
@@ -121,5 +121,5 @@ public sealed partial class SceneRenderer
         pass.Draw(3);
     }
 
-    void DisposeSky() => skyPipeline?.Dispose();
+    void DisposeSky() => Release(skyPipeline);
 }
