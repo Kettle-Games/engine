@@ -171,12 +171,13 @@ static class GrassChecks
         var eye = new Vector3(0, 1.6f, -6);
         rr.SetCamera(eye, RenderChecks.Look(eye, new Vector3(0, 1, 0)), 50);
         var cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx") ?? throw new CheckFailed("no built-in cube");
-        // a shader Kettle can't run, with a colour under its own name: drawn in that colour, not white
-        var odd = new Material(Shader.Find("Bards/Not A Real Shader"));
-        odd.SetColor("_TopColor", new Color(0.8f, 0.1f, 0.1f));
+        // a shader Kettle can't run, with a colour under its own name: drawn in that colour, not white; logged once
+        // (Shader.Find of it logs; drawing with it doesn't again)
         int logged = 0;
         void Count(string level, string line) { if (line.Contains("not yet: shader \"Bards/Not A Real Shader\"")) logged++; }
         Log.Written += Count;
+        var odd = new Material(Shader.Find("Bards/Not A Real Shader"));
+        odd.SetColor("_TopColor", new Color(0.8f, 0.1f, 0.1f));
         try
         {
             for (int f = 0; f < 3; f++)

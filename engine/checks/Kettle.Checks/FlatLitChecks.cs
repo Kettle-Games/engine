@@ -11,7 +11,7 @@ static class FlatLitChecks
     const int W = 480, H = 270;
 
     /// <summary>A coarse ball with smooth normals and a dark band of vertex colours round its middle.</summary>
-    static Mesh Ball()
+    internal static Mesh Ball()
     {
         var v = new List<Vector3>(); var n = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
         const int Around = 10, Up = 6;

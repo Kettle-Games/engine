@@ -216,6 +216,42 @@ writes the landmarks' walls as Models without `m_Materials` (see Questions). Ski
 lit shader's flat mode (same look; checked in `render-flat-lit`). With a local trial of that converter
 hook, the built ruins look like docs/status/render/bards-masonry.png (and the run's logged problems fell from 86 to 15).
 
+**The editor's view as Unity's scene view** (render lane, 2026-12-20): while a shell draws through
+`SceneRenderer.SetView`, the renderer has a camera of its own for it (`cameraType` SceneView, moved to the view with
+its lens each frame, kept in `Runtime.Offstage`, a scene that's never loaded or saved). RenderPipelineManager's
+camera callbacks fire for it instead of the game's cameras, and draws a script aims at it (`RenderParams.camera`) are
+drawn, so Bards' ScatterField, GrassField and GroundDetail show in the editor. It sees every layer, overlay cameras
+don't draw there, and it is never `Camera.main` or among `allCameras` (no non-Game camera is). `SceneViewCamera` gives
+it. Check `render-editor-view`.
+
+**Bards' muse glow** (render lane, 2026-12-20): a "Bards/Inspiration Glow" material appended to a renderer's
+materials (as MuseObject and Inspiration do) draws its mesh again, added to the picture: a wash plus a rim brightening
+toward the silhouette (`_Color`, `_Power`, `_Base`, `_Intensity`; 0 adds nothing), on Models, MeshRenderers and skinned
+meshes, every sub-mesh (Unity draws an extra material with the last sub-mesh, the whole mesh for Bards' props). The
+glow never tints the renderer's own colour, even when it is its only saved material. "Bards/Inspiration Ring" (the
+composer's circle) is an unlit line added in its colour by its alpha. Both use new additive lit pipelines. Check
+`render-inspiration-glow`. Picture: docs/status/render/inspiration-glow.png. In Bards, Resources.Load<Shader> must
+still find them (engine lane: resources.json).
+
+**Trilight ambient** (render lane, 2026-12-20): `RenderSettings.ambientMode = Trilight` now lights what faces
+sideways with `ambientEquatorColor` (sky above, equator at the sides, ground below, blended by the normal's height);
+before, the equator was ignored and sides got the sky and ground halved. Bards' Atmosphere sets Trilight every frame
+from its profile, and its Night profile makes the equator (the horizon × 1.8) the brightest of the three, so walls in
+the town at night were much darker than Bards'. Other ambient modes are unchanged. Check `render-trilight-ambient`.
+
+**Bards' wheels** (render lane, 2026-12-20): a LineRenderer on "Bards/Glass Line" (RadialMenu's note, loop and
+pick wheels) draws a wedge of frosted glass, reimplemented from Bards' shader: the arc in `_GlassArc` (centre and
+half-aperture in radians, radius, half thickness, in the line's own space) is a distance field with round ends over a
+quad, and inside it the finished picture (the frosted backdrop the game UI uses) shows through, bent by the edge, with
+Bards' under-tint, saturation, brightness, rim light from the upper left and grain, tinted by the line's colour (its
+alpha is the wedge's fade). Wedges draw in the overlay pass in front of everything, by sorting order. Bards' look
+globals (`_BardsGlass*`) come from GlassBackdrop.ApplyGlobals, which only its dropped URP feature called; without them
+the FrostedGlass defaults apply. Overlay cameras (URP camera stacks) now draw lines too, on layers the base camera
+doesn't see, from their own view: Bards' wheels are on "Instrument UI", seen only by the Instrument Overlay camera, and
+weren't drawn at all before. "Bards/Overlay Line" draws unlit in its colour. Shader.Find logs `not yet:` once for a
+shader Kettle can't draw. Check `render-glass-line` (also through a stacked overlay camera). Pictures:
+docs/status/render/glass-line.png, docs/status/render/bards-wheel.png (bards-play's note wheel).
+
 **DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
 handed and in its runtime's persistent scene (DontDestroyOnLoad), as Unity draws them. The runtime's other scenes are
 not drawn with it: checks and the editor keep scenes side by side in one runtime, and Bards loads none additively
@@ -293,3 +329,16 @@ not drawn with it: checks and the editor keep scenes side by side in one runtime
 - Skinned meshes on Flat Lit (20 Dec): drawn by the lit shader's own flat mode (Material Params2.z), since the foliage
   shader can't move bones. Same look as the rigid path (the check compares them: 0 px apart). No wind sway or draw
   fade on skinned ones (Bards' skinned Flat Lit meshes are characters, which don't sway).
+
+### Bards' wheels (20 Dec)
+- Bards sets its glass look (`_BardsGlassLook/Rim/Shape/Line/Under`) in GlassBackdrop.ApplyGlobals, called only by
+  GlassBackdropFeature (a URP renderer feature the port drops). Kettle uses the FrostedGlass defaults when they're unset;
+  if the port calls ApplyGlobals each frame, the wheels follow Bards' own values.
+
+### The town at night (20 Dec)
+- Bards' Overworld has no NightLight components (no lanterns or lit windows) and no point lights in the town; its
+  night is the moon (the Night profile's sun: 0.45 × (0.55, 0.65, 1), shadow strength 0.6), Trilight ambient and the
+  night grade (exposure, contrast, saturation, split toning, vignette). Kettle now has the equator; the rest was there.
+- The town's ground is the Terrain with Bards/Flat Terrain as its materialTemplate (Atmosphere sets it; roads and
+  cobbles are its splat channels, from WorldRoadSurface). That's drawn by the Terrain module, not Render, and still
+  logs `not yet:` for Flat Terrain.

@@ -123,7 +123,17 @@ cbuffer Frame : register(b0, space3)
     float4 FogParams;       // x mode (1 linear, 2 exp, 3 exp²), y start, z end, w density
     // Bards' fog (bardsfog.hlsli), zero without its Atmosphere
     float4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
+    float4 Equator;         // Unity's Trilight ambient from the sides; w = 1 when set (else sky to ground)
 };
+
+// The ambient light from around a normal: Trilight's sky above, equator at the sides and ground below; else (no
+// equator) the sky blended to the ground
+float3 AmbientAt(float3 n)
+{
+    if (Equator.w <= 0) return lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
+    float up = saturate(n.y), down = saturate(-n.y);
+    return Sky.rgb * up + Ground.rgb * down + Equator.rgb * (1 - up - down);
+}
 
 #include "bardsfog.hlsli"
 
@@ -178,7 +188,8 @@ float3 Brdf(float3 n, float3 v, float3 l, float3 albedo, float metallic, float r
 }
 
 // 1 lit, 0 in shadow. The cascade is picked by view distance; the last one fades out towards its end.
-float SunShadow(float3 world, float3 n, float3 l)
+// r: the filter's radius in texels (0: one tap, for many samples along a ray)
+float SunShadowFiltered(float3 world, float3 n, float3 l, int r)
 {
     uint count = (uint)ShadowParams.x;
     if (count == 0) return 1;
@@ -195,7 +206,6 @@ float SunShadow(float3 world, float3 n, float3 l)
     float tile = count > 1 ? 0.5 : 1;
     float2 lo = float2(c % 2, c / 2) * tile;
     float texel = ShadowParams.y;
-    int r = (int)ShadowParams.z;
     // past the cascade's tile (or its depth range) nothing was drawn: count it as lit, and fade
     // in over a few texels at the edge so the filter never reads the neighbouring tile
     float2 local = (s.xy - lo) / tile;
@@ -215,6 +225,8 @@ float SunShadow(float3 world, float3 n, float3 l)
     return lerp(1, lerp(1, lit, ShadowParams.w), fade);
 }
 
+float SunShadow(float3 world, float3 n, float3 l) { return SunShadowFiltered(world, n, l, (int)ShadowParams.z); }
+
 float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, float metallic, float roughness)
 {
     PointLight p = Lights[li];
@@ -231,6 +243,15 @@ float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, fl
 #ifndef GRASS
 float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
+    if (Params2.z > 2.5)
+    {
+        // Bards' additive passes (the additive pipelines): 4, an unlit line in its colour weighted by its alpha
+        // ("Bards/Inspiration Ring"); 3, "Bards/Inspiration Glow": a wash and a rim brightening toward the silhouette
+        // (Params x rim power, y wash, z intensity)
+        if (Params2.z > 3.5) return float4(BaseColor.rgb * BaseColor.a, 0);
+        float facing = saturate(dot(normalize(i.normal), normalize(CameraPosition.xyz - i.world)));
+        return float4(BaseColor.rgb * ((pow(1 - facing, Params.x) + Params.y) * Params.z), 0);
+    }
     float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, i.uv);
 #ifdef INSTANCED
     base *= i.tint;
@@ -260,7 +281,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
             n = dot(f, v) < 0 ? -f : f;
         }
         float3 albedoF = base.rgb;
-        float3 colorF = albedoF * lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5) * float3(Params.x, Params.y, Emissive.w);
+        float3 colorF = albedoF * AmbientAt(n) * float3(Params.x, Params.y, Emissive.w);
         if (SunDirection.w > 0)
         {
             float3 l = normalize(SunDirection.xyz);
@@ -322,7 +343,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
         uint2 range = Clusters[(tz * (uint)ClusterGrid.y + ty) * (uint)ClusterGrid.x + tx];
         for (uint k = 0; k < range.y; k++) color += PointLightAt(ClusterLights[range.x + k], i.world, n, v, albedo, metallic, roughness);
     }
-    float3 ambient = lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
+    float3 ambient = AmbientAt(n);
     color += ambient * albedo * (1 - metallic * 0.5) * occlusion;
     color += Emissive.rgb * EmissiveMap.Sample(EmissiveSampler, i.uv).rgb;
     color = Fogged(color, i.world, 0);

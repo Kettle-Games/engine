@@ -82,8 +82,15 @@ public sealed class NetworkManager
         SceneManager = new NetworkSceneManager(session);
     }
 
-    /// <summary>The running game's manager (the runtime that last ran a frame), or null if it has no networking.</summary>
-    public static NetworkManager Singleton => Runtime.Current?.System<NetworkSession>()?.Manager;
+    /// <summary>The running game's manager (the runtime that last ran a frame), as in Unity: null until a scene's
+    /// NetworkManager wakes (<see cref="NetworkManagerBehaviour"/>, a converted scene's), and again once it's destroyed.
+    /// A session started through Kettle's own <see cref="NetworkSession.Host"/> or Join counts as one while it runs.
+    /// So a game opened straight into a level with no manager in it plays alone (Bards' OfflinePlayerSpawner).</summary>
+    public static NetworkManager Singleton => Runtime.Current?.System<NetworkSession>()?.Manager is { } m
+        && (m.component != null || m.IsListening) ? m : null;
+
+    /// <summary>The scene's manager object that claimed <see cref="Singleton"/> (the first to wake), or null.</summary>
+    internal NetworkManagerBehaviour component;
 
     /// <summary>The Kettle session underneath.</summary>
     public NetworkSession Session => session;
@@ -281,5 +288,24 @@ public sealed class NetworkSceneManager
             if (type == SceneEventType.LoadEventCompleted) OnLoadEventCompleted?.Invoke(scene, mode, e.ClientsThatCompleted, e.ClientsThatTimedOut);
         }
         catch (Exception x) { Log.Warn($"net: a scene event handler threw: {x.Message}"); }
+    }
+}
+
+/// <summary>Unity Netcode's NetworkManager as a scene's component (converted scenes name it): while one is loaded,
+/// <see cref="NetworkManager.Singleton"/> is its runtime's manager. The first to wake claims it; another (the menu's copy
+/// when the menu loads again) stays inert, as in Unity. Its settings are Kettle's session's (none to read here).</summary>
+public sealed class NetworkManagerBehaviour : Behaviour
+{
+    NetworkSession session;
+
+    protected override void Awake()
+    {
+        session = NetworkSession.Of(this);
+        if (session != null && session.Manager.component == null) session.Manager.component = this;
+    }
+
+    protected override void OnDestroy()
+    {
+        if (session != null && session.Manager.component == this) session.Manager.component = null;
     }
 }

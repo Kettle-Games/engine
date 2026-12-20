@@ -153,11 +153,13 @@ public sealed class MeshRenderer : Renderer, IDrawsMeshes
         var mesh = Filter()?.sharedMesh;
         if (mesh == null) return;
         var data = mesh.Data;
+        var glow = SceneRenderer.GlowOf(this);   // Bards' muse glow, appended to its materials: drawn again over each sub-mesh
         for (int s = 0; s < data.SubMeshes.Count; s++)
         {
+            if (glow != null) renderer.DrawGlow(data, s, world, glow);
             Color color = Color.white, emissive = Color.black;
             float metallic = 0, roughness = 0.5f;
-            Inputs(s, ref color, ref emissive, ref metallic, ref roughness);
+            if (!SceneRenderer.IsGlow(MaterialAt(s))) Inputs(s, ref color, ref emissive, ref metallic, ref roughness);
             var tint = mesh.SubMeshColor(s);
             if (renderer.IsFoliageMaterial(MaterialAt(s))) { renderer.DrawFoliage(data, s, MaterialAt(s), new ReadOnlySpan<Matrix4x4>(in world), casts, default, color, tint); continue; }
             color = new Color(color.r * tint.r, color.g * tint.g, color.b * tint.b, color.a * tint.a);
@@ -284,7 +286,14 @@ public sealed class Camera : Behaviour
         lock (requested) if (!requested.Contains(this)) requested.Add(this);
     }
 
-    public CameraType cameraType => CameraType.Game;
+    /// <summary>What it draws for: Game, or SceneView for the editor's view (the renderer's own camera there). Only game
+    /// cameras are among <see cref="allCameras"/> and can be <see cref="main"/>, as in Unity.</summary>
+    public CameraType cameraType
+    {
+        get => type;
+        set { type = value; if (value != CameraType.Game) on.Remove(this); else if (isActiveAndEnabled && !on.Contains(this)) on.Add(this); }
+    }
+    CameraType type = CameraType.Game;
     /// <summary>Width over height of what it draws to: its target texture, else the screen.</summary>
     public float aspect => targetTexture is { height: > 0 } t ? (float)t.width / t.height : Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
     /// <summary>Its picture's size in pixels.</summary>
@@ -310,7 +319,7 @@ public sealed class Camera : Behaviour
 
     // the cameras switched on, in every running scene (for Camera.main and allCameras)
     static readonly List<Camera> on = new();
-    protected override void OnEnable() { if (!on.Contains(this)) on.Add(this); }
+    protected override void OnEnable() { if (type == CameraType.Game && !on.Contains(this)) on.Add(this); }
     protected override void OnDisable() => on.Remove(this);
 
     /// <summary>The switched-on camera with the highest depth in the running game's scenes (what the renderer

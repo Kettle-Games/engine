@@ -34,7 +34,7 @@ public sealed partial class SceneRenderer : IDisposable
     public readonly GpuDevice Device;
     /// <summary>Where the renderer's shaders came from (overlays make their pipelines from it too).</summary>
     public readonly Func<string, ShaderStage, byte[]> Shaders;
-    readonly GpuPipeline[] lit = new GpuPipeline[4];   // [blend * 2 + double-sided]
+    readonly GpuPipeline[] lit = new GpuPipeline[6];   // [opaque, blend, additive][double-sided]
     readonly GpuPipeline shadowCaster;
     readonly GpuSampler linear, shadowSampler;
     readonly GpuBuffer lightBuffer;
@@ -135,6 +135,7 @@ public sealed partial class SceneRenderer : IDisposable
         public Vector4 ClusterGrid, ClusterDepth, Screen;
         public Vector4 FogColor, FogParams;
         public Vector4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
+        public Vector4 Equator;   // Trilight's side ambient, w 1 when set
     }
 
     /// <param name="shaders">Compiled shader bytecode by name and stage: cooked files in a build, the pipeline's
@@ -151,15 +152,16 @@ public sealed partial class SceneRenderer : IDisposable
                 new VertexAttribute(0, VertexFormat.Float3, 0), new VertexAttribute(1, VertexFormat.Float3, 12),
                 new VertexAttribute(2, VertexFormat.Float2, 24), new VertexAttribute(3, VertexFormat.Float4, 32),
             };
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++)
             {
                 bool blend = i >= 2, twoSided = (i & 1) != 0;
                 lit[i] = device.CreatePipeline(new PipelineDesc
                 {
-                    Name = blend ? (twoSided ? "lit-blend-2s" : "lit-blend") : (twoSided ? "lit-2s" : "lit"), Vertex = vs, Fragment = ps,
+                    Name = (i >= 4 ? "lit-add" : blend ? "lit-blend" : "lit") + (twoSided ? "-2s" : ""), Vertex = vs, Fragment = ps,
                     Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
                     HasDepth = true, DepthTest = blend ? DepthTest.LessEqual : DepthTest.Less, DepthWrite = !blend,
-                    Cull = twoSided ? CullMode.None : CullMode.Back, Blend = blend ? Platform.BlendMode.Alpha : Platform.BlendMode.Opaque,
+                    Cull = twoSided ? CullMode.None : CullMode.Back,
+                    Blend = i >= 4 ? Platform.BlendMode.Additive : blend ? Platform.BlendMode.Alpha : Platform.BlendMode.Opaque,
                 });
             }
             CreateSkinning(attributes);
@@ -276,8 +278,9 @@ public sealed partial class SceneRenderer : IDisposable
     // the frame is done: the pipeline's end callbacks
     void Drawn()
     {
-        for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.EndCamera(drawnCameras[i]);
-        if (!forTexture) RenderPipelineManager.EndContext(drawnCameras);
+        var called = customView && !forTexture ? sceneViewList : drawnCameras;
+        for (int i = 0; i < called.Count; i++) RenderPipelineManager.EndCamera(called[i]);
+        if (!forTexture) RenderPipelineManager.EndContext(called);
     }
 
     // meshes made in code that changed this frame, streamed in with the frame's other uploads
@@ -409,16 +412,19 @@ public sealed partial class SceneRenderer : IDisposable
         frameData = default;
         cameras.Clear();
         facing.Clear();
+        glassLineCount = 0;
         groundFog = null;
         FindCamerasIn(scene);
         var cam = PickCameras();
-        // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame
-        if (!forTexture) RenderPipelineManager.BeginContext(drawnCameras);
-        for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.BeginCamera(drawnCameras[i]);
-        gatherMask = cam?.cullingMask ?? -1;
+        // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame (the editor's
+        // view is its own SceneView camera, as Unity's scene view is; the game's cameras don't draw it)
+        var called = CallbackCameras(scene);
+        if (!forTexture) RenderPipelineManager.BeginContext(called);
+        for (int i = 0; i < called.Count; i++) RenderPipelineManager.BeginCamera(called[i]);
+        gatherMask = customView && !forTexture ? -1 : cam?.cullingMask ?? -1;
         LodView(cam);
         GatherIn(scene);
-        DrawQueued(cam);
+        DrawQueued(customView && !forTexture ? sceneView : cam);
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
         var rot = Quaternion.CreateFromRotationMatrix(Normalized(camWorld));
@@ -442,6 +448,7 @@ public sealed partial class SceneRenderer : IDisposable
         BeginBillboards(finalView, drawViewProjection, camPos);
         FoliageView(finalView);
         for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
+        for (int i = 0; i < glassLineCount; i++) glassLines[i].ViewProjection = unjittered;
         PrepareTaa();
         var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
         var bgLinear = Linear(bg);
@@ -458,7 +465,7 @@ public sealed partial class SceneRenderer : IDisposable
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = drawViewProjection;
         MarkVisible(viewProjection);
-        for (int i = 1; i < drawnCameras.Count; i++) AddOverlay(scene, drawnCameras[i]);
+        if (!customView || forTexture) for (int i = 1; i < drawnCameras.Count; i++) AddOverlay(scene, drawnCameras[i]);   // the editor's view has no overlays
         SortBlended(camPos);
 
         // the camera as the shadows see it: where it is and which way it looks, whatever made the view
@@ -612,7 +619,7 @@ public sealed partial class SceneRenderer : IDisposable
             var b = cs[i];
             if (b.isDestroyed || !b.enabled || b is Renderer { forceRenderingOff: true } or Renderer { lodHidden: true }) continue;
             if (b is Renderer ? !seen : drawsOnly) continue;   // a layer the camera doesn't see; an overlay takes only renderers
-            if (drawsOnly && b is IFacesView) continue;
+            if (drawsOnly && b is IFacesView && (baseMask & (1 << e.layer)) != 0) continue;   // lines the base camera drew already
             var renderer = b as Renderer;
             gatherOrder = renderer?.sortingOrder ?? 0;
             int first = drawCount;
@@ -749,6 +756,7 @@ public sealed partial class SceneRenderer : IDisposable
         {
             frameData.Sky = new Vector4(Linear(l.ambientSkyColor) * k, 0);
             frameData.Ground = new Vector4(Linear(l.ambientGroundColor) * k, 0);
+            frameData.Equator = new Vector4(Linear(l.ambientEquatorColor) * k, 1);
         }
         else if (l.ambientMode is AmbientMode.Flat or AmbientMode.Custom)
             frameData.Sky = frameData.Ground = new Vector4(Linear(l.ambientSkyColor) * k, 0);
@@ -827,7 +835,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
-        int pipeline = d.Grass != 0 ? 16 : d.Foliage != 0 ? 17 + (d.Pipeline & 1) : d.Pipeline + (d.Skin != 0 ? 4 : d.InstanceCount > 0 ? 8 : 0);
+        int pipeline = d.Grass != 0 ? 20 : d.Foliage != 0 ? 21 + (d.Pipeline & 1) : d.Pipeline + (d.Skin != 0 ? 6 : d.InstanceCount > 0 ? 12 : 0);
         if (pipeline != boundPipeline)
         {
             // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
@@ -862,6 +870,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOverlay(GpuPass pass)
     {
+        DrawGlassLines(pass);
         if (Overlay is IBackdropOverlay b && backdrop.Valid) b.SetBackdrop(graph.Get(backdrop), linear);
         Overlay?.Draw(pass, Width, Height);
     }
@@ -919,6 +928,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeHdr();
         DisposeTextures();
         DisposeBackdrop();
+        DisposeGlassLines();
     }
 }
 
