@@ -369,6 +369,10 @@ public sealed class SessionServer : IDisposable
     }
 
     /// <summary>An owner asks for a new invite (secure sessions only): the token comes back to them alone.</summary>
+    /// <summary>The address others join at (this machine's on its network, as <c>kettle serve</c> shows it), sent with
+    /// each invite made in a session: the owner may have joined by loopback, which is no use to anyone else.</summary>
+    public string JoinAddress;
+
     void Invite(Person p, Value m)
     {
         bool known = Enum.TryParse<Role>(S(m, "role") ?? "editor", true, out var role);
@@ -380,7 +384,7 @@ public sealed class SessionServer : IDisposable
         string[] folders = m.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : null;
         string token = Invites.Make(role, S(m, "name"), folders);
         Tell($"{p.Name} made an invite for {(S(m, "name") ?? "anyone")} as {role.ToString().ToLowerInvariant()}");
-        p.Wire.Send(Msg("invited", ("token", Value.Of(token)), ("role", Value.Of(role.ToString().ToLowerInvariant())), ("name", Value.Of(S(m, "name")))));
+        p.Wire.Send(Msg("invited", ("token", Value.Of(token)), ("role", Value.Of(role.ToString().ToLowerInvariant())), ("name", Value.Of(S(m, "name"))), ("at", Value.Of(JoinAddress))));
     }
 
     void Left(Person p, string why)

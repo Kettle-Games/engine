@@ -11,30 +11,38 @@ using Kettle.Pipeline;
 /// </summary>
 static class TryBards
 {
-    public const string Usage = "kettle bards [<bards folder>] [--out <folder>] [--play | --studio | --build-only] [--reuse]";
+    public const string Usage = "kettle bards [<bards folder>] [--out <folder>] [--play | --studio | --build-only | --share | --join <invite link>] [--reuse]";
 
     /// <summary>The file that marks a folder this command made (it empties only such a folder).</summary>
     public const string Marker = ".kettle-bards";
 
-    public sealed record Options(string Bards, string Out, string Then, bool Reuse);
+    public sealed record Options(string Bards, string Out, string Then, bool Reuse, string Link = null);
 
     /// <summary>The command's arguments (after <c>bards</c>); a friendly ArgumentException for anything else.</summary>
     public static Options Parse(IReadOnlyList<string> args)
     {
-        string bards = null, outDir = null, then = null;
+        string bards = null, outDir = null, then = null, link = null;
         bool reuse = false;
         for (int i = 0; i < args.Count; i++)
         {
             string a = args[i];
+            if (a.Length == 0) continue;   // an empty argument (a wrapper passing on an unset folder) is no folder
             switch (a)
             {
                 case "--out":
                     if (i + 1 >= args.Count) throw new ArgumentException("--out needs a folder: " + Usage);
                     outDir = args[++i];
                     break;
-                case "--play" or "--studio" or "--build-only":
-                    if (then != null && then != a[2..]) throw new ArgumentException($"choose one of --play, --studio and --build-only (not --{then} and {a})");
+                case "--play" or "--studio" or "--build-only" or "--share" or "--join":
+                    if (then != null && then != a[2..]) throw new ArgumentException($"choose one of --play, --studio, --build-only, --share and --join (not --{then} and {a})");
                     then = a[2..];
+                    if (a == "--join")
+                    {
+                        // the invite link the sharer's machine printed (kettle://join/ADDRESS/TOKEN)
+                        if (i + 1 >= args.Count || Kettle.Kernel.SessionInvites.ParseLink(args[i + 1]) == null)
+                            throw new ArgumentException("--join needs the invite link the other machine's `--share` printed (kettle://join/…): " + Usage);
+                        link = args[++i];
+                    }
                     break;
                 case "--reuse": reuse = true; break;
                 case var o when o.StartsWith('-'): throw new ArgumentException($"unknown option {o}: {Usage}");
@@ -44,7 +52,7 @@ static class TryBards
                     break;
             }
         }
-        return new Options(bards, outDir, then, reuse);
+        return new Options(bards, outDir, then, reuse, link);
     }
 
     /// <summary>The Bards project: the folder given, else the usual places. Throws with what was tried.</summary>
@@ -120,8 +128,12 @@ static class TryBards
         Console.WriteLine($"Bards:  {bards} (only read)");
         Console.WriteLine($"output: {outDir}");
 
+        // sharing or joining a session opens the Studio editor only: no player to build, and --reuse keeps the
+        // converted project as it is
+        bool together = o.Then is "share" or "join";
         string player = o.Reuse ? Builder.PlayerOf(buildDir) : null;
-        if (player != null) Console.WriteLine($"reusing the build: {player}");
+        if (together && o.Reuse && File.Exists(Path.Combine(project, "kettle.project.json"))) Console.WriteLine($"reusing the converted project: {project}");
+        else if (player != null) Console.WriteLine($"reusing the build: {player}");
         else
         {
             if (!Directory.Exists(Path.Combine(bards, "Library", "PackageCache")))
@@ -144,6 +156,7 @@ static class TryBards
             if (before != null && GitStatus(bards) != before)
                 Console.WriteLine("warning: Bards' git status changed while converting. Kettle only reads it; was Unity or something else writing to it?");
             Console.WriteLine($"   converted in {sw.Elapsed.TotalSeconds:F0} s");
+            if (together) goto converted;
             sw.Restart();
             Console.WriteLine($"2/2 building the {target} player (several minutes the first time)…");
             code = Cli.Run(["build", "--project", project, "--target", target]);
@@ -154,6 +167,7 @@ static class TryBards
             player = Builder.PlayerOf(buildDir) ?? throw new InvalidOperationException("the build made no player in " + buildDir);
             Console.WriteLine($"   built in {sw.Elapsed.TotalSeconds:F0} s: {player}");
         }
+        converted:
 
         string then = o.Then ?? Ask();
         switch (then)
@@ -169,6 +183,12 @@ static class TryBards
             case "studio":
                 Console.WriteLine("opening the Studio editor (F1 plays and goes back to editing)…");
                 return Cli.Run(["--project", project, "--shell", "studio"]);
+            case "share":
+                Console.WriteLine("sharing Bards: opening the Studio editor in a session others can join…");
+                return Cli.Run(["share", "--project", project, "--shell", "studio"]);
+            case "join":
+                Console.WriteLine("joining the session: opening the Studio editor in it…");
+                return Cli.Run(["join", o.Link, "--project", project, "--shell", "studio"]);
             default:
                 Console.WriteLine("built. Next time:");
                 Console.WriteLine($"  play:   {player}");

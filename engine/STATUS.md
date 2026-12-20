@@ -681,6 +681,14 @@ runner; the UI overlay is now made only when a shell is used.
   - Each person sends about 14 KB/s and receives about 45 KB/s.
   - A late joiner whose copy is as the session started is sent the ops since then: 47 KB in about 0.3 s.
   - One whose copy differs asks for everything: 7 MB in about 1 s.
+- `kettle share` (also `try-bards.ps1 -Share` / `-Join <link>`): edit together from two machines in one command.
+  - It mirrors the project into the session's own copy (`.kettle/share`), serves it over TLS on every address, opens your
+    editor in it as the owner, and prints an invite link at this machine's network address.
+  - An invite made in the session (Invite by name) names that address too, not the loopback the owner joined by.
+  - On converted Bards: the first copy is 1,119 files in 0.4 s, and a second machine joins and syncs in 14 s.
+  - `live-sessions-share` runs on Windows CI too: a second copy joins by the printed link, at the machine's network
+    address. Run twice, the second time only what changed is copied.
+  - How to, with the firewall prompts and what to expect: [docs/TrySession.md](docs/TrySession.md).
 
 **Not yet**
 - The joiner needs their own copy of the project (git); the session shares saved scenes, not project files.
