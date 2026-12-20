@@ -318,6 +318,11 @@ public sealed partial class UnityConverter
         var mc = new ComponentData { Type = "Model", Id = Id(cx, renderer.FileId, 0) };
         mc.Fields.Add(new("model", Value.Of(model)));
         if (!shadows) mc.Fields.Add(new("castShadows", Value.False));
+        // Bards' own shaders (masonry, foliage) draw from their material's settings, which the model's baked colours
+        // can't carry: name the materials (the render lane reads them)
+        if (mats.Any(r => Project.Resolve(r, cx.A.File) is { } m && ShaderName(UnityRef.Of(m.Body["m_Shader"])) is "Bards/Flat Lit" or "Bards/Foliage"))
+            mc.Fields.Add(new("m_Materials", Value.Array(mats.Select(r =>
+                (r.IsNone || r.BuiltIn ? null : Project.PathOf(r.Guid)) is string p && AssetReference(p, r.FileId) is { } v ? v : Value.Null))));
         o.Components.Add(mc);
         Report.Count("Model (mesh asset)");
     }

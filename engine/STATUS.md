@@ -1252,6 +1252,9 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   terrain. The render lane draws it. ![ground fog in the built game](docs/status/m13-bards-built-fog.png)
 - **Flat Lit.** Bards' own flat look, through "Bards/Flat Lit" (render lane, `render-flat-lit`):
   ![Flat Lit](docs/status/render/bards-flat-lit.png)
+- **Masonry and ivy.** Models drawn with Bards' own shaders now name their materials, so the ruins and the castle
+  get their stone blocks and joints, and the ivy draws as foliage (render lane's masonry, `bards-convert`):
+  ![the ruins near Swell in the built game](docs/status/m13-bards-built-ruins.png)
 - **Two players.** Two built players join by room code through Bards' own menu, and both bards are in the Overworld
   (net lane, `net-bards-room`): ![host](docs/status/net/bards-host.png) ![joiner](docs/status/net/bards-joiner.png)
 - **Cameras.** A camera's culling mask and clear flags are converted. The Instrument Overlay camera no longer draws

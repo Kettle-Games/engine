@@ -5,6 +5,18 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Masonry, GPU loss, audio-order** (20 Dec):
+  - The converter names a model's materials (`m_Materials`) when one is "Bards/Flat Lit" or "Bards/Foliage": 169 of the
+    Overworld's 173 models, so the ruins and castle get masonry and the ivy draws as foliage. Picture:
+    docs/status/m13-bards-built-ruins.png.
+  - A transfer buffer that won't map (a lost device) throws "GPU device removed" (GpuDevice.Map), so it isn't read
+    through a null pointer. The Windows CI job turns on the D3D12 debug layer (KETTLE_GPU_DEBUG) where the runner
+    has Graphics Tools.
+  - Mac audio-order (5–6.5 KB in 200 frames, 2 of 7 runs): no cause found yet. It doesn't happen on Linux: not with
+    the suite's order, not with GC storms in the window (400 collections, gen2 included, segments GC too), and not
+    with tiering or OSR forced. No input hooks are left from earlier checks. The check now says where the bytes
+    went: the frames, and the split between start of frame, scripts, audio and after, with the collection count.
+
 - **Bards' core loop plays through its own input** (`bards-play`, 20 Dec). After the walk and the climb:
   - E at the caravan's back door opens the caravan screen; a click on Lute equips it, BACK closes it;
   - holding the left button raises the lute and the note wheel on the Instrument Overlay camera; the mouse swept

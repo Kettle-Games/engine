@@ -760,6 +760,14 @@ static class UnityChecks
             $"the Instrument Overlay camera draws layer 8 only and clears nothing ({overlayCam.GetValueOrDefault("cullingMask")}, {overlayCam.GetValueOrDefault("clearFlags")})");
         var flower = Path.Combine(outDir, "prefabs/Prefabs/Flower.prefab.json");
         Expect.That(File.Exists(flower) && SceneFormat.Load(flower).Count > 3, "the flower prefab a script field names, written as a Kettle prefab");
+        // models drawn with Bards' own shaders name their materials (the ruins' masonry), others keep baked colours
+        var overworld = SceneFormat.Load(Path.Combine(outDir, "scenes/Overworld.scene.json"));
+        var named = overworld.Objects.SelectMany(x => x.Components).Where(c => c.Type == "Model")
+            .Select(c => c.Get("m_Materials")).Where(v => v != null).ToList();
+        var ruinWall = named.SelectMany(v => v.Items).FirstOrDefault(v => v.Kind == ValueKind.String && v.AsString.EndsWith("/Landmark Ruin Wall.mat"));
+        Expect.That(ruinWall != null && Kettle.Render.MaterialFile.Read(File.ReadAllBytes(Path.Combine(outDir, ruinWall.AsString)), "Ruin Wall").shader?.name == "Bards/Flat Lit",
+            $"the ruins' models name their Flat Lit masonry material ({named.Count} models name materials)");
+        Expect.That(named.Count < overworld.Objects.Sum(x => x.Components.Count(c => c.Type == "Model")), "models with URP materials don't name them");
 
         var r = Load(outDir, "scenes/Overworld.scene.json", out var scene);
         // Bards puts its player and camera in at run time: look over the world from above its middle
