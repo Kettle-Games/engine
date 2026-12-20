@@ -39,9 +39,8 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
     then the outfit when its background bake finishes, which puts the hat on again (`SetOutfit` queues a rebuild).
     That is Bards' own design and matches Unity. A table's "B/frame" is the window's total over its frames, so one
     500 KB rebuild in 60 frames reads as 9 KB a frame; "calls/frame" shows 0.0.
-  - Kettle calls OnValidate before Awake, in the player too, where Unity calls it only in the editor. For Bards that
-    sets BardHat's rebuild flag, which OnEnable clears straight away, so it costs nothing. Left as it is for now,
-    because the editor's base/running-copy change touches the same kernel calls.
+  - OnValidate: Kettle used to call it before Awake in the player too, which Unity never does. Fixed with the stopped
+    state (20 Dec, see "Play and Stop" in STATUS): only the editor calls it now, as things load and on each edit.
 
 - **Masonry, GPU loss, audio-order** (20 Dec):
   - The converter names a model's materials (`m_Materials`) when one is "Bards/Flat Lit" or "Bards/Foliage": 169 of the
@@ -294,3 +293,18 @@ next frame; the check steps a frame between).
   one from a file. The safer fix is a converter rule making such nested types internal; not done yet.
 - A script field of type Material (RadialMenu's segmentMaterial, SongbirdRig's bodyMaterial) naming a `.mat` isn't
   read yet: Material is the render lane's, and Core has no way for a module to add an asset type. Asked.
+
+- **Play and Stop, the runtime side** (20 Dec, round 5's S3; the kernel and editor side is the editor lane's):
+  - `Runtime.Playing`. Stopped, a game script is awake only with [ExecuteAlways] or [ExecuteInEditMode]. That's
+    decided per type in `ComponentType.RunsStopped`. Engine components are the types a module registers with
+    `Register<T>()`, and they run unless [PlayOnly].
+  - Choices made here (safer, simpler; Unity does about the same):
+    - Stopped: no coroutines, no FixedUpdate, and Time.time stays at 0.
+    - Systems get FrameStart and FrameEnd but no FixedStep.
+    - `DestroyLater` waits for game time, so nothing a stopped script asks to destroy later goes.
+    - Statics set by stopped [ExecuteAlways] scripts carry into Play. Unity resets them with a domain reload, which
+      Kettle doesn't do.
+  - Asset edits for now (`now file`, Live edit off) live in the runtime, not the kernel: it keeps each field's value
+    from before and puts it back in Stop and Play, so whichever lane calls them gets it. Refused while stopped
+    (there's no running copy apart from the base then). Only flat data assets: a prefab file's field has no loaded
+    copy to change.

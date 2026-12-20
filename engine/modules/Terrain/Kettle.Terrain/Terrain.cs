@@ -137,13 +137,30 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         int res = _data.Resolution;
         float sx = _data.StepX, sz = _data.StepZ, minY = MathF.Cos(steepAngle * MathF.PI / 180);
         if (remap == null || remap.Length != res * res) remap = new int[res * res];
-        Build(flat, res, sx, sz, minY, true);
-        Build(steep, res, sx, sz, minY, false);
+        // count each side's triangles first, so each list grows once to its size instead of doubling its way there
+        var h = _data.Heights;
+        int flats = 0;
+        for (int z = 0; z < res - 1; z++)
+            for (int x = 0; x < res - 1; x++)
+                flats += (Flat(h, res, sx, sz, minY, x, z, x, z + 1, x + 1, z + 1) ? 1 : 0)
+                       + (Flat(h, res, sx, sz, minY, x, z, x + 1, z + 1, x + 1, z) ? 1 : 0);
+        int all = 2 * (res - 1) * (res - 1);
+        Build(flat, res, sx, sz, minY, true, flats);
+        Build(steep, res, sx, sz, minY, false, all - flats);
     }
 
-    void Build(MeshData m, int res, float sx, float sz, float minY, bool flatOnes)
+    static bool Flat(float[] h, int res, float sx, float sz, float minY, int ax, int az, int bx, int bz, int cx, int cz)
+    {
+        Vector3 a = new(ax * sx, h[az * res + ax], az * sz);
+        var n = Vector3.Cross(new Vector3(bx * sx, h[bz * res + bx], bz * sz) - a, new Vector3(cx * sx, h[cz * res + cx], cz * sz) - a);
+        return n.Y / MathF.Max(1e-12f, n.Length()) >= minY;
+    }
+
+    void Build(MeshData m, int res, float sx, float sz, float minY, bool flatOnes, int tris)
     {
         m.Vertices.Clear(); m.Indices.Clear();
+        m.Indices.EnsureCapacity(tris * 3);
+        m.Vertices.EnsureCapacity(Math.Min(res * res, tris * 3));
         Array.Fill(remap, -1);
         var h = _data.Heights;
         Vector3 P(int x, int z) => new(x * sx, h[z * res + x], z * sz);
@@ -155,9 +172,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         }
         void Tri(int ax, int az, int bx, int bz, int cx, int cz)
         {
-            var n = Vector3.Cross(P(bx, bz) - P(ax, az), P(cx, cz) - P(ax, az));
-            float y = n.Y / MathF.Max(1e-12f, n.Length());
-            if ((y >= minY) != flatOnes) return;
+            if (Flat(h, res, sx, sz, minY, ax, az, bx, bz, cx, cz) != flatOnes) return;
             m.Indices.Add(V(ax, az)); m.Indices.Add(V(bx, bz)); m.Indices.Add(V(cx, cz));
         }
         for (int z = 0; z < res - 1; z++)

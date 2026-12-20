@@ -11,6 +11,7 @@ namespace Kettle.Net;
 /// in Unity's Netcode, and despawned when it goes away. A copy made with Instantiate waits for the host's
 /// <see cref="Spawn"/> (or <see cref="SpawnAsPlayerObject"/>, <see cref="SpawnWithOwnership"/>), as in Unity.</summary>
 [Order(-1000)]
+[PlayOnly]   // waits for Play: stopped, the editor shows it but it doesn't act
 public sealed class NetworkObject : Behaviour
 {
     /// <summary>The network ID (the same on every machine).</summary>
@@ -191,6 +192,7 @@ public sealed class NetworkObject : Behaviour
 /// rest, its last pose goes once more reliably, so everyone sees exactly where it stopped. Nothing allocates per frame.
 /// Unity's ClientNetworkTransform (a game's subclass whose <see cref="OnIsServerAuthoritative"/> is false) is the
 /// owner-moved kind, Kettle's default.</summary>
+[PlayOnly]   // waits for Play: stopped, the editor shows it but it doesn't act
 public class NetworkTransform : Behaviour
 {
     /// <summary>The owner sends the pose (on), or the host does (off).</summary>

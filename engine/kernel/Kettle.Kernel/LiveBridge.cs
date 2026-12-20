@@ -52,7 +52,7 @@ public sealed partial class LiveBridge
         // a data asset's field (`file set`): the game's loaded copies take it ("fields.fogEnd" in a converted asset)
         if (d.Kind == DeltaKind.FileMoved && d.Field != null && d.Path == d.OldPath)
         {
-            Runtime.SetAssetField(d.Path, d.Field.StartsWith("fields.", StringComparison.Ordinal) ? d.Field[7..] : d.Field, d.New);
+            Runtime.SetAssetField(d.Path, AssetField(d.Field), d.New);
             return;
         }
         var live = Runtime.Scene(d.Scene);
@@ -105,6 +105,9 @@ public sealed partial class LiveBridge
         }
     }
 
+    /// <summary>A data asset's field from a <c>file set</c> address ("fields.fogEnd" in a converted asset).</summary>
+    internal static string AssetField(string address) => address.StartsWith("fields.", StringComparison.Ordinal) ? address[7..] : address;
+
     /// <summary>Where a saved object goes among its live siblings: after the live sibling saved just before it.</summary>
     static int LiveIndex(LiveScene live, SceneData saved, ObjectData o)
     {
@@ -120,7 +123,7 @@ public sealed partial class LiveBridge
     // ---- playback ----
 
     public void Pause(Who who) { Runtime.Paused = true; Kernel.Playback(who, "pause"); }
-    public void Resume(Who who) { Runtime.Paused = false; Kernel.Playback(who, "resume"); }
+    public void Resume(Who who) { if (!Running) return; Runtime.Paused = false; Kernel.Playback(who, "resume"); }   // stopped: held at its start (LiveRun.cs)
 
     public void Step(int frames, Who who)
     {

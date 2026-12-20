@@ -151,6 +151,14 @@ sealed class ShellHost : IDisposable
                 if (Settings.Path == null) return;
                 try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };
+            if (Settings?.LiveEdit is { } liveEdit) shown.LiveEdit = liveEdit;
+            shown.LiveEditChosen += on =>
+            {
+                if (Settings == null) return;
+                Settings.LiveEdit = on;
+                if (Settings.Path == null) return;
+                try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+            };
             shown.ThemeChosen += name =>
             {
                 themeFile = null;

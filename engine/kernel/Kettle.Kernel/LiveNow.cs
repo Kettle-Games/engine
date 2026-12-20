@@ -12,6 +12,7 @@ public sealed partial class CommandText
     Answer Now(Scanner s, Who who)
     {
         var bridge = LiveOf();
+        if (s.Peek() == "file") { s.Word(); return NowFile(s, bridge, who); }
         var (o, c, f) = Address(s);
         Need(c, "a component"); Need(f, "a field");
         var v = s.Value(k);
@@ -27,6 +28,25 @@ public sealed partial class CommandText
         bridge.NowEdits.Note(live, o.Id, c.Id, f);
         k.Playback(who, $"now {o.Name}.{c.Type}.{f}");
         return Answer.Yes($"{o.Name}.{c.Type}.{f} is {v.ToJson()} for now (Restart puts back {c.Get(f)?.ToJson() ?? "the default"})");
+    }
+
+    /// <summary><c>now file "path" ADDRESS value</c>: a data asset's field in the running game only (Live edit off while
+    /// running: docs/EditorLook.md). Its loaded copies take the value; the file doesn't; Stop and Play put the old value
+    /// back. <c>file set</c> on the same field makes the file's value the truth again.</summary>
+    Answer NowFile(Scanner s, LiveBridge bridge, Who who)
+    {
+        string path = s.Text();
+        string address = s.Word();
+        var v = s.Value(k);
+        s.End();
+        if (k.Workspace.Files.Get(path) == null) throw new CommandError($"no file {path}");
+        if (!bridge.Runtime.Playing) throw new CommandError("stopped: nothing's running to change for now (file set changes the file)");
+        string field = LiveBridge.AssetField(address);
+        var before = bridge.Runtime.GetAssetField(path, field);
+        if (before == null) throw new CommandError($"nothing running has loaded {path} (or it has no {field})");
+        if (bridge.Runtime.SetAssetFieldForNow(path, field, v) == 0) throw new CommandError($"{path}: {field} can't be {v.ToJson()}");
+        k.Playback(who, $"now file {path} {address}");
+        return Answer.Yes($"{address} in {path} is {v.ToJson()} for now (Stop puts back {before.ToJson()})");
     }
 
     /// <summary><c>keep &lt;obj&gt;[.&lt;Type&gt;.&lt;field&gt;]</c> or <c>keep #id</c> (a spawned object).</summary>

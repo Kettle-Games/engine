@@ -202,12 +202,18 @@ public sealed partial class StudioShell
 
     /// <summary>The library (P): over the middle of the game, the game dimmed behind it. While a prefab is dragged out
     /// of it, it steps aside for the placing. The console, Changes and History still open in the interim panel.</summary>
+    /// <summary>The library's window over the middle, <paramref name="t"/> of the way in.</summary>
+    Rect LibraryRect(float t)
+    {
+        float w = MathF.Round(screenW * 0.675f), h = MathF.Round(screenH * 0.787f);
+        return new Rect(MathF.Round((screenW - w) / 2), MathF.Round(screenH * 0.063f) + (1 - t) * 30, w, h);
+    }
+
     void Library(float t, in ShellInput input)
     {
         var c = ui.Canvas;
         if (placing != null) { PlacingFrame(input); return; }
-        float w = MathF.Round(screenW * 0.675f), h = MathF.Round(screenH * 0.787f);
-        var r = new Rect(MathF.Round((screenW - w) / 2), MathF.Round(screenH * 0.063f) + (1 - t) * 30, w, h);
+        var r = LibraryRect(t);
         c.Fill(new Rect(0, 0, screenW, screenH), new Color(0, 0, 0, 0.18f * t));
         if (BottomTab != 0) { Bottom(r); return; }
         RefreshLibrary();

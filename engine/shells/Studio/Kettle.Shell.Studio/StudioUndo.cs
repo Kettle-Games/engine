@@ -17,6 +17,7 @@ public sealed partial class StudioShell
     /// restarts, and the toast comes when the session says so).</summary>
     public void Restart()
     {
+        if (!Running) return;   // Stop and Play in one: only while running
         mineAtRestart = k.NewestMine()?.Seq ?? 0;
         if (k.Session is { Connected: true } session) { session.Restart(); return; }
         if (!Commands.Send("restart scene")) return;

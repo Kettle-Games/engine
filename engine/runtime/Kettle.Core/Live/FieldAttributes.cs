@@ -113,9 +113,19 @@ public sealed class FormerlySerializedAsAttribute : Attribute
 
 // Unity's class attributes.
 
-/// <summary>Unity runs such a script in the editor too; Kettle always does (it has no play mode), so this changes nothing.</summary>
-[AttributeUsage(AttributeTargets.Class)]
+/// <summary>A game script that also runs while the editor is stopped (Unity's: Awake, OnEnable, Start, Update and
+/// LateUpdate, but no FixedUpdate). Without it a game script sleeps until Play. Not inherited, as in Unity.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class ExecuteAlwaysAttribute : Attribute { }
+
+/// <summary>Unity's older name for <see cref="ExecuteAlwaysAttribute"/>; the same here.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class ExecuteInEditModeAttribute : Attribute { }
+
+/// <summary>An engine component that waits for Play, as Unity's native ones that only act in play mode do (an
+/// animator, a network object). Engine components without it run while stopped too (renderers, cameras, lights, UI).</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = true)]
+public sealed class PlayOnlyAttribute : Attribute { }
 
 /// <summary>Only one of this behaviour per entity; the editor won't add a second.</summary>
 [AttributeUsage(AttributeTargets.Class)]
