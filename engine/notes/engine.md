@@ -25,6 +25,19 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   only ≈5% faster (within noise) and play frames were unchanged, because ahead-of-time code makes the matrices cheaply.
   A JIT trace overstates it (175 ms of HorseRig.OnEnable).
 
+- **Terrain's meshes on the Play frame (20 Dec):** render saw the Terrain's first `Draw` take 216 ms and 151 MB, about
+  120 ms and 130 MB of it the Terrain building its flat and steep meshes. The build now starts on a worker in
+  `Terrain.Awake` and runs in four parallel passes (flat flags per triangle, which samples each mesh uses, vertices,
+  indices), with each sample's normal worked out once and the lists sized exactly before filling. Anything that
+  needs the meshes (`Draw`, a new `terrainData`, `OnDestroy`) waits for it first, in zone `terrain mesh wait`.
+  The meshes are the same as before (739,616 flat and 485,156 steep vertices; the same checksum). Measured alone:
+  about 115 ms and 134 MB before, 24–52 ms and 94 MB after. In the built player's Play frame (two runs,
+  `--stats play@30-31`), `terrain mesh build` takes 106–113 ms on a worker while the scene finishes, and
+  `terrain mesh wait` never shows, so `Draw` no longer waits. The frame's `render` went from 452 ms to about
+  298 ms, and its main-thread bytes from 410 MB to 266 MB. What's left in `render other drawers (terrain)`
+  (84–108 ms, 16.8 MB) is render uploading the meshes and the 2048² ground picture (render's lane, told).
+  `terrain-data` now warms up its sampling loop before measuring it: it flaked about 1 run in 6 on JIT tier-up.
+
 - **First frames after Play (20 Dec, measured for render's note):** built Bards, lavapipe, `--stats` frame by frame
   from 30 to 44. Frame 30 (the load) takes 1.6 s; frame 31, the first shown, 26 ms. Then every third frame waits
   1.8–1.9 s in `render present`, and the others take 14 ms. Frames 200–230 average 655 ms. So the 1.9 s is lavapipe drawing the
@@ -362,6 +375,20 @@ next frame; the check steps a frame between).
   one from a file. The safer fix is a converter rule making such nested types internal; not done yet.
 - A script field of type Material (RadialMenu's segmentMaterial, SongbirdRig's bodyMaterial) naming a `.mat` isn't
   read yet: Material is the render lane's, and Core has no way for a module to add an asset type. Asked.
+- **Bards' map picture is upside down, in Unity too** (found 20 Dec, comparing with WorldPreview). The M screen shows
+  the mountain's light contour bands south of the spawn, with the Babble (which runs north to the tarn) heading
+  south from the moat, where the meadow and then the swamp are.
+  - `OpenWorldSetup` bakes both pictures with `EncodePng(Flip(rgb))`, which writes south as the PNG's top row.
+  - `BakeGround` builds its rows south first, so after the flip `Ground.png` has north at the top. Unity reads a PNG's
+    top row as the texture's top (v = 1), so the terrain is right, and the roads painted on it meet the real roads.
+  - `RenderPlayerMap` builds its rows north first, so after the same flip `World Map.png` has south at the top.
+    MapScreen's `uvRect` puts v = 1 at the north, so the picture shows north–south flipped, roads and rivers
+    included (they're baked into it). Only the badges and the player's marker come from data, so they sit on the wrong
+    ground. The castle stays put because it is at the centre.
+  - Kettle reads the PNG and the `uvRect` as Unity does (the terrain and RawImage agree), so it is faithful to that.
+  - The fix is in Bards: in `BuildWorldMap`, drop the `Flip` (one line), then run Generate Open World. Not changed
+    here (Bards is read-only). Kettle could flip that one picture on conversion, but that would only hide a Bards bug.
+    It needs the user's say-so for a branch.
 
 - **Play and Stop, the runtime side** (20 Dec, round 5's S3; the kernel and editor side is the editor lane's):
   - `Runtime.Playing`. Stopped, a game script is awake only with [ExecuteAlways] or [ExecuteInEditMode]. That's

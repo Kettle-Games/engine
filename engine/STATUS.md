@@ -679,7 +679,8 @@ runner; the UI overlay is now made only when a shell is used.
   - A quiet server frame takes 0.1 µs and allocates 0 B.
   - A frame with messages takes about 0.1 ms on average (at most a few ms).
   - Each person sends about 14 KB/s and receives about 45 KB/s.
-  - A late joiner catches up in about 0.8 s, receiving 7 MB.
+  - A late joiner whose copy is as the session started is sent the ops since then: 47 KB in about 0.3 s.
+  - One whose copy differs asks for everything: 7 MB in about 1 s.
 
 **Not yet**
 - The joiner needs their own copy of the project (git); the session shares saved scenes, not project files.
@@ -1375,6 +1376,13 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
 - The performance wheels draw as small rings instead of frosted arcs ("Bards/Glass Line"), muses don't glow
   (InspirationGlow and InspirationRing through `Resources.Load<Shader>`), and shaders Kettle doesn't have don't say
   so. All three are with the render lane.
+- The map screen's picture (M) is upside down north to south, and it is in Unity too: Bards' world baker flips
+  `World Map.png` once too often. Kettle shows it as Unity does; the one-line fix in Bards is in
+  [notes/engine.md](notes/engine.md) (Questions), waiting for the user's say-so.
+- Compared with Bards' WorldPreview pictures (20 Dec): the roads' flagstones and mossy edges at the spawn, the
+  forest road and the castle road match. The water's colour and sparkle match too. The haze is Bards' own morning
+  fog (render's notes, "The far mountains"). Two water oddities, lake shores drawn as hard steps and streaks over
+  Howl Tarn from far off, are with the render lane.
 
 ![Bards' castle town, converted from Overworld.unity and drawn by Kettle](docs/status/m13-overworld.png)
 
