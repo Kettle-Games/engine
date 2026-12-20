@@ -151,7 +151,8 @@ cbuffer Material : register(b1, space3)
     float4 BaseColor;       // linear, a alpha
     float4 Emissive;        // linear
     float4 Params;          // x metallic, y roughness, z alpha cutoff (0: none), w normal scale
-    float4 Params2;         // x occlusion strength, y LOD cross-fade (0 none)
+    float4 Params2;         // x occlusion strength, y LOD cross-fade (0 none), z Bards' flat look (1 smooth, 2 faceted), w its wrap
+    // flat look: Params.xy and Emissive.w hold the sunless side's ambient tint (rgb); no metal, no specular
 };
 #endif
 
@@ -246,6 +247,42 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     // a back face of a double-sided surface is lit from its own side
     float3 v = normalize(CameraPosition.xyz - i.world);
     if (!front) n = -n;
+    if (Params2.z > 0.5)
+    {
+        // Bards' flat look (a skinned mesh on "Bards/Flat Lit"; rigid ones draw through the foliage shader's flat mode):
+        // matte, faceted from the position's screen derivatives, the sun wrapped round the terminator in its shadows,
+        // the sky and ground ambient tinted on the sunless side, point lights, emission, fog
+        if (Params2.z > 1.5)
+        {
+            float3 f = cross(ddx(i.world), ddy(i.world));
+            float len = length(f);
+            f = len > 1e-12 ? f / len : v;
+            n = dot(f, v) < 0 ? -f : f;
+        }
+        float3 albedoF = base.rgb;
+        float3 colorF = albedoF * lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5) * float3(Params.x, Params.y, Emissive.w);
+        if (SunDirection.w > 0)
+        {
+            float3 l = normalize(SunDirection.xyz);
+            float diffuse = saturate((dot(n, l) + Params2.w) / (1 + Params2.w));
+            colorF += albedoF * SunColor.rgb * diffuse * SunShadow(i.world, n, l);
+        }
+        if (Counts.y != 0)
+        {
+            for (uint lf = 0; lf < Counts.x; lf++) colorF += PointLightAt(lf, i.world, n, v, albedoF, 0, 1);
+        }
+        else if (Counts.x > 0)
+        {
+            uint tx = min((uint)(i.position.x * ClusterGrid.x * Screen.z), (uint)ClusterGrid.x - 1);
+            uint ty = min((uint)(i.position.y * ClusterGrid.y * Screen.w), (uint)ClusterGrid.y - 1);
+            float depth = max(dot(i.world - CameraPosition.xyz, CameraForward.xyz), ClusterDepth.x);
+            uint tz = min((uint)(log(depth / ClusterDepth.x) * ClusterDepth.y), (uint)ClusterGrid.z - 1);
+            uint2 range = Clusters[(tz * (uint)ClusterGrid.y + ty) * (uint)ClusterGrid.x + tx];
+            for (uint k = 0; k < range.y; k++) colorF += PointLightAt(ClusterLights[range.x + k], i.world, n, v, albedoF, 0, 1);
+        }
+        colorF += Emissive.rgb;
+        return float4(Fogged(colorF, i.world, 0), base.a);
+    }
     float tlen = dot(i.tangent.xyz, i.tangent.xyz);
     if (tlen > 1e-8 && Params.w != 0)
     {
