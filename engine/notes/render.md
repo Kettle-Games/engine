@@ -216,6 +216,14 @@ writes the landmarks' walls as Models without `m_Materials` (see Questions). Ski
 lit shader's flat mode (same look; checked in `render-flat-lit`). With a local trial of that converter
 hook, the built ruins look like docs/status/render/bards-masonry.png (and the run's logged problems fell from 86 to 15).
 
+**The editor's view as Unity's scene view** (render lane, 2026-12-20): while a shell draws through
+`SceneRenderer.SetView`, the renderer has a camera of its own for it (`cameraType` SceneView, moved to the view with
+its lens each frame, kept in `Runtime.Offstage`, a scene that's never loaded or saved). RenderPipelineManager's
+camera callbacks fire for it instead of the game's cameras, and draws a script aims at it (`RenderParams.camera`) are
+drawn, so Bards' ScatterField, GrassField and GroundDetail show in the editor. It sees every layer, overlay cameras
+don't draw there, and it is never `Camera.main` or among `allCameras` (no non-Game camera is). `SceneViewCamera` gives
+it. Check `render-editor-view`.
+
 **Bards' muse glow** (render lane, 2026-12-20): a "Bards/Inspiration Glow" material appended to a renderer's
 materials (as MuseObject and Inspiration do) draws its mesh again, added to the picture: a wash plus a rim brightening
 toward the silhouette (`_Color`, `_Power`, `_Base`, `_Intensity`; 0 adds nothing), on Models, MeshRenderers and skinned

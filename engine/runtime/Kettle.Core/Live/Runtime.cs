@@ -76,6 +76,10 @@ public sealed partial class Runtime
         return n;
     }
 
+    /// <summary>A scene of its own that is never loaded: not in <see cref="Scenes"/>, not updated, not saved. For objects
+    /// the engine needs and no game sees (the editor view's camera).</summary>
+    public LiveScene Offstage(string name) => new(this, "", name, 1);
+
     public LiveScene Scene(string path) { foreach (var s in Scenes) if (s.path == path) return s; return null; }
 
     void Loaded(LiveScene s)
