@@ -34,7 +34,7 @@ public abstract class InputControl
     public abstract object ReadValueAsObject();
     /// <summary>The type its value reads as (float for a button or axis, Vector2 for a stick); null for a device.</summary>
     public virtual Type valueType => null;
-    public IReadOnlyList<InputControl> allControls => children;
+    public ReadOnlyArray<InputControl> allControls => new(children);
 
     internal T Add<T>(T child) where T : InputControl
     {

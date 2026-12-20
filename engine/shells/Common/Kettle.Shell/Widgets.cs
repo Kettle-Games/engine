@@ -71,8 +71,9 @@ public sealed class Widgets
     public string Draft => focus == null ? "" : draft;
 
     /// <summary>A one-line text field. Clicking it takes the keyboard with all its text selected; Enter or clicking
-    /// elsewhere commits (returns true with the text), Escape drops the edit. An empty field shows the dim hint.</summary>
-    public bool TextField(Rect r, string id, string value, out string committed, string hint = null)
+    /// elsewhere commits (returns true with the text), Escape drops the edit. An empty field shows the dim hint; an
+    /// <paramref name="icon"/> (a filter's search glass) leads it.</summary>
+    public bool TextField(Rect r, string id, string value, out string committed, string hint = null, Icon icon = Icon.None)
     {
         committed = null;
         placed[id] = r;
@@ -81,6 +82,11 @@ public sealed class Widgets
         if (r.Contains(input.Pointer)) PointerOverUi = true;
         Theme.DrawControl(canvas, r, mine ? Theme.Field : Theme.Button);
         float inset = MathF.Max(5, Theme.Current.ControlRadius * 0.7f);
+        if (icon != Icon.None)
+        {
+            Icons.Draw(canvas, icon, new Vector2(r.X + inset + 6, r.Center.Y), 12, Theme.Dim);
+            inset += 18;
+        }
         if (!mine)
         {
             var was = canvas.ClipWithin(r);

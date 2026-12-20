@@ -297,9 +297,20 @@ public sealed partial class StudioShell
     }
 
     /// <summary>Before Stop: your changes this run that only reached the running game, with their values now.</summary>
+    /// <summary>A structure edit made for this run only (Live edit off): said, with no Keep (Stop offers them all).</summary>
+    void SaidForNow(string answer)
+    {
+        const string tail = " for now (Stop takes it away)";
+        if (answer.EndsWith(tail, StringComparison.Ordinal)) answer = answer[..^tail.Length];
+        if (answer.Length > 0) answer = char.ToUpperInvariant(answer[0]) + answer[1..];
+        Toasts.OfferOnce("for this run only", "For this run only · " + Lines.Short(answer, 70), null, null, Who.Mouse);
+    }
+
     void NoteUnkept()
     {
         unkept.Clear();
+        // what was made, moved or taken away for now, first (field changes may be on those objects)
+        if (LiveNow is { } running) unkept.AddRange(k.Live.NowStructure.Lines(running));
         if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyFiles.Clear(); return; }
         foreach (var address in runOnly)
             if (k.Run("live " + address, Who.Check) is { Ok: true } a) unkept.Add($"set {address} {a.Text}");

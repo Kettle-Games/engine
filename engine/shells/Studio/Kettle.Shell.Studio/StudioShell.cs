@@ -83,6 +83,10 @@ public sealed partial class StudioShell : IShell
         Versions = new Versions(kernel, Commands);
         People = new People(kernel);
         Versions.People = People;
+        Camera.BoxOf = RendererBox;
+        // running with Live edit off, structure edits change the running game only (Stop lists them)
+        Commands.ForNow = () => Running && !LiveEdit;
+        Commands.SentForNow += SaidForNow;
         listen = ConsoleLogged;
         Log.Written += listen;
         listenFeed = FeedChanged;
@@ -1002,12 +1006,28 @@ public sealed partial class StudioShell : IShell
     Rect? ScreenBox(ObjectId id)
     {
         var o = k.Scene.Get(id);
-        if (o == null || o.Children.Count == 0) return ScreenBoxOf(Placement.World(k.Scene, id));
+        if (o == null || o.Children.Count == 0) return ScreenBoxOf(OwnBox(id));
         Rect box = default; bool any = false;
-        if (o.Components.Count > 1) { if (ScreenBoxOf(Placement.World(k.Scene, id)) is not { } own) return null; box = own; any = true; }
+        if (o.Components.Count > 1) { if (ScreenBoxOf(OwnBox(id)) is not { } own) return null; box = own; any = true; }
         foreach (var child in o.Children)
             if (ScreenBox(child) is { } part) { box = any ? Union(box, part) : part; any = true; }
-        return any ? box : ScreenBoxOf(Placement.World(k.Scene, id));
+        return any ? box : ScreenBoxOf(OwnBox(id));
+    }
+
+    /// <summary>An object's own box: what its renderer draws (the running game's Renderer.localBounds: a wall's mesh
+    /// is metres long at scale 1), else its Transform's unit cube.</summary>
+    Matrix4x4 OwnBox(ObjectId id) => RendererBox(id) ?? Placement.World(k.Scene, id);
+
+    /// <summary>The unit cube's matrix onto the box its renderer draws, in the world; null without a renderer with
+    /// bounds (an empty, a light, the game not built yet).</summary>
+    Matrix4x4? RendererBox(ObjectId id)
+    {
+        if (LiveNow?.Find(id)?.GetComponent<Renderer>() is not { } r) return null;
+        var b = r.localBounds;
+        if (b.size.X <= 0 && b.size.Y <= 0 && b.size.Z <= 0) return null;
+        // a flat thing (a plane, a quad) still gets a thin box
+        var size = Vector3.Max(b.size, new Vector3(0.01f));
+        return Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(b.center) * Placement.World(k.Scene, id);
     }
 
     Rect? ScreenBoxOf(Matrix4x4 m)
@@ -1530,10 +1550,14 @@ public sealed partial class StudioShell : IShell
         foreach (var comp in o.Components)
             switch (comp.Type)
             {
-                case "Light": return Icon.Light;
+                case "Light":
+                    return comp.Get("kind")?.AsString is { } kind && kind.Equals("directional", StringComparison.OrdinalIgnoreCase) ? Icon.Sun : Icon.Light;
                 case "Camera": return Icon.Camera;
-                case "AudioSource": return Icon.Sound;
+                case "AudioSource" or "MusicZone": return Icon.Music;
                 case "Terrain": return Icon.Terrain;
+                case "Atmosphere" or "Fog" or "GroundFog" or "Volume" or "Sky" or "Skybox" or "DayNightCycle": return Icon.Sky;
+                case "ParticleSystem" or "Particles" or "VisualEffect" or "TrailRenderer": return Icon.Effect;
+                case "WaterBody" or "Water": return Icon.Water;
             }
         if (o.GetComponent("Shape")?.Get("mesh")?.AsString is { } mesh)
             return mesh switch { "sphere" => Icon.Sphere, "plane" => Icon.Plane, _ => Icon.Object };
@@ -1741,7 +1765,7 @@ public sealed partial class StudioShell : IShell
             bottom = keptTop - 8;
         }
         var filterRow = new Rect(r.X + 10, y, r.W - 20, 28);
-        if (ui.TextField(filterRow, "hierarchy search", search, out var typed, "Filter...")) { search = typed.Trim(); ui.ScrollTo("hierarchy", 0); }
+        if (ui.TextField(filterRow, "hierarchy search", search, out var typed, "Filter...", Icon.Search)) { search = typed.Trim(); ui.ScrollTo("hierarchy", 0); }
         y = filterRow.Bottom + 4;
         var area = new Rect(r.X + 6, y, r.W - 12, Math.Max(0, bottom - y));
         Reveal(area);

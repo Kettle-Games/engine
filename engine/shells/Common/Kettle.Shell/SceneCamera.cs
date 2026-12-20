@@ -170,6 +170,10 @@ public sealed class SceneCamera
 
     /// <summary>Frames saved objects (and everything under them): their positions and sizes from the saved data.
     /// False when there is nothing to frame.</summary>
+    /// <summary>An object's box (the unit cube's matrix into the world) from what it draws, when the shell knows it;
+    /// null: sized by its Transform's scale.</summary>
+    public Func<ObjectId, Matrix4x4?> BoxOf;
+
     public bool FrameObjects(SceneData scene, IEnumerable<ObjectId> ids, bool instant = false)
     {
         Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
@@ -178,9 +182,21 @@ public sealed class SceneCamera
         {
             var o = scene.Get(id);
             if (o == null) return;
-            var at = Placement.World(scene, id).Translation;
-            float r = Math.Min(Placement.Size(scene, id), 50) / 2;
-            lo = Vector3.Min(lo, at - new Vector3(r)); hi = Vector3.Max(hi, at + new Vector3(r));
+            if (BoxOf?.Invoke(id) is { } box)
+            {
+                // what it draws (the running game's renderer bounds), corner by corner
+                for (int i = 0; i < 8; i++)
+                {
+                    var p = Vector3.Transform(new Vector3((i & 1) == 0 ? -0.5f : 0.5f, (i & 2) == 0 ? -0.5f : 0.5f, (i & 4) == 0 ? -0.5f : 0.5f), box);
+                    lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p);
+                }
+            }
+            else
+            {
+                var at = Placement.World(scene, id).Translation;
+                float r = Math.Min(Placement.Size(scene, id), 50) / 2;
+                lo = Vector3.Min(lo, at - new Vector3(r)); hi = Vector3.Max(hi, at + new Vector3(r));
+            }
             any = true;
             foreach (var c in o.Children) Add(c);
         }

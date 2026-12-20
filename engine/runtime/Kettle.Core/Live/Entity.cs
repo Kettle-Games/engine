@@ -42,6 +42,12 @@ public sealed class Entity : Object
 
     public void GetComponents<T>(List<T> into) where T : Behaviour
     {
+        into.Clear();   // as Unity's: the list holds this call's results only
+        AddComponents(into);
+    }
+
+    void AddComponents<T>(List<T> into) where T : Behaviour
+    {
         for (int i = 0; i < components.Count; i++) if (components[i] is T t && !t.destroyed) into.Add(t);
     }
 
@@ -67,17 +73,24 @@ public sealed class Entity : Object
     public T[] GetComponentsInChildren<T>(bool includeInactive) where T : Behaviour => GetComponentsInChildren<T>();
     public void GetComponentsInChildren<T>(bool includeInactive, List<T> into) where T : Behaviour => GetComponentsInChildren(into);
 
-    /// <summary>Every <typeparamref name="T"/> on this entity and below it, depth first, added to <paramref name="into"/>.</summary>
+    /// <summary>Every <typeparamref name="T"/> on this entity and below it, depth first, into <paramref name="into"/> (cleared first, as Unity's).</summary>
     public void GetComponentsInChildren<T>(List<T> into) where T : Behaviour
     {
-        GetComponents(into);
-        for (int i = 0; i < children.Count; i++) children[i].GetComponentsInChildren(into);
+        into.Clear();
+        AddInChildren(into);
+    }
+
+    void AddInChildren<T>(List<T> into) where T : Behaviour
+    {
+        AddComponents(into);
+        for (int i = 0; i < children.Count; i++) children[i].AddInChildren(into);
     }
 
     /// <summary>Every <typeparamref name="T"/> on this entity and its ancestors, nearest first.</summary>
     public void GetComponentsInParent<T>(List<T> into) where T : Behaviour
     {
-        for (var e = this; e != null; e = e.parent) e.GetComponents(into);
+        into.Clear();
+        for (var e = this; e != null; e = e.parent) e.AddComponents(into);
     }
 
     /// <summary>Unity's array forms; each call makes a new array, so keep them out of per-frame code.</summary>

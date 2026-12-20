@@ -767,7 +767,7 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 The port plan: 2 dropped, 4 replaced, 3 added by the port plan.
 
-7,523 rewrites by 91 rules. Compiled against Kettle afterwards: 405 of 405 scripts compile clean; 0 errors are left by hand.
+7,566 rewrites by 93 rules. Compiled against Kettle afterwards: 405 of 405 scripts compile clean; 0 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
@@ -803,6 +803,7 @@ The port plan: 2 dropped, 4 replaced, 3 added by the port plan.
 | `Debug.LogWarning(2)` | 41 |
 | `using UnityEngine.Rendering` | 40 |
 | `DefaultExecutionOrder → Order` | 40 |
+| `foreach over IReadOnlyList/IList` | 40 |
 | `Random.Range(2)` | 39 |
 | `using UnityEngine.InputSystem` | 34 |
 | `using UnityEngine.UI` | 34 |
@@ -842,6 +843,7 @@ The port plan: 2 dropped, 4 replaced, 3 added by the port plan.
 | `new Entity(4)` | 4 |
 | `netcode-rpc` | 4 |
 | `using UnityEngine.InputSystem.Controls` | 3 |
+| `.Sort(1) on List` | 3 |
 | `Vector4 → Vector3` | 3 |
 | `Vector2 → Vector3` | 3 |
 | `Scene → LiveScene` | 3 |
