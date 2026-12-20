@@ -153,6 +153,7 @@ static class GrassChecks
         {
             r.Step();
             long at = GC.GetAllocatedBytesForCurrentThread();
+            Shader.SetGlobalVectorArray("_GrassBenders", benders);   // as Bards' GrassBender.Publish, every frame
             Graphics.RenderMeshInstanced(rp, tuft, 0, field);
             rr.RenderAndRead(scene, into);
             bytes += GC.GetAllocatedBytesForCurrentThread() - at;
