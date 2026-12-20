@@ -152,7 +152,7 @@ public sealed partial class FocusChrome
         c.Clip(was);
         if (ui.Clicked(name)) act = SceneAction.Scenes;
         if (IconButton(ui, find, Icon.Search, "search", lit: searchOpen)) act = SceneAction.Search;
-        if (IconButton(ui, clock, Icon.Clock, "history", lit: historyOpen)) act = SceneAction.History;
+        if (IconButton(ui, clock, Icon.History, "history", lit: historyOpen)) act = SceneAction.History;
         if (IconButton(ui, toggle, Icon.PanelLeft, "scene panel", lit: open)) act = SceneAction.Panel;
         return act;
     }
@@ -241,7 +241,8 @@ public sealed partial class FocusChrome
         c.TextShadow = default;
         if (running)
         {
-            Icons.Draw(c, Icon.Stop, new Vector2(main.X + 8 + 4.5f, main.Center.Y), 9, Theme.OnAccent);
+            // a filled square here (the board's), where stop.svg's outline would read as a ring at this size
+            c.RoundFill(new Rect(main.X + 8, main.Center.Y - 4.5f, 9, 9), 2, Theme.OnAccent);
             c.Text(main.X + 8 + 9 + 6, ui.TextY(main), RunTime(), Theme.OnAccent);
         }
         else
@@ -250,17 +251,7 @@ public sealed partial class FocusChrome
             c.Text(main.X + 9 + 10 + 6, ui.TextY(main), "Play", Theme.OnAccent);
         }
         c.TextShadow = shadow;
-        if (Live) Icons.Draw(c, Icon.Pencil, live.Center, 13, Theme.OnAccent);
-        else
-        {
-            // the crossed pen: the pen, a gap cut along the slash in the control's blue, then the slash
-            var ink = Theme.OnAccent with { a = 0.8f };
-            Icons.Draw(c, Icon.Pencil, live.Center, 13, ink);
-            float u = 13 / 16f;
-            Vector2 a = live.Center + new Vector2(-6.5f, -6.5f) * u, b = live.Center + new Vector2(6.5f, 6.5f) * u;
-            c.Line(a, b, Theme.Accent, 4f);
-            c.Line(a, b, ink, 1.5f);
-        }
+        Icons.Draw(c, Live ? Icon.LiveEdit : Icon.LiveEditOff, live.Center, 15, Live ? Theme.OnAccent : Theme.OnAccent with { a = 0.85f });
         if (running && ui.Clicked(pause)) act = SessionAction.Pause;
         if (ui.Clicked(main)) act = running ? SessionAction.Stop : SessionAction.Play;
         if (ui.Clicked(live)) act = SessionAction.Live;
@@ -318,7 +309,7 @@ public sealed partial class FocusChrome
             if (over) ui.Over(circle);
             c.RoundFill(circle, r, new Color(1, 1, 1, over ? 0.3f : 0.2f));
             DashedCircle(c, circle.Center, r - 0.5f, new Color(1, 1, 1, 0.55f));
-            Icons.Draw(c, Icon.Plus, circle.Center + new Vector2(2, 0), 11, Theme.Text);
+            Icons.Draw(c, Icon.Add, circle.Center + new Vector2(2, 0), 11, Theme.Text);
         }
         for (int i = shown - 1; i >= 0; i--)
         {
@@ -439,13 +430,13 @@ public sealed partial class FocusChrome
                 if (s.build != wantBuild) continue;
                 var row = new Rect(panel.X + 6, y, w - 12, rowH - 2);
                 bool open = s.path == k.ActiveScene;
-                if (ItemRow(ui, row, Icon.Layers, s.name, open ? "open" : null, "scenes " + s.name, open)) picked = s.path;
+                if (ItemRow(ui, row, Icon.Scene, s.name, open ? "open" : null, "scenes " + s.name, open)) picked = s.path;
                 y += rowH;
             }
         }
         c.Fill(new Rect(panel.X + 14, y + 4, w - 28, 1), Separator);
         y += 9;
-        if (ItemRow(ui, new Rect(panel.X + 6, y, w - 12, rowH - 2), Icon.Plus, "New scene...", null, "scenes new")) picked = "+new";
+        if (ItemRow(ui, new Rect(panel.X + 6, y, w - 12, rowH - 2), Icon.Add, "New scene...", null, "scenes new")) picked = "+new";
         c.Clip(was);
         return picked;
     }
@@ -552,7 +543,7 @@ public sealed partial class FocusChrome
             {
                 if (!o.Name.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
                 string where = o.Parent.IsNone ? SceneTitle(k.ActiveScene) : k.Scene.Get(o.Parent).Name;
-                found.Add(new Found { Kind = FoundKind.Object, Label = o.Name, Detail = where, Object = o.Id, Icon = Icon.Cube });
+                found.Add(new Found { Kind = FoundKind.Object, Label = o.Name, Detail = where, Object = o.Id, Icon = Icon.Object });
                 if (++n == 5) break;
             }
         }
@@ -563,7 +554,7 @@ public sealed partial class FocusChrome
             {
                 if (!f.Path.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
                 int slash = f.Path.LastIndexOf('/');
-                found.Add(new Found { Kind = FoundKind.Asset, Label = f.Path[(slash + 1)..], Detail = f.Type, Target = f.Path, Icon = f.Type == "scene" ? Icon.Layers : Icon.Project });
+                found.Add(new Found { Kind = FoundKind.Asset, Label = f.Path[(slash + 1)..], Detail = f.Type, Target = f.Path, Icon = f.Type == "scene" ? Icon.Scene : Icon.Library });
                 if (++n == 5) break;
             }
         }
@@ -595,7 +586,7 @@ public sealed partial class FocusChrome
     {
         var c = ui.Canvas;
         float libraryW = WordWidth(c, Icon.Library, "Library") + 24;
-        float localW = WordWidth(c, Icon.Globe, local ? "Local" : "World") + 24;
+        float localW = WordWidth(c, Icon.SpaceLocalWorld, local ? "Local" : "World") + 24;
         // a tool with a word (Camera speed's "6 m/s") is as wide as it; the rest are square
         float Width(PillTools.Tool t) => words?.Invoke(t.Id) is { } word ? WordWidth(c, t.Icon, word) + 24 : ToolBtn;
         float toolsW = 0, transformW = 0;
@@ -648,7 +639,7 @@ public sealed partial class FocusChrome
             {
                 if (t.Id == "local")
                 {
-                    if (WordButton(ui, new Rect(x, y, localW, ToolBtn), Icon.Globe, local ? "Local" : "World", t.WidgetId)) clicked = t.Id;
+                    if (WordButton(ui, new Rect(x, y, localW, ToolBtn), Icon.SpaceLocalWorld, local ? "Local" : "World", t.WidgetId)) clicked = t.Id;
                     x += localW + 2;
                 }
                 else
@@ -690,6 +681,6 @@ public sealed partial class FocusChrome
     {
         var c = ui.Canvas;
         c.Text(row.X + 10, ui.TextY(row), title, Theme.Text);
-        return plusId != null && IconButton(ui, new Rect(row.Right - 4 - 26, row.Center.Y - 13, 26, 26), Icon.Plus, plusId, lit: plusLit);
+        return plusId != null && IconButton(ui, new Rect(row.Right - 4 - 26, row.Center.Y - 13, 26, 26), Icon.Add, plusId, lit: plusLit);
     }
 }

@@ -101,7 +101,7 @@ static class StudioChecks
         using var room = new SessionChecks.Room("shell-locks");
         var ada = room.Join("ada", Role.Editor);
         var bo = room.Join("bo", Role.Editor);
-        var font = UiFont.LoadSystem();
+        var font = UiFont.LoadSystem(sprites: Icons.Sprites);
         var canvasA = new UiCanvas(font);
         var canvasB = new UiCanvas(font);
         canvasA.Begin(1280, 720);
