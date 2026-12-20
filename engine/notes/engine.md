@@ -5,6 +5,44 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Terrain brushes, for the editor lane's brush UI** (20 Dec, the Coordinator's task: world authoring):
+  - Kernel: `k.Terrain` (a `TerrainBrush`). `Find("Terrain")` takes an object path or #id with a Terrain component,
+    or a `*.terrain.json` file, and gives a `Target(Path, Corner, Name)`.
+    - `Begin(target, new TerrainStroke { Tool, Radius, Strength, Hardness, Target, Paint, Color, Kind, Density },
+      who, into: "Layer", forNowOnly: false)`, then `Dab(worldX, worldZ, pressure)` per frame (0 B; the stroke
+      shows at once), then `End(label)`, which returns the History entry. `Cancel()` throws the stroke away.
+    - Tools: Raise, Lower, Smooth, Flatten (a NaN Target takes the height under the first dab), Set (Target is the
+      height), Paint (`Paint` = a paint layer's name, or `Color` = "#rrggbb"; the first layer's name, Bards' "Ground", paints back to
+      the original picture), Scatter (`Kind` = a ScatterField kind's name, `Density` = props per 100 m²), Erase
+      (`Kind` optional), Detail (`Kind` = a detail map's name, Target 0..1, 0 mows), and the T1–T6 ones
+      (Terrace, Roughen, Sharpen, Relax, Grab, Clone, Erode).
+    - Falloff in the UI is `1 - Hardness`.
+    - Live edit off while running: `forNowOnly: true`, or `now terrain …`. It shows on the running copy only and
+      goes at Stop/Play. Stopped or running with Live edit on, the stroke is saved.
+  - One stroke is one History entry and one line in the file's layer (`file-terrain-stroke`). A paint layer or a
+    detail map is one `file-terrain-entry`. Both are file commands, so sessions share them as they do any file
+    edit; undo and redo take the line out and put it back.
+  - Text commands (the console and scripts):
+    - `terrain raise Terrain at (x, z) [(x, z)…] radius 8 strength 1 falloff 0.5`, or
+      `along (x, z) (x, z) every 2` for a path.
+    - Options: `pressure`, `height` (flatten, set), `layer "Dirt"` or `color #8c6a48` (paint), `kind "oak"` and
+      `density 4` (scatter, erase), `map "Grass"` and `density 0..1` (detail), `in "Edit layer"`.
+    - For a dragged stroke: `terrain begin <tool> Terrain …`, then `terrain dab (x, z) [pressure]`, then
+      `terrain end` (or `terrain cancel`).
+    - `terrain paint-layer Terrain "Dirt" color #rrggbb | picture "path" [tile m]`;
+      `terrain detail-map Terrain "Grass" "Assets/…/Grass.png" [channel r|g|b|a]`; `terrain strokes Terrain`.
+  - Runtime: `ITerrainEditing` (Kettle.Core.Live), implemented by the Terrain module's system. The kernel calls
+    it; a UI shouldn't need to.
+  - Not yet:
+    - Scatter and erase show at the stroke's end, not dab by dab.
+    - Props scattered while running have no colliders.
+    - Grass re-reads its map at the stroke's end (Bards' GrassField rebuilds on OnValidate).
+    - Painting a ground picture that tiles is refused with a `not yet:` line. Bards' Ground.png covers the
+      terrain once.
+    - For render: a paint dab re-uploads the whole picture today. `Texture2D.ChangedRows(since, out y0, out y1)` gives
+      the rows to send. A sculpt dab streams the whole vertex buffer.
+  - Checks: `terrain-brush` (fast, Meadow with a 64 m terrain) and `bards-terrain-brush` (slow, the Overworld).
+
 - **Glass globals, Resources shaders, terrain layers** (20 Dec, the Coordinator's queue):
   - resources.json names each Resources .shader by the name it declares, as "shader:Bards/Inspiration Glow" (17 in
     Bards). Resources.Load<Shader> needs a loader in the Render module (Shader.Find on the rest): asked of render.

@@ -663,7 +663,7 @@ public sealed partial class LiveScene
 
     /// <summary>OnValidate in the editor only (Unity never calls it in a built game): once as a behaviour loads, then
     /// on each edit of its fields.</summary>
-    void Validate(Behaviour b, bool again = false)
+    internal void Validate(Behaviour b, bool again = false)
     {
         if (!runtime.Editing || b.faulted || b.destroyed || (b.validated && !again)) return;
         b.validated = true;

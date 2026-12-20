@@ -1727,6 +1727,33 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   which is about TAA's own jitter between two frames. The check `bards-stopped-look` makes the same comparison
   through the editor's `stop` and `play` (town 0.03 %, spawn 1.67 %).
 
+## Terrain brushes: sculpt, paint, scatter and grass on Bards' Overworld (2026-12-20)
+
+![Before: the Overworld south of the caravan](docs/status/bards/terrain-before.png)
+![After five strokes: a hill, a dirt path, a mown clearing, trees erased, oaks scattered](docs/status/bards/terrain-after.png)
+![The same strokes from above](docs/status/bards/terrain-after-above.png)
+
+**Works**
+- Brush commands in the kernel (`k.Terrain`, and `terrain …` as text). Each takes a centre, radius, strength and
+  falloff:
+  - raise, lower, smooth, flatten, set height, and main's terrace, roughen, sharpen, relax, grab, clone, erode;
+  - paint a terrain layer (a named layer, a colour, or back to the original picture);
+  - scatter and erase props in Bards' ScatterFields (trees, by kind);
+  - paint and erase grass in a detail map (Bards' GrassField).
+- One stroke is one History entry and one line in the `.terrain.json`, so strokes merge like text and sessions share
+  them as file commands. Undo puts the file back byte for byte.
+- A stroke shows dab by dab, stopped or running, at 0 B a dab (checked over 200 dabs and 30 drawn frames).
+  The mesh is patched in place; grass and fog follow a new hill.
+- With Live edit off while running, a stroke changes the running copy only and goes at Stop.
+- Checks: `terrain-brush` (fast) and `bards-terrain-brush` (slow). On the Overworld the five strokes changed 11.6 %
+  of the view, and after the undos it differs from before by 0.34 %.
+- The API for the editor lane's brush UI is in [notes/engine.md](notes/engine.md).
+
+**Not yet**
+- Scatter and erase show at the stroke's end, not per dab. Props scattered while running have no colliders.
+- Ground Fog draws a pale rim on steep sculpted slopes (render lane).
+- Painting re-uploads the whole ground picture each dab (render: `Texture2D.ChangedRows` gives the rows).
+
 ## Bards coverage sweep: every scene and system in the built player (2026-12-20)
 
 Driven in the built Linux player (`Bards --headless --deterministic`) with Bards' own input: the keys and clicks a

@@ -42,7 +42,7 @@ public sealed partial class CommandText
         other:    save · expect <query> == <value> (~= within 0.001) · help
         """;
 
-    static readonly HashSet<string> Edits = new() { "create", "delete", "rename", "active", "reparent", "add", "remove", "set", "clear", "file" };
+    static readonly HashSet<string> Edits = new() { "create", "delete", "rename", "active", "reparent", "add", "remove", "set", "clear", "file", "terrain" };
 
     public Answer Run(string line, Who who)
     {
@@ -87,7 +87,9 @@ public sealed partial class CommandText
                 case "speed": { var v = s.Value(k); s.End(); if (v.Kind != ValueKind.Number) throw new CommandError("speed takes a number"); LiveOf().Speed((float)v.AsNumber, who); return Answer.Yes("speed " + v.ToJson()); }
                 case "reset": return Reset(s, who);
                 case "now" when Structure.Contains(s.Peek()): return RunNowStructure(s, who);
+                case "now" when s.Peek() == "terrain": s.Word(); return Terrain(s, who, forNow: true);
                 case "now": return Now(s, who);
+                case "terrain": return Terrain(s, who, forNow: false);
                 case "keep": return Keep(s, who);
                 case "restart":
                 {

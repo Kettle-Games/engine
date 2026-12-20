@@ -153,6 +153,8 @@ public static class Files
         "file-duplicate" => new DuplicateFile(v.Get("from").AsString, v.Get("to").AsString, ObjectId.Parse(v.Get("id").AsString)),
         "file-delete" => new DeleteFile(v.Get("path").AsString),
         "file-set" => SetFileField.From(v),
+        "file-terrain-stroke" => TerrainStrokeEdit.From(v),
+        "file-terrain-entry" => TerrainEntryEdit.From(v),
         "file-label" => new LabelFile(v.Get("path").AsString, v.Get("labels").Items.Select(x => x.AsString).ToList()),
         _ => null,
     };

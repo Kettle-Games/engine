@@ -149,7 +149,7 @@ static class BardsStudioChecks
     }
 
     /// <summary>Each kernel line's answer by its line number (the script runner prints "  N  line" then the answer).</summary>
-    static Dictionary<int, string> Answers(string output)
+    internal static Dictionary<int, string> Answers(string output)
     {
         var map = new Dictionary<int, string>();
         var rows = output.Replace("\r", "").Split('\n');
@@ -173,7 +173,7 @@ static class BardsStudioChecks
     }
 
     /// <summary>How much two pictures of the same view differ, between the Studio's top and bottom bars.</summary>
-    static (double share, double mean) Differ(Texture2D a, Texture2D b)
+    internal static (double share, double mean) Differ(Texture2D a, Texture2D b)
     {
         Expect.Equal((a.width, a.height), (b.width, b.height), "the pictures' size");
         var pa = a.GetPixels32(); var pb = b.GetPixels32();
@@ -191,7 +191,7 @@ static class BardsStudioChecks
         return ((double)differ / all, sum / all);
     }
 
-    static void CopyTree(string from, string to)
+    internal static void CopyTree(string from, string to)
     {
         Directory.CreateDirectory(to);
         foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
