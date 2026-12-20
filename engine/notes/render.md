@@ -527,3 +527,41 @@ it queues that span. Spans queued in the same frame are joined, and a whole uplo
 offset into the buffer, never cycled, since cycling would lose the rest). A Terrain dab sends 665 of 4191 vertices.
 render-mesh-span checks four things: a span gives the same picture as a whole upload, a vertex changed outside the
 span isn't sent until the next whole upload, and spans every frame allocate 0 B.
+
+### The lake "Rest": the shore band across open water (20 Dec)
+
+The engine lane compared built Bards with WorldPreview's "Water View Lake". Seen low, a jagged white band crossed the
+lake where its shallow shelf (0–0.3 m under, Bards' generated heights) slopes away. The cause is the shore distance.
+Bards' shader divides the depth by how fast the depth changes per metre of *surface* on screen. Seen low, neighbouring
+pixels land metres apart on the bed, so a gentle shelf reads as a wall: a tiny "distance to the shore", and a rim and
+foam there. Kettle now takes the bed's own slope instead: the ground seen straight through each pixel and its
+neighbours, its rise over how far apart they lie. That is what WorldPreview does from the heights, and what the
+shader's comment says it wants ("bands keep their width"). The band is gone (docs/status/render/water-rest-before.png /
+-after.png). The depth-step "quantum" that guarded the old formula isn't needed: far off, a step in depth moves the
+bed along the ray, not up. render-water-shelf guards against rim and foam spreading over open water. Its synthetic
+bed doesn't bring the band out under either formula, so the built-game pictures are the evidence.
+Not changed: the shoreline's straight steps seen from above. They are the terrain's own triangles meeting the water
+on a shelf barely under it (2.34 m cells), which Unity's terrain mesh would show too. WorldPreview's smooth contour
+comes from ray-marching bilinear heights.
+
+### Howl Tarn's stripes (20 Dec)
+
+From 200–300 m, a fan of vertical stripes rises behind Howl Tarn. It is a real cliff in Bards' generated heights.
+North-east of the tarn, the ground jumps from ≈340 m to ≈485 m within one or two samples (2.34 m), for example
+x ≈ -4…20, z ≈ 720…790. Bards' Flat Terrain samples its ground picture by the terrain's uv (xz), as Unity's does, so
+on a 140 m wall each texel runs straight up: stripes, with flat shading on the tall thin triangles. Kettle draws the
+same thing Bards' shader would. Nothing changed. If Bards wants rock on cliffs, it would need a triplanar or steep
+layer in Bards itself.
+
+### The stopped Overworld hazier than Play (bards-stopped-look, 20 Dec)
+
+Not eb39ec3's pooled staging, and not a render merge: 1913adf fails the same way. The check failed or passed with the
+prefab thumbnails in the converted project's `.kettle/cache/thumbs`. With thumbnails cached, the editor draws nothing
+until the first `shot`. Bards' GroundFog asks for a sim step (Graphics.Blit) every Update, with its reset
+(`_SimParams3.z`) on the first step only. Kettle kept the steps of frames that didn't draw, but ran them with the
+material's values *at run time*, when the reset was already 0. So the window round the player started empty
+(Unity's new render texture is black, density 0) and refilled at 0.35/s: Play's fog was gone for ~100 m round the
+camera, and the stopped view (no sim) looked hazier than Play. When the thumbnails were being made, the editor drew
+every frame, the reset step ran in time, and the check passed. Each queued blit now keeps its own values from when
+it was asked for (`Graphics.BlitCommand.Values`). A reset in a step dropped from a full queue is carried into the next
+step. render-ground-fog runs three undrawn steps, then draws, and expects the fog to look as it does without the sim.

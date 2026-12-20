@@ -879,3 +879,68 @@ user's Windows PC.
   address on the host, since `LocalLanAddress` prefers the interface with a gateway.
 - The real fix is the Steam relay (a lobby carrying the code) in the SessionController replacement. That needs Steam
   and two accounts to check, so it is noted for the Coordinator, not done.
+
+### Bards' rooms through Steam's relay (20 Dec)
+
+The Coordinator approved this after the six-character finding.
+- `NetworkManager.DefaultTransport` (static) is the transport every manager made from then on starts with. The new
+  `HostRoom(maxPlayers)` hosts through it, or over UDP on Port.
+- The player's `SteamRooms`, run before the game boots, starts Steam when the game is given `--steam` or was started by
+  Steam (SteamAppId is set). It then sets Steam as both the default and the running manager's transport: one
+  SteamTransport, restarted for each room.
+  - A command-line session (--host, --join, --room) still starts Steam in StartNetwork.
+  - With no Steam it warns and stays on LAN codes. Checked: Meadow built with `--steam` and no steam_api says so and
+    runs.
+- games/Bards/replacements/Network/SessionController.cs (out of lane, approved):
+  - CreateRoom → HostRoom, and JoinCode = manager.RoomCode, which is null until the lobby opens; Update shows the code
+    when it comes.
+  - JoinRoom → manager.JoinRoom. Without a transport a code must decode as LAN; with Steam the lobby search decides.
+  - Checked by running the converted scratch copy with the new file: `net-bards-room` passes, so the LAN path is
+    unchanged.
+- `netcode-rooms` now also does what Bards' buttons do with Steam as the default: managers made after the default was
+  set use it, there's no code until the lobby opens, a six-character code, and a join typed with a space and in lower
+  case.
+- Not checked: real Steam with two accounts. It's the user's check, and docs/TrySession.md says how.
+
+### Edit sessions across real trouble: drop, sleep, host restart (20 Dec)
+
+**Already covered:** dropped and silent links within one run of the session (`live-sessions-tls`). Sleep is the same
+thing, longer.
+
+**What was wrong**
+- *A host restart lost edits.* The restarted server's numbering starts at 0, but a client coming back with `since=N`
+  was treated as a newcomer. After an empty ops catch-up it kept `Seq = N`, so it ignored the new run's edits 1..N.
+- *The host stopping ended every client.* The server's goodbye was final ("the session ended"), so nobody tried
+  again.
+- *A doubled edit was possible.* An edit taken just before the stop, whose answer the client never heard, would be
+  sent again into the new run.
+- *The Studio said nothing about the link.* Messages went to the log only.
+
+**Fixes**
+- `SessionServer.Epoch`: each run has one, sent in every welcome. A client's `since` counts only if its hello names
+  the same epoch.
+- On a new epoch the client starts as a newcomer: Seq -1, its session numbers cleared, then the start check or full.
+  After the welcome's ops it always takes the welcome's seq.
+- The server's Dispose saves each person's (instance, lastId) in `.kettle/serve/people.json`, which `kettle share`
+  keeps.
+  - A restarted server seeds LastId for the same client instance.
+  - The client drops pending edits with id ≤ the welcome's lastId after a restart: they're in the host's copy, and
+    they stay applied here.
+- The stopping server's goodbye carries `again: true`. A client that can redial keeps trying (backoff up to 5 s) with
+  its edits waiting.
+- Link messages (`SessionClient.LostLink`, `WentQuiet`, `HostStopped`, `BackIn`, `HostRestarted`, `AboutTheLink`)
+  say what happened and what it caught up with. StudioShell.Heard toasts them (a small out-of-lane change, in
+  StudioUndo.cs).
+
+**Checks**
+- `live-sessions-drop`: five cuts, each just after bo sent an edit (taken or not).
+- `live-sessions-sleep`: bo not run at all while the server times it out and ada edits; bo edits first thing on
+  waking.
+- `live-sessions-host-restart`: a stop and a start on the same port, with an edit taken unanswered before the stop
+  and edits made while it was down.
+- All three are fast and over TLS.
+
+**Not covered**
+- A host that crashes (no Dispose, so no people.json update): an edit in flight at that instant could be made twice
+  in the new run.
+- Undo of edits from before a restart: the new run has no stacks. The message says so.

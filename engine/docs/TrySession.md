@@ -41,10 +41,10 @@ Both start from [TryBards.md](TryBards.md), so set up the first machine that way
 - The game uses UDP port 7777.
 - If the join fails, the game's log (`%LOCALAPPDATA%\Bards\player.log`) says why.
 
-**Over the internet: not by room code yet.**
-- The code holds the host's address on its own network, and Bards' Join field takes six characters, which is too short
-  for a public address. Forwarding the port doesn't change that.
-- **A VPN works today if it puts both machines on a private network.** For example, ZeroTier's networks use 10.x or
+**Over the internet.** A plain room code holds the host's address on its own network, and Bards' Join field takes six
+characters, which is too short for a public address. Forwarding the port doesn't change that. Two ways around it:
+
+- **A VPN that puts both machines on a private network works today.** For example, ZeroTier's networks use 10.x or
   172.16–31.x addresses. On the host, set `KETTLE_ROOM_ADDRESS` to the host's VPN address before starting the game, so
   the code holds that address rather than the home network's:
 
@@ -54,8 +54,35 @@ Both start from [TryBards.md](TryBards.md), so set up the first machine that way
   ```
 
   Tailscale's 100.x addresses don't fit the six-letter field.
-- **Steam's relay isn't wired into Bards' menu yet.** Kettle's Steam connection exists and is checked against a
-  stand-in Steam, but it hasn't been tried with real accounts. See "Not yet" below.
+- **Steam's relay: built, but the check with two real accounts is yours, on your machines.** With Steam, Host Game
+  opens a Steam lobby holding a six-letter code, and Join Game finds the lobby by that code and connects through
+  Steam's relay. Nobody forwards a port or shares an address. See [Play through Steam](#play-through-steam) below.
+
+### Play through Steam
+
+On both machines:
+1. Start Steam and sign in. Each account needs Bards (app 5582170) in its Steam library, because Steam only starts a
+   game for an account that has it. A second account can get it with a key from Steamworks.
+2. Build the game: `.\engine\try-bards.ps1 -BuildOnly`.
+   - The build puts Steam's library (`steam_api64.dll`) beside `Bards.exe`. It comes from the Steamworks.NET package
+     Unity fetched into Bards' `Library\PackageCache`, so open Bards in Unity once first.
+3. Start the game with Steam:
+
+   ```powershell
+   & "$env:LOCALAPPDATA\Kettle\bards\project\build\windows\Bards.exe" --steam
+   ```
+
+   A game Steam itself starts (once a build is uploaded to Steam) uses Steam without `--steam`.
+
+Then use Host Game and Join Game as above.
+- **The code shows a moment after Host Game**, once Steam opens the lobby.
+- **Both machines must play the same way.** A game started without Steam uses LAN codes, and it can't find a Steam
+  room.
+- **If Steam can't start,** the game plays on with LAN codes. Its log (`%LOCALAPPDATA%\Bards\player.log`) says why,
+  for example `net: no Steam (Steam isn't running, …): rooms are LAN codes`. When Steam is on, the log says
+  `net: rooms go through Steam as <your name>`.
+- **What isn't known yet:** Bards' Steamworks.NET is newer than the binding Kettle uses ([Steam.md](Steam.md)). If
+  the game says the library "is a different version", that's the place to look.
 
 ## Edit together (the Studio editor)
 
@@ -110,6 +137,18 @@ This converts Bards on this machine (`-Reuse` skips that) and opens the Studio e
 - **Where the edits end up:** in each machine's converted project, never in Bards. The next `try-bards` run without
   `-Reuse` converts afresh and replaces them.
 
+**When the connection has trouble**, the Studio says so in a toast, and nothing you do is lost:
+- **Wi-Fi drops, or a cable is pulled:** "Lost the link to the session: reconnecting". Keep editing. Your edits wait
+  and go out once it's back: "Back in the session: caught up with 3 edits; 2 of yours sent".
+- **A laptop sleeps and wakes:** the same. The session let it go while it slept, and it comes back with what it
+  missed.
+- **The host stops and starts the session again** (closes `-Share` and runs it again with `-Reuse`, or restarts
+  `kettle serve`): "The host stopped the session: reconnecting when it's back", then "The host restarted the session:
+  …". Undo starts afresh from there: edits made before the restart can't be undone with Ctrl+Z.
+- **No edit is made twice,** even one sent at the moment the link went.
+- **Restarting without `-Reuse`** converts Bards afresh on the host, so the session starts from Bards as it is. A
+  joiner whose copy has the old session's edits is sent the session as it is now.
+
 **The link is a key.** Anyone who has it can edit, until it's revoked:
 - `-Share` makes a new link each time, and the old ones keep working.
 - To list the links: `dotnet run --project engine\hosts\Editor -c Release -- invite --project "$env:LOCALAPPDATA\Kettle\bards\project\.kettle\share" --list`
@@ -141,6 +180,14 @@ dotnet run --project engine\hosts\Editor -c Release -- share --project "$env:LOC
 
 ## How it's checked
 
+- **Connection trouble:** `live-sessions-drop`, `live-sessions-sleep` and `live-sessions-host-restart` run on every
+  push, over TLS:
+  - five dropped links, each with an edit in flight;
+  - a joiner that stops running while the others edit and the server lets it go;
+  - the host stopping and starting again on the same port, with edits made while it was away and one it took just
+    before stopping.
+
+  Each ends with every copy the same, every edit made once, and the message the Studio shows.
 - **Edit together:** `live-sessions-share` runs on Linux and on Windows CI on every push, with Meadow standing in for
   Bards. It runs `kettle share`, then a second copy joins over TLS using the printed link, at the machine's own network
   address rather than loopback. The check runs twice: the second time only what changed is copied.
@@ -148,11 +195,15 @@ dotnet run --project engine\hosts\Editor -c Release -- share --project "$env:LOC
   on converted Bards. It needs Bards, so it runs on a machine with Bards, not on CI.
 - **Play together:** on Windows CI, `net-meadow-room` has two built games join by room code. `net-bards-room` does the
   same with Bards where Bards is converted.
-- **Not checked yet:** two real machines. Every check runs on one machine over its own network stack.
+- **Through Steam:** `net-steam` and `netcode-rooms` use a stand-in Steam (lobbies, the relay's connections and
+  callbacks, all in one process). `netcode-rooms` hosts and joins a room the way Bards' Host and Join buttons do once
+  the game runs with Steam: the code arrives when the lobby opens, and it is typed with a space and in lower case.
+- **Not checked yet:** two real machines, and real Steam. Every check runs on one machine. The check with two Steam
+  accounts on two machines is yours.
 
 ## Not yet
 
-- **Bards over the internet by room code.** It needs Steam's relay in Bards' menu (a Steam lobby carrying the
-  six-letter code), and that needs Steam running with Bards' app on two accounts to check.
+- **Steam with real accounts.** The relay path is built and checked against a stand-in Steam, but not against Steam
+  itself.
 - **A host handover** when the game's host leaves.
 - **Sessions through Steam's relay.** Editing over the internet needs a forwarded port or a VPN.

@@ -3,8 +3,9 @@ using Kettle.Kernel;
 namespace Kettle.Checks;
 
 /// <summary>Play and Stop in a shared session are everyone's: one person presses Play and every member's game starts
-/// from the scene's base; Stop holds everyone's at its start. A late joiner follows the state; viewers can't press
-/// them; while stopped there is nothing to pause; Stop lets go of the player's input.</summary>
+/// from the scene's base; Stop holds everyone's at its start. Pause and Step (F3) are everyone's too; Pause pressed
+/// while stopped holds everyone's next run on its first frame. A late joiner follows the state; viewers can't press
+/// them; Stop lets go of the player's input and of a pause.</summary>
 static class SessionPlayStopChecks
 {
     static (LiveBridge live, Runtime r) Game(Kernel.Kernel k)
@@ -60,10 +61,15 @@ static class SessionPlayStopChecks
         Step(30);
         foreach (var (who, g) in games) Expect.Equal(start, Where(g.live.Kernel), $"{who}'s stopped game holds still");
 
-        // stopped: nothing to pause, and stopping again is refused
+        // stopped: Pause is pressed before Play (everyone's next run will hold on its first frame), Resume lets go,
+        // Step has nothing to step, and stopping again is refused
         mira.Pause(); room.Settle();
-        Expect.That(Heard(mira, "stopped: play first"), "pause is refused while stopped: " + string.Join(" | ", mira.Messages));
-        Expect.That(!mira.Paused, "nothing paused");
+        Expect.That(mira.Paused && bo.PausedBy == "Mira", "stopped, Mira's Pause is the session's: " + string.Join(" | ", mira.Messages));
+        foreach (var (who, g) in games) Expect.That(!g.live.Running && g.live.StartsPaused, $"{who}'s next run will start paused");
+        mira.Resume(); room.Settle();
+        foreach (var (who, g) in games) Expect.That(!g.live.StartsPaused, $"{who}'s Pause let go with Mira's Resume");
+        mira.Step(); room.Settle();
+        Expect.That(Heard(mira, "stopped: play first") && !mira.Paused, "step is refused while stopped: " + string.Join(" | ", mira.Messages));
         mira.StopGame(); room.Settle();
         Expect.That(Heard(mira, "already stopped"), "a second Stop is refused");
 
@@ -97,10 +103,41 @@ static class SessionPlayStopChecks
         foreach (var (who, g) in games)
             { Expect.Equal("8", g.live.Kernel.Run("get Player.Walker.speed", Who.Check).Text, $"{who} has the shared set"); Expect.Equal("8", g.live.Kernel.Run("live Player.Walker.speed", Who.Check).Text, $"{who}'s running game has it too (Live edit on: an ordinary set)"); }
 
-        // pausing works again while running
+        // running, Pause is everyone's: every game holds
         bo.Pause(); room.Settle();
         Expect.That(mira.Paused && mira.PausedBy == "Bo", "running, Bo can pause the session");
-        Note.Add("Play and Stop are the session's: everyone's game starts from its base together and stops together; late joiners follow");
+        var frames = games.ToDictionary(g => g.Key, g => g.Value.r.PlayFrames);
+        Step(20);
+        foreach (var (who, g) in games) Expect.That(g.live.Paused && g.r.PlayFrames == frames[who], $"{who}'s game holds with Bo's Pause");
+
+        // Step (F3) is everyone's: one frame each, held after it; running, it pauses everyone first
+        mira.Step(); room.Settle();
+        foreach (var (who, g) in games) Expect.Equal(frames[who] + 1, g.r.PlayFrames, $"{who}'s game took one frame with Mira's Step");
+        Expect.That(bo.PausedBy == "Mira" && boToasts.Contains("Mira step"), "Bo hears Mira stepped");
+        bo.Resume(); room.Settle();
+        Step(10);
+        foreach (var (who, g) in games) Expect.That(!g.live.Paused && g.r.PlayFrames == frames[who] + 11, $"{who}'s game runs again with Bo's Resume ({g.r.PlayFrames})");
+        bo.Step(); room.Settle();
+        Step(10);
+        foreach (var (who, g) in games) Expect.That(g.live.Paused && g.r.PlayFrames == frames[who] + 12, $"{who}: Step while running paused, then one frame ({g.r.PlayFrames})");
+
+        // Pause pressed before Play: everyone's run takes its first frame and holds
+        bo.StopGame(); room.Settle();
+        Expect.That(!bo.Paused && games.Values.All(g => !g.live.Running && !g.live.Paused), "Stop lets go of the pause");
+        mira.Pause(); room.Settle();
+        mira.PlayGame(); room.Settle();
+        Step(15);
+        foreach (var (who, g) in games) Expect.That(g.live.Running && g.live.Paused && g.r.PlayFrames == 1, $"{who}'s run started paused on frame 1 ({g.r.PlayFrames})");
+        string first = Where(bo.Kernel);
+        foreach (var (who, g) in games) Expect.Equal(first, Where(g.live.Kernel), $"{who}'s game is at the same first frame");
+        room.Join("Lu", Role.Editor, k => Ready("Lu", k));   // its game already runs as it opened (as Al's did)
+        long lu = games["Lu"].r.PlayFrames;
+        Step(5);
+        Expect.That(games["Lu"].live.Running && games["Lu"].live.Paused && games["Lu"].r.PlayFrames == lu, "a late joiner opens to it paused too");
+        mira.Resume(); room.Settle();
+        Step(5);
+        foreach (var (who, g) in games) Expect.That(!g.live.Paused && g.r.PlayFrames == (who == "Lu" ? lu : 1) + 5, $"{who}'s game runs on Resume ({g.r.PlayFrames})");
+        Note.Add("Play, Stop, Pause and Step are the session's: everyone's game starts from its base together, holds and steps together; Pause before Play holds everyone's first frame; late joiners follow");
     }
 
     static void Let<T>(this T x, Action<T> f) => f(x);

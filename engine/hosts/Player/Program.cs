@@ -56,6 +56,9 @@ static class Player
             var snaps = FrameArgs(args, "--snap", 0);
             bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null || snaps.Count > 0;
             using var audio = Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: headless);
+            // headless mixes in step with the frames; what it mixes is kept only for --wav (a long or hosted run kept
+            // 23 MB a minute otherwise)
+            audio.Capture = ArgValue(args, "--wav") != null;
             var recording = ArgValue(args, "--replay-input") is { } replay ? InputRecording.Load(replay) : null;
             if (recording != null) recording.Play();
             else if (ArgValue(args, "--record-input") != null) recording = InputRecording.Record();
@@ -78,6 +81,7 @@ static class Player
             var quality = RenderQuality.High;
             if (qualityName != null && !SceneRenderer.TryParseQuality(qualityName, out quality)) { Log.Warn($"quality \"{qualityName}\" isn't low, medium, high or ultra: high"); quality = RenderQuality.High; }
             QualitySettings.SetQualityLevel((int)quality);   // before the game starts, so it sees its level
+            SteamRooms(args, net);   // before the game's scripts run: its own Host and Join buttons then go through Steam
             runtime.Boot(MakeGame(project.Game));
             int onLoad = runtime.InitializeOnLoad(typeof(Player).Assembly);
             if (onLoad > 0) Log.Info($"{onLoad} RuntimeInitializeOnLoadMethod method(s)");
@@ -160,6 +164,9 @@ static class Player
                 if (statWindows.Count > 0) Profiler.StartStats();
                 Zone uiZone = Profiler.Zone("game UI"), drawZone = Profiler.Zone("render");
                 bool shotOnly = args.Contains("--shot-only");
+                // --soak N: every N frames, the live heap (after a full collection) and the runtime's census; at the end,
+                // how each changed from the first reading after the start scene to the last (a long run's leaks)
+                var soak = ArgValue(args, "--soak") is { } sk && int.TryParse(sk, out int skn) && skn > 0 ? new Soak(skn) : null;
                 int end = afterPlayers > 0 ? int.MaxValue : frames;
                 for (int i = 0; i < end; i++)
                 {
@@ -206,7 +213,7 @@ static class Player
                     last = now;
                     using (uiZone.Begin()) if (renderer != null) DrawGameUi(gameUi, renderer, ref uiOverlay);
                     using (drawZone.Begin())
-                        if (renderer != null && runtime.ActiveScene != null && i < end - 1 && (!shotOnly || inStats)) renderer.Render(runtime.ActiveScene);
+                        if (renderer != null && runtime.ActiveScene != null && i < end - 1 && (!shotOnly || inStats || soak?.Reads(i) == true)) renderer.Render(runtime.ActiveScene);
                     Profiler.Frame();
                     foreach (var (snap, at) in snaps)
                         if (i == at && renderer != null && runtime.ActiveScene != null)
@@ -215,6 +222,7 @@ static class Player
                             Log.Info($"snap → {snap} (frame {i}, in {runtime.ActiveScene.name})");
                         }
                     foreach (var (label, _, sTo) in statWindows) if (i == sTo - 1) Log.Info(Profiler.StatsReport(label));
+                    if (soak?.Reads(i) == true) Log.Info(soak.Reading(runtime, i + 1));
                     // --realtime: frames at the game's pace (a networked run, where others move meanwhile). A game that
                     // goes online later (Host Game or Join in its menu) is paced from then on: a deterministic one would
                     // otherwise run flat out while its players wait, and its offline audio capture grows without end.
@@ -257,6 +265,7 @@ static class Player
                 if (net.IsClient && !net.IsServer && args.Contains("--until-still"))
                     Log.Info(net.WaitStill(double.TryParse(ArgValue(args, "--until-still"), System.Globalization.CultureInfo.InvariantCulture, out double quiet) ? quiet : 1.5, 60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; })
                         ? "net: everyone has stopped" : "net: still moving after a minute");
+                if (soak != null) Log.Info(soak.Summary());
                 Log.Info($"{(afterPlayers > 0 ? end : frames)} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
                 if (ArgValue(args, "--dump") is { } dump && runtime.ActiveScene != null) { File.WriteAllText(dump, SceneFormat.Write(runtime.ActiveScene.Dump())); Log.Info("state → " + dump); }
                 if (ArgValue(args, "--wav") is { } wav) { audio.WriteWav(wav); Log.Info($"sound → {wav} ({audio.CapturedFrames} samples)"); }
@@ -358,6 +367,28 @@ static class Player
     {
         public Kettle.GameUI.GameUiOverlay Overlay;
         public void Dispose() => Overlay?.Dispose();
+    }
+
+    /// <summary>With --steam, or when Steam started the game, the game's own rooms (its Host and Join buttons, through
+    /// <see cref="Kettle.Net.NetworkManager"/>) go through Steam: a room is a Steam lobby holding its six-character code,
+    /// reached over Steam's relay, so nobody forwards a port or shares an address. Without Steam (no library beside the
+    /// game, Steam not running, no app id) rooms stay LAN codes, and the log says why. A command-line session
+    /// (--host, --join, --room) starts Steam itself.</summary>
+    static void SteamRooms(string[] args, Kettle.Net.NetworkSession net)
+    {
+#if !KETTLE_MOBILE
+        bool launchedBySteam = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SteamAppId"));
+        if (!args.Contains("--steam") && !launchedBySteam) return;
+        if (args.Contains("--host") || ArgValue(args, "--join") != null || ArgValue(args, "--room") != null) return;
+        SteamAppId();
+        var steam = Kettle.Net.Steam.SteamworksNetworking.TryStart(out string why);
+        if (steam == null) { Log.Warn($"net: no Steam ({why}): rooms are LAN codes"); return; }
+        Kettle.Net.Steam.SteamTransport one = null;   // one transport, started afresh for each room
+        Func<Kettle.Net.IPeerTransport> viaSteam = () => one ??= new Kettle.Net.Steam.SteamTransport(steam);
+        Kettle.Net.NetworkManager.DefaultTransport = viaSteam;
+        net.Manager.Transport = viaSteam;
+        Log.Info($"net: rooms go through Steam as {steam.MyName} (lobbies by code, Steam's relay)");
+#endif
     }
 
     /// <summary>--host [PORT] opens a room (--players N waits for N others first); --join HOST:PORT or --room CODE joins
