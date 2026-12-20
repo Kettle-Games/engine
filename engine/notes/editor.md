@@ -5,6 +5,25 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 16 (round 6, E1a+E1b): a lighter corner; Live edit in the run's ▾ menu (Ctrl L); assets follow it.**
+- Stopped: the corner is the inspector toggle, the people (dashed + when alone) and a blue Play.
+- Running: one joined blue run control, Pause (Play while paused) · Stop with the run time · ▾ (ids "pause", "stop",
+  "run menu", the whole "run"). No separate Live or Restart buttons. With Live edit off a small crossed pen shows
+  inside Stop ("live off"), the only sign.
+- ▾ opens the run settings ("run settings"): Live edit (Ctrl L, on by default, saved per person) and Pause on
+  errors (the console's switch), each with a line under it; then Hide the editor F1, Pause F2, Stop Ctrl P.
+  Turning Live edit off or on toasts "Live edit off · changes last until Stop" / "Live edit on · your changes are kept".
+- Editor hidden: only a small pill, Pause F2, the blue Stop with the time and Ctrl P, Editor F1; no avatars.
+- The people popover from the avatars was already there (who, where, Edit/Play, Follow/Go to, Copy link);
+  Invite by name is next (E1c).
+- Assets (R5): with Live off while running, a data asset's field typed in the library pane (or its Open large) is
+  sent as engine's `now file "path" ADDRESS value`; the pane shows the run's value; Stop's toast counts it and
+  "Keep them" sends `file set`. Live on keeps `file set` (the file and the running copy). A prefab's fields in the
+  pane still use `file set` either way (`now file` reaches data assets only). Until engine wires LiveBridge.Stop to
+  Runtime.Stop, a `now file` value stays in the running copy after Stop (asked of engine).
+- Not yet with Live off: hierarchy edits (create, delete, reparent), placing from the library and add/remove
+  component still change the scene; they'd need live-only structure edits in the kernel.
+
 **Round 15: no Restart anywhere in the editor.** The docked "All panels" top bar is Stop (Play when stopped),
 Pause, Step, From start, Undo, Redo, Save; stopped, it has Play, From start, Undo, Redo, Save. Back to before
 and "undo right after a restart" are gone from the shell; a peer's restart in a shared session (net's, until

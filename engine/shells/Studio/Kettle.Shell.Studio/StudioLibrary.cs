@@ -504,8 +504,9 @@ public sealed partial class StudioShell
             }
             if (id != null)
             {
-                // editable: `file set` through History (undo puts it back)
-                if (ui.TextField(box, id, value, out var typed) && typed != null && typed != value) Commands.Send(set + typed);
+                // editable: `file set` through History (undo puts it back); Live off while running, the run's only
+                string shown = RunFileValue(set) ?? value;
+                if (ui.TextField(box, id, shown, out var typed) && typed != null && typed != shown) SendFileEdit(set, typed);
                 y += 30;
                 continue;
             }
@@ -611,6 +612,7 @@ public sealed partial class StudioShell
                                      || p.Value.ValueKind == JsonValueKind.String && PaneValue(p.Value) == p.Value.GetString()
                                      || p.Value.ValueKind == JsonValueKind.Array && p.Value.GetArrayLength() == 3 && p.Value[0].ValueKind == JsonValueKind.Number;
                         string set = $"file set {Quoted(e.Path)} {at}{p.Name} ";
+                        dataPrefixes.Add(set);   // Live off while running: `now file` (StudioNow)
                         // a list (not a vector) or a nested class: its size here, Open large to edit it
                         if (!typed && p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
                         {

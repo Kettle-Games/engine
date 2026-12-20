@@ -36,10 +36,11 @@ static partial class EditorChecks
         Expect.That(kettle.X < selector.X && selector.X < search.X && search.X < history.X && history.X < scenePanel.X
                     && kettle.X > m && scenePanel.Right < m + FocusChrome.Corner && selector.Bottom < m + FocusChrome.Head,
             $"the scene corner: Kettle, the scene's name, search, History, its toggle ({kettle}, {selector}, {search}, {history}, {scenePanel})");
-        var sessionPanel = At("session panel"); var faces = At("people"); var pause = At("pause"); var play = At("stop");
-        Expect.That(sessionPanel.X > 1280 - m - FocusChrome.Corner && sessionPanel.X < faces.X && faces.Right < pause.X && pause.X < play.X && !Shown("restart")
-                    && play.Right <= 1280 - m && play.Bottom < m + FocusChrome.Head,
-            $"the session corner while running: its toggle, the people, Pause and Stop with the run's time, no Restart ({sessionPanel}, {faces}, {pause}, {play})");
+        var sessionPanel = At("session panel"); var faces = At("people"); var pause = At("pause"); var play = At("stop"); var runMenu = At("run menu"); var run = At("run");
+        Expect.That(sessionPanel.X > 1280 - m - FocusChrome.Corner && sessionPanel.X < faces.X && faces.Right < pause.X && pause.Right == play.X && play.Right == runMenu.X
+                    && run.X == pause.X && run.Right == runMenu.Right && !Shown("restart") && !Shown("live") && !Shown("live off")
+                    && runMenu.Right <= 1280 - m && run.Bottom < m + FocusChrome.Head,
+            $"the session corner while running: its toggle, the people, then one joined run control Pause · Stop with the run's time · ▾; no Restart or Live button ({sessionPanel}, {faces}, {pause}, {play}, {runMenu})");
         Expect.That(Shown("invite") && At("invite").X > faces.X, "alone: the invite circle after your face");
         var library = At("library"); var select = At("tool select"); var more = At("tool more");
         Expect.That(MathF.Abs((library.X + more.Right) / 2 - 640) < 8 && library.X < select.X && more.Bottom <= 720 - m && more.Bottom > 720 - m - FocusChrome.Bar,
@@ -402,8 +403,9 @@ static partial class EditorChecks
         Key(ViewKeys.F1);
         Expect.That(studio.Playing && studio.Running && !Shown("scene panel") && !Shown("tool select") && !Shown("scene selector") && !Shown("session panel"),
             "F1 hides the editor: the game, the corners and the tool pill gone");
-        Expect.That(Shown("edit") && Shown("pause") && !Shown("restart") && Shown("stop") && Shown("people") && At("edit").Right <= 1280 - m && At("edit").Y < m + 10,
-            "the session corner stays as one compact pill: the people, Pause, Stop, Editor");
+        Expect.That(Shown("edit") && Shown("pause") && !Shown("restart") && Shown("stop") && !Shown("people") && At("edit").Right <= 1280 - m && At("edit").Y < m + 10
+                    && At("pause").Right < At("stop").X && At("stop").Right < At("edit").X,
+            "the editor hidden: only a small pill, Pause F2, Stop with the time and Ctrl P, Editor F1; no avatars");
         Expect.That(!Shown("invite"), "no invite circle with the editor hidden");
         Key(ViewKeys.F1);
         Expect.That(!studio.Playing && Shown("scene panel") && Shown("stop"), "F1 shows the editor again, still running");
