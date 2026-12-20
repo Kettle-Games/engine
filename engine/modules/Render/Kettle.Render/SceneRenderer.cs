@@ -122,6 +122,7 @@ public sealed partial class SceneRenderer : IDisposable
         public int Grass;        // grass (Bards/Grass): its uniforms in this frame's grass list + 1 (0: not grass)
         public int Foliage;      // foliage (Bards/Foliage): its uniforms in this frame's foliage list + 1 (0: not foliage)
         public int Ground;       // a terrain with Bards' ground detail (1; 0: not)
+        public int Water;        // Bards' water: its values in this frame's water list + 1 (0: not water; drawn in its own pass)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
@@ -170,6 +171,7 @@ public sealed partial class SceneRenderer : IDisposable
             CreateGrass(attributes);
             CreateFoliage(attributes);
             CreateTerrain(attributes);
+            CreateWater(attributes);
         }
         CreatePostPipelines();
         CreateTaaPipelines();
@@ -426,6 +428,7 @@ public sealed partial class SceneRenderer : IDisposable
         facing.Clear();
         glassLineCount = 0;
         groundFog = null;
+        waterCount = 0;
         FindCamerasIn(scene);
         var cam = PickCameras();
         // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame (the editor's
@@ -481,6 +484,7 @@ public sealed partial class SceneRenderer : IDisposable
         BardsFog();
         PrepareSky(cam, lighting, viewProjection, camPos);
         PrepareGroundFog(drawViewProjection, finalProj);
+        PrepareWater(finalProj);
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = drawViewProjection;
         MarkVisible(viewProjection);
@@ -689,6 +693,7 @@ public sealed partial class SceneRenderer : IDisposable
             s.resolved = s.mesh;
         }
         if (s.meshIndex < 0) return;
+        if (s.m_Materials.Length > 0 && IsWater(s.m_Materials[0])) { AddWater(s.meshIndex, 0, meshes[s.meshIndex].IndexCount, world, s.m_Materials[0]); return; }
         Color color = s.color, emissive = s.emissive;
         float metallic = s.metallic, roughness = s.roughness;
         if (s.HasInputs) s.Inputs(0, ref color, ref emissive, ref metallic, ref roughness);
@@ -727,6 +732,7 @@ public sealed partial class SceneRenderer : IDisposable
         d.Grass = 0;
         d.Foliage = 0;
         d.Ground = 0;
+        d.Water = 0;
         d.OutOfView = false;
         d.Order = gatherOrder;
         var b = meshes[mesh].Sphere;
@@ -839,17 +845,26 @@ public sealed partial class SceneRenderer : IDisposable
         // opaque and cut-out surfaces in gathered order, then see-through ones from far to near
         int culled = 0;
         for (int i = 0; i < drawCount; i++)
-            if (draws[i].Pipeline < 2)
+            if (draws[i].Pipeline < 2 && draws[i].Water == 0)
             {
                 if (draws[i].OutOfView) { culled++; continue; }
                 DrawOne(pass, ref draws[i], ref boundMesh, ref boundPipeline, ref boundMaterial);
             }
+        CulledDraws = culled;
+        if (!builtWater) DrawSeeThrough(pass);
+    }
+
+    /// <summary>See-through surfaces from far to near, then particles: in the forward pass, or after the water.</summary>
+    void DrawSeeThrough(GpuPass pass)
+    {
+        int boundMesh = -1, boundPipeline = -1, culled = 0;
+        GpuMaterial boundMaterial = null;
         for (int k = 0; k < blendCount; k++)
         {
             if (draws[blendOrder[k]].OutOfView) { culled++; continue; }
             DrawOne(pass, ref draws[blendOrder[k]], ref boundMesh, ref boundPipeline, ref boundMaterial);
         }
-        CulledDraws = culled;
+        CulledDraws += culled;
         DrawParticles(pass);
     }
 
@@ -951,6 +966,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeTerrain();
         DisposeSky();
         DisposeGroundFog();
+        DisposeWater();
         DisposeInstancing();
         DisposeGrass();
         DisposeHdr();
