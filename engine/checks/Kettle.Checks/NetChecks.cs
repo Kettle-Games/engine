@@ -264,7 +264,15 @@ static class NetChecks
         while (code == null && sw.Elapsed.TotalSeconds < 30 && !host.Exited) { code = Regex.Match(host.Text, @"room code (\S+)").Groups[1].Value is { Length: > 0 } c ? c : null; Thread.Sleep(20); }
         Expect.That(code != null, "the host printed its room code\n" + host.Text);
         Expect.That(RoomCode.TryDecode(code, out _, out _), "it's a room code: " + code);
-        using var a = Start(exe, dir, "--frames", "240", "--deterministic", "--room", code, "--replay-input", Path.Combine(dir, "a.input"), "--shot", joinerShot, "--size", "640x360");
+        // the joiner looks last once the host has played its frames (the host starts them when the joiner is in, and a
+        // slow machine's host can be seconds behind: a Mac runner starting its GPU), then once everything is still
+        string hostDone = Path.Combine(dir, "host-done");
+        File.Delete(hostDone);
+        using var a = Start(exe, dir, "--frames", "240", "--deterministic", "--room", code, "--replay-input", Path.Combine(dir, "a.input"), "--shot", joinerShot, "--size", "640x360",
+            "--wait-for", hostDone, "--until-still", "1");
+        sw.Restart();
+        while (!host.Text.Contains("B received in all") && sw.Elapsed.TotalSeconds < 120 && !host.Exited && !a.Exited) Thread.Sleep(20);
+        File.WriteAllText(hostDone, "");
         foreach (var m in new[] { a, host }) Expect.That(m.Wait(120), $"{m.Name} finished\n{m.Text}");
         foreach (var m in new[] { a, host }) Expect.Equal(0, m.Code, $"{m.Name} exit code\n{m.Text}");
 

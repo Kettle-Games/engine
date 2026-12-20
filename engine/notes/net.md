@@ -427,6 +427,11 @@ does, showed two faults:
   only because its hero's variables happened to have been looked up already. Now an RPC handler looks up its
   behaviour's variables before it runs.
 
+net-meadow-room failed once on a Mac runner the same way: the joiner had played its 240 frames, and left, before
+the host walked. The host starts its frames only once the joiner is in, and was busy starting its GPU, so the joiner
+received 185 B in all. The joiner now gets `--wait-for`, released once the host logs its frames done, then
+`--until-still 1`. It passes with the host walking 5 s late (frames 300–330), which the old timing can't.
+
 net-meadow-4 now always starts the third player 3 s late. Old engine: "player a heard player 2's 2 jump(s)" fails.
 Now it passes 3 of 3, taking about 14 s instead of 9. An in-process version didn't catch it: there a later join sends
 the values again, which the built players' sequence doesn't. So the check stays with the built players.
