@@ -179,9 +179,9 @@ holds only *who* and *the run*:
 - **Running:** Play becomes **one joined blue control**: ⏸ Pause · ■ Stop with the run time ·
   ▾. No separate Live, Pause or Restart buttons.
 - **▾ opens the run settings:** *Live edit* (Ctrl L, on by default) and *Pause on errors*, each a
-  switch with one line under it; then *Hide the editor* F1, *Pause* F2, *Stop* Ctrl P. With Live
-  edit off, a small crossed pen shows inside the run control (and a toast says so when it's
-  turned off); that's the only sign.
+  switch with one line under it; then *Hide the editor* F1, *Pause* F2, *Stop* Ctrl P. **The run
+  control always shows the Live edit state** after the time: a pen when on, a crossed pen when
+  off (the hidden pill shows it too). See *Live edit* below for the edit toasts.
 - **People and sharing:** the avatars open who is here, where, what they're doing, and whether
   they're editing or playing; *Copy invite link*, *Invite by name*, *Follow…*.
 - **Editor hidden (playing):** only a small pill: Pause F2, the blue Stop with the time and
@@ -258,9 +258,15 @@ Instead there is one switch.
 - **Stopped, edits change the scene.** No switch is shown; nothing to save, with History.
 - **Running, *Live edit* is a setting of the run**, in the run control's ▾ menu (Ctrl L). It covers
   every edit (the inspector, the hierarchy, placing, the library), so it belongs with the run, not
-  in the inspector. Off shows a small crossed pen inside the run control, and a toast says "Live
-  edit off · changes last until Stop". One setting for the whole editor, remembered per person,
-  **on by default**.
+  in the inspector. One setting for the whole editor, remembered per person, **on by default**.
+- **You can always tell which it is (2026-12-20):**
+  - **Always visible:** the run control (and the hidden pill) shows a pen after the run time when
+    Live edit is on and a crossed pen when it's off. Hovering it says "Live edit on: your changes
+    are kept" or "Live edit off: changes last until Stop".
+  - **At the moment it matters:** each edit made while running shows a short toast above the tool
+    pill that names the change and what happened to it. On: "**Kept** · Walk speed 3.2 → 4.0 ·
+    *Undo*". Off: "**For this run only** · Walk speed 3.2 → 4.0 · *Keep*". Edits in quick succession
+    update one toast; it fades after a few seconds. *Keep* keeps that one change in the scene.
 - **Live edit on:** what you change while running is changed in the running game *and* kept in
   the scene, exactly as if you had made it while stopped (History records it). Only your edits
   are kept, never what the game itself did (the bard walking doesn't move where it starts).
@@ -393,5 +399,7 @@ Undo that too?").
     in the session corner (option A: Play becomes Stop with the run time, Pause beside it; a
     compact pill when hidden); no Restart; round 6: Pause · Stop · ▾ as one joined run control,
     Live edit and Pause on errors in its ▾ menu, people and sharing from the avatars, the hidden
-    pill showing keys (F1 to click) (on: your edits are kept; off: they last until Stop, with *Keep them* in
+    pill showing keys (F1 to click); the Live edit state always shown as a pen or crossed pen in
+    the run control, and each edit while running toasts "Kept · … · Undo" or "For this run only ·
+    … · Keep" (on: your edits are kept; off: they last until Stop, with *Keep them* in
     Stop's toast); what drives a value written under it; no previews under folded components.
