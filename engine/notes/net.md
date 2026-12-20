@@ -397,6 +397,24 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## live-sessions-tls: "Oak readable on the wire", once (20 Dec)
+
+Linux at next b272f88 failed once: the relay found "Oak" in the bytes between the clients and `kettle serve`. Nothing
+goes out before TLS:
+- `SessionDial.Connect` with a token, and `SessionListener` with a certificate, both finish the TLS handshake before a
+  `StreamWire` exists. Every client in the check dials with a token, its redials too.
+- The plain-TCP probe goes straight to the server, not through the relay.
+- The handshake's only clear text is the certificate's "CN=kettle serve", and only under TLS 1.2.
+
+It was chance. The relay sees about 26 KB of ciphertext, and any given 3 bytes turn up in that about one run in 700:
+0.12% of 20,000 random 26 KB buffers hold "Oak". The longer strings in the same test ("FF0000", "localPosition") have
+never matched.
+
+The check now looks only for strings of 7 bytes or more, each of which is in the plain messages (an op's label
+reads "set World/Oak.Shape.color #FF0000"): "World/Oak", "#FF0000", "\"hello\"", "localPosition" and the invite's
+secret. A chance match is then about 1 in 10¹² per run. It also keeps each direction of each link apart, so a match
+can't span two unrelated chunks.
+
 ## NetworkManager.Singleton is null without a NetworkManager (20 Dec)
 
 Playing Bards' Overworld directly (the editor's Play, no menu) gave no player. Kettle's `NetworkManager.Singleton` was
