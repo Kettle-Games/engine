@@ -1547,10 +1547,14 @@ public sealed partial class StudioShell : IShell
         foreach (var comp in o.Components)
             switch (comp.Type)
             {
-                case "Light": return Icon.Light;
+                case "Light":
+                    return comp.Get("kind")?.AsString is { } kind && kind.Equals("directional", StringComparison.OrdinalIgnoreCase) ? Icon.Sun : Icon.Light;
                 case "Camera": return Icon.Camera;
-                case "AudioSource": return Icon.Sound;
+                case "AudioSource" or "MusicZone": return Icon.Music;
                 case "Terrain": return Icon.Terrain;
+                case "Atmosphere" or "Fog" or "GroundFog" or "Volume" or "Sky" or "Skybox" or "DayNightCycle": return Icon.Sky;
+                case "ParticleSystem" or "Particles" or "VisualEffect" or "TrailRenderer": return Icon.Effect;
+                case "WaterBody" or "Water": return Icon.Water;
             }
         if (o.GetComponent("Shape")?.Get("mesh")?.AsString is { } mesh)
             return mesh switch { "sphere" => Icon.Sphere, "plane" => Icon.Plane, _ => Icon.Object };
@@ -1758,7 +1762,7 @@ public sealed partial class StudioShell : IShell
             bottom = keptTop - 8;
         }
         var filterRow = new Rect(r.X + 10, y, r.W - 20, 28);
-        if (ui.TextField(filterRow, "hierarchy search", search, out var typed, "Filter...")) { search = typed.Trim(); ui.ScrollTo("hierarchy", 0); }
+        if (ui.TextField(filterRow, "hierarchy search", search, out var typed, "Filter...", Icon.Search)) { search = typed.Trim(); ui.ScrollTo("hierarchy", 0); }
         y = filterRow.Bottom + 4;
         var area = new Rect(r.X + 6, y, r.W - 12, Math.Max(0, bottom - y));
         Reveal(area);
