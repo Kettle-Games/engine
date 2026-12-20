@@ -397,6 +397,65 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## Smaller poses, and fewer from far off (20 Dec)
+
+The Coordinator asked for under 5 KB/s per joiner with Bards' 18 creatures, with net-audit kept at 0 B. Two changes
+(wire version kettle-net-6):
+
+**Smaller poses.** A moving pose is now 31 bytes; it was 51. A rest or teleport pose is 43.
+- netId: 8 bytes.
+- One byte holds the kind (2 bits) and the transform's index (6 bits, so 64 a network object).
+- The mover is a varint.
+- The mover's time is 4 bytes, in tenths of a millisecond. It wraps after 119 hours.
+- The position is 12 bytes.
+- A moving pose's rotation is 4 bytes, smallest-three. It is at most 0.19° off; net-interest checks 2000 random
+  rotations.
+- A rest or teleport keeps the whole quaternion, so a stop still lands exactly.
+- netId stays 8 bytes: a scene object's ID is its 64-bit entity ID, so a varint wouldn't shrink it. Session-local
+  handles could save about 6 more bytes a pose.
+
+**Interest (host side).** `NetworkSession.NearDistance` = 50, `FarDistance` = 200 and `FarRate` = 5 decide how often
+each other player gets a moving pose. The distance is from that player's own player object (its first networked
+transform: Bards' `Player View`).
+- Within 50 m: every pose.
+- From 50 to 200 m: 5 a second.
+- Beyond 200 m: none.
+- Rests and teleports still go to everyone. So a creature that stops out of range is right when you come near, and
+  one that moved meanwhile jumps there (teleportDistance) while you're still far off.
+- `FarDistance = 0` turns interest off.
+- Why 50 m: Bards' crow and boar calls are heard out to 40–45 m (`cawMaxDistance`, `callMaxDistance`).
+- Every creature in the Overworld is 160 m or more from the start.
+- At 5 Hz the follower still glides, with no stalls: its catch-up rule keeps it just behind the newest pose. I tried
+  a playback delay that grows with the gap between poses, but it made no difference, so it isn't in.
+- The per-player send times are a small array on each NetworkTransform, grown when a player first appears; nothing is
+  allocated a frame.
+
+`net-interest` (new): a host walks a creature round a circle 20 m, 120 m and 400 m from a player's walker.
+- Bytes reaching the player: 936 B/s near, 171 B/s far, 6 B/s out of range (the clock).
+- The far copy glides: the biggest step is 0.080 m against 0.067 m a frame, and it never stands still.
+- It stops exactly out of range, and is where the host put it when it comes back near.
+- With interest off it fails ("far: 936 B/s against 936 near").
+
+net-audit (four players walking near each other, so interest doesn't apply; smaller poses only), payload a second:
+
+| | before | now |
+|---|---|---|
+| host sends | 13.8 KiB/s | 8.7 KiB/s |
+| each player sends | 1.5 KiB/s | 0.9 KiB/s |
+| each player receives | 4.9 KiB/s | 3.2 KiB/s |
+
+Bards, two built players (payload a second, after the joiner is in):
+
+| Joiner | Joiner down, before | Joiner down, now | Joiner up |
+|---|---|---|---|
+| standing at the start | 15–20 KB/s | 0.4–0.9 KB/s | 0 |
+| riding with the caravan hitched | 15–20 KB/s | 2.4–2.7 KB/s | 0.7–1.2 KB/s |
+| standing among the Knell crows | — | 1.4–1.9 KB/s | 0 |
+| the whole 18 s caravan run | 264 KB | 37 KB | 17 KB |
+
+Pictures (current code): `docs/status/net/bards-caravan-host.png`, `bards-caravan-joiner.png` (the same run as
+before, the same result) and `bards-crow-joiner.png` (beside a Knell crow).
+
 ## Bards' shared systems with two built players (20 Dec)
 
 Two built players on one machine (host by Bards' menu, join by room code), each driven only through Bards' own input:
@@ -423,7 +482,8 @@ Ranked by how much each matters:
    kinematic until its rider's machine simulates it. Kettle's physics noticed a layer change but not an `isKinematic`
    change, so the horse never moved for its rider. A change of `isKinematic` or FreezeAll now rebuilds the body.
    There is a new check, `physics-kinematic-switch` (it failed before).
-3. **Bandwidth: the host sends each joiner about 15–20 KB/s from the moment they arrive, riding or standing.** Most
+3. **Bandwidth (since cut to 0.4–2.7 KB/s: "Smaller poses, and fewer from far off" above): the host sent each joiner
+   about 15–20 KB/s from the moment they arrived, riding or standing.** Most
    of it is the 18 crows and boars, now synced for the first time: 30 poses a second each, about 51 bytes a pose.
    The rider sends 1.2–1.8 KB/s (riding with the caravan: about 18 s, 20 KB up, 264 KB down). The host's upload grows
    with each joiner (about 60 KB/s for four). Next: smaller poses (float32 position, smallest-three rotation, a short

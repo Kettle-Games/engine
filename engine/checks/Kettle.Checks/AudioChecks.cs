@@ -26,6 +26,36 @@ public sealed class AudioCue : Behaviour
     }
 }
 
+/// <summary>Splits frames' allocations by stage, allocating nothing itself. <see cref="First"/> goes in before the
+/// audio system, <see cref="Last"/> after it; <see cref="Tick"/> and <see cref="Ticked"/> go around each frame.</summary>
+sealed class AllocationProbe
+{
+    public readonly Stage First, Last;
+    /// <summary>Bytes in the runtime's start of frame (loads, input), the scripts, the audio system, and after.</summary>
+    public long Start, Scripts, Audio, After;
+    public long FirstFrame = -1, LastFrame = -1;
+    long frameBegin, mark;
+
+    public AllocationProbe() { First = new Stage(this, true); Last = new Stage(this, false); }
+    static long Now => GC.GetAllocatedBytesForCurrentThread();
+    void Cut(ref long into) { long now = Now; into += now - mark; mark = now; }
+    public void Clear() { Start = Scripts = Audio = After = 0; FirstFrame = LastFrame = -1; }
+    public void Tick() => frameBegin = mark = Now;
+    public void Ticked(long frame)
+    {
+        Cut(ref After);
+        if (mark != frameBegin) { if (FirstFrame < 0) FirstFrame = frame; LastFrame = frame; }
+    }
+    public string Where() => FirstFrame < 0 ? "no frame allocated"
+        : $"frames {FirstFrame} to {LastFrame}: start of frame {Start} B, scripts {Scripts} B, audio {Audio} B, after {After} B";
+
+    public sealed class Stage(AllocationProbe p, bool first) : IRuntimeSystem
+    {
+        public void FrameStart(float dt) { if (first) p.Cut(ref p.Start); }
+        public void FrameEnd(float dt) { if (first) p.Cut(ref p.Scripts); else p.Cut(ref p.Audio); }
+    }
+}
+
 /// <summary>Milestone 8: sound plays in order, offline in lockstep with deterministic frames.</summary>
 static class AudioChecks
 {
@@ -105,7 +135,12 @@ static class AudioChecks
         AudioClip.FromSamples("c", Cos(880, 0.05f, 48000, 1), 1, 48000).WriteWav(Path.Combine(dir, "sounds/c.wav"), 16);
 
         var r = new Runtime { Deterministic = true };
+        // where a frame's bytes go, if any: probes before and after the audio system split it into the runtime's own
+        // start (loads, input), the scene's scripts and the audio
+        var probe = new AllocationProbe();
+        r.Add(probe.First);
         var audio = AudioModule.Register(r, dir, offline: true);
+        r.Add(probe.Last);
         r.Types.Register<AudioCue>();
         var data = new SceneData { Name = "audio" };
         // frame f renders samples [(f-1)*800, f*800): a Play in frame f starts at (f-1)*800
@@ -139,10 +174,12 @@ static class AudioChecks
         Expect.Equal(3, audio.ClipsLoaded, "clips loaded once per path");
 
         // steady state: one looping source, nothing allocates
+        probe.Clear();
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int f = 71; f <= 270; f++) r.Tick(1 / 60.0);
+        int gcs = GC.CollectionCount(0);
+        for (int f = 71; f <= 270; f++) { probe.Tick(); r.Tick(1 / 60.0); probe.Ticked(f); }
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Expect.Equal(0L, bytes, "bytes allocated in 200 frames of audio");
+        Expect.Equal(0L, bytes, $"bytes allocated in 200 frames of audio ({probe.Where()}; {GC.CollectionCount(0) - gcs} collections ran)");
         for (int f = 271; f <= 310; f++) r.Tick(1 / 60.0);   // Hum disabled at 300
 
         var cap = audio.Captured;

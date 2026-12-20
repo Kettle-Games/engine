@@ -24,6 +24,13 @@ static partial class EditorChecks
               {"$id": "4661720000000002", "name": "Player Spawn", "components": [{"$type": "Transform", "$id": "4661720000000021", "localPosition": [300, 40, -200]}, {"$type": "PlayerSpawnPoint", "$id": "4661720000000022"}]}
             ]}
             """);
+        // an asset shaped like Bards' Day Cycle: its hour looks, a list of rows naming other assets
+        File.WriteAllText(Path.Combine(dir, "prefabs", "Noon.asset"), "{ \"kettle\": \"asset\", \"type\": \"AtmosphereProfile\", \"fields\": { \"fogEnd\": 900 } }\n");
+        File.WriteAllText(Path.Combine(dir, "prefabs", "Dawn.asset"), "{ \"kettle\": \"asset\", \"type\": \"AtmosphereProfile\", \"fields\": { \"fogEnd\": 300 } }\n");
+        File.WriteAllText(Path.Combine(dir, "prefabs", "Day Cycle.asset"), """
+            { "kettle": "asset", "type": "DayCycle", "fields": { "startHour": 10, "keys": [
+              { "hour": 6, "look": "prefabs/Dawn.asset" }, { "hour": 12.5, "look": "prefabs/Noon.asset" } ] } }
+            """);
         using var k = Kernel.Kernel.Open(dir);
         var runtime = new Runtime { Deterministic = true };
         runtime.Types.Register(typeof(Kettle.Render.Shape).Assembly);   // Shape's castShadows is a bool
@@ -75,7 +82,28 @@ static partial class EditorChecks
         k.Run("set World/Oak.Shape.fogGroundHeight 3", Who.Mouse);
         Run(2);
         Expect.Equal("Oak - fog ground height set to 3", studio.Toasts.Latest, "a field's name in words");
+
+        // ---- an asset's list (the hour looks) opens large from the library's pane: rows, names, one file set each ----
+        studio.LibraryAsset = "prefabs/Day Cycle.asset";
+        studio.PinBottom = true;
+        Run(5);
+        Click("open large pane keys");
+        Expect.That(studio.LargeAddress != null && Shown("large 1.hour") && Shown("large 1.look"), "the Day Cycle's keys open large as a table");
+        Click("large 0.hour");
+        Type("7");
+        string Cycle() => File.ReadAllText(Path.Combine(dir, "prefabs", "Day Cycle.asset")).Replace(" ", "").Replace("\n", "").Replace("\r", "");
+        Expect.That(Cycle().Contains("\"hour\":7,"), "an hour typed in its cell is set in the file: " + Cycle());
+        Expect.Equal("Day Cycle · Keys: row 0 · Hour 6 → 7", studio.Toasts.Latest, "the toast says the row's change in words");
+        Click("large 1.look");
+        Type("Dawn");
+        Expect.That(Cycle().Contains("{\"hour\":12.5,\"look\":\"prefabs/Dawn.asset\"}"), "a look typed by its name is the project's file with that name: " + Cycle());
+        Expect.Equal("Day Cycle · Keys: row 1 · Look Noon → Dawn", studio.Toasts.Latest, "assets in the toast by their names");
+        k.Run("undo", Who.Mouse);
+        Run(5);
+        Expect.That(Cycle().Contains("prefabs/Noon.asset"), "undo puts the look back");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null); Run(3);
+        Expect.That(studio.LargeAddress == null && studio.PinBottom && studio.LibraryAsset == "prefabs/Day Cycle.asset", "Esc goes back to the asset's pane");
         studio.Dispose();
-        Note.Add("Bards' Overworld in the studio: opened where its game starts, no grid over its own ground, 0/1 switches as switches, assets by name, field names in words");
+        Note.Add("Bards' Overworld in the studio: opened where its game starts, no grid over its own ground, 0/1 switches as switches, assets by name, field names in words, an asset's list open large");
     }
 }

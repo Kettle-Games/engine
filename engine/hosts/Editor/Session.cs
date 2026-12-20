@@ -35,12 +35,15 @@ sealed class Session : IDisposable
     /// <summary>A command line: through the shared session when joined, else straight to the kernel.</summary>
     public Answer Run(string line, Who who) => Client != null ? Client.Run(line, who) : Kernel.Run(line, who);
 
+    /// <summary>Each message from the shared session as it comes (the shown shell says the ones meant for you).</summary>
+    public Action<string> Heard;
+
     /// <summary>Takes in the session's messages (call once a frame).</summary>
     public void PumpSession()
     {
         if (Client == null) return;
         Client.Pump();
-        foreach (var m in Client.Messages) Log.Info("session: " + m);
+        foreach (var m in Client.Messages) { Log.Info("session: " + m); Heard?.Invoke(m); }
         Client.Messages.Clear();
     }
 

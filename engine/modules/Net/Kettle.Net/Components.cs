@@ -129,7 +129,12 @@ public sealed class NetworkObject : Behaviour
         foreach (var b in e.components)
         {
             if (b is NetworkBehaviour nb) { nb.index = behaviours.Count; nb.net = this; behaviours.Add(nb); }
-            else if (b is NetworkTransform nt) { nt.poseIndex = transforms.Count; nt.net = this; transforms.Add(nt); }
+            else if (b is NetworkTransform nt)
+            {
+                // a pose names its transform in 6 bits
+                if (transforms.Count == 64) { Log.Warn($"{name}: only 64 NetworkTransforms an object are synced; {nt.name}'s isn't"); continue; }
+                nt.poseIndex = transforms.Count; nt.net = this; transforms.Add(nt);
+            }
         }
         foreach (var child in e.children)
             if (child.GetComponent<NetworkObject>() == null) Collect(child);
@@ -220,8 +225,9 @@ public class NetworkTransform : Behaviour
     /// <summary>The mover sends a new pose once it has moved more than this (metres) or turned more than this
     /// (degrees) since the last one sent. Whatever it is, the pose it stops at is sent exactly.</summary>
     public float PositionThreshold, RotAngleThreshold;
-    // accepted so converted scenes load; Kettle doesn't use them yet: it doesn't send scale, always sends full-precision
-    // positions and whole quaternions, and glides one way (notes/net.md, "NetworkTransform's settings")
+    // accepted so converted scenes load; Kettle doesn't use them yet: it doesn't send scale, sends full-precision
+    // positions, a moving pose's rotation in 32 bits and a stop's whole, and glides one way (notes/net.md,
+    // "NetworkTransform's settings" and "Smaller poses, and fewer from far off")
     public bool SyncScaleX = true, SyncScaleY = true, SyncScaleZ = true;
     public float ScaleThreshold = 0.01f;
     public bool UseHalfFloatPrecision, UseQuaternionSynchronization, UseQuaternionCompression, SlerpPosition;
@@ -264,6 +270,14 @@ public class NetworkTransform : Behaviour
     readonly Snap[] snaps = new Snap[16];
     int first, count;
     double playAt;
+    // the host: when each other player (by id) may next get a moving pose from far off (interest)
+    double[] nextTo = Array.Empty<double>();
+
+    internal ref double NextTo(int client)
+    {
+        if (client >= nextTo.Length) Array.Resize(ref nextTo, Math.Max(4, client + 4));
+        return ref nextTo[client];
+    }
 
     protected override void Awake() => net ??= GetComponentInParent<NetworkObject>();
 

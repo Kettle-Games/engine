@@ -63,6 +63,8 @@ public sealed partial class StudioShell
     /// <summary>The pane's lines; an editable one has the widget id it draws with and the line `file set` sends before
     /// the typed value.</summary>
     readonly List<(string label, string value, bool heading, string id, string set)> paneLines = new();
+    /// <summary>The pane's lists and nested classes, by their line's id: each opens large.</summary>
+    readonly Dictionary<string, FieldModel> paneRoom = new();
 
     // a press on a tile, and the asset being placed
     LibAsset libPressed, placing;
@@ -469,6 +471,17 @@ public sealed partial class StudioShell
             c.Text(r.X + 12, y + 5, label, Theme.Text);
             c.Clip(was2);
             var box = new Rect(r.X + r.W * 0.5f, y + 1, r.W * 0.5f, 24);
+            if (id != null && paneRoom.TryGetValue(id, out var room))
+            {
+                // the pane is narrow: its size as a word, and the button
+                float bw = FocusChrome.WordWidth(c, Icon.List, "Open large") + 20;
+                var button = new Rect(box.Right - bw, box.Y, bw, box.H);
+                c.Text(r.X + 12 + c.Measure(label) + 8, ui.TextY(box, TextSize.Small), room.Text, Theme.Dim, TextSize.Small);
+                c.RoundFill(button, 8, new Color(1, 1, 1, 0.08f));
+                if (FocusChrome.WordButton(ui, button, Icon.List, "Open large", room.LargeId)) OpenLarge(room);
+                y += 30;
+                continue;
+            }
             if (id != null)
             {
                 // editable: `file set` through History (undo puts it back)
@@ -507,7 +520,7 @@ public sealed partial class StudioShell
     void BuildPane()
     {
         paneFor = LibraryAsset; paneStamp = libStamp;
-        paneChips.Clear(); paneLines.Clear();
+        paneChips.Clear(); paneLines.Clear(); paneRoom.Clear();
         paneUsedBy = null; paneNote = null;
         var e = k.Workspace.Files.Get(LibraryAsset);
         var a = libAll.FirstOrDefault(x => x.E == e);
@@ -572,12 +585,29 @@ public sealed partial class StudioShell
                     foreach (var p in root.EnumerateObject())
                     {
                         if (p.Name.StartsWith('$') || p.Name == "kettle") continue;
-                        // a list, a nested class or another asset is shown, not typed into (Open large and picking an
-                        // asset in the pane: not yet)
+                        // another asset is shown, not typed into (picking an asset in the pane: not yet); a list or a
+                        // nested class opens large
                         bool typed = p.Value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False
                                      || p.Value.ValueKind == JsonValueKind.String && PaneValue(p.Value) == p.Value.GetString()
                                      || p.Value.ValueKind == JsonValueKind.Array && p.Value.GetArrayLength() == 3 && p.Value[0].ValueKind == JsonValueKind.Number;
-                        paneLines.Add((Words(p.Name, true), PaneValue(p.Value), false, typed ? "pane " + p.Name : null, typed ? $"file set {Quoted(e.Path)} {at}{p.Name} " : null));
+                        string set = $"file set {Quoted(e.Path)} {at}{p.Name} ";
+                        // a list (not a vector) or a nested class: its size here, Open large to edit it
+                        if (!typed && p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+                        {
+                            var v = Value.ParseJson(p.Value.GetRawText());
+                            if (NeedsRoom(v, null) && !(v.Kind == ValueKind.Array && v.TryVector3(out _)))
+                            {
+                                string lid = "open large pane " + p.Name;
+                                paneRoom[lid] = new FieldModel
+                                {
+                                    Value = v, Label = Words(p.Name, true), Text = RoomSummary(v), Large = true, LargeId = lid,
+                                    Id = "pane " + p.Name, Address = e.Path + " " + at + p.Name, Where = paneTitle, SetPrefix = set,
+                                };
+                                paneLines.Add((Words(p.Name, true), RoomSummary(v), false, lid, set));
+                                continue;
+                            }
+                        }
+                        paneLines.Add((Words(p.Name, true), PaneValue(p.Value), false, typed ? "pane " + p.Name : null, typed ? set : null));
                     }
                 }
                 catch (JsonException ex) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }

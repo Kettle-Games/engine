@@ -213,6 +213,8 @@ public sealed class Toasts : IDisposable
                 case DeltaKind.ComponentRemoved: return $"{name} - removed a component";
                 case DeltaKind.FileCreated: return "New file " + first.Path;
                 case DeltaKind.FileDeleted: return "Deleted " + first.Path;
+                case DeltaKind.FileMoved when first.Field != null && ListWords.Applies(first.Old, d[^1].New):   // an asset's list, in words
+                    return $"{FileName(first.Path)} · {ListWords.Title(first.Field[(first.Field.LastIndexOf('.') + 1)..])}: {ListWords.Change(first.Old, d[^1].New)}";
                 case DeltaKind.FileMoved when first.Field != null:   // file set: one field of an asset
                     return $"{FileName(first.Path)} - {Field(first.Field[(first.Field.LastIndexOf('.') + 1)..])} {Show(first.Old)} -> {Show(first.New)}";
                 case DeltaKind.FileMoved: return $"Moved {first.OldPath} -> {first.Path}";

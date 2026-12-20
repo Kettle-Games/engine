@@ -51,7 +51,7 @@ public sealed unsafe class GpuFrame : IDisposable
         uint size = (uint)(data.Length * sizeof(T));
         if (size == 0) return;
         if (size > buffer.Size) throw new ArgumentException($"{size} bytes don't fit a {buffer.Size}-byte buffer");
-        void* p = (void*)SDL_MapGPUTransferBuffer(device.Handle, buffer.Transfer, true);
+        void* p = GpuDevice.Map(device.Handle, buffer.Transfer, true);
         fixed (T* src = data) System.Buffer.MemoryCopy(src, p, size, size);
         SDL_UnmapGPUTransferBuffer(device.Handle, buffer.Transfer);
         var copy = SDL_BeginGPUCopyPass(cmd);
@@ -73,7 +73,7 @@ public sealed unsafe class GpuFrame : IDisposable
         uint size = (uint)(rows * texture.Width * GpuTexture.BytesPerPixel(texture.Format));
         if (pixels.Length < size) throw new ArgumentException($"texture {texture.Name}: {pixels.Length} bytes for {size}");
         var transfer = texture.RowTransfer();
-        void* p = (void*)SDL_MapGPUTransferBuffer(device.Handle, transfer, true);
+        void* p = GpuDevice.Map(device.Handle, transfer, true);
         fixed (byte* src = pixels) System.Buffer.MemoryCopy(src, p, size, size);
         SDL_UnmapGPUTransferBuffer(device.Handle, transfer);
         var copy = SDL_BeginGPUCopyPass(Cmd);
