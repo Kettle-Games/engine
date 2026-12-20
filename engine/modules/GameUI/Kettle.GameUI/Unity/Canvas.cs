@@ -11,10 +11,10 @@ public enum AdditionalCanvasShaderChannels { None = 0, TexCoord1 = 1, TexCoord2 
 /// The root of a UI drawn over the screen (Unity's Canvas). Its RectTransform is the screen in canvas units (the
 /// screen's pixels over <see cref="scaleFactor"/>); the elements under it draw in order, later siblings on top, over
 /// the game UI declared in code. Root canvases draw by <see cref="sortingOrder"/>. Screen Space Camera draws as an
-/// overlay too; World Space isn't drawn yet.
+/// overlay too. World Space draws in the scene (CanvasWorld.cs).
 /// </summary>
 [RequireComponent(typeof(RectTransform))]
-public sealed class Canvas : Behaviour
+public sealed partial class Canvas : Behaviour
 {
     public RenderMode renderMode = RenderMode.ScreenSpaceOverlay;
     public int sortingOrder;

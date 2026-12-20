@@ -60,23 +60,25 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   prefab named by a data asset as a template, and the converter writes prefabs and data assets until neither asks
   for more. The screen now lists 9 instruments. Checked in `unity-assets`.
 
-### What a player would still see or hear (ranked, 20 Dec)
+### What a player would still see or hear (ranked, 20 Dec, second pass)
 
-The run logs no `not yet:` line, no script exception and one warning (no microphone). The built player's 200 frames
-into the castle town log the same (docs/status/m13-bards-built-gate.png). What's left was found by looking and
-listening:
+The first pass's items (the performance wheels, the muses' glow, silent missing shaders, the caravan's Instruments
+tab) are fixed or with render. The second pass looked at four areas in the built player (map and journal by their
+keys, every menu tab, a host and a joiner side by side) and measured bards-play's recorded notes:
 
-1. **The performance wheels draw as a few small rings** instead of frosted arcs round the bard (the note, loop and
-   instrument wheels; docs/status/m13-bards-play-notes.png). Bards draws each wedge as a LineRenderer with
-   "Bards/Glass Line", an arc drawn as a distance field from `_GlassArc` and a world-to-local matrix in each line's
-   property block (refreshed in `RenderPipelineManager.beginContextRendering`). Render lane (sent).
-2. **Muses don't glow.** "[MuseObject] Resources/InspirationGlow shader missing; no glow": `Resources.Load<Shader>`
-   finds nothing for InspirationGlow and InspirationRing (Bards keeps the shaders in Resources). The converter can
-   list them in resources.json by their shader names if render wants that. Render lane (sent).
-3. **Shaders Kettle doesn't have are silent.** `Shader.Find("Bards/Glass Line")` gave no `not yet:` line, so the
-   list above was found only by looking. Bards also asks for Overlay Line, Beacon Smoke, Flat Terrain and the
-   hidden Ground Fog Sim by name. Render lane (sent).
-4. Fixed: the caravan screen's empty Instruments tab (above).
+1. **Sound and music mix: nothing found.** The synth's source is 2D at volume 1 with no mixer group, as Bards sets
+   it, so its level is MeltySynth's own (peaks at −21 dBFS in bards-notes.wav). No clicks at block edges (the
+   largest second difference is a normal attack). Unchecked without Unity to compare: Kettle pans a 3D stereo
+   source by summing it to mono with an equal-power law that keeps the centre at full level; FMOD may put the centre
+   3 dB lower, which would make 3D sources (muses, songbirds) a little louder here than in Unity.
+2. **UI text: nothing found.** TextMeshPro text draws as MSDF (sharp at every size) and logs no `not yet:` line.
+3. **Map screen: as Bards draws it**: the tabs, the parchment, roads, river, places, the player's marker, the hints.
+4. **Journal: as Bards draws it.** The zone banner ("Swell / G major, 4/4") shows faintly through the menu's dark
+   backdrop for its last seconds: Bards' own order (the banner's canvas sorts at 50, under the menu), the same in
+   Unity.
+5. **World Space canvases now draw** (gameui-world-canvas): the only one in Bards is the old remote-player face on
+   the Face layer, which Bards' main camera leaves out, so it stays hidden, as in Unity. Before, Kettle skipped
+   World Space canvases altogether and would have drawn none a camera does see.
 
 Not problems, checked against Bards: the Overworld is silent until someone plays (it has no ambient sources);
 "Username arrived in Swell" is Bards' offline name; the town is dark at night (no NightLights are placed in the

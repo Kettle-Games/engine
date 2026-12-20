@@ -627,7 +627,7 @@ public sealed partial class SceneRenderer : IDisposable
         {
             var b = cs[i];
             if (b.isDestroyed || !b.enabled || b is Renderer { forceRenderingOff: true } or Renderer { lodHidden: true }) continue;
-            if (b is Renderer ? !seen : drawsOnly) continue;   // a layer the camera doesn't see; an overlay takes only renderers
+            if (b is Renderer or IFacesView ? !seen : drawsOnly) continue;   // a layer the camera doesn't see; an overlay takes only what draws
             if (drawsOnly && b is IFacesView && (baseMask & (1 << e.layer)) != 0) continue;   // lines the base camera drew already
             var renderer = b as Renderer;
             gatherOrder = renderer?.sortingOrder ?? 0;
