@@ -151,6 +151,7 @@ public sealed partial class StudioShell : IShell
         if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (!ui.Typing) Shortcuts(input);
         ToolKeys(input);
+        BrushKeys(input);
 
         SceneOverlay(c, input);
         BrushRing(input);
@@ -188,7 +189,7 @@ public sealed partial class StudioShell : IShell
 
     /// <summary>What the tool pill holds (the host loads and saves the user's choice).</summary>
     public PillTools Tools { get; } = new(GameTools);
-    string ToolId => Brush ?? (SelectOnly ? "select" : Tool switch { GizmoTool.Rotate => "rotate", GizmoTool.Scale => "scale", _ => "move" });
+    string ToolId => Brush != null ? "terrain" : (SelectOnly ? "select" : Tool switch { GizmoTool.Rotate => "rotate", GizmoTool.Scale => "scale", _ => "move" });
 
     /// <summary>The search's own things to do: (label, a command line or a '!' action, icon).</summary>
     static readonly (string, string, Icon)[] SearchActions =
@@ -257,7 +258,7 @@ public sealed partial class StudioShell : IShell
 
         var selected = Selected();
         if (selected != inspectorAwayFor) inspectorAway = false;
-        bool inspectorOpen = PinRight || (!selected.IsNone || File != null) && !inspectorAway;
+        bool inspectorOpen = PinRight || Brush != null || (!selected.IsNone || File != null) && !inspectorAway;
         // H, I: the corners' panels; P: the library; Q W E R: the tools; X: local or world
         if (keys && !input.RightHeld && !input.Is(ViewKeys.Ctrl))
         {
@@ -289,6 +290,7 @@ public sealed partial class StudioShell : IShell
         if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (keys) Shortcuts(input);
         ToolKeys(input);
+        BrushKeys(input);
         SceneOverlay(c, input);
         BrushRing(input);
 
@@ -327,15 +329,17 @@ public sealed partial class StudioShell : IShell
         if (ShortcutsOpen) ShortcutsWindow();
 
         // the tool pill at the bottom centre
-        string tool = chrome.ToolPill(ui, screenW, screenH - m, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
+        chrome.ExtraRowW = Brush != null ? BrushRowW : 0;
+        string tool = chrome.ToolPill(ui, screenW, screenH - m, PillMain(), ToolId, selected.IsNone || Brush != null ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
                                       LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill, Tools.Always, ConsoleErrors, ConsoleOpen,
                                       pillWords, pillLit);
+        if (Brush != null) BrushRow(chrome.ExtraRow);
         if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
-        else BrushBar(toolPill);
-        if (tool is "select" or "move" or "rotate" or "scale" && Brush != null) UseBrush(Brush);
+        else BrushMore(screenW, screenH);
+        if (tool is "select" or "move" or "rotate" or "scale" && Brush != null) PutBrushDown();
         switch (tool)
         {
-            case "sculpt" or "paint": UseBrush(tool); break;
+            case "terrain": ToggleTerrain(); break;
             case "library": PinBottom = !PinBottom; ConsoleOpen = false; break;
             case "console": ToggleConsole(); break;
             case "select": SelectOnly = true; break;
@@ -411,7 +415,7 @@ public sealed partial class StudioShell : IShell
         c.Fill(new Rect(body.X + 10, body.Y, body.W - 20, 1), FocusChrome.Separator with { a = 0.16f });
         var was = c.ClipWithin(body);
         ui.Covered = bottomSlide.Visible && placing == null ? LibraryRect(bottomSlide.Eased) : default;   // the library is drawn over the panels
-        if (scene) Hierarchy(body); else Inspector(body);
+        if (scene) Hierarchy(body); else if (Brush != null) BrushInspector(body); else Inspector(body);
         ui.Covered = default;
         c.Clip(was);
     }

@@ -5,35 +5,60 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
-**Round 21: terrain brushes in the tool pill (on engine's `k.Terrain`, 9fb4ca4).**
-- Tools in the pill offers *Sculpt terrain* and *Paint* under From this game (off until switched on, as the look
-  says; no genre assumptions). Picking one makes it the pill's blue tool. If the scene has no Terrain, a toast says so.
-- A ring follows the ground under the pointer. Each of its 40 points is dropped onto the terrain by
-  `SceneCamera.Surface`, and an inner ring marks the falloff. The keys show beside the pointer ("Shift inverts ·
-  Esc"). The ring is drawn with the gizmos, under the panels and the pill.
-- Dragging is one stroke: `k.Terrain.Begin` on press, then a dab every quarter of the radius along the drag, then
-  `End` on release, which makes one History entry and one line of the terrain file. With Live edit off while
-  running, the stroke goes to the running game only (`forNowOnly`). Shift inverts Raise and Lower. Esc throws the
-  stroke away, and a second Esc puts the brush down. The camera still flies (right, middle, wheel) while a brush
-  is in use; the left button is the brush's.
-- While the brush is in use, its options sit above the pill:
-  - Sculpt: Raise, Lower, Smooth, Flatten.
-  - Paint: a button per paint layer in the terrain file (up to six). The second layer starts chosen, not the base.
-  - Size with − and + (×1.25 a step) and Strength (10% a step).
-- Choosing Select, Move, Rotate or Scale puts the brush down.
-- New check `editor-terrain-brush` (64 m terrain on Meadow). It covers:
-  - the tools being offered but not in the pill until switched on;
-  - the options bar sitting above the pill;
-  - a drag raising the ground while it's drawn, giving one entry and one file line;
-  - **0 B over 10 frames of the whole shell frame while stroking**;
-  - the camera staying put;
-  - + growing the brush;
-  - Live edit off: the running game only, no entry;
-  - Paint's layer buttons, and a paint stroke as one entry;
-  - Move putting the brush down.
-- Picture: docs/status/editor/terrain-brush.png (the Overworld, Raise at 8 m).
-- Not yet: [ and ] for the size (no such ViewKeys yet; it needs a host key mapping); pressure; scatter and the
-  other tools (the API has them); the Paint toast for a layer with no picture (engine's "not yet").
+**Round 21: terrain brushes (EditorSpec 4.15, look round 7; on engine's `k.Terrain`, 9fb4ca4).**
+- Terrain is one tool in the pill (T), after Scale past a rule, shown only while the scene has a terrain (a game tool,
+  on by default; Rect gave up T). While it's the tool, the brushes fill the pill's second row under it: Raise,
+  Lower, Smooth, Flatten, Set height, ▾, then Paint, Scatter, Grass. Local/World and Snap hide.
+- ▾ opens More sculpt brushes: Terrace, Roughen, Sharpen, Relax, Grab, Clone, Erode, in two columns. The one picked
+  takes the last sculpt slot.
+- The inspector shows the brush:
+  - the title, and "Terrain brush · builds the ground up";
+  - Place · Erase (Scatter) or Grow · Mow (Grass);
+  - Size and Strength sliders, white, with value chips;
+  - the Falloff curve (smoothstep), which you drag;
+  - Set height's height with Pick (click the ground);
+  - Paint's ground layers as swatches;
+  - Scatter's density and the props from the scene's prop fields;
+  - Grass's maps;
+  - *Strokes go into*: the file's edit layers with stroke counts. Each brush has its own layer (Landform,
+    Finish, Paint, Scatter, Grass), and you click a row to choose another;
+  - Show: Slope, Height, Contours (a "not yet" toast).
+- The ring is white over a dark edge, with the falloff's start dashed inside and a centre dot; each point is dropped
+  onto the terrain. A glass label sits right of the ring ("Raise · 8 m · 0.50"), with the brush's keys as small
+  glass chips in a row under it. All of this is drawn with the gizmos, under the panels.
+- A drag is one stroke: `k.Terrain.Begin` into the brush's layer, then a dab every quarter radius, then `End`, which
+  makes one History entry. With Live edit off while running, the stroke goes to the running game only.
+  - Shift inverts (Raise and Lower, Place and Erase, Grow and Mow), and Ctrl smooths.
+  - [ and ] resize (new `ViewKeys.BracketLeft/Right`, scancodes 47 and 48 in the editor host).
+  - Esc throws the stroke away, then puts the brush down. Q, W, E, R, Move or T put it down too.
+  - The camera still flies while a brush is in use.
+- 17 icons from the round (raise … check) are copied into the shell's icons; editor-icons passes again.
+- The Studio module's budget goes from 224 to 256 KB (240 KB with the brushes).
+- Check `editor-terrain-brush` (a 64 m terrain on Meadow). It covers:
+  - no Terrain in the pill without a terrain;
+  - Terrain after Scale, and the brush row under it;
+  - the inspector's Size;
+  - a drag raising the ground live, with one entry, one file line and the Landform layer;
+  - **0 B over 10 frames of the whole shell frame while stroking** (the ring, the label and the inspector included);
+  - ] and the Size slider;
+  - Live edit off, which reaches the running game only;
+  - More → Terrace taking the slot;
+  - Paint's swatches and a paint stroke;
+  - Scatter's modes and props;
+  - Pick;
+  - Move putting the brush down, and T taking it up again.
+- Pictures: docs/status/editor/terrain-brush.png, terrain-more.png and terrain-paint.png (the Overworld).
+- Not yet:
+  - the wash inside the ring;
+  - Alt-click to pick (Alt is the camera's);
+  - the Tab wheel (R7Wheel);
+  - + New layer, and the eye to hide a layer;
+  - the overlays;
+  - Scatter's scale range, several props at once, and its placement rules;
+  - Grass's "Cut to";
+  - prop thumbnails (an icon for now) and picture swatches (a ground green);
+  - Clone's source (it copies from 2 radii to the left);
+  - pressure.
 
 **Round 20: engine's bards-studio-run findings; the Coordinator's toast notes (studio-stopped-offer).**
 - Running with Live edit on, your own edits (mouse, shell, command bar) get no toast (`Toasts.Quiet`); the game

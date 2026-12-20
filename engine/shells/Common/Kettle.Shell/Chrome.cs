@@ -579,6 +579,11 @@ public sealed partial class FocusChrome
     /// in use in the highlight), then, while something is selected, the selection's (Local/World, Snap), then the ones
     /// always there (the console, with its red count of <paramref name="errors"/>), then ▾ (Tools in the pill).
     /// Returns the id clicked ("library", a tool's id, or "more").</summary>
+    /// <summary>Set before <see cref="ToolPill"/>: the width a tool's own second row needs (the terrain's brushes),
+    /// 0 for none. The pill then has two rows and <see cref="ExtraRow"/> is where the second one is.</summary>
+    public float ExtraRowW;
+    public Rect ExtraRow { get; private set; }
+
     public string ToolPill(Widgets ui, float screenW, float bottom, PillTools.Tool[] tools, string current,
                            PillTools.Tool[] selectionTools, bool local, bool snap, bool menuOpen, bool libraryOpen, out Rect pill,
                            PillTools.Tool[] alwaysTools = null, int errors = 0, bool consoleOpen = false,
@@ -591,11 +596,13 @@ public sealed partial class FocusChrome
         float Width(PillTools.Tool t) => words?.Invoke(t.Id) is { } word ? WordWidth(c, t.Icon, word) + 24 : ToolBtn;
         float toolsW = 0, transformW = 0;
         int overflow = 0;
+        bool gameRule = false;
         foreach (var t in tools)
         {
             float tw = Width(t) + 2;
             toolsW += tw;
             if (t.Group == PillTools.Group.Transform) transformW += tw; else overflow++;
+            if (t.Group == PillTools.Group.Game && !gameRule) { gameRule = true; toolsW += 11; }
         }
         float lead = BarPad + libraryW + 6 + 1 + 6;
         float tail = 0;
@@ -606,25 +613,37 @@ public sealed partial class FocusChrome
         tail += 6 + 1 + 6 + 30 + BarPad;
         float w = lead + toolsW - 2 + tail;
         // past the maximum width, the tools after Transform's (View, From this game) go to a second row above
-        bool twoRows = w > PillMaxW && overflow > 0;
+        bool extra = ExtraRowW > 0;
+        bool twoRows = !extra && w > PillMaxW && overflow > 0;
         float rowTwoW = 0;
+        if (extra) w = MathF.Max(w, ExtraRowW + 2 * BarPad + 16);
         if (twoRows)
         {
             foreach (var t in tools) if (t.Group != PillTools.Group.Transform) rowTwoW += Width(t) + 2;
             w = MathF.Max(lead + transformW - 2 + tail, lead + rowTwoW - 2 + BarPad);
         }
-        float h = twoRows ? Bar + ToolBtn + 2 : Bar;
+        // a tool's own row goes under the tools (the terrain's brushes, R7Sculpt), past a rule
+        float h = extra ? Bar + 1 + ToolBtn + BarPad : twoRows ? Bar + ToolBtn + 2 : Bar;
         pill = new Rect(MathF.Round((screenW - w) / 2), bottom - h, w, h);
+        ExtraRow = extra ? new Rect(pill.X + BarPad, pill.Y + Bar + 1, pill.W - 2 * BarPad, ToolBtn) : default;
         ui.Panel(pill, BarRadius);
-        var row = new Rect(pill.X, pill.Bottom - Bar, pill.W, Bar);   // the first row (the rules' height)
+        var row = extra ? new Rect(pill.X, pill.Y, pill.W, Bar) : new Rect(pill.X, pill.Bottom - Bar, pill.W, Bar);   // the first row (the rules' height)
+        if (extra) c.Fill(new Rect(pill.X + 12, pill.Y + Bar, pill.W - 24, 1), Separator with { a = 0.16f });
         string clicked = null;
         float x = pill.X + BarPad, y = row.Y + BarPad;
         if (WordButton(ui, new Rect(x, y, libraryW, ToolBtn), Icon.Library, "Library", "library", active: libraryOpen)) clicked = "library";
         x += libraryW + 6; Rule(c, x, row); x += 7;
         float x2 = x, y2 = pill.Y + BarPad;
+        bool ruled = false;
         foreach (var t in tools)
         {
             bool second = twoRows && t.Group != PillTools.Group.Transform;
+            // a rule before the game's own tools (Terrain)
+            if (t.Group == PillTools.Group.Game && !ruled)
+            {
+                ruled = true;
+                if (!second) { x += 4; Rule(c, x, row); x += 7; }
+            }
             float tw = Width(t);
             var r = new Rect(second ? x2 : x, second ? y2 : y, tw, ToolBtn);
             bool on = t.Id == current, glow = lit?.Invoke(t.Id) ?? false;
