@@ -352,3 +352,16 @@ not drawn with it: checks and the editor keep scenes side by side in one runtime
 - The town's ground is the Terrain with Bards/Flat Terrain as its materialTemplate (Atmosphere sets it). Render draws
   it now (20 Dec), but its painted Ground layer needs the converter, and the roads and cobbles are GroundDetail's
   (Road Mask.png), not done yet.
+
+### The D3D12 ground-fog fault (20 Dec)
+Windows CI (WARP, the Microsoft Basic Render Driver) loses its device in `render-ground-fog`'s first fog frame in
+some runs. With KETTLE_GPU_DEBUG=1 the debug layer is on, but its messages go to OutputDebugString, so nothing
+reached the log. Now, with that variable set on Windows, the device turns DRED on (auto-breadcrumbs, page faults)
+before it is made, and a lost device prints the removal reason, the unfinished command lists' operations around
+where the GPU stopped (with the draw and clear counts up to there), any page fault with the allocations at that
+address, and the debug layer's last 40 stored messages (`checks/Kettle.Checks/D3D12Diagnostics.cs`, run by the checks: turned on before their device is made, reported when a check loses it). The
+check's failure also lists the frame's render-graph passes so the counts map to a pass. Not proven yet: the cause.
+Recreating the device after the fault failed ("direct3d12 unsupported") because on D3D12 a lost device stays alive
+while anything made on it is, and SDL's probe then gets it back. One such leak is fixed (the fog's height texture
+was kept on the FloatTexture, outside the renderer; it is now the renderer's and disposed with it). If recreation
+still fails, the skip now says so instead of "no GPU here".
