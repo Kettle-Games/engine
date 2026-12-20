@@ -269,7 +269,7 @@ headings (Transform, With a selection, Always, View, From this game); a row per 
 icon 15, name and key, a switch); footer (11, .9, top rule): "Drag to reorder · past its width
 the pill grows a row · saved per workspace" and *Reset*.
 
-### 4.10 Toasts — boards R8LiveOff, R4Error, R5StopToast
+### 4.10 Toasts — boards R4Error, R5StopToast
 
 One line, centred above the tool pill, gap 10. An icon 13, the text 12 (the key words **700**),
 then 26-high buttons (radius 8, padding 0 9, 11): plain `rgba(255,255,255,.14)`, strong
@@ -277,12 +277,13 @@ near-white with dark 700 text.
 
 | When | Icon | Text | Buttons |
 |---|---|---|---|
-| Edit while running, Live edit off | `live-edit-off` | **For this run only** · Walk speed 3.2 → 4.0 | **Keep** (strong) |
 | Stop after Live-edit-off edits | `stop` | Stopped · **3 changes** from this run weren't kept | **Keep them** (strong) |
 | An error while running | `error` 14 in a 22 × 22 `danger` tile, radius 7 | **NullReferenceException** in `HorseGait.Update` · line 88 · Horse 2 | Open, Pause on errors |
 | Someone else's change | their avatar 18 | **Mira** changed Fog · Thickness 0.30 → 0.35 | Put back |
 
-Edits in quick succession update the same toast; it fades after 4 s (paused while hovered).
+**Edits never toast**, with Live edit on or off (the user, 2026-12-20): with it off, the
+outlined Live toggle is the only sign, and Stop's toast is where they're kept. A toast fades
+after 4 s (paused while hovered); a repeat updates the same toast.
 Fade in 120 ms, out 300 ms, rising 6 px.
 
 ### 4.11 Library — boards R3Library, R3LibraryEdit, R3Placing
@@ -461,7 +462,7 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | R8Stopped | Stopped: the three pills at the top, the selection |
 | R8StartPaused | Pause pressed before Play, with its tooltip |
 | R8Running | Running, scene panel and inspector open, Live edit on (no toast) |
-| R8LiveOff | Live edit off: the outlined Live toggle and the "For this run only" toast |
+| R8LiveOff | Live edit off: the outlined Live toggle, no toast for edits |
 | R8Hidden | Editor hidden: only the run pill, keys floating under it |
 | R8People | People and sharing, from the avatars or Share |
 | R3Rest | At rest, nothing selected (the hover outline) |

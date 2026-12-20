@@ -265,9 +265,9 @@ Instead there is one switch.
   - **Always visible:** the Live toggle in the run pill (also while the editor is hidden) shows a
     pen and a soft fill when on, a crossed pen in an outline when off.
   - **No toast for edits while it's on** (the user, 2026-12-20): kept edits behave like edits while
-    stopped, so they need no word. **While it's off**, an edit shows one quiet toast, "**For this
-    run only** · Walk speed 3.2 → 4.0 · *Keep*", because that edit will be lost at Stop. Edits in
-    quick succession update the one toast; *Keep* keeps that change in the scene.
+    stopped, so they need no word. **While it's off**, edits show no toast either (the user,
+    2026-12-20: a callout with Keep on every edit "will just get distracting"); the outlined Live
+    toggle with its crossed pen is the only sign, and Stop's toast is the one place to keep them.
 - **Live edit on:** what you change while running is changed in the running game *and* kept in
   the scene, exactly as if you had made it while stopped (History records it). Only your edits
   are kept, never what the game itself did (the bard walking doesn't move where it starts).
@@ -414,6 +414,5 @@ Undo that too?").
     (replaced): one joined run control, Play | Live edit
     stopped and Pause | Stop + time | Live edit running, no menu; Live edit a pen / crossed-pen
     switch on it; keys shown on hover and floating under the hidden pill, never on the buttons;
-    people and sharing from the avatars; no toast for edits with Live edit on, "For this run only
-    · … · Keep" with it off (on: your edits are kept; off: they last until Stop, with *Keep them* in
-    Stop's toast); what drives a value written under it; no previews under folded components.
+    people and sharing from the avatars; no toast for edits either way (on: your edits are kept;
+    off: they last until Stop, with *Keep them* in Stop's toast); what drives a value written under it; no previews under folded components.

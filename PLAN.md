@@ -251,7 +251,7 @@ https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutra
 the boards and an edit-script check.
 - **E1 Running or stopped, editor shown or hidden** (revised 2026-12-20). Two switches: Play/Stop (Ctrl P; Pause F2;
   no Restart) and the editor shown/hidden (F1). Stopped, edits change the scene's base; running, *Live edit*
-  (Ctrl L, on by default; the Live toggle in the run pill) decides whether your edits are kept in the scene too; with it off, each edit toasts "For this run only · … · Keep" (no toast with it on). Editor shown: a free fly camera with Unity's
+  (Ctrl L, on by default; the Live toggle in the run pill) decides whether your edits are kept in the scene too; edits never toast; with it off they last until Stop, whose toast offers *Keep them*. Editor shown: a free fly camera with Unity's
   scene-view controls, picking, gizmos, panels, and the game gets no input; hidden: the game's camera and all input.
   Shown in a top-centre run pill (round 8): Editor | Pause · Play · Step | Live (Pause before Play starts paused; Step
   F3); people, History and Share at the top right; keys on hover, never on buttons; hidden, only the run pill with the
