@@ -301,6 +301,7 @@ public sealed partial class SceneRenderer : IDisposable
         UploadBones(frame);
         UploadInstances(frame);
         UploadMeshes(frame);
+        UploadTextureRows(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
         if (!forTexture) RunBlits(frame);
@@ -314,6 +315,25 @@ public sealed partial class SceneRenderer : IDisposable
         var called = customView && !forTexture ? sceneViewList : drawnCameras;
         for (int i = 0; i < called.Count; i++) RenderPipelineManager.EndCamera(called[i]);
         if (!forTexture) RenderPipelineManager.EndContext(called);
+    }
+
+    // textures whose rows changed (Texture2D.ApplyRows): the rows, uploaded with the frame (flip: Unity's row 0 is
+    // the bottom and the texture was made upside down, as ResolveTexture makes them)
+    readonly List<(GpuTexture tex, Texture2D from, int y0, int y1, bool flip)> rowUploads = new();
+    byte[] flippedRows = [];
+
+    void UploadTextureRows(GpuFrame frame)
+    {
+        foreach (var (tex, from, y0, y1, flip) in rowUploads)
+        {
+            int row = from.width * 4, rows = y1 - y0 + 1, h = from.height;
+            var pixels = from.Pixels;
+            if (!flip) { frame.UploadRows(tex, pixels.Slice(y0 * row, rows * row), y0, rows); continue; }
+            if (flippedRows.Length < rows * row) flippedRows = new byte[rows * row];   // grows to the biggest brush, then stays
+            for (int k = 0; k < rows; k++) pixels.Slice((y1 - k) * row, row).CopyTo(flippedRows.AsSpan(k * row, row));
+            frame.UploadRows(tex, flippedRows.AsSpan(0, rows * row), h - 1 - y1, rows);
+        }
+        rowUploads.Clear();
     }
 
     // meshes made in code that changed this frame, streamed in with the frame's other uploads

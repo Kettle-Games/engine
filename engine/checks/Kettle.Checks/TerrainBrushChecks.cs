@@ -156,10 +156,35 @@ static class TerrainBrushChecks
             for (int i = 0; i < 30; i++) { brush.Dab(-9 + i * 0.1f, 10); rr.Render(bridge.Active); }
             rr.Device.WaitIdle();
             frameBytes = GC.GetAllocatedBytesForCurrentThread() - f0;
+            // a dab marks only the span of vertices it moved (MeshData.ChangedVertices), for the renderer to stream
+            var flat = (MeshData)typeof(Kettle.Terrain.Terrain).GetField("flat", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(terrain)!;
+            int had = flat.Version;
+            var was = flat.Vertices.ToArray();
+            brush.Dab(-6, 10); rr.Render(bridge.Active);
+            Expect.That(flat.ChangedVertices(had, out int vFirst, out int vCount), "a dab's change is a span, not the whole mesh");
+            int moved = 0, outside = 0;
+            for (int i = 0; i < was.Length; i++)
+                if (was[i].Position != flat.Vertices[i].Position || was[i].Normal != flat.Vertices[i].Normal) { moved++; if (i < vFirst || i >= vFirst + vCount) outside++; }
+            Expect.That(moved > 0 && outside == 0 && vCount < flat.Vertices.Count / 4,
+                $"{moved} vertices moved, all inside the span {vFirst}+{vCount} of {flat.Vertices.Count}");
             brush.End();
             Expect.Equal(0L, frameBytes, "bytes allocated over 30 drawn frames of a stroke");
+            Note.Add($"a dab marks {vCount} of {flat.Vertices.Count} vertices to upload again");
         }
         catch (SkipCheck e) { Note.Add("no frames drawn: " + e.Message); if (brush.Drawing) brush.End(); }
+
+        // MeshData's span: marks widen it, a Version bumped by hand means the whole mesh, a copy older than the marks too
+        var m = MeshData.Plane();
+        int v0 = m.Version;
+        m.MarkVertices(2, 1);
+        m.MarkVertices(0, 1);
+        Expect.That(m.ChangedVertices(v0, out int mf, out int mc) && mf == 0 && mc == 3, $"two marks, one span 0+3 ({mf}+{mc})");
+        Expect.That(!m.ChangedVertices(v0 - 1, out _, out _), "a copy older than the marks: whole");
+        m.Version++;
+        Expect.That(!m.ChangedVertices(v0, out _, out _) && !m.ChangedVertices(m.Version - 1, out _, out _), "bumped by hand: whole");
+        int v1 = m.Version;
+        m.MarkVertices(3, 5);
+        Expect.That(m.ChangedVertices(v1, out mf, out mc) && mf == 3 && mc == 1, $"a new run after it, clamped to the 4 vertices ({mf}+{mc})");
 
         // ---- paint: a layer of the terrain (a colour, or a picture), into its ground picture ----
         var ground = terrain.terrainData.terrainLayers[0].diffuseTexture;
@@ -256,6 +281,38 @@ static class TerrainBrushChecks
         foreach (var c in new Command[] { new TerrainStrokeEdit("ground.terrain.json", "Layer", 2, "{\"tool\": \"Raise\", \"radius\": 3, \"strength\": 1, \"hardness\": 0.5, \"dabs\": [[1, 2, 1]]}"),
                                           new TerrainEntryEdit("ground.terrain.json", "paint", 1, Value.ParseJson("{\"name\": \"Mud\", \"color\": \"#403020\"}")) })
             Expect.Equal(c.ToValue().ToJson(), Command.FromValue(c.ToValue()).ToValue().ToJson(), $"{c.Op} as a value and back");
+
+        // ---- undoing one's own stroke after others' moved it (per-person undo in a session, net's repro) ----
+        {
+            var w = k.Workspace;
+            var ds = new List<Delta>();
+            string fileText = File.ReadAllText(file);
+            string Stroke(string tool, float x) => $"{{\"tool\": \"{tool}\", \"radius\": 2, \"strength\": 0.1, \"hardness\": 0.5, \"dabs\": [[{x}, 25, 1]]}}";
+            var adaRaise = new TerrainStrokeEdit("ground.terrain.json", "Shared", -1, Stroke("Raise", 25)).Apply(w, ds);
+            var boLower = new TerrainStrokeEdit("ground.terrain.json", "Shared", -1, Stroke("Lower", 26)).Apply(w, ds);
+            var adaSmooth = new TerrainStrokeEdit("ground.terrain.json", "Shared", -1, Stroke("Smooth", 27)).Apply(w, ds);
+            // the undo as it travels: a value and back
+            adaSmooth = Command.FromValue(adaSmooth.ToValue());
+            boLower.Apply(w, ds);                       // bo undoes his: ada's smooth moves from 2 to 1
+            adaSmooth.Apply(w, ds);                     // ada undoes hers: found where it went
+            adaRaise.Apply(w, ds);                      // and her raise after it
+            Expect.Equal(fileText, File.ReadAllText(file), "every stroke undone, whoever's went first: the file as before");
+            var twice = new TerrainStrokeEdit("ground.terrain.json", "Layer", -1, Stroke("Raise", 28)).Apply(w, ds);
+            new TerrainStrokeEdit("ground.terrain.json", "Layer", -1, Stroke("Raise", 28)).Apply(w, ds);   // the same stroke twice
+            twice.Apply(w, ds);
+            twice = Command.FromValue(twice.ToValue());
+            try { twice.Apply(w, ds); twice.Apply(w, ds); throw new CheckFailed("a stroke taken out three times"); }
+            catch (CommandError ce) { Expect.That(ce.Message.Contains("no longer has that raise stroke"), ce.Message); }
+            Expect.Equal(fileText, File.ReadAllText(file), "equal strokes: each undo takes one, a third is refused");
+            // paint layers by name: one added before another's undo
+            var addA = new TerrainEntryEdit("ground.terrain.json", "paint", -1, Value.ParseJson("{\"name\": \"A\", \"color\": \"#102030\"}")).Apply(w, ds);
+            var addB = new TerrainEntryEdit("ground.terrain.json", "paint", 0, Value.ParseJson("{\"name\": \"B\", \"color\": \"#405060\"}")).Apply(w, ds);
+            Command.FromValue(addA.ToValue()).Apply(w, ds);
+            var after = TerrainFile.Parse(File.ReadAllText(file));
+            Expect.That(after.Paint.Any(p => p.Name == "B") && !after.Paint.Any(p => p.Name == "A"), "A's undo takes A out, not what is at its old place");
+            addB.Apply(w, ds);
+            Expect.Equal(fileText, File.ReadAllText(file), "and B's: the file as before");
+        }
 
         // ---- Live edit off while running: for now, gone at Stop ----
         Expect.That(bridge.Running, "a kernel on its own runs");

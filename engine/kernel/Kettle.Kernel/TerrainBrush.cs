@@ -14,7 +14,12 @@ public sealed class TerrainStrokeEdit : Command
 {
     public readonly string Path, Layer, Stroke;   // Stroke: the stroke's JSON, null when taking one out
     public readonly int Index;
-    public TerrainStrokeEdit(string path, string layer, int index, string stroke) { Path = path; Layer = layer ?? "Layer"; Index = index; Stroke = stroke; }
+    /// <summary>Taking one out: the stroke expected there (its JSON as the file writes it), or null for whatever is at
+    /// Index. An undo carries it: others' strokes before it (shared sessions, per-person undo, reverting an earlier one)
+    /// move its index, so the matching stroke nearest Index is taken out.</summary>
+    public readonly string Expect;
+    public TerrainStrokeEdit(string path, string layer, int index, string stroke, string expect = null)
+    { Path = path; Layer = layer ?? "Layer"; Index = index; Stroke = stroke; Expect = stroke == null ? expect : null; }
     public override string Op => "file-terrain-stroke";
 
     public override Command Apply(Workspace w, List<Delta> deltas)
@@ -32,16 +37,26 @@ public sealed class TerrainStrokeEdit : Command
             l.Strokes.Insert(at, s);
             TerrainBrush.Write(w, Path, f);
             deltas.Add(new Delta(DeltaKind.FileMoved, null, e.Id, Field: "terrain stroke", New: Where(at, Stroke), Path: Path, OldPath: Path));
-            return new TerrainStrokeEdit(Path, Layer, at, null);
+            return new TerrainStrokeEdit(Path, Layer, at, null, expect: TerrainFile.StrokeToJson(s));
         }
         var layer = f.Layers.Find(x => x.Name == Layer) ?? throw new CommandError($"{Path} has no layer \"{Layer}\"");
-        if (Index < 0 || Index >= layer.Strokes.Count) throw new CommandError($"layer \"{Layer}\" of {Path} has {layer.Strokes.Count} strokes: no stroke {Index}");
-        string was = TerrainFile.StrokeToJson(layer.Strokes[Index]);
-        layer.Strokes.RemoveAt(Index);
+        int index = Index;
+        if (Expect != null)
+        {
+            // the matching stroke nearest where it was (equal strokes are interchangeable)
+            index = -1;
+            for (int d = 0; d <= layer.Strokes.Count && index < 0; d++)
+                foreach (int i in d == 0 ? [Index] : new[] { Index - d, Index + d })
+                    if (i >= 0 && i < layer.Strokes.Count && TerrainFile.StrokeToJson(layer.Strokes[i]) == Expect) { index = i; break; }
+            if (index < 0) throw new CommandError($"layer \"{Layer}\" of {Path} no longer has that {TerrainBrush.ToolOf(Expect) ?? "stroke"} stroke");
+        }
+        else if (index < 0 || index >= layer.Strokes.Count) throw new CommandError($"layer \"{Layer}\" of {Path} has {layer.Strokes.Count} strokes: no stroke {index}");
+        string was = TerrainFile.StrokeToJson(layer.Strokes[index]);
+        layer.Strokes.RemoveAt(index);
         if (layer.Strokes.Count == 0 && layer == f.Layers[^1]) f.Layers.Remove(layer);   // the layer its first stroke made
         TerrainBrush.Write(w, Path, f);
-        deltas.Add(new Delta(DeltaKind.FileMoved, null, e.Id, Field: "terrain stroke", Old: Where(Index, was), Path: Path, OldPath: Path));
-        return new TerrainStrokeEdit(Path, Layer, Index, was);
+        deltas.Add(new Delta(DeltaKind.FileMoved, null, e.Id, Field: "terrain stroke", Old: Where(index, was), Path: Path, OldPath: Path));
+        return new TerrainStrokeEdit(Path, Layer, index, was);
     }
 
     Value Where(int index, string stroke) => Obj(("layer", S(Layer)), ("index", Value.Of(index)), ("stroke", Value.ParseJson(stroke)));
@@ -52,9 +67,10 @@ public sealed class TerrainStrokeEdit : Command
         return Stroke != null ? $"terrain {tool} on {Path}" : $"terrain stroke {Index} taken out of {Path}";
     }
 
-    public override Value ToValue() => Obj(("op", S(Op)), ("path", S(Path)), ("layer", S(Layer)), ("index", Value.Of(Index)), ("stroke", Stroke == null ? Value.Null : S(Stroke)));
+    public override Value ToValue() => Obj(("op", S(Op)), ("path", S(Path)), ("layer", S(Layer)), ("index", Value.Of(Index)), ("stroke", Stroke == null ? Value.Null : S(Stroke)),
+        ("expect", Expect == null ? Value.Null : S(Expect)));
     internal static Command From(Value v) => new TerrainStrokeEdit(v.Get("path").AsString, v.Get("layer").AsString, (int)v.Get("index").AsNumber,
-        v.Get("stroke") is { Kind: ValueKind.String } s ? s.AsString : null);
+        v.Get("stroke") is { Kind: ValueKind.String } s ? s.AsString : null, v.Get("expect") is { Kind: ValueKind.String } x ? x.AsString : null);
 }
 
 /// <summary><c>file-terrain-entry</c>: a paint layer (<c>"paint"</c>: a picture or a colour to paint with) or a detail
@@ -64,7 +80,10 @@ public sealed class TerrainEntryEdit : Command
     public readonly string Path, List;   // "paint" or "detail"
     public readonly int Index;
     public readonly Value Entry;   // null: taking one out
-    public TerrainEntryEdit(string path, string list, int index, Value entry) { Path = path; List = list; Index = index; Entry = entry; }
+    /// <summary>Taking one out: its name, or null for whatever is at Index.</summary>
+    public readonly string Named;
+    public TerrainEntryEdit(string path, string list, int index, Value entry, string named = null)
+    { Path = path; List = list; Index = index; Entry = entry; Named = entry == null ? named : null; }
     public override string Op => "file-terrain-entry";
 
     public override Command Apply(Workspace w, List<Delta> deltas)
@@ -98,13 +117,19 @@ public sealed class TerrainEntryEdit : Command
         }
         else
         {
-            if (at < 0 || at >= count) throw new CommandError($"{Path} has {count} {List} entries: no {at}");
+            // an undo names the entry it adds (names are unique), so others' entries before it don't matter
+            if (Named != null)
+            {
+                at = List == "paint" ? f.Paint.FindIndex(p => p.Name == Named) : f.Detail.FindIndex(d => d.Name == Named);
+                if (at < 0) throw new CommandError($"{Path} has no {List} \"{Named}\"");
+            }
+            else if (at < 0 || at >= count) throw new CommandError($"{Path} has {count} {List} entries: no {at}");
             old = Value.ParseJson(EntryJson(f, List, at));
             if (List == "paint") f.Paint.RemoveAt(at); else f.Detail.RemoveAt(at);
         }
         TerrainBrush.Write(w, Path, f);
         deltas.Add(new Delta(DeltaKind.FileMoved, null, e.Id, Field: "terrain " + List, Old: old, New: Entry, Path: Path, OldPath: Path));
-        return new TerrainEntryEdit(Path, List, at, old);
+        return new TerrainEntryEdit(Path, List, at, old, named: Entry?.Get("name")?.AsString);
     }
 
     /// <summary>One paint layer's or detail map's JSON, as the file writes it.</summary>
@@ -117,9 +142,10 @@ public sealed class TerrainEntryEdit : Command
     }
 
     public override string Describe(Workspace w) => Entry != null ? $"terrain {List} \"{Entry.Get("name")?.AsString}\" added to {Path}" : $"terrain {List} {Index} taken out of {Path}";
-    public override Value ToValue() => Obj(("op", S(Op)), ("path", S(Path)), ("list", S(List)), ("index", Value.Of(Index)), ("entry", Entry ?? Value.Null));
+    public override Value ToValue() => Obj(("op", S(Op)), ("path", S(Path)), ("list", S(List)), ("index", Value.Of(Index)), ("entry", Entry ?? Value.Null),
+        ("name", Named == null ? Value.Null : S(Named)));
     internal static Command From(Value v) => new TerrainEntryEdit(v.Get("path").AsString, v.Get("list").AsString, (int)v.Get("index").AsNumber,
-        v.Get("entry") is { IsNull: false } x ? x : null);
+        v.Get("entry") is { IsNull: false } x ? x : null, v.Get("name") is { Kind: ValueKind.String } n ? n.AsString : null);
 }
 
 /// <summary>

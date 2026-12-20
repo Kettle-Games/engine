@@ -166,6 +166,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         var h = _data.Heights;
         var fv = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(flat.Vertices);
         var sv = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(steep.Vertices);
+        int fLo = int.MaxValue, fHi = -1, sLo = int.MaxValue, sHi = -1;
         for (int z = z0; z <= z1; z++)
             for (int x = x0; x <= x1; x++)
             {
@@ -174,10 +175,12 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
                 if (a < 0 && b < 0) continue;
                 var p = new Vector3(x * sx, h[i], z * sz);
                 var n = _data.SampleNormal(x, z);
-                if (a >= 0) { fv[a].Position = p; fv[a].Normal = n; }
-                if (b >= 0) { sv[b].Position = p; sv[b].Normal = n; }
+                if (a >= 0) { fv[a].Position = p; fv[a].Normal = n; fLo = Math.Min(fLo, a); fHi = Math.Max(fHi, a); }
+                if (b >= 0) { sv[b].Position = p; sv[b].Normal = n; sLo = Math.Min(sLo, b); sHi = Math.Max(sHi, b); }
             }
-        flat.Version++; steep.Version++;
+        // only the span the dab moved goes to the GPU again (the renderer's ChangedVertices)
+        flat.MarkVertices(fLo, fHi - fLo + 1);
+        steep.MarkVertices(sLo, sHi - sLo + 1);
     }
 
     static bool Flat(float[] h, int res, float sx, float sz, float minY, int ax, int az, int bx, int bz, int cx, int cz)
