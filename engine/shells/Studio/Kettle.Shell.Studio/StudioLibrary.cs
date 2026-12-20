@@ -155,13 +155,13 @@ public sealed partial class StudioShell
 
     static Icon IconOfFile(string type) => type switch
     {
-        "prefab" or "model" => Icon.Cube,
+        "prefab" or "model" => Icon.Object,
         "material" => Icon.Sphere,
-        "data" => Icon.Sliders,
+        "data" => Icon.Settings,
         "audio" => Icon.Sound,
-        "script" or "shader" => Icon.Code,
-        "scene" => Icon.Layers,
-        "texture" => Icon.Image,
+        "script" or "shader" => Icon.Script,
+        "scene" => Icon.Scene,
+        "texture" => Icon.Material,
         "font" or "commands" => Icon.Script,
         _ => Icon.Script,
     };
@@ -235,17 +235,17 @@ public sealed partial class StudioShell
         FocusChrome.KeyChip(c, close.X + 28, close.Center.Y, "Esc", Theme.Text, new Color(1, 1, 1, 0.14f));
         if (ui.Clicked(close)) { PinBottom = false; ui.Unfocus(); }
         right = close.X - 10;
-        float importW = FocusChrome.WordWidth(c, Icon.Download, "Import") + 24, newW = FocusChrome.WordWidth(c, Icon.Plus, "New") + 24;
+        float importW = FocusChrome.WordWidth(c, Icon.Import, "Import") + 24, newW = FocusChrome.WordWidth(c, Icon.Add, "New") + 24;
         var import = new Rect(right - importW, head.Y, importW, headH);
         c.RoundFill(import, 10, new Color(1, 1, 1, 0.08f));
-        if (FocusChrome.WordButton(ui, import, Icon.Download, "Import", "library import")) NotYet("importing");
+        if (FocusChrome.WordButton(ui, import, Icon.Import, "Import", "library import")) NotYet("importing");
         var make = new Rect(import.X - 8 - newW, head.Y, newW, headH);
         c.RoundFill(make, 10, new Color(1, 1, 1, 0.08f));
-        if (FocusChrome.WordButton(ui, make, Icon.Plus, "New", "library new")) NotYet("new assets");
+        if (FocusChrome.WordButton(ui, make, Icon.Add, "New", "library new")) NotYet("new assets");
         var list = new Rect(make.X - 12 - headH, head.Y, headH, headH);
         var grid = new Rect(list.X - 4 - headH, head.Y, headH, headH);
-        if (FocusChrome.IconButton(ui, grid, Icon.Grid, "library grid", lit: !LibraryList)) LibraryList = false;
-        if (FocusChrome.IconButton(ui, list, Icon.List, "library list", lit: LibraryList)) LibraryList = true;
+        if (FocusChrome.IconButton(ui, grid, Icon.ViewGrid, "library grid", lit: !LibraryList)) LibraryList = false;
+        if (FocusChrome.IconButton(ui, list, Icon.ViewList, "library list", lit: LibraryList)) LibraryList = true;
         var searchR = new Rect(head.X + 118, head.Y, grid.X - 10 - (head.X + 118), headH);
         c.RoundFill(searchR, 10, new Color(1, 1, 1, 0.08f));
         Icons.Draw(c, Icon.Search, new Vector2(searchR.X + 16, searchR.Center.Y), 14, Theme.Dim);
@@ -463,7 +463,7 @@ public sealed partial class StudioShell
                 ui.Place(widget, chip);
                 bool hover = chip.Contains(ui.Input.Pointer);
                 c.RoundFill(chip, 8, new Color(1, 1, 1, hover ? 0.16f : 0.09f));
-                Icons.Draw(c, Icon.Cube, new Vector2(chip.X + 13, chip.Center.Y), 12, Theme.Text);
+                Icons.Draw(c, Icon.Object, new Vector2(chip.X + 13, chip.Center.Y), 12, Theme.Text);
                 c.Text(chip.X + 24, ui.TextY(chip, TextSize.Small), label, Theme.Text, TextSize.Small);
                 if (ui.Clicked(chip) && k.ActiveScene != null && k.Scene.Get(id) != null) Commands.Send("select " + Ref(id));
                 x += cw + 6;
@@ -494,18 +494,19 @@ public sealed partial class StudioShell
             if (id != null && paneRoom.TryGetValue(id, out var room))
             {
                 // the pane is narrow: its size as a word, and the button
-                float bw = FocusChrome.WordWidth(c, Icon.List, "Open large") + 20;
+                float bw = FocusChrome.WordWidth(c, Icon.ViewList, "Open large") + 20;
                 var button = new Rect(box.Right - bw, box.Y, bw, box.H);
                 c.Text(r.X + 12 + c.Measure(label) + 8, ui.TextY(box, TextSize.Small), room.Text, Theme.Dim, TextSize.Small);
                 c.RoundFill(button, 8, new Color(1, 1, 1, 0.08f));
-                if (FocusChrome.WordButton(ui, button, Icon.List, "Open large", room.LargeId)) OpenLarge(room);
+                if (FocusChrome.WordButton(ui, button, Icon.ViewList, "Open large", room.LargeId)) OpenLarge(room);
                 y += 30;
                 continue;
             }
             if (id != null)
             {
-                // editable: `file set` through History (undo puts it back)
-                if (ui.TextField(box, id, value, out var typed) && typed != null && typed != value) Commands.Send(set + typed);
+                // editable: `file set` through History (undo puts it back); Live off while running, the run's only
+                string shown = RunFileValue(set) ?? value;
+                if (ui.TextField(box, id, shown, out var typed) && typed != null && typed != shown) SendFileEdit(set, typed);
                 y += 30;
                 continue;
             }
@@ -611,6 +612,7 @@ public sealed partial class StudioShell
                                      || p.Value.ValueKind == JsonValueKind.String && PaneValue(p.Value) == p.Value.GetString()
                                      || p.Value.ValueKind == JsonValueKind.Array && p.Value.GetArrayLength() == 3 && p.Value[0].ValueKind == JsonValueKind.Number;
                         string set = $"file set {Quoted(e.Path)} {at}{p.Name} ";
+                        dataPrefixes.Add(set);   // Live off while running: `now file` (StudioNow)
                         // a list (not a vector) or a nested class: its size here, Open large to edit it
                         if (!typed && p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
                         {

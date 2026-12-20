@@ -36,10 +36,11 @@ static partial class EditorChecks
         Expect.That(kettle.X < selector.X && selector.X < search.X && search.X < history.X && history.X < scenePanel.X
                     && kettle.X > m && scenePanel.Right < m + FocusChrome.Corner && selector.Bottom < m + FocusChrome.Head,
             $"the scene corner: Kettle, the scene's name, search, History, its toggle ({kettle}, {selector}, {search}, {history}, {scenePanel})");
-        var sessionPanel = At("session panel"); var faces = At("people"); var pause = At("pause"); var play = At("stop");
-        Expect.That(sessionPanel.X > 1280 - m - FocusChrome.Corner && sessionPanel.X < faces.X && faces.Right < pause.X && pause.X < play.X && !Shown("restart")
-                    && play.Right <= 1280 - m && play.Bottom < m + FocusChrome.Head,
-            $"the session corner while running: its toggle, the people, Pause and Stop with the run's time, no Restart ({sessionPanel}, {faces}, {pause}, {play})");
+        var sessionPanel = At("session panel"); var faces = At("people"); var pause = At("pause"); var play = At("stop"); var liveEdit = At("live edit"); var run = At("run");
+        Expect.That(sessionPanel.X > 1280 - m - FocusChrome.Corner && sessionPanel.X < faces.X && faces.Right < pause.X && pause.Right == play.X && play.Right == liveEdit.X
+                    && run.X == pause.X && run.Right == liveEdit.Right && !Shown("restart") && !Shown("run menu")
+                    && run.Right <= 1280 - m && run.Bottom < m + FocusChrome.Head,
+            $"the session corner while running: its toggle, the people, then one run control Pause | Stop with the run's time | Live edit; no Restart, no menu ({sessionPanel}, {faces}, {pause}, {play}, {liveEdit})");
         Expect.That(Shown("invite") && At("invite").X > faces.X, "alone: the invite circle after your face");
         var library = At("library"); var select = At("tool select"); var more = At("tool more");
         Expect.That(MathF.Abs((library.X + more.Right) / 2 - 640) < 8 && library.X < select.X && more.Bottom <= 720 - m && more.Bottom > 720 - m - FocusChrome.Bar,
@@ -399,11 +400,18 @@ static partial class EditorChecks
         Click("play");
         Expect.That(studio.Running && Shown("stop") && Shown("pause") && !studio.Playing && Shown("scene panel"),
             "Play runs it from its base in the same window, the editor still shown: Stop with the run's time and Pause");
+        // running with Live edit on your edits get no toast (editor-live-edit checks that); the rest of this check reads
+        // the toasts' words, so they're let through
+        studio.Toasts.Quiet = null;
         Key(ViewKeys.F1);
         Expect.That(studio.Playing && studio.Running && !Shown("scene panel") && !Shown("tool select") && !Shown("scene selector") && !Shown("session panel"),
             "F1 hides the editor: the game, the corners and the tool pill gone");
-        Expect.That(Shown("edit") && Shown("pause") && !Shown("restart") && Shown("stop") && Shown("people") && At("edit").Right <= 1280 - m && At("edit").Y < m + 10,
-            "the session corner stays as one compact pill: the people, Pause, Stop, Editor");
+        Expect.That(Shown("edit") && Shown("pause") && !Shown("restart") && Shown("stop") && Shown("live edit") && !Shown("people") && At("edit").Right <= 1280 - m && At("edit").Y < m + 10
+                    && At("pause").Right == At("stop").X && At("stop").Right == At("live edit").X && At("live edit").Right < At("edit").X,
+            "the editor hidden: only a small pill, the run control (Pause | Stop | Live edit) and Editor; no avatars");
+        foreach (var (key, part) in new[] { ("key pause", "pause"), ("key stop", "stop"), ("key live", "live edit"), ("key editor", "edit") })
+            Expect.That(Shown(key) && At(key).Y > At(part).Bottom && MathF.Abs(At(key).Center.X - At(part).Center.X) < 1,
+                $"its key floats under {part}, centred ({At(key)} under {At(part)})");
         Expect.That(!Shown("invite"), "no invite circle with the editor hidden");
         Key(ViewKeys.F1);
         Expect.That(!studio.Playing && Shown("scene panel") && Shown("stop"), "F1 shows the editor again, still running");
@@ -634,7 +642,7 @@ static partial class EditorChecks
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(5);
         Expect.Equal(rough0, k.Run("get World/Oak.Shape.roughness", Who.Check).Text, "Ctrl Z took back your change");
         Expect.Equal("0.5", k.Run("get World/Oak.Shape.metallic", Who.Check).Text, "not the agent's later one");
-        Expect.That(studio.Toasts.Latest?.StartsWith("Undid: Oak - roughness", StringComparison.Ordinal) == true, $"the toast says what was undone (\"{studio.Toasts.Latest}\")");
+        Expect.That(studio.Toasts.Latest?.StartsWith("Undid: Oak · roughness", StringComparison.Ordinal) == true, $"the toast says what was undone (\"{studio.Toasts.Latest}\")");
         k.Run("set World/Oak.Shape.metallic 0.7", Who.Mouse);
         k.Run("set World/Oak.Shape.metallic 0.9", Who.Agent);
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(5);
@@ -670,7 +678,7 @@ static partial class EditorChecks
         Run(10);
         string Metal() => SceneFormat.Load(lampFile).FindPath("Lamp/Post").Components.First(x => x.Type == "Shape").Get("metallic")?.ToJson();
         Expect.Equal("0.2", Metal(), "the pane's field changed the prefab file");
-        Expect.That(studio.Toasts.Latest?.Contains("metallic 0.6 -> 0.2") == true, $"and the toast says so (\"{studio.Toasts.Latest}\")");
+        Expect.That(studio.Toasts.Latest?.Contains("metallic 0.6 → 0.2") == true, $"and the toast says so (\"{studio.Toasts.Latest}\")");
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(10);
         Expect.Equal("0.6", Metal(), "Ctrl Z puts it back");
 

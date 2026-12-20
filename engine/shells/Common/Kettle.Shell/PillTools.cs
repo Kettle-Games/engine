@@ -57,18 +57,18 @@ public sealed class PillTools
         tools.Add(new Tool("move", "Move", Icon.Move, "W", Group.Transform, true));
         tools.Add(new Tool("rotate", "Rotate", Icon.Rotate, "E", Group.Transform, true));
         tools.Add(new Tool("scale", "Scale", Icon.Scale, "R", Group.Transform, true));
-        tools.Add(new Tool("rect", "Rect", Icon.Rect, "T", Group.Transform, false));
-        tools.Add(new Tool("local", "Local / World", Icon.Globe, "X", Group.Selection, true));
+        tools.Add(new Tool("rect", "Rect", Icon.Scale, "T", Group.Transform, false));
+        tools.Add(new Tool("local", "Local / World", Icon.SpaceLocalWorld, "X", Group.Selection, true));
         tools.Add(new Tool("snap", "Snap", Icon.Snap, "Ctrl", Group.Selection, true));
-        tools.Add(new Tool("frame", "Frame selection", Icon.Frame, "F", Group.View, false));
-        tools.Add(new Tool("measure", "Measure", Icon.Measure, null, Group.View, false));
+        tools.Add(new Tool("frame", "Frame selection", Icon.FieldOfView, "F", Group.View, false));
+        tools.Add(new Tool("measure", "Measure", Icon.Snap, null, Group.View, false));
         tools.Add(new Tool("colliders", "Colliders", Icon.Colliders, null, Group.View, false));
         tools.Add(new Tool("navmesh", "Navmesh", Icon.Navmesh, null, Group.View, false));
         tools.Add(new Tool("wireframe", "Wireframe", Icon.Wireframe, null, Group.View, false));
         tools.Add(new Tool("gizmos", "Gizmos", Icon.Gizmos, null, Group.View, false));
-        tools.Add(new Tool("speed", "Camera speed", Icon.Speed, null, Group.View, false));
-        tools.Add(new Tool("fov", "Field of view", Icon.Fov, null, Group.View, false));
-        tools.Add(new Tool("game cost", "Measure without the editor", Icon.Clock, null, Group.View, false));
+        tools.Add(new Tool("speed", "Camera speed", Icon.CameraSpeed, null, Group.View, false));
+        tools.Add(new Tool("fov", "Field of view", Icon.FieldOfView, null, Group.View, false));
+        tools.Add(new Tool("game cost", "Measure without the editor", Icon.History, null, Group.View, false));
         if (gameTools != null) { game.Clear(); game.AddRange(gameTools); }
         foreach (var (id, name, icon) in game) tools.Add(new Tool(id, name, icon, null, Group.Game, false));
         tools.Add(new Tool("console", "Console", Icon.Console, "C", Group.Always, true));

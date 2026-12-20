@@ -18,7 +18,7 @@ public sealed partial class CommandText
     public CommandText(Kernel kernel) { k = kernel; }
 
     public static readonly string Help = """
-        edits:    create <name> [in <obj>] [at <n>] [with <Type> [as <name>] [k=v …] …] · delete <obj> · rename <obj> <name>
+        edits:    create <name> [#id] [in <obj>] [at <n>] [with <Type> [as <name>] [k=v …] …] · delete <obj> · rename <obj> <name>
                   active <obj> on|off
                   reparent <obj> <parent|root> [at <n>] · add <obj> <Type> [as <name>] [k=v …] · remove <obj>.<Type>[i]
                   set <obj>.<Type>.<field> <value> · clear <obj>.<Type>.<field> · begin <label> … end
@@ -26,13 +26,14 @@ public sealed partial class CommandText
                   file delete <path> · file label <path> [labels …] · file set <path> <Obj.Type.field|key> <value> · file clear <path> <…>
         timeline: undo [mine] · redo [mine] · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
         playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game · back to before
-                  bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
+                  bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · live file "path" ADDRESS · diff [<obj>] · frame
                   now <obj>.<Type>.<field> <value> | now file "path" ADDRESS value (the running game only) · keep <obj>[.<Type>.<field>]|#id (live → start)
+                  now create|place|delete|rename|active|reparent|add|remove … (the running game only; Stop takes it away)
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
         session:  lock <obj> · unlock <obj>   (a soft lock while dragging or typing; nothing outside a session)
         queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>
-                  files [name=…] [type=…] [label=…] · uses <path> · scene · open <scene>
-        prefabs:  place FILE [in OBJ] [at (x, y, z)] [as NAME]
+                  files [name=…] [type=…] [label=…] · uses <path> · scene · open <scene> · memory (bytes allocated so far)
+        prefabs:  place FILE [#id] [in OBJ] [at (x, y, z)] [as NAME]
         playback: play from (x, y, z)   (restart, put the project's player there, run)
         changes:  changes · changes save ["message"] (save checkpoint) · changes get (get latest) · changes share
                   changes branch|switch|merge <name> · changes branches · changes history <obj>[.<Type>[.<field>]]|<file>
@@ -41,7 +42,7 @@ public sealed partial class CommandText
         other:    save · expect <query> == <value> (~= within 0.001) · help
         """;
 
-    static readonly HashSet<string> Edits = new() { "create", "delete", "rename", "active", "reparent", "add", "remove", "set", "clear", "file" };
+    static readonly HashSet<string> Edits = new() { "create", "delete", "rename", "active", "reparent", "add", "remove", "set", "clear", "file", "terrain" };
 
     public Answer Run(string line, Who who)
     {
@@ -64,20 +65,20 @@ public sealed partial class CommandText
                     var e = LiveOf().PlayFrom(k.ActiveScene, k.Project?.Player ?? "Player", at, who);
                     return Answer.Yes($"playing from {v.ToJson()} with {e.name}");
                 }
-                case "delete": { var o = Obj(s); s.End(); k.Do(new DeleteObject(k.ActiveScene, o.Id), who); return Answer.Yes($"deleted {o.Name}"); }
+                case "delete": { var o = Obj(s); s.End(); Do(new DeleteObject(k.ActiveScene, o.Id), who); return Answer.Yes($"deleted {o.Name}"); }
                 case "active":
                 {
                     var o = Obj(s);
                     string w = s.Word().ToLowerInvariant();
                     s.End();
                     bool on = w switch { "on" or "true" => true, "off" or "false" => false, _ => throw new CommandError("active <object> on|off") };
-                    k.Do(new SetObjectActive(k.ActiveScene, o.Id, on), who);
+                    Do(new SetObjectActive(k.ActiveScene, o.Id, on), who);
                     return Answer.Yes($"{o.Name} switched {(on ? "on" : "off")}");
                 }
-                case "rename": { var o = Obj(s); string name = s.Text(); s.End(); k.Do(new RenameObject(k.ActiveScene, o.Id, name), who); return Answer.Yes($"renamed to {name}"); }
+                case "rename": { var o = Obj(s); string name = s.Text(); s.End(); Do(new RenameObject(k.ActiveScene, o.Id, name), who); return Answer.Yes($"renamed to {name}"); }
                 case "reparent": return Reparent(s, who);
                 case "add": return Add(s, who);
-                case "remove": { var (o, c, f) = Address(s); s.End(); Need(c, "a component"); if (f != null) throw new CommandError("remove takes <obj>.<Type>, not a field"); k.Do(new RemoveComponent(k.ActiveScene, o.Id, c.Id), who); return Answer.Yes($"removed {c.Type} from {o.Name}"); }
+                case "remove": { var (o, c, f) = Address(s); s.End(); Need(c, "a component"); if (f != null) throw new CommandError("remove takes <obj>.<Type>, not a field"); Do(new RemoveComponent(k.ActiveScene, o.Id, c.Id), who); return Answer.Yes($"removed {c.Type} from {o.Name}"); }
                 case "set": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); if (s.TryChar('[')) return SetItemLine(s, o, c, f, who); var v = s.Value(k); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, v), who); return Answer.Yes($"set {o.Name}.{c.Type}.{f} {v.ToJson()}" + LiveNotes()); }
                 case "stop": s.End(); LiveOf().Stop(who); return Answer.Yes("stopped: " + k.ActiveScene + " as it starts");
                 case "pause": s.End(); LiveOf().Pause(who); return Answer.Yes("paused");
@@ -85,7 +86,10 @@ public sealed partial class CommandText
                 case "step": { int n = s.AtEnd ? 1 : int.Parse(s.Word(), CultureInfo.InvariantCulture); s.End(); LiveOf().Step(n, who); k.Frame = LiveOf().Runtime.Frame; return Answer.Yes($"frame {LiveOf().Runtime.Frame}"); }
                 case "speed": { var v = s.Value(k); s.End(); if (v.Kind != ValueKind.Number) throw new CommandError("speed takes a number"); LiveOf().Speed((float)v.AsNumber, who); return Answer.Yes("speed " + v.ToJson()); }
                 case "reset": return Reset(s, who);
+                case "now" when Structure.Contains(s.Peek()): return RunNowStructure(s, who);
+                case "now" when s.Peek() == "terrain": s.Word(); return Terrain(s, who, forNow: true);
                 case "now": return Now(s, who);
+                case "terrain": return Terrain(s, who, forNow: false);
                 case "keep": return Keep(s, who);
                 case "restart":
                 {
@@ -151,16 +155,17 @@ public sealed partial class CommandText
         {
             string w = s.Word();
             if (w == "in") parent = Obj(s).Id;
+            else if (GivenId(w) is { } given) snap.Id = given;
             else if (w == "at") index = int.Parse(s.Word(), CultureInfo.InvariantCulture);
             else if (w == "with") { while (!s.AtEnd) snap.Components.Add(ComponentSpec(s, s.Word())); }
             else throw new CommandError($"create: unexpected \"{w}\" (expected in, at or with)");
         }
         if (!snap.Components.Any(c => c.Type == "Transform")) snap.Components.Insert(0, new ComponentData { Type = "Transform", Id = ObjectId.New() });
-        var e = k.Do(new CreateObject(k.ActiveScene, snap, parent, index), who);
+        Do(new CreateObject(k.ActiveScene, snap, parent, index), who);
         return Answer.Yes($"created {name} #{snap.Id}");
     }
 
-    /// <summary><c>place FILE [in OBJ] [at (x, y, z)] [as NAME]</c>: a copy of a prefab file's object (with its
+    /// <summary><c>place FILE [#id] [in OBJ] [at (x, y, z)] [as NAME]</c>: a copy of a prefab file's object (with its
     /// children) as a new object, fresh IDs, its Transform moved to the point. A taken name gets a number.</summary>
     /// <summary>The key a placed prefab instance's root carries: the prefab file's path (the editor's picking reads it).</summary>
     public const string PrefabKey = "prefab";
@@ -171,16 +176,19 @@ public sealed partial class CommandText
         var parent = ObjectId.None;
         Value at = null;
         string name = null;
+        ObjectId? id = null;
         while (!s.AtEnd)
         {
             string w = s.Word();
             if (w == "in") parent = Obj(s).Id;
+            else if (GivenId(w) is { } given) id = given;
             else if (w == "at") at = s.Value(k);
             else if (w == "as") name = s.Text();
             else throw new CommandError($"place: unexpected \"{w}\" (expected in, at or as)");
         }
         if (k.Workspace.Files.Get(file) == null) throw new CommandError($"{file} isn't a file of this project");
         var snap = Prefab(file);
+        if (id is { } own) snap.Id = own;
         snap.Name = Unique(name ?? snap.Name, parent);
         // the instance's root names its prefab: picking selects it as one unit, as Unity does
         snap.Extra.RemoveAll(kv => kv.Key == PrefabKey);
@@ -192,7 +200,7 @@ public sealed partial class CommandText
             if (t == null) snap.Components.Insert(0, t = new ComponentData { Type = "Transform", Id = ObjectId.New() });
             t.Set("localPosition", at);
         }
-        k.Do(new CreateObject(k.ActiveScene, snap, parent), who);
+        Do(new CreateObject(k.ActiveScene, snap, parent), who);
         return Answer.Yes($"placed {snap.Name} #{snap.Id} from {file}");
     }
 
@@ -214,7 +222,7 @@ public sealed partial class CommandText
     {
         var scene = k.Scene;
         var siblings = scene.SiblingsOf(parent);
-        bool Taken(string n) => siblings.Any(id => scene.Get(id).Name == n);
+        bool Taken(string n) => nowLive != null ? LiveSiblings(parent).Any(e => e.name == n) : siblings.Any(id => scene.Get(id).Name == n);
         if (!Taken(wanted)) return wanted;
         string stem = wanted.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
         if (stem.Length == 0) stem = wanted;
@@ -242,12 +250,14 @@ public sealed partial class CommandText
     {
         var o = Obj(s);
         if (s.Peek() == "to") s.Word();
-        var parent = s.Peek() == "root" ? (s.Word() == "root" ? ObjectId.None : default) : Obj(s).Id;
+        ObjectData p = null;
+        if (s.Peek() == "root") s.Word(); else p = Obj(s);
+        var parent = p?.Id ?? ObjectId.None;
         int index = -1;
         if (s.Peek() == "at") { s.Word(); index = int.Parse(s.Word(), CultureInfo.InvariantCulture); }
         s.End();
-        k.Do(new ReparentObject(k.ActiveScene, o.Id, parent, index), who);
-        return Answer.Yes($"moved {o.Name} under {(parent.IsNone ? "the root" : k.Scene.Get(parent).Name)}");
+        Do(new ReparentObject(k.ActiveScene, o.Id, parent, index), who);
+        return Answer.Yes($"moved {o.Name} under {(p == null ? "the root" : p.Name)}");
     }
 
     Answer Add(Scanner s, Who who)
@@ -255,7 +265,7 @@ public sealed partial class CommandText
         var o = Obj(s);
         var c = ComponentSpec(s, s.Word());
         s.End();
-        k.Do(new AddComponent(k.ActiveScene, o.Id, c), who);
+        Do(new AddComponent(k.ActiveScene, o.Id, c), who);
         return Answer.Yes($"added {c.Type}{(c.Name != null ? $" \"{c.Name}\"" : "")} to {o.Name}");
     }
 
@@ -302,9 +312,13 @@ public sealed partial class CommandText
     {
         if (s.Peek() == "none") { s.Word(); s.End(); k.Select(Array.Empty<ObjectId>(), who); return Answer.Yes("selected nothing"); }
         var ids = new List<ObjectId>();
-        while (!s.AtEnd) ids.Add(Obj(s).Id);
+        // while it runs, what was made for now (Live edit off) can be selected too, by #id
+        var was = nowFallback;
+        if (k.Live is { Running: true } bridge) nowFallback ??= bridge.Active;
+        try { while (!s.AtEnd) ids.Add(Obj(s).Id); }
+        finally { nowFallback = was; }
         k.Select(ids, who);
-        return Answer.Yes("selected " + string.Join(", ", ids.Select(i => k.Scene.Get(i).Name)));
+        return Answer.Yes("selected " + string.Join(", ", ids.Select(k.NameOf)));
     }
 
     /// <summary><c>expect QUERY == VALUE</c> (exact) or <c>expect QUERY ~= VALUE</c> (numbers and vectors within
@@ -409,6 +423,16 @@ public sealed partial class CommandText
                 return Answer.Yes(list.Count == 0 ? "live matches saved" : string.Join("\n", list));
             }
             case "frame": s.End(); return Answer.Yes((k.Live?.Runtime.Frame ?? k.Frame).ToString(CultureInfo.InvariantCulture));
+            case "memory":
+                // what's been allocated so far (a script reads it before and after some frames: the difference over the
+                // frames is what a frame allocates); `memory zones` from now on, `memory zones?` says where it went
+                if (s.Peek() == "zones") { s.Word(); s.End(); Kettle.Platform.Profiler.StartStats(); return Answer.Yes("zones timed from now"); }
+                if (s.Peek() == "types") { s.Word(); s.End(); AllocationTypes.Start(); return Answer.Yes("allocated types sampled from now (one sample in about 100 KB)"); }
+                if (s.Peek() == "types?") { s.Word(); s.End(); return Answer.Yes(AllocationTypes.Report()); }
+                if (s.Peek() == "zones?") { s.Word(); s.End(); var report = Kettle.Platform.Profiler.StatsReport("zones since `memory zones` (totals: no frames are counted here)", 400); Kettle.Platform.Profiler.StopStats(); return Answer.Yes(report); }
+                s.End();
+                return Answer.Yes(string.Create(CultureInfo.InvariantCulture,
+                    $"frame {k.Live?.Runtime.Frame ?? k.Frame} · main thread {GC.GetAllocatedBytesForCurrentThread()} B · all threads {GC.GetTotalAllocatedBytes(precise: true)} B · collections {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}"));
             case "scene": return Answer.Yes(k.ActiveScene ?? "(none)");
             case "open": { string p = s.Text(); s.End(); k.ActiveScene = k.Workspace.Open(p).Path; return Answer.Yes("opened " + p); }
             default: return null;
@@ -439,12 +463,24 @@ public sealed partial class CommandText
     /// their live path.</summary>
     Answer Live(Scanner s)
     {
+        if (s.Peek() == "file")
+        {
+            // live file "path" ADDRESS: a data asset's field as the running game has it (`now file` may have changed it)
+            s.Word();
+            string path = s.Text(), address = s.Word();
+            s.End();
+            return Answer.Yes(LiveOf().Runtime.GetAssetField(path, LiveBridge.AssetField(address))?.ToJson()
+                              ?? throw new CommandError($"nothing running has loaded {path} (or it has no {address})"));
+        }
         var scene = LiveOf().Active ?? throw new CommandError(k.ActiveScene + " isn't running");
         string token = s.ObjectToken();
         Entity e;
         if (token == "this") e = k.Selection.Selected.Count > 0 ? scene.Find(k.Selection.Selected[0]) : throw new CommandError("nothing is selected");
         else if (token.StartsWith('#') && ObjectId.TryParse(token.AsSpan(1), out var id)) e = scene.Find(id);
         else e = (k.Scene.FindPath(token) is { } so ? scene.Find(so.Id) : null) ?? scene.Find(token);
+        // not in the open scene: another running one (what the game moved to DontDestroyOnLoad, its player say)
+        if (e == null && token != "this" && !token.StartsWith('#'))
+            foreach (var other in LiveOf().Runtime.Scenes) if (other != scene && other.Find(token) is { } found) { e = found; break; }
         if (e == null) throw new CommandError($"\"{token}\" isn't live");
         if (!s.TryChar('.'))
         {
@@ -488,9 +524,17 @@ public sealed partial class CommandText
         var scene = k.Scene;
         string token = s.ObjectToken();
         if (token == "this")
-            return k.Selection.Selected.Count > 0 ? scene.Get(k.Selection.Selected[0]) : throw new CommandError("nothing is selected");
+        {
+            if (k.Selection.Selected.Count == 0) throw new CommandError("nothing is selected");
+            var first = k.Selection.Selected[0];
+            if (scene.Get(first) is { } selected) return selected;
+            if (nowLive == null && nowFallback == null) throw new CommandError("what's selected only runs (made for now): use `now`");
+            return LiveObj(nowLive ?? nowFallback, "#" + first);
+        }
+        if (nowLive != null) return LiveObj(nowLive, token);
         if (token.StartsWith('#') && ObjectId.TryParse(token.AsSpan(1), out var id))
-            return scene.Get(id) ?? throw new CommandError($"no object {token} in {k.ActiveScene}");
+            return scene.Get(id) ?? (nowFallback != null && nowFallback.Find(id) != null ? LiveObj(nowFallback, token) : null)
+                   ?? throw new CommandError($"no object {token} in {k.ActiveScene}");
         return scene.FindPath(token) ?? throw new CommandError($"no object \"{token}\" in {k.ActiveScene}");
     }
 

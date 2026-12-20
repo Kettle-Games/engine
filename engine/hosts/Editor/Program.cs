@@ -466,6 +466,7 @@ static class Cli
         // Headless runs read no user setting, so a check comes out the same on every machine.
         var settings = headless ? new Kettle.Shells.EditorSettings() : Kettle.Shells.EditorSettings.Load();
         float? uiScale = Arg(args, "--ui-scale") is { } scaleArg ? Kettle.Shells.EditorSettings.ParseScale(scaleArg) : settings.UiScale;
+        Kettle.Shells.SceneCamera.Surface = TerrainGround.Hit;   // the ground under the pointer is the terrain's
         using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
         session.Heard = m => (shells.Current as Kettle.Shells.Studio.StudioShell)?.Heard(m);
         // the theme: --theme, else the user's setting, else Frost
@@ -611,6 +612,7 @@ static class Cli
         if (Keyboard.DownScancode(27)) k |= Kettle.Shells.ViewKeys.X;
         if (Keyboard.DownScancode(23)) k |= Kettle.Shells.ViewKeys.T;
         if (Keyboard.DownScancode(6)) k |= Kettle.Shells.ViewKeys.C;
+        if (Keyboard.DownScancode(15)) k |= Kettle.Shells.ViewKeys.L;
         if (Keyboard.DownScancode(58)) k |= Kettle.Shells.ViewKeys.F1;
         if (Keyboard.DownScancode(59)) k |= Kettle.Shells.ViewKeys.F2;
         if (Keyboard.DownScancode(225) || Keyboard.DownScancode(229)) k |= Kettle.Shells.ViewKeys.Shift;

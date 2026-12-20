@@ -16,14 +16,14 @@ public sealed unsafe class UiFont
     /// <summary>Pixels per point the glyphs were baked at.</summary>
     public readonly float Scale;
     const int First = 32, Ascii = 95;
-    /// <summary>Beyond ASCII: Latin-1's letters and marks (é, ·, ×), then a few the shells use (… → ← — •).</summary>
+    /// <summary>Beyond ASCII: Latin-1's letters and marks (é, ·, ×), then a few the shells use (… → ← — • and curly quotes).</summary>
     static readonly int[] More = MakeMore();
-    const int Count = Ascii + 96 + 9;
+    const int Count = Ascii + 96 + 13;
     static int[] MakeMore()
     {
         var m = new List<int>();
         for (int c = 0xA0; c <= 0xFF; c++) m.Add(c);
-        m.AddRange(new[] { 0x2026, 0x2192, 0x2190, 0x2014, 0x2022, 0x2191, 0x2193, 0x2318, 0x203A });
+        m.AddRange(new[] { 0x2026, 0x2192, 0x2190, 0x2014, 0x2022, 0x2191, 0x2193, 0x2318, 0x203A, 0x201C, 0x201D, 0x2018, 0x2019 });
         return m.ToArray();
     }
     readonly Face[] faces = new Face[3];
@@ -42,26 +42,29 @@ public sealed unsafe class UiFont
     /// <summary>A white block's atlas point for an atlas of <paramref name="size"/> (no font: the overlay's own).</summary>
     public static System.Numerics.Vector2 WhiteFor(int size) => new(1.5f / size, 1.5f / size);
 
-    public UiFont(string path, float normal = 15, float large = 22, float scale = 1, float small = 0)
+    public UiFont(string path, float normal = 15, float large = 22, float scale = 1, float small = 0, UiSpriteSet sprites = null)
     {
         if (small <= 0) small = MathF.Round(normal * 0.77f);
         Path = path;
         Scale = scale = Math.Clamp(scale, 0.5f, 4);
         byte[] data = File.ReadAllBytes(path);
+        var baked = BakeSprites(sprites, scale);
         // the smallest square atlas the three sizes fit in
         for (int size = 512; ; size *= 2)
         {
             if (size > 4096) throw new InvalidDataException($"{path}: {normal}/{large}/{small} pt at {scale}x doesn't fit a 4096 atlas");
             var atlas = new byte[size * size];
-            if (Bake(data, atlas, size, new[] { normal * scale, large * scale, small * scale })) { AtlasSize = size; Atlas = atlas; break; }
+            if (Bake(data, atlas, size, new[] { normal * scale, large * scale, small * scale }, out int top) && Pack(baked, atlas, size, top))
+            { AtlasSize = size; Atlas = atlas; break; }
         }
         White = WhiteFor(AtlasSize);
     }
 
-    bool Bake(byte[] data, byte[] atlas, int size, float[] pixels)
+    bool Bake(byte[] data, byte[] atlas, int size, float[] pixels, out int top)
     {
+        top = 0;
         for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) atlas[y * size + x] = 255;
-        int top = 4;
+        top = 4;
         fixed (byte* d = data)
         {
             int offset = stbtt_GetFontOffsetForIndex(d, 0);
@@ -126,6 +129,85 @@ public sealed unsafe class UiFont
         return true;
     }
 
+    // ---- sprites: vector pictures (the shell's icons) baked beside the glyphs ----
+
+    /// <summary>Each sprite's coverage at each size: [image * 2 + layer][size], null where a layer is empty.</summary>
+    sealed class BakedSprites
+    {
+        public float[] Points;
+        public byte[][][] Cover;
+        public int[] Pixels;
+    }
+
+    Glyph[][] sprites;
+    float[] spritePoints;
+
+    static BakedSprites BakeSprites(UiSpriteSet set, float scale)
+    {
+        if (set == null || set.Images.Length == 0 || set.Points.Length == 0) return null;
+        var b = new BakedSprites { Points = set.Points, Cover = new byte[set.Images.Length * 2][][], Pixels = new int[set.Points.Length] };
+        for (int s = 0; s < set.Points.Length; s++) b.Pixels[s] = Math.Max(1, (int)MathF.Round(set.Points[s] * scale));
+        for (int i = 0; i < set.Images.Length; i++)
+            for (int layer = 0; layer < 2; layer++)
+            {
+                var c = b.Cover[i * 2 + layer] = new byte[set.Points.Length][];
+                for (int s = 0; s < set.Points.Length; s++)
+                    c[s] = set.Images[i].Bake(b.Pixels[s], layer == 1, set.StrokeScale(set.Points[s]));
+            }
+        return b;
+    }
+
+    /// <summary>Packs the baked sprites in rows below <paramref name="top"/>; false when they don't fit.</summary>
+    bool Pack(BakedSprites b, byte[] atlas, int size, int top)
+    {
+        if (b == null) return true;
+        var table = new Glyph[b.Cover.Length][];
+        int px = 1, rowH = 0;
+        top += 1;
+        float k = 1 / Scale;
+        for (int s = 0; s < b.Pixels.Length; s++)
+        {
+            int n = b.Pixels[s];
+            for (int i = 0; i < b.Cover.Length; i++)
+            {
+                table[i] ??= new Glyph[b.Pixels.Length];
+                var cov = b.Cover[i][s];
+                if (cov == null) continue;
+                // a pixel of space round each, so linear filtering never bleeds a neighbour in
+                if (px + n + 1 > size) { px = 1; top += rowH + 1; rowH = 0; }
+                if (top + n + 1 > size) return false;
+                for (int y = 0; y < n; y++) Array.Copy(cov, y * n, atlas, (top + y) * size + px, n);
+                table[i][s] = new Glyph
+                {
+                    U0 = px / (float)size, V0 = top / (float)size, U1 = (px + n) / (float)size, V1 = (top + n) / (float)size,
+                    W = n * k, H = n * k, Advance = n * k,
+                };
+                px += n + 1;
+                rowH = Math.Max(rowH, n);
+            }
+        }
+        sprites = table;
+        spritePoints = b.Points;
+        return true;
+    }
+
+    static readonly Glyph NoSprite = default;
+
+    /// <summary>Sprite <paramref name="image"/>'s <paramref name="layer"/> (0: tinted, 1: its white edge) at the baked
+    /// size nearest <paramref name="points"/>; W is 0 when there's none.</summary>
+    public ref readonly Glyph Sprite(int image, int layer, float points)
+    {
+        int i = image * 2 + layer;
+        if (sprites == null || (uint)i >= (uint)sprites.Length) return ref NoSprite;
+        int best = 0;
+        for (int s = 1; s < spritePoints.Length; s++)
+            if (MathF.Abs(spritePoints[s] - points) < MathF.Abs(spritePoints[best] - points)) best = s;
+        return ref sprites[i][best];
+    }
+
+    /// <summary>True when this font carries baked sprites.</summary>
+    public bool HasSprites => sprites != null;
+
     /// <summary>The size in points a text size was baked for (its pixels are this times <see cref="Scale"/>).</summary>
     public float Size(TextSize s) => faces[(int)s].Size;
     public float LineHeight(TextSize s) => faces[(int)s].LineHeight;
@@ -166,12 +248,12 @@ public sealed unsafe class UiFont
 
     /// <summary>The first font found among <paramref name="preferred"/> (file paths), then the system's usual UI
     /// fonts, baked at these sizes (points) and scale; or null.</summary>
-    public static UiFont LoadSystem(float normal = 15, float large = 22, float scale = 1, IEnumerable<string> preferred = null, float small = 0)
+    public static UiFont LoadSystem(float normal = 15, float large = 22, float scale = 1, IEnumerable<string> preferred = null, float small = 0, UiSpriteSet sprites = null)
     {
         foreach (var p in (preferred ?? Array.Empty<string>()).Concat(SystemCandidates()))
         {
             if (string.IsNullOrEmpty(p) || !File.Exists(p)) continue;
-            try { return new UiFont(p, normal, large, scale, small); }
+            try { return new UiFont(p, normal, large, scale, small, sprites); }
             catch (InvalidDataException e) { Log.Warn(e.Message); }
         }
         Log.Warn("no UI font found; text won't be drawn");

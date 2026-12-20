@@ -543,42 +543,15 @@ into the Overworld) means quitting and running `kettle edit` again. Proposed: `r
 saves unsaved edits and starts a fresh process on the start scene (as the project switcher hands over), the only way
 statics in game code reset too. Not built until you say.
 
-## Linux / Vulkan backend (judgement calls, 2026-12-18, cloud session)
+## Bards: a boar's guarded box starts at its root's height, so downhill of it nobody is "in" (net lane, 2026-12-20)
 
-Made so a cloud session (Linux, no GPU) can run and look at the engine while you travel; it is also the Linux and Steam Deck path.
-- **SPIR-V from the same HLSL, no new dependency.** DXC (already here) emits SPIR-V; the alternative, SDL_shadercross, isn't on
-  NuGet. DXIL is still compiled for its reflection, so the binding code didn't change; a Vulkan run compiles each variant twice.
-- **Stage linking by patching the module** rather than writing `[[vk::location]]` into the HLSL: DXC tags each input and output
-  with its semantic (`-fspv-reflect`); vertex inputs TEXCOORDn get location n (SDL's attribute locations) and fragment inputs the
-  vertex shader's location for the same semantic; the tags are stripped.
-- **Vortice is bypassed for Compile off Windows only** (`DxcNative`); Windows keeps the proven Vortice path.
-- **D3D cbuffer packing** (`-fvk-use-dx-layout`) keeps the reflected offsets valid; validation flags it only where a vector
-  straddles 16 bytes (fixed in the UI shader). Bards' own cbuffers raised nothing in the runs here.
-- **XR stays D3D12.** OpenXR on Vulkan through SDL needs its Vulkan device properties; left for when a Linux headset matters.
-- **Headless frames in flight: 3.** Without it lavapipe crashed after ~66 frames (descriptor pools of queued frames exhausted
-  the process's memory maps). Windowed runs are unchanged (the swapchain paces them).
-- **`--editor` opens Edit at start again** (it had stopped: the flag set a field the editor didn't read), after the first frame
-  so the free camera starts where the game camera looks.
-- **Bards' package move:** Bards' main now takes `com.kettle.inputicons` from Kettle-Games/core as a git package, so
-  `Packages/com.kettle.inputicons` is gone; the game project now also looks in `Library/PackageCache` (where Unity puts it on
-  your PC) and `KETTLE_CORE`. Nothing in Bards changed.
-
-## Authored and live (judgement calls, 2026-12-18, cloud session)
-
-- A field's authored value, when nobody edited it, is read from its file. For prefab instances (the value may come from the prefab or an override) and for fields that hold object references, it counts as unknown: `reset` leaves them alone and `authored` says so.
-- `reset` sets live values only. It is not an undoable edit and marks nothing dirty, because the authored data does not change.
-- The inspector mark and a reset menu item belong in `src/Kettle.Editor`. They wait for the PC session, which has uncommitted editor work there.
-
-## P1 Consoles: what a Switch port needs (research, 2026-12-18, cloud session; for the user to decide)
-
-From public sources only (web search; the details sit behind NDAs and need checking once there is access):
-
-- **Access comes first.** Everything below needs a Nintendo Developer Program registration and a signed NDA for Switch / Switch 2 (and the same with Sony and Microsoft later). Nothing can be built or tested before that.
-- **SDL3 is there.** SDL's wiki lists Switch and Switch 2 as supported, through a separate NDA-only fork under zlib, free to NDA'd developers; the README says to contact Ryan C. Gordon (icculus) for access. PS4/PS5 forks exist on the same terms. Xbox goes through Microsoft's GDK (D3D12, public SDL code, private GDKX libraries). Commercial games ship on these ports.
-- **.NET via NativeAOT is a proven path.** FNA's Switch builds run on NativeAOT, with SDL holding the platform code; MonoGame's foundation voted to move its console ports to NativeAOT and join that effort. An undated studio post (Viridian Software) claims the first NativeAOT game to pass Switch certification. FNA's console notes and consulting are under NDA. Porting houses that take C#/SDL games exist (FNA's docs name contacts); a partner is the usual route for a small team.
-- **What it means for Kettle** (from our own code, checkable now):
-  - **NativeAOT.** Kettle has never been built with `PublishAot`. The host loads the game assembly by name (`KettleHost.Load`, `AssemblyLoadContext`), and the compat layer creates components by `Activator.CreateInstance` and reads fields by reflection. NativeAOT allows reflection on types it keeps but no loading at run time, so a console build must compile the game in and keep its component types (trimming roots or a generated registry). Hot reload and the editor stay PC-only.
-  - **Shaders.** We compile HLSL with DXC at run time and cache it. Consoles take SDL GPU's "private" shader format (`SDL_PROP_GPU_DEVICE_CREATE_SHADERS_PRIVATE_BOOLEAN` exists in our binding), made by the platform's own tools. Console builds need every variant compiled ahead of time; the cache key already has a target (`ShaderTarget`), so a third target is the natural place.
-  - **Native libraries.** Jolt (JoltPhysicsSharp), HarfBuzz, cimgui (ImGui.NET, editor only) and SDL need console builds of their C/C++ code, statically linked. Jolt and HarfBuzz are portable C++; the platform SDK compiles them under NDA. LiteNetLib (managed UDP) would give way to the platform's networking for online play; OpenXR and D3D12/Vortice don't ship on Switch.
-- **Nothing blocks it in principle.** The open question is who does it: us with the NDA and devkits, or a porting partner.
-- **Proposed next step, no platform code:** make the shipped game build under NativeAOT on PC and Linux (`kettle build --aot`), shaders precompiled and the game linked in. That is most of the console work and a faster start on PC anyway. Waiting for your go-ahead, as PLAN says.
+A Bards issue for you to decide; Kettle doesn't change Bards. Every WildBoar has `areaCenter (0, 3, 0)` and
+`areaSize (40, 6, 40)`. Its box (`BeatAttacker.Contains`, Bards' own math, not a collider) therefore runs from the
+root's height up to 6 m above it. The world plan puts each root on the ground, so a player whose feet are even a few
+centimetres below the root's height is outside the box, and the boar never notices them.
+- At Bellow Woods 1 the ground falls away from the root: 35.62 m two to three metres out against the root's 36.00 m.
+  Standing beside it, host or joiner, nothing happens. Bellow Woods 2, on level ground, charges as it should.
+- Not Kettle's: our terrain matches the plan's placements to 1–3 cm at all 18 crow and boar roots, and our bards'
+  feet sit on it (0–4 cm). So Unity behaves the same.
+- A fix in Bards, if you want one: let the box reach below the root, e.g. `areaCenter (0, 1, 0)` (2 m below to 4 m
+  above), in the boar profile or on each placed boar.

@@ -46,7 +46,7 @@ static class NetBardsChecks
             File.WriteAllText(Path.Combine(home, "prefs.json"), $"{{\"Bards.Outfit.Palette\": {palette}}}");
         }
         string hostState = Path.Combine(dir, "host-state.json"), joinerState = Path.Combine(dir, "joiner-state.json");
-        using var host = NetChecks.Start(exe, dir, "host", here, "--headless", "--realtime", "--frames", "240", "--after-players", "1", "--shot-only",
+        using var host = NetChecks.Start(exe, dir, "host", here, "--headless", "--deterministic", "--frames", "240", "--after-players", "1", "--shot-only",
             "--click", "Host Game@30", "--shot", hostShot, "--size", "640x360", "--until-alone", "--dump", hostState);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         string code = null;
@@ -61,12 +61,20 @@ static class NetBardsChecks
 
         // typed as people read it out ("ABC DEF"): the field keeps the letters and digits
         string typed = code[..3] + " " + code[3..];
-        using var joiner = NetChecks.Start(exe, dir, "joiner", new Dictionary<string, string>(), "--headless", "--realtime", "--frames", "420", "--shot-only",
+        using var joiner = NetChecks.Start(exe, dir, "joiner", new Dictionary<string, string>(), "--headless", "--deterministic", "--frames", "420", "--shot-only",
             "--click", "Join Game@30", "--type", typed + "@45", "--click", "Join@60", "--shot", joinerShot, "--size", "640x360", "--dump", joinerState);
         foreach (var m in new[] { joiner, host }) Expect.That(m.Wait(240), $"{m.Name} finished\n{m.Text}");
         foreach (var m in new[] { joiner, host }) Expect.Equal(0, m.Code, $"{m.Name} exit code\n{m.Text}");
 
         Expect.That(host.Text.Contains("clicked \"Host Game\""), "the host pressed Host Game\n" + host.Text);
+        // fixed steps and no --realtime: each copy keeps the game's pace once its menu takes it online (a joiner once
+        // ran all its frames before its connection formed, and a waiting host ran flat out until its audio filled memory)
+        foreach (var m in new[] { host, joiner })
+        {
+            var pace = Regex.Match(m.Text, @"(\d+) frames in ([\d.]+) ms");
+            double fps = pace.Success ? double.Parse(pace.Groups[1].Value) / (double.Parse(pace.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) / 1000) : 0;
+            Expect.That(pace.Success && fps < 80, $"{m.Name} kept the game's pace online: {fps:F0} frames a second\n{m.Text}");
+        }
         Expect.That(joiner.Text.Contains($"typed \"{typed}\"") && joiner.Text.Contains("clicked \"Join\""), "the joiner typed the code on the Join screen and pressed Join\n" + joiner.Text);
         Expect.That(joiner.Text.Contains("net: joined as player 1"), "the joiner got in by the code\n" + joiner.Text);
         Expect.That(host.Text.Contains("net: player 1 joined"), "the host saw it arrive\n" + host.Text);

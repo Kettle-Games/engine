@@ -17,6 +17,9 @@ public sealed partial class Kernel : IDisposable
     public Recorder Recorder;
     /// <summary>The running game, when there is one (set by <see cref="LiveBridge"/>).</summary>
     public LiveBridge Live { get; internal set; }
+    /// <summary>Terrain brushes: a stroke drawn dab by dab, one History entry (TerrainBrush.cs).</summary>
+    public TerrainBrush Terrain => terrain ??= new TerrainBrush(this);
+    TerrainBrush terrain;
     public string ActiveScene;
     /// <summary>The frame number, set by the host's loop (0 when there is none).</summary>
     public long Frame;
@@ -251,11 +254,26 @@ public sealed partial class Kernel : IDisposable
     public void Select(IEnumerable<ObjectId> ids, Who who)
     {
         var list = ids.ToList();
-        foreach (var id in list) if (Workspace.Scene(ActiveScene).Data.Get(id) == null) throw new CommandError($"no object {id}");
+        foreach (var id in list) if (NameOf(id) == null) throw new CommandError($"no object {id}");
         Selection.Selected.Clear();
         Selection.Selected.AddRange(list);
         Selection.Scene = ActiveScene;
-        Context(who, list.Count == 0 ? "select none" : "select " + string.Join(", ", list.Select(i => Scene.Get(i).Name)));
+        Context(who, list.Count == 0 ? "select none" : "select " + string.Join(", ", list.Select(NameOf)));
+    }
+
+    /// <summary>An object's name in the open scene or, while it runs, one made for now (Live edit off); null if neither.</summary>
+    public string NameOf(ObjectId id)
+    {
+        if (Workspace.Scene(ActiveScene).Data.Get(id) is { } o) return o.Name;
+        if (Live is { Running: true } live && live.Active?.Find(id) is { destroyed: false } e) return e.name;
+        return null;
+    }
+
+    /// <summary>Stop: what was selected and only ran (made for now) is gone.</summary>
+    internal void ForgetRunOnlySelection()
+    {
+        var data = Workspace.Scene(ActiveScene).Data;
+        Selection.Selected.RemoveAll(id => data.Get(id) == null);
     }
 
     public void Hover(ObjectId id, Who who) { Selection.Hovered = id; Context(who, "hover " + (id.IsNone ? "none" : Scene.Get(id)?.Name)); }

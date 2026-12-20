@@ -22,8 +22,8 @@ public enum ViewKeys
 {
     None = 0, W = 1, A = 2, S = 4, D = 8, Q = 16, E = 32, Shift = 64, Alt = 128, Ctrl = 256, F = 512, R = 1024,
     // the shell's own keys (tapped): panels H, I, P; Ctrl K search, Ctrl Shift N add, X local/world, T rect,
-    // F1 play/edit, F2 pause, C the console
-    H = 1 << 11, I = 1 << 12, P = 1 << 13, K = 1 << 14, N = 1 << 15, X = 1 << 16, T = 1 << 17, F1 = 1 << 18, F2 = 1 << 19, C = 1 << 20,
+    // F1 the editor shown/hidden, F2 pause, C the console, Ctrl P play/stop, Ctrl L live
+    H = 1 << 11, I = 1 << 12, P = 1 << 13, K = 1 << 14, N = 1 << 15, X = 1 << 16, T = 1 << 17, F1 = 1 << 18, F2 = 1 << 19, C = 1 << 20, L = 1 << 21,
 }
 
 /// <summary>The pointer and keyboard this frame, from the window or from a script. Positions are in points.</summary>
@@ -94,13 +94,28 @@ public sealed class CommandSender
     /// shows it as an amber toast.</summary>
     public event Action<string> Refused;
 
+    /// <summary>When it answers true (running with Live edit off), structure edits (create, place, delete, rename,
+    /// active, reparent, add, remove) go as <c>now …</c>: the running game only.</summary>
+    public Func<bool> ForNow;
+    static readonly string[] StructureVerbs = { "create ", "place ", "delete ", "rename ", "active ", "reparent ", "add ", "remove " };
+
+    /// <summary>Raised with the kernel's answer when a structure edit went as <c>now …</c>.</summary>
+    public event Action<string> SentForNow;
+
+    /// <summary>True when the last line sent went as <c>now …</c>.</summary>
+    public bool LastForNow { get; private set; }
+
     /// <summary>A line typed into the shell's command bar goes as <see cref="Who.Bar"/>.</summary>
     public bool Send(string line, Who who)
     {
+        LastForNow = false;
+        if (ForNow != null && who != Who.Bar && ForNow())
+            foreach (var v in StructureVerbs)
+                if (line.StartsWith(v, StringComparison.Ordinal)) { line = "now " + line; LastForNow = true; break; }
         var a = kernel.Run(line, who);
         LastAnswer = a.Text;
         LastOk = a.Ok;
-        if (a.Ok) Sent.Add(line);
+        if (a.Ok) { Sent.Add(line); if (LastForNow) SentForNow?.Invoke(a.Text); }
         else { Log.Warn($"shell: `{line}` refused: {a.Text}"); Refused?.Invoke(a.Text); }
         return a.Ok;
     }

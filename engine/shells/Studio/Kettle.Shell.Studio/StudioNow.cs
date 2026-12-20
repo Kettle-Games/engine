@@ -193,19 +193,35 @@ public sealed partial class StudioShell
     /// edit off while running, the running game only (now).</summary>
     string SetVerb => Running && !LiveEdit ? "now" : "set";
 
-    /// <summary>Under the object's name while running: the Live edit switch. Returns the y under it.</summary>
-    float LiveEditBar(float x, float w, float y)
+    /// <summary>Live edit (Ctrl L, or the run control's last part): flips it; the host keeps the choice. The pen on the
+    /// run control says which (its tooltip says what it means).</summary>
+    public void ToggleLive()
     {
-        if (!Running) return y;
-        var c = ui.Canvas;
-        var row = new Rect(x, y, w, 24);
-        var tick = new Rect(x, row.Center.Y - 7.5f, 26, 15);
-        if (FocusChrome.Switch(ui, tick, "live edit", LiveEdit)) { LiveEdit = !LiveEdit; LiveEditChosen?.Invoke(LiveEdit); }
-        c.Text(tick.Right + 8, ui.TextY(row), "Live edit", Theme.Text);
-        c.Text(tick.Right + 8 + c.Measure("Live edit") + 8, ui.TextY(row, TextSize.Small), LiveEdit ? LiveEditOn : LiveEditOff, Theme.Dim, TextSize.Small);
-        return y + 24 + 8;
+        LiveEdit = !LiveEdit;
+        LiveEditChosen?.Invoke(LiveEdit);
     }
-    const string LiveEditOn = "your changes are kept", LiveEditOff = "your changes last until Stop";
+
+    const string RunOnlyKey = "for this run only";
+
+    /// <summary>Live edit off, an edit while running: one quiet toast, "For this run only · Walk speed 3.2 → 4.0 · Keep"
+    /// (edits in quick succession update it); Keep keeps that change in the scene (EditorSpec 4.10).</summary>
+    void SayRunOnly(string label, string before, string after, string keepLine, Action forget)
+    {
+        string text = before != null && before != after ? $"For this run only · {label} {before} → {after}" : $"For this run only · {label} {after}";
+        Toasts.OfferOnce(RunOnlyKey, text, "Keep", () => { forget(); Commands.Send(keepLine); });
+    }
+
+    static string PlainOf(string json)
+    {
+        try { return Lines.Plain(Value.ParseJson(json)); }
+        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or InvalidOperationException) { return json; }
+    }
+
+    static string FieldLabel(string address)
+    {
+        int dot = address.LastIndexOf('.');
+        return Words(dot < 0 ? address : address[(dot + 1)..], true);
+    }
 
     const float DriverLineH = 15;
 
@@ -225,46 +241,116 @@ public sealed partial class StudioShell
 
     // ---- Stop with Live edit off: your changes from the run, offered to keep ----
 
-    readonly List<(string address, string value)> unkept = new();
+    /// <summary>Stop's offer: the lines that would keep your changes from the run (`set …`, `file set …`).</summary>
+    readonly List<string> unkept = new();
     /// <summary>What you changed this run in the running game only (Live edit off): the addresses, in order.</summary>
     readonly List<string> runOnly = new();
+    /// <summary>And the data assets' fields: each `file set "path" ADDRESS ` prefix with the value you gave it last.</summary>
+    readonly List<(string prefix, string value)> runOnlyFiles = new();
     object runOnlyOf;
     Action keepThem;
+    /// <summary>The `file set` prefixes of data assets' fields (the library's pane), which `now file` can reach.</summary>
+    readonly HashSet<string> dataPrefixes = new();
+
+    void NewRun() { if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyFiles.Clear(); runOnlyOf = LiveNow; } }
 
     /// <summary>Sends an edit; one that only reaches the running game (Live edit off) is remembered for Stop.</summary>
     bool SendEdit(string verb, string address, string value)
     {
+        bool runOnlyEdit = verb == "now" && !LiveEdit;   // with Live edit on the scene has it already
+        string before = runOnlyEdit && k.Run("live " + address, Who.Check) is { Ok: true } was ? PlainOf(was.Text) : null;
         bool ok = Commands.Send($"{verb} {address} {value}");
-        if (ok && verb == "now" && !LiveEdit)   // with Live edit on the scene has it already
+        if (ok && runOnlyEdit)
         {
-            if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyOf = LiveNow; }   // a new run
+            NewRun();
+            address = IdAddress(address);   // a path breaks once the object is renamed or moved for now
             if (!runOnly.Contains(address)) runOnly.Add(address);
+            string after = k.Run("live " + address, Who.Check) is { Ok: true } now ? now.Text : value;
+            SayRunOnly(FieldLabel(address), before, PlainOf(after), $"set {address} {after}", () => runOnly.Remove(address));
         }
         return ok;
+    }
+
+    /// <summary>What you gave a data asset's field for this run only (Live off), shown in place of the file's.</summary>
+    string RunFileValue(string prefix)
+    {
+        if (prefix == null || runOnlyFiles.Count == 0 || !Running || !ReferenceEquals(runOnlyOf, LiveNow)) return null;
+        foreach (var (p, v) in runOnlyFiles) if (p == prefix) return v;
+        return null;
+    }
+
+    /// <summary>A data asset's field (<c>file set</c> prefix and value): with Live off while running, the running game's
+    /// copy only (<c>now file</c>), remembered for Stop; otherwise the file (the running game follows it).</summary>
+    bool SendFileEdit(string prefix, string value)
+    {
+        if (!(Running && !LiveEdit && dataPrefixes.Contains(prefix))) return Commands.Send(prefix + value);
+        bool ok = Commands.Send("now file " + prefix["file set ".Length..] + value);
+        if (ok)
+        {
+            NewRun();
+            int at = runOnlyFiles.FindIndex(p => p.prefix == prefix);
+            if (at >= 0) runOnlyFiles[at] = (prefix, value); else runOnlyFiles.Add((prefix, value));
+            string field = prefix.TrimEnd();
+            SayRunOnly(FieldLabel(field[(field.LastIndexOf(' ') + 1)..]), null, value, prefix + value,
+                       () => runOnlyFiles.RemoveAll(p => p.prefix == prefix));
+        }
+        return ok;
+    }
+
+    /// <summary>An address with its object as <c>#id</c> (<c>Player.Walker.speed</c> → <c>#ab12….Walker.speed</c>).</summary>
+    string IdAddress(string address)
+    {
+        int dot = address.IndexOf('.');
+        if (dot <= 0 || address[0] == '#') return address;
+        return k.Scene.FindPath(address[..dot]) is { } o ? "#" + o.Id + address[dot..] : address;
+    }
+
+    /// <summary>The object an <c>#id.…</c> address is on.</summary>
+    static ObjectId AddressObject(string address)
+    {
+        int dot = address.IndexOf('.');
+        return address.Length > 1 && address[0] == '#' && dot > 1 && ObjectId.TryParse(address[1..dot], out var id) ? id : default;
+    }
+
+    /// <summary>A structure edit made for this run only (Live edit off): said, with no Keep (Stop offers them all).</summary>
+    void SaidForNow(string answer)
+    {
+        const string tail = " for now (Stop takes it away)";
+        if (answer.EndsWith(tail, StringComparison.Ordinal)) answer = answer[..^tail.Length];
+        if (answer.Length > 0) answer = char.ToUpperInvariant(answer[0]) + answer[1..];
+        Toasts.OfferOnce("for this run only", "For this run only · " + Lines.Short(answer, 70), null, null, Who.Mouse);
     }
 
     /// <summary>Before Stop: your changes this run that only reached the running game, with their values now.</summary>
     void NoteUnkept()
     {
         unkept.Clear();
-        if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); return; }
+        // what was made, moved or taken away for now, first (field changes may be on those objects)
+        if (LiveNow is { } running) unkept.AddRange(k.Live.NowStructure.Lines(running));
+        if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyFiles.Clear(); return; }
         foreach (var address in runOnly)
-            if (k.Run("live " + address, Who.Check) is { Ok: true } a) unkept.Add((address, a.Text));
+        {
+            if (LiveNow is { } live && AddressObject(address) is { IsNone: false } obj && k.Live.NowStructure.Deletes(live, obj)) continue;   // gone for now
+            if (k.Run("live " + address, Who.Check) is { Ok: true } a) unkept.Add($"set {address} {a.Text}");
+        }
+        foreach (var (prefix, value) in runOnlyFiles) unkept.Add(prefix + value);
         runOnly.Clear();
+        runOnlyFiles.Clear();
     }
 
     /// <summary>After Stop: "N changes from this run weren't kept · Keep them" (one undo step).</summary>
     void OfferUnkept()
     {
+        Toasts.ExpireKey("for this run only");   // the run is over: Stop's toast says what wasn't kept
         if (unkept.Count == 0) return;
         var lines = unkept.ToArray();
         keepThem = () =>
         {
             Commands.Send($"begin {Lines.Quote($"keep {lines.Length} change{(lines.Length == 1 ? "" : "s")} from the run")}");
-            foreach (var (address, value) in lines) Commands.Send($"set {address} {value}");
+            foreach (var line in lines) Commands.Send(line);
             Commands.Send("end");
         };
-        Toasts.Offer(lines.Length == 1 ? "1 change from this run wasn't kept" : $"{lines.Length} changes from this run weren't kept",
+        Toasts.Offer(lines.Length == 1 ? "Stopped · 1 change from this run wasn't kept" : $"Stopped · {lines.Length} changes from this run weren't kept",
             lines.Length == 1 ? "Keep it" : "Keep them", keepThem, Who.Mouse);
         unkept.Clear();
     }
@@ -339,7 +425,7 @@ public sealed partial class StudioShell
             ui.Place(rowId, row);
             bool hover = row.Contains(ui.Input.Pointer);
             if (hover) { ui.Over(row); c.RoundFill(row, 8, new Color(1, 1, 1, 0.06f)); }
-            Icons.Draw(c, Icon.Cube, new Vector2(row.X + 30, row.Center.Y), 13, RuntimeInk with { a = 0.7f });
+            Icons.Draw(c, Icon.Object, new Vector2(row.X + 30, row.Center.Y), 13, RuntimeInk with { a = 0.7f });
             float keepW = FocusChrome.WordWidth(c, Icon.None, "Keep") + 16;
             var keep = new Rect(row.Right - 4 - keepW, row.Y + 3, keepW, rowH - 6);
             float tagW = c.Measure("runtime", TextSize.Small) + 12;

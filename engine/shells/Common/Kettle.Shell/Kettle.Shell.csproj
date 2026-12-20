@@ -13,5 +13,7 @@
   <ItemGroup>
     <!-- the built-in themes (Frost, Dark); a user's theme is a file beside them in form -->
     <EmbeddedResource Include="Themes/*.theme.json" LogicalName="Kettle.Shells.Themes.%(Filename)%(Extension)" />
+    <!-- the icons (docs/editor-look/icons): SVGs baked into the UI font's atlas at load -->
+    <EmbeddedResource Include="Icons/*.svg" LogicalName="Kettle.Shells.Icons.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

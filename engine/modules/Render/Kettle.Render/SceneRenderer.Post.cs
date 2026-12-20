@@ -71,6 +71,16 @@ public sealed partial class SceneRenderer
         forward = graph.AddPass("forward").Reads(shadowMap).Writes(hdr).WritesDepth(depth).Execute(DrawForward);
         // Bards' ground fog over the opaque scene: it reads the depth
         builtFog = groundFog != null;
+        // Bards' water after the opaque scene, looking through a copy of it; the see-through draws then follow it
+        builtWater = waterCount > 0;
+        if (builtWater)
+        {
+            waterScene = graph.Scaled("water-scene", GpuFormat.Rgba16F);
+            graph.AddPass("water-copy").Reads(hdr).Writes(waterScene).Execute(DrawWaterCopy);
+            graph.AddPass("water").Reads(waterScene).Reads(depth).Reads(shadowMap).Writes(hdr, load: true).Execute(DrawWater);
+            graph.AddPass("see-through").Writes(hdr, load: true).WritesDepth(depth, load: true).Execute(DrawSeeThrough);
+        }
+        else waterScene = RenderGraph.Handle.None;
         if (builtFog) graph.AddPass("ground-fog").Reads(depth).Reads(shadowMap).Writes(hdr, load: true).Execute(DrawGroundFog);
         var scene = sceneColor = AddTaaPasses(taa);
 
@@ -152,7 +162,7 @@ public sealed partial class SceneRenderer
         while (wantBloom > 1 && Math.Min(RenderWidth, RenderHeight) >> wantBloom < 4) wantBloom--;
         bool wantDof = post.DofOn && AllowDepthOfField;
         if (wantBloom != builtBloom || wantDof != builtDof || TemporalAntialiasing != builtTaa || ClampedScale != builtScale || ActiveOutput != builtOutput || WantBackdrop != builtBackdrop
-            || (groundFog != null) != builtFog)
+            || (groundFog != null) != builtFog || (waterCount > 0) != builtWater)
             BuildGraph(wantBloom, wantDof, TemporalAntialiasing);
 
         if (post.Fog != 0 && post.FogAmount > 0)

@@ -108,6 +108,11 @@ public sealed partial class SceneRenderer
             var subs = meshes[mesh].SubMeshes;
             for (int s = 0; s < subs.Length; s++)
             {
+                if (own && skin < 0 && c.MaterialAt(subs[s].Material) is { } water && IsWater(water))
+                {
+                    AddWater(mesh, subs[s].FirstIndex, subs[s].IndexCount, partWorld, water);
+                    continue;
+                }
                 if (own && skin < 0 && c.MaterialAt(subs[s].Material) is { } unity && IsFoliage(unity))
                 {
                     // the material's colour, then a property block's (default: the material's own)
@@ -125,6 +130,11 @@ public sealed partial class SceneRenderer
             }
         }
     }
+
+    /// <summary>Reads and uploads a model now (outside a frame) so the first frame that draws it has nothing to load:
+    /// a host calls it for a scene's models as the scene comes in. Kept as a drawn model is; a model already loaded,
+    /// or one that fails to load (warned once), is left as it is. Returns whether it is on the GPU.</summary>
+    public bool Preload(string modelPath) => !string.IsNullOrEmpty(modelPath) && Load(modelPath) != null;
 
     LoadedModel Load(string path)
     {

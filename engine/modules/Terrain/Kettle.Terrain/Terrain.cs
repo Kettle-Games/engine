@@ -32,11 +32,10 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     public TerrainData terrainData { get => _data; set { _data = value; meshed = -1; collider?.Rebuild(); collided = value?.Version ?? -1; } }
 
     readonly MeshData flat = new("terrain"), steep = new("terrain-steep");
-    int meshed = -1, collided = -1;
+    int meshed = -1, collided = -1, patched;
     float meshedAngle;
     Collider collider;
-    int[] remap;
-    float[] padded;
+    int[] flatRemap, steepRemap;   // each sample's vertex in either mesh (-1: none)
 
     protected override void Awake()
     {
@@ -46,7 +45,9 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     static readonly List<Terrain> enabledTerrains = new();
 
     /// <summary>The switched-on terrains (a new array each call, as in Unity: prefer <see cref="GetActiveTerrains"/>).</summary>
-    public static Terrain[] activeTerrains => enabledTerrains.ToArray();
+    static Terrain[] activeArray;
+    /// <summary>The enabled terrains; one array kept until they change (scripts read this every frame).</summary>
+    public static Terrain[] activeTerrains => activeArray ??= enabledTerrains.ToArray();
     public static void GetActiveTerrains(List<Terrain> terrains) { terrains.Clear(); terrains.AddRange(enabledTerrains); }
 
     /// <summary>The terrain's corner in the world.</summary>
@@ -71,7 +72,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
 
     protected override void OnEnable()
     {
-        if (!enabledTerrains.Contains(this)) enabledTerrains.Add(this);
+        if (!enabledTerrains.Contains(this)) { enabledTerrains.Add(this); activeArray = null; }
         activeTerrain = this;
         if (!collide) return;
         collider = GetComponent<TerrainCollider>() ?? entity.AddComponent<TerrainCollider>();
@@ -81,7 +82,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
 
     protected override void OnDisable()
     {
-        enabledTerrains.Remove(this);
+        if (enabledTerrains.Remove(this)) activeArray = null;
         if (activeTerrain == this) activeTerrain = enabledTerrains.Count > 0 ? enabledTerrains[^1] : null;
     }
 
@@ -117,6 +118,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     {
         if (_data?.Heights == null) return;
         if (meshed != _data.Version || meshedAngle != steepAngle) Mesh();
+        else if (patched != _data.EditCount) Patch();
         // Bards' look when its material template is "Bards/Flat Terrain" (the renderer's), with its first layer's picture
         var layer = _data.terrainLayers is { Length: > 0 } layers ? layers[0] : null;
         float tiling = layer != null && layer.tileSize.X > 0 ? _data.Size.X / layer.tileSize.X : 1;
@@ -133,10 +135,10 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     /// smooth normals; allocates only when the heights change.</summary>
     void Mesh()
     {
-        meshed = _data.Version; meshedAngle = steepAngle;
+        meshed = _data.Version; meshedAngle = steepAngle; patched = _data.EditCount;
         int res = _data.Resolution;
         float sx = _data.StepX, sz = _data.StepZ, minY = MathF.Cos(steepAngle * MathF.PI / 180);
-        if (remap == null || remap.Length != res * res) remap = new int[res * res];
+        if (flatRemap == null || flatRemap.Length != res * res) { flatRemap = new int[res * res]; steepRemap = new int[res * res]; }
         // count each side's triangles first, so each list grows once to its size instead of doubling its way there
         var h = _data.Heights;
         int flats = 0;
@@ -145,8 +147,35 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
                 flats += (Flat(h, res, sx, sz, minY, x, z, x, z + 1, x + 1, z + 1) ? 1 : 0)
                        + (Flat(h, res, sx, sz, minY, x, z, x + 1, z + 1, x + 1, z) ? 1 : 0);
         int all = 2 * (res - 1) * (res - 1);
-        Build(flat, res, sx, sz, minY, true, flats);
-        Build(steep, res, sx, sz, minY, false, all - flats);
+        Build(flat, flatRemap, res, sx, sz, minY, true, flats);
+        Build(steep, steepRemap, res, sx, sz, minY, false, all - flats);
+    }
+
+    /// <summary>A brush's dabs moved some samples: their vertices (and their neighbours' normals) follow in place, in
+    /// whichever mesh has them. Which triangles count as steep waits for the stroke to settle. Allocates nothing.</summary>
+    void Patch()
+    {
+        if (!_data.EditsSince(patched, out var r)) { Mesh(); return; }
+        patched = _data.EditCount;
+        if (r.IsEmpty) return;
+        int res = _data.Resolution;
+        float sx = _data.StepX, sz = _data.StepZ;
+        int x0 = Math.Max(0, r.X - 1), z0 = Math.Max(0, r.Z - 1), x1 = Math.Min(res - 1, r.XMax), z1 = Math.Min(res - 1, r.ZMax);
+        var h = _data.Heights;
+        var fv = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(flat.Vertices);
+        var sv = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(steep.Vertices);
+        for (int z = z0; z <= z1; z++)
+            for (int x = x0; x <= x1; x++)
+            {
+                int i = z * res + x;
+                int a = flatRemap[i], b = steepRemap[i];
+                if (a < 0 && b < 0) continue;
+                var p = new Vector3(x * sx, h[i], z * sz);
+                var n = _data.SampleNormal(x, z);
+                if (a >= 0) { fv[a].Position = p; fv[a].Normal = n; }
+                if (b >= 0) { sv[b].Position = p; sv[b].Normal = n; }
+            }
+        flat.Version++; steep.Version++;
     }
 
     static bool Flat(float[] h, int res, float sx, float sz, float minY, int ax, int az, int bx, int bz, int cx, int cz)
@@ -156,7 +185,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         return n.Y / MathF.Max(1e-12f, n.Length()) >= minY;
     }
 
-    void Build(MeshData m, int res, float sx, float sz, float minY, bool flatOnes, int tris)
+    void Build(MeshData m, int[] remap, int res, float sx, float sz, float minY, bool flatOnes, int tris)
     {
         m.Vertices.Clear(); m.Indices.Clear();
         m.Indices.EnsureCapacity(tris * 3);
@@ -187,31 +216,36 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
 
     // ---- colliding ----
 
-    JoltShape ICollisionShape.MakeShape(Vector3 scale)
+    JoltShape ICollisionShape.MakeShape(Vector3 scale) => ((ICollisionShape)this).PrepareShape(scale)?.Invoke();
+
+    // the heights copied out (scaled, padded) here; the heightfield made from them by the work, on any thread
+    Func<JoltShape> ICollisionShape.PrepareShape(Vector3 scale)
     {
-        if (_data?.Heights == null) return null;
+        if (_data?.Heights == null) return static () => null;
         int res = _data.Resolution;
         int count = (res & 1) == 0 ? res : res + 1;   // Jolt wants an even count: pad with holes
-        if (padded == null || padded.Length != count * count) padded = new float[count * count];
+        var heights = new float[count * count];
         var h = _data.Heights;
         for (int z = 0; z < count; z++)
             for (int x = 0; x < count; x++)
-                padded[z * count + x] = x < res && z < res ? h[z * res + x] * scale.Y : Shapes.NoCollision;
-        return Shapes.HeightField(padded, count, Vector3.Zero, new Vector3(_data.StepX * scale.X, 1, _data.StepZ * scale.Z));
+                heights[z * count + x] = x < res && z < res ? h[z * res + x] * scale.Y : Shapes.NoCollision;
+        var step = new Vector3(_data.StepX * scale.X, 1, _data.StepZ * scale.Z);
+        return () => Shapes.HeightField(heights, count, Vector3.Zero, step);
     }
 }
 
 /// <summary>Terrain files by path, loaded once (and terrains made in code, under a name).</summary>
-public sealed class TerrainSystem : IRuntimeSystem
+public sealed partial class TerrainSystem : IRuntimeSystem
 {
     public readonly string ProjectRoot;
     readonly Dictionary<string, TerrainData> loaded = new();
-    readonly Runtime runtime;
+    internal readonly Runtime runtime;
 
     public TerrainSystem(Runtime runtime, string projectRoot)
     {
         this.runtime = runtime;
         ProjectRoot = Path.GetFullPath(projectRoot ?? ".");
+        runtime.SceneLoaded += SceneLoadedHere;   // props the terrains' scatter strokes place
     }
 
     internal static TerrainSystem Of(Behaviour b) => b.scene?.runtime.System<TerrainSystem>();
@@ -224,6 +258,8 @@ public sealed class TerrainSystem : IRuntimeSystem
         {
             d = TerrainData.Load(Path.Combine(ProjectRoot, path));
             d.LoadPicture = picture => runtime.Asset<Texture2D>(picture);   // its paint's pictures, through the project's assets
+            loaded[path] = d;
+            Strokes(d);   // painted pictures and detail maps
         }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
         {
