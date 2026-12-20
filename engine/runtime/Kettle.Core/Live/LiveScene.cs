@@ -456,6 +456,8 @@ public sealed partial class LiveScene
     void DumpEntity(SceneData s, Entity e)
     {
         var o = new ObjectData { Id = e.id, Name = e.name, Parent = e.parent?.id ?? ObjectId.None };
+        o.Active = e.selfActive;
+        o.Layer = e.layerValue;
         foreach (var b in e.components)
         {
             if (b.destroyed) continue;

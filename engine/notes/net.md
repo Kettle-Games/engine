@@ -361,10 +361,15 @@ What it took:
   `net-bards-room` gives each player its own palette and checks the joiner sees the host's.
 
 Seen, not fixed yet (Bards' sync on Kettle; next):
-- The other player's bard looks doubled on both sides. It isn't a second bard (the dumps have one rig per player, each
-  part where its player is, and skinning uses the bones' matrices of the frame drawn): its songbird flock
-  (`Shared/Songbirds`, three small red birds) sits on and round it, where the local player's flies off. To compare with
-  Unity's remote players before calling it a sync gap.
+- ~~The other player's bard looks doubled on both sides.~~ Solved (20 Dec): it wasn't the network and it wasn't the
+  flock (that guess was wrong). Before the render lane's 4113f4a ("cameras keep their culling mask"), Bards' Instrument
+  Overlay camera (fov 60, clear Nothing, meant to draw only layer 8) drew the whole scene again over the main camera
+  (fov 50). So everything off-centre showed a second time, shrunk about 0.81× toward the screen's centre: the other
+  bard, and the "hovering" second horse. Your own bard is near the centre, so its two copies overlapped. The two red
+  heads in the old picture sit at 0.78× of each other's distance from the centre. Pictures from the current code have
+  one of each (docs/status/net/bards-*.png). A close `--look` shot of the remote bard showed one rig too. `--dump` now
+  records each object's layer and active flag, and the player logs the other loaded scenes (DontDestroyOnLoad) before
+  its shot.
 - The built player ignores SIGTERM while drawing on llvmpipe (`timeout` doesn't stop it; the checks kill with SIGKILL).
 
 ## Questions
@@ -413,3 +418,13 @@ The fix is in `NetworkTransform.Receive`. Rest poses now pass `rest` (from `Send
 moving pose, so the case runs every time. The old code fails it every time (0.17 m); the new code gives 0.080 m, a
 frame's walk at the 1.2× catch-up. The glide measure is now wall-clock speed (step / wall time between reads,
 limit 1.6 × walking), with the longest frame reported, so a slow CI frame can't pass as a jump or hide one.
+
+## Undo over someone else's edit in a shared session (20 Dec)
+
+The session server now matches the kernel's `undo mine` (kernel/Kettle.Kernel/UndoMine.cs). An `undo` whose edit
+someone else has changed since is no longer refused. It is applied as a normal op in the order, so everyone sees it,
+and the undoer alone gets a `note` message: "undo set Oak.Shape.color … · bo had changed it since". The client puts
+it in `Messages`. `redo` of an undo applies the undone edit's forward command again, not the undo's inverse, so your
+value comes back even if others changed it in between: `Op.Undid`. `back NAME` and `revert #N` still refuse over a
+later edit by someone else. live-sessions checks it with two people changing one field: ada's undo over bo's colour
+gives the oak its earlier colour for everyone, ada is told and bo isn't; bo's undo and redo then give his blue back.

@@ -88,6 +88,7 @@ static class SessionChecks
 
         // at once (nobody has seen the others' edits): different objects, different properties of one, the same
         // property twice (the later in the shared order wins), a new object, a rename
+        string oakColour = room.Get("ada", "World/Oak.Shape.color");
         room.Ok("ada", "set World/Oak.Shape.color #FF0000");
         room.Ok("bo", "set World/Oak.Transform.localPosition (5, 0, 2)");
         room.Ok("bot", "create Rock in World with Shape mesh=sphere color=#808080");
@@ -114,10 +115,16 @@ static class SessionChecks
         room.Settle();
         Expect.That(room.Get("bo", "Camera").Contains("\"Camera\""), "ada's undo takes back her rename");
         Expect.That(room.Get("bo", "World/Rock").Contains("Rock"), "and leaves the agent's rock");
+        // two people changed the same field: ada's undo of her colour (bo set his after it) is put back over his all the
+        // same, as the kernel's undo mine does, and she alone is told who had changed it since
+        int boHeard = room.People["bo"].Messages.Count;
         room.Ok("ada", "undo");
         room.Settle();
-        Expect.That(room.People["ada"].Messages.Any(m => m.Contains("bo changed the same thing since")), "ada can't undo a colour bo changed after her");
-        Expect.Equal("\"#0000FF\"", room.Get("vi", "World/Oak.Shape.color"), "so bo's colour stays");
+        Expect.That(room.People["ada"].Messages.Any(m => m.Contains("undo set Oak.Shape.color") && m.Contains("bo had changed it since")),
+            "ada undoes a colour bo changed after her, and is told so: " + string.Join("; ", room.People["ada"].Messages));
+        Expect.Equal(oakColour, room.Get("vi", "World/Oak.Shape.color"), "the oak has its colour from before ada's, for everyone");
+        Expect.That(!room.People["bo"].Messages.Skip(boHeard).Any(m => m.Contains("had changed it since")), "bo isn't told: it was ada's undo");
+        room.Same("after an undo over another's edit");
         room.Ok("bot", "undo");
         room.Settle();
         Expect.That(!room.People["ada"].Kernel.Run("get World/Rock", Who.Check).Ok, "the agent's undo takes back its rock");

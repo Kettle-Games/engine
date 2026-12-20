@@ -139,6 +139,8 @@ static class Player
                     if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
                 }
                 if (runtime.ActiveScene != null) Log.Info("in scene " + runtime.ActiveScene.name);
+                foreach (var other in runtime.Scenes)
+                    if (other != runtime.ActiveScene) Log.Info($"also loaded: {other.name}: {string.Join(", ", other.roots.Select(e => e.name))}");
                 // the shot is the last of --frames (a host's, before it waits alone: its players are still there)
                 if (renderer != null && runtime.ActiveScene != null)
                 {
