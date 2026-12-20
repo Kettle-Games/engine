@@ -552,3 +552,16 @@ x ≈ -4…20, z ≈ 720…790. Bards' Flat Terrain samples its ground picture b
 on a 140 m wall each texel runs straight up: stripes, with flat shading on the tall thin triangles. Kettle draws the
 same thing Bards' shader would. Nothing changed. If Bards wants rock on cliffs, it would need a triplanar or steep
 layer in Bards itself.
+
+### The stopped Overworld hazier than Play (bards-stopped-look, 20 Dec)
+
+Not eb39ec3's pooled staging, and not a render merge: 1913adf fails the same way. The check failed or passed with the
+prefab thumbnails in the converted project's `.kettle/cache/thumbs`. With thumbnails cached, the editor draws nothing
+until the first `shot`. Bards' GroundFog asks for a sim step (Graphics.Blit) every Update, with its reset
+(`_SimParams3.z`) on the first step only. Kettle kept the steps of frames that didn't draw, but ran them with the
+material's values *at run time*, when the reset was already 0. So the window round the player started empty
+(Unity's new render texture is black, density 0) and refilled at 0.35/s: Play's fog was gone for ~100 m round the
+camera, and the stopped view (no sim) looked hazier than Play. When the thumbnails were being made, the editor drew
+every frame, the reset step ran in time, and the check passed. Each queued blit now keeps its own values from when
+it was asked for (`Graphics.BlitCommand.Values`). A reset in a step dropped from a full queue is carried into the next
+step. render-ground-fog runs three undrawn steps, then draws, and expects the fog to look as it does without the sim.
