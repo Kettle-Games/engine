@@ -166,7 +166,7 @@ or fill behind them**. Each: 30 high, padding 0 11, radius 11, gap 6, icon 14 (s
 **The other:** plain white icon and text, no fill; hover `rgba(255,255,255,.14)`. Names say the
 state: never an on/off switch, never a crossed icon.
 
-### 4.3 Keys on the controls — boards R10KeysHold, R10RunGame
+### 4.3 Keys on the controls — board R10KeysHold
 
 **A control's key is drawn on the control itself**, as a small badge on its bottom-right corner;
 never a strip of reminders, never a key covering the control.
@@ -175,8 +175,8 @@ never a strip of reminders, never a key covering the control.
   outline**; the key in mono 9.5/700 white (`Ctrl K`, `F2`, `Q`). Above everything in its pill.
 - **Hold Alt** (after 0.4 s, so Alt-drags don't flash them): every visible control with a key shows
   its badge until Alt is released.
-- **Shown by themselves when the game has your keys** (running in Game): the run pill (F2,
-  Ctrl P, F3, Ctrl L) and Scene | Game (F4) show their badges all the time; nothing else does.
+- **Only while Alt is held**, in every state, Game included (the user, 2026-12-20: showing them
+  by themselves in Game was "too messy").
 - **A choice shows its key only on the option the key switches to** (F4 on Scene while in Game;
   Ctrl L on Edit while in Test), so the badge reads as "press this to go there".
 - Hovering a control (editor has the mouse) still shows its tooltip: glass, radius 9, padding
@@ -489,7 +489,7 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | Board | Shows |
 |---|---|
 | R10Stopped | Stopped: Pause, Play, Step; Scene \| Game first in the tool pill; Full screen by History |
-| R10RunGame | Play: the run pill's Edit \| Test row (Test), the tool pill folded to Scene \| Game, keys on the controls |
+| R10RunGame | Play: the run pill's Edit \| Test row (Test), the tool pill folded to Scene \| Game, no key badges |
 | R10RunScene | Running in Scene: the free camera, the tools back, the scene panel open |
 | R10RunEdit | Running in Scene, Edit: tuning the running bard, inspector open |
 | R10EditTip | Hovering Edit, its tooltip |

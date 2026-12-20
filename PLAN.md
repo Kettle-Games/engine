@@ -256,8 +256,7 @@ the boards and an edit-script check.
   the tool pill: Scene is a free fly camera with Unity's scene-view controls, picking, gizmos and panels, and the
   game gets no keyboard or mouse; Game is the game's camera and all input (the tool pill folds to Scene | Game; a
   gamepad always drives the game). Play switches to Game, Stop to Scene. **Full screen** (F1, people corner) hides
-  the editor. Keys are small badges on the controls, shown while Alt is held and, in Game, on the run pill and
-  Scene | Game.
+  the editor. Keys are small badges on the controls, shown only while Alt is held.
 - **E2 The theme file and tokens.** Measurements, tokens, states and icons for every piece: `docs/EditorSpec.md` (target screens in `docs/editor-look/boards/`, SVG icons in `docs/editor-look/icons/`). One theme data file (colours, radii, spacing, type, glass strength, motion), live
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
   under a light tint that darkens over bright scenes; no hard borders; one highlight (blue, a theme value) for selected/active/yours,

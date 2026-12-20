@@ -193,8 +193,8 @@ user settled on three separate places:
 - **Full screen** (F1, in the people corner beside History) hides all of the editor; F1 again
   brings back exactly what you had.
 - **Keys are drawn on the controls:** a small dark badge on each control's bottom-right corner, no
-  outline. **Hold Alt** to see every key; while the game has your keys (Game), the run pill's and
-  Scene | Game's badges show by themselves. A pair shows its key only on the option it switches to.
+  outline. **Hold Alt** to see every key; they show only then, in Game too (showing them by
+  themselves in Game was too messy). A pair shows its key only on the option it switches to.
   Tooltips on hover still name each control and its key. No strip of reminders.
 - **The people corner** (top right): the inspector toggle, the avatars, Full screen, History and
   Share. Avatars and Share open *People and sharing*: who is here, where, what they're doing,
@@ -422,5 +422,5 @@ Undo that too?").
     off: they last until Stop, with *Keep them* in Stop's toast); what drives a value written under it; no previews under folded components.
     Round 10 (replaces rounds 8 and 9's run pill): Pause · Play · Step only; while running a
     second row Edit | Test (Test by default); Scene | Game first in the tool pill (F4; Game folds
-    the pill); Full screen (F1) in the people corner; keys as small badges on the controls, all
-    shown while Alt is held.
+    the pill); Full screen (F1) in the people corner; keys as small badges on the controls, shown
+    only while Alt is held.
