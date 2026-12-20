@@ -42,8 +42,13 @@ public sealed partial class StudioShell
     }
 
     /// <summary>A message from the shared session (the host passes each on): the server's note after your
-    /// <c>undo mine</c> over someone's later change ("label · bo had changed it since") is said as the local one is.</summary>
-    public void Heard(string message) => SayChangedSince(message);
+    /// <c>undo mine</c> over someone's later change ("label · bo had changed it since") is said as the local one is, and
+    /// news of the link itself (lost, quiet, back, the host restarted) is said as it is.</summary>
+    public void Heard(string message)
+    {
+        if (SessionClient.AboutTheLink(message)) { Toasts.Say(message); return; }
+        SayChangedSince(message);
+    }
 
     void SayChangedSince(string a)
     {
