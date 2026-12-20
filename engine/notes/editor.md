@@ -5,6 +5,20 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 24: board comparisons (1600 × 900, `--size 1600x900`), round 7 first.**
+- R7Scatter and R7Sculpt:
+  - The brush row starts at the pill's left, under Library; it was centred.
+  - Scatter shows Size and Density, with no Strength or Falloff.
+  - The chosen prop tile has a 2 px accent ring.
+  - The ring's label names the brush's own choice: "Scatter · oak · 40 m", "Paint · Mud · 8 m". Other brushes keep
+    "Raise · 8 m · 0.50".
+  - Picture: docs/status/editor/terrain-scatter.png.
+- R6Stopped against the rest state: the layout matches (corners, pill, Terrain after Scale).
+- What's left is the type. The boards' Inter at 600–700 reads heavier than DejaVu Sans, which is all this Linux box
+  has. Spec §1 says to match weight, not face, and the UI font has no bold yet. Section titles get a
+  half-pixel double draw for now.
+- Board items not built yet: Scatter's Scale range, mixing several props, the placement rules, and prop thumbnails.
+
 **Round 23: round 7's first not-yets; engine's try-bards findings.**
 - The ring has its soft white wash inside: .22 out to the hardness, fading to nothing at the edge, smoothstep.
   It's 4 rings × 32 quads, each corner dropped onto the ground, with a new gradient `UiCanvas.FillQuad` (a colour
