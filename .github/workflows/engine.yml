@@ -51,6 +51,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
       - run: dotnet build engine/Kettle.slnx
+      # D3D12's debug layer (SDL's debug mode, KETTLE_GPU_DEBUG) names a bad call instead of a "device removed" later;
+      # it needs Windows' Graphics Tools, so it's on only where the runner has them
+      - name: GPU debug layer, if the runner has Graphics Tools
+        shell: pwsh
+        run: |
+          if (Test-Path "$env:SystemRoot\System32\d3d12SDKLayers.dll") { "KETTLE_GPU_DEBUG=1" >> $env:GITHUB_ENV; "D3D12 debug layer on" }
+          else { "no Graphics Tools on this runner: the GPU debug layer stays off" }
       - name: Checks (all, slow included)
         run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
       - name: Build the windows target
