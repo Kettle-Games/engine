@@ -8,7 +8,7 @@ What's here:
 
 - `docs/editor-look/boards/*.jpg`: the target screens, 1600 × 900, one per state (list below).
   Put your headless screenshot next to the matching board and compare.
-- `docs/editor-look/icons/*.svg`: every icon the shell uses (65 + the remote cursor), with
+- `docs/editor-look/icons/*.svg`: every icon the shell uses (81 + the remote cursor), with
   `icons.json` (name → SVG, stroke width, filled or not) and `sheet.png` (all of them at 24 and
   16 px, so you can see them without a viewer). They were drawn for Kettle and carry the engine's
   licence; nothing to add to `THIRD_PARTY.md`.
@@ -325,6 +325,53 @@ These aren't drawn on the boards; use these.
 - Tooltips: after 500 ms, popover style (radius 9, padding 6 9, 12): the name and its key, e.g.
   "Move (W)". Every icon-only button has one. Use the labels in §6.
 
+### 4.15 Terrain brushes — boards R7Sculpt, R7More, R7Paint, R7Scatter, R7Grass, R7Wheel
+
+Round 7 (2026-12-20), drawn for the kernel's brushes before the user has seen it; build it and
+expect changes.
+- **Terrain is a tool in the pill:** after Scale, a divider, then **Terrain** (`terrain` 17 +
+  "Terrain", padding 0 12, T); `accent` while it is the tool. Local/World and Snap hide while it is.
+- **Its brushes take the pill's second row** (as the View row, 4.9): `raise`, `lower`, `smooth`,
+  `flatten`, `set-height`, a ▾ (24 × 38, `chevron-down` 12; `chevron-up` and `controlOn` while
+  open), a divider, `paint`, `scatter`, `grass`. The current brush is `accent`.
+- **The ▾ opens More sculpt brushes** (R7More): a popover 470 wide, `bottom: 132`, two columns of
+  44-high rows (icon 17, name 12/600 over a hint 11/.85): Terrace, Roughen, Sharpen, Relax, Grab,
+  Clone, Erode; footer "The one you pick takes the last sculpt slot in the pill".
+- **The inspector shows the brush** while Terrain is the tool (the selection's components come
+  back when it isn't). Title = the brush (14/700), subtitle "Terrain brush · builds the ground up"
+  (11, .85). Then:
+  - A **segmented choice** where a brush has two modes: Scatter *Place · Erase*, Grass *Grow · Mow*
+    (2 px padding, 26-high segments, radius 7, the chosen one near-white with dark 600 text, icon 13).
+  - **Brush** section: *Size* (m), *Strength*, and *Falloff*. Sliders follow the field rule
+    (label above): a 4 px track `rgba(255,255,255,.25)`, the filled part and a 12 px knob white
+    (not blue: a slider's fill isn't a selection), the value chip at the right (26 high, mono 11,
+    min 66, never wraps). *Falloff* is a 216 × 36 curve (smoothstep from the hardness to the
+    edge, fill white .16, line white 1.6) with a 4 px knob at the hardness; drag it.
+  - The brush's own fields: *Set height* a height chip with **Pick** (`pick-height`; Alt-click
+    the ground); *Paint* the **ground layers** as a 3-column grid of swatches (58 × 34, radius 7,
+    name 11 under; the chosen one 2 px inner `accent` ring); *Scatter* *Density (per 100 m²)*,
+    *Scale* (a range), the **props** as tiles (58 × 46 thumbnails, several can be picked: each a
+    16 px `accent` circle with `check`), "2 kinds, mixed evenly · from the library", then switch
+    rows *Keep off slopes over 30°*, *Keep out of water*, *Keep off roads*; *Grass* *Cut to* (m).
+  - **Strokes go into**: the edit layers (Landform, Finish, Paint, Scatter…) as rows (`eye` 13 to
+    hide, name, stroke count 11 at the right); the layer strokes go into is `accent`; + New layer.
+    Each brush remembers its layer (sculpt → Landform, Set height → Finish, Paint → Paint…).
+  - **Show**: chips Slope, Height, Contours (on = near-white with dark text).
+- **The ring in the world** is white, never per-brush colours: the outer ellipse at the radius
+  (2 px white over a 4 px `rgba(0,0,0,.35)` edge so it reads on snow), the falloff's start as a
+  dashed inner ellipse (1.5 px, dash 4 4, .85), a 3 px centre dot, and a soft white wash inside
+  (.22 at the hardness fading to 0 at the edge). The ghost of the result (today's brush ghost
+  mesh) stays as it is, in white.
+- **Beside the ring:** a glass label 12 px right of it, "Raise · 30 m · 0.60" (radius 9, padding
+  5 9, 12), and the keys floating under it as small caps (10/600, own small glass): *Shift lowers*,
+  *Ctrl smooths*, *[ ] size*, *Tab brushes* (per brush: *Shift erases*, *Alt-click picks*,
+  *Shift grows*). While [ or ] is held the label shows the size changing.
+- **Hold Tab: the brush wheel** (R7Wheel) at the cursor: a 360 px glass disc, the brushes around it
+  (68 × 56 cells, icon 20 over the name 11; the current brush `controlOn`, the one under the
+  pointer `accent`), a 116 px darker centre (`rgba(20,26,24,.72)`) naming the brush under the
+  pointer (14/700) and its hint (11), and "let go of Tab to pick" under the disc. Same brushes and
+  order on a pad and in VR.
+
 ## 5. Icons
 
 `docs/editor-look/icons/`: 24 × 24 grid, stroked (no fill) with `currentColor`, round caps and
@@ -353,13 +400,14 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | `play`, `pause`, `stop`, `live-edit`, `live-edit-off`, `eye`, `eye-off` | Run control, hidden pill |
 | `library`, `select`, `move`, `rotate`, `scale`, `space-local-world`, `snap`, `console` | Tool pill |
 | `colliders`, `navmesh`, `wireframe`, `gizmos`, `camera-speed`, `field-of-view` | Tool pill, View row |
-| `paint`, `water` | Game tools (Bards: Paint and scatter, Water) |
+| `water` | Game tools (Bards: Water) |
 | `settings` | What drives a value (under a field); Project settings |
 | `profile`, `material`, `script`, `import`, `view-grid`, `view-list`, `close` | Library |
 | `empty`, `sphere`, `plane`, `light`, `sound` | Add an object: Basic |
 | `error`, `warning`, `info` | Console, error toast |
 | `switch-project`, `build`, `theme`, `keyboard`, `help`, `quit` | Kettle menu |
 | `cursor-remote` | Other people's cursors |
+| `terrain`, `raise`, `lower`, `smooth`, `flatten`, `set-height`, `terrace`, `roughen`, `sharpen`, `relax`, `grab`, `clone`, `erode`, `paint`, `scatter`, `grass`, `mow`, `pick-height`, `check` | Terrain brushes (4.15) |
 
 ## 6. Labels, keys and tooltips
 
@@ -406,6 +454,9 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | R4Tools | Tools in the pill, the second row |
 | R4BrightAdaptive, R4Solid | Glass over a bright scene (adaptive tint); solid panels |
 | R5StopToast | Stopped after a run with Live edit off |
+| R7Sculpt, R7More | Terrain brushes: sculpting; more sculpt brushes and Set height |
+| R7Paint, R7Scatter, R7Grass | Painting ground layers; scattering props; growing and mowing grass |
+| R7Wheel | The brush wheel (hold Tab) |
 
 Boards on the canvas but **not** here are superseded (Start/Now, Apply buttons, Restart, the
 top-centre mode pill, round 2's pills, the ▾ run menu): don't build them. In the R3–R5 boards

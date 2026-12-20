@@ -284,6 +284,17 @@ Instead there is one switch.
   hierarchy, with **Keep** to add one to the scene as it is now; they go at Stop.
 - **Assets edited while running** (profiles, materials in the library) follow the same switch.
 
+## Terrain brushes (round 7, 2026-12-20; drawn before the user has seen it)
+
+Terrain is one tool in the tool pill (T). While it's the tool, its brushes fill the pill's second
+row (Raise, Lower, Smooth, Flatten, Set height, ▾ more sculpt brushes; Paint, Scatter, Grass) and
+the inspector shows the brush: size, strength, a falloff curve to drag, the brush's own choices
+(ground-layer swatches, prop tiles with where-they-may-go rules, a picked height, Grow/Mow), which
+edit layer the strokes go into, and the overlays. In the world, one white ring (never a colour per
+brush, so blue keeps one meaning) with the falloff dashed inside, a small label with the brush and
+its size, and its keys floating under it. Hold Tab for every brush on a wheel at the cursor, the
+same on a pad and in VR. Sizes in `docs/EditorSpec.md` 4.15.
+
 ## The console
 
 - **Lives in the tool pill**, on the right: a console button (C) with a red count of errors since
