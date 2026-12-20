@@ -482,9 +482,10 @@ scene coming in (≈1.2 s: scene build, OnEnable, ItemInventory.Start, the rigs:
 (and skinned mesh, bone weights, vertex extras) was uploaded with `UploadNow`, which submits and waits for the GPU, so
 the first wait drained the GPU's queue (the previous frame) and the rest waited once each. New meshes now make their
 buffers and stream into them with the frame's other uploads (as changed meshes already did): frame 31 takes 31 ms. What
-is left is ≈1.9 s of **render present** on frame 32: the GPU itself drawing the new scene's first frame (lavapipe
-compiles shader variants on first use). The SDL GPU API has no pipeline cache to warm; drawing one frame of the scene
-behind the loading screen would hide it. New profiler zones: `render mesh upload`, `render model load`.
+is left is ≈1.9 s of **render present** on frame 32. That is not a first-frame cost (engine measured it, de306b2,
+notes/engine.md). Lavapipe takes ≈0.65 s of GPU time for each Overworld frame, and the headless loop waits for the GPU
+every third frame, so three frames' GPU time shows up together on frames 32, 35, 38… (frames 200–230 average 655 ms).
+A hidden warm-up frame made loading worse, so it was dropped. New profiler zones: `render mesh upload`, `render model load`.
 `SceneRenderer.Preload(path)` uploads a scene's kmodels before its first frame (engine wires it).
 
 ### Painted rows only (20 Dec)
@@ -516,3 +517,13 @@ modules/Terrain (engine). Model loads are 54 ms over 149 models and mesh uploads
 uploads (ResolveTexture's flip, the fog's heights as half floats) now take their staging array from ArrayPool, so
 re-uploading heights after each sculpt dab no longer makes a new array. New zones: `render texture upload`,
 `render mesh renderers`, `render other drawers (terrain)`.
+
+### A brush's vertex span (20 Dec)
+
+`MeshData.MarkVertices` / `ChangedVertices` (engine's, cd313ca) are now streamed by the renderer. `Upload(MeshData,
+Mesh)` checks the span first. When the counts and indices are the same and only a span moved since the GPU's copy,
+it queues that span. Spans queued in the same frame are joined, and a whole upload already queued stays whole.
+`UploadMeshes` sends the span of vertices, extras and bone weights with `GpuFrame.UploadPart` (a platform hook: an
+offset into the buffer, never cycled, since cycling would lose the rest). A Terrain dab sends 665 of 4191 vertices.
+render-mesh-span checks four things: a span gives the same picture as a whole upload, a vertex changed outside the
+span isn't sent until the next whole upload, and spans every frame allocate 0 B.
