@@ -506,3 +506,13 @@ checkerboard of 2 m cells under 30 cm of fog, with the floor on the mesh's own t
 Bards' does. What the pictures show is rays that graze a steep face. They run a long way through the layer just
 above it, so they gather a lot of fog. That follows from the formula, and Unity would show it too. Left as is until
 a Unity shot of a steep slope in fog says otherwise.
+
+### The Play frame's gather (20 Dec)
+
+The load frame after Play Offline (built Bards, lavapipe) spends ≈228 ms and 166 MB in render gather. Of that,
+216 ms and 151 MB are the Terrain's first `Draw` (zone `render other drawers (terrain)`). Nested inside it are the
+ground pictures' uploads (`render texture upload`, 64 ms). The rest is Terrain building its meshes, which is in
+modules/Terrain (engine). Model loads are 54 ms over 149 models and mesh uploads 28 ms over 216. Whole-texture
+uploads (ResolveTexture's flip, the fog's heights as half floats) now take their staging array from ArrayPool, so
+re-uploading heights after each sculpt dab no longer makes a new array. New zones: `render texture upload`,
+`render mesh renderers`, `render other drawers (terrain)`.

@@ -142,13 +142,16 @@ public sealed partial class SceneRenderer
             t.gpuVersion = t.version;
             return had;
         }
+        using var _ = textureZone.Begin();
         int was = t.gpu is GpuTexture old ? madeTextures.IndexOf(old) : -1;
         if (was >= 0) { madeTextures[was].Dispose(); madeTextures.RemoveAt(was); madeFor.RemoveAt(was); }
         int w = t.width, h = t.height, row = w * 4;
-        var flipped = new byte[row * h];
+        var flipped = System.Buffers.ArrayPool<byte>.Shared.Rent(row * h);   // not a new 16 MB array for Bards' ground
         var src = t.Pixels;
         for (int y = 0; y < h; y++) src.Slice(y * row, row).CopyTo(flipped.AsSpan((h - 1 - y) * row, row));
-        var tex = Device.CreateTexture(w, h, GpuFormat.Rgba8Srgb, flipped, string.IsNullOrEmpty(t.name) ? "Texture2D" : t.name);
+        GpuTexture tex;
+        try { tex = Device.CreateTexture(w, h, GpuFormat.Rgba8Srgb, flipped.AsSpan(0, row * h), string.IsNullOrEmpty(t.name) ? "Texture2D" : t.name); }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(flipped); }
         madeTextures.Add(tex); madeFor.Add(t);
         t.gpu = tex; t.gpuVersion = t.version;
         return tex;
