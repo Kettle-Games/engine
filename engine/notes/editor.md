@@ -18,6 +18,12 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
   MusicZone → music, particles → effect, WaterBody → water. The hierarchy filter leads with a search glass
   (TextField's icon).
 - Other people's pointers are cursor-remote.svg in their colour with its white edge.
+- People and sharing (Coordinator's nits on r17-people): its buttons are as wide as their words, from the left;
+  the secondary ones on the theme's button fill; Copy invite link's dark words drawn with weight (dark on white
+  blends thin in linear light). Your row says your name with "(you)", or "You" alone when you have no name. The
+  panel is there; over the black test grid its glass reads as black. r17-people.png retaken.
+- Run-only field edits are remembered by #id (a rename for now can't lose them); none kept for objects deleted
+  for now (engine's NowStructure.Deletes).
 
 **Round 18: the SVG icon set (EditorSpec §5).** (`docs/status/editor/icons.png`: each at 24, 16 and 12 pt)
 - `Icon` now has one entry per file in docs/editor-look/icons (65: `camera-speed.svg` is `Icon.CameraSpeed`). The
