@@ -275,6 +275,8 @@ public sealed class Material : ShaderProperties
         || shader.StartsWith("UI/", StringComparison.Ordinal) || shader.StartsWith("Particles/", StringComparison.Ordinal)
         || shader.StartsWith("Legacy Shaders/", StringComparison.Ordinal) || shader.StartsWith("Mobile/", StringComparison.Ordinal)
         || shader.StartsWith("Kettle", StringComparison.Ordinal) || shader.StartsWith("Hidden/", StringComparison.Ordinal)
+        // UI: GameUI draws text as MSDF and clips the map with its round mask; a Graphic's material isn't used
+        || shader.StartsWith("TextMeshPro/", StringComparison.Ordinal) || shader == "Bards/UI Map Circle"
         || shader == "Bards/Grass" || shader == "Bards/Foliage" || shader == "Bards/Flat Lit" || shader == "Bards/Ground Fog" || shader == "Hidden/Bards/Ground Fog Sim"
         || shader == "Bards/Gradient Sky" || shader == "Bards/Glass Line" || shader == "Bards/Inspiration Glow" || shader == "Bards/Inspiration Ring" || shader == "Bards/Flat Terrain" || shader == "Bards/Overlay Line" || shader == "Lit";
 
