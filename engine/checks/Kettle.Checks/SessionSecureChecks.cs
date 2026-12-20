@@ -303,6 +303,9 @@ static class SessionSecureChecks
             plain.Send(Value.Object(("t", Value.Of("hello")), ("name", Value.Of("eve"))));
             room.Until(() => room.Listener.Failed > failedBefore, "the plain connection to fail its handshake");
         }
+        // wires closed as soon as they're made: their reading threads see a closed stream and end quietly (one once
+        // threw on its thread and ended the whole process)
+        for (int i = 0; i < 200; i++) TcpWire.Connect(room.Direct).Dispose();
 
         // edits through TLS, and nothing of them readable on the wire
         room.Ok("ada", "set World/Oak.Shape.color #FF0000");

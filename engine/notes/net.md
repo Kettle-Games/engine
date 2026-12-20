@@ -415,6 +415,14 @@ reads "set World/Oak.Shape.color #FF0000"): "World/Oak", "#FF0000", "\"hello\"",
 secret. A chance match is then about 1 in 10¹² per run. It also keeps each direction of each link apart, so a match
 can't span two unrelated chunks.
 
+On c2e5d3a's Linux CI the whole check run then crashed (exit 134) right after live-sessions-presence: "Stream was not
+readable" in `TcpWire.Read`. That was a real bug, in the kernel's file. A TcpWire made its `StreamReader` on its
+reading thread, so a wire disposed at once could hand that thread a closed stream, and the throw on a background
+thread ended the process. live-sessions-tls's plain probe could do just that. The reader is now made in the
+constructor, and the thread also ends quietly on ArgumentException and InvalidOperationException. live-sessions-tls
+now opens and closes 200 plain wires at once: without the fix it ended the process in 3 runs of 3; with it, it passes.
+(StreamWire, the TLS one, reads its stream directly and already caught a disposed one.)
+
 ## NetworkManager.Singleton is null without a NetworkManager (20 Dec)
 
 Playing Bards' Overworld directly (the editor's Play, no menu) gave no player. Kettle's `NetworkManager.Singleton` was
