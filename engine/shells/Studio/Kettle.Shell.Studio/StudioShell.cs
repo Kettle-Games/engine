@@ -168,7 +168,7 @@ public sealed partial class StudioShell : IShell
     public bool LocalAxes;
     /// <summary>Snap: moves in steps of a quarter metre, turns of 15 degrees, scales of a tenth (as Ctrl held).</summary>
     public bool Snap;
-    public enum Menu { None, Kettle, Scenes, Search, History, Tools, Add, People }
+    public enum Menu { None, Kettle, Scenes, Search, History, Tools, Add, People, Run }
     /// <summary>The menu open under the pills (one at a time).</summary>
     public Menu Showing { get; set; }
     /// <summary>The inspector was put away for this selection (it comes back with the next one).</summary>
@@ -221,6 +221,8 @@ public sealed partial class StudioShell : IShell
         bool keys = !ui.Typing;
         // Ctrl P: play or stop; F1: the editor hidden or shown; F2: pause (no Restart: Stop then Play)
         if (keys && input.Tapped(ViewKeys.P) && input.Is(ViewKeys.Ctrl)) { PlayStop(); keys = false; }
+        if (keys && input.Tapped(ViewKeys.L) && input.Is(ViewKeys.Ctrl)) { ToggleLive(); keys = false; }
+        chrome.Live = LiveEdit;
         if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
         if (keys && input.Tapped(ViewKeys.F2)) Pause();
         if (keys && Quit != null && input.Tapped(ViewKeys.Q) && input.Is(ViewKeys.Ctrl)) { Quit(); keys = false; }
@@ -229,7 +231,7 @@ public sealed partial class StudioShell : IShell
         if (Playing)
         {
             // only the game, and the session corner as one compact pill (the game owns the mouse: mostly its keys)
-            switch (chrome.PlayPill(ui, screenW, m, People, out _))
+            switch (chrome.PlayPill(ui, screenW, m, out _))
             {
                 case FocusChrome.SessionAction.Pause: Pause(); break;
                 case FocusChrome.SessionAction.Play or FocusChrome.SessionAction.Stop: PlayStop(); break;
@@ -295,7 +297,8 @@ public sealed partial class StudioShell : IShell
         }
         if (leftSlide.Visible) Grown(left, head, true);
         var right = new Rect(screenW - m - FocusChrome.Corner, m, FocusChrome.Corner, head + (tall - head) * rightSlide.Eased);
-        switch (chrome.SessionCorner(ui, right, People, inspectorOpen, Showing == Menu.People, out var sessionHead))
+        if (Showing == Menu.Run && !Running) Showing = Menu.None;
+        switch (chrome.SessionCorner(ui, right, People, inspectorOpen, Showing == Menu.People, Showing == Menu.Run, out var sessionHead))
         {
             case FocusChrome.SessionAction.Panel: SetInspector(!inspectorOpen, selected, ref inspectorOpen); break;
             case FocusChrome.SessionAction.People:
@@ -304,6 +307,7 @@ public sealed partial class StudioShell : IShell
             case FocusChrome.SessionAction.Invite: Invite(); break;
             case FocusChrome.SessionAction.Pause: Pause(); break;
             case FocusChrome.SessionAction.Play or FocusChrome.SessionAction.Stop: PlayStop(); break;
+            case FocusChrome.SessionAction.RunMenu: Showing = Showing == Menu.Run ? Menu.None : Menu.Run; break;
         }
         if (rightSlide.Visible) Grown(right, head, false);
 
@@ -351,6 +355,16 @@ public sealed partial class StudioShell : IShell
                 if (!ReferenceEquals(versionsOf, k.ActiveScene)) { versionsOf = k.ActiveScene; versionsTitle = FocusChrome.SceneTitle(k.ActiveScene); }
                 Versions.Draw(ui, new Rect(m, below, 0, 0), screenH - below - 70, versionsTitle);
                 break;
+            case Menu.Run:
+                switch (chrome.RunMenu(ui, sessionHead, PauseOnErrors))
+                {
+                    case FocusChrome.RunAction.Live: ToggleLive(); break;
+                    case FocusChrome.RunAction.PauseOnErrors: PauseOnErrors = !PauseOnErrors; break;
+                    case FocusChrome.RunAction.Hide: Showing = Menu.None; SetPlaying(true, renderer); break;
+                    case FocusChrome.RunAction.Pause: Pause(); break;
+                    case FocusChrome.RunAction.Stop: Showing = Menu.None; PlayStop(); break;
+                }
+                break;
             case Menu.People when People.Shared:
                 switch (chrome.PeopleMenu(ui, sessionHead, People, out var who))
                 {
@@ -367,7 +381,7 @@ public sealed partial class StudioShell : IShell
                 break;
         }
         // a press outside an open menu closes it (and does nothing else: it doesn't deselect)
-        if (input.Pressed && Showing is Menu.Kettle or Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add or Menu.People && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
+        if (input.Pressed && Showing is Menu.Kettle or Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add or Menu.People or Menu.Run && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
         bool closing = menuClosedAt.X >= 0;
         if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
@@ -1970,7 +1984,6 @@ public sealed partial class StudioShell : IShell
         y += c.LineHeight(TextSize.Small) + 2;
         if (Lines.LockedBy(k, id) is { } lockedBy) { c.Text(x, y, "locked by " + lockedBy, Theme.Warn, TextSize.Small); y += 16; }
         y += 8;
-        y = LiveEditBar(x, w, y);
         Rule(r, y);
         // + Add component at the bottom (or its field, once clicked)
         var addRow = new Rect(r.X + 6, r.Bottom - 6 - 32, r.W - 12, 32);
@@ -2388,7 +2401,7 @@ public sealed partial class StudioShell : IShell
 
     void SetValue(FieldModel f, string value)
     {
-        if (f.SetPrefix != null) { Commands.Send(f.SetPrefix + value); return; }
+        if (f.SetPrefix != null) { SendFileEdit(f.SetPrefix, value); return; }
         if (f.Addresses == null) { SendEdit(SetVerb, f.Address, value); return; }
         Commands.Send($"begin {Lines.Quote($"set {f.Label} on {f.Addresses.Length} objects")}");
         foreach (var a in f.Addresses) Commands.Send($"set {a} {value}");
