@@ -24,6 +24,8 @@ public enum ViewKeys
     // the shell's own keys (tapped): panels H, I, P; Ctrl K search, Ctrl Shift N add, X local/world, T rect,
     // F1 the editor shown/hidden, F2 pause, C the console, Ctrl P play/stop, Ctrl L live
     H = 1 << 11, I = 1 << 12, P = 1 << 13, K = 1 << 14, N = 1 << 15, X = 1 << 16, T = 1 << 17, F1 = 1 << 18, F2 = 1 << 19, C = 1 << 20, L = 1 << 21,
+    // [ and ]: the brush's size
+    BracketLeft = 1 << 22, BracketRight = 1 << 23,
 }
 
 /// <summary>The pointer and keyboard this frame, from the window or from a script. Positions are in points.</summary>
