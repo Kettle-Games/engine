@@ -261,6 +261,7 @@ static class SessionLinkChecks
         System.Diagnostics.Process serve = null;
         int port = 0;
         string Recovered = null;
+        var serveSaid = new System.Text.StringBuilder();
         void Serve()
         {
             serve = SessionProcessChecks.Start(dll, "serve", "--project", dir, "--secure", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -275,7 +276,10 @@ static class SessionLinkChecks
             } while (!m.Success);
             Recovered = first.FirstOrDefault(l => l.StartsWith("recovered", StringComparison.Ordinal)) ?? Recovered;
             port = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-            _ = serve.StandardOutput.ReadToEndAsync(); _ = serve.StandardError.ReadToEndAsync();   // keep its pipes empty
+            var told = serveSaid;
+            lock (told) told.AppendLine(string.Join("\n", first));
+            foreach (var pipe in new[] { serve.StandardOutput, serve.StandardError })   // keep its pipes empty, and what it said, for a failure
+                _ = Task.Run(async () => { string l; while ((l = await pipe.ReadLineAsync()) != null) lock (told) told.AppendLine(l); });
         }
         var people = new Dictionary<string, SessionClient>();
         var said = new Dictionary<string, List<string>>();
@@ -290,7 +294,7 @@ static class SessionLinkChecks
                     if (asleep.Contains(p)) continue;
                     c.Pump(); said[p].AddRange(c.Messages); c.Messages.Clear();
                 }
-                if (clock.ElapsedMilliseconds > ms) throw new CheckFailed($"waited {ms / 1000} s for {what}: " + string.Join("; ", people.Values.Select(c => c.Describe() + (c.DialError != null ? " (" + c.DialError + ")" : ""))));
+                if (clock.ElapsedMilliseconds > ms) throw new CheckFailed($"waited {ms / 1000} s for {what}: " + string.Join("; ", people.Values.Select(c => c.Describe() + (c.DialError != null ? " (" + c.DialError + ")" : ""))) + "\nwhat they were told: " + string.Join("; ", said.Select(kv => kv.Key + ": " + string.Join(" | ", kv.Value))) + "\nkettle serve said:\n" + serveSaid);
                 Thread.Sleep(1);
             }
         }
