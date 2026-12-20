@@ -387,3 +387,34 @@ fragment uniform buffer. Lit's flat lighting is now one function (FlatShade) bot
 the roads line up with the painted ones (docs/status/render/bards-roads.png). Swell's plaza isn't in the road mask
 (R is 1 there: 8 m from any road), so Bards shows it as the painted map with only tone patches and specks.
 Check: render-flat-terrain (a cobbled road over the red and blue map; docs/status/render/ground-detail.png).
+
+### Bards' water and the parity pass (20 Dec)
+Bards' water ("Bards/Water": its lakes, ponds, the moat, the swamp and the rivers) draws in Kettle now
+(SceneRenderer.Water.cs, Shaders/water.hlsl, ported from Bards' own shader). It runs in its own passes after the
+opaque scene, matching Unity's Transparent-10. The first pass copies the opaque picture. The water then looks through
+that copy and reads the scene's depth: Beer–Lambert toward the shallow colour, caustics, sky Fresnel, shore foam and
+rim, river streaks along uv1, glints, sparkle, a soft edge and Bards' fog. The water has no depth test of its own, so
+it reads the depth and leaves alone whatever stands in front of it. When water is drawn, the see-through draws and
+particles move to a pass after it. Check: render-water (docs/status/render/water.png, water-channel.png).
+
+Two things are still open:
+- The converter must name the water's material on Bards' river models and on its lakes' built-in meshes. That is
+  two lines in modules/Unity UnityConverter.cs, which belongs to the engine lane. I've asked the Coordinator. Until
+  those lines land, converted water still draws as the converter's baked colour.
+- Kettle's depth isn't reversed, so far off it comes in steps. The shore foam ignores a one-step change, so it doesn't
+  draw lines at each step.
+
+Parity with Bards' WorldPreview (docs/status/render/parity-*.png):
+- Ground (castle, spawn, forest road, Howl Gate, top-down 36 m): roads, the river and the plaza line up. Kettle looks
+  paler because the previews are unlit albedo and Kettle is lit and fogged.
+- Fog density: the distance and height fog follow BardsFog.hlsl with the Atmosphere's live values. At the 10:00 start
+  those are linear 45–618 m, capped at 0.87, with height fog of 0.0042/m and 0.095 falloff at y = 40. WorldPreview has
+  its own simple fog and uses the Golden Afternoon sky, so it can't settle the density. The milky low views come from
+  GroundFog's morning mist (0.32 everywhere, 0.64 in the mist map over the water). With GroundFog off, the river view
+  clears to the horizon. Whether Kettle's GroundFog port is as thick as Unity's is the one thing that needs a Unity
+  shot to settle.
+- Water: before this change it was flat PBR blue. It is now Bards' look; the lake view is close to the preview.
+- The river view's streaks are thin and long across the water at a grazing view, where the preview shows short
+  dashes. I haven't found why yet: render-water's own grazing view (water-channel.png) streaks correctly, along the
+  flow.
+- No distant mountains in the river view. They are the terrain's edge, 900–1000 m out, under fog capped at 0.87.
