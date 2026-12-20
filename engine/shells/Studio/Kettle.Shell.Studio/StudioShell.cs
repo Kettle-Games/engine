@@ -1792,7 +1792,7 @@ public sealed partial class StudioShell : IShell
         if (addType.Length == 0 && !ui.Typing) c.Text(addField.X + 8, ui.TextY(addField), "a type, such as Light or Collider", Theme.Dim with { a = Theme.Dim.a * 0.7f });
         list = list.TakeTop(list.H - 24).top;   // room for the "add component" label above its field
 
-        // a filter, then each component as a card: its one-line summary when folded, its fields when open
+        // a filter, then each component as a card: its title and switch when folded, its fields when open
         var (filterRow, cardArea) = list.TakeTop(Theme.Row);
         list = cardArea.TakeTop(Theme.Gap).rest;
         if (ui.TextField(filterRow, "inspector filter", filter, out var typed)) filter = typed.Trim();
@@ -1826,12 +1826,6 @@ public sealed partial class StudioShell : IShell
                 if (People.Shared && People.EditingIn(model.Id, comp.Id) is { } inHere)
                     FocusChrome.Avatar(c, new Vector2(hx + 6, head.Center.Y), inHere, 8);
                 float right = head.Right - (card.RemoveId != null ? 26 : 4);
-                if (!open)
-                {
-                    var clip = c.ClipWithin(new Rect(hx, head.Y, Math.Max(0, right - hx), head.H));
-                    c.Text(hx, ui.TextY(head), card.Summary, Theme.Dim);
-                    c.Clip(clip);
-                }
                 var fold = new Rect(head.X, head.Y, right - head.X, head.H);
                 ui.Place(card.FoldId, fold);
                 if (ui.Clicked(fold) && (card.EnabledId == null || !tick.Contains(ui.Input.Pointer))) folded[comp.Id] = open;
@@ -1896,7 +1890,7 @@ public sealed partial class StudioShell : IShell
     const float FieldLabelH = 17, FieldValueH = 26, FieldLineH = FieldLabelH + FieldValueH + 7, FieldPairGap = 8;
 
     /// <summary>The inspector inside the session corner: the object's name with its switch and where it is; Transform
-    /// (Position, Rotation, Scale); each component as a card (▸/▾, its name and switch; a summary when folded); + Add
+    /// (Position, Rotation, Scale); each component as a card (▸/▾, its name and switch; nothing else when folded); + Add
     /// component at the bottom. With nothing selected, the scene's own settings.</summary>
     void FocusInspector(Rect r)
     {
@@ -2025,14 +2019,7 @@ public sealed partial class StudioShell : IShell
                 }
             }
             cy += 30;
-            if (!open)
-            {
-                var line = c.ClipWithin(new Rect(r.X + 30, cy - 4, r.W - 44, 18));
-                c.Text(r.X + 30, cy - 4, card.Summary, Theme.Dim, TextSize.Small);
-                c.Clip(line);
-                cy += 16;
-            }
-            else cy = FieldLines(new Rect(r.X + 14, cy, r.W - 28, 0), list, id, comp, card.Lines);
+            if (open) cy = FieldLines(new Rect(r.X + 14, cy, r.W - 28, 0), list, id, comp, card.Lines);
             cy += 8;
             Rule(r, cy);
             cy += 4;
@@ -2249,7 +2236,7 @@ public sealed partial class StudioShell : IShell
     sealed class CardModel
     {
         public ComponentData Comp;
-        public string Address, Title, Summary, FoldId, RemoveId, EnabledId, OffCommand, OnCommand, Nice;
+        public string Address, Title, FoldId, RemoveId, EnabledId, OffCommand, OnCommand, Nice;
         public bool On;
         /// <summary>Several selected: the switch's commands for each of them (no remove).</summary>
         public string[] OffAll, OnAll;
@@ -2310,7 +2297,6 @@ public sealed partial class StudioShell : IShell
                 Title = comp.Name != null ? $"{comp.Type} \"{comp.Name}\"" : comp.Type,
                 Nice = Words(comp.Type, true) + (comp.Name != null ? $" \"{comp.Name}\"" : ""),
                 On = comp.Get(LiveScene.EnabledKey) is not { Kind: ValueKind.Bool, AsBool: false },
-                Summary = Summary(comp, fields),
             };
             if (comp.Type != "Transform")
             {
@@ -2398,7 +2384,6 @@ public sealed partial class StudioShell : IShell
     readonly Dictionary<ObjectId, bool> folded = new();          // a card's own choice; else Transform open, the rest folded
     (ComponentData comp, string field, string tooltip, Value fallback)? hoveredField;
     Rect hoveredAt;
-    readonly Dictionary<ObjectId, (int seen, string text)> summaries = new();
 
     bool IsOpen(ComponentData comp) => folded.TryGetValue(comp.Id, out bool shut) ? !shut : comp.Type == "Transform" || comp.Fields.Count <= 2;
 
@@ -2464,26 +2449,7 @@ public sealed partial class StudioShell : IShell
         return list;
     }
 
-    /// <summary>A folded card's one line: what's set on it ("size 1, 4, 1 · kind directional"), made once per change.</summary>
-    string Summary(ComponentData comp, List<CardField> fields)
-    {
-        int seen = k.History.Timeline.Count;
-        if (summaries.TryGetValue(comp.Id, out var s) && s.seen == seen) return s.text;
-        var sb = new System.Text.StringBuilder();
-        foreach (var f in fields)
-        {
-            if (f.value == null) continue;
-            if (sb.Length > 0) sb.Append(" - ");
-            sb.Append(ListWords.Words(f.name)).Append(' ').Append(Short(f.value));   // "is kinematic on", not "isKinematic on"
-            if (sb.Length > 60) break;
-        }
-        string text = sb.Length == 0 ? "all defaults" : sb.ToString();
-        if (comp.Get(LiveScene.EnabledKey) is { Kind: ValueKind.Bool, AsBool: false }) text = "off - " + text;
-        summaries[comp.Id] = (seen, text);
-        return text;
-    }
-
-    /// <summary>A value in a folded card's line: a list or nested class by its size ("17736 items"), the rest plainly.</summary>
+    /// <summary>A value said in a line (a default, a tooltip): a list or nested class by its size ("17736 items"), the rest plainly.</summary>
     static string Short(Value v) => NeedsRoom(v, null) && !(v.Kind == ValueKind.Array && v.TryVector3(out _)) ? RoomSummary(v).ToLowerInvariant() : Lines.Plain(v);
 
     /// <summary>A number's place in its designer range ([Range]), with the default marked.</summary>
