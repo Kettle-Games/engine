@@ -33,6 +33,28 @@ sealed class ModelPrefetch
         return ahead.TryRemove(path, out var task) ? task.GetAwaiter().GetResult() : Read(path);
     }
 
+    /// <summary>Uploads every model read ahead and not yet drawn, now, so a scene's first frame has no GPU uploads either
+    /// (<see cref="SceneRenderer.Preload"/>). Then again for each scene that loads, until disposed.</summary>
+    public IDisposable UploadWith(Runtime runtime, SceneRenderer renderer)
+    {
+        Action<LiveScene> upload = _ => Upload(renderer);
+        Upload(renderer);
+        runtime.SceneLoaded += upload;
+        return new Unhook(() => runtime.SceneLoaded -= upload);
+    }
+
+    int Upload(SceneRenderer renderer)
+    {
+        using var zone = uploadZone.Begin();
+        int n = 0;
+        foreach (var path in ahead.Keys.ToArray())   // once a scene, not a frame
+            if (renderer.Preload(path)) n++;
+        return n;
+    }
+
+    sealed class Unhook(Action undo) : IDisposable { public void Dispose() => undo(); }
+
+    static readonly Kettle.Platform.Zone uploadZone = Kettle.Platform.Profiler.Zone("scene models uploaded");
     static readonly Kettle.Platform.Zone loadZone = Kettle.Platform.Profiler.Zone("models read (or waited for)");
 
     ModelData Read(string path) => ModelFormat.Read(File.ReadAllBytes(Path.Combine(root, path)), path);

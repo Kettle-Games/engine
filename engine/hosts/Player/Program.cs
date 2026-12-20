@@ -114,6 +114,7 @@ static class Player
                     Log.Info($"GPU: {device.Driver} ({device.Adapter})");
                     renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), w, h) { ContentRoot = project.Root, Quality = quality, ModelLoader = prefetch.Load };
                 }
+                using var uploads = renderer != null ? prefetch.UploadWith(runtime, renderer) : null;
                 gameUi.Width = w; gameUi.Height = h; Screen.width = w; Screen.height = h;
                 Kettle.GameUI.GameUiOverlay uiOverlay = null;
                 var clock = Stopwatch.StartNew();
@@ -268,6 +269,7 @@ static class Player
             {
                 using var device = new GpuDevice(headless: false, w, h, project.Name, fullscreen);
                 using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height) { ContentRoot = project.Root, Quality = quality, ModelLoader = prefetch.Load };
+                using var uploads = prefetch.UploadWith(runtime, renderer);
                 using var uiOverlay = new GameUiLayer();
                 var windowRequests = new WindowRequests(device, renderer, fullscreen);
                 var clock = Stopwatch.StartNew();
@@ -323,6 +325,7 @@ static class Player
         using var device = made;
         using var session = Kettle.Platform.Xr.XrSession.Create(device, request);
         using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight) { ContentRoot = project.Root, Quality = quality, ModelLoader = prefetch.Load };
+        using var uploads = prefetch.UploadWith(runtime, renderer);
         rig.Session = session;
         var clock = Stopwatch.StartNew();
         double last = 0;

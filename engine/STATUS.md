@@ -1310,7 +1310,9 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   (`ICollisionShape.PrepareShape`). The load frame went from about 1.3 s to about 1.18 s on this 4-core machine. The world's first drawn frame then loaded all 149 models
   (about 0.5 s in render's gather). The player now reads and parses them on workers while the scene builds
   (`ModelPrefetch`, through the renderer's `ModelLoader`), so that frame only uploads them. Uploading them during the
-  load, as Unity's LoadScene does, needs a preload call from render (asked).
+  load, as Unity's LoadScene does, needs a preload call from render (asked). Since render's `SceneRenderer.Preload`
+  landed, the player uploads them as each scene comes in (about 120 ms in the Overworld's load frame). The first three
+  drawn frames still spend 0.36–1 s in render's gather, against 2 ms for a later frame (with render).
 - **0 stale fields.** The converter leaves out saved values that a script no longer declares (Unity ignores them
   too), and follows `[FormerlySerializedAs]`. bards-play reports 0 problems: no script throws, and no saved field
   is left with nowhere to go.
