@@ -412,7 +412,9 @@ public class NetworkTransform : Behaviour
         count++;
     }
 
-    protected override void LateUpdate()
+    // in Update, as Unity Netcode does: scripts' LateUpdates see this frame's pose, and it comes after the physics step
+    // (a follower's own Rigidbody, which still simulates, may have been pushed: by Update it is back where the mover is)
+    protected override void Update()
     {
         if (!haveTarget || HasAuthority || predicted || Smoothing <= 0) return;
         if (!Interpolating)
