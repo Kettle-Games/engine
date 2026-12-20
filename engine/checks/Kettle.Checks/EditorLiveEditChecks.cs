@@ -136,15 +136,22 @@ static partial class EditorChecks
         Expect.Equal(undo, k.History.UndoStack.Count, "nor in History");
         studio.PinBottom = false;
         Run(30);
+        // and structure: made for this run only (engine's now create), listed with the rest at Stop
+        Expect.That(studio.Commands.Send("create Lantern"), "Live off, create goes through: " + studio.Commands.LastAnswer);
+        Expect.That(studio.Commands.LastForNow && k.Scene.FindPath("Lantern") == null && k.Live.Active.roots.Exists(e => e.name == "Lantern"),
+            "as now create: the running game has the Lantern, the scene doesn't");
+        Expect.That(studio.Toasts.Latest?.StartsWith("For this run only · ", StringComparison.Ordinal) == true, "and the quiet toast says so: " + studio.Toasts.Latest);
+        Expect.Equal(undo, k.History.UndoStack.Count, "not in History");
         studio.PlayStop();
         Run(5);
-        Expect.That(!studio.Running && studio.Toasts.Latest == "Stopped · 2 changes from this run weren't kept" && Shown("toast action"),
+        Expect.That(!studio.Running && studio.Toasts.Latest == "Stopped · 3 changes from this run weren't kept" && Shown("toast action"),
             $"Stop: the toast offers to keep them (\"{studio.Toasts.Latest}\")");
         Expect.Equal("4", k.Run("live Player.Walker.speed", Who.Check).Text, "stopped: back as the scene has it");
         Expect.That(r.Asset<NowProfile>(noonPath) is { fogEnd: 900 }, "and the asset as its file has it");
         Click("toast action");
         Expect.Equal("3", walker.Get("speed")?.ToJson(), "Keep them: the run's change is in the scene");
         Expect.Equal("600", Fog(), "and the asset's in its file");
+        Expect.That(k.Scene.FindPath("Lantern") != null, "and the Lantern made for the run is in the scene");
         Expect.Equal(undo + 1, k.History.UndoStack.Count, "as one step");
         Expect.That(Shown("play") && Shown("live edit") && At("play").Right == At("live edit").X && !Shown("pause") && !Shown("stop"),
             "stopped: Play | Live edit (set it before you run; stopped, edits change the scene whatever it says)");

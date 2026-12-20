@@ -84,6 +84,9 @@ public sealed partial class StudioShell : IShell
         People = new People(kernel);
         Versions.People = People;
         Camera.BoxOf = RendererBox;
+        // running with Live edit off, structure edits change the running game only (Stop lists them)
+        Commands.ForNow = () => Running && !LiveEdit;
+        Commands.SentForNow += SaidForNow;
         listen = ConsoleLogged;
         Log.Written += listen;
         listenFeed = FeedChanged;
