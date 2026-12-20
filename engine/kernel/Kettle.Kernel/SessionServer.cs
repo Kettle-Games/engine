@@ -100,7 +100,54 @@ public sealed class SessionServer : IDisposable
     public int TurnedAway { get; private set; }
     public event Action<string> Said;
 
-    public SessionServer(Kernel kernel, string owner = null) { Kernel = kernel; OwnerName = owner; }
+    public SessionServer(Kernel kernel, string owner = null)
+    {
+        Kernel = kernel; OwnerName = owner;
+        RememberStarts();
+    }
+
+    // ---- where the session started ----
+    // A newcomer whose copy is as the session started (the usual case: everyone has the same commit) is sent the ops
+    // since then instead of every open scene in full: kilobytes instead of megabytes. The server keeps a hash of each
+    // scene as it was when first opened here, and of each file before the first file op changed it; the newcomer
+    // checks its own against them and asks for everything ("full") if any differs.
+
+    readonly Dictionary<string, string> startScenes = new(StringComparer.Ordinal), startFiles = new(StringComparer.Ordinal);
+    /// <summary>Newcomers sent the ops since the start rather than the scenes (most at once: beyond it, scenes).</summary>
+    public int MaxOpsInWelcome = 20_000;
+
+    internal static string Hash(byte[] bytes) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes), 0, 16);
+    internal static string SceneHash(Kernel k, SceneDoc d) => Hash(System.Text.Encoding.UTF8.GetBytes(SceneFormat.Write(d.Data, k.Workspace.Files.PathOf)));
+    internal static string FileHash(Kernel k, string path) => k.Workspace.Root != null && File.Exists(k.Workspace.Abs(path)) ? Hash(File.ReadAllBytes(k.Workspace.Abs(path))) : "-";
+
+    /// <summary>Notes the start of any scene opened since (call before an edit applies).</summary>
+    void RememberStarts()
+    {
+        foreach (var d in Kernel.Workspace.Scenes.Values)
+            if (!startScenes.ContainsKey(d.Path)) startScenes[d.Path] = SceneHash(Kernel, d);
+    }
+
+    /// <summary>Notes the start of each file a file command names (its path, from or to), before it applies.</summary>
+    void RememberFiles(Value v)
+    {
+        if (v == null) return;
+        if (v.Kind == ValueKind.Array) { foreach (var x in v.Items) RememberFiles(x); return; }
+        if (v.Kind != ValueKind.Object) return;
+        foreach (var (key, x) in v.Members)
+        {
+            if (key is "path" or "from" or "to" && x.Kind == ValueKind.String)
+            {
+                if (!startFiles.ContainsKey(x.AsString) && !x.AsString.Contains("..", StringComparison.Ordinal)) startFiles[x.AsString] = FileHash(Kernel, x.AsString);
+            }
+            else RememberFiles(x);
+        }
+    }
+
+    Value Starts() => Value.Object(new List<KeyValuePair<string, Value>>
+    {
+        new("scenes", Value.Object(startScenes.Select(kv => new KeyValuePair<string, Value>(kv.Key, Value.Of(kv.Value))).ToList())),
+        new("files", Value.Object(startFiles.Select(kv => new KeyValuePair<string, Value>(kv.Key, Value.Of(kv.Value))).ToList())),
+    });
 
     /// <summary>A new connection; it says hello next.</summary>
     public void Connect(IWire wire)
@@ -220,11 +267,13 @@ public sealed class SessionServer : IDisposable
         welcome.Add(("checkpoints", Value.Object(checkpoints.Select(c => new KeyValuePair<string, Value>(c.Key, Value.Of(c.Value))).ToList())));
         if (since >= 0 && since <= Seq)
             welcome.Add(("ops", Value.Array(ops.Where(o => o.Seq > since).Select(OpMessage))));
-        else
+        else if (m.Get("full") is not { Kind: ValueKind.Bool, AsBool: true } && ops.Count <= MaxOpsInWelcome)
         {
-            welcome.Add(("files", FilesNow()));
-            welcome.Add(("scenes", Value.Object(Kernel.Workspace.Scenes.Values.Select(d => new KeyValuePair<string, Value>(d.Path, Value.Of(SceneFormat.Write(d.Data, Kernel.Workspace.Files.PathOf)))).ToList())));
+            // everything since the start, if their copy is as it started (they check, and ask for it all if not)
+            welcome.Add(("start", Starts()));
+            welcome.Add(("ops", Value.Array(ops.Select(OpMessage))));
         }
+        else Everything(welcome);
         w.Send(Msg("welcome", welcome.ToArray()));
         Tell($"{p.Name} joined as {p.Role.ToString().ToLowerInvariant()}");
         SendPeople();
@@ -376,6 +425,7 @@ public sealed class SessionServer : IDisposable
             case "beat": p.Wire.Send(Beat); break;
             case "ping": p.Wire.Send(Msg("pong", ("n", m.Get("n") ?? Value.Null), ("seq", Value.Of(Seq)))); break;
             case "bye": Left(p, "said bye"); break;
+            case "full": Full(p); break;
             default: p.Wire.Send(Msg("refused", ("id", Value.Of(-1)), ("why", Value.Of($"unknown message \"{S(m, "t")}\"")))); break;
         }
     }
@@ -397,6 +447,8 @@ public sealed class SessionServer : IDisposable
         try { cmd = Command.FromValue(m.Get("cmd")); }
         catch (Exception x) when (x is FormatException or InvalidOperationException or KeyNotFoundException) { Refuse(p, id, "unreadable edit: " + x.Message); return; }
         OpenScenes(Kernel, m.Get("cmd"));
+        RememberStarts();
+        if (TouchesFiles(cmd)) RememberFiles(m.Get("cmd"));
         Entry e;
         try { e = Kernel.ApplyShared(cmd, Who.Peer, $"{p.Name}: {label}"); }
         catch (CommandError ce) { Refuse(p, id, $"\"{label}\" can't apply: {ce.Message}"); return; }
@@ -480,6 +532,30 @@ public sealed class SessionServer : IDisposable
     }
 
     /// <summary>The files the session's file commands changed, as they are now (for a joiner who gets a snapshot).</summary>
+    /// <summary>The saved data as it is now: the files file commands touched, and every open scene in full.</summary>
+    void Everything(List<(string, Value)> welcome)
+    {
+        welcome.Add(("files", FilesNow()));
+        welcome.Add(("scenes", Value.Object(Kernel.Workspace.Scenes.Values.Select(d => new KeyValuePair<string, Value>(d.Path, Value.Of(SceneFormat.Write(d.Data, Kernel.Workspace.Files.PathOf)))).ToList())));
+    }
+
+    /// <summary>A newcomer whose copy didn't start where the session did: everything, as a welcome of its own.</summary>
+    void Full(Person p)
+    {
+        FullWelcomes++;
+        var welcome = new List<(string, Value)>
+        {
+            ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("seq", Value.Of(Seq)),
+            ("lastId", Value.Of(p.LastId)), ("name", Value.Of(p.Name)), ("project", Value.Of(Kernel.Project?.Name)),
+            ("checkpoints", Value.Object(checkpoints.Select(c => new KeyValuePair<string, Value>(c.Key, Value.Of(c.Value))).ToList())),
+        };
+        Everything(welcome);
+        p.Wire.Send(Msg("welcome", welcome.ToArray()));
+    }
+
+    /// <summary>Newcomers whose copy differed from the session's start, so were sent everything.</summary>
+    public int FullWelcomes { get; private set; }
+
     Value FilesNow()
     {
         var w = Kernel.Workspace;

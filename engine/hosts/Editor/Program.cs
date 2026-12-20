@@ -413,7 +413,7 @@ static class Cli
             double us = 1e6 / System.Diagnostics.Stopwatch.Frequency, seconds = (System.Diagnostics.Stopwatch.GetTimestamp() - began) / (double)System.Diagnostics.Stopwatch.Frequency;
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             Console.WriteLine(string.Create(inv, $"stats: {seconds:0.0} s, {k.Workspace.Scenes.Values.Sum(d => d.Data.Count)} objects in {k.Workspace.Scenes.Count} open scene{(k.Workspace.Scenes.Count == 1 ? "" : "s")}; quiet pumps {idlePumps}: {(idlePumps == 0 ? 0 : idleTicks * us / idlePumps):0.0} µs each, {idleBytes} B allocated in all"));
-            Console.WriteLine(string.Create(inv, $"stats: pumps with messages {busyPumps} ({messages} messages): {(busyPumps == 0 ? 0 : busyTicks * us / busyPumps):0} µs each, at most {busyMax * us / 1000:0.0} ms; {(busyPumps == 0 ? 0 : busyBytes / busyPumps)} B allocated each"));
+            Console.WriteLine(string.Create(inv, $"stats: pumps with messages {busyPumps} ({messages} messages): {(busyPumps == 0 ? 0 : busyTicks * us / busyPumps):0} µs each, at most {busyMax * us / 1000:0.0} ms; {(busyPumps == 0 ? 0 : busyBytes / busyPumps)} B allocated each; {server.FullWelcomes} sent everything (their copy differed from the start)"));
             foreach (var p in server.People)
                 Console.WriteLine(string.Create(inv, $"stats: {p.Name} ({p.Role.ToString().ToLowerInvariant()}): sent {p.BytesSent} B, heard {p.BytesHeard} B, {p.Edits} edits"));
             Console.Out.Flush();

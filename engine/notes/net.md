@@ -5,6 +5,26 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### A newcomer gets the ops since the start, not every scene (20 Dec)
+
+Before this, anyone joining with no history in the session (`since` -1: everyone's first join) got every open scene in
+full. For Bards that was 4 MB of Overworld text and a 170 ms stall on the server. Now:
+- The server keeps a hash of each scene as it was when first opened, and of each file before the first file op
+  changed it (`path`, `from`, `to` of file commands).
+- A newcomer's welcome is all the ops since the start, plus those hashes ("start").
+- The newcomer checks its own copy against the hashes: each scene as `SceneFormat.Write` gives it, and each file's
+  bytes, with nothing pending here. If any differs (an uncommitted change, another commit), it sends "full". The
+  server answers with the old welcome, every scene and the touched files (`FullWelcomes` counts these).
+- More than `MaxOpsInWelcome` (20,000) ops: scenes, as before.
+- A reconnect (`since` ≥ 0) is unchanged: the ops after `since`.
+
+Measured:
+- `live-sessions-scale`, 21,000 objects, 156 ops: a late joiner now gets 47 KB in about 330 ms (most of that is
+  hashing its own scene), against 7 MB and 770 ms before. One whose copy differs gets everything: 7 MB, about 1 s.
+- `bards-session`: the agent and Cy each receive 12–15 KB (it was 4 MB), and no one was sent everything.
+- The longest server pump (about 200 ms) is now the first Overworld edit: that's when the server opens the scene and
+  hashes it, once.
+
 ### Bards live-editing session: serve, two Studios, an agent and a late joiner over TLS (20 Dec)
 
 The editor counterpart of the multiplayer sweep, as the check `bards-session` (Slow; skipped without the converted
@@ -42,8 +62,8 @@ Found and fixed on the way:
 
 Measured. `kettle serve --stats` prints the server's pump cost (quiet and busy) and each person's bytes:
 - A quiet pump takes about 1 µs and allocates 0 B (66,000 quiet pumps in the run).
-- Pumps with messages average 5 ms, at most 160 ms. The cost is the welcome: a person with no history in the session
-  (the agent, and Cy) gets every open scene in full, and the Overworld is 3.7 MB of text. That is 4 MB to each of them
+- Before the smaller welcome above: pumps with messages averaged 5 ms, at most 160 ms. The cost was the welcome: a person with no history in the session
+  (the agent, and Cy) gets every open scene in full, and the Overworld is 3.7 MB of text. That was 4 MB to each of them
   and 1.9 MB allocated on average per busy pump.
 - Ada and Bo, in from the start, received about 38 KB in 77 s and sent 2–8 KB.
 - `live-sessions-scale` (in one process, on CI) measures the server with 21,000 objects. Three people present every
@@ -58,9 +78,6 @@ Measured. `kettle serve --stats` prints the server's pump cost (quiet and busy) 
   kernel code (not ours); told the Coordinator.
 
 Not done:
-- The welcome could send the ops instead of whole scenes when the joiner's copy matches the session's start (the
-  scenes' hashes in the hello). That would make a late join kilobytes instead of megabytes. Left for now, because
-  every copy here starts from the same files.
 - Bo's own feed shows his Day Cycle edit three times (10 → 18, 18 → 10, 10 → 18). A file edit is taken back until its
   place in the order comes, by design, and the feed's toasts show that wait as edits. That's for the editor's feed.
 
