@@ -19,6 +19,9 @@ return Player.Run(args);
 
 static class Player
 {
+    /// <summary>The models of the scenes being loaded, read ahead for the renderer.</summary>
+    static ModelPrefetch prefetch;
+
     public static int Run(string[] args)
     {
         var sw = Stopwatch.StartNew();
@@ -61,10 +64,14 @@ static class Player
             runtime.FindPrefab = path => File.Exists(Path.Combine(project.Root, path)) ? SceneFormat.Load(Path.Combine(project.Root, path)) : null;
             runtime.ReadFile = path => File.Exists(Path.Combine(project.Root, path)) ? File.ReadAllBytes(Path.Combine(project.Root, path)) : null;
             Resources.Loader = runtime.Resource;
+            prefetch = new ModelPrefetch(project.Root);
             runtime.FindScene = name =>
             {
                 string path = project.Scenes.FirstOrDefault(p => p == name || Runtime.SceneName(p) == name);
-                return path == null ? null : (path, SceneFormat.Load(Path.Combine(project.Root, path)));
+                if (path == null) return null;
+                var data = SceneFormat.Load(Path.Combine(project.Root, path));
+                prefetch.Start(data);   // its models read on workers while the scene is built
+                return (path, data);
             };
             var (resolution, window, qualityName) = BuildSettings();
             qualityName = ArgValue(args, "--quality") ?? qualityName;
@@ -76,7 +83,11 @@ static class Player
             if (onLoad > 0) Log.Info($"{onLoad} RuntimeInitializeOnLoadMethod method(s)");
             LiveScene scene = null;
             if (project.StartScene != null)
-                scene = runtime.Load(SceneFormat.Load(Path.Combine(project.Root, project.StartScene)), project.StartScene);
+            {
+                var data = SceneFormat.Load(Path.Combine(project.Root, project.StartScene));
+                prefetch.Start(data);
+                scene = runtime.Load(data, project.StartScene);
+            }
             Log.Info($"startup: {sw.Elapsed.TotalMilliseconds:F1} ms ({types} script types, {scene?.Count ?? 0} objects)");
             if (!StartNetwork(args, net, project)) return 1;
 
@@ -100,7 +111,7 @@ static class Player
                 {
                     device = new GpuDevice(headless: true, w, h, project.Name);
                     Log.Info($"GPU: {device.Driver} ({device.Adapter})");
-                    renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), w, h) { ContentRoot = project.Root, Quality = quality };
+                    renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), w, h) { ContentRoot = project.Root, Quality = quality, ModelLoader = prefetch.Load };
                 }
                 gameUi.Width = w; gameUi.Height = h; Screen.width = w; Screen.height = h;
                 Kettle.GameUI.GameUiOverlay uiOverlay = null;
@@ -249,7 +260,7 @@ static class Player
             else
             {
                 using var device = new GpuDevice(headless: false, w, h, project.Name, fullscreen);
-                using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height) { ContentRoot = project.Root, Quality = quality };
+                using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), device.Width, device.Height) { ContentRoot = project.Root, Quality = quality, ModelLoader = prefetch.Load };
                 using var uiOverlay = new GameUiLayer();
                 var windowRequests = new WindowRequests(device, renderer, fullscreen);
                 var clock = Stopwatch.StartNew();
@@ -304,7 +315,7 @@ static class Player
         }
         using var device = made;
         using var session = Kettle.Platform.Xr.XrSession.Create(device, request);
-        using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight) { ContentRoot = project.Root, Quality = quality };
+        using var renderer = new SceneRenderer(device, CookedShaders.From(shaders, device.Bytecode), session.EyeWidth, session.EyeHeight) { ContentRoot = project.Root, Quality = quality, ModelLoader = prefetch.Load };
         rig.Session = session;
         var clock = Stopwatch.StartNew();
         double last = 0;

@@ -287,13 +287,14 @@ public sealed class ComponentType
     /// <summary>Per phase (FixedUpdate, Update, LateUpdate): whether the type overrides it. A scene doesn't call the
     /// ones it doesn't: most components (Transforms, colliders) have none, and the Overworld has thousands.</summary>
     internal readonly bool[] phaseUse = new bool[3];
-    // stats slots for its FixedUpdate, Update and LateUpdate (Profiler.Stats), made the first time they're timed;
-    // "script T.Update", apart from a zone the script names "T.Update" itself (Bards' ProfilerMarkers do)
-    readonly int[] statSlots = [-2, -2, -2];
+    // stats slots for its FixedUpdate, Update, LateUpdate, Awake, OnEnable and Start (Profiler.Stats), made the first
+    // time they're timed; "script T.Update", apart from a zone the script names "T.Update" itself (Bards' ProfilerMarkers do)
+    readonly int[] statSlots = [-2, -2, -2, -2, -2, -2];
+    static readonly string[] statNames = [".FixedUpdate", ".Update", ".LateUpdate", ".Awake", ".OnEnable", ".Start"];
 
     internal int StatSlot(int phase)
     {
-        if (statSlots[phase] == -2) statSlots[phase] = Kettle.Platform.Profiler.Slot("script " + Name + (phase == 0 ? ".FixedUpdate" : phase == 1 ? ".Update" : ".LateUpdate"));
+        if (statSlots[phase] == -2) statSlots[phase] = Kettle.Platform.Profiler.Slot("script " + Name + statNames[phase]);
         return statSlots[phase];
     }
 

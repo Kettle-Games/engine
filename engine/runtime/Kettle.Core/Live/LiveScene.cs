@@ -55,10 +55,13 @@ public sealed partial class LiveScene
 
     /// <summary>Builds every object of <paramref name="data"/>, then runs Awake and OnEnable; Start runs at the next
     /// frame.</summary>
+    static readonly Kettle.Platform.Zone makeZone = Kettle.Platform.Profiler.Zone("scene objects made"), savedZone = Kettle.Platform.Profiler.Zone("scene saved fields"),
+        awakeZone = Kettle.Platform.Profiler.Zone("scene Awake"), enableZone = Kettle.Platform.Profiler.Zone("scene OnEnable");
+
     internal void Build(SceneData data)
     {
         var made = new List<(Entity, ObjectData)>(data.Count);
-        foreach (var o in data.DepthFirst()) made.Add((Make(o), o));
+        using (makeZone.Begin()) foreach (var o in data.DepthFirst()) made.Add((Make(o), o));
         Finish(made);
     }
 
@@ -86,11 +89,14 @@ public sealed partial class LiveScene
     /// <summary>Sets saved fields (after every object exists, so references resolve), then Awake and OnEnable.</summary>
     internal void Finish(List<(Entity e, ObjectData o)> made)
     {
-        foreach (var (e, o) in made)
-            foreach (var c in o.Components) { var b = e.GetComponent(c.Id); if (b != null) ApplySaved(b, c); }
+        using (savedZone.Begin())
+            foreach (var (e, o) in made)
+                foreach (var c in o.Components) { var b = e.GetComponent(c.Id); if (b != null) ApplySaved(b, c); }
         // objects switched off get Awake when they're first switched on, as in Unity
-        foreach (var (e, _) in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) Call(e.components[i], Phase.Awake);
-        foreach (var (e, _) in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) { var b = e.components[i]; if (b.enabled && !b.faulted && !b.destroyed) Call(b, Phase.OnEnable); }
+        using (awakeZone.Begin())
+            foreach (var (e, _) in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) Call(e.components[i], Phase.Awake);
+        using (enableZone.Begin())
+            foreach (var (e, _) in made) if (e.hierarchyActive) for (int i = 0; i < e.components.Count; i++) { var b = e.components[i]; if (b.enabled && !b.faulted && !b.destroyed) Call(b, Phase.OnEnable); }
     }
 
     /// <summary>A component saved switched off (Unity's unticked component) has <c>"enabled": false</c> among its
@@ -612,6 +618,10 @@ public sealed partial class LiveScene
             if (!runtime.Playing && b.type is { RunsStopped: false }) { Validate(b); return; }
         }
         else if (phase != Phase.OnFieldChanged && !b.awake) return;   // asleep: no OnEnable, Start or anything after
+        // --stats: a script type's Awake, OnEnable and Start are timed too (a scene's load is mostly them)
+        int slot = !Kettle.Platform.Profiler.Stats || b.type == null ? -1 : phase switch { Phase.Awake => 3, Phase.OnEnable => 4, Phase.Start => 5, _ => -1 };
+        long t = 0, bytes = 0;
+        if (slot >= 0) t = Kettle.Platform.Profiler.StatStart(out bytes);
         try
         {
             switch (phase)
@@ -632,6 +642,7 @@ public sealed partial class LiveScene
             b.faulted = true;
             runtime.Fault(b, phase.ToString(), ex);
         }
+        if (slot >= 0) Kettle.Platform.Profiler.StatEnd(b.type.StatSlot(slot), t, bytes);
     }
 
     /// <summary>OnValidate in the editor only (Unity never calls it in a built game): once as a behaviour loads, then

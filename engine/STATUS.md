@@ -1297,6 +1297,15 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   each been called three times a frame, about 0.6 ms as timed. `Transform.Find("a/b")` no longer allocates. The
   reshaped meshes and render's bytes are with the render lane. The GPU's own time isn't measured here: the software
   renderer takes 0.7 s a frame. ![the castle town, profiled](docs/status/m13-bards-profile-town.png)
+- **Loading the Overworld, timed** (20 Dec). `--stats` now also times each script type's Awake, OnEnable and Start,
+  and a scene load's read, build (objects made, saved fields, Awake, OnEnable) and join. The frame Play Offline loads
+  the Overworld takes about 1.3 s on Linux. Most of it is Bards' own: HorseRig, BoarRig and CaravanRig build their
+  meshes in OnEnable (about 270, 195 and 110 ms), and ItemInventory.Start builds every instrument's model ahead of time
+  (about 280 ms; Bards' comment says it does this "with the rest of the loading" in Unity too). The saved fields take
+  about 150 ms and the scene file's read about 80 ms. The world's first drawn frame then loaded all 149 models
+  (about 0.5 s in render's gather). The player now reads and parses them on workers while the scene builds
+  (`ModelPrefetch`, through the renderer's `ModelLoader`), so that frame only uploads them. Uploading them during the
+  load, as Unity's LoadScene does, needs a preload call from render (asked).
 - **0 stale fields.** The converter leaves out saved values that a script no longer declares (Unity ignores them
   too), and follows `[FormerlySerializedAs]`. bards-play reports 0 problems: no script throws, and no saved field
   is left with nowhere to go.
