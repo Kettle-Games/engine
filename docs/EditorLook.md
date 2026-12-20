@@ -176,20 +176,24 @@ them is allowed:
 **How these states show (option A, made lighter in round 6, 2026-12-20).** The session corner
 holds only *who* and *the run*:
 
-- **Stopped:** the inspector toggle, the people (avatars; a dashed + to invite when alone) and a
-  blue **Play**. Nothing else.
-- **Running:** Play becomes **one joined blue control**: ⏸ Pause · ■ Stop with the run time ·
-  ▾. No separate Live, Pause or Restart buttons.
-- **▾ opens the run settings:** *Live edit* (Ctrl L, on by default) and *Pause on errors*, each a
-  switch with one line under it; then *Hide the editor* F1, *Pause* F2, *Stop* Ctrl P. **The run
-  control always shows the Live edit state** after the time: a pen when on, a crossed pen when
-  off (the hidden pill shows it too). See *Live edit* below for the edit toasts.
+- **Stopped:** the inspector toggle, the people (avatars; a dashed + to invite when alone) and
+  **one blue control: ▶ Play | Live edit**. Nothing else.
+- **Running:** the control becomes **⏸ Pause | ■ Stop with the run time | Live edit**, divided by
+  thin lines. No menu, no separate Restart (2026-12-20: the user dropped the ▾ run menu once the
+  Live edit state was on the control itself).
+- **The Live edit switch** is the last part of the control: a pen when on, a crossed pen when
+  off; click (or Ctrl L) toggles it. It is there while stopped too, so you can set it before
+  you run. Hovering it says what it does and its key: "Live edit on · your changes are kept ·
+  Ctrl L".
+- **Keys are never written on the buttons** (they cost width): hovering a button shows its name
+  and key floating under it. *Pause on errors* lives in the console and on the error toast;
+  *Hide the editor* is F1 (and in the command bar).
 - **People and sharing:** the avatars open who is here, where, what they're doing, and whether
   they're editing or playing; *Copy invite link*, *Invite by name*, *Follow…*.
-- **Editor hidden (playing):** only a small pill: Pause F2, the blue Stop with the time and
-  Ctrl P, and *Editor F1*; no avatars. **The game owns the mouse and keys while playing, so the
-  pill is for reading, not clicking:** it shows the keys (F2 Pause, Ctrl P Stop; Ctrl L Live edit
-  works too), and **F1 brings the editor and the cursor back instantly** over the same running
+- **Editor hidden (playing):** only a small pill: the same blue control (Pause | Stop with the
+  time | Live edit) and *Editor*; no avatars. **The game owns the mouse and keys while playing, so
+  the pill is for reading, not clicking:** its keys float in small caps just under each part
+  (F2, Ctrl P, Ctrl L, F1), adding no width, and **F1 brings the editor and the cursor back instantly** over the same running
   frame. Showing the editor costs nothing (the game keeps running), so this is the way to reach
   any button while playing: F1, click, F1. No Unity-style in-between "Esc frees the cursor" state.
 
@@ -257,18 +261,17 @@ pill *what you do* (library, tools, console).
 The user found per-value Apply buttons, Apply counts and an Apply all bar too busy (2026-12-20).
 Instead there is one switch.
 
-- **Stopped, edits change the scene.** No switch is shown; nothing to save, with History.
-- **Running, *Live edit* is a setting of the run**, in the run control's ▾ menu (Ctrl L). It covers
+- **Stopped, edits change the scene,** whatever the switch says; nothing to save, with History.
+- **Running, *Live edit* is a setting of the run**, a switch on the run control itself (Ctrl L). It covers
   every edit (the inspector, the hierarchy, placing, the library), so it belongs with the run, not
   in the inspector. One setting for the whole editor, remembered per person, **on by default**.
 - **You can always tell which it is (2026-12-20):**
-  - **Always visible:** the run control (and the hidden pill) shows a pen after the run time when
-    Live edit is on and a crossed pen when it's off. Hovering it says "Live edit on: your changes
-    are kept" or "Live edit off: changes last until Stop".
-  - **At the moment it matters:** each edit made while running shows a short toast above the tool
-    pill that names the change and what happened to it. On: "**Kept** · Walk speed 3.2 → 4.0 ·
-    *Undo*". Off: "**For this run only** · Walk speed 3.2 → 4.0 · *Keep*". Edits in quick succession
-    update one toast; it fades after a few seconds. *Keep* keeps that one change in the scene.
+  - **Always visible:** the switch on the run control (and on the hidden pill) is a pen when Live
+    edit is on and a crossed pen when it's off.
+  - **No toast for edits while it's on** (the user, 2026-12-20): kept edits behave like edits while
+    stopped, so they need no word. **While it's off**, an edit shows one quiet toast, "**For this
+    run only** · Walk speed 3.2 → 4.0 · *Keep*", because that edit will be lost at Stop. Edits in
+    quick succession update the one toast; *Keep* keeps that change in the scene.
 - **Live edit on:** what you change while running is changed in the running game *and* kept in
   the scene, exactly as if you had made it while stopped (History records it). Only your edits
   are kept, never what the game itself did (the bard walking doesn't move where it starts).
@@ -399,9 +402,9 @@ Undo that too?").
     changes; the accessible highlight and people colours.
 12. The fifth round: Play/Stop (Ctrl P) and the editor shown/hidden (F1) as two switches, shown
     in the session corner (option A: Play becomes Stop with the run time, Pause beside it; a
-    compact pill when hidden); no Restart; round 6: Pause · Stop · ▾ as one joined run control,
-    Live edit and Pause on errors in its ▾ menu, people and sharing from the avatars, the hidden
-    pill showing keys (F1 to click); the Live edit state always shown as a pen or crossed pen in
-    the run control, and each edit while running toasts "Kept · … · Undo" or "For this run only ·
-    … · Keep" (on: your edits are kept; off: they last until Stop, with *Keep them* in
+    compact pill when hidden); no Restart; round 6: one joined run control, Play | Live edit
+    stopped and Pause | Stop + time | Live edit running, no menu; Live edit a pen / crossed-pen
+    switch on it; keys shown on hover and floating under the hidden pill, never on the buttons;
+    people and sharing from the avatars; no toast for edits with Live edit on, "For this run only
+    · … · Keep" with it off (on: your edits are kept; off: they last until Stop, with *Keep them* in
     Stop's toast); what drives a value written under it; no previews under folded components.
