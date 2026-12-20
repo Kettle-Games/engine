@@ -9,11 +9,7 @@ public sealed partial class StudioShell
 {
     const string SinceMark = " had changed it since";
 
-    /// <summary>Someone restarted the shared session's world (the editor itself has no Restart: Stop, then Play).</summary>
-    void SayRestarted(string by) =>
-        Toasts.Say($"{(by == null ? "Restarted" : by + " restarted")} {FocusChrome.SceneTitle(k.ActiveScene)}");
-
-    // ---- a shared session's restart: everyone's world follows ----
+    // ---- a shared session's Play and Stop: the session client runs them on every member's kernel; the editor says who ----
 
     SessionClient playSession;
     Action<string, string, string> onPlay;
@@ -30,13 +26,11 @@ public sealed partial class StudioShell
 
     void SessionPlay(string action, string by, string previous)
     {
-        if (k.Live == null) return;
-        string who = by == playSession?.Name ? null : by;
+        if (by == null || by == playSession?.Name) return;   // yours: the run control shows it
         switch (action)
         {
-            case "restart":
-                if (k.RunHere("restart scene", Who.Peer).Ok) SayRestarted(who);
-                break;
+            case "run": Toasts.Say(by + " played " + FocusChrome.SceneTitle(k.ActiveScene)); break;
+            case "halt": Toasts.Say(by + " stopped " + FocusChrome.SceneTitle(k.ActiveScene)); break;
         }
     }
 

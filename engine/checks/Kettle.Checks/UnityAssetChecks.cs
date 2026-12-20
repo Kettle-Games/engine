@@ -101,7 +101,30 @@ static class UnityAssetChecks
             Expect.That(Resources.Load<TuningSample>("Missing") == null, "a name Resources doesn't hold: null");
         }
         finally { Resources.Loader = null; }
-        Note.Add("a design asset with nested settings, a list, a picture, its sprite and another asset; Resources.Load by name; behaviours' asset fields");
+
+        // a scene's pictures read ahead on workers while it's built (as Unity's scene load brings its textures in): the
+        // picture is read once, there, and handed to the field that names it
+        var ahead = new Runtime();
+        ahead.Types.Register(typeof(TuningSample).Assembly);
+        int pngReads = 0;
+        ahead.ReadFile = path =>
+        {
+            if (path.EndsWith(".png")) Interlocked.Increment(ref pngReads);
+            return File.Exists(Path.Combine(outDir, path)) ? File.ReadAllBytes(Path.Combine(outDir, path)) : null;
+        };
+        var saved = new SceneData { Name = "ahead" };
+        var holderData = new ObjectData { Id = ObjectId.New(), Name = "holder" };
+        var iconField = new ComponentData { Id = ObjectId.New(), Type = nameof(AssetHolder) };
+        iconField.Fields.Add(new("icon", Value.Of("Assets/UI/leaf.png")));
+        holderData.Components.Add(iconField);
+        saved.Insert(holderData, 0);
+        Expect.Equal(1, ahead.ReadAhead(saved), "one picture to read ahead");
+        var built = ahead.Load(saved, "ahead");
+        var read = built.Find(holderData.Id)?.GetComponent<AssetHolder>()?.icon?.texture;
+        Expect.That(read is { width: 4, height: 2 } && read.GetPixel(0, 1) == Color.red, "the field gets the picture read ahead");
+        Expect.Equal(1, pngReads, "the picture is read once");
+        Expect.Equal(0, ahead.ReadAhead(saved), "a picture already loaded isn't read again");
+        Note.Add("a design asset with nested settings, a list, a picture, its sprite and another asset; Resources.Load by name; behaviours' asset fields; a scene's pictures read ahead");
     }
 
     static void Make(string root)

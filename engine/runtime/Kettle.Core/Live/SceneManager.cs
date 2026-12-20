@@ -114,9 +114,11 @@ public sealed partial class Runtime
             (string path, SceneData data)? found;
             using (readZone.Begin()) found = FindScene?.Invoke(name);
             if (found is not { } f) { Problem($"no scene called {name} to load" + (FindScene == null ? " (this host reads none)" : "")); continue; }
+            ReadAhead(f.data);   // its pictures decode on workers while it's built
             if (mode == LoadSceneMode.Single) foreach (var s in Scenes.ToList()) if (s != persistent) Unload(s);
             loadingMode = mode;
             var made = Load(f.data, f.path);
+            picturesAhead.Clear();   // every field is set by now: one no field took (a path kept as text) isn't kept
             if (mode == LoadSceneMode.Single) active = made;
             loadingMode = LoadSceneMode.Single;
         }

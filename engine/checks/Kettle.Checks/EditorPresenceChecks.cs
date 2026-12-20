@@ -44,6 +44,22 @@ static partial class EditorChecks
             $"the faces in the session corner, between its toggle and Pause (Play while stopped); no invite circle with others here ({faces})");
         Click("people");
         Expect.That(Shown("person Mira") && Shown("person Helper") && Shown("copy link"), "the menu: Follow for Mira, Watch for the agent, the link");
+        var menu = At("people menu");
+        Expect.That(menu.W == 300 && At("copy link").X < At("invite by name").X && At("invite by name").Right < At("follow someone").X
+                    && At("copy link").Y > At("person Helper").Bottom && menu.Right <= 1280 - m,
+            $"People and sharing: 300 wide, a row a person, then Copy invite link, Invite by name, Follow… ({menu})");
+        Click("invite by name");
+        Expect.That(Shown("invite name") && !Shown("invite by name"), "Invite by name asks for the name");
+        studio.Frame(rest with { Typed = "Bo" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(5);
+        Expect.That(studio.Toasts.Latest?.Contains("takes no invites", StringComparison.Ordinal) == true,
+            $"the session's answer comes back as a toast: this room isn't a kettle serve session (\"{studio.Toasts.Latest}\")");
+        Click("follow someone");
+        Expect.That(people.Following == people.Find("Mira"), "Follow…: the one other person here (the agent is watched, not followed)");
+        people.Following = null;
+        Run(5);
+        Click("people");
 
         // ---- their presence comes in: selection, pointer, what they're doing, the value being edited ----
         mira.Kernel.Run("select World/Oak", Who.Check);

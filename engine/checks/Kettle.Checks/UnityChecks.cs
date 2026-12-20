@@ -724,15 +724,19 @@ static class UnityChecks
     static void Bards()
     {
         string bards = BardsRoot() ?? throw new SkipCheck("no Bards clone (KETTLE_BARDS, ../bards or C:\\Projects\\bards)");
-        string outDir = Paths.Scratch("bards-converted");
+        // converted beside the last good copy and swapped in whole once written, so a conversion that throws leaves the
+        // last one (scripts and all) for the bards-* checks and the built player, not half a project
+        string outDir = Path.Combine(Path.GetTempPath(), "kettle-checks", "bards-converted"), building = Paths.Scratch("bards-converted.next");
         string head = Git(bards, "status --porcelain");
         var sw = Stopwatch.StartNew();
         var project = new UnityProject(bards);
-        var conv = new UnityConverter(project, outDir);
+        var conv = new UnityConverter(project, building);
         var written = new List<string>();
         foreach (var s in project.BuildScenes()) { conv.ConvertScene(s, out var w); written.Add(w); }
         conv.WriteProject("Bards", written, scripts: true);
         double convertMs = sw.Elapsed.TotalMilliseconds;
+        if (Directory.Exists(outDir)) Directory.Delete(outDir, true);
+        Directory.Move(building, outDir);
         Expect.Equal(head, Git(bards, "status --porcelain"), "Bards' working tree unchanged");
         Expect.That(written.Contains("scenes/Overworld.scene.json"), "Overworld converted");
         Expect.Equal("scripts", Kettle.Project.Load(Path.Combine(outDir, "kettle.project.json")).Scripts, "the project compiles the rewritten scripts in");
@@ -771,7 +775,14 @@ static class UnityChecks
         var ruinWall = named.SelectMany(v => v.Items).FirstOrDefault(v => v.Kind == ValueKind.String && v.AsString.EndsWith("/Landmark Ruin Wall.mat"));
         Expect.That(ruinWall != null && Kettle.Render.MaterialFile.Read(File.ReadAllBytes(Path.Combine(outDir, ruinWall.AsString)), "Ruin Wall").shader?.name == "Bards/Flat Lit",
             $"the ruins' models name their Flat Lit masonry material ({named.Count} models name materials)");
-        Expect.That(named.Count < overworld.Objects.Sum(x => x.Components.Count(c => c.Type == "Model")), "models with URP materials don't name them");
+        // only materials on Bards' shaders the renderer draws itself are named (URP materials stay baked into the model)
+        var namedShaders = named.SelectMany(v => v.Items).Where(v => v.Kind == ValueKind.String).Select(v => v.AsString).Distinct()
+            .Select(p => Kettle.Render.MaterialFile.Read(File.ReadAllBytes(Path.Combine(outDir, p)), p).shader?.name).Distinct().ToList();
+        Expect.That(namedShaders.All(s => s is "Bards/Flat Lit" or "Bards/Foliage" or "Bards/Water"), "only Bards' own shaders are named: " + string.Join(", ", namedShaders));
+        // Bards' water names its material: the rivers (models) and the lakes and ponds (built-in meshes)
+        var lake = overworld.Objects.FirstOrDefault(x => x.Name == "Rest")?.Components.FirstOrDefault(c => c.Type == "Shape")?.Get("m_Materials");
+        Expect.That(namedShaders.Contains("Bards/Water") && lake?.Items.FirstOrDefault()?.AsString?.EndsWith("/Water Rest.mat") == true,
+            "the rivers' and lakes' water name their Bards/Water material");
 
         var r = Load(outDir, "scenes/Overworld.scene.json", out var scene);
         // Bards puts its player and camera in at run time: look over the world from above its middle

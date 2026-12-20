@@ -36,7 +36,6 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     float meshedAngle;
     Collider collider;
     int[] remap;
-    float[] padded;
 
     protected override void Awake()
     {
@@ -187,17 +186,21 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
 
     // ---- colliding ----
 
-    JoltShape ICollisionShape.MakeShape(Vector3 scale)
+    JoltShape ICollisionShape.MakeShape(Vector3 scale) => ((ICollisionShape)this).PrepareShape(scale)?.Invoke();
+
+    // the heights copied out (scaled, padded) here; the heightfield made from them by the work, on any thread
+    Func<JoltShape> ICollisionShape.PrepareShape(Vector3 scale)
     {
-        if (_data?.Heights == null) return null;
+        if (_data?.Heights == null) return static () => null;
         int res = _data.Resolution;
         int count = (res & 1) == 0 ? res : res + 1;   // Jolt wants an even count: pad with holes
-        if (padded == null || padded.Length != count * count) padded = new float[count * count];
+        var heights = new float[count * count];
         var h = _data.Heights;
         for (int z = 0; z < count; z++)
             for (int x = 0; x < count; x++)
-                padded[z * count + x] = x < res && z < res ? h[z * res + x] * scale.Y : Shapes.NoCollision;
-        return Shapes.HeightField(padded, count, Vector3.Zero, new Vector3(_data.StepX * scale.X, 1, _data.StepZ * scale.Z));
+                heights[z * count + x] = x < res && z < res ? h[z * res + x] * scale.Y : Shapes.NoCollision;
+        var step = new Vector3(_data.StepX * scale.X, 1, _data.StepZ * scale.Z);
+        return () => Shapes.HeightField(heights, count, Vector3.Zero, step);
     }
 }
 
