@@ -43,8 +43,10 @@ public sealed class FileIndex
         return System.IO.Path.GetExtension(p) switch
         {
             ".png" or ".jpg" or ".jpeg" or ".tga" or ".ktx2" or ".exr" or ".hdr" => "texture",
-            ".gltf" or ".glb" or ".fbx" or ".obj" => "model",
-            ".wav" or ".ogg" or ".flac" or ".mp3" => "audio",
+            // .kmodel and .mat: a converted Unity project's own (bards-convert); .mid: its music
+            ".gltf" or ".glb" or ".fbx" or ".obj" or ".kmodel" => "model",
+            ".mat" => "material",
+            ".wav" or ".ogg" or ".flac" or ".mp3" or ".mid" => "audio",
             ".cs" => "script",
             ".slang" or ".hlsl" => "shader",
             ".ttf" or ".otf" => "font",

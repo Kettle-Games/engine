@@ -76,6 +76,7 @@ static class BardsStudioChecks
         Library("Flower"); L($"drag \"asset {Flower}\" by -150 250"); L("frames 5");
         Probe("objects off", "count objects");
         Probe("flower off live", "live Flower");
+        Probe("flower at", "live Flower.Transform.localPosition");
         Library("\"Day Cycle\""); L($"click \"asset {DayCycle}\""); L("frames 5");
         TypeInto("pane startHour", "18");
         Probe("hour off live", $"live file \"{DayCycle}\" startHour");
@@ -133,6 +134,7 @@ static class BardsStudioChecks
         Want(X(A("oak off saved")) == 99 && X(A("oak off live")) == 50, $"Live edit off: the oak's x is {A("oak off saved")} in the scene, {A("oak off live")} running (want 99, 50)");
         Want(A("objects off") == A("objects"), $"Live edit off: placing the flower changed the scene ({A("objects")} objects before, {A("objects off")} after)");
         Want(A("flower off live") != null, "Live edit off: the placed flower isn't running");
+        Want(A("flower at") is { } fa && Value.ParseJson(fa).TryVector3(out var fv) && fv.Y > 5, $"the flower lands on the terrain, not at y 0 under it ({A("flower at")})");
         Want(A("hour off live") == "18" && AssetFile(DayCycle, "startHour") == "10", $"Live edit off: the Day Cycle's start hour runs {A("hour off live")}, file {AssetFile(DayCycle, "startHour")} (want 18, 10)");
         Want(X(A("oak stopped")) == 99 && A("hour stopped") == "10" && A("objects stopped") == A("objects"),
             $"Stop: the oak's x {A("oak stopped")}, the start hour {A("hour stopped")}, {A("objects stopped")} objects (want 99, 10, {A("objects")})");

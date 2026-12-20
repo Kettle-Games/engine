@@ -5,6 +5,23 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 20: engine's bards-studio-run findings; the Coordinator's toast notes (studio-stopped-offer).**
+- Running with Live edit on, your own edits (mouse, shell, command bar) get no toast (`Toasts.Quiet`); the game
+  shows them. Others' changes, undo and Stop's offer still toast. Edits in a row by the same hand update one toast;
+  at most two show.
+- Toasts and History rows: "·" and "→" (no ASCII "-" and "->"); a vector says only the axes that changed, as the
+  inspector rounds them: "The Old Oak · position X 148.49 → 99". The UI font bakes curly quotes (the library's
+  "0 matching “Horse”" no longer draws "?"). Stop clears the run's "For this run only" toast.
+- A library drop lands on the terrain: `SceneCamera.Surface` (static; the editor host sets `TerrainGround.Hit`,
+  which marches the pointer's ray over `Terrain.activeTerrains`). The Flower now lands at y 40.2, not 0;
+  bards-studio-run checks y > 5. The same ground serves presence pointers.
+- The library counts converted `.kmodel` as models, `.mat` as materials and `.mid` as sounds (kernel
+  `FileIndex.TypeOf`; told engine).
+- The docked (non-Focus) layout has a "Live edit: on/off" button in its top bar. Still Focus only: the asset pane.
+- Not found yet: the ~1.5 B a frame on the editor's main thread outside the game frame (engine's item 5).
+- Checks: editor-live-edit (no toast with Live on); toast wording in editor-focus, editor-shell, editor-bards-pass,
+  shell-locks (editor-shell and editor-bards-pass read toasts' words while running, so they set Quiet = null).
+
 **Round 19: structure edits for this run only; framing by renderer bounds; hierarchy icons; remote cursors.**
 - Running with Live edit off, the shell's structure edits (create, place, delete, rename, active, reparent, add,
   remove) go as engine's `now …` (CommandSender.ForNow): the running game only, a quiet "For this run only · …"

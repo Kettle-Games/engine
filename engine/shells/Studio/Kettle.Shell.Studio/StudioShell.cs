@@ -87,6 +87,8 @@ public sealed partial class StudioShell : IShell
         // running with Live edit off, structure edits change the running game only (Stop lists them)
         Commands.ForNow = () => Running && !LiveEdit;
         Commands.SentForNow += SaidForNow;
+        // running with Live edit on, your edits are in the game you're watching: no toast says them (EditorSpec)
+        chrome.Toasts.Quiet = e => e.Kind == EntryKind.Do && Running && LiveEdit && e.Who is Who.Mouse or Who.Shell or Who.Bar;
         listen = ConsoleLogged;
         Log.Written += listen;
         listenFeed = FeedChanged;
@@ -1523,7 +1525,10 @@ public sealed partial class StudioShell : IShell
             case 5: UndoMine(redo: true); break;
             case 6: Commands.Send("save"); break;
         }
-        float x = r.X + 820, ty = ui.TextY(r);
+        // Live edit, as the Focus corner's pen (Ctrl L): on, your edits are kept; off, they last until Stop
+        var live = new Rect(r.X + 808, r.Y + 7, 112, 26);
+        if (ui.Button(live, LiveEdit ? "Live edit: on" : "Live edit: off", active: LiveEdit, id: "live edit")) ToggleLive();
+        float x = r.X + 932, ty = ui.TextY(r);
         long frame = k.Live?.Runtime.Frame ?? k.Frame;
         x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
         if (k.Session is { } s) x += c.Text(x, ty, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
