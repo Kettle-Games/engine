@@ -666,10 +666,16 @@ static class RenderApiChecks
         // all of it, frame after frame, without allocating
         var into = new byte[W * H * 4];
         rr.RenderAndRead(scene, into);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 20; i++) rr.RenderAndRead(scene, into);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Expect.That(bytes <= 960, $"20 frames with an overlay and a texture camera allocate {bytes} B");
+        var perFrame = new long[20];   // which frame allocated (an intermittent 8064 B once on Mac CI)
+        long bytes = 0;
+        for (int i = 0; i < 20; i++)
+        {
+            long at = GC.GetAllocatedBytesForCurrentThread();
+            rr.RenderAndRead(scene, into);
+            perFrame[i] = GC.GetAllocatedBytesForCurrentThread() - at;
+            bytes += perFrame[i];
+        }
+        Expect.That(bytes <= 960, $"20 frames with an overlay and a texture camera allocate {bytes} B (by frame: {string.Join(" ", perFrame)})");
         Note.Add($"orthographic {orthoNear}/{orthoFar} px near/far (perspective {perspNear}/{perspFar}); layers; an overlay stack; a camera into a 160×90 texture; {bytes} B over 20 frames");
     }
 

@@ -426,6 +426,7 @@ Parity with Bards' WorldPreview (docs/status/render/parity-*.png):
 - The river view's streaks were thin and long across the water at a grazing view, where the preview shows short
   dashes. Fixed: see "River streaks far from the origin" below.
 - No distant mountains in the river view. They are the terrain's edge, 900–1000 m out, under fog capped at 0.87.
+  See "The far mountains" below.
 
 ### River streaks far from the origin (20 Dec)
 The thin lines across Bards' rivers came from the streak and sparkle patterns' frame. Bards' shader takes the river's
@@ -459,3 +460,29 @@ pipeline for it, so the walls seen from inside are their inner faces, not a cull
 comes from ThirdPersonCamera's riding distance and its collision probe, which ignores the horse's and caravan's
 colliders while the rider is busy (line 355). That is the engine lane's.
 
+### The far mountains (20 Dec)
+Looking south down the river toward the rim (eye 25.3,43.4,-165.6, a little above the horizon), the rim mountains
+are drawn: with fog off they fill the band above the horizon. With Bards' fog they are 87% fog (the distance fog at
+its cap; checked per pixel: past 0.8, under 0.99, no draw fade) and then about a quarter more under the height fog.
+Bards' fog colour is the sky behind (fogSkyMatch), so what is left is a silhouette only 4–5 levels off the sky, a
+touch warmer. The morning ground mist then covers that. Without the mist, and with depth of field and TAA off (quality
+low), the step at the mountains' top edge is still only those few levels. So Kettle follows Bards' fog formulas, and
+at 10:00 the mountains melt into the sky. WorldPreview shows them because it has its own simpler fog and the Golden
+Afternoon sky. Whether Unity at 10:00 shows more needs a Unity shot from the same spot. If it does, the place to look
+is the sky's vibrance above the horizon against the fog colour (the sky shader's `BardsSkyVibrance` and
+`_BardsFogSky`), since that difference is all the silhouette is made of. Depth of field also blurs the far band
+strongly in Kettle (Bards' volume asks for it).
+
+
+### The first frames after Play (20 Dec)
+
+Measured in the built Bards (lavapipe, 960×540, Play Offline at frame 30, `--stats` per frame). Frame 30 is the
+scene coming in (≈1.2 s: scene build, OnEnable, ItemInventory.Start, the rigs: engine and game, not render). Frames
+31 and 32 then spent ≈0.55–0.66 s each in **render gather**, all of it in `SDL_WaitForGPUFences`: every new mesh
+(and skinned mesh, bone weights, vertex extras) was uploaded with `UploadNow`, which submits and waits for the GPU, so
+the first wait drained the GPU's queue (the previous frame) and the rest waited once each. New meshes now make their
+buffers and stream into them with the frame's other uploads (as changed meshes already did): frame 31 takes 31 ms. What
+is left is ≈1.9 s of **render present** on frame 32: the GPU itself drawing the new scene's first frame (lavapipe
+compiles shader variants on first use). The SDL GPU API has no pipeline cache to warm; drawing one frame of the scene
+behind the loading screen would hide it. New profiler zones: `render mesh upload`, `render model load`.
+`SceneRenderer.Preload(path)` uploads a scene's kmodels before its first frame (engine wires it).

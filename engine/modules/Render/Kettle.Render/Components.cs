@@ -205,6 +205,9 @@ public sealed class Model : Renderer
     internal override bool CastsShadows { get => castShadows; set => castShadows = value; }
     internal string resolved;
     internal object loaded, resolvedBy;
+    internal Bounds box;   // all its parts, in its own space: set by the renderer that loaded it
+    /// <summary>The model's box once a renderer has drawn it, else none.</summary>
+    private protected override Bounds OwnBounds => box;
 }
 
 public enum LightKind { Directional, Point, Spot }
