@@ -486,3 +486,13 @@ is left is ≈1.9 s of **render present** on frame 32: the GPU itself drawing th
 compiles shader variants on first use). The SDL GPU API has no pipeline cache to warm; drawing one frame of the scene
 behind the loading screen would hide it. New profiler zones: `render mesh upload`, `render model load`.
 `SceneRenderer.Preload(path)` uploads a scene's kmodels before its first frame (engine wires it).
+
+### Painted rows only (20 Dec)
+
+A terrain brush painting Bards' Ground picture (2048²) calls `Texture2D.ApplyRows(y0, y1)` each dab. `ResolveTexture`
+(sRGB, made upside down) and `LinearTexture` (data, as stored) now check `ChangedRows(theirVersion, …)`. When only
+rows changed and the size is the same, they queue those rows. `UploadTextureRows` sends them with the frame's other
+uploads, using `GpuFrame.UploadRows` (a partial upload never cycles the texture). ResolveTexture's rows are flipped
+into a buffer that grows to the biggest brush and then stays. Before this, each dab made a new 16 MB array and a new
+texture. render-flat-terrain paints rows 2..5 of its layer. It checks that the result equals a whole Apply of the
+same pixels and that frames painting rows allocate 0 B.

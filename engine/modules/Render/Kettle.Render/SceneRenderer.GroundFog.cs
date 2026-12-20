@@ -110,6 +110,12 @@ public sealed partial class SceneRenderer
     {
         if (t == null) return whiteTexture;
         if (linearTextures.TryGetValue(t, out var had) && had.version == t.version) return had.tex;
+        if (had.tex != null && had.tex.Width == t.width && had.tex.Height == t.height && t.ChangedRows(had.version, out int y0, out int y1))
+        {
+            rowUploads.Add((had.tex, t, y0, y1, false));   // only those rows, with the frame's uploads
+            linearTextures[t] = (had.tex, t.version);
+            return had.tex;
+        }
         had.tex?.Dispose();
         var tex = Device.CreateTexture(t.width, t.height, GpuFormat.Rgba8, t.Pixels, string.IsNullOrEmpty(t.name) ? "data" : t.name);
         linearTextures[t] = (tex, t.version);
