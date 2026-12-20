@@ -194,7 +194,34 @@ static partial class BardsPlayChecks
         StandBy(r, body, horse.transform.position, horse.transform.rotation * -Vector3.UnitX, 1.6f);
         facing = Facing();
         Press(r, 8);
-        for (int i = 0; i < 120 && !Riding(); i++) { InputDevices.Read(); r.Step(); }
+        // the camera never goes into the caravan (Bards lets the horse and caravan not block the rider's view, so
+        // nothing pulls it out): the caravan's drawn box, shrunk 10 cm, against the camera each frame
+        int inside = 0; string firstInside = null;
+        string Box()
+        {
+            var rs = caravan.GetComponentsInChildren<Renderer>(false);
+            if (rs.Length == 0) return "none";
+            var b = rs[0].bounds;
+            foreach (var mr in rs) { b.Encapsulate(mr.bounds); }
+            return $"{b.min}..{b.max} ({rs.Length} renderers)";
+        }
+        void CameraOutside(string when)
+        {
+            if (Camera.main is not { } cam) return;
+            var p = cam.transform.position;
+            foreach (var mr in caravan.GetComponentsInChildren<Renderer>(false))
+            {
+                var b = mr.bounds;
+                if (p.X > b.min.X + 0.1f && p.Y > b.min.Y + 0.1f && p.Z > b.min.Z + 0.1f && p.X < b.max.X - 0.1f && p.Y < b.max.Y - 0.1f && p.Z < b.max.Z - 0.1f)
+                {
+                    inside++;
+                    firstInside ??= $"{when} frame {r.Frame}: camera at {p} inside {mr.name} {b.min}..{b.max}; bard at {body.position}, horse {horse.transform.position}, riding {Riding()}, busy {Get(rider, "IsBusy")}";
+                    return;
+                }
+            }
+        }
+        for (int i = 0; i < 120 && !Riding(); i++) { InputDevices.Read(); r.Step(); CameraOutside("mounting"); }
+        for (int i = 0; i < 60; i++) { InputDevices.Read(); r.Step(); CameraOutside("mounted"); }
         lock (log) log.Add($"---- E by {horse.name} (facing {facing}): riding {Riding()}, bard at {body.position}, horse at {horse.transform.position} ----");
         Expect.That(Riding(), $"E beside {horse.name} mounts it (facing {facing})");
 
@@ -204,7 +231,7 @@ static partial class BardsPlayChecks
         float Reach() { var d = hitch.position - caravan.transform.position; return new Vector2(d.X, d.Z).Length(); }
         float reachStart = Reach();
         Kettle.Platform.Keyboard.Hold(26, true);   // W
-        try { for (int i = 0; i < 180; i++) { InputDevices.Read(); r.Step(); } }
+        try { for (int i = 0; i < 180; i++) { InputDevices.Read(); r.Step(); CameraOutside("riding"); } }
         finally { Kettle.Platform.Keyboard.ReleaseHeld(); InputDevices.Read(); }
         var end = horse.transform.position;
         var cartEnd = caravan.transform.position;
@@ -214,6 +241,8 @@ static partial class BardsPlayChecks
         Expect.That(rode > 4, $"holding W rides the horse on ({start} → {end})");
         Expect.That(Vector3.Distance(body.position, end) < 4, $"the bard stays in the saddle (bard {body.position}, horse {end})");
         Expect.That(pulled > rode * 0.7f, $"the caravan trails the horse ({pulled:F2} m for the horse's {rode:F2} m)");
+        lock (log) log.Add($"---- camera at {Camera.main?.transform.position}, looking {Camera.main?.transform.forward}; {caravan.name}'s box {Box()}; camera inside {caravan.name} in {inside} frames{(firstInside != null ? ": first " + firstInside : "")} ----");
+        Expect.That(inside == 0, $"the camera stays out of the caravan (in it {inside} frames; first {firstInside})");
         Expect.That(MathF.Abs(Reach() - reachStart) < 0.2f, $"the caravan keeps its tongue's reach behind the hitch ({reachStart:F2} → {Reach():F2} m)");
         return rode;
     }
