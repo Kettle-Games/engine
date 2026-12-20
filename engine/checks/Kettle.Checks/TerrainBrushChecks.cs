@@ -156,10 +156,35 @@ static class TerrainBrushChecks
             for (int i = 0; i < 30; i++) { brush.Dab(-9 + i * 0.1f, 10); rr.Render(bridge.Active); }
             rr.Device.WaitIdle();
             frameBytes = GC.GetAllocatedBytesForCurrentThread() - f0;
+            // a dab marks only the span of vertices it moved (MeshData.ChangedVertices), for the renderer to stream
+            var flat = (MeshData)typeof(Kettle.Terrain.Terrain).GetField("flat", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(terrain)!;
+            int had = flat.Version;
+            var was = flat.Vertices.ToArray();
+            brush.Dab(-6, 10); rr.Render(bridge.Active);
+            Expect.That(flat.ChangedVertices(had, out int vFirst, out int vCount), "a dab's change is a span, not the whole mesh");
+            int moved = 0, outside = 0;
+            for (int i = 0; i < was.Length; i++)
+                if (was[i].Position != flat.Vertices[i].Position || was[i].Normal != flat.Vertices[i].Normal) { moved++; if (i < vFirst || i >= vFirst + vCount) outside++; }
+            Expect.That(moved > 0 && outside == 0 && vCount < flat.Vertices.Count / 4,
+                $"{moved} vertices moved, all inside the span {vFirst}+{vCount} of {flat.Vertices.Count}");
             brush.End();
             Expect.Equal(0L, frameBytes, "bytes allocated over 30 drawn frames of a stroke");
+            Note.Add($"a dab marks {vCount} of {flat.Vertices.Count} vertices to upload again");
         }
         catch (SkipCheck e) { Note.Add("no frames drawn: " + e.Message); if (brush.Drawing) brush.End(); }
+
+        // MeshData's span: marks widen it, a Version bumped by hand means the whole mesh, a copy older than the marks too
+        var m = MeshData.Plane();
+        int v0 = m.Version;
+        m.MarkVertices(2, 1);
+        m.MarkVertices(0, 1);
+        Expect.That(m.ChangedVertices(v0, out int mf, out int mc) && mf == 0 && mc == 3, $"two marks, one span 0+3 ({mf}+{mc})");
+        Expect.That(!m.ChangedVertices(v0 - 1, out _, out _), "a copy older than the marks: whole");
+        m.Version++;
+        Expect.That(!m.ChangedVertices(v0, out _, out _) && !m.ChangedVertices(m.Version - 1, out _, out _), "bumped by hand: whole");
+        int v1 = m.Version;
+        m.MarkVertices(3, 5);
+        Expect.That(m.ChangedVertices(v1, out mf, out mc) && mf == 3 && mc == 1, $"a new run after it, clamped to the 4 vertices ({mf}+{mc})");
 
         // ---- paint: a layer of the terrain (a colour, or a picture), into its ground picture ----
         var ground = terrain.terrainData.terrainLayers[0].diffuseTexture;

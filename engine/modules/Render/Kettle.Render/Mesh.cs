@@ -62,8 +62,32 @@ public sealed class MeshData
     public readonly List<VertexExtra> Extras = new();
     public bool HasExtras => Extras.Count > 0 && Extras.Count == Vertices.Count;
     public MeshData(string name) { Name = name; }
-    /// <summary>Bump after changing a mesh made in code, so the renderer uploads it again.</summary>
+    /// <summary>Bump after changing a mesh made in code, so the renderer uploads it again (all of it; see
+    /// <see cref="MarkVertices"/> for a part).</summary>
     public int Version;
+
+    /// <summary>Hands on a change to vertices <paramref name="first"/>..first+count-1 only (their positions, normals,
+    /// extras or skin; the same number of vertices and the same indices): bumps <see cref="Version"/>, and a renderer
+    /// that had the mesh before can upload just that span (<see cref="ChangedVertices"/>).</summary>
+    public void MarkVertices(int first, int count)
+    {
+        if (count <= 0) return;
+        if (markedAt != Version) { markedFrom = Version; lo = int.MaxValue; hi = -1; }   // bumped by hand since: a new run
+        Version++;
+        markedAt = Version;
+        lo = Math.Min(lo, Math.Max(0, first));
+        hi = Math.Max(hi, Math.Min(Vertices.Count, first + count) - 1);
+    }
+
+    /// <summary>Which vertices changed since the renderer's copy at <paramref name="since"/> (a <see cref="Version"/>),
+    /// as Texture2D.ChangedRows: false when the whole mesh must go again (a Version bumped by hand since, or the copy
+    /// is older than the marks). The span is a superset: every span marked since the last whole change.</summary>
+    public bool ChangedVertices(int since, out int first, out int count)
+    {
+        first = lo; count = hi - lo + 1;
+        return markedAt == Version && since >= markedFrom && since <= Version && hi >= lo;
+    }
+    int markedFrom = -1, markedAt = -1, lo = int.MaxValue, hi = -1;
 
     void Tri(int a, int b, int c) { Indices.Add((uint)a); Indices.Add((uint)b); Indices.Add((uint)c); }
 
