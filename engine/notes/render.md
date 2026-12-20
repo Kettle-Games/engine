@@ -365,3 +365,15 @@ Recreating the device after the fault failed ("direct3d12 unsupported") because 
 while anything made on it is, and SDL's probe then gets it back. One such leak is fixed (the fog's height texture
 was kept on the FloatTexture, outside the renderer; it is now the renderer's and disposed with it). If recreation
 still fails, the skip now says so instead of "no GPU here".
+
+### Render's size budget (20 Dec)
+Kettle.Render reached its 256 KB assembly budget with Bards' shaders (glass line, glow, flat terrain, the scene view,
+the shader loader). Raised to 320 KB. It holds the renderer and Unity's render API, and grows with what Bards uses.
+Ground detail (roads) will add more. If that's not wanted, the Unity-facing half (ScriptMesh, ScriptMaterial,
+Components) could split into its own module.
+
+### The built world by day (20 Dec)
+With the converted Ground layer, the Overworld's ground is Bards' painted map, drawn by Flat Terrain: roads, the
+river, the town's grey plaza (docs/status/render/bards-ground-map.png, bards-town-day.png, bards-ruins-day.png).
+The town's pale ground is the map's plaza under the morning ground fog, not missing paint. Still to come: Bards'
+GroundDetail (cobbles, ruts, moss and specks near the camera, from the road mask), which needs its own terrain shader.
