@@ -76,9 +76,7 @@ public sealed partial class UnityConverter
             if (MeshAsset(unityPath) is { } meshObj) { WriteMesh(unityPath, meshObj); continue; }
             var main = DataObject(unityPath, out string type);
             if (main == null) continue;
-            var fields = new List<KeyValuePair<string, Value>>();
-            foreach (var kv in ((YMap)main.Body).Items)
-                if (!UnitySerializedFields.Contains(kv.Key)) fields.Add(new(kv.Key, TypedField(null, type, kv.Key, kv.Value)));   // may ask for more
+            var fields = SavedFields(null, type, (YMap)main.Body);   // may ask for more
             var doc = Value.Object(
                 ("kettle", Value.Of("asset")), ("version", Value.Of(1)), ("type", Value.Of(type)),
                 ("name", Value.Of(main.Body["m_Name"]?.Text ?? Path.GetFileNameWithoutExtension(unityPath))),

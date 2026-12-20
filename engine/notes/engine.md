@@ -5,6 +5,11 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Stale saved values are left out.** A value an older version of a script saved, which the script no longer
+  declares, is left out by the converter (Unity ignores it too) and listed in the report under "saved value":
+  CrowGuard's 12 timings (now in CrowGuardProfile), DayNightCycle.debugKeys, ScreenBorderUI.edges,
+  TwoBoneIK.previewInEditMode and some old tuning fields. A value saved under a `[FormerlySerializedAs]` name comes
+  over under the field's name. Kept as it is when the script's base classes can't all be seen. bards-play: 0 problems.
 - **Data assets and pictures come over** (`unity-assets`). A field that names a ScriptableObject `.asset`, a
   picture or a sprite now loads it. So do `Resources.Load` and Bards' design assets: UI Style, UI Text, HUD Layout,
   World Settings, Songbirds, Performance and so on. In the converted project:
