@@ -69,7 +69,6 @@ public sealed partial class StudioShell
                 card.OnAll = refs.Select(r => $"clear {r}.{type}.{LiveScene.EnabledKey}").ToArray();
             }
             var fields = CardFields(first);
-            card.Summary = Summary(first, fields);
             foreach (var f in fields)
             {
                 var fm = MakeField(first, type, card.Address, f);

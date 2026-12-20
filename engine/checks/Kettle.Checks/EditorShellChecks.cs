@@ -89,6 +89,12 @@ static partial class EditorChecks
         bool shapeOpen = Shown("field Shape.mesh");
         Click("card Shape");
         Expect.That(Shown("field Shape.mesh") != shapeOpen && Shown("enabled Shape"), "a card folds and opens from its title; its switch stays");
+        if (!Shown("field Shape.mesh"))
+        {
+            // folded: its title and switch only, no line of values under it (fifth round)
+            float under = At("card Collider").Y - At("card Shape").Bottom;
+            Expect.That(under < 20, $"a folded card is its title alone ({under:0} px to what follows)");
+        }
         Click("add component button");
         Expect.That(studio.Showing == StudioShell.Menu.None && Shown("add component"), "+ Add component opens its field");
         studio.Frame(rest with { Typed = "Light" }, c, null);
