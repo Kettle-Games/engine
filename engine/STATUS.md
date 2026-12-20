@@ -679,7 +679,11 @@ runner; the UI overlay is now made only when a shell is used.
 
 **Not yet**
 - Fullscreen on a real Deck screen. The checks run headless, so the window flag is untested on a display.
-- A Steam depot upload script and a launch options file. The packed folder is what SteamPipe would upload.
+- ~~A Steam depot upload script and a launch options file~~: done 20 Dec. `kettle.project.json` holds
+  `"steam": {"appId", "depot", "libraries"}`, and the converter fills it from Bards' `BuildPipeline/Steam`. Builds carry
+  the app id in build.json and Steam's library beside the program. `Builder.Build(..., steam: true)` lays them out in
+  `steam/` for Steam's content builder, with app and depot scripts that only preview. Upload steps and launch options
+  are in [docs/Steam.md](docs/Steam.md). Checked by `steam-content`.
 - Signing the Windows program, and a macOS app bundle (milestone 10).
 
 ## Milestone 10: Apple (2026-12-19)
