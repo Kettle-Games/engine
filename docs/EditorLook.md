@@ -102,7 +102,7 @@ Everything floats over the full-screen game as frost, 12 px from the edges; the 
     and the **hierarchy** under them (filter, tree, + to add an object), and what the game keeps
     between scenes at the bottom.
   - **Top right: the people corner** (round 8). A panel toggle, the people here (overlapping
-    avatars; an invite circle while you're alone), **History** and **Share**. The run is in its own
+    avatars; an invite circle while you're alone), **Full screen** (F1, round 10), **History** and **Share**. The run is in its own
     pill at the top centre (see *Running or stopped*).
     Nothing under it. Opened (I, its toggle, or selecting something), it grows down into the
     full-height **inspector**; with nothing selected the inspector shows the scene's own settings
@@ -174,24 +174,31 @@ them is allowed:
   while running plays their own player; in a single-player game the first one plays and anyone
   else can watch through the game camera or **Take over**.
 
-**How these states show (round 8, 2026-12-20).** The user moved the run back to a **pill at the
-top centre**, like Unity's, after trying it in the right corner (rounds 5 and 6):
+**How these states show (round 10, 2026-12-20).** After rounds 8 and 9 (an Editor toggle, then a
+Game toggle and a 3-way Game · Watch · Fly switch in the run pill: too long and confusing), the
+user settled on three separate places:
 
-- **The run pill, left to right: Editor | Pause · Play · Step | Live.**
-  - *Editor* and *Live* are labelled toggles that look the same: icon and word always shown; on is
-    a soft white fill with the plain icon (eye, pen), off is an outline with the crossed icon.
-  - **Pause** works before Play too: pressed while stopped, the run starts paused on its first
-    frame. **Step** (F3) advances one frame (it pauses first if running).
-  - **Play** is blue; running, it becomes the blue Stop with the run time.
-- **The people corner** (top right): the inspector toggle, the avatars, History and Share.
-  Avatars and Share open *People and sharing*: who is here, where, what they're doing, editing or
-  playing; *Copy invite link*, *Invite by name*, *Follow…*.
-- **Keys are never written on the buttons** (they cost width): hovering a button shows its name
-  and key floating under it. *Pause on errors* lives in the console and on the error toast.
-- **Editor hidden (playing):** only the run pill stays, with Editor off. **The game owns the mouse
-  and keys while playing, so the pill is for reading, not clicking:** its keys float just under
-  each part (F1, F2, Ctrl P, F3, Ctrl L), and **F1 brings the editor and the cursor back
-  instantly** over the same running frame. No Unity-style in-between "Esc frees the cursor" state.
+- **The run pill holds only the run: Pause · Play · Step.** It never changes width, so Stop lands
+  where Play was. **Pause** works before Play too (the run starts paused on its first frame);
+  **Step** (F3) advances one frame. Play is blue; running, it becomes the blue Stop with the run time.
+- **While the game runs, the run pill grows a second row: Edit | Test.** Both named, the current
+  one filled, the pair filling the pill's width; it folds away at Stop. **Every run starts in
+  Test** (changes last until Stop, like Unity's play mode); **Edit** keeps what you change in the
+  scene. Ctrl L.
+- **Scene | Game starts the tool pill** (F4), the input and camera switch, like Unity's Scene and
+  Game windows. **Game:** the game's camera, and your keyboard and mouse go to the game.
+  **Scene:** the free camera, and they go to the editor. Play switches to Game, Stop to Scene, and
+  you can switch any time without stopping. In Game the tool pill folds to just Scene | Game; a
+  gamepad always drives the running game.
+- **Full screen** (F1, in the people corner beside History) hides all of the editor; F1 again
+  brings back exactly what you had.
+- **Keys are drawn on the controls:** a small dark badge on each control's bottom-right corner, no
+  outline. **Hold Alt** to see every key; while the game has your keys (Game), the run pill's and
+  Scene | Game's badges show by themselves. A pair shows its key only on the option it switches to.
+  Tooltips on hover still name each control and its key. No strip of reminders.
+- **The people corner** (top right): the inspector toggle, the avatars, Full screen, History and
+  Share. Avatars and Share open *People and sharing*: who is here, where, what they're doing,
+  editing or playing; *Copy invite link*, *Invite by name*, *Follow…*.
 
 The top left is *where* (scene, search), the top centre *the run*, the top right *who and when*
 (people, History, Share), the bottom pill *what you do* (library, tools, console).
@@ -252,26 +259,23 @@ The top left is *where* (scene, search), the top centre *the run*, the top right
 - **Add component** is a search grouped Engine / This game, plus "New component…". That writes a
   C# file from a template and adds it at once, live through hot reload.
 
-## Live edit (replaces "Start and Now" and the Apply buttons)
+## Edit and Test while running (replaces "Start and Now", the Apply buttons and the Live switch)
 
 The user found per-value Apply buttons, Apply counts and an Apply all bar too busy (2026-12-20).
 Instead there is one switch.
 
 - **Stopped, edits change the scene,** whatever the switch says; nothing to save, with History.
-- **Running, *Live edit* is a setting of the run**, the Live toggle in the run pill (Ctrl L). It covers
-  every edit (the inspector, the hierarchy, placing, the library), so it belongs with the run, not
-  in the inspector. One setting for the whole editor, remembered per person, **on by default**.
-- **You can always tell which it is (2026-12-20):**
-  - **Always visible:** the Live toggle in the run pill (also while the editor is hidden) shows a
-    pen and a soft fill when on, a crossed pen in an outline when off.
-  - **No toast for edits while it's on** (the user, 2026-12-20): kept edits behave like edits while
-    stopped, so they need no word. **While it's off**, edits show no toast either (the user,
-    2026-12-20: a callout with Keep on every edit "will just get distracting"); the outlined Live
-    toggle with its crossed pen is the only sign, and Stop's toast is the one place to keep them.
-- **Live edit on:** what you change while running is changed in the running game *and* kept in
+- **Running, Edit or Test is a setting of the run**, the second row of the run pill (Ctrl L; round
+  10 renamed Live on/off to Edit/Test). It covers every edit (the inspector, the hierarchy,
+  placing, the library), so it belongs with the run, not in the inspector. **Every run starts in
+  Test** (the user, 2026-12-20).
+- **You can always tell which it is:** the run pill's second row names it while the game runs.
+  **No toast for edits** either way (the user, 2026-12-20: a callout with Keep on every edit "will
+  just get distracting"); Stop's toast is the one place to keep what you changed in Test.
+- **Edit:** what you change while running is changed in the running game *and* kept in
   the scene, exactly as if you had made it while stopped (History records it). Only your edits
   are kept, never what the game itself did (the bard walking doesn't move where it starts).
-- **Live edit off:** what you change lasts until Stop, like Unity's play mode. At Stop, one toast
+- **Test:** what you change lasts until Stop, like Unity's play mode. At Stop, one toast
   offers the only rescue: "3 changes from this run weren't kept · Keep them".
 - **Nothing per value.** No Apply buttons, no counts in the top bar, no change list. What drives a
   value is still written under it (gear, "Player Controller"), and folded components show only
@@ -416,3 +420,7 @@ Undo that too?").
     switch on it; keys shown on hover and floating under the hidden pill, never on the buttons;
     people and sharing from the avatars; no toast for edits either way (on: your edits are kept;
     off: they last until Stop, with *Keep them* in Stop's toast); what drives a value written under it; no previews under folded components.
+    Round 10 (replaces rounds 8 and 9's run pill): Pause · Play · Step only; while running a
+    second row Edit | Test (Test by default); Scene | Game first in the tool pill (F4; Game folds
+    the pill); Full screen (F1) in the people corner; keys as small badges on the controls, all
+    shown while Alt is held.

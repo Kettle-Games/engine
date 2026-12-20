@@ -81,31 +81,32 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
 ## 3. The screen
 
 ```
-12 ┌──────────────┐       ┌──── the run (40 high) ────┐       ┌──────────────┐ 12
-   │ scene corner │       │Editor│ ⏸ ▶ ⏭ │Live │       │ people corner│
-   │  (40 high)   │       └───────────────────────────┘       │  (40 high)   │
-   └──────────────┘                                         └──────────────┘
+12 ┌──────────────┐          ┌─ the run ─┐          ┌──────────────┐ 12
+   │ scene corner │          │ ⏸ Play ⏭ │          │ people corner│
+   │  (40 high)   │          │Edit│Test │ ← running │  (40 high)   │
+   └──────────────┘          └───────────┘          └──────────────┘
           open: full height, 12 from top and bottom              open: the inspector
 
                          ┌ toast (bottom 72) ┐
-                ┌──────── tool pill (bottom 16, centred) ────────┐
+            ┌──── tool pill: Scene│Game | Library | Q W E R … (bottom 16) ────┐
 ```
 
 - Corners: `left/right: 12`, `top: 12`, width **256**, padding 5, radius 16. Collapsed, a corner
   is one 30 px row (so 40 tall). Opened, the same panel grows to `bottom: 12`; its first row
   doesn't move.
 - **The run pill:** centred, `top: 12`, padding 5 on every side, radius 16, buttons 30 high:
-  40 high, the same as the corners and the tool pill. **Every pill is 40 high** (the user,
+  40 high, the same as the corners and the tool pill. While running it grows a second row
+  (Edit | Test) downward, so it is 74 high; its first row never moves. **Every pill is 40 high** (the user,
   2026-12-20: 48 felt too tall).
 - **Pill padding rule:** a pill's padding is the same on all four sides, and a filled button at
   either end of a pill has a corner radius of (the pill's radius − its padding): 16 − 5 = 11.
-- Tool pill: centred, `bottom: 16`, padding 5, radius 16, max width 520 (then a second row).
+- Tool pill: centred, `bottom: 16`, padding 5, radius 16, max width 720 (then a second row).
 - Toasts: centred, `bottom: 72` (just above the tool pill), padding `8 8 8 12`, radius 13,
   gap 10, one line.
 - Overlays (library, console): 1080 × 710, centred, `top: 56`, padding 14, radius 22,
   `panelBright`, the scrim over the whole game behind it.
 - Menus and popovers from a corner: `top: 62`, aligned to the corner's outer edge, radius 14,
-  padding 6. Kettle menu 280 wide, people 300. From the run pill: tooltips only, `top: 58`.
+  padding 6. Kettle menu 280 wide, people 300. From the run pill: tooltips only, `top: 58` stopped, `top: 96` running.
 
 ## 4. Components
 
@@ -135,48 +136,63 @@ Opened, under the row: a rule (1 px `separator`, margin 6 0), then:
   **Someone's selection:** their 18 px avatar (initials 8, 1.5 px border) at the right of the row.
 - At the bottom: "KEPT BETWEEN SCENES" small caps (padding 6 10 2), then those rows.
 
-### 4.2 The run pill (top centre) — boards R8Stopped, R8StartPaused, R8Running, R8LiveOff
+### 4.2 The run pill (top centre) — boards R10Stopped, R10RunGame, R10RunScene, R10RunEdit, R10EditTip
 
-Round 8 (2026-12-20, the user): the run moved back to the top centre, like Unity. Left to right,
-gap 2, with 1 px `separatorStrong` dividers (margin 8 4) between the three groups:
+Round 10 (2026-12-20, the user). **The pill holds only the run**; how the run treats your changes
+appears under it while the game runs; who has the camera and your keys is in the tool pill (4.9).
 
-1. **Editor** — a labelled toggle (below): `eye` + "Editor" while the editor is shown,
-   `eye-off` + "Editor" while it's hidden. F1.
-2. Divider.
-3. **Pause** — 30 × 30, radius 9, `pause` 14 (stroke 2.6). A toggle that works **before Play too**: pressed
-   while stopped (near-white fill, dark icon), the run starts paused on its first frame. F2.
-4. **Play / Stop** — `accent`, 30 high, radius 9, white 12/700. Stopped: padding 0 11, gap 7,
+**Row 1, always** (gap 2, never changes width, so Stop lands where Play was):
+1. **Pause** — 30 × 30, radius 9, `pause` 14 (stroke 2.6). A toggle that works **before Play
+   too**: pressed while stopped (near-white fill, dark icon), the run starts paused on its first
+   frame. F2.
+2. **Play / Stop** — `accent`, 30 high, radius 9, white 12/700. Stopped: padding 0 11, gap 7,
    `play` 10 (filled) + "Play". Running: padding 0 10, gap 7, a 9 × 9 white square (radius 2) and
    the run time `02:14` (mono 12/600). Ctrl P.
-5. **Step** — 30 × 30, radius 9, `step` 14 (stroke 2.2): one frame. Stopped, it starts the run paused and
-   steps once; running, it pauses and steps. F3.
-6. Divider.
-7. **Live** — a labelled toggle: `live-edit` + "Live" on, `live-edit-off` + "Live" off. Ctrl L;
-   remembered per person, on by default.
+3. **Step** — 30 × 30, radius 9, `step` 14 (stroke 2.2): one frame. Stopped, it starts the run
+   paused and steps once; running, it pauses and steps. F3.
 
-**Labelled toggles** (Editor and Live look the same): 30 high, padding 0 10, radius 11 (pill
-radius 16 − padding 5), gap 6, icon 14, 12/600. **On:** `rgba(255,255,255,.2)` fill, the plain icon.
-**Off:** no fill, a 1 px inner ring `rgba(255,255,255,.35)`, the crossed icon at .85.
+**Row 2, only while running** (margin-top 4; the pill grows down, 120 ms ease-out; at Stop it
+folds away): **Edit | Test**, a *choice* (below) filling the row's whole width, the two halves
+equal (flex 1).
+- **Test** (`flask`) — what you change lasts until Stop, like Unity's play mode. **Every run
+  starts in Test** (the user, 2026-12-20), whatever the last run used.
+- **Edit** (`live-edit`) — what you change on the running game is also kept in the scene, as if
+  you had made it stopped (History records it). Only your edits, never what the game did.
+- Ctrl L switches between them. Nothing toasts for edits either way (4.10).
 
-### 4.3 Key reminders — boards R8StartPaused, R8Hidden
+**Choices** (Edit | Test here, Scene | Game in the tool pill): a row of buttons, gap 2, **no track
+or fill behind them**. Each: 30 high, padding 0 11, radius 11, gap 6, icon 14 (stroke 2.2),
+12/600. **The current one:** near-white `rgba(255,255,255,.92)` fill, dark `#1D2623` icon and text.
+**The other:** plain white icon and text, no fill; hover `rgba(255,255,255,.14)`. Names say the
+state: never an on/off switch, never a crossed icon.
 
-**Keys are never printed on buttons**; they would cost width.
-- **Editor shown:** hovering any button shows a tooltip under it (glass, radius 9, padding
-  6 6 6 10, 12) with what it does and a key cap: "Live edit on · your changes are kept · Ctrl L",
-  "Live edit off · changes last until Stop · Ctrl L", "Stop · Ctrl P", "Pause · F2",
-  "Step one frame · F3", "Hide the editor · F1"; with Pause pressed while stopped, "Starts paused
-  · Step to advance a frame · F2".
-- **Editor hidden:** the mouse belongs to the game, so the key caps show all the time, each
-  floating 9 px under its part of the pill, centred on it, on its own small glass
-  (`rgba(20,26,24,.6)`, blur 12).
+### 4.3 Keys on the controls — boards R10KeysHold, R10RunGame
+
+**A control's key is drawn on the control itself**, as a small badge on its bottom-right corner;
+never a strip of reminders, never a key covering the control.
+- **Badge:** `right: −3, bottom: −5` from the control's corner (it hangs just outside it, under
+  the label), 14 high, padding 0 4, radius 4, `rgba(22,28,26,.94)`, shadow `0 1 3` at .3, **no
+  outline**; the key in mono 9.5/700 white (`Ctrl K`, `F2`, `Q`). Above everything in its pill.
+- **Hold Alt** (after 0.4 s, so Alt-drags don't flash them): every visible control with a key shows
+  its badge until Alt is released.
+- **Shown by themselves when the game has your keys** (running in Game): the run pill (F2,
+  Ctrl P, F3, Ctrl L) and Scene | Game (F4) show their badges all the time; nothing else does.
+- **A choice shows its key only on the option the key switches to** (F4 on Scene while in Game;
+  Ctrl L on Edit while in Test), so the badge reads as "press this to go there".
+- Hovering a control (editor has the mouse) still shows its tooltip: glass, radius 9, padding
+  6 6 6 10, 12, what it does and a key cap (16 high, padding 0 5, radius 5, 10/700 mono,
+  `rgba(255,255,255,.2)`): "Edit · keep what you change in the scene · Ctrl L", "Test · your
+  changes last until Stop · Ctrl L", "Stop · Ctrl P", "Pause · F2", "Step one frame · F3",
+  "Full screen · hide the editor · F1", "Game view · the game takes the camera and your keys · F4";
+  with Pause pressed while stopped, "Starts paused · Step to advance a frame · F2".
 - *Pause on errors* is in the console window and on the error toast. Nothing needs a menu.
 
-### 4.3b People corner (top right) — boards R8Stopped, R8People
+### 4.3b People corner (top right) — boards R10Stopped, R8People
 
 Row (30 high, padding 0, gap 2): **Inspector toggle** (`panel-right` 16, I; `controlOn` while
 open) · **People**: avatars 24 × 24, overlapping by 7, 2 px border `rgba(20,26,24,.6)`, initials
 9/700 white on the person's colour; alone, a dashed invite circle (`add` 11 on white .2); they open
-*People and sharing* · spacer · **History** (`history` 15) · **Share** (30 high, padding 0 11,
+*People and sharing* · spacer · **Full screen** (`full-screen` 15, F1: hides the editor, 4.5) · **History** (`history` 15) · **Share** (30 high, padding 0 11,
 radius 9, `rgba(255,255,255,.14)`, 12/600; opens *People and sharing* at its invite buttons).
 Opened (I, or selecting something), the corner grows into the inspector.
 
@@ -187,16 +203,14 @@ where they are and what they're doing (11, .88), and "Editing" / "Playing" (11) 
 A rule, then buttons (26 high, radius 8, 11): **Copy invite link** (strong: near-white, dark
 700 text), *Invite by name*, *Follow…* (`control` fill).
 
-### 4.5 When the editor is hidden — board R8Hidden
+### 4.5 Full screen (the editor hidden) — board R9Hidden
 
-Only the run pill stays, in the same place, with Editor in its off state; no corners, no tool
-pill. **The game has the mouse; the pill is for reading.** The keys float under it (4.3): F1, F2,
-Ctrl P, F3, Ctrl L.
+**Full screen** (F1, or its button in the people corner) hides **all** editor UI: no corners, no
+pills, no badges. While running it also switches to Game; F1 again brings back exactly what you had
+(panels, Scene or Game). F2 and F3 still work and flash the run pill for 1.5 s (fade 300 ms) so you
+see what changed. Stopped, full screen shows the scene from the current camera with nothing over it.
 
-Key caps: 16 high, padding 0 5, radius 5, 10/700 mono; `rgba(255,255,255,.2)` inside glass
-(tooltips), their own small glass when floating.
-
-### 4.6 Inspector — boards R8Running, R3Both, R3NothingSelected, R4Multi
+### 4.6 Inspector — boards R10RunEdit, R3Both, R3NothingSelected, R4Multi
 
 The people corner, opened. Under its row: a rule, then:
 - **Title row** — padding 2 10 0: the name 14/700 (ellipsis) and a 30 × 17 switch (the object
@@ -247,18 +261,29 @@ Outline 2 px `accent`, radius 10, glow `0 0 14px` accent at 53 %. Tag 6 px under
 fill, 11/600 white, radius 6, padding 2 7 ("Bard"). Hover only (not selected): a 1.5 px dashed
 white outline and a plain white label with a text shadow.
 
-### 4.9 Tool pill — boards R3Both, R4Error, R4Tools
+### 4.9 Tool pill — boards R10Stopped, R10RunScene, R10RunGame, R3Both, R4Error, R4Tools
 
 Padding 5, gap 2, radius 16. Tool buttons 30 × 30, radius 9, icon 17 (stroke 1.8).
-1. **Library** — 30 high, padding 0 11, radius 11, gap 7, `library` 17 + "Library" 12/600. `accent` while
-   open. P.
+1. **Scene | Game** — a choice (4.2): `scene-view` + "Scene", `game-view` + "Game". F4.
+   - **Scene:** the free camera, and your keyboard and mouse go to the editor.
+   - **Game:** the game's own camera, and your keyboard and mouse go to the game (the cursor is
+     the game's; the editor panels stay to read). Like Unity's Game window.
+   - **Play switches to Game; Stop switches to Scene.** Switch any time while running without
+     stopping. Stopped, Game shows the game camera where it sits in the scene; your keys stay
+     with the editor.
+   - **A gamepad always drives the running game**, in Scene too.
+   - **In Game the tool pill folds to just Scene | Game** (the tools fold away, 120 ms); in Scene
+     the tools come back. So the bottom pill itself shows who has your keys.
 2. Divider: 1 px `separatorStrong`, margin 8 4.
-3. **Select** Q, **Move** W, **Rotate** E, **Scale** R. The active one: `accent` fill.
-4. With a selection: a divider, **Local** (`space-local-world` 15 + "Local"/"World", padding 0 10, X)
+3. **Library** — 30 high, padding 0 11, radius 11, gap 7, `library` 17 + "Library" 12/600.
+   `accent` while open. P.
+4. Divider.
+5. **Select** Q, **Move** W, **Rotate** E, **Scale** R. The active one: `accent` fill.
+6. With a selection: a divider, **Local** (`space-local-world` 15 + "Local"/"World", padding 0 10, X)
    and **Snap** (`snap` 17, Ctrl).
-5. Divider, **Console** (`console` 18, C) with the error badge: top −4 right −5, min 16 × 16,
+7. Divider, **Console** (`console` 18, C) with the error badge: top −4 right −5, min 16 × 16,
    radius 8, `danger`, 10/700 white, the count.
-6. **▾** — 24 × 30, `chevron-down` 13: *Tools in the pill*.
+8. **▾** — 24 × 30, `chevron-down` 13: *Tools in the pill*.
 
 **Second row** (View tools, when added): under a 1 px `separator` line with 4 px above and below:
 `colliders`, `navmesh`, `wireframe`, `gizmos` (30 × 30, icon 17), a divider, `camera-speed` +
@@ -277,12 +302,12 @@ near-white with dark 700 text.
 
 | When | Icon | Text | Buttons |
 |---|---|---|---|
-| Stop after Live-edit-off edits | `stop` | Stopped · **3 changes** from this run weren't kept | **Keep them** (strong) |
+| Stop after a run with edits made in Test | `stop` | Stopped · **3 changes** from this run weren't kept | **Keep them** (strong) |
 | An error while running | `error` 14 in a 22 × 22 `danger` tile, radius 7 | **NullReferenceException** in `HorseGait.Update` · line 88 · Horse 2 | Open, Pause on errors |
 | Someone else's change | their avatar 18 | **Mira** changed Fog · Thickness 0.30 → 0.35 | Put back |
 
-**Edits never toast**, with Live edit on or off (the user, 2026-12-20): with it off, the
-outlined Live toggle is the only sign, and Stop's toast is where they're kept. A toast fades
+**Edits never toast**, in Edit or Test (the user, 2026-12-20): in Test, the run pill's second
+row is the only sign, and Stop's toast is the one place to keep them. A toast fades
 after 4 s (paused while hovered); a repeat updates the same toast.
 Fade in 120 ms, out 300 ms, rising 6 px.
 
@@ -417,7 +442,9 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | `chevron-down/right/left/up` | Menus, twisties |
 | `search`, `panel-left` (left); `panel-right`, `history` (right) | Corners |
 | `scene`, `add`, `object`, `camera`, `sun`, `sky`, `terrain`, `folder`, `effect`, `music` | Scene panel, hierarchy |
-| `play`, `pause`, `step`, `stop`, `live-edit`, `live-edit-off`, `eye`, `eye-off` | The run pill |
+| `play`, `pause`, `step`, `stop`, `live-edit` (Edit), `flask` (Test) | The run pill |
+| `scene-view`, `game-view` | Scene \| Game, the tool pill |
+| `full-screen` | Full screen, the people corner |
 | `library`, `select`, `move`, `rotate`, `scale`, `space-local-world`, `snap`, `console` | Tool pill |
 | `colliders`, `navmesh`, `wireframe`, `gizmos`, `camera-speed`, `field-of-view` | Tool pill, View row |
 | `water` | Game tools (Bards: Water) |
@@ -444,8 +471,10 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | Pause / Resume | Pause / Resume (stopped: Starts paused) | F2 |
 | Step | Step one frame | F3 |
 | Share | Share and invite | |
-| Live edit switch | Live edit on · your changes are kept / Live edit off · changes last until Stop | Ctrl L |
-| Editor toggle | Show the editor / Hide the editor | F1 |
+| Edit / Test (while running) | Edit · keep what you change in the scene / Test · your changes last until Stop | Ctrl L |
+| Scene / Game | Scene view · free camera, your keys to the editor / Game view · the game takes the camera and your keys | F4 |
+| Full screen | Full screen · hide the editor | F1 |
+| Show every key | (hold) | Alt |
 | Library | Library | P |
 | Select, Move, Rotate, Scale | Select, Move, Rotate, Scale | Q W E R |
 | Local / World | Local, click for world | X |
@@ -459,11 +488,14 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 
 | Board | Shows |
 |---|---|
-| R8Stopped | Stopped: the three pills at the top, the selection |
-| R8StartPaused | Pause pressed before Play, with its tooltip |
-| R8Running | Running, scene panel and inspector open, Live edit on (no toast) |
-| R8LiveOff | Live edit off: the outlined Live toggle, no toast for edits |
-| R8Hidden | Editor hidden: only the run pill, keys floating under it |
+| R10Stopped | Stopped: Pause, Play, Step; Scene \| Game first in the tool pill; Full screen by History |
+| R10RunGame | Play: the run pill's Edit \| Test row (Test), the tool pill folded to Scene \| Game, keys on the controls |
+| R10RunScene | Running in Scene: the free camera, the tools back, the scene panel open |
+| R10RunEdit | Running in Scene, Edit: tuning the running bard, inspector open |
+| R10EditTip | Hovering Edit, its tooltip |
+| R10KeysHold | Holding Alt: every control's key on it |
+| R9Hidden | Full screen: only the game |
+| R8StartPaused | Pause pressed before Play (build its top pill as R10Stopped) |
 | R8People | People and sharing, from the avatars or Share |
 | R3Rest | At rest, nothing selected (the hover outline) |
 | R3Both | Both corners open while stopped |
@@ -475,16 +507,18 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | R4Menu | The kettle menu and Theme submenu |
 | R4Tools | Tools in the pill, the second row |
 | R4BrightAdaptive, R4Solid | Glass over a bright scene (adaptive tint); solid panels |
-| R5StopToast | Stopped after a run with Live edit off |
+| R5StopToast | Stopped after a run in Test with edits |
 | R7Sculpt, R7More | Terrain brushes: sculpting; more sculpt brushes and Set height |
 | R7Paint, R7Scatter, R7Grass | Painting ground layers; scattering props; growing and mowing grass |
 | R7Wheel | The brush wheel (hold Tab) |
 
 Boards on the canvas but **not** here are superseded (Start/Now, Apply buttons, Restart, round
-2's pills, the ▾ run menu, round 6's run control in the right corner): don't build them. **The top
-of the screen is always as in the R8 boards:** the R3, R4, R5 and R7 boards still show History in
-the scene corner and Play in the right corner; build those parts as R8 (scene corner without
-History; the run pill; people, History and Share on the right).
+2's pills, the ▾ run menu, round 6's run control in the right corner, round 8's Editor and Live
+toggles, round 9's Game toggle in the run pill): don't build them. **The top of the screen and the
+start of the tool pill are always as in the R10 boards:** older boards show History in the scene
+corner, Play in the right corner or round 8's pill; build those parts as R10 (scene corner without
+History; the run pill; Full screen, History and Share on the right; Scene | Game first in the tool
+pill).
 
 ## 8. Checking your work
 

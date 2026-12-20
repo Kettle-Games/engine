@@ -249,20 +249,22 @@ Edit with a selection) and 10–13 (selecting, moving, handles, adding a behavio
 https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutral theme and widgets in
 `Kettle.Editor` / `Kettle.UI`, never Bards' UI code or styles. Each step ends with headless screenshots compared with
 the boards and an edit-script check.
-- **E1 Running or stopped, editor shown or hidden** (revised 2026-12-20). Two switches: Play/Stop (Ctrl P; Pause F2;
-  no Restart) and the editor shown/hidden (F1). Stopped, edits change the scene's base; running, *Live edit*
-  (Ctrl L, on by default; the Live toggle in the run pill) decides whether your edits are kept in the scene too; edits never toast; with it off they last until Stop, whose toast offers *Keep them*. Editor shown: a free fly camera with Unity's
-  scene-view controls, picking, gizmos, panels, and the game gets no input; hidden: the game's camera and all input.
-  Shown in a top-centre run pill (round 8): Editor | Pause · Play · Step | Live (Pause before Play starts paused; Step
-  F3); people, History and Share at the top right; keys on hover, never on buttons; hidden, only the run pill with the
-  keys floating under it, and F1 brings the cursor back to click.
+- **E1 Running or stopped; Scene or Game** (revised 2026-12-20, round 10). The run pill at the top centre is
+  Pause · Play · Step (Ctrl P; Pause F2, also before Play; Step F3; no Restart). Stopped, edits change the scene's
+  base. While running it grows a second row **Edit | Test** (Ctrl L; every run starts in Test: changes last until
+  Stop, whose toast offers *Keep them*; Edit keeps them in the scene); edits never toast. **Scene | Game** (F4) starts
+  the tool pill: Scene is a free fly camera with Unity's scene-view controls, picking, gizmos and panels, and the
+  game gets no keyboard or mouse; Game is the game's camera and all input (the tool pill folds to Scene | Game; a
+  gamepad always drives the game). Play switches to Game, Stop to Scene. **Full screen** (F1, people corner) hides
+  the editor. Keys are small badges on the controls, shown while Alt is held and, in Game, on the run pill and
+  Scene | Game.
 - **E2 The theme file and tokens.** Measurements, tokens, states and icons for every piece: `docs/EditorSpec.md` (target screens in `docs/editor-look/boards/`, SVG icons in `docs/editor-look/icons/`). One theme data file (colours, radii, spacing, type, glass strength, motion), live
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
   under a light tint that darkens over bright scenes; no hard borders; one highlight (blue, a theme value) for selected/active/yours,
   otherwise neutral (monochrome switches, no live green); amber and red for warnings only. The current panels move onto it. This step gets most of the look.
 - **E3 Show only what's needed.** (Third round of the shell, 2026-12-19:
   https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, docs/EditorLook.md "The shell".) Two anchored corners and,
-  since round 8, the run pill at the top centre: the scene corner at the top left (scene name and list, search Ctrl K) grows down into
+  since round 8, the run pill at the top centre (round 10: Pause · Play · Step, Edit | Test while running): the scene corner at the top left (scene name and list, search Ctrl K) grows down into
   the scene panel and hierarchy (H); the people corner at the top right (people, History, Share) grows down
   into the inspector (I, or on selection). No edge tabs and no text under the corners. A slim tool pill at the
   bottom: Library (P), Select, Move, Rotate, Scale, then a ▾ for *Tools in the pill*. The project is the **library**,
