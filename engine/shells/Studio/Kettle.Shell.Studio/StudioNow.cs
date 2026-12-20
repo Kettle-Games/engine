@@ -394,7 +394,7 @@ public sealed partial class StudioShell
             ui.Place(rowId, row);
             bool hover = row.Contains(ui.Input.Pointer);
             if (hover) { ui.Over(row); c.RoundFill(row, 8, new Color(1, 1, 1, 0.06f)); }
-            Icons.Draw(c, Icon.Cube, new Vector2(row.X + 30, row.Center.Y), 13, RuntimeInk with { a = 0.7f });
+            Icons.Draw(c, Icon.Object, new Vector2(row.X + 30, row.Center.Y), 13, RuntimeInk with { a = 0.7f });
             float keepW = FocusChrome.WordWidth(c, Icon.None, "Keep") + 16;
             var keep = new Rect(row.Right - 4 - keepW, row.Y + 3, keepW, rowH - 6);
             float tagW = c.Measure("runtime", TextSize.Small) + 12;
