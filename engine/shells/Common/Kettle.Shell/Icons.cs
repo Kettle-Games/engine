@@ -12,7 +12,7 @@ public enum Icon
     Select, Move, Rotate, Scale, Rect, Plus, Globe, Snap, Frame, Measure, Hierarchy, Inspector, Project, Pin, Link,
     Terrain, Brush, Water, Folder, Cube, Sphere, Plane, Light, Camera, Sound, Empty, Close,
     Kettle, PanelLeft, PanelRight, Library, Grid, List, Sliders, Code, Download, Image, Script, Console, Warn, Info,
-    Colliders, Navmesh, Wireframe, Gizmos, Speed, Fov, Stop,
+    Colliders, Navmesh, Wireframe, Gizmos, Speed, Fov, Stop, Eye, PencilOff,
 }
 
 public static class Icons
@@ -40,6 +40,13 @@ public static class Icons
                 break;
             case Icon.Pause: p.L(5.8f, 3.8f, 5.8f, 12.2f, 2.2f); p.L(10.2f, 3.8f, 10.2f, 12.2f, 2.2f); break;
             case Icon.Stop: p.Fill(4, 4, 12, 4, 12, 12); p.Fill(4, 4, 12, 12, 4, 12); break;
+            case Icon.Eye: p.Arc(8, 11.7f, 7.4f, -150, -30); p.Arc(8, 4.3f, 7.4f, 30, 150); p.Circle(8, 8, 2.1f); break;
+            case Icon.PencilOff:
+                // Live edit off: the pen, crossed (draw it on a cleared background: see PencilOffOn)
+                p.L(4.2f, 11.8f, 11, 5, 2.4f);
+                p.Fill(2.8f, 13.2f, 3.4f, 10.6f, 5.4f, 12.6f);
+                p.L(3.5f, 3.5f, 12.5f, 12.5f, 1.5f);
+                break;
             case Icon.Restart:
                 p.Arc(8, 8, 5.4f, -100, 200);
                 p.Fill(1.2f, 3.6f, 5.6f, 2.4f, 4.4f, 7);

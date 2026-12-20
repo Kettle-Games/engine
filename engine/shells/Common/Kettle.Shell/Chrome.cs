@@ -159,10 +159,10 @@ public sealed partial class FocusChrome
 
     // ---- top right: the session corner, and in Play its compact pill ----
 
-    public enum SessionAction { None, Panel, People, Invite, Pause, Play, Stop, Edit, RunMenu }
+    public enum SessionAction { None, Panel, People, Invite, Pause, Play, Stop, Edit, Live }
 
-    /// <summary>Whether your edits while running are kept (Live edit, Ctrl L): the shell's; off shows a crossed pen in
-    /// the run control.</summary>
+    /// <summary>Whether your edits while running are kept (Live edit, Ctrl L): the shell's, shown as the run control's
+    /// last part (a pen, or a crossed pen when off).</summary>
     public bool Live = true;
 
     /// <summary>Running (Play) or stopped: the kernel's, no live game counting as stopped.</summary>
@@ -180,143 +180,120 @@ public sealed partial class FocusChrome
 
     /// <summary>The session corner at the top right, drawn as <paramref name="panel"/> (its header alone, or grown into
     /// the inspector): the panel's toggle, the people here (an invite circle while you're alone), then (option A of
-    /// the fifth round, made lighter in round 6) a blue Play while stopped; while running the joined run control
-    /// (Pause · Stop with the run's time · ▾).</summary>
-    public SessionAction SessionCorner(Widgets ui, Rect panel, People people, bool open, bool peopleOpen, bool menuOpen, out Rect head)
+    /// the fifth round, made lighter in round 6) the run control: Play | Live edit while stopped, Pause | Stop with
+    /// the run's time | Live edit while running.</summary>
+    public SessionAction SessionCorner(Widgets ui, Rect panel, People people, bool open, bool peopleOpen, out Rect head)
     {
-        var c = ui.Canvas;
-        bool paused = k.Live?.Runtime.Paused ?? true;
         ui.Panel(panel, CornerRadius);
         head = new Rect(panel.X, panel.Y, panel.W, Head);
         var act = SessionAction.None;
         float y = head.Y + CornerPad + 5, x = head.X + CornerPad + 4;
-        if (IconButton(ui, new Rect(x, y, Btn, Btn), Icon.PanelRight, "session panel", lit: open)) act = SessionAction.Panel;
+        var toggle = new Rect(x, y, Btn, Btn);
+        if (IconButton(ui, toggle, Icon.PanelRight, "session panel", lit: open)) act = SessionAction.Panel;
+        if (toggle.Contains(ui.Input.Pointer)) Tip(toggle, "Inspector", "I");
         x += Btn + 6;
         act = Faces(ui, x, head.Center.Y, people, peopleOpen, act);
-        if (Running) RunControl(ui, head.Right - CornerPad - 4, y, menuOpen, ref act);
-        else
-        {
-            // stopped: a blue Play
-            float playW = 9 + 12 + 5 + MathF.Ceiling(c.Measure("Play")) + 10;
-            var play = new Rect(head.Right - CornerPad - 4 - playW, y, playW, Btn);
-            ui.Place("play", play);
-            bool hover = play.Contains(ui.Input.Pointer);
-            if (hover) ui.Over(play);
-            c.RoundFill(play, BtnRadius, hover ? Theme.Accent with { a = 0.85f } : Theme.Accent);
-            Icons.Draw(c, Icon.Play, new Vector2(play.X + 9 + 6, play.Center.Y), 10, Theme.OnAccent);
-            var shadow = c.TextShadow;
-            c.TextShadow = default;
-            c.Text(play.X + 9 + 12 + 5, ui.TextY(play), "Play", Theme.OnAccent);
-            c.TextShadow = shadow;
-            if (ui.Clicked(play)) act = SessionAction.Play;
-        }
+        RunControl(ui, head.Right - CornerPad - 4, y, ref act);
         return act;
     }
 
-    const float RunSeg = 30, RunMore = 24, CrossedPen = 18;
+    const float LivePart = 30, PausePart = 28;
+    static readonly Color Divider = new(1, 1, 1, 0.4f);
+    const string PlayTip = "Play", StopTip = "Stop", PauseTip = "Pause", ResumeTip = "Resume",
+                 LiveOnTip = "Live edit on · your changes are kept", LiveOffTip = "Live edit off · changes last until Stop";
 
-    /// <summary>The run control while running (round 6), right-aligned to <paramref name="right"/>: one joined blue
-    /// control, Pause (Play while paused) · Stop with the run's time (a crossed pen in it while Live edit is off) · ▾
-    /// for the run settings. Returns its rect.</summary>
-    Rect RunControl(Widgets ui, float right, float y, bool menuOpen, ref SessionAction act)
+    /// <summary>The run control (round 6, EditorSpec 4.2), right-aligned to <paramref name="right"/>: one blue capsule,
+    /// its parts split by thin lines. Stopped: Play | Live edit; running: Pause (Play while paused) | Stop with the
+    /// run's time | Live edit (a pen, or a crossed pen when off). No keys on it: hovering a part shows its tooltip.</summary>
+    Rect RunControl(Widgets ui, float right, float y, ref SessionAction act)
     {
         var c = ui.Canvas;
-        bool paused = k.Live?.Runtime.Paused ?? false;
-        float stopW = 9 + 12 + 5 + MathF.Ceiling(c.Measure("00:00")) + (Live ? 0 : CrossedPen) + 10;
-        var run = new Rect(right - (RunSeg + stopW + RunMore), y, RunSeg + stopW + RunMore, Btn);
-        var pause = new Rect(run.X, y, RunSeg, Btn);
-        var stop = new Rect(pause.Right, y, stopW, Btn);
-        var more = new Rect(stop.Right, y, RunMore, Btn);
+        bool running = Running, paused = running && (k.Live?.Runtime.Paused ?? false);
+        float mainW = running ? 8 + 9 + 6 + MathF.Ceiling(c.Measure("00:00")) + 8 : 9 + 10 + 6 + MathF.Ceiling(c.Measure("Play")) + 9;
+        float w = (running ? PausePart : 0) + mainW + LivePart;
+        var run = new Rect(right - w, y, w, Btn);
+        var pause = new Rect(run.X, y, running ? PausePart : 0, Btn);
+        var main = new Rect(pause.Right, y, mainW, Btn);
+        var live = new Rect(main.Right, y, LivePart, Btn);
+        runParts = (pause, main, live);
         ui.Place("run", run);
-        ui.Place("pause", pause);
-        ui.Place("stop", stop);
-        ui.Place("run menu", more);
+        if (running) ui.Place("pause", pause);
+        ui.Place(running ? "stop" : "play", main);
+        ui.Place("live edit", live);
         c.RoundFill(run, BtnRadius, Theme.Accent);
-        var lift = new Color(1, 1, 1, 0.16f);
         var at = ui.Input.Pointer;
-        var under = pause.Contains(at) ? pause : stop.Contains(at) ? stop : more.Contains(at) ? more : default;
-        if (under.W > 0) { ui.Over(under); c.RoundFill(under, BtnRadius, lift); }
-        if (menuOpen) c.RoundFill(more, BtnRadius, lift);
-        var line = Theme.OnAccent with { a = 0.35f };
-        c.Fill(new Rect(stop.X, y + 8, 1, Btn - 16), line);
-        c.Fill(new Rect(more.X, y + 8, 1, Btn - 16), line);
-        Icons.Draw(c, paused ? Icon.Play : Icon.Pause, pause.Center, 13, Theme.OnAccent);
-        Icons.Draw(c, Icon.Stop, new Vector2(stop.X + 9 + 6, stop.Center.Y), 10, Theme.OnAccent);
+        var under = running && pause.Contains(at) ? pause : main.Contains(at) ? main : live.Contains(at) ? live : default;
+        if (under.W > 0)
+        {
+            ui.Over(under);
+            // the hover clipped to the capsule's radius at its ends
+            var was = c.ClipWithin(under);
+            c.RoundFill(run, BtnRadius, new Color(1, 1, 1, 0.16f));
+            c.Clip(was);
+            if (under == live) Tip(live, Live ? LiveOnTip : LiveOffTip, "Ctrl L");
+            else if (under == main) Tip(main, running ? StopTip : PlayTip, "Ctrl P");
+            else Tip(pause, paused ? ResumeTip : PauseTip, "F2");
+        }
+        if (running) c.Fill(new Rect(main.X, y + (Btn - 16) / 2, 1, 16), Divider);
+        c.Fill(new Rect(live.X, y + (Btn - 16) / 2, 1, 16), Divider);
+        if (running) Icons.Draw(c, paused ? Icon.Play : Icon.Pause, pause.Center, paused ? 10 : 13, Theme.OnAccent);
         var shadow = c.TextShadow;
         c.TextShadow = default;
-        float tx = stop.X + 9 + 12 + 5;
-        tx += c.Text(tx, ui.TextY(stop), RunTime(), Theme.OnAccent);
-        c.TextShadow = shadow;
-        if (!Live)
+        if (running)
         {
-            // Live edit off: a small crossed pen, the only sign
-            var pen = new Vector2(stop.Right - 10 - CrossedPen / 2 + 2, stop.Center.Y);
-            ui.Place("live off", new Rect(pen.X - 8, pen.Y - 8, 16, 16));
-            Icons.Draw(c, Icon.Pencil, pen, 12, Theme.OnAccent);
-            c.Line(pen + new Vector2(-7, -7), pen + new Vector2(7, 7), Theme.Accent, 3.5f);
-            c.Line(pen + new Vector2(-7, -7), pen + new Vector2(7, 7), Theme.OnAccent, 1.5f);
+            Icons.Draw(c, Icon.Stop, new Vector2(main.X + 8 + 4.5f, main.Center.Y), 9, Theme.OnAccent);
+            c.Text(main.X + 8 + 9 + 6, ui.TextY(main), RunTime(), Theme.OnAccent);
         }
-        Icons.Draw(c, Icon.ChevronDown, more.Center, 12, Theme.OnAccent);
-        if (ui.Clicked(pause)) act = SessionAction.Pause;
-        if (ui.Clicked(stop)) act = SessionAction.Stop;
-        if (ui.Clicked(more)) act = SessionAction.RunMenu;
+        else
+        {
+            Icons.Draw(c, Icon.Play, new Vector2(main.X + 9 + 5, main.Center.Y), 10, Theme.OnAccent);
+            c.Text(main.X + 9 + 10 + 6, ui.TextY(main), "Play", Theme.OnAccent);
+        }
+        c.TextShadow = shadow;
+        if (Live) Icons.Draw(c, Icon.Pencil, live.Center, 13, Theme.OnAccent);
+        else
+        {
+            // the crossed pen: the pen, a gap cut along the slash in the control's blue, then the slash
+            var ink = Theme.OnAccent with { a = 0.8f };
+            Icons.Draw(c, Icon.Pencil, live.Center, 13, ink);
+            float u = 13 / 16f;
+            Vector2 a = live.Center + new Vector2(-6.5f, -6.5f) * u, b = live.Center + new Vector2(6.5f, 6.5f) * u;
+            c.Line(a, b, Theme.Accent, 4f);
+            c.Line(a, b, ink, 1.5f);
+        }
+        if (running && ui.Clicked(pause)) act = SessionAction.Pause;
+        if (ui.Clicked(main)) act = running ? SessionAction.Stop : SessionAction.Play;
+        if (ui.Clicked(live)) act = SessionAction.Live;
         return run;
     }
+    (Rect pause, Rect main, Rect live) runParts;
 
-    public enum RunAction { None, Live, PauseOnErrors, Hide, Pause, Stop }
+    // ---- tooltips (EditorSpec 4.3): keys are never printed on buttons; hovering one shows its name and key under it ----
 
-    /// <summary>The run settings under the corner (the run control's ▾): Live edit (Ctrl L) and Pause on errors, each a
-    /// switch with a line under it; then Hide the editor F1, Pause F2, Stop Ctrl P.</summary>
-    public RunAction RunMenu(Widgets ui, Rect head, bool pauseOnErrors)
+    Rect tipUnder;
+    string tipText, tipKey, tipShown;
+
+    /// <summary>Asks for a tooltip under <paramref name="r"/> this frame (drawn last, by <see cref="DrawTip"/>).</summary>
+    public void Tip(Rect r, string text, string key = null) { tipUnder = r; tipText = text; tipKey = key; }
+
+    /// <summary>Draws this frame's tooltip, if one was asked for, over everything else; then forgets it.</summary>
+    public void DrawTip(Widgets ui, float screenW)
     {
+        tipShown = tipText;
+        if (tipText == null) return;
         var c = ui.Canvas;
-        bool paused = k.Live?.Runtime.Paused ?? false;
-        const float w = 300, switchH = 50, rowH = 34;
-        var panel = new Rect(head.Right - w, head.Bottom + 10, w, 10 + 2 * switchH + 9 + 3 * rowH + 10);
-        ui.Panel(panel, 20);
-        ui.Place("run settings", panel);
-        var act = RunAction.None;
-        float y = panel.Y + 10;
-        if (SwitchRow(ui, new Rect(panel.X + 10, y, w - 20, switchH), "live edit", "Live edit", Live ? LiveOnLine : LiveOffLine, "Ctrl L", Live)) act = RunAction.Live;
-        y += switchH;
-        if (SwitchRow(ui, new Rect(panel.X + 10, y, w - 20, switchH), "pause on errors", "Pause on errors", "An error in the game pauses it", null, pauseOnErrors)) act = RunAction.PauseOnErrors;
-        y += switchH + 4;
-        c.Fill(new Rect(panel.X + 18, y, w - 36, 1), Separator);
-        y += 5;
-        if (MenuRow(ui, new Rect(panel.X + 10, y, w - 20, rowH), Icon.PanelRight, "Hide the editor", "F1", "run hide")) act = RunAction.Hide;
-        y += rowH;
-        if (MenuRow(ui, new Rect(panel.X + 10, y, w - 20, rowH), paused ? Icon.Play : Icon.Pause, paused ? "Resume" : "Pause", "F2", "run pause")) act = RunAction.Pause;
-        y += rowH;
-        if (MenuRow(ui, new Rect(panel.X + 10, y, w - 20, rowH), Icon.Stop, "Stop", "Ctrl P", "run stop")) act = RunAction.Stop;
-        return act;
-    }
-    const string LiveOnLine = "Your changes are kept in the scene", LiveOffLine = "Changes last until Stop";
-
-    static bool SwitchRow(Widgets ui, Rect r, string id, string label, string line, string key, bool on)
-    {
-        var c = ui.Canvas;
-        var tick = new Rect(r.X + 8, r.Y + 9, 26, 15);
-        bool hover = r.Contains(ui.Input.Pointer);
-        if (hover) { ui.Over(r); c.RoundFill(r, 12, HoverFill); }
-        Switch(ui, tick, id, on);
-        ui.Place(id + " row", r);
-        c.Text(tick.Right + 10, tick.Center.Y - c.LineHeight() / 2, label, Theme.Text);
-        c.Text(tick.Right + 10, tick.Center.Y - c.LineHeight() / 2 + 19, line, Theme.Dim, TextSize.Small);
-        if (key != null) KeyChip(c, r.Right - 10 - ChipW(c, key), tick.Center.Y, key, Theme.Text, new Color(1, 1, 1, 0.14f));
-        return ui.Clicked(r);
+        float w = 10 + MathF.Ceiling(c.Measure(tipText)) + (tipKey != null ? 8 + ChipW(c, tipKey) : 0) + 6;
+        float x = Math.Clamp(tipUnder.Center.X - w / 2, 4, screenW - 4 - w);
+        var r = new Rect(x, tipUnder.Bottom + 8, w, 28);
+        ui.Panel(r, 9);
+        ui.Place("tooltip", r);
+        c.Text(r.X + 10, ui.TextY(r), tipText, Theme.Text);
+        if (tipKey != null) KeyChip(c, r.Right - 6 - ChipW(c, tipKey), r.Center.Y, tipKey, Theme.Text, new Color(1, 1, 1, 0.2f));
+        tipText = null; tipKey = null;
     }
 
-    static bool MenuRow(Widgets ui, Rect r, Icon icon, string label, string key, string id)
-    {
-        var c = ui.Canvas;
-        ui.Place(id, r);
-        bool hover = r.Contains(ui.Input.Pointer);
-        if (hover) { ui.Over(r); c.RoundFill(r, 10, HoverFill); }
-        Icons.Draw(c, icon, new Vector2(r.X + 8 + 13, r.Center.Y), 14, Theme.Text);
-        c.Text(r.X + 8 + 26 + 10, ui.TextY(r), label, Theme.Text);
-        KeyChip(c, r.Right - 10 - ChipW(c, key), r.Center.Y, key, Theme.Text, new Color(1, 1, 1, 0.14f));
-        return ui.Clicked(r);
-    }
+    /// <summary>The tooltip drawn last frame (checks read it), or null.</summary>
+    public string TipShown => tipShown;
 
     /// <summary>The people here as overlapping avatars from <paramref name="x"/> (up to four), then, while you're
     /// alone, a dashed invite circle. Returns People (a face clicked) or Invite.</summary>
@@ -348,6 +325,7 @@ public sealed partial class FocusChrome
             var p = people.All[i];
             Avatar(c, new Vector2(x + r + i * step, cy), p, r, ReferenceEquals(p, people.Following));
         }
+        if (hover) Tip(group, "People and sharing");
         if (ui.Clicked(group)) act = SessionAction.People;
         if (alone && ui.Clicked(circle) && !group.Contains(ui.Input.Pointer)) act = SessionAction.Invite;
         return act;
@@ -363,72 +341,55 @@ public sealed partial class FocusChrome
         }
     }
 
-    /// <summary>The editor hidden (round 6): only a small pill at the top right, Pause F2, the blue Stop with the run's
-    /// time and Ctrl P, and Editor F1; no avatars. The game owns the mouse and keys, so it's for reading the keys: F1
-    /// brings the editor back over the same running frame.</summary>
+    /// <summary>The editor hidden (round 6, EditorSpec 4.5): only a small pill at the top right, the run control (Pause |
+    /// Stop with the time | Live edit) and Editor; no avatars. The game owns the mouse and keys, so each part's key
+    /// floats under it (F2, Ctrl P, Ctrl L, F1): F1 brings the editor back over the same running frame.</summary>
     public SessionAction PlayPill(Widgets ui, float screenW, float m, out Rect pill)
     {
         var c = ui.Canvas;
-        bool running = Running, paused = running && (k.Live?.Runtime.Paused ?? true);
-        float pauseW = 8 + 14 + 6 + ChipW(c, "F2") + 8;
-        float stopW = 9 + 12 + 5 + MathF.Ceiling(c.Measure(running ? "00:00" : "Play")) + 8 + ChipW(c, "Ctrl P") + 8;
-        float editW = 10 + 14 + 6 + MathF.Ceiling(c.Measure("Editor")) + 8 + ChipW(c, "F1") + 8;
-        float w = CornerPad + 4 + (running ? pauseW + 6 : 0) + stopW + 6 + editW + CornerPad + 4;
-        pill = new Rect(screenW - m - w, m, w, Head);
-        ui.Panel(pill, CornerRadius);
+        const float pad = 4, gap = 4;
+        float editW = 9 + 13 + 6 + MathF.Ceiling(c.Measure("Editor")) + 9;
+        // the run control measured as drawn: right-aligned before Editor
+        bool running = Running;
+        float mainW = running ? 8 + 9 + 6 + MathF.Ceiling(c.Measure("00:00")) + 8 : 9 + 10 + 6 + MathF.Ceiling(c.Measure("Play")) + 9;
+        float runW = (running ? PausePart : 0) + mainW + LivePart;
+        float w = pad + runW + gap + editW + pad, h = Btn + 2 * pad;
+        pill = new Rect(screenW - m - w, m, w, h);
+        ui.Panel(pill, 14);
         var act = SessionAction.None;
-        float cy = pill.Center.Y, x = pill.X + CornerPad + 4, by = pill.Y + CornerPad + 5;
-        if (running)
-        {
-            if (KeyButton(ui, new Rect(x, by, pauseW, Btn), paused ? Icon.Play : Icon.Pause, null, "F2", "pause", new Color(1, 1, 1, 0.2f))) act = SessionAction.Pause;
-            x += pauseW + 6;
-        }
-        // the blue Stop with the run's time (Play while stopped), its key on it
-        var stop = new Rect(x, by, stopW, Btn);
-        ui.Place(running ? "stop" : "play", stop);
-        bool over = stop.Contains(ui.Input.Pointer);
-        if (over) ui.Over(stop);
-        c.RoundFill(stop, BtnRadius, over ? Theme.Accent with { a = 0.85f } : Theme.Accent);
-        Icons.Draw(c, running ? Icon.Stop : Icon.Play, new Vector2(stop.X + 9 + 6, cy), 10, Theme.OnAccent);
-        var shadow = c.TextShadow;
-        c.TextShadow = default;
-        float sx = stop.X + 9 + 12 + 5;
-        sx += c.Text(sx, ui.TextY(stop), running ? RunTime() : "Play", Theme.OnAccent) + 8;
-        KeyChip(c, sx, cy, "Ctrl P", Theme.OnAccent, new Color(1, 1, 1, 0.2f));
-        c.TextShadow = shadow;
-        if (ui.Clicked(stop)) act = running ? SessionAction.Stop : SessionAction.Play;
-        x += stopW + 6;
-        var edit = new Rect(x, by, editW, Btn);
+        float by = pill.Y + pad;
+        RunControl(ui, pill.X + pad + runW, by, ref act);
+        var edit = new Rect(pill.X + pad + runW + gap, by, editW, Btn);
         ui.Place("edit", edit);
         bool hover = edit.Contains(ui.Input.Pointer);
-        if (hover) ui.Over(edit);
+        if (hover) { ui.Over(edit); Tip(edit, "Show the editor", "F1"); }
         c.RoundFill(edit, BtnRadius, hover ? new Color(1, 1, 1, 1) : On);
-        Icons.Draw(c, Icon.Pencil, new Vector2(edit.X + 10 + 7, cy), 12, OnInk);
+        Icons.Draw(c, Icon.Eye, new Vector2(edit.X + 9 + 6.5f, edit.Center.Y), 13, OnInk);
+        var shadow = c.TextShadow;
         c.TextShadow = default;
-        float ex = edit.X + 10 + 14 + 6;
-        ex += c.Text(ex, ui.TextY(edit), "Editor", OnInk) + 8;
-        KeyChip(c, ex, cy, "F1", OnInk, new Color(0, 0, 0, 0.12f));
+        c.Text(edit.X + 9 + 13 + 6, ui.TextY(edit), "Editor", OnInk);
         c.TextShadow = shadow;
         if (ui.Clicked(edit)) act = SessionAction.Edit;
+        // the game has the mouse: each part's key floats under it, on its own small glass (EditorSpec 4.3, 4.5)
+        float ky = pill.Bottom + 9;
+        if (running) FloatingKey(ui, runParts.pause, ky, "F2", "key pause");
+        FloatingKey(ui, runParts.main, ky, "Ctrl P", "key stop");
+        FloatingKey(ui, runParts.live, ky, "Ctrl L", "key live");
+        FloatingKey(ui, edit, ky, "F1", "key editor");
         return act;
     }
 
-    public static float ChipW(UiCanvas c, string key) => MathF.Ceiling(c.Measure(key, TextSize.Small)) + 10;
-
-    /// <summary>An icon (and words) with its key on a chip after it.</summary>
-    static bool KeyButton(Widgets ui, Rect r, Icon icon, string label, string key, string id, Color chip)
+    static void FloatingKey(Widgets ui, Rect part, float y, string key, string id)
     {
-        ui.Place(id, r);
         var c = ui.Canvas;
-        bool hover = r.Contains(ui.Input.Pointer);
-        if (hover) { ui.Over(r); c.RoundFill(r, BtnRadius, HoverFill); }
-        float x = r.X + 8;
-        Icons.Draw(c, icon, new Vector2(x + 7, r.Center.Y), 13, Theme.Text);
-        x += 14 + 6;
-        if (label != null) x += c.Text(x, ui.TextY(r), label, Theme.Text) + 6;
-        KeyChip(c, x, r.Center.Y, key, Theme.Text, chip);
-        return ui.Clicked(r);
+        float kw = ChipW(c, key);
+        var glass = new Rect(part.Center.X - kw / 2 - 2, y, kw + 4, 20);
+        c.RoundFill(glass, 7, new Color(20 / 255f, 26 / 255f, 24 / 255f, 0.6f));
+        ui.Place(id, glass);
+        KeyChip(c, glass.X + 2, glass.Center.Y, key, Theme.Text, new Color(1, 1, 1, 0.2f));
     }
+
+    public static float ChipW(UiCanvas c, string key) => MathF.Ceiling(c.Measure(key, TextSize.Small)) + 10;
 
     // ---- the scene list ----
 

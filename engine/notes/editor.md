@@ -5,17 +5,20 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
-**Round 16 (round 6, E1a+E1b): a lighter corner; Live edit in the run's ▾ menu (Ctrl L); assets follow it.**
-- Stopped: the corner is the inspector toggle, the people (dashed + when alone) and a blue Play.
-- Running: one joined blue run control, Pause (Play while paused) · Stop with the run time · ▾ (ids "pause", "stop",
-  "run menu", the whole "run"). No separate Live or Restart buttons. With Live edit off a small crossed pen shows
-  inside Stop ("live off"), the only sign.
-- ▾ opens the run settings ("run settings"): Live edit (Ctrl L, on by default, saved per person) and Pause on
-  errors (the console's switch), each with a line under it; then Hide the editor F1, Pause F2, Stop Ctrl P.
-  Turning Live edit off or on toasts "Live edit off · changes last until Stop" / "Live edit on · your changes are kept".
-- Editor hidden: only a small pill, Pause F2, the blue Stop with the time and Ctrl P, Editor F1; no avatars.
-- The people popover from the avatars was already there (who, where, Edit/Play, Follow/Go to, Copy link);
-  Invite by name is next (E1c).
+**Round 16 (round 6 as revised in f1d739a, E1a+E1b): one run control with Live edit on it; keys never on buttons.**
+(`docs/status/editor/r16-running.png`, `r16-live-tip.png`, `r16-live-off.png`, `r16-hidden.png`, `r16-stopped.png`)
+- The session corner: the inspector toggle, the people, and one blue run control split by thin lines. Stopped:
+  Play | Live edit. Running: Pause (Play while paused) | Stop with the run time | Live edit. Live edit is a pen
+  (on) or a crossed pen (off, at .8); click or Ctrl L toggles it; saved per person, on by default. No ▾ menu (cut
+  the same hour it was built), no switch toasts.
+- Keys are never printed on buttons: hovering a run part, the inspector toggle or the avatars shows a tooltip
+  under it with the name and a key cap (`FocusChrome.Tip`, drawn last by `DrawTip`).
+- Editor hidden: a small pill with the same run control and Editor (eye); F2, Ctrl P, Ctrl L, F1 float under
+  each part on their own small glass. No avatars.
+- Live edit off: each edit while running toasts "For this run only · Speed 9 → 3 · Keep" (edits in a row update
+  the one toast, `Toasts.OfferOnce`); Keep keeps that change. Stop: "Stopped · N changes from this run weren't kept ·
+  Keep them". Live edit on: no toast.
+- Pause on errors stays in the console and on the error toast (it already was).
 - Assets (R5): with Live off while running, a data asset's field typed in the library pane (or its Open large) is
   sent as engine's `now file "path" ADDRESS value`; the pane shows the run's value; Stop's toast counts it and
   "Keep them" sends `file set`. Live on keeps `file set` (the file and the running copy). A prefab's fields in the
