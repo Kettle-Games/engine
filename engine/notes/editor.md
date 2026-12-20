@@ -5,6 +5,15 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 10: a picked tree's box hugs it.** (`docs/status/editor/r10-tree-box-hugs.png`; before: `r9-tree-dragging.png`)
+- The Coordinator saw the box round birch 609 reach from the top of the view to the tool pill. Its LOD0 bounds are
+  right (4.6 × 9.3 × 4.8 m, × 1.29), but a box's corners near the camera project far wider than the tree. Now the box
+  is the screen extent of the mesh's outermost points along 26 directions (found once per kind from its vertices),
+  turned, scaled and dragged with the tree: 235 × 485 px where it was ~380 × 590. With no vertices, the bounds box
+  as before.
+- The kinds' looks are cached per component, not per object (two fields on one object no longer share).
+- Check: editor-bards-pass (a spindle-shaped mesh in 4 m bounds: its box is under 0.3 as wide as tall).
+
 **Round 9: a picked tree in the inspector, picked by its look, and followed while dragged.**
 (`docs/status/editor/r9-tree-crown-picked.png`, `r9-tree-dragging.png`, `r9-tree-released.png`) The Coordinator's three asks on Round 8.
 - The inspector shows the picked tree, not its field's object: "birch 609", "in Props · a placed item of its Scatter
