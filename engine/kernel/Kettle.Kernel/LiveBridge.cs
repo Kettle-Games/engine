@@ -49,6 +49,7 @@ public sealed partial class LiveBridge
 
     void Apply(Delta d)
     {
+        if (IsTerrain(d)) { TerrainFollow(d); return; }   // a terrain's stroke: the loaded terrain follows (TerrainBrush.cs)
         // a data asset's field (`file set`): the game's loaded copies take it ("fields.fogEnd" in a converted asset)
         if (d.Kind == DeltaKind.FileMoved && d.Field != null && d.Path == d.OldPath)
         {

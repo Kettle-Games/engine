@@ -5,6 +5,23 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 20: engine's bards-studio-run findings; the Coordinator's toast notes (studio-stopped-offer).**
+- Running with Live edit on, your own edits (mouse, shell, command bar) get no toast (`Toasts.Quiet`); the game
+  shows them. Others' changes, undo and Stop's offer still toast. Edits in a row by the same hand update one toast;
+  at most two show.
+- Toasts and History rows: "·" and "→" (no ASCII "-" and "->"); a vector says only the axes that changed, as the
+  inspector rounds them: "The Old Oak · position X 148.49 → 99". The UI font bakes curly quotes (the library's
+  "0 matching “Horse”" no longer draws "?"). Stop clears the run's "For this run only" toast.
+- A library drop lands on the terrain: `SceneCamera.Surface` (static; the editor host sets `TerrainGround.Hit`,
+  which marches the pointer's ray over `Terrain.activeTerrains`). The Flower now lands at y 40.2, not 0;
+  bards-studio-run checks y > 5. The same ground serves presence pointers.
+- The library counts converted `.kmodel` as models, `.mat` as materials and `.mid` as sounds (kernel
+  `FileIndex.TypeOf`; told engine).
+- The docked (non-Focus) layout has a "Live edit: on/off" button in its top bar. Still Focus only: the asset pane.
+- Not found yet: the ~1.5 B a frame on the editor's main thread outside the game frame (engine's item 5).
+- Checks: editor-live-edit (no toast with Live on); toast wording in editor-focus, editor-shell, editor-bards-pass,
+  shell-locks (editor-shell and editor-bards-pass read toasts' words while running, so they set Quiet = null).
+
 **Round 19: structure edits for this run only; framing by renderer bounds; hierarchy icons; remote cursors.**
 - Running with Live edit off, the shell's structure edits (create, place, delete, rename, active, reparent, add,
   remove) go as engine's `now …` (CommandSender.ForNow): the running game only, a quiet "For this run only · …"
@@ -18,6 +35,12 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
   MusicZone → music, particles → effect, WaterBody → water. The hierarchy filter leads with a search glass
   (TextField's icon).
 - Other people's pointers are cursor-remote.svg in their colour with its white edge.
+- People and sharing (Coordinator's nits on r17-people): its buttons are as wide as their words, from the left;
+  the secondary ones on the theme's button fill; Copy invite link's dark words drawn with weight (dark on white
+  blends thin in linear light). Your row says your name with "(you)", or "You" alone when you have no name. The
+  panel is there; over the black test grid its glass reads as black. r17-people.png retaken.
+- Run-only field edits are remembered by #id (a rename for now can't lose them); none kept for objects deleted
+  for now (engine's NowStructure.Deletes).
 
 **Round 18: the SVG icon set (EditorSpec §5).** (`docs/status/editor/icons.png`: each at 24, 16 and 12 pt)
 - `Icon` now has one entry per file in docs/editor-look/icons (65: `camera-speed.svg` is `Icon.CameraSpeed`). The

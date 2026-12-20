@@ -41,6 +41,12 @@ static class NowStructureChecks
         Ok(k, $"now {id}.Transform.localPosition (4, 5, 6)");
         Expect.Equal(5f, box.transform.localPosition.Y, "a field of an object made for now");
 
+        // it can be selected (the shell selects what it just placed), and `now this` reaches it
+        Ok(k, $"select {id}");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == box.id, "an object made for now is selectable");
+        Ok(k, "now this.Transform.localPosition (4, 5, 6)");
+        Expect.That(!k.Run("this.Transform.localPosition (0, 0, 0)", Who.Check).Ok, "but not changed in the scene, where it isn't");
+
         // the scene's own objects, for now
         var oak = live.Find("World/Oak");
         Ok(k, "now rename World/Oak Elm");
@@ -78,6 +84,7 @@ static class NowStructureChecks
         Expect.That(stopped.Find("World/Box") == null && stopped.Find("World/Oak") != null && stopped.Find("World/Ground") != null
                     && stopped.Find("Sun").activeSelf && stopped.Find("Player") != null, "Stop builds the scene as it was");
         Expect.Equal(0, bridge.NowStructure.Lines(stopped).Count, "nothing listed for the new run");
+        Expect.Equal(0, k.Selection.Selected.Count, "what only ran is no longer selected");
         Expect.That(!k.Run("now create Box", Who.Check).Ok, "stopped, there's nothing to change for now");
 
         // Keep them: the lines replayed as plain commands, one step

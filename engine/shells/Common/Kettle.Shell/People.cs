@@ -345,15 +345,17 @@ public sealed partial class FocusChrome
         c.Fill(new Rect(panel.X + 14, y + 3, w - 28, 1), Separator);
         y += 9;
         // Copy invite link (strong), Invite by name, Follow…
+        // each as wide as its words (13 either side), from the left, 6 apart; Invite by name grows into its field
         float bx = panel.X + pad;
-        float copyW = MathF.Ceiling(c.Measure("Copy invite link", TextSize.Small)) + 18;
-        var copy = new Rect(bx, y, copyW, 26);
+        float Fit(string label) => MathF.Ceiling(c.Measure(label, TextSize.Small)) + 26;
+        var copy = new Rect(bx, y, Fit("Copy invite link"), 26);
         if (SmallButton(ui, copy, "Copy invite link", "copy link", strong: true)) act = PersonAction.CopyLink;
         bx = copy.Right + 6;
-        float followW = MathF.Ceiling(c.Measure("Follow…", TextSize.Small)) + 18;
-        var follow = new Rect(panel.Right - pad - followW, y, followW, 26);
-        var invite = new Rect(bx, y, follow.X - 6 - bx, 26);
-        if (ui.Focused == "invite name")
+        float followW = Fit("Follow…");
+        bool typing = ui.Focused == "invite name";
+        var invite = new Rect(bx, y, typing ? panel.Right - pad - followW - 6 - bx : Fit("Invite by name"), 26);
+        var follow = new Rect(invite.Right + 6, y, followW, 26);
+        if (typing)
         {
             if (ui.TextField(invite, "invite name", "", out var typed, "Their name") && typed != null && typed.Trim().Length > 0) { name = typed.Trim(); act = PersonAction.InviteByName; }
         }
@@ -370,11 +372,13 @@ public sealed partial class FocusChrome
         ui.Place(id, r);
         bool hover = r.Contains(ui.Input.Pointer);
         if (hover) ui.Over(r);
-        c.RoundFill(r, 8, strong ? (hover ? new Color(1, 1, 1, 1) : On) : new Color(1, 1, 1, hover ? 0.22f : 0.14f));
+        c.RoundFill(r, 8, strong ? (hover ? new Color(1, 1, 1, 1) : On) : hover ? Theme.ButtonHover : Theme.Button);
         var shadow = c.TextShadow;
         if (strong) c.TextShadow = default;
-        float tw = c.Measure(label, TextSize.Small);
-        c.Text(r.X + (r.W - tw) / 2, ui.TextY(r, TextSize.Small), label, strong ? OnInk : Theme.Text, TextSize.Small);
+        float tw = c.Measure(label, TextSize.Small), tx = r.X + (r.W - tw) / 2, ty = ui.TextY(r, TextSize.Small);
+        c.Text(tx, ty, label, strong ? OnInk : Theme.Text, TextSize.Small);
+        // dark words on white blend thin (the overlay blends in linear light): two more passes give them the board's weight
+        if (strong) { c.Text(tx, ty, label, OnInk, TextSize.Small); c.Text(tx, ty, label, OnInk, TextSize.Small); }
         c.TextShadow = shadow;
         return ui.Clicked(r);
     }

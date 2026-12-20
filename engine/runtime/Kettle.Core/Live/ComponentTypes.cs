@@ -97,6 +97,8 @@ public sealed class FieldBinding
 
     /// <summary>The field of a data asset or a [Serializable] value (no scene: assets are found in the current runtime).</summary>
     internal void SetOn(object target, Value v) => field.SetValue(target, FromValue(v, FieldType, null, Name));
+    /// <summary>The field's value itself, not as a Value.</summary>
+    internal object Raw(object target) => field.GetValue(target);
     internal Value GetFrom(object target, int depth) => ToValue(field.GetValue(target), FieldType, depth);
 
     // a list or array default is copied, so behaviours don't share the sample's

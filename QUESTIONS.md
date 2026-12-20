@@ -542,3 +542,16 @@ The game always runs in the editor and never restarts on Play/Edit, so testing a
 into the Overworld) means quitting and running `kettle edit` again. Proposed: `restart` in Ctrl K and the ⋯ menu, which
 saves unsaved edits and starts a fresh process on the start scene (as the project switcher hands over), the only way
 statics in game code reset too. Not built until you say.
+
+## Bards: a boar's guarded box starts at its root's height, so downhill of it nobody is "in" (net lane, 2026-12-20)
+
+A Bards issue for you to decide; Kettle doesn't change Bards. Every WildBoar has `areaCenter (0, 3, 0)` and
+`areaSize (40, 6, 40)`. Its box (`BeatAttacker.Contains`, Bards' own math, not a collider) therefore runs from the
+root's height up to 6 m above it. The world plan puts each root on the ground, so a player whose feet are even a few
+centimetres below the root's height is outside the box, and the boar never notices them.
+- At Bellow Woods 1 the ground falls away from the root: 35.62 m two to three metres out against the root's 36.00 m.
+  Standing beside it, host or joiner, nothing happens. Bellow Woods 2, on level ground, charges as it should.
+- Not Kettle's: our terrain matches the plan's placements to 1–3 cm at all 18 crow and boar roots, and our bards'
+  feet sit on it (0–4 cm). So Unity behaves the same.
+- A fix in Bards, if you want one: let the box reach below the root, e.g. `areaCenter (0, 1, 0)` (2 m below to 4 m
+  above), in the boar profile or on each placed boar.

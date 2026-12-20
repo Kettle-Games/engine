@@ -16,6 +16,8 @@ public interface IRuntimeSystem
     void FieldWritten(Behaviour b, string field) { }
     /// <summary>A scene left the runtime (its components were already disabled and destroyed).</summary>
     void SceneUnloaded(LiveScene scene) { }
+    /// <summary>Stop or Play: edits made for now (Live edit off) go back to how they were, as asset fields do.</summary>
+    void PutBackForNow() { }
 }
 
 public sealed partial class Runtime

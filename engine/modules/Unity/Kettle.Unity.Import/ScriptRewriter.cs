@@ -30,6 +30,7 @@ public sealed class RewriteRule
         "conversion" => $"{From} → {string.Join("/", On)}",
         "indexer" => $"{string.Join("/", On)}[{From}]",
         "generic" => $"{From}<{string.Join("/", On)}>" + (Args is int g ? "(" + g + ")" : ""),
+        "foreach" => "foreach over " + string.Join("/", On),
         _ => Kind,
     };
 
@@ -320,6 +321,9 @@ public sealed class ScriptRewriter
                 case AssignmentExpressionSyntax ae when !ae.HasAnnotation(Swapped):
                     CollectOperator(model, ae, edits);
                     break;
+                case ForEachStatementSyntax fe:
+                    CollectForEach(model, fe, edits);
+                    break;
                 case ElementAccessExpressionSyntax ea when ea.ArgumentList.Arguments.Count == 1
                                                           && !(ea.Parent is AssignmentExpressionSyntax pa && pa.Left == ea):
                     CollectIndexer(model, ea, edits);
@@ -337,9 +341,16 @@ public sealed class ScriptRewriter
         // bound: resolved, or only a near miss (wrong arguments: v.Normalize() finds the static Normalize(Vector3))
         bool bound = info.Symbol != null || firstPass && info.CandidateSymbols.Length > 0 && Rules.Any(r => r.Bound && r.From == ma.Name.Identifier.Text);
         var symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
-        if (bound && (!firstPass || SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, game))) return;
         string name = ma.Name.Identifier.Text;
         var invocation = ma.Parent is InvocationExpressionSyntax inv && inv.Expression == ma ? inv : null;
+        // list.Sort(keptComparer): fine in Unity's Mono, a new delegate each call in .NET (a "bound" member rule)
+        if (info.Symbol is IMethodSymbol { Name: "Sort", ContainingType: { Name: "List", ContainingNamespace: { Name: "Generic" } } } sort
+            && sort.Parameters.Length == 1 && sort.Parameters[0].Type is INamedTypeSymbol { Name: "IComparer" })
+        {
+            var sortRule = Rules.FirstOrDefault(r => r.Kind == "member" && r.Bound && r.From == name && r.On.Contains("List") && Fits(r, invocation, model, ma));
+            if (sortRule != null) { edits[invocation] = new Edit(sortRule, "member"); return; }
+        }
+        if (bound && (!firstPass || SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, game))) return;
 
         var receiver = model.GetSymbolInfo(ma.Expression).Symbol;
         string staticType = receiver is INamedTypeSymbol t ? t.Name
@@ -362,6 +373,16 @@ public sealed class ScriptRewriter
         }
         if (rule == null) return;
         edits[rule.Args != null ? invocation : ma] = new Edit(rule, "member");
+    }
+
+    // foreach over IReadOnlyList<T> / IList<T>: the boxed enumerator allocates each loop (in Unity too); walked by index
+    void CollectForEach(SemanticModel model, ForEachStatementSyntax fe, Dictionary<SyntaxNode, Edit> edits)
+    {
+        if (edits.ContainsKey(fe.Expression)) return;
+        if (model.GetTypeInfo(fe.Expression).Type is not INamedTypeSymbol { TypeKind: TypeKind.Interface, IsGenericType: true } type
+            || type.ContainingNamespace?.ToDisplayString() != "System.Collections.Generic") return;
+        var rule = Rules.FirstOrDefault(r => r.Kind == "foreach" && r.On.Contains(type.Name));
+        if (rule != null) edits[fe.Expression] = new Edit(rule, "conversion");
     }
 
     // m[i] on a type whose indexer means something else in Kettle (Unity's Matrix4x4[int]): From is the index's type

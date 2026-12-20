@@ -50,6 +50,7 @@ public sealed class ScriptHost : IDisposable
 
     (AssemblyLoadContext, Assembly) Make(ScriptCompiler.Result r)
     {
+        last = r;
         Generation++;
         var c = new AssemblyLoadContext($"{name} {Generation}", isCollectible: true);
         if (plugins != null)
@@ -74,6 +75,22 @@ public sealed class ScriptHost : IDisposable
         var report = runtime.HotSwap(old, Assembly);
         Previous = Unload(oldContext);
         Log.Info($"{name}: generation {Generation} — {report}");
+        return report;
+    }
+
+    ScriptCompiler.Result last;
+
+    /// <summary>Unity's domain reload on entering Play: the same compiled code loaded afresh and swapped in, so every
+    /// static starts as the code sets it (Bards' offline spawner remembers its player in one). Nothing is compiled.
+    /// Call it with the scenes unloaded (<see cref="Runtime.Play"/> does, through <see cref="Runtime.FreshStatics"/>).</summary>
+    public SwapReport Fresh(Runtime runtime)
+    {
+        if (last == null || Assembly == null) return null;
+        var old = Assembly;
+        var oldContext = context;
+        (context, Assembly) = Make(last);
+        var report = runtime.HotSwap(old, Assembly);
+        Previous = Unload(oldContext);
         return report;
     }
 

@@ -43,8 +43,10 @@ public sealed class FileIndex
         return System.IO.Path.GetExtension(p) switch
         {
             ".png" or ".jpg" or ".jpeg" or ".tga" or ".ktx2" or ".exr" or ".hdr" => "texture",
-            ".gltf" or ".glb" or ".fbx" or ".obj" => "model",
-            ".wav" or ".ogg" or ".flac" or ".mp3" => "audio",
+            // .kmodel and .mat: a converted Unity project's own (bards-convert); .mid: its music
+            ".gltf" or ".glb" or ".fbx" or ".obj" or ".kmodel" => "model",
+            ".mat" => "material",
+            ".wav" or ".ogg" or ".flac" or ".mp3" or ".mid" => "audio",
             ".cs" => "script",
             ".slang" or ".hlsl" => "shader",
             ".ttf" or ".otf" => "font",
@@ -153,6 +155,8 @@ public static class Files
         "file-duplicate" => new DuplicateFile(v.Get("from").AsString, v.Get("to").AsString, ObjectId.Parse(v.Get("id").AsString)),
         "file-delete" => new DeleteFile(v.Get("path").AsString),
         "file-set" => SetFileField.From(v),
+        "file-terrain-stroke" => TerrainStrokeEdit.From(v),
+        "file-terrain-entry" => TerrainEntryEdit.From(v),
         "file-label" => new LabelFile(v.Get("path").AsString, v.Get("labels").Items.Select(x => x.AsString).ToList()),
         _ => null,
     };

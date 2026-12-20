@@ -114,7 +114,30 @@ public sealed class Texture2D : Texture
     }
 
     /// <summary>Hands the pixels set so far to whatever draws the texture.</summary>
-    public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) => version++;
+    public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) { version++; wholeVersion = version; rowsLo = int.MaxValue; rowsHi = -1; }
+
+    /// <summary>Hands on a change to rows <paramref name="y0"/>..<paramref name="y1"/> only (a brush painting it): a
+    /// renderer that had the texture before can upload just those rows (<see cref="ChangedRows"/>).</summary>
+    public void ApplyRows(int y0, int y1)
+    {
+        version++;
+        rowsLo = Math.Min(rowsLo, Math.Clamp(y0, 0, h - 1));
+        rowsHi = Math.Max(rowsHi, Math.Clamp(y1, 0, h - 1));
+    }
+
+    /// <summary>Which rows changed since the renderer's copy at <paramref name="since"/> (a <see cref="version"/>):
+    /// false when the whole picture must go again (an <see cref="Apply"/> since, or none of it is on the GPU yet). The
+    /// rows are a superset: every row given to <see cref="ApplyRows"/> since the last whole Apply.</summary>
+    public bool ChangedRows(int since, out int y0, out int y1)
+    {
+        y0 = rowsLo; y1 = rowsHi;
+        return since >= wholeVersion && since <= version && rowsHi >= rowsLo;
+    }
+    int wholeVersion, rowsLo = int.MaxValue, rowsHi = -1;
+
+    /// <summary>The pixels to change in place (RGBA bytes, bottom row first); hand the change on with
+    /// <see cref="Apply"/> or <see cref="ApplyRows"/>.</summary>
+    public Span<byte> PixelsToChange => pixels;
     /// <summary>Kettle keeps every texture's pixels: always true.</summary>
     public bool isReadable => true;
 
