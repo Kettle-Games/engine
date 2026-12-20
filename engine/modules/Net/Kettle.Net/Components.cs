@@ -718,6 +718,7 @@ public static class NetModule
     {
         runtime.Types.Register<NetworkObject>();
         runtime.Types.Register<NetworkTransform>();
+        runtime.Types.Register<NetworkManagerBehaviour>();
         return runtime.Add(new NetworkSession(runtime));
     }
 }

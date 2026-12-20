@@ -397,6 +397,50 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## live-sessions-tls: "Oak readable on the wire", once (20 Dec)
+
+Linux at next b272f88 failed once: the relay found "Oak" in the bytes between the clients and `kettle serve`. Nothing
+goes out before TLS:
+- `SessionDial.Connect` with a token, and `SessionListener` with a certificate, both finish the TLS handshake before a
+  `StreamWire` exists. Every client in the check dials with a token, its redials too.
+- The plain-TCP probe goes straight to the server, not through the relay.
+- The handshake's only clear text is the certificate's "CN=kettle serve", and only under TLS 1.2.
+
+It was chance. The relay sees about 26 KB of ciphertext, and any given 3 bytes turn up in that about one run in 700:
+0.12% of 20,000 random 26 KB buffers hold "Oak". The longer strings in the same test ("FF0000", "localPosition") have
+never matched.
+
+The check now looks only for strings of 7 bytes or more, each of which is in the plain messages (an op's label
+reads "set World/Oak.Shape.color #FF0000"): "World/Oak", "#FF0000", "\"hello\"", "localPosition" and the invite's
+secret. A chance match is then about 1 in 10¹² per run. It also keeps each direction of each link apart, so a match
+can't span two unrelated chunks.
+
+On c2e5d3a's Linux CI the whole check run then crashed (exit 134) right after live-sessions-presence: "Stream was not
+readable" in `TcpWire.Read`. That was a real bug, in the kernel's file. A TcpWire made its `StreamReader` on its
+reading thread, so a wire disposed at once could hand that thread a closed stream, and the throw on a background
+thread ended the process. live-sessions-tls's plain probe could do just that. The reader is now made in the
+constructor, and the thread also ends quietly on ArgumentException and InvalidOperationException. live-sessions-tls
+now opens and closes 200 plain wires at once: without the fix it ended the process in 3 runs of 3; with it, it passes.
+(StreamWire, the TLS one, reads its stream directly and already caught a disposed one.)
+
+## NetworkManager.Singleton is null without a NetworkManager (20 Dec)
+
+Playing Bards' Overworld directly (the editor's Play, no menu) gave no player. Kettle's `NetworkManager.Singleton` was
+the session's manager whenever the net module was there, so Bards' `OfflinePlayerSpawner` ("a NetworkManager exists:
+the session spawns players") stood down. In Unity, Singleton is null until a NetworkManager in a loaded scene wakes,
+and null again once it's destroyed. Kettle now matches:
+- `NetworkManagerBehaviour` is Unity Netcode's NetworkManager as a scene's component. The converter maps
+  `Unity.Netcode.NetworkManager` to it (it used to drop it as "no Kettle counterpart"). Its settings aren't read:
+  the session's are used.
+- The first one to wake claims Singleton, and destroying it gives it up. Another copy (the menu's, when the menu
+  loads again) stays inert, as in Unity.
+- A session started through Kettle's own `NetworkSession.Host`/`Join` counts as a manager while it runs. So Kettle's
+  own games (Meadow), which have no scene manager, keep their Singleton.
+- `bards-overworld-alone` (slow; skips without bards-convert's output) opens the converted Overworld by itself. It
+  checks that Singleton is null and that one player stands at the start. It then loads the converted menu (its
+  manager is the Singleton) and destroys that manager (null again). Without the fix it fails on the first check.
+  bards-play and net-bards-room pass with the new conversion.
+
 ## Smaller poses, and fewer from far off (20 Dec)
 
 The Coordinator asked for under 5 KB/s per joiner with Bards' 18 creatures, with net-audit kept at 0 B. Two changes

@@ -38,6 +38,7 @@ public sealed partial class UnityConverter
         ["UnityEngine.InputSystem.UI.InputSystemUIInputModule"] = "InputSystemUIInputModule",
         ["Unity.Netcode.NetworkObject"] = "NetworkObject",
         ["Unity.Netcode.Components.NetworkTransform"] = "NetworkTransform",
+        ["Unity.Netcode.NetworkManager"] = "NetworkManagerBehaviour",
     };
 
     static readonly string[] NetworkTransformFlags =

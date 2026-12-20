@@ -17,7 +17,8 @@ static class SessionSecureChecks
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
         readonly int target;
         readonly List<TcpClient> links = new();
-        readonly MemoryStream seen = new();
+        // each direction of each link on its own, so a search never spans two unrelated chunks
+        readonly List<MemoryStream> seen = new();
         public volatile bool Hold, Freeze, Stopped;
         public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
         public string Address => "127.0.0.1:" + Port;
@@ -44,6 +45,8 @@ static class SessionSecureChecks
         void Pipe(TcpClient from, TcpClient to) => new Thread(() =>
         {
             var buf = new byte[8192];
+            var record = new MemoryStream();
+            lock (seen) seen.Add(record);
             try
             {
                 var i = from.GetStream(); var o = to.GetStream();
@@ -51,7 +54,7 @@ static class SessionSecureChecks
                 while ((n = i.Read(buf)) > 0)
                 {
                     while (Freeze && !Stopped) Thread.Sleep(5);
-                    lock (seen) seen.Write(buf, 0, n);
+                    lock (seen) record.Write(buf, 0, n);
                     o.Write(buf, 0, n);
                 }
             }
@@ -67,12 +70,11 @@ static class SessionSecureChecks
 
         public bool Saw(string text)
         {
-            byte[] all;
-            lock (seen) all = seen.ToArray();
-            return all.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0;
+            var want = Encoding.UTF8.GetBytes(text);
+            lock (seen) return seen.Any(m => m.GetBuffer().AsSpan(0, (int)m.Length).IndexOf(want) >= 0);
         }
 
-        public long Bytes { get { lock (seen) return seen.Length; } }
+        public long Bytes { get { lock (seen) return seen.Sum(m => m.Length); } }
 
         public void Dispose() { Stopped = true; Freeze = false; listener.Stop(); Cut(); }
     }
@@ -301,6 +303,9 @@ static class SessionSecureChecks
             plain.Send(Value.Object(("t", Value.Of("hello")), ("name", Value.Of("eve"))));
             room.Until(() => room.Listener.Failed > failedBefore, "the plain connection to fail its handshake");
         }
+        // wires closed as soon as they're made: their reading threads see a closed stream and end quietly (one once
+        // threw on its thread and ended the whole process)
+        for (int i = 0; i < 200; i++) TcpWire.Connect(room.Direct).Dispose();
 
         // edits through TLS, and nothing of them readable on the wire
         room.Ok("ada", "set World/Oak.Shape.color #FF0000");
@@ -309,7 +314,10 @@ static class SessionSecureChecks
         room.Same("after two edits over TLS");
         Expect.Equal("\"#FF0000\"", room.Get("cy", "World/Oak.Shape.color"), "the viewer sees ada's edit");
         Expect.That(relay.Bytes > 1000, "the relay carried the traffic");
-        foreach (var plainText in new[] { "Oak", "FF0000", "hello", "localPosition", editor.Split('.')[0] })
+        // 7 bytes or more each: TLS's tens of kilobytes of ciphertext hold any given 3 bytes about one run in 700 (a
+        // CI failure once, "Oak"); 7 or more, never in practice. Each is in the plain messages (an op's label reads
+        // "set World/Oak.Shape.color #FF0000").
+        foreach (var plainText in new[] { "World/Oak", "#FF0000", "\"hello\"", "localPosition", editor.Split('.')[0] })
             Expect.That(!relay.Saw(plainText), $"\"{plainText}\" isn't readable on the wire");
 
         // a viewer's edit: refused in their copy, and by the server when sent anyway
