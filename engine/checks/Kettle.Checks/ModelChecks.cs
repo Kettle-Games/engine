@@ -144,6 +144,10 @@ static class ModelChecks
             var px = rr.RenderAndRead(scene);
             GpuDevice.WritePng(Path.Combine(dir, "close.png"), px, 640, 360);
             Expect.Equal(1, rr.ModelsLoaded, "models loaded");
+            // its box, from the loaded parts (the editor frames and outlines a Model by it)
+            var drawn = scene.roots.Select(e => e.GetComponent<Model>()).First(c => c != null);
+            var box = drawn.localBounds;
+            Expect.That(box.size.X > 0.5f && box.size.Y > 0.5f && box.size.Z > 0.2f, $"a loaded Model's localBounds: {box}");
             Expect.Equal(4, rr.Draws, "draws: ground, box, spire, pane");
             int red = 0, cream = 0, blue = 0;
             for (int i = 0; i < px.Length; i += 4)
