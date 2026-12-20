@@ -543,3 +543,12 @@ bed doesn't bring the band out under either formula, so the built-game pictures 
 Not changed: the shoreline's straight steps seen from above. They are the terrain's own triangles meeting the water
 on a shelf barely under it (2.34 m cells), which Unity's terrain mesh would show too. WorldPreview's smooth contour
 comes from ray-marching bilinear heights.
+
+### Howl Tarn's stripes (20 Dec)
+
+From 200–300 m, a fan of vertical stripes rises behind Howl Tarn. It is a real cliff in Bards' generated heights.
+North-east of the tarn, the ground jumps from ≈340 m to ≈485 m within one or two samples (2.34 m), for example
+x ≈ -4…20, z ≈ 720…790. Bards' Flat Terrain samples its ground picture by the terrain's uv (xz), as Unity's does, so
+on a 140 m wall each texel runs straight up: stripes, with flat shading on the tall thin triangles. Kettle draws the
+same thing Bards' shader would. Nothing changed. If Bards wants rock on cliffs, it would need a triplanar or steep
+layer in Bards itself.
