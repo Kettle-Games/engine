@@ -257,6 +257,22 @@ public sealed partial class LiveScene
         return e;
     }
 
+    /// <summary>Saved objects, parents before children, built live together with their lifecycle (the first one goes
+    /// at <paramref name="index"/> among its siblings). <paramref name="spawned"/> marks them as the game's own, not
+    /// the scene's: a <c>now create</c> while running.</summary>
+    public Entity Instantiate(IReadOnlyList<ObjectData> objects, int index = -1, bool spawned = false)
+    {
+        var made = new List<(Entity, ObjectData)>(objects.Count);
+        for (int i = 0; i < objects.Count; i++)
+        {
+            var e = Make(objects[i], i == 0 ? index : -1);
+            e.spawned = spawned;
+            made.Add((e, objects[i]));
+        }
+        Finish(made);
+        return made.Count > 0 ? made[0].Item1 : null;
+    }
+
     /// <summary>A prefab's objects built live as a script's (never saved), with every object and component ID passed
     /// through <paramref name="ids"/> (the network module gives each copy the same IDs on every machine). The first
     /// root is placed at <paramref name="position"/> before Awake, and returned.</summary>

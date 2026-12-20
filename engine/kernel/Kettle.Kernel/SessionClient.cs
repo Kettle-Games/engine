@@ -225,14 +225,11 @@ public sealed class SessionClient : IDisposable
     /// <summary>The session's play state, as the server last said (see <see cref="PlayChanged"/>).</summary>
     public bool Paused { get; private set; }
     public string PausedBy { get; private set; }
-    /// <summary>The snapshot the session's last restart kept ("Back to before" returns to it), or null.</summary>
-    public string Snapshot { get; private set; }
     /// <summary>Who drives the player (a single-player game): null, or a person's name.</summary>
     public string InputOwner { get; private set; }
     public bool HasInput => InputOwner == Name;
     /// <summary>Raised from <see cref="Pump"/> when the play state changes: (action, by, previous). The editor acts on
-    /// it: "pause"/"resume" its world; "restart": snapshot its world under <see cref="Snapshot"/>, then restart;
-    /// "back": return its world to <see cref="Snapshot"/>; "take"/"release": the input moved (previous: who had it);
+    /// it: "pause"/"resume" its world; "take"/"release": the input moved (previous: who had it);
     /// "state": the state on joining; "run"/"halt": someone pressed Play or Stop (this copy's game has already followed,
     /// through the kernel's own play and stop: the shell reads the state from the kernel; the event is for a toast,
     /// "Mira stopped"). A toast can name <c>by</c>.</summary>
@@ -248,9 +245,6 @@ public sealed class SessionClient : IDisposable
     public string RunBy { get; private set; }
     public void Pause() => SendPlay("pause");
     public void Resume() => SendPlay("resume");
-    public void Restart() => SendPlay("restart");
-    /// <summary>Everyone's world back to what it was before the session's last restart.</summary>
-    public void BackToBeforeRestart() => SendPlay("back");
     /// <summary>Drive the player: the first to press Play, or a take-over from whoever has it.</summary>
     public void TakeInput() => SendPlay("take");
     public void ReleaseInput() => SendPlay("release");
@@ -390,7 +384,6 @@ public sealed class SessionClient : IDisposable
                 string action = SessionServer.S(m, "action");
                 Paused = m.Get("paused").AsBool;
                 PausedBy = SessionServer.S(m, "pausedBy");
-                Snapshot = SessionServer.S(m, "snapshot");
                 InputOwner = SessionServer.S(m, "input");
                 bool? running = m.Get("running") is { Kind: ValueKind.Bool } rv ? rv.AsBool : null;
                 RunBy = SessionServer.S(m, "runBy");

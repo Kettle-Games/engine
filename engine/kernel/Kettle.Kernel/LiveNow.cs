@@ -13,7 +13,10 @@ public sealed partial class CommandText
     {
         var bridge = LiveOf();
         if (s.Peek() == "file") { s.Word(); return NowFile(s, bridge, who); }
-        var (o, c, f) = Address(s);
+        nowFallback = bridge.Active;   // an object made for now, by #id
+        ObjectData o; ComponentData c; string f;
+        try { (o, c, f) = Address(s); }
+        finally { nowFallback = null; }
         Need(c, "a component"); Need(f, "a field");
         var v = s.Value(k);
         s.End();
@@ -63,6 +66,7 @@ public sealed partial class CommandText
             var snap = SnapshotOf(live, e, scene);
             var parent = e.parent != null && scene.Contains(e.parent.id) ? e.parent.id : ObjectId.None;
             k.Do(new CreateObject(k.ActiveScene, snap, parent), who);
+            bridge.NowStructure.Forget(snap.AllIds());   // made for now and kept: Stop's "Keep them" mustn't make it again
             return Answer.Yes($"kept {e.name} in the scene");
         }
         var (o, c, f) = Address(s);

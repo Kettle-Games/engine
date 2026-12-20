@@ -4,7 +4,7 @@ namespace Kettle.Checks;
 
 /// <summary>Play and Stop in a shared session are everyone's: one person presses Play and every member's game starts
 /// from the scene's base; Stop holds everyone's at its start. A late joiner follows the state; viewers can't press
-/// them; while stopped there is nothing to pause or restart; Stop lets go of the player's input.</summary>
+/// them; while stopped there is nothing to pause; Stop lets go of the player's input.</summary>
 static class SessionPlayStopChecks
 {
     static (LiveBridge live, Runtime r) Game(Kernel.Kernel k)
@@ -39,8 +39,9 @@ static class SessionPlayStopChecks
         Expect.Equal(null, bo.Running, "the session's Play/Stop is unknown until someone presses one");
         Step(30);
         Expect.That(Where(bo.Kernel) != start, "a kernel on its own runs from the start (the Walker walked)");
-        mira.Restart(); room.Settle();
-        Expect.That(!Heard(mira, "play first"), "a session nobody has stopped still restarts as before");
+        mira.Pause(); room.Settle();
+        Expect.That(!Heard(mira, "play first") && bo.Paused, "a session nobody has stopped still pauses as before");
+        mira.Resume(); room.Settle();
 
         // Bo stops: everyone's game is held at its start, and Mira's input is let go
         mira.TakeInput(); room.Settle();
@@ -59,9 +60,9 @@ static class SessionPlayStopChecks
         Step(30);
         foreach (var (who, g) in games) Expect.Equal(start, Where(g.live.Kernel), $"{who}'s stopped game holds still");
 
-        // stopped: nothing to pause or restart, and stopping again is refused
-        mira.Pause(); mira.Restart(); room.Settle();
-        Expect.That(Heard(mira, "stopped: play first"), "pause and restart are refused while stopped: " + string.Join(" | ", mira.Messages));
+        // stopped: nothing to pause, and stopping again is refused
+        mira.Pause(); room.Settle();
+        Expect.That(Heard(mira, "stopped: play first"), "pause is refused while stopped: " + string.Join(" | ", mira.Messages));
         Expect.That(!mira.Paused, "nothing paused");
         mira.StopGame(); room.Settle();
         Expect.That(Heard(mira, "already stopped"), "a second Stop is refused");

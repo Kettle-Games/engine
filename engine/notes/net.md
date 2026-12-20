@@ -17,7 +17,8 @@ session's state. `PlayChanged` fires with the action `run` or `halt` and who did
 - Stop lets go of the player's input (nobody drives a stopped game). Viewers can't press either.
 - There is no shared list of run changes. Each person's "Live edit" is the editor's: on, edits are ordinary shared
   `set`s and reach every running game; off, they stay local (`now`), and Keep at Stop sends ordinary sets.
-- Restart and Back stay in the session until the editor's UI no longer uses them.
+- The session's Restart and Back to before are gone (the editor dropped them, editor ef494e9): Stop, then Play. The
+  kernel's own `restart scene` and `back to before` stay for agents and checks (engine's call).
 - Check: `session-play-stop` (a room of four with real runtimes: Stop holds everyone's game at its start, Play starts
   them together and they run alike, late joiners follow either state, the refusals, input let go, a shared set reaching
   every running game). With the client's follow-up removed it fails "Bo's game stopped with Bo's Stop".
