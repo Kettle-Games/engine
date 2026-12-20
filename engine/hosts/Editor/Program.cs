@@ -56,10 +56,13 @@ static class Cli
                                                  theme is Frost unless --theme or "theme" in editor.json names another;
                                                  the window shows only what's needed (--panels focus: a top pill, the
                                                  inspector on selection, toasts) and a script every panel (all)
-        kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack] [--simulator]
+        kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack] [--simulator] [--steam]
                                                  a folder that runs on a clean machine (symbols beside it, in
                                                  <folder>.symbols); --pack also makes Name-target.zip / .tar.gz / .ipa / .apk;
-                                                 --simulator builds ios for the iOS simulator on this Mac
+                                                 --simulator builds ios for the iOS simulator on this Mac;
+                                                 --steam also lays the build out for Steam's content builder in
+                                                 <out>/steam (content, scripts, output; nothing uploaded; docs/Steam.md),
+                                                 with --all only the Windows and Linux targets
         kettle bards [<bards folder>] [--out <folder>] [--play | --studio | --build-only] [--reuse]
                                                  Bards on Kettle: finds Bards (else KETTLE_BARDS, C:\Projects\bards, ../bards)
                                                  and only reads it, converts it into --out (default: local app data,
@@ -245,12 +248,13 @@ static class Cli
         var project = Project.Load(Arg(args, "--project") ?? ".");
         string outRoot = Arg(args, "--out") ?? Path.Combine(project.Root, "build");
         var names = new List<string>();
-        bool simulator = args.Contains("--simulator");
+        bool simulator = args.Contains("--simulator"), steam = args.Contains("--steam");
         bool signing = Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 };
         string android = null;   // why Android apps can't be built here ("" when they can), asked once
         if (args.Contains("--all"))
             foreach (var t in Targets.Defaults.Where(t => t.Ready && t.BuildOn.Contains(Targets.HostOs)))
             {
+                if (steam && !Kettle.Pipeline.Steam.Ships(Targets.Resolve(t.Name, project))) continue;   // Steam ships Windows and Linux folders
                 // a device build needs a signing identity; without one --all leaves ios out
                 if (t.Packaging == "ipa" && !simulator && !signing) { Log.Info($"skipped {t.Name}: no signing identity (KETTLE_IOS_CODESIGN_KEY), and no --simulator"); continue; }
                 if (t.Packaging == "apk" && (android ??= Builder.AndroidMissing() ?? "") is { Length: > 0 } why) { Log.Info($"skipped {t.Name}: {why}"); continue; }
@@ -259,10 +263,11 @@ static class Cli
         else names.Add(Arg(args, "--target") ?? throw new ArgumentException("build needs --target <name> or --all"));
         foreach (var name in names)
         {
-            var r = Builder.Build(project, name, Path.Combine(outRoot, name), pack: args.Contains("--pack"), simulator: simulator && Targets.Default(name).Packaging == "ipa");
+            var r = Builder.Build(project, name, Path.Combine(outRoot, name), pack: args.Contains("--pack"), simulator: simulator && Targets.Default(name).Packaging == "ipa", steam: steam);
             Log.Info($"built {project.Name} for {name}: {r.Files} files ({r.CacheHits} cached), {Path.GetFileName(r.Player)} {(r.Aot ? "ahead of time" : "JIT")} in {r.Time.TotalSeconds:F1} s → {r.Output}");
             Log.Info($"  needs from the system: {string.Join(", ", r.SystemLibraries)}{(r.Glibc != null ? $" (glibc {r.Glibc})" : "")}; symbols → {r.Symbols}");
             if (r.Archive != null) Log.Info($"  packed → {r.Archive} ({new FileInfo(r.Archive).Length / 1024} KB)");
+            if (r.SteamContent != null) Log.Info($"  for Steam → {r.SteamContent} (upload steps: docs/Steam.md)");
         }
         return 0;
     }
