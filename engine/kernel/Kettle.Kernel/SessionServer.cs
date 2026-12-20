@@ -104,6 +104,47 @@ public sealed class SessionServer : IDisposable
     {
         Kernel = kernel; OwnerName = owner;
         RememberStarts();
+        LoadResends();
+    }
+
+    // ---- a restart: a new order, and the edits it already has ----
+
+    /// <summary>This run of the session. A client coming back says which run it last saw: the same, and it gets the
+    /// edits since; another (the host restarted), and it starts again from where this run started, as a newcomer.</summary>
+    public readonly string Epoch = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
+
+    /// <summary>Each person's last op id and client instance, kept when the session stops
+    /// (<c>.kettle/serve/people.json</c>): a client that sent an edit just before the host stopped, and never heard it
+    /// was taken, sends it again to the restarted session, which then knows it already has it.</summary>
+    readonly Dictionary<string, (string instance, long lastId)> resends = new();
+
+    // beside the certificate and invites, which `kettle share` keeps when it refreshes the session's copy
+    string ResendsFile => Kernel.Workspace.Root == null ? null : Path.Combine(SessionCertificate.Folder(Kernel.Workspace.Root), "people.json");
+
+    void LoadResends()
+    {
+        if (ResendsFile is not { } file || !File.Exists(file)) return;
+        try
+        {
+            foreach (var (name, v) in Value.ParseJson(File.ReadAllText(file)).Members)
+                if (v.Get("instance") is { Kind: ValueKind.String } i && v.Get("lastId") is { Kind: ValueKind.Number } id)
+                    resends[name] = (i.AsString, (long)id.AsNumber);
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or FormatException or IOException or InvalidOperationException) { }
+    }
+
+    void SaveResends()
+    {
+        if (ResendsFile is not { } file) return;
+        foreach (var p in people) if (p.Instance != null) resends[p.Name] = (p.Instance, p.LastId);
+        if (resends.Count == 0) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, Value.Object(resends.Select(r => new KeyValuePair<string, Value>(r.Key,
+                Value.Object(("instance", Value.Of(r.Value.instance)), ("lastId", Value.Of(r.Value.lastId))))).ToList()).ToJson());
+        }
+        catch (IOException) { }
     }
 
     // ---- where the session started ----
@@ -248,6 +289,8 @@ public sealed class SessionServer : IDisposable
         if (p == null)
         {
             p = new Person { Id = name, Name = name };
+            // the same client program as before a restart: the edits it sent then are in already
+            if (instance != null && resends.TryGetValue(name, out var before) && before.instance == instance) p.LastId = before.lastId;
             people.Add(p);
         }
         p.Role = role;
@@ -258,11 +301,13 @@ public sealed class SessionServer : IDisposable
         if (role == Role.Agent && p.Folders.Length == 0) p.Folders = new[] { "" };
         p.Wire = w;
         // catching up: the ops after what they have, if we still have them; else the saved data as it is now
-        long since = m.Get("since") is { Kind: ValueKind.Number } s ? (long)s.AsNumber : -1;
+        // (the edits since are only theirs to have from this run of the session: after a restart the numbers start again)
+        long since = m.Get("since") is { Kind: ValueKind.Number } s && S(m, "epoch") == Epoch ? (long)s.AsNumber : -1;
         var welcome = new List<(string, Value)>
         {
             ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("seq", Value.Of(Seq)),
             ("lastId", Value.Of(p.LastId)), ("name", Value.Of(p.Name)), ("project", Value.Of(Kernel.Project?.Name)),
+            ("epoch", Value.Of(Epoch)),
         };
         welcome.Add(("checkpoints", Value.Object(checkpoints.Select(c => new KeyValuePair<string, Value>(c.Key, Value.Of(c.Value))).ToList())));
         if (since >= 0 && since <= Seq)
@@ -551,6 +596,7 @@ public sealed class SessionServer : IDisposable
         {
             ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("seq", Value.Of(Seq)),
             ("lastId", Value.Of(p.LastId)), ("name", Value.Of(p.Name)), ("project", Value.Of(Kernel.Project?.Name)),
+            ("epoch", Value.Of(Epoch)),
             ("checkpoints", Value.Object(checkpoints.Select(c => new KeyValuePair<string, Value>(c.Key, Value.Of(c.Value))).ToList())),
         };
         Everything(welcome);
@@ -738,7 +784,9 @@ public sealed class SessionServer : IDisposable
 
     public void Dispose()
     {
-        foreach (var p in people) { p.Wire?.Send(Msg("bye", ("why", Value.Of("the session ended")))); p.Unwire(); }
+        SaveResends();
+        // "again": the host may start it again, so clients keep trying (quietly) rather than give up
+        foreach (var p in people) { p.Wire?.Send(Msg("bye", ("why", Value.Of("the host stopped the session")), ("again", Value.Of(true)))); p.Unwire(); }
         foreach (var (w, _) in waiting) w.Dispose();
     }
 }

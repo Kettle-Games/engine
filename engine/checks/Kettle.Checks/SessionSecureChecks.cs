@@ -12,7 +12,7 @@ static class SessionSecureChecks
 {
     /// <summary>A TCP relay between clients and the server: records every byte, and can cut its links, refuse new
     /// ones (<see cref="Hold"/>) or stop forwarding without closing (<see cref="Freeze"/>, a silent drop).</summary>
-    sealed class Relay : IDisposable
+    internal sealed class Relay : IDisposable
     {
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
         readonly int target;

@@ -689,6 +689,14 @@ runner; the UI overlay is now made only when a shell is used.
   - `live-sessions-share` runs on Windows CI too: a second copy joins by the printed link, at the machine's network
     address. Run twice, the second time only what changed is copied.
   - How to, with the firewall prompts and what to expect: [docs/TrySession.md](docs/TrySession.md).
+- Connection trouble (checks `live-sessions-drop`, `live-sessions-sleep` and `live-sessions-host-restart`): a dropped
+  link, a sleeping laptop and a host restart each reconnect and catch up by themselves, with no edit lost or made
+  twice. The Studio shows what happened as a toast ("Lost the link…", "Back in the session: caught up with 3 edits; 1
+  of yours sent", "The host restarted the session…").
+  - A restarted host starts a new run of the session (its edits are numbered again). A joiner that comes back from
+    the old run starts as a newcomer would.
+  - Each person's last edit id is kept in `.kettle/serve/people.json`, so an edit the host took just before stopping
+    isn't made twice.
 - Bards' rooms through Steam's relay: a game started with `--steam`, or by Steam itself, sets Steam as every network
   manager's transport. Bards' Host Game then opens a Steam lobby holding a six-letter code, and Join Game finds it by
   that code. Without Steam it plays on with LAN codes and the log says why.
