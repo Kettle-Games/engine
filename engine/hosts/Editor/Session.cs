@@ -148,7 +148,6 @@ sealed class Session : IDisposable
             runtime.Boot(MakeGame(scripts, project.Game));
             var live = new LiveBridge(kernel, runtime);
             if (kernel.ActiveScene != null) live.Start();
-            live.HoldAtStart();   // the editor opens stopped: Play (Ctrl P) runs the scene from its base
             Log.Info($"{project.Name}: {types} script types, scene {kernel.ActiveScene ?? "(none)"} with {live.Active?.Count ?? 0} objects");
             return new Session(project, kernel, runtime, live, host);
         }

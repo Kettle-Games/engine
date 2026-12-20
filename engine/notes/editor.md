@@ -10,7 +10,7 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 - Kernel (new file kernel/Kettle.Kernel/LiveRun.cs, told to engine): `LiveBridge.Running`, `RunSeconds`, `Play` (the
   open scene rebuilt from its base, running), `Stop` (rebuilt from its base and held: Awake and OnEnable have run,
   nothing ticks), `HoldAtStart`. Commands `play` (alone; `play from` as before) and `stop`; `resume` does nothing while
-  stopped. A kernel on its own runs from the start (checks, agents, the player); the editor opens stopped.
+  stopped. A kernel on its own runs from the start (checks, agents, the player), and so does the editor run by a script or headless (scripts written before expect it); the editor in a window opens stopped.
 - Studio: Ctrl P plays or stops; F1 hides or shows the editor, running or not (showing it doesn't pause); F2 and
   Ctrl R only while running. Option A in the session corner: stopped, a blue Play alone; running, a blue Stop with
   the run's time (■ 00:02), Restart and Pause before it. The editor hidden: one pill with the time (or Paused /
