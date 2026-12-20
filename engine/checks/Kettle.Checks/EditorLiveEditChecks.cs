@@ -141,8 +141,7 @@ static partial class EditorChecks
         Expect.That(!studio.Running && studio.Toasts.Latest == "Stopped · 2 changes from this run weren't kept" && Shown("toast action"),
             $"Stop: the toast offers to keep them (\"{studio.Toasts.Latest}\")");
         Expect.Equal("4", k.Run("live Player.Walker.speed", Who.Check).Text, "stopped: back as the scene has it");
-        // (that Stop puts the asset's file value back in the running game is engine's now-file check, once LiveBridge.Stop
-        // calls Runtime.Stop)
+        Expect.That(r.Asset<NowProfile>(noonPath) is { fogEnd: 900 }, "and the asset as its file has it");
         Click("toast action");
         Expect.Equal("3", walker.Get("speed")?.ToJson(), "Keep them: the run's change is in the scene");
         Expect.Equal("600", Fog(), "and the asset's in its file");

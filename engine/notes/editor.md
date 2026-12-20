@@ -5,6 +5,22 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 17 (E1c): People and sharing; shared Play/Stop; the session's restart gone; Frost's secondary text.**
+(`docs/status/editor/r17-people.png`)
+- The avatars always open People and sharing (EditorSpec 4.4; alone too; the dashed + still copies the link): 300
+  wide, a row a person (avatar, name over where they are and what they're doing, Editing/Playing at the right;
+  clicking someone follows them, goes to their scene or watches an agent), a rule, then Copy invite link (strong),
+  Invite by name and Follow….
+- Invite by name: a name field; Enter asks the session for a link made for that name (`RequestInvite`, owner only)
+  and copies it when it comes ("Link for Bo copied: send it to them"), or toasts the session's refusal. Outside a
+  shared session it says not yet. Follow…: the one other person in this scene, else "Click someone above".
+- In a shared session Play and Stop go through `SessionClient.PlayGame/StopGame` (net); every member's client runs
+  them, and the others' toasts say "Mira stopped Overworld". Check editor-session-play (it replaced
+  editor-session-restart). The shell no longer handles the session's restart or back (told net they can go).
+- Stop now puts `now file` asset values back (engine wired LiveBridge to Runtime.Play/Stop); editor-live-edit
+  asserts it again.
+- Frost: `dim` (secondary text) raised to #FFFFFFE0 per EditorSpec §1 (accent and danger already matched).
+
 **Round 16 (round 6 as revised in f1d739a, E1a+E1b): one run control with Live edit on it; keys never on buttons.**
 (`docs/status/editor/r16-running.png`, `r16-live-tip.png`, `r16-live-off.png`, `r16-hidden.png`, `r16-stopped.png`)
 - The session corner: the inspector toggle, the people, and one blue run control split by thin lines. Stopped:

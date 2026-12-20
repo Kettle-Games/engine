@@ -201,6 +201,7 @@ public sealed partial class StudioShell : IShell
         view = new Rect(0, 0, screenW, screenH);
         People.Sync();
         if (inviteWaiting && People.Link != null) Invite();
+        if (inviteFor != null) InviteArrived();
         editingNow = default;
         // Escape closes an open menu first (its own field too), then the library
         bool escaped = false;
@@ -302,7 +303,7 @@ public sealed partial class StudioShell : IShell
         {
             case FocusChrome.SessionAction.Panel: SetInspector(!inspectorOpen, selected, ref inspectorOpen); break;
             case FocusChrome.SessionAction.People:
-                if (People.Shared) Showing = Showing == Menu.People ? Menu.None : Menu.People; else Invite();
+                Showing = Showing == Menu.People ? Menu.None : Menu.People;
                 break;
             case FocusChrome.SessionAction.Invite: Invite(); break;
             case FocusChrome.SessionAction.Pause: Pause(); break;
@@ -355,8 +356,8 @@ public sealed partial class StudioShell : IShell
                 if (!ReferenceEquals(versionsOf, k.ActiveScene)) { versionsOf = k.ActiveScene; versionsTitle = FocusChrome.SceneTitle(k.ActiveScene); }
                 Versions.Draw(ui, new Rect(m, below, 0, 0), screenH - below - 70, versionsTitle);
                 break;
-            case Menu.People when People.Shared:
-                switch (chrome.PeopleMenu(ui, sessionHead, People, out var who))
+            case Menu.People:
+                switch (chrome.PeopleMenu(ui, sessionHead, People, out var who, out var inviteName))
                 {
                     case FocusChrome.PersonAction.Follow or FocusChrome.PersonAction.Watch:
                         People.Following = ReferenceEquals(People.Following, who) ? null : who;
@@ -367,6 +368,8 @@ public sealed partial class StudioShell : IShell
                         GoTo(who);
                         break;
                     case FocusChrome.PersonAction.CopyLink: Invite(); break;
+                    case FocusChrome.PersonAction.InviteByName: InviteByName(inviteName); break;
+                    case FocusChrome.PersonAction.FollowSomeone: FollowSomeone(); break;
                 }
                 break;
         }
@@ -410,9 +413,16 @@ public sealed partial class StudioShell : IShell
     public void PlayStop()
     {
         if (k.Live == null || k.ActiveScene == null) return;
-        if (!Running) { Commands.Send("play"); return; }
+        // in a shared session Play and Stop are everyone's: the session client runs them on each member's kernel
+        var shared = k.Session is { Connected: true } s ? s : null;
+        if (!Running)
+        {
+            if (shared != null) shared.PlayGame(); else Commands.Send("play");
+            return;
+        }
         if (!LiveEdit) NoteUnkept();   // your changes that only reached the run, before Stop throws the run away
-        if (Commands.Send("stop")) OfferUnkept();
+        if (shared != null) { shared.StopGame(); OfferUnkept(); }
+        else if (Commands.Send("stop")) OfferUnkept();
     }
 
     /// <summary>History with nothing to save (the clock in the scene selector).</summary>
@@ -445,6 +455,49 @@ public sealed partial class StudioShell : IShell
     }
 
     bool inviteWaiting;
+
+    // ---- Invite by name: the session's owner asks it for a link made for that name; it's copied once it comes ----
+    string inviteFor;
+    int inviteLinksBefore, inviteMessagesBefore;
+
+    void InviteByName(string name)
+    {
+        if (k.Session is not { } session) { NotYet("inviting by name outside a shared session (Copy invite link shares this one)"); return; }
+        if (session.Role != Role.Owner) { chrome.Toasts.Say("Only the session's owner invites people by name"); return; }
+        inviteFor = name;
+        inviteLinksBefore = session.InviteLinks.Count;
+        inviteMessagesBefore = session.Messages.Count;
+        session.RequestInvite(Role.Editor, name);
+        chrome.Toasts.Say($"Making a link for {name}...");
+    }
+
+    /// <summary>Each frame while an invite by name is on its way: copies its link when it comes, or says why not.</summary>
+    void InviteArrived()
+    {
+        if (inviteFor == null || k.Session is not { } session) { inviteFor = null; return; }
+        if (session.InviteLinks.Count > inviteLinksBefore)
+        {
+            Clipboard?.Invoke(session.InviteLinks[^1]);
+            chrome.Toasts.Say($"Link for {inviteFor} copied: send it to them");
+            inviteFor = null;
+        }
+        else if (session.Messages.Count > inviteMessagesBefore && session.Messages[^1].Contains("invite", StringComparison.OrdinalIgnoreCase))
+        {
+            chrome.Toasts.Say(session.Messages[^1]);
+            inviteFor = null;
+        }
+    }
+
+    /// <summary>Follow…: the one other person here, or (several) a word to pick someone from the list.</summary>
+    void FollowSomeone()
+    {
+        Person only = null;
+        int others = 0;
+        foreach (var p in People.All)
+            if (!p.You && !p.Agent && (p.Scene == null || p.Scene == k.ActiveScene)) { only = p; others++; }
+        if (others == 1) { People.Following = only; Showing = Menu.None; return; }
+        chrome.Toasts.Say(others == 0 ? "Nobody else is in this scene to follow" : "Click someone above to follow them");
+    }
 
     /// <summary>Puts text on the system clipboard (the host sets it).</summary>
     public Action<string> Clipboard;
