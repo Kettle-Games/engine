@@ -179,17 +179,28 @@ static class NetLossyChecks
         Expect.That(port != null, "the host opened a room\n" + host.Text);
         // player numbers go by join order: each starts once the one before has joined. Each plays its input, then until
         // nothing has moved for a while (not a frame count: on a slow machine the last to join starts seconds later):
-        // player 1 for 1.5 s, the others 4 s, so player 1 leaves first and its last look sees everyone where they stopped
+        // player 1 for 1.5 s, the others 6 s, so player 1 leaves first and its last look sees everyone where they stopped
+        // player 1 starts on its quiet only once players 2 and 3 have played their input (a file the check makes when
+        // both say so): a quiet spell alone can come early on a busy machine, where a player starts seconds late
+        string othersDone = Path.Combine(dir, "others-done");
+        File.Delete(othersDone);
         var players = new List<NetChecks.Machine2>();
-        foreach (var (input, quiet) in new[] { ("a", "1.5"), ("b", "4"), ("c", "4") })
+        foreach (var (input, quiet) in new[] { ("a", "1.5"), ("b", "6"), ("c", "6") })
         {
-            var m = NetChecks.Start(exe, dir, ["--frames", "240", "--deterministic", "--join", "127.0.0.1:" + port, "--replay-input", Path.Combine(dir, input + ".input"), "--until-still", quiet, .. bad]);
+            string[] wait = input == "a" ? ["--wait-for", othersDone] : [];
+            // the third comes 3 s late, as on a busy machine: the host, still waiting for it, runs no frames meanwhile,
+            // and the second's jumps (RPCs that write a variable) must still reach everyone
+            if (input == "c") Thread.Sleep(3000);
+            var m = NetChecks.Start(exe, dir, ["--frames", "240", "--deterministic", "--join", "127.0.0.1:" + port, "--replay-input", Path.Combine(dir, input + ".input"), "--until-still", quiet, .. wait, .. bad]);
             players.Add(m);
             sw.Restart();
             while (!m.Text.Contains("joined as player") && sw.Elapsed.TotalSeconds < 30 && !m.Exited) Thread.Sleep(10);
         }
         try
         {
+            sw.Restart();
+            while (!players.Skip(1).All(m => m.Text.Contains("B received in all")) && sw.Elapsed.TotalSeconds < 120 && !players.Any(m => m.Exited)) Thread.Sleep(20);
+            File.WriteAllText(othersDone, "");
             var all = players.Append(host).ToArray();
             foreach (var m in all) Expect.That(m.Wait(120), $"{m.Name} finished\n{m.Text}");
             foreach (var m in all) Expect.Equal(0, m.Code, $"{m.Name} exit code\n{m.Text}");
