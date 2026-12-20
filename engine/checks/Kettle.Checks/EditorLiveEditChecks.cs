@@ -178,6 +178,15 @@ static partial class EditorChecks
         Run(30);
         Expect.That(!Shown("runtime Camera/Spark") && Shown("hierarchy Camera/Spark"), "listed with the scene's objects now");
 
+        // F1 hides the editor while running; Stop brings it back (not the stopped scene's camera with only the pill)
+        Expect.That(studio.Running, "still running");
+        studio.Frame(rest with { Down = ViewKeys.F1, Hit = ViewKeys.F1 }, c, null);
+        Run(2);
+        Expect.That(studio.Playing, "F1: the editor hidden");
+        studio.Frame(rest with { Down = ViewKeys.P | ViewKeys.Ctrl, Hit = ViewKeys.P }, c, null);
+        Run(2);
+        Expect.That(!studio.Running && !studio.Playing, "Ctrl P while hidden stops, and the editor comes back");
+
         studio.Dispose();
         Note.Add("running: Live edit on reaches the running game and the scene (a drag keeps your move, not the walk); off lasts until Stop, whose toast keeps them; what drives a value (Walker); stopped edits the scene; spawned objects listed runtime with Keep");
     }

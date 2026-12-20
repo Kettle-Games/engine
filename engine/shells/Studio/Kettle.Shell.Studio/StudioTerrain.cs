@@ -338,6 +338,14 @@ public sealed partial class StudioShell
         return true;
     }
 
+    /// <summary>Set height: an Alt-click (Alt is the camera's for drags) takes the height under the pointer.</summary>
+    bool BrushAltPick(Vector2 at)
+    {
+        if (Brush == null || brushKind.Tool != TerrainTool.Set || brushOn == null) return false;
+        if (BrushGround(at) is { } g) { BrushHeight = MathF.Round(g.Y - brushOn.Corner.Y, 2); picking = false; }
+        return true;
+    }
+
     void EndStroke()
     {
         try { k.Terrain.End(); }
@@ -352,6 +360,7 @@ public sealed partial class StudioShell
         brushAt = Brush != null && view.Contains(input.Pointer) ? BrushGround(input.Pointer) : null;
         if (brushAt is not { } at) return;
         var c = ui.Canvas;
+        Wash(at);
         float right = Circle(at, BrushRadius, 0, Color.white, 2, new Color(0, 0, 0, 0.35f));
         if (BrushFalloff > 0.05f && BrushFalloff < 0.97f) Circle(at, BrushRadius * (1 - BrushFalloff), 4, new Color(1, 1, 1, 0.85f), 1.5f, default);
         if (Camera.ScreenOf(at) is not { } s) return;
@@ -385,8 +394,7 @@ public sealed partial class StudioShell
             {
                 float a = i * MathF.Tau / n;
                 var p = centre + new Vector3(MathF.Cos(a) * r, 0, MathF.Sin(a) * r);
-                if (SceneCamera.Surface?.Invoke(new Vector3(p.X, p.Y + 500, p.Z), -Vector3.UnitY) is { } ground) p = ground;
-                var sp = Camera.ScreenOf(p + new Vector3(0, 0.05f, 0));
+                var sp = OnGround(p, r);
                 if (sp is { } q) most = MathF.Max(most, q.X);
                 if (prev is { } a0 && sp is { } a1 && (dash == 0 || i % 2 == 0))
                 {
@@ -396,6 +404,44 @@ public sealed partial class StudioShell
                 prev = sp;
             }
             return most;
+        }
+    }
+
+    /// <summary>A point of the ring dropped onto the ground (from above it by the brush's size), on screen.</summary>
+    Vector2? OnGround(Vector3 p, float r)
+    {
+        if (SceneCamera.Surface?.Invoke(new Vector3(p.X, p.Y + r + 30, p.Z), -Vector3.UnitY) is { } ground) p = ground;
+        return Camera.ScreenOf(p + new Vector3(0, 0.05f, 0));
+    }
+
+    // the wash's rings (centre, the hardness, then three steps out to the edge) by its angles, on screen
+    const int WashAngles = 32, WashRings = 5;
+    readonly Vector2?[] wash = new Vector2?[WashRings * (WashAngles + 1)];
+    static readonly float[] WashAlpha = { 0.22f, 0.22f, 0.22f * (1 - 0.259f), 0.22f * (1 - 0.741f), 0 };   // smoothstep at ⅓, ⅔
+
+    /// <summary>A soft white wash inside the ring: .22 out to the hardness, fading to nothing at the edge.</summary>
+    void Wash(Vector3 at)
+    {
+        var c = ui.Canvas;
+        float hard = 1 - BrushFalloff;
+        for (int ring = 0; ring < WashRings; ring++)
+        {
+            float f = ring == 0 ? 0 : ring == 1 ? hard : hard + (1 - hard) * (ring - 1) / 3f;
+            for (int i = 0; i <= WashAngles; i++)
+            {
+                float a = i * MathF.Tau / WashAngles, r = BrushRadius * f;
+                wash[ring * (WashAngles + 1) + i] = ring == 0 && i > 0 ? wash[0] : OnGround(at + new Vector3(MathF.Cos(a) * r, 0, MathF.Sin(a) * r), BrushRadius);
+            }
+        }
+        for (int ring = 0; ring < WashRings - 1; ring++)
+        {
+            Color inner = new(1, 1, 1, WashAlpha[ring]), outer = new(1, 1, 1, WashAlpha[ring + 1]);
+            for (int i = 0; i < WashAngles; i++)
+            {
+                if (wash[ring * (WashAngles + 1) + i] is not { } a || wash[ring * (WashAngles + 1) + i + 1] is not { } b
+                    || wash[(ring + 1) * (WashAngles + 1) + i + 1] is not { } d || wash[(ring + 1) * (WashAngles + 1) + i] is not { } e) continue;
+                c.FillQuad(a, b, d, e, inner, inner, outer, outer);
+            }
         }
     }
 
@@ -512,7 +558,10 @@ public sealed partial class StudioShell
         }
 
         // Strokes go into: the file's edit layers; the brush's is blue
+        float intoY = y;
         y = Heading(x, y, w, "Strokes go into");
+        // + New layer: the brush's strokes go into a new edit layer (the file has it from its first stroke)
+        if (FocusChrome.IconButton(ui, new Rect(x + w - 26, intoY + 1, 26, 26), Icon.Add, "brush new layer")) layerOf[b.Id] = NewLayerName();
         string into = LayerFor(b);
         bool listed = false;
         foreach (var (name, _, id, count) in editLayers)
@@ -536,6 +585,18 @@ public sealed partial class StudioShell
     }
     static readonly string[] ShowChips = { "Slope", "Height", "Contours" };
     static readonly string[] ShowIds = { "brush show slope", "brush show height", "brush show contours" };
+
+    /// <summary>"New layer", or "New layer 2"… past the ones the file and the brushes have.</summary>
+    string NewLayerName()
+    {
+        for (int n = 1; ; n++)
+        {
+            string name = n == 1 ? "New layer" : "New layer " + n.ToString(CultureInfo.InvariantCulture);
+            bool taken = layerOf.ContainsValue(name);
+            foreach (var l in editLayers) taken |= l.name == name;
+            if (!taken) return name;
+        }
+    }
 
     void LayerRow(Rect r, string name, string id, string count, bool on)
     {
