@@ -5,6 +5,49 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Bards' multiplayer coverage: two built players by room code, and four (20 Dec)
+
+The multiplayer half of the coverage sweep. The results are a column in STATUS.md's Bards table, with pictures from
+both sides in `docs/status/bards/mp-*.png`.
+
+How it was run:
+- Built Linux players on one machine, `--headless --deterministic --realtime --shot-only`.
+- The host presses Host Game in Bards' menu. Each joiner presses Join Game, types the code and presses Join.
+- Everything is driven by Bards' own input (`--hold`, `--aim`, `--click`), plus `--place` and `--stand` to reach a spot.
+- Each run logs `--watch` positions, so the two sides' tracks can be compared.
+- For notes and the clock only, the scratch copy's HandNoteSync and DayNightCycle logged a line (removed afterwards;
+  the Bards project is untouched).
+
+| What | Result |
+|---|---|
+| Riding | The joiner rides. The host sees the horse on the same path about 1 s later. |
+| Caravan | Hitched and ridden by the joiner. It follows on the host, the same track 1 s later. Both feeds say "Username hitched the caravan." |
+| Singing together | Both sing at once. All 10 notes each way arrive in order, in 3–20 ms. Notes sent while the receiver was taking a picture (about 1 s each on this software GPU) wait for its next frame; that's the harness, not the network. |
+| Day/night | The same hour on both, within 20 ms of clock. |
+| Crows, boars | The host owns and simulates them. Its AI picks remote players: a Knell crow dives at the joiner again and again, and a Bellow Woods boar charges it. The joiner's copy follows the same track. |
+| Journal, map | The joiner's map shows the host's marker where the host is. Its journal has the host's "Discovered Knell" and the host's crow incidents. |
+| Leave Room, in again | Online, the Game page has Room Code, Copy and Leave Room (not Back to Title). Leave Room goes to the title; Join Game again gets in as player 2, and both see both bards. |
+| Host leaving | The joiner goes to the title: "Disconnected from the room." Bards has no host handover (NGO has none either). |
+| Four players travelling | One rides with the caravan hitched, three walk (W and Shift). While moving, the host sends 13.3 KB/s (4.4 to each joiner) and gets 1.7 KB/s. Each joiner sends 1.1 KB/s and gets 4.4–5.2 KB/s. Every machine puts the walkers at the same spots, to the centimetre. |
+
+Things that look like bugs but aren't:
+- The boar charges whoever is in its guarded box: 12 × 6 × 12 m, starting at the boar root's height. At Bellow Woods 1
+  the ground is 0.7 m below the root, so nobody standing there is inside the box, host or joiner. Bellow Woods 2 works.
+- Each player's prefs pick the outfit colours. Two copies on one machine need separate `XDG_DATA_HOME`s.
+
+**Fixed: a game that goes online from its menu ran unpaced** (hosts/Player/Program.cs, the engine's file).
+- Before: the player decided whether to keep the game's pace once, at startup (`--realtime`, or already connected).
+  A Bards copy hosting from its menu with `--deterministic` then ran flat out, about 77,000 frames a minute, while it
+  waited for players. Its offline audio capture grew until it threw OutOfMemory. A joiner raced through all its
+  frames before its connection formed.
+- Now: pacing starts at the first frame with a transport (hosting, or dialling). It counts from that frame, so menu
+  frames before it don't have to be waited out.
+- `net-bards-room` now runs both copies with `--deterministic` and no `--realtime`, and expects each to keep the pace
+  (under 80 frames a second). With the old player it fails.
+
+Not run with two players yet: the Songs tab (a song's loops), Muses, wading and climbing, and changing an outfit at
+the caravan.
+
 ### Play and Stop are the session's (20 Dec)
 
 EditorLook's fifth round: Play and Stop belong to the whole session, not to one copy. A member's `play` or `stop`

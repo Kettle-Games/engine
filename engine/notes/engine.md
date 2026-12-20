@@ -302,8 +302,10 @@ next frame; the check steps a frame between).
     - Stopped: no coroutines, no FixedUpdate, and Time.time stays at 0.
     - Systems get FrameStart and FrameEnd but no FixedStep.
     - `DestroyLater` waits for game time, so nothing a stopped script asks to destroy later goes.
-    - Statics set by stopped [ExecuteAlways] scripts carry into Play. Unity resets them with a domain reload, which
-      Kettle doesn't do.
+    - Play starts the scripts' statics over, as Unity's domain reload does (Bards keeps the reload on):
+      `Runtime.FreshStatics`, which the editor points at `ScriptHost.Fresh`, loads the same compiled scripts into a
+      new load context and swaps the scene onto it before Boot. A host with no ScriptHost (the player) has nothing
+      left over to reset.
   - Asset edits for now (`now file`, Live edit off) live in the runtime, not the kernel: it keeps each field's value
     from before and puts it back in Stop and Play, so whichever lane calls them gets it. Refused while stopped
     (there's no running copy apart from the base then). Only flat data assets: a prefab file's field has no loaded

@@ -1688,6 +1688,36 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   `place` take an optional `#id` for this. Made and deleted again for now leaves no line, and `keep #id` drops that
   object's lines. Stop or Restart builds a new running scene, so it's all gone. Refused while stopped. Checked by
   `now-structure` (eight kinds of change, gone at Stop, replayed as one undoable step).
+- **Play starts the statics over** (Unity's domain reload; Bards' editor settings keep it on): `Runtime.FreshStatics`,
+  set by the editor's session to `ScriptHost.Fresh`, loads the same compiled scripts into a new collectible context
+  and hot-swaps the scene onto it before Boot, so nothing a stopped or earlier run left in a static carries into Play
+  (Bards' offline spawner keeps its player in a static: before this, the second Play had no bard). Checked by
+  `fresh-statics` (three Plays, one spawn each, every old context collected).
+- **Queries for checks**: `memory` (bytes allocated so far, main thread and all, and GC counts), `memory zones` and
+  `memory zones?` (each profiler zone's time and bytes since), `memory types` and `memory types?` (allocated types,
+  sampled by the runtime's GC events), and `live file "path" ADDRESS` (an asset field as the running game has it).
+- **No allocations a frame in the running Overworld** (the game's frame zone: 64 B in 600 frames, Bards' own
+  `FindObjectsByType` every 5 s). Found and fixed on the way:
+  - .NET's `List.Sort(IComparer)` wraps the comparer in a new delegate each call (Mono doesn't, so Bards keeps
+    comparers to sort each frame for nothing). The converter sends those calls to `Kettle.Sorting.Sort`, which makes
+    the delegate once per comparer (a "bound" member rule).
+  - A `foreach` over a list seen as `IReadOnlyList<T>`/`IList<T>` boxes its enumerator (in Unity too). The converter
+    wraps the list in `Kettle.Lists.Each(…)`, an indexed struct enumerator (40 loops in Bards).
+  - `InputAction.controls`, `bindings` and `InputControl.allControls` are `ReadOnlyArray<T>` (a struct enumerator), as
+    in Unity's Input System. `Terrain.activeTerrains` keeps one array until the terrains change.
+  - `GetComponents`, `GetComponentsInChildren` and `GetComponentsInParent` into a list now clear it first, as Unity's
+    do. They appended before, so a list refreshed twice a second (Bards' proximity volume) grew without end.
+- **`bards-studio-run`** (slow; skipped without a converted Bards): the editor's Studio on the converted Overworld,
+  headless, driven through its own widgets (Focus panels). Stopped and Play's first frames look the same; Play spawns
+  the bard; Live edit on, the horse's back speed reaches its file and a tree's place the scene; Live edit off, the
+  tree's place and the Day Cycle's start hour last until Stop, which puts them back, and "Keep them" keeps the tree
+  as one undo step; the game's frame allocates nothing. Still failing on the shell's side (sent to the editor lane):
+  with Live edit off, placing a prefab from the Library changes the scene (it sends `place`, not `now place`), so
+  Stop doesn't take it away. Pictures:
+
+  ![The Studio running at the spawn](docs/status/bards/studio-running.png)
+  ![Stopped with the run's changes offered back](docs/status/bards/studio-stopped-offer.png)
+
 - **Terrain meshes** count each side's triangles before building, so the flat and steep lists grow once to their
   size instead of doubling their way there (render's ask). The meshes are unchanged.
 - **Checked:** `runtime-stopped`. By hand: the converted Overworld stopped and a few frames into Play, from the
@@ -1701,29 +1731,29 @@ Driven in the built Linux player (`Bards --headless --deterministic`) with Bards
 player uses, `--stand`/`--place` to reach a spot, and a picture at each step (`--snap file@frame`, new). Bards' build
 settings have two scenes, Menu and Overworld. Pictures are in [docs/status/bards](docs/status/bards).
 
-| system | state | what was done, what was seen |
-|---|---|---|
-| Title screen (Menu scene) | works | Play Offline, Host Game, Join Game. ![](docs/status/bards/title.jpg) |
-| Overworld | works | Loads from Play Offline; Swell's zone title, compass, event feed. ![](docs/status/bards/overworld.jpg) |
-| Settings (Esc) | works | Audio, Display, Controls, Interface, Debug and Game pages, arrows to move, Enter to go in. ![](docs/status/bards/settings.jpg) |
-| Settings kept between runs | works | The outfit worn in one run is worn in the next (prefs.json). |
-| Map (M) | works | The world map with roads, Chorus, the player's marker and the hints. ![](docs/status/bards/map.jpg) |
-| Journal (J) | works | Places found and what happened there. As in Bards, it lasts for the session; it isn't saved. ![](docs/status/bards/journal.jpg) |
-| Songs tab | works | A song's loops; Enter plays one (STOP shows) and its lyrics come up; it's heard. ![](docs/status/bards/songs.jpg) |
-| HUD off (F1) | works | ![](docs/status/bards/hud-off.jpg) |
-| Caravan screen (E at the caravan) | partly | The bard walks to the step; the Instruments and Outfits tabs, equipping the lute and wearing the Jester work. The slot pictures are blank (render lane: `Camera.Render` draws a frame later and doesn't create the texture; sent). The camera's held shot is Bards' own: the bard on the mark 1.3 m out from the door step, 68 % across, the details panel over their shins (Bards' layout puts it there). The first pictures were taken before the bard reached the mark (a run without `--deterministic`). ![](docs/status/bards/caravan-instruments.jpg) ![](docs/status/bards/caravan-outfits.jpg) |
-| Playing an instrument | works | The left button raises the lute's note wheel; moving the mouse plays notes (quiet in this run's mix: peak 0.03). ![](docs/status/bards/note-wheel.jpg) |
-| Muses (Tab) | works | At The Old Bell, Tab listens: its phrase on the staff. ![](docs/status/bards/muse.jpg) |
-| Riding | works | Landing on the horse mounts it; W rides. Just after mounting, the camera passes inside the caravan, whose walls draw from inside (Bards lets the horse and caravan never block the rider's view; Unity would cull the back faces, to check with render). ![](docs/status/bards/riding.jpg) ![](docs/status/bards/mounting-camera.jpg) |
-| Water | works | Bards has no swimming: the bard wades, and the journal says "waded into Bellow". ![](docs/status/bards/wading.jpg) |
-| Climbing | works | Shift+W into High Keep's wall grabs on and climbs 6 m. ![](docs/status/bards/climbing.jpg) |
-| Day and night | works | The Debug page's time slider to 18:39: dusk. ![](docs/status/bards/dusk.jpg) |
-| Crows | works | Perched on their posts at Knell. ![](docs/status/bards/crow.jpg) |
-| Wild boars | works | A boar in Bellow Woods charges the bard ("A wild boar charged"). ![](docs/status/bards/boar.jpg) |
-| Back to Title and in again | works | Game → Back to Title, then Play Offline. ![](docs/status/bards/back-to-title.jpg) |
-| Two players | works | Host and join by room code (net lane, `net-bards-room`); see the Two players line above. |
-| Summoning songbirds (R), composing (L) | off in Bards | Bards' player prefab keeps the Songbirds and Composer objects switched off, so R and L do nothing in Unity either. bards-play now checks that they stay off. |
-| Weather, interiors, NPC talk, quests, swimming | not in Bards | No such systems. The King, chime balloons and instrument tables have scripts but aren't placed in the build scenes. |
+| system | state | two or more players | what was done, what was seen |
+|---|---|---|---|
+| Title screen (Menu scene) | works | works: Host Game opens a room and shows its code; Join Game takes it typed as read out | Play Offline, Host Game, Join Game. ![](docs/status/bards/title.jpg) |
+| Overworld | works | works: every player's bard in it | Loads from Play Offline; Swell's zone title, compass, event feed. ![](docs/status/bards/overworld.jpg) |
+| Settings (Esc) | works | works: online the Game page has the Room Code, Copy and Leave Room | Audio, Display, Controls, Interface, Debug and Game pages, arrows to move, Enter to go in. ![](docs/status/bards/settings.jpg) |
+| Settings kept between runs | works | — (each player's own) | The outfit worn in one run is worn in the next (prefs.json). |
+| Map (M) | works | works: the others' markers, named, where they are ![](docs/status/bards/mp-map-journal.png) | The world map with roads, Chorus, the player's marker and the hints. ![](docs/status/bards/map.jpg) |
+| Journal (J) | works | works: the others' discoveries and crow incidents too (one picture with the map) | Places found and what happened there. As in Bards, it lasts for the session; it isn't saved. ![](docs/status/bards/journal.jpg) |
+| Songs tab | works | not run with two | A song's loops; Enter plays one (STOP shows) and its lyrics come up; it's heard. ![](docs/status/bards/songs.jpg) |
+| HUD off (F1) | works | — (each player's own) | ![](docs/status/bards/hud-off.jpg) |
+| Caravan screen (E at the caravan) | partly | partly: outfits chosen before joining show on both (net-bards-room); changing one at the caravan not run with two | The bard walks to the step; the Instruments and Outfits tabs, equipping the lute and wearing the Jester work. The slot pictures are blank (render lane: `Camera.Render` draws a frame later and doesn't create the texture; sent). The camera's held shot is Bards' own: the bard on the mark 1.3 m out from the door step, 68 % across, the details panel over their shins (Bards' layout puts it there). The first pictures were taken before the bard reached the mark (a run without `--deterministic`). ![](docs/status/bards/caravan-instruments.jpg) ![](docs/status/bards/caravan-outfits.jpg) |
+| Playing an instrument | works | works: both singing at once, every note heard on the other in 3–20 ms, poses on both ![](docs/status/bards/mp-song.png) | The left button raises the lute's note wheel; moving the mouse plays notes (quiet in this run's mix: peak 0.03). ![](docs/status/bards/note-wheel.jpg) |
+| Muses (Tab) | works | not run with two | At The Old Bell, Tab listens: its phrase on the staff. ![](docs/status/bards/muse.jpg) |
+| Riding | works | works: the joiner rides; the host sees horse and rider on the same path about 1 s later ![](docs/status/bards/mp-ride.png) | Landing on the horse mounts it; W rides. Just after mounting, the camera passes inside the caravan, whose walls draw from inside (Bards lets the horse and caravan never block the rider's view; Unity would cull the back faces, to check with render). ![](docs/status/bards/riding.jpg) ![](docs/status/bards/mounting-camera.jpg) |
+| Water | works | not run with two | Bards has no swimming: the bard wades, and the journal says "waded into Bellow". ![](docs/status/bards/wading.jpg) |
+| Climbing | works | not run with two | Shift+W into High Keep's wall grabs on and climbs 6 m. ![](docs/status/bards/climbing.jpg) |
+| Day and night | works | works: the same hour on every player, within 20 ms of clock | The Debug page's time slider to 18:39: dusk. ![](docs/status/bards/dusk.jpg) |
+| Crows | works | works: the host's; one dives at the joiner again and again, the same dives on both ![](docs/status/bards/mp-crow.png) | Perched on their posts at Knell. ![](docs/status/bards/crow.jpg) |
+| Wild boars | works | works: the host's; one charges the joiner, the same charge on both ![](docs/status/bards/mp-boar.png) | A boar in Bellow Woods charges the bard ("A wild boar charged"). ![](docs/status/bards/boar.jpg) |
+| Back to Title and in again | works | works: online it's Game → Leave Room; Join Game again gets back in (as a new player) ![](docs/status/bards/mp-rejoin.png) | Game → Back to Title, then Play Offline. ![](docs/status/bards/back-to-title.jpg) |
+| Two players | works | works: the caravan hitched and ridden is seen by the host ![](docs/status/bards/mp-caravan.png). Four players travelling together: the host sends 13.3 KB/s (4.4 to each), each joiner sends 1.1 and gets 4.4–5.2 KB/s ![](docs/status/bards/mp-four.png). The host leaving sends everyone to the title, "Disconnected from the room": Bards has no handover ![](docs/status/bards/mp-host-left.png) | Host and join by room code (net lane, `net-bards-room`); see the Two players line above. |
+| Summoning songbirds (R), composing (L) | off in Bards | — | Bards' player prefab keeps the Songbirds and Composer objects switched off, so R and L do nothing in Unity either. bards-play now checks that they stay off. |
+| Weather, interiors, NPC talk, quests, swimming | not in Bards | — | No such systems. The King, chime balloons and instrument tables have scripts but aren't placed in the build scenes. |
 
 Found on the way: a headless player's frames run at wall-clock pace, so without `--deterministic` a scripted walk
 covers a tenth of the ground. `--stand` and `--place` now find the body beside the controller, as Bards keeps it.

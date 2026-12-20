@@ -73,9 +73,9 @@ public sealed class InputAction : IDisposable
         if (!string.IsNullOrEmpty(binding)) AddBinding(binding);
     }
 
-    public IReadOnlyList<InputBinding> bindings => bindingList;
+    public ReadOnlyArray<InputBinding> bindings => new(bindingList);
     /// <summary>The controls its bindings resolve to (composite parts included).</summary>
-    public IReadOnlyList<InputControl> controls => controlList;
+    public ReadOnlyArray<InputControl> controls => new(controlList);
     public bool enabled { get; private set; }
     public InputActionPhase phase { get; private set; } = InputActionPhase.Disabled;
     /// <summary>The control that moved it last (null until something has).</summary>
