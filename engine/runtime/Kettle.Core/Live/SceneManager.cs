@@ -111,7 +111,8 @@ public sealed partial class Runtime
         for (int i = 0; i < byName.Count; i++)
         {
             var (name, mode) = byName[i];
-            var found = FindScene?.Invoke(name);
+            (string path, SceneData data)? found;
+            using (readZone.Begin()) found = FindScene?.Invoke(name);
             if (found is not { } f) { Problem($"no scene called {name} to load" + (FindScene == null ? " (this host reads none)" : "")); continue; }
             if (mode == LoadSceneMode.Single) foreach (var s in Scenes.ToList()) if (s != persistent) Unload(s);
             loadingMode = mode;
