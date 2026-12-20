@@ -652,7 +652,7 @@ static partial class EditorChecks
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null); Run(30);
         k.Run("select World/Oak", Who.Script);
         k.Run("set World/Oak.Shape.waypoints [[0,0,0],[1,0,2],[3,0,1],[4,1,0]]", Who.Script);
-        k.Run("set World/Oak.Shape.stops [{\"name\":\"gate\",\"wait\":1},{\"name\":\"well\",\"wait\":2}]", Who.Script);
+        k.Run("set World/Oak.Shape.stops [{\"name\":\"gate\",\"wait\":1,\"sing\":true},{\"name\":\"well\",\"wait\":2,\"sing\":false}]", Who.Script);
         Run(10);
         if (!Shown("open large Shape.waypoints")) Click("card Shape");
         Expect.That(Shown("open large Shape.waypoints") && Shown("open large Shape.stops"), "a list's card line has Open large");
@@ -669,8 +669,10 @@ static partial class EditorChecks
         Expect.Equal("[[0,0,0],[5,0,5],[3,0,1],[4,1,0]]", Waypoints(), "a row's field sets its item (a vector as x, y, z)");
         Click("large remove 0");
         Expect.Equal("[[5,0,5],[3,0,1],[4,1,0]]", Waypoints(), "a row's x removes it");
+        Expect.Equal("Oak · Waypoints: removed row 0", studio.Toasts.Latest, "the toast says it in words");
         Click("large add");
         Expect.Equal("[[5,0,5],[3,0,1],[4,1,0],[4,1,0]]", Waypoints(), "Add puts a copy of the last at the end");
+        Expect.Equal("Oak · Waypoints: added row 3", studio.Toasts.Latest, "and the toast says so");
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(10);
         Expect.Equal("[[5,0,5],[3,0,1],[4,1,0]]", Waypoints(), "each change is one undo");
         bytes = Steady(studio, c, rest);
@@ -685,7 +687,13 @@ static partial class EditorChecks
         studio.Frame(rest with { Typed = "7" }, c, null);
         studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
         Run(10);
-        Expect.Equal("[{\"name\":\"gate\",\"wait\":1},{\"name\":\"well\",\"wait\":7}]", k.Run("get World/Oak.Shape.stops", Who.Check).Text.Replace(" ", ""), "a cell sets its member");
+        string Stops() => k.Run("get World/Oak.Shape.stops", Who.Check).Text.Replace(" ", "");
+        Expect.Equal("[{\"name\":\"gate\",\"wait\":1,\"sing\":true},{\"name\":\"well\",\"wait\":7,\"sing\":false}]", Stops(), "a cell sets its member");
+        Expect.Equal("Oak · Stops: well · Wait 2 → 7", studio.Toasts.Latest, "the toast names the row and the member");
+        Expect.That(At("large 0.sing").W < 40 && At("large 0.wait").W <= 120 && At("large 0.name").W > 200, "on/off is a switch, a number a narrow field");
+        Click("large 0.sing");
+        Expect.Equal("[{\"name\":\"gate\",\"wait\":1,\"sing\":false},{\"name\":\"well\",\"wait\":7,\"sing\":false}]", Stops(), "the switch sets it");
+        Expect.Equal("Oak · Stops: gate · Sing on → off", studio.Toasts.Latest, "in words");
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null); Run(30);
         k.Run("clear World/Oak.Shape.waypoints", Who.Check);
         k.Run("clear World/Oak.Shape.stops", Who.Check);

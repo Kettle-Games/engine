@@ -15,6 +15,9 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
   several selected), so each change is one undo step and Ctrl Z takes it back. The window follows the inspector's
   model, so another person's or the agent's change shows at once.
 - Check: editor-shell (rows, edit, remove, Add, Ctrl Z, a table's cell, Esc; under 512 B a frame while open).
+- Follow-up: on/off members are the cards' monochrome switch, number columns narrow fields (120 pt), and toasts and
+  History say a list's change in words ("Oak · Stops: Well · Wait 2.5 → 3", "added Mill", "removed row 2") instead of
+  JSON (`ListWords`).
 - Not yet: a curve's own editor, an object reference picked by dragging into a row, reordering rows by dragging,
   and a list of references or of vectors shown with axis chips.
 

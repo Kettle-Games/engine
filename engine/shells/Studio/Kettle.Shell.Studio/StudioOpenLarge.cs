@@ -203,11 +203,11 @@ public sealed partial class StudioShell
         float top = head.Bottom + 16, bottom = r.Bottom - 48, row = 34, indexW = obj ? 180 : 48, removeW = obj ? 0 : 30;
         var body = new Rect(r.X + pad + 6, top, r.W - 2 * pad - 12, bottom - top);
         float fieldX = body.X + indexW, fieldW = body.Right - removeW - 8 - fieldX;
-        // a table's column names over its cells
+        // a table's column names over its cells: on/off columns a switch wide, number columns narrow, the rest share
         if (largeColumns != null)
         {
-            float cw = (fieldW - (largeColumns.Length - 1) * 6) / largeColumns.Length;
-            for (int j = 0; j < largeColumns.Length; j++) c.Text(fieldX + j * (cw + 6) + 4, top, largeColumns[j], Theme.Dim, TextSize.Small);
+            ColumnWidths(v[0], fieldX, fieldW);
+            for (int j = 0; j < largeColumns.Length; j++) c.Text(largeColX[j] + 4, top, largeColumns[j], Theme.Dim, TextSize.Small);
             body = new Rect(body.X, top + 20, body.W, body.H - 20);
         }
         float y = ui.BeginScroll(body, "large rows");
@@ -218,27 +218,19 @@ public sealed partial class StudioShell
             c.Text(line.X, ui.TextY(line), largeIndex[i], Theme.Dim);
             if (largeColumns != null)
             {
-                float cw = (fieldW - (largeColumns.Length - 1) * 6) / largeColumns.Length;
                 for (int j = 0; j < largeColumns.Length; j++)
                 {
-                    var cell = new Rect(fieldX + j * (cw + 6), line.Y, cw, line.H);
-                    if (ui.TextField(cell, largeCellIds[i, j], largeCellTexts[i, j], out var t))
+                    var cell = new Rect(largeColX[j], line.Y, largeColW[j], line.H);
+                    if (ItemField(cell, largeCellIds[i, j], largeCellTexts[i, j], v[i][j], out var nv))
                     {
-                        if (ReadItem(t, v[i][j], out var nv, out var why))
-                        {
-                            var members = new (string, Value)[v[i].Count];
-                            for (int m = 0; m < members.Length; m++) members[m] = (v[i].KeyAt(m), m == j ? nv : v[i][m]);
-                            SetLarge(i, Value.Object(members));
-                        }
-                        else Commands.LastRefusal(why);
+                        var members = new (string, Value)[v[i].Count];
+                        for (int m = 0; m < members.Length; m++) members[m] = (v[i].KeyAt(m), m == j ? nv : v[i][m]);
+                        SetLarge(i, Value.Object(members));
                     }
                 }
             }
-            else if (ui.TextField(new Rect(fieldX, line.Y, fieldW, line.H), largeRowIds[i], largeRowTexts[i], out var t))
-            {
-                if (ReadItem(t, v[i], out var nv, out var why)) SetLarge(i, nv);
-                else Commands.LastRefusal(why);
-            }
+            else if (ItemField(new Rect(fieldX, line.Y, v[i].Kind == ValueKind.Number ? MathF.Min(fieldW, 160) : fieldW, line.H), largeRowIds[i], largeRowTexts[i], v[i], out var nv))
+                SetLarge(i, nv);
             if (!obj && FocusChrome.IconButton(ui, new Rect(line.Right - removeW, line.Y + (line.H - 26) / 2, 26, 26), Icon.Close, largeRemoveIds[i]))
                 SetLarge(i, null);
         }
@@ -252,6 +244,47 @@ public sealed partial class StudioShell
             if (FocusChrome.WordButton(ui, add, Icon.Plus, "Add", "large add")) SetLarge(-1, NewItem(v), add: true);
         }
         c.Text(r.Right - pad - c.Measure(LargeHint) - 6, r.Bottom - 34, LargeHint, Theme.Dim);
+    }
+
+    float[] largeColX = new float[8], largeColW = new float[8];
+
+    /// <summary>A table's columns: a switch's width for on/off, 120 for a number, the rest shared by the others.</summary>
+    void ColumnWidths(Value first, float x, float w)
+    {
+        int n = first.Count;
+        if (largeColX.Length < n) { largeColX = new float[n]; largeColW = new float[n]; }
+        float fixedW = 0; int wide = 0;
+        for (int j = 0; j < n; j++)
+        {
+            var kind = first[j].Kind;
+            if (kind == ValueKind.Bool) fixedW += 60; else if (kind == ValueKind.Number) fixedW += 120; else wide++;
+        }
+        float gaps = (n - 1) * 8, share = wide > 0 ? MathF.Max(80, (w - gaps - fixedW) / wide) : 0;
+        for (int j = 0; j < n; j++)
+        {
+            var kind = first[j].Kind;
+            largeColW[j] = kind == ValueKind.Bool ? 60 : kind == ValueKind.Number ? (wide == 0 ? (w - gaps - fixedW) / CountNumbers(first) + 120 : 120) : share;
+            largeColX[j] = j == 0 ? x : largeColX[j - 1] + largeColW[j - 1] + 8;
+        }
+    }
+
+    static int CountNumbers(Value row) { int n = 0; for (int j = 0; j < row.Count; j++) if (row[j].Kind == ValueKind.Number) n++; return Math.Max(1, n); }
+
+    /// <summary>One item's editor: on/off is the cards' monochrome switch, the rest a field read like the item it
+    /// replaces (a number must be a number). True when it was changed, with the new item.</summary>
+    bool ItemField(Rect r, string id, string text, Value item, out Value now)
+    {
+        now = null;
+        if (item.Kind == ValueKind.Bool)
+        {
+            if (!FocusChrome.Switch(ui, new Rect(r.X + 4, r.Center.Y - 7.5f, 26, 15), id, item.AsBool)) return false;
+            now = Value.Of(!item.AsBool);
+            return true;
+        }
+        if (!ui.TextField(r, id, text, out var t)) return false;
+        if (ReadItem(t, item, out now, out var why)) return true;
+        Commands.LastRefusal(why);
+        return false;
     }
 
     const string LargeHint = "Enter sets it  ·  each change is one undo";
