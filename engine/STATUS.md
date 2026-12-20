@@ -1375,6 +1375,13 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
 - The performance wheels draw as small rings instead of frosted arcs ("Bards/Glass Line"), muses don't glow
   (InspirationGlow and InspirationRing through `Resources.Load<Shader>`), and shaders Kettle doesn't have don't say
   so. All three are with the render lane.
+- The map screen's picture (M) is upside down north to south, and it is in Unity too: Bards' world baker flips
+  `World Map.png` once too often. Kettle shows it as Unity does; the one-line fix in Bards is in
+  [notes/engine.md](notes/engine.md) (Questions), waiting for the user's say-so.
+- Compared with Bards' WorldPreview pictures (20 Dec): the roads' flagstones and mossy edges at the spawn, the
+  forest road and the castle road match. The water's colour and sparkle match too. The haze is Bards' own morning
+  fog (render's notes, "The far mountains"). Two water oddities, lake shores drawn as hard steps and streaks over
+  Howl Tarn from far off, are with the render lane.
 
 ![Bards' castle town, converted from Overworld.unity and drawn by Kettle](docs/status/m13-overworld.png)
 

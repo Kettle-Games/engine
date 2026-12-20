@@ -362,6 +362,20 @@ next frame; the check steps a frame between).
   one from a file. The safer fix is a converter rule making such nested types internal; not done yet.
 - A script field of type Material (RadialMenu's segmentMaterial, SongbirdRig's bodyMaterial) naming a `.mat` isn't
   read yet: Material is the render lane's, and Core has no way for a module to add an asset type. Asked.
+- **Bards' map picture is upside down, in Unity too** (found 20 Dec, comparing with WorldPreview). The M screen shows
+  the mountain's light contour bands south of the spawn, with the Babble (which runs north to the tarn) heading
+  south from the moat, where the meadow and then the swamp are.
+  - `OpenWorldSetup` bakes both pictures with `EncodePng(Flip(rgb))`, which writes south as the PNG's top row.
+  - `BakeGround` builds its rows south first, so after the flip `Ground.png` has north at the top. Unity reads a PNG's
+    top row as the texture's top (v = 1), so the terrain is right, and the roads painted on it meet the real roads.
+  - `RenderPlayerMap` builds its rows north first, so after the same flip `World Map.png` has south at the top.
+    MapScreen's `uvRect` puts v = 1 at the north, so the picture shows north–south flipped, roads and rivers
+    included (they're baked into it). Only the badges and the player's marker come from data, so they sit on the wrong
+    ground. The castle stays put because it is at the centre.
+  - Kettle reads the PNG and the `uvRect` as Unity does (the terrain and RawImage agree), so it is faithful to that.
+  - The fix is in Bards: in `BuildWorldMap`, drop the `Flip` (one line), then run Generate Open World. Not changed
+    here (Bards is read-only). Kettle could flip that one picture on conversion, but that would only hide a Bards bug.
+    It needs the user's say-so for a branch.
 
 - **Play and Stop, the runtime side** (20 Dec, round 5's S3; the kernel and editor side is the editor lane's):
   - `Runtime.Playing`. Stopped, a game script is awake only with [ExecuteAlways] or [ExecuteInEditMode]. That's
