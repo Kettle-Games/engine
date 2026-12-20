@@ -73,9 +73,22 @@ static partial class EditorChecks
             Frame();
             Expect.Equal(images.Length + 1, c.Quads, "a quad per icon (two for the remote cursor)");
             for (int i = 0; i < 5; i++) Frame();
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 100; i++) Frame();
-            Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "drawing icons allocates nothing");
+            // a frame at a time, so a failure says which frames allocated and what else ran (Mac CI once: 1792 B)
+            var perFrame = new long[100];
+            long bytes = 0;
+            AllocProbe.Reset();
+            for (int i = 0; i < perFrame.Length; i++)
+            {
+                AllocProbe.Start();
+                Frame();
+                bytes += perFrame[i] = AllocProbe.Stop();
+            }
+            if (bytes != 0)
+            {
+                var which = new List<string>();
+                for (int i = 0; i < perFrame.Length; i++) if (perFrame[i] != 0) which.Add($"frame {i}: {perFrame[i]} B");
+                throw new CheckFailed($"drawing icons allocates nothing: {bytes} B over 100 frames ({string.Join(", ", which)}; {AllocProbe.Describe()})");
+            }
         }
         Sheet(images);
     }
