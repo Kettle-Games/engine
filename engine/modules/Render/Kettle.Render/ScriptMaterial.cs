@@ -55,9 +55,18 @@ public sealed class Shader : Object
     public static void SetGlobalVector(string name, Vector4 value) => SetGlobalVector(PropertyToID(name), value);
     public static void SetGlobalColor(int id, Color value) => globals[id] = value;
     public static void SetGlobalColor(string name, Color value) => SetGlobalColor(PropertyToID(name), value);
-    public static void SetGlobalVectorArray(int id, Vector4[] values) => globalArrays[id] = (Vector4[])values.Clone();
+    /// <summary>Copied in: into the array already held when the length is the same (Bards' benders, every frame).</summary>
+    public static void SetGlobalVectorArray(int id, Vector4[] values)
+    {
+        if (globalArrays.TryGetValue(id, out var had) && had.Length == values.Length) values.CopyTo(had, 0);
+        else globalArrays[id] = (Vector4[])values.Clone();
+    }
     public static void SetGlobalVectorArray(string name, Vector4[] values) => SetGlobalVectorArray(PropertyToID(name), values);
-    public static void SetGlobalVectorArray(int id, List<Vector4> values) => globalArrays[id] = values.ToArray();
+    public static void SetGlobalVectorArray(int id, List<Vector4> values)
+    {
+        if (globalArrays.TryGetValue(id, out var had) && had.Length == values.Count) values.CopyTo(had);
+        else globalArrays[id] = values.ToArray();
+    }
     public static void SetGlobalVectorArray(string name, List<Vector4> values) => SetGlobalVectorArray(PropertyToID(name), values);
 
     public static void SetGlobalTexture(int id, Texture value) => globalTextures[id] = value;
@@ -266,6 +275,8 @@ public sealed class Material : ShaderProperties
         || shader.StartsWith("UI/", StringComparison.Ordinal) || shader.StartsWith("Particles/", StringComparison.Ordinal)
         || shader.StartsWith("Legacy Shaders/", StringComparison.Ordinal) || shader.StartsWith("Mobile/", StringComparison.Ordinal)
         || shader.StartsWith("Kettle", StringComparison.Ordinal) || shader.StartsWith("Hidden/", StringComparison.Ordinal)
+        // UI: GameUI draws text as MSDF and clips the map with its round mask; a Graphic's material isn't used
+        || shader.StartsWith("TextMeshPro/", StringComparison.Ordinal) || shader == "Bards/UI Map Circle"
         || shader == "Bards/Grass" || shader == "Bards/Foliage" || shader == "Bards/Flat Lit" || shader == "Bards/Ground Fog" || shader == "Hidden/Bards/Ground Fog Sim"
         || shader == "Bards/Gradient Sky" || shader == "Bards/Glass Line" || shader == "Bards/Inspiration Glow" || shader == "Bards/Inspiration Ring" || shader == "Bards/Flat Terrain" || shader == "Bards/Overlay Line" || shader == "Lit";
 
