@@ -25,6 +25,36 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   only ≈5% faster (within noise) and play frames were unchanged, because ahead-of-time code makes the matrices cheaply.
   A JIT trace overstates it (175 ms of HorseRig.OnEnable).
 
+- **Terrain's meshes on the Play frame (20 Dec):** render saw the Terrain's first `Draw` take 216 ms and 151 MB, about
+  120 ms and 130 MB of it the Terrain building its flat and steep meshes. The build now starts on a worker in
+  `Terrain.Awake` and runs in four parallel passes (flat flags per triangle, which samples each mesh uses, vertices,
+  indices), with each sample's normal worked out once and the lists sized exactly before filling. Anything that
+  needs the meshes (`Draw`, a new `terrainData`, `OnDestroy`) waits for it first, in zone `terrain mesh wait`.
+  The meshes are the same as before (739,616 flat and 485,156 steep vertices; the same checksum). Measured alone:
+  about 115 ms and 134 MB before, 24–52 ms and 94 MB after. In the built player's Play frame (two runs,
+  `--stats play@30-31`), `terrain mesh build` takes 106–113 ms on a worker while the scene finishes, and
+  `terrain mesh wait` never shows, so `Draw` no longer waits. The frame's `render` went from 452 ms to about
+  298 ms, and its main-thread bytes from 410 MB to 266 MB. What's left in `render other drawers (terrain)`
+  (84–108 ms, 16.8 MB) is render uploading the meshes and the 2048² ground picture (render's lane, told).
+  `terrain-data` now warms up its sampling loop before measuring it: it flaked about 1 run in 6 on JIT tier-up.
+
+- **The Play frame's main-thread bytes (20 Dec):** 266 MB → 242 MB in the built player (`--stats play@30-31`, two
+  runs). The parts and what was cut:
+  - `scene read` 41 → 29 MB. The Overworld file is 3.7 MB, 2.6 MB of it one field (ScatterField.instances, 17,736
+    trees and rocks of `{kind, position, rotation, scale}`). The JSON reader made a string for every number to keep
+    its text. Now a number keeps its text only when that isn't the shortest form that reads back the same ("0.50",
+    "1e3"), and those are still shared by text. Objects in a list with the same member names share one names array.
+    Bards' scenes and the player prefab write back byte for byte.
+  - `scene saved fields` 42 → 31 MB. Converting the instances list was 15.4 MB ahead of time (8 MB under the JIT):
+    each element built its name string (`instances[123]`), asked `IsAsset` (a closure each time) and `IsSerializable`
+    (an attribute test that allocates ahead of time). Now names are made only for a message, `IsAsset` is a loop, and
+    `IsSerializable` is asked once per type (dropped with the type's assembly on hot reload). 5.4 MB in a bench.
+    The rest is loading assets the fields name: about 20 MB is the scatter kinds' 35 LOD meshes and materials
+    (render's `MeshAsset`/`MaterialFile`).
+  - `Terrain.Awake` 10.6 → 8.5 MB: the raw heightmap is read in 16 KB pieces on the stack instead of as one 2 MB array.
+  - Left as Bards' own: ScatterField.Awake (31 MB, builds its chunk batches), the rigs' OnEnable, ItemInventory.Start.
+    Render's 53 MB on that frame (gather 32, callbacks 21) is render's lane.
+
 - **First frames after Play (20 Dec, measured for render's note):** built Bards, lavapipe, `--stats` frame by frame
   from 30 to 44. Frame 30 (the load) takes 1.6 s; frame 31, the first shown, 26 ms. Then every third frame waits
   1.8–1.9 s in `render present`, and the others take 14 ms. Frames 200–230 average 655 ms. So the 1.9 s is lavapipe drawing the

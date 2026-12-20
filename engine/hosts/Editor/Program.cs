@@ -27,6 +27,7 @@ static class Cli
                 case "render": return Render(args);
                 case "pictures": return PicturesVerb.Run(args, Arg);
                 case "serve": return Serve(args);
+                case "share": return ShareVerb.Run(args, Arg);
                 case "invite": return Invite(args);
                 case "join": return JoinVerb(args);
                 case "build": return Build(args);
@@ -76,6 +77,10 @@ static class Cli
                                                  undo, presence, locks); saves when it ends (Ctrl+C, or the last one leaves).
                                                  Loopback by default. Any other address (or --secure) means TLS and sign-in
                                                  by invite; the first run prints an owner's invite
+        kettle share [--project <folder>] [--port N] [--name <you>] [--role-for-others editor|viewer] [editor options]
+                                                 edit together with other machines in one go: serves a copy of the project on
+                                                 every address (TLS), opens your editor in the session as its owner and prints
+                                                 the invite link others join with (kettle join <link> --project <their copy>)
         kettle invite [--project <folder>] [--role owner|editor|viewer|agent] [--name <name>] [--folders a,b] [--at <host:port>]
         kettle invite --list | --revoke <id>     invites to a secure session: the token gives the role (and name)
         kettle join <host[:port]> <token> [--project <folder>] [editor options]
@@ -379,6 +384,7 @@ static class Cli
         bool stop = false, untilEmpty = args.Contains("--until-empty");
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop = true; };
         string shown = JoinAddress(host.Address, host.Port);
+        if (secure) server.JoinAddress = shown;
         Console.WriteLine($"serving {k.Project?.Name ?? "the project"} on port {host.Port} ({(secure ? "TLS" : "plain TCP")}, {FormatEndPoint(host.Address, host.Port)})");
         if (secure)
         {
@@ -426,9 +432,10 @@ static class Cli
 
     static string FormatEndPoint(System.Net.IPAddress a, int port) => new System.Net.IPEndPoint(a, port).ToString();
 
-    /// <summary>The address others type to join: this machine's name when listening on every address.</summary>
+    /// <summary>The address others type to join: this machine's LAN address when listening on every address (its name
+    /// when it has none: a name doesn't always resolve on a home network).</summary>
     static string JoinAddress(System.Net.IPAddress a, int port)
-        => a.Equals(System.Net.IPAddress.Any) || a.Equals(System.Net.IPAddress.IPv6Any) ? $"{System.Net.Dns.GetHostName()}:{port}" : FormatEndPoint(a, port);
+        => a.Equals(System.Net.IPAddress.Any) || a.Equals(System.Net.IPAddress.IPv6Any) ? $"{Kettle.Net.RoomCode.LocalLanAddress()?.ToString() ?? System.Net.Dns.GetHostName()}:{port}" : FormatEndPoint(a, port);
 
     /// <summary>`kettle invite`: makes, lists or revokes invites to this project's secure session.</summary>
     static int Invite(string[] args)

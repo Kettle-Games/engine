@@ -78,8 +78,10 @@ static class TerrainChecks
 
         // sampling allocates nothing
         float sink = 0;
+        void Sample() { for (int i = 0; i < 10000; i++) { sink += d.Height(i % 64, i * 0.37f % 64); sink += ramp.Normal(i % 64, 3).Y; } }
+        Sample();   // once untimed: the JIT recompiling the hot loop part-way (now and then) isn't the sampling's own
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++) { sink += d.Height(i % 64, i * 0.37f % 64); sink += ramp.Normal(i % 64, 3).Y; }
+        Sample();
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
         Expect.Equal(0L, bytes, "bytes allocated sampling 10000 heights and normals");
         Note.Add($"terrain file: strokes on their own lines, read back exactly; raise, flatten, smooth, hidden layers, raw base; sampling allocates {bytes} B");

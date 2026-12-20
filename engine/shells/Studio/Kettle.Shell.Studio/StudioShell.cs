@@ -234,6 +234,10 @@ public sealed partial class StudioShell : IShell
         if (keys && input.Tapped(ViewKeys.L) && input.Is(ViewKeys.Ctrl)) { ToggleLive(); keys = false; }
         chrome.Live = LiveEdit;
         if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
+        // the run stopped (Ctrl P, or someone in the session) while the editor was hidden: the editor comes back,
+        // rather than leaving you looking through the stopped scene's camera with only the pill
+        if (Playing && ranLastFrame && !Running) SetPlaying(false, renderer);
+        ranLastFrame = Running;
         if (keys && input.Tapped(ViewKeys.F2)) Pause();
         if (keys && Quit != null && input.Tapped(ViewKeys.Q) && input.Is(ViewKeys.Ctrl)) { Quit(); keys = false; }
         if (keys && input.Tapped(ViewKeys.K) && input.Is(ViewKeys.Ctrl)) { Showing = Menu.Search; chrome.OpenSearch(ui); keys = false; }
@@ -731,6 +735,8 @@ public sealed partial class StudioShell : IShell
 
     const string PlayingToast = "Editor hidden · F1 shows it";
 
+    bool ranLastFrame;
+
     void SetPlaying(bool play, SceneRenderer renderer)
     {
         if (play == Playing) return;
@@ -937,6 +943,7 @@ public sealed partial class StudioShell : IShell
         if (!input.Is(ViewKeys.Alt)) return;
         if (input.Pressed) altFrom = input.Pointer;
         if (!input.Released || Vector2.Distance(altFrom, input.Pointer) > 4 || !view.Contains(input.Pointer) || ui.PointerOverUi) return;
+        if (BrushAltPick(input.Pointer)) return;   // Set height: Alt-click picks the height under it
         var hit = PickAt(input.Pointer);
         if (!hit.IsNone && (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit)) Commands.Send("select " + Ref(hit));
     }

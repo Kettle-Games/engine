@@ -198,7 +198,7 @@ static class SessionProcessChecks
 {
     const string MeadowScene = "scenes/meadow.scene.json";
 
-    static System.Diagnostics.Process Start(string dll, params string[] args)
+    internal static System.Diagnostics.Process Start(string dll, params string[] args)
     {
         var psi = new System.Diagnostics.ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         psi.ArgumentList.Add(dll);
@@ -206,7 +206,7 @@ static class SessionProcessChecks
         return System.Diagnostics.Process.Start(psi)!;
     }
 
-    static string Finish(System.Diagnostics.Process p, string what, int seconds = 120)
+    internal static string Finish(System.Diagnostics.Process p, string what, int seconds = 120)
     {
         var err = p.StandardError.ReadToEndAsync();
         var output = p.StandardOutput.ReadToEndAsync();
