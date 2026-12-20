@@ -33,6 +33,7 @@ public abstract class Command
             "add" => new AddComponent(scene, Oid("object"), Snapshot.ComponentFromValue(v.Get("component")), Int("index")),
             "remove" => new RemoveComponent(scene, Oid("object"), Oid("component")),
             "set" => new SetField(scene, Oid("object"), Oid("component"), v.Get("field").AsString, v.Get("value") is { IsNull: false } x ? x : null, Int("index")),
+            "set item" => SetItem.FromValue(scene, v, Oid("object"), Oid("component")),
             "group" => new Group(v.Get("label").AsString, v.Get("commands").Items.Select(FromValue).ToList()),
             _ => Files.FromValue(op, v) ?? throw new FormatException("unknown command op " + op),
         };

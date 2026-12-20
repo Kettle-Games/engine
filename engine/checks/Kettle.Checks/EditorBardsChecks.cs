@@ -103,7 +103,37 @@ static partial class EditorChecks
         Expect.That(Cycle().Contains("prefabs/Noon.asset"), "undo puts the look back");
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null); Run(3);
         Expect.That(studio.LargeAddress == null && studio.PinBottom && studio.LibraryAsset == "prefabs/Day Cycle.asset", "Esc goes back to the asset's pane");
+
+        // ---- a scattered item (a tree of a ScatterField: an item of its list, not an object) picked and moved alone ----
+        k.Run("set World/Oak.Shape.kinds [{\"name\": \"pine\", \"colliders\": [{\"m_Center\": [0, 1, 0], \"m_Extent\": [0.5, 1, 0.5]}]}]", Who.Script);
+        k.Run("set World/Oak.Shape.instances [{\"kind\": 0, \"position\": [0, 0, 30], \"rotation\": [0, 0, 0, 1], \"scale\": 1}, {\"kind\": 0, \"position\": [40, 0, 0], \"rotation\": [0, 0, 0, 1], \"scale\": 2}]", Who.Script);
+        k.Run("select none", Who.Script);
+        studio.PinBottom = false;   // the library closed: the view in front
+        var oak = k.Scene.FindPath("World/Oak");
+        var oakWorld = Placement.World(k.Scene, oak.Id);
+        var tree = Vector3.Transform(new Vector3(40, 2, 0), oakWorld);   // item 1's middle (scale 2)
+        studio.Camera.Pivot = tree - new Vector3(0, 1.5f, 0); studio.Camera.Distance = 14; studio.Camera.Yaw = 35; studio.Camera.Pitch = 20;
+        Run(40);   // the library slides away
+        var onScreen = studio.ScreenOf(tree) ?? throw new CheckFailed("the tree is behind the camera");
+        d.Click(onScreen); Run(5);
+        Expect.Equal("Oak · pine 1", studio.PickedItemLabel, "a click on a scattered tree picks that one item");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == oak.Id, "and selects its field's object (its card has the list)");
+        var handle = studio.HandleOnScreen() ?? throw new CheckFailed("no handles on the picked tree");
+        Expect.That(Vector2.Distance(handle, studio.ScreenOf(Vector3.Transform(new Vector3(40, 0, 0), oakWorld)) ?? default) < 3, "the handles stand on the tree's foot");
+        studio.Frame(rest with { Pointer = handle }, c, null);
+        studio.Frame(rest with { Pointer = handle, Pressed = true, Held = true }, c, null);
+        for (int i = 1; i <= 10; i++) studio.Frame(rest with { Pointer = handle + new Vector2(8 * i, 0), Held = true }, c, null);
+        studio.Frame(rest with { Pointer = handle + new Vector2(80, 0), Released = true }, c, null);
+        Run(3);
+        string items = k.Run("get World/Oak.Shape.instances", Who.Check).Text.Replace(" ", "");
+        Expect.That(items.StartsWith("[{\"kind\":0,\"position\":[0,0,30],") && !items.Contains("\"position\":[40,0,0]"), "the drag moved item 1 and only it: " + items);
+        var last = k.History.Timeline[^1].Label;
+        Expect.That(last.Contains("instances[1].position"), "one set of the item, not of the list: " + last);
+        Expect.That(studio.Toasts.Latest?.StartsWith("Oak · Instances: row 1 · Position 40, 0, 0 →", StringComparison.Ordinal) == true, "the toast: " + studio.Toasts.Latest);
+        k.Run("undo", Who.Mouse); Run(3);
+        Expect.That(k.Run("get World/Oak.Shape.instances", Who.Check).Text.Replace(" ", "").Contains("\"position\":[40,0,0]"), "undo puts the tree back");
+        Expect.Equal("Oak · pine 1", studio.PickedItemLabel, "and it stays picked");
         studio.Dispose();
-        Note.Add("Bards' Overworld in the studio: opened where its game starts, no grid over its own ground, 0/1 switches as switches, assets by name, field names in words, an asset's list open large");
+        Note.Add("Bards' Overworld in the studio: opened where its game starts, no grid over its own ground, 0/1 switches as switches, assets by name, field names in words, an asset's list open large, a scattered tree picked and moved");
     }
 }
