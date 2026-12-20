@@ -246,15 +246,24 @@ public sealed partial class SceneRenderer : IDisposable
     public void RenderAndRead(LiveScene scene, Span<byte> into)
     {
         DrawFrame(scene);
-        using (presentZone.Begin()) Device.EndFrameAndRead(Presented, into);
+        using (presentZone.Begin())
+            try { Device.EndFrameAndRead(Presented, into); }
+            catch (InvalidOperationException e) { throw Lost(e); }
         Drawn();
     }
+
+    /// <summary>A lost device, with the frame's passes named (the breadcrumbs D3D12's DRED prints count draws and
+    /// clears; this says which pass each belongs to).</summary>
+    InvalidOperationException Lost(InvalidOperationException e)
+        => new($"{e.Message}\n      the frame's passes:\n{graph.Describe()}", e);
 
     /// <summary>Draws the scene and reads the picture back (RGBA8, rows top to bottom).</summary>
     public byte[] RenderAndRead(LiveScene scene)
     {
         DrawFrame(scene);
-        var picture = Device.EndFrameAndRead(Presented);
+        byte[] picture;
+        try { picture = Device.EndFrameAndRead(Presented); }
+        catch (InvalidOperationException e) { throw Lost(e); }
         Drawn();
         return picture;
     }

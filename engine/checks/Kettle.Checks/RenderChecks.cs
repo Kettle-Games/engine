@@ -131,18 +131,30 @@ static class RenderChecks
     internal static void AfterFault(Exception e)
     {
         if (device == null) return;
+        if (D3D12Diagnostics.Report() is string report) Console.WriteLine(report);   // KETTLE_GPU_DEBUG on Windows
         Console.WriteLine($"      (the GPU device is made afresh after {e.GetType().Name})");
         try { renderer?.Dispose(); } catch (Exception) { }
         try { device.Dispose(); } catch (Exception) { }
         renderer = null; device = null;
+        afterFault = true;
     }
+
+    /// <summary>Set once a device was let go after a fault: a device that then can't be made is named as such (on
+    /// D3D12 the lost device lingers while anything made on it is still alive, and SDL then finds no usable driver).</summary>
+    static bool afterFault;
 
     static SceneRenderer Gpu()
     {
         if (renderer != null) return renderer;
         if (noGpu != null) throw new SkipCheck(noGpu);
+        if (Environment.GetEnvironmentVariable("KETTLE_GPU_DEBUG") == "1" && GpuDevice.ChooseDriver() == "direct3d12")
+            D3D12Diagnostics.Enable();   // DRED, so a lost device can say where it stopped
         try { device = new GpuDevice(headless: true, W, H, "checks"); }
-        catch (InvalidOperationException e) { noGpu = "no GPU here: " + e.Message; throw new SkipCheck(noGpu); }
+        catch (InvalidOperationException e)
+        {
+            noGpu = (afterFault ? "no new GPU device after the last one was lost (something made on it still alive?): " : "no GPU here: ") + e.Message;
+            throw new SkipCheck(noGpu);
+        }
         var cache = new ContentCache(Path.Combine(Paths.Engine, ".artifacts", "shader-cache"));
         renderer = new SceneRenderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache), W, H);
         return renderer;
