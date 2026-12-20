@@ -7,6 +7,8 @@ https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS (A Workshop, B Glass, C Daylig
 the inspector up close, and today's editor). This doc is the merge of them. The shell (what sits
 on screen and where) was redrawn with the user on 2026-12-19:
 https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR. Where the two differ, **The shell** below wins.
+**To build it:** `docs/EditorSpec.md` has every measurement, colour and state, with the target
+screens in `docs/editor-look/boards/` and the icons (SVG) in `docs/editor-look/icons/`.
 
 ## Kettle's own identity: an engine, not one game's tool
 
