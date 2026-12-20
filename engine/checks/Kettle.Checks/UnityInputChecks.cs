@@ -144,5 +144,59 @@ static class UnityInputChecks
         Note.Add("button and value actions, WASD and 1D composites, Keyboard/Mouse/Gamepad.current, a Unity .inputactions asset and a saved reference, binding indexes and rebound composite parts, pad makes; 0 bytes a frame");
     }
 
+    /// <summary>InputSystem.onEvent comes when a device's state changes, as Unity's state events do: a pointer resting
+    /// on screen, or a stick held still, is no new input. Bards' InputMode switches its button prompts between the pad
+    /// and the keyboard and mouse on these events; a resting pointer read as input each frame kept a pad player on
+    /// keyboard prompts. The devices here are the platform's own (a scripted pad, the mouse moved by hand).</summary>
+    [Check("unity-input-events", Order = 47)]
+    static void DeviceEvents()
+    {
+        var runtime = new Runtime { Deterministic = true };
+        int mouse = 0, pad = 0, padMoved = 0;
+        void On(InputEventPtr e, InputDevice d)
+        {
+            if (d is Mouse) mouse++;
+            else if (d is Gamepad) { pad++; foreach (var _ in e.EnumerateChangedControls(d, 0.4f)) { padMoved++; break; } }
+        }
+        var point = new InputAction("Point", InputActionType.Value, "<Pointer>/position");
+        var move = new InputAction("Move", InputActionType.Value, "<Gamepad>/leftStick");
+        point.Enable();
+        move.Enable();
+        InputSystem.InputSystem.onEvent += On;
+        try
+        {
+            void Frames(int n) { for (int i = 0; i < n; i++) { InputDevices.Read(); runtime.Step(); } }
+            Frames(2);
+            mouse = pad = padMoved = 0;
+            Kettle.Platform.Mouse.Move(new Vector2(300, 200));
+            Frames(1);
+            Expect.Equal(1, mouse, "the mouse moving is a mouse event");
+            Kettle.Platform.Mouse.Move(Vector2.Zero);   // it stops where it is (a window's pump does this each frame)
+            Frames(1);
+            mouse = 1;
+            Frames(10);
+            Expect.Equal(1, mouse, "a pointer resting on screen raises no more");
+            Kettle.Platform.Gamepad.Tilt(Kettle.Platform.Gamepad.Axis.LeftY, -1);
+            Frames(1);
+            Expect.That(pad == 1 && padMoved == 1 && Gamepad.current != null, $"the stick pushed: a pad event, with the stick past 0.4 among its changes ({pad}, {padMoved})");
+            Frames(10);
+            Expect.That(pad == 1 && move.ReadValue<Vector2>().Y > 0.9f, $"held still, no more events; the action still reads it ({pad}, {move.ReadValue<Vector2>()})");
+            Kettle.Platform.Gamepad.Tilt(Kettle.Platform.Gamepad.Axis.LeftY, 0);
+            Frames(1);
+            Expect.That(pad == 2 && padMoved == 1, $"let go: an event, but nothing past 0.4 ({pad}, {padMoved})");
+            Expect.Equal(1, mouse, "and still no mouse events");
+        }
+        finally
+        {
+            InputSystem.InputSystem.onEvent -= On;
+            point.Disable();
+            move.Disable();
+            Kettle.Platform.Gamepad.ReleaseHeld();
+            Kettle.Platform.Mouse.Move(new Vector2(-300, -200));
+            Kettle.Platform.Mouse.Move(Vector2.Zero);
+        }
+        Note.Add("device events only on change: a resting pointer or a held stick raises none");
+    }
+
     static bool Near(Vector2 a, Vector2 b) => Vector2.Distance(a, b) < 1e-3f;
 }

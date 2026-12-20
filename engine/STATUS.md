@@ -1900,3 +1900,24 @@ bytes allocated, and what each system holds (objects, behaviours, coroutines, as
 Found on the way: a headless player kept every mixed sample (23 MB a minute); now only with `--wav`. With a
 renderer, opening the caravan screen at 1280×720 adds 4.8 GB of native memory that isn't freed (render lane, sent).
 
+## Bards with a gamepad, as on a Steam Deck (2026-12-20)
+
+The built player takes a scripted pad (`--pad "south@a-b"`, `--pad "ly=-1@a-b"`), read as a connected Steam Deck.
+Played by pad alone, Bards works as in Unity: the d-pad gives the title's focus to Play Offline and A starts it; the
+left stick walks, the right stick turns the camera; X opens the caravan, A equips, B goes back; the right trigger
+raises the lute and the right stick plays its note wheel; Select opens the map, Start the settings, and the d-pad
+moves through them. `bards-pad` (slow) checks the title, the walk, the caravan and the notes.
+
+![](docs/status/bards/pad-title.jpg) ![](docs/status/bards/pad-map.jpg) ![](docs/status/bards/pad-settings.jpg)
+![](docs/status/bards/pad-caravan.jpg) ![](docs/status/bards/pad-note-wheel.jpg)
+
+Fixed on the way:
+- **Button prompts stayed on the keyboard's for a pad player.** Kettle raised an input event for the mouse every
+  frame, because a resting pointer's position isn't 0. Bards' InputMode switches its prompts on those events, so it
+  went back to keyboard and mouse each frame. Now a device has an event only when one of its values changes, as in
+  Unity (`unity-input-events`).
+- **The prompts had no pictures** in this machine's conversions: Bards takes Kettle-Games/core's packages from git,
+  and with no Unity package cache here the glyph table (a core package's data asset) and its Kenney pictures were
+  left behind. `bards-convert` now uses a `core` clone beside Bards when there is one. On Windows, Unity's package
+  cache has them.
+

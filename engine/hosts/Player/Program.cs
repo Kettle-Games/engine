@@ -127,11 +127,20 @@ static class Player
                 // given more than once. --type "TEXT"[@frame]: types into the focused text field, as keys would.
                 var clicks = FrameArgs(args, "--click", 60);
                 var typings = FrameArgs(args, "--type", 60);
+                // --selected "label@frame": logs what the game's UI has selected then (where a pad's A would press)
+                var selections = FrameArgs(args, "--selected", 60);
+                // --where "label@frame": logs where the local player is then (with --player offline)
+                var wheres = FrameArgs(args, "--where", 60);
                 // --hold "w@60-180": holds a key (a letter, a digit, space or shift) from one frame to another, as if pressed;
                 // may be given more than once
                 var holds = new List<(int key, int from, int to)>();
                 for (int k = 0; k + 1 < args.Length; k++)
                     if (args[k] == "--hold" && HoldArg(args[k + 1]) is { key: > 0 } held) holds.Add(held);
+                // --pad "south@60-62" or "ly=-1@60-200": a gamepad's button held, or a stick or trigger tilted, from one
+                // frame to another (a scripted Steam Deck pad, read as a connected one); may be given more than once
+                var pads = new List<(int control, float value, int from, int to)>();
+                for (int k = 0; k + 1 < args.Length; k++)
+                    if (args[k] == "--pad" && PadArg(args[k + 1]) is { control: >= 0 } padded) pads.Add(padded);
                 var aims = new List<(System.Numerics.Vector2 d, int from, int to)>();
                 for (int k = 0; k + 1 < args.Length; k++)
                     if (args[k] == "--aim" && args[k + 1].Split('@') is [var mv, var span] && mv.Split(',') is [var mx, var my]
@@ -182,6 +191,14 @@ static class Player
                             if (holdKey >= MouseKey) Kettle.Platform.Mouse.Hold((Kettle.Platform.Mouse.Button)(holdKey - MouseKey), i == holdFrom);
                             else Keyboard.Hold(holdKey, i == holdFrom); Log.Info($"{(i == holdFrom ? "holding" : "let go of")} key {holdKey} at frame {i}");
                         }
+                    foreach (var (control, value, padFrom, padTo) in pads)
+                        if (i == padFrom || i == padTo)
+                        {
+                            bool on = i == padFrom;
+                            if (control >= PadAxis) Kettle.Platform.Gamepad.Tilt((Kettle.Platform.Gamepad.Axis)(control - PadAxis), on ? value : 0);
+                            else Kettle.Platform.Gamepad.Hold((Kettle.Platform.Gamepad.Button)control, on);
+                            Log.Info($"pad {(control >= PadAxis ? (Kettle.Platform.Gamepad.Axis)(control - PadAxis) + (on ? " " + value.ToString(System.Globalization.CultureInfo.InvariantCulture) : " 0") : (Kettle.Platform.Gamepad.Button)control + (on ? " down" : " up"))} at frame {i}");
+                        }
                     // --aim "dx,dy@a-b": the mouse moves that many pixels a frame (y down) from frame a to b
                     if (aims.Count > 0)
                     {
@@ -199,9 +216,15 @@ static class Player
                         foreach (var (watch, _) in watches) Log.Info($"watch {watch} at frame {i}: {Watched(runtime.ActiveScene, watch)}");
                     foreach (var (click, at) in clicks)
                         if (i == at) Log.Info(Kettle.GameUI.Selectable.ClickLabelled(click) ? $"clicked \"{click}\" at frame {i}" : $"no button reads \"{click}\" at frame {i}");
+                    foreach (var (label, at) in wheres)
+                        if (i == at) Log.Info(LocalPlayer(net, runtime, playerType) is { } me && (BodyOf(me)?.transform ?? me.transform) is var t
+                            ? FormattableString.Invariant($"player {label} at frame {i}: ({t.position.X:F2}, {t.position.Y:F2}, {t.position.Z:F2})")
+                            : $"player {label} at frame {i}: none");
+                    foreach (var (label, at) in selections)
+                        if (i == at) Log.Info($"selected {label} at frame {i}: {Kettle.GameUI.Selectable.DescribeSelected()}");
                     foreach (var (typed, at) in typings)
                         if (i == at) Log.Info(Kettle.GameUI.TMP_InputField.TypeInFocused(typed) ? $"typed \"{typed}\" at frame {i}" : $"no text field to type \"{typed}\" in at frame {i}");
-                    if (holds.Count > 0 || aims.Count > 0) InputDevices.Read();   // the held keys, read as the keyboard
+                    if (holds.Count > 0 || aims.Count > 0 || pads.Count > 0) InputDevices.Read();   // the held keys, read as the keyboard
                     bool inStats = false;
                     foreach (var (_, sFrom, sTo) in statWindows)
                     {
@@ -556,6 +579,31 @@ static class Player
             _ => 0,
         };
         return (key, from, to);
+    }
+
+    const int PadAxis = 100;
+
+    /// <summary>--pad: "south@a-b" (a button: south, east, west, north, select, start, lb, rb, up, down, left, right, ls,
+    /// rs) or "ly=-1@a-b" (lx, ly, rx, ry with Y down positive, lt, rt). Axes come back as PadAxis + the axis.</summary>
+    static (int control, float value, int from, int to) PadArg(string arg)
+    {
+        if (arg == null || arg.Split('@') is not [var name, var span] || span.Split('-') is not [var a, var b]
+            || !int.TryParse(a, out int from) || !int.TryParse(b, out int to)) return (-1, 0, 0, 0);
+        name = name.Trim().ToLowerInvariant();
+        float value = 1;
+        if (name.Split('=') is [var n, var v])
+        {
+            if (!float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value)) return (-1, 0, 0, 0);
+            name = n;
+        }
+        int control = name switch
+        {
+            "south" or "a" => 0, "east" or "b" => 1, "west" or "x" => 2, "north" or "y" => 3, "select" or "back" => 4, "start" => 5,
+            "lb" => 6, "rb" => 7, "up" => 8, "down" => 9, "left" => 10, "right" => 11, "ls" => 12, "rs" => 13,
+            "lx" => PadAxis, "ly" => PadAxis + 1, "rx" => PadAxis + 2, "ry" => PadAxis + 3, "lt" => PadAxis + 4, "rt" => PadAxis + 5,
+            _ => -1,
+        };
+        return (control, value, from, to);
     }
 
     /// <summary>--watch: every object of that name in the scene, where it is.</summary>
