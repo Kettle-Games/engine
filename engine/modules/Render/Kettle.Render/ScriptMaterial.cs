@@ -55,9 +55,18 @@ public sealed class Shader : Object
     public static void SetGlobalVector(string name, Vector4 value) => SetGlobalVector(PropertyToID(name), value);
     public static void SetGlobalColor(int id, Color value) => globals[id] = value;
     public static void SetGlobalColor(string name, Color value) => SetGlobalColor(PropertyToID(name), value);
-    public static void SetGlobalVectorArray(int id, Vector4[] values) => globalArrays[id] = (Vector4[])values.Clone();
+    /// <summary>Copied in: into the array already held when the length is the same (Bards' benders, every frame).</summary>
+    public static void SetGlobalVectorArray(int id, Vector4[] values)
+    {
+        if (globalArrays.TryGetValue(id, out var had) && had.Length == values.Length) values.CopyTo(had, 0);
+        else globalArrays[id] = (Vector4[])values.Clone();
+    }
     public static void SetGlobalVectorArray(string name, Vector4[] values) => SetGlobalVectorArray(PropertyToID(name), values);
-    public static void SetGlobalVectorArray(int id, List<Vector4> values) => globalArrays[id] = values.ToArray();
+    public static void SetGlobalVectorArray(int id, List<Vector4> values)
+    {
+        if (globalArrays.TryGetValue(id, out var had) && had.Length == values.Count) values.CopyTo(had);
+        else globalArrays[id] = values.ToArray();
+    }
     public static void SetGlobalVectorArray(string name, List<Vector4> values) => SetGlobalVectorArray(PropertyToID(name), values);
 
     public static void SetGlobalTexture(int id, Texture value) => globalTextures[id] = value;

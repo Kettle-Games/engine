@@ -213,6 +213,17 @@ static class Player
                 // --until-alone: a host keeps playing until every player has left (or a minute passes)
                 if (net.IsServer && args.Contains("--until-alone"))
                     net.WaitAlone(60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; });
+                // --wait-for FILE: first keeps playing until FILE exists (a test's sign that the others are done), or a minute
+                if (ArgValue(args, "--wait-for") is { } waitFor)
+                {
+                    var waited = System.Diagnostics.Stopwatch.StartNew();
+                    while (!File.Exists(waitFor) && waited.Elapsed.TotalSeconds < 60 && net.IsConnected)
+                    {
+                        double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now;
+                        Thread.Sleep(Math.Max(1, (int)(runtime.FrameStep * 1000)));
+                    }
+                    Log.Info(File.Exists(waitFor) ? "net: the others are done" : "net: no word from the others");
+                }
                 // --until-still [seconds]: a player keeps playing until no networked object has moved for that long (1.5 s
                 // by default), or a minute passes
                 if (net.IsClient && !net.IsServer && args.Contains("--until-still"))

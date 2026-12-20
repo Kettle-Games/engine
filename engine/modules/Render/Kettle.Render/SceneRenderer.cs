@@ -121,6 +121,7 @@ public sealed partial class SceneRenderer : IDisposable
         public bool OutOfView;   // wholly outside the main camera's view (and past its far plane): not drawn
         public int Grass;        // grass (Bards/Grass): its uniforms in this frame's grass list + 1 (0: not grass)
         public int Foliage;      // foliage (Bards/Foliage): its uniforms in this frame's foliage list + 1 (0: not foliage)
+        public int Ground;       // a terrain with Bards' ground detail (1; 0: not)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
@@ -168,6 +169,7 @@ public sealed partial class SceneRenderer : IDisposable
             CreateInstancing(attributes);
             CreateGrass(attributes);
             CreateFoliage(attributes);
+            CreateTerrain(attributes);
         }
         CreatePostPipelines();
         CreateTaaPipelines();
@@ -405,7 +407,8 @@ public sealed partial class SceneRenderer : IDisposable
     // drawn once the view is known (lines facing the camera)
     readonly List<(IFacesView what, Matrix4x4 world)> facing = new();
 
-    static readonly Zone prepareZone = Profiler.Zone("render prepare"), executeZone = Profiler.Zone("render passes"), presentZone = Profiler.Zone("render present");
+    static readonly Zone prepareZone = Profiler.Zone("render prepare"), executeZone = Profiler.Zone("render passes"), presentZone = Profiler.Zone("render present"),
+        callbacksZone = Profiler.Zone("render callbacks"), gatherZone = Profiler.Zone("render gather"), facingZone = Profiler.Zone("render facing");
     static readonly Plot drawsPlot = Profiler.Plot("draws"), lightsPlot = Profiler.Plot("point lights"), shadowPlot = Profiler.Plot("shadow draws");
 
     void Prepare(LiveScene scene)
@@ -428,12 +431,18 @@ public sealed partial class SceneRenderer : IDisposable
         // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame (the editor's
         // view is its own SceneView camera, as Unity's scene view is; the game's cameras don't draw it)
         var called = CallbackCameras(scene);
-        if (!forTexture) RenderPipelineManager.BeginContext(called);
-        for (int i = 0; i < called.Count; i++) RenderPipelineManager.BeginCamera(called[i]);
+        using (callbacksZone.Begin())   // Bards' scripts (scatter fields, grass) run here
+        {
+            if (!forTexture) RenderPipelineManager.BeginContext(called);
+            for (int i = 0; i < called.Count; i++) RenderPipelineManager.BeginCamera(called[i]);
+        }
         gatherMask = customView && !forTexture ? -1 : cam?.cullingMask ?? -1;
         LodView(cam);
-        GatherIn(scene);
-        DrawQueued(customView && !forTexture ? sceneView : cam);
+        using (gatherZone.Begin())
+        {
+            GatherIn(scene);
+            DrawQueued(customView && !forTexture ? sceneView : cam);
+        }
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
         var rot = Quaternion.CreateFromRotationMatrix(Normalized(camWorld));
@@ -456,7 +465,8 @@ public sealed partial class SceneRenderer : IDisposable
         // what faces the camera is built now that the view is known (lines, particles)
         BeginBillboards(finalView, drawViewProjection, camPos);
         FoliageView(finalView);
-        for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
+        using (facingZone.Begin())
+            for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
         for (int i = 0; i < glassLineCount; i++) glassLines[i].ViewProjection = unjittered;
         PrepareTaa();
         var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
@@ -716,6 +726,7 @@ public sealed partial class SceneRenderer : IDisposable
         d.InstanceFirst = d.InstanceCount = 0;
         d.Grass = 0;
         d.Foliage = 0;
+        d.Ground = 0;
         d.OutOfView = false;
         d.Order = gatherOrder;
         var b = meshes[mesh].Sphere;
@@ -844,11 +855,11 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
-        int pipeline = d.Grass != 0 ? 20 : d.Foliage != 0 ? 21 + (d.Pipeline & 1) : d.Pipeline + (d.Skin != 0 ? 6 : d.InstanceCount > 0 ? 12 : 0);
+        int pipeline = d.Grass != 0 ? 20 : d.Foliage != 0 ? 21 + (d.Pipeline & 1) : d.Ground != 0 ? 23 : d.Pipeline + (d.Skin != 0 ? 6 : d.InstanceCount > 0 ? 12 : 0);
         if (pipeline != boundPipeline)
         {
             // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
-            pass.Bind(d.Grass != 0 ? grassPipeline : d.Foliage != 0 ? foliagePipelines[d.Pipeline & 1] : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
+            pass.Bind(d.Grass != 0 ? grassPipeline : d.Foliage != 0 ? foliagePipelines[d.Pipeline & 1] : d.Ground != 0 ? groundPipeline : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
             if (boundPipeline < 0)
             {
                 pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
@@ -873,6 +884,13 @@ public sealed partial class SceneRenderer : IDisposable
             return;
         }
         pass.FragmentUniforms(1, d.Material);
+        if (d.Ground != 0)
+        {
+            BindGround(pass);
+            boundMaterial = null;   // its road mask took the normal map's slot
+            pass.DrawIndexed(d.IndexCount, d.FirstIndex);
+            return;
+        }
         if (d.InstanceCount > 0) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
         else pass.DrawIndexed(d.IndexCount, d.FirstIndex);
     }
@@ -930,6 +948,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeParticles();
         DisposeSkinning();
         DisposeFoliage();
+        DisposeTerrain();
         DisposeSky();
         DisposeGroundFog();
         DisposeInstancing();

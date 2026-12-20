@@ -166,13 +166,18 @@ static partial class EditorChecks
         k.Run("set World/Oak.ScatterProbe.instances [{\"kind\": 0, \"position\": [-40, 0, 0], \"rotation\": [0, 0, 0, 1], \"scale\": 1}]", Who.Script);
         Run(3);
         var probe = (ScatterProbe)k.Live.Active.Find(oak.Id).GetComponent(k.Scene.Get(oak.Id).GetComponent("ScatterProbe").Id);
-        probe.kinds[0].lods = new[] { new Kettle.Render.Mesh { bounds = new Bounds(new Vector3(0, 4, 0), new Vector3(4, 4, 4)) } };   // a crown 2 to 6 m up
+        // a crown 2 to 6 m up, its points a thin spindle (a wide box round a narrow tree, as Bards' birches)
+        var spindle = new Kettle.Render.Mesh { vertices = [new(0, 2, 0), new(0, 6, 0), new(-0.2f, 4, 0), new(0.2f, 4, 0), new(0, 4, -0.2f), new(0, 4, 0.2f)] };
+        spindle.bounds = new Bounds(new Vector3(0, 4, 0), new Vector3(4, 4, 4));
+        probe.kinds[0].lods = new[] { spindle };
         k.Run("select none", Who.Script); Run(3);
         var crown = Vector3.Transform(new Vector3(-40, 5.5f, 0), oakWorld);
         studio.Camera.Pivot = crown - new Vector3(0, 1.5f, 0); studio.Camera.Distance = 14;
         Run(5);
         d.Click(studio.ScreenOf(crown) ?? throw new CheckFailed("the crown is behind the camera")); Run(5);
         Expect.Equal("oak 0 in Oak", studio.PickedItemLabel, "a click on the crown, 5.5 m up, picks the tree (its look's box), where its 1 m collider stops at 2");
+        var hug = studio.PickedItemBox ?? throw new CheckFailed("no box on screen for the picked tree");
+        Expect.That(hug.W < hug.H * 0.3f, $"its box hugs the mesh's points, not its 4 m bounds: {hug.W:0} × {hug.H:0} px");
         studio.Dispose();
         Note.Add("Bards' Overworld in the studio: opened where its game starts, no grid over its own ground, 0/1 switches as switches, assets by name, field names in words, an asset's list open large, a scattered tree picked by its look, moved, and in the inspector");
     }

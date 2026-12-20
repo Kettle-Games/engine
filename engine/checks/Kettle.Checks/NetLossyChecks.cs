@@ -76,8 +76,13 @@ static class NetLossyChecks
             int frames = 60;
             var wall = Stopwatch.StartNew();
             double readAt = 0;
-            // each walker's first pose on the move is lost: the others hold it where it stood until it set off, then glide
+            // each walker's first pose on the move is lost, and then more: the second (walker 1), the third (walker 2),
+            // the second, third and fifth (walker 3). The others hold it where it stood until it set off, then glide:
+            // never through the guess of when it set off (too fast), nor jumping on to where a better guess puts it
             for (int i = 1; i < 4; i++) transports[i].DropUnreliable = 1;
+            transports[1].DropPattern = 0b1;
+            transports[2].DropPattern = 0b10;
+            transports[3].DropPattern = 0b1011;
             for (int f = 1; f <= frames + 45; f++)
             {
                 if (f <= frames) for (int i = 0; i < 3; i++) mine[i].transform.position = starts[i] + dirs[i] * (4f * f / 60);
@@ -110,6 +115,13 @@ static class NetLossyChecks
             var ends = mine.Select(o => o.transform.position).ToArray();
             Expect.That(Until(() => sessions.All(s => Enumerable.Range(0, 3).All(i => Vector3.Distance(s.Objects[mine[i].netId].transform.position, ends[i]) < 1e-4f))),
                 "every machine sees each player exactly where it stopped: " + string.Join(" / ", sessions.Select(s => s.Describe())));
+            // one step whose only moving pose is lost, then a stop: the stop alone brings it there (nothing waits for a
+            // pose after it to tell its speed)
+            transports[1].DropUnreliable = 1;
+            mine[0].transform.position += new Vector3(0.5f, 0, 0);
+            var stepped = mine[0].transform.position;
+            Expect.That(Until(() => sessions.All(s => Vector3.Distance(s.Objects[mine[0].netId].transform.position, stepped) < 1e-4f), 3),
+                "a single step whose moving pose was lost still arrives: " + string.Join(" / ", sessions.Select(s => s.Describe())));
             Expect.That(Until(() => sessions.All(s => Enumerable.Range(0, 3).All(i => s.Objects[mine[i].netId].entity.GetComponent<NetChecks.Scorer>().score.Value == (i == 0 ? 6 : 5)))),
                 "every RPC arrived and every machine has every score");
             int dropped = transports.Sum(t => t.Dropped), resent = transports.Sum(t => t.Resent), sent = transports.Sum(t => t.Sent);
@@ -167,17 +179,28 @@ static class NetLossyChecks
         Expect.That(port != null, "the host opened a room\n" + host.Text);
         // player numbers go by join order: each starts once the one before has joined. Each plays its input, then until
         // nothing has moved for a while (not a frame count: on a slow machine the last to join starts seconds later):
-        // player 1 for 1.5 s, the others 4 s, so player 1 leaves first and its last look sees everyone where they stopped
+        // player 1 for 1.5 s, the others 6 s, so player 1 leaves first and its last look sees everyone where they stopped
+        // player 1 starts on its quiet only once players 2 and 3 have played their input (a file the check makes when
+        // both say so): a quiet spell alone can come early on a busy machine, where a player starts seconds late
+        string othersDone = Path.Combine(dir, "others-done");
+        File.Delete(othersDone);
         var players = new List<NetChecks.Machine2>();
-        foreach (var (input, quiet) in new[] { ("a", "1.5"), ("b", "4"), ("c", "4") })
+        foreach (var (input, quiet) in new[] { ("a", "1.5"), ("b", "6"), ("c", "6") })
         {
-            var m = NetChecks.Start(exe, dir, ["--frames", "240", "--deterministic", "--join", "127.0.0.1:" + port, "--replay-input", Path.Combine(dir, input + ".input"), "--until-still", quiet, .. bad]);
+            string[] wait = input == "a" ? ["--wait-for", othersDone] : [];
+            // the third comes 3 s late, as on a busy machine: the host, still waiting for it, runs no frames meanwhile,
+            // and the second's jumps (RPCs that write a variable) must still reach everyone
+            if (input == "c") Thread.Sleep(3000);
+            var m = NetChecks.Start(exe, dir, ["--frames", "240", "--deterministic", "--join", "127.0.0.1:" + port, "--replay-input", Path.Combine(dir, input + ".input"), "--until-still", quiet, .. wait, .. bad]);
             players.Add(m);
             sw.Restart();
             while (!m.Text.Contains("joined as player") && sw.Elapsed.TotalSeconds < 30 && !m.Exited) Thread.Sleep(10);
         }
         try
         {
+            sw.Restart();
+            while (!players.Skip(1).All(m => m.Text.Contains("B received in all")) && sw.Elapsed.TotalSeconds < 120 && !players.Any(m => m.Exited)) Thread.Sleep(20);
+            File.WriteAllText(othersDone, "");
             var all = players.Append(host).ToArray();
             foreach (var m in all) Expect.That(m.Wait(120), $"{m.Name} finished\n{m.Text}");
             foreach (var m in all) Expect.Equal(0, m.Code, $"{m.Name} exit code\n{m.Text}");

@@ -89,6 +89,12 @@ static partial class EditorChecks
         bool shapeOpen = Shown("field Shape.mesh");
         Click("card Shape");
         Expect.That(Shown("field Shape.mesh") != shapeOpen && Shown("enabled Shape"), "a card folds and opens from its title; its switch stays");
+        if (!Shown("field Shape.mesh"))
+        {
+            // folded: its title and switch only, no line of values under it (fifth round)
+            float under = At("card Collider").Y - At("card Shape").Bottom;
+            Expect.That(under < 20, $"a folded card is its title alone ({under:0} px to what follows)");
+        }
         Click("add component button");
         Expect.That(studio.Showing == StudioShell.Menu.None && Shown("add component"), "+ Add component opens its field");
         studio.Frame(rest with { Typed = "Light" }, c, null);
@@ -227,6 +233,19 @@ static partial class EditorChecks
         Click("library list");
         Expect.That(studio.LibraryList && At(rock).H < 40 && At(rock).W > At("library search").W * 0.5f, "list: one row per asset");
         Click("library grid");
+
+        // an asset shown from elsewhere (an inspector's asset field) is scrolled to among them all, and marked
+        Click("library Everything");
+        Run(3);
+        var hidden = k.Workspace.Files.All.Select(f => f.Path).Where(p => !p.StartsWith('.') && !Shown("asset " + p)).ToList();
+        Expect.That(hidden.Count > 0, "Everything has more tiles than fit (" + k.Workspace.Files.All.Count() + " files)");
+        string far = hidden[^1];
+        studio.ShowFile(far);
+        Run(3);
+        Expect.That(studio.LibraryAsset == far && Shown("asset " + far),
+            $"ShowFile scrolls the library to {far}'s tile");
+        Click("library Prefabs");
+        Click(pine);
 
         // drag the rock out: the library steps aside, the ghost follows, release places it where it's dropped
         int count0 = k.Scene.Count;

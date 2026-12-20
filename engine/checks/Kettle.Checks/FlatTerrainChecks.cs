@@ -28,6 +28,44 @@ static class FlatTerrainChecks
         return k;
     }
 
+    /// <summary>The colours' standard deviation in a box (the stones' pattern).</summary>
+    static double Spread(byte[] px, int x0, int y0, int x1, int y1)
+    {
+        var (r, g, b) = At(px, x0, y0, x1, y1);
+        double sum = 0; int n = 0;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                int i = (y * W + x) * 4;
+                sum += (px[i] - r) * (px[i] - r) + (px[i + 1] - g) * (px[i + 1] - g) + (px[i + 2] - b) * (px[i + 2] - b);
+                n++;
+            }
+        return Math.Sqrt(sum / (3 * n));
+    }
+
+    /// <summary>GroundDetail's globals as Bards' GroundDetail sets them, for the 32 m terrain at (-16, -8).</summary>
+    static void SetGroundDetail(Texture2D mask, bool on)
+    {
+        Shader.SetGlobalTexture("_BardsRoadMask", mask);
+        Shader.SetGlobalVector("_BardsRoadMaskInfo", new Vector4(64, 4, 8, 32f / 63));
+        Shader.SetGlobalVector("_BardsTerrainRect", new Vector4(-16, -8, 1f / 32, 1f / 32));
+        Shader.SetGlobalVector("_BardsGroundDetail", on ? new Vector4(1, 40, 60, 30) : Vector4.Zero);
+        Shader.SetGlobalVector("_BardsGroundTone", new Vector4(0.1f, 0.08f, 0.5f, 0.04f));
+        Shader.SetGlobalVector("_BardsGroundSpeck", new Vector4(4, 0.2f, 0.3f, 0.2f));
+        Shader.SetGlobalVector("_BardsRoadEdge", new Vector4(0.3f, 0.5f, 0.2f, 0.5f));
+        Shader.SetGlobalVector("_BardsRoadRuts", new Vector4(0.6f, 0.3f, 0.7f, 0.9f));
+        Shader.SetGlobalVector("_BardsStone0", new Vector4(0.6f, 0.3f, 0.08f, 0.8f));
+        Shader.SetGlobalVector("_BardsStone1", new Vector4(0.15f, 0.2f, 0.5f, 0.25f));
+        Shader.SetGlobalVector("_BardsStoneWear", new Vector4(1, 0.5f, 0, 0.1f));
+        Shader.SetGlobalVector("_BardsMoss", new Vector4(0.1f, 0.5f, 0.5f, 0.5f));
+        Shader.SetGlobalVector("_BardsRoadDirtColor", new Vector4(0.25f, 0.16f, 0.08f, 0.5f));
+        Shader.SetGlobalVector("_BardsRoadStoneColor", new Vector4(0.45f, 0.45f, 0.42f, 0.5f));
+        Shader.SetGlobalVector("_BardsMossColor", new Vector4(0.1f, 0.2f, 0.05f, 0.1f));
+        Shader.SetGlobalVector("_BardsStoneTint", new Vector4(0.5f, 0.45f, 0.4f, 0.1f));
+        Shader.SetGlobalVector("_BardsJointColor", new Vector4(0.05f, 0.05f, 0.04f, 0.6f));
+        Shader.SetGlobalVector("_BardsStoneGap", new Vector4(0.5f, 0.1f, 0.15f, 0.6f));
+    }
+
     [Check("render-flat-terrain", Order = 43)]
     static void FlatTerrain()
     {
@@ -82,6 +120,34 @@ static class FlatTerrainChecks
             Expect.That(bright.b > near.b * 1.2, $"brighter: {bright.b:F0} vs {near.b:F0}");
             template.SetFloat("_Brightness", 1);
 
+            // Bards' ground detail (GroundDetail's globals): a cobbled road 4 m wide down the middle (world x = 0), from
+            // a road mask whose red is the distance to its edge (R 0.5 at the edge, 8 m across R) and green/blue stone
+            // and cobbles; tone patches and specks everywhere
+            var plain = rr.RenderAndRead(scene);
+            var mask = new Texture2D(64, 64) { name = "Road Mask" };
+            for (int y = 0; y < 64; y++)
+                for (int x = 0; x < 64; x++)
+                {
+                    float wx = -16 + 32f * x / 63, toEdge = MathF.Abs(wx) - 2;
+                    mask.SetPixel(x, y, new Color(Math.Clamp((toEdge + 4) / 8, 0, 1), 1, 1, 1));
+                }
+            mask.Apply();
+            SetGroundDetail(mask, on: true);
+            var detailed = rr.RenderAndRead(scene);
+            GpuDevice.WritePng(Paths.Of("docs/status/render/ground-detail.png"), detailed, W, H);
+            // the road ahead: grey stone over the red and blue map, its joints a pattern (spread); the verge left as it was
+            var roadBox = At(detailed, 150, 120, 170, 150);
+            Expect.That(Math.Abs(roadBox.r - roadBox.b) < 25 && Math.Abs(roadBox.r - roadBox.g) < 25, $"the road is grey stone: {roadBox}");
+            double spread = Spread(detailed, 145, 130, 175, 170), plainSpread = Spread(plain, 145, 130, 175, 170);
+            Expect.That(spread > plainSpread + 6, $"stones and joints: spread {spread:F1} vs {plainSpread:F1} without");
+            var verge = At(detailed, 20, 150, 60, 178);
+            var vergePlain = At(plain, 20, 150, 60, 178);
+            Expect.That(Math.Abs(verge.r - vergePlain.r) < 20 && Math.Abs(verge.b - vergePlain.b) < 20, $"the verge keeps the map: {verge} vs {vergePlain}");
+            int roadPx = Changed(plain, detailed);
+            SetGroundDetail(mask, on: false);
+            Expect.Equal(0, Changed(plain, rr.RenderAndRead(scene)), "GroundDetail off: the map as before");
+            SetGroundDetail(mask, on: true);
+
             // nothing allocated a frame
             var into = new byte[W * H * 4];
             long bytes = 0;
@@ -94,12 +160,13 @@ static class FlatTerrainChecks
             }
             Expect.That(bytes <= 1024, $"10 frames allocate {bytes} B");
 
+            SetGroundDetail(mask, on: false);
             // off Bards' shader again: Kettle's look, as before
             terrain.materialTemplate = null;
             Expect.Equal(0, Changed(kettle, rr.RenderAndRead(scene)), "without the template, Kettle's two colours");
-            Note.Add($"left {left.r:F0},{left.g:F0},{left.b:F0}, right {right.r:F0},{right.g:F0},{right.b:F0}; {bytes} B over 10 frames");
+            Note.Add($"left {left.r:F0},{left.g:F0},{left.b:F0}, right {right.r:F0},{right.g:F0},{right.b:F0}; ground detail: road {roadBox.r:F0},{roadBox.g:F0},{roadBox.b:F0}, spread {spread:F1} (was {plainSpread:F1}), {roadPx} px; {bytes} B over 10 frames");
         }
-        finally { Log.Written -= Count; }
+        finally { Log.Written -= Count; Shader.SetGlobalVector("_BardsGroundDetail", Vector4.Zero); }
         Expect.Equal(0, logged, "no \"not yet\" for Flat Terrain");
     }
 }
