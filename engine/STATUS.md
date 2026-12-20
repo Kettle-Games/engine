@@ -635,6 +635,26 @@ runner; the UI overlay is now made only when a shell is used.
   replaced. Passed 6 runs in a row.
 - By hand: `kettle serve --listen 0.0.0.0:7791`, `kettle invite`, `kettle do --join … --token`, and `kettle join`
   with a headless script, against wrong tokens, a wrong pin and a plain client.
+- `bards-session` (Bards only, so not on CI): a live-editing session on Bards' converted Overworld over TLS. It runs
+  `kettle serve --secure --stats`, two headless Studios (Ada and Bo) and an agent joining by invite, and a third
+  Studio (Cy) joining late. See [notes/net.md](notes/net.md).
+  - Ada's Stop stops everyone's game; her Play runs everyone's.
+  - With Live edit on, Ada moves the Old Oak and Bo sets the Day Cycle's start hour to 18. Both see both, running
+    and in the base.
+  - With Live edit off, Bo places a flower that only Bo's game has. Stop's "Keep them" then shares it with everyone.
+  - The agent places three rocks by command.
+  - Ada's undo takes back her oak and nothing else.
+  - Cy, joining while the game runs, gets the oak, the hour and the rocks.
+  - All five copies (server, Ada, Bo, Cy, the agent) end with byte-identical files: 9 edits, none refused.
+  - About 80 s. ![](docs/status/bards/session-live-on.png) ![](docs/status/bards/session-live-off.png)
+    ![](docs/status/bards/session-agent.png) ![](docs/status/bards/session-late.png)
+    ![](docs/status/bards/session-keep.png)
+- `live-sessions-scale`: the server holding 21,000 objects, with two editors and an agent presenting every frame,
+  dragging, setting fields and placing things for 10 s at 60 fps.
+  - A quiet server frame takes 0.1 µs and allocates 0 B.
+  - A frame with messages takes about 0.1 ms on average (at most a few ms).
+  - Each person sends about 14 KB/s and receives about 45 KB/s.
+  - A late joiner catches up in about 0.8 s, receiving 7 MB.
 
 **Not yet**
 - The joiner needs their own copy of the project (git); the session shares saved scenes, not project files.
@@ -1315,8 +1335,13 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   (about 0.5 s in render's gather). The player now reads and parses them on workers while the scene builds
   (`ModelPrefetch`, through the renderer's `ModelLoader`), so that frame only uploads them. Uploading them during the
   load, as Unity's LoadScene does, needs a preload call from render (asked). Since render's `SceneRenderer.Preload`
-  landed, the player uploads them as each scene comes in (about 120 ms in the Overworld's load frame). The first three
-  drawn frames still spend 0.36–1 s in render's gather, against 2 ms for a later frame (with render).
+  landed, the player uploads them as each scene comes in (about 120 ms in the Overworld's load frame). Since render
+  streams new meshes with the frame's uploads (7286c5a), the first shown frame after Play Offline takes 21–28 ms of CPU.
+  The ≈1.9 s "present" stall that follows is **not** a first-frame cost: on lavapipe the Overworld costs about 0.65 s of
+  GPU time a frame, and the headless player waits for the GPU every third frame, so 1.8–1.9 s shows on frames 32,
+  35, 38… A hidden warm-up frame drawn before the first shown one (tried: drawn unculled and read back) only moved those
+  waits along a frame and added 1.2 s to the load, so it was taken out. Shader pipelines are built on the CPU when
+  they're made, which would show in that 21–28 ms.
 - **0 stale fields.** The converter leaves out saved values that a script no longer declares (Unity ignores them
   too), and follows `[FormerlySerializedAs]`. bards-play reports 0 problems: no script throws, and no saved field
   is left with nowhere to go.

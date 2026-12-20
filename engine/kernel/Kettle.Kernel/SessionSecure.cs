@@ -167,10 +167,20 @@ public sealed class SessionInvites
     }
 }
 
+/// <summary>A wire that counts the bytes it carries (its messages' text, before TLS frames them).</summary>
+public interface IWireMeter
+{
+    long BytesSent { get; }
+    long BytesReceived { get; }
+}
+
 /// <summary>A wire over any stream (TLS here): one JSON object a line. A reader thread queues incoming lines,
 /// refusing lines over <see cref="MaxLine"/> bytes; sends are written at once.</summary>
-public sealed class StreamWire : IWire, IRemoteWire
+public sealed class StreamWire : IWire, IRemoteWire, IWireMeter
 {
+    long sent, received;
+    public long BytesSent => Interlocked.Read(ref sent);
+    public long BytesReceived => Interlocked.Read(ref received);
     readonly Socket socket;
     readonly Stream stream;
     readonly ConcurrentQueue<string> inbox = new();
@@ -195,6 +205,7 @@ public sealed class StreamWire : IWire, IRemoteWire
             int n;
             while ((n = stream.Read(buf, 0, buf.Length)) > 0)
             {
+                Interlocked.Add(ref received, n);
                 int start = 0;
                 for (int i = 0; i < n; i++)
                 {
@@ -218,7 +229,7 @@ public sealed class StreamWire : IWire, IRemoteWire
     {
         if (!open) return;
         var bytes = Encoding.UTF8.GetBytes(message.ToJson() + "\n");
-        try { lock (writeLock) { stream.Write(bytes); stream.Flush(); } }
+        try { lock (writeLock) { stream.Write(bytes); stream.Flush(); } Interlocked.Add(ref sent, bytes.Length); }
         catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException or InvalidOperationException) { open = false; }
     }
 
