@@ -81,7 +81,7 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
 ## 3. The screen
 
 ```
-12 ┌──────────────┐       ┌──── the run (40 high) ────┐       ┌──────────────┐ 12
+12 ┌──────────────┐       ┌──── the run (48 high) ────┐       ┌──────────────┐ 12
    │ scene corner │       │Editor│ ⏸ ▶ ⏭ │Live │       │ people corner│
    │  (48 high)   │       └───────────────────────────┘       │  (48 high)   │
    └──────────────┘                                         └──────────────┘
@@ -94,8 +94,8 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
 - Corners: `left/right: 12`, `top: 12`, width **256**, padding 4, radius 16. Collapsed, a corner
   is one 40 px row (so 48 tall). Opened, the same panel grows to `bottom: 12`; its first row
   doesn't move.
-- **The run pill:** centred, `top: 16` (so its middle lines up with the corners' middles),
-  padding 5 on every side, radius 16; 40 high.
+- **The run pill:** centred, `top: 12`, padding 5 on every side, radius 16, buttons 38 high:
+  48 high, the same as the corners and the tool pill.
 - **Pill padding rule:** a pill's padding is the same on all four sides, and a filled button at
   either end of a pill has a corner radius of (the pill's radius − its padding): 16 − 5 = 11.
 - Tool pill: centred, `bottom: 16`, padding 5, radius 16, max width 520 (then a second row).
@@ -142,19 +142,19 @@ gap 2, with 1 px `separatorStrong` dividers (margin 8 4) between the three group
 1. **Editor** — a labelled toggle (below): `eye` + "Editor" while the editor is shown,
    `eye-off` + "Editor" while it's hidden. F1.
 2. Divider.
-3. **Pause** — 30 × 30, `pause` 14 (stroke 2.6). A toggle that works **before Play too**: pressed
+3. **Pause** — 38 × 38, radius 11, `pause` 14 (stroke 2.6). A toggle that works **before Play too**: pressed
    while stopped (near-white fill, dark icon), the run starts paused on its first frame. F2.
-4. **Play / Stop** — `accent`, 30 high, radius 9, white 12/700. Stopped: padding 0 11, gap 7,
-   `play` 10 (filled) + "Play". Running: padding 0 10, gap 7, a 9 × 9 white square (radius 2) and
+4. **Play / Stop** — `accent`, 38 high, radius 11, white 12/700. Stopped: padding 0 14, gap 7,
+   `play` 10 (filled) + "Play". Running: padding 0 12, gap 7, a 9 × 9 white square (radius 2) and
    the run time `02:14` (mono 12/600). Ctrl P.
-5. **Step** — 30 × 30, `step` 14 (stroke 2.2): one frame. Stopped, it starts the run paused and
+5. **Step** — 38 × 38, radius 11, `step` 14 (stroke 2.2): one frame. Stopped, it starts the run paused and
    steps once; running, it pauses and steps. F3.
 6. Divider.
 7. **Live** — a labelled toggle: `live-edit` + "Live" on, `live-edit-off` + "Live" off. Ctrl L;
    remembered per person, on by default.
 
-**Labelled toggles** (Editor and Live look the same): 30 high, padding 0 10, radius 11 (they sit
-at the pill's ends), gap 6, icon 14, 12/600. **On:** `rgba(255,255,255,.2)` fill, the plain icon.
+**Labelled toggles** (Editor and Live look the same): 38 high, padding 0 12, radius 11 (pill
+radius 16 − padding 5), gap 7, icon 14, 12/600. **On:** `rgba(255,255,255,.2)` fill, the plain icon.
 **Off:** no fill, a 1 px inner ring `rgba(255,255,255,.35)`, the crossed icon at .85.
 
 ### 4.3 Key reminders — boards R8StartPaused, R8Hidden
