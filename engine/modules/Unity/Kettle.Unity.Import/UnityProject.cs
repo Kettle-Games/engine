@@ -81,6 +81,9 @@ public sealed class UnityProject
         }
     }
 
+    /// <summary>Where one of the project's packages is (Unity's package cache or <see cref="PackagesVariable"/>), or null.</summary>
+    public string PackageFolder(string name) => PackageFolders().FirstOrDefault(p => p.name == name).dir;
+
     public int AssetCount => pathOf.Count;
     /// <summary>Every asset's path ("Assets/…"), folders included.</summary>
     public IEnumerable<string> Paths => pathOf.Values;

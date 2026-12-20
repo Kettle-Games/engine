@@ -679,7 +679,11 @@ runner; the UI overlay is now made only when a shell is used.
 
 **Not yet**
 - Fullscreen on a real Deck screen. The checks run headless, so the window flag is untested on a display.
-- A Steam depot upload script and a launch options file. The packed folder is what SteamPipe would upload.
+- ~~A Steam depot upload script and a launch options file~~: done 20 Dec. `kettle.project.json` holds
+  `"steam": {"appId", "depot", "libraries"}`, and the converter fills it from Bards' `BuildPipeline/Steam`. Builds carry
+  the app id in build.json and Steam's library beside the program. `Builder.Build(..., steam: true)` lays them out in
+  `steam/` for Steam's content builder, with app and depot scripts that only preview. Upload steps and launch options
+  are in [docs/Steam.md](docs/Steam.md). Checked by `steam-content`.
 - Signing the Windows program, and a macOS app bundle (milestone 10).
 
 ## Milestone 10: Apple (2026-12-19)
@@ -1751,8 +1755,14 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   of the view, and after the undos it differs from before by 0.34 %.
 - The API for the editor lane's brush UI is in [notes/engine.md](notes/engine.md).
 
+- Scatter and erase show dab by dab. Props scattered while running get colliders. A ground picture that tiles is laid
+  out over the terrain once when first painted. Erase takes props out of the list: Bards draws a scale of 0 at full
+  size, so the first version's erase hid nothing in Bards.
+  ![Two oaks, then erased](docs/status/bards/terrain-erase-before.png)
+  ![](docs/status/bards/terrain-erase-after.png)
+
 **Not yet**
-- Scatter and erase show at the stroke's end, not per dab. Props scattered while running have no colliders.
+- A scatter dab allocates (the game's list and Bards' chunk rebuild).
 - Ground Fog draws a pale rim on steep sculpted slopes (render lane).
 - Painting re-uploads the whole ground picture each dab (render: `Texture2D.ChangedRows` gives the rows).
 
@@ -1775,7 +1785,7 @@ settings have two scenes, Menu and Overworld. Pictures are in [docs/status/bards
 | Caravan screen (E at the caravan) | partly | works: outfits chosen before joining show on both (net-bards-room); a joiner who changes to the Wanderer at the caravan shows in it on the host too ![](docs/status/bards/mp-outfit.png) | The bard walks to the step; the Instruments and Outfits tabs, equipping the lute and wearing the Jester work. The slot pictures are blank (render lane: `Camera.Render` draws a frame later and doesn't create the texture; sent). The camera's held shot is Bards' own: the bard on the mark 1.3 m out from the door step, 68 % across, the details panel over their shins (Bards' layout puts it there). The first pictures were taken before the bard reached the mark (a run without `--deterministic`). ![](docs/status/bards/caravan-instruments.jpg) ![](docs/status/bards/caravan-outfits.jpg) |
 | Playing an instrument | works | works: both singing at once, every note heard on the other in 3–20 ms, poses on both ![](docs/status/bards/mp-song.png) | The left button raises the lute's note wheel; moving the mouse plays notes (quiet in this run's mix: peak 0.03). ![](docs/status/bards/note-wheel.jpg) |
 | Muses (Tab) | works | works, per player: a joiner at The Old Bell hears its phrase on their own staff; the host's screen is unchanged ![](docs/status/bards/mp-muse.png) | At The Old Bell, Tab listens: its phrase on the staff. ![](docs/status/bards/muse.jpg) |
-| Riding | works | works: the joiner rides; the host sees horse and rider on the same path about 1 s later ![](docs/status/bards/mp-ride.png) | Landing on the horse mounts it; W rides. Just after mounting, the camera passes inside the caravan, whose walls draw from inside (Bards lets the horse and caravan never block the rider's view; Unity would cull the back faces, to check with render). ![](docs/status/bards/riding.jpg) ![](docs/status/bards/mounting-camera.jpg) |
+| Riding | works | works: the joiner rides; the host sees horse and rider on the same path about 1 s later ![](docs/status/bards/mp-ride.png) | Landing on the horse mounts it; W rides. The camera inside the caravan after mounting (seen once, with the bard teleported onto the horse) doesn't happen any more: rerun the same way, frames 302 to 400 keep it outside. Mounting by E, bards-play checks the camera stays out of the caravan every frame (it rides 4 m above the roof). ![](docs/status/bards/riding.jpg) ![](docs/status/bards/mounting-camera.jpg) |
 | Water | works | works: both wade in Bellow; each feed has both "waded into Bellow" lines and the joiner's journal both "Wet Boots" entries ![](docs/status/bards/mp-wade.png) | Bards has no swimming: the bard wades, and the journal says "waded into Bellow". ![](docs/status/bards/wading.jpg) |
 | Climbing | works | works: the joiner climbs High Keep's wall (46.3 to 52.8 m) and the host sees the same climb about 1 s later, then "lost their grip" in its feed ![](docs/status/bards/mp-climb.png) | Shift+W into High Keep's wall grabs on and climbs 6 m. ![](docs/status/bards/climbing.jpg) |
 | Day and night | works | works: the same hour on every player, within 20 ms of clock | The Debug page's time slider to 18:39: dusk. ![](docs/status/bards/dusk.jpg) |

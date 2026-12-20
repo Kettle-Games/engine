@@ -361,10 +361,11 @@ public sealed partial class SceneRenderer : IDisposable
             streamed.Add((m, d));
             return m;
         }
+        // new: streamed with the frame's uploads too, not uploaded now (waiting on the GPU for each new mesh stalled the
+        // first frames of a scene by half a second on a software GPU)
         m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count) * Vertex.Stride, d.Name);
-        m.Vertices.UploadNow<Vertex>(CollectionsMarshal.AsSpan(d.Vertices));
         m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count) * 4, d.Name);
-        m.Indices.UploadNow<uint>(CollectionsMarshal.AsSpan(d.Indices));
+        streamed.Add((m, d));
         return m;
     }
 
@@ -406,11 +407,12 @@ public sealed partial class SceneRenderer : IDisposable
     {
         if (!meshByData.TryGetValue(mesh, out int index))
         {
+            using var _ = meshZone.Begin();
             index = meshes.Count;
             meshes.Add(Upload(mesh, new Mesh()));
             meshByData[mesh] = index;
         }
-        else if (meshes[index].Version != mesh.Version) Upload(mesh, meshes[index]);
+        else if (meshes[index].Version != mesh.Version) { using var _ = meshZone.Begin(); Upload(mesh, meshes[index]); }
         return index;
     }
 
@@ -430,7 +432,8 @@ public sealed partial class SceneRenderer : IDisposable
     readonly List<(IFacesView what, Matrix4x4 world)> facing = new();
 
     static readonly Zone prepareZone = Profiler.Zone("render prepare"), executeZone = Profiler.Zone("render passes"), presentZone = Profiler.Zone("render present"),
-        callbacksZone = Profiler.Zone("render callbacks"), gatherZone = Profiler.Zone("render gather"), facingZone = Profiler.Zone("render facing");
+        callbacksZone = Profiler.Zone("render callbacks"), gatherZone = Profiler.Zone("render gather"), facingZone = Profiler.Zone("render facing"),
+        meshZone = Profiler.Zone("render mesh upload"), modelZone = Profiler.Zone("render model load");
     static readonly Plot drawsPlot = Profiler.Plot("draws"), lightsPlot = Profiler.Plot("point lights"), shadowPlot = Profiler.Plot("shadow draws");
 
     void Prepare(LiveScene scene)

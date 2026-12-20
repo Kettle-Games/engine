@@ -122,9 +122,11 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         // Bards' look when its material template is "Bards/Flat Terrain" (the renderer's), with its first layer's picture
         var layer = _data.terrainLayers is { Length: > 0 } layers ? layers[0] : null;
         float tiling = layer != null && layer.tileSize.X > 0 ? _data.Size.X / layer.tileSize.X : 1;
-        if (renderer.DrawFlatTerrain(flat, world, materialTemplate, color, layer?.diffuseTexture, tiling))
+        var ground = layer?.diffuseTexture;
+        if (_data.PaintedGround != null) { ground = _data.PaintedGround; tiling = 1; }   // a tiled ground, laid out to be painted
+        if (renderer.DrawFlatTerrain(flat, world, materialTemplate, color, ground, tiling))
         {
-            renderer.DrawFlatTerrain(steep, world, materialTemplate, steepColor, layer?.diffuseTexture, tiling);
+            renderer.DrawFlatTerrain(steep, world, materialTemplate, steepColor, ground, tiling);
             return;
         }
         renderer.DrawMesh(flat, world, color, 0, roughness);

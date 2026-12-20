@@ -248,6 +248,11 @@ public sealed class TerrainData : Object
     /// <summary>Detail maps the file names (<c>"detail"</c>): grass and the like, painted by detail strokes.</summary>
     public readonly List<TerrainDetail> Detail = new();
 
+    /// <summary>The ground as painted, when its first layer's picture tiles: that picture laid out over the whole
+    /// terrain once, with paint strokes painted into it. The terrain draws this in place of the tiled picture. Null
+    /// until a paint stroke needs it (a ground that covers the terrain once is painted in place).</summary>
+    public Texture2D PaintedGround { get; internal set; }
+
     /// <summary>Loads a picture by its project path, for <see cref="terrainLayers"/> (the terrain system sets it).</summary>
     public Func<string, Texture2D> LoadPicture;
     TerrainLayer[] layers;
