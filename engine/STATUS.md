@@ -1257,6 +1257,9 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   ![the ruins near Swell in the built game](docs/status/m13-bards-built-ruins.png)
 - **Two players.** Two built players join by room code through Bards' own menu, and both bards are in the Overworld
   (net lane, `net-bards-room`): ![host](docs/status/net/bards-host.png) ![joiner](docs/status/net/bards-joiner.png)
+  They share the ridden horse, the hitched caravan, day and night, songs, names and the journal; the host sends about
+  15–20 KB/s per joiner. ![riding, seen by the joiner](docs/status/net/bards-ride-joiner.png)
+  More: docs/status/net/bards-{ride,caravan,song}-{host,joiner}.png.
 - **Cameras.** A camera's culling mask and clear flags are converted. The Instrument Overlay camera no longer draws
   the world a second time: that was the "sunk second horse" and the "squashed bard".
   ![the horse up close](docs/status/m13-bards-built-horse.png)
