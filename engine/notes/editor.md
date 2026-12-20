@@ -5,6 +5,57 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 5: Bards in the studio.** A scripted editor pass over the converted Bards (Kettle-Games/bards cloned read-only
+to `../bards`, converted by `bards-convert` to a scratch folder, nothing of it committed): open the Overworld; select
+and move a ruin wall, the caravan and the horse; inspect CrowGuard, DayNightCycle, HorseGait, Atmosphere and its hour
+looks; edit Atmosphere on Now and on an hour look and watch the fog and sky; History, undo mine, Restart. There is no
+castle-town scene in Bards (only Overworld and Menu; High Keep is a landmark inside the Overworld), so that part ran
+on the Overworld. Pictures: `docs/status/editor/r5-bards-*.png` (before/after for the open and the inspector).
+
+What was wrong, ranked for a designer working on Bards (most in the way first):
+1. **Opening the Overworld showed nothing.** The view stayed at the origin, far from the game (the world is
+   ~40 m up and the caravan ~250 m out). FIXED: a scene opened the first time is looked at where its game starts (its
+   camera, else a `*SpawnPoint`/`*Spawner`); each scene's view is kept and given back when it is opened again
+   (`StudioStartView`). (`r5-bards-open-before.png` → `r5-bards-open-after.png`)
+2. **The editor's ground grid at height 0 drew over everything.** FIXED: a scene with a Terrain has its own ground;
+   no grid.
+3. **Scatter trees, grass and ground detail are invisible in the editor view**, so a ScatterField tree can't be
+   selected or moved. Bards draws them from `RenderPipelineManager.beginCameraRendering`, which the editor's view
+   never fires (there is no SceneView camera). NOT FIXED: render lane (the editor view should raise the event with
+   a camera of type SceneView). Then a tree is an item of the field's `instances` list, not an object: picking and
+   moving one needs a sub-object pick (editor lane, after the render fix).
+4. **Hour looks didn't reach the game.** Atmosphere's fog and sky come from the Day Cycle's hour looks (Misty
+   Morning, Noon... a `.asset` each), and the library showed only "File" for them. FIXED: the library pane lists an
+   asset's fields (scrolling), `set` takes `fields.NAME` on a `.asset` (FileSet), and LiveBridge hands the change to
+   the running game (`Runtime.SetAssetField`, every loaded copy): a horizon colour on Noon turns the fog at once,
+   undo puts it back. (`r5-bards-profile-pane.png`, `r5-bards-hour-look-live.png`)
+5. **Switches Unity saved as 0/1 were number fields**, and the Now mark said "now true" / "the game moved it" for
+   values that were the same. FIXED: a bool field shows and sets a switch whatever the file holds; 0/1 equals
+   false/true for Now.
+6. **Asset fields showed truncated raw paths with an empty picture; a click did nothing; a null showed "null".**
+   FIXED: the asset's name, its file icon, a click shows it in the library; a typed name finds the project's file
+   ("land" → sounds/land.wav); empty shows "None". (`r5-bards-inspector-before.png` → `-after.png`)
+7. **Opening a scene kept the Menu's DontDestroyOnLoad objects** (the Network Manager) in the running game.
+   FIXED: opening a scene unloads every runtime scene.
+8. **Toasts and History said "nothing ->" and raw field names** ("fogGroundHeight", "Noon.asset"). FIXED: "set to"
+   for a field the file hadn't set, names in words, assets without their extension.
+9. **"Playing · F1 to edit" stayed after F1.** FIXED (an expired toast that isn't the oldest can still show until
+   the older ones age out).
+10. **Playing the Overworld directly gives no player**: Bards' OfflinePlayerSpawner stands down because
+    `NetworkManager.Singleton` is never null. NOT FIXED: net lane.
+11. Smaller, not fixed: the hour looks (the Day Cycle's `keys`) are read-only in the library pane (Open large for an
+    asset's lists is next); Frame on the Ruin Wall comes in very close; the Rigidbody card's summary uses raw names
+    ("isKinematic on"); the hierarchy shows "spawned while running" objects at edit time (boar visuals...); ~150
+    "new file ... added to the index" lines at every start (generated materials missing from kettle.assets.json:
+    converter); the library doesn't scroll to or mark the asset it shows.
+
+Slow: nothing a designer would feel. The Overworld (2686 objects) opens in about a second; the editor runs at
+~8.3 ms a frame on it (llvmpipe, headless, 300 frames in 2.5 s). Moving, inspecting and History were immediate.
+Check: `editor-bards-pass` (a made-up far scene with a Terrain and a spawn point: the view, the grid, the view per
+scene; a 0/1 switch; an asset by name; the toast words), `file-set` (`fields.fogEnd` on an hour look, undo, a
+refusal). Kernel/runtime additions (told the engine session): `FileSet` dotted addresses into nested objects,
+`LiveBridge` asset-field hand-off, `runtime/Kettle.Core/Live/AssetEdits.cs`.
+
 **Round 4: Open large.** (`docs/status/editor/r4-open-large-card.png`, `r4-open-large-list.png`, `r4-open-large-table.png`)
 - A field that needs room (a list that isn't a vector, a nested class) shows a summary in its card ("5 items",
   "3 fields") and an Open large button. It opens in the library's wide window in the middle of the screen: a row

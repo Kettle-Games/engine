@@ -27,6 +27,15 @@ public static class ListWords
         return b.ToString();
     }
 
+    /// <summary>A field's name in a sentence: "fogGroundHeight" → "fog ground height" (Unity's own words for the
+    /// transform's: position, rotation, scale).</summary>
+    public static string Words(string field) => field switch
+    {
+        "localPosition" => "position", "localRotation" => "rotation", "localScale" => "scale",
+        null or "" => field,
+        _ => char.ToLowerInvariant(Title(field)[0]) + Title(field)[1..],
+    };
+
     /// <summary>What changed between two values of a list or a nested class.</summary>
     public static string Change(Value old, Value now)
     {
