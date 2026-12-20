@@ -278,8 +278,9 @@ public sealed partial class SceneRenderer : IDisposable
     // the frame is done: the pipeline's end callbacks
     void Drawn()
     {
-        for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.EndCamera(drawnCameras[i]);
-        if (!forTexture) RenderPipelineManager.EndContext(drawnCameras);
+        var called = customView && !forTexture ? sceneViewList : drawnCameras;
+        for (int i = 0; i < called.Count; i++) RenderPipelineManager.EndCamera(called[i]);
+        if (!forTexture) RenderPipelineManager.EndContext(called);
     }
 
     // meshes made in code that changed this frame, streamed in with the frame's other uploads
@@ -415,13 +416,15 @@ public sealed partial class SceneRenderer : IDisposable
         groundFog = null;
         FindCamerasIn(scene);
         var cam = PickCameras();
-        // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame
-        if (!forTexture) RenderPipelineManager.BeginContext(drawnCameras);
-        for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.BeginCamera(drawnCameras[i]);
-        gatherMask = cam?.cullingMask ?? -1;
+        // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame (the editor's
+        // view is its own SceneView camera, as Unity's scene view is; the game's cameras don't draw it)
+        var called = CallbackCameras(scene);
+        if (!forTexture) RenderPipelineManager.BeginContext(called);
+        for (int i = 0; i < called.Count; i++) RenderPipelineManager.BeginCamera(called[i]);
+        gatherMask = customView && !forTexture ? -1 : cam?.cullingMask ?? -1;
         LodView(cam);
         GatherIn(scene);
-        DrawQueued(cam);
+        DrawQueued(customView && !forTexture ? sceneView : cam);
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
         var rot = Quaternion.CreateFromRotationMatrix(Normalized(camWorld));
@@ -462,7 +465,7 @@ public sealed partial class SceneRenderer : IDisposable
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = drawViewProjection;
         MarkVisible(viewProjection);
-        for (int i = 1; i < drawnCameras.Count; i++) AddOverlay(scene, drawnCameras[i]);
+        if (!customView || forTexture) for (int i = 1; i < drawnCameras.Count; i++) AddOverlay(scene, drawnCameras[i]);   // the editor's view has no overlays
         SortBlended(camPos);
 
         // the camera as the shadows see it: where it is and which way it looks, whatever made the view

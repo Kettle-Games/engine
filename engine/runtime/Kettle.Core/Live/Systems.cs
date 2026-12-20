@@ -21,6 +21,8 @@ public interface IRuntimeSystem
 public sealed partial class Runtime
 {
     readonly List<IRuntimeSystem> systems = new();
+    // each system's zones, made as it's added: its frame start, fixed step and frame end
+    readonly List<(Kettle.Platform.Zone start, Kettle.Platform.Zone step, Kettle.Platform.Zone end)> systemZones = new();
 
     public IReadOnlyList<IRuntimeSystem> Systems => systems;
 
@@ -30,6 +32,9 @@ public sealed partial class Runtime
         var had = System<T>();
         if (had != null) return had;
         systems.Add(system);
+        string name = system.GetType().Name;
+        systemZones.Add((Kettle.Platform.Profiler.Named(name + " frame start"), Kettle.Platform.Profiler.Named(name + " fixed step"),
+            Kettle.Platform.Profiler.Named(name + " frame end")));
         return system;
     }
 

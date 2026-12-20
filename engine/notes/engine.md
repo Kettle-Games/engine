@@ -5,6 +5,21 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Profiling the built game** (20 Dec):
+  - `Profiler.StartStats()` times every zone in the process with the bytes the main thread allocated in it, with no
+    Tracy viewer and nothing allocated a frame (`profiler-stats`). The player's `--stats "label@a-b"` logs the table
+    for frames a to b; `--player Type` finds the local player offline, for `--place`. Systems' frame start, fixed
+    step and frame end are zones, and so is each script type's phase ("script T.Update", kept apart from a
+    ProfilerMarker the script names "T.Update" itself).
+  - A scene no longer calls the FixedUpdate, Update or LateUpdate a script type doesn't override (read once per type
+    by reflection; the component types keep their non-public methods' metadata for it, 29 KB in the built Bards).
+    The Overworld spent about 0.6 ms a frame (as timed) calling those on 3,561 Transforms and 2,639 colliders.
+  - `Transform.Find` walks a path without splitting it: CharacterRig found its body's parts every frame, at 192 B.
+  - Over budget, with the render lane: ScriptMesh copies the array on `vertices =` and makes a new one in
+    `RecalculateNormals` (hat 17 KB, horse hair 19–31 KB a frame), and render prepare allocates 2–74 KB a frame
+    (74 KB in the town). Left in Bards' own scripts, under 100 B a frame: PlayerController.FixedUpdate 32,
+    Atmosphere.Update 48, CompassBar.LateUpdate 48.
+
 - **Masonry, GPU loss, audio-order** (20 Dec):
   - The converter names a model's materials (`m_Materials`) when one is "Bards/Flat Lit" or "Bards/Foliage": 169 of the
     Overworld's 173 models, so the ruins and castle get masonry and the ivy draws as foliage. Picture:

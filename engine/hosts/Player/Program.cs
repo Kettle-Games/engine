@@ -121,6 +121,9 @@ static class Player
                 // --place "Name+dx,dy,dz@frame": puts the local player's body there, by that object (a test's way to reach
                 // something; what happens there is the game's own: landing on a horse mounts it)
                 var places = FrameArgs(args, "--place", 60);
+                // --player PlayerController: offline (no network session), the local player is the object with a component
+                // of that type, for --place and --stand
+                string playerType = ArgValue(args, "--player");
                 var watches = FrameArgs(args, "--watch", 0);
                 // --stand "Name:axis:metres@frame": the local player stands that far from the object along one of its
                 // whole object's axes (+x, -x, +z or -z of the scene object it is part of), on the ground, facing it
@@ -131,6 +134,15 @@ static class Player
                 // menu), or from two minutes on if they don't come. --shot-only: frames are played but only the shot is
                 // drawn (a software GPU can take most of a second over a big scene).
                 int afterPlayers = ArgValue(args, "--after-players") is { } ap && int.TryParse(ap, out int apn) ? apn : 0;
+                // --stats "riding@600-900": every zone, system and script type timed in the process from frame a to b, with
+                // the bytes allocated, logged at b (may be given more than once; with --shot-only those frames are drawn)
+                var statWindows = new List<(string label, int from, int to)>();
+                for (int k = 0; k + 1 < args.Length; k++)
+                    if (args[k] == "--stats" && args[k + 1].Split('@') is [var sl, var sspan] && sspan.Split('-') is [var sa, var sb]
+                        && int.TryParse(sa, out int sf) && int.TryParse(sb, out int st) && st > sf)
+                        statWindows.Add((sl, sf, st));
+                if (statWindows.Count > 0) Profiler.StartStats();
+                Zone uiZone = Profiler.Zone("game UI"), drawZone = Profiler.Zone("render");
                 bool shotOnly = args.Contains("--shot-only");
                 int end = afterPlayers > 0 ? int.MaxValue : frames;
                 for (int i = 0; i < end; i++)
@@ -155,9 +167,9 @@ static class Player
                         Kettle.Platform.Mouse.Move(move);
                     }
                     foreach (var (place, at) in places)
-                        if (i == at) Log.Info(PlaceLocalPlayer(net, runtime.ActiveScene, place));
+                        if (i == at) Log.Info(PlaceLocalPlayer(net, runtime, place, playerType));
                     foreach (var (stand, at) in stands)
-                        if (i == at) Log.Info(StandLocalPlayer(net, runtime.ActiveScene, stand));
+                        if (i == at) Log.Info(StandLocalPlayer(net, runtime, stand, playerType));
                     if (netStats > 0 && i % netStats == 0 && net.IsConnected) Log.Info($"net: frame {i}, {net.BytesSent} B sent, {net.BytesReceived} B received");
                     // --watch Name: with --net-stats, where every object of that name is, each time
                     if (netStats > 0 && i % netStats == 0 && runtime.ActiveScene != null)
@@ -167,12 +179,20 @@ static class Player
                     foreach (var (typed, at) in typings)
                         if (i == at) Log.Info(Kettle.GameUI.TMP_InputField.TypeInFocused(typed) ? $"typed \"{typed}\" at frame {i}" : $"no text field to type \"{typed}\" in at frame {i}");
                     if (holds.Count > 0 || aims.Count > 0) InputDevices.Read();   // the held keys, read as the keyboard
+                    bool inStats = false;
+                    foreach (var (_, sFrom, sTo) in statWindows)
+                    {
+                        if (i == sFrom) Profiler.ResetStats();
+                        if (i >= sFrom && i < sTo) inStats = true;
+                    }
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;
-                    if (renderer != null) DrawGameUi(gameUi, renderer, ref uiOverlay);
-                    if (renderer != null && runtime.ActiveScene != null && i < end - 1 && !shotOnly) renderer.Render(runtime.ActiveScene);
+                    using (uiZone.Begin()) if (renderer != null) DrawGameUi(gameUi, renderer, ref uiOverlay);
+                    using (drawZone.Begin())
+                        if (renderer != null && runtime.ActiveScene != null && i < end - 1 && (!shotOnly || inStats)) renderer.Render(runtime.ActiveScene);
                     Profiler.Frame();
+                    foreach (var (label, _, sTo) in statWindows) if (i == sTo - 1) Log.Info(Profiler.StatsReport(label));
                     // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
                     if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
                 }
@@ -465,9 +485,22 @@ static class Player
         return found.Count == 0 ? "none" : string.Join(" ", found);
     }
 
-    /// <summary>--stand: the local player's body beside an object, on the ground, facing it.</summary>
-    static string StandLocalPlayer(Kettle.Net.NetworkSession net, LiveScene scene, string spec)
+    /// <summary>The networked local player, else (offline) the object with a component of <paramref name="type"/>.</summary>
+    static Entity LocalPlayer(Kettle.Net.NetworkSession net, Runtime runtime, string type)
     {
+        if (net.Objects.Values.FirstOrDefault(o => o.IsLocalPlayer) is { } networked) return networked.entity;
+        if (type == null) return null;
+        foreach (var scene in runtime.Scenes)
+            foreach (var e in scene.Entities)
+                foreach (var b in e.GetComponents<Behaviour>())
+                    if (b.GetType().Name == type) return e;
+        return null;
+    }
+
+    /// <summary>--stand: the local player's body beside an object, on the ground, facing it.</summary>
+    static string StandLocalPlayer(Kettle.Net.NetworkSession net, Runtime runtime, string spec, string playerType)
+    {
+        var scene = runtime.ActiveScene;
         if (spec.Split(':') is not [var name, var axis, var metres] || !float.TryParse(metres, System.Globalization.CultureInfo.InvariantCulture, out float distance))
             return $"stand: \"{spec}\" isn't Name:axis:metres";
         var target = scene == null ? null : FindNamed(scene.roots, name);
@@ -488,9 +521,9 @@ static class Player
             if (hits[k].collider != null && hits[k].collider.name.Contains("Terrain") && (!found || hits[k].point.Y > ground)) { ground = hits[k].point.Y; found = true; }
         stand.Y = ground + 0.3f;
         var turn = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, MathF.Atan2(-from.X, -from.Z));
-        var player = net.Objects.Values.FirstOrDefault(o => o.IsLocalPlayer);
+        var player = LocalPlayer(net, runtime, playerType);
         if (player == null) return "stand: no local player";
-        var body = player.entity.GetComponentInChildren<Kettle.Physics.Rigidbody>();
+        var body = player.GetComponentInChildren<Kettle.Physics.Rigidbody>();
         if (body == null) return "stand: the local player has no body";
         body.position = stand; body.rotation = turn; body.linearVelocity = System.Numerics.Vector3.Zero;
         body.transform.SetPositionAndRotation(stand, turn);
@@ -508,8 +541,9 @@ static class Player
     }
 
     /// <summary>--place: the local player's body (its first Rigidbody) to an object's position plus an offset.</summary>
-    static string PlaceLocalPlayer(Kettle.Net.NetworkSession net, LiveScene scene, string spec)
+    static string PlaceLocalPlayer(Kettle.Net.NetworkSession net, Runtime runtime, string spec, string playerType)
     {
+        var scene = runtime.ActiveScene;
         string name = spec, off = null;
         if (spec.IndexOf('+') is int plus and > 0) { name = spec[..plus]; off = spec[(plus + 1)..]; }
         var offset = System.Numerics.Vector3.Zero;
@@ -520,9 +554,9 @@ static class Player
         }
         var target = scene == null ? null : FindNamed(scene.roots, name);
         if (target == null) return $"place: no \"{name}\" in the scene";
-        var player = net.Objects.Values.FirstOrDefault(o => o.IsLocalPlayer);
+        var player = LocalPlayer(net, runtime, playerType);
         if (player == null) return "place: no local player";
-        var body = player.entity.GetComponentInChildren<Kettle.Physics.Rigidbody>();
+        var body = player.GetComponentInChildren<Kettle.Physics.Rigidbody>();
         var to = target.transform.position + offset;
         if (body != null) { body.position = to; body.linearVelocity = System.Numerics.Vector3.Zero; }
         else player.transform.position = to;

@@ -533,11 +533,18 @@ public sealed partial class LiveScene
     {
         inPhase = true;
         int n = behaviours.Count;
+        int p = phase == Phase.FixedUpdate ? 0 : phase == Phase.Update ? 1 : phase == Phase.LateUpdate ? 2 : -1;
+        int statPhase = Kettle.Platform.Profiler.Stats ? p : -1;
         for (int i = 0; i < n; i++)
         {
             var b = behaviours[i];
             if (b.destroyed || b.faulted || !b.enabled || !b.started || !b.entity.hierarchyActive) continue;
+            if (p >= 0 && b.type != null && !b.type.phaseUse[p]) continue;   // the type has no such phase of its own
+            if (statPhase < 0 || b.type == null) { Call(b, phase); continue; }
+            // --stats: each script type's phase, timed with the bytes it allocated
+            long t = Kettle.Platform.Profiler.StatStart(out long bytes);
             Call(b, phase);
+            Kettle.Platform.Profiler.StatEnd(b.type.StatSlot(statPhase), t, bytes);
         }
         inPhase = false;
         JoinAdded();
