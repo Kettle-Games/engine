@@ -81,30 +81,31 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
 ## 3. The screen
 
 ```
-12 ┌──────────────┐       ┌──── the run (48 high) ────┐       ┌──────────────┐ 12
+12 ┌──────────────┐       ┌──── the run (40 high) ────┐       ┌──────────────┐ 12
    │ scene corner │       │Editor│ ⏸ ▶ ⏭ │Live │       │ people corner│
-   │  (48 high)   │       └───────────────────────────┘       │  (48 high)   │
+   │  (40 high)   │       └───────────────────────────┘       │  (40 high)   │
    └──────────────┘                                         └──────────────┘
           open: full height, 12 from top and bottom              open: the inspector
 
-                         ┌ toast (bottom 86) ┐
+                         ┌ toast (bottom 72) ┐
                 ┌──────── tool pill (bottom 16, centred) ────────┐
 ```
 
-- Corners: `left/right: 12`, `top: 12`, width **256**, padding 4, radius 16. Collapsed, a corner
-  is one 40 px row (so 48 tall). Opened, the same panel grows to `bottom: 12`; its first row
+- Corners: `left/right: 12`, `top: 12`, width **256**, padding 5, radius 16. Collapsed, a corner
+  is one 30 px row (so 40 tall). Opened, the same panel grows to `bottom: 12`; its first row
   doesn't move.
-- **The run pill:** centred, `top: 12`, padding 5 on every side, radius 16, buttons 38 high:
-  48 high, the same as the corners and the tool pill.
+- **The run pill:** centred, `top: 12`, padding 5 on every side, radius 16, buttons 30 high:
+  40 high, the same as the corners and the tool pill. **Every pill is 40 high** (the user,
+  2026-12-20: 48 felt too tall).
 - **Pill padding rule:** a pill's padding is the same on all four sides, and a filled button at
   either end of a pill has a corner radius of (the pill's radius − its padding): 16 − 5 = 11.
 - Tool pill: centred, `bottom: 16`, padding 5, radius 16, max width 520 (then a second row).
-- Toasts: centred, `bottom: 86` (just above the tool pill), padding `8 8 8 12`, radius 13,
+- Toasts: centred, `bottom: 72` (just above the tool pill), padding `8 8 8 12`, radius 13,
   gap 10, one line.
 - Overlays (library, console): 1080 × 710, centred, `top: 56`, padding 14, radius 22,
   `panelBright`, the scrim over the whole game behind it.
 - Menus and popovers from a corner: `top: 62`, aligned to the corner's outer edge, radius 14,
-  padding 6. Kettle menu 280 wide, people 300. From the run pill: tooltips only, `top: 66`.
+  padding 6. Kettle menu 280 wide, people 300. From the run pill: tooltips only, `top: 58`.
 
 ## 4. Components
 
@@ -113,9 +114,9 @@ transparent until hovered unless said otherwise.
 
 ### 4.1 Scene corner (top left) — boards R3Rest, R3Both
 
-Row (40 high, padding 0 4, gap 2):
-1. **Kettle menu** — `kettle` 18 + `chevron-down` 11, 32 high, padding 0 6, gap 4.
-2. **Scene name** — "Overworld" 13/700 + `chevron-down` 11, fills the rest (flex 1), 32 high,
+Row (30 high, padding 0, gap 2):
+1. **Kettle menu** — `kettle` 18 + `chevron-down` 11, 30 high, radius 11, padding 0 6, gap 4.
+2. **Scene name** — "Overworld" 13/700 + `chevron-down` 11, fills the rest (flex 1), 30 high,
    left aligned, ellipsis.
 3. **Search** (`search` 15, Ctrl K), **Panel toggle** (`panel-left` 16, H; `controlOn` fill while
    open). History moved to the right corner in round 8.
@@ -142,19 +143,19 @@ gap 2, with 1 px `separatorStrong` dividers (margin 8 4) between the three group
 1. **Editor** — a labelled toggle (below): `eye` + "Editor" while the editor is shown,
    `eye-off` + "Editor" while it's hidden. F1.
 2. Divider.
-3. **Pause** — 38 × 38, radius 11, `pause` 14 (stroke 2.6). A toggle that works **before Play too**: pressed
+3. **Pause** — 30 × 30, radius 9, `pause` 14 (stroke 2.6). A toggle that works **before Play too**: pressed
    while stopped (near-white fill, dark icon), the run starts paused on its first frame. F2.
-4. **Play / Stop** — `accent`, 38 high, radius 11, white 12/700. Stopped: padding 0 14, gap 7,
-   `play` 10 (filled) + "Play". Running: padding 0 12, gap 7, a 9 × 9 white square (radius 2) and
+4. **Play / Stop** — `accent`, 30 high, radius 9, white 12/700. Stopped: padding 0 11, gap 7,
+   `play` 10 (filled) + "Play". Running: padding 0 10, gap 7, a 9 × 9 white square (radius 2) and
    the run time `02:14` (mono 12/600). Ctrl P.
-5. **Step** — 38 × 38, radius 11, `step` 14 (stroke 2.2): one frame. Stopped, it starts the run paused and
+5. **Step** — 30 × 30, radius 9, `step` 14 (stroke 2.2): one frame. Stopped, it starts the run paused and
    steps once; running, it pauses and steps. F3.
 6. Divider.
 7. **Live** — a labelled toggle: `live-edit` + "Live" on, `live-edit-off` + "Live" off. Ctrl L;
    remembered per person, on by default.
 
-**Labelled toggles** (Editor and Live look the same): 38 high, padding 0 12, radius 11 (pill
-radius 16 − padding 5), gap 7, icon 14, 12/600. **On:** `rgba(255,255,255,.2)` fill, the plain icon.
+**Labelled toggles** (Editor and Live look the same): 30 high, padding 0 10, radius 11 (pill
+radius 16 − padding 5), gap 6, icon 14, 12/600. **On:** `rgba(255,255,255,.2)` fill, the plain icon.
 **Off:** no fill, a 1 px inner ring `rgba(255,255,255,.35)`, the crossed icon at .85.
 
 ### 4.3 Key reminders — boards R8StartPaused, R8Hidden
@@ -172,7 +173,7 @@ radius 16 − padding 5), gap 7, icon 14, 12/600. **On:** `rgba(255,255,255,.2)`
 
 ### 4.3b People corner (top right) — boards R8Stopped, R8People
 
-Row (40 high, padding 0 4, gap 2): **Inspector toggle** (`panel-right` 16, I; `controlOn` while
+Row (30 high, padding 0, gap 2): **Inspector toggle** (`panel-right` 16, I; `controlOn` while
 open) · **People**: avatars 24 × 24, overlapping by 7, 2 px border `rgba(20,26,24,.6)`, initials
 9/700 white on the person's colour; alone, a dashed invite circle (`add` 11 on white .2); they open
 *People and sharing* · spacer · **History** (`history` 15) · **Share** (30 high, padding 0 11,
@@ -248,22 +249,22 @@ white outline and a plain white label with a text shadow.
 
 ### 4.9 Tool pill — boards R3Both, R4Error, R4Tools
 
-Padding 5, gap 2, radius 16. Tool buttons 38 × 38, radius 11, icon 18 (stroke 1.8).
-1. **Library** — 38 high, padding 0 12, gap 7, `library` 17 + "Library" 12/600. `accent` while
+Padding 5, gap 2, radius 16. Tool buttons 30 × 30, radius 9, icon 17 (stroke 1.8).
+1. **Library** — 30 high, padding 0 11, radius 11, gap 7, `library` 17 + "Library" 12/600. `accent` while
    open. P.
 2. Divider: 1 px `separatorStrong`, margin 8 4.
 3. **Select** Q, **Move** W, **Rotate** E, **Scale** R. The active one: `accent` fill.
 4. With a selection: a divider, **Local** (`space-local-world` 15 + "Local"/"World", padding 0 10, X)
    and **Snap** (`snap` 17, Ctrl).
-5. Divider, **Console** (`console` 18, C) with the error badge: top 3 right 2, min 16 × 16,
+5. Divider, **Console** (`console` 18, C) with the error badge: top −4 right −5, min 16 × 16,
    radius 8, `danger`, 10/700 white, the count.
-6. **▾** — 30 × 38, `chevron-down` 13: *Tools in the pill*.
+6. **▾** — 24 × 30, `chevron-down` 13: *Tools in the pill*.
 
 **Second row** (View tools, when added): under a 1 px `separator` line with 4 px above and below:
-`colliders`, `navmesh`, `wireframe`, `gizmos` (38 × 38, icon 17), a divider, `camera-speed` +
+`colliders`, `navmesh`, `wireframe`, `gizmos` (30 × 30, icon 17), a divider, `camera-speed` +
 "1×" and `field-of-view` + "60°" (padding 0 10).
 
-**Tools in the pill** popover (R4Tools): 520 wide, `bottom: 136`, two columns. Small caps group
+**Tools in the pill** popover (R4Tools): 520 wide, `bottom: 112`, two columns. Small caps group
 headings (Transform, With a selection, Always, View, From this game); a row per tool (30 high,
 icon 15, name and key, a switch); footer (11, .9, top rule): "Drag to reorder · past its width
 the pill grows a row · saved per workspace" and *Reset*.
@@ -350,9 +351,9 @@ expect changes.
 - **Terrain is a tool in the pill:** after Scale, a divider, then **Terrain** (`terrain` 17 +
   "Terrain", padding 0 12, T); `accent` while it is the tool. Local/World and Snap hide while it is.
 - **Its brushes take the pill's second row** (as the View row, 4.9): `raise`, `lower`, `smooth`,
-  `flatten`, `set-height`, a ▾ (24 × 38, `chevron-down` 12; `chevron-up` and `controlOn` while
+  `flatten`, `set-height`, a ▾ (24 × 30, `chevron-down` 12; `chevron-up` and `controlOn` while
   open), a divider, `paint`, `scatter`, `grass`. The current brush is `accent`.
-- **The ▾ opens More sculpt brushes** (R7More): a popover 470 wide, `bottom: 132`, two columns of
+- **The ▾ opens More sculpt brushes** (R7More): a popover 470 wide, `bottom: 116`, two columns of
   44-high rows (icon 17, name 12/600 over a hint 11/.85): Terrace, Roughen, Sharpen, Relax, Grab,
   Clone, Erode; footer "The one you pick takes the last sculpt slot in the pill".
 - **The inspector shows the brush** while Terrain is the tool (the selection's components come
