@@ -255,7 +255,7 @@ the boards and an edit-script check.
   scene-view controls, picking, gizmos, panels, and the game gets no input; hidden: the game's camera and all input.
   Shown in the session corner (option A, lighter in round 6): Play becomes one joined control (Pause · Stop with the
   run time · ▾ run settings); hidden, a small pill that shows the keys, and F1 brings the cursor back to click.
-- **E2 The theme file and tokens.** One theme data file (colours, radii, spacing, type, glass strength, motion), live
+- **E2 The theme file and tokens.** Measurements, tokens, states and icons for every piece: `docs/EditorSpec.md` (target screens in `docs/editor-look/boards/`, SVG icons in `docs/editor-look/icons/`). One theme data file (colours, radii, spacing, type, glass strength, motion), live
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
   under a light tint that darkens over bright scenes; no hard borders; one highlight (blue, a theme value) for selected/active/yours,
   otherwise neutral (monochrome switches, no live green); amber and red for warnings only. The current panels move onto it. This step gets most of the look.
