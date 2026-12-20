@@ -240,6 +240,15 @@ sealed class ShellHost : IDisposable
         Frame(new ShellInput { Pointer = to });
     }
 
+    /// <summary>Lets go of a drag left held ("drag … held"): the button comes up where it rests.</summary>
+    public void Drop()
+    {
+        if (Current == null) throw new InvalidOperationException("no shell to drop in");
+        var at = Resting;
+        Frame(new ShellInput { Pointer = at, Released = true });
+        Frame(new ShellInput { Pointer = at });
+    }
+
     /// <summary>Flying: the right button held at the view's middle with <paramref name="keys"/> held for
     /// <paramref name="frames"/> frames (a sixtieth of a second each).</summary>
     public void Fly(ViewKeys keys, int frames)
