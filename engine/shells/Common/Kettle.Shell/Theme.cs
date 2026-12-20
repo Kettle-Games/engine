@@ -185,15 +185,33 @@ public static class Theme
     /// very busy scenes, slow machines (no blur passes) or taste. Kept across theme changes.</summary>
     public static bool SolidPanels { get; set; }
 
+    /// <summary>Kettle menu > Theme > Highlight (docs/EditorLook.md): the one highlight colour, chosen over the theme's
+    /// accent and kept across theme changes; null is the theme's own.</summary>
+    public static Color? HighlightChosen { get; set; }
+
+    /// <summary>The highlights offered, each with white text on it at 4.5:1 or more (blue is Frost's own).</summary>
+    public static readonly (string name, string hex)[] Highlights =
+    {
+        ("Blue", "#2270E8"), ("Violet", "#7C4DEB"), ("Pink", "#D03A70"), ("Teal", "#0B7F6F"), ("Rust", "#B4541F"),
+    };
+
+    /// <summary>White text's contrast on a colour (WCAG), 1 to 21.</summary>
+    public static float ContrastWithWhite(Color c)
+    {
+        static float Lin(float s) => s <= 0.04045f ? s / 12.92f : MathF.Pow((s + 0.055f) / 1.055f, 2.4f);
+        float l = 0.2126f * Lin(c.r) + 0.7152f * Lin(c.g) + 0.0722f * Lin(c.b);
+        return 1.05f / (l + 0.05f);
+    }
+
     public static Color Panel => Current.PanelFill;
     public static Color PanelEdge => Current.PanelEdge;
     public static Color Button => Current.Button;
     public static Color ButtonHover => Current.ButtonHover;
     public static Color Field => Current.Field;
     public static Color TabStrip => Current.TabStrip;
-    public static Color Accent => Current.Accent;
+    public static Color Accent => HighlightChosen ?? Current.Accent;
     public static Color OnAccent => Current.OnAccent;
-    public static Color Selection => Current.Selection;
+    public static Color Selection => HighlightChosen is { } h ? h with { a = Current.Selection.a } : Current.Selection;
     public static Color Text => Current.Text;
     public static Color Dim => Current.Dim;
     public static Color Good => Current.Good;

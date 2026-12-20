@@ -5,6 +5,29 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4: Open large.** (`docs/status/editor/r4-open-large-card.png`, `r4-open-large-list.png`, `r4-open-large-table.png`)
+- A field that needs room (a list that isn't a vector, a nested class) shows a summary in its card ("5 items",
+  "3 fields") and an Open large button. It opens in the library's wide window in the middle of the screen: a row
+  for each item with its own field (a vector typed as "x, y, z", a number, a word, else JSON), an x on each row and
+  Add (a copy of the last item) under them. A list of a nested class's rows is a table, a column for each member;
+  a nested class is a row for each member. Esc or the close button shuts it (and the library).
+- Every commit is one `set` of the whole value (`now` while editing the running game; one `begin`/`end` group with
+  several selected), so each change is one undo step and Ctrl Z takes it back. The window follows the inspector's
+  model, so another person's or the agent's change shows at once.
+- Check: editor-shell (rows, edit, remove, Add, Ctrl Z, a table's cell, Esc; under 512 B a frame while open).
+- Not yet: a curve's own editor, an object reference picked by dragging into a row, reordering rows by dragging,
+  and a list of references or of vectors shown with axis chips.
+
+**Round 4: the highlight colour.** (`docs/status/editor/r4-highlight-menu.png`, `r4-highlight-teal.png`)
+- Kettle menu > Theme > Highlight: blue #2270E8 (Frost's own), violet #7C4DEB, pink #D03A70, teal #0B7F6F, rust
+  #B4541F; white on each is 4.6:1 or more (`Theme.Highlights`, `Theme.ContrastWithWhite`). The choice replaces the
+  theme's accent and selection tint everywhere (Play, the active tool, selection, your avatar), is kept across theme
+  changes and is saved in editor.json as `"highlight"`.
+- People colours were already the doc's: others pink, teal, then rust, slate, plum, olive (each 4.5:1 or more);
+  agents violet. Two of the highlights are also people colours, as the doc lists them; picking one makes you look
+  like that person's colour. Noted, not changed.
+- Checks: `editor-shell` (each highlight's contrast, teal taking, kept across themes) and `ui-scale` (read back).
+
 **Round 4: Measure without the editor.** (`docs/status/editor/r4-measuring.png`, `r4-measure.png`)
 - View group > Measure without the editor (tool "game cost", off in the pill by default), or Ctrl K "Measure
   without the editor". The studio draws nothing for about a second (6 frames to settle, then 60 measured; no glass,

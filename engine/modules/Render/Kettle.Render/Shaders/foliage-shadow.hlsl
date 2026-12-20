@@ -28,8 +28,8 @@ SDL_COMBINED SamplerState BaseSampler : register(s0, space2);
 cbuffer FoliageShadow : register(b0, space3)
 {
     float4 Bark, Mark;
-    float4 Look;        // x alpha cutoff, w 1 leaves / 0 bark
-    float4 DrawFade;
+    float4 Look;        // x alpha cutoff, w 1 leaves / 0 bark / 2 flat
+    float4 DrawFade, ShadowTint;
 };
 
 struct ShadowOut
@@ -49,5 +49,5 @@ ShadowOut VSMain(VSIn i, uint vertex : SV_VertexID, uint instance : SV_InstanceI
 
 void PSMain(ShadowOut i)
 {
-    if (Look.w > 0.5) clip(BaseMap.Sample(BaseSampler, float2(i.uv.x, 1 - i.uv.y)).a - Look.x);
+    if (abs(Look.w - 1) < 0.5) clip(BaseMap.Sample(BaseSampler, float2(i.uv.x, 1 - i.uv.y)).a - Look.x);
 }

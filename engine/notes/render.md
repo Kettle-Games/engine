@@ -194,6 +194,17 @@ the bottom); until `TerrainData.heightmapTexture` returns one, the fog lies leve
 `render-ground-fog` (mist over the ground and not in the sky, nothing drawn with no amount, a body clears it through the
 blits, 0 B a frame). Pictures: docs/status/render/ground-fog.png, ground-fog-cleared.png; the built Overworld at bards-ground-fog.png (the player camera, with the terrain's heights). Seen through `--look` from elsewhere, the ground shows a wedge where Bards' grass is drawn: GrassField culls by the player camera's view, not the fog.
 
+**Bards' flat look** (render lane, 2026-12-19): materials on "Bards/Flat Lit" (Bards' props, landmarks and built
+models) draw with the foliage shader's flat mode instead of Kettle's lit stand-in. That covers MeshRenderers and
+Graphics.RenderMesh(Instanced). They are matte: `_BaseColor` × `_BaseMap` × `_Brightness`, × the mesh's vertex colours
+with `_VertexColor` (per vertex from its extras, else the sub-mesh's average). They are faceted with `_Faceted` (the face
+normal from the position's screen derivatives, turned to the viewer), else smooth. Lighting is the sun wrapped by `_Wrap`
+plus Atmosphere's `_BardsSunParams.x`, in its shadows, with the sky and ground ambient tinted on the sunless side by
+`_BardsShadowTint`, and point lights. `_EmissionColor` adds light. They sway with `_WindSway`/`_WindHeight` in Bards'
+wind and fade into Bards' fog by `_DrawFade`, and cast shadows. A property block's `_BaseColor` tints them, as in Unity.
+Not yet: Masonry (`_Masonry`: blocks, joints and relief from metre UVs), drawn plain for now. Check `render-flat-lit`.
+Pictures: docs/status/render/flat-lit.png; the built Overworld's ruins at bards-flat-lit.png.
+
 **DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
 handed and in its runtime's persistent scene (DontDestroyOnLoad), as Unity draws them. The runtime's other scenes are
 not drawn with it: checks and the editor keep scenes side by side in one runtime, and Bards loads none additively
@@ -261,3 +272,8 @@ not drawn with it: checks and the editor keep scenes side by side in one runtime
 - Unity draws every loaded scene; Kettle draws the scene it's handed plus DontDestroyOnLoad. Drawing all of a
   runtime's scenes mixed checks' side-by-side scenes (render-post, unity-volumes, scene-pictures failed). Bards only
   loads Single, so this is the safer choice; additive scenes would need the host to say which scenes are "loaded".
+
+### Bards' flat look (19 Dec)
+- Masonry (22 of Bards' materials) draws as plain flat colour. Its per-pixel relief (blocks, joints, parallax, joint
+  shadow) is a sizeable shader of its own; next if the built world's walls need it.
+- Skinned meshes on Flat Lit still use the lit stand-in (the foliage path takes rigid and instanced meshes).

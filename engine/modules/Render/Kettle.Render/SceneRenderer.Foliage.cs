@@ -18,7 +18,7 @@ namespace Kettle.Render;
 /// </summary>
 public sealed partial class SceneRenderer
 {
-    internal const string FoliageShader = "Bards/Foliage";
+    internal const string FoliageShader = "Bards/Foliage", FlatLitShader = "Bards/Flat Lit";
 
     [StructLayout(LayoutKind.Sequential)]
     struct FoliageVertexUniforms
@@ -28,7 +28,7 @@ public sealed partial class SceneRenderer
         public Vector4x16 Benders, BenderMotion;
     }
 
-    [StructLayout(LayoutKind.Sequential)] struct FoliagePixelUniforms { public Vector4 Bark, Mark, Look, DrawFade; }
+    [StructLayout(LayoutKind.Sequential)] struct FoliagePixelUniforms { public Vector4 Bark, Mark, Look, DrawFade, ShadowTint; }
 
     readonly GpuPipeline[] foliagePipelines = new GpuPipeline[2];   // culled, two-sided
     GpuPipeline foliageShadow;
@@ -36,6 +36,7 @@ public sealed partial class SceneRenderer
     FoliageVertexUniforms[] foliageVertex = new FoliageVertexUniforms[8];
     FoliagePixelUniforms[] foliagePixel = new FoliagePixelUniforms[8];
     Material[] foliageMaterials = new Material[8];
+    Vector4[] foliageTints = new Vector4[8];   // a Flat Lit draw's colour (material, then property block)
     int foliageCount;
     Vector3 foliageRight = Vector3.UnitX, foliageUp = Vector3.UnitY;
 
@@ -49,7 +50,10 @@ public sealed partial class SceneRenderer
         WindHeightId = Shader.PropertyToID("_WindHeight"), CullId = Shader.PropertyToID("_Cull"),
         FoliagePushId = Shader.PropertyToID("_BardsFoliagePush"), BenderMotionId = Shader.PropertyToID("_GrassBenderMotion"),
         BenderWakeId = Shader.PropertyToID("_BardsBenderWake"), BaseMapId = Shader.PropertyToID("_BaseMap"),
-        FoliageBaseColorId = Shader.PropertyToID("_BaseColor");
+        FoliageBaseColorId = Shader.PropertyToID("_BaseColor"), FacetedId = Shader.PropertyToID("_Faceted"),
+        VertexColorId = Shader.PropertyToID("_VertexColor"), BrightnessId = Shader.PropertyToID("_Brightness"),
+        EmissionColorId = Shader.PropertyToID("_EmissionColor"), ShadowTintId = Shader.PropertyToID("_BardsShadowTint"),
+        SunParamsId = Shader.PropertyToID("_BardsSunParams");
     static readonly int[] LeafColorIds = [Shader.PropertyToID("_LeafColor0"), Shader.PropertyToID("_LeafColor1"), Shader.PropertyToID("_LeafColor2"), Shader.PropertyToID("_LeafColor3")];
 
     void CreateFoliage(VertexAttribute[] attributes)
@@ -76,7 +80,10 @@ public sealed partial class SceneRenderer
         noExtras.UploadNow<VertexExtra>([new VertexExtra { Color = Vector4.One }]);
     }
 
-    static bool IsFoliage(Material m) => m?.shader is { } s && s.name == FoliageShader;
+    /// <summary>Drawn by foliage.hlsl: Bards' foliage, and Bards' flat look ("Bards/Flat Lit": matte, faceted, the
+    /// baked vertex shades, wind sway, Bards' fog), which shares its wind, extras and fog.</summary>
+    static bool IsFoliage(Material m) => m?.shader is { } s && (s.name == FoliageShader || s.name == FlatLitShader);
+    static bool IsFlatLit(Material m) => m.shader?.name == FlatLitShader;
     internal bool IsFoliageMaterial(Material m) => IsFoliage(m);
 
     /// <summary>Makes or refreshes a mesh's vertex colours and UV channels 1, 2 on the GPU (as its bone weights are).</summary>
@@ -93,10 +100,16 @@ public sealed partial class SceneRenderer
 
     /// <summary>Draws copies of a sub-mesh on a foliage material: instanced (one copy is a group of one), with the
     /// foliage's uniforms. <paramref name="drawFade"/> is ScatterField's <c>_DrawFade</c> (fog to full from x to y m).</summary>
-    internal void DrawFoliage(MeshData mesh, int subMesh, Material material, ReadOnlySpan<Matrix4x4> worlds, bool castShadows, Vector4 drawFade)
+    /// <param name="tint">A Flat Lit draw's colour: the material's, then its property block's (sRGB).</param>
+    /// <param name="shade">The sub-mesh's colour (the converter's average of its vertex colours), for a Flat Lit draw
+    /// that wants vertex shades from a mesh without them per vertex.</param>
+    internal void DrawFoliage(MeshData mesh, int subMesh, Material material, ReadOnlySpan<Matrix4x4> worlds, bool castShadows, Vector4 drawFade, Color tint = default, Color shade = default)
     {
         if (mesh == null || worlds.Length == 0) return;
-        int entry = FoliageEntry(material, drawFade);
+        var key = new Vector4(tint.r, tint.g, tint.b, tint.a);
+        if (key.W > 0 && shade.a > 0 && !mesh.HasExtras && IsFlatLit(material) && material.values.TryGetValue(VertexColorId, out var vc) && vc.X > 0.5f)
+            key = new Vector4(key.X * shade.r, key.Y * shade.g, key.Z * shade.b, key.W);
+        int entry = FoliageEntry(material, drawFade, key);
         bool twoSided = material.values.TryGetValue(CullId, out var cull) ? cull.X < 0.5f : false;
         var textures = Textured(material.GetTexture(BaseMapId) as Texture2D);
         float reach = MathF.Max(foliageVertex[entry].Sway.X, 0) * MathF.Max(MathF.Abs(Shader.GetGlobalVector(BardsWindId).X), MathF.Abs(Shader.GetGlobalVector(BardsWindId).Y));
@@ -112,19 +125,40 @@ public sealed partial class SceneRenderer
         FoliageCopies += worlds.Length;
     }
 
-    int FoliageEntry(Material m, Vector4 drawFade)
+    int FoliageEntry(Material m, Vector4 drawFade, Vector4 tint)
     {
         for (int i = 0; i < foliageCount; i++)
-            if (ReferenceEquals(foliageMaterials[i], m) && foliagePixel[i].DrawFade == drawFade) return i;
+            if (ReferenceEquals(foliageMaterials[i], m) && foliagePixel[i].DrawFade == drawFade && foliageTints[i] == tint) return i;
         if (foliageCount == foliageVertex.Length)
         {
             Array.Resize(ref foliageVertex, foliageCount * 2); Array.Resize(ref foliagePixel, foliageCount * 2);
-            Array.Resize(ref foliageMaterials, foliageCount * 2);
+            Array.Resize(ref foliageMaterials, foliageCount * 2); Array.Resize(ref foliageTints, foliageCount * 2);
         }
         int e = foliageCount++;
         foliageMaterials[e] = m;
+        foliageTints[e] = tint;
         FoliageUniforms(m, drawFade, out foliageVertex[e], out foliagePixel[e]);
+        if (IsFlatLit(m)) FlatLitUniforms(m, tint, ref foliageVertex[e], ref foliagePixel[e]);
         return e;
+    }
+
+    /// <summary>Bards' flat look in the foliage shader's terms (mode 2): its colour × brightness, its emission, faceted
+    /// or smooth, the vertex shades or not, its wrap (plus Atmosphere's), the sunless side's tint; rigid unless it
+    /// sways, never pushed or turned.</summary>
+    void FlatLitUniforms(Material m, Vector4 tint, ref FoliageVertexUniforms v, ref FoliagePixelUniforms p)
+    {
+        float F(int id, float fallback) => m.values.TryGetValue(id, out var x) ? x.X : fallback;
+        var baseColour = tint.W > 0 ? tint : m.values.TryGetValue(FoliageBaseColorId, out var b) ? b : Vector4.One;
+        float brightness = F(BrightnessId, 1);
+        p.Bark = new Vector4(Linear(new Color(baseColour.X, baseColour.Y, baseColour.Z)) * brightness, 1);
+        var emission = m.values.TryGetValue(EmissionColorId, out var em) ? em : Vector4.Zero;
+        p.Mark = new Vector4(Linear(new Color(emission.X, emission.Y, emission.Z)), F(FacetedId, 1));
+        p.Look = new Vector4(0, F(VertexColorId, 0), F(WrapId, 0.15f) + Shader.GetGlobalVector(SunParamsId).X, 2);
+        var shade = Shader.GetGlobalVector(ShadowTintId);
+        p.ShadowTint = new Vector4(Linear(new Color(shade.X, shade.Y, shade.Z)), shade.W);
+        v.Sway = new Vector4(F(WindSwayId, 0), F(WindHeightId, 5), 0, 0);
+        v.Push = Vector4.Zero;
+        v.Motion.Z = 0;
     }
 
     void FoliageUniforms(Material m, Vector4 drawFade, out FoliageVertexUniforms v, out FoliagePixelUniforms p)
