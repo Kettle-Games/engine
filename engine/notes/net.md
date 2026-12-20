@@ -397,6 +397,27 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## net-lossy's 8.29 m/s: playback snapping on after a rest (20 Dec)
+
+next 95808f8 failed on Linux: a follower ran at twice walking speed for a moment (a 0.125 m step in a 16 ms frame).
+`SimulatedTransport.DropPattern` (new) loses chosen unreliable sends, so the case can be forced. Losing the second
+pose on the move as well as the first gave 17 m/s. Losing the first, second and fourth gave 21 m/s. There were three
+faults in playing back a set-off from rest:
+
+- While at rest, playback waits at the rest pose's time. A walker that sets off half a second later (its clock) left
+  playback 0.4 s behind. Playback then snapped forward to catch up. If set-off had meanwhile been retimed earlier, it
+  landed part way along the path: a 0.33 m jump. Now the first pose on the move skips playback over the idle time, up
+  to the hold point. It stood still all that time, so nothing shows.
+- Set-off is guessed at one send interval before the first pose on the move until the next pose gives the speed.
+  With poses lost, the guess is too late, so the guessed glide is too fast. Now playback waits at the hold point
+  until the next pose arrives.
+- When the next pose moves set-off earlier than where playback already is, the copy stays where it is. Playback is
+  retimed rather than jumping on, and it catches up at the usual pace.
+
+net-lossy now forces three of these patterns every run (walkers 1–3: lose the first two poses; the first and third;
+the first, second, third and fifth). Old playback: 17 m/s. Now: at most 5.3 m/s, 0.080 m a frame, also with the CPU
+squeezed. The limit stays as it was.
+
 ## A ridden horse swayed on the host (20 Dec)
 
 Riding straight, the rider's own view of the horse kept x within 0.01 m; the host's swung 0.5 m from side to side.

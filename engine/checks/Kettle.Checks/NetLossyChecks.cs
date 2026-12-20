@@ -76,8 +76,13 @@ static class NetLossyChecks
             int frames = 60;
             var wall = Stopwatch.StartNew();
             double readAt = 0;
-            // each walker's first pose on the move is lost: the others hold it where it stood until it set off, then glide
+            // each walker's first pose on the move is lost, and then more: the second (walker 1), the third (walker 2),
+            // the second, third and fifth (walker 3). The others hold it where it stood until it set off, then glide:
+            // never through the guess of when it set off (too fast), nor jumping on to where a better guess puts it
             for (int i = 1; i < 4; i++) transports[i].DropUnreliable = 1;
+            transports[1].DropPattern = 0b1;
+            transports[2].DropPattern = 0b10;
+            transports[3].DropPattern = 0b1011;
             for (int f = 1; f <= frames + 45; f++)
             {
                 if (f <= frames) for (int i = 0; i < 3; i++) mine[i].transform.position = starts[i] + dirs[i] * (4f * f / 60);
