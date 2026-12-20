@@ -941,6 +941,31 @@ thing, longer.
 - All three are fast and over TLS.
 
 **Not covered**
-- A host that crashes (no Dispose, so no people.json update): an edit in flight at that instant could be made twice
-  in the new run.
+- ~~A host that crashes (no Dispose, so no people.json update): an edit in flight at that instant could be made twice
+  in the new run.~~ Closed the same day, below.
 - Undo of edits from before a restart: the new run has no stacks. The message says so.
+
+### A host that crashes doesn't double an edit (20 Dec)
+
+**The gap:** people.json was written only by the server's Dispose. A host killed outright (kill -9, power cut) after
+taking an edit but before its answer reached the sender lost the record. The sender, never answered, sent the edit
+again into the new run, and the new run took it again.
+
+**Fix**
+- `SessionServer.Taken(p, id)`: one line (`name\tinstance\tid`) appended to `.kettle/serve/people.log` (FileStream
+  Append, AutoFlush) after the edit is applied and before it is broadcast. Only edits write it; quiet pumps still
+  allocate nothing.
+- `LoadResends` reads people.json, then the log on top (a torn last line is skipped). Dispose writes people.json and
+  deletes the log.
+- The client, told by a restarted host's welcome that it already has edits of ours that were still waiting here for
+  their place (file edits wait), now applies them locally and saves their files, rather than dropping them.
+
+**Check:** `live-sessions-host-killed` (slow): a real `kettle serve` process, ada direct and bo through a relay. bo
+raises the ground and places a well; the host takes both; the relay holds the answers; the host is killed and the
+held answers die with the link. Edits are made while it's down, then it starts on the same port. The check expects
+the well recovered from the command log, one raise and one well everywhere, the files identical, and seq 2.
+- With `Taken` commented out, it fails: "expected 2, got 3" (the raise taken twice).
+- The first version passed without the fix: bo read the answers buffered in its socket before it saw the close, so
+  it learned of its edits anyway. The relay's new `FreezeBack` (holds only the server-to-client direction) is what
+  makes the answers truly lost.
+

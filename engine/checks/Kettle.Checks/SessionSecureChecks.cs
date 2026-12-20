@@ -20,6 +20,8 @@ static class SessionSecureChecks
         // each direction of each link on its own, so a search never spans two unrelated chunks
         readonly List<MemoryStream> seen = new();
         public volatile bool Hold, Freeze, Stopped;
+        /// <summary>Holds only what the server sends back (what the client sends still goes through).</summary>
+        public volatile bool FreezeBack;
         public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
         public string Address => "127.0.0.1:" + Port;
 
@@ -35,14 +37,15 @@ static class SessionSecureChecks
                     try { a = listener.AcceptTcpClient(); } catch (SocketException) { return; } catch (ObjectDisposedException) { return; }
                     if (Hold) { a.Dispose(); continue; }
                     var b = new TcpClient();
-                    b.Connect(IPAddress.Loopback, target);
+                    try { b.Connect(IPAddress.Loopback, target); }
+                    catch (SocketException) { a.Dispose(); b.Dispose(); continue; }   // nothing there (a server down): the caller sees the link close
                     lock (links) { links.Add(a); links.Add(b); }
-                    Pipe(a, b); Pipe(b, a);
+                    Pipe(a, b, back: false); Pipe(b, a, back: true);
                 }
             }) { IsBackground = true }.Start();
         }
 
-        void Pipe(TcpClient from, TcpClient to) => new Thread(() =>
+        void Pipe(TcpClient from, TcpClient to, bool back) => new Thread(() =>
         {
             var buf = new byte[8192];
             var record = new MemoryStream();
@@ -53,7 +56,7 @@ static class SessionSecureChecks
                 int n;
                 while ((n = i.Read(buf)) > 0)
                 {
-                    while (Freeze && !Stopped) Thread.Sleep(5);
+                    while ((Freeze || back && FreezeBack) && !Stopped) Thread.Sleep(5);
                     lock (seen) record.Write(buf, 0, n);
                     o.Write(buf, 0, n);
                 }

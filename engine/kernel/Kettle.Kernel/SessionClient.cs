@@ -507,7 +507,20 @@ public sealed class SessionClient : IDisposable
         long lastId = (long)m.Get("lastId").AsNumber;
         // after a restart, edits of ours the host took just before it stopped (we never heard back) are in its copy now:
         // they stay applied here and aren't sent again
-        if (restarted) pending.RemoveAll(p => p.Id <= lastId && p.Applied);
+        if (restarted)
+        {
+            // a file edit of ours waiting for its place, which the host took (and wrote) before it stopped: it applies
+            // here now, as it would have on coming back in its place
+            foreach (var w in pending.Where(p => p.Id <= lastId && !p.Applied).ToList())
+                Underneath(() =>
+                {
+                    pending.Remove(w);
+                    try { Kernel.ApplyShared(w.Command, Who.Peer, $"{Name}: {w.Label}"); }
+                    catch (CommandError e) { Messages.Add($"out of step: \"{w.Label}\" didn't apply here ({e.Message})"); }
+                    if (SessionServer.TouchesFiles(w.Command)) SaveFiles();
+                });
+            pending.RemoveAll(p => p.Id <= lastId && p.Applied);
+        }
         if (m.Get("checkpoints") is { Kind: ValueKind.Object } cps)
         {
             Checkpoints.Clear();

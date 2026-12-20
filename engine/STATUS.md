@@ -696,7 +696,8 @@ runner; the UI overlay is now made only when a shell is used.
   - A restarted host starts a new run of the session (its edits are numbered again). A joiner that comes back from
     the old run starts as a newcomer would.
   - Each person's last edit id is kept in `.kettle/serve/people.json`, so an edit the host took just before stopping
-    isn't made twice.
+    isn't made twice. It survives a crash too: each edit's id is appended to `people.log`, flushed, before anyone
+    hears of the edit (`live-sessions-host-killed`: a `kettle serve` killed outright mid-edit, then restarted).
 - Bards' rooms through Steam's relay: a game started with `--steam`, or by Steam itself, sets Steam as every network
   manager's transport. Bards' Host Game then opens a Steam lobby holding a six-letter code, and Join Game finds it by
   that code. Without Steam it plays on with LAN codes and the log says why.
