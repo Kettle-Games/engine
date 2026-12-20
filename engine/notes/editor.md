@@ -5,6 +5,20 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 22: the Coordinator's queue after the brushes.**
+- editor-icons' "drawing icons allocates nothing" runs a frame at a time in `AllocProbe` (render's). A failure now
+  names the frames that allocated and what else ran (JIT, exceptions, GCs), for the Mac's 1792 B.
+- Terrain strokes read "Terrain · Raise" in toasts and History, not the terrain file's name and "set to 3 fields".
+  Set → "Set height", Detail → "Grass". Paint and detail edits read "Terrain · ground layers" and "Terrain · grass
+  maps". A run of strokes by the same hand updates one toast, and with Live edit on while running there's none
+  (Quiet). editor-terrain-brush checks the words.
+- In a shared session, the feed shows a file edit once (net's bards-session: Bo's one Day Cycle edit showed 10 → 18,
+  18 → 10, 10 → 18). `Toasts.SessionEcho` skips the session client's bookkeeping, which is the edit taken back while
+  it waits for its place ("(waits) …") and pending edits taken off and put back under another's ("(under) …",
+  "(over) …"). It also skips this person's own edit coming back in its place ("Bo: …"). Another person's edit still
+  toasts. New check `editor-feed-session`.
+- `kettle build --steam` was dropped from this lane (engine did it, 4ecda2c).
+
 **Round 21: terrain brushes (EditorSpec 4.15, look round 7; on engine's `k.Terrain`, 9fb4ca4).**
 - Terrain is one tool in the pill (T), after Scale past a rule, shown only while the scene has a terrain (a game tool,
   on by default; Rect gave up T). While it's the tool, the brushes fill the pill's second row under it: Raise,
