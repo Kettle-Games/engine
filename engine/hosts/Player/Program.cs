@@ -48,7 +48,10 @@ static class Player
             var gameUi = Kettle.GameUI.GameUiModule.Register(runtime);
             var xrRig = Kettle.XR.XrModule.Register(runtime);
             string shot = ArgValue(args, "--shot");
-            bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null;
+            // --snap "file.png@frame": a picture during the run, at that frame (may be given more than once; a playthrough's
+            // steps, each pictured)
+            var snaps = FrameArgs(args, "--snap", 0);
+            bool headless = args.Contains("--headless") || ArgValue(args, "--frames") != null || shot != null || snaps.Count > 0;
             using var audio = Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: headless);
             var recording = ArgValue(args, "--replay-input") is { } replay ? InputRecording.Load(replay) : null;
             if (recording != null) recording.Play();
@@ -93,7 +96,7 @@ static class Player
                 bool realtime = args.Contains("--realtime") || net.IsConnected;
                 GpuDevice device = null;
                 SceneRenderer renderer = null;
-                if (shot != null)
+                if (shot != null || snaps.Count > 0)
                 {
                     device = new GpuDevice(headless: true, w, h, project.Name);
                     Log.Info($"GPU: {device.Driver} ({device.Adapter})");
@@ -192,6 +195,12 @@ static class Player
                     using (drawZone.Begin())
                         if (renderer != null && runtime.ActiveScene != null && i < end - 1 && (!shotOnly || inStats)) renderer.Render(runtime.ActiveScene);
                     Profiler.Frame();
+                    foreach (var (snap, at) in snaps)
+                        if (i == at && renderer != null && runtime.ActiveScene != null)
+                        {
+                            GpuDevice.WritePng(snap, renderer.RenderAndRead(runtime.ActiveScene), w, h);
+                            Log.Info($"snap → {snap} (frame {i}, in {runtime.ActiveScene.name})");
+                        }
                     foreach (var (label, _, sTo) in statWindows) if (i == sTo - 1) Log.Info(Profiler.StatsReport(label));
                     // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
                     if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
@@ -200,7 +209,7 @@ static class Player
                 foreach (var other in runtime.Scenes)
                     if (other != runtime.ActiveScene) Log.Info($"also loaded: {other.name}: {string.Join(", ", other.roots.Select(e => e.name))}");
                 // the shot is the last of --frames (a host's, before it waits alone: its players are still there)
-                if (renderer != null && runtime.ActiveScene != null)
+                if (shot != null && renderer != null && runtime.ActiveScene != null)
                 {
                     // --look "x,y,z>x,y,z": the shot from that eye toward that point (60° tall), not the game's camera
                     if (LookArg(ArgValue(args, "--look")) is var (eye, toward)) renderer.SetCamera(eye, toward, 60);
@@ -470,7 +479,8 @@ static class Player
         name = name.Trim().ToLowerInvariant();
         int key = name switch
         {
-            "space" => 44, "shift" => 225, "tab" => 43, "ctrl" => 224,
+            "space" => 44, "shift" => 225, "tab" => 43, "ctrl" => 224, "esc" or "escape" => 41, "enter" => 40,
+            "f1" => 58, "right" => 79, "left" => 80, "down" => 81, "up" => 82,
             "mouse1" => MouseKey, "mouse2" => MouseKey + 2,   // the left and right mouse buttons
             _ when name.Length == 1 && name[0] is >= 'a' and <= 'z' => 4 + (name[0] - 'a'),
             _ when name.Length == 1 && name[0] is >= '1' and <= '9' => 30 + (name[0] - '1'),
@@ -534,12 +544,17 @@ static class Player
         var turn = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, MathF.Atan2(-from.X, -from.Z));
         var player = LocalPlayer(net, runtime, playerType);
         if (player == null) return "stand: no local player";
-        var body = player.GetComponentInChildren<Kettle.Physics.Rigidbody>();
+        var body = BodyOf(player);
         if (body == null) return "stand: the local player has no body";
         body.position = stand; body.rotation = turn; body.linearVelocity = System.Numerics.Vector3.Zero;
         body.transform.SetPositionAndRotation(stand, turn);
         return $"stood the local player {distance} m off {name} ({axis}) at {stand}";
     }
+
+    /// <summary>The player's body: its first Rigidbody, or its whole object's (Bards keeps the body beside the
+    /// controller, on "Player View").</summary>
+    static Kettle.Physics.Rigidbody BodyOf(Entity player) =>
+        player.GetComponentInChildren<Kettle.Physics.Rigidbody>() ?? player.transform.root.GetComponentInChildren<Kettle.Physics.Rigidbody>();
 
     static Entity FindNamed(List<Entity> list, string n)
     {
@@ -567,7 +582,7 @@ static class Player
         if (target == null) return $"place: no \"{name}\" in the scene";
         var player = LocalPlayer(net, runtime, playerType);
         if (player == null) return "place: no local player";
-        var body = player.GetComponentInChildren<Kettle.Physics.Rigidbody>();
+        var body = BodyOf(player);
         var to = target.transform.position + offset;
         if (body != null) { body.position = to; body.linearVelocity = System.Numerics.Vector3.Zero; }
         else player.transform.position = to;
