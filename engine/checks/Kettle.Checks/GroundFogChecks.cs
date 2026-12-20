@@ -147,6 +147,38 @@ static class GroundFogChecks
         rr.RenderAndRead(scene);
         Expect.That(rr.BlitsRun == 0, $"and only once: {rr.BlitsRun}");
 
+        // steps asked for on frames that don't draw (headless, a hidden window) run later with their own values: the
+        // first step's reset still fills the window, so the fog is as thick as with no sim at all (bards-stopped-look:
+        // the reset taken from the material by then, 0, left the window empty and Play's fog gone round the player)
+        fog.SetVector("_FogSimWindow", new Vector4(eye.X, eye.Z, 96, 0));
+        r.Step();
+        Graphics.RenderMesh(rp, screen, 0, Matrix4x4.Identity);
+        var unsimmed = rr.RenderAndRead(scene);
+        var fresh = new[] { new RenderTexture(128, 128, 0, RenderTextureFormat.ARGBHalf), new RenderTexture(128, 128, 0, RenderTextureFormat.ARGBHalf) };
+        foreach (var t in fresh) t.Create();
+        int at0 = 0;
+        for (int f = 0; f < 3; f++)
+        {
+            r.Step();
+            sim.SetVector("_SimParams3", new Vector4(6, 1.3f, f == 0 ? 1 : 0, 0));   // no bodies
+            Graphics.Blit(fresh[at0], fresh[1 - at0], sim, 0);
+            at0 = 1 - at0;
+        }
+        sim.SetVector("_SimParams3", new Vector4(6, 1.3f, 0, 1));
+        r.Step();
+        fog.SetTexture("_FogSim", fresh[at0]);
+        fog.SetVector("_FogSimWindow", new Vector4(eye.X, eye.Z, 96, 1));
+        Graphics.RenderMesh(rp, screen, 0, Matrix4x4.Identity);
+        rr.RenderAndRead(scene);
+        Expect.That(rr.BlitsRun == 3, $"the three steps run on the frame that draws: {rr.BlitsRun}");
+        r.Step();   // and the fog reads their window from the next (a render texture is the renderer's once a blit made it)
+        Graphics.RenderMesh(rp, screen, 0, Matrix4x4.Identity);
+        var late = rr.RenderAndRead(scene);
+        int thinned = Changed(unsimmed, late, 0, W, H / 2, H);
+        Expect.That(thinned < low / 20, $"steps run late keep their reset: the fog as without the sim ({thinned} px differ, against {low} of mist)");
+        foreach (var t in fresh) t.Release();
+        fog.SetTexture("_FogSim", rts[index]);
+
         // nothing allocated a frame
         var into = new byte[W * H * 4];
         long bytes = 0;
@@ -162,6 +194,6 @@ static class GroundFogChecks
             if (f >= 3) bytes += GC.GetAllocatedBytesForCurrentThread() - at;
         }
         Expect.That(bytes <= 1024, $"10 frames allocate {bytes} B");
-        Note.Add($"mist over {low} px of the lower half ({high} in the sky); a body clears {cleared} px; {bytes} B over 10 frames");
+        Note.Add($"mist over {low} px of the lower half ({high} in the sky); a body clears {cleared} px; steps run late keep their reset ({thinned} px thinned); {bytes} B over 10 frames");
     }
 }

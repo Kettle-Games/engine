@@ -68,6 +68,10 @@ public class AxisControl : InputControl<float>
     internal Source source;
     internal int index, component;
     int slot = -1;
+    /// <summary>The value the devices read last frame, and whether this frame's differs (Unity sends a device's state
+    /// only when it changes: a pointer resting anywhere, or a key held, is no new input).</summary>
+    internal float lastRead;
+    internal bool changed;
 
     public AxisControl(string name, string displayName = null) : base(name, displayName) { }
 
