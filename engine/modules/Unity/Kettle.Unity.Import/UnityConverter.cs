@@ -308,6 +308,10 @@ public sealed partial class UnityConverter
             s.Fields.Add(new("mesh", Value.Of(shape == "quad" ? "plane" : shape)));
             s.Fields.Add(new("color", Value.Of(Hex(col))));
             if (!shadows) s.Fields.Add(new("castShadows", Value.False));
+            // Bards' water on a built-in mesh (its lakes and ponds): name the material (the render lane draws it)
+            if (mat != null && ShaderName(UnityRef.Of(mat.Body["m_Shader"])) == "Bards/Water" && !mats[0].BuiltIn
+                && Project.PathOf(mats[0].Guid) is string wp && AssetReference(wp, mats[0].FileId) is { } wv)
+                s.Fields.Add(new("m_Materials", Value.Array(new[] { wv })));
             target.Components.Add(s);
             Report.Count("Shape (Unity built-in mesh)");
             return;
@@ -320,7 +324,7 @@ public sealed partial class UnityConverter
         if (!shadows) mc.Fields.Add(new("castShadows", Value.False));
         // Bards' own shaders (masonry, foliage) draw from their material's settings, which the model's baked colours
         // can't carry: name the materials (the render lane reads them)
-        if (mats.Any(r => Project.Resolve(r, cx.A.File) is { } m && ShaderName(UnityRef.Of(m.Body["m_Shader"])) is "Bards/Flat Lit" or "Bards/Foliage"))
+        if (mats.Any(r => Project.Resolve(r, cx.A.File) is { } m && ShaderName(UnityRef.Of(m.Body["m_Shader"])) is "Bards/Flat Lit" or "Bards/Foliage" or "Bards/Water"))
             mc.Fields.Add(new("m_Materials", Value.Array(mats.Select(r =>
                 (r.IsNone || r.BuiltIn ? null : Project.PathOf(r.Guid)) is string p && AssetReference(p, r.FileId) is { } v ? v : Value.Null))));
         o.Components.Add(mc);

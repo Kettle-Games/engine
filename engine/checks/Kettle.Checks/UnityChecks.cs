@@ -771,7 +771,14 @@ static class UnityChecks
         var ruinWall = named.SelectMany(v => v.Items).FirstOrDefault(v => v.Kind == ValueKind.String && v.AsString.EndsWith("/Landmark Ruin Wall.mat"));
         Expect.That(ruinWall != null && Kettle.Render.MaterialFile.Read(File.ReadAllBytes(Path.Combine(outDir, ruinWall.AsString)), "Ruin Wall").shader?.name == "Bards/Flat Lit",
             $"the ruins' models name their Flat Lit masonry material ({named.Count} models name materials)");
-        Expect.That(named.Count < overworld.Objects.Sum(x => x.Components.Count(c => c.Type == "Model")), "models with URP materials don't name them");
+        // only materials on Bards' shaders the renderer draws itself are named (URP materials stay baked into the model)
+        var namedShaders = named.SelectMany(v => v.Items).Where(v => v.Kind == ValueKind.String).Select(v => v.AsString).Distinct()
+            .Select(p => Kettle.Render.MaterialFile.Read(File.ReadAllBytes(Path.Combine(outDir, p)), p).shader?.name).Distinct().ToList();
+        Expect.That(namedShaders.All(s => s is "Bards/Flat Lit" or "Bards/Foliage" or "Bards/Water"), "only Bards' own shaders are named: " + string.Join(", ", namedShaders));
+        // Bards' water names its material: the rivers (models) and the lakes and ponds (built-in meshes)
+        var lake = overworld.Objects.FirstOrDefault(x => x.Name == "Rest")?.Components.FirstOrDefault(c => c.Type == "Shape")?.Get("m_Materials");
+        Expect.That(namedShaders.Contains("Bards/Water") && lake?.Items.FirstOrDefault()?.AsString?.EndsWith("/Water Rest.mat") == true,
+            "the rivers' and lakes' water name their Bards/Water material");
 
         var r = Load(outDir, "scenes/Overworld.scene.json", out var scene);
         // Bards puts its player and camera in at run time: look over the world from above its middle
