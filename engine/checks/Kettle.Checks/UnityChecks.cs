@@ -713,6 +713,50 @@ static class UnityChecks
         Note.Add($"{data.Count} objects; report: {conv.Report.Converted.Values.Sum()} things brought over, {conv.Report.SkippedCount} left behind; its script rewritten, compiled and turning the crate");
     }
 
+    /// <summary>Git for Windows checks text out with CRLF line ends (core.autocrlf), and Bards has no .gitattributes, so
+    /// on the PC try-bards reads scenes, prefabs, metas and scripts with \r\n. The same project converted from LF and
+    /// from CRLF must come out the same, but for the \r of files passed through.</summary>
+    [Check("unity-convert-crlf", Order = 46)]
+    static void ConvertCrlf()
+    {
+        string lf = Paths.Scratch("unity-crlf-lf"), crlf = Paths.Scratch("unity-crlf-crlf");
+        MakeProject(lf);
+        int turned = 0;
+        foreach (var f in Directory.GetFiles(lf, "*", SearchOption.AllDirectories))
+        {
+            string to = Path.Combine(crlf, Path.GetRelativePath(lf, f));
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            var bytes = File.ReadAllBytes(f);
+            if (Array.IndexOf(bytes, (byte)0) >= 0 || Array.IndexOf(bytes, (byte)'\n') < 0) { File.WriteAllBytes(to, bytes); continue; }
+            File.WriteAllText(to, File.ReadAllText(f).Replace("\r\n", "\n").Replace("\n", "\r\n"));
+            turned++;
+        }
+        var outs = new[] { lf, crlf }.Select(root =>
+        {
+            string outDir = root + "-out";
+            var project = new UnityProject(root);
+            var conv = new UnityConverter(project, outDir);
+            var written = project.BuildScenes().Select(s => { conv.ConvertScene(s, out var w); return w; }).ToList();
+            conv.WriteProject("Yard", written, scripts: true);
+            new ScriptRewriter().RewriteProject(root, outDir, out var left, out _, null);
+            Expect.Equal(0, left.Count, $"{Path.GetFileName(root)}: the rewritten scripts compile");
+            return (root, outDir, written.Count, skipped: conv.Report.SkippedCount);
+        }).ToArray();
+        Expect.That(outs[0].Count > 0 && outs[0].Count == outs[1].Count && outs[0].skipped == outs[1].skipped,
+            $"the same scenes and things left behind ({outs[0].Count}/{outs[1].Count} scenes, {outs[0].skipped}/{outs[1].skipped} left)");
+        var files = Directory.GetFiles(outs[0].outDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(outs[0].outDir, f)).Order().ToList();
+        Expect.Equal(string.Join(",", files),
+            string.Join(",", Directory.GetFiles(outs[1].outDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(outs[1].outDir, f)).Order()), "the same files");
+        foreach (var rel in files)
+        {
+            byte[] a = File.ReadAllBytes(Path.Combine(outs[0].outDir, rel)), b = File.ReadAllBytes(Path.Combine(outs[1].outDir, rel));
+            if (a.AsSpan().SequenceEqual(b)) continue;
+            string ta = Encoding.UTF8.GetString(a).Replace(outs[0].root, "ROOT"), tb = Encoding.UTF8.GetString(b).Replace("\r", "").Replace(outs[1].root, "ROOT");
+            Expect.Equal(ta, tb, $"{rel} the same but for \\r");
+        }
+        Note.Add($"{turned} text files given CRLF; {files.Count} files out, the same but for the \\r of files passed through");
+    }
+
     internal static string BardsRoot()
     {
         foreach (var c in new[] { Environment.GetEnvironmentVariable("KETTLE_BARDS"), Path.Combine(Paths.Engine, "..", "..", "bards"), @"C:\Projects\bards" })

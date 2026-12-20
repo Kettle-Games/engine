@@ -121,15 +121,16 @@ static class GlowChecks
             var into = new byte[W * H * 4];
             long bytes = 0;
             var perFrame = new long[13];   // which frame allocated (an intermittent 6480 B once on Mac CI)
+            AllocProbe.Reset();
             for (int f = 0; f < 13; f++)
             {
                 r.Step();
-                long at = GC.GetAllocatedBytesForCurrentThread();
+                AllocProbe.Start();
                 rr.RenderAndRead(scene, into);
-                perFrame[f] = GC.GetAllocatedBytesForCurrentThread() - at;
+                perFrame[f] = AllocProbe.Stop(counted: f >= 3);
                 if (f >= 3) bytes += perFrame[f];
             }
-            Expect.That(bytes <= 1024, $"10 frames allocate {bytes} B (by frame, the first 3 not counted: {string.Join(" ", perFrame)}; {GC.CollectionCount(0)} gen-0 collections)");
+            Expect.That(bytes <= 1024, $"10 frames allocate {bytes} B (by frame, the first 3 not counted: {string.Join(" ", perFrame)}; {AllocProbe.Describe()})");
             Note.Add($"glow {glowing} px, {radius} px round (rim {edge} vs middle {middle}, red +{dr:F0} blue +{db:F0}); model {modelGlow} px; ring {ringPx} px; {bytes} B over 10 frames");
         }
         finally { Log.Written -= Count; }
