@@ -84,6 +84,18 @@ public sealed class Toasts : IDisposable
     public void Offer(string text, string label, Action act, Who who = Who.Mouse) =>
         Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label });
 
+    /// <summary>Drops the toasts saying <paramref name="text"/> (one that's no longer true: "Playing" once it stops).</summary>
+    public void Expire(string text)
+    {
+        lock (gate)
+            for (int i = 0; i < count; i++)
+            {
+                ref var t = ref ring[(next - 1 - i + ring.Length * 2) % ring.Length];
+                if (ReferenceEquals(t.Text, text) || t.Text == text) t.Age = Life + 1;
+            }
+        Step(0);
+    }
+
     /// <summary>The toast button clicked in the last <see cref="Draw"/>, or null.</summary>
     public Action Chosen { get; private set; }
 
@@ -192,7 +204,9 @@ public sealed class Toasts : IDisposable
             {
                 case DeltaKind.FieldSet when ListWords.Applies(first.Old, d[^1].New):   // a list or a nested class, in words
                     return $"{name} · {ListWords.Title(first.Field)}: {ListWords.Change(first.Old, d[^1].New)}";
-                case DeltaKind.FieldSet: return $"{name} - {Field(first.Field)} {Show(first.Old)} -> {Show(first.New)}";
+                // a field the file didn't set yet (its default until now): "set to", not "nothing ->"
+                case DeltaKind.FieldSet when first.Old == null && d[^1].New != null: return $"{name} - {Field(first.Field)} set to {Show(d[^1].New)}";
+                case DeltaKind.FieldSet: return $"{name} - {Field(first.Field)} {Show(first.Old)} -> {Show(d[^1].New)}";
                 case DeltaKind.ObjectRenamed: return $"Renamed {Show(first.Old)} -> {Show(first.New)}";
                 case DeltaKind.ObjectMoved: return $"{name} moved in the hierarchy";
                 case DeltaKind.ComponentAdded: return $"{name} - added a component";
@@ -200,7 +214,7 @@ public sealed class Toasts : IDisposable
                 case DeltaKind.FileCreated: return "New file " + first.Path;
                 case DeltaKind.FileDeleted: return "Deleted " + first.Path;
                 case DeltaKind.FileMoved when first.Field != null:   // file set: one field of an asset
-                    return $"{System.IO.Path.GetFileName(first.Path)} - {Field(first.Field[(first.Field.LastIndexOf('.') + 1)..])} {Show(first.Old)} -> {Show(first.New)}";
+                    return $"{FileName(first.Path)} - {Field(first.Field[(first.Field.LastIndexOf('.') + 1)..])} {Show(first.Old)} -> {Show(first.New)}";
                 case DeltaKind.FileMoved: return $"Moved {first.OldPath} -> {first.Path}";
             }
         int made = d.Count(x => x.Kind == DeltaKind.ObjectCreated), gone = d.Count(x => x.Kind == DeltaKind.ObjectDeleted);
@@ -217,11 +231,15 @@ public sealed class Toasts : IDisposable
     }
 
     /// <summary>"localPosition" -> "position": the words a person uses.</summary>
-    static string Field(string f) => f switch
+    static string Field(string f) => ListWords.Words(f);
+
+    /// <summary>A file by its name: "Noon", not "Assets/Settings/Atmosphere/Noon.asset" (a prefab keeps its kind).</summary>
+    static string FileName(string path)
     {
-        "localPosition" => "position", "localRotation" => "rotation", "localScale" => "scale",
-        _ => f,
-    };
+        string name = System.IO.Path.GetFileName(path);
+        return name.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mat.json", StringComparison.OrdinalIgnoreCase)
+            ? name[..name.IndexOf('.')] : name;
+    }
 
     static string Show(Value v)
     {

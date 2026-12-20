@@ -120,6 +120,7 @@ public sealed partial class StudioShell : IShell
         screenH = c.Height;
         ui.Begin(c, input);
         FollowSessionPlay();
+        FollowSceneView();
         TimeFrame();
         if (MeasureFrame(input)) { ui.End(); return; }   // Measure without the editor: nothing of it drawn
         if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); ui.End(); return; }
@@ -636,12 +637,15 @@ public sealed partial class StudioShell : IShell
         inspectorOpen = open;
     }
 
+    const string PlayingToast = "Playing · F1 to edit";
+
     void SetPlaying(bool play, SceneRenderer renderer)
     {
         if (play == Playing) return;
         Playing = play;
         Showing = Menu.None;
-        if (play) { renderer?.UseSceneCamera(); Toasts.Say("Playing · F1 to edit"); }
+        if (play) { renderer?.UseSceneCamera(); Toasts.Say(PlayingToast); }
+        else Toasts.Expire(PlayingToast);
     }
 
     void SearchMenu(Rect under)
@@ -969,7 +973,7 @@ public sealed partial class StudioShell : IShell
         c.Clip(view);
         if (k.ActiveScene == null) { c.Text(view.X + 12, view.Y + 12, "No scene open: open one from the Project window.", Theme.Dim); c.NoClip(); return; }
         // a metre grid on the ground around the pivot, then the axes
-        if (!HideGizmos) GroundGrid.Draw(c, Camera, view, 1);
+        if (!HideGizmos && !OwnGround) GroundGrid.Draw(c, Camera, view, 1);
         if (ShowColliders) Colliders(c);
 
         // locks held by others, the object under the pointer, the selection
@@ -2323,9 +2327,15 @@ public sealed partial class StudioShell : IShell
         else if (value.Kind == ValueKind.String)
         {
             fm.Text = value.AsString;
-            if (IsProjectFile(fm.Text)) { fm.Asset = fm.Text; fm.PingId = "show " + label + "." + f.name; }
+            if (IsProjectFile(fm.Text))
+            {
+                // the asset by its name ("Golden Afternoon"), not its whole path; its picture shows it in the library
+                fm.Asset = fm.Text; fm.PingId = "show " + label + "." + f.name;
+                fm.Text = AssetName(fm.Asset);
+            }
         }
         else if (value.IsRef) fm.Text = "-> " + (value.RefPath ?? value.RefId.ToString());
+        else if (value.IsNull) fm.Text = "";   // shown as a dim "None", Unity's word for an empty reference
         else if (value.Kind != ValueKind.Bool) fm.Text = value.ToJson();
         fm.Where = Words(comp.Type, true);
         if (NeedsRoom(value, fm.PartIds)) { fm.Large = true; fm.LargeId = $"open large {label}.{f.name}"; fm.Text = RoomSummary(value); }
@@ -2409,6 +2419,8 @@ public sealed partial class StudioShell : IShell
             {
                 if (b.Hidden || b.Name == LiveScene.EnabledKey) continue;
                 var v = comp.Get(b.Name);
+                // a switch Unity saved as 0 or 1 (the converter keeps the file's numbers): shown and set as a switch
+                if (v is { Kind: ValueKind.Number } && b.FieldType == typeof(bool)) v = Value.Of(v.AsNumber != 0);
                 // the engine's base classes' Unity-compatible settings (a renderer's sorting layers, probes...) only
                 // when the file sets them: they are rarely what a card is about
                 if (v == null && InheritedFromEngine(type.Type, b.Name)) continue;
@@ -2549,13 +2561,41 @@ public sealed partial class StudioShell : IShell
             // the file's picture: a click shows it in the project window
             var pic = new Rect(r.X, r.Y, r.H, r.H);
             Theme.DrawControl(ui.Canvas, pic, Theme.Button);
-            ui.Canvas.Picture(pic.Inset(2), f.Asset, Color.white);
+            // its picture (a texture, model, material or prefab), else its kind's icon (a data asset: Sliders)
+            if (!ui.Canvas.Picture(pic.Inset(2), f.Asset, Color.white))
+                Icons.Draw(ui.Canvas, IconOfFile(k.Workspace.Files.Get(f.Asset)?.Type), pic.Center, 14, Theme.Dim);
             ui.Place(f.PingId, pic);
-            if (ui.Clicked(pic)) ShowFile(f.Asset);
+            if (ui.Clicked(pic)) { ShowFile(f.Asset); PinBottom = true; ConsoleOpen = false; }   // open it in the library's pane
             r = new Rect(r.X + r.H + Theme.Gap, r.Y, r.W - r.H - Theme.Gap, r.H);
         }
-        if (ui.TextField(r, f.Id, f.Text, out var text))
+        if (ui.TextField(r, f.Id, f.Text, out var text, value.IsNull ? "None" : null) && !(value.IsNull && string.IsNullOrWhiteSpace(text)))
+        {
+            if (f.Asset != null) text = AssetPath(text.Trim(), f.Asset);   // a name typed for an asset: the file with that name
             SetValue(f, value.Kind == ValueKind.String ? "\"" + text.Replace("\"", "'") + "\"" : text);
+        }
+    }
+
+    /// <summary>An asset's name as a person says it: the file's name without its folder or kind ("Golden Afternoon").</summary>
+    static string AssetName(string path)
+    {
+        string name = Bare(Path.GetFileName(path));
+        int dot = name.LastIndexOf('.');
+        return dot > 0 ? name[..dot] : name;
+    }
+
+    /// <summary>What was typed in an asset field: a path as it is, else the project's file with that name (one of the
+    /// same kind as before first), else the text as typed.</summary>
+    string AssetPath(string typed, string was)
+    {
+        if (typed.IndexOf('/') >= 0 || IsProjectFile(typed)) return typed;
+        string kind = Path.GetExtension(was), found = null;
+        foreach (var e in k.Workspace.Files.All)
+            if (string.Equals(AssetName(e.Path), typed, StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(Path.GetExtension(e.Path), kind, StringComparison.OrdinalIgnoreCase)) return e.Path;
+                found ??= e.Path;
+            }
+        return found ?? typed;
     }
 
     /// <summary>Whether a text value names a file in the project (an asset field: a sprite, a material, a prefab).</summary>

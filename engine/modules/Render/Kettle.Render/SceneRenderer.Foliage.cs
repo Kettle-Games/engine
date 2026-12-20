@@ -189,6 +189,21 @@ public sealed partial class SceneRenderer
         v.Motion.Z = 0;
     }
 
+    /// <summary>Bards' flat look on the lit shader (a skinned mesh, which the foliage shader can't move): × brightness,
+    /// its emission, faceted or smooth, its wrap (plus Atmosphere's), the sunless side's tint.</summary>
+    void FlatLitInputs(ref Draw d, Material m)
+    {
+        float F(int id, float fallback) => m.values.TryGetValue(id, out var x) ? x.X : fallback;
+        float brightness = F(BrightnessId, 1);
+        d.Material.BaseColor = new Vector4(d.Material.BaseColor.X * brightness, d.Material.BaseColor.Y * brightness, d.Material.BaseColor.Z * brightness, d.Material.BaseColor.W);
+        var emission = m.values.TryGetValue(EmissionColorId, out var em) ? em : Vector4.Zero;
+        var shade = Shader.GetGlobalVector(ShadowTintId);
+        var tint = Vector3.Lerp(Vector3.One, Linear(new Color(shade.X, shade.Y, shade.Z)), Math.Clamp(shade.W, 0, 1));
+        d.Material.Emissive = new Vector4(Linear(new Color(emission.X, emission.Y, emission.Z)), tint.Z);
+        d.Material.Params = new Vector4(tint.X, tint.Y, 0, 0);
+        d.Material.Params2 = new Vector4(0, 0, F(FacetedId, 1) > 0.5f ? 2 : 1, F(WrapId, 0.15f) + Shader.GetGlobalVector(SunParamsId).X);
+    }
+
     void FoliageUniforms(Material m, Vector4 drawFade, out FoliageVertexUniforms v, out FoliagePixelUniforms p)
     {
         float F(int id, float fallback) => m.values.TryGetValue(id, out var x) ? x.X : fallback;

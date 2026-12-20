@@ -196,10 +196,13 @@ public sealed partial class SceneRenderer
             Color color = Color.white, emissive = Color.black;
             float metallic = 0, roughness = 0.5f;
             Inputs(r, s, ref color, ref emissive, ref metallic, ref roughness);
-            var tint = r.sharedMesh.SubMeshColor(s);
+            var flat = r.HasInputs && r.MaterialAt(s) is { } m && IsFlatLit(m) ? m : null;
+            // the sub-mesh's colour (its vertex colours' average): Flat Lit takes them only with _VertexColor on
+            var tint = flat != null && !(flat.values.TryGetValue(VertexColorId, out var vc) && vc.X > 0.5f) ? Color.white : r.sharedMesh.SubMeshColor(s);
             color = new Color(color.r * tint.r * r.color.r, color.g * tint.g * r.color.g, color.b * tint.b * r.color.b, color.a * tint.a * r.color.a);
             ref var d = ref AddDraw(index, subs[s].FirstIndex, subs[s].IndexCount, skinned ? Matrix4x4.Identity : world, defaultMaterial, r.castShadows);
             SetInputs(ref d, color, emissive, metallic, roughness);
+            if (flat != null) FlatLitInputs(ref d, flat);
             if (skinned) Skinned(ref d, first, sphere);
         }
     }
