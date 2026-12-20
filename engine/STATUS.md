@@ -1315,8 +1315,13 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   (about 0.5 s in render's gather). The player now reads and parses them on workers while the scene builds
   (`ModelPrefetch`, through the renderer's `ModelLoader`), so that frame only uploads them. Uploading them during the
   load, as Unity's LoadScene does, needs a preload call from render (asked). Since render's `SceneRenderer.Preload`
-  landed, the player uploads them as each scene comes in (about 120 ms in the Overworld's load frame). The first three
-  drawn frames still spend 0.36–1 s in render's gather, against 2 ms for a later frame (with render).
+  landed, the player uploads them as each scene comes in (about 120 ms in the Overworld's load frame). Since render
+  streams new meshes with the frame's uploads (7286c5a), the first shown frame after Play Offline takes 21–28 ms of CPU.
+  The ≈1.9 s "present" stall that follows is **not** a first-frame cost: on lavapipe the Overworld costs about 0.65 s of
+  GPU time a frame, and the headless player waits for the GPU every third frame, so 1.8–1.9 s shows on frames 32,
+  35, 38… A hidden warm-up frame drawn before the first shown one (tried: drawn unculled and read back) only moved those
+  waits along a frame and added 1.2 s to the load, so it was taken out. Shader pipelines are built on the CPU when
+  they're made, which would show in that 21–28 ms.
 - **0 stale fields.** The converter leaves out saved values that a script no longer declares (Unity ignores them
   too), and follows `[FormerlySerializedAs]`. bards-play reports 0 problems: no script throws, and no saved field
   is left with nowhere to go.

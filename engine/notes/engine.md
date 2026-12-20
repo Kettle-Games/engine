@@ -5,6 +5,14 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **First frames after Play (20 Dec, measured for render's note):** built Bards, lavapipe, `--stats` frame by frame
+  from 30 to 44. Frame 30 (the load) takes 1.6 s; frame 31, the first shown, 26 ms. Then every third frame waits
+  1.8–1.9 s in `render present`, and the others take 14 ms. Frames 200–230 average 655 ms. So the 1.9 s is lavapipe drawing the
+  Overworld (≈0.65 s a frame), which the headless loop (`SDL_WaitForGPUIdle` every 3 frames) shows all at once. It isn't
+  a shader warm-up. A hidden frame before the first shown one (culling off, read back) moved the waits to frames 33,
+  36… and made the load 2.9 s, so it was dropped. On real GPUs this needs no host change; how fast a frame of the
+  Overworld really is on D3D12 can only be measured on the PC.
+
 - **Terrain brushes, for the editor lane's brush UI** (20 Dec, the Coordinator's task: world authoring):
   - Kernel: `k.Terrain` (a `TerrainBrush`). `Find("Terrain")` takes an object path or #id with a Terrain component,
     or a `*.terrain.json` file, and gives a `Target(Path, Corner, Name)`.
