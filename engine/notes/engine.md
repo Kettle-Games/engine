@@ -5,6 +5,17 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **The Play Offline load frame, looked at (20 Dec):** 1.6–1.7 s on this 4-core machine, 410 MB allocated on the
+  main thread. Of that, Bards' own building is most: ItemInventory.Start 270–290 ms (Bards builds the item wheel's
+  instrument models during loading on purpose, as its comment says), HorseRig.OnEnable about 200 ms, six BoarRig.OnEnable
+  about 190 ms and CaravanRig.OnEnable about 105 ms. These build procedural bodies, and the horse's first raycast builds the physics world, as
+  Unity does at load. The engine's parts: scene build 710–730 ms (read 82, saved fields 122, Awake 93, OnEnable 517,
+  with the scripts' time inside), and render's prepare on that frame 300 ms with 197 MB (render's lane). Tried and
+  dropped: keeping each Transform's world matrix between asks (compared against its local values and the parent's).
+  It was correct over 20k random checks and twice as fast for ten levels in a loop, but in the built game the load was
+  only ≈5% faster (within noise) and play frames were unchanged, because ahead-of-time code makes the matrices cheaply.
+  A JIT trace overstates it (175 ms of HorseRig.OnEnable).
+
 - **First frames after Play (20 Dec, measured for render's note):** built Bards, lavapipe, `--stats` frame by frame
   from 30 to 44. Frame 30 (the load) takes 1.6 s; frame 31, the first shown, 26 ms. Then every third frame waits
   1.8–1.9 s in `render present`, and the others take 14 ms. Frames 200–230 average 655 ms. So the 1.9 s is lavapipe drawing the
