@@ -32,6 +32,13 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
     internal readonly LayerFilter Mask = new();
 
     public int Bodies => parts.Count;
+
+    void IRuntimeSystem.Census(Action<string, long> add)
+    {
+        add("bodies", parts.Count);
+        add("trigger bodies", triggerParts.Count);
+        add("colliders", solids.Count + triggers.Count);
+    }
     public long Steps { get; private set; }
 
     public PhysicsSystem(Runtime runtime) { Runtime = runtime; Current = this; }

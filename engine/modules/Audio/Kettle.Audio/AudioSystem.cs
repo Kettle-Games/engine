@@ -53,6 +53,18 @@ public sealed class AudioSystem : IRuntimeSystem, IDisposable
     public int VoicesInUse => mixer.InUse;
     public int ClipsLoaded => clips.Count;
 
+    void IRuntimeSystem.Census(Action<string, long> add)
+    {
+        // a source keeps its voice between plays, so "voices" counts sources that have played; "playing" is now
+        int playing = 0;
+        foreach (var v in mixer.Voices) if (v.IsPlaying) playing++;
+        add("voices", mixer.InUse);
+        add("voices playing", playing);
+        add("clips", clips.Count);
+        add("listeners", listeners.Count);
+        if (Capture) add("captured samples", capturedFrames);
+    }
+
     /// <summary>The listener's master volume (Unity's AudioListener.volume).</summary>
     public float Volume { get => mixer.Listener.Volume; set => mixer.Listener.Volume = Math.Max(0, value); }
 
