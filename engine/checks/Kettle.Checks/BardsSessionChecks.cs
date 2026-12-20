@@ -196,6 +196,7 @@ static class BardsSessionChecks
         Want(serverText.Contains("12 edits in order") && serverText.Contains(", 0 refused"), "the server's summary: " + Regex.Match(serverText, "session over: .*").Value);
         foreach (Match m in Regex.Matches(serverText, @"stats: (.*)")) Note.Add(m.Groups[1].Value.Trim());
         Want(Regex.IsMatch(serverText, @"quiet pumps \d+: [\d.]+ µs each, 0 B allocated"), "a quiet server pump allocated");
+        Want(serverText.Contains("; 0 sent everything"), "someone was sent every scene in full, not the ops since the start: " + Regex.Match(serverText, @"\d+ sent everything").Value);
 
         foreach (var (shot, name) in new[] { ("out-ada/ada-live-on.png", "session-live-on.png"), ("out-bo/bo-live-off.png", "session-live-off.png"),
                      ("out-ada/ada-rocks.png", "session-agent.png"), ("out-ada/ada-terrain.png", "session-terrain.png"), ("out-cy/cy-joined.png", "session-late.png"), ("out-bo/bo-stop-offer.png", "session-keep.png") })

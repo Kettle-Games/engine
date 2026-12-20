@@ -5,6 +5,28 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 23: round 7's first not-yets; engine's try-bards findings.**
+- The ring has its soft white wash inside: .22 out to the hardness, fading to nothing at the edge, smoothstep.
+  It's 4 rings × 32 quads, each corner dropped onto the ground, with a new gradient `UiCanvas.FillQuad` (a colour
+  per corner). Still 0 B a frame.
+- Set height: Alt-click picks the height under the pointer, as Pick does. Alt stays the camera's for drags; the
+  Alt-click pick went through AltPick.
+- *Strokes go into* has its +, which adds "New layer" (then "New layer 2"…) as the brush's layer. The file has the
+  layer from its first stroke.
+- Stop while the editor is hidden (F1) brings the editor back. This covers Ctrl P, and someone in the session
+  stopping too. Engine's try-bards had been left looking through the stopped Overworld's camera: fog and the pill.
+  Checked in editor-live-edit.
+- Engine's other finding (stroke toasts "… · Terrain stroke: set to 3 fields") was fixed in round 22.
+- editor-terrain-brush adds + New layer (the next stroke lands in it) and Alt-click.
+- Still not yet:
+  - the Tab wheel;
+  - the eye to hide a layer (no kernel verb for a layer's Visible yet);
+  - the overlays;
+  - prop thumbnails;
+  - Scatter's scale range, several props at once, and its rules;
+  - Grass's "Cut to";
+  - Clone's source.
+
 **Round 22: the Coordinator's queue after the brushes.**
 - editor-icons' "drawing icons allocates nothing" runs a frame at a time in `AllocProbe` (render's). A failure now
   names the frames that allocated and what else ran (JIT, exceptions, GCs), for the Mac's 1792 B.

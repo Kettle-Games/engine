@@ -337,13 +337,22 @@ public sealed partial class SceneRenderer : IDisposable
     }
 
     // meshes made in code that changed this frame, streamed in with the frame's other uploads
-    readonly List<(Mesh mesh, MeshData data)> streamed = new();
+    // (count -1: the whole mesh; else only vertices first..first+count-1 changed, MeshData.MarkVertices)
+    readonly List<(Mesh mesh, MeshData data, int first, int count)> streamed = new();
 
     void UploadMeshes(GpuFrame frame)
     {
-        foreach (var (m, d) in streamed)
+        foreach (var (m, d, first, count) in streamed)
         {
             if (m.Vertices == null) continue;   // forgotten since
+            if (count >= 0)
+            {
+                // a brush moved some vertices: just those, and the same span of their extras and bone weights
+                frame.UploadPart<Vertex>(m.Vertices, CollectionsMarshal.AsSpan(d.Vertices).Slice(first, count), first);
+                if (m.Skin != null && d.IsSkinned && d.Skin.Count >= first + count) frame.UploadPart<SkinVertex>(m.Skin, CollectionsMarshal.AsSpan(d.Skin).Slice(first, count), first);
+                if (m.Extras != null && d.HasExtras && d.Extras.Count >= first + count) frame.UploadPart<VertexExtra>(m.Extras, CollectionsMarshal.AsSpan(d.Extras).Slice(first, count), first);
+                continue;
+            }
             frame.Upload<Vertex>(m.Vertices, CollectionsMarshal.AsSpan(d.Vertices));
             frame.Upload<uint>(m.Indices, CollectionsMarshal.AsSpan(d.Indices));
             if (m.Skin != null && d.IsSkinned && d.Skin.Count * SkinVertex.Stride <= m.Skin.Size) frame.Upload<SkinVertex>(m.Skin, CollectionsMarshal.AsSpan(d.Skin));
@@ -354,6 +363,15 @@ public sealed partial class SceneRenderer : IDisposable
 
     Mesh Upload(MeshData d, Mesh m)
     {
+        // only a span of vertices moved since this copy (same counts, same indices): stream that span
+        if (m.Vertices != null && m.Version != d.Version && m.IndexCount == d.Indices.Count && d.Vertices.Count * Vertex.Stride <= m.Vertices.Size
+            && d.ChangedVertices(m.Version, out int first, out int count) && first >= 0 && first + count <= d.Vertices.Count)
+        {
+            m.Version = d.Version;
+            m.Sphere = Bounds(d);
+            QueuePart(m, d, first, count);
+            return m;
+        }
         m.Name = d.Name; m.IndexCount = d.Indices.Count; m.Version = d.Version;
         m.Sphere = Bounds(d);
         UploadSkin(d, m);
@@ -367,9 +385,10 @@ public sealed partial class SceneRenderer : IDisposable
         // changed again (a line, a cape): stream it into the buffers it has when it fits, with room to grow
         if (m.Vertices != null && d.Vertices.Count * Vertex.Stride <= m.Vertices.Size && d.Indices.Count * 4 <= m.Indices.Size)
         {
-            bool queued = false;
-            for (int i = 0; i < streamed.Count && !queued; i++) queued = ReferenceEquals(streamed[i].mesh, m);
-            if (!queued) streamed.Add((m, d));
+            int at = -1;
+            for (int i = 0; i < streamed.Count && at < 0; i++) if (ReferenceEquals(streamed[i].mesh, m)) at = i;
+            if (at < 0) streamed.Add((m, d, 0, -1));
+            else streamed[at] = (m, d, 0, -1);   // the whole mesh now, whatever span was queued
             return m;
         }
         bool again = m.Vertices != null;
@@ -378,15 +397,30 @@ public sealed partial class SceneRenderer : IDisposable
         {
             m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count * 3 / 2) * Vertex.Stride, d.Name);
             m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count * 3 / 2) * 4, d.Name);
-            streamed.Add((m, d));
+            streamed.Add((m, d, 0, -1));
             return m;
         }
         // new: streamed with the frame's uploads too, not uploaded now (waiting on the GPU for each new mesh stalled the
         // first frames of a scene by half a second on a software GPU)
         m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count) * Vertex.Stride, d.Name);
         m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count) * 4, d.Name);
-        streamed.Add((m, d));
+        streamed.Add((m, d, 0, -1));
         return m;
+    }
+
+    // a span queued for the frame, joined to one queued already (the whole mesh stays whole)
+    void QueuePart(Mesh m, MeshData d, int first, int count)
+    {
+        for (int i = 0; i < streamed.Count; i++)
+        {
+            if (!ReferenceEquals(streamed[i].mesh, m)) continue;
+            var q = streamed[i];
+            if (q.count < 0) return;
+            int lo = Math.Min(q.first, first), hi = Math.Max(q.first + q.count, first + count);
+            streamed[i] = (m, d, lo, hi - lo);
+            return;
+        }
+        streamed.Add((m, d, first, count));
     }
 
     static Vector4 Bounds(MeshData d)

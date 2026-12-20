@@ -44,6 +44,28 @@ public sealed class SessionClient : IDisposable
 
     /// <summary>The last number in the shared order this kernel has applied.</summary>
     public long Seq { get; private set; } = -1;
+    /// <summary>This copy differed from where the session started, so it was sent the scenes in full.</summary>
+    public bool StartedElsewhere { get; private set; }
+
+    /// <summary>Whether this copy's scenes and files are as the session's were when it started (the hashes the welcome
+    /// gives). Nothing pending here either: those edits were made on top of something else.</summary>
+    bool AsStarted(Value start)
+    {
+        if (pending.Count > 0) return false;
+        try
+        {
+            foreach (var (path, hash) in start.Get("scenes").Members)
+            {
+                if (Kernel.Workspace.Files.Get(path) == null && !Kernel.Workspace.Scenes.ContainsKey(path)) return false;
+                var d = Kernel.Workspace.Scenes.TryGetValue(path, out var open) ? open : Kernel.Workspace.Open(path);
+                if (SessionServer.SceneHash(Kernel, d) != hash.AsString) return false;
+            }
+            foreach (var (path, hash) in start.Get("files").Members)
+                if (SessionServer.FileHash(Kernel, path) != hash.AsString) return false;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or CommandError or InvalidDataException or UnauthorizedAccessException) { return false; }
+    }
     public bool Welcomed { get; private set; }
     public int PendingCount => pending.Count;
     /// <summary>Refusals and notices from the server, oldest first (the host shows and clears them).</summary>
@@ -426,6 +448,13 @@ public sealed class SessionClient : IDisposable
 
     void Welcome(Value m)
     {
+        // the ops since the session started: only if this copy is as it started, else ask for everything
+        if (m.Get("start") is { Kind: ValueKind.Object } start && !AsStarted(start))
+        {
+            StartedElsewhere = true;
+            wire.Send(SessionServer.Msg("full"));
+            return;
+        }
         Role = Enum.Parse<Role>(m.Get("role").AsString, true);
         if (m.Get("name") is { Kind: ValueKind.String } named) Name = named.AsString;
         if (m.Get("project") is { Kind: ValueKind.String } project) Project = project.AsString;
