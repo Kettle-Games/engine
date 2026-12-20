@@ -402,10 +402,12 @@ static class UnityChecks
             using System.Collections.Generic;
             using UnityEngine;
             using UnityEngine.InputSystem;
+            using UnityEngine.Serialization;
 
             public class Spinner : MonoBehaviour
             {
                 [Range(0, 360)] public float speed;
+                [FormerlySerializedAs("rate")] public float wobble;
                 public Vector3 axis = Vector3.up;
                 public Color tint;
                 public GameObject target;
@@ -477,7 +479,7 @@ static class UnityChecks
         sb.Append(Go(400, "Crate", 401, 402, 403, 404, 405)).Append(Tr(401, 400, "{x: -2.5, y: 0.5, z: 0}", "{x: 0, y: 0.38268343, z: 0, w: 0.9238795}"));
         sb.Append(Mesh(402, 403, 400, "{fileID: 10202, " + builtIn, "03"));
         sb.Append("--- !u!65 &404\nBoxCollider:\n  m_GameObject: {fileID: 400}\n  m_IsTrigger: 0\n  m_Enabled: 1\n  m_Size: {x: 1, y: 1, z: 1}\n  m_Center: {x: 0, y: 0, z: 0}\n");
-        sb.Append($"--- !u!114 &405\nMonoBehaviour:\n  m_GameObject: {{fileID: 400}}\n  m_Enabled: 1\n  m_Script: {{fileID: 11500000, {mat}05, type: 3}}\n  m_Name: \n  speed: 45\n  axis: {{x: 0, y: 1, z: 0}}\n  tint: {{r: 1, g: 0, b: 0, a: 1}}\n  target: {{fileID: 500}}\n  tags:\n  - one\n  - two\n  move: {{fileID: 6527754025528827111, guid: aaaa0000000000000000000000000020, type: 3}}\n  shape: {{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}}\n");
+        sb.Append($"--- !u!114 &405\nMonoBehaviour:\n  m_GameObject: {{fileID: 400}}\n  m_Enabled: 1\n  m_Script: {{fileID: 11500000, {mat}05, type: 3}}\n  m_Name: \n  speed: 45\n  axis: {{x: 0, y: 1, z: 0}}\n  tint: {{r: 1, g: 0, b: 0, a: 1}}\n  target: {{fileID: 500}}\n  tags:\n  - one\n  - two\n  move: {{fileID: 6527754025528827111, guid: aaaa0000000000000000000000000020, type: 3}}\n  shape: {{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}}\n  rate: 3\n  oldSpeed: 9\n");
         sb.Append(Go(500, "Pyramid", 501, 502, 503, 504)).Append(Tr(501, 500, "{x: 2.5, y: 0, z: 0}", scale: "{x: 2, y: 2, z: 2}"));
         sb.Append(Mesh(502, 503, 500, "{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}", "07"));
         sb.Append("--- !u!64 &504\nMeshCollider:\n  m_GameObject: {fileID: 500}\n  m_IsTrigger: 0\n  m_Enabled: 1\n  m_Convex: 1\n  m_Mesh: {fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}\n");
@@ -618,6 +620,8 @@ static class UnityChecks
         var spinner = crate.components.OfType<DataComponent>().FirstOrDefault(d => d.typeName == "Spinner") ?? throw new CheckFailed("the script kept as data");
         var fields = spinner.fields.ToDictionary(f => f.Key, f => f.Value);
         Expect.Equal(45.0, fields["speed"].AsNumber, "script number field");
+        Expect.Equal(3.0, fields.GetValueOrDefault("wobble")?.AsNumber ?? -1, "a value saved under a [FormerlySerializedAs] name comes over under the field's name");
+        Expect.That(!fields.ContainsKey("oldSpeed") && !fields.ContainsKey("rate"), "a saved value that's no field of the script any more is left out, as Unity ignores it");
         Expect.Equal(3, fields["axis"].Count, "script vector field");
         Expect.Equal("#FF0000", fields["tint"].AsString, "script colour field");
         Expect.Equal(Find("Pyramid").id, fields["target"].RefId, "script reference to another object");

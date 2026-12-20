@@ -210,6 +210,7 @@ public sealed partial class StudioShell : IShell
         if (!escaped && input.Key(ShellKeys.Escape) && ShortcutsOpen) { ShortcutsOpen = false; escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && ConsoleOpen && (!ui.Typing || ui.Focused is "console search" or "console command")) { ToggleConsole(false); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && placing != null) { placing = null; escaped = true; }
+        if (!PinBottom && large != null) CloseLarge(false);
         if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && (!ui.Typing || ui.Focused == "library search")) { PinBottom = false; ui.Unfocus(); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
         bool keys = !ui.Typing;
@@ -2250,6 +2251,9 @@ public sealed partial class StudioShell : IShell
         public string[] Addresses;
         public Vector3[] Vectors;
         public bool Mixed;
+        /// <summary>A list or a nested class: a summary in the card and Open large (<see cref="LargeId"/>).</summary>
+        public bool Large;
+        public string LargeId, Where;
     }
 
     InspectorModel model;
@@ -2323,6 +2327,8 @@ public sealed partial class StudioShell : IShell
         }
         else if (value.IsRef) fm.Text = "-> " + (value.RefPath ?? value.RefId.ToString());
         else if (value.Kind != ValueKind.Bool) fm.Text = value.ToJson();
+        fm.Where = Words(comp.Type, true);
+        if (NeedsRoom(value, fm.PartIds)) { fm.Large = true; fm.LargeId = $"open large {label}.{f.name}"; fm.Text = RoomSummary(value); }
         return fm;
     }
 
@@ -2510,6 +2516,7 @@ public sealed partial class StudioShell : IShell
             ui.Canvas.Text(r.X + 20, r.Y + 4, value.AsBool ? "on" : "off", Theme.Dim);
             return;
         }
+        if (f.Large) { RoomField(r, f); return; }
         if (f.PartIds != null)
         {
             float w = (r.W - 2 * Theme.Gap) / 3;

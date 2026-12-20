@@ -17,6 +17,8 @@ public sealed class EditorSettings
     public string Theme;
     /// <summary>Solid panels instead of the theme's glass (Kettle menu > Theme > Panels); null is the theme's own.</summary>
     public bool? SolidPanels;
+    /// <summary>The highlight colour chosen in the kettle menu ("#2270E8"); null is the theme's own.</summary>
+    public string Highlight;
     /// <summary>"focus" (only what's needed) or "all" (every panel up); null is the default (focus in the window).</summary>
     public PanelMode? Panels;
     /// <summary>The tool pill's tools per workspace (see <see cref="PillTools.Save"/>); a missing one is the default.</summary>
@@ -43,6 +45,7 @@ public sealed class EditorSettings
             if (o == null) return s;
             s.UiScale = ParseScale(o["uiScale"]?.ToString());
             if (o["theme"] is JsonValue t && t.TryGetValue(out string theme) && theme.Length > 0) s.Theme = theme;
+            if (o["highlight"] is JsonValue hv && hv.TryGetValue(out string hl) && hl.Length > 0) s.Highlight = hl;
             if (o["panelLook"] is JsonValue lv && lv.TryGetValue(out string look)) s.SolidPanels = look == "solid";
             if (o["panels"] is JsonValue pv && pv.TryGetValue(out string panels)) s.Panels = ParsePanels(panels);
             if (o["pill"] is JsonObject pills)
@@ -82,6 +85,7 @@ public sealed class EditorSettings
         var o = File.Exists(Path) ? (JsonNode.Parse(File.ReadAllText(Path)) as JsonObject ?? new JsonObject()) : new JsonObject();
         o["uiScale"] = UiScale is { } v ? JsonValue.Create(v) : JsonValue.Create("auto");
         if (Theme != null) o["theme"] = Theme; else o.Remove("theme");
+        if (Highlight != null) o["highlight"] = Highlight; else o.Remove("highlight");
         if (SolidPanels is { } solid) o["panelLook"] = solid ? "solid" : "glass"; else o.Remove("panelLook");
         if (Panels is { } pm) o["panels"] = pm == PanelMode.Focus ? "focus" : "all"; else o.Remove("panels");
         if (Pills.Count > 0)

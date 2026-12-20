@@ -544,11 +544,7 @@ public sealed partial class UnityConverter
         }
         string type = Path.GetFileNameWithoutExtension(path);
         var c = BehaviourData(cx, o, co, type);
-        foreach (var kv in ((YMap)b).Items)
-        {
-            if (UnitySerializedFields.Contains(kv.Key)) continue;
-            c.Fields.Add(new(kv.Key, TypedField(cx, type, kv.Key, kv.Value)));
-        }
+        c.Fields.AddRange(SavedFields(cx, type, (YMap)b));
         Report.Script(type);
         Report.Count("script kept as data");
     }
@@ -596,7 +592,7 @@ public sealed partial class UnityConverter
                     return Value.Of(uint.TryParse(bits.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint mask) ? unchecked((int)mask) : 0);
                 if (m.Count == 4 && m["r"] != null && m["a"] != null)
                     return Value.Of(Hex(Col(m)));
-                return Value.Object(m.Items.Select(kv => new KeyValuePair<string, Value>(kv.Key, TypedField(cx, holds, kv.Key, kv.Value, depth + 1))).ToList());
+                return Value.Object(SavedFields(cx, holds, m, depth + 1));
         }
         return Value.Null;
     }

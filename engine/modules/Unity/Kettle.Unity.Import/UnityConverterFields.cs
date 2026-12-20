@@ -18,6 +18,31 @@ public sealed partial class UnityConverter
 
     Dictionary<string, Dictionary<string, DeclaredField>> declared;
     Dictionary<string, string> baseOf;
+    Dictionary<string, Dictionary<string, string>> formerly;   // type → a [FormerlySerializedAs] old name → the field
+
+    // Unity's own bases: their saved fields are the ones UnitySerializedFields lists
+    static readonly HashSet<string> UnityRoots = new(StringComparer.Ordinal) { "MonoBehaviour", "ScriptableObject", "NetworkBehaviour", "StateMachineBehaviour" };
+
+    /// <summary>The name a saved value of <paramref name="type"/> goes by now: itself, the field a
+    /// [FormerlySerializedAs] gives it to, or null when it's no field of the script at all (a value an older version
+    /// saved, which Unity ignores too). Kept as it is when the script's fields can't all be seen (a base class from a
+    /// package, a backing field).</summary>
+    string SavedName(string type, string key)
+    {
+        if (type == null || key.StartsWith('<')) return key;
+        if (declared == null) IndexDeclarations();
+        if (!declared.ContainsKey(type) || Declared(type, key) != null) return key;
+        for (string t = type; t != null; t = baseOf.GetValueOrDefault(t))
+            if (formerly.TryGetValue(t, out var renamed) && renamed.TryGetValue(key, out var now)) return now;
+        for (int guard = 0; guard < 16; guard++)
+        {
+            string up = baseOf.GetValueOrDefault(type);
+            if (up == null || UnityRoots.Contains(up)) return null;   // every class on the way is the project's: the field isn't there
+            if (!declared.ContainsKey(up)) return key;
+            type = up;
+        }
+        return key;
+    }
 
     static readonly Dictionary<string, int> PrimitiveSize = new(StringComparer.Ordinal)
     {
@@ -38,6 +63,7 @@ public sealed partial class UnityConverter
     {
         declared = new(StringComparer.Ordinal);
         baseOf = new(StringComparer.Ordinal);
+        formerly = new(StringComparer.Ordinal);
         foreach (string script in Project.Scripts())
         {
             SyntaxNode root;
@@ -53,6 +79,11 @@ public sealed partial class UnityConverter
                     if (f.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword) || m.IsKind(SyntaxKind.ConstKeyword))) continue;
                     var info = Describe(f.Declaration.Type);
                     foreach (var v in f.Declaration.Variables) fields.TryAdd(v.Identifier.Text, info);
+                    foreach (var a in f.AttributeLists.SelectMany(l => l.Attributes))
+                        if (Simple(a.Name) is "FormerlySerializedAs" or "FormerlySerializedAsAttribute"
+                            && a.ArgumentList?.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax { Token.Value: string old }
+                            && f.Declaration.Variables.Count == 1)
+                            (formerly.TryGetValue(name, out var r) ? r : formerly[name] = new(StringComparer.Ordinal)).TryAdd(old, f.Declaration.Variables[0].Identifier.Text);
                 }
             }
         }
@@ -81,6 +112,23 @@ public sealed partial class UnityConverter
     };
 
     /// <summary>A field of <paramref name="type"/> as Kettle data, decoding a packed array where its declaration says so.</summary>
+    /// <summary>A script's saved values as Kettle fields: renamed by [FormerlySerializedAs], and those that are no
+    /// field of the script left out (counted in the report).</summary>
+    List<KeyValuePair<string, Value>> SavedFields(Context cx, string type, YMap saved, int depth = 0)
+    {
+        var fields = new List<KeyValuePair<string, Value>>();
+        foreach (var kv in saved.Items)
+        {
+            if (depth == 0 && UnitySerializedFields.Contains(kv.Key)) continue;
+            string name = SavedName(type, kv.Key);
+            if (name == null) { Report.Skip("saved value", $"{type}.{kv.Key}: no field of the script any more (an older version's; Unity ignores it too)"); continue; }
+            if (name != kv.Key && saved[name] != null) continue;   // saved under both names: the new one wins, as in Unity
+            if (name != kv.Key) Report.Count("saved value renamed by [FormerlySerializedAs]");
+            fields.Add(new(name, TypedField(cx, type, name, kv.Value, depth)));
+        }
+        return fields;
+    }
+
     Value TypedField(Context cx, string type, string field, YNode n, int depth = 0)
     {
         var d = type == null ? null : Declared(type, field);

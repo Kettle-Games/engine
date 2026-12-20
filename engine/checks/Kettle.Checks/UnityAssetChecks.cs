@@ -109,7 +109,24 @@ static class UnityAssetChecks
         }
         void Meta(string rel, string guid, string extra = "") => Write(rel + ".meta", $"fileFormatVersion: 2\nguid: {guid}\n{extra}");
 
-        Write("Assets/Scripts/TuningSample.cs", "public class TuningSample : UnityEngine.ScriptableObject { }\n");
+        Write("Assets/Scripts/TuningSample.cs", """
+            using System.Collections.Generic;
+            using UnityEngine;
+
+            public class TuningSample : ScriptableObject
+            {
+                public enum Gait { Walk, Trot, Gallop }
+                [System.Serializable] public class Stride { public string name; public float length = 1; public Gait gait; }
+                public float speed = 1;
+                public bool canJump;
+                public Gait start;
+                [SerializeField] Stride main = new();
+                public List<Stride> strides = new();
+                public Sprite icon;
+                public Texture2D picture;
+                public TuningSample fallback;
+            }
+            """ + "\n");
         Meta("Assets/Scripts/TuningSample.cs", ScriptGuid);
 
         // 4×2: the top row red, the bottom blue (a PNG's first row is its top)
