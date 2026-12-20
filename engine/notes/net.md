@@ -20,11 +20,16 @@ What happens, and what it shows:
 - Live edit on: Ada sets the Old Oak's x to 99 (#1), and Bo sets the Day Cycle's start hour to 18 (#2). Each sees
   both, running and saved.
 - Live edit off on Bo: he drags a flower in. It runs for him only: Ada's and Cy's `diff` don't name it.
-- The agent creates three boulders by command (#3–5).
-- Ada's `undo mine` (#6) takes back the oak, and only it: the hour and the rocks stay. Her `redo mine` is #7.
-- Cy joins late, while the game runs, and gets the oak, the hour and the rocks. Cy scales a rock (#8).
-- Bo clicks Stop, then "Keep them" on his toast: the flower is #9, and everyone's scene has it.
-- At the end, all five copies' files are byte-identical. That includes the Overworld scene and the Day Cycle asset.
+- The agent creates three boulders by command (#3–5). It then uses the terrain brushes that just arrived from
+  engine (#6–8): a raise stroke (a mound), a paint layer "Trodden", and a paint stroke of it beside the rocks.
+  These are `file-terrain-stroke` and `file-terrain-entry` commands, so they go through the session like other file
+  edits. Every Studio's running terrain follows, and Cy gets them in his welcome. Ada's picture from above shows the
+  mound, the stripe and the rocks. The `terrains` folder is copied, not linked, so the strokes are each copy's own.
+- Ada's `undo mine` (#9) takes back the oak, and only it: the hour, the rocks and the terrain stay. Her `redo mine` is
+  #10.
+- Cy joins late, while the game runs, and gets the oak, the hour and the rocks. Cy scales a rock (#11).
+- Bo clicks Stop, then "Keep them" on his toast: the flower is #12, and everyone's scene has it.
+- At the end, all five copies' files are byte-identical. That includes the Overworld scene, the Day Cycle asset and the terrain file.
 
 Found and fixed on the way:
 - The server only had the project's start scene (the Menu) open. Every Overworld edit was refused: "scene

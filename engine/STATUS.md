@@ -642,12 +642,15 @@ runner; the UI overlay is now made only when a shell is used.
   - With Live edit on, Ada moves the Old Oak and Bo sets the Day Cycle's start hour to 18. Both see both, running
     and in the base.
   - With Live edit off, Bo places a flower that only Bo's game has. Stop's "Keep them" then shares it with everyone.
-  - The agent places three rocks by command.
+  - The agent places three rocks by command. It also makes three terrain edits with the new brushes: a mound, a
+    paint layer and a stripe of it. Everyone's running terrain follows.
   - Ada's undo takes back her oak and nothing else.
   - Cy, joining while the game runs, gets the oak, the hour and the rocks.
-  - All five copies (server, Ada, Bo, Cy, the agent) end with byte-identical files: 9 edits, none refused.
+  - All five copies (server, Ada, Bo, Cy, the agent) end with byte-identical files, the terrain file included:
+    12 edits, none refused.
   - About 80 s. ![](docs/status/bards/session-live-on.png) ![](docs/status/bards/session-live-off.png)
-    ![](docs/status/bards/session-agent.png) ![](docs/status/bards/session-late.png)
+    ![](docs/status/bards/session-agent.png) ![](docs/status/bards/session-terrain.png)
+    ![](docs/status/bards/session-late.png)
     ![](docs/status/bards/session-keep.png)
 - `live-sessions-scale`: the server holding 21,000 objects, with two editors and an agent presenting every frame,
   dragging, setting fields and placing things for 10 s at 60 fps.
