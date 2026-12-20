@@ -71,7 +71,7 @@ internal sealed unsafe class SdlOutput : IDisposable
             while (frames > 0)
             {
                 int n = Math.Min(frames, Mixer.MaxBlock);
-                if (runtime != null && runtime.Paused) Array.Clear(o, 0, n * 2);   // paused game: silence, voices hold
+                if (runtime != null && runtime.Paused && runtime.Playing) Array.Clear(o, 0, n * 2);   // paused game: silence, voices hold
                 else
                 {
                     var mx = mixer.Render(n);

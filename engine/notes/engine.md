@@ -38,6 +38,19 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (84–108 ms, 16.8 MB) is render uploading the meshes and the 2048² ground picture (render's lane, told).
   `terrain-data` now warms up its sampling loop before measuring it: it flaked about 1 run in 6 on JIT tier-up.
 
+- **The run pill's Pause and Step (20 Dec, design round 8, kernel side):**
+  - Pause pressed while stopped holds the next run: Play takes the run's first frame (Awake, Start, one Update, one
+    frame of game time) and holds there, paused. Meanwhile the stopped scene keeps going. `LiveBridge.StartsPaused`
+    says so; Resume while stopped lets go.
+  - Step (`step [n]`, F3) is exactly n frames, pausing first if the game runs, so it holds after them. Stopped, it is
+    a stopped frame, as before.
+  - Choice: Stop lets go of the pause (Unity keeps its Pause button down across runs). Simpler to read on the pill;
+    easy to change in `Runtime.Stop` if the editor wants Unity's way.
+  - Sessions: Pause, Resume and Step go through `SessionClient.Pause/Resume/Step` and every member's game follows
+    (before, a session's pause only changed the session's state). Stopped, the session's Pause is Pause before Play;
+    Step is refused while stopped. A late joiner's game opens paused if the session is, at its own frame.
+  - Checks: `pause-before-play` (kernel) and `session-play-stop` (four members).
+
 - **Long play (20 Dec), `bards-soak`:** the built player runs 10 rounds of a 100 s loop (walk, sprint, jump, the
   caravan and lute, a note-wheel tune, a song from the Songs tab, ride the horse, map and journal), 16 game minutes,
   and reads memory and counts every 1800 frames (`--soak N`: a full GC, then the live heap, working set, GC committed,

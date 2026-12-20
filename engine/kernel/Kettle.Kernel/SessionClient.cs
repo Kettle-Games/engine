@@ -269,8 +269,8 @@ public sealed class SessionClient : IDisposable
     public string InputOwner { get; private set; }
     public bool HasInput => InputOwner == Name;
     /// <summary>Raised from <see cref="Pump"/> when the play state changes: (action, by, previous). The editor acts on
-    /// it: "pause"/"resume" its world; "take"/"release": the input moved (previous: who had it);
-    /// "state": the state on joining; "run"/"halt": someone pressed Play or Stop (this copy's game has already followed,
+    /// it: "pause"/"resume"/"step" (this copy's game has already followed: the event is for a toast);
+    /// "take"/"release": the input moved (previous: who had it); "state": the state on joining; "run"/"halt": someone pressed Play or Stop (this copy's game has already followed,
     /// through the kernel's own play and stop: the shell reads the state from the kernel; the event is for a toast,
     /// "Mira stopped"). A toast can name <c>by</c>.</summary>
     public event Action<string, string, string> PlayChanged;
@@ -283,8 +283,12 @@ public sealed class SessionClient : IDisposable
     /// Play or Stop (each copy runs as it opened).</summary>
     public bool? Running { get; private set; }
     public string RunBy { get; private set; }
+    /// <summary>Pause for everyone; stopped, the next Play starts paused on its first frame.</summary>
     public void Pause() => SendPlay("pause");
+    /// <summary>Resume for everyone; stopped, lets go of a Pause pressed before Play.</summary>
     public void Resume() => SendPlay("resume");
+    /// <summary>Step (F3) for everyone: one frame, pausing first; refused while stopped.</summary>
+    public void Step() => SendPlay("step");
     /// <summary>Drive the player: the first to press Play, or a take-over from whoever has it.</summary>
     public void TakeInput() => SendPlay("take");
     public void ReleaseInput() => SendPlay("release");
@@ -436,8 +440,19 @@ public sealed class SessionClient : IDisposable
                 // Play and Stop are the session's: this copy's game follows (on joining too), the kernel's own way
                 if (running is bool run && Kernel.Live is { } live && (run != live.Running || action == "run"))
                 {
+                    if (run) live.Runtime.Paused = Paused;   // paused before Play: the run takes its first frame and holds
                     try { if (run) live.Play(Who.Peer); else live.Stop(Who.Peer); }
                     catch (CommandError ce) { Messages.Add($"{(run ? "play" : "stop")} here: {ce.Message}"); }
+                }
+                // Pause, Resume and Step are the session's too (stopped, Pause is pressed before Play)
+                if (Kernel.Live is { } held)
+                {
+                    try
+                    {
+                        if (action == "step") held.Step(1, Who.Peer);
+                        else if (Paused != held.Paused) { if (Paused) held.Pause(Who.Peer); else held.Resume(Who.Peer); }
+                    }
+                    catch (CommandError ce) { Messages.Add($"{action} here: {ce.Message}"); }
                 }
                 Running = running;
                 PlayChanged?.Invoke(action, SessionServer.S(m, "by"), SessionServer.S(m, "previous"));

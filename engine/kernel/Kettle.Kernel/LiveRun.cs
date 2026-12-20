@@ -16,13 +16,22 @@ public sealed partial class LiveBridge
     /// <summary>How long this run has gone (the game's own seconds: pauses don't count), 0 when stopped.</summary>
     public double RunSeconds => Runtime.PlaySeconds;
 
-    /// <summary>Starts the open scene from its base and runs it. While running already it is a restart.</summary>
+    /// <summary>Starts the open scene from its base and runs it. While running already it is a restart. With Pause
+    /// pressed before (<see cref="StartsPaused"/>), the run takes its first frame (Awake, Start, the first Update) and
+    /// holds there, paused, as Unity's Play does with its Pause button down.</summary>
     public LiveScene Play(Who who)
     {
         NeedLive(Kernel.ActiveScene);
+        bool paused = Runtime.Paused && !Running;
         Runtime.Play();   // every scene unloaded, the clock at 0, the game booted
         var s = Start();
-        Kernel.Playback(who, "play");
+        if (paused)
+        {
+            Runtime.Step(1);
+            Runtime.Paused = true;
+            Kernel.Frame = Runtime.Frame;
+        }
+        Kernel.Playback(who, paused ? "play paused" : "play");
         return s;
     }
 

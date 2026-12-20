@@ -123,13 +123,25 @@ public sealed partial class LiveBridge
 
     // ---- playback ----
 
-    public void Pause(Who who) { Runtime.Paused = true; Kernel.Playback(who, "pause"); }
-    public void Resume(Who who) { if (!Running) return; Runtime.Paused = false; Kernel.Playback(who, "resume"); }   // stopped: held at its start (LiveRun.cs)
+    /// <summary>Paused: running, the game holds still. Stopped, it is Pause pressed before Play: the next run starts
+    /// paused on its first frame (<see cref="StartsPaused"/>).</summary>
+    public bool Paused => Runtime.Paused;
+    /// <summary>Stopped with Pause pressed: Play will run one frame and hold there.</summary>
+    public bool StartsPaused => !Running && Runtime.Paused;
 
+    /// <summary>Pause. Stopped, it holds the next run on its first frame instead (the stopped scene keeps going).</summary>
+    public void Pause(Who who) { Runtime.Paused = true; Kernel.Playback(who, Running ? "pause" : "pause before play"); }
+    /// <summary>Resume. Stopped, it lets go of a Pause pressed before Play.</summary>
+    public void Resume(Who who) { Runtime.Paused = false; Kernel.Playback(who, Running ? "resume" : "resume before play"); }
+
+    /// <summary>Step (F3): exactly <paramref name="frames"/> frames, pausing first if the game is running, so it holds
+    /// after them. Stopped, a stopped frame each (only engine components and [ExecuteAlways] scripts run).</summary>
     public void Step(int frames, Who who)
     {
         if (frames < 1) throw new CommandError("step takes a number of frames (1 or more)");
+        if (Running) Runtime.Paused = true;
         Runtime.Step(frames);
+        Kernel.Frame = Runtime.Frame;
         Kernel.Playback(who, $"step {frames}");
     }
 
