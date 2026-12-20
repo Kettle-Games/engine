@@ -18,7 +18,7 @@ public sealed class Value : IEquatable<Value>
     public readonly ValueKind Kind;
     readonly bool b;
     readonly double n;
-    readonly string s;              // string value, or the number's text
+    readonly string s;              // string value, or the number's text when it isn't the shortest (null: it is)
     readonly Value[] items;         // array items, or object member values
     readonly string[] keys;         // object member names
 
@@ -29,7 +29,11 @@ public sealed class Value : IEquatable<Value>
     public static readonly Value True = new(ValueKind.Bool, b: true);
     public static readonly Value False = new(ValueKind.Bool, b: false);
     public static Value Of(bool v) => v ? True : False;
-    public static Value Of(double v) => new(ValueKind.Number, n: v, s: FormatNumber(v));
+    public static Value Of(double v)
+    {
+        if (double.IsNaN(v) || double.IsInfinity(v)) throw new ArgumentException("numbers must be finite");
+        return new(ValueKind.Number, n: v);
+    }
     public static Value Of(string v) => v == null ? Null : new(ValueKind.String, s: v);
     public static Value Number(string text) => new(ValueKind.Number, n: double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture), s: text);
     public static Value Array(params Value[] items) => new(ValueKind.Array, items: items ?? System.Array.Empty<Value>());
@@ -48,7 +52,7 @@ public sealed class Value : IEquatable<Value>
     public bool AsBool => Kind == ValueKind.Bool ? b : throw Wrong("a bool");
     public double AsNumber => Kind == ValueKind.Number ? n : throw Wrong("a number");
     public string AsString => Kind == ValueKind.String ? s : throw Wrong("a string");
-    public string NumberText => Kind == ValueKind.Number ? s : throw Wrong("a number");
+    public string NumberText => Kind == ValueKind.Number ? s ?? FormatNumber(n) : throw Wrong("a number");
     public int Count => Kind is ValueKind.Array or ValueKind.Object ? items.Length : 0;
     public Value this[int i] => Kind is ValueKind.Array or ValueKind.Object ? items[i] : throw Wrong("an array");
     public string KeyAt(int i) => Kind == ValueKind.Object ? keys[i] : throw Wrong("an object");
@@ -93,10 +97,18 @@ public sealed class Value : IEquatable<Value>
     public static string FormatNumber(double d)
     {
         if (double.IsNaN(d) || double.IsInfinity(d)) throw new ArgumentException("numbers must be finite");
-        if (d == Math.Floor(d) && Math.Abs(d) < 1e15) return ((long)d).ToString(CultureInfo.InvariantCulture);
-        float f = (float)d;
-        if ((double)f == d) return f.ToString("R", CultureInfo.InvariantCulture);
-        return d.ToString("R", CultureInfo.InvariantCulture);
+        Span<char> text = stackalloc char[32];
+        return new string(text[..FormatNumber(d, text)]);
+    }
+
+    /// <summary><see cref="FormatNumber(double)"/> into <paramref name="text"/> (32 chars hold any), without allocating.</summary>
+    static int FormatNumber(double d, Span<char> text)
+    {
+        int n;
+        if (d == Math.Floor(d) && Math.Abs(d) < 1e15) ((long)d).TryFormat(text, out n, default, CultureInfo.InvariantCulture);
+        else if ((double)(float)d == d) ((float)d).TryFormat(text, out n, "R", CultureInfo.InvariantCulture);
+        else d.TryFormat(text, out n, "R", CultureInfo.InvariantCulture);
+        return n;
     }
 
     // ---- JSON ----
@@ -134,17 +146,21 @@ public sealed class Value : IEquatable<Value>
         // names, and short strings and numbers as whole values (values are immutable, so equal ones can be one)
         readonly HashSet<string> pool = new(StringComparer.Ordinal);
         readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> lookup;
-        readonly Dictionary<string, Value> strings = new(StringComparer.Ordinal), numbers = new(StringComparer.Ordinal);
-        readonly Dictionary<string, Value>.AlternateLookup<ReadOnlySpan<char>> stringLookup, numberLookup;
+        readonly Dictionary<string, Value> strings = new(StringComparer.Ordinal);
+        readonly Dictionary<string, Value>.AlternateLookup<ReadOnlySpan<char>> stringLookup;
+        readonly Dictionary<double, Value> numbers = new();   // numbers written in their shortest form, by value
+        readonly Dictionary<string, Value> texts = new(StringComparer.Ordinal);   // and the others ("0.50"), by their text
+        readonly Dictionary<string, Value>.AlternateLookup<ReadOnlySpan<char>> textLookup;
         readonly List<List<Value>> values = new();     // a scratch list per depth
         readonly List<List<string>> names = new();
-        const int Short = 32, Most = 65536;
+        readonly List<string[]> lastNames = new();     // per depth, the names of the last object: a list of objects shares them
+        const int Short = 32, Most = 65536, MostNumbers = 4096;
 
         public Utf8Parser()
         {
             lookup = pool.GetAlternateLookup<ReadOnlySpan<char>>();
             stringLookup = strings.GetAlternateLookup<ReadOnlySpan<char>>();
-            numberLookup = numbers.GetAlternateLookup<ReadOnlySpan<char>>();
+            textLookup = texts.GetAlternateLookup<ReadOnlySpan<char>>();
         }
 
         string Text(ReadOnlySpan<byte> utf8)
@@ -171,14 +187,28 @@ public sealed class Value : IEquatable<Value>
             return v;
         }
 
+        // A number keeps its text only when that isn't the shortest that reads back the same ("0.50", "1e3"): most
+        // are, and making a string for each of a scene's 150k numbers was a fifth of reading it.
         Value Number(ReadOnlySpan<byte> utf8)
         {
-            if (utf8.Length > Short) return new(ValueKind.Number, n: double.Parse(utf8, NumberStyles.Float, CultureInfo.InvariantCulture), s: Encoding.UTF8.GetString(utf8));
-            Span<char> chars = stackalloc char[Short];
-            int n = Encoding.UTF8.GetChars(utf8, chars);
-            if (numberLookup.TryGetValue(chars[..n], out var known)) return known;
-            var v = new Value(ValueKind.Number, n: double.Parse(utf8, NumberStyles.Float, CultureInfo.InvariantCulture), s: new string(chars[..n]));
-            if (numbers.Count < Most) numbers[v.s] = v;
+            double d = double.Parse(utf8, NumberStyles.Float, CultureInfo.InvariantCulture);
+            Span<char> shortest = stackalloc char[32];
+            int n = FormatNumber(d, shortest);
+            bool same = n == utf8.Length;
+            for (int i = 0; same && i < n; i++) same = shortest[i] == utf8[i];
+            if (!same)
+            {
+                if (utf8.Length > Short) return new(ValueKind.Number, n: d, s: Encoding.UTF8.GetString(utf8));
+                Span<char> chars = stackalloc char[Short];
+                int c = Encoding.UTF8.GetChars(utf8, chars);
+                if (textLookup.TryGetValue(chars[..c], out var same1)) return same1;
+                var odd = new Value(ValueKind.Number, n: d, s: new string(chars[..c]));
+                if (texts.Count < MostNumbers) texts[odd.s] = odd;
+                return odd;
+            }
+            if (numbers.TryGetValue(d, out var known)) return known;
+            var v = new Value(ValueKind.Number, n: d);
+            if (numbers.Count < MostNumbers) numbers[d] = v;
             return v;
         }
 
@@ -209,12 +239,23 @@ public sealed class Value : IEquatable<Value>
                         r.Read();
                         list.Add(Read(ref r, depth + 1));
                     }
-                    var v = new Value(ValueKind.Object, keys: keys.ToArray(), items: list.ToArray());
+                    while (lastNames.Count <= depth) lastNames.Add(null);
+                    var shared = lastNames[depth];
+                    if (!SameNames(shared, keys)) lastNames[depth] = shared = keys.ToArray();
+                    var v = new Value(ValueKind.Object, keys: shared, items: list.ToArray());
                     list.Clear(); keys.Clear();
                     return v;
                 }
                 default: throw new JsonException("unexpected JSON " + r.TokenType);
             }
+        }
+
+        // names are pooled strings, so the same name is the same string
+        static bool SameNames(string[] a, List<string> b)
+        {
+            if (a == null || a.Length != b.Count) return false;
+            for (int i = 0; i < a.Length; i++) if (!ReferenceEquals(a[i], b[i])) return false;
+            return true;
         }
 
         static List<T> Scratch<T>(List<List<T>> lists, int depth)
@@ -233,7 +274,10 @@ public sealed class Value : IEquatable<Value>
         {
             case ValueKind.Null: sb.Append("null"); break;
             case ValueKind.Bool: sb.Append(b ? "true" : "false"); break;
-            case ValueKind.Number: sb.Append(s); break;
+            case ValueKind.Number:
+                if (s != null) sb.Append(s);
+                else { Span<char> text = stackalloc char[32]; sb.Append(text[..FormatNumber(n, text)]); }
+                break;
             case ValueKind.String: WriteString(sb, s); break;
             case ValueKind.Array:
                 sb.Append('[');
