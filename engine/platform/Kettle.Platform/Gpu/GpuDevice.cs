@@ -265,7 +265,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
             if (readBuffer != null) SDL_ReleaseGPUTransferBuffer(Handle, readBuffer);
             var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size = size };
             readBuffer = SDL_CreateGPUTransferBuffer(Handle, &tci);
-            readSize = size;
+            readSize = readBuffer == null ? 0 : size;
+            if (readBuffer == null) throw Removed("no read-back buffer");
         }
         var tb = readBuffer;
         var copy = SDL_BeginGPUCopyPass(cmd);
@@ -276,12 +277,24 @@ public sealed unsafe partial class GpuDevice : IDisposable
         var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
         SDL_WaitForGPUFences(Handle, true, &fence, 1);
         SDL_ReleaseGPUFence(Handle, fence);
-        byte* p = (byte*)SDL_MapGPUTransferBuffer(Handle, tb, false);
+        byte* p = (byte*)Map(Handle, tb, false);
         new ReadOnlySpan<byte>(p, (int)size).CopyTo(into);
         SDL_UnmapGPUTransferBuffer(Handle, tb);
         frame.End();
         FrameIndex++;
     }
+
+    /// <summary>Maps a transfer buffer. A lost device (D3D12's "device removed", a GPU reset) maps nothing: that
+    /// throws, naming it, instead of an access violation in the copy that follows.</summary>
+    internal static void* Map(SDL_GPUDevice* device, SDL_GPUTransferBuffer* buffer, bool cycle)
+    {
+        void* p = (void*)SDL_MapGPUTransferBuffer(device, buffer, cycle);
+        if (p == null) throw Removed("a transfer buffer couldn't be mapped");
+        return p;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static InvalidOperationException Removed(string what) => new($"GPU device removed: {what} ({SDL_GetError()})");
 
     /// <summary>Writes RGBA8 pixels as a PNG.</summary>
     public static void WritePng(string path, byte[] rgba, int width, int height)

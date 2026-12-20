@@ -23,6 +23,7 @@ public interface IFacesView
 /// </summary>
 public sealed class LineRenderer : Renderer, IFacesView
 {
+    static readonly int GlassArcId = Shader.PropertyToID("_GlassArc");
     /// <summary>The points (Unity's saved names): the first <see cref="m_PositionCount"/> are the line's; the array
     /// can be longer, as a buffer.</summary>
     [SerializeField] Vector3[] m_Positions = new Vector3[2];
@@ -195,6 +196,14 @@ public sealed class LineRenderer : Renderer, IFacesView
             builtAlignment = alignment; builtLoop = loop; builtWorldSpace = useWorldSpace;
             dirty = false;
         }
+        if (SceneRenderer.IsGlassLine(MaterialAt(0)))
+        {
+            // Bards' wheel wedge: frosted glass over the finished picture, its arc a distance field in this object's space
+            var arc = block != null && block.values.TryGetValue(GlassArcId, out var b) ? b
+                : MaterialAt(0).values.TryGetValue(GlassArcId, out var mv) ? mv : new Vector4(1.5708f, 0.3f, 1, 0.1f);
+            renderer.DrawGlassLine(world, arc, colorGradient.Evaluate(0.5f), sortingOrder);
+            return;
+        }
         Color color = colorGradient.Evaluate(0.5f), emissive = Color.black;
         float metallic = 0, roughness = 0.5f;
         if (HasInputs)
@@ -202,6 +211,12 @@ public sealed class LineRenderer : Renderer, IFacesView
             Color m = Color.white;
             Inputs(0, ref m, ref emissive, ref metallic, ref roughness);
             color = new Color(color.r * m.r, color.g * m.g, color.b * m.b, color.a * m.a);
+        }
+        if (MaterialAt(0)?.shader?.name == SceneRenderer.OverlayLineShader)
+        {
+            // Bards' plain wheel line: unlit, its colour × the material's _Color, see-through
+            renderer.DrawMesh(mesh, 0, drawWorld, new Color(0, 0, 0, color.a), new Color(color.r, color.g, color.b), 0, 1, false, color.a < 1);
+            return;
         }
         renderer.DrawMesh(mesh, 0, drawWorld, color, emissive, metallic, roughness, casts);
     }

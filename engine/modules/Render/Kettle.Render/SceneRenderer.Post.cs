@@ -120,6 +120,7 @@ public sealed partial class SceneRenderer
             picture = uiLayer = hdrOutput = RenderGraph.Handle.None;
             composite.Writes(AddUpscalePasses(builtScale < 1)).Execute(p => DrawPost(p, bloomTop, dofV));
             var blurred = AddBackdropPasses(output);
+            overlayFormat = Output?.Format ?? GpuFormat.Rgba8Srgb;
             var overlay = graph.AddPass("overlay").Writes(output, load: true).Execute(DrawOverlay);
             if (blurred.Valid) overlay.Reads(blurred);
             result = output;

@@ -26,7 +26,7 @@ public sealed partial class SceneRenderer
     /// <summary>The blurred copy of last frame's picture (null when no overlay wants one).</summary>
     public GpuTexture Backdrop => backdrop.Valid ? graph.Get(backdrop) : null;
 
-    bool WantBackdrop => Overlay is IBackdropOverlay { WantsBackdrop: true };
+    bool WantBackdrop => Overlay is IBackdropOverlay { WantsBackdrop: true } || glassWanted;
 
     void CreateBackdropPipeline()
     {
