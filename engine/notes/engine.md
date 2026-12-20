@@ -68,9 +68,12 @@ keys, every menu tab, a host and a joiner side by side) and measured bards-play'
 
 1. **Sound and music mix: nothing found.** The synth's source is 2D at volume 1 with no mixer group, as Bards sets
    it, so its level is MeltySynth's own (peaks at −21 dBFS in bards-notes.wav). No clicks at block edges (the
-   largest second difference is a normal attack). Unchecked without Unity to compare: Kettle pans a 3D stereo
-   source by summing it to mono with an equal-power law that keeps the centre at full level; FMOD may put the centre
-   3 dB lower, which would make 3D sources (muses, songbirds) a little louder here than in Unity.
+   largest second difference is a normal attack). Panning of 3D sources matches Unity's manual where it says
+   anything: at Spatial Blend 1 "all channels [are] down-mixed to mono and attenuated according to distance and
+   direction", and a Spread of 0 puts every channel at one place, as Kettle does. The manual doesn't give the pan
+   law: Kettle keeps a centred source at full level; if Unity's is 3 dB lower there, 3D sources (muses,
+   songbirds) are that much louder here. Left as it is until someone can compare by ear in Unity (safer than a
+   guessed change).
 2. **UI text: nothing found.** TextMeshPro text draws as MSDF (sharp at every size) and logs no `not yet:` line.
 3. **Map screen: as Bards draws it**: the tabs, the parchment, roads, river, places, the player's marker, the hints.
 4. **Journal: as Bards draws it.** The zone banner ("Swell / G major, 4/4") shows faintly through the menu's dark
