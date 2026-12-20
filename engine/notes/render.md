@@ -212,7 +212,8 @@ comes from the position's and uv's screen derivatives. It fades to the flat aver
 A converted model (`Model`, a .kmodel) now draws a sub-mesh with the flat look when its saved `m_Materials` names a
 Flat Lit (or Foliage) material; without them it keeps the .kmodel's own material as before. Check
 `render-flat-lit-masonry`. Picture: docs/status/render/flat-lit-masonry.png. Not yet in the built world: the converter
-writes the landmarks' walls as Models without `m_Materials` (see Questions).
+writes the landmarks' walls as Models without `m_Materials` (see Questions). With a local trial of that converter
+hook, the built ruins look like docs/status/render/bards-masonry.png (and the run's logged problems fell from 86 to 15).
 
 **DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
 handed and in its runtime's persistent scene (DontDestroyOnLoad), as Unity draws them. The runtime's other scenes are
