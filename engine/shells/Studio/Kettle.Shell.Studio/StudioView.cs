@@ -38,6 +38,7 @@ public sealed partial class StudioShell
             case "fov":
                 if (Camera.Fov != fovWordOf) { fovWordOf = Camera.Fov; fovWord = Camera.Fov.ToString("0", CultureInfo.InvariantCulture) + "°"; }
                 return fovWord;
+            case "terrain": return "Terrain";
             default: return null;
         }
     }

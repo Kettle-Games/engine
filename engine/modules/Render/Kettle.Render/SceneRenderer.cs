@@ -453,7 +453,9 @@ public sealed partial class SceneRenderer : IDisposable
 
     static readonly Zone prepareZone = Profiler.Zone("render prepare"), executeZone = Profiler.Zone("render passes"), presentZone = Profiler.Zone("render present"),
         callbacksZone = Profiler.Zone("render callbacks"), gatherZone = Profiler.Zone("render gather"), facingZone = Profiler.Zone("render facing"),
-        meshZone = Profiler.Zone("render mesh upload"), modelZone = Profiler.Zone("render model load");
+        meshZone = Profiler.Zone("render mesh upload"), modelZone = Profiler.Zone("render model load"),
+        textureZone = Profiler.Zone("render texture upload"),
+        drawsMeshesZone = Profiler.Zone("render mesh renderers"), otherDrawsZone = Profiler.Zone("render other drawers (terrain)");
     static readonly Plot drawsPlot = Profiler.Plot("draws"), lightsPlot = Profiler.Plot("point lights"), shadowPlot = Profiler.Plot("shadow draws");
 
     void Prepare(LiveScene scene)
@@ -696,7 +698,7 @@ public sealed partial class SceneRenderer : IDisposable
                 case SkinnedMeshRenderer r: AddSkinned(r, world); break;
                 case Light l: AddLight(l, world); break;
                 case Volume v: AddVolume(v, world); break;
-                case IDrawsMeshes m: m.Draw(this, world); break;
+                case IDrawsMeshes m: using ((m is MeshRenderer ? drawsMeshesZone : otherDrawsZone).Begin()) m.Draw(this, world); break;
                 case IFacesView f: facing.Add((f, world)); break;
             }
             if (renderer != null && renderer.lodFade != 0)

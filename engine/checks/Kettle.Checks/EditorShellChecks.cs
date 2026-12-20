@@ -161,12 +161,12 @@ static partial class EditorChecks
         Run(5);
         Expect.That(At("tool scale").X < At("tool select").X, "dragging Scale above Select puts it first in the pill");
         var saved = studio.Tools.Save();
-        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure,-colliders,-navmesh,-wireframe,-gizmos,-speed,-fov,-game cost,console", string.Join(",", saved), "the saved order");
+        Expect.Equal("scale,select,move,-rotate,-rect,local,snap,frame,-measure,-colliders,-navmesh,-wireframe,-gizmos,-speed,-fov,-game cost,terrain,console", string.Join(",", saved), "the saved order");
         string settingsFile = Path.Combine(Paths.Scratch("shell-settings"), "editor.json");
         var settings = EditorSettings.Load(settingsFile);
         settings.Pills["default"] = saved;
         settings.Save();
-        var again = new PillTools();
+        var again = new PillTools(StudioShell.GameTools);
         again.Load(EditorSettings.Load(settingsFile).Pills["default"]);
         Expect.Equal(string.Join(",", saved), string.Join(",", again.Save()), "editor.json keeps the pill");
         Click("pill reset");
