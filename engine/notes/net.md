@@ -397,6 +397,20 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## macOS: 152 B in the transport poll (20 Dec)
+
+engine-apple at next 2f93822 failed net-predict: "transport poll 152 B". LiteNetLib (2.1.5) keeps each peer's
+unreliable packets in two arrays, swapped as it sends. They start at 8 and double on the sending thread (ours)
+whenever more wait than they hold. 152 B is a 16-slot array: the first doubling. On a slow machine (the Mac's frames
+reach 140 ms), or with SimulatedTransport letting a backlog of held sends go in one poll, more than 8 wait for one
+peer between LiteNetLib's sends.
+
+`UdpTransport` now makes both arrays 256 (`UnreliableUpFront`) when a peer connects. It does this under LiteNetLib's
+own lock, through its internal fields (no public way), as the packet and event pools are already filled up front. A
+`DynamicDependency` keeps the fields in the ahead-of-time player; the built players' logs show no warning.
+`net-burst` (new) sends 100 unreliable messages to one player in a frame, five times. Without the change it
+allocates 2016 B every run (the doublings 16 + 32 + 64 + 128); with it, 0.
+
 ## live-sessions-tls: "Oak readable on the wire", once (20 Dec)
 
 Linux at next b272f88 failed once: the relay found "Oak" in the bytes between the clients and `kettle serve`. Nothing
