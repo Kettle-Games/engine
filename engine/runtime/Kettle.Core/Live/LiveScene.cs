@@ -30,6 +30,9 @@ public sealed partial class LiveScene
     }
 
     public int Count => entities.Count;
+    internal int BehaviourCount => behaviours.Count;
+    internal int CoroutineCount => coroutines.Count;
+    internal int DestroyLaterCount => destroyLater.Count;
     public IEnumerable<Entity> Entities => entities.Values;
     /// <summary>The top-level entities, in order (Unity's GetRootGameObjects).</summary>
     public Entity[] GetRootGameObjects() => roots.ToArray();
