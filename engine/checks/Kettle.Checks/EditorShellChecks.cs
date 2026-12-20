@@ -647,8 +647,50 @@ static partial class EditorChecks
         Expect.That(studio.Toasts.Latest?.Contains("metallic 0.6 -> 0.2") == true, $"and the toast says so (\"{studio.Toasts.Latest}\")");
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(10);
         Expect.Equal("0.6", Metal(), "Ctrl Z puts it back");
+
+        // ---- Open large: a list gets a summary and Open large, and opens in the library's wide window ----
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null); Run(30);
+        k.Run("select World/Oak", Who.Script);
+        k.Run("set World/Oak.Shape.waypoints [[0,0,0],[1,0,2],[3,0,1],[4,1,0]]", Who.Script);
+        k.Run("set World/Oak.Shape.stops [{\"name\":\"gate\",\"wait\":1},{\"name\":\"well\",\"wait\":2}]", Who.Script);
+        Run(10);
+        if (!Shown("open large Shape.waypoints")) Click("card Shape");
+        Expect.That(Shown("open large Shape.waypoints") && Shown("open large Shape.stops"), "a list's card line has Open large");
+        Click("open large Shape.waypoints");
+        Expect.Equal("World/Oak.Shape.waypoints", studio.LargeAddress?.Replace(k.Scene.FindPath("World/Oak").Id.ToString(), "World/Oak"), "it opens the field");
+        Expect.That(studio.PinBottom && Shown("large 3") && Shown("large add") && Shown("large remove 0") && At("large 0").W > 500,
+            "in the library's wide window, a row for each item");
+        string Waypoints() => k.Run("get World/Oak.Shape.waypoints", Who.Check).Text.Replace(" ", "");
+        Click("large 1");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
+        studio.Frame(rest with { Typed = "5, 0, 5" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(10);
+        Expect.Equal("[[0,0,0],[5,0,5],[3,0,1],[4,1,0]]", Waypoints(), "a row's field sets its item (a vector as x, y, z)");
+        Click("large remove 0");
+        Expect.Equal("[[5,0,5],[3,0,1],[4,1,0]]", Waypoints(), "a row's x removes it");
+        Click("large add");
+        Expect.Equal("[[5,0,5],[3,0,1],[4,1,0],[4,1,0]]", Waypoints(), "Add puts a copy of the last at the end");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(10);
+        Expect.Equal("[[5,0,5],[3,0,1],[4,1,0]]", Waypoints(), "each change is one undo");
+        bytes = Steady(studio, c, rest);
+        Expect.That(bytes < 512, $"with a field open large: {bytes} B a frame");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null); Run(30);
+        Expect.That(studio.LargeAddress == null && !studio.PinBottom, "Esc closes it");
+        // a list of a nested class's rows is a table, a column for each member
+        Click("open large Shape.stops");
+        Expect.That(Shown("large 0.name") && Shown("large 1.wait") && At("large 0.wait").X > At("large 0.name").Right, "a list of rows is a table");
+        Click("large 1.wait");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
+        studio.Frame(rest with { Typed = "7" }, c, null);
+        studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Run(10);
+        Expect.Equal("[{\"name\":\"gate\",\"wait\":1},{\"name\":\"well\",\"wait\":7}]", k.Run("get World/Oak.Shape.stops", Who.Check).Text.Replace(" ", ""), "a cell sets its member");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null); Run(30);
+        k.Run("clear World/Oak.Shape.waypoints", Who.Check);
+        k.Run("clear World/Oak.Shape.stops", Who.Check);
         studio.Dispose();
-        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected, the kettle menu, the console, the pill's second row and Ctrl Z for your own changes; 0 B at rest");
+        Note.Add("the 2026-12-19 shell, round 3: the scene and session corners growing into their panels, the tool pill with Library, Play's compact pill, the library (categories, tiles, an asset's pane, drag to place); round 4's labels above values, several selected, the kettle menu, the console, the pill's second row and Ctrl Z for your own changes, Open large; 0 B at rest");
     }
 
     static Vector3 Position(Kernel.Kernel k)

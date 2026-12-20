@@ -211,6 +211,7 @@ public sealed partial class StudioShell
         RefreshLibrary();
         ui.Panel(r, 22);
         var was = c.ClipWithin(r);
+        if (large != null) { LargeWindow(r, input); c.Clip(was); return; }
 
         // the top: Library, search, grid or list, New, Import, close
         const float pad = 14, headH = 34;
