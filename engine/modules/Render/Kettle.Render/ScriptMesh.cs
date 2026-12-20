@@ -60,24 +60,25 @@ public sealed class Mesh : Object, ITriangleSource
     /// <summary>Kettle keeps every mesh's data: always true.</summary>
     public bool isReadable => true;
 
-    // Unity's getters hand out copies, and so do these
-    public Vector3[] vertices { get => (Vector3[])positions.Clone(); set { positions = Copy(value); Touch(); } }
-    public Vector3[] normals { get => (Vector3[])normalArray.Clone(); set { normalArray = Copy(value); Touch(); } }
-    public Vector4[] tangents { get => (Vector4[])tangentArray.Clone(); set { tangentArray = Copy(value); Touch(); } }
-    public Vector2[] uv { get => (Vector2[])uv0.Clone(); set { uv0 = Copy(value); Touch(); } }
+    // Unity's getters hand out copies, and so do these; the setters copy into the arrays already held when the length
+    // is the same (Bards rewrites cloth and hair every frame: no allocation then)
+    public Vector3[] vertices { get => (Vector3[])positions.Clone(); set { positions = Into(positions, value); Touch(); } }
+    public Vector3[] normals { get => (Vector3[])normalArray.Clone(); set { normalArray = Into(normalArray, value); Touch(); } }
+    public Vector4[] tangents { get => (Vector4[])tangentArray.Clone(); set { tangentArray = Into(tangentArray, value); Touch(); } }
+    public Vector2[] uv { get => (Vector2[])uv0.Clone(); set { uv0 = Into(uv0, value); Touch(); } }
     /// <summary>UV channel 1 (Unity's second; the first two numbers of <see cref="SetUVs(int, List{Vector4})"/>'s).</summary>
     public Vector2[] uv2 { get => Two(channel1); set { channel1 = Four(value); Touch(); } }
     /// <summary>UV channel 2 (Unity's third).</summary>
     public Vector2[] uv3 { get => Two(channel2); set { channel2 = Four(value); Touch(); } }
-    public Color[] colors { get => (Color[])colorArray.Clone(); set { colorArray = Copy(value); Touch(); } }
+    public Color[] colors { get => (Color[])colorArray.Clone(); set { colorArray = Into(colorArray, value); Touch(); } }
 
     /// <summary>Each vertex's bones and weights, for a <see cref="SkinnedMeshRenderer"/> (one per vertex).</summary>
-    public BoneWeight[] boneWeights { get => (BoneWeight[])weightArray.Clone(); set { weightArray = Copy(value); Touch(); } }
+    public BoneWeight[] boneWeights { get => (BoneWeight[])weightArray.Clone(); set { weightArray = Into(weightArray, value); Touch(); } }
 
     /// <summary>Each bone's matrix from the mesh's space into the bone's at the pose the mesh was modelled in, in
     /// Kettle's row-vector (System.Numerics) order: the transpose of how Unity prints it. Indexed as the renderer's
     /// <see cref="SkinnedMeshRenderer.bones"/>.</summary>
-    public Matrix4x4[] bindposes { get => (Matrix4x4[])poseArray.Clone(); set { poseArray = Copy(value); Touch(); } }
+    public Matrix4x4[] bindposes { get => (Matrix4x4[])poseArray.Clone(); set { poseArray = Into(poseArray, value); Touch(); } }
 
     public void GetBoneWeights(List<BoneWeight> into) { into.Clear(); into.AddRange(weightArray); }
     public void GetBindposes(List<Matrix4x4> into) { into.Clear(); into.AddRange(poseArray); }
@@ -228,7 +229,8 @@ public sealed class Mesh : Object, ITriangleSource
     /// <summary>Normals from the triangles: each vertex takes the area-weighted sum of its faces' normals.</summary>
     public void RecalculateNormals()
     {
-        var n = new Vector3[positions.Length];
+        var n = normalArray.Length == positions.Length ? normalArray : new Vector3[positions.Length];
+        Array.Clear(n);
         foreach (var s in subs)
             for (int t = 0; t + 2 < s.Count; t += 3)
             {
@@ -364,6 +366,14 @@ public sealed class Mesh : Object, ITriangleSource
     public override string ToString() => $"{name} (Mesh)";
 
     static T[] Copy<T>(T[] a) => a == null ? [] : (T[])a.Clone();
+
+    static T[] Into<T>(T[] into, T[] value)
+    {
+        if (value == null) return [];
+        if (into.Length != value.Length) return (T[])value.Clone();
+        Array.Copy(value, into, value.Length);
+        return into;
+    }
 
     static T[] Fill<T>(T[] into, List<T> list)
     {

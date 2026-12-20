@@ -15,7 +15,7 @@ using Kettle.Platform;
 /// shell level|studio|none switch the editor shell (nothing else changes)
 /// type TEXT              type into the text field that has the keyboard (click one first)
 /// key NAME[+NAME]        press editing keys: enter, escape, backspace, tab, delete, ctrl+z, ctrl+s …
-/// drag LABEL by DX DY    press on a widget or handle (e.g. "move x"), move, release · drag at X Y to X Y · [held] keeps it down
+/// drag LABEL by DX DY    press on a widget or handle (e.g. "move x"), move, release · drag at X Y to X Y · [held] keeps it down (drop lets go)
 /// orbit by DX DY         the scene view's camera: Alt + left-drag from the view's middle (orbit the pivot);
 /// look|pan|zoom by DX DY   right-drag (look), middle-drag (pan), Alt + right-drag (zoom)
 /// fly KEYS FRAMES        right button held with view keys (w+a+shift …) held for FRAMES frames
@@ -165,6 +165,11 @@ sealed class ScriptRunner
                 Input.SetButton(w[1], v != 0);
                 return 0;
             }
+            case "drop":
+                if (w.Length != 1) throw new FormatException("drop");
+                shells.Drop();
+                Console.WriteLine("      drop");
+                return 0;
             case "release":
                 if (w.Length != 2) throw new FormatException("release NAME|all");
                 if (w[1] == "all") Input.Clear(); else { Input.SetAxis(w[1], 0); Input.SetButton(w[1], false); }

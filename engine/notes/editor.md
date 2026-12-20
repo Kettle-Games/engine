@@ -5,6 +5,26 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 9: a picked tree in the inspector, picked by its look, and followed while dragged.**
+(`docs/status/editor/r9-tree-crown-picked.png`, `r9-tree-dragging.png`, `r9-tree-released.png`) The Coordinator's three asks on Round 8.
+- The inspector shows the picked tree, not its field's object: "birch 609", "in Props · a placed item of its Scatter
+  Field", a Show Props button (lets the tree go), and a Placed item card: its kind, position (x y z), rotation as
+  degrees (saved as the item's quaternion) and scale, each typed in as one `set …instances[609].position|rotation|scale`.
+  The card's strings are made once per pick and per change, not per frame. × closes it the same as Show Props.
+- A tree is picked by its look: its kind's mesh bounds in the running game (trunk and crown, the first LOD of the
+  kind's Mesh[]), turned and scaled with the tree; then its first collider, then 1 × 2 × 1 m. A click on a crown far
+  from the trunk now picks the tree.
+- During a drag the tree follows the pointer: the editor draws the kind's meshes and materials at the dragged place,
+  turn and size in the scene view (Graphics.RenderMesh with the scene-view camera, render's new path), one call per
+  submesh, nothing allocated. The tree itself stays where it was until release, then one SetItem moves it (one
+  undo). A true per-instance override inside ScatterField would need the game's code to know about the editor, which
+  Kettle doesn't change; the ghost gives the same picture (in the dragging shot both show: the tree at its old place
+  and the dragged one at the handle).
+- F with a tree picked frames that tree, not the whole field (17,736 trees: it framed the sky).
+- Script verb `drop`: lets go of a `drag … held` (a shot can show a drag under way, then its release).
+- Checks: editor-bards-pass (the inspector shows the tree; a rotation typed in degrees saved as a quaternion; scale
+  typed; Show Oak lets go; a click 5.5 m up on a crown picks a tree whose live mesh bounds reach 6 m).
+
 **Round 8: a scattered tree picked and moved.** (`docs/status/editor/r8-scatter-tree-picked.png`,
 `r8-scatter-tree-moved.png`, `r8-scatter-tree-scaled.png`) Ranked item 3 of the Bards pass, the rest of it.
 - A click on one of ScatterField's trees (an item of its `instances` list, not an object) picks that tree: its box

@@ -122,6 +122,7 @@ public sealed partial class StudioShell : IShell
         FollowSessionPlay();
         FollowSceneView();
         FollowItem();
+        ItemGhost(input, renderer);
         TimeFrame();
         if (MeasureFrame(input)) { ui.End(); return; }   // Measure without the editor: nothing of it drawn
         if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); ui.End(); return; }
@@ -139,7 +140,7 @@ public sealed partial class StudioShell : IShell
         view = new Rect(upper.X + 230 + m, upper.Y, Math.Max(0, upper.W - 230 - m), upper.H);
 
         // the camera (Unity's scene view controls): view state, never commands
-        if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
+        if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null && !FrameItem()) Camera.FrameObjects(k.Scene, k.Selection.Selected);
         bool cameraBusy = dragAxis < 0 && Camera.Update(input, view, screenW, screenH, false, ui.Typing);
         if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (!ui.Typing) Shortcuts(input);
@@ -259,7 +260,7 @@ public sealed partial class StudioShell : IShell
         bottomSlide.Target = PinBottom;
         leftSlide.Step(input.Dt); rightSlide.Step(input.Dt); bottomSlide.Step(input.Dt);
 
-        if (keys && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
+        if (keys && input.Tapped(ViewKeys.F) && k.ActiveScene != null && !FrameItem()) Camera.FrameObjects(k.Scene, k.Selection.Selected);
         if (keys && !escaped && input.Key(ShellKeys.Escape))
         {
             if (k.Selection.Selected.Count > 0) Commands.Send("select none");
@@ -1001,7 +1002,7 @@ public sealed partial class StudioShell : IShell
             var origin = world.Translation;
             bool mine = dragAxis >= 0 && id == dragging;
             var at = origin + (mine && dragTool == GizmoTool.Move ? dragDelta : Vector3.Zero);
-            if (ItemOf(id) && ItemScreenBox() is { } ib)
+            if (ItemOf(id) && ItemScreenBox(input) is { } ib)
             {
                 c.Outline(ib, Theme.Accent, 2);
                 c.Text(ib.X, ib.Bottom + 3, item.Label, Theme.Text);
@@ -1315,7 +1316,7 @@ public sealed partial class StudioShell : IShell
         // a click on the handle at the middle (no drag) is a click on the object: one level deeper (see Picking)
         bool click = dragAxis == 3 && Vector2.Distance(dragStart, input.Pointer) <= 4;
         // one command for the whole drag
-        if (!click && ItemOf(dragging)) CommitItem(input);
+        if (!click && ItemOf(dragging)) CommitItem(input);   // the ghost drawn while dragging becomes the field's one change
         else if (!click)
         switch (dragTool)
         {
@@ -1908,6 +1909,7 @@ public sealed partial class StudioShell : IShell
             return;
         }
         if (k.Selection.Selected.Count > 1) { MultiInspector(r); return; }
+        if (ItemOf(id)) { ItemInspector(r); return; }   // a scattered tree picked: that tree, not its field's object
         var o = k.Scene.Get(id);
         RefreshNow(id, ui.Input.Dt);
         var model = Model(id);
