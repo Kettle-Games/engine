@@ -216,6 +216,15 @@ writes the landmarks' walls as Models without `m_Materials` (see Questions). Ski
 lit shader's flat mode (same look; checked in `render-flat-lit`). With a local trial of that converter
 hook, the built ruins look like docs/status/render/bards-masonry.png (and the run's logged problems fell from 86 to 15).
 
+**Bards' muse glow** (render lane, 2026-12-20): a "Bards/Inspiration Glow" material appended to a renderer's
+materials (as MuseObject and Inspiration do) draws its mesh again, added to the picture: a wash plus a rim brightening
+toward the silhouette (`_Color`, `_Power`, `_Base`, `_Intensity`; 0 adds nothing), on Models, MeshRenderers and skinned
+meshes, every sub-mesh (Unity draws an extra material with the last sub-mesh, the whole mesh for Bards' props). The
+glow never tints the renderer's own colour, even when it is its only saved material. "Bards/Inspiration Ring" (the
+composer's circle) is an unlit line added in its colour by its alpha. Both use new additive lit pipelines. Check
+`render-inspiration-glow`. Picture: docs/status/render/inspiration-glow.png. In Bards, Resources.Load<Shader> must
+still find them (engine lane: resources.json).
+
 **Trilight ambient** (render lane, 2026-12-20): `RenderSettings.ambientMode = Trilight` now lights what faces
 sideways with `ambientEquatorColor` (sky above, equator at the sides, ground below, blended by the normal's height);
 before, the equator was ignored and sides got the sky and ground halved. Bards' Atmosphere sets Trilight every frame

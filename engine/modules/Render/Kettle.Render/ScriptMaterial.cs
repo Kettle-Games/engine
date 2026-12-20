@@ -267,7 +267,7 @@ public sealed class Material : ShaderProperties
         || shader.StartsWith("Legacy Shaders/", StringComparison.Ordinal) || shader.StartsWith("Mobile/", StringComparison.Ordinal)
         || shader.StartsWith("Kettle", StringComparison.Ordinal) || shader.StartsWith("Hidden/", StringComparison.Ordinal)
         || shader == "Bards/Grass" || shader == "Bards/Foliage" || shader == "Bards/Flat Lit" || shader == "Bards/Ground Fog" || shader == "Hidden/Bards/Ground Fog Sim"
-        || shader == "Bards/Gradient Sky" || shader == "Bards/Glass Line" || shader == "Bards/Overlay Line" || shader == "Lit";
+        || shader == "Bards/Gradient Sky" || shader == "Bards/Glass Line" || shader == "Bards/Inspiration Glow" || shader == "Bards/Inspiration Ring" || shader == "Bards/Overlay Line" || shader == "Lit";
 
     /// <summary>Logs once per name that a shader isn't drawn as its own (Shader.Find of it, or a material on it).</summary>
     internal static void NotYet(string shader)

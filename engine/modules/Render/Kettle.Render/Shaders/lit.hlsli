@@ -243,6 +243,15 @@ float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, fl
 #ifndef GRASS
 float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
+    if (Params2.z > 2.5)
+    {
+        // Bards' additive passes (the additive pipelines): 4, an unlit line in its colour weighted by its alpha
+        // ("Bards/Inspiration Ring"); 3, "Bards/Inspiration Glow": a wash and a rim brightening toward the silhouette
+        // (Params x rim power, y wash, z intensity)
+        if (Params2.z > 3.5) return float4(BaseColor.rgb * BaseColor.a, 0);
+        float facing = saturate(dot(normalize(i.normal), normalize(CameraPosition.xyz - i.world)));
+        return float4(BaseColor.rgb * ((pow(1 - facing, Params.x) + Params.y) * Params.z), 0);
+    }
     float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, i.uv);
 #ifdef INSTANCED
     base *= i.tint;

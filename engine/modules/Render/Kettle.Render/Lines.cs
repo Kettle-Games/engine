@@ -212,6 +212,12 @@ public sealed class LineRenderer : Renderer, IFacesView
             Inputs(0, ref m, ref emissive, ref metallic, ref roughness);
             color = new Color(color.r * m.r, color.g * m.g, color.b * m.b, color.a * m.a);
         }
+        if (SceneRenderer.IsRing(MaterialAt(0)))
+        {
+            // Bards' composer ring: its colour × the material's _Color, added to the picture by its alpha
+            renderer.DrawRing(mesh, drawWorld, color);
+            return;
+        }
         if (MaterialAt(0)?.shader?.name == SceneRenderer.OverlayLineShader)
         {
             // Bards' plain wheel line: unlit, its colour × the material's _Color, see-through

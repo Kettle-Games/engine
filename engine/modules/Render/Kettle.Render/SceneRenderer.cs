@@ -34,7 +34,7 @@ public sealed partial class SceneRenderer : IDisposable
     public readonly GpuDevice Device;
     /// <summary>Where the renderer's shaders came from (overlays make their pipelines from it too).</summary>
     public readonly Func<string, ShaderStage, byte[]> Shaders;
-    readonly GpuPipeline[] lit = new GpuPipeline[4];   // [blend * 2 + double-sided]
+    readonly GpuPipeline[] lit = new GpuPipeline[6];   // [opaque, blend, additive][double-sided]
     readonly GpuPipeline shadowCaster;
     readonly GpuSampler linear, shadowSampler;
     readonly GpuBuffer lightBuffer;
@@ -152,15 +152,16 @@ public sealed partial class SceneRenderer : IDisposable
                 new VertexAttribute(0, VertexFormat.Float3, 0), new VertexAttribute(1, VertexFormat.Float3, 12),
                 new VertexAttribute(2, VertexFormat.Float2, 24), new VertexAttribute(3, VertexFormat.Float4, 32),
             };
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++)
             {
                 bool blend = i >= 2, twoSided = (i & 1) != 0;
                 lit[i] = device.CreatePipeline(new PipelineDesc
                 {
-                    Name = blend ? (twoSided ? "lit-blend-2s" : "lit-blend") : (twoSided ? "lit-2s" : "lit"), Vertex = vs, Fragment = ps,
+                    Name = (i >= 4 ? "lit-add" : blend ? "lit-blend" : "lit") + (twoSided ? "-2s" : ""), Vertex = vs, Fragment = ps,
                     Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
                     HasDepth = true, DepthTest = blend ? DepthTest.LessEqual : DepthTest.Less, DepthWrite = !blend,
-                    Cull = twoSided ? CullMode.None : CullMode.Back, Blend = blend ? Platform.BlendMode.Alpha : Platform.BlendMode.Opaque,
+                    Cull = twoSided ? CullMode.None : CullMode.Back,
+                    Blend = i >= 4 ? Platform.BlendMode.Additive : blend ? Platform.BlendMode.Alpha : Platform.BlendMode.Opaque,
                 });
             }
             CreateSkinning(attributes);
@@ -831,7 +832,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
-        int pipeline = d.Grass != 0 ? 16 : d.Foliage != 0 ? 17 + (d.Pipeline & 1) : d.Pipeline + (d.Skin != 0 ? 4 : d.InstanceCount > 0 ? 8 : 0);
+        int pipeline = d.Grass != 0 ? 20 : d.Foliage != 0 ? 21 + (d.Pipeline & 1) : d.Pipeline + (d.Skin != 0 ? 6 : d.InstanceCount > 0 ? 12 : 0);
         if (pipeline != boundPipeline)
         {
             // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
