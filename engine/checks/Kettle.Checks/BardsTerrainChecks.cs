@@ -46,7 +46,10 @@ static class BardsTerrainChecks
         Stroke($"paint {Terrain} along (70, -235) (100, -210) (125, -195) (160, -180) radius 2.5 layer \"Dirt\" strength 0.9 falloff 0.4");
         Probe("map", $"terrain detail-map {Terrain} \"Grass\" \"Assets/World/Generated/Grass.png\"");
         Stroke($"detail {Terrain} at (140, -228) radius 11 density 0 falloff 0.3");
-        Stroke($"erase {Terrain} at (140, -228) radius 12 falloff 0");
+        // two oaks east of the hill (Bards' ScatterField at (139.3, -214) and (146.4, -201.3)), seen close before and after
+        L("look at 142.5 41 -207.5 34 130 50"); L("frames 20"); L("shot erase-before.png");
+        Stroke($"erase {Terrain} at (142.5, -207.5) radius 9 falloff 0");
+        L("frames 20"); L("shot erase-after.png"); L(View);
         Stroke($"scatter {Terrain} at (104, -205) (118, -196) (110, -214) radius 9 kind oak density 4 falloff 0.5");
         L("frames 20"); L("shot after.png");
         L(Above); L("frames 20"); L("shot after-above.png"); L(View);
@@ -81,9 +84,13 @@ static class BardsTerrainChecks
         // the pictures: the strokes change the view; undone, it is as before; running shows them as stopped did
         Texture2D Shot(string name) { string p = Path.Combine(dir, name); return File.Exists(p) ? Texture2D.Decode(File.ReadAllBytes(p), p) : null; }
         var (before, afterShot, running, undone) = (Shot("before.png"), Shot("after.png"), Shot("running.png"), Shot("undone.png"));
-        if (before == null || afterShot == null || running == null || undone == null) problems.Add("missing pictures");
+        var (keptOaks, erasedOaks) = (Shot("erase-before.png"), Shot("erase-after.png"));
+        if (before == null || afterShot == null || running == null || undone == null || keptOaks == null || erasedOaks == null) problems.Add("missing pictures");
         else
         {
+            var (erased, _) = Differ(keptOaks, erasedOaks);
+            Note.Add($"erasing two oaks changed {erased:P1} of a close view");
+            Want(erased > 0.01, $"erase: the close view changed only {erased:P1} (the oaks still there?)");
             var (changed, _) = Differ(before, afterShot);
             var (back, backMean) = Differ(before, undone);
             var (play, _) = Differ(afterShot, running);
@@ -92,7 +99,7 @@ static class BardsTerrainChecks
             Want(back < 0.02 && backMean < 2, $"undone, the view differs from before in {back:P2} (mean {backMean:0.00})");
             Want(play < 0.25, $"running, the view differs from stopped in {play:P1}");
         }
-        foreach (var (from, to) in new[] { ("before.png", "terrain-before.png"), ("after.png", "terrain-after.png"), ("running.png", "terrain-running.png"), ("before-above.png", "terrain-before-above.png"), ("after-above.png", "terrain-after-above.png") })
+        foreach (var (from, to) in new[] { ("before.png", "terrain-before.png"), ("after.png", "terrain-after.png"), ("running.png", "terrain-running.png"), ("before-above.png", "terrain-before-above.png"), ("after-above.png", "terrain-after-above.png"), ("erase-before.png", "terrain-erase-before.png"), ("erase-after.png", "terrain-erase-after.png") })
             if (File.Exists(Path.Combine(dir, from))) File.Copy(Path.Combine(dir, from), Paths.Of("docs/status/bards/" + to), overwrite: true);
         if (problems.Count > 0) throw new CheckFailed($"{problems.Count} problem{(problems.Count == 1 ? "" : "s")} (output in {dir}/output.txt):\n  " + string.Join("\n  ", problems));
         Note.Add($"{strokes} strokes on the Overworld (hill, dirt path, mown clearing, trees erased, oaks scattered): one line and one entry each, all undone back to the file as it was");
