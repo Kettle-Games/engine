@@ -91,4 +91,67 @@ static class PlayStopChecks
         Expect.That(built.Playing && p.awakes == 1 && p.validates == 0, $"a built game: awake, never validated ({p.awakes}, {p.validates})");
         Note.Add("a built game skips OnValidate");
     }
+
+    /// <summary>The run pill's Pause and Step (design round 8), kernel side: Pause pressed while stopped holds the next
+    /// run on its first frame (the stopped scene keeps going meanwhile); Step advances exactly one frame, pausing first if
+    /// the game is running; Stop lets go of a Pause pressed before.</summary>
+    [Check("pause-before-play", Order = 27)]
+    static void PauseBeforePlay()
+    {
+        string dir = Paths.Scratch("pause-before-play");
+        KernelChecks.CopyMeadow(dir);
+        using var k = Kernel.Kernel.Open(dir);
+        Expect.That(k.Run("add Player AlwaysProbe", Who.Check).Ok && k.Run("add Player PlainProbe", Who.Check).Ok, "probes added");
+        var r = new Runtime { Deterministic = true, Editing = true };
+        r.Types.Register(typeof(LiveChecks).Assembly);
+        var live = new LiveBridge(k, r);
+        live.Start();
+        live.HoldAtStart();   // as the editor opens: stopped
+        void Tick(int n) { for (int i = 0; i < n; i++) r.Tick(1 / 60.0); }
+        T Probe<T>() where T : Behaviour => live.Active.Find("Player").GetComponent<T>();
+        string Run(string c) { var a = k.Run(c, Who.Check); Expect.That(a.Ok, c + ": " + a.Text); return a.Text; }
+
+        // (a) Pause before Play: stopped, nothing changes but the flag; Play takes one frame and holds
+        Run("pause");
+        Expect.That(!live.Running && live.Paused && live.StartsPaused, "stopped, Pause holds the next run at its start");
+        int always = Probe<AlwaysProbe>().updates;
+        Tick(10);
+        Expect.Equal(always + 10, Probe<AlwaysProbe>().updates, "the stopped scene keeps going ([ExecuteAlways] updates)");
+        Run("play");
+        var plain = Probe<PlainProbe>();
+        var at = live.Active.Find("Player").transform.localPosition;
+        Expect.That(live.Running && live.Paused && !live.StartsPaused, "Play with Pause down: running, paused");
+        Expect.That(r.PlayFrames == 1 && plain.awakes == 1 && plain.updates == 1, $"… on frame 1: Awake, Start and one Update ran ({r.PlayFrames} frames, {plain.awakes} awake, {plain.updates} updates)");
+        Expect.That(Math.Abs(r.PlaySeconds - 1 / 60.0) < 1e-9, $"… with one frame of game time ({r.PlaySeconds} s)");
+        Tick(30);
+        Expect.That(r.PlayFrames == 1 && plain.updates == 1 && live.Active.Find("Player").transform.localPosition == at, "held there while paused");
+
+        // (b) Step: one frame, paused after it; running, it pauses first
+        string stepped = Run("step");
+        Expect.Equal("frame " + r.Frame.ToString(System.Globalization.CultureInfo.InvariantCulture), stepped, "step answers the frame");
+        Expect.That(r.PlayFrames == 2 && plain.updates == 2 && live.Paused, $"Step paused: exactly one frame ({r.PlayFrames})");
+        Expect.Equal(r.Frame, k.Frame, "the kernel's frame follows");
+        Run("resume");
+        Tick(10);
+        Expect.That(!live.Paused && r.PlayFrames == 12, $"resumed, it runs ({r.PlayFrames})");
+        Run("step");
+        Expect.That(live.Paused && r.PlayFrames == 13 && plain.updates == 13, $"Step while running: paused first, then exactly one frame ({r.PlayFrames}, {plain.updates} updates)");
+        Tick(20);
+        Expect.That(r.PlayFrames == 13, "and held after it");
+        Run("step 3");
+        Expect.That(r.PlayFrames == 16 && live.Paused, "step 3: three frames, held");
+
+        // Stop lets go; Pause then Resume while stopped lets go too
+        Run("stop");
+        Expect.That(!live.Running && !live.Paused && !live.StartsPaused, "Stop: stopped, not paused");
+        Run("play");
+        Expect.That(live.Running && !live.Paused && r.PlayFrames == 0, "Play without Pause: runs from frame 0");
+        Run("stop");
+        Run("pause"); Run("resume");
+        Expect.That(!live.StartsPaused, "Resume while stopped lets go of Pause");
+        Run("play");
+        Tick(5);
+        Expect.That(!live.Paused && r.PlayFrames == 5, "… and the run goes");
+        Note.Add("Pause before Play holds the run on frame 1; Step is one frame, pausing first; Stop lets go");
+    }
 }

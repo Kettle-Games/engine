@@ -43,7 +43,7 @@ public sealed partial class SceneRenderer
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    unsafe struct SimUniforms
+    internal unsafe struct SimUniforms
     {
         public Vector4 Window, Params, Params2, Params3, Wind;
         public fixed float Dist[FogDisturbers * 4];
@@ -216,6 +216,29 @@ public sealed partial class SceneRenderer
         pass.Draw(3);
     }
 
+    /// <summary>A sim step's values from its material, taken when the script asks for the blit.</summary>
+    internal static unsafe void SimValues(Material m, ref SimUniforms u)
+    {
+        u.Window = Value(m, SimWindowId);
+        u.Params = Value(m, SimParamsId);
+        u.Params2 = Value(m, SimParams2Id);
+        u.Params3 = Value(m, SimParams3Id);
+        var wind = Value(m, SimWindId);
+        u.Wind = new Vector4(wind.X, wind.Y, 0, 0);
+        fixed (float* dist = u.Dist, vel = u.DistVel)
+        {
+            var d = new Span<Vector4>(dist, FogDisturbers);
+            var v = new Span<Vector4>(vel, FogDisturbers);
+            d.Clear(); v.Clear();
+            if (m.arrays.TryGetValue(DistId, out var da) && da is Vector4[] dv) dv.AsSpan(0, Math.Min(dv.Length, FogDisturbers)).CopyTo(d);
+            if (m.arrays.TryGetValue(DistVelId, out var va) && va is Vector4[] vv) vv.AsSpan(0, Math.Min(vv.Length, FogDisturbers)).CopyTo(v);
+        }
+    }
+
+    /// <summary>Whether a sim step resets its window (Bards' _SimParams3.z), and making one do so.</summary>
+    internal static bool SimResets(in SimUniforms u) => u.Params3.Z > 0.5f;
+    internal static void SimReset(ref SimUniforms u) => u.Params3.Z = 1;
+
     /// <summary>This frame's blits (Bards' fog motion), each its own small pass, before the scene's.</summary>
     unsafe void RunBlits(GpuFrame frame)
     {
@@ -234,25 +257,12 @@ public sealed partial class SceneRenderer
         {
             ref readonly var b = ref blits[i];
             if (b.Dest == null || ReferenceEquals(b.Source, b.Dest)) continue;
-            var m = b.Material;
             var dst = BlitTarget(b.Dest);
             var src = b.Source is RenderTexture rs ? BlitTarget(rs) : b.Source is Texture2D t2 ? LinearTexture(t2) : whiteTexture;
             if (freshTargets.Remove(src)) { frame.BeginPass(new ColorTarget { Texture = src }, default); frame.EndPass(); }
             freshTargets.Remove(dst);
-            simData.Window = Value(m, SimWindowId);
-            simData.Params = Value(m, SimParamsId);
-            simData.Params2 = Value(m, SimParams2Id);
-            simData.Params3 = Value(m, SimParams3Id);
-            var wind = Value(m, SimWindId);
-            simData.Wind = new Vector4(wind.X, wind.Y, 1f / Math.Max(1, src.Width), 1f / Math.Max(1, src.Height));
-            fixed (float* dist = simData.Dist, vel = simData.DistVel)
-            {
-                var d = new Span<Vector4>(dist, FogDisturbers);
-                var v = new Span<Vector4>(vel, FogDisturbers);
-                d.Clear(); v.Clear();
-                if (m.arrays.TryGetValue(DistId, out var da) && da is Vector4[] dv) dv.AsSpan(0, Math.Min(dv.Length, FogDisturbers)).CopyTo(d);
-                if (m.arrays.TryGetValue(DistVelId, out var va) && va is Vector4[] vv) vv.AsSpan(0, Math.Min(vv.Length, FogDisturbers)).CopyTo(v);
-            }
+            simData = b.Values;
+            simData.Wind.Z = 1f / Math.Max(1, src.Width); simData.Wind.W = 1f / Math.Max(1, src.Height);
             var pass = frame.BeginPass(new ColorTarget { Texture = dst }, default);
             pass.Bind(fogSimPipeline);
             pass.BindFragmentTexture(0, src, repeatSampler);

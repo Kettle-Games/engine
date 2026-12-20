@@ -773,7 +773,11 @@ static class UnityChecks
         string outDir = Path.Combine(Path.GetTempPath(), "kettle-checks", "bards-converted"), building = Paths.Scratch("bards-converted.next");
         string head = Git(bards, "status --porcelain");
         var sw = Stopwatch.StartNew();
-        var project = new UnityProject(bards);
+        // Kettle-Games/core's packages, which Bards takes from git, from a clone beside Bards when Unity's package cache
+        // isn't there (a machine that never opened Bards in Unity): the button prompts' glyph table and pictures
+        string core = Path.GetFullPath(Path.Combine(bards, "..", "core"));
+        bool coreBeside = Directory.Exists(Path.Combine(core, "com.kettle.inputicons"));
+        var project = new UnityProject(bards, coreBeside ? [core] : null);
         var conv = new UnityConverter(project, building);
         var written = new List<string>();
         foreach (var s in project.BuildScenes()) { conv.ConvertScene(s, out var w); written.Add(w); }
@@ -783,6 +787,8 @@ static class UnityChecks
         Directory.Move(building, outDir);
         Expect.Equal(head, Git(bards, "status --porcelain"), "Bards' working tree unchanged");
         Expect.That(written.Contains("scenes/Overworld.scene.json"), "Overworld converted");
+        if (coreBeside || Directory.Exists(Path.Combine(bards, "Library", "PackageCache")))
+            Expect.That(File.Exists(Path.Combine(outDir, "Assets/Resources/InputGlyphs.asset")), "the button prompts' glyph table (a core package's data asset) came over");
         Expect.Equal("scripts", Kettle.Project.Load(Path.Combine(outDir, "kettle.project.json")).Scripts, "the project compiles the rewritten scripts in");
         // fields as their declarations say: Unity's hex-packed int[] and a LayerMask with its serializedVersion
         var drums = JsonDocument.Parse(File.ReadAllText(Path.Combine(outDir, "Assets/Instruments/Drums.asset"))).RootElement.GetProperty("fields").GetProperty("wheelNotes");

@@ -73,7 +73,7 @@ public sealed class Widgets
     /// <summary>A one-line text field. Clicking it takes the keyboard with all its text selected; Enter or clicking
     /// elsewhere commits (returns true with the text), Escape drops the edit. An empty field shows the dim hint; an
     /// <paramref name="icon"/> (a filter's search glass) leads it.</summary>
-    public bool TextField(Rect r, string id, string value, out string committed, string hint = null, Icon icon = Icon.None)
+    public bool TextField(Rect r, string id, string value, out string committed, string hint = null, Icon icon = Icon.None, TextSize size = TextSize.Normal)
     {
         committed = null;
         placed[id] = r;
@@ -90,8 +90,8 @@ public sealed class Widgets
         if (!mine)
         {
             var was = canvas.ClipWithin(r);
-            if (string.IsNullOrEmpty(value) && hint != null) canvas.Text(r.X + inset, TextY(r), hint, Theme.Dim);
-            else canvas.Text(r.X + inset, TextY(r), value, Theme.Text);
+            if (string.IsNullOrEmpty(value) && hint != null) canvas.Text(r.X + inset, TextY(r, size), hint, Theme.Dim, size);
+            else canvas.Text(r.X + inset, TextY(r, size), value, Theme.Text, size);
             canvas.Clip(was);
             return false;
         }
@@ -110,8 +110,8 @@ public sealed class Widgets
         else canvas.Fill(new Rect(r.X + inset, r.Bottom - 2, r.W - 2 * inset, 1.5f), Theme.Accent);
         string text = draft;
         var before = canvas.ClipWithin(r);
-        float w = canvas.Text(r.X + inset, TextY(r), text, Theme.Text);
-        if (text.Length == 0 && hint != null) canvas.Text(r.X + inset + 4, TextY(r), hint, Theme.Dim with { a = Theme.Dim.a * 0.7f });
+        float w = canvas.Text(r.X + inset, TextY(r, size), text, Theme.Text, size);
+        if (text.Length == 0 && hint != null) canvas.Text(r.X + inset + 4, TextY(r, size), hint, Theme.Dim with { a = Theme.Dim.a * 0.7f }, size);
         if (selectAll && text.Length > 0) canvas.Fill(new Rect(r.X + inset - 1, r.Y + 3, w + 2, r.H - 6), Theme.Accent with { a = 0.35f });
         else canvas.Fill(new Rect(r.X + inset + 1 + w, r.Y + 4, 1.5f, r.H - 8), Theme.Text);
         canvas.Clip(before);

@@ -25,7 +25,7 @@
     "marker": "#FFFFFF47",
     "hover": "#FFFFFF59"
   },
-  "type": { "fonts": ["segoeui.ttf", "DejaVuSans.ttf"], "size": 15, "large": 22 },
+  "type": { "fonts": ["segoeui.ttf", "DejaVuSans.ttf"], "size": 13, "large": 19 },
   "row": 26, "pad": 8, "gap": 4,
   "margin": 0, "radius": 0, "controlRadius": 0,
   "glass": 1, "shadowSize": 0,

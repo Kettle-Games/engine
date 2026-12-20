@@ -356,20 +356,21 @@ public sealed class SessionServer : IDisposable
         ("paused", Value.Of(Paused)), ("pausedBy", Value.Of(PausedBy)), ("input", Value.Of(InputOwner)),
         ("previous", Value.Of(previous)), ("running", Running is bool run ? Value.Of(run) : Value.Null), ("runBy", Value.Of(RunBy)));
 
-    /// <summary>run (Play: everyone's open scene starts from its base and runs), halt (Stop: back as it starts, held),
-    /// pause, resume, take (this person drives the player: the first to
-    /// play, or a take-over), release.</summary>
+    /// <summary>run (Play: everyone's open scene starts from its base and runs; with the session paused before, it
+    /// takes its first frame and holds), halt (Stop: back as it starts, held), pause, resume (stopped: Pause pressed
+    /// before Play, or let go), step (one frame for everyone, pausing first), take (this person drives the player: the
+    /// first to play, or a take-over), release.</summary>
     void Play(Person p, Value m)
     {
         string action = S(m, "action");
         if (p.Role == Role.Viewer && action is not ("take" or "release")) { Refuse(p, -1, "viewers watch: they don't play, stop or pause the session"); return; }
         string previous = null;
-        if (Running == false && action is "pause" or "resume") { Refuse(p, -1, "stopped: play first"); return; }
+        if (Running == false && action is "step") { Refuse(p, -1, "stopped: play first"); return; }
         switch (action)
         {
             case "run":
                 if (Running == true) { Refuse(p, -1, "already running (stop first)"); return; }
-                Running = true; RunBy = p.Id; Paused = false; PausedBy = null;
+                Running = true; RunBy = p.Id;   // paused before Play: everyone's run takes its first frame and holds
                 break;
             case "halt":
                 if (Running == false) { Refuse(p, -1, "already stopped"); return; }
@@ -379,6 +380,7 @@ public sealed class SessionServer : IDisposable
                 break;
             case "pause": Paused = true; PausedBy = p.Id; break;
             case "resume": Paused = false; PausedBy = null; break;
+            case "step": Paused = true; PausedBy = p.Id; break;
             case "take":
                 if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers watch: they don't take the player"); return; }
                 if (InputOwner == p.Id) return;
@@ -393,7 +395,7 @@ public sealed class SessionServer : IDisposable
         }
         if (action is "run") Tell($"{p.Name} played");
         else if (action is "halt") Tell($"{p.Name} stopped");
-        else if (action is "pause" or "resume") Tell($"{p.Name}: {action}");
+        else if (action is "pause" or "resume" or "step") Tell($"{p.Name}: {action}");
         Broadcast(PlayState(action, p, previous));
     }
 

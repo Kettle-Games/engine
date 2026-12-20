@@ -115,6 +115,7 @@ public static class Graphics
         public Texture Source;
         public RenderTexture Dest;
         public Material Material;
+        public SceneRenderer.SimUniforms Values;   // the material's values when it was asked for (a reset, that step's dt)
     }
 
     static BlitCommand[] blitQueue = new BlitCommand[4];
@@ -143,10 +144,21 @@ public static class Graphics
     {
         if (dest == null || !RunsBlit(mat)) { BlitNotYet(); return; }
         if (!ReferenceEquals(blitRuntime, Runtime.Current)) { BlitsRan(); blitRuntime = Runtime.Current; }
-        // nothing drawing them (no screen, or a long load): the latest only, up to a few frames' worth
-        if (blitCount == 64) { Array.Copy(blitQueue, 1, blitQueue, 0, blitCount - 1); blitCount--; }
+        // nothing drawing them (no screen, or a long load): the latest only, up to a few frames' worth; a reset in a
+        // step let go is kept by the next (the fog's first step fills its window, which nothing else does)
+        if (blitCount == 64)
+        {
+            bool reset = SceneRenderer.SimResets(blitQueue[0].Values);
+            Array.Copy(blitQueue, 1, blitQueue, 0, blitCount - 1);
+            blitCount--;
+            if (reset) SceneRenderer.SimReset(ref blitQueue[0].Values);
+        }
         if (blitCount == blitQueue.Length) Array.Resize(ref blitQueue, blitCount * 2);
-        blitQueue[blitCount++] = new BlitCommand { Source = source, Dest = dest, Material = mat };
+        ref var b = ref blitQueue[blitCount++];
+        b.Source = source; b.Dest = dest; b.Material = mat;
+        // its values now: the step may run frames later (headless, or a frame that didn't draw), when the script has
+        // moved on (Bards' fog sets its reset for the first step only)
+        SceneRenderer.SimValues(mat, ref b.Values);
     }
     public static void Blit(Texture source, Material mat, int pass = -1) => BlitNotYet();
     public static void Blit(Texture source, RenderTexture dest, Vector2 scale, Vector2 offset) => BlitNotYet();

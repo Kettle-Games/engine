@@ -575,8 +575,8 @@ public sealed class InputActionReference : NamedAsset
     public override string ToString() => assetName;
 }
 
-/// <summary>One input event for <see cref="InputSystem.onEvent"/>: Kettle raises one a frame for each device that had
-/// input, after the devices are read.</summary>
+/// <summary>One input event for <see cref="InputSystem.onEvent"/>: Kettle raises one a frame for each device whose
+/// state changed, after the devices are read.</summary>
 public readonly struct InputEventPtr
 {
     internal readonly InputDevice device;
@@ -592,11 +592,11 @@ public readonly struct InputEventPtr
         foreach (var c in Leaves(device)) if (c is ButtonControl b && b.wasPressedThisFrame) return true;
         return false;
     }
-    /// <summary>The device's controls pushed past <paramref name="magnitude"/> this frame.</summary>
+    /// <summary>The device's controls whose value changed this frame and is past <paramref name="magnitude"/>.</summary>
     public IEnumerable<InputControl> EnumerateChangedControls(InputDevice device = null, float magnitude = -1)
     {
         foreach (var c in Leaves(device ?? this.device))
-            if (c is AxisControl a && MathF.Abs(a.ReadValue()) > MathF.Max(0, magnitude)) yield return c;
+            if (c is AxisControl { changed: true } a && MathF.Abs(a.ReadValue()) > MathF.Max(0, magnitude)) yield return c;
     }
 
     static IEnumerable<InputControl> Leaves(InputControl c)
@@ -618,7 +618,7 @@ public static class InputSystem
     static readonly List<InputAction> enabledActions = new();
     static bool hooked;
 
-    /// <summary>Raised once a frame for each device that had input (Kettle has no per-change events).</summary>
+    /// <summary>Raised once a frame for each device whose state changed (Kettle has no per-change events).</summary>
     public static event Action<InputEventPtr, InputDevice> onEvent;
     public static event Action<InputDevice, InputDeviceChange> onDeviceChange;
     public static event Action<object, InputActionChange> onActionChange;
