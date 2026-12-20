@@ -618,6 +618,8 @@ static partial class EditorChecks
         Expect.That(studio.Toasts.Latest?.StartsWith("The agent had changed it since", StringComparison.Ordinal) == true, $"and a toast says the agent had changed it (\"{studio.Toasts.Latest}\")");
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Shift | ShellKeys.Z }, c, null); Run(5);
         Expect.Equal("0.9", k.Run("get World/Oak.Shape.metallic", Who.Check).Text, "Ctrl Shift Z puts theirs back");
+        studio.Heard("undo set Oak.Shape.color · bo had changed it since");   // the shared session's note
+        Expect.Equal("Bo had changed it since · Ctrl Shift Z puts theirs back", studio.Toasts.Latest, "a shared session's undo-mine note is said as the local one");
         k.Run(metal0 == "(default)" ? "clear World/Oak.Shape.metallic" : "set World/Oak.Shape.metallic " + metal0, Who.Check);
 
         // ---- a steady frame allocates nothing: at rest, and with a selection and the panels open ----

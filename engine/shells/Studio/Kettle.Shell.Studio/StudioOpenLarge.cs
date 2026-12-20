@@ -51,21 +51,29 @@ public sealed partial class StudioShell
         largeFor = null;
         largeTitle = f.Label;
         var sel = Selected();
-        largeWhere = (sel.IsNone ? "" : k.Scene.Get(sel).Name + " · ") + f.Where;
+        largeWhere = f.SetPrefix != null ? f.Where : (sel.IsNone ? "" : k.Scene.Get(sel).Name + " · ") + f.Where;
         ui.Unfocus();
         PinBottom = true; BottomTab = 0; ConsoleOpen = false;
     }
 
     void CloseLarge(bool library)
     {
+        // an asset's field goes back to its pane in the library; an object's closes the library
+        if (library && large?.SetPrefix == null) PinBottom = false;
         large = null; largeFor = null;
         ui.Unfocus();
-        if (library) PinBottom = false;
     }
 
     /// <summary>The field's newest model: the inspector's own once it has remade it after a change.</summary>
     void FreshLarge()
     {
+        if (large.SetPrefix != null)
+        {
+            // an asset's field: the pane's, read again from the file after a change
+            if (LibraryAsset != null && (paneFor != LibraryAsset || paneStamp != libStamp)) BuildPane();
+            if (paneRoom.TryGetValue(large.LargeId, out var fresh)) large = fresh;
+            return;
+        }
         var sel = Selected();
         if (sel.IsNone || large.Addresses != null) return;
         var m = Model(sel);
@@ -109,10 +117,13 @@ public sealed partial class StudioShell
         }
     }
 
-    /// <summary>An item as its field shows it: a number plainly, a vector as "x, y, z", a string bare, the rest JSON.</summary>
+    /// <summary>A string naming a file ("Assets/Settings/Atmosphere/Noon.asset"): shown by the asset's name.</summary>
+    static bool LooksLikePath(string s) => s.IndexOf('/') > 0 && s.LastIndexOf('.') > s.LastIndexOf('/');
+
+    /// <summary>An item as its field shows it: an asset by its name, a number plainly, a vector as "x, y, z", a string bare, the rest JSON.</summary>
     static string ItemText(Value v)
     {
-        if (v.Kind == ValueKind.String) return v.AsString;
+        if (v.Kind == ValueKind.String) return LooksLikePath(v.AsString) ? AssetName(v.AsString) : v.AsString;
         if (v.Kind == ValueKind.Number) return Lines.N((float)v.AsNumber);
         if (v.Kind == ValueKind.Bool) return v.AsBool ? "true" : "false";
         if (v.Kind == ValueKind.Array && v.TryVector3(out var p)) return $"{Lines.N(p.X)}, {Lines.N(p.Y)}, {Lines.N(p.Z)}";
@@ -282,7 +293,12 @@ public sealed partial class StudioShell
             return true;
         }
         if (!ui.TextField(r, id, text, out var t)) return false;
-        if (ReadItem(t, item, out now, out var why)) return true;
+        if (ReadItem(t, item, out now, out var why))
+        {
+            // an asset typed by its name: the project's file with that name
+            if (item.Kind == ValueKind.String && LooksLikePath(item.AsString)) now = Value.Of(AssetPath(t.Trim(), item.AsString));
+            return true;
+        }
         Commands.LastRefusal(why);
         return false;
     }

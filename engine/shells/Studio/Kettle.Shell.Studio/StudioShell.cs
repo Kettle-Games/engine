@@ -212,6 +212,8 @@ public sealed partial class StudioShell : IShell
         if (!escaped && input.Key(ShellKeys.Escape) && ConsoleOpen && (!ui.Typing || ui.Focused is "console search" or "console command")) { ToggleConsole(false); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && placing != null) { placing = null; escaped = true; }
         if (!PinBottom && large != null) CloseLarge(false);
+        // an asset's field open large goes back to the asset's pane first
+        if (!escaped && input.Key(ShellKeys.Escape) && large?.SetPrefix != null && !ui.Typing) { CloseLarge(true); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && (!ui.Typing || ui.Focused == "library search")) { PinBottom = false; ui.Unfocus(); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
         bool keys = !ui.Typing;
@@ -2258,6 +2260,8 @@ public sealed partial class StudioShell : IShell
         /// <summary>A list or a nested class: a summary in the card and Open large (<see cref="LargeId"/>).</summary>
         public bool Large;
         public string LargeId, Where;
+        /// <summary>A file's field (an asset's, from the library's pane): the <c>file set</c> it commits with.</summary>
+        public string SetPrefix;
     }
 
     InspectorModel model;
@@ -2346,6 +2350,7 @@ public sealed partial class StudioShell : IShell
 
     void SetValue(FieldModel f, string value)
     {
+        if (f.SetPrefix != null) { Commands.Send(f.SetPrefix + value); return; }
         if (f.Addresses == null) { Commands.Send($"{SetVerb} {f.Address} {value}"); NowSaid(f); return; }
         Commands.Send($"begin {Lines.Quote($"set {f.Label} on {f.Addresses.Length} objects")}");
         foreach (var a in f.Addresses) Commands.Send($"set {a} {value}");

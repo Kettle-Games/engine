@@ -172,8 +172,24 @@ public sealed class Versions
             DeltaKind.ComponentRemoved => ($"removed a component from {obj}", null),
             DeltaKind.FileCreated => ("made " + first.Path, null),
             DeltaKind.FileDeleted => ("deleted " + first.Path, null),
+            // file set: one field of an asset ("Noon › changed fog end 120 → 90", a list in words)
+            DeltaKind.FileMoved when first.Field != null => (FileField(first.Field) is var f && ListWords.Applies(first.Old, first.New)
+                ? $"{ListWords.Title(f)}: {ListWords.Change(first.Old, first.New)}"
+                : $"changed {Field(f)} {Show(first.Old)} → {Show(first.New)}", AssetTitle(first.Path)),
             _ => (e.Label, null),
         };
+    }
+
+    static readonly string[] AssetExtensions = { ".mat.json", ".asset", ".json" };
+    static string FileField(string f) => f[(f.LastIndexOf('.') + 1)..];
+
+    /// <summary>An asset by its name ("Noon"), without its folder or extension.</summary>
+    static string AssetTitle(string path)
+    {
+        string name = System.IO.Path.GetFileName(path ?? "");
+        foreach (var ext in AssetExtensions)
+            if (name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return name[..^ext.Length];
+        return name;
     }
 
     string Name(ObjectId id)
@@ -317,10 +333,14 @@ public sealed class Versions
             else if (row.Contains(input.Pointer)) c.RoundFill(row, 12, new Color(1, 1, 1, 0.07f));
             Avatar(c, new Vector2(row.X + 22, row.Y + 16), r.Who1, r.Colour);
             float tx = row.X + 44, ty = row.Y + 6;
+            float whenX = row.Right - 10 - c.Measure(r.When);
+            // what happened stops short of when (a long change is cut, not drawn under the time)
+            var cut = c.ClipWithin(new Rect(tx, row.Y, whenX - 8 - tx, row.H));
             float ww = c.Text(tx, ty, r.Who1, Theme.Text);
             c.Text(tx + ww + 5, ty, r.What, Theme.Text);
+            c.Clip(cut);
             if (r.Where != null) c.Text(tx, ty + 17, r.Where, Theme.Dim);
-            c.Text(row.Right - 10 - c.Measure(r.When), ty, r.When, Theme.Dim);
+            c.Text(whenX, ty, r.When, Theme.Dim);
             if (ui.Clicked(row)) Choose(on ? 0 : r.Kind == RowKind.Day ? r.Seq : r.Seq);
             y += rowH;
         }

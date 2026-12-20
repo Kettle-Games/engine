@@ -5,6 +5,19 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 6: an asset's lists open large; the session's undo note.** (`docs/status/editor/r6-asset-list-pane.png`,
+`r6-asset-list-large.png`, `r6-asset-list-history.png`)
+- In the library's pane for a `.asset`, a list or nested class (the Day Cycle's hour looks, `keys`) shows its size and
+  Open large. The window is the inspector's (a table for rows: Hour, Look), each commit one `file set` of the whole
+  list, so one undo; the window follows the file after undo. Esc goes back to the asset's pane.
+- An asset named in a row shows by its name ("Dawn"), and a name typed there finds the project's file of the same
+  kind ("Dawn" → Assets/Settings/Atmosphere/Dawn.asset). Toasts and History say "Day Cycle · Keys: row 1 · Look
+  Night → Dawn" (History rows of a file set said the command line before; long rows now stop short of their time).
+- A shared session's note after your undo over someone's later change ("… · bo had changed it since", net b7bb648)
+  is said in the same toast as the local one: the host passes the session's messages to the shown studio.
+- Checks: editor-bards-pass (the hour looks: open large, an hour, a look by name, the toast, undo, Esc),
+  editor-shell (the session's note).
+
 **Round 5: Bards in the studio.** A scripted editor pass over the converted Bards (Kettle-Games/bards cloned read-only
 to `../bards`, converted by `bards-convert` to a scratch folder, nothing of it committed): open the Overworld; select
 and move a ruin wall, the caravan and the horse; inspect CrowGuard, DayNightCycle, HorseGait, Atmosphere and its hour
