@@ -179,7 +179,7 @@ public static class Builder
         {
             result.Aot = true;
             Publish(target, scripts, keep, plugins, home);
-            SteamLibrary(project, target, home, result);
+            SteamLibrary(project, target, home, result, steam);
             bool windows = target.Rid.StartsWith("win", StringComparison.Ordinal);
             string ext = windows ? ".exe" : "";
             string published = Path.Combine(home, "kettle-player" + ext);
@@ -224,12 +224,14 @@ public static class Builder
     }
 
     /// <summary>Steam's library for the target's runtime, beside the program (when the project names one).</summary>
-    static void SteamLibrary(Project project, TargetProfile target, string home, Result result)
+    static void SteamLibrary(Project project, TargetProfile target, string home, Result result, bool forSteam)
     {
         if (project.SteamAppId == null || !Steam.Ships(target)) return;
         if (!project.SteamLibraries.TryGetValue(target.Rid, out var rel))
         {
-            Log.Warn($"steam: no Steam library for {target.Rid} in the project (steam.libraries.{target.Rid}): the game runs without Steam");
+            // a warning only when laying out for Steam: an everyday build (try-bards, say) can't act on it
+            string line = $"steam: no Steam library for {target.Rid} in the project (steam.libraries.{target.Rid}): the game runs without Steam";
+            if (forSteam) Log.Warn(line); else Log.Info(line);
             return;
         }
         string from = project.PathOf(rel);

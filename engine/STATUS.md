@@ -14,6 +14,28 @@ It finds Bards at `C:\Projects\bards` (or takes a folder), only reads it, conver
 Linux and macOS: `./engine/try-bards.sh`. The steps, what you should see and the known gaps:
 [docs/TryBards.md](docs/TryBards.md).
 
+**What to try first**
+1. Run the command, press **p**, then **Play Offline**. You're in Swell by the caravan and the horse.
+2. Walk with WASD and the mouse; **E** at the caravan, then take the lute from its Instruments tab; **M** opens the
+   map.
+3. Run it again with `-Studio -Reuse` (Linux: `--studio --reuse`): the editor opens on the menu. Pick **Overworld**
+   from the scene name at the top left.
+4. **Ctrl+P** stops the game and starts it again; **F1** hides the editor to look through the game's camera, then
+   brings it back.
+5. **C** opens the console. Type `terrain raise "Overworld Terrain" at (112, -200) radius 26 strength 2.5` to raise a
+   hill by the spawn, then **Ctrl+Z** to take it back out.
+
+Re-checked end to end on Linux on 20 Dec (current `next`), exactly as TryBards.md says: convert (74 s), build
+(208 s, 762 files), play (menu, Play Offline, no errors in `player.log`), Studio (scene list, Play/Stop, F1, F2,
+a stroke from the console, Ctrl+Z). What tripped is fixed: the doc still said F1 plays (it's **Ctrl+P**; F1 hides
+the editor), and plain builds warned about a missing Steam library (now only `--steam` builds warn).
+
+| | |
+|---|---|
+| ![menu](docs/status/bards/try-menu.jpg) | ![Play Offline](docs/status/bards/try-play.jpg) |
+| ![a hill raised in Studio](docs/status/bards/try-studio-brush.jpg) | ![the console](docs/status/bards/try-studio-console.jpg) |
+| ![F1: the running game in Studio](docs/status/bards/try-studio-f1.jpg) | |
+
 How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow`
 
 From 19 Dec each lane writes its new notes in its own file in [notes/](notes/README.md): [engine](notes/engine.md),
