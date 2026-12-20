@@ -216,6 +216,16 @@ writes the landmarks' walls as Models without `m_Materials` (see Questions). Ski
 lit shader's flat mode (same look; checked in `render-flat-lit`). With a local trial of that converter
 hook, the built ruins look like docs/status/render/bards-masonry.png (and the run's logged problems fell from 86 to 15).
 
+**Bards' terrain** (render lane, 2026-12-20): a Terrain whose `materialTemplate` is on "Bards/Flat Terrain" (Bards'
+Atmosphere sets it on every terrain) draws its first layer's picture across it (`terrainLayers[0]`, repeated by its
+tile size; Bards has one, Ground.png, a colour map over the whole world) times `_Brightness`, in Bards' flat lighting
+(the lit shader's flat mode: the sun wrapped by `_Wrap` and Atmosphere's, shadows, the tinted ambient, point lights,
+fog), smooth from the heightmap when Atmosphere's terrain smoothness is on, else faceted by `_Faceted`. Without a
+layer it uses the terrain's own colours in that lighting; without the template, Kettle's two colours as before. Hook
+in modules/Terrain (Terrain.Draw asks `SceneRenderer.DrawFlatTerrain`; its mesh has uv now). Check
+`render-flat-terrain`. Picture: docs/status/render/flat-terrain.png. Not yet: the converter doesn't bring terrain
+layers over (asked), more than one layer (the control map), holes, and GroundDetail's roads and close-up detail.
+
 **The editor's view as Unity's scene view** (render lane, 2026-12-20): while a shell draws through
 `SceneRenderer.SetView`, the renderer has a camera of its own for it (`cameraType` SceneView, moved to the view with
 its lens each frame, kept in `Runtime.Offstage`, a scene that's never loaded or saved). RenderPipelineManager's
@@ -339,6 +349,6 @@ not drawn with it: checks and the editor keep scenes side by side in one runtime
 - Bards' Overworld has no NightLight components (no lanterns or lit windows) and no point lights in the town; its
   night is the moon (the Night profile's sun: 0.45 × (0.55, 0.65, 1), shadow strength 0.6), Trilight ambient and the
   night grade (exposure, contrast, saturation, split toning, vignette). Kettle now has the equator; the rest was there.
-- The town's ground is the Terrain with Bards/Flat Terrain as its materialTemplate (Atmosphere sets it; roads and
-  cobbles are its splat channels, from WorldRoadSurface). That's drawn by the Terrain module, not Render, and still
-  logs `not yet:` for Flat Terrain.
+- The town's ground is the Terrain with Bards/Flat Terrain as its materialTemplate (Atmosphere sets it). Render draws
+  it now (20 Dec), but its painted Ground layer needs the converter, and the roads and cobbles are GroundDetail's
+  (Road Mask.png), not done yet.

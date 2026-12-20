@@ -252,7 +252,9 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
         float facing = saturate(dot(normalize(i.normal), normalize(CameraPosition.xyz - i.world)));
         return float4(BaseColor.rgb * ((pow(1 - facing, Params.x) + Params.y) * Params.z), 0);
     }
-    float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, i.uv);
+    // the flat look's uv scale (Params.w; a terrain's layer repeated across it), else the normal map's scale
+    float2 uv = Params2.z > 0.5 && Params.w > 0 ? i.uv * Params.w : i.uv;
+    float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, uv);
 #ifdef INSTANCED
     base *= i.tint;
 #endif
