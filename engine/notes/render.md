@@ -496,3 +496,13 @@ uploads, using `GpuFrame.UploadRows` (a partial upload never cycles the texture)
 into a buffer that grows to the biggest brush and then stays. Before this, each dab made a new 16 MB array and a new
 texture. render-flat-terrain paints rows 2..5 of its layer. It checks that the result equals a whole Apply of the
 same pixels and that frames painting rows allocate 0 B.
+
+### Ground fog along steep sculpted slopes (20 Dec)
+
+The engine lane saw a pale rim along a sculpted hill's steep flank. First guess: the fog's floor, which is the
+heightmap sampled bilinearly, against the mesh's triangles (cells split from (x, z) to (x+1, z+1)). Tried on a 3 m
+checkerboard of 2 m cells under 30 cm of fog, with the floor on the mesh's own triangles. It came out *whiter*
+(16.2 vs 14.6 levels) and looked the same. So that isn't the cause, and the shader still samples bilinearly as
+Bards' does. What the pictures show is rays that graze a steep face. They run a long way through the layer just
+above it, so they gather a lot of fog. That follows from the formula, and Unity would show it too. Left as is until
+a Unity shot of a steep slope in fog says otherwise.
