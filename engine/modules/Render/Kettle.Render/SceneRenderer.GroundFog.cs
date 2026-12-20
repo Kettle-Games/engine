@@ -116,6 +116,7 @@ public sealed partial class SceneRenderer
             linearTextures[t] = (had.tex, t.version);
             return had.tex;
         }
+        using var _ = textureZone.Begin();
         had.tex?.Dispose();
         var tex = Device.CreateTexture(t.width, t.height, GpuFormat.Rgba8, t.Pixels, string.IsNullOrEmpty(t.name) ? "data" : t.name);
         linearTextures[t] = (tex, t.version);
@@ -127,12 +128,16 @@ public sealed partial class SceneRenderer
     GpuTexture FloatTextureOnGpu(FloatTexture t)
     {
         if (floatTextures.TryGetValue(t, out var had) && had.version == t.version) return had.tex;
+        using var _ = textureZone.Begin();
         had.tex?.Dispose();
         int n = t.width * t.height;
-        var bytes = new byte[n * 8];
-        var halves = MemoryMarshal.Cast<byte, Half>(bytes.AsSpan());
+        var bytes = System.Buffers.ArrayPool<byte>.Shared.Rent(n * 8);   // heights again after each sculpt: not a new array
+        var halves = MemoryMarshal.Cast<byte, Half>(bytes.AsSpan(0, n * 8));
+        halves.Clear();
         for (int i = 0; i < n; i++) { halves[i * 4] = (Half)t.values[i]; halves[i * 4 + 3] = Half.One; }
-        var tex = Device.CreateTexture(t.width, t.height, GpuFormat.Rgba16F, bytes, "heights");
+        GpuTexture tex;
+        try { tex = Device.CreateTexture(t.width, t.height, GpuFormat.Rgba16F, bytes.AsSpan(0, n * 8), "heights"); }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(bytes); }
         floatTextures[t] = (tex, t.version);
         return tex;
     }

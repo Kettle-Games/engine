@@ -5,6 +5,61 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 21: terrain brushes (EditorSpec 4.15, look round 7; on engine's `k.Terrain`, 9fb4ca4).**
+- Terrain is one tool in the pill (T), after Scale past a rule, shown only while the scene has a terrain (a game tool,
+  on by default; Rect gave up T). While it's the tool, the brushes fill the pill's second row under it: Raise,
+  Lower, Smooth, Flatten, Set height, ▾, then Paint, Scatter, Grass. Local/World and Snap hide.
+- ▾ opens More sculpt brushes: Terrace, Roughen, Sharpen, Relax, Grab, Clone, Erode, in two columns. The one picked
+  takes the last sculpt slot.
+- The inspector shows the brush:
+  - the title, and "Terrain brush · builds the ground up";
+  - Place · Erase (Scatter) or Grow · Mow (Grass);
+  - Size and Strength sliders, white, with value chips;
+  - the Falloff curve (smoothstep), which you drag;
+  - Set height's height with Pick (click the ground);
+  - Paint's ground layers as swatches;
+  - Scatter's density and the props from the scene's prop fields;
+  - Grass's maps;
+  - *Strokes go into*: the file's edit layers with stroke counts. Each brush has its own layer (Landform,
+    Finish, Paint, Scatter, Grass), and you click a row to choose another;
+  - Show: Slope, Height, Contours (a "not yet" toast).
+- The ring is white over a dark edge, with the falloff's start dashed inside and a centre dot; each point is dropped
+  onto the terrain. A glass label sits right of the ring ("Raise · 8 m · 0.50"), with the brush's keys as small
+  glass chips in a row under it. All of this is drawn with the gizmos, under the panels.
+- A drag is one stroke: `k.Terrain.Begin` into the brush's layer, then a dab every quarter radius, then `End`, which
+  makes one History entry. With Live edit off while running, the stroke goes to the running game only.
+  - Shift inverts (Raise and Lower, Place and Erase, Grow and Mow), and Ctrl smooths.
+  - [ and ] resize (new `ViewKeys.BracketLeft/Right`, scancodes 47 and 48 in the editor host).
+  - Esc throws the stroke away, then puts the brush down. Q, W, E, R, Move or T put it down too.
+  - The camera still flies while a brush is in use.
+- 17 icons from the round (raise … check) are copied into the shell's icons; editor-icons passes again.
+- The Studio module's budget goes from 224 to 256 KB (240 KB with the brushes).
+- Check `editor-terrain-brush` (a 64 m terrain on Meadow). It covers:
+  - no Terrain in the pill without a terrain;
+  - Terrain after Scale, and the brush row under it;
+  - the inspector's Size;
+  - a drag raising the ground live, with one entry, one file line and the Landform layer;
+  - **0 B over 10 frames of the whole shell frame while stroking** (the ring, the label and the inspector included);
+  - ] and the Size slider;
+  - Live edit off, which reaches the running game only;
+  - More → Terrace taking the slot;
+  - Paint's swatches and a paint stroke;
+  - Scatter's modes and props;
+  - Pick;
+  - Move putting the brush down, and T taking it up again.
+- Pictures: docs/status/editor/terrain-brush.png, terrain-more.png and terrain-paint.png (the Overworld).
+- Not yet:
+  - the wash inside the ring;
+  - Alt-click to pick (Alt is the camera's);
+  - the Tab wheel (R7Wheel);
+  - + New layer, and the eye to hide a layer;
+  - the overlays;
+  - Scatter's scale range, several props at once, and its placement rules;
+  - Grass's "Cut to";
+  - prop thumbnails (an icon for now) and picture swatches (a ground green);
+  - Clone's source (it copies from 2 radii to the left);
+  - pressure.
+
 **Round 20: engine's bards-studio-run findings; the Coordinator's toast notes (studio-stopped-offer).**
 - Running with Live edit on, your own edits (mouse, shell, command bar) get no toast (`Toasts.Quiet`); the game
   shows them. Others' changes, undo and Stop's offer still toast. Edits in a row by the same hand update one toast;
