@@ -282,6 +282,38 @@ static class TerrainBrushChecks
                                           new TerrainEntryEdit("ground.terrain.json", "paint", 1, Value.ParseJson("{\"name\": \"Mud\", \"color\": \"#403020\"}")) })
             Expect.Equal(c.ToValue().ToJson(), Command.FromValue(c.ToValue()).ToValue().ToJson(), $"{c.Op} as a value and back");
 
+        // ---- undoing one's own stroke after others' moved it (per-person undo in a session, net's repro) ----
+        {
+            var w = k.Workspace;
+            var ds = new List<Delta>();
+            string fileText = File.ReadAllText(file);
+            string Stroke(string tool, float x) => $"{{\"tool\": \"{tool}\", \"radius\": 2, \"strength\": 0.1, \"hardness\": 0.5, \"dabs\": [[{x}, 25, 1]]}}";
+            var adaRaise = new TerrainStrokeEdit("ground.terrain.json", "Shared", -1, Stroke("Raise", 25)).Apply(w, ds);
+            var boLower = new TerrainStrokeEdit("ground.terrain.json", "Shared", -1, Stroke("Lower", 26)).Apply(w, ds);
+            var adaSmooth = new TerrainStrokeEdit("ground.terrain.json", "Shared", -1, Stroke("Smooth", 27)).Apply(w, ds);
+            // the undo as it travels: a value and back
+            adaSmooth = Command.FromValue(adaSmooth.ToValue());
+            boLower.Apply(w, ds);                       // bo undoes his: ada's smooth moves from 2 to 1
+            adaSmooth.Apply(w, ds);                     // ada undoes hers: found where it went
+            adaRaise.Apply(w, ds);                      // and her raise after it
+            Expect.Equal(fileText, File.ReadAllText(file), "every stroke undone, whoever's went first: the file as before");
+            var twice = new TerrainStrokeEdit("ground.terrain.json", "Layer", -1, Stroke("Raise", 28)).Apply(w, ds);
+            new TerrainStrokeEdit("ground.terrain.json", "Layer", -1, Stroke("Raise", 28)).Apply(w, ds);   // the same stroke twice
+            twice.Apply(w, ds);
+            twice = Command.FromValue(twice.ToValue());
+            try { twice.Apply(w, ds); twice.Apply(w, ds); throw new CheckFailed("a stroke taken out three times"); }
+            catch (CommandError ce) { Expect.That(ce.Message.Contains("no longer has that raise stroke"), ce.Message); }
+            Expect.Equal(fileText, File.ReadAllText(file), "equal strokes: each undo takes one, a third is refused");
+            // paint layers by name: one added before another's undo
+            var addA = new TerrainEntryEdit("ground.terrain.json", "paint", -1, Value.ParseJson("{\"name\": \"A\", \"color\": \"#102030\"}")).Apply(w, ds);
+            var addB = new TerrainEntryEdit("ground.terrain.json", "paint", 0, Value.ParseJson("{\"name\": \"B\", \"color\": \"#405060\"}")).Apply(w, ds);
+            Command.FromValue(addA.ToValue()).Apply(w, ds);
+            var after = TerrainFile.Parse(File.ReadAllText(file));
+            Expect.That(after.Paint.Any(p => p.Name == "B") && !after.Paint.Any(p => p.Name == "A"), "A's undo takes A out, not what is at its old place");
+            addB.Apply(w, ds);
+            Expect.Equal(fileText, File.ReadAllText(file), "and B's: the file as before");
+        }
+
         // ---- Live edit off while running: for now, gone at Stop ----
         Expect.That(bridge.Running, "a kernel on its own runs");
         float h0 = H(20, -20);
