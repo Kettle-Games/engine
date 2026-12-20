@@ -17,9 +17,11 @@ static partial class EditorChecks
         var names = Enum.GetValues<Icon>().Skip(1).Select(Icons.FileName).OrderBy(n => n).ToArray();
         Expect.Equal(string.Join(",", files), string.Join(",", names), "one Icon per file in docs/editor-look/icons");
         foreach (var f in files)
-            Expect.Equal(File.ReadAllText(Paths.Of($"../docs/editor-look/icons/{f}.svg")), File.ReadAllText(Paths.Of($"shells/Common/Kettle.Shell/Icons/{f}.svg")),
+            Expect.Equal(Svg(Paths.Of($"../docs/editor-look/icons/{f}.svg")), Svg(Paths.Of($"shells/Common/Kettle.Shell/Icons/{f}.svg")),
                          f + ".svg: the shell's copy matches the spec's");
 
+        // line endings aside (a Windows checkout may give one copy CRLF)
+        static string Svg(string path) => File.ReadAllText(path).Replace("\r\n", "\n").Trim();
         var images = Icons.Images;
         Expect.Equal(files.Length, images.Length, "every icon read");
         int Covered(byte[] cov) => cov?.Count(b => b > 127) ?? 0;

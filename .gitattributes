@@ -1,0 +1,2 @@
+# The editor-look icons are copied into engine/shells (LF there): keep both LF on every OS.
+*.svg text eol=lf
