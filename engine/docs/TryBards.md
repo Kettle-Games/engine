@@ -88,6 +88,9 @@ To start over, delete `%LOCALAPPDATA%\Kettle\bards`.
 - **Ground detail**: the roads' cobbles, ruts and moss near the camera aren't drawn yet (the painted ground map is).
 - **3D sound levels**: sounds placed in the world (muses, songbirds) may be up to 3 dB louder than in Unity.
 - **No microphone** is fine: Bards' voice chat is just silent without one.
+- **Line endings and paths are fine**: Git for Windows checks Bards out with CRLF line ends, and converting that
+  gives the same project (`unity-convert-crlf`, and the whole of Bards compared on Linux); the deepest file the
+  build writes is about 120 characters under the repository, well inside Windows' 260.
 - **The first run is slow**: the editor compiles, then Bards converts and the game compiles ahead of time.
 - **Steam** rooms need Steam running and a Steam build; rooms by code work without it.
 - What the converter leaves behind, and why, is listed in the converted project's `convert-report.md`.
