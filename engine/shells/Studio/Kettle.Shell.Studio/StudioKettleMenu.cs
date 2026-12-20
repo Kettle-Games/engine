@@ -18,6 +18,10 @@ public sealed partial class StudioShell
     public event Action<string> ThemeChosen;
     /// <summary>The host keeps the panels chosen in the menu: true for solid, false for glass.</summary>
     public event Action<bool> PanelsChosen;
+    /// <summary>The host keeps the highlight chosen in the menu ("#2270E8").</summary>
+    public event Action<string> HighlightChosen;
+    static readonly string[] HighlightIds = Array.ConvertAll(Theme.Highlights, h => "highlight " + h.name.ToLowerInvariant());
+    static readonly Color[] HighlightColours = Array.ConvertAll(Theme.Highlights, h => ThemeData.ParseColor(h.hex, "highlight"));
     /// <summary>The keyboard shortcuts window, open over the game.</summary>
     public bool ShortcutsOpen;
     string projectSize;
@@ -65,7 +69,7 @@ public sealed partial class StudioShell
     {
         var c = ui.Canvas;
         const float w = 300, rowH = 34;
-        float h = 12 + 28 + 20 + 10 + KettleRows.Length * rowH + 9 + 30 + 34 + (Theme.Current.Glass < 1 ? 34 : 0) + 9 + KettleRowsAfter.Length * rowH + 9 + rowH + 10;
+        float h = 12 + 28 + 20 + 10 + KettleRows.Length * rowH + 9 + 30 + 34 + 34 + (Theme.Current.Glass < 1 ? 34 : 0) + 9 + KettleRowsAfter.Length * rowH + 9 + rowH + 10;
         var panel = new Rect(under.X, under.Y, w, h);
         ui.Panel(panel, 20);
         ui.Place("kettle panel", panel);
@@ -99,6 +103,25 @@ public sealed partial class StudioShell
                 ThemeChosen?.Invoke(name);
             }
             tx += tw + 6;
+        }
+        y += 34;
+        // Highlight: five colours, each with white on it at 4.5:1 or more
+        c.Text(x, ui.TextY(new Rect(x, y, 0, 26), TextSize.Small), "Highlight", Theme.Dim, TextSize.Small);
+        tx = x + 64;
+        for (int i = 0; i < HighlightColours.Length; i++)
+        {
+            var dot = new Rect(tx, y + 1, 24, 24);
+            var col = HighlightColours[i];
+            bool current = Theme.Accent == col;
+            ui.Place(HighlightIds[i], dot);
+            if (current) c.RoundFill(new Rect(dot.X - 3, dot.Y - 3, dot.W + 6, dot.H + 6), 15, Theme.Text with { a = 0.9f });
+            c.RoundFill(dot, 12, col);
+            if (ui.Clicked(dot) && !current)
+            {
+                Theme.HighlightChosen = col;
+                HighlightChosen?.Invoke(Theme.Highlights[i].hex);
+            }
+            tx += 32;
         }
         y += 34;
         // Panels: Glass · Solid (for a theme with glass)

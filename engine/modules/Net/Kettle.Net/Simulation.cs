@@ -67,6 +67,9 @@ namespace Kettle.Net
         public bool StartServer(string listenAddress, int port, int maxConnections, string connectionKey) => inner.StartServer(listenAddress, port, maxConnections, connectionKey);
         public bool StartClient(string address, int port, string connectionKey) => inner.StartClient(address, port, connectionKey);
 
+        /// <summary>For checks: the next this many unreliable sends are lost, whatever the dice say.</summary>
+        public int DropUnreliable;
+
         double Now => clock.Elapsed.TotalMilliseconds;
 
         public void Send(int connectionId, byte[] data, int length, NetDelivery delivery)
@@ -76,6 +79,7 @@ namespace Kettle.Net
             double due = now + Math.Max(0, Sim.LatencyMs + (Sim.JitterMs > 0 ? (random.NextDouble() * 2 - 1) * Sim.JitterMs : 0));
             if (delivery == NetDelivery.Unreliable)
             {
+                if (DropUnreliable > 0) { DropUnreliable--; Dropped++; return; }
                 if (random.NextDouble() < Sim.Loss) { Dropped++; return; }
             }
             else

@@ -5,6 +5,16 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 4: the highlight colour.** (`docs/status/editor/r4-highlight-menu.png`, `r4-highlight-teal.png`)
+- Kettle menu > Theme > Highlight: blue #2270E8 (Frost's own), violet #7C4DEB, pink #D03A70, teal #0B7F6F, rust
+  #B4541F; white on each is 4.6:1 or more (`Theme.Highlights`, `Theme.ContrastWithWhite`). The choice replaces the
+  theme's accent and selection tint everywhere (Play, the active tool, selection, your avatar), is kept across theme
+  changes and is saved in editor.json as `"highlight"`.
+- People colours were already the doc's: others pink, teal, then rust, slate, plum, olive (each 4.5:1 or more);
+  agents violet. Two of the highlights are also people colours, as the doc lists them; picking one makes you look
+  like that person's colour. Noted, not changed.
+- Checks: `editor-shell` (each highlight's contrast, teal taking, kept across themes) and `ui-scale` (read back).
+
 **Round 4: Measure without the editor.** (`docs/status/editor/r4-measuring.png`, `r4-measure.png`)
 - View group > Measure without the editor (tool "game cost", off in the pill by default), or Ctrl K "Measure
   without the editor". The studio draws nothing for about a second (6 frames to settle, then 60 measured; no glass,

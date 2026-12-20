@@ -137,6 +137,13 @@ sealed class ShellHost : IDisposable
             // the kettle menu's Quit and Theme, and Invite's clipboard, reach the window through the host
             shown.Quit = () => QuitAsked = true;
             if (s.Device != null) shown.Clipboard = text => Kettle.Platform.GpuDevice.ClipboardText = text;
+            shown.HighlightChosen += hex =>
+            {
+                if (Settings == null) return;
+                Settings.Highlight = hex;
+                if (Settings.Path == null) return;
+                try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+            };
             shown.PanelsChosen += solid =>
             {
                 if (Settings == null) return;

@@ -587,7 +587,7 @@ public sealed class NetworkSession : IRuntimeSystem
                 if (IsServer && from != mover) return;
                 if (mover != t.Mover || t.HasAuthority || t.predicted) return;
                 // a pose older than one we have (late, or out of order) is dropped, and not passed on
-                if (!t.Receive(time, pos, rot, kind == NetworkTransform.SendTeleport)) return;
+                if (!t.Receive(time, pos, rot, kind == NetworkTransform.SendTeleport, kind == NetworkTransform.SendRest)) return;
                 if (IsServer) SendPose(o, from, mover, pos, rot, time, kind, delivery);
                 break;
             }
