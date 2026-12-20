@@ -7,6 +7,7 @@ namespace Kettle.XR;
 /// <summary>Unity's XR Origin: the tracking space's place in the world. Its children named <c>Head</c> (or
 /// <c>Camera</c>), <c>LeftHand</c> and <c>RightHand</c> follow the headset and the controllers each frame; the eyes are
 /// drawn from the origin's world transform with the headset's eye poses on top.</summary>
+[PlayOnly]   // waits for Play: stopped, the editor shows it but it doesn't act
 public sealed class XrOrigin : Behaviour
 {
     internal Transform head, left, right;

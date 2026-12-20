@@ -162,7 +162,7 @@ them is allowed:
   change is kept as it's made, with History.
 - **Running, the Live edit switch decides** whether your edits are kept (below). Values the game
   itself changes are shown live in the inspector.
-- **Keys:** Ctrl P Play/Stop, F1 editor shown/hidden, F2 Pause. F1 rather than the
+- **Keys:** Ctrl P Play/Stop, F1 editor shown/hidden, F2 Pause, Ctrl L Live. F1 rather than the
   key left of 1: on Japanese keyboards that key switches the input method. Remappable; no editor
   buttons on a gamepad by default (an optional Select + Start chord and a VR button).
 - **Editing together.** There is one world, so running or stopped, paused or not, is the
@@ -173,9 +173,9 @@ them is allowed:
 
 **How these states show (option A, chosen 2026-12-20; B–D were the tool pill, a running frame,
 and a three-way switch):** stopped, a blue *Play* in the session corner. Running, it becomes a blue
-*Stop* with the run time (■ 02:14), with Pause before it; nothing else is added to the top.
-Editor hidden: the session corner shrinks to one compact pill (avatars, Pause F2, Stop, *Editor
-F1*), in one state, no fading.
+*Stop* with the run time (■ 02:14), with **Live** and Pause before it; nothing else is added to
+the top. Editor hidden: the session corner shrinks to one compact pill (avatars, Live, Pause F2,
+Stop, *Editor F1*), in one state, no fading.
 
 ## Show only what's needed
 
@@ -239,10 +239,11 @@ The user found per-value Apply buttons, Apply counts and an Apply all bar too bu
 Instead there is one switch.
 
 - **Stopped, edits change the scene.** No switch is shown; nothing to save, with History.
-- **Running, a *Live edit* switch sits at the top of the inspector** (under the object's name, not
-  in the top bar), with one line under it: "Your changes are kept in the scene" or "Changes last
-  until Stop". It is one setting for the whole editor (not per object), remembered per person,
-  **on by default**.
+- **Running, a *Live* switch sits in the session corner, beside Pause and Stop** (Ctrl L). It
+  covers every edit (the inspector, the hierarchy, placing, the library), so it belongs with the
+  run, not in the inspector (the user, 2026-12-20). On: a filled white button with a pen; off: an
+  outlined one, and a toast says "Live off · changes last until Stop". One setting for the whole
+  editor, remembered per person, **on by default**.
 - **Live edit on:** what you change while running is changed in the running game *and* kept in
   the scene, exactly as if you had made it while stopped (History records it). Only your edits
   are kept, never what the game itself did (the bard walking doesn't move where it starts).
@@ -373,6 +374,6 @@ Undo that too?").
     changes; the accessible highlight and people colours.
 12. The fifth round: Play/Stop (Ctrl P) and the editor shown/hidden (F1) as two switches, shown
     in the session corner (option A: Play becomes Stop with the run time, Pause beside it; a
-    compact pill when hidden); no Restart; one *Live edit* switch at the top of the inspector
+    compact pill when hidden); no Restart; one *Live* switch in the session corner
     while running (on: your edits are kept; off: they last until Stop, with *Keep them* in
     Stop's toast); what drives a value written under it; no previews under folded components.

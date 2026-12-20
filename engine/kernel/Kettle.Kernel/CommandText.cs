@@ -27,7 +27,7 @@ public sealed partial class CommandText
         timeline: undo [mine] · redo [mine] · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
         playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game · back to before
                   bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
-                  now <obj>.<Type>.<field> <value> (the running game only) · keep <obj>[.<Type>.<field>]|#id (live → start)
+                  now <obj>.<Type>.<field> <value> | now file "path" ADDRESS value (the running game only) · keep <obj>[.<Type>.<field>]|#id (live → start)
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
         session:  lock <obj> · unlock <obj>   (a soft lock while dragging or typing; nothing outside a session)
         queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>

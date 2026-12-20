@@ -250,8 +250,8 @@ https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutra
 `Kettle.Editor` / `Kettle.UI`, never Bards' UI code or styles. Each step ends with headless screenshots compared with
 the boards and an edit-script check.
 - **E1 Running or stopped, editor shown or hidden** (revised 2026-12-20). Two switches: Play/Stop (Ctrl P; Pause F2;
-  no Restart) and the editor shown/hidden (F1). Stopped, edits change the scene's base; running, one *Live edit*
-  switch at the top of the inspector (on by default) decides whether your edits are kept in the scene too. Editor shown: a free fly camera with Unity's
+  no Restart) and the editor shown/hidden (F1). Stopped, edits change the scene's base; running, one *Live*
+  switch in the session corner beside Pause and Stop (Ctrl L, on by default) decides whether your edits are kept in the scene too. Editor shown: a free fly camera with Unity's
   scene-view controls, picking, gizmos, panels, and the game gets no input; hidden: the game's camera and all input.
   Shown in the session corner (option A, chosen): Play becomes Stop with the run time; a compact pill when hidden.
 - **E2 The theme file and tokens.** One theme data file (colours, radii, spacing, type, glass strength, motion), live
