@@ -5,6 +5,12 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 15: no Restart anywhere in the editor.** The docked "All panels" top bar is Stop (Play when stopped),
+Pause, Step, From start, Undo, Redo, Save; stopped, it has Play, From start, Undo, Redo, Save. Back to before
+and "undo right after a restart" are gone from the shell; a peer's restart in a shared session (net's, until
+they delete it) is only a toast now. The shortcuts list says Ctrl P plays or stops and F1 shows or hides the
+editor. Check: editor-themes asserts the docked bar.
+
 **Round 14 (fifth round, simplified): one Live edit switch, no Apply, no Restart.**
 - One "Live edit" switch under the object's name, shown only while running; editor-wide, saved per person
   in the editor settings (`liveEdit`), on by default. On: your edits while running are `set` (they reach the
