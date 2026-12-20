@@ -125,7 +125,11 @@ sealed class Session : IDisposable
             Kettle.Physics.PhysicsModule.Register(runtime, projectRoot: project.Root);
             Kettle.Net.NetModule.Register(runtime);
             Kettle.Animation.AnimationModule.Register(runtime);
+            // as the player does: StreamingAssets beside the project (Bards' SoundFonts) and its Unity .inputactions
+            Application.streamingAssetsPath = Path.Combine(project.Root, "StreamingAssets");
             Kettle.Terrain.TerrainModule.Register(runtime, project.Root);
+            int inputAssets = Kettle.InputSystem.InputActionAsset.LoadAll(project.Root);
+            if (inputAssets > 0) Log.Info($"input: {inputAssets} action asset(s)");
             Kettle.GameUI.GameUiModule.Register(runtime);
             Kettle.XR.XrModule.Register(runtime);
             Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: deterministic);
