@@ -1404,8 +1404,9 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   [notes/engine.md](notes/engine.md) (Questions), waiting for the user's say-so.
 - Compared with Bards' WorldPreview pictures (20 Dec): the roads' flagstones and mossy edges at the spawn, the
   forest road and the castle road match. The water's colour and sparkle match too. The haze is Bards' own morning
-  fog (render's notes, "The far mountains"). Two water oddities, lake shores drawn as hard steps and streaks over
-  Howl Tarn from far off, are with the render lane.
+  fog (render's notes, "The far mountains"). Two water oddities: the jagged white band at lake shores is fixed
+  (render, ca8edf7); the streaks behind Howl Tarn are a 140 m cliff in Bards' own heights, drawn as Bards' shader
+  draws it, and the tarn's water has none, stopped or playing.
 
 ![Bards' castle town, converted from Overworld.unity and drawn by Kettle](docs/status/m13-overworld.png)
 
