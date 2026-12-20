@@ -136,7 +136,7 @@ Opened, under the row: a rule (1 px `separator`, margin 6 0), then:
   **Someone's selection:** their 18 px avatar (initials 8, 1.5 px border) at the right of the row.
 - At the bottom: "KEPT BETWEEN SCENES" small caps (padding 6 10 2), then those rows.
 
-### 4.2 The run pill (top centre) — boards R10Stopped, R10RunGame, R10RunScene, R10RunEdit, R10EditTip
+### 4.2 The run pill (top centre) — boards R10Stopped, R10RunGame, R10RunEditor, R10RunEdit, R10EditTip
 
 Round 10 (2026-12-20, the user). **The pill holds only the run**; how the run treats your changes
 appears under it while the game runs; who has the camera and your keys is in the tool pill (4.9).
@@ -160,7 +160,7 @@ equal (flex 1).
   you had made it stopped (History records it). Only your edits, never what the game did.
 - Ctrl L switches between them. Nothing toasts for edits either way (4.10).
 
-**Choices** (Edit | Test here, Scene | Game in the tool pill): a row of buttons, gap 2, **no track
+**Choices** (Edit | Test here, Editor | Game in the tool pill): a row of buttons, gap 2, **no track
 or fill behind them**. Each: 30 high, padding 0 11, radius 11, gap 6, icon 14 (stroke 2.2),
 12/600. **The current one:** near-white `rgba(255,255,255,.92)` fill, dark `#1D2623` icon and text.
 **The other:** plain white icon and text, no fill; hover `rgba(255,255,255,.14)`. Names say the
@@ -177,7 +177,7 @@ never a strip of reminders, never a key covering the control.
   its badge until Alt is released.
 - **Only while Alt is held**, in every state, Game included (the user, 2026-12-20: showing them
   by themselves in Game was "too messy").
-- **A choice shows its key only on the option the key switches to** (F4 on Scene while in Game;
+- **A choice shows its key only on the option the key switches to** (F4 on Editor while in Game;
   Ctrl L on Edit while in Test), so the badge reads as "press this to go there".
 - Hovering a control (editor has the mouse) still shows its tooltip: glass, radius 9, padding
   6 6 6 10, 12, what it does and a key cap (16 high, padding 0 5, radius 5, 10/700 mono,
@@ -207,7 +207,7 @@ A rule, then buttons (26 high, radius 8, 11): **Copy invite link** (strong: near
 
 **Full screen** (F1, or its button in the people corner) hides **all** editor UI: no corners, no
 pills, no badges. While running it also switches to Game; F1 again brings back exactly what you had
-(panels, Scene or Game). F2 and F3 still work and flash the run pill for 1.5 s (fade 300 ms) so you
+(panels, Editor or Game). In Game, full screen only hides the two pills left. F2 and F3 still work and flash the run pill for 1.5 s (fade 300 ms) so you
 see what changed. Stopped, full screen shows the scene from the current camera with nothing over it.
 
 ### 4.6 Inspector — boards R10RunEdit, R3Both, R3NothingSelected, R4Multi
@@ -261,19 +261,22 @@ Outline 2 px `accent`, radius 10, glow `0 0 14px` accent at 53 %. Tag 6 px under
 fill, 11/600 white, radius 6, padding 2 7 ("Bard"). Hover only (not selected): a 1.5 px dashed
 white outline and a plain white label with a text shadow.
 
-### 4.9 Tool pill — boards R10Stopped, R10RunScene, R10RunGame, R3Both, R4Error, R4Tools
+### 4.9 Tool pill — boards R10Stopped, R10RunEditor, R10RunGame, R3Both, R4Error, R4Tools
 
 Padding 5, gap 2, radius 16. Tool buttons 30 × 30, radius 9, icon 17 (stroke 1.8).
-1. **Scene | Game** — a choice (4.2): `scene-view` + "Scene", `game-view` + "Game". F4.
-   - **Scene:** the free camera, and your keyboard and mouse go to the editor.
-   - **Game:** the game's own camera, and your keyboard and mouse go to the game (the cursor is
-     the game's; the editor panels stay to read). Like Unity's Game window.
-   - **Play switches to Game; Stop switches to Scene.** Switch any time while running without
-     stopping. Stopped, Game shows the game camera where it sits in the scene; your keys stay
-     with the editor.
-   - **A gamepad always drives the running game**, in Scene too.
-   - **In Game the tool pill folds to just Scene | Game** (the tools fold away, 120 ms); in Scene
-     the tools come back. So the bottom pill itself shows who has your keys.
+1. **Editor | Game** — a choice (4.2): `editor-view` + "Editor", `game-view` + "Game". F4.
+   - **Game:** you see and control the game. The game's own camera, your keyboard and mouse go
+     to the game (the cursor is the game's), and **the rest of the editor hides**: both corners
+     (hierarchy, inspector, people), the tools. Only the run pill (with Edit | Test) and this
+     pill, folded to just Editor | Game, stay. Like Unity's Game window.
+   - **Editor:** you control the camera and edit: the free camera, your keyboard and mouse go to
+     the editor, and the corners, panels and tools come back exactly as you left them (open or
+     collapsed, scroll, selection). Fade 120 ms both ways.
+   - **Play switches to Game; Stop switches to Editor.** Switch any time while running without
+     stopping; the game keeps running in Editor. Stopped, Game shows the game camera where it
+     sits in the scene, with the editor hidden the same way; your keys stay with the editor.
+   - **A gamepad always drives the running game**, in Editor too (watch values in the inspector
+     while you drive with a pad).
 2. Divider: 1 px `separatorStrong`, margin 8 4.
 3. **Library** — 30 high, padding 0 11, radius 11, gap 7, `library` 17 + "Library" 12/600.
    `accent` while open. P.
@@ -443,7 +446,7 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | `search`, `panel-left` (left); `panel-right`, `history` (right) | Corners |
 | `scene`, `add`, `object`, `camera`, `sun`, `sky`, `terrain`, `folder`, `effect`, `music` | Scene panel, hierarchy |
 | `play`, `pause`, `step`, `stop`, `live-edit` (Edit), `flask` (Test) | The run pill |
-| `scene-view`, `game-view` | Scene \| Game, the tool pill |
+| `editor-view`, `game-view` | Editor \| Game, the tool pill |
 | `full-screen` | Full screen, the people corner |
 | `library`, `select`, `move`, `rotate`, `scale`, `space-local-world`, `snap`, `console` | Tool pill |
 | `colliders`, `navmesh`, `wireframe`, `gizmos`, `camera-speed`, `field-of-view` | Tool pill, View row |
@@ -472,7 +475,7 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | Step | Step one frame | F3 |
 | Share | Share and invite | |
 | Edit / Test (while running) | Edit · keep what you change in the scene / Test · your changes last until Stop | Ctrl L |
-| Scene / Game | Scene view · free camera, your keys to the editor / Game view · the game takes the camera and your keys | F4 |
+| Editor / Game | Editor · the free camera, your keys and the panels / Game · only the game, with its camera and your keys | F4 |
 | Full screen | Full screen · hide the editor | F1 |
 | Show every key | (hold) | Alt |
 | Library | Library | P |
@@ -488,9 +491,9 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 
 | Board | Shows |
 |---|---|
-| R10Stopped | Stopped: Pause, Play, Step; Scene \| Game first in the tool pill; Full screen by History |
-| R10RunGame | Play: the run pill's Edit \| Test row (Test), the tool pill folded to Scene \| Game, no key badges |
-| R10RunScene | Running in Scene: the free camera, the tools back, the scene panel open |
+| R10Stopped | Stopped: Pause, Play, Step; Editor \| Game first in the tool pill; Full screen by History |
+| R10RunGame | Play switches to Game: only the game, the run pill (Edit \| Test, Test on) and Editor \| Game; corners and panels hidden |
+| R10RunEditor | Running in Editor: the free camera, the corners and tools back, the scene panel open |
 | R10RunEdit | Running in Scene, Edit: tuning the running bard, inspector open |
 | R10EditTip | Hovering Edit, its tooltip |
 | R10KeysHold | Holding Alt: every control's key on it |
@@ -517,7 +520,7 @@ Boards on the canvas but **not** here are superseded (Start/Now, Apply buttons, 
 toggles, round 9's Game toggle in the run pill): don't build them. **The top of the screen and the
 start of the tool pill are always as in the R10 boards:** older boards show History in the scene
 corner, Play in the right corner or round 8's pill; build those parts as R10 (scene corner without
-History; the run pill; Full screen, History and Share on the right; Scene | Game first in the tool
+History; the run pill; Full screen, History and Share on the right; Editor | Game first in the tool
 pill).
 
 ## 8. Checking your work

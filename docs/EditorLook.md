@@ -185,11 +185,12 @@ user settled on three separate places:
   one filled, the pair filling the pill's width; it folds away at Stop. **Every run starts in
   Test** (changes last until Stop, like Unity's play mode); **Edit** keeps what you change in the
   scene. Ctrl L.
-- **Scene | Game starts the tool pill** (F4), the input and camera switch, like Unity's Scene and
-  Game windows. **Game:** the game's camera, and your keyboard and mouse go to the game.
-  **Scene:** the free camera, and they go to the editor. Play switches to Game, Stop to Scene, and
-  you can switch any time without stopping. In Game the tool pill folds to just Scene | Game; a
-  gamepad always drives the running game.
+- **Editor | Game starts the tool pill** (F4), like Unity's Scene and Game windows. **Game:** you
+  see and control the game: its camera, your keyboard and mouse, and the rest of the editor (the
+  corners, hierarchy, inspector, tools) hides; only the run pill and Editor | Game stay.
+  **Editor:** you control the camera and edit with the hierarchy and inspector; everything comes
+  back as you left it. Play switches to Game, Stop to Editor, and you can switch any time without
+  stopping. A gamepad always drives the running game.
 - **Full screen** (F1, in the people corner beside History) hides all of the editor; F1 again
   brings back exactly what you had.
 - **Keys are drawn on the controls:** a small dark badge on each control's bottom-right corner, no
@@ -421,6 +422,6 @@ Undo that too?").
     people and sharing from the avatars; no toast for edits either way (on: your edits are kept;
     off: they last until Stop, with *Keep them* in Stop's toast); what drives a value written under it; no previews under folded components.
     Round 10 (replaces rounds 8 and 9's run pill): Pause · Play · Step only; while running a
-    second row Edit | Test (Test by default); Scene | Game first in the tool pill (F4; Game folds
-    the pill); Full screen (F1) in the people corner; keys as small badges on the controls, shown
+    second row Edit | Test (Test by default); Editor | Game first in the tool pill (F4; Game hides the
+    rest of the editor); Full screen (F1) in the people corner; keys as small badges on the controls, shown
     only while Alt is held.
