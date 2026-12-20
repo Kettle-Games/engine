@@ -834,3 +834,48 @@ it in `Messages`. `redo` of an undo applies the undone edit's forward command ag
 value comes back even if others changed it in between: `Op.Undid`. `back NAME` and `revert #N` still refuse over a
 later edit by someone else. live-sessions checks it with two people changing one field: ada's undo over bo's colour
 gives the oak its earlier colour for everyone, ada is told and bo isn't; bo's undo and redo then give his blue back.
+
+### Two machines: `kettle share`, try-bards -Share/-Join, docs/TrySession.md (20 Dec)
+
+The Coordinator asked for the "two machines" item on the ReplacingMain checklist to be easy and checked from the
+user's Windows PC.
+
+**Editing together**
+- `kettle share` (hosts/Editor/Share.cs) mirrors the project into `.kettle/share`. Only what changed is copied
+  (size and time); `.kettle/serve` is kept so the certificate and links survive; the rest of `.kettle` is cleared so an
+  old session log can't replay.
+- It runs `kettle serve --any --until-empty` on that copy as a child process, with its log in `.kettle/share.log`.
+- It makes a fresh owner invite and a fresh link for the others, then runs `kettle join` on the project itself as the
+  owner.
+- When the owner's editor closes, the session runs on until the last person leaves.
+- The server is a separate process on a separate copy, because two kernels writing one folder would fight over
+  `session.log`.
+- try-bards `--share` and `--join <link>` convert Bards without building the game (the Studio doesn't need the
+  player, so a joining machine needs no C++ tools).
+- `try-bards.ps1` now passes no empty Bards argument. PowerShell 7 passes `''` on as an argument of its own, and
+  `kettle bards` now ignores one.
+
+**Addresses**
+- `kettle serve --any` shows the LAN address (`RoomCode.LocalLanAddress`), not the host name, which doesn't always
+  resolve on a home network.
+- The server sends that address with every invite made in the session ("at"). The owner of a share joined by loopback,
+  so links made in the Studio used to say 127.0.0.1.
+
+**Measured**
+- On converted Bards: the first mirror is 1,119 files in 0.4 s; after that it is 2 files.
+- A second copy joins by the link and is in sync in 14 s, with 2 edits and the scenes byte-identical across host,
+  friend and server.
+
+**Check**
+- `live-sessions-share` (slow, runs on Windows CI as well): two rounds of share plus a join by the link at the LAN
+  address.
+- The TLS check covers invite links naming the server's address.
+- The try-bards check covers `--join` without a link, and on PowerShell `-Share -Play` and `-Join` with an address.
+
+**Found while writing TrySession.md**
+- Bards can't be played over the internet by room code. Bards' Join field (MainMenu, Bards' own script) takes six
+  characters, and a public IPv4 address needs seven. TryBards.md said forwarding UDP 7777 was enough; it isn't.
+- What works today: a VPN on a private range (ZeroTier's 10.x/172.x), with `KETTLE_ROOM_ADDRESS` set to the VPN
+  address on the host, since `LocalLanAddress` prefers the interface with a gateway.
+- The real fix is the Steam relay (a lobby carrying the code) in the SessionController replacement. That needs Steam
+  and two accounts to check, so it is noted for the Coordinator, not done.

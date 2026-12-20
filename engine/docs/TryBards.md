@@ -43,6 +43,7 @@ Options:
 |---|---|
 | `.\engine\try-bards.ps1 D:\Work\bards` | Bards in another folder |
 | `-Play` / `-Studio` / `-BuildOnly` | skip the question |
+| `-Share` / `-Join <link>` | edit together from two machines: [TrySession.md](TrySession.md) |
 | `-Reuse` | use the last build: no converting or building (for example `-Studio -Reuse`) |
 | `-Out D:\KettleBards` | another output folder (outside Bards and this repository, empty or made by this command) |
 
@@ -62,7 +63,7 @@ On Linux or macOS: `./engine/try-bards.sh` (same options with two dashes: `--pla
   switch their tabs). **F1** hides the HUD.
 - **Two players**: start the game twice (or on two PCs on the same network). In one, press **Host Game**: it shows
   a 6-letter room code. In the other, press **Join Game**, type the code and press **Join**. Each sees the other's
-  bard. Over the internet the host's port (UDP 7777) has to be reachable.
+  bard. Two machines, the firewall prompt and editing together in the Studio: [TrySession.md](TrySession.md).
 - **The Studio editor** (`s`, or `-Studio`): the converted Bards in Kettle's editor, on its first scene (the menu).
   The scene's name at the top left opens the scene list: pick **Overworld**. Opening a scene starts it; **Play** at
   the top right (or **Ctrl+P**) stops and starts it. **F1** hides the editor to see the running game through its own

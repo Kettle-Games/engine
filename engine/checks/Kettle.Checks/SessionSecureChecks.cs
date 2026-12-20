@@ -219,6 +219,13 @@ static class SessionSecureChecks
         string[] line = ada.Invites[0].Split(' ');
         Expect.That(line.Length == 4 && line[0] == "kettle" && line[1] == "join" && line[2] == room.Direct, "an invite line to show: " + ada.Invites[0]);
         Expect.That(SessionInvites.ParseLink(ada.InviteLinks[0]) == (room.Direct, line[3]), "and a link: " + ada.InviteLinks[0]);
+        // an owner who joined by loopback (kettle share's editor) still hands out the address others reach the server at
+        room.Server.JoinAddress = "192.0.2.7:" + room.Listener.Port;
+        ada.RequestInvite(Role.Editor, "eve");
+        room.Until(() => ada.InviteLinks.Count == 2, "ada's second invite");
+        Expect.That(SessionInvites.ParseLink(ada.InviteLinks[1])?.address == room.Server.JoinAddress && ada.Invites[1].Split(' ')[2] == room.Server.JoinAddress,
+            "an invite made in the session names the server's own address, not the loopback ada joined by: " + ada.InviteLinks[1]);
+        room.Server.JoinAddress = null;
         var dee = room.Join("someone", room.Direct, line[3]);
         Expect.That(dee.Name == "dee" && dee.Role == Role.Viewer, $"the invite lets dee in as a viewer ({dee.Name}, {dee.Role})");
         bo.RequestInvite(Role.Owner);

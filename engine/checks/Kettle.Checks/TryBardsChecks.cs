@@ -31,7 +31,9 @@ static class TryBardsChecks
         Refused("a Bards folder that isn't there", "no folder at", missing);
         Refused("a folder that isn't a Unity project", "isn't a Unity project", notUnity);
         Refused("two Bards folders", "one Bards folder", fake, notUnity);
-        Refused("--play with --studio", "choose one of --play, --studio and --build-only", fake, "--play", "--studio");
+        Refused("--play with --studio", "choose one of --play, --studio, --build-only, --share and --join", fake, "--play", "--studio");
+        Refused("--join without an invite link", "--join needs the invite link", fake, "--join");
+        Refused("--join with something that isn't a link", "--join needs the invite link", fake, "--join", "192.168.1.20:7777");
         Refused("an unknown option", "unknown option --fast", fake, "--fast");
         Refused("--out without a folder", "--out needs a folder", fake, "--out");
         Refused("an output folder inside Bards", "overlaps Bards", fake, "--out", Path.Combine(fake, "Converted"), "--build-only");
@@ -58,6 +60,12 @@ static class TryBardsChecks
         Expect.That(c2 == 1 && o2.Contains("isn't a Unity project"), $"try-bards.ps1 with a folder that isn't Unity's (exit {c2})\n{o2}");
         var (c3, o3) = Ps(fake, "-Play", "-Studio");
         Expect.That(c3 == 1 && o3.Contains("choose one of"), $"try-bards.ps1 -Play -Studio (exit {c3})\n{o3}");
+        var (c6, o6) = Ps(fake, "-Share", "-Play");
+        Expect.That(c6 == 1 && o6.Contains("choose one of"), $"try-bards.ps1 -Share -Play (exit {c6})\n{o6}");
+        var (c7, o7) = Ps(fake, "-Join", "192.168.1.20:7777");
+        Expect.That(c7 == 1 && o7.Contains("-Join takes the link"), $"try-bards.ps1 -Join with an address, not a link (exit {c7})\n{o7}");
+        var (c8, o8) = Ps(fake, "-Join", "kettle://join/192.168.1.20:7777/abc.def", "-CheckOnly");
+        Expect.That(c8 == 0 && o8.Contains("ready: .NET SDK"), $"try-bards.ps1 -Join <link> -CheckOnly: ready, the C++ tools not needed to join (exit {c8})\n{o8}");
         var (c4, o4) = Ps(fake, "-CheckOnly");
         Expect.That(c4 == 0 && o4.Contains("ready: .NET SDK") && o4.Contains(Path.GetFileName(fake)), $"try-bards.ps1 -CheckOnly with the SDK (and on Windows the C++ tools) here and a Unity folder: ready (exit {c4})\n{o4}");
         Expect.That(!o1.Contains("compiling the Kettle editor") && !o4.Contains("compiling the Kettle editor"), "the script stops before compiling anything");
@@ -66,7 +74,7 @@ static class TryBardsChecks
             var (c5, o5) = Ps();
             Expect.That(c5 == 1 && o5.Contains("couldn't find Bards"), $"try-bards.ps1 with no Bards anywhere (exit {c5})\n{o5}");
         }
-        Note.Add($"try-bards.ps1 ({Path.GetFileNameWithoutExtension(pwsh)}): missing and wrong folders and clashing switches refused, -CheckOnly ready");
+        Note.Add($"try-bards.ps1 ({Path.GetFileNameWithoutExtension(pwsh)}): missing and wrong folders, clashing switches and a -Join without a link refused, -CheckOnly ready");
     }
 
     static string FindOnPath(string exe)

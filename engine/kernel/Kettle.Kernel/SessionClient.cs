@@ -420,7 +420,13 @@ public sealed class SessionClient : IDisposable
                 break;
             }
             case "invited":
-                if (SessionServer.S(m, "token") is { } token) { Invites.Add($"kettle join {Address} {token}"); InviteLinks.Add(SessionInvites.Link(Address, token)); }
+                if (SessionServer.S(m, "token") is { } token)
+                {
+                    // where others reach the server (it says, when it knows); else where this copy joined
+                    string at = SessionServer.S(m, "at") ?? Address;
+                    Invites.Add($"kettle join {at} {token}");
+                    InviteLinks.Add(SessionInvites.Link(at, token));
+                }
                 else Messages.Add("no invite: " + SessionServer.S(m, "why"));
                 break;
             case "presence": Presence[m.Get("person").AsString] = m; break;
