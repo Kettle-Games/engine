@@ -5,6 +5,19 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Terrain strokes in a session: undo across another's strokes (20 Dec)
+
+The check `live-sessions-terrain` (in one process, on CI):
+- Ada and Bo stroke the same terrain layer at once. Both strokes are sent with index -1, and the server appends them in
+  its order.
+- Then they undo and redo across each other's strokes.
+- They also add a paint layer each, and Ada undoes hers.
+
+This first failed: a stroke's undo took it out by index, and once Bo's undo moved Ada's stroke, her undo was refused
+("no stroke 2"). After that her stack was stuck. Engine fixed it (457eaff): the undo carries the stroke it takes out
+and finds it near its index, and paint layers and detail maps are undone by name. Every copy's terrain file stays the
+server's, with nothing refused.
+
 ### A newcomer gets the ops since the start, not every scene (20 Dec)
 
 Before this, anyone joining with no history in the session (`since` -1: everyone's first join) got every open scene in
