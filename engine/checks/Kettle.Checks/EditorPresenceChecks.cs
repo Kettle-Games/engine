@@ -40,8 +40,8 @@ static partial class EditorChecks
         Expect.That(miraP.Colour != people.You.Colour && helper.Colour == Versions.AgentBlue, "each in their own colour; agents blue");
         var faces = At("people");
         float m = FocusChrome.Margin;
-        Expect.That(faces.X > At("session panel").Right && faces.Right < At("pause").X && faces.Y < m + FocusChrome.Head && !Shown("invite"),
-            $"the faces in the session corner, between its toggle and Pause; no invite circle with others here ({faces})");
+        Expect.That(faces.X > At("session panel").Right && faces.Right < At(Shown("pause") ? "pause" : "play").X && faces.Y < m + FocusChrome.Head && !Shown("invite"),
+            $"the faces in the session corner, between its toggle and Pause (Play while stopped); no invite circle with others here ({faces})");
         Click("people");
         Expect.That(Shown("person Mira") && Shown("person Helper") && Shown("copy link"), "the menu: Follow for Mira, Watch for the agent, the link");
 

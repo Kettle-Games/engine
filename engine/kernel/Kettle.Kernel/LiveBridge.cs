@@ -120,7 +120,7 @@ public sealed partial class LiveBridge
     // ---- playback ----
 
     public void Pause(Who who) { Runtime.Paused = true; Kernel.Playback(who, "pause"); }
-    public void Resume(Who who) { Runtime.Paused = false; Kernel.Playback(who, "resume"); }
+    public void Resume(Who who) { if (!Running) return; Runtime.Paused = false; Kernel.Playback(who, "resume"); }   // stopped: held at its start (LiveRun.cs)
 
     public void Step(int frames, Who who)
     {

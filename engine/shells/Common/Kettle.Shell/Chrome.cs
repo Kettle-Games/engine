@@ -159,11 +159,25 @@ public sealed partial class FocusChrome
 
     // ---- top right: the session corner, and in Play its compact pill ----
 
-    public enum SessionAction { None, Panel, People, Invite, Pause, Restart, Play, Edit }
+    public enum SessionAction { None, Panel, People, Invite, Pause, Restart, Play, Stop, Edit }
+
+    /// <summary>Running (Play) or stopped: the kernel's, no live game counting as stopped.</summary>
+    bool Running => k.Live?.Running ?? false;
+
+    // the run's time ("02:14"), made once a second
+    int runShown = -1;
+    string runText = "00:00";
+    string RunTime()
+    {
+        int secs = (int)(k.Live?.RunSeconds ?? 0);
+        if (secs != runShown) { runShown = secs; runText = secs >= 3600 ? $"{secs / 3600}:{secs / 60 % 60:00}:{secs % 60:00}" : $"{secs / 60:00}:{secs % 60:00}"; }
+        return runText;
+    }
 
     /// <summary>The session corner at the top right, drawn as <paramref name="panel"/> (its header alone, or grown into
-    /// the inspector): the panel's toggle, the people here (an invite circle while you're alone), Pause, Restart and
-    /// Play.</summary>
+    /// the inspector): the panel's toggle, the people here (an invite circle while you're alone), then (option A of
+    /// the fifth round) a blue Play while stopped; while running a blue Stop with the run's time, Pause and Restart
+    /// before it.</summary>
     public SessionAction SessionCorner(Widgets ui, Rect panel, People people, bool open, bool peopleOpen, out Rect head)
     {
         var c = ui.Canvas;
@@ -175,19 +189,22 @@ public sealed partial class FocusChrome
         if (IconButton(ui, new Rect(x, y, Btn, Btn), Icon.PanelRight, "session panel", lit: open)) act = SessionAction.Panel;
         x += Btn + 6;
         act = Faces(ui, x, head.Center.Y, people, peopleOpen, act);
-        // Play, then Restart and Pause to its left
-        float playW = 9 + 12 + 5 + MathF.Ceiling(c.Measure("Play")) + 10;
+        // stopped: Play; running: Stop with the run's time, then Restart and Pause to its left
+        bool running = Running;
+        string word = running ? RunTime() : "Play";
+        float playW = 9 + 12 + 5 + MathF.Ceiling(c.Measure(running ? "00:00" : "Play")) + 10;
         var play = new Rect(head.Right - CornerPad - 4 - playW, y, playW, Btn);
-        ui.Place("play", play);
+        ui.Place(running ? "stop" : "play", play);
         bool hover = play.Contains(ui.Input.Pointer);
         if (hover) ui.Over(play);
         c.RoundFill(play, BtnRadius, hover ? Theme.Accent with { a = 0.85f } : Theme.Accent);
-        Icons.Draw(c, Icon.Play, new Vector2(play.X + 9 + 6, play.Center.Y), 10, Theme.OnAccent);
+        Icons.Draw(c, running ? Icon.Stop : Icon.Play, new Vector2(play.X + 9 + 6, play.Center.Y), 10, Theme.OnAccent);
         var shadow = c.TextShadow;
         c.TextShadow = default;
-        c.Text(play.X + 9 + 12 + 5, ui.TextY(play), "Play", Theme.OnAccent);
+        c.Text(play.X + 9 + 12 + 5, ui.TextY(play), word, Theme.OnAccent);
         c.TextShadow = shadow;
-        if (ui.Clicked(play)) act = SessionAction.Play;
+        if (ui.Clicked(play)) act = running ? SessionAction.Stop : SessionAction.Play;
+        if (!running) return act;
         var restart = new Rect(play.X - 6 - Btn, y, Btn, Btn);
         if (IconButton(ui, restart, Icon.Restart, "restart")) act = SessionAction.Restart;
         if (IconButton(ui, new Rect(restart.X - 2 - Btn, y, Btn, Btn), paused && k.Live != null ? Icon.Play : Icon.Pause, "pause", lit: paused && k.Live != null))
@@ -240,35 +257,42 @@ public sealed partial class FocusChrome
         }
     }
 
-    /// <summary>Play's one pill at the top right (it stays, in one state): the people here, Playing, Pause [F2],
-    /// Restart [Ctrl R] and Edit [F1]. The game owns the mouse in Play, so these are mostly used by their keys.</summary>
+    /// <summary>The editor hidden: one pill at the top right (it stays, in one state): the people here, Running (its
+    /// time) or Paused or Stopped; while running Pause [F2], Restart [Ctrl R] and Stop; then Editor [F1]. The game owns
+    /// the mouse while the editor is hidden, so these are mostly used by their keys.</summary>
     public SessionAction PlayPill(Widgets ui, float screenW, float m, People people, out Rect pill)
     {
         var c = ui.Canvas;
-        bool paused = k.Live?.Runtime.Paused ?? true;
+        bool running = Running, paused = running && (k.Live?.Runtime.Paused ?? true);
         int shown = Math.Min(4, people.All.Count);
         float faces = 24 + (shown - 1) * 17;
-        string state = paused && k.Live != null ? "Paused" : "Playing";
-        float stateW = 12 + 6 + MathF.Ceiling(c.Measure(state));
-        float pauseW = 8 + 14 + 6 + ChipW(c, "F2") + 8, restartW = 8 + 14 + 6 + ChipW(c, "Ctrl R") + 8;
-        float editW = 10 + 14 + 6 + MathF.Ceiling(c.Measure("Edit")) + 8 + ChipW(c, "F1") + 8;
-        float w = 8 + faces + 14 + stateW + 12 + pauseW + 4 + restartW + 10 + editW + CornerPad + 4;
+        string state = !running ? "Stopped" : paused ? "Paused" : RunTime();
+        float stateW = 12 + 6 + MathF.Ceiling(c.Measure(running && !paused ? "00:00" : state));
+        float pauseW = 8 + 14 + 6 + ChipW(c, "F2") + 8, restartW = 8 + 14 + 6 + ChipW(c, "Ctrl R") + 8, stopW = 8 + 14 + 6 + ChipW(c, "Ctrl P") + 8;
+        float editW = 10 + 14 + 6 + MathF.Ceiling(c.Measure("Editor")) + 8 + ChipW(c, "F1") + 8;
+        float w = 8 + faces + 14 + stateW + 12 + (running ? pauseW + 4 + restartW + 4 + stopW : stopW) + 10 + editW + CornerPad + 4;
         pill = new Rect(screenW - m - w, m, w, Head);
         ui.Panel(pill, CornerRadius);
         var act = SessionAction.None;
         float cy = pill.Center.Y, x = pill.X + 8 + 4;
         act = Faces(ui, x, cy, people, false, act, invite: false);
         x += faces + 14;
-        Icons.Draw(c, paused && k.Live != null ? Icon.Pause : Icon.Play, new Vector2(x + 6, cy), 10, Theme.Text);
+        Icons.Draw(c, !running ? Icon.Stop : paused ? Icon.Pause : Icon.Play, new Vector2(x + 6, cy), 10, Theme.Text);
         c.Text(x + 18, ui.TextY(pill), state, Theme.Text);
         x += stateW + 12;
         var chip = new Color(1, 1, 1, 0.2f);
-        var pause = new Rect(x, pill.Y + CornerPad + 5, pauseW, Btn);
-        if (KeyButton(ui, pause, paused && k.Live != null ? Icon.Play : Icon.Pause, null, "F2", "pause", chip)) act = SessionAction.Pause;
-        x += pauseW + 4;
-        if (KeyButton(ui, new Rect(x, pause.Y, restartW, Btn), Icon.Restart, null, "Ctrl R", "restart", chip)) act = SessionAction.Restart;
-        x += restartW + 10;
-        var edit = new Rect(x, pause.Y, editW, Btn);
+        float by = pill.Y + CornerPad + 5;
+        if (running)
+        {
+            if (KeyButton(ui, new Rect(x, by, pauseW, Btn), paused ? Icon.Play : Icon.Pause, null, "F2", "pause", chip)) act = SessionAction.Pause;
+            x += pauseW + 4;
+            if (KeyButton(ui, new Rect(x, by, restartW, Btn), Icon.Restart, null, "Ctrl R", "restart", chip)) act = SessionAction.Restart;
+            x += restartW + 4;
+        }
+        if (KeyButton(ui, new Rect(x, by, stopW, Btn), running ? Icon.Stop : Icon.Play, null, "Ctrl P", running ? "stop" : "play", chip))
+            act = running ? SessionAction.Stop : SessionAction.Play;
+        x += stopW + 10;
+        var edit = new Rect(x, by, editW, Btn);
         ui.Place("edit", edit);
         bool hover = edit.Contains(ui.Input.Pointer);
         if (hover) ui.Over(edit);
@@ -277,7 +301,7 @@ public sealed partial class FocusChrome
         var shadow = c.TextShadow;
         c.TextShadow = default;
         float ex = edit.X + 10 + 14 + 6;
-        ex += c.Text(ex, ui.TextY(edit), "Edit", OnInk) + 8;
+        ex += c.Text(ex, ui.TextY(edit), "Editor", OnInk) + 8;
         KeyChip(c, ex, cy, "F1", OnInk, new Color(0, 0, 0, 0.12f));
         c.TextShadow = shadow;
         if (ui.Clicked(edit)) act = SessionAction.Edit;

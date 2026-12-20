@@ -219,7 +219,8 @@ public sealed partial class StudioShell : IShell
         if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && (!ui.Typing || ui.Focused == "library search")) { PinBottom = false; ui.Unfocus(); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
         bool keys = !ui.Typing;
-        // F1: play or edit; F2: pause; Ctrl R: restart (from anywhere, playing or not)
+        // Ctrl P: play or stop; F1: the editor hidden or shown; F2: pause; Ctrl R: restart (from anywhere)
+        if (keys && input.Tapped(ViewKeys.P) && input.Is(ViewKeys.Ctrl)) { PlayStop(); keys = false; }
         if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
         if (keys && input.Tapped(ViewKeys.F2)) Pause();
         if (keys && input.Tapped(ViewKeys.R) && input.Is(ViewKeys.Ctrl)) Restart();
@@ -233,6 +234,7 @@ public sealed partial class StudioShell : IShell
             {
                 case FocusChrome.SessionAction.Pause: Pause(); break;
                 case FocusChrome.SessionAction.Restart: Restart(); break;
+                case FocusChrome.SessionAction.Play or FocusChrome.SessionAction.Stop: PlayStop(); break;
                 case FocusChrome.SessionAction.Edit: SetPlaying(false, renderer); break;
             }
             if (Showing == Menu.Search) SearchMenu(new Rect(m, m, 0, 0));
@@ -304,7 +306,7 @@ public sealed partial class StudioShell : IShell
             case FocusChrome.SessionAction.Invite: Invite(); break;
             case FocusChrome.SessionAction.Pause: Pause(); break;
             case FocusChrome.SessionAction.Restart: Restart(); break;
-            case FocusChrome.SessionAction.Play: SetPlaying(true, renderer); break;
+            case FocusChrome.SessionAction.Play or FocusChrome.SessionAction.Stop: PlayStop(); break;
         }
         if (rightSlide.Visible) Grown(right, head, false);
 
@@ -395,7 +397,18 @@ public sealed partial class StudioShell : IShell
         c.Clip(was);
     }
 
-    void Pause() => Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause");
+    /// <summary>F2: pause or go on, while running (stopped, the scene is held at its start already).</summary>
+    void Pause() { if (Running) Commands.Send(k.Live.Runtime.Paused ? "resume" : "pause"); }
+
+    /// <summary>Running (Play) or stopped: the kernel's (docs/EditorLook.md, fifth round).</summary>
+    public bool Running => k.Live?.Running ?? false;
+
+    /// <summary>Ctrl P: Play starts the scene from its base in this window; Stop puts it back as it starts.</summary>
+    public void PlayStop()
+    {
+        if (k.Live == null || k.ActiveScene == null) return;
+        Commands.Send(Running ? "stop" : "play");
+    }
 
     /// <summary>History with nothing to save (the clock in the scene selector).</summary>
     public Versions Versions { get; private set; }
@@ -641,7 +654,7 @@ public sealed partial class StudioShell : IShell
         inspectorOpen = open;
     }
 
-    const string PlayingToast = "Playing · F1 to edit";
+    const string PlayingToast = "Editor hidden · F1 shows it";
 
     void SetPlaying(bool play, SceneRenderer renderer)
     {

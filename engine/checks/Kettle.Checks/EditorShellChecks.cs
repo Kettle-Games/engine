@@ -36,10 +36,10 @@ static partial class EditorChecks
         Expect.That(kettle.X < selector.X && selector.X < search.X && search.X < history.X && history.X < scenePanel.X
                     && kettle.X > m && scenePanel.Right < m + FocusChrome.Corner && selector.Bottom < m + FocusChrome.Head,
             $"the scene corner: Kettle, the scene's name, search, History, its toggle ({kettle}, {selector}, {search}, {history}, {scenePanel})");
-        var sessionPanel = At("session panel"); var faces = At("people"); var pause = At("pause"); var restart = At("restart"); var play = At("play");
+        var sessionPanel = At("session panel"); var faces = At("people"); var pause = At("pause"); var restart = At("restart"); var play = At("stop");
         Expect.That(sessionPanel.X > 1280 - m - FocusChrome.Corner && sessionPanel.X < faces.X && faces.Right < pause.X && pause.X < restart.X && restart.X < play.X
                     && play.Right <= 1280 - m && play.Bottom < m + FocusChrome.Head,
-            $"the session corner: its toggle, the people, Pause, Restart, Play ({sessionPanel}, {faces}, {pause}, {restart}, {play})");
+            $"the session corner while running: its toggle, the people, Pause, Restart, Stop with the run's time ({sessionPanel}, {faces}, {pause}, {restart}, {play})");
         Expect.That(Shown("invite") && At("invite").X > faces.X, "alone: the invite circle after your face");
         var library = At("library"); var select = At("tool select"); var more = At("tool more");
         Expect.That(MathF.Abs((library.X + more.Right) / 2 - 640) < 8 && library.X < select.X && more.Bottom <= 720 - m && more.Bottom > 720 - m - FocusChrome.Bar,
@@ -64,7 +64,7 @@ static partial class EditorChecks
         Expect.That(pz.Right > 1280 - m - 20 && px.X < 1280 - m - FocusChrome.Corner + 40 && rot.Y > px.Bottom + 12,
             $"Position's three chips across the width, Rotation's label and value under them ({px}, {pz}, {rot})");
         Click("session panel");
-        Expect.That(!Shown("inspector delete") && Shown("play"), "its toggle puts the inspector away for this selection; the corner stays");
+        Expect.That(!Shown("inspector delete") && Shown("stop"), "its toggle puts the inspector away for this selection; the corner stays");
         Key(ViewKeys.I);
         Expect.That(Shown("inspector delete"), "I brings it back");
 
@@ -394,18 +394,27 @@ static partial class EditorChecks
         sent = studio.Commands.Sent.Count;
         Key(ViewKeys.Ctrl | ViewKeys.R);
         Expect.That(studio.Commands.Sent.Skip(sent).Contains("restart scene"), "Ctrl R too");
+        // Ctrl P: stop and play (fifth round: running or stopped is one switch, the editor shown or hidden another)
+        sent = studio.Commands.Sent.Count;
+        Key(ViewKeys.Ctrl | ViewKeys.P);
+        Expect.That(studio.Commands.Sent.Skip(sent).Contains("stop") && !studio.Running && Shown("play") && !Shown("pause") && !Shown("restart"),
+            "Ctrl P stops: the corner's blue Play alone, no Pause or Restart while stopped");
+        Expect.That(!studio.Playing && Shown("scene panel"), "stopping doesn't hide the editor");
         Click("play");
-        Expect.That(studio.Playing && !Shown("scene panel") && !Shown("tool select") && !Shown("scene selector") && !Shown("session panel"),
-            "Play: the game, the corners and the tool pill gone");
-        Expect.That(Shown("edit") && Shown("pause") && Shown("restart") && Shown("people") && At("edit").Right <= 1280 - m && At("edit").Y < m + 10,
-            "the session corner stays as one compact pill: the people, Pause, Restart, Edit");
-        Expect.That(!Shown("invite"), "no invite circle in Play");
+        Expect.That(studio.Running && Shown("stop") && Shown("pause") && Shown("restart") && !studio.Playing && Shown("scene panel"),
+            "Play runs it from its base in the same window, the editor still shown: Stop with the run's time, Pause, Restart");
         Key(ViewKeys.F1);
-        Expect.That(!studio.Playing && Shown("scene panel") && Shown("play"), "F1 goes back to Edit");
+        Expect.That(studio.Playing && studio.Running && !Shown("scene panel") && !Shown("tool select") && !Shown("scene selector") && !Shown("session panel"),
+            "F1 hides the editor: the game, the corners and the tool pill gone");
+        Expect.That(Shown("edit") && Shown("pause") && Shown("restart") && Shown("stop") && Shown("people") && At("edit").Right <= 1280 - m && At("edit").Y < m + 10,
+            "the session corner stays as one compact pill: the people, Pause, Restart, Stop, Editor");
+        Expect.That(!Shown("invite"), "no invite circle with the editor hidden");
         Key(ViewKeys.F1);
-        Expect.That(studio.Playing, "and to Play again");
+        Expect.That(!studio.Playing && Shown("scene panel") && Shown("stop"), "F1 shows the editor again, still running");
+        Key(ViewKeys.F1);
+        Expect.That(studio.Playing, "and hides it again");
         Click("edit");
-        Expect.That(!studio.Playing, "the pill's Edit goes back too");
+        Expect.That(!studio.Playing, "the pill's Editor shows it too");
 
         // ---- several selected (round 4): "3 objects · 2 Lamp, 1 Oak", a chip each, only what they all have ----
         Expect.That(k.Run("place \"prefabs/lamp.prefab.json\" in World at (-4, 0, 4)", Who.Script).Ok && k.Run("place \"prefabs/lamp.prefab.json\" in World at (-6, 0, 4)", Who.Script).Ok, "two lamps");

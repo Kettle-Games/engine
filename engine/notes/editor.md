@@ -5,6 +5,24 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 13 (redesign step S3): running or stopped, and the editor shown or hidden, as two switches.**
+(`docs/status/editor/r13-stopped.png`, `r13-running.png`, `r13-running-hidden.png`)
+- Kernel (new file kernel/Kettle.Kernel/LiveRun.cs, told to engine): `LiveBridge.Running`, `RunSeconds`, `Play` (the
+  open scene rebuilt from its base, running), `Stop` (rebuilt from its base and held: Awake and OnEnable have run,
+  nothing ticks), `HoldAtStart`. Commands `play` (alone; `play from` as before) and `stop`; `resume` does nothing while
+  stopped. A kernel on its own runs from the start (checks, agents, the player); the editor opens stopped.
+- Studio: Ctrl P plays or stops; F1 hides or shows the editor, running or not (showing it doesn't pause); F2 and
+  Ctrl R only while running. Option A in the session corner: stopped, a blue Play alone; running, a blue Stop with
+  the run's time (■ 00:02), Restart and Pause before it. The editor hidden: one pill with the time (or Paused /
+  Stopped), Pause F2, Restart Ctrl R, Stop Ctrl P, Editor F1.
+- On the Overworld: stopped is the scene as it starts (no player yet, Atmosphere's fog not started; trees, grass and
+  the caravan draw); Play spawns the offline player and starts the day; Stop puts it all back.
+- Not yet: edits while running still change the base (S2/S4, next: they go live-only with Apply); Play and Stop
+  aren't shared through the session yet (net); Stop's toast for changes not applied (S5).
+- Checks: run-and-stop (kernel: held, nothing ticks, base edits reach it, Play from the base, run time without pauses,
+  Stop back to the start, live-only changes gone), editor-shell (Ctrl P, the corner both ways, F1 while running, the
+  pill), editor-focus, editor-presence (the corner while running or stopped).
+
 **Round 12 (fifth-round redesign, step S1): folded components show only their title and switch.**
 (`docs/status/editor/r12-folded-title-only.png`) The design reversal of 2026-12-20 (docs/EditorLook.md "Apply live
 values"; PLAN E1, E3b) replaces Start/Now with Play/Stop and Apply; the plan sent to the Coordinator is S1 folded
