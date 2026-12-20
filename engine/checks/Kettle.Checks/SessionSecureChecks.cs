@@ -166,6 +166,28 @@ static class SessionSecureChecks
         }
     }
 
+    /// <summary>Invites made at the same time by two writers (a running server and `kettle invite`) are all kept.</summary>
+    [Check("live-sessions-invites-together", Order = 18)]
+    static void InvitesTogether()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "kettle-checks", "invites-together");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        Directory.CreateDirectory(dir);
+        var tokens = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var writers = Enumerable.Range(0, 4).Select(w => new Thread(() =>
+        {
+            var mine = new SessionInvites(dir, "pin");   // each its own, as two processes would be
+            for (int i = 0; i < 25; i++) tokens.Add(mine.Make(Role.Editor, $"p{w}x{i}"));
+        })).ToList();
+        foreach (var t in writers) t.Start();
+        foreach (var t in writers) t.Join();
+        var check = new SessionInvites(dir, "pin");
+        int found = tokens.Count(t => check.Find(t) != null);
+        Expect.Equal(100, found, "every invite made by four writers at once is valid");
+        Expect.Equal(100, check.Load().Count, "and kept once");
+        Note.Add("4 writers × 25 invites at once: 100 kept, 100 valid");
+    }
+
     /// <summary>What the editor's shell shows of the others: who is here (agents and their folders), each one's
     /// selection, camera, pointer, the field they edit and an agent's area (a newcomer gets them too), who made each
     /// shared history entry, and an owner asking for an invite.</summary>

@@ -969,3 +969,11 @@ the well recovered from the command log, one raise and one well everywhere, the 
   it learned of its edits anyway. The relay's new `FreezeBack` (holds only the server-to-client direction) is what
   makes the answers truly lost.
 
+
+**Found by the full suite (20 Dec):** live-sessions-host-killed failed once there with "that invite isn't valid
+here". `kettle serve` prints its port, then writes its owner's invite as a read-modify-write of `invites.json`. The
+check's invite for ada, made at that moment, was overwritten. The same could lose an invite made with `kettle invite`
+while a server starts or revokes one, and two writers also shared one `.tmp` file. `SessionInvites.Make` and `Revoke` now
+hold `invites.json.lock` (FileShare.None, waiting up to 10 s) for the change. New check: `live-sessions-invites-together`
+(4 writers × 25 invites at once: all 100 kept and valid). Without the lock the writers crash on the shared temp file.
+The hard-kill check now makes its invites before starting the server.

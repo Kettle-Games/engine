@@ -258,6 +258,9 @@ static class SessionLinkChecks
         var cert = SessionCertificate.LoadOrMake(dir);
         var invites = new SessionInvites(dir, SessionCertificate.Pin(cert));
         cert.Dispose();
+        // every invite made before the server starts: one written while it writes its own owner's invite could be lost
+        invites.Make(Role.Owner, "host");
+        var tokens = new[] { "ada", "bo" }.ToDictionary(n => n, n => invites.Make(Role.Editor, n));
         System.Diagnostics.Process serve = null;
         int port = 0;
         string Recovered = null;
@@ -301,7 +304,7 @@ static class SessionLinkChecks
         SessionSecureChecks.Relay relay = null;   // bo's link: what the host says back can be held, and dies with the host
         SessionClient Join(string name)
         {
-            string token = invites.Make(Role.Editor, name), address = name == "bo" ? (relay = new SessionSecureChecks.Relay(port)).Address : "127.0.0.1:" + port;
+            string token = tokens[name], address = name == "bo" ? (relay = new SessionSecureChecks.Relay(port)).Address : "127.0.0.1:" + port;
             var c = new SessionClient(Kernel.Kernel.Open(KernelChecks.Meadow("link-killed-" + name)), SessionDial.Connect(address, token), name, Role.Editor, null, token)
             {
                 Redial = () => SessionDial.Connect(address, token),
