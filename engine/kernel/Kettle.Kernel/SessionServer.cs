@@ -9,7 +9,8 @@ public enum Role { Owner, Editor, Viewer, Agent }
 /// A shared editing session (<c>kettle serve</c>): holds the project and puts everyone's edits in one order. Each edit
 /// gets the next number and goes to everyone, its sender included, who applies it in that order. The last write to a
 /// property wins; an edit that can't apply where it lands is refused with a message. Undo is per person: it takes
-/// back that person's latest edit, and is refused when someone else has since changed the same thing. Presence
+/// back that person's latest edit; when someone else has since changed the same thing, it is put back over theirs all
+/// the same and the undoer is told who (as the kernel's <c>undo mine</c>). Presence
 /// (selection, camera, who you follow) and soft locks are shared; only saved data is (each person runs their own
 /// game). Messages are JSON objects with a "t" (type); see <see cref="SessionClient"/> for the other side.
 /// </summary>
@@ -65,6 +66,7 @@ public sealed class SessionServer : IDisposable
         public Entry Entry;
         public bool TakenBack;        // undone (by its person)
         public Op UndoOf;             // for an undo: the op it took back
+        public bool Undid;            // an undo (of UndoOf alone): its redo is UndoOf's edit again
     }
 
     readonly List<Person> people = new();
@@ -472,25 +474,24 @@ public sealed class SessionServer : IDisposable
         var stack = undo ? p.Undo : p.Redo;
         if (stack.Count == 0) { Refuse(p, -1, undo ? "nothing of yours to undo" : "nothing of yours to redo"); return; }
         var target = stack[^1];
-        // refused when someone else has since changed what it changed (an undo never takes back another's edit)
-        var later = ops.Where(o => o.Seq > target.Seq && o.By != p && !o.TakenBack && o.Entry.Keys.Any(k => target.Entry.Keys.Any(k2 => Delta.Overlaps(k, k2)))).ToList();
-        if (later.Count > 0)
-        {
-            Refuse(p, -1, $"can't {(undo ? "undo" : "redo")} \"{target.Name}\": {string.Join(", ", later.Select(o => o.By.Name).Distinct())} changed the same thing since");
-            return;
-        }
+        // as the kernel's undo mine: when someone else has since changed what it changed, yours is put back over theirs
+        // all the same (a normal edit in the order, which they see), and you're told who had changed it since
+        var later = ops.Where(o => o.Seq > target.Seq && o.By != p && !o.TakenBack && Overlap(o, target)).Select(o => o.By.Name).Distinct().ToList();
         Entry e;
         string label = (undo ? "undo " : "redo ") + target.Name;
-        try { e = Kernel.ApplyShared(target.Entry.Inverse, Who.Peer, $"{p.Name}: {label}"); }
+        // redoing an undo is the edit it undid, again (so yours comes back even if others changed it in between)
+        var command = !undo && target.Undid ? target.UndoOf.Entry.Forward : target.Entry.Inverse;
+        try { e = Kernel.ApplyShared(command, Who.Peer, $"{p.Name}: {label}"); }
         catch (CommandError ce) { Refuse(p, -1, $"can't {(undo ? "undo" : "redo")} \"{target.Name}\": {ce.Message}"); return; }
         AfterApply(e);
         stack.RemoveAt(stack.Count - 1);
         target.TakenBack = true;
         // the op that undoes is itself what redo takes back (and the op that redoes, what undo takes back)
-        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = target.Name, Entry = e, UndoOf = target };
+        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = target.Name, Entry = e, UndoOf = target, Undid = undo };
         ops.Add(op);
         (undo ? p.Redo : p.Undo).Add(op);
         Broadcast(OpMessage(op));
+        if (later.Count > 0) p.Wire?.Send(Msg("note", ("text", Value.Of($"{label} · {string.Join(" and ", later)} had changed it since"))));
     }
 
     // ---- checkpoints, back and revert ----

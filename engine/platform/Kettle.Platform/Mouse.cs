@@ -19,6 +19,30 @@ public static unsafe class Mouse
     public static bool Pressed(Button b) => pressed[(int)b];
     public static bool Released(Button b) => released[(int)b];
 
+    /// <summary>Holds a button down (or lets it go) as if pressed, for checks and scripted runs: hosts and games read it
+    /// as the mouse's own.</summary>
+    public static void Hold(Button b, bool down)
+    {
+        if (held[(int)b] == down) return;
+        held[(int)b] = down;
+        if (down) pressed[(int)b] = true; else released[(int)b] = true;
+    }
+
+    /// <summary>Moves the mouse by <paramref name="delta"/> pixels as if pushed, for checks and scripted runs: the delta
+    /// stands until the next pump or the next call (pass zero to stop).</summary>
+    public static void Move(Vector2 delta)
+    {
+        Delta = delta;
+        Position += delta;
+    }
+
+    /// <summary>Lets go every button <see cref="Hold"/> holds and stops a <see cref="Move"/>.</summary>
+    public static void ReleaseHeld()
+    {
+        for (int i = 0; i < held.Length; i++) Hold((Button)i, false);
+        Delta = Vector2.Zero;
+    }
+
     internal static void BeginFrame()
     {
         Wheel = 0;

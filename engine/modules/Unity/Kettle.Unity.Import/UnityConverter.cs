@@ -174,7 +174,8 @@ public sealed partial class UnityConverter
         Directory.CreateDirectory(Out);
         ConvertReferencedPrefabs();
         ConvertResources();
-        ConvertReferencedAssets();
+        // prefabs name data assets and data assets name prefabs (an instrument's world model): until neither asks for more
+        do ConvertReferencedAssets(); while (ConvertReferencedPrefabs() > 0);
         var sb = new StringBuilder();
         sb.Append("{\n  \"kettle\": \"project\",\n  \"version\": 2,\n");
         sb.Append($"  \"name\": \"{name}\",\n");

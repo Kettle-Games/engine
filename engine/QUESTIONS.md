@@ -142,8 +142,10 @@ From 19 Dec each lane writes its new notes in its own file in [notes/](notes/REA
   mode 600). Deleting `server.pfx` makes every invite stale.
 - `kettle join` doesn't fetch the project: the joiner works in their own clone and the session brings its scenes up to
   date. It warns when the project names differ.
-- Undo in a session is refused, rather than merged, when someone else has since changed the same thing. That keeps
-  "your undo only removes your edits" strict.
+- ~~Undo in a session is refused, rather than merged, when someone else has since changed the same thing.~~ Changed
+  (20 Dec, to match the kernel's `undo mine`): it's put back over theirs all the same, and the undoer alone is told
+  "<who> had changed it since". Redo of that undo is your edit again. `back` and `revert` are still refused over
+  someone else's later edit.
 - Locks are enforced by the server on what an edit touched (its deltas), not on what it names, so a parent's delete
   touching a locked child is refused too.
 - The edit log lives in the server's memory for the session (catch-up uses it). After `kettle serve` restarts,

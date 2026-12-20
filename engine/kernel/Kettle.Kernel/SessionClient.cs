@@ -391,6 +391,7 @@ public sealed class SessionClient : IDisposable
                 FileLocks.Clear();
                 foreach (var (k, v) in m.Get("locks").Members) FileLocks[k] = v.AsString;
                 break;
+            case "note": Messages.Add(SessionServer.S(m, "text")); break;
             case "saved": Messages.Add($"{m.Get("by").AsString} saved the shared project"); break;
             case "beat": break;
             case "pong": pongGot = Math.Max(pongGot, (long)m.Get("n").AsNumber); break;

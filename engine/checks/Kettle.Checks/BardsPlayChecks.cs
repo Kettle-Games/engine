@@ -6,10 +6,13 @@ using Kettle.Render;
 namespace Kettle.Checks;
 
 /// <summary>Milestone 13 end to end: the converted Bards (bards-convert's output) played with its own scripts, as the
-/// player runs it: the rewritten scripts compiled, every module registered, the menu scene loaded and stepped. What it
-/// reports is the list of problems the game hits, so the port's runtime gaps are visible here (with stacks) rather
-/// than only in a built player's log.</summary>
-static class BardsPlayChecks
+/// player runs it: the rewritten scripts compiled, every module registered, the menu scene loaded and stepped. Then
+/// Bards' core loop through its own input (keys and mouse as the player reads them): walking, climbing, the caravan
+/// screen to take out an instrument, notes on the note wheel and a song's loop, dusk into night, the horse and caravan,
+/// and the castle town, where Tab listens to a muse. It reports the list of problems the game hits, so the port's
+/// runtime gaps are visible here (with stacks) rather than only in a built player's log; with a GPU here it keeps
+/// pictures of the notes, the dusk and the town in the converted project's shots/ folder.</summary>
+static partial class BardsPlayChecks
 {
     [Check("bards-play", Order = 49, Slow = true)]
     static void BardsPlay()
@@ -32,7 +35,7 @@ static class BardsPlayChecks
         var log = new List<string>();   // the problems with the stack frames the runtime logs beside them
         Action<string, string> written = (level, line) => { lock (log) log.Add(line); };
         Log.Written += written;
-        try { Play(project, root, scripts, log, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float climbed, out float rode, out var problems); Report(types, objects, worldObjects, worldProblems, walked, climbed, rode, problems, log, root); }
+        try { Report(Play(project, root, scripts, log)); }
         finally
         {
             Log.Written -= written;
@@ -40,14 +43,24 @@ static class BardsPlayChecks
         }
     }
 
-    static void Report(int types, int objects, int worldObjects, int worldProblems, float walked, float climbed, float rode, IReadOnlyList<string> problems, List<string> log, string root)
+    /// <summary>What a playthrough found.</summary>
+    sealed class Played
     {
+        public int Types, Objects, WorldObjects, WorldProblems;
+        public float Walked, Climbed, Rode;
+        public string Music = "", Dusk = "", Town = "";
+        public IReadOnlyList<string> Problems = [];
+    }
+
+    static void Report(Played p)
+    {
+        var problems = p.Problems;
         var faults = problems.Where(p => p.Contains(" threw in ")).ToList();
-        Note.Add($"{types} script types; the menu: {objects} objects; Play Offline: the Overworld, {worldObjects} objects, W walks the bard {walked:F1} m, Shift+W climbs a wall {climbed:F1} m, E hitches a caravan to a horse and mounts it, W rides it {rode:F1} m with the caravan in tow; {problems.Count} problems ({worldProblems} in the Overworld; {faults.Count} scripts threw; {problems.Count(p => p.Contains("no public field"))} saved fields with nowhere to go, {problems.Count(p => p.Contains("isn't a field of the script"))} left from older scripts), listed in play-problems.txt");
+        Note.Add($"{p.Types} script types; the menu: {p.Objects} objects; Play Offline: the Overworld, {p.WorldObjects} objects, W walks the bard {p.Walked:F1} m, Shift+W climbs a wall {p.Climbed:F1} m; music: {p.Music}; {p.Dusk}; E hitches a caravan to a horse and mounts it, W rides it {p.Rode:F1} m with the caravan in tow; off it, the bard {p.Town}; {problems.Count} problems ({p.WorldProblems} in the Overworld; {faults.Count} scripts threw; {problems.Count(p => p.Contains("no public field"))} saved fields with nowhere to go, {problems.Count(p => p.Contains("isn't a field of the script"))} left from older scripts), listed in play-problems.txt");
         foreach (var f in faults.Take(3)) Note.Add(f);
     }
 
-    static void Play(Kettle.Project project, string root, Assembly scripts, List<string> log, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float climbed, out float rode, out IReadOnlyList<string> problems)
+    static Played Play(Kettle.Project project, string root, Assembly scripts, List<string> log)
     {
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
@@ -61,9 +74,13 @@ static class BardsPlayChecks
         using var audio = Kettle.Audio.AudioModule.Register(r, root, offline: true);   // as the headless player does
         string streaming = Application.streamingAssetsPath;
         Application.streamingAssetsPath = Path.Combine(root, "StreamingAssets");
-        try { Run(project, root, scripts, log, r, out types, out objects, out worldObjects, out worldProblems, out walked, out climbed, out rode, out problems); }
+        var keep = new List<IDisposable>();
+        shoot = Shooter(r, ui, root, keep);
+        try { return Run(project, root, scripts, log, r, audio); }
         finally
         {
+            shoot = null;
+            for (int i = keep.Count - 1; i >= 0; i--) keep[i].Dispose();
             Application.streamingAssetsPath = streaming;
             // the game ends: every scene unloaded, so Bards' scripts take their hooks off the engine's static events
             // (render callbacks, scene events) in OnDisable, as they do when Unity quits, and later checks don't run them
@@ -71,9 +88,9 @@ static class BardsPlayChecks
         }
     }
 
-    static void Run(Kettle.Project project, string root, Assembly scripts, List<string> log, Runtime r, out int types, out int objects, out int worldObjects, out int worldProblems, out float walked, out float climbed, out float rode, out IReadOnlyList<string> problems)
+    static Played Run(Kettle.Project project, string root, Assembly scripts, List<string> log, Runtime r, Kettle.Audio.AudioSystem audio)
     {
-        types = r.Types.Register(scripts);
+        var p = new Played { Types = r.Types.Register(scripts) };
         r.ReadFile = path => File.Exists(Path.Combine(root, path)) ? File.ReadAllBytes(Path.Combine(root, path)) : null;
         r.FindPrefab = path => File.Exists(Path.Combine(root, path)) ? SceneFormat.Load(Path.Combine(root, path)) : null;
         Resources.Loader = r.Resource;
@@ -86,7 +103,7 @@ static class BardsPlayChecks
         r.InitializeOnLoad(scripts);
         var menu = r.Load(SceneFormat.Load(Path.Combine(root, project.StartScene)), project.StartScene);
         for (int i = 0; i < 120; i++) r.Step();
-        objects = menu.Count;
+        p.Objects = menu.Count;
         int menuProblems = r.Problems.Count;
         lock (log) log.Add("---- Play Offline: the Overworld ----");
 
@@ -99,7 +116,7 @@ static class BardsPlayChecks
         var world = SceneManager.GetActiveScene();
         Expect.Equal("Overworld", world?.name, "Play Offline loads the Overworld");
         for (int i = 0; i < 120; i++) r.Step();
-        worldObjects = world.Count;
+        p.WorldObjects = world.Count;
         // the ground fog's data: its mist map as a picture (rows as Unity keeps them) and the terrain's heights as floats
         var fog = All(r, "GroundFog").FirstOrDefault() ?? throw new CheckFailed("the Overworld has its GroundFog");
         const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
@@ -119,15 +136,20 @@ static class BardsPlayChecks
         try { for (int i = 0; i < 120; i++) { InputDevices.Read(); r.Step(); } }
         finally { Kettle.Platform.Keyboard.ReleaseHeld(); InputDevices.Read(); }
         var end = body.position;
-        walked = new Vector2(end.X - start.X, end.Z - start.Z).Length();
+        float walked = p.Walked = new Vector2(end.X - start.X, end.Z - start.Z).Length();
         lock (log) log.Add($"---- walked {walked:F2} m: {start} → {end} ----");
         Expect.That(walked > 4, $"holding W walks the bard (its pace is 3.5 m/s) ({start} → {end})");
         Expect.That(MathF.Abs(end.Y - start.Y) < 3, $"on the ground, not through it or flung ({start.Y:F2} → {end.Y:F2})");
 
-        climbed = Climb(r, bard, body, log);
-        rode = Ride(r, bard, body, log);
-        problems = r.Problems.ToList();
-        worldProblems = problems.Count - menuProblems;
+        p.Climbed = Climb(r, bard, body, log);
+        p.Music = Music(r, audio, bard, body, log);
+        p.Dusk = Dusk(r, bard, log);
+        StopSong(r, bard, log);
+        p.Rode = Ride(r, bard, body, log);
+        p.Town = Town(r, audio, bard, body, log);
+        p.Problems = r.Problems.ToList();
+        p.WorldProblems = p.Problems.Count - menuProblems;
+        return p;
     }
 
     /// <summary>Riding, as a player does it. The bard stands at the nearest caravan's coupler and presses E (Interact: attach

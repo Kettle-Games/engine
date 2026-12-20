@@ -5,6 +5,46 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Bards' core loop plays through its own input** (`bards-play`, 20 Dec). After the walk and the climb:
+  - E at the caravan's back door opens the caravan screen; a click on Lute equips it, BACK closes it;
+  - holding the left button raises the lute and the note wheel on the Instrument Overlay camera; the mouse swept
+    round crosses 35 wedges, and the notes sound (RMS 0.023, silent before; a WAV is kept beside the check);
+  - 3 with the wheel up picks Drunken Sailor, the mouse starts a loop, and it plays on once the button is let go;
+  - the day cycle from an hour before sunset at an hour a second: night falls, the sun goes from orange to the
+    moon's blue, the ambient from dusk violet to night blue;
+  - the Stop wedge stops the song (no E target while a loop plays, as in Bards), then the horse and caravan;
+  - off the horse, W with the mouse steering the camera walks the bard through High Keep's gate into the castle
+    town; Tab listens to The Old Bell's muse, who sings.
+  - With a GPU it keeps pictures: docs/status/m13-bards-play-notes.png, -dusk.png and -town.png.
+  - Platform: `Mouse.Hold`, `Mouse.Move` and `Mouse.ReleaseHeld` for scripted runs, like the keyboard's.
+- **Instruments were missing from the caravan screen.** A data asset's GameObject field (InstrumentDefinition's
+  `worldModel`) loaded as nothing, and the prefabs those fields name were never written. Now the runtime builds a
+  prefab named by a data asset as a template, and the converter writes prefabs and data assets until neither asks
+  for more. The screen now lists 9 instruments. Checked in `unity-assets`.
+
+### What a player would still see or hear (ranked, 20 Dec)
+
+The run logs no `not yet:` line, no script exception and one warning (no microphone). The built player's 200 frames
+into the castle town log the same (docs/status/m13-bards-built-gate.png). What's left was found by looking and
+listening:
+
+1. **The performance wheels draw as a few small rings** instead of frosted arcs round the bard (the note, loop and
+   instrument wheels; docs/status/m13-bards-play-notes.png). Bards draws each wedge as a LineRenderer with
+   "Bards/Glass Line", an arc drawn as a distance field from `_GlassArc` and a world-to-local matrix in each line's
+   property block (refreshed in `RenderPipelineManager.beginContextRendering`). Render lane (sent).
+2. **Muses don't glow.** "[MuseObject] Resources/InspirationGlow shader missing; no glow": `Resources.Load<Shader>`
+   finds nothing for InspirationGlow and InspirationRing (Bards keeps the shaders in Resources). The converter can
+   list them in resources.json by their shader names if render wants that. Render lane (sent).
+3. **Shaders Kettle doesn't have are silent.** `Shader.Find("Bards/Glass Line")` gave no `not yet:` line, so the
+   list above was found only by looking. Bards also asks for Overlay Line, Beacon Smoke, Flat Terrain and the
+   hidden Ground Fog Sim by name. Render lane (sent).
+4. Fixed: the caravan screen's empty Instruments tab (above).
+
+Not problems, checked against Bards: the Overworld is silent until someone plays (it has no ambient sources);
+"Username arrived in Swell" is Bards' offline name; the town is dark at night (no NightLights are placed in the
+Overworld); `DayNightCycle.SetSpeed` straight after `SetHour` keeps the old hour (Bards reads the hour back on its
+next frame; the check steps a frame between).
+
 - **Stale saved values are left out.** A value an older version of a script saved, which the script no longer
   declares, is left out by the converter (Unity ignores it too) and listed in the report under "saved value":
   CrowGuard's 12 timings (now in CrowGuardProfile), DayNightCycle.debugKeys, ScreenBorderUI.edges,
