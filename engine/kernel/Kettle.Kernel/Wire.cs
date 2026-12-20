@@ -64,6 +64,7 @@ public sealed class TcpWire : IWire, IRemoteWire
     readonly ConcurrentQueue<string> inbox = new();
     readonly object writeLock = new();
     readonly Thread reader;
+    readonly StreamReader lines;
     volatile bool open = true;
     public string Remote { get; }
 
@@ -72,6 +73,9 @@ public sealed class TcpWire : IWire, IRemoteWire
         this.client = client;
         client.NoDelay = true;
         stream = client.GetStream();
+        // made here, not on the reading thread: a wire disposed at once (a probe that only says hello) would leave
+        // that thread a closed stream, and its throw would end the process
+        lines = new StreamReader(stream, new UTF8Encoding(false));
         Remote = (client.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.ToString() ?? client.Client.RemoteEndPoint?.ToString();
         reader = new Thread(Read) { IsBackground = true, Name = "kettle wire" };
         reader.Start();
@@ -96,11 +100,11 @@ public sealed class TcpWire : IWire, IRemoteWire
     {
         try
         {
-            using var r = new StreamReader(stream, new UTF8Encoding(false));
+            using var r = lines;
             string line;
             while ((line = r.ReadLine()) != null) if (line.Length > 0) inbox.Enqueue(line);
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException) { }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException or ArgumentException or InvalidOperationException) { }
         open = false;
     }
 
