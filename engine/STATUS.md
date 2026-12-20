@@ -1,5 +1,19 @@
 # Kettle — status (engine/, branch next)
 
+## Try it
+
+Bards on Kettle, on Windows, from a fresh clone: install the .NET 10 SDK and Visual Studio's C++ build tools, then
+from the repository's top folder run
+
+```powershell
+.\engine\try-bards.ps1
+```
+
+It finds Bards at `C:\Projects\bards` (or takes a folder), only reads it, converts it into
+`%LOCALAPPDATA%\Kettle\bards`, builds the game and asks whether to play it or open it in the Studio editor.
+Linux and macOS: `./engine/try-bards.sh`. The steps, what you should see and the known gaps:
+[docs/TryBards.md](docs/TryBards.md).
+
 How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow`
 
 From 19 Dec each lane writes its new notes in its own file in [notes/](notes/README.md): [engine](notes/engine.md),
@@ -1275,6 +1289,9 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   | riding | 2.7 ms | 17 KB | hat |
   | among the crows | 1.7 ms | 17 KB | hat |
   | the castle town | 1.9 ms | 47 KB + 74 KB in render prepare | horse hair 31 KB, hat 17 KB |
+
+  Re-measured after render's mesh fix (20 Dec): the castle town allocates about 180 B a frame on the main thread,
+  and the hat and horse hair allocate nothing. The hat and outfit rebuild once after spawn, not every frame.
 
   Scripts no longer cost anything for the Unity phases they don't have: 3,561 Transforms and 2,600 colliders had
   each been called three times a frame, about 0.6 ms as timed. `Transform.Find("a/b")` no longer allocates. The

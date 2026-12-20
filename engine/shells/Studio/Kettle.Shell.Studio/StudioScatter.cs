@@ -50,6 +50,8 @@ public sealed partial class StudioShell
 
     /// <summary>The scattered item picked ("oak 1489 in Props"), or null.</summary>
     public string PickedItemLabel => item?.Label;
+    /// <summary>The picked item's box on screen (its look's outermost points), for checks.</summary>
+    public Rect? PickedItemBox => item == null ? null : ItemScreenBox(default);
 
     /// <summary>The fields that are lists of placed items, found once per change to the scene.</summary>
     readonly List<(ObjectId obj, ComponentData comp, Value list, Value kinds)> scatters = new();
@@ -62,6 +64,9 @@ public sealed partial class StudioShell
         public Mesh Mesh;
         public Material[] Materials;
         public Vector3 Center, Extent;
+        /// <summary>The mesh's outermost points, along 26 directions (a box's faces, edges and corners): its screen
+        /// box hugs the shape, where a box's corners near the camera project far wider. Null: use the box.</summary>
+        public Vector3[] Hull;
         public bool HasBounds;
     }
     int scattersSeen = -1;
@@ -101,7 +106,7 @@ public sealed partial class StudioShell
     /// kinds with meshes). Reflection once per change to the scene, not per frame.</summary>
     KindLook[] LooksOf(ObjectId obj, ObjectId comp)
     {
-        if (looks.TryGetValue(obj, out var found)) return found;
+        if (looks.TryGetValue(comp, out var found)) return found;
         KindLook[] result = null;
         try
         {
@@ -121,13 +126,30 @@ public sealed partial class StudioShell
                     if (look.Mesh != null && look.Mesh.bounds.size != Vector3.Zero)
                     {
                         look.Center = look.Mesh.bounds.center; look.Extent = Vector3.Max(look.Mesh.bounds.extents, new Vector3(0.25f)); look.HasBounds = true;
+                        look.Hull = HullOf(look.Mesh.vertices);
                     }
                 }
             }
         }
         catch (Exception e) when (e is TargetInvocationException or InvalidOperationException or NotSupportedException) { result = null; }
-        if (result != null || LiveNow == null) looks[obj] = result;   // not running yet: asked again later
+        if (result != null || LiveNow == null) looks[comp] = result;   // not running yet: asked again later
         return result;
+    }
+
+    /// <summary>The points of <paramref name="vs"/> furthest along each of 26 directions (once per kind).</summary>
+    static Vector3[] HullOf(Vector3[] vs)
+    {
+        if (vs == null || vs.Length == 0) return null;
+        var dirs = new List<Vector3>(26);
+        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++)
+            if (x != 0 || y != 0 || z != 0) dirs.Add(new Vector3(x, y, z));
+        var hull = new Vector3[dirs.Count];
+        for (int d = 0; d < dirs.Count; d++)
+        {
+            float best = float.MinValue;
+            foreach (var v in vs) { float t = Vector3.Dot(v, dirs[d]); if (t > best) { best = t; hull[d] = v; } }
+        }
+        return hull;
     }
 
     PickedItem ReadItem(ObjectId obj, ComponentData comp, Value kinds, Value v, int index)
@@ -266,8 +288,18 @@ public sealed partial class StudioShell
     Rect? ItemScreenBox(in ShellInput input)
     {
         var (p, q, sc) = Dragged(input);
-        var m = Matrix4x4.CreateScale(item.Extent * 2) * Matrix4x4.CreateTranslation(item.Center) * ItemMatrix(p, q, sc);
-        return ScreenBoxOf(m);
+        var world = ItemMatrix(p, q, sc);
+        if (LooksOf(item.Obj, item.Comp) is { } ls && item.KindIndex < ls.Length && ls[item.KindIndex] is { Hull: { } hull })
+        {
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            foreach (var h in hull)
+            {
+                if (ScreenOf(Vector3.Transform(h, world)) is not { } s) return null;
+                x0 = MathF.Min(x0, s.X); y0 = MathF.Min(y0, s.Y); x1 = MathF.Max(x1, s.X); y1 = MathF.Max(y1, s.Y);
+            }
+            return new Rect(x0, y0, x1 - x0, y1 - y0);
+        }
+        return ScreenBoxOf(Matrix4x4.CreateScale(item.Extent * 2) * Matrix4x4.CreateTranslation(item.Center) * world);
     }
 
     /// <summary>While a handle drags the picked item, the item drawn where it is going (its kind's mesh and materials,

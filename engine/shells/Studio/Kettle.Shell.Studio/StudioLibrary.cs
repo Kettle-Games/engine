@@ -330,9 +330,10 @@ public sealed partial class StudioShell
             c.Text(area.X + 4, area.Y + 12, libQuery.Length > 0 || ui.Focused == "library search" ? "Nothing matches" : "Nothing here yet", Theme.Dim);
             return;
         }
-        float top = ui.BeginScroll(area, "library tiles");
         int cols = LibraryList ? 1 : Math.Max(1, (int)(area.W / LibTileW));
         float cellW = LibraryList ? area.W - 8 : MathF.Floor(area.W / cols), cellH = LibraryList ? LibListRow : LibTileH;
+        if (libReveal) RevealTile(area, cols, cellH);
+        float top = ui.BeginScroll(area, "library tiles");
         for (int i = 0; i < libShown.Count; i++)
         {
             var a = libShown[i];
@@ -367,6 +368,19 @@ public sealed partial class StudioShell
         }
         int rows = (libShown.Count + cols - 1) / cols;
         ui.EndScroll(area, "library tiles", rows * cellH + 12);
+    }
+
+    /// <summary>Set when an asset is shown from elsewhere (an inspector's asset field): its tile is scrolled into view
+    /// once, the next time the tiles are laid out.</summary>
+    bool libReveal;
+
+    void RevealTile(Rect area, int cols, float cellH)
+    {
+        libReveal = false;
+        int i = libShown.FindIndex(a => a.E.Path == LibraryAsset);
+        if (i < 0) return;
+        float y = 6 + i / cols * cellH, now = ui.ScrollOf("library tiles");
+        if (y < now || y + cellH > now + area.H) ui.ScrollTo("library tiles", y - MathF.Round((area.H - cellH) / 2));
     }
 
     void AssetPicture(UiCanvas c, Rect pic, LibAsset a, float radius)
