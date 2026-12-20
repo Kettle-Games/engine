@@ -151,7 +151,7 @@ public sealed partial class StudioShell
     void BrushRow(Rect row)
     {
         var c = ui.Canvas;
-        float x = MathF.Round(row.X + (row.W - BrushRowW) / 2), y = row.Y;
+        float x = row.X, y = row.Y;   // from the pill's left, under Library (R7Sculpt)
         for (int i = 0; i < 5; i++)
         {
             int bi = i < 4 ? i : IndexOf(SculptSlot);
@@ -445,14 +445,17 @@ public sealed partial class StudioShell
         }
     }
 
-    string ringLabel, ringLabelBrush;
+    string ringLabel, ringLabelBrush, ringLabelChoice;
     float ringLabelSize = -1, ringLabelPower = -1;
     string RingLabel()
     {
-        if (ringLabelBrush != Brush || ringLabelSize != BrushRadius || ringLabelPower != BrushStrength)
+        // the brush's own choice where it has one ("Scatter · oak · 40 m", "Paint · Mud · 8 m"), else its strength
+        string choice = brushKind.Tool switch { TerrainTool.Scatter => BrushProp, TerrainTool.Paint => BrushPaint, TerrainTool.Detail => BrushGrassMap, _ => null };
+        if (ringLabelBrush != Brush || ringLabelSize != BrushRadius || ringLabelPower != BrushStrength || !ReferenceEquals(ringLabelChoice, choice))
         {
-            ringLabelBrush = Brush; ringLabelSize = BrushRadius; ringLabelPower = BrushStrength;
-            ringLabel = brushKind.Name + " · " + Lines.N(BrushRadius) + " m · " + BrushStrength.ToString("0.00", CultureInfo.InvariantCulture);
+            ringLabelBrush = Brush; ringLabelSize = BrushRadius; ringLabelPower = BrushStrength; ringLabelChoice = choice;
+            ringLabel = choice != null ? brushKind.Name + " · " + choice + " · " + Lines.N(BrushRadius) + " m"
+                : brushKind.Name + " · " + Lines.N(BrushRadius) + " m · " + BrushStrength.ToString("0.00", CultureInfo.InvariantCulture);
         }
         return ringLabel;
     }
@@ -482,8 +485,12 @@ public sealed partial class StudioShell
 
         y = Heading(x, y, w, "Brush");
         y = Slider(x, y, w, "brush size", "Size", BrushRadius, 0.5f, 100, SizeChip(), setRadius ??= v => BrushRadius = MathF.Round(v, 1));
-        y = Slider(x, y, w, "brush strength", "Strength", BrushStrength, 0.01f, 1, PowerChip(), setPower ??= v => BrushStrength = MathF.Round(v, 2));
-        y = Falloff(x, y, w);
+        // Scatter: its density instead of strength and falloff (R7Scatter)
+        if (b.Tool != TerrainTool.Scatter)
+        {
+            y = Slider(x, y, w, "brush strength", "Strength", BrushStrength, 0.01f, 1, PowerChip(), setPower ??= v => BrushStrength = MathF.Round(v, 2));
+            y = Falloff(x, y, w);
+        }
 
         switch (b.Tool)
         {
@@ -527,7 +534,8 @@ public sealed partial class StudioShell
                     var r = new Rect(x + (i % 3) * (58 + 10), y + (i / 3) * (46 + 22), 58, 46);
                     ui.Place(propIds[i], r);
                     bool on = props[i] == BrushProp;
-                    c.RoundFill(r, 7, FocusChrome.HoverFill);
+                    if (on) c.RoundFill(new Rect(r.X - 2, r.Y - 2, r.W + 4, r.H + 4), 9, Theme.Accent);
+                    c.RoundFill(r, 7, on ? new Color(0.36f, 0.48f, 0.34f, 1) : FocusChrome.HoverFill);
                     Icons.Draw(c, Icon.Object, r.Center, 17, Theme.Text with { a = 0.7f });
                     if (on)
                     {

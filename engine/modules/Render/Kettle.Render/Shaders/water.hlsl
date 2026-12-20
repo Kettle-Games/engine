@@ -261,9 +261,14 @@ float4 PSMain(WaterOut i) : SV_Target0
     // reversed, so far off it comes in steps (eye² × the smallest step ÷ near): a step between two pixels is not
     // the bed rising, so that much of the change is ignored (else every step would draw a line of shore foam)
     float2 dpx = ddx(positionWS.xz), dpy = ddy(positionWS.xz);
-    float quantum = straightEye * straightEye * Depth.z / max(-Depth.y, 1e-6) * 2.0 / surfaceEye * viewDist * saturate(viewDir.y + 0.05);
-    float deepening = max(max(abs(ddx(edgeDepth)) - quantum, 0) / max(length(dpx), 1e-4), max(abs(ddy(edgeDepth)) - quantum, 0) / max(length(dpy), 1e-4));
-    float shoreDist = edgeDepth / clamp(deepening, 0.04, 3.0);
+    // How steep the bed is, from the ground seen straight through this pixel and its neighbours (its rise over how far
+    // apart they lie), as Bards' WorldPreview works it out from the heights. Not the change in depth per metre of
+    // *surface*: seen low, neighbouring pixels land metres apart on the bed, so a gentle shelf read as a wall and drew
+    // a jagged rim across open water where it dropped away.
+    float3 bedStraight = positionWS + ray * ((straightEye - surfaceEye) / surfaceEye) * viewDist;
+    float2 bx = float2(length(ddx(bedStraight.xz)), abs(ddx(bedStraight.y))), by = float2(length(ddy(bedStraight.xz)), abs(ddy(bedStraight.y)));
+    float deepening = max(bx.y / max(bx.x, 1e-3), by.y / max(by.x, 1e-3));
+    float shoreDist = max(positionWS.y - bedStraight.y, 0.0) / clamp(deepening, 0.04, 3.0);
 
     // foam: a broken band along every shore; rivers also stream it downstream
     float edge = 1.0 - saturate(shoreDist / max(Foam.x, 0.01));
