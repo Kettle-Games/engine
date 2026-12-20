@@ -425,6 +425,11 @@ public static class RenderModule
 {
     // a base class's saved private fields are kept ahead of time only if named here (trim-kept-fields)
     [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields, typeof(Renderer))]
+    /// <summary>A Resources shader the converter names by the name it declares ("shader:Bards/Inspiration Glow"):
+    /// Resources.Load&lt;Shader&gt;("InspirationGlow").</summary>
+    static object LoadShader(Runtime r, string path, Type type)
+        => type == typeof(Shader) && path.StartsWith("shader:", StringComparison.Ordinal) ? Shader.Find(path[7..]) : null;
+
     public static void Register(ComponentTypes types)
     {
         Resources.BuiltinLoader ??= Builtin;
@@ -432,6 +437,7 @@ public static class RenderModule
         {
             if (!Runtime.AssetLoaders.Contains(MaterialFile.Load)) Runtime.AssetLoaders.Add(MaterialFile.Load);
             if (!Runtime.AssetLoaders.Contains(MeshAsset.Load)) Runtime.AssetLoaders.Add(MeshAsset.Load);
+            if (!Runtime.AssetLoaders.Contains(LoadShader)) Runtime.AssetLoaders.Add(LoadShader);
         }
         lock (Runtime.AssetTypes)
         {

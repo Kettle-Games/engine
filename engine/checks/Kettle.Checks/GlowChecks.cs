@@ -18,6 +18,12 @@ static class GlowChecks
         rr.TemporalAntialiasing = false;
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
+        // Bards loads both shaders with Resources.Load<Shader>; the converter names them by the names they declare
+        r.ReadFile = p => p == "resources.json"
+            ? System.Text.Encoding.UTF8.GetBytes("""{"names":{"InspirationGlow":"shader:Bards/Inspiration Glow","InspirationRing":"shader:Bards/Inspiration Ring"}}""")
+            : null;
+        Expect.That(ReferenceEquals(r.Resource("InspirationGlow", typeof(Shader)), Shader.Find("Bards/Inspiration Glow"))
+            && ReferenceEquals(r.Resource("InspirationRing", typeof(Shader)), Shader.Find("Bards/Inspiration Ring")), "Resources.Load<Shader> finds both by name");
         var scene = r.Load(SceneFormat.Read(PostChecks.Valley(false), "valley"), "valley");
         int logged = 0;
         void Count(string level, string line) { if (line.Contains("Inspiration")) logged++; }
