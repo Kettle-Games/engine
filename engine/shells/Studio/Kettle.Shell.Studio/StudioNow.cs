@@ -193,19 +193,14 @@ public sealed partial class StudioShell
     /// edit off while running, the running game only (now).</summary>
     string SetVerb => Running && !LiveEdit ? "now" : "set";
 
-    /// <summary>Under the object's name while running: the Live edit switch. Returns the y under it.</summary>
-    float LiveEditBar(float x, float w, float y)
+    /// <summary>Live edit (Ctrl L, or the run control's ▾ menu): flips it, says so, and the host keeps the choice.</summary>
+    public void ToggleLive()
     {
-        if (!Running) return y;
-        var c = ui.Canvas;
-        var row = new Rect(x, y, w, 24);
-        var tick = new Rect(x, row.Center.Y - 7.5f, 26, 15);
-        if (FocusChrome.Switch(ui, tick, "live edit", LiveEdit)) { LiveEdit = !LiveEdit; LiveEditChosen?.Invoke(LiveEdit); }
-        c.Text(tick.Right + 8, ui.TextY(row), "Live edit", Theme.Text);
-        c.Text(tick.Right + 8 + c.Measure("Live edit") + 8, ui.TextY(row, TextSize.Small), LiveEdit ? LiveEditOn : LiveEditOff, Theme.Dim, TextSize.Small);
-        return y + 24 + 8;
+        LiveEdit = !LiveEdit;
+        LiveEditChosen?.Invoke(LiveEdit);
+        Toasts.Say(LiveEdit ? LiveOnSaid : LiveOffSaid);
     }
-    const string LiveEditOn = "your changes are kept", LiveEditOff = "your changes last until Stop";
+    const string LiveOnSaid = "Live edit on · your changes are kept", LiveOffSaid = "Live edit off · changes last until Stop";
 
     const float DriverLineH = 15;
 
@@ -225,11 +220,18 @@ public sealed partial class StudioShell
 
     // ---- Stop with Live edit off: your changes from the run, offered to keep ----
 
-    readonly List<(string address, string value)> unkept = new();
+    /// <summary>Stop's offer: the lines that would keep your changes from the run (`set …`, `file set …`).</summary>
+    readonly List<string> unkept = new();
     /// <summary>What you changed this run in the running game only (Live edit off): the addresses, in order.</summary>
     readonly List<string> runOnly = new();
+    /// <summary>And the data assets' fields: each `file set "path" ADDRESS ` prefix with the value you gave it last.</summary>
+    readonly List<(string prefix, string value)> runOnlyFiles = new();
     object runOnlyOf;
     Action keepThem;
+    /// <summary>The `file set` prefixes of data assets' fields (the library's pane), which `now file` can reach.</summary>
+    readonly HashSet<string> dataPrefixes = new();
+
+    void NewRun() { if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyFiles.Clear(); runOnlyOf = LiveNow; } }
 
     /// <summary>Sends an edit; one that only reaches the running game (Live edit off) is remembered for Stop.</summary>
     bool SendEdit(string verb, string address, string value)
@@ -237,8 +239,31 @@ public sealed partial class StudioShell
         bool ok = Commands.Send($"{verb} {address} {value}");
         if (ok && verb == "now" && !LiveEdit)   // with Live edit on the scene has it already
         {
-            if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyOf = LiveNow; }   // a new run
+            NewRun();
             if (!runOnly.Contains(address)) runOnly.Add(address);
+        }
+        return ok;
+    }
+
+    /// <summary>What you gave a data asset's field for this run only (Live off), shown in place of the file's.</summary>
+    string RunFileValue(string prefix)
+    {
+        if (prefix == null || runOnlyFiles.Count == 0 || !Running || !ReferenceEquals(runOnlyOf, LiveNow)) return null;
+        foreach (var (p, v) in runOnlyFiles) if (p == prefix) return v;
+        return null;
+    }
+
+    /// <summary>A data asset's field (<c>file set</c> prefix and value): with Live off while running, the running game's
+    /// copy only (<c>now file</c>), remembered for Stop; otherwise the file (the running game follows it).</summary>
+    bool SendFileEdit(string prefix, string value)
+    {
+        if (!(Running && !LiveEdit && dataPrefixes.Contains(prefix))) return Commands.Send(prefix + value);
+        bool ok = Commands.Send("now file " + prefix["file set ".Length..] + value);
+        if (ok)
+        {
+            NewRun();
+            int at = runOnlyFiles.FindIndex(p => p.prefix == prefix);
+            if (at >= 0) runOnlyFiles[at] = (prefix, value); else runOnlyFiles.Add((prefix, value));
         }
         return ok;
     }
@@ -247,10 +272,12 @@ public sealed partial class StudioShell
     void NoteUnkept()
     {
         unkept.Clear();
-        if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); return; }
+        if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyFiles.Clear(); return; }
         foreach (var address in runOnly)
-            if (k.Run("live " + address, Who.Check) is { Ok: true } a) unkept.Add((address, a.Text));
+            if (k.Run("live " + address, Who.Check) is { Ok: true } a) unkept.Add($"set {address} {a.Text}");
+        foreach (var (prefix, value) in runOnlyFiles) unkept.Add(prefix + value);
         runOnly.Clear();
+        runOnlyFiles.Clear();
     }
 
     /// <summary>After Stop: "N changes from this run weren't kept · Keep them" (one undo step).</summary>
@@ -261,7 +288,7 @@ public sealed partial class StudioShell
         keepThem = () =>
         {
             Commands.Send($"begin {Lines.Quote($"keep {lines.Length} change{(lines.Length == 1 ? "" : "s")} from the run")}");
-            foreach (var (address, value) in lines) Commands.Send($"set {address} {value}");
+            foreach (var line in lines) Commands.Send(line);
             Commands.Send("end");
         };
         Toasts.Offer(lines.Length == 1 ? "1 change from this run wasn't kept" : $"{lines.Length} changes from this run weren't kept",

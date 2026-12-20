@@ -186,7 +186,7 @@ public sealed partial class StudioShell
 
     static readonly (string group, (string keys, string what)[] rows)[] ShortcutGroups =
     {
-        ("Play and edit", new[] { ("Ctrl P", "Play or stop"), ("F1", "Show or hide the editor"), ("F2", "Pause or resume"), ("Ctrl Z", "Undo"), ("Ctrl Shift Z", "Redo") }),
+        ("Play and edit", new[] { ("Ctrl P", "Play or stop"), ("Ctrl L", "Live: keep edits while running"), ("F1", "Show or hide the editor"), ("F2", "Pause or resume"), ("Ctrl Z", "Undo"), ("Ctrl Shift Z", "Redo") }),
         ("Panels", new[] { ("H", "Scene panel"), ("I", "Inspector"), ("P", "Library"), ("C", "Console"), ("Ctrl K", "Search everything"), ("Esc", "Close, then deselect") }),
         ("Tools", new[] { ("Q", "Select"), ("W", "Move"), ("E", "Rotate"), ("R", "Scale"), ("X", "Local or world"), ("Ctrl", "Snap while dragging") }),
         ("Objects", new[] { ("Ctrl Shift N", "Add an object"), ("F", "Frame the selection"), ("Shift click", "Add to the selection"), ("Delete", "Delete it"), ("Ctrl + / -", "Bigger or smaller UI") }),
