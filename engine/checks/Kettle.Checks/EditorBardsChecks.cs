@@ -75,6 +75,8 @@ static partial class EditorChecks
         Run(5);
         Expect.That(Vector3.Distance(studio.Camera.Pivot, meadowPivot) < 0.01f && !studio.OwnGround, "back in Meadow, its own view and its grid");
 
+        // the game runs with Live edit on, where your edits get no toast; this check reads the toasts' words
+        studio.Toasts.Quiet = null;
         // ---- a switch Unity saved as 0 or 1 is a switch; an asset by its name; "set to" for a field the file hadn't set ----
         k.Run("set World/Oak.Shape.castShadows 1", Who.Script);
         k.Run("set World/Oak.Shape.landSound \"sounds/jump.wav\"", Who.Script);
@@ -86,12 +88,12 @@ static partial class EditorChecks
         Click("field Shape.landSound");
         Type("land");
         Expect.Equal("\"sounds/land.wav\"", k.Run("get World/Oak.Shape.landSound", Who.Check).Text, "an asset field takes a name: the project's file with that name");
-        k.Run("set World/Oak.Transform.localScale (2, 2, 2)", Who.Mouse);
+        k.Run("set World/Oak.Transform.localScale (2, 2, 2)", Who.Script);   // yours would be quiet: running with Live edit on
         Run(2);
-        Expect.Equal("Oak - scale set to 2, 2, 2", studio.Toasts.Latest, "a field the file hadn't set: \"set to\", not \"nothing ->\"");
-        k.Run("set World/Oak.Shape.fogGroundHeight 3", Who.Mouse);
+        Expect.Equal("Oak · scale set to 2, 2, 2", studio.Toasts.Latest, "a field the file hadn't set: \"set to\", not \"nothing →\"");
+        k.Run("set World/Oak.Shape.fogGroundHeight 3", Who.Script);
         Run(2);
-        Expect.Equal("Oak - fog ground height set to 3", studio.Toasts.Latest, "a field's name in words");
+        Expect.Equal("Oak · fog ground height set to 3", studio.Toasts.Latest, "a field's name in words");
 
         // ---- an asset's list (the hour looks) opens large from the library's pane: rows, names, one file set each ----
         studio.LibraryAsset = "prefabs/Day Cycle.asset";

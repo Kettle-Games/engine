@@ -341,6 +341,7 @@ public sealed partial class StudioShell
     /// <summary>After Stop: "N changes from this run weren't kept · Keep them" (one undo step).</summary>
     void OfferUnkept()
     {
+        Toasts.ExpireKey("for this run only");   // the run is over: Stop's toast says what wasn't kept
         if (unkept.Count == 0) return;
         var lines = unkept.ToArray();
         keepThem = () =>

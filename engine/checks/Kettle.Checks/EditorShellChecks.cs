@@ -400,6 +400,9 @@ static partial class EditorChecks
         Click("play");
         Expect.That(studio.Running && Shown("stop") && Shown("pause") && !studio.Playing && Shown("scene panel"),
             "Play runs it from its base in the same window, the editor still shown: Stop with the run's time and Pause");
+        // running with Live edit on your edits get no toast (editor-live-edit checks that); the rest of this check reads
+        // the toasts' words, so they're let through
+        studio.Toasts.Quiet = null;
         Key(ViewKeys.F1);
         Expect.That(studio.Playing && studio.Running && !Shown("scene panel") && !Shown("tool select") && !Shown("scene selector") && !Shown("session panel"),
             "F1 hides the editor: the game, the corners and the tool pill gone");
@@ -639,7 +642,7 @@ static partial class EditorChecks
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(5);
         Expect.Equal(rough0, k.Run("get World/Oak.Shape.roughness", Who.Check).Text, "Ctrl Z took back your change");
         Expect.Equal("0.5", k.Run("get World/Oak.Shape.metallic", Who.Check).Text, "not the agent's later one");
-        Expect.That(studio.Toasts.Latest?.StartsWith("Undid: Oak - roughness", StringComparison.Ordinal) == true, $"the toast says what was undone (\"{studio.Toasts.Latest}\")");
+        Expect.That(studio.Toasts.Latest?.StartsWith("Undid: Oak · roughness", StringComparison.Ordinal) == true, $"the toast says what was undone (\"{studio.Toasts.Latest}\")");
         k.Run("set World/Oak.Shape.metallic 0.7", Who.Mouse);
         k.Run("set World/Oak.Shape.metallic 0.9", Who.Agent);
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(5);
@@ -675,7 +678,7 @@ static partial class EditorChecks
         Run(10);
         string Metal() => SceneFormat.Load(lampFile).FindPath("Lamp/Post").Components.First(x => x.Type == "Shape").Get("metallic")?.ToJson();
         Expect.Equal("0.2", Metal(), "the pane's field changed the prefab file");
-        Expect.That(studio.Toasts.Latest?.Contains("metallic 0.6 -> 0.2") == true, $"and the toast says so (\"{studio.Toasts.Latest}\")");
+        Expect.That(studio.Toasts.Latest?.Contains("metallic 0.6 → 0.2") == true, $"and the toast says so (\"{studio.Toasts.Latest}\")");
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null); Run(10);
         Expect.Equal("0.6", Metal(), "Ctrl Z puts it back");
 
