@@ -418,3 +418,13 @@ The fix is in `NetworkTransform.Receive`. Rest poses now pass `rest` (from `Send
 moving pose, so the case runs every time. The old code fails it every time (0.17 m); the new code gives 0.080 m, a
 frame's walk at the 1.2× catch-up. The glide measure is now wall-clock speed (step / wall time between reads,
 limit 1.6 × walking), with the longest frame reported, so a slow CI frame can't pass as a jump or hide one.
+
+## Undo over someone else's edit in a shared session (20 Dec)
+
+The session server now matches the kernel's `undo mine` (kernel/Kettle.Kernel/UndoMine.cs). An `undo` whose edit
+someone else has changed since is no longer refused. It is applied as a normal op in the order, so everyone sees it,
+and the undoer alone gets a `note` message: "undo set Oak.Shape.color … · bo had changed it since". The client puts
+it in `Messages`. `redo` of an undo applies the undone edit's forward command again, not the undo's inverse, so your
+value comes back even if others changed it in between: `Op.Undid`. `back NAME` and `revert #N` still refuse over a
+later edit by someone else. live-sessions checks it with two people changing one field: ada's undo over bo's colour
+gives the oak its earlier colour for everyone, ada is told and bo isn't; bo's undo and redo then give his blue back.
