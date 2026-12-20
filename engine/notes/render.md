@@ -527,3 +527,19 @@ it queues that span. Spans queued in the same frame are joined, and a whole uplo
 offset into the buffer, never cycled, since cycling would lose the rest). A Terrain dab sends 665 of 4191 vertices.
 render-mesh-span checks four things: a span gives the same picture as a whole upload, a vertex changed outside the
 span isn't sent until the next whole upload, and spans every frame allocate 0 B.
+
+### The lake "Rest": the shore band across open water (20 Dec)
+
+The engine lane compared built Bards with WorldPreview's "Water View Lake". Seen low, a jagged white band crossed the
+lake where its shallow shelf (0–0.3 m under, Bards' generated heights) slopes away. The cause is the shore distance.
+Bards' shader divides the depth by how fast the depth changes per metre of *surface* on screen. Seen low, neighbouring
+pixels land metres apart on the bed, so a gentle shelf reads as a wall: a tiny "distance to the shore", and a rim and
+foam there. Kettle now takes the bed's own slope instead: the ground seen straight through each pixel and its
+neighbours, its rise over how far apart they lie. That is what WorldPreview does from the heights, and what the
+shader's comment says it wants ("bands keep their width"). The band is gone (docs/status/render/water-rest-before.png /
+-after.png). The depth-step "quantum" that guarded the old formula isn't needed: far off, a step in depth moves the
+bed along the ray, not up. render-water-shelf guards against rim and foam spreading over open water. Its synthetic
+bed doesn't bring the band out under either formula, so the built-game pictures are the evidence.
+Not changed: the shoreline's straight steps seen from above. They are the terrain's own triangles meeting the water
+on a shelf barely under it (2.34 m cells), which Unity's terrain mesh would show too. WorldPreview's smooth contour
+comes from ray-marching bilinear heights.
