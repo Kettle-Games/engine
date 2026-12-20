@@ -1221,7 +1221,52 @@ Quest headset aren't tried yet)
 - Each eye is its own render and submit (four command buffers a frame); one pass per eye in a shared frame is the
   speed-up.
 
-## Milestone 13: Bards moves over — the scene and script converter (in progress, 2026-12-19)
+## Milestone 13: Bards moves over — the scene and script converter (in progress, 2026-12-20)
+
+### Bards plays on Kettle (2026-12-20)
+
+Bards' core loop plays in the converted game through Bards' own input: keys and the mouse as the player reads them
+(`bards-play`; the steps, the ranked list of what's left and the lanes' notes are in
+[notes/engine.md](notes/engine.md)).
+
+![The lute out and the note wheel up behind the caravan](docs/status/m13-bards-play-notes.png)
+![The same spot after the day cycle ran through dusk](docs/status/m13-bards-play-dusk.png)
+![Inside High Keep's walls at night, the lute on the bard's back](docs/status/m13-bards-play-town.png)
+![The built player at High Keep's gate](docs/status/m13-bards-built-gate.png)
+
+**Works**
+- **Playing.** E at the caravan's door opens the caravan screen, and a click on an instrument equips it. Holding the
+  left button raises it with the note wheel on the Instrument Overlay camera. Moving the mouse round plays its notes
+  through Bards' SoundFont synth (35 notes in 4 s, heard in the offline mix). 3 picks a song and starts one of its
+  loops, which plays on, and the Stop wedge ends it. Instruments in data assets now bring their world models (the
+  screen was empty before).
+- **Evening.** The day cycle runs from an hour before sunset into night: the sun turns orange, then the moon's blue
+  light takes over, and the ambient goes from dusk violet to night blue.
+- **The town.** W with the mouse steering the camera walks the bard through High Keep's gate into the castle town.
+  There, Tab listens to The Old Bell's muse, which sings its phrase.
+- **Riding** (from 19 Dec): E hitches the caravan to a horse, E mounts it, and W rides with the caravan in tow.
+- **Trees.** The converter brings meshes' vertex colours and second and third UV sets, mesh assets named by script
+  fields (ScatterField's trees), and materials' GPU-instancing flag. Bards' instanced trees and their leaves now
+  draw. ![trees in the built game](docs/status/m13-bards-built-trees.png)
+- **Fog.** `TerrainData.heightmapTexture` gives Unity's normalised float heights, so Bards' ground fog reads the
+  terrain. The render lane draws it. ![ground fog in the built game](docs/status/m13-bards-built-fog.png)
+- **Flat Lit.** Bards' own flat look, through "Bards/Flat Lit" (render lane, `render-flat-lit`):
+  ![Flat Lit](docs/status/render/bards-flat-lit.png)
+- **Two players.** Two built players join by room code through Bards' own menu, and both bards are in the Overworld
+  (net lane, `net-bards-room`): ![host](docs/status/net/bards-host.png) ![joiner](docs/status/net/bards-joiner.png)
+- **Cameras.** A camera's culling mask and clear flags are converted. The Instrument Overlay camera no longer draws
+  the world a second time: that was the "sunk second horse" and the "squashed bard".
+  ![the horse up close](docs/status/m13-bards-built-horse.png)
+- **Faster scene open.** Scenes open about 4× faster: Bards' 21k-object Overworld opens in about 0.1 s in the kernel,
+  and the editor's huge-scene check went from 1.1–2.5 s to 0.29 s.
+- **0 stale fields.** The converter leaves out saved values that a script no longer declares (Unity ignores them
+  too), and follows `[FormerlySerializedAs]`. bards-play reports 0 problems: no script throws, and no saved field
+  is left with nowhere to go.
+
+**Not yet** (from looking and listening; the runs log no `not yet:` line)
+- The performance wheels draw as small rings instead of frosted arcs ("Bards/Glass Line"), muses don't glow
+  (InspirationGlow and InspirationRing through `Resources.Load<Shader>`), and shaders Kettle doesn't have don't say
+  so. All three are with the render lane.
 
 ![Bards' castle town, converted from Overworld.unity and drawn by Kettle](docs/status/m13-overworld.png)
 

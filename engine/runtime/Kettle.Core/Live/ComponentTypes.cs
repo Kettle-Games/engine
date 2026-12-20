@@ -155,7 +155,9 @@ public sealed class FieldBinding
             if (t == typeof(ObjectId)) return ObjectId.Parse(v.AsString);
             if (t == typeof(LayerMask)) return new LayerMask(checked((int)(long)v.AsNumber));
             if (t.IsEnum) return v.Kind == ValueKind.Number ? Enum.ToObject(t, (long)v.AsNumber) : Enum.Parse(t, v.AsString, ignoreCase: true);
-            if (t == typeof(Entity)) return v.IsNull ? null : v.Kind == ValueKind.String ? scene?.runtime.Prefab(v.AsString) : scene?.Find(v.RefId);
+            // a prefab's path: from a data asset too, which has no scene of its own (Unity's ScriptableObject naming a prefab)
+            Entity PrefabNamed(string path) => (scene?.runtime ?? Runtime.loading ?? Runtime.Current)?.Prefab(path);
+            if (t == typeof(Entity)) return v.IsNull ? null : v.Kind == ValueKind.String ? PrefabNamed(v.AsString) : scene?.Find(v.RefId);
             if (typeof(NamedAsset).IsAssignableFrom(t)) return v.IsNull ? null : MakeNamed(t, v.AsString);
             if (IsAsset(t))
             {
@@ -167,7 +169,7 @@ public sealed class FieldBinding
             if (typeof(Behaviour).IsAssignableFrom(t))
             {
                 if (v.IsNull) return null;
-                var e = v.Kind == ValueKind.String ? scene?.runtime.Prefab(v.AsString) : scene?.Find(v.RefId);
+                var e = v.Kind == ValueKind.String ? PrefabNamed(v.AsString) : scene?.Find(v.RefId);
                 if (e == null) return null;
                 foreach (var b in e.components) if (t.IsInstanceOfType(b)) return b;
                 return null;

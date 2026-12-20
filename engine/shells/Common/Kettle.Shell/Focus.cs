@@ -190,6 +190,8 @@ public sealed class Toasts : IDisposable
         if (d.Count == 1 || d.All(x => x.Kind == DeltaKind.FieldSet && x.Object == first.Object && x.Field == first.Field))
             switch (first.Kind)
             {
+                case DeltaKind.FieldSet when ListWords.Applies(first.Old, d[^1].New):   // a list or a nested class, in words
+                    return $"{name} · {ListWords.Title(first.Field)}: {ListWords.Change(first.Old, d[^1].New)}";
                 case DeltaKind.FieldSet: return $"{name} - {Field(first.Field)} {Show(first.Old)} -> {Show(first.New)}";
                 case DeltaKind.ObjectRenamed: return $"Renamed {Show(first.Old)} -> {Show(first.New)}";
                 case DeltaKind.ObjectMoved: return $"{name} moved in the hierarchy";

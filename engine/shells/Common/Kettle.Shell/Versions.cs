@@ -156,6 +156,8 @@ public sealed class Versions
             if (first.Field == "localPosition" && first.Old != null && first.Old.TryVector3(out var a) && d[^1].New is { } nv && nv.TryVector3(out var b))
                 return ($"moved {obj} {Lines.N(Vector3.Distance(a, b))} m", null);
             string comp = Component(first);
+            if (ListWords.Applies(first.Old, d[^1].New))
+                return ($"{ListWords.Title(first.Field)}: {ListWords.Change(first.Old, d[^1].New)}", comp == null ? obj : $"{obj} › {comp}");
             return ($"changed {Field(first.Field)} {Show(first.Old)} → {Show(d[^1].New)}", comp == null ? obj : $"{obj} › {comp}");
         }
         int made = 0, gone = 0;

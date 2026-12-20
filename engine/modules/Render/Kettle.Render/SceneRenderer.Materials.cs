@@ -78,7 +78,10 @@ public sealed partial class SceneRenderer
         }
         if (c.loaded is not LoadedModel lm) return;
         var color = c.color;
-        if (c.HasInputs)
+        // its saved materials (Unity's, when the converter keeps them): a sub-mesh on a shader Kettle draws itself
+        // (Bards' flat look, its foliage) is drawn by it; the rest keep the model's own materials
+        bool own = c.m_Materials.Length > 0;
+        if (c.block != null || own && !IsFoliage(c.m_Materials[0]))
         {
             // a script's material or property block tints the whole model with its base colour
             Color emissive = default; float metallic = 0, roughness = 0;
@@ -103,6 +106,14 @@ public sealed partial class SceneRenderer
             var subs = meshes[mesh].SubMeshes;
             for (int s = 0; s < subs.Length; s++)
             {
+                if (own && skin < 0 && c.MaterialAt(subs[s].Material) is { } unity && IsFoliage(unity))
+                {
+                    // the material's colour, then a property block's (default: the material's own)
+                    Color flat = default;
+                    if (c.block != null) { flat = Color.white; Color e = default; float mt = 0, rg = 0; c.Inputs(subs[s].Material, ref flat, ref e, ref mt, ref rg); }
+                    DrawFoliageAt(mesh, meshes[mesh].Extras != null, s, unity, new ReadOnlySpan<Matrix4x4>(in partWorld), c.castShadows, default, flat, default);
+                    continue;
+                }
                 var mat = subs[s].Material >= 0 && subs[s].Material < lm.Materials.Length ? lm.Materials[subs[s].Material] : defaultMaterial;
                 ref var d = ref AddDraw(mesh, subs[s].FirstIndex, subs[s].IndexCount, partWorld, mat, c.castShadows);
                 d.Material.BaseColor *= tint;
