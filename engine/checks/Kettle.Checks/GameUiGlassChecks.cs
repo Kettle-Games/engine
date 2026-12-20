@@ -100,6 +100,101 @@ static class GameUiGlassChecks
         rtex.Release();
     }
 
+    /// <summary>A World Space canvas draws in the scene: in its own plane, its graphics in hierarchy order, placed by its
+    /// anchored position, faded by its groups and hidden behind what's nearer (a Bards bard's face).</summary>
+    [Check("gameui-world-canvas", Order = 49)]
+    static void WorldCanvas()
+    {
+        const int W = 640, H = 360;
+        var r = new Runtime { Deterministic = true };
+        RenderModule.Register(r.Types);
+        var ui = GameUiModule.Register(r, GameUiChecks.Text);
+        ui.Width = W; ui.Height = H;
+        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var cam = scene.Entities.First(e => e.GetComponent<Camera>() != null).transform;
+
+        // under a plain object 6 m in front of the camera, turned to face it (a canvas is read looking along its +Z)
+        var holder = scene.Spawn("Head");
+        holder.transform.position = cam.position + cam.forward * 6 - cam.up * 1;
+        holder.transform.rotation = cam.rotation;
+        var face = scene.Spawn("Canvas Face", typeof(RectTransform), typeof(Canvas));
+        face.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+        var root = (RectTransform)face.transform;
+        root.SetParent(holder.transform, false);
+        root.sizeDelta = new Vector2(2, 2);
+        root.anchorMin = root.anchorMax = Vector2.Zero;
+        root.anchoredPosition = new Vector2(0, 1);   // its position: 1 m up, back at the camera's height
+        Image Element(string name, Transform parent, Color c, Vector2 at, Vector2 size, bool fill = false)
+        {
+            var e = scene.Spawn(name, typeof(RectTransform), typeof(Image));
+            var rt = (RectTransform)e.transform;
+            rt.SetParent(parent, false);
+            if (fill) { rt.anchorMin = Vector2.Zero; rt.anchorMax = Vector2.One; }
+            rt.anchoredPosition = at;
+            rt.sizeDelta = size;
+            var img = e.GetComponent<Image>();
+            img.color = c;
+            return img;
+        }
+        var back = Element("Back", root, Color.red, Vector2.Zero, Vector2.Zero, fill: true);
+        var dot = Element("Dot", back.transform, Color.blue, new Vector2(0.5f, 0), new Vector2(0.4f, 0.4f));
+
+        SceneRenderer rr;
+        try { rr = RenderChecks.NewRenderer(W, H); }
+        catch (SkipCheck e) { Note.Add("no picture: " + e.Message); return; }
+        using (rr)
+        {
+            (int r, int g, int b) Px(byte[] p, int x, int y) { int i = (y * W + x) * 4; return (p[i], p[i + 1], p[i + 2]); }
+            static bool Red((int r, int g, int b) c) => c.r > 90 && c.r > c.g * 2 && c.r > c.b * 2;
+            static bool Blue((int r, int g, int b) c) => c.b > 90 && c.b > c.r * 2 && c.b > c.g * 1.5f;
+            // 6 m away, 1 m is about this many pixels (the camera's vertical field of view)
+            float fov = cam.GetComponent<Camera>().fov;
+            int m = (int)(H / 2 / (MathF.Tan(fov * MathF.PI / 360) * 6));
+            int cx = W / 2, cy = H / 2, left = cx - m / 2, right = cx + m / 2;
+
+            r.Step();
+            var px = rr.RenderAndRead(scene);
+            GpuDevice.WritePng(Paths.Of("docs/status/m13-world-canvas.png"), px, W, H);
+            Expect.That(Red(Px(px, left, cy)) && Red(Px(px, cx, cy)), $"the canvas draws in the scene at its anchored position: red at the middle and left ({Px(px, cx, cy)}, {Px(px, left, cy)}; {m} px a metre)");
+            Expect.That(Blue(Px(px, right, cy)), $"…its child over it, half a metre right as the camera sees it: {Px(px, right, cy)}");
+            Expect.That(!Red(Px(px, cx, cy - m * 3 / 2)) && !Red(Px(px, cx, cy + m * 3 / 2)), "…2 m tall, no more");
+
+            // something nearer hides it; the graphics don't draw over it
+            var wall = scene.Spawn("Wall");
+            wall.transform.position = cam.position + cam.forward * 3 - cam.right * 0.5f;
+            wall.transform.rotation = cam.rotation;
+            wall.transform.localScale = new Vector3(1, 3, 0.1f);
+            wall.AddComponent<Shape>().color = Color.white;
+            r.Step();
+            px = rr.RenderAndRead(scene);
+            Expect.That(!Red(Px(px, left, cy)) && Blue(Px(px, right, cy)), $"a wall nearer the camera hides the left half ({Px(px, left, cy)}) and not the right ({Px(px, right, cy)})");
+            scene.Destroy(wall);
+
+            // a camera that leaves out its layer doesn't draw it (Bards' main camera and its Face layer)
+            var camera = cam.GetComponent<Camera>();
+            int mask = camera.cullingMask;
+            face.layer = 6;
+            camera.cullingMask = mask & ~(1 << 6);
+            r.Step();
+            px = rr.RenderAndRead(scene);
+            Expect.That(!Red(Px(px, cx, cy)), $"a camera whose culling mask leaves out the canvas's layer doesn't draw it: {Px(px, cx, cy)}");
+            camera.cullingMask = mask;
+
+            // a group fades it; a canvas switched off isn't drawn
+            var group = face.AddComponent<CanvasGroup>();
+            group.alpha = 0;
+            r.Step();
+            px = rr.RenderAndRead(scene);
+            Expect.That(!Red(Px(px, cx, cy)) && !Blue(Px(px, right, cy)), $"a group at alpha 0 hides it: {Px(px, cx, cy)}");
+            group.alpha = 1;
+            face.SetActive(false);
+            r.Step();
+            px = rr.RenderAndRead(scene);
+            Expect.That(!Red(Px(px, cx, cy)), "a canvas switched off isn't drawn");
+            Note.Add($"red and blue Images on a World Space canvas 6 m out ({m} px a metre), hidden by a nearer wall and by the culling mask");
+        }
+    }
+
     // mean colour of a region (from the top left, in pixels) and its detail (mean difference between neighbours)
     static (Vector3 mean, float detail) Stats(byte[] px, int w, int x0, int y0, int rw, int rh)
     {

@@ -365,3 +365,25 @@ Recreating the device after the fault failed ("direct3d12 unsupported") because 
 while anything made on it is, and SDL's probe then gets it back. One such leak is fixed (the fog's height texture
 was kept on the FloatTexture, outside the renderer; it is now the renderer's and disposed with it). If recreation
 still fails, the skip now says so instead of "no GPU here".
+
+### Render's size budget (20 Dec)
+Kettle.Render reached its 256 KB assembly budget with Bards' shaders (glass line, glow, flat terrain, the scene view,
+the shader loader). Raised to 320 KB. It holds the renderer and Unity's render API, and grows with what Bards uses.
+Ground detail (roads) will add more. If that's not wanted, the Unity-facing half (ScriptMesh, ScriptMaterial,
+Components) could split into its own module.
+
+### The built world by day (20 Dec)
+With the converted Ground layer, the Overworld's ground is Bards' painted map, drawn by Flat Terrain: roads, the
+river, the town's grey plaza (docs/status/render/bards-ground-map.png, bards-town-day.png, bards-ruins-day.png).
+The town's pale ground is the map's plaza under the morning ground fog, not missing paint. Bards' GroundDetail
+now draws too (below).
+
+### Bards' roads (20 Dec)
+While GroundDetail is on (_BardsGroundDetail.x), Flat Terrain draws through a terrain shader (Shaders/terrain.hlsl,
+lit's vertices and material, Bards' ground detail ported from BardsGroundDetail.hlsl): dirt with ruts and a crown,
+flagstones and cobbles with joints, wear, gaps and moss, tone patches and specks, fading out between detailNear
+and detailFar. The road mask is read as data (linear) in the normal map's slot; GroundDetail's 17 vectors are a third
+fragment uniform buffer. Lit's flat lighting is now one function (FlatShade) both shaders share. In the built world
+the roads line up with the painted ones (docs/status/render/bards-roads.png). Swell's plaza isn't in the road mask
+(R is 1 there: 8 m from any road), so Bards shows it as the painted map with only tone patches and specks.
+Check: render-flat-terrain (a cobbled road over the red and blue map; docs/status/render/ground-detail.png).
