@@ -94,13 +94,28 @@ public sealed class CommandSender
     /// shows it as an amber toast.</summary>
     public event Action<string> Refused;
 
+    /// <summary>When it answers true (running with Live edit off), structure edits (create, place, delete, rename,
+    /// active, reparent, add, remove) go as <c>now …</c>: the running game only.</summary>
+    public Func<bool> ForNow;
+    static readonly string[] StructureVerbs = { "create ", "place ", "delete ", "rename ", "active ", "reparent ", "add ", "remove " };
+
+    /// <summary>Raised with the kernel's answer when a structure edit went as <c>now …</c>.</summary>
+    public event Action<string> SentForNow;
+
+    /// <summary>True when the last line sent went as <c>now …</c>.</summary>
+    public bool LastForNow { get; private set; }
+
     /// <summary>A line typed into the shell's command bar goes as <see cref="Who.Bar"/>.</summary>
     public bool Send(string line, Who who)
     {
+        LastForNow = false;
+        if (ForNow != null && who != Who.Bar && ForNow())
+            foreach (var v in StructureVerbs)
+                if (line.StartsWith(v, StringComparison.Ordinal)) { line = "now " + line; LastForNow = true; break; }
         var a = kernel.Run(line, who);
         LastAnswer = a.Text;
         LastOk = a.Ok;
-        if (a.Ok) Sent.Add(line);
+        if (a.Ok) { Sent.Add(line); if (LastForNow) SentForNow?.Invoke(a.Text); }
         else { Log.Warn($"shell: `{line}` refused: {a.Text}"); Refused?.Invoke(a.Text); }
         return a.Ok;
     }

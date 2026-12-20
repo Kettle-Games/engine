@@ -294,7 +294,7 @@ public sealed class Versions
             ui.Place("name version", nameButton);
             bool hover = nameButton.Contains(input.Pointer);
             c.RoundFill(nameButton, 10, new Color(1, 1, 1, hover ? 0.2f : 0.12f));
-            Icons.Draw(c, Icon.Pin, new Vector2(nameButton.X + 18, nameButton.Center.Y), 13, Theme.Text);
+            Icons.Draw(c, Icon.History, new Vector2(nameButton.X + 18, nameButton.Center.Y), 13, Theme.Text);
             c.Text(nameButton.X + 32, ui.TextY(nameButton), "Name this version", Theme.Text);
             if (ui.Clicked(nameButton)) { naming = true; ui.Focus("version name"); }
         }
@@ -318,7 +318,7 @@ public sealed class Versions
                 ui.Place(r.Id, band);
                 bool chosen = r.Seq == Chosen;
                 c.RoundFill(band, 10, (chosen ? You : new Color(0.85f, 0.6f, 0.3f, 1)) with { a = chosen ? 0.55f : 0.32f });
-                Icons.Draw(c, Icon.Pin, new Vector2(band.X + 16, band.Center.Y), 12, Theme.Text);
+                Icons.Draw(c, Icon.History, new Vector2(band.X + 16, band.Center.Y), 12, Theme.Text);
                 c.Text(band.X + 32, ui.TextY(band), r.What, Theme.Text);
                 c.Text(band.Right - 10 - c.Measure(r.Where), ui.TextY(band), r.Where, Theme.Dim);
                 if (ui.Clicked(band)) Choose(chosen ? 0 : r.Seq);

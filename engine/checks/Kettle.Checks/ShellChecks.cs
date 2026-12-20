@@ -13,7 +13,7 @@ static class ShellChecks
     [Check("ui-canvas", Order = 50)]
     static void Canvas()
     {
-        var font = UiFont.LoadSystem();
+        var font = UiFont.LoadSystem(sprites: Kettle.Shells.Icons.Sprites);
         var c = new UiCanvas(font);
         void Draw()
         {

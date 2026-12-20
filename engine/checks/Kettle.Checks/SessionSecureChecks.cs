@@ -225,20 +225,15 @@ static class SessionSecureChecks
         room.Until(() => bo.Messages.Any(m => m.StartsWith("no invite:")), "bo's refusal");
         Expect.That(bo.Messages.Last(m => m.StartsWith("no invite:")).Contains("only an owner"), "only an owner invites");
 
-        // playing together: Pause and Restart are everyone's; Back to before; one person drives the player
+        // playing together: Pause is everyone's; one person drives the player
         var heard = new List<string>();
         ada.PlayChanged += (action, by, previous) => heard.Add($"{action} {by} {previous}".Trim());
         bo.Pause();
         room.Until(() => ada.Paused && cy.Paused, "everyone paused");
         Expect.Equal("bo", ada.PausedBy, "the toast can say bo paused");
         bo.Resume();
-        bo.Restart();
-        room.Until(() => ada.Snapshot != null && !ada.Paused, "the restart");
-        string snapshot = ada.Snapshot;
-        ada.BackToBeforeRestart();
-        room.Until(() => heard.Contains("back ada"), "back to before");
-        Expect.That(heard.Take(4).SequenceEqual(["pause bo", "resume bo", "restart bo", "back ada"]) && snapshot == "before restart 1",
-            $"everyone hears pause, resume, restart (snapshot \"{snapshot}\") and back: {string.Join(", ", heard)}");
+        room.Until(() => !ada.Paused && !cy.Paused, "everyone resumed");
+        Expect.That(heard.Take(2).SequenceEqual(["pause bo", "resume bo"]), $"everyone hears pause and resume: {string.Join(", ", heard)}");
         ada.TakeInput();
         room.Until(() => bo.InputOwner == "ada" && ada.HasInput, "ada drives the player");
         bo.TakeInput();
@@ -258,7 +253,7 @@ static class SessionSecureChecks
         Expect.That(room.Invites.Load().Single(i => i.Name == "scout").Revoked, "and its invite is revoked");
         dee.Stop("cy");
         room.Until(() => dee.Messages.Any(m => m.Contains("only an owner stops")), "dee's refusal");
-        Note.Add("people with roles and an agent's folders; selection, camera, pointer, the field being edited and an agent's area, also for a newcomer; who made each shared entry and its session number; checkpoints on every timeline; an owner's invite (line and link) that works; Pause, Restart and Back for everyone; one driver and take-over; an owner stopping an agent");
+        Note.Add("people with roles and an agent's folders; selection, camera, pointer, the field being edited and an agent's area, also for a newcomer; who made each shared entry and its session number; checkpoints on every timeline; an owner's invite (line and link) that works; Pause for everyone; one driver and take-over; an owner stopping an agent");
     }
 
         [Check("live-sessions-tls", Order = 18)]

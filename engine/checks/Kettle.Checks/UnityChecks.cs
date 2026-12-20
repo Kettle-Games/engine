@@ -724,15 +724,19 @@ static class UnityChecks
     static void Bards()
     {
         string bards = BardsRoot() ?? throw new SkipCheck("no Bards clone (KETTLE_BARDS, ../bards or C:\\Projects\\bards)");
-        string outDir = Paths.Scratch("bards-converted");
+        // converted beside the last good copy and swapped in whole once written, so a conversion that throws leaves the
+        // last one (scripts and all) for the bards-* checks and the built player, not half a project
+        string outDir = Path.Combine(Path.GetTempPath(), "kettle-checks", "bards-converted"), building = Paths.Scratch("bards-converted.next");
         string head = Git(bards, "status --porcelain");
         var sw = Stopwatch.StartNew();
         var project = new UnityProject(bards);
-        var conv = new UnityConverter(project, outDir);
+        var conv = new UnityConverter(project, building);
         var written = new List<string>();
         foreach (var s in project.BuildScenes()) { conv.ConvertScene(s, out var w); written.Add(w); }
         conv.WriteProject("Bards", written, scripts: true);
         double convertMs = sw.Elapsed.TotalMilliseconds;
+        if (Directory.Exists(outDir)) Directory.Delete(outDir, true);
+        Directory.Move(building, outDir);
         Expect.Equal(head, Git(bards, "status --porcelain"), "Bards' working tree unchanged");
         Expect.That(written.Contains("scenes/Overworld.scene.json"), "Overworld converted");
         Expect.Equal("scripts", Kettle.Project.Load(Path.Combine(outDir, "kettle.project.json")).Scripts, "the project compiles the rewritten scripts in");

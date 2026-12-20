@@ -5,6 +5,52 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 19: structure edits for this run only; framing by renderer bounds; hierarchy icons; remote cursors.**
+- Running with Live edit off, the shell's structure edits (create, place, delete, rename, active, reparent, add,
+  remove) go as engine's `now …` (CommandSender.ForNow): the running game only, a quiet "For this run only · …"
+  toast (no Keep: Stop's toast offers them with the rest), not in History. Stop's count and Keep them include
+  `NowStructure.Lines` first. editor-live-edit: a Lantern made for the run, kept at Stop. The command bar's lines
+  go as typed.
+- The selection box and F size an object by the running game's `Renderer.localBounds` (SceneCamera.BoxOf) when it
+  has them, else by scale as before. Model (most converted Bards objects, the Ruin Wall too) has no bounds yet:
+  asked render for Model.OwnBounds; the shell picks it up with no change.
+- Hierarchy type icons per §4: directional light → sun, Atmosphere/Fog/Volume/DayNightCycle → sky, AudioSource and
+  MusicZone → music, particles → effect, WaterBody → water. The hierarchy filter leads with a search glass
+  (TextField's icon).
+- Other people's pointers are cursor-remote.svg in their colour with its white edge.
+
+**Round 18: the SVG icon set (EditorSpec §5).** (`docs/status/editor/icons.png`: each at 24, 16 and 12 pt)
+- `Icon` now has one entry per file in docs/editor-look/icons (65: `camera-speed.svg` is `Icon.CameraSpeed`). The
+  SVGs are embedded in Kettle.Shell (`shells/Common/Kettle.Shell/Icons/`, copies; editor-icons checks they match).
+- `Kettle.UI.UiVectorImage` reads them (path M L H V C S Q T A Z, circle, rect with rx; fill, stroke,
+  stroke-width, stroke-dasharray, viewBox), flattens to 0.1 units and bakes 4×4-supersampled coverage (round caps
+  and joins as distance to segments; nonzero fills; dashes). `UiFont` bakes them beside its glyphs at 9–20 and 24 pt
+  times the UI scale (atlas 1024 at 1x, 2048 at 2x), with the stroke rule clamp(1.3 × 24 / size, 1.8, 2.6);
+  `UiCanvas.Sprite` draws one as a tinted quad on whole pixels (the nearest baked size). The remote cursor's white
+  edge is a second layer drawn over it. Drawing allocates nothing (checked).
+- The line-drawn shapes are gone. Old names went to the nearest file: Cube → Object, Layers → Scene, Clock/Pin →
+  History, Globe → SpaceLocalWorld, Frame → FieldOfView, Rect → Scale and Measure → Snap (no file for those two
+  tools: guesses), Project → Library. The Kettle menu uses switch-project, build, keyboard, help, quit; the Live
+  switch uses live-edit / live-edit-off (no more hand-cut slash). Stop in the run control is a filled square, as on
+  the R6 boards (stop.svg's outline reads as a ring at 9 pt).
+- Kettle.Shell's size budget went from 160 to 192 KB: the 65 SVGs are 18 KB of it.
+
+**Round 17 (E1c): People and sharing; shared Play/Stop; the session's restart gone; Frost's secondary text.**
+(`docs/status/editor/r17-people.png`)
+- The avatars always open People and sharing (EditorSpec 4.4; alone too; the dashed + still copies the link): 300
+  wide, a row a person (avatar, name over where they are and what they're doing, Editing/Playing at the right;
+  clicking someone follows them, goes to their scene or watches an agent), a rule, then Copy invite link (strong),
+  Invite by name and Follow….
+- Invite by name: a name field; Enter asks the session for a link made for that name (`RequestInvite`, owner only)
+  and copies it when it comes ("Link for Bo copied: send it to them"), or toasts the session's refusal. Outside a
+  shared session it says not yet. Follow…: the one other person in this scene, else "Click someone above".
+- In a shared session Play and Stop go through `SessionClient.PlayGame/StopGame` (net); every member's client runs
+  them, and the others' toasts say "Mira stopped Overworld". Check editor-session-play (it replaced
+  editor-session-restart). The shell no longer handles the session's restart or back (told net they can go).
+- Stop now puts `now file` asset values back (engine wired LiveBridge to Runtime.Play/Stop); editor-live-edit
+  asserts it again.
+- Frost: `dim` (secondary text) raised to #FFFFFFE0 per EditorSpec §1 (accent and danger already matched).
+
 **Round 16 (round 6 as revised in f1d739a, E1a+E1b): one run control with Live edit on it; keys never on buttons.**
 (`docs/status/editor/r16-running.png`, `r16-live-tip.png`, `r16-live-off.png`, `r16-hidden.png`, `r16-stopped.png`)
 - The session corner: the inspector toggle, the people, and one blue run control split by thin lines. Stopped:
