@@ -8,6 +8,7 @@ public enum AudioRolloffMode { Logarithmic, Linear, Custom }
 /// are read every frame, so changing volume, pitch or position while it plays is heard at once. Behaviours on its
 /// object with Unity's <c>OnAudioFilterRead(float[] data, int channels)</c> get its sound on the audio thread to
 /// change, or to make: played with no clip, a source is a generator.</summary>
+[PlayOnly]   // waits for Play: stopped, the editor shows it but it doesn't act
 public sealed class AudioSource : Behaviour
 {
     public AudioClip clip;

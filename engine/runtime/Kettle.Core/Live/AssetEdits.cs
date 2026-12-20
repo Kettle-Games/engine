@@ -1,12 +1,73 @@
 namespace Kettle;
 
 // The editor changing a data asset's file (the library's pane: `file set`): the copies the running game loaded take
-// the new value at once, as Unity's inspector edits a ScriptableObject in place while playing.
+// the new value at once, as Unity's inspector edits a ScriptableObject in place while playing. With Live edit off
+// (docs/EditorLook.md) an edit while running reaches the running game only (`now file`): the loaded copies take it, the
+// file doesn't, and Stop and Play put the old value back.
 public sealed partial class Runtime
 {
     /// <summary>Sets <paramref name="field"/> on every loaded data asset from <paramref name="path"/>; how many took it.
-    /// A null value (the field cleared) changes nothing until the asset loads again.</summary>
+    /// A null value (the field cleared) changes nothing until the asset loads again. The file's own value: a value set
+    /// for now on that field is forgotten.</summary>
     public int SetAssetField(string path, string field, Value value)
+    {
+        ForgetForNow(path, field);
+        return SetLoaded(path, field, value);
+    }
+
+    /// <summary>Sets <paramref name="field"/> on the loaded copies of <paramref name="path"/> for now: Stop and Play put
+    /// back the value they had before the first such edit. How many took it (0: nothing running loaded it).</summary>
+    public int SetAssetFieldForNow(string path, string field, Value value)
+    {
+        if (value == null) return 0;
+        var before = GetAssetField(path, field);
+        if (before == null) return 0;
+        if (!ChangedForNow(path, field)) { forNow.Add((path, field, before)); AssetsForNowVersion++; }
+        return SetLoaded(path, field, value);
+    }
+
+    /// <summary>The field's value in the first loaded copy of <paramref name="path"/>; null if none is loaded or it has
+    /// no such field.</summary>
+    public Value GetAssetField(string path, string field)
+    {
+        foreach (var ((at, _), o) in assets)
+        {
+            if (at != path || o is not ScriptableObject asset) continue;
+            foreach (var f in FieldBinding.FieldsOf(asset.GetType()))
+                if (f.Name == field) return f.GetFrom(asset, 0);
+        }
+        return null;
+    }
+
+    /// <summary>Whether <paramref name="field"/> of <paramref name="path"/> was set for now (and not put back yet).</summary>
+    public bool ChangedForNow(string path, string field)
+    {
+        foreach (var x in forNow) if (x.path == path && x.field == field) return true;
+        return false;
+    }
+
+    /// <summary>How many asset fields are set for now.</summary>
+    public int AssetsForNow => forNow.Count;
+    /// <summary>Goes up when the fields set for now change (shells cache on it).</summary>
+    public int AssetsForNowVersion { get; private set; }
+
+    readonly List<(string path, string field, Value before)> forNow = new();
+
+    /// <summary>Every asset field set for now takes back its value from before (at Stop and Play).</summary>
+    void PutBackForNow()
+    {
+        if (forNow.Count == 0) return;
+        foreach (var (path, field, before) in forNow) SetLoaded(path, field, before);
+        forNow.Clear();
+        AssetsForNowVersion++;
+    }
+
+    void ForgetForNow(string path, string field)
+    {
+        if (forNow.RemoveAll(x => x.path == path && x.field == field) > 0) AssetsForNowVersion++;
+    }
+
+    int SetLoaded(string path, string field, Value value)
     {
         if (value == null || string.IsNullOrEmpty(path) || string.IsNullOrEmpty(field)) return 0;
         int took = 0;

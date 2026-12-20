@@ -37,7 +37,9 @@ public static class Application
 
     /// <summary>Kettle has no Unity editor: false.</summary>
     public static bool isEditor => false;
-    public static bool isPlaying => true;
+    /// <summary>False while the editor is stopped (game scripts with [ExecuteAlways] still run then), true in a built
+    /// game and while the editor plays.</summary>
+    public static bool isPlaying => Runtime.Current?.Playing ?? true;
 
     /// <summary>Whether the game's window has the keyboard (the host keeps it current).</summary>
     public static bool isFocused { get; private set; } = true;

@@ -298,10 +298,13 @@ public sealed class ComponentType
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "a base class's private fields: the game's are rooted in the player build, and Kettle's are kept by DynamicDependency where they're registered (the trim-kept-fields check)")]
-    internal ComponentType(string name, [DynamicallyAccessedMembers(Members)] Type type, Func<Behaviour> make)
+    internal ComponentType(string name, [DynamicallyAccessedMembers(Members)] Type type, Func<Behaviour> make, bool engine = false)
     {
         Name = name; Type = type; this.make = make;
         Order = type.GetCustomAttribute<OrderAttribute>()?.Order ?? 0;
+        Engine = engine;
+        RunsStopped = engine ? !type.IsDefined(typeof(PlayOnlyAttribute), true)
+            : type.IsDefined(typeof(ExecuteAlwaysAttribute), false) || type.IsDefined(typeof(ExecuteInEditModeAttribute), false);
         var fields = new List<FieldBinding>();
         foreach (var f in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
         {
@@ -330,6 +333,12 @@ public sealed class ComponentType
         type.GetMethod(phase, BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes) is not { } m
         || m.DeclaringType != typeof(Behaviour);
 
+    /// <summary>An engine component (registered by a module), not a game script.</summary>
+    public readonly bool Engine;
+    /// <summary>Whether it runs while the editor is stopped: an engine component unless [PlayOnly], a game script only
+    /// with [ExecuteAlways] or [ExecuteInEditMode]. The others sleep (no Awake, no OnEnable) until Play.</summary>
+    public readonly bool RunsStopped;
+
     public Behaviour Create() => make();
     public FieldBinding Field(string name)
     {
@@ -349,8 +358,15 @@ public sealed partial class ComponentTypes
 
     public ComponentTypes() { Register<Transform>(); }
 
+    // the assemblies engine components came from (a module's): a later Register(assembly) of one keeps them engine's
+    readonly HashSet<Assembly> engineAssemblies = new() { typeof(Behaviour).Assembly };
+
+    /// <summary>An engine component (a module's own types).</summary>
     public ComponentType Register<[DynamicallyAccessedMembers(ComponentType.Members)] T>() where T : Behaviour, new()
-        => Add(new ComponentType(typeof(T).Name, typeof(T), static () => new T()));
+    {
+        engineAssemblies.Add(typeof(T).Assembly);
+        return Add(new ComponentType(typeof(T).Name, typeof(T), static () => new T(), engine: true));
+    }
 
     /// <summary>Registers every concrete behaviour type of an assembly (the editor; the player roots its own assembly
     /// so its types keep their fields ahead of time).</summary>
@@ -365,7 +381,7 @@ public sealed partial class ComponentTypes
         {
             if (!typeof(Behaviour).IsAssignableFrom(t) || t.IsAbstract || t == typeof(DataComponent) || t.GetConstructor(Type.EmptyTypes) == null) continue;
             var type = t;
-            Add(new ComponentType(t.Name, type, () => (Behaviour)Activator.CreateInstance(type)));
+            Add(new ComponentType(t.Name, type, () => (Behaviour)Activator.CreateInstance(type), engine: engineAssemblies.Contains(assembly)));
             n++;
         }
         return n;
