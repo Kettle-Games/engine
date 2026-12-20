@@ -150,9 +150,27 @@ public sealed class TerrainData : Object
         }
     }
 
-    /// <summary>The surface pictures painted over the terrain (Unity's terrain layers). Set from code; converted
-    /// terrains don't bring theirs over yet, and Kettle draws terrains in its own two colours.</summary>
-    public TerrainLayer[] terrainLayers { get; set; } = [];
+    /// <summary>The pictures painted over the terrain as the file names them (<c>"paint"</c>): the first covers it
+    /// all (a converted Unity terrain's layers).</summary>
+    public readonly List<TerrainPaint> Paint = new();
+
+    /// <summary>Loads a picture by its project path, for <see cref="terrainLayers"/> (the terrain system sets it).</summary>
+    public Func<string, Texture2D> LoadPicture;
+    TerrainLayer[] layers;
+
+    /// <summary>The surface pictures painted over the terrain (Unity's terrain layers): those <see cref="Paint"/> names,
+    /// their pictures loaded the first time they're asked for, or ones set from code.</summary>
+    public TerrainLayer[] terrainLayers
+    {
+        get => layers ??= Paint.Select(p => new TerrainLayer
+        {
+            name = p.Name ?? "",
+            diffuseTexture = p.Diffuse != null ? LoadPicture?.Invoke(p.Diffuse) : null,
+            tileSize = p.TileSize,
+            tileOffset = p.TileOffset,
+        }).ToArray();
+        set => layers = value ?? [];
+    }
 
     /// <summary>The smooth surface normal at sample (x, z) (central differences).</summary>
     public Vector3 SampleNormal(int x, int z)
@@ -203,6 +221,16 @@ public sealed class TerrainData : Object
             if (b.TryGetProperty("height", out var bh)) d.BaseHeight = bh.GetSingle();
             if (b.TryGetProperty("heights", out var bf)) d.BaseFile = bf.GetString();
         }
+        if (r.TryGetProperty("paint", out var paint))
+            foreach (var p in paint.EnumerateArray())
+            {
+                var tp = new TerrainPaint();
+                if (p.TryGetProperty("name", out var pn)) tp.Name = pn.GetString();
+                if (p.TryGetProperty("diffuse", out var pd)) tp.Diffuse = pd.GetString();
+                if (p.TryGetProperty("tileSize", out var ts)) tp.TileSize = new Vector2(ts[0].GetSingle(), ts[1].GetSingle());
+                if (p.TryGetProperty("tileOffset", out var to)) tp.TileOffset = new Vector2(to[0].GetSingle(), to[1].GetSingle());
+                d.Paint.Add(tp);
+            }
         if (r.TryGetProperty("layers", out var layers))
             foreach (var l in layers.EnumerateArray())
             {
@@ -254,6 +282,19 @@ public sealed class TerrainData : Object
         sb.Append("  \"base\": ");
         if (BaseFile != null) { sb.Append("{\"heights\": "); Value.WriteString(sb, BaseFile); sb.Append("},\n"); }
         else sb.Append($"{{\"height\": {N(BaseHeight)}}},\n");
+        if (Paint.Count > 0)
+        {
+            sb.Append("  \"paint\": [");
+            for (int i = 0; i < Paint.Count; i++)
+            {
+                var p = Paint[i];
+                sb.Append(i == 0 ? "\n    {" : ",\n    {");
+                if (p.Name != null) { sb.Append("\"name\": "); Value.WriteString(sb, p.Name); sb.Append(", "); }
+                if (p.Diffuse != null) { sb.Append("\"diffuse\": "); Value.WriteString(sb, p.Diffuse); sb.Append(", "); }
+                sb.Append($"\"tileSize\": [{N(p.TileSize.X)}, {N(p.TileSize.Y)}], \"tileOffset\": [{N(p.TileOffset.X)}, {N(p.TileOffset.Y)}]}}");
+            }
+            sb.Append("\n  ],\n");
+        }
         sb.Append("  \"layers\": [");
         for (int li = 0; li < Layers.Count; li++)
         {
@@ -293,6 +334,14 @@ public sealed class TerrainData : Object
         }
         sb.Append("]}");
     }
+}
+
+/// <summary>A picture painted over a terrain, as its file names it: the picture's project path, tiled every
+/// <see cref="TileSize"/> metres from <see cref="TileOffset"/>.</summary>
+public sealed class TerrainPaint
+{
+    public string Name, Diffuse;
+    public Vector2 TileSize = new(15, 15), TileOffset;
 }
 
 /// <summary>One picture painted over a terrain (Unity's TerrainLayer): a texture tiled every <see cref="tileSize"/>

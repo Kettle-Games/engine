@@ -155,6 +155,12 @@ public sealed partial class UnityConverter
         string path = shader.IsNone || shader.BuiltIn ? null : Project.PathOf(shader.Guid);
         if (path == null) return "Universal Render Pipeline/Lit";
         if (path.EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase)) return "Shader Graphs/" + Path.GetFileNameWithoutExtension(path);
+        return DeclaredShaderName(path) ?? "Universal Render Pipeline/Lit";
+    }
+
+    /// <summary>The name a .shader file declares (its <c>Shader "…"</c> line), or null.</summary>
+    string DeclaredShaderName(string path)
+    {
         try
         {
             foreach (var line in File.ReadLines(Project.FullPath(path)).Take(40))
@@ -166,7 +172,7 @@ public sealed partial class UnityConverter
             }
         }
         catch (IOException) { }
-        return "Universal Render Pipeline/Lit";
+        return null;
     }
 
     /// <summary>Copies a picture into the converted project; its path there (a PNG beside it for formats the
@@ -249,6 +255,9 @@ public sealed partial class UnityConverter
                 if (dataAsked.Add(unityPath)) dataToWrite.Enqueue(unityPath);
                 path = unityPath;
             }
+            // a shader is found by the name it declares: "shader:Bards/Inspiration Glow" (the renderer's Shader.Find)
+            else if (unityPath.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) && DeclaredShaderName(unityPath) is { } shader)
+                path = "shader:" + shader;
             if (path != null) names.TryAdd(name, path);
         }
         if (names.Count == 0) return;

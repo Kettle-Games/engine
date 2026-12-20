@@ -52,7 +52,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     /// <summary>The terrain's corner in the world.</summary>
     public Vector3 GetPosition() => transform.position;
 
-    /// <summary>Kept for scripts: Kettle draws its terrains with its own two-colour material.</summary>
+    /// <summary>Kept for scripts, and on "Bards/Flat Terrain" drawn with Bards' look (else Kettle's two colours).</summary>
     public Material materialTemplate { get; set; }
     public bool drawInstanced { get; set; }
     public float basemapDistance { get; set; } = 1000;
@@ -117,6 +117,14 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     {
         if (_data?.Heights == null) return;
         if (meshed != _data.Version || meshedAngle != steepAngle) Mesh();
+        // Bards' look when its material template is "Bards/Flat Terrain" (the renderer's), with its first layer's picture
+        var layer = _data.terrainLayers is { Length: > 0 } layers ? layers[0] : null;
+        float tiling = layer != null && layer.tileSize.X > 0 ? _data.Size.X / layer.tileSize.X : 1;
+        if (renderer.DrawFlatTerrain(flat, world, materialTemplate, color, layer?.diffuseTexture, tiling))
+        {
+            renderer.DrawFlatTerrain(steep, world, materialTemplate, steepColor, layer?.diffuseTexture, tiling);
+            return;
+        }
         renderer.DrawMesh(flat, world, color, 0, roughness);
         renderer.DrawMesh(steep, world, steepColor, 0, roughness);
     }
@@ -142,7 +150,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         uint V(int x, int z)
         {
             int i = z * res + x;
-            if (remap[i] < 0) { remap[i] = m.Vertices.Count; m.Vertices.Add(new Vertex(P(x, z), _data.SampleNormal(x, z))); }
+            if (remap[i] < 0) { remap[i] = m.Vertices.Count; m.Vertices.Add(new Vertex(P(x, z), _data.SampleNormal(x, z), new Vector2(x / (float)(res - 1), 1 - z / (float)(res - 1)))); }   // uv across it, v down (GPU)
             return (uint)remap[i];
         }
         void Tri(int ax, int az, int bx, int bz, int cx, int cz)
@@ -197,7 +205,11 @@ public sealed class TerrainSystem : IRuntimeSystem
     public TerrainData Get(string path)
     {
         if (loaded.TryGetValue(path, out var d)) return d;
-        try { d = TerrainData.Load(Path.Combine(ProjectRoot, path)); }
+        try
+        {
+            d = TerrainData.Load(Path.Combine(ProjectRoot, path));
+            d.LoadPicture = picture => runtime.Asset<Texture2D>(picture);   // its paint's pictures, through the project's assets
+        }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
         {
             Log.Warn($"terrain: can't read {path}: {e.Message}");

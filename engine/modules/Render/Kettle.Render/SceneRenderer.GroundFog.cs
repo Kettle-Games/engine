@@ -12,8 +12,6 @@ public sealed class FloatTexture : Texture
     readonly int w, h;
     public readonly float[] values;
     internal int version;
-    internal object gpu;
-    internal int gpuVersion = -1;
 
     public FloatTexture(int width, int height, float[] values = null)
     {
@@ -61,6 +59,7 @@ public sealed partial class SceneRenderer
     GpuTexture fogHeights, fogMist, fogNoise, fogSim;
     readonly Dictionary<RenderTexture, GpuTexture> blitTargets = new();
     readonly Dictionary<Texture2D, (GpuTexture tex, int version)> linearTextures = new();
+    readonly Dictionary<FloatTexture, (GpuTexture tex, int version)> floatTextures = new();
     readonly List<RenderTexture> releasedTargets = new();
     readonly List<GpuTexture> freshTargets = new();
 
@@ -102,6 +101,8 @@ public sealed partial class SceneRenderer
         blitTargets.Clear();
         foreach (var (t, _) in linearTextures.Values) t.Dispose();
         linearTextures.Clear();
+        foreach (var (t, _) in floatTextures.Values) t.Dispose();
+        floatTextures.Clear();
     }
 
     /// <summary>A Texture2D as data (not colour): linear, rows as stored (row 0 at v = 0, Unity's uv).</summary>
@@ -115,16 +116,18 @@ public sealed partial class SceneRenderer
         return tex;
     }
 
+    /// <summary>The renderer's own copy (disposed with it: a GPU texture left on the FloatTexture would outlive the
+    /// device, and on D3D12 keep a lost device alive so no new one can be made).</summary>
     GpuTexture FloatTextureOnGpu(FloatTexture t)
     {
-        if (t.gpu is GpuTexture g && t.gpuVersion == t.version) return g;
-        (t.gpu as GpuTexture)?.Dispose();
+        if (floatTextures.TryGetValue(t, out var had) && had.version == t.version) return had.tex;
+        had.tex?.Dispose();
         int n = t.width * t.height;
         var bytes = new byte[n * 8];
         var halves = MemoryMarshal.Cast<byte, Half>(bytes.AsSpan());
         for (int i = 0; i < n; i++) { halves[i * 4] = (Half)t.values[i]; halves[i * 4 + 3] = Half.One; }
         var tex = Device.CreateTexture(t.width, t.height, GpuFormat.Rgba16F, bytes, "heights");
-        t.gpu = tex; t.gpuVersion = t.version;
+        floatTextures[t] = (tex, t.version);
         return tex;
     }
 
