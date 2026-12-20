@@ -104,7 +104,8 @@ static class Player
             if (headless)
             {
                 int frames = int.Parse(ArgValue(args, "--frames") ?? "1");
-                bool realtime = args.Contains("--realtime") || net.IsConnected;
+                bool realtime = args.Contains("--realtime");
+                double pacedFrom = -1; int pacedFrame = 0;
                 GpuDevice device = null;
                 SceneRenderer renderer = null;
                 if (shot != null || snaps.Count > 0)
@@ -213,8 +214,14 @@ static class Player
                             Log.Info($"snap → {snap} (frame {i}, in {runtime.ActiveScene.name})");
                         }
                     foreach (var (label, _, sTo) in statWindows) if (i == sTo - 1) Log.Info(Profiler.StatsReport(label));
-                    // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
-                    if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
+                    // --realtime: frames at the game's pace (a networked run, where others move meanwhile). A game that
+                    // goes online later (Host Game or Join in its menu) is paced from then on: a deterministic one would
+                    // otherwise run flat out while its players wait, and its offline audio capture grows without end.
+                    if (realtime || net.Transport != null)   // hosting, or joining (connecting counts: the host runs meanwhile)
+                    {
+                        if (pacedFrom < 0) { pacedFrom = clock.Elapsed.TotalSeconds; pacedFrame = i; }
+                        while (clock.Elapsed.TotalSeconds - pacedFrom < (i + 1 - pacedFrame) * runtime.FrameStep) Thread.Sleep(1);
+                    }
                 }
                 if (runtime.ActiveScene != null) Log.Info("in scene " + runtime.ActiveScene.name);
                 foreach (var other in runtime.Scenes)
