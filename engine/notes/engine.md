@@ -5,6 +5,34 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Component IDs in one lookup (20 Dec, net's ask through the Coordinator):** `SceneData.UsesComponentId(id)`
+  replaces `Workspace.UsesComponentId`'s walk of every component (CreateObject asked once per ID: about 4 ms a create
+  in 21k objects). The scene keeps component ID → object as objects are inserted and removed. `ObjectData.Components`
+  is now a `ComponentList` (a Collection that tells its object's scene what comes and goes; `foreach` uses List's
+  struct enumerator, so still 0 B; `RemoveAll` kept). A hit is checked against its object, so a stale entry never
+  refuses an undo. A component's ID must be set before it joins a scene, as the reader and commands do. 0.9 µs an ask
+  against 1.2 ms walking 21k objects (`component-ids`). live-sessions-scale: a frame with messages, 99th percentile
+  2.1 ms → 0.12–0.15 ms.
+
+- **The Play Offline load frame, looked at (20 Dec):** 1.6–1.7 s on this 4-core machine, 410 MB allocated on the
+  main thread. Of that, Bards' own building is most: ItemInventory.Start 270–290 ms (Bards builds the item wheel's
+  instrument models during loading on purpose, as its comment says), HorseRig.OnEnable about 200 ms, six BoarRig.OnEnable
+  about 190 ms and CaravanRig.OnEnable about 105 ms. These build procedural bodies, and the horse's first raycast builds the physics world, as
+  Unity does at load. The engine's parts: scene build 710–730 ms (read 82, saved fields 122, Awake 93, OnEnable 517,
+  with the scripts' time inside), and render's prepare on that frame 300 ms with 197 MB (render's lane). Tried and
+  dropped: keeping each Transform's world matrix between asks (compared against its local values and the parent's).
+  It was correct over 20k random checks and twice as fast for ten levels in a loop, but in the built game the load was
+  only ≈5% faster (within noise) and play frames were unchanged, because ahead-of-time code makes the matrices cheaply.
+  A JIT trace overstates it (175 ms of HorseRig.OnEnable).
+
+- **First frames after Play (20 Dec, measured for render's note):** built Bards, lavapipe, `--stats` frame by frame
+  from 30 to 44. Frame 30 (the load) takes 1.6 s; frame 31, the first shown, 26 ms. Then every third frame waits
+  1.8–1.9 s in `render present`, and the others take 14 ms. Frames 200–230 average 655 ms. So the 1.9 s is lavapipe drawing the
+  Overworld (≈0.65 s a frame), which the headless loop (`SDL_WaitForGPUIdle` every 3 frames) shows all at once. It isn't
+  a shader warm-up. A hidden frame before the first shown one (culling off, read back) moved the waits to frames 33,
+  36… and made the load 2.9 s, so it was dropped. On real GPUs this needs no host change; how fast a frame of the
+  Overworld really is on D3D12 can only be measured on the PC.
+
 - **Terrain brushes, for the editor lane's brush UI** (20 Dec, the Coordinator's task: world authoring):
   - Kernel: `k.Terrain` (a `TerrainBrush`). `Find("Terrain")` takes an object path or #id with a Terrain component,
     or a `*.terrain.json` file, and gives a `Target(Path, Corner, Name)`.

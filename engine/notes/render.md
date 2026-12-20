@@ -486,3 +486,23 @@ is left is ≈1.9 s of **render present** on frame 32: the GPU itself drawing th
 compiles shader variants on first use). The SDL GPU API has no pipeline cache to warm; drawing one frame of the scene
 behind the loading screen would hide it. New profiler zones: `render mesh upload`, `render model load`.
 `SceneRenderer.Preload(path)` uploads a scene's kmodels before its first frame (engine wires it).
+
+### Painted rows only (20 Dec)
+
+A terrain brush painting Bards' Ground picture (2048²) calls `Texture2D.ApplyRows(y0, y1)` each dab. `ResolveTexture`
+(sRGB, made upside down) and `LinearTexture` (data, as stored) now check `ChangedRows(theirVersion, …)`. When only
+rows changed and the size is the same, they queue those rows. `UploadTextureRows` sends them with the frame's other
+uploads, using `GpuFrame.UploadRows` (a partial upload never cycles the texture). ResolveTexture's rows are flipped
+into a buffer that grows to the biggest brush and then stays. Before this, each dab made a new 16 MB array and a new
+texture. render-flat-terrain paints rows 2..5 of its layer. It checks that the result equals a whole Apply of the
+same pixels and that frames painting rows allocate 0 B.
+
+### Ground fog along steep sculpted slopes (20 Dec)
+
+The engine lane saw a pale rim along a sculpted hill's steep flank. First guess: the fog's floor, which is the
+heightmap sampled bilinearly, against the mesh's triangles (cells split from (x, z) to (x+1, z+1)). Tried on a 3 m
+checkerboard of 2 m cells under 30 cm of fog, with the floor on the mesh's own triangles. It came out *whiter*
+(16.2 vs 14.6 levels) and looked the same. So that isn't the cause, and the shader still samples bilinearly as
+Bards' does. What the pictures show is rays that graze a steep face. They run a long way through the layer just
+above it, so they gather a lot of fog. That follows from the formula, and Unity would show it too. Left as is until
+a Unity shot of a steep slope in fog says otherwise.

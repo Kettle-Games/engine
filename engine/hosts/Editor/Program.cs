@@ -56,10 +56,13 @@ static class Cli
                                                  theme is Frost unless --theme or "theme" in editor.json names another;
                                                  the window shows only what's needed (--panels focus: a top pill, the
                                                  inspector on selection, toasts) and a script every panel (all)
-        kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack] [--simulator]
+        kettle build [--project <folder>] (--target <name> | --all) [--out <folder>] [--pack] [--simulator] [--steam]
                                                  a folder that runs on a clean machine (symbols beside it, in
                                                  <folder>.symbols); --pack also makes Name-target.zip / .tar.gz / .ipa / .apk;
-                                                 --simulator builds ios for the iOS simulator on this Mac
+                                                 --simulator builds ios for the iOS simulator on this Mac;
+                                                 --steam also lays the build out for Steam's content builder in
+                                                 <out>/steam (content, scripts, output; nothing uploaded; docs/Steam.md),
+                                                 with --all only the Windows and Linux targets
         kettle bards [<bards folder>] [--out <folder>] [--play | --studio | --build-only] [--reuse]
                                                  Bards on Kettle: finds Bards (else KETTLE_BARDS, C:\Projects\bards, ../bards)
                                                  and only reads it, converts it into --out (default: local app data,
@@ -68,7 +71,7 @@ static class Cli
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
-        kettle serve [--project <folder>] [--listen <addr[:port]>|--any] [--port N] [--secure] [--owner <name>] [--until-empty]
+        kettle serve [--project <folder>] [--listen <addr[:port]>|--any] [--port N] [--secure] [--owner <name>] [--until-empty] [--stats]
                                                  hold the project for a shared session (edits in one order, per-person
                                                  undo, presence, locks); saves when it ends (Ctrl+C, or the last one leaves).
                                                  Loopback by default. Any other address (or --secure) means TLS and sign-in
@@ -245,12 +248,13 @@ static class Cli
         var project = Project.Load(Arg(args, "--project") ?? ".");
         string outRoot = Arg(args, "--out") ?? Path.Combine(project.Root, "build");
         var names = new List<string>();
-        bool simulator = args.Contains("--simulator");
+        bool simulator = args.Contains("--simulator"), steam = args.Contains("--steam");
         bool signing = Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 };
         string android = null;   // why Android apps can't be built here ("" when they can), asked once
         if (args.Contains("--all"))
             foreach (var t in Targets.Defaults.Where(t => t.Ready && t.BuildOn.Contains(Targets.HostOs)))
             {
+                if (steam && !Kettle.Pipeline.Steam.Ships(Targets.Resolve(t.Name, project))) continue;   // Steam ships Windows and Linux folders
                 // a device build needs a signing identity; without one --all leaves ios out
                 if (t.Packaging == "ipa" && !simulator && !signing) { Log.Info($"skipped {t.Name}: no signing identity (KETTLE_IOS_CODESIGN_KEY), and no --simulator"); continue; }
                 if (t.Packaging == "apk" && (android ??= Builder.AndroidMissing() ?? "") is { Length: > 0 } why) { Log.Info($"skipped {t.Name}: {why}"); continue; }
@@ -259,10 +263,11 @@ static class Cli
         else names.Add(Arg(args, "--target") ?? throw new ArgumentException("build needs --target <name> or --all"));
         foreach (var name in names)
         {
-            var r = Builder.Build(project, name, Path.Combine(outRoot, name), pack: args.Contains("--pack"), simulator: simulator && Targets.Default(name).Packaging == "ipa");
+            var r = Builder.Build(project, name, Path.Combine(outRoot, name), pack: args.Contains("--pack"), simulator: simulator && Targets.Default(name).Packaging == "ipa", steam: steam);
             Log.Info($"built {project.Name} for {name}: {r.Files} files ({r.CacheHits} cached), {Path.GetFileName(r.Player)} {(r.Aot ? "ahead of time" : "JIT")} in {r.Time.TotalSeconds:F1} s → {r.Output}");
             Log.Info($"  needs from the system: {string.Join(", ", r.SystemLibraries)}{(r.Glibc != null ? $" (glibc {r.Glibc})" : "")}; symbols → {r.Symbols}");
             if (r.Archive != null) Log.Info($"  packed → {r.Archive} ({new FileInfo(r.Archive).Length / 1024} KB)");
+            if (r.SteamContent != null) Log.Info($"  for Steam → {r.SteamContent} (upload steps: docs/Steam.md)");
         }
         return 0;
     }
@@ -319,8 +324,9 @@ static class Cli
             if (client != null && line.Trim() == "sync") { client.Ping(); Settle(client, () => client.Settled, "sync"); Console.WriteLine($"in sync at edit {client.Seq}"); continue; }
             if (client != null && line.Trim().StartsWith("await ", StringComparison.Ordinal))
             {
-                long n = long.Parse(line.Trim()[6..], System.Globalization.CultureInfo.InvariantCulture);
-                Settle(client, () => client.Seq >= n, "edit " + n);
+                var w = line.Trim()[6..].Split(' ', StringSplitOptions.RemoveEmptyEntries);   // await N [SECONDS]
+                long n = long.Parse(w[0], System.Globalization.CultureInfo.InvariantCulture);
+                Settle(client, () => client.Seq >= n, "edit " + n, w.Length > 1 ? double.Parse(w[1], System.Globalization.CultureInfo.InvariantCulture) : 60);
                 Console.WriteLine($"at edit {client.Seq}");
                 continue;
             }
@@ -386,13 +392,31 @@ static class Cli
         }
         else Console.WriteLine("plain TCP on loopback: names are trusted. Use --listen <address> for TLS and invites");
         Console.Out.Flush();
+        // --stats: what each pump (the server's frame) costs, quiet and with messages, and each person's bytes
+        bool stats = args.Contains("--stats");
+        long idlePumps = 0, idleTicks = 0, idleBytes = 0, busyPumps = 0, busyTicks = 0, busyMax = 0, busyBytes = 0, messages = 0;
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
         while (!stop)
         {
             Kettle.Kernel.IWire w;
             while ((w = host.Accept()) != null) server.Connect(w);
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp(), b0 = GC.GetAllocatedBytesForCurrentThread();
             int n = server.Pump();
+            long dt = System.Diagnostics.Stopwatch.GetTimestamp() - t0, db = GC.GetAllocatedBytesForCurrentThread() - b0;
+            if (n == 0) { idlePumps++; idleTicks += dt; idleBytes += db; }
+            else { busyPumps++; busyTicks += dt; busyBytes += db; messages += n; if (dt > busyMax) busyMax = dt; }
             if (untilEmpty && server.People.Count > 0 && server.People.All(p => !p.Online)) break;
             if (n == 0) Thread.Sleep(1);
+        }
+        if (stats)
+        {
+            double us = 1e6 / System.Diagnostics.Stopwatch.Frequency, seconds = (System.Diagnostics.Stopwatch.GetTimestamp() - began) / (double)System.Diagnostics.Stopwatch.Frequency;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            Console.WriteLine(string.Create(inv, $"stats: {seconds:0.0} s, {k.Workspace.Scenes.Values.Sum(d => d.Data.Count)} objects in {k.Workspace.Scenes.Count} open scene{(k.Workspace.Scenes.Count == 1 ? "" : "s")}; quiet pumps {idlePumps}: {(idlePumps == 0 ? 0 : idleTicks * us / idlePumps):0.0} µs each, {idleBytes} B allocated in all"));
+            Console.WriteLine(string.Create(inv, $"stats: pumps with messages {busyPumps} ({messages} messages): {(busyPumps == 0 ? 0 : busyTicks * us / busyPumps):0} µs each, at most {busyMax * us / 1000:0.0} ms; {(busyPumps == 0 ? 0 : busyBytes / busyPumps)} B allocated each"));
+            foreach (var p in server.People)
+                Console.WriteLine(string.Create(inv, $"stats: {p.Name} ({p.Role.ToString().ToLowerInvariant()}): sent {p.BytesSent} B, heard {p.BytesHeard} B, {p.Edits} edits"));
+            Console.Out.Flush();
         }
         int saved = k.Save();
         Log.Info($"session over: {server.Describe()}; saved {saved} file{(saved == 1 ? "" : "s")}");

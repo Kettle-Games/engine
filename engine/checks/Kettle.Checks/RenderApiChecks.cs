@@ -88,11 +88,12 @@ static class RenderApiChecks
         RenderPipelineManager.beginCameraRendering += Quiet;
         var into = new byte[W * H * 4];
         rr.RenderAndRead(scene, into);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 20; i++) rr.RenderAndRead(scene, into);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        AllocProbe.Reset();
+        var perFrame = new long[20];
+        long bytes = 0;
+        for (int i = 0; i < 20; i++) { AllocProbe.Start(); rr.RenderAndRead(scene, into); bytes += perFrame[i] = AllocProbe.Stop(); }
         RenderPipelineManager.beginCameraRendering -= Quiet;
-        Expect.That(quiet == 21 && bytes <= 480, $"20 frames with a handler: {quiet} calls, {bytes} B");
+        Expect.That(quiet == 21 && bytes <= 480, $"20 frames with a handler: {quiet} calls, {bytes} B (by frame: {string.Join(" ", perFrame)}; {AllocProbe.Describe()})");
         Note.Add($"begin/end context and camera in order, around each frame; {bytes} B over 20 frames");
     }
 
@@ -668,14 +669,14 @@ static class RenderApiChecks
         rr.RenderAndRead(scene, into);
         var perFrame = new long[20];   // which frame allocated (an intermittent 8064 B once on Mac CI)
         long bytes = 0;
+        AllocProbe.Reset();
         for (int i = 0; i < 20; i++)
         {
-            long at = GC.GetAllocatedBytesForCurrentThread();
+            AllocProbe.Start();
             rr.RenderAndRead(scene, into);
-            perFrame[i] = GC.GetAllocatedBytesForCurrentThread() - at;
-            bytes += perFrame[i];
+            bytes += perFrame[i] = AllocProbe.Stop();
         }
-        Expect.That(bytes <= 960, $"20 frames with an overlay and a texture camera allocate {bytes} B (by frame: {string.Join(" ", perFrame)})");
+        Expect.That(bytes <= 960, $"20 frames with an overlay and a texture camera allocate {bytes} B (by frame: {string.Join(" ", perFrame)}; {AllocProbe.Describe()})");
         Note.Add($"orthographic {orthoNear}/{orthoFar} px near/far (perspective {perspNear}/{perspFar}); layers; an overlay stack; a camera into a 160×90 texture; {bytes} B over 20 frames");
     }
 

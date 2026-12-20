@@ -43,7 +43,7 @@ kettle build --project <game> --target windows --steam
 ```
 
 - Use `--target linux` or `--target steamdeck` for those; each target is laid out beside the others.
-- `--steam` is passed to `Builder.Build(..., steam: true)`, from the editor lane's command line.
+- `--all --steam` builds and lays out every Windows and Linux target this machine can build.
 
 This makes the usual build folder, then a `steam` folder beside it, laid out like the Steamworks SDK's
 `tools/ContentBuilder`:

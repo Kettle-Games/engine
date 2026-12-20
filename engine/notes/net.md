@@ -5,6 +5,60 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Bards live-editing session: serve, two Studios, an agent and a late joiner over TLS (20 Dec)
+
+The editor counterpart of the multiplayer sweep, as the check `bards-session` (Slow; skipped without the converted
+Bards, so not on CI). Five copies of the converted project: the server's, Ada's, Bo's, Cy's and the agent's. The big
+folders nobody writes are linked; each copy has its own `.kettle` with the script cache shared. `kettle serve --secure
+--stats` runs, and each person joins with an invite from `kettle invite`. Ada, Bo and Cy are headless Studios
+(`kettle join … --headless --script`); the agent is `kettle do --join … --role agent`. The check starts each program
+when the one before reaches its mark in its output. Bo goes first, then Ada; the agent starts once Bo has placed the
+flower, and Cy once Ada has redone. The scripts wait on each other with `await N SECONDS` (the edit numbers below).
+
+What happens, and what it shows:
+- Ada clicks Stop: her game's dump has no bard. Ada clicks Play: Bo's game runs too (his dump has the bard).
+- Live edit on: Ada sets the Old Oak's x to 99 (#1), and Bo sets the Day Cycle's start hour to 18 (#2). Each sees
+  both, running and saved.
+- Live edit off on Bo: he drags a flower in. It runs for him only: Ada's and Cy's `diff` don't name it.
+- The agent creates three boulders by command (#3–5).
+- Ada's `undo mine` (#6) takes back the oak, and only it: the hour and the rocks stay. Her `redo mine` is #7.
+- Cy joins late, while the game runs, and gets the oak, the hour and the rocks. Cy scales a rock (#8).
+- Bo clicks Stop, then "Keep them" on his toast: the flower is #9, and everyone's scene has it.
+- At the end, all five copies' files are byte-identical. That includes the Overworld scene and the Day Cycle asset.
+
+Found and fixed on the way:
+- The server only had the project's start scene (the Menu) open. Every Overworld edit was refused: "scene
+  scenes/Overworld.scene.json isn't open". Now an edit opens the scene it names on the server and on every client
+  (`SessionServer.OpenScenes`), if that scene is in the project's file index. Nobody can make others open a path of
+  their choosing.
+- The server's pump made a list of people on every call. Now it goes by index: a quiet pump allocates nothing.
+- Studio scripts' and `kettle do`'s `await N` gave up after 60 s. Now `await N SECONDS` (out of lane, in
+  hosts/Editor). A late joiner loading Bards takes longer than that.
+
+Measured. `kettle serve --stats` prints the server's pump cost (quiet and busy) and each person's bytes:
+- A quiet pump takes about 1 µs and allocates 0 B (66,000 quiet pumps in the run).
+- Pumps with messages average 5 ms, at most 160 ms. The cost is the welcome: a person with no history in the session
+  (the agent, and Cy) gets every open scene in full, and the Overworld is 3.7 MB of text. That is 4 MB to each of them
+  and 1.9 MB allocated on average per busy pump.
+- Ada and Bo, in from the start, received about 38 KB in 77 s and sent 2–8 KB.
+- `live-sessions-scale` (in one process, on CI) measures the server with 21,000 objects. Three people present every
+  frame (their camera and pointer), Ada drags an object (an edit every 6 frames), Bo sets a field twice a second and
+  the agent creates an object every second, for 10 s at 60 fps:
+  - a quiet server frame: 0.1 µs, 0 B;
+  - a frame with messages: about 0.1 ms on average, 99th percentile about 3.5 ms, at most about 6 ms;
+  - each person sends about 14 KB/s and receives about 45 KB/s (the others' presences);
+  - a late joiner catches up in about 0.8 s and receives 7 MB.
+- The slow frames are the agent's creates, about 4 ms each with 21,000 objects. `CreateObject` checks that each new
+  ID is free with `Workspace.UsesComponentId`, which walks every component in the scene, once per new ID. That is
+  kernel code (not ours); told the Coordinator.
+
+Not done:
+- The welcome could send the ops instead of whole scenes when the joiner's copy matches the session's start (the
+  scenes' hashes in the hello). That would make a late join kilobytes instead of megabytes. Left for now, because
+  every copy here starts from the same files.
+- Bo's own feed shows his Day Cycle edit three times (10 → 18, 18 → 10, 10 → 18). A file edit is taken back until its
+  place in the order comes, by design, and the feed's toasts show that wait as edits. That's for the editor's feed.
+
 ### Bards' multiplayer coverage: two built players by room code, and four (20 Dec)
 
 The multiplayer half of the coverage sweep. The results are a column in STATUS.md's Bards table, with pictures from
