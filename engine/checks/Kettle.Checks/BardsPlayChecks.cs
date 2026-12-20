@@ -48,7 +48,7 @@ static partial class BardsPlayChecks
     {
         public int Types, Objects, WorldObjects, WorldProblems;
         public float Walked, Climbed, Rode;
-        public string Music = "", Dusk = "", Town = "";
+        public string Music = "", Dusk = "", Town = "", Off = "";
         public IReadOnlyList<string> Problems = [];
     }
 
@@ -56,7 +56,7 @@ static partial class BardsPlayChecks
     {
         var problems = p.Problems;
         var faults = problems.Where(p => p.Contains(" threw in ")).ToList();
-        Note.Add($"{p.Types} script types; the menu: {p.Objects} objects; Play Offline: the Overworld, {p.WorldObjects} objects, W walks the bard {p.Walked:F1} m, Shift+W climbs a wall {p.Climbed:F1} m; music: {p.Music}; {p.Dusk}; E hitches a caravan to a horse and mounts it, W rides it {p.Rode:F1} m with the caravan in tow; off it, the bard {p.Town}; {problems.Count} problems ({p.WorldProblems} in the Overworld; {faults.Count} scripts threw; {problems.Count(p => p.Contains("no public field"))} saved fields with nowhere to go, {problems.Count(p => p.Contains("isn't a field of the script"))} left from older scripts), listed in play-problems.txt");
+        Note.Add($"{p.Types} script types; the menu: {p.Objects} objects; Play Offline: the Overworld, {p.WorldObjects} objects, W walks the bard {p.Walked:F1} m, Shift+W climbs a wall {p.Climbed:F1} m; music: {p.Music}; {p.Off}; {p.Dusk}; E hitches a caravan to a horse and mounts it, W rides it {p.Rode:F1} m with the caravan in tow; off it, the bard {p.Town}; {problems.Count} problems ({p.WorldProblems} in the Overworld; {faults.Count} scripts threw; {problems.Count(p => p.Contains("no public field"))} saved fields with nowhere to go, {problems.Count(p => p.Contains("isn't a field of the script"))} left from older scripts), listed in play-problems.txt");
         foreach (var f in faults.Take(3)) Note.Add(f);
     }
 
@@ -148,6 +148,7 @@ static partial class BardsPlayChecks
         p.Music = Music(r, audio, bard, body, log);
         p.Dusk = Dusk(r, bard, log);
         StopSong(r, bard, log);
+        p.Off = OffInBards(r, bard, log);
         p.Rode = Ride(r, bard, body, log);
         p.Town = Town(r, audio, bard, body, log);
         p.Problems = r.Problems.ToList();

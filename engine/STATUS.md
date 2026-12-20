@@ -1689,7 +1689,7 @@ settings have two scenes, Menu and Overworld. Pictures are in [docs/status/bards
 | Journal (J) | works | Places found and what happened there. As in Bards, it lasts for the session; it isn't saved. ![](docs/status/bards/journal.jpg) |
 | Songs tab | works | A song's loops; Enter plays one (STOP shows) and its lyrics come up; it's heard. ![](docs/status/bards/songs.jpg) |
 | HUD off (F1) | works | ![](docs/status/bards/hud-off.jpg) |
-| Caravan screen (E at the caravan) | partly | The bard walks to the step; the Instruments and Outfits tabs, equipping the lute and wearing the Jester work. The slot pictures are blank (render lane: `Camera.Render` draws a frame later and doesn't create the texture; sent). The camera holds the bard in the middle, cut at the knees, not whole on the right. ![](docs/status/bards/caravan-instruments.jpg) ![](docs/status/bards/caravan-outfits.jpg) |
+| Caravan screen (E at the caravan) | partly | The bard walks to the step; the Instruments and Outfits tabs, equipping the lute and wearing the Jester work. The slot pictures are blank (render lane: `Camera.Render` draws a frame later and doesn't create the texture; sent). The camera's held shot is Bards' own: the bard on the mark 1.3 m out from the door step, 68 % across, the details panel over their shins (Bards' layout puts it there). The first pictures were taken before the bard reached the mark (a run without `--deterministic`). ![](docs/status/bards/caravan-instruments.jpg) ![](docs/status/bards/caravan-outfits.jpg) |
 | Playing an instrument | works | The left button raises the lute's note wheel; moving the mouse plays notes (quiet in this run's mix: peak 0.03). ![](docs/status/bards/note-wheel.jpg) |
 | Muses (Tab) | works | At The Old Bell, Tab listens: its phrase on the staff. ![](docs/status/bards/muse.jpg) |
 | Riding | works | Landing on the horse mounts it; W rides. Just after mounting, the camera passes inside the caravan, whose walls draw from inside (Bards lets the horse and caravan never block the rider's view; Unity would cull the back faces, to check with render). ![](docs/status/bards/riding.jpg) ![](docs/status/bards/mounting-camera.jpg) |
@@ -1700,7 +1700,7 @@ settings have two scenes, Menu and Overworld. Pictures are in [docs/status/bards
 | Wild boars | works | A boar in Bellow Woods charges the bard ("A wild boar charged"). ![](docs/status/bards/boar.jpg) |
 | Back to Title and in again | works | Game → Back to Title, then Play Offline. ![](docs/status/bards/back-to-title.jpg) |
 | Two players | works | Host and join by room code (net lane, `net-bards-room`); see the Two players line above. |
-| Summoning songbirds (R), composing (L) | not reached | Nothing came up from the keys alone; they need songbirds nearby and an instrument out. Next sweep. |
+| Summoning songbirds (R), composing (L) | off in Bards | Bards' player prefab keeps the Songbirds and Composer objects switched off, so R and L do nothing in Unity either. bards-play now checks that they stay off. |
 | Weather, interiors, NPC talk, quests, swimming | not in Bards | No such systems. The King, chime balloons and instrument tables have scripts but aren't placed in the build scenes. |
 
 Found on the way: a headless player's frames run at wall-clock pace, so without `--deterministic` a scripted walk
