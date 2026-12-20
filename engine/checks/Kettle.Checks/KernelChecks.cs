@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Kettle.Kernel;
 
@@ -165,6 +166,86 @@ static class KernelChecks
         var a = k.Run("frames 10", Who.Check);
         Expect.That(a.Unknown, "unknown lines are left to the host");
         Note.Add("refused lines change nothing; unknown lines go to the host");
+    }
+
+    /// <summary>Whether a component ID is taken is one lookup in the scene's index (CreateObject and AddComponent ask
+    /// once per ID): the index follows every way components come and go, and undoing a delete brings the same IDs
+    /// back without being refused.</summary>
+    [Check("component-ids", Order = 12)]
+    static void ComponentIds()
+    {
+        var s = new SceneData { Name = "ids" };
+        ComponentData Comp(string type) => new() { Id = ObjectId.New(), Type = type };
+        var a = new ObjectData { Id = ObjectId.New(), Name = "A" };
+        var at = Comp("Transform");
+        a.Components.Add(at);
+        s.Insert(a, -1);
+        Expect.That(s.UsesComponentId(at.Id), "a component there before its object joined");
+        var b = Comp("Light");
+        a.Components.Add(b);
+        Expect.That(s.UsesComponentId(b.Id), "added");
+        var c = Comp("Shape");
+        a.Components.Insert(0, c);
+        Expect.That(s.UsesComponentId(c.Id), "inserted");
+        a.Components.RemoveAt(0);
+        Expect.That(!s.UsesComponentId(c.Id) && s.UsesComponentId(b.Id), "removed by index, the others kept");
+        var d = Comp("Shape");
+        a.Components[a.Components.IndexOf(b)] = d;
+        Expect.That(!s.UsesComponentId(b.Id) && s.UsesComponentId(d.Id), "replaced in place");
+        a.Components.RemoveAll(x => x.Type == "Shape");
+        Expect.That(!s.UsesComponentId(d.Id) && s.UsesComponentId(at.Id), "RemoveAll");
+        a.Components.Remove(at);
+        Expect.That(!s.UsesComponentId(at.Id), "Remove");
+        a.Components.Add(at);
+        var child = new ObjectData { Id = ObjectId.New(), Name = "Child", Parent = a.Id };
+        var ct = Comp("Transform");
+        child.Components.Add(ct);
+        s.Insert(child, -1);
+        Expect.That(s.UsesComponentId(ct.Id), "a child's");
+        s.RemoveLeaf(child.Id);
+        Expect.That(!s.UsesComponentId(ct.Id), "gone with its object");
+        var e = Comp("Light");
+        child.Components.Add(e);   // an object out of the scene tells it nothing
+        Expect.That(!s.UsesComponentId(e.Id), "an object no longer in the scene");
+        a.Components.Clear();
+        Expect.That(!s.UsesComponentId(at.Id), "Clear");
+        int seen = 0;
+        a.Components.Add(at);
+        foreach (var x in a.Components) seen++;   // List's struct enumerator
+        Expect.Equal(1, seen, "foreach");
+
+        // through the kernel: a delete undone brings the same IDs back; a second object can't reuse a component's ID
+        using var k = Kernel.Kernel.Open(Meadow("component-ids"));
+        var made = k.Run("create Rock with Shape mesh=sphere", Who.Check);
+        Expect.That(made.Ok, "made: " + made.Text);
+        var rock = k.Scene.Objects.First(o => o.Name == "Rock");
+        var shapeId = rock.Components.First(x => x.Type == "Shape").Id;
+        var snap = Snapshot.Take(k.Scene, rock.Id);
+        Expect.That(k.Run("delete Rock", Who.Check).Ok, "deleted");
+        Expect.That(k.Run("undo", Who.Check).Ok && k.Scene.Objects.Any(o => o.Name == "Rock"), "undone: Rock back with its IDs");
+        snap.Id = ObjectId.New();
+        foreach (var x in snap.Components) if (x.Id != shapeId) x.Id = ObjectId.New();
+        try { k.Do(new CreateObject(k.ActiveScene, snap, ObjectId.None), Who.Check); throw new CheckFailed("a component ID used twice was let in"); }
+        catch (CommandError ce) { Expect.That(ce.Message.Contains("in use"), ce.Message); }
+
+        // one lookup, against walking 21,000 objects
+        for (int i = 0; i < 21_000; i++)
+        {
+            var o = new ObjectData { Id = ObjectId.New(), Name = "Stone" };
+            o.Components.Add(Comp("Transform"));
+            o.Components.Add(Comp("Shape"));
+            s.Insert(o, -1);
+        }
+        var sw = Stopwatch.StartNew();
+        int hits = 0;
+        for (int i = 0; i < 10_000; i++) if (s.UsesComponentId(ObjectId.New())) hits++;
+        double perAsk = sw.Elapsed.TotalMilliseconds * 1000 / 10_000;
+        sw.Restart();
+        bool walked = false;
+        foreach (var o in s.Objects) foreach (var x in o.Components) if (x.Id == shapeId) walked = true;
+        double walk = sw.Elapsed.TotalMilliseconds * 1000;
+        Expect.That(hits == 0 && !walked && perAsk < 5, $"{perAsk:F2} µs an ask");
+        Note.Add($"the index follows Add, Insert, RemoveAt, Remove, RemoveAll, Clear, replacing, objects in and out; a delete undone keeps its IDs; a reused component ID refused; {perAsk:F2} µs an ask in 21k objects (walking them: {walk:F0} µs)");
     }
 
     [Check("place-prefab-key", Order = 12)]
