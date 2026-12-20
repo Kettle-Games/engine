@@ -5,6 +5,28 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 8: a scattered tree picked and moved.** (`docs/status/editor/r8-scatter-tree-picked.png`,
+`r8-scatter-tree-moved.png`, `r8-scatter-tree-scaled.png`) Ranked item 3 of the Bards pass, the rest of it.
+- A click on one of ScatterField's trees (an item of its `instances` list, not an object) picks that tree: its box
+  and "Props · oak 1489" in the view, its field's object selected (the card has the list). The handles move, turn
+  and scale that one tree; a click elsewhere or another selection lets it go. Any component whose `instances` is a
+  list of items with a `position` works the same; an item's box is its kind's first collider (Unity Bounds), else
+  1 × 2 × 1 m. An object nearer than the tree wins.
+- Each drag is one `set "Generated World/Props".ScatterField.instances[1489].position (…)`: a new kernel command,
+  `SetItem` (kernel/Kettle.Kernel/SetItem.cs, CommandTextItem.cs): the command, its log line and its undo carry the
+  item alone (not the 17,736-item list, ~2 MB as JSON); its delta is the field's (old and new list, the other items
+  shared), so the live game (ScatterField's OnValidate rebuilds), History, toasts and the session see an ordinary
+  field change ("Props · Instances: row 1489 · Position … → …").
+- The Start/Now mark no longer says "the game moved it" on Props: a list over 256 items isn't read back from the game
+  four times a second (that made 17,736 values each time), and a list compared with the game's copy compares as
+  floats and only over the members the game can read back (Unity Bounds it can't).
+- A folded card's line says a list by its size and a field in words ("kinds 25 items · instances 17736 items",
+  "is kinematic on"), not JSON.
+- Not yet: a tree doesn't follow the pointer during a drag (it moves on release); picking tests the tree's collider
+  box, so a click on the crown far from the trunk misses.
+- Checks: set-item (an item, a member, undo/redo, its log form, refusals), editor-bards-pass (a tree picked, dragged
+  alone, its toast, undo).
+
 **Round 7: Play on the Overworld.** (`docs/status/editor/r7-bards-play.png`, `r7-bards-edit-after-play.png`)
 - With net bf053bc, Play from the studio on the re-converted Overworld spawns Bards' offline player and the third-person
   camera follows it. Before the fix here, seven of the player's scripts threw at start (ThirdPersonCamera, PlayerController,

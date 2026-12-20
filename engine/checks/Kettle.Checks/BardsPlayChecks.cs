@@ -124,6 +124,9 @@ static partial class BardsPlayChecks
         Expect.That(mist is { width: 512, height: 512 }, $"GroundFog's mistMap loads as a Texture2D ({mist?.width}×{mist?.height})");
         var heights = Kettle.Terrain.Terrain.activeTerrain?.terrainData?.heightmapTexture as Kettle.Render.FloatTexture;
         Expect.That(heights != null && heights.values.Max() is > 0 and < 0.5f, $"the terrain's heightmapTexture for the fog (highest {heights?.values.Max()})");
+        var ground = Kettle.Terrain.Terrain.activeTerrain?.terrainData?.terrainLayers.FirstOrDefault();
+        Expect.That(ground?.diffuseTexture is { width: > 0 } && ground.tileSize.X == 2400,
+            $"the terrain's layer, its picture loaded (the world map's picture; {ground?.diffuseTexture?.width}×{ground?.diffuseTexture?.height}, tiled {ground?.tileSize})");
 
         // walking: W held for two seconds, read as the player reads the keyboard; the bard goes forward on the ground
         var bard = r.Scenes.SelectMany(sc => sc.Entities).Select(e => e.GetComponents<Behaviour>().FirstOrDefault(b => b.GetType().Name == "PlayerController"))

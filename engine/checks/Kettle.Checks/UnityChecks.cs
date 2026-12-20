@@ -753,6 +753,10 @@ static class UnityChecks
         Expect.That(conv.Report.Converted.GetValueOrDefault("model written") > 50, "meshes brought over as models");
         Expect.That(conv.Report.Converted.GetValueOrDefault("data asset") > 15 && File.Exists(Path.Combine(outDir, "resources.json")),
             "Bards' design assets (its Resources folder and those fields name) brought over");
+        var resourceNames = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(outDir, "resources.json"))).RootElement.GetProperty("names");
+        foreach (var (res, shaderName) in new[] { ("InspirationGlow", "Bards/Inspiration Glow"), ("InspirationRing", "Bards/Inspiration Ring") })
+            Expect.That(resourceNames.TryGetProperty(res, out var declared) && declared.GetString() == "shader:" + shaderName,
+                $"Resources' {res}.shader named by the shader it declares, for Resources.Load<Shader>");
         // the player's cameras keep their layers: the Instrument Overlay draws only "Instrument UI" over the main view
         var player = SceneFormat.Load(Path.Combine(outDir, "prefabs/Prefabs/NetworkPlayer.prefab.json"));
         var overlayCam = player.Objects.First(x => x.Name == "Instrument Overlay").Components.First(c => c.Type == "Camera").Fields.ToDictionary(f => f.Key, f => f.Value);
@@ -774,6 +778,9 @@ static class UnityChecks
         var terrain = scene.Entities.Select(e => e.GetComponent<Kettle.Terrain.Terrain>()).FirstOrDefault(t => t != null) ?? throw new CheckFailed("no terrain");
         // the town in the middle of the world, from 150 m to its south and 60 m above the ground
         var size = terrain.terrainData.Size;
+        var paint = terrain.terrainData.Paint.FirstOrDefault();
+        Expect.That(paint != null && paint.Diffuse?.EndsWith("/Ground.png") == true && File.Exists(Path.Combine(outDir, paint.Diffuse)) && paint.TileSize == new Vector2(2400, 2400),
+            $"the terrain's layer brought over: its picture and tiling ({paint?.Diffuse}, {paint?.TileSize})");
         var mid = terrain.transform.position + new Vector3(size.X / 2, 0, size.Z / 2);
         mid.Y = terrain.transform.position.Y + terrain.SampleHeight(mid);
         var look = scene.Spawn("Look");

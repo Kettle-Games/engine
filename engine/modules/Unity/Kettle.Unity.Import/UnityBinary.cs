@@ -57,20 +57,44 @@ public static class UnityBinary
             if (version >= 21) { int deps = r.I32(); r.Skip(deps * 4); }
         }
         int count = r.I32();
-        var objects = new List<UnityObject>();
+        var table = new List<(long pathId, long start, int typeIndex)>(count);
         for (int i = 0; i < count; i++)
         {
             r.Align(4);
             long pathId = r.I64();
             long start = version >= 22 ? r.I64() : r.U32();
-            uint size = r.U32();
-            int typeIndex = r.I32();
+            r.U32();   // size
+            table.Add((pathId, start, r.I32()));
+        }
+        // then the scripts the file names, and the other files its references point into (PPtr m_FileID n: the nth)
+        int scripts = r.I32();
+        for (int i = 0; i < scripts; i++) { r.I32(); r.Align(4); r.I64(); }
+        int externalCount = r.I32();
+        var externals = new string[externalCount];
+        for (int i = 0; i < externalCount; i++)
+        {
+            r.CString();   // a path that's always empty
+            externals[i] = Guid(r.Bytes(16));
+            r.I32();   // type
+            r.CString();   // its path, as Unity last saw it
+        }
+        var objects = new List<UnityObject>();
+        foreach (var (pathId, start, typeIndex) in table)
+        {
             var (classId, root) = types[typeIndex];
-            var body = new Reader(data) { BigEndian = r.BigEndian, At = (int)(dataOffset + start) };
+            var body = new Reader(data) { BigEndian = r.BigEndian, At = (int)(dataOffset + start), Externals = externals };
             var value = ReadValue(body, root) as YMap ?? new YMap();
             objects.Add(new UnityObject { ClassId = classId, FileId = pathId, Type = root.Type, Body = value });
         }
         return objects;
+    }
+
+    // a GUID's 16 bytes as Unity writes it in text: each byte's low half first
+    static string Guid(byte[] b)
+    {
+        var sb = new StringBuilder(32);
+        foreach (byte x in b) sb.Append("0123456789abcdef"[x & 15]).Append("0123456789abcdef"[x >> 4]);
+        return sb.ToString();
     }
 
     static Node ReadTree(Reader r, uint version, string source)
@@ -170,6 +194,9 @@ public static class UnityBinary
             var refMap = new YMap();
             refMap.Items.Add(new("fileID", new YScalar(pid.Text)));
             refMap.Items.Add(new("fileIndex", map["m_FileID"]));
+            // in another file: its GUID, as a text reference has
+            if (map["m_FileID"]?.Int() is int file and > 0 && r.Externals != null && file <= r.Externals.Length)
+                refMap.Items.Add(new("guid", new YScalar(r.Externals[file - 1])));
             return refMap;
         }
         return map;
@@ -180,6 +207,8 @@ public static class UnityBinary
         readonly byte[] d;
         public int At;
         public bool BigEndian;
+        /// <summary>The GUIDs of the files the file's references point into.</summary>
+        public string[] Externals;
         public Reader(byte[] data) { d = data; }
         public void Skip(int n) => At += n;
         public void Align(int a) => At = (At + a - 1) / a * a;

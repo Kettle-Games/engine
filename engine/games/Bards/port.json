@@ -1,4 +1,4 @@
 {
-  "drop": ["Assets/Scripts/SoundGym/", "Assets/Scripts/Menu/Glass/GlassBackdropFeature.cs"],
+  "drop": ["Assets/Scripts/SoundGym/"],
   "replacements": "replacements"
 }

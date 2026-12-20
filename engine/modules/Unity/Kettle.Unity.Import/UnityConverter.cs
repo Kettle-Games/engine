@@ -408,6 +408,24 @@ public sealed partial class UnityConverter
             Size = new Vector3(scale.X * (res - 1), scale.Y, scale.Z * (res - 1)),
             BaseFile = name + ".r16",
         };
+        // its terrain layers (in m_SplatDatabase): each one's picture, tiled every tileSize metres (Bards' one: the world map's picture)
+        if ((td.Body["m_SplatDatabase"]?["m_TerrainLayers"] ?? td.Body["m_TerrainLayers"]) is YSeq terrainLayers)
+            foreach (var item in terrainLayers.Items)
+            {
+                if (Project.Resolve(UnityRef.Of(item), cx.A.File) is not { } layer) { Report.Skip("terrain layer", "its asset isn't readable"); continue; }
+                var lb = layer.Body;
+                var tex = UnityRef.Of(lb["m_DiffuseTexture"]);
+                string texPath = tex.IsNone || tex.BuiltIn ? null : Project.PathOf(tex.Guid);
+                Vector2 Pair(string key, Vector2 fallback) => lb[key] is { } v ? new(v["x"]?.Float(fallback.X) ?? fallback.X, v["y"]?.Float(fallback.Y) ?? fallback.Y) : fallback;
+                data.Paint.Add(new Kettle.Terrain.TerrainPaint
+                {
+                    Name = lb["m_Name"]?.Text,
+                    Diffuse = texPath != null && IsPicture(texPath) ? Picture(texPath) : null,
+                    TileSize = Pair("m_TileSize", new(15, 15)),
+                    TileOffset = Pair("m_TileOffset", Vector2.Zero),
+                });
+                Report.Count("terrain layer");
+            }
         data.Save(Path.Combine(Out, "terrains", name + ".terrain.json"));
         var c = Add(cx, o, co, "Terrain");
         c.Fields.Add(new("data", Value.Of($"terrains/{name}.terrain.json")));

@@ -216,6 +216,16 @@ writes the landmarks' walls as Models without `m_Materials` (see Questions). Ski
 lit shader's flat mode (same look; checked in `render-flat-lit`). With a local trial of that converter
 hook, the built ruins look like docs/status/render/bards-masonry.png (and the run's logged problems fell from 86 to 15).
 
+**Bards' terrain** (render lane, 2026-12-20): a Terrain whose `materialTemplate` is on "Bards/Flat Terrain" (Bards'
+Atmosphere sets it on every terrain) draws its first layer's picture across it (`terrainLayers[0]`, repeated by its
+tile size; Bards has one, Ground.png, a colour map over the whole world) times `_Brightness`, in Bards' flat lighting
+(the lit shader's flat mode: the sun wrapped by `_Wrap` and Atmosphere's, shadows, the tinted ambient, point lights,
+fog), smooth from the heightmap when Atmosphere's terrain smoothness is on, else faceted by `_Faceted`. Without a
+layer it uses the terrain's own colours in that lighting; without the template, Kettle's two colours as before. Hook
+in modules/Terrain (Terrain.Draw asks `SceneRenderer.DrawFlatTerrain`; its mesh has uv now). Check
+`render-flat-terrain`. Picture: docs/status/render/flat-terrain.png. Not yet: the converter doesn't bring terrain
+layers over (asked), more than one layer (the control map), holes, and GroundDetail's roads and close-up detail.
+
 **The editor's view as Unity's scene view** (render lane, 2026-12-20): while a shell draws through
 `SceneRenderer.SetView`, the renderer has a camera of its own for it (`cameraType` SceneView, moved to the view with
 its lens each frame, kept in `Runtime.Offstage`, a scene that's never loaded or saved). RenderPipelineManager's
@@ -339,6 +349,19 @@ not drawn with it: checks and the editor keep scenes side by side in one runtime
 - Bards' Overworld has no NightLight components (no lanterns or lit windows) and no point lights in the town; its
   night is the moon (the Night profile's sun: 0.45 × (0.55, 0.65, 1), shadow strength 0.6), Trilight ambient and the
   night grade (exposure, contrast, saturation, split toning, vignette). Kettle now has the equator; the rest was there.
-- The town's ground is the Terrain with Bards/Flat Terrain as its materialTemplate (Atmosphere sets it; roads and
-  cobbles are its splat channels, from WorldRoadSurface). That's drawn by the Terrain module, not Render, and still
-  logs `not yet:` for Flat Terrain.
+- The town's ground is the Terrain with Bards/Flat Terrain as its materialTemplate (Atmosphere sets it). Render draws
+  it now (20 Dec), but its painted Ground layer needs the converter, and the roads and cobbles are GroundDetail's
+  (Road Mask.png), not done yet.
+
+### The D3D12 ground-fog fault (20 Dec)
+Windows CI (WARP, the Microsoft Basic Render Driver) loses its device in `render-ground-fog`'s first fog frame in
+some runs. With KETTLE_GPU_DEBUG=1 the debug layer is on, but its messages go to OutputDebugString, so nothing
+reached the log. Now, with that variable set on Windows, the device turns DRED on (auto-breadcrumbs, page faults)
+before it is made, and a lost device prints the removal reason, the unfinished command lists' operations around
+where the GPU stopped (with the draw and clear counts up to there), any page fault with the allocations at that
+address, and the debug layer's last 40 stored messages (`checks/Kettle.Checks/D3D12Diagnostics.cs`, run by the checks: turned on before their device is made, reported when a check loses it). The
+check's failure also lists the frame's render-graph passes so the counts map to a pass. Not proven yet: the cause.
+Recreating the device after the fault failed ("direct3d12 unsupported") because on D3D12 a lost device stays alive
+while anything made on it is, and SDL's probe then gets it back. One such leak is fixed (the fog's height texture
+was kept on the FloatTexture, outside the renderer; it is now the renderer's and disposed with it). If recreation
+still fails, the skip now says so instead of "no GPU here".
