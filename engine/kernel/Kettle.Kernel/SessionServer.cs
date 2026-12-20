@@ -53,6 +53,18 @@ public sealed class SessionServer : IDisposable
         public Value Presence = Value.Null;
         public long LastId;          // the last op id received from them (resends after a reconnect are skipped)
         public int Edits;
+        long sentBefore, heardBefore;   // over links that have ended
+        /// <summary>Bytes the server has sent them and heard from them, over every link (wires that count: TLS).</summary>
+        public long BytesSent => sentBefore + ((Wire as IWireMeter)?.BytesSent ?? 0);
+        public long BytesHeard => heardBefore + ((Wire as IWireMeter)?.BytesReceived ?? 0);
+
+        /// <summary>Ends their link (its bytes kept in the totals).</summary>
+        internal void Unwire()
+        {
+            if (Wire is IWireMeter m) { sentBefore += m.BytesSent; heardBefore += m.BytesReceived; }
+            Wire?.Dispose();
+            Wire = null;
+        }
     }
 
     /// <summary>One edit in the shared order.</summary>
@@ -139,8 +151,9 @@ public sealed class SessionServer : IDisposable
             if (S(m, "t") == "hello") Hello(w, m);
             else { w.Send(Msg("bye", ("why", Value.Of("say hello first")))); w.Dispose(); }
         }
-        foreach (var p in people.ToList())
+        for (int i = 0; i < people.Count; i++)   // by index: no list made each pump (Handle doesn't add people)
         {
+            var p = people[i];
             if (p.Wire == null) continue;
             while (p.Wire != null && p.Wire.TryReceive(out var m)) { n++; p.Heard = now; Handle(p, m); }
             if (p.Wire != null && !p.Wire.Open) Left(p, "connection lost");
@@ -177,8 +190,7 @@ public sealed class SessionServer : IDisposable
         {
             // the same client coming back over a new link (the old one died without us noticing): the new one wins
             if (instance == null || p.Instance != instance) { Bye(w, name + " is already here"); return; }
-            p.Wire.Dispose();
-            p.Wire = null;
+            p.Unwire();
         }
         if (invite == null)
         {
@@ -324,8 +336,7 @@ public sealed class SessionServer : IDisposable
 
     void Left(Person p, string why)
     {
-        p.Wire?.Dispose();
-        p.Wire = null;
+        p.Unwire();
         foreach (var k in locks.Where(x => x.Value == p).Select(x => x.Key).ToList()) locks.Remove(k);
         Tell($"{p.Name} left ({why})");
         SendPeople();
@@ -385,6 +396,7 @@ public sealed class SessionServer : IDisposable
         Command cmd;
         try { cmd = Command.FromValue(m.Get("cmd")); }
         catch (Exception x) when (x is FormatException or InvalidOperationException or KeyNotFoundException) { Refuse(p, id, "unreadable edit: " + x.Message); return; }
+        OpenScenes(Kernel, m.Get("cmd"));
         Entry e;
         try { e = Kernel.ApplyShared(cmd, Who.Peer, $"{p.Name}: {label}"); }
         catch (CommandError ce) { Refuse(p, id, $"\"{label}\" can't apply: {ce.Message}"); return; }
@@ -475,6 +487,25 @@ public sealed class SessionServer : IDisposable
             ? Value.Object(("path", Value.Of(path)), ("exists", Value.Of(true)), ("id", Value.Of(f.Id.ToString())),
                 ("labels", Value.Array(f.Labels.Select(Value.Of))), ("bytes", Value.Of(Convert.ToBase64String(File.ReadAllBytes(w.Abs(path))))))
             : Value.Object(("path", Value.Of(path)), ("exists", Value.Of(false)))));
+    }
+
+    /// <summary>Opens the project's scenes an edit names that aren't open here yet: each person edits the scene they have
+    /// open, and the server (or another's copy) may have only the start scene open. Only scenes in the project's file
+    /// index: an edit can't make anyone open a path of its choosing.</summary>
+    internal static void OpenScenes(Kernel k, Value v)
+    {
+        if (v == null) return;
+        if (v.Kind == ValueKind.Array) { foreach (var x in v.Items) OpenScenes(k, x); return; }
+        if (v.Kind != ValueKind.Object) return;
+        foreach (var (key, x) in v.Members)
+        {
+            if (key == "scene" && x.Kind == ValueKind.String)
+            {
+                string path = x.AsString;
+                if (!k.Workspace.Scenes.ContainsKey(path) && k.Workspace.Files.Get(path) != null) k.Workspace.Open(path);
+            }
+            else OpenScenes(k, x);
+        }
     }
 
     static bool Touches(Command c, Func<Command, bool> what) => what(c) || (c is Group g && g.Commands.Any(x => Touches(x, what)));
@@ -627,7 +658,7 @@ public sealed class SessionServer : IDisposable
 
     public void Dispose()
     {
-        foreach (var p in people) { p.Wire?.Send(Msg("bye", ("why", Value.Of("the session ended")))); p.Wire?.Dispose(); p.Wire = null; }
+        foreach (var p in people) { p.Wire?.Send(Msg("bye", ("why", Value.Of("the session ended")))); p.Unwire(); }
         foreach (var (w, _) in waiting) w.Dispose();
     }
 }

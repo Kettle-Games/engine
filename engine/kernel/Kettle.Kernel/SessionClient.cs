@@ -478,6 +478,7 @@ public sealed class SessionClient : IDisposable
     void Apply(Value m, string by)
     {
         var cmd = Command.FromValue(m.Get("cmd"));
+        SessionServer.OpenScenes(Kernel, m.Get("cmd"));   // another's scene, not open in this copy yet
         string label = $"{by}: {SessionServer.S(m, "label")}";
         try { if (Kernel.ApplyShared(cmd, Who.Peer, label) is { } e) { madeBy[e.Seq] = by; sessionSeq[e.Seq] = (long)m.Get("seq").AsNumber; } }
         catch (CommandError e) { Messages.Add($"out of step: \"{label}\" didn't apply here ({e.Message})"); }

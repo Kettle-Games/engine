@@ -635,6 +635,26 @@ runner; the UI overlay is now made only when a shell is used.
   replaced. Passed 6 runs in a row.
 - By hand: `kettle serve --listen 0.0.0.0:7791`, `kettle invite`, `kettle do --join … --token`, and `kettle join`
   with a headless script, against wrong tokens, a wrong pin and a plain client.
+- `bards-session` (Bards only, so not on CI): a live-editing session on Bards' converted Overworld over TLS. It runs
+  `kettle serve --secure --stats`, two headless Studios (Ada and Bo) and an agent joining by invite, and a third
+  Studio (Cy) joining late. See [notes/net.md](notes/net.md).
+  - Ada's Stop stops everyone's game; her Play runs everyone's.
+  - With Live edit on, Ada moves the Old Oak and Bo sets the Day Cycle's start hour to 18. Both see both, running
+    and in the base.
+  - With Live edit off, Bo places a flower that only Bo's game has. Stop's "Keep them" then shares it with everyone.
+  - The agent places three rocks by command.
+  - Ada's undo takes back her oak and nothing else.
+  - Cy, joining while the game runs, gets the oak, the hour and the rocks.
+  - All five copies (server, Ada, Bo, Cy, the agent) end with byte-identical files: 9 edits, none refused.
+  - About 80 s. ![](docs/status/bards/session-live-on.png) ![](docs/status/bards/session-live-off.png)
+    ![](docs/status/bards/session-agent.png) ![](docs/status/bards/session-late.png)
+    ![](docs/status/bards/session-keep.png)
+- `live-sessions-scale`: the server holding 21,000 objects, with two editors and an agent presenting every frame,
+  dragging, setting fields and placing things for 10 s at 60 fps.
+  - A quiet server frame takes 0.1 µs and allocates 0 B.
+  - A frame with messages takes about 0.1 ms on average (at most a few ms).
+  - Each person sends about 14 KB/s and receives about 45 KB/s.
+  - A late joiner catches up in about 0.8 s, receiving 7 MB.
 
 **Not yet**
 - The joiner needs their own copy of the project (git); the session shares saved scenes, not project files.
