@@ -679,7 +679,8 @@ runner; the UI overlay is now made only when a shell is used.
   - A quiet server frame takes 0.1 µs and allocates 0 B.
   - A frame with messages takes about 0.1 ms on average (at most a few ms).
   - Each person sends about 14 KB/s and receives about 45 KB/s.
-  - A late joiner catches up in about 0.8 s, receiving 7 MB.
+  - A late joiner whose copy is as the session started is sent the ops since then: 47 KB in about 0.3 s.
+  - One whose copy differs asks for everything: 7 MB in about 1 s.
 
 **Not yet**
 - The joiner needs their own copy of the project (git); the session shares saved scenes, not project files.

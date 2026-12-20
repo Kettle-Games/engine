@@ -152,7 +152,24 @@ static class SessionScaleChecks
             Settle();
             double joinMs = (Stopwatch.GetTimestamp() - j0) * 1000.0 / Stopwatch.Frequency;
             Expect.That(cy.Welcomed && SceneFormat.Write(cy.Kernel.Scene, cy.Kernel.Workspace.Files.PathOf) == truth, "the late joiner catches up to the same scene");
-            Note.Add(string.Create(CultureInfo.InvariantCulture, $"a late joiner catches up in {joinMs:0} ms, {meter.Received / 1024.0:0} KB to it"));
+            Expect.That(!cy.StartedElsewhere && meter.Received < 1 << 20, $"a late joiner whose copy is as the session started is sent the ops, not the scenes ({meter.Received / 1024} KB)");
+            Note.Add(string.Create(CultureInfo.InvariantCulture, $"a late joiner catches up in {joinMs:0} ms, {meter.Received / 1024.0:0} KB to it (the {server.Seq} ops since the start)"));
+
+            // one whose copy differs from the session's start (a stone moved and not committed): it asks for everything
+            string deeDir = Paths.Scratch("scale-dee");
+            KernelChecks.CopyMeadow(deeDir);
+            File.WriteAllText(Path.Combine(deeDir, scenePath), sceneText.Replace("\"name\": \"Stone 0\"", "\"name\": \"Stone zero\""));
+            var (da, db) = MemoryWire.Pair();
+            var deeMeter = new MeteredWire(da);
+            long d0 = Stopwatch.GetTimestamp();
+            server.Connect(db);
+            var dee = new SessionClient(Kernel.Kernel.Open(deeDir), deeMeter, "dee", Role.Editor);
+            people.Add(dee);
+            Settle();
+            double deeMs = (Stopwatch.GetTimestamp() - d0) * 1000.0 / Stopwatch.Frequency;
+            Expect.That(dee.Welcomed && dee.StartedElsewhere && server.FullWelcomes == 1, "a joiner whose copy differs is sent everything");
+            Expect.That(SceneFormat.Write(dee.Kernel.Scene, dee.Kernel.Workspace.Files.PathOf) == truth, "and ends with the session's scene");
+            Note.Add(string.Create(CultureInfo.InvariantCulture, $"one whose copy differs gets everything: {deeMs:0} ms, {deeMeter.Received / 1024.0:0} KB"));
         }
         finally
         {
