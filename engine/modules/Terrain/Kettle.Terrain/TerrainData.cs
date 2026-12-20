@@ -46,10 +46,20 @@ public sealed class TerrainData : Object
         {
             if (baseHeights == null || baseHeights.Length != n)
             {
-                var bytes = File.ReadAllBytes(Path.Combine(Folder ?? ".", BaseFile));
-                if (bytes.Length < n * 2) throw new InvalidDataException($"{BaseFile}: {bytes.Length} bytes, a {Resolution}² raw heightmap needs {n * 2}");
-                baseHeights = new float[n];
-                for (int i = 0; i < n; i++) baseHeights[i] = (bytes[i * 2] | bytes[i * 2 + 1] << 8) / 65535f * Size.Y;
+                // read in pieces on the stack: the file is only needed long enough to turn into heights
+                using var file = File.OpenHandle(Path.Combine(Folder ?? ".", BaseFile));
+                long length = RandomAccess.GetLength(file);
+                if (length < n * 2L) throw new InvalidDataException($"{BaseFile}: {length} bytes, a {Resolution}² raw heightmap needs {n * 2}");
+                var heights = new float[n];
+                Span<byte> chunk = stackalloc byte[16384];
+                for (int at = 0; at < n;)
+                {
+                    var part = chunk[..(int)Math.Min(chunk.Length, (n - at) * 2L)];
+                    for (int got = 0, more; got < part.Length; got += more)
+                        if ((more = RandomAccess.Read(file, part[got..], at * 2L + got)) == 0) throw new EndOfStreamException(BaseFile);
+                    for (int k = 0; k < part.Length; k += 2) heights[at++] = (part[k] | part[k + 1] << 8) / 65535f * Size.Y;
+                }
+                baseHeights = heights;
             }
             Array.Copy(baseHeights, Heights, n);
         }
