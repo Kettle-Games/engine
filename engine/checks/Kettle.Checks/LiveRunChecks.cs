@@ -33,19 +33,19 @@ static class LiveRunChecks
         // stopped: the scene as it starts, held (the Walker doesn't walk), and base edits reach it
         Ok(k, "now Player.Walker.speed 10");
         Ok(k, "stop");
-        Expect.That(!live.Running && r.Paused && live.RunSeconds == 0, "stop holds it");
+        Expect.That(!live.Running && !r.Playing && live.RunSeconds == 0, "stop holds it");
         Expect.Equal("4", Ok(k, "live Player.Walker.speed"), "a run's live-only change is gone at Stop");
         for (int i = 0; i < 30; i++) r.Tick(1 / 60f);
         Expect.That(Vector3.Distance(Where(), start) < 1e-4f, $"stopped, nothing moves ({Where()} from {start})");
         Ok(k, "resume");
         r.Tick(1 / 60f);
-        Expect.That(r.Paused && Vector3.Distance(Where(), start) < 1e-4f, "resume doesn't run a stopped scene (Play does)");
+        Expect.That(!r.Playing && Vector3.Distance(Where(), start) < 1e-4f, "resume doesn't run a stopped scene (Play does)");
         Ok(k, "set Player.Walker.speed 6");
         Expect.Equal("6", Ok(k, "live Player.Walker.speed"), "stopped, an edit to the base reaches the held scene");
 
         // play: from the base, running
         Ok(k, "play");
-        Expect.That(live.Running && !r.Paused, "play runs it");
+        Expect.That(live.Running && r.Playing && !r.Paused, "play runs it");
         Expect.Equal("6", Ok(k, "live Player.Walker.speed"), "from the base as it is now");
         for (int i = 0; i < 30; i++) r.Tick(1 / 60f);
         Expect.That(Vector3.Distance(Where(), start) > 0.1f, "running, the Walker walks");
