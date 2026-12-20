@@ -580,7 +580,7 @@ Shape, a Collider and a script). Numbers on this container (Debug build, llvmpip
 
 | | |
 |---|---|
-| kernel opens the scene | 1.1–2.5 s |
+| kernel opens the scene | ~0.16 s (was 1.1–2.5 s; the engine's faster scene reader, 51758d1) |
 | live load | 90–220 ms |
 | game tick, no scripts registered | 3.3–3.8 ms |
 | revealing a deep selection in the hierarchy | ~1 ms |
@@ -629,8 +629,8 @@ with the pointer now moving.
   docked panels), `SunShadow` in lit.hlsli clamps the shadow-map UV and draws long dark wedges. They show through the
   frosted bottom panel on the converted yard. Returning "lit" when `s.xy` falls outside the tile would fix it. Render
   lane's file, so I left it.
-- **Opening a 21k-object scene takes 1–2.5 s** in the kernel. That's fine for now, but Bards' Overworld will be
-  bigger.
+- ~~Opening a 21k-object scene takes 1–2.5 s~~ Fixed on next (51758d1): about 0.16 s here. Bards' Overworld is 2.7k
+  objects and opens in about 0.1 s.
 - The editor follows the game's LoadScene by opening that scene in the kernel. It doesn't follow additive loads,
   because only the active scene is followed. Unity shows every loaded scene in its hierarchy. Fine for Bards' menu →
   level flow; revisit if Bards loads scenes additively.
