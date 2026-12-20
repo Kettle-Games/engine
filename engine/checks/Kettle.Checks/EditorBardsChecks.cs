@@ -11,6 +11,15 @@ using Rect = Kettle.UI.Rect;
 /// <summary>What a pass over the converted Bards in the studio found wrong, fixed (notes/editor.md, "Bards in the
 /// studio"), on Meadow and a made-up scene shaped like Bards' Overworld: its ground (a Terrain) 40 m up and its
 /// spawn point far from the origin.</summary>
+/// <summary>A field of placed trees shaped like Bards' ScatterField: kinds with meshes, instances placing them.</summary>
+public sealed class ScatterProbe : Behaviour
+{
+    [System.Serializable] public sealed class Kind { public string name; public Kettle.Render.Mesh[] lods; public Kettle.Render.Material[] materials; }
+    [System.Serializable] public struct Instance { public int kind; public Vector3 position; public Quaternion rotation; public float scale; }
+    public List<Kind> kinds = new();
+    public List<Instance> instances = new();
+}
+
 static partial class EditorChecks
 {
     [Check("editor-bards-pass", Order = 56)]
@@ -34,6 +43,7 @@ static partial class EditorChecks
         using var k = Kernel.Kernel.Open(dir);
         var runtime = new Runtime { Deterministic = true };
         runtime.Types.Register(typeof(Kettle.Render.Shape).Assembly);   // Shape's castShadows is a bool
+        runtime.Types.Register(typeof(ScatterProbe).Assembly);          // a field of placed trees shaped like Bards' ScatterField
         new LiveBridge(k, runtime).Start();
         var c = CanvasAt(1, out _);
         var studio = new StudioShell(k) { Panels = PanelMode.Focus };
@@ -116,7 +126,7 @@ static partial class EditorChecks
         Run(40);   // the library slides away
         var onScreen = studio.ScreenOf(tree) ?? throw new CheckFailed("the tree is behind the camera");
         d.Click(onScreen); Run(5);
-        Expect.Equal("Oak · pine 1", studio.PickedItemLabel, "a click on a scattered tree picks that one item");
+        Expect.Equal("pine 1 in Oak", studio.PickedItemLabel, "a click on a scattered tree picks that one item");
         Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == oak.Id, "and selects its field's object (its card has the list)");
         var handle = studio.HandleOnScreen() ?? throw new CheckFailed("no handles on the picked tree");
         Expect.That(Vector2.Distance(handle, studio.ScreenOf(Vector3.Transform(new Vector3(40, 0, 0), oakWorld)) ?? default) < 3, "the handles stand on the tree's foot");
@@ -132,8 +142,38 @@ static partial class EditorChecks
         Expect.That(studio.Toasts.Latest?.StartsWith("Oak · Instances: row 1 · Position 40, 0, 0 →", StringComparison.Ordinal) == true, "the toast: " + studio.Toasts.Latest);
         k.Run("undo", Who.Mouse); Run(3);
         Expect.That(k.Run("get World/Oak.Shape.instances", Who.Check).Text.Replace(" ", "").Contains("\"position\":[40,0,0]"), "undo puts the tree back");
-        Expect.Equal("Oak · pine 1", studio.PickedItemLabel, "and it stays picked");
+        Expect.Equal("pine 1 in Oak", studio.PickedItemLabel, "and it stays picked");
+
+        // ---- the picked tree in the inspector: "pine 1 in Oak", its kind, place, turn and size, typed in ----
+        Expect.That(Shown("item position x") && Shown("item rotation y") && Shown("item scale") && !Shown("card Transform"),
+            "the inspector shows the picked tree, not its field's object");
+        Click("item rotation y");
+        Type("90");
+        string turned = k.Run("get World/Oak.Shape.instances", Who.Check).Text.Replace(" ", "");
+        Expect.That(turned.Contains("\"rotation\":[0,0.707107,0,0.707107]"), "a turn typed in degrees is saved as the tree's quaternion: " + turned);
+        Click("item scale");
+        Type("3");
+        Expect.That(k.Run("get World/Oak.Shape.instances", Who.Check).Text.Replace(" ", "").Contains("\"scale\":3}"), "its size typed in");
+        Click("item back");
+        Run(3);
+        Expect.Equal(null, studio.PickedItemLabel, "Show Oak lets the tree go");
+        Expect.That(!Shown("item position x"), "and the inspector goes back to the field's object");
+
+        // ---- a tree picked by its look (trunk and crown: its mesh's bounds in the running game), not its collider ----
+        Expect.That(k.Run("add World/Oak ScatterProbe", Who.Script).Ok, "a field of trees added");
+        var setKinds = k.Run("set World/Oak.ScatterProbe.kinds [{\"name\": \"oak\"}]", Who.Script);
+        Expect.That(setKinds.Ok, "its kinds: " + setKinds.Text);
+        k.Run("set World/Oak.ScatterProbe.instances [{\"kind\": 0, \"position\": [-40, 0, 0], \"rotation\": [0, 0, 0, 1], \"scale\": 1}]", Who.Script);
+        Run(3);
+        var probe = (ScatterProbe)k.Live.Active.Find(oak.Id).GetComponent(k.Scene.Get(oak.Id).GetComponent("ScatterProbe").Id);
+        probe.kinds[0].lods = new[] { new Kettle.Render.Mesh { bounds = new Bounds(new Vector3(0, 4, 0), new Vector3(4, 4, 4)) } };   // a crown 2 to 6 m up
+        k.Run("select none", Who.Script); Run(3);
+        var crown = Vector3.Transform(new Vector3(-40, 5.5f, 0), oakWorld);
+        studio.Camera.Pivot = crown - new Vector3(0, 1.5f, 0); studio.Camera.Distance = 14;
+        Run(5);
+        d.Click(studio.ScreenOf(crown) ?? throw new CheckFailed("the crown is behind the camera")); Run(5);
+        Expect.Equal("oak 0 in Oak", studio.PickedItemLabel, "a click on the crown, 5.5 m up, picks the tree (its look's box), where its 1 m collider stops at 2");
         studio.Dispose();
-        Note.Add("Bards' Overworld in the studio: opened where its game starts, no grid over its own ground, 0/1 switches as switches, assets by name, field names in words, an asset's list open large, a scattered tree picked and moved");
+        Note.Add("Bards' Overworld in the studio: opened where its game starts, no grid over its own ground, 0/1 switches as switches, assets by name, field names in words, an asset's list open large, a scattered tree picked by its look, moved, and in the inspector");
     }
 }
