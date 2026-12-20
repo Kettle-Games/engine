@@ -1680,6 +1680,14 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   Play put back the value from before the first such edit. `file set` on that field (Live edit on) changes the file
   and the running copy, and the file's value becomes the one kept. `Runtime.ChangedForNow(path, field)` tells a
   shell which asset fields are changed for now. Refused while stopped. Checked by `now-file`.
+- **Structure edits while running, Live edit off**: `now create|place|delete|rename|active|reparent|add|remove …`
+  takes the same words as the plain command. Its objects are found in the running scene, so things made for now can
+  be changed again by `#id`, as can their fields with `now #id.Type.field`. Only the running copy changes. Objects
+  made for now count as the game's own (they show with Keep). `LiveBridge.NowStructure.Lines(live)` lists each change
+  as the plain command that would make it in the scene, IDs included, for Stop's "Keep them" to replay. `create` and
+  `place` take an optional `#id` for this. Made and deleted again for now leaves no line, and `keep #id` drops that
+  object's lines. Stop or Restart builds a new running scene, so it's all gone. Refused while stopped. Checked by
+  `now-structure` (eight kinds of change, gone at Stop, replayed as one undoable step).
 - **Terrain meshes** count each side's triangles before building, so the flat and steep lists grow once to their
   size instead of doubling their way there (render's ask). The meshes are unchanged.
 - **Checked:** `runtime-stopped`. By hand: the converted Overworld stopped and a few frames into Play, from the
