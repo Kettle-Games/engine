@@ -196,7 +196,7 @@ float4 PSMain(FoliageOut i) : SV_Target0
         }
         if (Look.y > 0.5) albedo *= i.color.rgb;
     }
-    float3 ambient = lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
+    float3 ambient = AmbientAt(n);
     if (flat) ambient *= lerp(1, ShadowTint.rgb, saturate(ShadowTint.a));
     float3 color = albedo * ambient;
     if (SunDirection.w > 0)

@@ -135,6 +135,7 @@ public sealed partial class SceneRenderer : IDisposable
         public Vector4 ClusterGrid, ClusterDepth, Screen;
         public Vector4 FogColor, FogParams;
         public Vector4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
+        public Vector4 Equator;   // Trilight's side ambient, w 1 when set
     }
 
     /// <param name="shaders">Compiled shader bytecode by name and stage: cooked files in a build, the pipeline's
@@ -751,6 +752,7 @@ public sealed partial class SceneRenderer : IDisposable
         {
             frameData.Sky = new Vector4(Linear(l.ambientSkyColor) * k, 0);
             frameData.Ground = new Vector4(Linear(l.ambientGroundColor) * k, 0);
+            frameData.Equator = new Vector4(Linear(l.ambientEquatorColor) * k, 1);
         }
         else if (l.ambientMode is AmbientMode.Flat or AmbientMode.Custom)
             frameData.Sky = frameData.Ground = new Vector4(Linear(l.ambientSkyColor) * k, 0);

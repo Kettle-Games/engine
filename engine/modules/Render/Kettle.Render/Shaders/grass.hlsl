@@ -188,7 +188,7 @@ float4 PSMain(GrassOut i) : SV_Target0
 
     float3 n = normalize(i.normal);
     float3 v = normalize(CameraPosition.xyz - i.world);
-    float3 ambient = lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
+    float3 ambient = AmbientAt(n);
     float3 color = albedo * ambient;
     if (SunDirection.w > 0)
     {
