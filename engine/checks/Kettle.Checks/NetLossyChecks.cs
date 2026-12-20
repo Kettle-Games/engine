@@ -115,6 +115,13 @@ static class NetLossyChecks
             var ends = mine.Select(o => o.transform.position).ToArray();
             Expect.That(Until(() => sessions.All(s => Enumerable.Range(0, 3).All(i => Vector3.Distance(s.Objects[mine[i].netId].transform.position, ends[i]) < 1e-4f))),
                 "every machine sees each player exactly where it stopped: " + string.Join(" / ", sessions.Select(s => s.Describe())));
+            // one step whose only moving pose is lost, then a stop: the stop alone brings it there (nothing waits for a
+            // pose after it to tell its speed)
+            transports[1].DropUnreliable = 1;
+            mine[0].transform.position += new Vector3(0.5f, 0, 0);
+            var stepped = mine[0].transform.position;
+            Expect.That(Until(() => sessions.All(s => Vector3.Distance(s.Objects[mine[0].netId].transform.position, stepped) < 1e-4f), 3),
+                "a single step whose moving pose was lost still arrives: " + string.Join(" / ", sessions.Select(s => s.Describe())));
             Expect.That(Until(() => sessions.All(s => Enumerable.Range(0, 3).All(i => s.Objects[mine[i].netId].entity.GetComponent<NetChecks.Scorer>().score.Value == (i == 0 ? 6 : 5)))),
                 "every RPC arrived and every machine has every score");
             int dropped = transports.Sum(t => t.Dropped), resent = transports.Sum(t => t.Resent), sent = transports.Sum(t => t.Sent);

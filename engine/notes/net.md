@@ -414,6 +414,10 @@ faults in playing back a set-off from rest:
 - When the next pose moves set-off earlier than where playback already is, the copy stays where it is. Playback is
   retimed rather than jumping on, and it catches up at the usual pace.
 
+One catch, found by the full suite (netcode-transform, intermittently): a single step and a stop. If its one moving
+pose is lost, the stop itself sets off from rest, and nothing comes after it to give the speed. Waiting at the hold
+left the copy there for good. A stop no longer waits: it glides there at the guess. net-lossy forces this too.
+
 net-lossy now forces three of these patterns every run (walkers 1–3: lose the first two poses; the first and third;
 the first, second, third and fifth). Old playback: 17 m/s. Now: at most 5.3 m/s, 0.080 m a frame, also with the CPU
 squeezed. The limit stays as it was.

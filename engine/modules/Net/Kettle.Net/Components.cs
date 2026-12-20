@@ -387,7 +387,7 @@ public class NetworkTransform : Behaviour
             var still = snaps[(first + count - 1) % snaps.Length];
             double holdAt = time - 1.0 / Math.Max(1, sendRate);
             Add(new Snap { T = holdAt, P = still.P, R = still.R });
-            holdPending = true;
+            holdPending = !rest;   // a stop gives no speed to wait for: it glides there at the guess
             // playback waited at the rest; the idle time since is no use to glide through (it stood still), so skip it
             // now, up to the hold: catching up later would jump it part way along the path it has set off on
             playAt = Math.Max(playAt, Math.Min(time - interpolationDelay, holdAt));
