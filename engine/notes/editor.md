@@ -5,6 +5,34 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 16 (round 6 as revised in f1d739a, E1a+E1b): one run control with Live edit on it; keys never on buttons.**
+(`docs/status/editor/r16-running.png`, `r16-live-tip.png`, `r16-live-off.png`, `r16-hidden.png`, `r16-stopped.png`)
+- The session corner: the inspector toggle, the people, and one blue run control split by thin lines. Stopped:
+  Play | Live edit. Running: Pause (Play while paused) | Stop with the run time | Live edit. Live edit is a pen
+  (on) or a crossed pen (off, at .8); click or Ctrl L toggles it; saved per person, on by default. No ▾ menu (cut
+  the same hour it was built), no switch toasts.
+- Keys are never printed on buttons: hovering a run part, the inspector toggle or the avatars shows a tooltip
+  under it with the name and a key cap (`FocusChrome.Tip`, drawn last by `DrawTip`).
+- Editor hidden: a small pill with the same run control and Editor (eye); F2, Ctrl P, Ctrl L, F1 float under
+  each part on their own small glass. No avatars.
+- Live edit off: each edit while running toasts "For this run only · Speed 9 → 3 · Keep" (edits in a row update
+  the one toast, `Toasts.OfferOnce`); Keep keeps that change. Stop: "Stopped · N changes from this run weren't kept ·
+  Keep them". Live edit on: no toast.
+- Pause on errors stays in the console and on the error toast (it already was).
+- Assets (R5): with Live off while running, a data asset's field typed in the library pane (or its Open large) is
+  sent as engine's `now file "path" ADDRESS value`; the pane shows the run's value; Stop's toast counts it and
+  "Keep them" sends `file set`. Live on keeps `file set` (the file and the running copy). A prefab's fields in the
+  pane still use `file set` either way (`now file` reaches data assets only). Until engine wires LiveBridge.Stop to
+  Runtime.Stop, a `now file` value stays in the running copy after Stop (asked of engine).
+- Not yet with Live off: hierarchy edits (create, delete, reparent), placing from the library and add/remove
+  component still change the scene; they'd need live-only structure edits in the kernel.
+
+**Round 15: no Restart anywhere in the editor.** The docked "All panels" top bar is Stop (Play when stopped),
+Pause, Step, From start, Undo, Redo, Save; stopped, it has Play, From start, Undo, Redo, Save. Back to before
+and "undo right after a restart" are gone from the shell; a peer's restart in a shared session (net's, until
+they delete it) is only a toast now. The shortcuts list says Ctrl P plays or stops and F1 shows or hides the
+editor. Check: editor-themes asserts the docked bar.
+
 **Round 14 (fifth round, simplified): one Live edit switch, no Apply, no Restart.**
 - One "Live edit" switch under the object's name, shown only while running; editor-wide, saved per person
   in the editor settings (`liveEdit`), on by default. On: your edits while running are `set` (they reach the

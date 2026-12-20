@@ -108,6 +108,11 @@ public sealed partial class SceneRenderer
             var subs = meshes[mesh].SubMeshes;
             for (int s = 0; s < subs.Length; s++)
             {
+                if (own && skin < 0 && c.MaterialAt(subs[s].Material) is { } water && IsWater(water))
+                {
+                    AddWater(mesh, subs[s].FirstIndex, subs[s].IndexCount, partWorld, water);
+                    continue;
+                }
                 if (own && skin < 0 && c.MaterialAt(subs[s].Material) is { } unity && IsFoliage(unity))
                 {
                     // the material's colour, then a property block's (default: the material's own)

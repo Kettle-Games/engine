@@ -38,8 +38,8 @@ public sealed partial class Runtime
     {
         var s = new LiveScene(this, path, data.Name ?? path, seed != 0 ? seed : SeedOf(path));
         Scenes.Add(s);
-        s.Build(data);
-        Loaded(s);
+        using (buildZone.Begin()) s.Build(data);
+        using (joinZone.Begin()) Loaded(s);
         MoveKept();
         return s;
     }
@@ -131,7 +131,9 @@ public sealed partial class Runtime
 
     static readonly Kettle.Platform.Zone frameZone = Kettle.Platform.Profiler.Zone("game frame"), fixedZone = Kettle.Platform.Profiler.Zone("FixedUpdate"),
         updateZone = Kettle.Platform.Profiler.Zone("Update"), lateZone = Kettle.Platform.Profiler.Zone("LateUpdate"), systemsZone = Kettle.Platform.Profiler.Zone("systems"),
-        coroutineZone = Kettle.Platform.Profiler.Zone("coroutines");
+        coroutineZone = Kettle.Platform.Profiler.Zone("coroutines"),
+        buildZone = Kettle.Platform.Profiler.Zone("scene build"), joinZone = Kettle.Platform.Profiler.Zone("scene joins (Awake, OnEnable)"),
+        readZone = Kettle.Platform.Profiler.Zone("scene read");
 
     void RunFrame(float dt, float unscaled)
     {

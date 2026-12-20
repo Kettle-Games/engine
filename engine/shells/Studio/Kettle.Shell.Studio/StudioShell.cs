@@ -32,10 +32,10 @@ public sealed partial class StudioShell : IShell
     public bool PinLeft, PinRight, PinBottom;
     Rect leftShown;
     public Toasts Toasts => chrome.Toasts;
-    static readonly string[] TopButtonsPlay = { "Pause", "Step", "Restart", "From start", "Undo", "Redo", "Save" };
-    static readonly string[] TopButtonsPaused = { "Resume", "Step", "Restart", "From start", "Undo", "Redo", "Save" };
-    static readonly string[] PillButtonsPlay = { "Pause", "Step", "Restart", "Undo", "Redo", "Save" };
-    static readonly string[] PillButtonsPaused = { "Resume", "Step", "Restart", "Undo", "Redo", "Save" };
+    // the docked top bar (no Restart: Stop, then Play); stopped, it has Play and no Pause or Step
+    static readonly string[] TopButtonsPlay = { "Stop", "Pause", "Step", "From start", "Undo", "Redo", "Save" };
+    static readonly string[] TopButtonsPaused = { "Stop", "Resume", "Step", "From start", "Undo", "Redo", "Save" };
+    static readonly string[] TopButtonsStopped = { "Play", "From start", "Undo", "Redo", "Save" };
     static readonly string[] PillSwitches = { "Hierarchy", "Project", "Inspector" };
 
     // view state only
@@ -125,7 +125,7 @@ public sealed partial class StudioShell : IShell
         ItemGhost(input, renderer);
         TimeFrame();
         if (MeasureFrame(input)) { ui.End(); return; }   // Measure without the editor: nothing of it drawn
-        if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); ui.End(); return; }
+        if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); chrome.DrawTip(ui, c.Width); ui.End(); return; }
         // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
         float m = Theme.Margin;
         var all = new Rect(0, 0, screenW, screenH).Inset(m);
@@ -221,6 +221,8 @@ public sealed partial class StudioShell : IShell
         bool keys = !ui.Typing;
         // Ctrl P: play or stop; F1: the editor hidden or shown; F2: pause (no Restart: Stop then Play)
         if (keys && input.Tapped(ViewKeys.P) && input.Is(ViewKeys.Ctrl)) { PlayStop(); keys = false; }
+        if (keys && input.Tapped(ViewKeys.L) && input.Is(ViewKeys.Ctrl)) { ToggleLive(); keys = false; }
+        chrome.Live = LiveEdit;
         if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
         if (keys && input.Tapped(ViewKeys.F2)) Pause();
         if (keys && Quit != null && input.Tapped(ViewKeys.Q) && input.Is(ViewKeys.Ctrl)) { Quit(); keys = false; }
@@ -229,10 +231,11 @@ public sealed partial class StudioShell : IShell
         if (Playing)
         {
             // only the game, and the session corner as one compact pill (the game owns the mouse: mostly its keys)
-            switch (chrome.PlayPill(ui, screenW, m, People, out _))
+            switch (chrome.PlayPill(ui, screenW, m, out _))
             {
                 case FocusChrome.SessionAction.Pause: Pause(); break;
                 case FocusChrome.SessionAction.Play or FocusChrome.SessionAction.Stop: PlayStop(); break;
+                case FocusChrome.SessionAction.Live: ToggleLive(); break;
                 case FocusChrome.SessionAction.Edit: SetPlaying(false, renderer); break;
             }
             if (Showing == Menu.Search) SearchMenu(new Rect(m, m, 0, 0));
@@ -304,6 +307,7 @@ public sealed partial class StudioShell : IShell
             case FocusChrome.SessionAction.Invite: Invite(); break;
             case FocusChrome.SessionAction.Pause: Pause(); break;
             case FocusChrome.SessionAction.Play or FocusChrome.SessionAction.Stop: PlayStop(); break;
+            case FocusChrome.SessionAction.Live: ToggleLive(); break;
         }
         if (rightSlide.Visible) Grown(right, head, false);
 
@@ -1433,12 +1437,14 @@ public sealed partial class StudioShell : IShell
         tx += c.Text(tx, ui.TextY(r, TextSize.Large), Lines.Short(k.Project?.Name ?? "Kettle", 12), Theme.Text, TextSize.Large) + 10;
         c.Text(tx, ui.TextY(r), "studio", Theme.Dim);
         bool paused = k.Live?.Runtime.Paused ?? true;
-        var labels = paused ? TopButtonsPaused : TopButtonsPlay;
-        switch (ui.Buttons(new Rect(r.X + 190, r.Y + 7, 610, 26), labels))
+        var labels = !Running ? TopButtonsStopped : paused ? TopButtonsPaused : TopButtonsPlay;
+        int pick = ui.Buttons(new Rect(r.X + 190, r.Y + 7, 610, 26), labels);
+        if (!Running && pick >= 1) pick += 2;   // stopped: no Pause or Step
+        switch (pick)
         {
-            case 0: Commands.Send(paused ? "resume" : "pause"); break;
-            case 1: Commands.Send("step"); break;
-            case 2: Restart(); break;
+            case 0: PlayStop(); break;
+            case 1: Commands.Send(paused ? "resume" : "pause"); break;
+            case 2: Commands.Send("step"); break;
             case 3: PlayFromStart(); break;
             case 4: UndoMine(redo: false); break;
             case 5: UndoMine(redo: true); break;
@@ -1968,7 +1974,6 @@ public sealed partial class StudioShell : IShell
         y += c.LineHeight(TextSize.Small) + 2;
         if (Lines.LockedBy(k, id) is { } lockedBy) { c.Text(x, y, "locked by " + lockedBy, Theme.Warn, TextSize.Small); y += 16; }
         y += 8;
-        y = LiveEditBar(x, w, y);
         Rule(r, y);
         // + Add component at the bottom (or its field, once clicked)
         var addRow = new Rect(r.X + 6, r.Bottom - 6 - 32, r.W - 12, 32);
@@ -2386,7 +2391,7 @@ public sealed partial class StudioShell : IShell
 
     void SetValue(FieldModel f, string value)
     {
-        if (f.SetPrefix != null) { Commands.Send(f.SetPrefix + value); return; }
+        if (f.SetPrefix != null) { SendFileEdit(f.SetPrefix, value); return; }
         if (f.Addresses == null) { SendEdit(SetVerb, f.Address, value); return; }
         Commands.Send($"begin {Lines.Quote($"set {f.Label} on {f.Addresses.Length} objects")}");
         foreach (var a in f.Addresses) Commands.Send($"set {a} {value}");

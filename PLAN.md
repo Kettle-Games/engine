@@ -250,11 +250,13 @@ https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutra
 `Kettle.Editor` / `Kettle.UI`, never Bards' UI code or styles. Each step ends with headless screenshots compared with
 the boards and an edit-script check.
 - **E1 Running or stopped, editor shown or hidden** (revised 2026-12-20). Two switches: Play/Stop (Ctrl P; Pause F2;
-  no Restart) and the editor shown/hidden (F1). Stopped, edits change the scene's base; running, one *Live*
-  switch in the session corner beside Pause and Stop (Ctrl L, on by default) decides whether your edits are kept in the scene too. Editor shown: a free fly camera with Unity's
+  no Restart) and the editor shown/hidden (F1). Stopped, edits change the scene's base; running, *Live edit*
+  (Ctrl L, on by default; a pen / crossed-pen switch at the end of the run control) decides whether your edits are kept in the scene too; with it off, each edit toasts "For this run only · … · Keep" (no toast with it on). Editor shown: a free fly camera with Unity's
   scene-view controls, picking, gizmos, panels, and the game gets no input; hidden: the game's camera and all input.
-  Shown in the session corner (option A, chosen): Play becomes Stop with the run time; a compact pill when hidden.
-- **E2 The theme file and tokens.** One theme data file (colours, radii, spacing, type, glass strength, motion), live
+  Shown in the session corner (option A, lighter in round 6): one joined blue control (Play | Live edit;
+  running Pause | Stop with the run time | Live edit; no menu); keys on hover, never on buttons; hidden, a small pill
+  with the keys floating under it, and F1 brings the cursor back to click.
+- **E2 The theme file and tokens.** Measurements, tokens, states and icons for every piece: `docs/EditorSpec.md` (target screens in `docs/editor-look/boards/`, SVG icons in `docs/editor-look/icons/`). One theme data file (colours, radii, spacing, type, glass strength, motion), live
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
   under a light tint that darkens over bright scenes; no hard borders; one highlight (blue, a theme value) for selected/active/yours,
   otherwise neutral (monochrome switches, no live green); amber and red for warnings only. The current panels move onto it. This step gets most of the look.
