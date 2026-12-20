@@ -138,25 +138,27 @@ Row (40 high, padding 0 4, gap 2):
    white on the person's colour. Alone: a dashed invite circle (`add` 11 on white .2). Clicking
    opens *People and sharing*.
 3. Spacer.
-4. **Stopped: Play** — 30 high, padding 0 9, radius 9, `accent` fill, `play` 10 (filled) + "Play"
-   12/700.
-   **Running: the run control** — one `accent` capsule, 30 high, radius 9, white, no shadow:
-   - Pause: 28 wide, `pause` 13 (stroke 2.6); `play` 10 when paused (it resumes). F2.
-   - a 1 × 16 divider `rgba(255,255,255,.4)`
-   - Stop: padding 0 6 0 8, gap 6: a 9 × 9 white square (radius 2), the run time `02:14` (mono
-     12/600), then **the Live edit mark**: `live-edit` 12 (stroke 2.4) when on; `live-edit-off` 12
-     (stroke 2.2) at .75 when off. Ctrl P. Tooltip on the mark: "Live edit on: your changes are
-     kept" / "Live edit off: changes last until Stop".
-   - divider, then ▾: 22 wide, `chevron-down` 11 (stroke 2.4); `rgba(0,0,0,.18)` fill while its
-     menu is open.
+4. **The run control** — one `accent` capsule, 30 high, radius 9, white 12/700, no shadow, its
+   parts split by 1 × 16 dividers `rgba(255,255,255,.4)`. Each part is its own button (hover
+   `rgba(255,255,255,.16)`, clipped to the capsule's radius at the ends). **No ▾ menu.**
+   - **Stopped:** **Play** (padding 0 9, gap 6, `play` 10 filled + "Play"; Ctrl P) | **Live edit**.
+   - **Running:** **Pause** (28 wide, `pause` 13 stroke 2.6; `play` 10 when paused, it resumes; F2)
+     | **Stop** (padding 0 8, gap 6: a 9 × 9 white square radius 2 and the run time `02:14`, mono
+     12/600; Ctrl P) | **Live edit**.
+   - **Live edit** — a switch, 30 wide: `live-edit` 13 (stroke 2.3) when on, `live-edit-off` 13
+     (stroke 2.2) at .8 when off. Click or Ctrl L toggles it; remembered per person, on by default.
 
-### 4.3 Run settings menu (▾) — board R6RunMenu
+### 4.3 Key reminders — boards R6LiveTip, R6Hidden
 
-Popover 290 wide. Two switch rows (padding 8 10, gap 10): title 13/600 with a caption under it
-(11, .88), the key (11, .85) and a switch: *Live edit* — "Your changes while running are kept" —
-Ctrl L; *Pause on errors* — "Stop the world at the first exception". A rule, then three action
-rows (32 high, 13, icon 14, key right at 11/.85): `eye-off` Hide the editor F1, `pause` Pause F2,
-`stop` Stop Ctrl P.
+**Keys are never printed on buttons**; they would cost width.
+- **Editor shown:** hovering any button shows a tooltip under it (glass, radius 9, padding
+  6 6 6 10, 12) with what it does and a key cap: "Live edit on · your changes are kept · Ctrl L",
+  "Live edit off · changes last until Stop · Ctrl L", "Stop · Ctrl P", "Pause · F2".
+- **Editor hidden:** the mouse belongs to the game, so the key caps show all the time, each
+  floating 9 px under its part of the pill, centred on it, on its own small glass (`rgba(20,26,24,.6)`,
+  blur 12).
+- *Pause on errors* is in the console window and on the error toast; *Hide the editor* is F1 and
+  in the command bar. Nothing else needs a menu.
 
 ### 4.4 People and sharing — board R6People
 
@@ -168,13 +170,12 @@ A rule, then buttons (26 high, radius 8, 11): **Copy invite link** (strong: near
 ### 4.5 The pill when the editor is hidden — board R6Hidden
 
 Top right, radius 14, padding 4, gap 4, no avatars. **The game has the mouse; this shows keys.**
-1. `pause` 14 + key cap "F2".
-2. The blue run capsule without the ▾ (as 4.2) with the Live edit mark and a key cap "Ctrl P"
-   (cap on blue: `rgba(255,255,255,.25)`).
-3. **Editor**: near-white fill, dark text 12/600, `eye` 13 + "Editor" + key cap "F1"
-   (cap on white: `rgba(0,0,0,.12)`).
+1. The run control as 4.2 (Pause | Stop + time | Live edit).
+2. **Editor**: near-white fill, padding 0 9, dark text 12/600, `eye` 13 + "Editor".
+3. Under them, floating (4.3): F2, Ctrl P, Ctrl L, F1.
 
-Key caps: 16 high, padding 0 5, radius 5, 10/700 mono, `rgba(255,255,255,.2)` on glass.
+Key caps: 16 high, padding 0 5, radius 5, 10/700 mono; `rgba(255,255,255,.2)` inside glass
+(tooltips), their own small glass when floating.
 
 ### 4.6 Inspector — boards R6Running, R3Both, R3NothingSelected, R4Multi
 
@@ -257,7 +258,6 @@ near-white with dark 700 text.
 
 | When | Icon | Text | Buttons |
 |---|---|---|---|
-| Edit while running, Live edit on | `live-edit` | **Kept** · Walk speed 3.2 → 4.0 | Undo |
 | Edit while running, Live edit off | `live-edit-off` | **For this run only** · Walk speed 3.2 → 4.0 | **Keep** (strong) |
 | Stop after Live-edit-off edits | `stop` | Stopped · **3 changes** from this run weren't kept | **Keep them** (strong) |
 | An error while running | `error` 14 in a 22 × 22 `danger` tile, radius 7 | **NullReferenceException** in `HorseGait.Update` · line 88 · Horse 2 | Open, Pause on errors |
@@ -347,10 +347,10 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | Icon | Where |
 |---|---|
 | `kettle` | Kettle menu (scene corner, far left) |
-| `chevron-down/right/left/up` | Menus, twisties, the run control's ▾ |
+| `chevron-down/right/left/up` | Menus, twisties |
 | `search`, `history`, `panel-left`, `panel-right` | Corners |
 | `scene`, `add`, `object`, `camera`, `sun`, `sky`, `terrain`, `folder`, `effect`, `music` | Scene panel, hierarchy |
-| `play`, `pause`, `stop`, `live-edit`, `live-edit-off`, `eye`, `eye-off` | Run control, run menu, hidden pill |
+| `play`, `pause`, `stop`, `live-edit`, `live-edit-off`, `eye`, `eye-off` | Run control, hidden pill |
 | `library`, `select`, `move`, `rotate`, `scale`, `space-local-world`, `snap`, `console` | Tool pill |
 | `colliders`, `navmesh`, `wireframe`, `gizmos`, `camera-speed`, `field-of-view` | Tool pill, View row |
 | `paint`, `water` | Game tools (Bards: Paint and scatter, Water) |
@@ -374,8 +374,7 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | Avatars | People and sharing | |
 | Play / Stop | Play / Stop | Ctrl P |
 | Pause / Resume | Pause / Resume | F2 |
-| Live edit mark | Live edit on: your changes are kept / Live edit off: changes last until Stop | Ctrl L |
-| Run settings ▾ | Run settings | |
+| Live edit switch | Live edit on · your changes are kept / Live edit off · changes last until Stop | Ctrl L |
 | Show / hide the editor | Show the editor / Hide the editor | F1 |
 | Library | Library | P |
 | Select, Move, Rotate, Scale | Select, Move, Rotate, Scale | Q W E R |
@@ -390,12 +389,12 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 
 | Board | Shows |
 |---|---|
-| R6Stopped | Stopped: both corners collapsed, the selection, Play |
-| R6Running | Running, scene panel and inspector open, Live edit on, the "Kept" toast |
-| R6RunMenu | The run settings menu |
+| R6Stopped | Stopped: both corners collapsed, the selection, Play \| Live edit |
+| R6Running | Running, scene panel and inspector open, Live edit on (no toast) |
+| R6LiveTip | Hovering the Live edit switch: the tooltip with its key |
 | R6LiveOff | Live edit off: the crossed pen and the "For this run only" toast |
 | R6People | People and sharing |
-| R6Hidden | Editor hidden: the key pill only |
+| R6Hidden | Editor hidden: the pill, keys floating under it |
 | R3Rest | At rest, nothing selected (the hover outline) |
 | R3Both | Both corners open while stopped |
 | R3NothingSelected | The inspector showing the scene's settings |
@@ -409,7 +408,8 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | R5StopToast | Stopped after a run with Live edit off |
 
 Boards on the canvas but **not** here are superseded (Start/Now, Apply buttons, Restart, the
-top-centre mode pill, round 2's pills): don't build them. Some R3/R4 boards still show the
+top-centre mode pill, round 2's pills, the ▾ run menu): don't build them. In the R3–R5 boards
+the stopped session corner still shows Play alone; build it as Play | Live edit (R6Stopped). Some R3/R4 boards still show the
 stopped session corner, which is unchanged in round 6.
 
 ## 8. Checking your work
