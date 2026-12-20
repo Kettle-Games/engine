@@ -5,6 +5,94 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Glass globals, Resources shaders, terrain layers** (20 Dec, the Coordinator's queue):
+  - resources.json names each Resources .shader by the name it declares, as "shader:Bards/Inspiration Glow" (17 in
+    Bards). Resources.Load<Shader> needs a loader in the Render module (Shader.Find on the rest): asked of render.
+  - GlassBackdropFeature is a replacement now, not dropped: before each drawn frame, while glass holds a claim, it
+    calls GlassBackdrop.ApplyGlobals (Bards' look for the glass shaders) and sets _BardsGlassReady. It unsubscribes
+    when a hot reload unloads it. bards-play checks the globals with the note wheel up.
+  - A converted terrain's layers come over as the terrain file's `"paint"` list (picture path, tileSize,
+    tileOffset); `terrainData.terrainLayers` loads the pictures when first asked for. Bards: Ground.png at 2400 m,
+    which its world map also shows. The binary asset reader now reads a file's externals table, so a PPtr into
+    another asset carries its GUID (the terrain data's layer did not resolve before).
+
+- **Profiling the built game** (20 Dec):
+  - `Profiler.StartStats()` times every zone in the process with the bytes the main thread allocated in it, with no
+    Tracy viewer and nothing allocated a frame (`profiler-stats`). The player's `--stats "label@a-b"` logs the table
+    for frames a to b; `--player Type` finds the local player offline, for `--place`. Systems' frame start, fixed
+    step and frame end are zones, and so is each script type's phase ("script T.Update", kept apart from a
+    ProfilerMarker the script names "T.Update" itself).
+  - A scene no longer calls the FixedUpdate, Update or LateUpdate a script type doesn't override (read once per type
+    by reflection; the component types keep their non-public methods' metadata for it, 29 KB in the built Bards).
+    The Overworld spent about 0.6 ms a frame (as timed) calling those on 3,561 Transforms and 2,639 colliders.
+  - `Transform.Find` walks a path without splitting it: CharacterRig found its body's parts every frame, at 192 B.
+  - Over budget, with the render lane: ScriptMesh copies the array on `vertices =` and makes a new one in
+    `RecalculateNormals` (hat 17 KB, horse hair 19–31 KB a frame), and render prepare allocates 2–74 KB a frame
+    (74 KB in the town). Left in Bards' own scripts, under 100 B a frame: PlayerController.FixedUpdate 32,
+    Atmosphere.Update 48, CompassBar.LateUpdate 48.
+
+- **Masonry, GPU loss, audio-order** (20 Dec):
+  - The converter names a model's materials (`m_Materials`) when one is "Bards/Flat Lit" or "Bards/Foliage": 169 of the
+    Overworld's 173 models, so the ruins and castle get masonry and the ivy draws as foliage. Picture:
+    docs/status/m13-bards-built-ruins.png.
+  - A transfer buffer that won't map (a lost device) throws "GPU device removed" (GpuDevice.Map), so it isn't read
+    through a null pointer. The Windows CI job turns on the D3D12 debug layer (KETTLE_GPU_DEBUG) where the runner
+    has Graphics Tools.
+  - Mac audio-order (5–6.5 KB in 200 frames, 2 of 7 runs): no cause found yet. It doesn't happen on Linux: not with
+    the suite's order, not with GC storms in the window (400 collections, gen2 included, segments GC too), and not
+    with tiering or OSR forced. No input hooks are left from earlier checks. The check now says where the bytes
+    went: the frames, and the split between start of frame, scripts, audio and after, with the collection count.
+
+- **Bards' core loop plays through its own input** (`bards-play`, 20 Dec). After the walk and the climb:
+  - E at the caravan's back door opens the caravan screen; a click on Lute equips it, BACK closes it;
+  - holding the left button raises the lute and the note wheel on the Instrument Overlay camera; the mouse swept
+    round crosses 35 wedges, and the notes sound (RMS 0.023, silent before; a WAV is kept beside the check);
+  - 3 with the wheel up picks Drunken Sailor, the mouse starts a loop, and it plays on once the button is let go;
+  - the day cycle from an hour before sunset at an hour a second: night falls, the sun goes from orange to the
+    moon's blue, the ambient from dusk violet to night blue;
+  - the Stop wedge stops the song (no E target while a loop plays, as in Bards), then the horse and caravan;
+  - off the horse, W with the mouse steering the camera walks the bard through High Keep's gate into the castle
+    town; Tab listens to The Old Bell's muse, who sings.
+  - With a GPU it keeps pictures: docs/status/m13-bards-play-notes.png, -dusk.png and -town.png.
+  - Platform: `Mouse.Hold`, `Mouse.Move` and `Mouse.ReleaseHeld` for scripted runs, like the keyboard's.
+- **Instruments were missing from the caravan screen.** A data asset's GameObject field (InstrumentDefinition's
+  `worldModel`) loaded as nothing, and the prefabs those fields name were never written. Now the runtime builds a
+  prefab named by a data asset as a template, and the converter writes prefabs and data assets until neither asks
+  for more. The screen now lists 9 instruments. Checked in `unity-assets`.
+
+### What a player would still see or hear (ranked, 20 Dec, second pass)
+
+The first pass's items (the performance wheels, the muses' glow, silent missing shaders, the caravan's Instruments
+tab) are fixed or with render. The second pass looked at four areas in the built player (map and journal by their
+keys, every menu tab, a host and a joiner side by side) and measured bards-play's recorded notes:
+
+1. **Sound and music mix: nothing found.** The synth's source is 2D at volume 1 with no mixer group, as Bards sets
+   it, so its level is MeltySynth's own (peaks at −21 dBFS in bards-notes.wav). No clicks at block edges (the
+   largest second difference is a normal attack). Panning of 3D sources matches Unity's manual where it says
+   anything: at Spatial Blend 1 "all channels [are] down-mixed to mono and attenuated according to distance and
+   direction", and a Spread of 0 puts every channel at one place, as Kettle does. The manual doesn't give the pan
+   law: Kettle keeps a centred source at full level; if Unity's is 3 dB lower there, 3D sources (muses,
+   songbirds) are that much louder here. Left as it is until someone can compare by ear in Unity (safer than a
+   guessed change).
+2. **UI text: nothing found.** TextMeshPro text draws as MSDF (sharp at every size) and logs no `not yet:` line.
+3. **Map screen: as Bards draws it**: the tabs, the parchment, roads, river, places, the player's marker, the hints.
+4. **Journal: as Bards draws it.** The zone banner ("Swell / G major, 4/4") shows faintly through the menu's dark
+   backdrop for its last seconds: Bards' own order (the banner's canvas sorts at 50, under the menu), the same in
+   Unity.
+5. **World Space canvases now draw** (gameui-world-canvas): the only one in Bards is the old remote-player face on
+   the Face layer, which Bards' main camera leaves out, so it stays hidden, as in Unity. Before, Kettle skipped
+   World Space canvases altogether and would have drawn none a camera does see.
+
+Not problems, checked against Bards: the Overworld is silent until someone plays (it has no ambient sources);
+"Username arrived in Swell" is Bards' offline name; the town is dark at night (no NightLights are placed in the
+Overworld); `DayNightCycle.SetSpeed` straight after `SetHour` keeps the old hour (Bards reads the hour back on its
+next frame; the check steps a frame between).
+
+- **Stale saved values are left out.** A value an older version of a script saved, which the script no longer
+  declares, is left out by the converter (Unity ignores it too) and listed in the report under "saved value":
+  CrowGuard's 12 timings (now in CrowGuardProfile), DayNightCycle.debugKeys, ScreenBorderUI.edges,
+  TwoBoneIK.previewInEditMode and some old tuning fields. A value saved under a `[FormerlySerializedAs]` name comes
+  over under the field's name. Kept as it is when the script's base classes can't all be seen. bards-play: 0 problems.
 - **Data assets and pictures come over** (`unity-assets`). A field that names a ScriptableObject `.asset`, a
   picture or a sprite now loads it. So do `Resources.Load` and Bards' design assets: UI Style, UI Text, HUD Layout,
   World Settings, Songbirds, Performance and so on. In the converted project:
@@ -102,6 +190,65 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (the player's new `--hold "key@from-to"`) takes the bard 7 m, the camera follows and the game's arrival notice
   shows (docs/status/m13-bards-built-walk.png). Without --deterministic a headless run ticks by the wall clock, so
   fast frames add up to little game time.
+- LODGroup conversion: skipped. Bards' scenes and prefabs have none; only its editor script OpenWorldProps reads
+  them, and the port drops that. Add it when a project needs it.
+- The profiler check runs last. Tracy's client opens port 8086 without close-on-exec, so an MSBuild node started
+  by a later check kept the port and failed the next run. loop-allocations warms up for 300 frames, not 30.
+- STATUS.md 8c: hard LFS locks, file commands and checkpoint/back/revert in a session are marked done (net lane).
+- Prefab instance roots name their prefab, `"prefab": "<path>"` at the top level, so the editor's picking selects an
+  instance as one unit. The kernel's `place` writes it (check place-prefab-key), and so does the converter for each
+  expanded Unity prefab instance, nested ones included (unity-convert asserts it; 39 roots in Bards' scenes).
+- Platform: `GpuFrame.UploadRows` cycles the texture only on a whole upload. A partial upload to a texture the GPU
+  was still using lost every other row, as GameUI's glyph atlas could (random missing letters). New check:
+  gpu-partial-uploads, two partial uploads in consecutive frames, read back. It fails without the fix.
+- Player on Android, iOS and Quest: window requests (mode, size, vsync, cursor, mouse capture) only change what the
+  game sees, not SDL's window (`PlatformInfo.IsMobile`). Asking SDL could make Android recreate or finish the
+  activity, which was the "it drew a picture" failure. Not run here: it needs the Android CI run.
+- A saved value for a field that a game script doesn't have at all (Bards' CrowGuard fields that moved to
+  CrowGuardProfile, and fields the port dropped) is now one line per script, not one per object. Unity ignores these
+  values too. Engine types and fields that exist but can't be set keep the old "no public field" warning.
+  bards-play: 119 → 15 problems, all of that kind. 0 saved fields have nowhere to go, now that the net lane has the
+  NetworkTransform fields.
+- Climbing, by recorded input in bards-play. The bard stands before the nearest wall that faces the camera (a
+  3.6 m Ruin Wall) and holds Shift (Dash, which is also Climb) and W for 3 s. Bards' ClimbController grabs on and
+  climbs 2.7 m. That's its sphere-sweep climbing on Kettle's physics queries, unchanged.
+- Riding and the caravan, by recorded input in bards-play. The bard stands at the nearest caravan's coupler and
+  presses E (hitching starts), then at the horse's hitch and presses E (the caravan snaps behind it). Then E beside
+  the horse mounts it, and W for 3 s walks it 4.7 m. The caravan trails 4.45 m and keeps its 4.7 m reach behind the
+  hitch. All of it is Bards' own Horse, HorseController, HorseRider, Caravan and CaravanHitcher code, unchanged.
+  One physics fix: a collider switched off on a child of a body now leaves the body. Bards' hitch point turns its
+  trigger off after hitching, and the interactor still picked it over the horse.
+- bards-play unloads its scenes at the end, so Bards' scripts take their render and scene hooks off the static events.
+  Before this, the checks after it (unity-lines, terrain-scene, gameui-picture and others) ran Bards' callbacks and
+  failed on allocations and an extra draw.
+- Bards' trees and plants draw in the built game (docs/status/m13-bards-built-trees.png): birches and oaks on the
+  render lane's Bards/Foliage shader, with leaf cards, bark and shadows. Three converter pieces made it:
+  - Unity meshes keep their vertex colours and UV channels 1 and 2 per vertex (MeshData.Extras, up to four numbers
+    each, as Unity has them) besides the per-sub-mesh average colour the lit shader takes.
+  - A mesh asset a script's `Mesh` field names (ScatterField's LODs, 71 in Bards) is written as a one-mesh .kmodel at
+    its own path, and the Render module loads it as a Mesh object (Unity's UVs, colours, channels 1 and 2,
+    sub-meshes). Check: unity-convert (a Spinner's `Mesh shape` field) and bards-convert.
+  - Converted .mats keep "GPU instancing" (`enableInstancing`): ScatterField skips every kind whose material lacks it.
+- Opening a scene is about 4× faster. Scene files are read from UTF-8 straight into Values with Utf8JsonReader (no
+  JsonDocument, no LINQ). Equal short strings and numbers become one Value, and names one string. The reader no
+  longer formats an "objects[i]" location string for every object and component: they're made only for an error.
+  The path index for repairs is built only when an ID needs repairing. editor-huge-scene (21,042 objects): open
+  1.1–2.5 s → about 0.3 s (Debug build). SceneFormat.Read in Release: 0.7–1.2 s → 0.09–0.26 s. Bards' Overworld
+  (2,686 objects, 17,736 scattered instances in one field) opens in about 0.1 s.
+- TerrainData.heightmapTexture: the heights as one of render's FloatTextures, normalised as Unity's (metres ÷ size.y
+  × 32766/65535), one per terrain, refreshed when the heights change. Bards' GroundFog lies on it; its mistMap already
+  loaded as a Texture2D. bards-play asserts both; unity-odds checks the values. With render's fog passes, the built
+  Overworld's ground fog lies in the meadow (docs/status/m13-bards-built-fog.png).
+- Cameras keep their culling mask and clear flags. Bards' Instrument Overlay camera draws only "Instrument UI" and
+  clears nothing; before, it drew the world again from the player's view on top. That double draw was the "second
+  horse sunk in the ground", the "squashed bard" and the grass floating over the horse in
+  docs/status/m13-bards-built-horse.png (re-shot). Found by the render lane.
+- The player's `--look "x,y,z>x,y,z"` takes the `--shot` from a chosen eye toward a point.
+  docs/status/m13-bards-built-horse.png is a horse up close in the built game, beside the caravan.
+- The built Overworld after the render lane's Bards/Grass shader: green, tufted meadow
+  (docs/status/m13-bards-built-overworld.png). bards-play problems: 147 → 119. The rest are 5 NGO NetworkTransform
+  fields (sent to the net lane), stale saved fields (CrowGuard's, which moved to CrowGuardProfile, and
+  ScreenBorderUI.edges), dropped dev-only fields and Graphics.Blit.
 - Ahead-of-time keeping reads only saved fields (public or [SerializeField]): Bards' build keeps 90 list and array
   types and leaves none out. The rewriter makes private nested [Serializable] types and enums internal (13 in Bards)
   so the keep file can name lists of them. Headless, the built Overworld steps 150 frames in about a second.

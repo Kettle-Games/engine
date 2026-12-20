@@ -155,7 +155,9 @@ public sealed class FieldBinding
             if (t == typeof(ObjectId)) return ObjectId.Parse(v.AsString);
             if (t == typeof(LayerMask)) return new LayerMask(checked((int)(long)v.AsNumber));
             if (t.IsEnum) return v.Kind == ValueKind.Number ? Enum.ToObject(t, (long)v.AsNumber) : Enum.Parse(t, v.AsString, ignoreCase: true);
-            if (t == typeof(Entity)) return v.IsNull ? null : v.Kind == ValueKind.String ? scene?.runtime.Prefab(v.AsString) : scene?.Find(v.RefId);
+            // a prefab's path: from a data asset too, which has no scene of its own (Unity's ScriptableObject naming a prefab)
+            Entity PrefabNamed(string path) => (scene?.runtime ?? Runtime.loading ?? Runtime.Current)?.Prefab(path);
+            if (t == typeof(Entity)) return v.IsNull ? null : v.Kind == ValueKind.String ? PrefabNamed(v.AsString) : scene?.Find(v.RefId);
             if (typeof(NamedAsset).IsAssignableFrom(t)) return v.IsNull ? null : MakeNamed(t, v.AsString);
             if (IsAsset(t))
             {
@@ -167,7 +169,7 @@ public sealed class FieldBinding
             if (typeof(Behaviour).IsAssignableFrom(t))
             {
                 if (v.IsNull) return null;
-                var e = v.Kind == ValueKind.String ? scene?.runtime.Prefab(v.AsString) : scene?.Find(v.RefId);
+                var e = v.Kind == ValueKind.String ? PrefabNamed(v.AsString) : scene?.Find(v.RefId);
                 if (e == null) return null;
                 foreach (var b in e.components) if (t.IsInstanceOfType(b)) return b;
                 return null;
@@ -282,6 +284,18 @@ public sealed class ComponentType
     public readonly IReadOnlyList<FieldBinding> Fields;
     readonly Func<Behaviour> make;
     readonly Dictionary<string, object> defaults = new();
+    /// <summary>Per phase (FixedUpdate, Update, LateUpdate): whether the type overrides it. A scene doesn't call the
+    /// ones it doesn't: most components (Transforms, colliders) have none, and the Overworld has thousands.</summary>
+    internal readonly bool[] phaseUse = new bool[3];
+    // stats slots for its FixedUpdate, Update and LateUpdate (Profiler.Stats), made the first time they're timed;
+    // "script T.Update", apart from a zone the script names "T.Update" itself (Bards' ProfilerMarkers do)
+    readonly int[] statSlots = [-2, -2, -2];
+
+    internal int StatSlot(int phase)
+    {
+        if (statSlots[phase] == -2) statSlots[phase] = Kettle.Platform.Profiler.Slot("script " + Name + (phase == 0 ? ".FixedUpdate" : phase == 1 ? ".Update" : ".LateUpdate"));
+        return statSlots[phase];
+    }
 
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "a base class's private fields: the game's are rooted in the player build, and Kettle's are kept by DynamicDependency where they're registered (the trim-kept-fields check)")]
     internal ComponentType(string name, [DynamicallyAccessedMembers(Members)] Type type, Func<Behaviour> make)
@@ -300,12 +314,21 @@ public sealed class ComponentType
                 if (!f.IsInitOnly && !f.IsNotSerialized && f.IsDefined(typeof(SerializeFieldAttribute), false) && FieldBinding.Supported(f.FieldType))
                     fields.Add(new FieldBinding(f));
         Fields = fields;
+        phaseUse[0] = Overrides(type, "FixedUpdate"); phaseUse[1] = Overrides(type, "Update"); phaseUse[2] = Overrides(type, "LateUpdate");
         // the code's defaults, for `clear` and for fields a file doesn't mention
         var sample = make();
         foreach (var f in fields) defaults[f.Name] = f.Raw(sample);
     }
 
-    internal const DynamicallyAccessedMemberTypes Members = DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor;
+    // NonPublicMethods: the phases a type overrides are protected (Overrides reads them in a trimmed build too)
+    internal const DynamicallyAccessedMemberTypes Members = DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields
+        | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.NonPublicMethods;
+
+    // Whether the type (or a base of its own) overrides Behaviour's empty phase (protected, as are its overrides); true
+    // when that can't be told
+    static bool Overrides([DynamicallyAccessedMembers(Members)] Type type, string phase) =>
+        type.GetMethod(phase, BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes) is not { } m
+        || m.DeclaringType != typeof(Behaviour);
 
     public Behaviour Create() => make();
     public FieldBinding Field(string name)

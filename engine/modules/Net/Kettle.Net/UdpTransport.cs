@@ -70,7 +70,48 @@ namespace Kettle.Net
             return serverPeer != null;
         }
 
-        NetManager CreateManager() => new NetManager(this)
+        NetManager CreateManager()
+        {
+            var m = NewManager();
+            FillPacketPool(m, PacketsUpFront);
+            return m;
+        }
+
+        /// <summary>Packets LiteNetLib's pool starts with (full size, ~1.4 KB each).</summary>
+        public static int PacketsUpFront = 256;
+
+        /// <summary>LiteNetLib makes a packet whenever its pool is empty, on the sending thread (ours), and the pool only
+        /// grows as packets come back: so it allocates at each new peak of packets in flight for seconds after starting
+        /// (longer on a slow machine). Filling it up front, through its own get and recycle (internal: there's no public
+        /// way), makes playing allocate nothing from the start. If that ever fails (a new LiteNetLib), it just warms as before.</summary>
+        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicMethods, "LiteNetLib.LiteNetManager", "LiteNetLib")]
+        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors, "LiteNetLib.NetEvent", "LiteNetLib")]
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "kept by DynamicDependency")]
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "kept by DynamicDependency")]
+        static void FillPacketPool(NetManager m, int count)
+        {
+            try
+            {
+                var type = typeof(NetManager).BaseType;
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var get = type?.GetMethod("PoolGetPacket", flags);
+                var put = type?.GetMethod("PoolRecycle", flags);
+                if (get == null || put == null) { Log.Warn("net: LiteNetLib's packet pool can't be filled up front (no PoolGetPacket/PoolRecycle)"); return; }
+                var held = new object[count];
+                var size = new object[] { NetConstants.MaxPacketSize };
+                for (int i = 0; i < count; i++) held[i] = get.Invoke(m, size);
+                for (int i = 0; i < count; i++) put.Invoke(m, [held[i]]);
+                // and its events (made on its receive thread when its pool is empty, given back after our poll)
+                var eventType = type.Assembly.GetType("LiteNetLib.NetEvent");
+                var make = eventType?.GetConstructor(flags | System.Reflection.BindingFlags.Public, [type]);
+                var recycle = type.GetMethod("RecycleEvent", flags);
+                if (make == null || recycle == null) { Log.Warn("net: LiteNetLib's event pool can't be filled up front (no NetEvent/RecycleEvent)"); return; }
+                for (int i = 0; i < count; i++) recycle.Invoke(m, [make.Invoke([m])]);
+            }
+            catch (Exception e) { Log.Warn("net: couldn't fill LiteNetLib's packet pool up front: " + e.Message); }
+        }
+
+        NetManager NewManager() => new NetManager(this)
         {
             AutoRecycle = true,
             DisconnectTimeout = DisconnectTimeoutMs,
@@ -134,8 +175,40 @@ namespace Kettle.Net
             request.AcceptIfKey(key);
         }
 
+        /// <summary>Unreliable packets a peer can hold between LiteNetLib's sends without growing.</summary>
+        public static int UnreliableUpFront = 256;
+
+        /// <summary>LiteNetLib queues a peer's unreliable packets in two arrays (swapped as it sends) that start at 8 and
+        /// double, on the sending thread (ours), whenever more wait than they hold. A slow machine, or a simulated network
+        /// letting a backlog go at once, gets there: 152 bytes for 16, then more. Made big up front, under LiteNetLib's own
+        /// lock, through its internal fields (no public way). If that ever fails (a new LiteNetLib), they grow as before.</summary>
+        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields, "LiteNetLib.LiteNetPeer", "LiteNetLib")]
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "kept by DynamicDependency")]
+        static void GrowUnreliableQueue(NetPeer peer, int size)
+        {
+            try
+            {
+                var type = typeof(NetPeer).BaseType;
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var gate = type?.GetField("_unreliableChannelLock", flags)?.GetValue(peer);
+                var first = type?.GetField("_unreliableChannel", flags);
+                var second = type?.GetField("_unreliableSecondQueue", flags);
+                if (gate == null || first == null || second == null) { Log.Warn("net: LiteNetLib's unreliable queue can't be made big up front (no _unreliableChannel)"); return; }
+                lock (gate)
+                    foreach (var f in new[] { first, second })
+                        if (f.GetValue(peer) is Array a && a.Length < size)
+                        {
+                            var bigger = Array.CreateInstance(a.GetType().GetElementType()!, size);
+                            Array.Copy(a, bigger, a.Length);
+                            f.SetValue(peer, bigger);
+                        }
+            }
+            catch (Exception e) { Log.Warn("net: couldn't make LiteNetLib's unreliable queue big up front: " + e.Message); }
+        }
+
         void INetEventListener.OnPeerConnected(NetPeer peer)
         {
+            GrowUnreliableQueue(peer, UnreliableUpFront);
             if (IsServer) { peers[peer.Id + 1] = peer; Connected?.Invoke(peer.Id + 1); }
             else { serverPeer = peer; Connected?.Invoke(0); }
         }

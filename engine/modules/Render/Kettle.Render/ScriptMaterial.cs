@@ -23,11 +23,14 @@ public sealed class Shader : Object
     public static Shader Find(string name)
     {
         if (name == null) return null;
+        Shader s;
         lock (gate)
         {
-            if (!byName.TryGetValue(name, out var s)) byName[name] = s = new Shader(name);
-            return s;
+            if (byName.TryGetValue(name, out s)) return s;
+            byName[name] = s = new Shader(name);
         }
+        Material.NotYet(name);   // once per name: what a game asks for and doesn't get drawn as its own
+        return s;
     }
 
     /// <summary>The same number for the same name, for the life of the process.</summary>
@@ -263,16 +266,24 @@ public sealed class Material : ShaderProperties
         || shader.StartsWith("UI/", StringComparison.Ordinal) || shader.StartsWith("Particles/", StringComparison.Ordinal)
         || shader.StartsWith("Legacy Shaders/", StringComparison.Ordinal) || shader.StartsWith("Mobile/", StringComparison.Ordinal)
         || shader.StartsWith("Kettle", StringComparison.Ordinal) || shader.StartsWith("Hidden/", StringComparison.Ordinal)
-        || shader == "Bards/Grass";
+        || shader == "Bards/Grass" || shader == "Bards/Foliage" || shader == "Bards/Flat Lit" || shader == "Bards/Ground Fog" || shader == "Hidden/Bards/Ground Fog Sim"
+        || shader == "Bards/Gradient Sky" || shader == "Bards/Glass Line" || shader == "Bards/Inspiration Glow" || shader == "Bards/Inspiration Ring" || shader == "Bards/Flat Terrain" || shader == "Bards/Overlay Line" || shader == "Lit";
+
+    /// <summary>Logs once per name that a shader isn't drawn as its own (Shader.Find of it, or a material on it).</summary>
+    internal static void NotYet(string shader)
+    {
+        if (Runs(shader)) return;
+        bool first;
+        lock (warned) first = warned.Add(shader);
+        if (first) Log.Info($"not yet: shader \"{shader}\" draws with Kettle's lit shader");
+    }
 
     internal override void Apply(ref Color color, ref Color emissive, ref float metallic, ref float roughness)
     {
         base.Apply(ref color, ref emissive, ref metallic, ref roughness);
         var s = shader?.name;
         if (Runs(s)) return;
-        bool first;
-        lock (warned) first = warned.Add(s);
-        if (first) Log.Info($"not yet: shader \"{s}\" draws with Kettle's lit shader");
+        NotYet(s);
         if (colourSet) return;
         // no base colour: the first colour it has (a tint, a ground or top colour), else a mid grey
         color = new Color(0.5f, 0.5f, 0.5f, 1);

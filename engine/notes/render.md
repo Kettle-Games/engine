@@ -147,6 +147,126 @@ While they fade, only the outgoing level casts shadows. The fade follows the siz
 (Unity's fade over time) does the same for now. `unity-lods` checks that the shares are complementary and that the
 last level thins out. Picture: docs/status/render/lod-crossfade.png.
 
+**View culling** (render lane, 2026-12-19): a draw whose bounds lie wholly outside the main camera's view (its
+sides, behind it, past its far plane) is left out of the forward pass. That covers single renderers and each
+instanced group of 256 copies. Bards' ScatterField and GrassField submit per chunk, so their groups are compact
+patches that cull well. Shadows still come from casters outside the view, and overlays aren't culled.
+`SceneRenderer.FrustumCulling` (on) and `CulledDraws`. Check `render-culling`: 240 of 385 draws left out with the
+same picture; a caster behind the camera still shades; 0 B a frame. Bards does its own distance culling (draw and
+shadow distances per kind), so Kettle doesn't add any.
+
+**Bards' foliage** (render lane, 2026-12-19): a material on "Bards/Foliage" draws with foliage.hlsl, Kettle's take on
+Bards' tree shader. This covers ScatterField's instanced trees, plants, logs and rocks, and a MeshRenderer on that
+shader. Leaves are cards cut out by `_BaseMap`'s alpha and turned `_Billboard` of the way to the view about their
+centres. Each tree takes one of `_LeafColor0..3` by a hash of where it stands, varied by `_TreeVariety`, × the dab ×
+the vertex colour. They are lit wrapped (`_Wrap`), lit through from behind toward the sun (`_Translucency`, most at the
+crown's edge), flutter, and are pushed by the GrassBenders' wakes (`_BardsFoliagePush`, `_GrassBenderMotion`,
+`_BardsBenderWake`). Bark is `_BaseColor` marked toward `_MarkColor`. Both sway with `_BardsWind` and fade into the fog
+by ScatterField's `_DrawFade`. The shadow pass (foliage-shadow.hlsl) places and cuts the leaves the same way, cards
+turned to the sun. The cards and shades come from new per-vertex extras: `MeshData.Extras` (vertex colour, UV
+channels 1 and 2), kept by script meshes (`SetColors`, `SetUVs(1|2)`, `uv2`, `uv3`) and by .kmodel version 3, and read
+by the vertex shader from a storage buffer (no vertex-format change on any platform). Check `render-foliage` (18
+trees: cards turn, the atlas cuts leaves and shadows, vertex shades reach the shader, wind sways them, a MeshRenderer
+draws the same way, 0 B a frame) and `render-mesh-extras`. Picture: docs/status/render/foliage.png.
+
+**Bards' sky and fog** (render lane, 2026-12-19): a scene whose `RenderSettings.skybox` is on "Bards/Gradient Sky"
+draws Kettle's take on Bards' gradient sky (sky.hlsl: horizon-to-zenith gradient, ground below, the sun's band, halo
+and disc, vibrance, clouds, moon, stars, height-fog haze) behind everything, for a camera clearing to its skybox (not
+SolidColor, Depth or Nothing). Before this the built Overworld showed the camera's navy background wherever nothing
+drew. The lit, grass and foliage shaders now share `Fogged` (bardsfog.hlsli), which reads Bards' Atmosphere globals
+(`_BardsFogLimit`, `_BardsFogSky`, `_BardsFogZenith`, `_BardsFogSun`, `_BardsFogSunColor`, `_BardsFogHalo`,
+`_BardsHeightFog`): the distance fog capped by fogMax, coloured like the sky behind it, plus height fog in low ground.
+With the globals unset (zero) the fog is Kettle's as before (the meadow golden is unchanged). The converter now also
+keeps a Camera's `m_CullingMask` and `m_ClearFlags` (engine lane's UnityConverter): Bards' Instrument Overlay camera
+(culling mask 256) had drawn the whole world again over the main camera, which put grass over the horse. Check
+`render-bards-sky`. Pictures: docs/status/render/bards-sky.png, bards-fog.png; the built Overworld at
+bards-overworld-horse.png and bards-built-far.png.
+
+**Bards' ground fog** (render lane, 2026-12-19): Bards' GroundFog script runs unchanged. Its full-screen
+`Graphics.RenderMesh` with "Bards/Ground Fog" becomes a pass of its own after the opaque scene (groundfog.hlsl, Kettle's
+take on Bards' shader). Each pixel ray-marches its view ray against the depth buffer over the terrain's heights and the
+mist map, with the billow and wisp noise, the sun (in its shadow) and the sky, under the distance fog, premultiplied.
+`Graphics.Blit(src, dst, material)` with "Hidden/Bards/Ground Fog Sim" runs groundfog-sim.hlsl (the fog's 2D fluid)
+into a half-float target the renderer keeps for each RenderTexture (cleared when made), before the frame's passes; blits wait for the next frame drawn, so one made in Update before the frame's step still runs once. Other blits are still
+"not yet". The graph gets the fog's pass only while something draws the fog. Data textures (the noise, the mist map) are
+read linear, rows as Unity has them. A terrain's heights reach the shader as a `FloatTexture` (Render's: floats, row 0 at
+the bottom); until `TerrainData.heightmapTexture` returns one, the fog lies level with GroundFog's own height. Check
+`render-ground-fog` (mist over the ground and not in the sky, nothing drawn with no amount, a body clears it through the
+blits, 0 B a frame). Pictures: docs/status/render/ground-fog.png, ground-fog-cleared.png; the built Overworld at bards-ground-fog.png (the player camera, with the terrain's heights). Seen through `--look` from elsewhere, the ground shows a wedge where Bards' grass is drawn: GrassField culls by the player camera's view, not the fog.
+
+**Bards' flat look** (render lane, 2026-12-19): materials on "Bards/Flat Lit" (Bards' props, landmarks and built
+models) draw with the foliage shader's flat mode instead of Kettle's lit stand-in. That covers MeshRenderers and
+Graphics.RenderMesh(Instanced). They are matte: `_BaseColor` × `_BaseMap` × `_Brightness`, × the mesh's vertex colours
+with `_VertexColor` (per vertex from its extras, else the sub-mesh's average). They are faceted with `_Faceted` (the face
+normal from the position's screen derivatives, turned to the viewer), else smooth. Lighting is the sun wrapped by `_Wrap`
+plus Atmosphere's `_BardsSunParams.x`, in its shadows, with the sky and ground ambient tinted on the sunless side by
+`_BardsShadowTint`, and point lights. `_EmissionColor` adds light. They sway with `_WindSway`/`_WindHeight` in Bards'
+wind and fade into Bards' fog by `_DrawFade`, and cast shadows. A property block's `_BaseColor` tints them, as in Unity.
+Check `render-flat-lit`. Pictures: docs/status/render/flat-lit.png; the built Overworld's ruins at bards-flat-lit.png.
+
+**Bards' masonry** (render lane, 2026-12-20): Flat Lit's `_Masonry` is reimplemented in the foliage shader's flat mode
+from Bards' shader: stone courses in an irregular bond laid out in uv0 read as metres (`_BlockSize`), each block its own
+tone (`_BlockVariation`), lean toward `_BlockTint`, depth, tilt, chipped and rolled edges and hewn face, in recessed
+joints of `_MortarColor` that the sun's shadow falls into (`_JointShadow`), with two steps of parallax; the tangent frame
+comes from the position's and uv's screen derivatives. It fades to the flat average where a block is a few pixels.
+A converted model (`Model`, a .kmodel) now draws a sub-mesh with the flat look when its saved `m_Materials` names a
+Flat Lit (or Foliage) material; without them it keeps the .kmodel's own material as before. Check
+`render-flat-lit-masonry`. Picture: docs/status/render/flat-lit-masonry.png. Not yet in the built world: the converter
+writes the landmarks' walls as Models without `m_Materials` (see Questions). Skinned meshes on Flat Lit draw with the
+lit shader's flat mode (same look; checked in `render-flat-lit`). With a local trial of that converter
+hook, the built ruins look like docs/status/render/bards-masonry.png (and the run's logged problems fell from 86 to 15).
+
+**Bards' terrain** (render lane, 2026-12-20): a Terrain whose `materialTemplate` is on "Bards/Flat Terrain" (Bards'
+Atmosphere sets it on every terrain) draws its first layer's picture across it (`terrainLayers[0]`, repeated by its
+tile size; Bards has one, Ground.png, a colour map over the whole world) times `_Brightness`, in Bards' flat lighting
+(the lit shader's flat mode: the sun wrapped by `_Wrap` and Atmosphere's, shadows, the tinted ambient, point lights,
+fog), smooth from the heightmap when Atmosphere's terrain smoothness is on, else faceted by `_Faceted`. Without a
+layer it uses the terrain's own colours in that lighting; without the template, Kettle's two colours as before. Hook
+in modules/Terrain (Terrain.Draw asks `SceneRenderer.DrawFlatTerrain`; its mesh has uv now). Check
+`render-flat-terrain`. Picture: docs/status/render/flat-terrain.png. Not yet: the converter doesn't bring terrain
+layers over (asked), more than one layer (the control map), holes, and GroundDetail's roads and close-up detail.
+
+**The editor's view as Unity's scene view** (render lane, 2026-12-20): while a shell draws through
+`SceneRenderer.SetView`, the renderer has a camera of its own for it (`cameraType` SceneView, moved to the view with
+its lens each frame, kept in `Runtime.Offstage`, a scene that's never loaded or saved). RenderPipelineManager's
+camera callbacks fire for it instead of the game's cameras, and draws a script aims at it (`RenderParams.camera`) are
+drawn, so Bards' ScatterField, GrassField and GroundDetail show in the editor. It sees every layer, overlay cameras
+don't draw there, and it is never `Camera.main` or among `allCameras` (no non-Game camera is). `SceneViewCamera` gives
+it. Check `render-editor-view`.
+
+**Bards' muse glow** (render lane, 2026-12-20): a "Bards/Inspiration Glow" material appended to a renderer's
+materials (as MuseObject and Inspiration do) draws its mesh again, added to the picture: a wash plus a rim brightening
+toward the silhouette (`_Color`, `_Power`, `_Base`, `_Intensity`; 0 adds nothing), on Models, MeshRenderers and skinned
+meshes, every sub-mesh (Unity draws an extra material with the last sub-mesh, the whole mesh for Bards' props). The
+glow never tints the renderer's own colour, even when it is its only saved material. "Bards/Inspiration Ring" (the
+composer's circle) is an unlit line added in its colour by its alpha. Both use new additive lit pipelines. Check
+`render-inspiration-glow`. Picture: docs/status/render/inspiration-glow.png. In Bards, Resources.Load<Shader> must
+still find them (engine lane: resources.json).
+
+**Trilight ambient** (render lane, 2026-12-20): `RenderSettings.ambientMode = Trilight` now lights what faces
+sideways with `ambientEquatorColor` (sky above, equator at the sides, ground below, blended by the normal's height);
+before, the equator was ignored and sides got the sky and ground halved. Bards' Atmosphere sets Trilight every frame
+from its profile, and its Night profile makes the equator (the horizon × 1.8) the brightest of the three, so walls in
+the town at night were much darker than Bards'. Other ambient modes are unchanged. Check `render-trilight-ambient`.
+
+**Bards' wheels** (render lane, 2026-12-20): a LineRenderer on "Bards/Glass Line" (RadialMenu's note, loop and
+pick wheels) draws a wedge of frosted glass, reimplemented from Bards' shader: the arc in `_GlassArc` (centre and
+half-aperture in radians, radius, half thickness, in the line's own space) is a distance field with round ends over a
+quad, and inside it the finished picture (the frosted backdrop the game UI uses) shows through, bent by the edge, with
+Bards' under-tint, saturation, brightness, rim light from the upper left and grain, tinted by the line's colour (its
+alpha is the wedge's fade). Wedges draw in the overlay pass in front of everything, by sorting order. Bards' look
+globals (`_BardsGlass*`) come from GlassBackdrop.ApplyGlobals, which only its dropped URP feature called; without them
+the FrostedGlass defaults apply. Overlay cameras (URP camera stacks) now draw lines too, on layers the base camera
+doesn't see, from their own view: Bards' wheels are on "Instrument UI", seen only by the Instrument Overlay camera, and
+weren't drawn at all before. "Bards/Overlay Line" draws unlit in its colour. Shader.Find logs `not yet:` once for a
+shader Kettle can't draw. Check `render-glass-line` (also through a stacked overlay camera). Pictures:
+docs/status/render/glass-line.png, docs/status/render/bards-wheel.png (bards-play's note wheel).
+
+**DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
+handed and in its runtime's persistent scene (DontDestroyOnLoad), as Unity draws them. The runtime's other scenes are
+not drawn with it: checks and the editor keep scenes side by side in one runtime, and Bards loads none additively
+(see Questions). Lighting and fog stay the given scene's. Check `render-dontdestroyonload`.
+
 ## Questions
 
 ### Bards' render API (19 Dec)
@@ -195,3 +315,65 @@ last level thins out. Picture: docs/status/render/lod-crossfade.png.
 - GroundFog's `Graphics.Blit` with its own material can't run (Unity shaders): the fog it builds is missing until
   Bards' ground-fog shader is rewritten in HLSL here (M3 list: ground fog).
 - `Camera.Render` is a frame late: a script that reads the texture right after the call sees last frame's picture.
+
+### Bards' foliage (19 Dec)
+- Alpha to coverage needs MSAA, which Kettle doesn't have (TAA instead): the leaves are alpha-tested, edges smoothed by
+  TAA.
+- The converter (engine lane) averages vertex colours per sub-mesh and drops UV channels 1 and 2. Bards' tree,
+  plant, rock and log meshes (`.asset`, from OpenWorldTrees/Landmarks) need them kept per vertex in
+  `MeshData.Extras`. ScatterField's `Mesh` fields (kinds' LODs) also need to load those meshes.
+- Script meshes take Unity's UVs as given (v up from the bottom), and the foliage shader flips v to sample, as the
+  grass shader does. `Mesh.CombineMeshes` doesn't carry UV channels 1 and 2 yet.
+
+### Loaded scenes (19 Dec)
+- Unity draws every loaded scene; Kettle draws the scene it's handed plus DontDestroyOnLoad. Drawing all of a
+  runtime's scenes mixed checks' side-by-side scenes (render-post, unity-volumes, scene-pictures failed). Bards only
+  loads Single, so this is the safer choice; additive scenes would need the host to say which scenes are "loaded".
+
+### Bards' flat look (19 Dec)
+- Masonry is done in the renderer (20 Dec), but the built world's landmark walls (ruins, castle town) are scene
+  MeshRenderers the converter turns into `Model` components with a plain PBR .kmodel material, so they don't reach it.
+  The render side is ready: a Model with `m_Materials` (Unity's .mat paths, written as material documents, as script
+  fields already are) draws those sub-meshes with the flat look. Asked the engine lane (UnityConverter.MeshRenderer)
+  to add `m_Materials` for materials whose shader is one Kettle draws itself (`ScriptMaterial.Runs`).
+- Skinned meshes on Flat Lit (20 Dec): drawn by the lit shader's own flat mode (Material Params2.z), since the foliage
+  shader can't move bones. Same look as the rigid path (the check compares them: 0 px apart). No wind sway or draw
+  fade on skinned ones (Bards' skinned Flat Lit meshes are characters, which don't sway).
+
+### Bards' wheels (20 Dec)
+- Bards sets its glass look (`_BardsGlassLook/Rim/Shape/Line/Under`) in GlassBackdrop.ApplyGlobals, called only by
+  GlassBackdropFeature (a URP renderer feature the port drops). Kettle uses the FrostedGlass defaults when they're unset;
+  if the port calls ApplyGlobals each frame, the wheels follow Bards' own values.
+
+### The town at night (20 Dec)
+- Bards' Overworld has no NightLight components (no lanterns or lit windows) and no point lights in the town; its
+  night is the moon (the Night profile's sun: 0.45 × (0.55, 0.65, 1), shadow strength 0.6), Trilight ambient and the
+  night grade (exposure, contrast, saturation, split toning, vignette). Kettle now has the equator; the rest was there.
+- The town's ground is the Terrain with Bards/Flat Terrain as its materialTemplate (Atmosphere sets it). Render draws
+  it now (20 Dec), but its painted Ground layer needs the converter, and the roads and cobbles are GroundDetail's
+  (Road Mask.png), not done yet.
+
+### The D3D12 ground-fog fault (20 Dec)
+Windows CI (WARP, the Microsoft Basic Render Driver) loses its device in `render-ground-fog`'s first fog frame in
+some runs. With KETTLE_GPU_DEBUG=1 the debug layer is on, but its messages go to OutputDebugString, so nothing
+reached the log. Now, with that variable set on Windows, the device turns DRED on (auto-breadcrumbs, page faults)
+before it is made, and a lost device prints the removal reason, the unfinished command lists' operations around
+where the GPU stopped (with the draw and clear counts up to there), any page fault with the allocations at that
+address, and the debug layer's last 40 stored messages (`checks/Kettle.Checks/D3D12Diagnostics.cs`, run by the checks: turned on before their device is made, reported when a check loses it). The
+check's failure also lists the frame's render-graph passes so the counts map to a pass. Not proven yet: the cause.
+Recreating the device after the fault failed ("direct3d12 unsupported") because on D3D12 a lost device stays alive
+while anything made on it is, and SDL's probe then gets it back. One such leak is fixed (the fog's height texture
+was kept on the FloatTexture, outside the renderer; it is now the renderer's and disposed with it). If recreation
+still fails, the skip now says so instead of "no GPU here".
+
+### Render's size budget (20 Dec)
+Kettle.Render reached its 256 KB assembly budget with Bards' shaders (glass line, glow, flat terrain, the scene view,
+the shader loader). Raised to 320 KB. It holds the renderer and Unity's render API, and grows with what Bards uses.
+Ground detail (roads) will add more. If that's not wanted, the Unity-facing half (ScriptMesh, ScriptMaterial,
+Components) could split into its own module.
+
+### The built world by day (20 Dec)
+With the converted Ground layer, the Overworld's ground is Bards' painted map, drawn by Flat Terrain: roads, the
+river, the town's grey plaza (docs/status/render/bards-ground-map.png, bards-town-day.png, bards-ruins-day.png).
+The town's pale ground is the map's plaza under the morning ground fog, not missing paint. Still to come: Bards'
+GroundDetail (cobbles, ruts, moss and specks near the camera, from the road mask), which needs its own terrain shader.

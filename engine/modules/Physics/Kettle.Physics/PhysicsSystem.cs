@@ -196,10 +196,11 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         found.Clear();
         if (rb == null && OwnerOf(e) is { } owner)
         {
-            // Unity's compound bodies: colliders under an object with a rigidbody are part of its body
+            // Unity's compound bodies: colliders under an object with a rigidbody are part of its body. The owner
+            // rebuilds when one here is on and not in it yet, or is in it and now off.
             e.GetComponents(found);
             foreach (var c in found)
-                if (c.isActiveAndEnabled && PartOf(c) == null) { Dirty(owner); break; }
+                if (c.isActiveAndEnabled != (PartOf(c) != null)) { Dirty(owner); break; }
             found.Clear();
             return;
         }
@@ -345,10 +346,20 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
 
     // ---- the loop ----
 
+    /// <summary>A script made a body kinematic or dynamic (Rigidbody.isKinematic is a plain field, as in Unity, so the
+    /// change is seen here): its body is made again with the new motion. A client's copy of a horse is kinematic until
+    /// its own rider takes it, for one.</summary>
+    static bool MotionChanged(Part p)
+    {
+        if (p.rb == null || p.motion == Motion.Static) return false;
+        bool kinematic = p.rb.isKinematic || (p.rb.constraints & RigidbodyConstraints.FreezeAll) == RigidbodyConstraints.FreezeAll;
+        return kinematic != (p.motion == Motion.Kinematic);
+    }
+
     public void FixedStep(float dt)
     {
         // a script moved an object to another layer: its body is made again in that layer
-        foreach (var kv in parts) if (kv.Value.layer != kv.Key.layer) Dirty(kv.Key);
+        foreach (var kv in parts) if (kv.Value.layer != kv.Key.layer || MotionChanged(kv.Value)) Dirty(kv.Key);
         foreach (var kv in triggerParts) if (kv.Value.layer != kv.Key.layer) Dirty(kv.Key);
         Sync();
         if (world == null || parts.Count + triggerParts.Count == 0) return;

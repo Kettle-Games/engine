@@ -17,8 +17,10 @@ public struct CombineInstance
 /// <summary>
 /// A mesh made in code, with Unity's API (written from Unity's documentation): vertices, normals, UVs, colours and
 /// triangles per sub-mesh. Triangles wind clockwise seen from the front, as in Unity. The renderer gets a
-/// <see cref="MeshData"/> built from it when it changes. Kettle's vertices have no colour, so each sub-mesh is drawn
-/// with its vertices' average colour multiplied into the material's (as the converter does for imported meshes).
+/// <see cref="MeshData"/> built from it when it changes. Kettle's lit shader reads no vertex colour, so each sub-mesh is
+/// drawn with its vertices' average colour multiplied into the material's (as the converter does for imported meshes);
+/// the colours and UV channels 1 and 2 are kept per vertex too (<see cref="MeshData.Extras"/>) for the shaders that
+/// read them (Bards' foliage).
 /// </summary>
 public sealed class Mesh : Object, ITriangleSource
 {
@@ -28,6 +30,7 @@ public sealed class Mesh : Object, ITriangleSource
     Vector3[] positions = [], normalArray = [];
     Vector4[] tangentArray = [];
     Vector2[] uv0 = [];
+    Vector4[] channel1 = [], channel2 = [];
     Color[] colorArray = [];
     BoneWeight[] weightArray = [];
     Matrix4x4[] poseArray = [];
@@ -46,7 +49,7 @@ public sealed class Mesh : Object, ITriangleSource
         var m = new Mesh
         {
             indexFormat = indexFormat, positions = Copy(positions), normalArray = Copy(normalArray), tangentArray = Copy(tangentArray),
-            uv0 = Copy(uv0), colorArray = Copy(colorArray), box = box, weightArray = Copy(weightArray), poseArray = Copy(poseArray),
+            uv0 = Copy(uv0), channel1 = Copy(channel1), channel2 = Copy(channel2), colorArray = Copy(colorArray), box = box, weightArray = Copy(weightArray), poseArray = Copy(poseArray),
         };
         m.subs = new List<int>[subs.Length];
         for (int i = 0; i < subs.Length; i++) m.subs[i] = new List<int>(subs[i]);
@@ -57,20 +60,25 @@ public sealed class Mesh : Object, ITriangleSource
     /// <summary>Kettle keeps every mesh's data: always true.</summary>
     public bool isReadable => true;
 
-    // Unity's getters hand out copies, and so do these
-    public Vector3[] vertices { get => (Vector3[])positions.Clone(); set { positions = Copy(value); Touch(); } }
-    public Vector3[] normals { get => (Vector3[])normalArray.Clone(); set { normalArray = Copy(value); Touch(); } }
-    public Vector4[] tangents { get => (Vector4[])tangentArray.Clone(); set { tangentArray = Copy(value); Touch(); } }
-    public Vector2[] uv { get => (Vector2[])uv0.Clone(); set { uv0 = Copy(value); Touch(); } }
-    public Color[] colors { get => (Color[])colorArray.Clone(); set { colorArray = Copy(value); Touch(); } }
+    // Unity's getters hand out copies, and so do these; the setters copy into the arrays already held when the length
+    // is the same (Bards rewrites cloth and hair every frame: no allocation then)
+    public Vector3[] vertices { get => (Vector3[])positions.Clone(); set { positions = Into(positions, value); Touch(); } }
+    public Vector3[] normals { get => (Vector3[])normalArray.Clone(); set { normalArray = Into(normalArray, value); Touch(); } }
+    public Vector4[] tangents { get => (Vector4[])tangentArray.Clone(); set { tangentArray = Into(tangentArray, value); Touch(); } }
+    public Vector2[] uv { get => (Vector2[])uv0.Clone(); set { uv0 = Into(uv0, value); Touch(); } }
+    /// <summary>UV channel 1 (Unity's second; the first two numbers of <see cref="SetUVs(int, List{Vector4})"/>'s).</summary>
+    public Vector2[] uv2 { get => Two(channel1); set { channel1 = Four(value); Touch(); } }
+    /// <summary>UV channel 2 (Unity's third).</summary>
+    public Vector2[] uv3 { get => Two(channel2); set { channel2 = Four(value); Touch(); } }
+    public Color[] colors { get => (Color[])colorArray.Clone(); set { colorArray = Into(colorArray, value); Touch(); } }
 
     /// <summary>Each vertex's bones and weights, for a <see cref="SkinnedMeshRenderer"/> (one per vertex).</summary>
-    public BoneWeight[] boneWeights { get => (BoneWeight[])weightArray.Clone(); set { weightArray = Copy(value); Touch(); } }
+    public BoneWeight[] boneWeights { get => (BoneWeight[])weightArray.Clone(); set { weightArray = Into(weightArray, value); Touch(); } }
 
     /// <summary>Each bone's matrix from the mesh's space into the bone's at the pose the mesh was modelled in, in
     /// Kettle's row-vector (System.Numerics) order: the transpose of how Unity prints it. Indexed as the renderer's
     /// <see cref="SkinnedMeshRenderer.bones"/>.</summary>
-    public Matrix4x4[] bindposes { get => (Matrix4x4[])poseArray.Clone(); set { poseArray = Copy(value); Touch(); } }
+    public Matrix4x4[] bindposes { get => (Matrix4x4[])poseArray.Clone(); set { poseArray = Into(poseArray, value); Touch(); } }
 
     public void GetBoneWeights(List<BoneWeight> into) { into.Clear(); into.AddRange(weightArray); }
     public void GetBindposes(List<Matrix4x4> into) { into.Clear(); into.AddRange(poseArray); }
@@ -125,23 +133,38 @@ public sealed class Mesh : Object, ITriangleSource
     public void SetColors(List<Color> list) { colorArray = Fill(colorArray, list); Touch(); }
     public void SetColors(Color[] array) => colors = array;
 
-    /// <summary>UV channel 0 is drawn with; the others are taken and dropped (Kettle's vertices have one).</summary>
-    public void SetUVs(int channel, List<Vector2> list) { if (channel == 0) { uv0 = Fill(uv0, list); Touch(); } }
-    public void SetUVs(int channel, Vector2[] array) { if (channel == 0) uv = array; }
+    /// <summary>UV channel 0 is drawn with; channels 1 and 2 are kept for the shaders that read them (Bards'
+    /// foliage: a leaf card's centre and corner); the others are taken and dropped.</summary>
+    public void SetUVs(int channel, List<Vector2> list)
+    {
+        if (channel == 0) uv0 = Fill(uv0, list);
+        else SetChannel(channel, list?.Count ?? 0, i => new Vector4(list[i], 0, 0));
+        Touch();
+    }
+    public void SetUVs(int channel, Vector2[] array) => SetUVs(channel, array == null ? null : new List<Vector2>(array));
     public void SetUVs(int channel, List<Vector3> list)
     {
-        if (channel != 0) return;
-        uv0 = new Vector2[list?.Count ?? 0];
-        for (int i = 0; i < uv0.Length; i++) uv0[i] = new Vector2(list[i].X, list[i].Y);
+        if (channel == 0) { uv0 = new Vector2[list?.Count ?? 0]; for (int i = 0; i < uv0.Length; i++) uv0[i] = new Vector2(list[i].X, list[i].Y); }
+        else SetChannel(channel, list?.Count ?? 0, i => new Vector4(list[i], 0));
         Touch();
     }
     public void SetUVs(int channel, List<Vector4> list)
     {
-        if (channel != 0) return;
-        uv0 = new Vector2[list?.Count ?? 0];
-        for (int i = 0; i < uv0.Length; i++) uv0[i] = new Vector2(list[i].X, list[i].Y);
+        if (channel == 0) { uv0 = new Vector2[list?.Count ?? 0]; for (int i = 0; i < uv0.Length; i++) uv0[i] = new Vector2(list[i].X, list[i].Y); }
+        else SetChannel(channel, list?.Count ?? 0, i => list[i]);
         Touch();
     }
+
+    void SetChannel(int channel, int count, Func<int, Vector4> at)
+    {
+        if (channel != 1 && channel != 2) return;
+        var into = new Vector4[count];
+        for (int i = 0; i < count; i++) into[i] = at(i);
+        if (channel == 1) channel1 = into; else channel2 = into;
+    }
+
+    static Vector2[] Two(Vector4[] a) { var r = new Vector2[a.Length]; for (int i = 0; i < a.Length; i++) r[i] = new Vector2(a[i].X, a[i].Y); return r; }
+    static Vector4[] Four(Vector2[] a) { var r = new Vector4[a?.Length ?? 0]; for (int i = 0; i < r.Length; i++) r[i] = new Vector4(a[i], 0, 0); return r; }
 
     public void SetTriangles(int[] indices, int submesh, bool calculateBounds = true, int baseVertex = 0)
         => SetTriangles((IReadOnlyList<int>)(indices ?? []), submesh, calculateBounds, baseVertex);
@@ -197,7 +220,7 @@ public sealed class Mesh : Object, ITriangleSource
     /// <summary>Empties the mesh (Unity keeps the vertex layout; there is only one here).</summary>
     public void Clear(bool keepVertexLayout = true)
     {
-        positions = []; normalArray = []; tangentArray = []; uv0 = []; colorArray = []; weightArray = []; poseArray = [];
+        positions = []; normalArray = []; tangentArray = []; uv0 = []; channel1 = []; channel2 = []; colorArray = []; weightArray = []; poseArray = [];
         subs = [new()];
         box = default;
         Touch();
@@ -206,7 +229,8 @@ public sealed class Mesh : Object, ITriangleSource
     /// <summary>Normals from the triangles: each vertex takes the area-weighted sum of its faces' normals.</summary>
     public void RecalculateNormals()
     {
-        var n = new Vector3[positions.Length];
+        var n = normalArray.Length == positions.Length ? normalArray : new Vector3[positions.Length];
+        Array.Clear(n);
         foreach (var s in subs)
             for (int t = 0; t + 2 < s.Count; t += 3)
             {
@@ -276,7 +300,7 @@ public sealed class Mesh : Object, ITriangleSource
         {
             if (!dirty) return data;
             dirty = false;
-            data.Vertices.Clear(); data.Indices.Clear(); data.SubMeshes.Clear(); data.Skin.Clear(); data.BindPoses.Clear();
+            data.Vertices.Clear(); data.Indices.Clear(); data.SubMeshes.Clear(); data.Skin.Clear(); data.BindPoses.Clear(); data.Extras.Clear();
             bool hasNormals = normalArray.Length == positions.Length, hasUv = uv0.Length == positions.Length;
             bool hasTangents = tangentArray.Length == positions.Length;
             for (int i = 0; i < positions.Length; i++)
@@ -284,6 +308,14 @@ public sealed class Mesh : Object, ITriangleSource
                 {
                     Tangent = hasTangents ? tangentArray[i] : default,
                 });
+            bool hasColours = colorArray.Length == positions.Length, hasUv1 = channel1.Length == positions.Length, hasUv2 = channel2.Length == positions.Length;
+            if (positions.Length > 0 && (hasColours || hasUv1 || hasUv2))
+                for (int i = 0; i < positions.Length; i++)
+                    data.Extras.Add(new VertexExtra
+                    {
+                        Color = hasColours ? (Vector4)colorArray[i] : Vector4.One,
+                        Uv1 = hasUv1 ? channel1[i] : default, Uv2 = hasUv2 ? channel2[i] : default,
+                    });
             if (weightArray.Length == positions.Length && positions.Length > 0)
             {
                 // weights normalized, bones beyond the bind poses dropped (they would read past the frame's bones)
@@ -303,7 +335,6 @@ public sealed class Mesh : Object, ITriangleSource
                 ushort J(int b) => Ok(b) ? (ushort)b : (ushort)0;
             }
             if (subColors.Length != subs.Length) subColors = new Color[subs.Length];
-            bool hasColours = colorArray.Length == positions.Length;
             for (int s = 0; s < subs.Length; s++)
             {
                 int first = data.Indices.Count;
@@ -335,6 +366,14 @@ public sealed class Mesh : Object, ITriangleSource
     public override string ToString() => $"{name} (Mesh)";
 
     static T[] Copy<T>(T[] a) => a == null ? [] : (T[])a.Clone();
+
+    static T[] Into<T>(T[] into, T[] value)
+    {
+        if (value == null) return [];
+        if (into.Length != value.Length) return (T[])value.Clone();
+        Array.Copy(value, into, value.Length);
+        return into;
+    }
 
     static T[] Fill<T>(T[] into, List<T> list)
     {

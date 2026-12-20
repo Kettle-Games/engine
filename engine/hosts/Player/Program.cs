@@ -7,7 +7,7 @@ using Kettle.Render;
 // kettle-player: runs a built game from the content folder beside it. No editor code is in this program.
 // Opens a window and plays; or headless: --frames N runs N frames, --shot x.png renders and saves the last one,
 // --dump state.json writes the live state, --wav sound.wav writes what it heard (rendered in step with the frames).
-// --record-input FILE keeps every frame's input (F8 marks a moment for shot lists); --replay-input FILE plays one back
+// --look "x,y,z>x,y,z" takes the shot from that eye toward that point. --record-input FILE keeps every frame's input (F8 marks a moment for shot lists); --replay-input FILE plays one back
 // (with --deterministic, the same run). --xr plays in a headset through the system's OpenXR runtime. The window opens as build.json beside it says (the target's resolution,
 // windowed or fullscreen); --windowed and --fullscreen override it. The log also goes to player.log in the per-user
 // folder (Application.persistentDataPath), the last run's to player-prev.log; the install folder is never written.
@@ -103,33 +103,113 @@ static class Player
                 Kettle.GameUI.GameUiOverlay uiOverlay = null;
                 var clock = Stopwatch.StartNew();
                 double last = 0;
-                // --click "Label"[@frame]: presses the game's button with that text at that frame (60 by default)
-                string click = ArgValue(args, "--click");
-                int clickAt = 60;
-                if (click != null && click.LastIndexOf('@') is int at and > 0 && int.TryParse(click[(at + 1)..], out int f)) { clickAt = f; click = click[..at]; }
-                // --hold "w@60-180": holds a key (a letter, or space) from one frame to another, as if pressed
-                var (holdKey, holdFrom, holdTo) = HoldArg(ArgValue(args, "--hold"));
-                for (int i = 0; i < frames; i++)
+                // --click "Label"[@frame]: presses the game's button with that text at that frame (60 by default); may be
+                // given more than once. --type "TEXT"[@frame]: types into the focused text field, as keys would.
+                var clicks = FrameArgs(args, "--click", 60);
+                var typings = FrameArgs(args, "--type", 60);
+                // --hold "w@60-180": holds a key (a letter, a digit, space or shift) from one frame to another, as if pressed;
+                // may be given more than once
+                var holds = new List<(int key, int from, int to)>();
+                for (int k = 0; k + 1 < args.Length; k++)
+                    if (args[k] == "--hold" && HoldArg(args[k + 1]) is { key: > 0 } held) holds.Add(held);
+                var aims = new List<(System.Numerics.Vector2 d, int from, int to)>();
+                for (int k = 0; k + 1 < args.Length; k++)
+                    if (args[k] == "--aim" && args[k + 1].Split('@') is [var mv, var span] && mv.Split(',') is [var mx, var my]
+                        && span.Split('-') is [var ma, var mb] && int.TryParse(ma, out int af) && int.TryParse(mb, out int at2))
+                        aims.Add((new System.Numerics.Vector2(float.Parse(mx, System.Globalization.CultureInfo.InvariantCulture),
+                            float.Parse(my, System.Globalization.CultureInfo.InvariantCulture)), af, at2));
+                // --place "Name+dx,dy,dz@frame": puts the local player's body there, by that object (a test's way to reach
+                // something; what happens there is the game's own: landing on a horse mounts it)
+                var places = FrameArgs(args, "--place", 60);
+                // --player PlayerController: offline (no network session), the local player is the object with a component
+                // of that type, for --place and --stand
+                string playerType = ArgValue(args, "--player");
+                var watches = FrameArgs(args, "--watch", 0);
+                // --stand "Name:axis:metres@frame": the local player stands that far from the object along one of its
+                // whole object's axes (+x, -x, +z or -z of the scene object it is part of), on the ground, facing it
+                var stands = FrameArgs(args, "--stand", 60);
+                // --net-stats N: every N frames, the session's bytes sent and received so far
+                int netStats = ArgValue(args, "--net-stats") is { } ns && int.TryParse(ns, out int nsn) ? nsn : 0;
+                // --after-players N: --frames counts from when N others are in the room (a game that hosts from its own
+                // menu), or from two minutes on if they don't come. --shot-only: frames are played but only the shot is
+                // drawn (a software GPU can take most of a second over a big scene).
+                int afterPlayers = ArgValue(args, "--after-players") is { } ap && int.TryParse(ap, out int apn) ? apn : 0;
+                // --stats "riding@600-900": every zone, system and script type timed in the process from frame a to b, with
+                // the bytes allocated, logged at b (may be given more than once; with --shot-only those frames are drawn)
+                var statWindows = new List<(string label, int from, int to)>();
+                for (int k = 0; k + 1 < args.Length; k++)
+                    if (args[k] == "--stats" && args[k + 1].Split('@') is [var sl, var sspan] && sspan.Split('-') is [var sa, var sb]
+                        && int.TryParse(sa, out int sf) && int.TryParse(sb, out int st) && st > sf)
+                        statWindows.Add((sl, sf, st));
+                if (statWindows.Count > 0) Profiler.StartStats();
+                Zone uiZone = Profiler.Zone("game UI"), drawZone = Profiler.Zone("render");
+                bool shotOnly = args.Contains("--shot-only");
+                int end = afterPlayers > 0 ? int.MaxValue : frames;
+                for (int i = 0; i < end; i++)
                 {
-                    if (holdKey > 0 && (i == holdFrom || i == holdTo)) { Keyboard.Hold(holdKey, i == holdFrom); Log.Info($"{(i == holdFrom ? "holding" : "let go of")} key {holdKey} at frame {i}"); }
-                    if (click != null && i == clickAt)
-                        Log.Info(Kettle.GameUI.Selectable.ClickLabelled(click) ? $"clicked \"{click}\" at frame {i}" : $"no button reads \"{click}\" at frame {i}");
-                    if (holdKey > 0) InputDevices.Read();   // the held key, read as the keyboard
+                    if (end == int.MaxValue && (net.Clients.Count >= afterPlayers || clock.Elapsed.TotalSeconds > 120))
+                    {
+                        end = i + frames;
+                        Log.Info(net.Clients.Count >= afterPlayers ? $"net: {net.Clients.Count} other player(s) in at frame {i}; {frames} frames more"
+                            : $"net: {net.Clients.Count} of {afterPlayers} other players came in two minutes; {frames} frames more");
+                    }
+                    foreach (var (holdKey, holdFrom, holdTo) in holds)
+                        if (i == holdFrom || i == holdTo)
+                        {
+                            if (holdKey >= MouseKey) Kettle.Platform.Mouse.Hold((Kettle.Platform.Mouse.Button)(holdKey - MouseKey), i == holdFrom);
+                            else Keyboard.Hold(holdKey, i == holdFrom); Log.Info($"{(i == holdFrom ? "holding" : "let go of")} key {holdKey} at frame {i}");
+                        }
+                    // --aim "dx,dy@a-b": the mouse moves that many pixels a frame (y down) from frame a to b
+                    if (aims.Count > 0)
+                    {
+                        var move = System.Numerics.Vector2.Zero;
+                        foreach (var (d, from, to) in aims) if (i >= from && i < to) move += d;
+                        Kettle.Platform.Mouse.Move(move);
+                    }
+                    foreach (var (place, at) in places)
+                        if (i == at) Log.Info(PlaceLocalPlayer(net, runtime, place, playerType));
+                    foreach (var (stand, at) in stands)
+                        if (i == at) Log.Info(StandLocalPlayer(net, runtime, stand, playerType));
+                    if (netStats > 0 && i % netStats == 0 && net.IsConnected) Log.Info($"net: frame {i}, {net.BytesSent} B sent, {net.BytesReceived} B received");
+                    // --watch Name: with --net-stats, where every object of that name is, each time
+                    if (netStats > 0 && i % netStats == 0 && runtime.ActiveScene != null)
+                        foreach (var (watch, _) in watches) Log.Info($"watch {watch} at frame {i}: {Watched(runtime.ActiveScene, watch)}");
+                    foreach (var (click, at) in clicks)
+                        if (i == at) Log.Info(Kettle.GameUI.Selectable.ClickLabelled(click) ? $"clicked \"{click}\" at frame {i}" : $"no button reads \"{click}\" at frame {i}");
+                    foreach (var (typed, at) in typings)
+                        if (i == at) Log.Info(Kettle.GameUI.TMP_InputField.TypeInFocused(typed) ? $"typed \"{typed}\" at frame {i}" : $"no text field to type \"{typed}\" in at frame {i}");
+                    if (holds.Count > 0 || aims.Count > 0) InputDevices.Read();   // the held keys, read as the keyboard
+                    bool inStats = false;
+                    foreach (var (_, sFrom, sTo) in statWindows)
+                    {
+                        if (i == sFrom) Profiler.ResetStats();
+                        if (i >= sFrom && i < sTo) inStats = true;
+                    }
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;
-                    if (renderer != null) DrawGameUi(gameUi, renderer, ref uiOverlay);
-                    if (renderer != null && runtime.ActiveScene != null && i < frames - 1) renderer.Render(runtime.ActiveScene);
+                    using (uiZone.Begin()) if (renderer != null) DrawGameUi(gameUi, renderer, ref uiOverlay);
+                    using (drawZone.Begin())
+                        if (renderer != null && runtime.ActiveScene != null && i < end - 1 && (!shotOnly || inStats)) renderer.Render(runtime.ActiveScene);
                     Profiler.Frame();
+                    foreach (var (label, _, sTo) in statWindows) if (i == sTo - 1) Log.Info(Profiler.StatsReport(label));
                     // --realtime: frames at the game's pace (a networked run, where others move meanwhile)
                     if (realtime) while (clock.Elapsed.TotalSeconds < (i + 1) * runtime.FrameStep) Thread.Sleep(1);
                 }
+                if (runtime.ActiveScene != null) Log.Info("in scene " + runtime.ActiveScene.name);
+                foreach (var other in runtime.Scenes)
+                    if (other != runtime.ActiveScene) Log.Info($"also loaded: {other.name}: {string.Join(", ", other.roots.Select(e => e.name))}");
                 // the shot is the last of --frames (a host's, before it waits alone: its players are still there)
                 if (renderer != null && runtime.ActiveScene != null)
                 {
+                    // --look "x,y,z>x,y,z": the shot from that eye toward that point (60° tall), not the game's camera
+                    if (LookArg(ArgValue(args, "--look")) is var (eye, toward)) renderer.SetCamera(eye, toward, 60);
                     GpuDevice.WritePng(shot, renderer.RenderAndRead(runtime.ActiveScene), w, h);
                     Log.Info("shot → " + shot);
                 }
+                // --dump-shot state.json: the live state as the shot was taken (a host's, before it waits alone)
+                if (ArgValue(args, "--dump-shot") is { } dumpShot && runtime.ActiveScene != null) { File.WriteAllText(dumpShot, SceneFormat.Write(runtime.ActiveScene.Dump())); Log.Info("state at the shot → " + dumpShot); }
+                if (net.IsConnected || net.BytesSent > 0) Log.Info($"net: {net.BytesSent} B sent, {net.BytesReceived} B received in all");
                 // --until-alone: a host keeps playing until every player has left (or a minute passes)
                 if (net.IsServer && args.Contains("--until-alone"))
                     net.WaitAlone(60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; });
@@ -138,7 +218,7 @@ static class Player
                 if (net.IsClient && !net.IsServer && args.Contains("--until-still"))
                     Log.Info(net.WaitStill(double.TryParse(ArgValue(args, "--until-still"), System.Globalization.CultureInfo.InvariantCulture, out double quiet) ? quiet : 1.5, 60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; })
                         ? "net: everyone has stopped" : "net: still moving after a minute");
-                Log.Info($"{frames} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
+                Log.Info($"{(afterPlayers > 0 ? end : frames)} frames in {clock.Elapsed.TotalMilliseconds:F1} ms; {runtime.Problems.Count} problem(s)");
                 if (ArgValue(args, "--dump") is { } dump && runtime.ActiveScene != null) { File.WriteAllText(dump, SceneFormat.Write(runtime.ActiveScene.Dump())); Log.Info("state → " + dump); }
                 if (ArgValue(args, "--wav") is { } wav) { audio.WriteWav(wav); Log.Info($"sound → {wav} ({audio.CapturedFrames} samples)"); }
                 audio.Dispose();
@@ -369,14 +449,151 @@ static class Player
         return (int.Parse(parts[0]), int.Parse(parts[1]));
     }
 
+    const int MouseKey = 1000;   // HoldArg's mouse buttons: MouseKey + the button
+
     /// <summary>"w@60-180" → (W's scancode, 60, 180); a letter or "space"; (0, …) when absent or unreadable.</summary>
     static (int key, int from, int to) HoldArg(string arg)
     {
         if (arg == null || arg.Split('@') is not [var name, var span] || span.Split('-') is not [var a, var b]
             || !int.TryParse(a, out int from) || !int.TryParse(b, out int to)) return (0, 0, 0);
         name = name.Trim().ToLowerInvariant();
-        int key = name == "space" ? 44 : name.Length == 1 && name[0] is >= 'a' and <= 'z' ? 4 + (name[0] - 'a') : 0;
+        int key = name switch
+        {
+            "space" => 44, "shift" => 225, "tab" => 43, "ctrl" => 224,
+            "mouse1" => MouseKey, "mouse2" => MouseKey + 2,   // the left and right mouse buttons
+            _ when name.Length == 1 && name[0] is >= 'a' and <= 'z' => 4 + (name[0] - 'a'),
+            _ when name.Length == 1 && name[0] is >= '1' and <= '9' => 30 + (name[0] - '1'),
+            "0" => 39,
+            _ => 0,
+        };
         return (key, from, to);
+    }
+
+    /// <summary>--watch: every object of that name in the scene, where it is.</summary>
+    static string Watched(LiveScene scene, string name)
+    {
+        var found = new List<string>();
+        void Walk(List<Entity> list)
+        {
+            foreach (var e in list)
+            {
+                if (e.name == name) { var p = e.transform.position; found.Add(FormattableString.Invariant($"({p.X:F2}, {p.Y:F2}, {p.Z:F2}) yaw {e.transform.eulerAngles.Y:F1}")); }
+                Walk(e.children);
+            }
+        }
+        Walk(scene.roots);
+        return found.Count == 0 ? "none" : string.Join(" ", found);
+    }
+
+    /// <summary>The networked local player, else (offline) the object with a component of <paramref name="type"/>.</summary>
+    static Entity LocalPlayer(Kettle.Net.NetworkSession net, Runtime runtime, string type)
+    {
+        if (net.Objects.Values.FirstOrDefault(o => o.IsLocalPlayer) is { } networked) return networked.entity;
+        if (type == null) return null;
+        foreach (var scene in runtime.Scenes)
+            foreach (var e in scene.Entities)
+                foreach (var b in e.GetComponents<Behaviour>())
+                    if (b.GetType().Name == type) return e;
+        return null;
+    }
+
+    /// <summary>--stand: the local player's body beside an object, on the ground, facing it.</summary>
+    static string StandLocalPlayer(Kettle.Net.NetworkSession net, Runtime runtime, string spec, string playerType)
+    {
+        var scene = runtime.ActiveScene;
+        if (spec.Split(':') is not [var name, var axis, var metres] || !float.TryParse(metres, System.Globalization.CultureInfo.InvariantCulture, out float distance))
+            return $"stand: \"{spec}\" isn't Name:axis:metres";
+        var target = scene == null ? null : FindNamed(scene.roots, name);
+        if (target == null) return $"stand: no \"{name}\" in the scene";
+        var whole = target;
+        while (whole.parent != null) whole = whole.parent;
+        var local = axis switch { "+x" => System.Numerics.Vector3.UnitX, "-x" => -System.Numerics.Vector3.UnitX, "-z" => -System.Numerics.Vector3.UnitZ, _ => System.Numerics.Vector3.UnitZ };
+        var from = System.Numerics.Vector3.Transform(local, whole.transform.rotation);
+        from.Y = 0;
+        from = System.Numerics.Vector3.Normalize(from);
+        var at = target.transform.position;
+        var stand = at + from * distance;
+        var hits = new Kettle.Physics.RaycastHit[16];
+        int n = Kettle.Physics.Physics.RaycastNonAlloc(new System.Numerics.Vector3(stand.X, at.Y + 5, stand.Z), -System.Numerics.Vector3.UnitY, hits, 20f);
+        float ground = at.Y;
+        bool found = false;
+        for (int k = 0; k < n; k++)
+            if (hits[k].collider != null && hits[k].collider.name.Contains("Terrain") && (!found || hits[k].point.Y > ground)) { ground = hits[k].point.Y; found = true; }
+        stand.Y = ground + 0.3f;
+        var turn = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, MathF.Atan2(-from.X, -from.Z));
+        var player = LocalPlayer(net, runtime, playerType);
+        if (player == null) return "stand: no local player";
+        var body = player.GetComponentInChildren<Kettle.Physics.Rigidbody>();
+        if (body == null) return "stand: the local player has no body";
+        body.position = stand; body.rotation = turn; body.linearVelocity = System.Numerics.Vector3.Zero;
+        body.transform.SetPositionAndRotation(stand, turn);
+        return $"stood the local player {distance} m off {name} ({axis}) at {stand}";
+    }
+
+    static Entity FindNamed(List<Entity> list, string n)
+    {
+        foreach (var e in list)
+        {
+            if (e.name == n) return e;
+            if (FindNamed(e.children, n) is { } f) return f;
+        }
+        return null;
+    }
+
+    /// <summary>--place: the local player's body (its first Rigidbody) to an object's position plus an offset.</summary>
+    static string PlaceLocalPlayer(Kettle.Net.NetworkSession net, Runtime runtime, string spec, string playerType)
+    {
+        var scene = runtime.ActiveScene;
+        string name = spec, off = null;
+        if (spec.IndexOf('+') is int plus and > 0) { name = spec[..plus]; off = spec[(plus + 1)..]; }
+        var offset = System.Numerics.Vector3.Zero;
+        if (off != null && off.Split(',') is [var x, var y, var z])
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            offset = new(float.Parse(x, inv), float.Parse(y, inv), float.Parse(z, inv));
+        }
+        var target = scene == null ? null : FindNamed(scene.roots, name);
+        if (target == null) return $"place: no \"{name}\" in the scene";
+        var player = LocalPlayer(net, runtime, playerType);
+        if (player == null) return "place: no local player";
+        var body = player.GetComponentInChildren<Kettle.Physics.Rigidbody>();
+        var to = target.transform.position + offset;
+        if (body != null) { body.position = to; body.linearVelocity = System.Numerics.Vector3.Zero; }
+        else player.transform.position = to;
+        return $"placed the local player by {name} at {to}";
+    }
+
+    /// <summary>Every "TEXT[@frame]" given after <paramref name="name"/>, with its frame (<paramref name="frame"/> when none).</summary>
+    static List<(string text, int frame)> FrameArgs(string[] a, string name, int frame)
+    {
+        var found = new List<(string, int)>();
+        for (int i = 0; i + 1 < a.Length; i++)
+        {
+            if (a[i] != name) continue;
+            string v = a[i + 1];
+            if (v.LastIndexOf('@') is int at and > 0 && int.TryParse(v[(at + 1)..], out int f)) found.Add((v[..at], f));
+            else found.Add((v, frame));
+        }
+        return found;
+    }
+
+    static (System.Numerics.Vector3 eye, System.Numerics.Quaternion toward)? LookArg(string arg)
+    {
+        if (arg == null || arg.Split('>') is not [var e, var t] || !Point(e, out var eye) || !Point(t, out var target)) return null;
+        var d = target - eye;
+        if (d.LengthSquared() < 1e-8f) return null;
+        // the rotation that turns +Z to d with +Y up (yaw, then pitch)
+        float yaw = MathF.Atan2(d.X, d.Z), pitch = -MathF.Atan2(d.Y, MathF.Sqrt(d.X * d.X + d.Z * d.Z));
+        return (eye, System.Numerics.Quaternion.CreateFromYawPitchRoll(yaw, pitch, 0));
+
+        static bool Point(string text, out System.Numerics.Vector3 p)
+        {
+            p = default;
+            var c = text.Split(',');
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (c.Length != 3 || !float.TryParse(c[0], inv, out p.X) || !float.TryParse(c[1], inv, out p.Y) || !float.TryParse(c[2], inv, out p.Z)) return false;
+            return true;
+        }
     }
 
     static string ArgValue(string[] a, string name)

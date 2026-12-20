@@ -9,7 +9,8 @@ public enum Role { Owner, Editor, Viewer, Agent }
 /// A shared editing session (<c>kettle serve</c>): holds the project and puts everyone's edits in one order. Each edit
 /// gets the next number and goes to everyone, its sender included, who applies it in that order. The last write to a
 /// property wins; an edit that can't apply where it lands is refused with a message. Undo is per person: it takes
-/// back that person's latest edit, and is refused when someone else has since changed the same thing. Presence
+/// back that person's latest edit; when someone else has since changed the same thing, it is put back over theirs all
+/// the same and the undoer is told who (as the kernel's <c>undo mine</c>). Presence
 /// (selection, camera, who you follow) and soft locks are shared; only saved data is (each person runs their own
 /// game). Messages are JSON objects with a "t" (type); see <see cref="SessionClient"/> for the other side.
 /// </summary>
@@ -65,6 +66,7 @@ public sealed class SessionServer : IDisposable
         public Entry Entry;
         public bool TakenBack;        // undone (by its person)
         public Op UndoOf;             // for an undo: the op it took back
+        public bool Undid;            // an undo (of UndoOf alone): its redo is UndoOf's edit again
     }
 
     readonly List<Person> people = new();
@@ -216,6 +218,98 @@ public sealed class SessionServer : IDisposable
         SendPeople();
         SendLocks();
         SendFileLocks();
+        // where everyone else is looking and what they have, for the newcomer
+        foreach (var other in people) if (other != p && other.Online && other.Presence.Kind == ValueKind.Object) w.Send(other.Presence);
+        w.Send(PlayState("state", null));
+    }
+
+    /// <summary>What a person shares about where they are, passed on whole (the members are the editor's: selection,
+    /// camera, follow, pointer, editing, area, scene, mode, doing, progress…), stamped with who it is. Kept small: a
+    /// presence over <see cref="MaxPresenceBytes"/> is dropped.</summary>
+    static Value PresenceOf(Person p, Value m)
+    {
+        var members = new List<KeyValuePair<string, Value>> { new("t", Value.Of("presence")), new("person", Value.Of(p.Id)) };
+        foreach (var kv in m.Members) if (kv.Key is not ("t" or "person")) members.Add(kv);
+        return Value.Object(members);
+    }
+
+    public const int MaxPresenceBytes = 4096;
+
+    // ---- playing together: the session's Pause and Restart, and who drives the player ----
+
+    /// <summary>The session's play state: paused (and by whom), the snapshot the last restart kept (for "Back to
+    /// before"), and who has the game's input (in a single-player game, one person drives the player).</summary>
+    public bool Paused { get; private set; }
+    public string PausedBy { get; private set; }
+    public string LastSnapshot { get; private set; }
+    public string InputOwner { get; private set; }
+    int restarts;
+
+    Value PlayState(string action, Person by, string previous = null) => Msg("play", ("action", Value.Of(action)), ("by", Value.Of(by?.Id)),
+        ("paused", Value.Of(Paused)), ("pausedBy", Value.Of(PausedBy)), ("snapshot", Value.Of(LastSnapshot)), ("input", Value.Of(InputOwner)),
+        ("previous", Value.Of(previous)));
+
+    /// <summary>pause, resume, restart (everyone's world restarts; each keeps a snapshot first, named in the message),
+    /// back (everyone's world returns to the last restart's snapshot), take (this person drives the player: the first
+    /// to play, or a take-over), release.</summary>
+    void Play(Person p, Value m)
+    {
+        string action = S(m, "action");
+        if (p.Role == Role.Viewer && action is not ("take" or "release")) { Refuse(p, -1, "viewers watch: they don't pause or restart the session"); return; }
+        string previous = null;
+        switch (action)
+        {
+            case "pause": Paused = true; PausedBy = p.Id; break;
+            case "resume": Paused = false; PausedBy = null; break;
+            case "restart": LastSnapshot = $"before restart {++restarts}"; break;
+            case "back":
+                if (LastSnapshot == null) { Refuse(p, -1, "nothing to go back to: the session hasn't restarted"); return; }
+                break;
+            case "take":
+                if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers watch: they don't take the player"); return; }
+                if (InputOwner == p.Id) return;
+                previous = InputOwner;
+                InputOwner = p.Id;
+                break;
+            case "release":
+                if (InputOwner != p.Id) return;
+                InputOwner = null;
+                break;
+            default: Refuse(p, -1, $"no play action \"{action}\""); return;
+        }
+        if (action is "pause" or "resume" or "restart" or "back") Tell($"{p.Name}: {action}");
+        Broadcast(PlayState(action, p, previous));
+    }
+
+    /// <summary>An owner stops someone (an agent at work, or anyone): they're sent away, and the invite they came with
+    /// is revoked so they can't come back with it.</summary>
+    void Stop(Person p, Value m)
+    {
+        var who = people.FirstOrDefault(x => x.Id == S(m, "person"));
+        string why = p.Role != Role.Owner ? "only an owner stops someone"
+            : who == null ? $"nobody called {S(m, "person")}"
+            : who == p ? "you can't stop yourself (leave instead)"
+            : who.Role == Role.Owner ? "owners can't stop each other"
+            : null;
+        if (why != null) { Refuse(p, -1, why); return; }
+        if (who.Invite != null) Invites?.Revoke(who.Invite);
+        who.Wire?.Send(Msg("bye", ("why", Value.Of($"{p.Name} stopped you"))));
+        Left(who, $"stopped by {p.Name}");
+    }
+
+    /// <summary>An owner asks for a new invite (secure sessions only): the token comes back to them alone.</summary>
+    void Invite(Person p, Value m)
+    {
+        bool known = Enum.TryParse<Role>(S(m, "role") ?? "editor", true, out var role);
+        string why = p.Role != Role.Owner ? "only an owner invites people"
+            : Invites == null ? "this session takes no invites (start it with kettle serve to have them)"
+            : !known ? $"no role \"{S(m, "role")}\""
+            : null;
+        if (why != null) { p.Wire.Send(Msg("invited", ("why", Value.Of(why)))); return; }
+        string[] folders = m.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : null;
+        string token = Invites.Make(role, S(m, "name"), folders);
+        Tell($"{p.Name} made an invite for {(S(m, "name") ?? "anyone")} as {role.ToString().ToLowerInvariant()}");
+        p.Wire.Send(Msg("invited", ("token", Value.Of(token)), ("role", Value.Of(role.ToString().ToLowerInvariant())), ("name", Value.Of(S(m, "name")))));
     }
 
     void Left(Person p, string why)
@@ -226,6 +320,7 @@ public sealed class SessionServer : IDisposable
         Tell($"{p.Name} left ({why})");
         SendPeople();
         SendLocks();
+        if (InputOwner == p.Id) { InputOwner = null; Broadcast(PlayState("release", p)); }
     }
 
     // ---- messages ----
@@ -241,9 +336,14 @@ public sealed class SessionServer : IDisposable
             case "back": Back(p, m); break;
             case "revert": Revert(p, m); break;
             case "presence":
-                p.Presence = m;
-                Broadcast(Msg("presence", ("person", Value.Of(p.Id)), ("selection", m.Get("selection") ?? Value.Null), ("camera", m.Get("camera") ?? Value.Null), ("follow", m.Get("follow") ?? Value.Null)));
+                var presence = PresenceOf(p, m);
+                if (presence.ToJson().Length > MaxPresenceBytes) { Refuse(p, -1, $"presence over {MaxPresenceBytes} bytes: keep it small"); break; }
+                p.Presence = presence;
+                Broadcast(p.Presence);
                 break;
+            case "invite": Invite(p, m); break;
+            case "play": Play(p, m); break;
+            case "stop": Stop(p, m); break;
             case "filelock": FileLock(p, m); break;
             case "lock": Lock(p, m, true); break;
             case "unlock": Lock(p, m, false); break;
@@ -374,25 +474,24 @@ public sealed class SessionServer : IDisposable
         var stack = undo ? p.Undo : p.Redo;
         if (stack.Count == 0) { Refuse(p, -1, undo ? "nothing of yours to undo" : "nothing of yours to redo"); return; }
         var target = stack[^1];
-        // refused when someone else has since changed what it changed (an undo never takes back another's edit)
-        var later = ops.Where(o => o.Seq > target.Seq && o.By != p && !o.TakenBack && o.Entry.Keys.Any(k => target.Entry.Keys.Any(k2 => Delta.Overlaps(k, k2)))).ToList();
-        if (later.Count > 0)
-        {
-            Refuse(p, -1, $"can't {(undo ? "undo" : "redo")} \"{target.Name}\": {string.Join(", ", later.Select(o => o.By.Name).Distinct())} changed the same thing since");
-            return;
-        }
+        // as the kernel's undo mine: when someone else has since changed what it changed, yours is put back over theirs
+        // all the same (a normal edit in the order, which they see), and you're told who had changed it since
+        var later = ops.Where(o => o.Seq > target.Seq && o.By != p && !o.TakenBack && Overlap(o, target)).Select(o => o.By.Name).Distinct().ToList();
         Entry e;
         string label = (undo ? "undo " : "redo ") + target.Name;
-        try { e = Kernel.ApplyShared(target.Entry.Inverse, Who.Peer, $"{p.Name}: {label}"); }
+        // redoing an undo is the edit it undid, again (so yours comes back even if others changed it in between)
+        var command = !undo && target.Undid ? target.UndoOf.Entry.Forward : target.Entry.Inverse;
+        try { e = Kernel.ApplyShared(command, Who.Peer, $"{p.Name}: {label}"); }
         catch (CommandError ce) { Refuse(p, -1, $"can't {(undo ? "undo" : "redo")} \"{target.Name}\": {ce.Message}"); return; }
         AfterApply(e);
         stack.RemoveAt(stack.Count - 1);
         target.TakenBack = true;
         // the op that undoes is itself what redo takes back (and the op that redoes, what undo takes back)
-        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = target.Name, Entry = e, UndoOf = target };
+        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = target.Name, Entry = e, UndoOf = target, Undid = undo };
         ops.Add(op);
         (undo ? p.Redo : p.Undo).Add(op);
         Broadcast(OpMessage(op));
+        if (later.Count > 0) p.Wire?.Send(Msg("note", ("text", Value.Of($"{label} · {string.Join(" and ", later)} had changed it since"))));
     }
 
     // ---- checkpoints, back and revert ----
@@ -492,7 +591,8 @@ public sealed class SessionServer : IDisposable
         ("label", Value.Of(o.Label)), ("cmd", o.Entry.Forward.ToValue()));
 
     void SendPeople() => Broadcast(Msg("people", ("people", Value.Array(people.Select(p => Value.Object(
-        ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("online", Value.Of(p.Online)), ("edits", Value.Of(p.Edits))))))));
+        ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("online", Value.Of(p.Online)), ("edits", Value.Of(p.Edits)),
+        ("folders", Value.Array(p.Folders.Select(Value.Of)))))))));
 
     void SendLocks() => Broadcast(Msg("locks", ("locks", Value.Object(locks.Select(l => new KeyValuePair<string, Value>(l.Key.ToString(), Value.Of(l.Value.Id))).ToList()))));
 

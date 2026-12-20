@@ -5,6 +5,64 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Presence for the editor's shell (19 Dec)
+
+The editor lane asked for the presence API behind the new shell's avatars, follow camera, edit rings, agent areas,
+History and Invite. In `SessionClient` (a person's id is their name throughout):
+- `People`: name → (role, online, edits). Agent = `Role.Agent`. `Folders`: name → the scene path prefixes an agent may
+  edit (empty: everywhere). Initials and colour are left to the shell (a stable hash of the name).
+- `Present(camera, follow, pointer, editing, area)` sends this person's selection with whatever is given. Everyone's
+  lands in `Presence`: name → {selection, camera, follow, pointer, editing, area}, passed on as sent (the shapes are the
+  editor's). `SessionClient.Editing(object, component, field)` makes the `editing` value. Someone who joins later gets
+  everyone's latest at once.
+- `MadeBy(Entry)`: who made a `Who.Peer` history entry.
+- `RequestInvite(role, name, folders)`: owners only, in a secure session (kettle serve). The answer lands in
+  `Invites` as "kettle join ADDRESS TOKEN", with `Address` set by the app to what it dialled. Otherwise
+  `Messages` gets "no invite: why".
+- Already there: `Lock`/`Unlock` and `Locks` (soft locks while dragging or typing), and `FileLocks`.
+Check: `live-sessions-presence`.
+
+Round two (the editor's asks, the Coordinator's E3b items):
+- Presence passes through whole: whatever members the editor sends (also `scene`, `mode`, `doing`, `progress` as
+  `Present` arguments), stamped with `person`. Over 4 KB it's refused. With `PresenceEveryMs` set, `Present`
+  sends at most that often: a newer call replaces a waiting one and `Pump` sends it, so the last always goes. It's 0
+  by default, because the editor's shell paces its own (`ShareEveryMs`, 10 a second).
+- `SessionSeqOf(Entry)`: the session's number for an entry, the one `revert #n` takes. It works for one's own edits
+  once the server confirms them, for others' edits, and for checkpoints. A "checkpoint" from the session now also
+  goes on each copy's own timeline (`Kernel.Checkpoint(name, Who.Peer)`), so History and `restore "name"` find it.
+  `restore` counts as an edit, so a viewer is refused at home.
+- Invite links: `SessionInvites.Link(address, token)` = `kettle://join/HOST:PORT/TOKEN`, `ParseLink`, and the
+  owner's `InviteLinks`. `kettle join` takes a link as well (`hosts/Editor/Program.cs`, 3 lines). Registering
+  kettle:// with the OS isn't done.
+- `Stop(person)`: an owner sends someone away (an agent at work): "bye: ada stopped you", and the invite they came with
+  is revoked.
+- Playing together: the server keeps `Paused`/`PausedBy`, the last restart's snapshot name and `InputOwner`.
+  `Pause`, `Resume`, `Restart`, `BackToBeforeRestart`, `TakeInput`, `ReleaseInput`; everyone gets
+  `PlayChanged(action, by, previous)` with the state in `Paused`, `PausedBy`, `Snapshot`, `InputOwner`/`HasInput`, and
+  a newcomer gets "state". The session only coordinates: each editor runs its own world, so on "restart" it keeps its
+  world under `Snapshot` and restarts it, and on "back" it returns to that snapshot (the editor lane's runtime side).
+  Viewers watch: they can't pause, restart or take the player. When the driver leaves, nobody drives.
+
+### macOS allocations: LiteNetLib's pools filled up front (19 Dec)
+
+engine-apple failed net-audit (280 B on the main thread over 300 frames) and net-predict (168 B a frame). Both came
+from LiteNetLib's packet pool, not a macOS socket path. LiteNetLib makes a packet whenever its pool is empty, on the
+thread that sends (ours), and the pool only fills as packets come back. So it allocates at each new peak of packets in
+flight, and that goes on for longer on a slow machine (CI's Mac runs net-predict 5× slower than Linux).
+`UdpTransport.FillPacketPool` now fills the pool at start with 256 full-size packets (~370 KB a transport), and the
+event pool with 256 events, through LiteNetLib's own internal get and recycle. There is no public way to do it, so it
+uses reflection, kept for NativeAOT with `DynamicDependency`; the built player logs a warning if a new LiteNetLib
+breaks it (it doesn't now). `SimulatedTransport` makes its 128 buffers and queue room up front too.
+
+- net-predict now allocates 0 B over its 60 frames after only 60 frames of warm-up (was 2–80 B a frame on Linux,
+  168 B on macOS). Its budget is now 0, not 128.
+- net-audit: 0 B on the main thread after 2 s of warm-up as well. LiteNetLib's background threads still make ~1 KB in
+  the first seconds, so the check keeps its 10 s warm-up. Windows CI saw 2.5 KB there over the 5 s measured (before the pools were filled up front), so
+  the whole-process limit is 16 KB: a per-packet cost would be tens of KB. The main thread must make exactly 0.
+- Both checks now say where any bytes went (`NetAllocations`: the transport's poll, handling each kind of message,
+  sending, and the rest of the frame) and, in net-audit, on which frames. A failure on a machine we can't run then
+  names its cause.
+
 ### NetworkTransform's settings, and players' start spots (19 Dec)
 
 **NGO NetworkTransform's inspector settings** are fields of Kettle's `NetworkTransform` (so a game's
@@ -24,6 +82,8 @@ Accepted but not used yet: `SyncScaleX/Y/Z` and `ScaleThreshold` (Kettle doesn't
 `UseQuaternionSynchronization`, `UseQuaternionCompression` (always full floats and whole quaternions),
 `SlerpPosition`, `SwitchTransformSpaceWhenParented`, `TickSyncChildren`, `UseUnreliableDeltas`,
 `Position/Rotation/ScaleInterpolationType` and `…MaxInterpolationTime` (one way of gliding, `interpolationDelay`).
+Also `Position/Rotation/ScaleLerpSmoothing`, `AutoOwnerAuthorityTickOffset` and `NetworkTransformExpanded` (Unity's
+inspector foldout), which Bards' Player View saves.
 The converter (`UnityConverterUi.cs`, outside this lane) copies these settings for the package's own NetworkTransform.
 Check: `netcode-transform-settings`.
 
@@ -266,6 +326,52 @@ arrive (`Synced`).
 - Netcode's NetworkObject and NetworkTransform package components map to Kettle's (UnityConverterUi.cs). No
   check covers this yet: `bards-convert` will, when it runs where Bards is.
 
+### Bards multiplayer end to end: two built players by room code (19 Dec)
+
+`net-bards-room` (slow; skips without bards-convert's output, so CI skips it) builds the converted Bards for this
+desktop and plays it as two people would: one copy presses **Host Game** in Bards' own menu, the other presses **Join
+Game**, types the host's code as it's read out ("000 00V") and presses **Join**. Both end in the Overworld with both
+bards; each logs `in scene Overworld`, the joiner sees `NetworkPlayer of player 0` and `of player 1`, the host sees it
+leave. No script throws on either side. Pictures: `docs/status/net/bards-host.png`, `bards-joiner.png`. 72 s here,
+build included.
+
+What it took:
+- **Prefab copies the network makes kept the prefab's IDs in their references.** `LiveScene.SpawnPrefab` passed every
+  object and component ID through the network's ID mix but copied field values as they were, so a reference to the
+  prefab's own child (Bards' `PlayerController._collider` → its body's collider; `NetworkOwnershipContext.local`)
+  named an ID nothing had. On a joiner its own controller threw every frame and was switched off. References to the
+  prefab's own objects now follow the copy (runtime, the engine's file); `net-messages` checks each copy's pawn names
+  its own body (it failed before the fix).
+- **Room codes fit Bards' Join field** (6 characters): 10.x and 172.16–31.x addresses are now 6 characters like
+  192.168.x.y (a 2-bit range and 24 bits of address), and so is 127.x (this machine). `KETTLE_ROOM_ADDRESS` names the
+  address codes carry (a forwarded port's, or 127.0.0.1 for players on one machine: the check's, since cloud machines
+  and CI runners have other addresses). Old codes decode as before. `netcode-rooms` checks every range round-trips.
+- **The player, for scripted runs** (engine's `hosts/Player`): `--click` more than once; `--type "TEXT@frame"` types into
+  the focused text field through its validation (`TMP_InputField.TypeInFocused`, GameUI); `--after-players N` counts
+  `--frames` from when N others are in (a game hosting from its own menu); `--shot-only` plays every frame but draws
+  only the picture (a software GPU takes ~0.6 s to draw the Overworld); `in scene <name>` logged at the end.
+- `NetworkSession.Host` logs `net: room open on port P, code C` (any game's own hosting, not only `--host`).
+- **Network variables are found whether or not a script's Awake calls `base.Awake()`.** Kettle found them in
+  `NetworkBehaviour.Awake`; Bards' `PlayerOutfitSync` overrides Awake without calling it (Unity never needs it), so its
+  owner-written outfit was never sent and each machine drew both bards in its own colours. They're now found as the
+  object goes on the network (after every Awake, before `OnNetworkSpawn`, where Bards writes its outfit), or at
+  first use; one still null then is logged and skipped rather than made with a constructor the ahead-of-time player
+  may not have (a `NetworkList` did that, and switched the whole player object off). `net-messages` covers both (its
+  Scorer's Awake no longer calls base, writes a 116-byte outfit as it spawns, makes a `NetworkList` in Awake), and
+  `net-bards-room` gives each player its own palette and checks the joiner sees the host's.
+
+Seen, not fixed yet (Bards' sync on Kettle; next):
+- ~~The other player's bard looks doubled on both sides.~~ Solved (20 Dec): it wasn't the network and it wasn't the
+  flock (that guess was wrong). Before the render lane's 4113f4a ("cameras keep their culling mask"), Bards' Instrument
+  Overlay camera (fov 60, clear Nothing, meant to draw only layer 8) drew the whole scene again over the main camera
+  (fov 50). So everything off-centre showed a second time, shrunk about 0.81× toward the screen's centre: the other
+  bard, and the "hovering" second horse. Your own bard is near the centre, so its two copies overlapped. The two red
+  heads in the old picture sit at 0.78× of each other's distance from the centre. Pictures from the current code have
+  one of each (docs/status/net/bards-*.png). A close `--look` shot of the remote bard showed one rig too. `--dump` now
+  records each object's layer and active flag, and the player logs the other loaded scenes (DontDestroyOnLoad) before
+  its shot.
+- The built player ignores SIGTERM while drawing on llvmpipe (`timeout` doesn't stop it; the checks kill with SIGKILL).
+
 ## Questions
 
 - **Unlocking a file with uncommitted changes.** Git LFS won't unlock one unless forced. In a session the
@@ -290,3 +396,216 @@ arrive (`Synced`).
 - **NetworkManager's address and port.** Unity sets these on UnityTransport (`SetConnectionData`). Kettle has
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
+
+## A ridden horse swayed on the host (20 Dec)
+
+Riding straight, the rider's own view of the horse kept x within 0.01 m; the host's swung 0.5 m from side to side.
+The host's copy of the rider's `Player View` keeps its dynamic Rigidbody. Bards has no NetworkRigidbody, and Unity
+doesn't make it kinematic either. Each physics step pushed it out of the horse's colliders and pulled it down. Its
+NetworkTransform put it back only in LateUpdate (order 0). But `Horse.LateUpdate` (−90) places a ridden horse under
+the rider's copy before that, so it read the pushed pose: 159.07–160.18 for a rider at 159.52.
+
+Unity's NetworkTransform applies a follower's pose in Update. Kettle's now does too, after the physics step and
+before every LateUpdate. The host's horse now holds 159.52–159.55 along the whole ride. `net-follower-physics`
+(new): another player's copy with a dynamic body sits half inside a collider, and a script reads it in LateUpdate at
+−90. Standing, then after riding on, it is 0.00 mm off. With the old LateUpdate placement it is 0.217 m off.
+
+## macOS: 152 B in the transport poll (20 Dec)
+
+engine-apple at next 2f93822 failed net-predict: "transport poll 152 B". LiteNetLib (2.1.5) keeps each peer's
+unreliable packets in two arrays, swapped as it sends. They start at 8 and double on the sending thread (ours)
+whenever more wait than they hold. 152 B is a 16-slot array: the first doubling. On a slow machine (the Mac's frames
+reach 140 ms), or with SimulatedTransport letting a backlog of held sends go in one poll, more than 8 wait for one
+peer between LiteNetLib's sends.
+
+`UdpTransport` now makes both arrays 256 (`UnreliableUpFront`) when a peer connects. It does this under LiteNetLib's
+own lock, through its internal fields (no public way), as the packet and event pools are already filled up front. A
+`DynamicDependency` keeps the fields in the ahead-of-time player; the built players' logs show no warning.
+`net-burst` (new) sends 100 unreliable messages to one player in a frame, five times. Without the change it
+allocates 2016 B every run (the doublings 16 + 32 + 64 + 128); with it, 0.
+
+## live-sessions-tls: "Oak readable on the wire", once (20 Dec)
+
+Linux at next b272f88 failed once: the relay found "Oak" in the bytes between the clients and `kettle serve`. Nothing
+goes out before TLS:
+- `SessionDial.Connect` with a token, and `SessionListener` with a certificate, both finish the TLS handshake before a
+  `StreamWire` exists. Every client in the check dials with a token, its redials too.
+- The plain-TCP probe goes straight to the server, not through the relay.
+- The handshake's only clear text is the certificate's "CN=kettle serve", and only under TLS 1.2.
+
+It was chance. The relay sees about 26 KB of ciphertext, and any given 3 bytes turn up in that about one run in 700:
+0.12% of 20,000 random 26 KB buffers hold "Oak". The longer strings in the same test ("FF0000", "localPosition") have
+never matched.
+
+The check now looks only for strings of 7 bytes or more, each of which is in the plain messages (an op's label
+reads "set World/Oak.Shape.color #FF0000"): "World/Oak", "#FF0000", "\"hello\"", "localPosition" and the invite's
+secret. A chance match is then about 1 in 10¹² per run. It also keeps each direction of each link apart, so a match
+can't span two unrelated chunks.
+
+On c2e5d3a's Linux CI the whole check run then crashed (exit 134) right after live-sessions-presence: "Stream was not
+readable" in `TcpWire.Read`. That was a real bug, in the kernel's file. A TcpWire made its `StreamReader` on its
+reading thread, so a wire disposed at once could hand that thread a closed stream, and the throw on a background
+thread ended the process. live-sessions-tls's plain probe could do just that. The reader is now made in the
+constructor, and the thread also ends quietly on ArgumentException and InvalidOperationException. live-sessions-tls
+now opens and closes 200 plain wires at once: without the fix it ended the process in 3 runs of 3; with it, it passes.
+(StreamWire, the TLS one, reads its stream directly and already caught a disposed one.)
+
+## NetworkManager.Singleton is null without a NetworkManager (20 Dec)
+
+Playing Bards' Overworld directly (the editor's Play, no menu) gave no player. Kettle's `NetworkManager.Singleton` was
+the session's manager whenever the net module was there, so Bards' `OfflinePlayerSpawner` ("a NetworkManager exists:
+the session spawns players") stood down. In Unity, Singleton is null until a NetworkManager in a loaded scene wakes,
+and null again once it's destroyed. Kettle now matches:
+- `NetworkManagerBehaviour` is Unity Netcode's NetworkManager as a scene's component. The converter maps
+  `Unity.Netcode.NetworkManager` to it (it used to drop it as "no Kettle counterpart"). Its settings aren't read:
+  the session's are used.
+- The first one to wake claims Singleton, and destroying it gives it up. Another copy (the menu's, when the menu
+  loads again) stays inert, as in Unity.
+- A session started through Kettle's own `NetworkSession.Host`/`Join` counts as a manager while it runs. So Kettle's
+  own games (Meadow), which have no scene manager, keep their Singleton.
+- `bards-overworld-alone` (slow; skips without bards-convert's output) opens the converted Overworld by itself. It
+  checks that Singleton is null and that one player stands at the start. It then loads the converted menu (its
+  manager is the Singleton) and destroys that manager (null again). Without the fix it fails on the first check.
+  bards-play and net-bards-room pass with the new conversion.
+
+## Smaller poses, and fewer from far off (20 Dec)
+
+The Coordinator asked for under 5 KB/s per joiner with Bards' 18 creatures, with net-audit kept at 0 B. Two changes
+(wire version kettle-net-6):
+
+**Smaller poses.** A moving pose is now 31 bytes; it was 51. A rest or teleport pose is 43.
+- netId: 8 bytes.
+- One byte holds the kind (2 bits) and the transform's index (6 bits, so 64 a network object).
+- The mover is a varint.
+- The mover's time is 4 bytes, in tenths of a millisecond. It wraps after 119 hours.
+- The position is 12 bytes.
+- A moving pose's rotation is 4 bytes, smallest-three. It is at most 0.19° off; net-interest checks 2000 random
+  rotations.
+- A rest or teleport keeps the whole quaternion, so a stop still lands exactly.
+- netId stays 8 bytes: a scene object's ID is its 64-bit entity ID, so a varint wouldn't shrink it. Session-local
+  handles could save about 6 more bytes a pose.
+
+**Interest (host side).** `NetworkSession.NearDistance` = 50, `FarDistance` = 200 and `FarRate` = 5 decide how often
+each other player gets a moving pose. The distance is from that player's own player object (its first networked
+transform: Bards' `Player View`).
+- Within 50 m: every pose.
+- From 50 to 200 m: 5 a second.
+- Beyond 200 m: none.
+- Rests and teleports still go to everyone. So a creature that stops out of range is right when you come near, and
+  one that moved meanwhile jumps there (teleportDistance) while you're still far off.
+- `FarDistance = 0` turns interest off.
+- Why 50 m: Bards' crow and boar calls are heard out to 40–45 m (`cawMaxDistance`, `callMaxDistance`).
+- Every creature in the Overworld is 160 m or more from the start.
+- At 5 Hz the follower still glides, with no stalls: its catch-up rule keeps it just behind the newest pose. I tried
+  a playback delay that grows with the gap between poses, but it made no difference, so it isn't in.
+- The per-player send times are a small array on each NetworkTransform, grown when a player first appears; nothing is
+  allocated a frame.
+
+`net-interest` (new): a host walks a creature round a circle 20 m, 120 m and 400 m from a player's walker.
+- Bytes reaching the player: 936 B/s near, 171 B/s far, 6 B/s out of range (the clock).
+- The far copy glides: the biggest step is 0.080 m against 0.067 m a frame, and it never stands still.
+- It stops exactly out of range, and is where the host put it when it comes back near.
+- With interest off it fails ("far: 936 B/s against 936 near").
+
+net-audit (four players walking near each other, so interest doesn't apply; smaller poses only), payload a second:
+
+| | before | now |
+|---|---|---|
+| host sends | 13.8 KiB/s | 8.7 KiB/s |
+| each player sends | 1.5 KiB/s | 0.9 KiB/s |
+| each player receives | 4.9 KiB/s | 3.2 KiB/s |
+
+Bards, two built players (payload a second, after the joiner is in):
+
+| Joiner | Joiner down, before | Joiner down, now | Joiner up |
+|---|---|---|---|
+| standing at the start | 15–20 KB/s | 0.4–0.9 KB/s | 0 |
+| riding with the caravan hitched | 15–20 KB/s | 2.4–2.7 KB/s | 0.7–1.2 KB/s |
+| standing among the Knell crows | — | 1.4–1.9 KB/s | 0 |
+| the whole 18 s caravan run | 264 KB | 37 KB | 17 KB |
+
+Pictures (current code): `docs/status/net/bards-caravan-host.png`, `bards-caravan-joiner.png` (the same run as
+before, the same result) and `bards-crow-joiner.png` (beside a Knell crow).
+
+## Bards' shared systems with two built players (20 Dec)
+
+Two built players on one machine (host by Bards' menu, join by room code), each driven only through Bards' own input:
+held keys, mouse buttons and mouse movement. The harness also stands the player beside a named object. Each run
+logs bytes sent and received. Pictures from both sides are in `docs/status/net/`.
+
+| What | Result | Pictures |
+|---|---|---|
+| Horse: the joiner gets on and rides (W, Shift for faster) | Works after two fixes (below). The host sees horse and rider on the same path about 1 s later. | `bards-ride-*.png` |
+| Caravan: E at the coupler, E at the horse's hitch, E to mount, ride | Works. The joiner gets "Username hitched the caravan."; the host sees the horse pull it away. | `bards-caravan-*.png` |
+| Day/night | Same hour on both. At the same wall-clock time the joiner's clock is 12 ms behind the host's (0.0002 game hours). No jump on joining. | — |
+| Songs: hold the voice button (right mouse) and move the mouse round the wheel | Works both ways. Each note arrives 4–8 ms after it's played (same machine). The singer's pose shows on both sides. | `bards-song-*.png` |
+| Names | Sync both ways (the remote copy is empty, then the owner's name). Both are "Username": Bards' name when there's no Steam. | — |
+| Journal | Syncs both ways. Each side gets the other's "arrived in Swell" line as backlog when it joins. | — |
+
+Ranked by how much each matters:
+1. **Fixed: other players never moved.** Kettle synced only a NetworkTransform on the network object's root. Bards
+   keeps the player's ClientNetworkTransform on a child (`Shared/Player View`), and the crows and boars keep theirs on
+   children too. So each side saw the other's body stand where it spawned. A body left standing beside the host's
+   bard made the host's bard "land" on the horse and ride it away. Every NetworkTransform under a network object is
+   now synced, and each pose carries its index (1 byte). `net-messages` checks a child transform moves for the host
+   while the root stays (it failed before).
+2. **Fixed: a body made dynamic at runtime stayed kinematic** (physics, the engine's file). The joiner's horse is
+   kinematic until its rider's machine simulates it. Kettle's physics noticed a layer change but not an `isKinematic`
+   change, so the horse never moved for its rider. A change of `isKinematic` or FreezeAll now rebuilds the body.
+   There is a new check, `physics-kinematic-switch` (it failed before).
+3. **Bandwidth (since cut to 0.4–2.7 KB/s: "Smaller poses, and fewer from far off" above): the host sent each joiner
+   about 15–20 KB/s from the moment they arrived, riding or standing.** Most
+   of it is the 18 crows and boars, now synced for the first time: 30 poses a second each, about 51 bytes a pose.
+   The rider sends 1.2–1.8 KB/s (riding with the caravan: about 18 s, 20 KB up, 264 KB down). The host's upload grows
+   with each joiner (about 60 KB/s for four). Next: smaller poses (float32 position, smallest-three rotation, a short
+   time field: about 20 bytes), and a lower rate for creatures far from everyone.
+4. ~~The host's view of the ridden horse sways up to ~0.3 m sideways along the path.~~ Fixed (20 Dec): see "A
+   ridden horse swayed on the host" above.
+5. The note wheel wasn't drawn in the singer's picture: only the slot bar shows, though the notes play. It's meant
+   to be Bards' Instrument Overlay camera drawing layer 8. That's for the render lane to look at (the culling-mask fix
+   4113f4a is close).
+6. Without Steam every player is "Username", so names and journal lines can't tell two players apart. That's Bards'
+   default, not the network; it's for Bards to decide.
+
+The player, for scripted runs (hosts/Player, the engine's file):
+- `--hold KEY@a-b` can be given more than once. KEY can be a letter, a digit, space, shift, tab, ctrl, mouse1 or
+  mouse2.
+- `--aim "dx,dy@a-b"` moves the mouse that many pixels each frame. The platform Mouse gains `Hold` and `Move` for
+  this.
+- `--stand "Name:axis:m@f"` stands the player beside an object.
+- `--place "Name+dx,dy,dz@f"` puts the player at an offset from an object.
+- `--watch Name` logs where every object with that name is.
+- `--net-stats N` logs bytes sent and received every N frames, from `NetworkSession.BytesSent` and `BytesReceived`.
+- `--dump-shot file` writes the scene's state at the shot.
+
+## Followers set off from rest without a jump (19 Dec)
+
+net-lossy began failing on CI about one run in four (a 0.17 m step in one frame, "biggest step 0.170 m"). This was a
+real snap in NetworkTransform's follower playback, not a slow runner. A stopped mover sends one rest pose (reliably)
+and then nothing. When it moved again, the follower had only the rest pose (say t=0.97) and then the first moving
+pose (t=1.63). Its playback had waited at the rest pose, so it was 0.5 s "behind", took the stall rule and jumped to
+newest − delay. That lands 85% of the way along the first segment. It was intermittent because it depended on
+timing and on the first moving pose being lost.
+
+The fix is in `NetworkTransform.Receive`. Rest poses now pass `rest` (from `SendRest`).
+- When the first pose after a rest arrives, the follower adds a hold pose: the rest position, one send interval
+  before it.
+- When the next pose arrives, the speed is known, and the hold is moved back to when the mover really set off: this
+  pose's time minus the distance it had already come divided by the speed. That matters when the first moving pose
+  was lost.
+- Playback holds still, then glides at walking pace.
+
+`SimulatedTransport.DropUnreliable = N` loses the next N unreliable sends. net-lossy now loses each walker's first
+moving pose, so the case runs every time. The old code fails it every time (0.17 m); the new code gives 0.080 m, a
+frame's walk at the 1.2× catch-up. The glide measure is now wall-clock speed (step / wall time between reads,
+limit 1.6 × walking), with the longest frame reported, so a slow CI frame can't pass as a jump or hide one.
+
+## Undo over someone else's edit in a shared session (20 Dec)
+
+The session server now matches the kernel's `undo mine` (kernel/Kettle.Kernel/UndoMine.cs). An `undo` whose edit
+someone else has changed since is no longer refused. It is applied as a normal op in the order, so everyone sees it,
+and the undoer alone gets a `note` message: "undo set Oak.Shape.color … · bo had changed it since". The client puts
+it in `Messages`. `redo` of an undo applies the undone edit's forward command again, not the undo's inverse, so your
+value comes back even if others changed it in between: `Op.Undid`. `back NAME` and `revert #N` still refuse over a
+later edit by someone else. live-sessions checks it with two people changing one field: ada's undo over bo's colour
+gives the oak its earlier colour for everyone, ada is told and bo isn't; bo's undo and redo then give his blue back.

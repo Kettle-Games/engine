@@ -12,7 +12,7 @@ namespace Kettle.Render;
 /// </summary>
 public sealed partial class SceneRenderer
 {
-    readonly GpuPipeline[] litSkinned = new GpuPipeline[4];
+    readonly GpuPipeline[] litSkinned = new GpuPipeline[6];   // as lit
     GpuPipeline shadowSkinned;
     GpuBuffer paletteBuffer;
     Matrix4x4[] palette = new Matrix4x4[256];
@@ -29,15 +29,16 @@ public sealed partial class SceneRenderer
     {
         using (var vs = Device.CreateShader(Shaders("lit-skinned", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 2, storageBuffers: 2))
         using (var ps = Device.CreateShader(Shaders("lit", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 6, uniformBuffers: 2, storageBuffers: 3))
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++)
             {
                 bool blend = i >= 2, twoSided = (i & 1) != 0;
                 litSkinned[i] = Device.CreatePipeline(new PipelineDesc
                 {
-                    Name = "lit-skinned" + (blend ? "-blend" : "") + (twoSided ? "-2s" : ""), Vertex = vs, Fragment = ps,
+                    Name = "lit-skinned" + (i >= 4 ? "-add" : blend ? "-blend" : "") + (twoSided ? "-2s" : ""), Vertex = vs, Fragment = ps,
                     Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
                     HasDepth = true, DepthTest = blend ? DepthTest.LessEqual : DepthTest.Less, DepthWrite = !blend,
-                    Cull = twoSided ? CullMode.None : CullMode.Back, Blend = blend ? Platform.BlendMode.Alpha : Platform.BlendMode.Opaque,
+                    Cull = twoSided ? CullMode.None : CullMode.Back,
+                    Blend = i >= 4 ? Platform.BlendMode.Additive : blend ? Platform.BlendMode.Alpha : Platform.BlendMode.Opaque,
                 });
             }
         using (var vs = Device.CreateShader(Shaders("shadow-skinned", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 2, storageBuffers: 2))
@@ -152,9 +153,11 @@ public sealed partial class SceneRenderer
         int mesh = lm.Meshes[lm.PartMesh[r.part]];
         var sphere = SkinnedSphere(meshes[mesh].Sphere, first, count);
         var color = r.color;
-        if (r.HasInputs) { Color emissive = default; float metallic = 0, roughness = 0; r.Inputs(0, ref color, ref emissive, ref metallic, ref roughness); }
+        if (r.HasInputs && !IsGlow(r.MaterialAt(0))) { Color emissive = default; float metallic = 0, roughness = 0; r.Inputs(0, ref color, ref emissive, ref metallic, ref roughness); }
         var tint = new Vector4(Linear(color), color.a);
         var subs = meshes[mesh].SubMeshes;
+        var glow = GlowOf(r);
+        int from = drawCount;
         for (int s = 0; s < subs.Length; s++)
         {
             var mat = subs[s].Material >= 0 && subs[s].Material < lm.Materials.Length ? lm.Materials[subs[s].Material] : defaultMaterial;
@@ -162,6 +165,7 @@ public sealed partial class SceneRenderer
             d.Material.BaseColor *= tint;
             Skinned(ref d, first, sphere);
         }
+        if (glow != null) for (int i = from, end = drawCount; i < end; i++) GlowCopy(i, glow);
     }
 
     /// <summary>A mesh made in code with bone weights and bind poses, bent by the renderer's bones.</summary>
@@ -190,23 +194,29 @@ public sealed partial class SceneRenderer
             sphere = SkinnedSphere(meshes[index].Sphere, first, count);
         }
         var subs = meshes[index].SubMeshes;
+        var glow = GlowOf(r);
+        int from = drawCount;
         for (int s = 0; s < subs.Length; s++)
         {
             if (subs[s].IndexCount == 0) continue;
             Color color = Color.white, emissive = Color.black;
             float metallic = 0, roughness = 0.5f;
             Inputs(r, s, ref color, ref emissive, ref metallic, ref roughness);
-            var tint = r.sharedMesh.SubMeshColor(s);
+            var flat = r.HasInputs && r.MaterialAt(s) is { } m && IsFlatLit(m) ? m : null;
+            // the sub-mesh's colour (its vertex colours' average): Flat Lit takes them only with _VertexColor on
+            var tint = flat != null && !(flat.values.TryGetValue(VertexColorId, out var vc) && vc.X > 0.5f) ? Color.white : r.sharedMesh.SubMeshColor(s);
             color = new Color(color.r * tint.r * r.color.r, color.g * tint.g * r.color.g, color.b * tint.b * r.color.b, color.a * tint.a * r.color.a);
             ref var d = ref AddDraw(index, subs[s].FirstIndex, subs[s].IndexCount, skinned ? Matrix4x4.Identity : world, defaultMaterial, r.castShadows);
             SetInputs(ref d, color, emissive, metallic, roughness);
+            if (flat != null) FlatLitInputs(ref d, flat);
             if (skinned) Skinned(ref d, first, sphere);
         }
+        if (glow != null) for (int i = from, end = drawCount; i < end; i++) GlowCopy(i, glow);
     }
 
     static void Inputs(Renderer r, int s, ref Color color, ref Color emissive, ref float metallic, ref float roughness)
     {
-        if (r.HasInputs) r.Inputs(s, ref color, ref emissive, ref metallic, ref roughness);
+        if (r.HasInputs && !IsGlow(r.MaterialAt(s))) r.Inputs(s, ref color, ref emissive, ref metallic, ref roughness);
     }
 
     void Skinned(ref Draw d, int firstBone, Vector4 sphere)

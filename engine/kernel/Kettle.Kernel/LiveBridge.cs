@@ -6,7 +6,7 @@ namespace Kettle.Kernel;
 /// playback commands: pause, resume, step, speed, reset (field, object, scene), restart game, bookmarks, and the
 /// diff between live and saved.
 /// </summary>
-public sealed class LiveBridge
+public sealed partial class LiveBridge
 {
     public readonly Kernel Kernel;
     public readonly Runtime Runtime;
@@ -49,6 +49,12 @@ public sealed class LiveBridge
 
     void Apply(Delta d)
     {
+        // a data asset's field (`file set`): the game's loaded copies take it ("fields.fogEnd" in a converted asset)
+        if (d.Kind == DeltaKind.FileMoved && d.Field != null && d.Path == d.OldPath)
+        {
+            Runtime.SetAssetField(d.Path, d.Field.StartsWith("fields.", StringComparison.Ordinal) ? d.Field[7..] : d.Field, d.New);
+            return;
+        }
         var live = Runtime.Scene(d.Scene);
         if (live == null) return;
         var saved = Saved(d.Scene);
@@ -179,11 +185,17 @@ public sealed class LiveBridge
     /// <summary>Remembers this live moment: every live scene's state and random numbers, and the saved data as it is.</summary>
     public void SetBookmark(string name, Who who)
     {
+        bookmarks[name] = Remember();
+        Kernel.Playback(who, $"bookmark \"{name}\"");
+    }
+
+    /// <summary>This live moment: every live scene's state and random numbers, and the saved data as it is.</summary>
+    Bookmark Remember()
+    {
         var b = new Bookmark { Frame = Runtime.Frame };
         foreach (var s in Runtime.Scenes)
             b.Scenes[s.path] = (SceneFormat.Write(Saved(s.path)), s.Dump(), s.random.State);
-        bookmarks[name] = b;
-        Kernel.Playback(who, $"bookmark \"{name}\"");
+        return b;
     }
 
     /// <summary>Back to a bookmark's live moment, with every saved edit made since then applied on top. Private
@@ -191,6 +203,14 @@ public sealed class LiveBridge
     public int Jump(string name, Who who)
     {
         if (!bookmarks.TryGetValue(name, out var b)) throw new CommandError($"no bookmark \"{name}\" (bookmarks: {string.Join(", ", bookmarks.Keys)})");
+        int edits = JumpTo(b);
+        Kernel.Playback(who, $"jump \"{name}\" ({edits} saved edit{(edits == 1 ? "" : "s")} since)");
+        return edits;
+    }
+
+    /// <summary>Back to a remembered live moment (see <see cref="Jump"/>); returns the saved edits applied on top.</summary>
+    int JumpTo(Bookmark b)
+    {
         int edits = 0;
         foreach (var (path, (savedText, dump, random)) in b.Scenes)
         {
@@ -211,7 +231,6 @@ public sealed class LiveBridge
             live.random.State = random;
             edits += Replay(live, SceneFormat.Read(savedText, path), Saved(path));
         }
-        Kernel.Playback(who, $"jump \"{name}\" ({edits} saved edit{(edits == 1 ? "" : "s")} since)");
         return edits;
     }
 

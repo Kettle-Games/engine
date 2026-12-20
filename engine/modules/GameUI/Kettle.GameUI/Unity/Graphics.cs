@@ -4,7 +4,7 @@ namespace Kettle.GameUI;
 
 /// <summary>Something a canvas draws in its RectTransform's rectangle (Unity's Graphic).</summary>
 [RequireComponent(typeof(RectTransform))]
-public abstract class Graphic : Behaviour
+public abstract partial class Graphic : Behaviour
 {
     public Color color = Color.white;
     /// <summary>Kept for when Unity's UI takes pointer input.</summary>
@@ -69,7 +69,7 @@ public abstract class Graphic : Behaviour
 
 /// <summary>A sprite, or a plain colour without one (Unity's Image): simple, nine-sliced from the sprite's border,
 /// filled along an axis, or tiled (drawn as simple).</summary>
-public sealed class Image : Graphic
+public sealed partial class Image : Graphic
 {
     public enum Type { Simple, Sliced, Tiled, Filled }
     public enum FillMethod { Horizontal, Vertical, Radial90, Radial180, Radial360 }
@@ -169,7 +169,7 @@ public sealed class Image : Graphic
 }
 
 /// <summary>A texture drawn whole or by a UV rectangle (Unity's RawImage).</summary>
-public sealed class RawImage : Graphic
+public sealed partial class RawImage : Graphic
 {
     [SerializeField] Texture m_Texture;
     public Texture texture { get => m_Texture; set => m_Texture = value; }

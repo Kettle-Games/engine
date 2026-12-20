@@ -105,10 +105,31 @@ public sealed partial class LiveScene
         {
             var binding = b.type.Field(f.Key);
             if (binding == null && f.Key == EnabledKey) { b.enabled = f.Value.Kind != ValueKind.Bool || f.Value.AsBool; continue; }
-            if (binding == null) { runtime.Warn($"{b}: no public field \"{f.Key}\" (saved value kept, not used)"); continue; }
+            if (binding == null) { runtime.Warn(Unbound(b, f.Key)); continue; }
             try { binding.Set(b, f.Value, b.type.Default(f.Key)); }
             catch (FormatException ex) { runtime.Warn($"{b}: {ex.Message}"); }
         }
+    }
+
+    /// <summary>Why a saved field went nowhere. A game script with no such field at all has a value left from an older
+    /// version of it (renamed, moved, or dropped in the port): Unity keeps and ignores those too, so it's said once for
+    /// the script, not for every object. Otherwise the field exists but can't be set, or an engine type lacks it.</summary>
+    static string Unbound(Behaviour b, string field)
+    {
+        var type = b.GetType();
+        bool gameScript = type.Assembly.GetName().Name is { } name && !name.StartsWith("Kettle", StringComparison.Ordinal);
+        if (gameScript && !Declares(type, field))
+            return $"{type.Name}: saved \"{field}\" isn't a field of the script (an older version's, or dropped in the port; Unity ignores such values too)";
+        return $"{b}: no public field \"{field}\" (saved value kept, not used)";
+    }
+
+    static bool Declares(Type type, string field)
+    {
+        const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+            | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+        for (var t = type; t != null && t != typeof(Behaviour); t = t.BaseType)
+            if (t.GetField(field, all) != null) return true;
+        return false;
     }
 
     internal Behaviour AddBehaviour(Entity e, Behaviour b, ObjectId id, string componentName, ComponentData data, bool lifecycle = true)
@@ -236,6 +257,10 @@ public sealed partial class LiveScene
     public Entity SpawnPrefab(SceneData prefab, Func<ObjectId, ObjectId> ids, System.Numerics.Vector3 position)
     {
         var made = new List<(Entity, ObjectData)>(prefab.Count);
+        // the prefab's own objects and components: a field naming one of them names the copy's (a player's controller
+        // and its own body's collider), not the prefab's ID (which would find nothing, or another copy)
+        var own = new HashSet<ObjectId>();
+        foreach (var src in prefab.DepthFirst()) { own.Add(src.Id); foreach (var c in src.Components) own.Add(c.Id); }
         foreach (var src in prefab.DepthFirst())
         {
             var o = new ObjectData { Id = ids(src.Id), Name = src.Name, Parent = src.Parent.IsNone ? ObjectId.None : ids(src.Parent) };
@@ -244,7 +269,7 @@ public sealed partial class LiveScene
             foreach (var c in src.Components)
             {
                 var copy = new ComponentData { Id = ids(c.Id), Type = c.Type, Name = c.Name };
-                copy.Fields.AddRange(c.Fields);
+                foreach (var f in c.Fields) copy.Fields.Add(new(f.Key, Follow(f.Value, own, ids)));
                 o.Components.Add(copy);
             }
             var e = Make(o);
@@ -258,6 +283,29 @@ public sealed partial class LiveScene
         // the saved localPosition was applied in Finish: place it again
         root.transform.localPosition = position;
         return root;
+    }
+
+    /// <summary><paramref name="v"/> with every reference to one of <paramref name="own"/> passed through
+    /// <paramref name="ids"/>, in arrays and objects too; the same value when there's none.</summary>
+    static Value Follow(Value v, HashSet<ObjectId> own, Func<ObjectId, ObjectId> ids)
+    {
+        if (v == null) return null;
+        if (v.IsRef) return own.Contains(v.RefId) ? Value.Ref(ids(v.RefId), v.RefPath) : v;
+        if (v.Kind is not (ValueKind.Array or ValueKind.Object) || v.IsAsset) return v;
+        Value[] changed = null;
+        for (int i = 0; i < v.Count; i++)
+        {
+            var was = v[i];
+            var now = Follow(was, own, ids);
+            if (ReferenceEquals(now, was) && changed == null) continue;
+            if (changed == null) { changed = new Value[v.Count]; for (int j = 0; j < i; j++) changed[j] = v[j]; }
+            changed[i] = now;
+        }
+        if (changed == null) return v;
+        if (v.Kind == ValueKind.Array) return Value.Array(changed);
+        var members = new KeyValuePair<string, Value>[v.Count];
+        for (int i = 0; i < v.Count; i++) members[i] = new(v.KeyAt(i), changed[i]);
+        return Value.Object(members);
     }
 
     /// <summary>A saved component added to a live object (the live bridge): fields, Awake, OnEnable; Start next frame.</summary>
@@ -408,6 +456,8 @@ public sealed partial class LiveScene
     void DumpEntity(SceneData s, Entity e)
     {
         var o = new ObjectData { Id = e.id, Name = e.name, Parent = e.parent?.id ?? ObjectId.None };
+        o.Active = e.selfActive;
+        o.Layer = e.layerValue;
         foreach (var b in e.components)
         {
             if (b.destroyed) continue;
@@ -483,11 +533,18 @@ public sealed partial class LiveScene
     {
         inPhase = true;
         int n = behaviours.Count;
+        int p = phase == Phase.FixedUpdate ? 0 : phase == Phase.Update ? 1 : phase == Phase.LateUpdate ? 2 : -1;
+        int statPhase = Kettle.Platform.Profiler.Stats ? p : -1;
         for (int i = 0; i < n; i++)
         {
             var b = behaviours[i];
             if (b.destroyed || b.faulted || !b.enabled || !b.started || !b.entity.hierarchyActive) continue;
+            if (p >= 0 && b.type != null && !b.type.phaseUse[p]) continue;   // the type has no such phase of its own
+            if (statPhase < 0 || b.type == null) { Call(b, phase); continue; }
+            // --stats: each script type's phase, timed with the bytes it allocated
+            long t = Kettle.Platform.Profiler.StatStart(out long bytes);
             Call(b, phase);
+            Kettle.Platform.Profiler.StatEnd(b.type.StatSlot(statPhase), t, bytes);
         }
         inPhase = false;
         JoinAdded();

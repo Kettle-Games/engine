@@ -38,7 +38,7 @@ public sealed class SessionClient : IDisposable
 
     // Waits: a file command, which changes the disk; it applies here only once it comes back in its place (so files
     // aren't taken off and put back each time someone else's edit slips in underneath)
-    sealed class Pending { public long Id; public Command Command, Inverse; public string Label; public bool Applied, Waits; }
+    sealed class Pending { public long Id, Entry = -1; public Command Command, Inverse; public string Label; public bool Applied, Waits; }
     readonly List<Pending> pending = new();
     long nextId;
 
@@ -94,7 +94,7 @@ public sealed class SessionClient : IDisposable
         switch (verb)
         {
             case "undo" or "redo":
-                if (line.Trim() != verb) return Answer.No(verb + " takes nothing in a shared session");
+                if (line.Trim() != verb && line.Trim() != verb + " mine") return Answer.No(verb + " takes nothing in a shared session (it is yours only already)");
                 if (!Connected) return Answer.No($"offline: {verb} needs the session (reconnecting)");
                 wire.Send(SessionServer.Msg(verb));
                 return Answer.Yes($"{verb} sent (yours only)");
@@ -134,7 +134,7 @@ public sealed class SessionClient : IDisposable
         {
             var e = Kernel.History.Timeline[i];
             if (e.Kind != EntryKind.Do) continue;
-            var p = new Pending { Id = ++nextId, Command = e.Forward, Inverse = e.Inverse, Label = e.Label, Applied = true };
+            var p = new Pending { Id = ++nextId, Entry = e.Seq, Command = e.Forward, Inverse = e.Inverse, Label = e.Label, Applied = true };
             if (SessionServer.TouchesFiles(e.Forward))
             {
                 // off again until it comes back in its place
@@ -177,17 +177,98 @@ public sealed class SessionClient : IDisposable
         return Answer.Yes(on ? $"locked {path} (Git LFS): nobody else can change it until you unlock it" : $"unlocked {path}");
     }
 
-    static bool IsEdit(string verb) => verb is "create" or "place" or "delete" or "rename" or "active" or "reparent" or "add" or "remove" or "set" or "clear" or "begin" or "end" or "file";
+    static bool IsEdit(string verb) => verb is "create" or "place" or "delete" or "rename" or "active" or "reparent" or "add" or "remove" or "set" or "clear" or "begin" or "end" or "file" or "restore";
 
     /// <summary>After a file command: saves, as a kernel does on its own (the index stays in step with the disk).</summary>
     void SaveFiles() { if (Kernel.Workspace.Root != null) Kernel.Save(); }
 
     void Send(Pending p) => wire.Send(SessionServer.Msg("op", ("id", Value.Of(p.Id)), ("label", Value.Of(p.Label)), ("cmd", p.Command.ToValue())));
 
-    /// <summary>Shares what this person has selected, where their camera is and whom they follow.</summary>
-    public void Present(Value camera = null, string follow = null)
-        => wire.Send(SessionServer.Msg("presence", ("selection", Value.Array(Kernel.Selection.Selected.Select(id => Value.Of(id.ToString())))),
-            ("camera", camera ?? Value.Null), ("follow", Value.Of(follow))));
+    /// <summary>Shares what this person has selected, where their camera is and whom they follow; and, if given, their
+    /// pointer (a ray or a hit point), the field they're editing (<see cref="Editing"/>) and an agent's working area (a
+    /// box or object ids). The shapes of camera, pointer and area are the editor's: they're passed on as they are.
+    /// Send it when something changes, not every frame.</summary>
+    public void Present(Value camera = null, string follow = null, Value pointer = null, Value editing = null, Value area = null,
+        string scene = null, string mode = null, string doing = null, double? progress = null)
+    {
+        var m = SessionServer.Msg("presence", ("selection", Value.Array(Kernel.Selection.Selected.Select(id => Value.Of(id.ToString())))),
+            ("camera", camera ?? Value.Null), ("follow", Value.Of(follow)), ("pointer", pointer ?? Value.Null), ("editing", editing ?? Value.Null),
+            ("area", area ?? Value.Null), ("scene", Value.Of(scene)), ("mode", Value.Of(mode)), ("doing", Value.Of(doing)),
+            ("progress", progress is double d ? Value.Of(d) : Value.Null));
+        // at most PresenceEveryMs apart: a newer one replaces one still waiting, and Pump sends it when it's due
+        presenceWaiting = m;
+        SendPresence(Environment.TickCount64);
+    }
+
+    /// <summary>The least time between two presences sent (newer ones replace a waiting one; the last always goes).
+    /// 0 (the default): each goes at once, for an app that paces its own (the editor's shell shares at most 10 a second).</summary>
+    public int PresenceEveryMs;
+    Value presenceWaiting;
+    long presenceSent = long.MinValue / 2;
+
+    void SendPresence(long now)
+    {
+        if (presenceWaiting == null || wire == null || !wire.Open || now - presenceSent < PresenceEveryMs) return;
+        wire.Send(presenceWaiting);
+        presenceWaiting = null;
+        presenceSent = now;
+    }
+
+    // ---- playing together ----
+
+    /// <summary>The session's play state, as the server last said (see <see cref="PlayChanged"/>).</summary>
+    public bool Paused { get; private set; }
+    public string PausedBy { get; private set; }
+    /// <summary>The snapshot the session's last restart kept ("Back to before" returns to it), or null.</summary>
+    public string Snapshot { get; private set; }
+    /// <summary>Who drives the player (a single-player game): null, or a person's name.</summary>
+    public string InputOwner { get; private set; }
+    public bool HasInput => InputOwner == Name;
+    /// <summary>Raised from <see cref="Pump"/> when the play state changes: (action, by, previous). The editor acts on
+    /// it: "pause"/"resume" its world; "restart": snapshot its world under <see cref="Snapshot"/>, then restart;
+    /// "back": return its world to <see cref="Snapshot"/>; "take"/"release": the input moved (previous: who had it);
+    /// "state": the state on joining. A toast can name <c>by</c>.</summary>
+    public event Action<string, string, string> PlayChanged;
+
+    public void Pause() => SendPlay("pause");
+    public void Resume() => SendPlay("resume");
+    public void Restart() => SendPlay("restart");
+    /// <summary>Everyone's world back to what it was before the session's last restart.</summary>
+    public void BackToBeforeRestart() => SendPlay("back");
+    /// <summary>Drive the player: the first to press Play, or a take-over from whoever has it.</summary>
+    public void TakeInput() => SendPlay("take");
+    public void ReleaseInput() => SendPlay("release");
+    void SendPlay(string action) { if (Connected) wire.Send(SessionServer.Msg("play", ("action", Value.Of(action)))); }
+
+    /// <summary>Owners: stops someone (an agent at work): sent away, and their invite revoked.</summary>
+    public void Stop(string person) { if (Connected) wire.Send(SessionServer.Msg("stop", ("person", Value.Of(person)))); }
+
+    readonly Dictionary<long, long> sessionSeq = new();
+    /// <summary>The session's number for a history entry (what <c>revert #n</c> takes), or -1 when it isn't a shared
+    /// edit (or hasn't come back from the server yet).</summary>
+    public long SessionSeqOf(Entry e) => e != null && sessionSeq.TryGetValue(e.Seq, out long n) ? n : -1;
+
+    /// <summary>The field being edited, for <see cref="Present"/>.</summary>
+    public static Value Editing(ObjectId obj, string component, string field)
+        => Value.Object(("object", Value.Of(obj.ToString())), ("component", Value.Of(component)), ("field", Value.Of(field)));
+
+    /// <summary>Owners only, in a secure session: asks the server for a new invite. The answer lands in
+    /// <see cref="Invites"/> ("kettle join ADDRESS TOKEN") or, refused, in <see cref="Messages"/>.</summary>
+    public void RequestInvite(Role role = Role.Editor, string name = null, string[] folders = null)
+        => wire.Send(SessionServer.Msg("invite", ("role", Value.Of(role.ToString().ToLowerInvariant())), ("name", Value.Of(name)),
+            ("folders", folders == null ? Value.Null : Value.Array(folders.Select(Value.Of)))));
+
+    /// <summary>The address others dial to join (shown in invites); the app sets it to what it connected to.</summary>
+    public string Address = "<host:port>";
+    /// <summary>Invites this owner asked for, newest last: "kettle join ADDRESS TOKEN", and the same as a link
+    /// (<see cref="SessionInvites.Link"/>: kettle://join/ADDRESS/TOKEN) in <see cref="InviteLinks"/>.</summary>
+    public readonly List<string> Invites = new(), InviteLinks = new();
+    /// <summary>Each person's folders (an agent's: the scene paths it may edit; empty: everywhere).</summary>
+    public readonly Dictionary<string, string[]> Folders = new();
+
+    readonly Dictionary<long, string> madeBy = new();
+    /// <summary>Who made a history entry that came from the session (<see cref="Who.Peer"/>), or null.</summary>
+    public string MadeBy(Entry e) => e != null && madeBy.TryGetValue(e.Seq, out var person) ? person : null;
 
     /// <summary>A soft lock while dragging or typing: others' edits to the object are refused until unlocked.</summary>
     public void Lock(ObjectId id) => wire.Send(SessionServer.Msg("lock", ("object", Value.Of(id.ToString()))));
@@ -210,6 +291,7 @@ public sealed class SessionClient : IDisposable
         int n = 0;
         long now = Environment.TickCount64;
         while (wire != null && wire.TryReceive(out var m)) { n++; heard = now; Handle(m); }
+        SendPresence(now);
         if (Ended != null || leaving || wire == null) return n;
         if (!wire.Open && !everWelcomed)
         {
@@ -273,8 +355,26 @@ public sealed class SessionClient : IDisposable
             }
             case "people":
                 People.Clear();
+                Folders.Clear();
                 foreach (var p in m.Get("people").Items)
+                {
                     People[p.Get("person").AsString] = (Enum.Parse<Role>(p.Get("role").AsString, true), p.Get("online").AsBool, (int)p.Get("edits").AsNumber);
+                    Folders[p.Get("person").AsString] = p.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : Array.Empty<string>();
+                }
+                break;
+            case "play":
+            {
+                string action = SessionServer.S(m, "action");
+                Paused = m.Get("paused").AsBool;
+                PausedBy = SessionServer.S(m, "pausedBy");
+                Snapshot = SessionServer.S(m, "snapshot");
+                InputOwner = SessionServer.S(m, "input");
+                PlayChanged?.Invoke(action, SessionServer.S(m, "by"), SessionServer.S(m, "previous"));
+                break;
+            }
+            case "invited":
+                if (SessionServer.S(m, "token") is { } token) { Invites.Add($"kettle join {Address} {token}"); InviteLinks.Add(SessionInvites.Link(Address, token)); }
+                else Messages.Add("no invite: " + SessionServer.S(m, "why"));
                 break;
             case "presence": Presence[m.Get("person").AsString] = m; break;
             case "locks":
@@ -283,12 +383,15 @@ public sealed class SessionClient : IDisposable
                 break;
             case "checkpoint":
                 Checkpoints[m.Get("name").AsString] = (long)m.Get("seq").AsNumber;
+                // on this copy's timeline too, so History shows it and restore "name" finds it
+                sessionSeq[Kernel.Checkpoint(m.Get("name").AsString, Who.Peer).Seq] = (long)m.Get("seq").AsNumber;
                 Messages.Add($"{m.Get("by").AsString} set checkpoint \"{m.Get("name").AsString}\"");
                 break;
             case "filelocks":
                 FileLocks.Clear();
                 foreach (var (k, v) in m.Get("locks").Members) FileLocks[k] = v.AsString;
                 break;
+            case "note": Messages.Add(SessionServer.S(m, "text")); break;
             case "saved": Messages.Add($"{m.Get("by").AsString} saved the shared project"); break;
             case "beat": break;
             case "pong": pongGot = Math.Max(pongGot, (long)m.Get("n").AsNumber); break;
@@ -340,8 +443,8 @@ public sealed class SessionClient : IDisposable
         {
             // ours, in its place: everything before it is already underneath
             int i = pending.FindIndex(p => p.Id == id);
-            if (i == 0 && pending[0].Applied) { pending.RemoveAt(0); Seq = seq; return; }
-            if (i >= 0) { Underneath(() => { pending.RemoveAt(i); Apply(m, by); }); Seq = seq; return; }
+            if (i == 0 && pending[0].Applied) { if (pending[0].Entry >= 0) sessionSeq[pending[0].Entry] = seq; pending.RemoveAt(0); Seq = seq; return; }
+            if (i >= 0) { if (pending[i].Entry >= 0) sessionSeq[pending[i].Entry] = seq; Underneath(() => { pending.RemoveAt(i); Apply(m, by); }); Seq = seq; return; }
         }
         Underneath(() => Apply(m, by));
         Seq = seq;
@@ -351,7 +454,7 @@ public sealed class SessionClient : IDisposable
     {
         var cmd = Command.FromValue(m.Get("cmd"));
         string label = $"{by}: {SessionServer.S(m, "label")}";
-        try { Kernel.ApplyShared(cmd, Who.Peer, label); }
+        try { if (Kernel.ApplyShared(cmd, Who.Peer, label) is { } e) { madeBy[e.Seq] = by; sessionSeq[e.Seq] = (long)m.Get("seq").AsNumber; } }
         catch (CommandError e) { Messages.Add($"out of step: \"{label}\" didn't apply here ({e.Message})"); }
         if (SessionServer.TouchesFiles(cmd)) SaveFiles();
     }

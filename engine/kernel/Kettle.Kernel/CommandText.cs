@@ -23,10 +23,11 @@ public sealed partial class CommandText
                   reparent <obj> <parent|root> [at <n>] · add <obj> <Type> [as <name>] [k=v …] · remove <obj>.<Type>[i]
                   set <obj>.<Type>.<field> <value> · clear <obj>.<Type>.<field> · begin <label> … end
         files:    file create <path> [<text>] · file move <from> <to> · file rename <path> <name> · file duplicate <from> <to>
-                  file delete <path> · file label <path> [labels …]
-        timeline: undo · redo · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
-        playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game
+                  file delete <path> · file label <path> [labels …] · file set <path> <Obj.Type.field|key> <value> · file clear <path> <…>
+        timeline: undo [mine] · redo [mine] · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
+        playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game · back to before
                   bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
+                  now <obj>.<Type>.<field> <value> (the running game only) · keep <obj>[.<Type>.<field>]|#id (live → start)
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
         session:  lock <obj> · unlock <obj>   (a soft lock while dragging or typing; nothing outside a session)
         queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>
@@ -76,15 +77,18 @@ public sealed partial class CommandText
                 case "reparent": return Reparent(s, who);
                 case "add": return Add(s, who);
                 case "remove": { var (o, c, f) = Address(s); s.End(); Need(c, "a component"); if (f != null) throw new CommandError("remove takes <obj>.<Type>, not a field"); k.Do(new RemoveComponent(k.ActiveScene, o.Id, c.Id), who); return Answer.Yes($"removed {c.Type} from {o.Name}"); }
-                case "set": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); var v = s.Value(k); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, v), who); return Answer.Yes($"set {o.Name}.{c.Type}.{f} {v.ToJson()}" + LiveNotes()); }
+                case "set": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); if (s.TryChar('[')) return SetItemLine(s, o, c, f, who); var v = s.Value(k); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, v), who); return Answer.Yes($"set {o.Name}.{c.Type}.{f} {v.ToJson()}" + LiveNotes()); }
                 case "pause": s.End(); LiveOf().Pause(who); return Answer.Yes("paused");
                 case "resume": s.End(); LiveOf().Resume(who); return Answer.Yes("running");
                 case "step": { int n = s.AtEnd ? 1 : int.Parse(s.Word(), CultureInfo.InvariantCulture); s.End(); LiveOf().Step(n, who); k.Frame = LiveOf().Runtime.Frame; return Answer.Yes($"frame {LiveOf().Runtime.Frame}"); }
                 case "speed": { var v = s.Value(k); s.End(); if (v.Kind != ValueKind.Number) throw new CommandError("speed takes a number"); LiveOf().Speed((float)v.AsNumber, who); return Answer.Yes("speed " + v.ToJson()); }
                 case "reset": return Reset(s, who);
+                case "now": return Now(s, who);
+                case "keep": return Keep(s, who);
                 case "restart":
                 {
                     string what = s.Word(); s.End();
+                    if (what is "scene" or "game") LiveOf().KeepBefore(who);   // Restart can be undone: back to before
                     if (what == "scene") { LiveOf().RestartScene(k.ActiveScene, who); return Answer.Yes("restarted " + k.ActiveScene); }
                     if (what == "game") { LiveOf().RestartGame(who); return Answer.Yes("restarted the game"); }
                     throw new CommandError("restart scene or restart game");
@@ -95,9 +99,12 @@ public sealed partial class CommandText
                 case "begin": { string label = s.Rest(); k.BeginGroup(label.Length > 0 ? Unquote(label) : "group", who); return Answer.Yes("begin " + label); }
                 case "end": { s.End(); var e = k.EndGroup(); return Answer.Yes(e == null ? "empty group" : $"#{e.Seq} {e.Label} ({e.Deltas.Count} changes)"); }
                 case "file": return File(s, who);
+                case "undo" when s.Peek() == "mine": { s.Word(); s.End(); return UndoMine(who); }
+                case "redo" when s.Peek() == "mine": { s.Word(); s.End(); return RedoMine(who); }
                 case "undo": { s.End(); var e = k.Undo(who); return Answer.Yes(e.Label); }
                 case "redo": { s.End(); var e = k.Redo(who); return Answer.Yes(e.Label); }
                 case "checkpoint": { string n = Unquote(s.Rest()); k.Checkpoint(n, who); return Answer.Yes($"checkpoint \"{n}\""); }
+                case "back" when s.Peek() == "to": return BackToBefore(s, who);
                 case "back": { string n = Unquote(s.Rest()); var e = k.Back(n, who); return Answer.Yes(e.Label); }
                 case "restore" when s.Peek() is { } r && (r.StartsWith('#') || r.StartsWith('"')): return Restore(s, who);
                 case "revert": { string t = s.Word().TrimStart('#'); s.End(); var e = k.Revert(long.Parse(t, CultureInfo.InvariantCulture), who); return Answer.Yes(e.Label); }
@@ -153,6 +160,9 @@ public sealed partial class CommandText
 
     /// <summary><c>place FILE [in OBJ] [at (x, y, z)] [as NAME]</c>: a copy of a prefab file's object (with its
     /// children) as a new object, fresh IDs, its Transform moved to the point. A taken name gets a number.</summary>
+    /// <summary>The key a placed prefab instance's root carries: the prefab file's path (the editor's picking reads it).</summary>
+    public const string PrefabKey = "prefab";
+
     Answer Place(Scanner s, Who who)
     {
         string file = s.Text();
@@ -170,6 +180,9 @@ public sealed partial class CommandText
         if (k.Workspace.Files.Get(file) == null) throw new CommandError($"{file} isn't a file of this project");
         var snap = Prefab(file);
         snap.Name = Unique(name ?? snap.Name, parent);
+        // the instance's root names its prefab: picking selects it as one unit, as Unity does
+        snap.Extra.RemoveAll(kv => kv.Key == PrefabKey);
+        snap.Extra.Add(new(PrefabKey, Value.Of(file)));
         if (at != null)
         {
             if (!at.TryVector3(out _)) throw new CommandError("place … at takes (x, y, z)");
@@ -276,8 +289,10 @@ public sealed partial class CommandText
                 k.Do(new DeleteFile(a), who);
                 return Answer.Yes($"deleted {a}" + (users.Count == 0 ? "" : $"; still used by {string.Join(", ", users.Select(u => $"{u.Scene}: {u.Object}.{u.Component}.{u.Field}"))}"));
             }
+            case "set": return FileSet(s, who, clear: false);
+            case "clear": return FileSet(s, who, clear: true);
             case "label": { string a = s.Text(); var labels = new List<string>(); while (!s.AtEnd) labels.Add(s.Text()); k.Do(new LabelFile(a, labels), who); return Answer.Yes($"labelled {a}: {string.Join(", ", labels)}"); }
-            default: throw new CommandError($"file {sub}: expected create, move, rename, duplicate, delete or label");
+            default: throw new CommandError($"file {sub}: expected create, move, rename, duplicate, delete, label, set or clear");
         }
     }
 

@@ -53,6 +53,7 @@ public static class Graphics
         public Camera Camera;
         public int Layer;
         public bool Shadows;
+        public Vector4 DrawFade;   // the block's _DrawFade when the call was made (ScatterField changes it between calls)
     }
 
     static Command[] queue = new Command[64];
@@ -60,7 +61,8 @@ public static class Graphics
     static Matrix4x4[] worlds = new Matrix4x4[256];
     static Vector4[] tints = new Vector4[256];
     static int worldCount;
-    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), ColorId = Shader.PropertyToID("_Color");
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), ColorId = Shader.PropertyToID("_Color"),
+        DrawFadeId = Shader.PropertyToID("_DrawFade");
     static long frame = -1;
     static Runtime runtime;   // frames are counted per game
 
@@ -106,7 +108,27 @@ public static class Graphics
         }
     }
 
-    // ---- Blit: kept for scripts (GroundFog); nothing is copied yet ----
+    // ---- Blit: a material Kettle can run into a render texture (Bards' ground fog's motion); others not yet ----
+
+    internal struct BlitCommand
+    {
+        public Texture Source;
+        public RenderTexture Dest;
+        public Material Material;
+    }
+
+    static BlitCommand[] blitQueue = new BlitCommand[4];
+    static int blitCount;
+    static Runtime blitRuntime;
+
+    /// <summary>The blits asked for since the screen's renderer last ran them, in order: it runs them before it draws
+    /// (scripts blit in Update, which may come before or after a frame's drawing).</summary>
+    internal static ReadOnlySpan<BlitCommand> Blits => ReferenceEquals(blitRuntime, Runtime.Current) ? blitQueue.AsSpan(0, blitCount) : default;
+
+    internal static void BlitsRan() { Array.Clear(blitQueue, 0, blitCount); blitCount = 0; }
+
+    /// <summary>The shaders a blit can run in Kettle.</summary>
+    internal static bool RunsBlit(Material m) => m?.shader?.name == SceneRenderer.GroundFogSimShader;
 
     static bool blitWarned;
     static void BlitNotYet()
@@ -117,7 +139,15 @@ public static class Graphics
     }
 
     public static void Blit(Texture source, RenderTexture dest) => BlitNotYet();
-    public static void Blit(Texture source, RenderTexture dest, Material mat, int pass = -1) => BlitNotYet();
+    public static void Blit(Texture source, RenderTexture dest, Material mat, int pass = -1)
+    {
+        if (dest == null || !RunsBlit(mat)) { BlitNotYet(); return; }
+        if (!ReferenceEquals(blitRuntime, Runtime.Current)) { BlitsRan(); blitRuntime = Runtime.Current; }
+        // nothing drawing them (no screen, or a long load): the latest only, up to a few frames' worth
+        if (blitCount == 64) { Array.Copy(blitQueue, 1, blitQueue, 0, blitCount - 1); blitCount--; }
+        if (blitCount == blitQueue.Length) Array.Resize(ref blitQueue, blitCount * 2);
+        blitQueue[blitCount++] = new BlitCommand { Source = source, Dest = dest, Material = mat };
+    }
     public static void Blit(Texture source, Material mat, int pass = -1) => BlitNotYet();
     public static void Blit(Texture source, RenderTexture dest, Vector2 scale, Vector2 offset) => BlitNotYet();
 
@@ -136,6 +166,7 @@ public static class Graphics
             Mesh = mesh, SubMesh = subMesh, First = worldCount, Count = instances, Material = p.material, Properties = p.matProps,
             Camera = p.camera, Layer = p.layer, Shadows = p.shadowCastingMode != ShadowCastingMode.Off,
         };
+        if (p.matProps != null && p.matProps.values.TryGetValue(DrawFadeId, out var fade)) c.DrawFade = fade;
         worldCount += instances;
         return ref c;
     }

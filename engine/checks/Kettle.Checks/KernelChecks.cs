@@ -75,6 +75,15 @@ static class KernelChecks
         Expect.Throws<FormatException>(() => SceneFormat.Read(text.Replace("\"version\": 2,", "\"version\": 1,"), "v1"), "v1 refused", "converter");
         Expect.Throws<FormatException>(() => SceneFormat.Read(text.Replace("\"version\": 2,", "\"version\": 3,"), "v3"), "newer refused", "newer");
         Expect.Throws<FormatException>(() => SceneFormat.Read(text.Replace("\"4d65616430000006\"", "\"4d65616430000005\""), "dup"), "duplicate id refused");
+        // the reader: UTF-8 straight to values (a byte-order mark, comments, escapes, numbers keeping their text)
+        var v = Value.ParseUtf8([0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(
+            "{\"a\": [0.50, 0.50, 1e3, -2], // a note\n \"s\": \"tab\\tq\\\"\\u00e9\", \"t\": \"Transform\", \"u\": \"Transform\", \"n\": null, \"b\": [true, false, {}, []]}")]);
+        Expect.That(v.Get("a")[0].NumberText == "0.50" && v.Get("a")[2].AsNumber == 1000 && v.Get("a")[3].AsNumber == -2, $"numbers keep their text ({v.ToJson()})");
+        Expect.Equal("tab\tq\"é", v.Get("s").AsString, "escapes read");
+        Expect.That(ReferenceEquals(v.Get("a")[0], v.Get("a")[1]) && ReferenceEquals(v.Get("t"), v.Get("u")), "equal short values are one value");
+        Expect.That(v.Get("n").IsNull && v.Get("b")[0].AsBool && v.Get("b")[2].Kind == ValueKind.Object && v.Get("b")[3].Count == 0, "null, bools, empty object and array");
+        Expect.Throws<System.Text.Json.JsonException>(() => Value.ParseUtf8("{\"a\": 1} 2"u8), "more after the value refused");
+        Expect.Throws<System.Text.Json.JsonException>(() => Value.ParseUtf8("{\"a\": "u8), "a cut-off document refused");
         Note.Add($"{text.Length} bytes round-trip; ref and parent repaired by path");
     }
 
@@ -156,6 +165,20 @@ static class KernelChecks
         var a = k.Run("frames 10", Who.Check);
         Expect.That(a.Unknown, "unknown lines are left to the host");
         Note.Add("refused lines change nothing; unknown lines go to the host");
+    }
+
+    [Check("place-prefab-key", Order = 12)]
+    static void PlaceKey()
+    {
+        using var k = Kernel.Kernel.Open(Meadow("place-key"));
+        var a = k.Run("place \"prefabs/rock.prefab.json\" in World at (2, 0, -3) as Stone", Who.Check);
+        Expect.That(a.Ok, "place answers yes: " + a);
+        var stone = k.Scene.Objects.First(o => o.Name == "Stone");
+        var key = stone.Extra.FirstOrDefault(kv => kv.Key == "prefab").Value;
+        Expect.Equal("prefabs/rock.prefab.json", key?.AsString, "a placed prefab's root names its prefab (\"prefab\")");
+        Expect.That(stone.Children.All(c => k.Scene.Get(c).Extra.All(kv => kv.Key != "prefab")), "only the root carries it");
+        Expect.That(Text(k).Contains("\"prefab\": \"prefabs/rock.prefab.json\""), "and it's saved with the scene");
+        Note.Add("a placed prefab's root carries \"prefab\": its path");
     }
 
     [Check("groups-and-timeline", Order = 13)]

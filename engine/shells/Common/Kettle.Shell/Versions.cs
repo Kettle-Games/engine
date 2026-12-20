@@ -49,8 +49,9 @@ public sealed class Versions
     // the people's colours: you copper, agents blue, others green
     /// <summary>You: the theme's highlight (blue).</summary>
     public static Color You => Theme.Accent;
-    public static readonly Color AgentBlue = new(0x7A / 255f, 0xA7 / 255f, 0xFF / 255f, 1);
-    public static readonly Color Other = new(0xE8 / 255f, 0x6F / 255f, 0xA8 / 255f, 1);
+    /// <summary>Agents: violet (#7C4DEB, white on it 5.4:1).</summary>
+    public static readonly Color AgentBlue = new(0x7C / 255f, 0x4D / 255f, 0xEB / 255f, 1);
+    public static readonly Color Other = new(0xD0 / 255f, 0x3A / 255f, 0x70 / 255f, 1);
 
     /// <summary>The session's people, for a peer's name and colour (null outside a session).</summary>
     public People People;
@@ -58,6 +59,7 @@ public sealed class Versions
     /// <summary>Who made an entry: a peer's comes in labelled "Mira: set …".</summary>
     (string name, Color colour) Person(Entry e)
     {
+        if (People?.MadeBy(e) is { } by) return (by.You ? "You" : by.Name, by.Colour);
         if (e.Who == Who.Peer && e.Label is { } l && l.IndexOf(": ", StringComparison.Ordinal) is > 0 and var colon)
         {
             string name = l[..colon];
@@ -154,6 +156,8 @@ public sealed class Versions
             if (first.Field == "localPosition" && first.Old != null && first.Old.TryVector3(out var a) && d[^1].New is { } nv && nv.TryVector3(out var b))
                 return ($"moved {obj} {Lines.N(Vector3.Distance(a, b))} m", null);
             string comp = Component(first);
+            if (ListWords.Applies(first.Old, d[^1].New))
+                return ($"{ListWords.Title(first.Field)}: {ListWords.Change(first.Old, d[^1].New)}", comp == null ? obj : $"{obj} › {comp}");
             return ($"changed {Field(first.Field)} {Show(first.Old)} → {Show(d[^1].New)}", comp == null ? obj : $"{obj} › {comp}");
         }
         int made = 0, gone = 0;
@@ -168,8 +172,24 @@ public sealed class Versions
             DeltaKind.ComponentRemoved => ($"removed a component from {obj}", null),
             DeltaKind.FileCreated => ("made " + first.Path, null),
             DeltaKind.FileDeleted => ("deleted " + first.Path, null),
+            // file set: one field of an asset ("Noon › changed fog end 120 → 90", a list in words)
+            DeltaKind.FileMoved when first.Field != null => (FileField(first.Field) is var f && ListWords.Applies(first.Old, first.New)
+                ? $"{ListWords.Title(f)}: {ListWords.Change(first.Old, first.New)}"
+                : $"changed {Field(f)} {Show(first.Old)} → {Show(first.New)}", AssetTitle(first.Path)),
             _ => (e.Label, null),
         };
+    }
+
+    static readonly string[] AssetExtensions = { ".mat.json", ".asset", ".json" };
+    static string FileField(string f) => f[(f.LastIndexOf('.') + 1)..];
+
+    /// <summary>An asset by its name ("Noon"), without its folder or extension.</summary>
+    static string AssetTitle(string path)
+    {
+        string name = System.IO.Path.GetFileName(path ?? "");
+        foreach (var ext in AssetExtensions)
+            if (name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return name[..^ext.Length];
+        return name;
     }
 
     string Name(ObjectId id)
@@ -190,7 +210,7 @@ public sealed class Versions
         return null;
     }
 
-    static string Field(string f) => f switch { "localPosition" => "position", "localRotation" => "rotation", "localScale" => "scale", _ => f };
+    static string Field(string f) => ListWords.Words(f);
 
     static string Show(Value v)
     {
@@ -313,10 +333,14 @@ public sealed class Versions
             else if (row.Contains(input.Pointer)) c.RoundFill(row, 12, new Color(1, 1, 1, 0.07f));
             Avatar(c, new Vector2(row.X + 22, row.Y + 16), r.Who1, r.Colour);
             float tx = row.X + 44, ty = row.Y + 6;
+            float whenX = row.Right - 10 - c.Measure(r.When);
+            // what happened stops short of when (a long change is cut, not drawn under the time)
+            var cut = c.ClipWithin(new Rect(tx, row.Y, whenX - 8 - tx, row.H));
             float ww = c.Text(tx, ty, r.Who1, Theme.Text);
             c.Text(tx + ww + 5, ty, r.What, Theme.Text);
+            c.Clip(cut);
             if (r.Where != null) c.Text(tx, ty + 17, r.Where, Theme.Dim);
-            c.Text(row.Right - 10 - c.Measure(r.When), ty, r.When, Theme.Dim);
+            c.Text(whenX, ty, r.When, Theme.Dim);
             if (ui.Clicked(row)) Choose(on ? 0 : r.Kind == RowKind.Day ? r.Seq : r.Seq);
             y += rowH;
         }

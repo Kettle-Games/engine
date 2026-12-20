@@ -69,6 +69,9 @@ public sealed partial class SceneRenderer
         shadowMap = graph.Texture("shadows", GpuFormat.Depth32F, ShadowAtlasSize, ShadowAtlasSize);
         graph.AddPass("shadows").WritesDepth(shadowMap).Execute(DrawShadows);
         forward = graph.AddPass("forward").Reads(shadowMap).Writes(hdr).WritesDepth(depth).Execute(DrawForward);
+        // Bards' ground fog over the opaque scene: it reads the depth
+        builtFog = groundFog != null;
+        if (builtFog) graph.AddPass("ground-fog").Reads(depth).Reads(shadowMap).Writes(hdr, load: true).Execute(DrawGroundFog);
         var scene = sceneColor = AddTaaPasses(taa);
 
         if (dof)
@@ -117,6 +120,7 @@ public sealed partial class SceneRenderer
             picture = uiLayer = hdrOutput = RenderGraph.Handle.None;
             composite.Writes(AddUpscalePasses(builtScale < 1)).Execute(p => DrawPost(p, bloomTop, dofV));
             var blurred = AddBackdropPasses(output);
+            overlayFormat = Output?.Format ?? GpuFormat.Rgba8Srgb;
             var overlay = graph.AddPass("overlay").Writes(output, load: true).Execute(DrawOverlay);
             if (blurred.Valid) overlay.Reads(blurred);
             result = output;
@@ -147,7 +151,8 @@ public sealed partial class SceneRenderer
         // levels no smaller than a few pixels
         while (wantBloom > 1 && Math.Min(RenderWidth, RenderHeight) >> wantBloom < 4) wantBloom--;
         bool wantDof = post.DofOn && AllowDepthOfField;
-        if (wantBloom != builtBloom || wantDof != builtDof || TemporalAntialiasing != builtTaa || ClampedScale != builtScale || ActiveOutput != builtOutput || WantBackdrop != builtBackdrop)
+        if (wantBloom != builtBloom || wantDof != builtDof || TemporalAntialiasing != builtTaa || ClampedScale != builtScale || ActiveOutput != builtOutput || WantBackdrop != builtBackdrop
+            || (groundFog != null) != builtFog)
             BuildGraph(wantBloom, wantDof, TemporalAntialiasing);
 
         if (post.Fog != 0 && post.FogAmount > 0)

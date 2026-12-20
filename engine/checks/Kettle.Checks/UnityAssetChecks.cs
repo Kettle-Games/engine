@@ -26,6 +26,7 @@ public sealed class TuningSample : ScriptableObject
     public Sprite icon;
     public Texture2D picture;
     public TuningSample fallback;
+    public Entity model;
     public int awakened;
 
     public Stride Main => main;
@@ -42,7 +43,8 @@ public sealed class AssetHolder : Behaviour
 static class UnityAssetChecks
 {
     const string ScriptGuid = "5a1c0000000000000000000000000001", PictureGuid = "5a1c0000000000000000000000000002",
-        TuningGuid = "5a1c0000000000000000000000000003", ChildGuid = "5a1c0000000000000000000000000004";
+        TuningGuid = "5a1c0000000000000000000000000003", ChildGuid = "5a1c0000000000000000000000000004",
+        ModelGuid = "5a1c0000000000000000000000000005";
 
     [Check("unity-assets", Order = 49)]
     static void UnityAssets()
@@ -63,6 +65,7 @@ static class UnityAssetChecks
         var r = new Runtime();
         r.Types.Register(typeof(TuningSample).Assembly);
         r.ReadFile = path => File.Exists(Path.Combine(outDir, path)) ? File.ReadAllBytes(Path.Combine(outDir, path)) : null;
+        r.FindPrefab = path => File.Exists(Path.Combine(outDir, path)) ? SceneFormat.Load(Path.Combine(outDir, path)) : null;
         Resources.Loader = r.Resource;
         try
         {
@@ -75,6 +78,8 @@ static class UnityAssetChecks
             Expect.Equal(1, t.awakened, "Awake runs once, after the fields are set");
             Expect.That(Resources.Load<TuningSample>("Tuning") == t, "loaded once per runtime");
             Expect.That(t.fallback is { name: "Child", speed: 2 }, "an asset named in an asset");
+            Expect.That(t.model is { name: "Lute" } && t.model.transform.localPosition.Y == 2 && t.fallback.model == null,
+                $"a prefab named in an asset: written, and loaded as its template ({t.model?.name ?? "none"})");
 
             var pic = t.picture;
             Expect.That(pic is { width: 4, height: 2 }, "a picture field: the PNG decoded");
@@ -109,7 +114,25 @@ static class UnityAssetChecks
         }
         void Meta(string rel, string guid, string extra = "") => Write(rel + ".meta", $"fileFormatVersion: 2\nguid: {guid}\n{extra}");
 
-        Write("Assets/Scripts/TuningSample.cs", "public class TuningSample : UnityEngine.ScriptableObject { }\n");
+        Write("Assets/Scripts/TuningSample.cs", """
+            using System.Collections.Generic;
+            using UnityEngine;
+
+            public class TuningSample : ScriptableObject
+            {
+                public enum Gait { Walk, Trot, Gallop }
+                [System.Serializable] public class Stride { public string name; public float length = 1; public Gait gait; }
+                public float speed = 1;
+                public bool canJump;
+                public Gait start;
+                [SerializeField] Stride main = new();
+                public List<Stride> strides = new();
+                public Sprite icon;
+                public Texture2D picture;
+                public TuningSample fallback;
+                public GameObject model;
+            }
+            """ + "\n");
         Meta("Assets/Scripts/TuningSample.cs", ScriptGuid);
 
         // 4×2: the top row red, the bottom blue (a PNG's first row is its top)
@@ -154,7 +177,28 @@ static class UnityAssetChecks
               icon: {"{"}fileID: 21300000, guid: {PictureGuid}, type: 3{"}"}
               picture: {"{"}fileID: 2800000, guid: {PictureGuid}, type: 3{"}"}
               fallback: {"{"}fileID: 11400000, guid: {ChildGuid}, type: 2{"}"}
+              model: {"{"}fileID: 100100, guid: {ModelGuid}, type: 3{"}"}
             """));
+        // a prefab the asset names (Bards' instruments name their world models so)
+        Write("Assets/Models/Lute.prefab", """
+            %YAML 1.1
+            %TAG !u! tag:unity3d.com,2011:
+            --- !u!1 &100100
+            GameObject:
+              m_Name: Lute
+              m_Component:
+              - component: {fileID: 100101}
+              m_IsActive: 1
+            --- !u!4 &100101
+            Transform:
+              m_GameObject: {fileID: 100100}
+              m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+              m_LocalPosition: {x: 0, y: 2, z: 0}
+              m_LocalScale: {x: 1, y: 1, z: 1}
+              m_Children: []
+              m_Father: {fileID: 0}
+            """ + "\n");
+        Meta("Assets/Models/Lute.prefab", ModelGuid);
         Meta("Assets/Resources/Tuning.asset", TuningGuid);
         Write("Assets/Data/Child.asset", Asset("Child", "  speed: 2\n  fallback: {fileID: 0}"));
         Meta("Assets/Data/Child.asset", ChildGuid);

@@ -67,7 +67,7 @@ public sealed unsafe class GpuReadback : IDisposable
         SDL_ReleaseGPUFence(device.Handle, fence);
         fences[head] = IntPtr.Zero;
         var tb = (SDL_GPUTransferBuffer*)buffers[head];
-        byte* p = (byte*)SDL_MapGPUTransferBuffer(device.Handle, tb, false);
+        byte* p = (byte*)GpuDevice.Map(device.Handle, tb, false);
         new ReadOnlySpan<byte>(p, Bytes).CopyTo(into);
         SDL_UnmapGPUTransferBuffer(device.Handle, tb);
         frame = frames[head];

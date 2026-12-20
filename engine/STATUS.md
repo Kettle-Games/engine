@@ -584,11 +584,14 @@ runner; the UI overlay is now made only when a shell is used.
   - The server and all three copies save byte-identical scenes, and each undo removed only its owner's edit.
 
 **Not yet**
-- Hard locks through LFS (`git lfs lock`) and file commands in a session (both refused for now: change files
-  outside the session).
-- The panels: who's here, their selections and cameras in the view, and following someone (milestone 11).
+- ~~Hard locks through LFS and file commands in a session~~: done by the net lane (checks live-sessions-files and
+  live-sessions-lfs-locks; see [notes/net.md](notes/net.md)). `file lock|unlock PATH` takes a real `git lfs lock`,
+  and edits to a path someone else holds are refused. Wrong invites are rate-limited per address
+  (live-sessions-limit).
+- The panels: who's here, their selections and cameras in the view, and following someone (milestone 11; the
+  editor lane).
 - ~~Encryption and sign-in~~: done in "Live sessions beyond one machine" below.
-- `checkpoint`/`back`/`revert` in a session.
+- ~~`checkpoint`/`back`/`revert` in a session~~: done by the net lane (live-sessions-files).
 
 ## Live sessions beyond one machine (8c's "not yet", 2026-12-19)
 
@@ -1218,7 +1221,73 @@ Quest headset aren't tried yet)
 - Each eye is its own render and submit (four command buffers a frame); one pass per eye in a shared frame is the
   speed-up.
 
-## Milestone 13: Bards moves over — the scene and script converter (in progress, 2026-12-19)
+## Milestone 13: Bards moves over — the scene and script converter (in progress, 2026-12-20)
+
+### Bards plays on Kettle (2026-12-20)
+
+Bards' core loop plays in the converted game through Bards' own input: keys and the mouse as the player reads them
+(`bards-play`; the steps, the ranked list of what's left and the lanes' notes are in
+[notes/engine.md](notes/engine.md)).
+
+![The lute out and the note wheel up behind the caravan](docs/status/m13-bards-play-notes.png)
+![The same spot after the day cycle ran through dusk](docs/status/m13-bards-play-dusk.png)
+![Inside High Keep's walls at night, the lute on the bard's back](docs/status/m13-bards-play-town.png)
+![The built player at High Keep's gate](docs/status/m13-bards-built-gate.png)
+
+**Works**
+- **Playing.** E at the caravan's door opens the caravan screen, and a click on an instrument equips it. Holding the
+  left button raises it with the note wheel on the Instrument Overlay camera. Moving the mouse round plays its notes
+  through Bards' SoundFont synth (35 notes in 4 s, heard in the offline mix). 3 picks a song and starts one of its
+  loops, which plays on, and the Stop wedge ends it. Instruments in data assets now bring their world models (the
+  screen was empty before).
+- **Evening.** The day cycle runs from an hour before sunset into night: the sun turns orange, then the moon's blue
+  light takes over, and the ambient goes from dusk violet to night blue.
+- **The town.** W with the mouse steering the camera walks the bard through High Keep's gate into the castle town.
+  There, Tab listens to The Old Bell's muse, which sings its phrase.
+- **Riding** (from 19 Dec): E hitches the caravan to a horse, E mounts it, and W rides with the caravan in tow.
+- **Trees.** The converter brings meshes' vertex colours and second and third UV sets, mesh assets named by script
+  fields (ScatterField's trees), and materials' GPU-instancing flag. Bards' instanced trees and their leaves now
+  draw. ![trees in the built game](docs/status/m13-bards-built-trees.png)
+- **Fog.** `TerrainData.heightmapTexture` gives Unity's normalised float heights, so Bards' ground fog reads the
+  terrain. The render lane draws it. ![ground fog in the built game](docs/status/m13-bards-built-fog.png)
+- **Flat Lit.** Bards' own flat look, through "Bards/Flat Lit" (render lane, `render-flat-lit`):
+  ![Flat Lit](docs/status/render/bards-flat-lit.png)
+- **Masonry and ivy.** Models drawn with Bards' own shaders now name their materials, so the ruins and the castle
+  get their stone blocks and joints, and the ivy draws as foliage (render lane's masonry, `bards-convert`):
+  ![the ruins near Swell in the built game](docs/status/m13-bards-built-ruins.png)
+- **Two players.** Two built players join by room code through Bards' own menu, and both bards are in the Overworld
+  (net lane, `net-bards-room`): ![host](docs/status/net/bards-host.png) ![joiner](docs/status/net/bards-joiner.png)
+  They share the ridden horse, the hitched caravan, day and night, songs, names and the journal; the host sends about
+  15–20 KB/s per joiner. ![riding, seen by the joiner](docs/status/net/bards-ride-joiner.png)
+  More: docs/status/net/bards-{ride,caravan,song}-{host,joiner}.png.
+- **Cameras.** A camera's culling mask and clear flags are converted. The Instrument Overlay camera no longer draws
+  the world a second time: that was the "sunk second horse" and the "squashed bard".
+  ![the horse up close](docs/status/m13-bards-built-horse.png)
+- **Faster scene open.** Scenes open about 4× faster: Bards' 21k-object Overworld opens in about 0.1 s in the kernel,
+  and the editor's huge-scene check went from 1.1–2.5 s to 0.29 s.
+- **Profiled.** The built player times every zone, system and script type in the process with `--stats
+  "label@a-b"` and logs a table (ms a frame, worst, calls, bytes a frame). Over a fixed-seed playthrough (100–160
+  warm frames each, Linux, software GPU):
+
+  | where | game frame | allocated a frame | mostly |
+  |---|---|---|---|
+  | walking at spawn | 3.3 ms | 36 KB | horse hair 19 KB, hat 17 KB (meshes reshaped every frame) |
+  | riding | 2.7 ms | 17 KB | hat |
+  | among the crows | 1.7 ms | 17 KB | hat |
+  | the castle town | 1.9 ms | 47 KB + 74 KB in render prepare | horse hair 31 KB, hat 17 KB |
+
+  Scripts no longer cost anything for the Unity phases they don't have: 3,561 Transforms and 2,600 colliders had
+  each been called three times a frame, about 0.6 ms as timed. `Transform.Find("a/b")` no longer allocates. The
+  reshaped meshes and render's bytes are with the render lane. The GPU's own time isn't measured here: the software
+  renderer takes 0.7 s a frame. ![the castle town, profiled](docs/status/m13-bards-profile-town.png)
+- **0 stale fields.** The converter leaves out saved values that a script no longer declares (Unity ignores them
+  too), and follows `[FormerlySerializedAs]`. bards-play reports 0 problems: no script throws, and no saved field
+  is left with nowhere to go.
+
+**Not yet** (from looking and listening; the runs log no `not yet:` line)
+- The performance wheels draw as small rings instead of frosted arcs ("Bards/Glass Line"), muses don't glow
+  (InspirationGlow and InspirationRing through `Resources.Load<Shader>`), and shaders Kettle doesn't have don't say
+  so. All three are with the render lane.
 
 ![Bards' castle town, converted from Overworld.unity and drawn by Kettle](docs/status/m13-overworld.png)
 

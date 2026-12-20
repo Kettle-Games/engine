@@ -71,13 +71,22 @@ static class NetLossyChecks
             var starts = mine.Select(o => o.transform.position).ToArray();
             var watchers = new[] { sessions[0], sessions[1] };
             var last = new Dictionary<(int, ulong), Vector3>();
-            float worstStep = 0, worstBack = 0;
+            float worstStep = 0, worstBack = 0, worstSpeed = 0;
+            double longestFrame = 0;
             int frames = 60;
+            var wall = Stopwatch.StartNew();
+            double readAt = 0;
+            // each walker's first pose on the move is lost: the others hold it where it stood until it set off, then glide
+            for (int i = 1; i < 4; i++) transports[i].DropUnreliable = 1;
             for (int f = 1; f <= frames + 45; f++)
             {
                 if (f <= frames) for (int i = 0; i < 3; i++) mine[i].transform.position = starts[i] + dirs[i] * (4f * f / 60);
                 if (f % 12 == 0 && f <= frames) foreach (var o in mine) o.entity.GetComponent<NetChecks.Scorer>().AskScore();
                 Frame();
+                // playback follows the wall clock: a slow frame (a busy CI runner) is a longer step, not a jump
+                double now = wall.Elapsed.TotalSeconds, dt = now - readAt;
+                readAt = now;
+                if (f > 1) longestFrame = Math.Max(longestFrame, dt);
                 for (int w = 0; w < watchers.Length; w++)
                     for (int i = 0; i < 3; i++)
                     {
@@ -87,13 +96,16 @@ static class NetLossyChecks
                         {
                             var step = seen - before;
                             worstStep = MathF.Max(worstStep, step.Length());
+                            worstSpeed = MathF.Max(worstSpeed, step.Length() / (float)dt);
                             worstBack = MathF.Max(worstBack, -Vector3.Dot(step, dirs[i]));
                         }
                         last[(w, mine[i].netId)] = seen;
                     }
             }
-            // a frame here is ~16-25 ms of wall time against the game's 1/60 s, so playback runs up to 20% fast to keep up
-            Expect.That(worstStep < 4f / 60 * 2.5f, $"followers glide: the biggest step in a frame was {worstStep:F3} m (walking is {4f / 60:F3} m a frame)");
+            // a frame here is ~16-25 ms of wall time against the game's 1/60 s, so playback runs up to 20% fast to keep up:
+            // followers move at about the walking pace in wall time, and never jump
+            Expect.That(worstSpeed < 4f * 1.6f && worstStep < 0.5f,
+                $"followers glide: fastest {worstSpeed:F2} m/s (walking is 4 m/s), biggest step {worstStep:F3} m in a frame (the longest frame {longestFrame * 1000:F0} ms)");
             Expect.That(worstBack < 1e-4f, $"and never step back ({worstBack:F4} m)");
             var ends = mine.Select(o => o.transform.position).ToArray();
             Expect.That(Until(() => sessions.All(s => Enumerable.Range(0, 3).All(i => Vector3.Distance(s.Objects[mine[i].netId].transform.position, ends[i]) < 1e-4f))),
@@ -124,7 +136,7 @@ static class NetLossyChecks
             }
             Expect.Equal(1, gliderOn2.despawned, "a glider's OnNetworkDespawn ran as it went");
             Expect.That(!gate.entity.destroyed && gate.IsServer && gate.IsOwner, "the scene's gate stays, and the player is its own host now");
-            Note.Add($"host + 3 players, {sim}: an RPC round trip took {rtt:F0} ms; followers glide (biggest step {worstStep:F3} m a frame, never back); stopped players seen exactly; every RPC and variable arrived ({dropped} of {sent} sends lost, {resent} reliable resends); {bytes / 60} bytes a frame; the host left and every player carried on alone");
+            Note.Add($"host + 3 players, {sim}: an RPC round trip took {rtt:F0} ms; followers glide (fastest {worstSpeed:F2} m/s, biggest step {worstStep:F3} m in a frame, the longest frame {longestFrame * 1000:F0} ms, never back); stopped players seen exactly; every RPC and variable arrived ({dropped} of {sent} sends lost, {resent} reliable resends); {bytes / 60} bytes a frame; the host left and every player carried on alone");
         }
         finally
         {

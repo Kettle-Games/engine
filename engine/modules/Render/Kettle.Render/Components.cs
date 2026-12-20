@@ -124,6 +124,8 @@ public abstract class Renderer : Behaviour
     internal bool HasInputs => m_Materials.Length > 0 || block != null;
 
     /// <summary>Whether sub-mesh <paramref name="index"/>'s material is drawn see-through (its queue).</summary>
+    internal Material MaterialAt(int index) => index < m_Materials.Length ? m_Materials[index] : m_Materials.Length > 0 ? m_Materials[^1] : null;
+
     internal bool TransparentAt(int index)
     {
         var m = index < m_Materials.Length ? m_Materials[index] : m_Materials.Length > 0 ? m_Materials[^1] : null;
@@ -151,12 +153,15 @@ public sealed class MeshRenderer : Renderer, IDrawsMeshes
         var mesh = Filter()?.sharedMesh;
         if (mesh == null) return;
         var data = mesh.Data;
+        var glow = SceneRenderer.GlowOf(this);   // Bards' muse glow, appended to its materials: drawn again over each sub-mesh
         for (int s = 0; s < data.SubMeshes.Count; s++)
         {
+            if (glow != null) renderer.DrawGlow(data, s, world, glow);
             Color color = Color.white, emissive = Color.black;
             float metallic = 0, roughness = 0.5f;
-            Inputs(s, ref color, ref emissive, ref metallic, ref roughness);
+            if (!SceneRenderer.IsGlow(MaterialAt(s))) Inputs(s, ref color, ref emissive, ref metallic, ref roughness);
             var tint = mesh.SubMeshColor(s);
+            if (renderer.IsFoliageMaterial(MaterialAt(s))) { renderer.DrawFoliage(data, s, MaterialAt(s), new ReadOnlySpan<Matrix4x4>(in world), casts, default, color, tint); continue; }
             color = new Color(color.r * tint.r, color.g * tint.g, color.b * tint.b, color.a * tint.a);
             renderer.DrawMesh(data, s, world, color, emissive, metallic, roughness, casts, TransparentAt(s));
         }
@@ -281,7 +286,14 @@ public sealed class Camera : Behaviour
         lock (requested) if (!requested.Contains(this)) requested.Add(this);
     }
 
-    public CameraType cameraType => CameraType.Game;
+    /// <summary>What it draws for: Game, or SceneView for the editor's view (the renderer's own camera there). Only game
+    /// cameras are among <see cref="allCameras"/> and can be <see cref="main"/>, as in Unity.</summary>
+    public CameraType cameraType
+    {
+        get => type;
+        set { type = value; if (value != CameraType.Game) on.Remove(this); else if (isActiveAndEnabled && !on.Contains(this)) on.Add(this); }
+    }
+    CameraType type = CameraType.Game;
     /// <summary>Width over height of what it draws to: its target texture, else the screen.</summary>
     public float aspect => targetTexture is { height: > 0 } t ? (float)t.width / t.height : Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
     /// <summary>Its picture's size in pixels.</summary>
@@ -307,7 +319,7 @@ public sealed class Camera : Behaviour
 
     // the cameras switched on, in every running scene (for Camera.main and allCameras)
     static readonly List<Camera> on = new();
-    protected override void OnEnable() { if (!on.Contains(this)) on.Add(this); }
+    protected override void OnEnable() { if (type == CameraType.Game && !on.Contains(this)) on.Add(this); }
     protected override void OnDisable() => on.Remove(this);
 
     /// <summary>The switched-on camera with the highest depth in the running game's scenes (what the renderer
@@ -413,13 +425,25 @@ public static class RenderModule
 {
     // a base class's saved private fields are kept ahead of time only if named here (trim-kept-fields)
     [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields, typeof(Renderer))]
+    /// <summary>A Resources shader the converter names by the name it declares ("shader:Bards/Inspiration Glow"):
+    /// Resources.Load&lt;Shader&gt;("InspirationGlow").</summary>
+    static object LoadShader(Runtime r, string path, Type type)
+        => type == typeof(Shader) && path.StartsWith("shader:", StringComparison.Ordinal) ? Shader.Find(path[7..]) : null;
+
     public static void Register(ComponentTypes types)
     {
         Resources.BuiltinLoader ??= Builtin;
         lock (Runtime.AssetLoaders)
+        {
             if (!Runtime.AssetLoaders.Contains(MaterialFile.Load)) Runtime.AssetLoaders.Add(MaterialFile.Load);
+            if (!Runtime.AssetLoaders.Contains(MeshAsset.Load)) Runtime.AssetLoaders.Add(MeshAsset.Load);
+            if (!Runtime.AssetLoaders.Contains(LoadShader)) Runtime.AssetLoaders.Add(LoadShader);
+        }
         lock (Runtime.AssetTypes)
+        {
             if (!Runtime.AssetTypes.Contains(typeof(Material))) Runtime.AssetTypes.Add(typeof(Material));   // fields of type Material name a path
+            if (!Runtime.AssetTypes.Contains(typeof(Mesh))) Runtime.AssetTypes.Add(typeof(Mesh));   // and of type Mesh (a converted mesh asset)
+        }
         types.Register<Shape>();
         types.Register<MeshFilter>();
         types.Register<MeshRenderer>();

@@ -38,6 +38,7 @@ foreach (var (m, a) in checks)
         failed++;
         var inner = e.InnerException!;
         Console.WriteLine($"FAIL  {a.Name}: {(inner is CheckFailed ? inner.Message : inner.ToString())}");
+        if (inner is not CheckFailed) Kettle.Checks.RenderChecks.AfterFault(inner);
     }
 }
 Console.WriteLine($"{passed} passed, {failed} failed, {skipped} skipped in {total.Elapsed.TotalSeconds:F1} s");

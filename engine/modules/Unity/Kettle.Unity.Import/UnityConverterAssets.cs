@@ -40,6 +40,11 @@ public sealed partial class UnityConverter
             if (dataAsked.Add(unityPath)) dataToWrite.Enqueue(unityPath);   // written as a Kettle material document
             return Value.Of(unityPath);
         }
+        if (unityPath.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) && MeshAsset(unityPath) != null)
+        {
+            if (dataAsked.Add(unityPath)) dataToWrite.Enqueue(unityPath);   // written as a one-mesh .kmodel
+            return Value.Of(unityPath);
+        }
         if (unityPath.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) && DataScript(unityPath) != null)
         {
             if (dataAsked.Add(unityPath)) dataToWrite.Enqueue(unityPath);
@@ -68,11 +73,10 @@ public sealed partial class UnityConverter
         while (dataToWrite.TryDequeue(out var unityPath))
         {
             if (unityPath.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)) { WriteMaterial(unityPath); continue; }
+            if (MeshAsset(unityPath) is { } meshObj) { WriteMesh(unityPath, meshObj); continue; }
             var main = DataObject(unityPath, out string type);
             if (main == null) continue;
-            var fields = new List<KeyValuePair<string, Value>>();
-            foreach (var kv in ((YMap)main.Body).Items)
-                if (!UnitySerializedFields.Contains(kv.Key)) fields.Add(new(kv.Key, TypedField(null, type, kv.Key, kv.Value)));   // may ask for more
+            var fields = SavedFields(null, type, (YMap)main.Body);   // may ask for more
             var doc = Value.Object(
                 ("kettle", Value.Of("asset")), ("version", Value.Of(1)), ("type", Value.Of(type)),
                 ("name", Value.Of(main.Body["m_Name"]?.Text ?? Path.GetFileNameWithoutExtension(unityPath))),
@@ -82,6 +86,25 @@ public sealed partial class UnityConverter
             File.WriteAllText(target, Pretty(doc.ToJson()) + "\n");
             Report.Count("data asset");
         }
+    }
+
+    /// <summary>The Mesh an .asset holds as its main object (Bards' generated tree and prop LODs), else null.</summary>
+    UnityObject MeshAsset(string unityPath) => Project.FileAt(unityPath)?.Objects is { Count: > 0 } objects && objects[0].ClassId == 43 ? objects[0] : null;
+
+    /// <summary>A mesh asset a script's field names (a <c>Mesh</c> field), as a .kmodel at the same path that the
+    /// runtime loads as a Mesh object: one mesh, a plain material per sub-mesh (the script gives its own).</summary>
+    void WriteMesh(string unityPath, UnityObject meshObj)
+    {
+        var mesh = UnityMesh.Read(meshObj, out var problem);
+        if (mesh == null) { Report.Skip("Mesh", $"{unityPath}: {problem}"); return; }
+        var data = new ModelData { Name = mesh.Mesh.Name };
+        for (int s = 0; s < Math.Max(1, mesh.Mesh.SubMeshes.Count); s++) data.Materials.Add(new MaterialData { Name = $"{mesh.Mesh.Name} {s}" });
+        data.Meshes.Add(mesh.Mesh);
+        data.Nodes.Add(new ModelNode { Name = mesh.Mesh.Name, Parent = -1, Local = Matrix4x4.Identity, Mesh = 0 });
+        string target = Path.Combine(Out, unityPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllBytes(target, ModelFormat.Write(data));
+        Report.Count("mesh asset for a field");
     }
 
     /// <summary>A Unity .mat a script's field names, as the Kettle material document <see cref="MaterialFile"/> reads,
@@ -118,7 +141,7 @@ public sealed partial class UnityConverter
         int queue = b["m_CustomRenderQueue"]?.Int(-1) ?? -1;
         if (queue < 0) queue = F("_Surface", 0) >= 0.5f ? 3000 : keywords.Contains("_ALPHATEST_ON") || F("_AlphaClip", 0) >= 0.5f ? 2450 : 2000;
         byte[] doc = MaterialFile.Write(b["m_Name"]?.Text ?? Path.GetFileNameWithoutExtension(unityPath), ShaderName(UnityRef.Of(b["m_Shader"])),
-            queue, keywords, colors, floats, vectors, textures);
+            queue, keywords, colors, floats, vectors, textures, enableInstancing: (b["m_EnableInstancingVariants"]?.Int() ?? 0) != 0);
         string target = Path.Combine(Out, unityPath);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.WriteAllBytes(target, doc);
@@ -132,6 +155,12 @@ public sealed partial class UnityConverter
         string path = shader.IsNone || shader.BuiltIn ? null : Project.PathOf(shader.Guid);
         if (path == null) return "Universal Render Pipeline/Lit";
         if (path.EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase)) return "Shader Graphs/" + Path.GetFileNameWithoutExtension(path);
+        return DeclaredShaderName(path) ?? "Universal Render Pipeline/Lit";
+    }
+
+    /// <summary>The name a .shader file declares (its <c>Shader "…"</c> line), or null.</summary>
+    string DeclaredShaderName(string path)
+    {
         try
         {
             foreach (var line in File.ReadLines(Project.FullPath(path)).Take(40))
@@ -143,7 +172,7 @@ public sealed partial class UnityConverter
             }
         }
         catch (IOException) { }
-        return "Universal Render Pipeline/Lit";
+        return null;
     }
 
     /// <summary>Copies a picture into the converted project; its path there (a PNG beside it for formats the
@@ -226,6 +255,9 @@ public sealed partial class UnityConverter
                 if (dataAsked.Add(unityPath)) dataToWrite.Enqueue(unityPath);
                 path = unityPath;
             }
+            // a shader is found by the name it declares: "shader:Bards/Inspiration Glow" (the renderer's Shader.Find)
+            else if (unityPath.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) && DeclaredShaderName(unityPath) is { } shader)
+                path = "shader:" + shader;
             if (path != null) names.TryAdd(name, path);
         }
         if (names.Count == 0) return;

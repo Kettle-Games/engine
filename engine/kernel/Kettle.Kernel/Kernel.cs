@@ -6,7 +6,7 @@ namespace Kettle.Kernel;
 /// publishes them on the change feed (where the live bridge, milestone 3, makes the running game follow).
 /// Main thread only: clients on other threads queue their commands (<see cref="Post"/>), drained by <see cref="Drain"/>.
 /// </summary>
-public sealed class Kernel : IDisposable
+public sealed partial class Kernel : IDisposable
 {
     public readonly Project Project;
     public readonly Workspace Workspace;

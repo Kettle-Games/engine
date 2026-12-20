@@ -46,7 +46,7 @@ public sealed unsafe class GpuTexture : IDisposable
         if (pixels.Length < size) throw new ArgumentException($"texture {Name}: {pixels.Length} bytes for {size}");
         var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = size };
         var transfer = SDL_CreateGPUTransferBuffer(device.Handle, &tci);
-        void* p = (void*)SDL_MapGPUTransferBuffer(device.Handle, transfer, false);
+        void* p = GpuDevice.Map(device.Handle, transfer, false);
         fixed (byte* src = pixels) System.Buffer.MemoryCopy(src, p, size, size);
         SDL_UnmapGPUTransferBuffer(device.Handle, transfer);
         var cmd = SDL_AcquireGPUCommandBuffer(device.Handle);

@@ -152,6 +152,7 @@ public static class Files
         "file-move" => new MoveFile(v.Get("from").AsString, v.Get("to").AsString),
         "file-duplicate" => new DuplicateFile(v.Get("from").AsString, v.Get("to").AsString, ObjectId.Parse(v.Get("id").AsString)),
         "file-delete" => new DeleteFile(v.Get("path").AsString),
+        "file-set" => SetFileField.From(v),
         "file-label" => new LabelFile(v.Get("path").AsString, v.Get("labels").Items.Select(x => x.AsString).ToList()),
         _ => null,
     };

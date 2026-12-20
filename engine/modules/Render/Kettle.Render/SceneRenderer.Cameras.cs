@@ -12,6 +12,7 @@ public sealed partial class SceneRenderer
     Camera forcedCamera;        // that camera
     int gatherMask = -1;        // the layers the camera being gathered for sees
     bool drawsOnly;             // gathering for an overlay: renderers only (the base camera has the lights)
+    int baseMask = -1;          // the layers the base camera saw, whose lines it has drawn
     int gatherOrder;            // the sorting order of the renderer being gathered
     // the renderers gathered for the camera and their draws, to tell which are in view (Renderer.isVisible)
     readonly List<(Renderer renderer, int first, int end)> gathered = new();
@@ -66,20 +67,56 @@ public sealed partial class SceneRenderer
             }
             if (seen) r.visibleFrame = now;
         }
+        // each draw so far (the main camera's; overlays come after) against the view: what's wholly outside is skipped
+        if (!FrustumCulling) return;
+        for (int i = 0; i < drawCount; i++)
+        {
+            var s = draws[i].Sphere;
+            bool inside = true;
+            for (int p = 0; p < 6 && inside; p++) inside = Plane.DotCoordinate(viewPlanes[p], new Vector3(s.X, s.Y, s.Z)) >= -s.W;
+            draws[i].OutOfView = !inside;
+        }
+    }
+
+    // The scene given is drawn with DontDestroyOnLoad's objects (the runtime's persistent scene), as Unity draws them.
+    // Other scenes the runtime holds aren't: checks and the editor keep several side by side, and Bards loads none
+    // additively.
+    static LiveScene PersistentOf(LiveScene scene)
+    {
+        var r = scene.runtime;
+        if (r == null || r.IsPersistent(scene)) return null;
+        for (int k = 0; k < r.Scenes.Count; k++) if (r.IsPersistent(r.Scenes[k])) return r.Scenes[k];
+        return null;
+    }
+
+    void FindCamerasIn(LiveScene scene)
+    {
+        for (int i = 0; i < scene.roots.Count; i++) FindCameras(scene.roots[i]);
+        if (PersistentOf(scene) is { } kept) for (int i = 0; i < kept.roots.Count; i++) FindCameras(kept.roots[i]);
+    }
+
+    void GatherIn(LiveScene scene)
+    {
+        for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
+        if (PersistentOf(scene) is { } kept) for (int i = 0; i < kept.roots.Count; i++) Gather(kept.roots[i], Matrix4x4.Identity);
     }
 
     /// <summary>An overlay camera's renderers, from its own view, nearer than everything the base camera drew.</summary>
     void AddOverlay(LiveScene scene, Camera overlay)
     {
-        int first = drawCount;
+        int first = drawCount, firstFacing = facing.Count, firstGlass = glassLineCount;
+        baseMask = drawnCameras[0].cullingMask;
         gatherMask = overlay.cullingMask; drawsOnly = true;
-        for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
+        GatherIn(scene);
         DrawQueued(overlay);
         gatherMask = -1; drawsOnly = false;
-        for (int i = 0; i < gathered.Count; i++) if (gathered[i].first >= first) gathered[i].renderer.visibleFrame = Time.frameCount;
         var world = overlay.transform.localToWorldMatrix;
+        // its lines, built for its own eye (they're gathered after the base camera's were built)
+        for (int i = firstFacing; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, world.Translation);
+        for (int i = 0; i < gathered.Count; i++) if (gathered[i].first >= first) gathered[i].renderer.visibleFrame = Time.frameCount;
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(Quaternion.CreateFromRotationMatrix(Normalized(world))) * Matrix4x4.CreateTranslation(world.Translation), out var view);
         var proj = overlay.Projection((float)Width / Height);
+        for (int i = firstGlass; i < glassLineCount; i++) glassLines[i].ViewProjection = view * proj;   // its glass wedges, from its view
         proj.M13 *= OverlayDepth; proj.M23 *= OverlayDepth; proj.M33 *= OverlayDepth; proj.M43 *= OverlayDepth;
         var vp = view * Jitter(proj);
         for (int i = first; i < drawCount; i++) { draws[i].Object.ViewProjection = vp; draws[i].CastsShadows = false; }
@@ -100,14 +137,14 @@ public sealed partial class SceneRenderer
         releasedTextures.Clear();
 
         cameras.Clear();
-        for (int i = 0; i < scene.roots.Count; i++) FindCameras(scene.roots[i]);
+        FindCamerasIn(scene);
         // cameras asked to draw once (Camera.Render), switched on or not
         lock (Camera.requested)
         {
             for (int i = 0; i < Camera.requested.Count; i++)
             {
                 var c = Camera.requested[i];
-                if (c.isDestroyed || c.entity?.scene != scene) continue;
+                if (c.isDestroyed || (c.entity?.scene != scene && c.entity?.scene != PersistentOf(scene))) continue;
                 if (!cameras.Contains(c)) cameras.Add(c);
                 Camera.requested.RemoveAt(i--);
             }

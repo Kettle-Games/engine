@@ -28,7 +28,11 @@ static class NetChecks
         {"$type": "Transform", "$id": "7061776e01000001"},
         {"$type": "NetworkObject", "$id": "7061776e01000002"},
         {"$type": "NetworkTransform", "$id": "7061776e01000003", "smoothing": 0},
-        {"$type": "Scorer", "$id": "7061776e01000004"}
+        {"$type": "Scorer", "$id": "7061776e01000004", "body": {"$ref": "7061776e00000002", "path": "Pawn/Body"}}
+      ]},
+      {"$id": "7061776e00000002", "name": "Body", "parent": {"$ref": "7061776e00000001", "path": "Pawn"}, "components": [
+        {"$type": "Transform", "$id": "7061776e02000001"},
+        {"$type": "NetworkTransform", "$id": "7061776e02000002", "smoothing": 0, "InLocalSpace": true}
       ]}
     ]}
     """;
@@ -42,13 +46,25 @@ static class NetChecks
         public NetworkVariable<int> mood = new(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         public NetworkVariable<FixedString64Bytes> title = new("");
         public int heard, cheers, pings, spawned, despawned, startedAfterSpawn;
-        public override void OnNetworkSpawn() => spawned++;
+        public Transform body;   // the pawn's own child: each copy's names its own
+        // Bards' outfit: the owner writes its own when spawned; the others apply it when spawned and when it changes
+        public NetworkVariable<FixedString128Bytes> outfit = new(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        public string wearing = "";
+        public override void OnNetworkSpawn()
+        {
+            spawned++;
+            if (IsOwner) { outfit.Value = new FixedString128Bytes(("outfit of " + OwnerClientId).PadRight(116, '.')); wearing = outfit.Value.ToString(); return; }
+            outfit.OnValueChanged += (_, now) => wearing = now.ToString();
+            wearing = outfit.Value.ToString();
+        }
         public override void OnNetworkDespawn() => despawned++;
         protected override void Start() { if (spawned == 1 && IsSpawned) startedAfterSpawn++; }
 
+        // without base.Awake(), as Unity's scripts may (Bards' PlayerOutfitSync): its variables are found all the same
+        public NetworkList<int> notes;   // made in Awake, as Unity's NetworkList is
         protected override void Awake()
         {
-            base.Awake();
+            notes = new NetworkList<int>();
             score.OnValueChanged += (_, _) => heard++;
         }
 
@@ -98,6 +114,20 @@ static class NetChecks
             var gate = b.Scenes[0].Find("Gate").GetComponent<NetworkObject>();
             Expect.Equal(a.Scenes[0].Find("Gate").GetComponent<NetworkObject>().netId, gate.netId, "a scene's networked object has the same ID everywhere");
             Expect.That(!gate.IsOwner && gate.ownerClientId == 0, "the host owns the scene's objects");
+            // an owner-written value set as it spawns reaches every copy (Bards' outfits)
+            Expect.That(Until(() => host.Objects.Values.Concat(player.Objects.Values).Where(o => o.prefab != null).All(o => o.entity.GetComponent<Scorer>().wearing == ("outfit of " + o.ownerClientId).PadRight(116, '.'))),
+                "every copy wears its owner's outfit: " + string.Join("; ", host.Objects.Values.Select(o => ("host", o)).Concat(player.Objects.Values.Select(o => ("player", o))).Where(x => x.o.prefab != null)
+                    .Select(x => $"{x.Item1}'s copy of {x.o.ownerClientId}'s: \"{x.o.entity.GetComponent<Scorer>().wearing}\"")));
+            // a list the script made in its own Awake: found, and the host's additions reach the player
+            Own(host).entity.GetComponent<Scorer>().notes.Add(64);
+            Expect.That(Until(() => player.Objects[Own(host).netId].entity.GetComponent<Scorer>().notes is { Count: 1 } l && l[0] == 64), "a NetworkList made in Awake syncs");
+            // a field naming the prefab's own child names each copy's own (not the prefab's ID, which finds nothing)
+            foreach (var (who, s) in new[] { ("host", host), ("player", player) })
+                foreach (var o in s.Objects.Values.Where(o => o.prefab != null))
+                {
+                    var body = o.entity.GetComponent<Scorer>().body;
+                    Expect.That(body != null && body.entity.parent == o.entity, $"on the {who}, player {o.ownerClientId}'s pawn names its own body ({body?.entity.parent?.name ?? "none"})");
+                }
 
             // the player moves what it owns; the host (and nobody else) follows
             var mine = Own(player);
@@ -110,6 +140,13 @@ static class NetChecks
             var hostPawn = Own(host);
             hostPawn.transform.position = new Vector3(-3, 0, 1);
             Expect.That(Until(() => Vector3.Distance(player.Objects[hostPawn.netId].transform.position, new Vector3(-3, 0, 1)) < 1e-4f), "the player sees the host's move");
+            // a NetworkTransform on a child (Bards' player body is one): its owner moves it, the others see it
+            var myBody = mine.entity.children.First(c => c.name == "Body");
+            var myBodyOnHost = mineOnHost.entity.children.First(c => c.name == "Body");
+            myBody.transform.localPosition = new Vector3(0, 1, 3);
+            Expect.That(Until(() => Vector3.Distance(myBodyOnHost.transform.localPosition, new Vector3(0, 1, 3)) < 1e-4f),
+                $"the host sees the player's pawn's body (a child with its own NetworkTransform) move: {myBodyOnHost.transform.localPosition}");
+            Expect.That(Vector3.Distance(mineOnHost.transform.position, new Vector3(5, 0, 2)) < 1e-4f, "and its root stays where it was");
             // a player can't move what it doesn't own
             player.Objects[hostPawn.netId].transform.position = new Vector3(100, 0, 0);
             for (int i = 0; i < 20; i++) Both();
@@ -257,10 +294,15 @@ static class NetChecks
 
     /// <summary>A built player as its own process; it's named by its input file (a.input: "player a").</summary>
     internal static Machine2 Start(string exe, string dir, params string[] args)
+        => Start(exe, dir, args.Contains("--host") ? "host" : Path.GetFileNameWithoutExtension(args[Array.IndexOf(args, "--replay-input") + 1]), null, args);
+
+    /// <summary>A built player as its own process, named <paramref name="who"/> ("host" is "the host"), with
+    /// <paramref name="env"/> added to its environment.</summary>
+    internal static Machine2 Start(string exe, string dir, string who, IReadOnlyDictionary<string, string> env, params string[] args)
     {
         var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var x in args) psi.ArgumentList.Add(x);
-        string who = args.Contains("--host") ? "host" : Path.GetFileNameWithoutExtension(args[Array.IndexOf(args, "--replay-input") + 1]);
+        if (env != null) foreach (var (k, v) in env) psi.Environment[k] = v;
         string data = Path.Combine(dir, "user-data-" + who);
         psi.Environment["XDG_DATA_HOME"] = data;
         if (OperatingSystem.IsWindows()) psi.Environment["LOCALAPPDATA"] = data;

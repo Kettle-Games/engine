@@ -428,8 +428,11 @@ static class Cli
     /// <summary>`kettle join host token [...]`: the editor (or a headless script) joined to a secure session.</summary>
     static int JoinVerb(string[] args)
     {
+        // kettle join kettle://join/HOST:PORT/TOKEN [...]: an invite link stands for the address and the token
+        if (args.Length >= 2 && Kettle.Kernel.SessionInvites.ParseLink(args[1]) is var (at, token))
+            args = [args[0], at, token, .. args[2..]];
         if (args.Length < 3 || args[1].StartsWith("--", StringComparison.Ordinal) || args[2].StartsWith("--", StringComparison.Ordinal))
-            throw new ArgumentException("kettle join <host[:port]> <token> [--project <folder>] [editor options]");
+            throw new ArgumentException("kettle join <host[:port]> <token> | kettle join kettle://join/<host:port>/<token> [--project <folder>] [editor options]");
         var rest = new List<string>(args[3..]) { "--join", args[1], "--token", args[2] };
         return Open(rest.ToArray());
     }
@@ -455,8 +458,13 @@ static class Cli
         var settings = headless ? new Kettle.Shells.EditorSettings() : Kettle.Shells.EditorSettings.Load();
         float? uiScale = Arg(args, "--ui-scale") is { } scaleArg ? Kettle.Shells.EditorSettings.ParseScale(scaleArg) : settings.UiScale;
         using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
+        session.Heard = m => (shells.Current as Kettle.Shells.Studio.StudioShell)?.Heard(m);
         // the theme: --theme, else the user's setting, else Frost
         shells.UseTheme(Arg(args, "--theme") ?? settings.Theme ?? "frost");
+        Kettle.Shells.Theme.SolidPanels = settings.SolidPanels ?? false;   // Kettle menu > Theme > Panels
+        if (settings.Highlight != null)   // Kettle menu > Theme > Highlight
+            try { Kettle.Shells.Theme.HighlightChosen = Kettle.Shells.ThemeData.ParseColor(settings.Highlight, "highlight"); }
+            catch (FormatException e) { Log.Warn($"editor settings: {e.Message}"); }
         shells.Settings = settings;
         // the panels: only what's needed in the window; every panel when a script drives it (scripts written before
         // focus mode click panel widgets), unless --panels or "panels" in editor.json says otherwise
@@ -503,7 +511,7 @@ static class Cli
             var viewKeys = Kettle.Shells.ViewKeys.None;
             int themeTick = 0;
             device.StartTextInput();
-            while (device.Pump())
+            while (device.Pump() && !shells.QuitAsked)
             {
                 // ctrl and +, - or 0: a bigger, smaller or the display's UI scale, kept in the user's editor.json
                 int zoom = ScaleKeys();
@@ -593,9 +601,9 @@ static class Cli
         if (Keyboard.DownScancode(17)) k |= Kettle.Shells.ViewKeys.N;
         if (Keyboard.DownScancode(27)) k |= Kettle.Shells.ViewKeys.X;
         if (Keyboard.DownScancode(23)) k |= Kettle.Shells.ViewKeys.T;
+        if (Keyboard.DownScancode(6)) k |= Kettle.Shells.ViewKeys.C;
         if (Keyboard.DownScancode(58)) k |= Kettle.Shells.ViewKeys.F1;
         if (Keyboard.DownScancode(59)) k |= Kettle.Shells.ViewKeys.F2;
-        if (Keyboard.DownScancode(53)) k |= Kettle.Shells.ViewKeys.Grave;   // the key left of 1, on every layout
         if (Keyboard.DownScancode(225) || Keyboard.DownScancode(229)) k |= Kettle.Shells.ViewKeys.Shift;
         if (Keyboard.DownScancode(226) || Keyboard.DownScancode(230)) k |= Kettle.Shells.ViewKeys.Alt;
         if (Keyboard.DownScancode(224) || Keyboard.DownScancode(228)) k |= Kettle.Shells.ViewKeys.Ctrl;

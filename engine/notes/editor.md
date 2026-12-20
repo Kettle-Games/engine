@@ -5,6 +5,433 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 9: a picked tree in the inspector, picked by its look, and followed while dragged.**
+(`docs/status/editor/r9-tree-crown-picked.png`, `r9-tree-dragging.png`, `r9-tree-released.png`) The Coordinator's three asks on Round 8.
+- The inspector shows the picked tree, not its field's object: "birch 609", "in Props · a placed item of its Scatter
+  Field", a Show Props button (lets the tree go), and a Placed item card: its kind, position (x y z), rotation as
+  degrees (saved as the item's quaternion) and scale, each typed in as one `set …instances[609].position|rotation|scale`.
+  The card's strings are made once per pick and per change, not per frame. × closes it the same as Show Props.
+- A tree is picked by its look: its kind's mesh bounds in the running game (trunk and crown, the first LOD of the
+  kind's Mesh[]), turned and scaled with the tree; then its first collider, then 1 × 2 × 1 m. A click on a crown far
+  from the trunk now picks the tree.
+- During a drag the tree follows the pointer: the editor draws the kind's meshes and materials at the dragged place,
+  turn and size in the scene view (Graphics.RenderMesh with the scene-view camera, render's new path), one call per
+  submesh, nothing allocated. The tree itself stays where it was until release, then one SetItem moves it (one
+  undo). A true per-instance override inside ScatterField would need the game's code to know about the editor, which
+  Kettle doesn't change; the ghost gives the same picture (in the dragging shot both show: the tree at its old place
+  and the dragged one at the handle).
+- F with a tree picked frames that tree, not the whole field (17,736 trees: it framed the sky).
+- Script verb `drop`: lets go of a `drag … held` (a shot can show a drag under way, then its release).
+- Checks: editor-bards-pass (the inspector shows the tree; a rotation typed in degrees saved as a quaternion; scale
+  typed; Show Oak lets go; a click 5.5 m up on a crown picks a tree whose live mesh bounds reach 6 m).
+
+**Round 8: a scattered tree picked and moved.** (`docs/status/editor/r8-scatter-tree-picked.png`,
+`r8-scatter-tree-moved.png`, `r8-scatter-tree-scaled.png`) Ranked item 3 of the Bards pass, the rest of it.
+- A click on one of ScatterField's trees (an item of its `instances` list, not an object) picks that tree: its box
+  and "Props · oak 1489" in the view, its field's object selected (the card has the list). The handles move, turn
+  and scale that one tree; a click elsewhere or another selection lets it go. Any component whose `instances` is a
+  list of items with a `position` works the same; an item's box is its kind's first collider (Unity Bounds), else
+  1 × 2 × 1 m. An object nearer than the tree wins.
+- Each drag is one `set "Generated World/Props".ScatterField.instances[1489].position (…)`: a new kernel command,
+  `SetItem` (kernel/Kettle.Kernel/SetItem.cs, CommandTextItem.cs): the command, its log line and its undo carry the
+  item alone (not the 17,736-item list, ~2 MB as JSON); its delta is the field's (old and new list, the other items
+  shared), so the live game (ScatterField's OnValidate rebuilds), History, toasts and the session see an ordinary
+  field change ("Props · Instances: row 1489 · Position … → …").
+- The Start/Now mark no longer says "the game moved it" on Props: a list over 256 items isn't read back from the game
+  four times a second (that made 17,736 values each time), and a list compared with the game's copy compares as
+  floats and only over the members the game can read back (Unity Bounds it can't).
+- A folded card's line says a list by its size and a field in words ("kinds 25 items · instances 17736 items",
+  "is kinematic on"), not JSON.
+- Not yet: a tree doesn't follow the pointer during a drag (it moves on release); picking tests the tree's collider
+  box, so a click on the crown far from the trunk misses.
+- Checks: set-item (an item, a member, undo/redo, its log form, refusals), editor-bards-pass (a tree picked, dragged
+  alone, its toast, undo).
+
+**Round 7: Play on the Overworld.** (`docs/status/editor/r7-bards-play.png`, `r7-bards-edit-after-play.png`)
+- With net bf053bc, Play from the studio on the re-converted Overworld spawns Bards' offline player and the third-person
+  camera follows it. Before the fix here, seven of the player's scripts threw at start (ThirdPersonCamera, PlayerController,
+  PlayerInventory, MapScreen …): the editor didn't load the project's Unity `.inputactions` as the player host does, and
+  its StreamingAssets pointed into the editor's own folder (no SoundFonts). FIXED in the editor's session: both as the
+  player does. Now the only warning on Play is "no microphone".
+- F1 back to editing shows the player where it stood. The scatter trees, grass and ground detail now show in the editor
+  view as soon as the Overworld opens: the live game has a camera again (the offline player's), and its
+  beginCameraRendering builds them. Ranked item 3 is so half-solved: they show, but stay unpickable data (a tree is an
+  item of ScatterField's `instances`), and a scene with no game camera would still show none.
+- Check: editor-converted-project (the editor loads the project's .inputactions).
+
+**Round 6: an asset's lists open large; the session's undo note.** (`docs/status/editor/r6-asset-list-pane.png`,
+`r6-asset-list-large.png`, `r6-asset-list-history.png`)
+- In the library's pane for a `.asset`, a list or nested class (the Day Cycle's hour looks, `keys`) shows its size and
+  Open large. The window is the inspector's (a table for rows: Hour, Look), each commit one `file set` of the whole
+  list, so one undo; the window follows the file after undo. Esc goes back to the asset's pane.
+- An asset named in a row shows by its name ("Dawn"), and a name typed there finds the project's file of the same
+  kind ("Dawn" → Assets/Settings/Atmosphere/Dawn.asset). Toasts and History say "Day Cycle · Keys: row 1 · Look
+  Night → Dawn" (History rows of a file set said the command line before; long rows now stop short of their time).
+- A shared session's note after your undo over someone's later change ("… · bo had changed it since", net b7bb648)
+  is said in the same toast as the local one: the host passes the session's messages to the shown studio.
+- Checks: editor-bards-pass (the hour looks: open large, an hour, a look by name, the toast, undo, Esc),
+  editor-shell (the session's note).
+
+**Round 5: Bards in the studio.** A scripted editor pass over the converted Bards (Kettle-Games/bards cloned read-only
+to `../bards`, converted by `bards-convert` to a scratch folder, nothing of it committed): open the Overworld; select
+and move a ruin wall, the caravan and the horse; inspect CrowGuard, DayNightCycle, HorseGait, Atmosphere and its hour
+looks; edit Atmosphere on Now and on an hour look and watch the fog and sky; History, undo mine, Restart. There is no
+castle-town scene in Bards (only Overworld and Menu; High Keep is a landmark inside the Overworld), so that part ran
+on the Overworld. Pictures: `docs/status/editor/r5-bards-*.png` (before/after for the open and the inspector).
+
+What was wrong, ranked for a designer working on Bards (most in the way first):
+1. **Opening the Overworld showed nothing.** The view stayed at the origin, far from the game (the world is
+   ~40 m up and the caravan ~250 m out). FIXED: a scene opened the first time is looked at where its game starts (its
+   camera, else a `*SpawnPoint`/`*Spawner`); each scene's view is kept and given back when it is opened again
+   (`StudioStartView`). (`r5-bards-open-before.png` → `r5-bards-open-after.png`)
+2. **The editor's ground grid at height 0 drew over everything.** FIXED: a scene with a Terrain has its own ground;
+   no grid.
+3. **Scatter trees, grass and ground detail are invisible in the editor view**, so a ScatterField tree can't be
+   selected or moved. Bards draws them from `RenderPipelineManager.beginCameraRendering`, which the editor's view
+   never fires (there is no SceneView camera). NOT FIXED: render lane (the editor view should raise the event with
+   a camera of type SceneView). Then a tree is an item of the field's `instances` list, not an object: picking and
+   moving one needs a sub-object pick (editor lane, after the render fix).
+4. **Hour looks didn't reach the game.** Atmosphere's fog and sky come from the Day Cycle's hour looks (Misty
+   Morning, Noon... a `.asset` each), and the library showed only "File" for them. FIXED: the library pane lists an
+   asset's fields (scrolling), `set` takes `fields.NAME` on a `.asset` (FileSet), and LiveBridge hands the change to
+   the running game (`Runtime.SetAssetField`, every loaded copy): a horizon colour on Noon turns the fog at once,
+   undo puts it back. (`r5-bards-profile-pane.png`, `r5-bards-hour-look-live.png`)
+5. **Switches Unity saved as 0/1 were number fields**, and the Now mark said "now true" / "the game moved it" for
+   values that were the same. FIXED: a bool field shows and sets a switch whatever the file holds; 0/1 equals
+   false/true for Now.
+6. **Asset fields showed truncated raw paths with an empty picture; a click did nothing; a null showed "null".**
+   FIXED: the asset's name, its file icon, a click shows it in the library; a typed name finds the project's file
+   ("land" → sounds/land.wav); empty shows "None". (`r5-bards-inspector-before.png` → `-after.png`)
+7. **Opening a scene kept the Menu's DontDestroyOnLoad objects** (the Network Manager) in the running game.
+   FIXED: opening a scene unloads every runtime scene.
+8. **Toasts and History said "nothing ->" and raw field names** ("fogGroundHeight", "Noon.asset"). FIXED: "set to"
+   for a field the file hadn't set, names in words, assets without their extension.
+9. **"Playing · F1 to edit" stayed after F1.** FIXED (an expired toast that isn't the oldest can still show until
+   the older ones age out).
+10. **Playing the Overworld directly gives no player**: Bards' OfflinePlayerSpawner stands down because
+    `NetworkManager.Singleton` is never null. NOT FIXED: net lane.
+11. Smaller, not fixed: the hour looks (the Day Cycle's `keys`) are read-only in the library pane (Open large for an
+    asset's lists is next); Frame on the Ruin Wall comes in very close; the Rigidbody card's summary uses raw names
+    ("isKinematic on"); the hierarchy shows "spawned while running" objects at edit time (boar visuals...); ~150
+    "new file ... added to the index" lines at every start (generated materials missing from kettle.assets.json:
+    converter); the library doesn't scroll to or mark the asset it shows.
+
+Slow: nothing a designer would feel. The Overworld (2686 objects) opens in about a second; the editor runs at
+~8.3 ms a frame on it (llvmpipe, headless, 300 frames in 2.5 s). Moving, inspecting and History were immediate.
+Check: `editor-bards-pass` (a made-up far scene with a Terrain and a spawn point: the view, the grid, the view per
+scene; a 0/1 switch; an asset by name; the toast words), `file-set` (`fields.fogEnd` on an hour look, undo, a
+refusal). Kernel/runtime additions (told the engine session): `FileSet` dotted addresses into nested objects,
+`LiveBridge` asset-field hand-off, `runtime/Kettle.Core/Live/AssetEdits.cs`.
+
+**Round 4: Open large.** (`docs/status/editor/r4-open-large-card.png`, `r4-open-large-list.png`, `r4-open-large-table.png`)
+- A field that needs room (a list that isn't a vector, a nested class) shows a summary in its card ("5 items",
+  "3 fields") and an Open large button. It opens in the library's wide window in the middle of the screen: a row
+  for each item with its own field (a vector typed as "x, y, z", a number, a word, else JSON), an x on each row and
+  Add (a copy of the last item) under them. A list of a nested class's rows is a table, a column for each member;
+  a nested class is a row for each member. Esc or the close button shuts it (and the library).
+- Every commit is one `set` of the whole value (`now` while editing the running game; one `begin`/`end` group with
+  several selected), so each change is one undo step and Ctrl Z takes it back. The window follows the inspector's
+  model, so another person's or the agent's change shows at once.
+- Check: editor-shell (rows, edit, remove, Add, Ctrl Z, a table's cell, Esc; under 512 B a frame while open).
+- Follow-up: on/off members are the cards' monochrome switch, number columns narrow fields (120 pt), and toasts and
+  History say a list's change in words ("Oak · Stops: Well · Wait 2.5 → 3", "added Mill", "removed row 2") instead of
+  JSON (`ListWords`).
+- Not yet: a curve's own editor, an object reference picked by dragging into a row, reordering rows by dragging,
+  and a list of references or of vectors shown with axis chips.
+
+**Round 4: the highlight colour.** (`docs/status/editor/r4-highlight-menu.png`, `r4-highlight-teal.png`)
+- Kettle menu > Theme > Highlight: blue #2270E8 (Frost's own), violet #7C4DEB, pink #D03A70, teal #0B7F6F, rust
+  #B4541F; white on each is 4.6:1 or more (`Theme.Highlights`, `Theme.ContrastWithWhite`). The choice replaces the
+  theme's accent and selection tint everywhere (Play, the active tool, selection, your avatar), is kept across theme
+  changes and is saved in editor.json as `"highlight"`.
+- People colours were already the doc's: others pink, teal, then rust, slate, plum, olive (each 4.5:1 or more);
+  agents violet. Two of the highlights are also people colours, as the doc lists them; picking one makes you look
+  like that person's colour. Noted, not changed.
+- Checks: `editor-shell` (each highlight's contrast, teal taking, kept across themes) and `ui-scale` (read back).
+
+**Round 4: Measure without the editor.** (`docs/status/editor/r4-measuring.png`, `r4-measure.png`)
+- View group > Measure without the editor (tool "game cost", off in the pill by default), or Ctrl K "Measure
+  without the editor". The studio draws nothing for about a second (6 frames to settle, then 60 measured; no glass,
+  so the renderer drops its blur too), then a toast: "The game alone: 4.1 ms a frame · with the editor 5.3 ms (the
+  editor 1.2 ms)". Frame time is the wall-clock gap between frames, compared with the 60 frames before. Esc stops it.
+  Allocation-free (a ring of floats).
+- The numbers only mean something in the window: headless script frames skip the GPU unless they take a shot,
+  so the screenshot's numbers are not a measurement.
+- Check: a block in `editor-shell` (nothing drawn, 0 B a frame, the editor back, the toast).
+- Not yet: a Perf workspace to hold it (workspaces aren't built).
+
+**`file set`: the library pane edits assets.** (`docs/status/editor/r4-file-set.png`)
+- Kernel (`kernel/Kettle.Kernel/FileSet.cs`): `file set <path> <Obj/Path.Component.field> <value>` for a prefab,
+  `file set <path> <key> <value>` for a flat JSON asset (material, profile, data), and `file clear …`. One step in
+  History (undo, redo, `undo mine`), shared in sessions as op `file-set`; the file is rewritten in Kettle's format.
+  The delta is a file delta keyed on the path, carrying the field and old/new values, so the toast reads
+  "lamp.prefab.json - intensity 2 -> 3".
+- Studio: the library pane's values are fields; Enter sends `file set`. The "not yet" notes are gone.
+- Checks: `file-set` (prefab field, clear, refusals, a material's key) and a block in `editor-shell` (typing in the
+  pane, the toast, Ctrl Z).
+- Not yet: a running game doesn't pick up a changed prefab or profile until it is placed or restarted.
+
+**Round 4 fixes (the Coordinator's list).**
+- Shared sessions: Restart and Back to before go through the session (`SessionClient.Restart` /
+  `BackToBeforeRestart`), so nobody's world forks. The studio follows `PlayChanged`: on "restart" its world keeps
+  what it was and restarts, and the toast offers Back to before ("Mira restarted meadow …"); on "back" it returns.
+  Toast buttons now run a callback (`Toasts.Offer(text, label, Action)`). Check `editor-session-restart`.
+- A group's selection box covers all its parts (a pine's trunk and crown, not the empty root's cube at its base):
+  `ScreenBox` unions the children. `docs/status/editor/r4-group-box.png`; a block in `editor-shell`.
+- On Now the handles sit on the running object, and a drag sends `now` (move, rotate, scale), counted as a change
+  for now. `docs/status/editor/r4-now-handles.png`; a block in `editor-start-now`.
+
+**Fix: `undo mine` in replays.** CI's `both-shells` replays recorded shell lines as a script, and `undo mine` found
+nothing "yours". Now `undo mine` means the asker's own party: the person at this machine for any of their inputs,
+else the same source (`Kernel.SameParty`). Lesson: run the suite with `--slow` before pushing, as CI does.
+
+**Round 4, step 10: solid panels as a theme choice.** (`docs/status/editor/r4-panels-menu.png`, `r4-panels-solid.png`)
+- Kettle menu > Theme > Panels: Glass · Solid (shown for a theme with glass). Solid draws the theme's panels
+  opaque and asks the renderer for no blur (`Theme.SolidPanels`, `ThemeData.Glassy`); it is kept across theme
+  changes and saved in editor.json as `"panelLook": "solid"`. Toasts follow it too, and Dark's square toasts no
+  longer ask for the blur.
+- Checks: `editor-shell` (Solid: opaque, no backdrop quads; Glass back) and `ui-scale` (the setting reads back).
+
+**Round 4, step 9: Restart with Back to before.** (`docs/status/editor/r4-restart.png`, `r4-back-to-before.png`)
+- Kernel: `restart scene|game` first remembers the running world as a bookmark does (`LiveBridge.KeepBefore`,
+  `kernel/Kettle.Kernel/LiveRestart.cs`); `back to before` returns to it with the saved edits made since applied
+  on top, and uses it up. Only the latest restart is kept. `Jump`'s body became `JumpTo(Bookmark)` and
+  `SetBookmark`'s snapshot `Remember()` so both share it.
+- Studio: Restart (the session corner, Ctrl R, the kettle menu, the classic bar) shows "Restarted meadow (it was
+  at frame 90)" with a **Back to before** button (toasts can now carry a button of their own: `Toasts.Offer`).
+  Restart is in the undo list too: Ctrl Z right after a restart, before any change of yours, is Back to before.
+- Not yet: a restart by someone else in a shared session doesn't reach your toasts; after `restart game` that
+  switches scene, going back restores only scenes that are still loaded.
+- Checks: `restart-back-to-before` (kernel) and a block in `editor-start-now` (the toast's button and Ctrl Z).
+
+**Round 4, step 8: undo your own changes.** (`docs/status/editor/r4-undo-mine.png`)
+- Kernel: `undo mine` / `redo mine` (`kernel/Kettle.Kernel/UndoMine.cs`; `Kernel` is now `partial`). Yours is
+  what the person at this machine made (`Kernel.Yours`: mouse, command bar, VR, shell); an agent's, a script's, a
+  peer's or the disk's are not. On top it is a plain undo; under others' later changes it is taken back alone (a
+  revert entry, skipped when looking for yours next) and theirs stay. If one of them changed the same thing,
+  yours is put back all the same and the answer ends "· the agent had changed it since"; `redo mine` puts back
+  what was there (theirs). A new change of yours ends redo.
+- Studio: Ctrl Z / Ctrl Shift Z / Ctrl Y, the kettle menu's Undo yours / Redo yours, the classic top bar and the
+  History panel use them. The toast reads "Undid: Oak - metallic nothing -> 0.7", then "The agent had changed it
+  since · Ctrl Shift Z puts theirs back". In a shared session `undo mine` is the session's per-person undo.
+- Script lines for screenshots: `as agent LINE`, `as me LINE`, and `undo mine` / `redo mine` through the studio
+  (with its toasts).
+- Checks: `undo-mine` (kernel) and a block in `editor-shell` (Ctrl Z past the agent's change, the toast, Ctrl
+  Shift Z).
+
+**Round 4, step 7: glass you can always read.** (`docs/status/editor/r4-glass-meadow.png`, `r4-glass-bright.png`)
+- Frost's panels sit at a .5 tint (was .64), and the tint rises with the light behind each pixel: `ui.hlsl`'s
+  `Readable` lifts the mix of panel and blurred scene to luminance 0.14 or lower, so white text keeps 5:1 over
+  anything (5.3:1 at worst over Meadow and over pure white), capped at .9 so the scene still shows. A light panel
+  (dark words) keeps its mix at 0.26 or over; a mid-grey tint isn't touched. Over a dark scene the panel keeps
+  its own tint exactly.
+- Simplification: it adapts per pixel from the quarter-res blur rather than per panel, and there is no 0.25 s
+  easing: the blur is wide and smooth, so the tint changes gently across a panel, and it follows the scene as fast
+  as the scene changes. Per-panel easing would need the shader to know the panel and keep state; not yet.
+- Check `editor-glass-readable`: Frost's tint over Meadow, a white scene (4.5:1 to 7:1: it rises as far as it
+  must and no further) and a dark one (the plain mix).
+
+**Round 4, step 6: the tool pill's second row.** (`docs/status/editor/r4-pill-second-row.png`, `r4-pill-tools.png`)
+- The pill has a maximum width of 520 pt (`FocusChrome.PillMaxW`). Past it, the tools after Transform's (View, From
+  this game) go to a second row above the first. The pill grows taller, not wider; toasts sit above it whatever its
+  height.
+- **The View group** is off by default and added from Tools in the pill:
+  - Colliders draws every collider in the world in green: boxes, spheres as three rings, capsules as rings and sides.
+  - Gizmos shows or hides the editor's marks in the world (the ground grid for now).
+  - Camera speed shows "6 m/s" and steps 1, 3, 6, 12, 24, 48.
+  - Field of view shows "50°" and steps 35, 50, 70, 90. `SceneCamera.Fov` is now per camera, not a constant.
+  - Navmesh and Wireframe say "not yet": there's no navmesh, and the renderer has no wireframe mode.
+- Tools in the pill fits its rows above the pill: 34 pt each, down to 26 when there are many.
+- Check: the `editor-shell` second-row block switches the View group on, then checks that it goes to a second row
+  within 520 pt, then Colliders, Camera speed, Field of view and Gizmos. It also checks under 512 B a frame with the
+  colliders drawn, and that Reset gives one row again.
+- Not yet: the game's own gizmos (`OnDrawGizmos`); the runtime's Gizmos calls are still no-ops.
+
+**Round 4, step 5: Start and Now.** (`docs/status/editor/r4-start-now.png`, `r4-for-now.png`)
+- **Kernel addition** (its own file, `kernel/Kettle.Kernel/LiveNow.cs`, plus two `case` lines in `CommandText.Run`, its
+  help, and `LiveBridge` made partial):
+  - `now <obj>.<Type>.<field> <value>` writes the running game only. It's a Playback entry, not History. It's counted
+    in `LiveBridge.NowEdits` and gone at Restart (a new live scene).
+  - `keep <obj>.<Type>.<field>` makes the running value the Start. `keep <obj>` keeps every value the game moved, as one
+    step. `keep #id` makes a spawned object a scene object with its values now.
+  - Check: `start-and-now`.
+- **The inspector.** It marks each value the game has taken over with a gear, what drives it and "now 6.8, 0, 2" in the
+  field's label row.
+  - The driver is Physics with a rigidbody, the Animator with one, else the object's first script that runs each frame
+    ("Trot"). A script's own field names that script.
+  - When Start and Now differ, a Start | Now switch shows under the header.
+  - On Now the fields show the running values, and an edit is sent as `now` (Reset on a field sends `reset`).
+  - A value changed for now gets a dashed outline and "for now 0.8". The bar counts them ("1 change for now") with
+    *Keep as start*.
+- **In the world.** The selection's Start is a ghost: the box filled in the highlight, labelled "start", with the
+  handles on it as before. A dotted line runs to the running object, outlined dashed and labelled "now".
+- **Objects the game spawned** are listed in the scene panel under "SPAWNED WHILE RUNNING": grey, tagged *runtime*,
+  with *Keep* (`keep #id`).
+- What the game moved is refreshed four times a second while the game runs, or when it's stepped, not per frame.
+- Check: `editor-start-now` covers no switch while equal, the Walker-driven position, Now editing the running game
+  only, the count, Keep as start as one step, and a spawned spark listed runtime then kept.
+- Not yet / simplified:
+  - On Now the move handles stay on the Start ghost; the spec moves them to the live object.
+  - The ghost is the selection's box, not a silhouette.
+  - Now changes aren't in the activity feed: they're Playback entries in the kernel's feed.
+  - Selecting a runtime row does nothing yet. Keep is on the row only, not in the inspector.
+- The Studio shell's assembly budget went from 160 KB to 224 KB. Round 4's library, console and Start and Now
+  brought it to 168 KB, and the round's rest is still to come.
+
+**Round 4, step 4: the console.** (`docs/status/editor/r4-console.png`, `r4-console-toast.png`)
+- **In the tool pill.** A console button (C) sits before ▾, with a red count of errors since the last look.
+  - It's in Tools in the pill under a new group, ALWAYS, so it can be switched off, but it's on by default.
+- **The error toast.** A script's fault while running shows one toast above the pill: "NullReferenceException in
+  HorseGait.Update · line 7 · Oak", with Open and Pause on errors.
+  - The fault is parsed from the runtime's "… threw in …" line and the stack line after it.
+  - A repeat of the same error counts on the button but makes no new toast.
+- **The window** is an overlay like the library, and Esc closes it. It has:
+  - On the left, kinds (Everything, Errors, Warnings, Messages, Changes) and sources (This game, Engine, Agents,
+    People), each with a count.
+  - At the top, search, Pause on errors, Group repeats ("2×") and Clear.
+  - In the middle, the lines (newest at the bottom), with the command field under them.
+  - On the right, the chosen line: the message in full and the stack with the game's frames first and the engine's
+    folded. Then *Open HorseGait.cs:7*, *Select Oak* (selects the object by name and closes the window) and *Ask the
+    agent*.
+- **Where lines come from.**
+  - Changes come from the kernel's feed: an agent's land under Agents, a person's or a kcmd script's under People.
+  - Script faults and the compiler's warnings on the game's scripts are This game; the rest is Engine.
+  - A fault is logged as a warning (the game keeps running) but shown as an error.
+- Pause on errors pauses a running game on the next fault. Opening the window clears the count. `!console` now opens
+  the window.
+- 0 allocations a frame at rest. The window open costs under 512 B a frame: ids, counts and fitted text are made when
+  they change.
+- Not yet:
+  - Open (there's no code editor) and Ask the agent both say "not yet".
+  - Errors in the activity feed.
+  - Lines logged before the shell starts aren't in the window.
+- Check: the `editor-shell` console block covers the button's place, the count, the toast and its summary, repeats,
+  C, the Errors filter, choosing a line, Group repeats, Select, Pause on errors, the steady frame, Clear and Esc.
+
+**Round 4, step 3: the kettle menu.** (`docs/status/editor/r4-kettle-menu.png`, `r4-shortcuts.png`)
+- The kettle button opens a menu under it. At the top are the project's name and its size (files and bytes, counted
+  when the menu opens).
+- Rows: Switch project…, Project settings, Build and publish… and Preferences, then the Theme chips (Frost or
+  Solid dark, applied at once and saved to `editor.json` by the host), Keyboard shortcuts, Help and docs, and Quit with
+  its Ctrl Q chip.
+- Keyboard shortcuts opens a window that lists the editor's keys. Esc or its close button shuts it, and the view
+  takes no keys while it is open.
+- Quit and Ctrl Q ask the host to stop its loop. Invite's link now goes to the real clipboard.
+- Not yet: Switch project, Project settings, Build and publish, Preferences and Help each say "not yet".
+- Check: the `editor-shell` kettle-menu block covers the row order, both themes, the shortcuts window with Esc, and
+  Quit with Ctrl Q.
+
+**Round 4, steps 1 and 2: labels above values; several selected.**
+- **Labels above values.** Each field is a small label with its value across the inspector's width under it.
+  - Two short fields (a number, a switch, a short word, Rotation and Scale as one number) share a line, each half the
+    width.
+  - A vector is three chips, each with its X/Y/Z letter in the axis colour.
+  - A long field name gets the whole line (no more cutting at 16 characters).
+  - The changed dot sits before the label. Someone else editing lights the whole block, with their name on a tab at
+    its top right.
+  - The scene's own settings (nothing selected) use the same layout.
+  - *Open large* for long lists and nested classes isn't done yet: the inspector shows them inline as before.
+- **Several selected:**
+  - The hierarchy's rows are all blue, and every selected object is outlined in the world. The handles stay on the
+    first.
+  - The inspector's header says "3 objects", then "2 Lamp, 1 Oak", then a chip per object. A chip narrows the
+    selection to that object.
+  - It shows only the components they all have.
+  - A value that differs shows —. Per axis for vectors, so a shared Y shows while X and Z show —.
+  - Typing a value sets it on all of them as one undo step (`begin … end`). A vector's single axis keeps each
+    object's other two. Rotation's Y and a uniform Scale work the same way.
+  - The card switch turns the component on or off on all of them. There's no remove while several are selected.
+  - Components on only some are listed under "ON ONLY SOME" ("Shape · on 1 of 3") with *select only those*.
+  - Shift-click in the world or the hierarchy adds an object to the selection, or takes it out.
+- **Checks:** editor-shell covers the half-width pairs and the vector chips; and for several selected, the chips,
+  common components only, one step for all three, one undo, narrowing, *select only those*, and Shift-click.
+- **Screenshots:** docs/status/editor/r4-labels-above.png and r4-several-selected.png.
+
+**Round 3, step 5: presence on the new layout, through the session's own presence.**
+- **Your presence goes out through `SessionClient.Present`'s own members:** pointer, editing, scene, mode
+  (play/edit) and doing. "camera" now holds only the view (pivot, yaw, pitch, distance).
+- **Others' presence** is read from those members. An older editor's, with everything inside "camera", is still
+  read. An agent may name the component it edits by its type ("Transform"); the shell finds it on the object.
+- **An agent's area** comes from Present's `area`: object IDs, or a box `{min, max}` in the world. The area is
+  dashed round them in its colour, with its bar ("Agent · scattering flowers 62% · Stop"). With no area it
+  falls back to what the agent has selected.
+- **Stop** in an agent's bar sends `stop` for owners: the agent is sent away and its invite revoked. For others
+  it says "not yet".
+- **History names people** by the session's `MadeBy` when it knows them, then by the label as before.
+- **Invite (an owner with no link yet)** asks the session for one (`RequestInvite`). The link is copied when it
+  comes, and People.Link follows the session's newest invite link.
+- **Four faces sit slightly smaller** in the session corner, so there's still a gap before Pause.
+- **Checks:** editor-presence covers Present's own members, editing by type, mode, a box area, an ID area, and
+  Stop.
+- **Screenshot:** docs/status/editor/r3-together.png (Mira, Tomás and an agent with the scene panel and the
+  inspector open).
+
+**Round 3, step 4: the library.**
+- **P (or the pill's Library)** opens a large window over the middle of the game, with the game dimmed behind it.
+  Esc or its × closes it.
+- **The top row** has search ("Search everything in Meadow...", narrowing as you type), grid or list, New and Import.
+  New and Import say "not yet".
+- **The left column** lists the categories with counts: Everything, Prefabs, Models, Materials, Profiles (the
+  project's .json data), Sounds and music, Scripts, Scenes. Under them are the project's top folders.
+- **The middle** shows the assets as tiles with their picture (prefabs, models, materials and textures) or a
+  coloured tile with the kind's icon. Under each: its name and how often it's used, most used first.
+  - A prefab counts as used by the objects in the open scene named after it (Pine, Pine2 …).
+  - Other kinds show their kind. Counting their uses means reading every scene, which is too slow to do for each
+    tile.
+- **Clicking an asset** opens its pane on the right:
+  - Its name, its kind and where it lives.
+  - For a prefab: "Used by N in meadow" with chips that select those objects, and a Place button.
+  - Its fields, read from the file. They're read-only for now (see Questions).
+  - A scene's pane has Open.
+- **Dragging a prefab's tile** into the world places it:
+  - The library steps aside.
+  - A bar at the top says "Placing Rock from the library · release to drop [Esc] cancels".
+  - The tile follows the pointer, with a dashed ring on the ground and a readout of where it lands ("Rock · 1.5, 0,
+    0.3").
+  - Release sends `place "…" in World at (…)` and selects the new object. Esc brings the library back.
+- **The console, Changes and History** (from search) still open in the old tabbed panel in the same place. Round 4
+  moves the console into the tool pill.
+- **The editor's `drag … held`** keeps the button down, so a shot can show a drag under way.
+- **Checks:** editor-shell covers the categories, folders, search, the pane and its chips, list view, drag to place,
+  Esc while placing, and 0 B a frame with the library and a pane open.
+- **Screenshots:** docs/status/editor/r3-library.png, r3-library-edit.png and r3-placing.png.
+
+**Round 3, steps 2 and 3: the scene panel and the inspector; with round 4's quick corrections.**
+- **The scene panel** (H) has these sections:
+  - **Scenes** with + (New scene). It lists the build's scenes and the others open in the workspace, each with its
+    object count when it's loaded. Unloaded scenes show no count; reading a 20k-object file only to count it isn't
+    worth it.
+  - **Hierarchy** with + (the add menu), a "Filter..." field, and the tree in 28-point rows. Rows have ▸/▾ and an
+    icon for what the object is (light, camera, sound, shape, a folder for a bare group). The selected row is
+    blue.
+  - **Kept between scenes** at the bottom, read from the running game's DontDestroyOnLoad scene. It shows only when
+    that scene has something in it.
+- **The inspector** (I, or a selection) is laid out as follows:
+  - The header has the name (click it to rename), × (delete) and the object's switch (`active … on|off`). Under the
+    name: "Bard.prefab · scene › parent".
+  - Transform shows Position (three numbers), Rotation and Scale. Rotation and Scale are a single number while they
+    can be (a turn about Y only; a uniform scale).
+  - Each other component is a card: ▸/▾, its name in words ("Player Movement"), and a monochrome switch. × appears
+    when the pointer is over the header. A folded card shows its one-line summary.
+  - Fields have their names in words, a blue dot when changed, and monochrome switches for true/false fields.
+  - **+ Add component** is at the bottom.
+- **Someone editing a value:** the whole row is lit in their colour, with their name on a small tab at its top left.
+- **Nothing selected:** the scene's name and "Nothing selected · the scene's own settings". It shows what holds them
+  in the scene: the sun (the first directional Light: colour, intensity), a Sky, the Fog component (colour, start,
+  end, density) and the music (a looping AudioSource: clip, volume). Under them: "Click something in the world, or
+  press Ctrl K". Gravity isn't scene data here, so it isn't shown.
+- **Round 4's doc (next 0a3bef5) changed a few round-3 decisions, now followed:**
+  - The highlight is #2270E8.
+  - People are pink #D03A70, teal #0B7F6F and more, each 4.5:1 with white; agents are violet #7C4DEB.
+  - Errors are #D93A3F.
+  - **F1** is the Play/Edit key again (the ~ binding is gone), and the Edit chip in Play reads F1.
+  - The familiar names are back: Rotation, Scale, Add component.
+- Still label-beside-value: round 4's "labels above values" and the rest of round 4 come after round 3's library and
+  presence steps, unless told otherwise.
+- Checks: `editor-shell` now also drives the round-3 inspector: the switch, Scale as one number, folding, Add
+  component, and the scene's settings with nothing selected. Screenshots: docs/status/editor/r3-scene-panel.png,
+  r3-inspector.png and r3-nothing-selected.png (the r3-* shots were retaken in the new colours).
+
 **Round 3 of the shell, step 1: the corners, the tool pill and Play's pill (no green).**
 - **Two anchored corners replace the mode pill and the edge tabs.** Both are 256 wide, 12 from the edges, with a
   48-high header.
@@ -16,16 +443,15 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
   and Snap appear with a selection. ▾ opens *Tools in the pill*.
 - **Library** for now is the old project window, centred over the game with the game dimmed behind it; Esc closes it.
   The round-3 tiles and editing come in a later step.
-- **Play:** the key left of 1 (` / ~, scancode 53) toggles it; F1 does nothing now. In Play only the session corner
-  stays, as one compact pill: faces, ▶ Playing, Pause [F2], Restart [Ctrl R] and a white Edit [~]. The pill is always
-  shown; it no longer slides in at the top.
-- **No green.** The frost accent is #0D99FF, the one highlight. It's used for you, Play, the active tool, the
+- **Play:** F1 toggles it (step 1 briefly used the key left of 1; round 4 went back to F1). In Play only the session
+  corner stays, as one compact pill: faces, ▶ Playing, Pause [F2], Restart [Ctrl R] and a white Edit [F1]. The pill
+  is always shown; it no longer slides in at the top.
+- **No green.** The frost accent is the one highlight (#0D99FF then; #2270E8 since round 4). It's used for you, Play, the active tool, the
   selection and the library button. Switches are monochrome (on: a near-white track with a dark knob; off: a faint
   outlined track). Peer toasts, checkpoints and "OK" answers are white. Avatars and name tags have white text.
 - **The UI font has a third size, `TextSize.Small`** (normal × 0.77, 10 pt in Frost). Avatar initials and key chips
   use it.
-- New icons: Kettle, PanelLeft, PanelRight, Library, Grid and List. A new view key, `ViewKeys.Grave` (kcmd: `hotkey
-  grave`).
+- New icons: Kettle, PanelLeft, PanelRight, Library, Grid and List.
 - The checks `editor-shell`, `editor-focus` and `editor-presence` were rewritten for the corners. Screenshots:
   docs/status/editor/r3-rest.png, r3-both.png, r3-library.png, r3-play.png and r3-together.png.
 - Next: the scene panel (Scenes with counts, "Kept between scenes"), the inspector's round-3 cards, the library
@@ -275,7 +701,7 @@ Shape, a Collider and a script). Numbers on this container (Debug build, llvmpip
 
 | | |
 |---|---|
-| kernel opens the scene | 1.1–2.5 s |
+| kernel opens the scene | ~0.16 s (was 1.1–2.5 s; the engine's faster scene reader, 51758d1) |
 | live load | 90–220 ms |
 | game tick, no scripts registered | 3.3–3.8 ms |
 | revealing a deep selection in the hierarchy | ~1 ms |
@@ -292,6 +718,12 @@ selecting doesn't remake the list. `editor-big-scene` (3,000 objects) shares the
 with the pointer now moving.
 
 ## Questions
+
+- Undo when editing together: the doc's toast says "Tomás had changed it since · Undo that too?". Read here as:
+  yours is put back over theirs and Ctrl Shift Z puts theirs back (there is nothing of theirs left to undo once
+  yours is put back). In a shared session the server still refuses an undo when someone changed the same thing
+  since (SessionServer.UndoRedo); making it put yours back there too is a server change, not done yet.
+- ~~Editing an asset's fields in the library needs a kernel command.~~ Done: `file set` (see Status).
 
 - **Presence rides in "camera".** The server rebuilds presence messages with only selection, camera and follow.
   So the shell puts the pointer, doing, editing, playing, scene and progress inside the "camera" object, which the
@@ -318,8 +750,8 @@ with the pointer now moving.
   docked panels), `SunShadow` in lit.hlsli clamps the shadow-map UV and draws long dark wedges. They show through the
   frosted bottom panel on the converted yard. Returning "lit" when `s.xy` falls outside the tile would fix it. Render
   lane's file, so I left it.
-- **Opening a 21k-object scene takes 1–2.5 s** in the kernel. That's fine for now, but Bards' Overworld will be
-  bigger.
+- ~~Opening a 21k-object scene takes 1–2.5 s~~ Fixed on next (51758d1): about 0.16 s here. Bards' Overworld is 2.7k
+  objects and opens in about 0.1 s.
 - The editor follows the game's LoadScene by opening that scene in the kernel. It doesn't follow additive loads,
   because only the active scene is followed. Unity shows every loaded scene in its hierarchy. Fine for Bards' menu →
   level flow; revisit if Bards loads scenes additively.

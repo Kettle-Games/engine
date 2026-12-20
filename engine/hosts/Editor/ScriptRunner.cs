@@ -15,7 +15,7 @@ using Kettle.Platform;
 /// shell level|studio|none switch the editor shell (nothing else changes)
 /// type TEXT              type into the text field that has the keyboard (click one first)
 /// key NAME[+NAME]        press editing keys: enter, escape, backspace, tab, delete, ctrl+z, ctrl+s …
-/// drag LABEL by DX DY    press on a widget or handle (e.g. "move x"), move, release · drag at X Y to X Y
+/// drag LABEL by DX DY    press on a widget or handle (e.g. "move x"), move, release · drag at X Y to X Y · [held] keeps it down (drop lets go)
 /// orbit by DX DY         the scene view's camera: Alt + left-drag from the view's middle (orbit the pivot);
 /// look|pan|zoom by DX DY   right-drag (look), middle-drag (pan), Alt + right-drag (zoom)
 /// fly KEYS FRAMES        right button held with view keys (w+a+shift …) held for FRAMES frames
@@ -139,6 +139,19 @@ sealed class ScriptRunner
         var w = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
         switch (w[0])
         {
+            case "as" when w.Length >= 3 && w[1] is "agent" or "me":
+            {
+                // as agent LINE · as me LINE: a kernel line made by an agent, or by you at this machine (the mouse)
+                string rest = line.TrimStart()[2..].TrimStart()[w[1].Length..].Trim();
+                var a = s.Run(rest, w[1] == "agent" ? Who.Agent : Who.Mouse);
+                Console.WriteLine($"      as {w[1]}: {a}");
+                if (!a.Ok) throw new InvalidOperationException($"`{rest}` was refused: {a.Text}");
+                return 0;
+            }
+            case "undo" or "redo" when w.Length == 2 && w[1] == "mine" && shells.Current is Kettle.Shells.Studio.StudioShell studio:
+                studio.UndoMine(redo: w[0] == "redo");   // as Ctrl Z / Ctrl Shift Z: with the studio's toasts
+                Console.WriteLine($"      {line}: {studio.Toasts.Latest}");
+                return 0;
             case "frames":
             case "wait":
                 if (w.Length != 2 || !int.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 1)
@@ -152,6 +165,11 @@ sealed class ScriptRunner
                 Input.SetButton(w[1], v != 0);
                 return 0;
             }
+            case "drop":
+                if (w.Length != 1) throw new FormatException("drop");
+                shells.Drop();
+                Console.WriteLine("      drop");
+                return 0;
             case "release":
                 if (w.Length != 2) throw new FormatException("release NAME|all");
                 if (w[1] == "all") Input.Clear(); else { Input.SetAxis(w[1], 0); Input.SetButton(w[1], false); }
@@ -243,10 +261,26 @@ sealed class ScriptRunner
             case "frame":
                 shells.Tap(Kettle.Shells.ViewKeys.F);
                 return 0;
+            case "look" when w.Length == 1:
+            {
+                var cam = shells.Current?.Camera ?? throw new InvalidOperationException("this shell has no view");
+                Console.WriteLine($"      camera on ({cam.Pivot.X:0.##}, {cam.Pivot.Y:0.##}, {cam.Pivot.Z:0.##}), {cam.Distance:0.#} m away, yaw {cam.Yaw:0} pitch {cam.Pitch:0}");
+                return 0;
+            }
+            case "look" when w.Length >= 5 && w[1] == "at":
+            {
+                // look at X Y Z [DISTANCE [YAW PITCH]]: the view's camera on a point, at once
+                var cam = shells.Current?.Camera ?? throw new InvalidOperationException("this shell has no view");
+                cam.Pivot = new System.Numerics.Vector3(F(w[2]), F(w[3]), F(w[4]));
+                if (w.Length >= 6) cam.Distance = F(w[5]);
+                if (w.Length >= 8) { cam.Yaw = F(w[6]); cam.Pitch = F(w[7]); }
+                Console.WriteLine($"      camera on ({w[2]}, {w[3]}, {w[4]})");
+                return 0;
+            }
             case "hotkey":
             {
                 // hotkey KEY[+KEY…]: the shell's keys tapped once (h, i, p, ctrl+k, f1, f2, q, w, e, r, x …)
-                if (w.Length != 2) throw new FormatException("hotkey KEY[+KEY…] (h, i, p, ctrl+k, ctrl+shift+n, grave, f2, q, w, e, r, x)");
+                if (w.Length != 2) throw new FormatException("hotkey KEY[+KEY…] (h, i, p, ctrl+k, ctrl+shift+n, f1, f2, q, w, e, r, x)");
                 var keys = Kettle.Shells.ViewKeys.None;
                 foreach (var part in w[1].Split('+'))
                     keys |= Enum.TryParse<Kettle.Shells.ViewKeys>(part, true, out var vk) ? vk : throw new FormatException("no key " + part);
@@ -275,7 +309,10 @@ sealed class ScriptRunner
                 return 0;
             case "drag" or "orbit" or "look" or "pan" or "zoom":
             {
-                // drag LABEL by DX DY · drag at X Y to X Y · orbit|look|pan|zoom by DX DY (the view's camera)
+                // drag LABEL by DX DY · drag at X Y to X Y · orbit|look|pan|zoom by DX DY (the view's camera);
+                // a drag ending "held" keeps the button down (a shot then shows the drag under way)
+                bool held = w.Length > 1 && w[^1] == "held";
+                if (held) w = w[..^1];
                 System.Numerics.Vector2 from, to;
                 int by = Array.IndexOf(w, "by");
                 if (w[0] != "drag")
@@ -295,13 +332,19 @@ sealed class ScriptRunner
                     return 0;
                 }
                 else if (w.Length == 7 && w[1] == "at" && w[4] == "to") { from = new(F(w[2]), F(w[3])); to = new(F(w[5]), F(w[6])); }
+                else if (w.Length == 5 && w[1] == "handle" && by == 2)
+                {
+                    // drag handle by DX DY: the selected object's handles from their centre (the move tool's ground square)
+                    from = (shells.Current as Kettle.Shells.Studio.StudioShell)?.HandleOnScreen() ?? throw new InvalidOperationException("no handles on screen (select something in the studio)");
+                    to = from + new System.Numerics.Vector2(F(w[3]), F(w[4]));
+                }
                 else if (by > 1 && by == w.Length - 3)
                 {
                     from = shells.Locate(string.Join(' ', w[1..by]).Trim('"'));
                     to = from + new System.Numerics.Vector2(F(w[by + 1]), F(w[by + 2]));
                 }
-                else throw new FormatException("drag LABEL by DX DY | drag at X Y to X Y");
-                shells.Drag(from, to);
+                else throw new FormatException("drag LABEL by DX DY | drag handle by DX DY | drag at X Y to X Y [held]");
+                shells.Drag(from, to, release: !held);
                 Console.WriteLine($"      {w[0]} ({from.X:0}, {from.Y:0}) → ({to.X:0}, {to.Y:0})");
                 return 0;
             }

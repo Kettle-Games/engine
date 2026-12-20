@@ -66,7 +66,13 @@ public sealed partial class SceneRenderer
         Color color, Color emissive, float metallic, float roughness, bool castShadows = true, bool twoSided = false)
     {
         if (mesh == null || mesh.Indices.Count == 0 || worlds.Length == 0) return;
-        int index = MeshIndex(mesh);
+        DrawMeshInstancedAt(MeshIndex(mesh), subMesh, worlds, tints, color, emissive, metallic, roughness, castShadows, twoSided);
+    }
+
+    /// <summary><see cref="DrawMeshInstanced"/> for a mesh already on the GPU (a model's).</summary>
+    void DrawMeshInstancedAt(int index, int subMesh, ReadOnlySpan<Matrix4x4> worlds, ReadOnlySpan<Vector4> tints,
+        Color color, Color emissive, float metallic, float roughness, bool castShadows, bool twoSided)
+    {
         var subs = meshes[index].SubMeshes;
         if ((uint)subMesh >= (uint)subs.Length || subs[subMesh].IndexCount == 0) return;
         var bind = meshes[index].Sphere;

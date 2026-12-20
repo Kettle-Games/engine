@@ -34,7 +34,7 @@ public sealed partial class SceneRenderer : IDisposable
     public readonly GpuDevice Device;
     /// <summary>Where the renderer's shaders came from (overlays make their pipelines from it too).</summary>
     public readonly Func<string, ShaderStage, byte[]> Shaders;
-    readonly GpuPipeline[] lit = new GpuPipeline[4];   // [blend * 2 + double-sided]
+    readonly GpuPipeline[] lit = new GpuPipeline[6];   // [opaque, blend, additive][double-sided]
     readonly GpuPipeline shadowCaster;
     readonly GpuSampler linear, shadowSampler;
     readonly GpuBuffer lightBuffer;
@@ -72,6 +72,11 @@ public sealed partial class SceneRenderer : IDisposable
     readonly List<Camera> drawnCameras = new();   // what this frame draws to the screen, for the pipeline callbacks
 
     public int Draws => drawCount;
+    /// <summary>Draws left out last frame for being wholly outside the camera's view (its sides and far plane):
+    /// instanced groups past the far plane or behind the camera, renderers off to the side.</summary>
+    public int CulledDraws { get; private set; }
+    /// <summary>Whether draws outside the camera's view are left out (on; off draws everything, for comparison).</summary>
+    public bool FrustumCulling { get; set; } = true;
     public int PointLights => pointCount;
     public string Graph => graph.Describe();
 
@@ -93,6 +98,7 @@ public sealed partial class SceneRenderer : IDisposable
         public string Name;
         public GpuBuffer Vertices, Indices;
         public GpuBuffer Skin;   // a skinned mesh's bone weights (storage, one SkinVertex a vertex)
+        public GpuBuffer Extras; // its vertex colours and UV channels 1, 2 when it has them (storage, one VertexExtra a vertex)
         public int IndexCount;
         public int Version;
         public Vector4 Sphere;   // bounds in the mesh's own space
@@ -112,7 +118,9 @@ public sealed partial class SceneRenderer : IDisposable
         public int Skin;         // skinned: its first bone in this frame's palette + 1 (0: rigid)
         public int Order;        // its renderer's sorting order (see-through draws sort by it first)
         public int InstanceFirst, InstanceCount;   // instanced: its copies in this frame's instance list (count 0: one)
+        public bool OutOfView;   // wholly outside the main camera's view (and past its far plane): not drawn
         public int Grass;        // grass (Bards/Grass): its uniforms in this frame's grass list + 1 (0: not grass)
+        public int Foliage;      // foliage (Bards/Foliage): its uniforms in this frame's foliage list + 1 (0: not foliage)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ObjectUniforms { public Matrix4x4 Model, ViewProjection, Normal; }
@@ -126,6 +134,8 @@ public sealed partial class SceneRenderer : IDisposable
         public Vector4 CascadeEnds, CascadeTexel, ShadowParams, CameraForward;
         public Vector4 ClusterGrid, ClusterDepth, Screen;
         public Vector4 FogColor, FogParams;
+        public Vector4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
+        public Vector4 Equator;   // Trilight's side ambient, w 1 when set
     }
 
     /// <param name="shaders">Compiled shader bytecode by name and stage: cooked files in a build, the pipeline's
@@ -142,26 +152,30 @@ public sealed partial class SceneRenderer : IDisposable
                 new VertexAttribute(0, VertexFormat.Float3, 0), new VertexAttribute(1, VertexFormat.Float3, 12),
                 new VertexAttribute(2, VertexFormat.Float2, 24), new VertexAttribute(3, VertexFormat.Float4, 32),
             };
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++)
             {
                 bool blend = i >= 2, twoSided = (i & 1) != 0;
                 lit[i] = device.CreatePipeline(new PipelineDesc
                 {
-                    Name = blend ? (twoSided ? "lit-blend-2s" : "lit-blend") : (twoSided ? "lit-2s" : "lit"), Vertex = vs, Fragment = ps,
+                    Name = (i >= 4 ? "lit-add" : blend ? "lit-blend" : "lit") + (twoSided ? "-2s" : ""), Vertex = vs, Fragment = ps,
                     Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
                     HasDepth = true, DepthTest = blend ? DepthTest.LessEqual : DepthTest.Less, DepthWrite = !blend,
-                    Cull = twoSided ? CullMode.None : CullMode.Back, Blend = blend ? Platform.BlendMode.Alpha : Platform.BlendMode.Opaque,
+                    Cull = twoSided ? CullMode.None : CullMode.Back,
+                    Blend = i >= 4 ? Platform.BlendMode.Additive : blend ? Platform.BlendMode.Alpha : Platform.BlendMode.Opaque,
                 });
             }
             CreateSkinning(attributes);
             CreateInstancing(attributes);
             CreateGrass(attributes);
+            CreateFoliage(attributes);
         }
         CreatePostPipelines();
         CreateTaaPipelines();
         CreateUpscalePipelines();
         CreateHdrPipelines();
         CreateBackdropPipeline();
+        CreateSky();
+        CreateGroundFog();
         CreateParticles();
         using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
@@ -232,15 +246,24 @@ public sealed partial class SceneRenderer : IDisposable
     public void RenderAndRead(LiveScene scene, Span<byte> into)
     {
         DrawFrame(scene);
-        using (presentZone.Begin()) Device.EndFrameAndRead(Presented, into);
+        using (presentZone.Begin())
+            try { Device.EndFrameAndRead(Presented, into); }
+            catch (InvalidOperationException e) { throw Lost(e); }
         Drawn();
     }
+
+    /// <summary>A lost device, with the frame's passes named (the breadcrumbs D3D12's DRED prints count draws and
+    /// clears; this says which pass each belongs to).</summary>
+    InvalidOperationException Lost(InvalidOperationException e)
+        => new($"{e.Message}\n      the frame's passes:\n{graph.Describe()}", e);
 
     /// <summary>Draws the scene and reads the picture back (RGBA8, rows top to bottom).</summary>
     public byte[] RenderAndRead(LiveScene scene)
     {
         DrawFrame(scene);
-        var picture = Device.EndFrameAndRead(Presented);
+        byte[] picture;
+        try { picture = Device.EndFrameAndRead(Presented); }
+        catch (InvalidOperationException e) { throw Lost(e); }
         Drawn();
         return picture;
     }
@@ -256,6 +279,7 @@ public sealed partial class SceneRenderer : IDisposable
         UploadMeshes(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
+        if (!forTexture) RunBlits(frame);
         using (executeZone.Begin()) graph.Execute(frame, GpuTimings);
         return frame;
     }
@@ -263,8 +287,9 @@ public sealed partial class SceneRenderer : IDisposable
     // the frame is done: the pipeline's end callbacks
     void Drawn()
     {
-        for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.EndCamera(drawnCameras[i]);
-        if (!forTexture) RenderPipelineManager.EndContext(drawnCameras);
+        var called = customView && !forTexture ? sceneViewList : drawnCameras;
+        for (int i = 0; i < called.Count; i++) RenderPipelineManager.EndCamera(called[i]);
+        if (!forTexture) RenderPipelineManager.EndContext(called);
     }
 
     // meshes made in code that changed this frame, streamed in with the frame's other uploads
@@ -278,6 +303,7 @@ public sealed partial class SceneRenderer : IDisposable
             frame.Upload<Vertex>(m.Vertices, CollectionsMarshal.AsSpan(d.Vertices));
             frame.Upload<uint>(m.Indices, CollectionsMarshal.AsSpan(d.Indices));
             if (m.Skin != null && d.IsSkinned && d.Skin.Count * SkinVertex.Stride <= m.Skin.Size) frame.Upload<SkinVertex>(m.Skin, CollectionsMarshal.AsSpan(d.Skin));
+            if (m.Extras != null && d.HasExtras && d.Extras.Count * VertexExtra.Stride <= m.Extras.Size) frame.Upload<VertexExtra>(m.Extras, CollectionsMarshal.AsSpan(d.Extras));
         }
         streamed.Clear();
     }
@@ -287,6 +313,7 @@ public sealed partial class SceneRenderer : IDisposable
         m.Name = d.Name; m.IndexCount = d.Indices.Count; m.Version = d.Version;
         m.Sphere = Bounds(d);
         UploadSkin(d, m);
+        UploadExtras(d, m);
         if (d.SubMeshes.Count == 0) { if (m.SubMeshes is not { Length: 1 }) m.SubMeshes = new SubMesh[1]; m.SubMeshes[0] = new SubMesh { FirstIndex = 0, IndexCount = d.Indices.Count }; }
         else
         {
@@ -368,8 +395,8 @@ public sealed partial class SceneRenderer : IDisposable
     {
         if (mesh == null || !meshByData.Remove(mesh, out int index)) return;
         var m = meshes[index];
-        m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose();
-        m.Vertices = m.Indices = m.Skin = null; m.IndexCount = 0;
+        m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Extras?.Dispose();
+        m.Vertices = m.Indices = m.Skin = m.Extras = null; m.IndexCount = 0;
     }
 
     // ---- gathering the scene (no allocation) ----
@@ -390,18 +417,23 @@ public sealed partial class SceneRenderer : IDisposable
         paletteCount = 0; SkinnedDraws = 0;
         instanceCount = 0; InstancedDraws = 0;
         BeginGrass();
+        BeginFoliage();
         frameData = default;
         cameras.Clear();
         facing.Clear();
-        for (int i = 0; i < scene.roots.Count; i++) FindCameras(scene.roots[i]);
+        glassLineCount = 0;
+        groundFog = null;
+        FindCamerasIn(scene);
         var cam = PickCameras();
-        // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame
-        if (!forTexture) RenderPipelineManager.BeginContext(drawnCameras);
-        for (int i = 0; i < drawnCameras.Count; i++) RenderPipelineManager.BeginCamera(drawnCameras[i]);
-        gatherMask = cam?.cullingMask ?? -1;
+        // the pipeline's begin callbacks, before the scene is looked at: what they change shows this frame (the editor's
+        // view is its own SceneView camera, as Unity's scene view is; the game's cameras don't draw it)
+        var called = CallbackCameras(scene);
+        if (!forTexture) RenderPipelineManager.BeginContext(called);
+        for (int i = 0; i < called.Count; i++) RenderPipelineManager.BeginCamera(called[i]);
+        gatherMask = customView && !forTexture ? -1 : cam?.cullingMask ?? -1;
         LodView(cam);
-        for (int i = 0; i < scene.roots.Count; i++) Gather(scene.roots[i], Matrix4x4.Identity);
-        DrawQueued(cam);
+        GatherIn(scene);
+        DrawQueued(customView && !forTexture ? sceneView : cam);
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
         var rot = Quaternion.CreateFromRotationMatrix(Normalized(camWorld));
@@ -423,7 +455,9 @@ public sealed partial class SceneRenderer : IDisposable
         var drawViewProjection = finalView * Jitter(finalProj);
         // what faces the camera is built now that the view is known (lines, particles)
         BeginBillboards(finalView, drawViewProjection, camPos);
+        FoliageView(finalView);
         for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
+        for (int i = 0; i < glassLineCount; i++) glassLines[i].ViewProjection = unjittered;
         PrepareTaa();
         var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
         var bgLinear = Linear(bg);
@@ -432,11 +466,15 @@ public sealed partial class SceneRenderer : IDisposable
         frameData.CameraPosition = new Vector4(camPos, 1);
         frameData.Sky = new Vector4(bgLinear * 0.35f, 0);
         frameData.Ground = new Vector4(new Vector3(0.20f, 0.18f, 0.15f) * 0.35f, 0);
-        if (SceneLighting.Find(scene) is { } lighting) ApplyLighting(lighting);
+        var lighting = SceneLighting.Find(scene);
+        if (lighting != null) ApplyLighting(lighting);
+        BardsFog();
+        PrepareSky(cam, lighting, viewProjection, camPos);
+        PrepareGroundFog(drawViewProjection, finalProj);
         frameData.LightCount = (uint)pointCount;
         for (int i = 0; i < drawCount; i++) draws[i].Object.ViewProjection = drawViewProjection;
         MarkVisible(viewProjection);
-        for (int i = 1; i < drawnCameras.Count; i++) AddOverlay(scene, drawnCameras[i]);
+        if (!customView || forTexture) for (int i = 1; i < drawnCameras.Count; i++) AddOverlay(scene, drawnCameras[i]);   // the editor's view has no overlays
         SortBlended(camPos);
 
         // the camera as the shadows see it: where it is and which way it looks, whatever made the view
@@ -589,8 +627,8 @@ public sealed partial class SceneRenderer : IDisposable
         {
             var b = cs[i];
             if (b.isDestroyed || !b.enabled || b is Renderer { forceRenderingOff: true } or Renderer { lodHidden: true }) continue;
-            if (b is Renderer ? !seen : drawsOnly) continue;   // a layer the camera doesn't see; an overlay takes only renderers
-            if (drawsOnly && b is IFacesView) continue;
+            if (b is Renderer or IFacesView ? !seen : drawsOnly) continue;   // a layer the camera doesn't see; an overlay takes only what draws
+            if (drawsOnly && b is IFacesView && (baseMask & (1 << e.layer)) != 0) continue;   // lines the base camera drew already
             var renderer = b as Renderer;
             gatherOrder = renderer?.sortingOrder ?? 0;
             int first = drawCount;
@@ -677,6 +715,8 @@ public sealed partial class SceneRenderer : IDisposable
         d.Skin = 0;
         d.InstanceFirst = d.InstanceCount = 0;
         d.Grass = 0;
+        d.Foliage = 0;
+        d.OutOfView = false;
         d.Order = gatherOrder;
         var b = meshes[mesh].Sphere;
         float scale = MathF.Sqrt(MathF.Max(new Vector3(world.M11, world.M12, world.M13).LengthSquared(),
@@ -725,6 +765,7 @@ public sealed partial class SceneRenderer : IDisposable
         {
             frameData.Sky = new Vector4(Linear(l.ambientSkyColor) * k, 0);
             frameData.Ground = new Vector4(Linear(l.ambientGroundColor) * k, 0);
+            frameData.Equator = new Vector4(Linear(l.ambientEquatorColor) * k, 1);
         }
         else if (l.ambientMode is AmbientMode.Flat or AmbientMode.Custom)
             frameData.Sky = frameData.Ground = new Vector4(Linear(l.ambientSkyColor) * k, 0);
@@ -762,14 +803,15 @@ public sealed partial class SceneRenderer : IDisposable
                     float r = d.Sphere.W;
                     if (MathF.Abs(p.X - box.X) > box.Z + r || MathF.Abs(p.Y - box.Y) > box.Z + r || p.Z + r < box.W || p.Z - r > cascadeFar[c]) continue;
                     var m = meshes[d.Mesh];
-                    int skinned = d.Skin != 0 ? 1 : d.InstanceCount > 0 ? 2 : 0;
-                    if (skinned != boundSkinned) { pass.Bind(skinned == 1 ? shadowSkinned : skinned == 2 ? shadowInstanced : shadowCaster); boundSkinned = skinned; }
+                    int skinned = d.Foliage != 0 ? 3 : d.Skin != 0 ? 1 : d.InstanceCount > 0 ? 2 : 0;
+                    if (skinned != boundSkinned) { pass.Bind(skinned == 3 ? foliageShadow : skinned == 1 ? shadowSkinned : skinned == 2 ? shadowInstanced : shadowCaster); boundSkinned = skinned; }
                     if (d.Mesh != bound) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); bound = d.Mesh; }
                     var o = d.Object;
                     o.ViewProjection = cascadeViewProj[c];
                     pass.VertexUniforms(0, o);
                     if (skinned == 1) BindSkin(pass, d);
-                    if (skinned == 2) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
+                    if (skinned == 3) DrawFoliageShadow(pass, d, lightView);
+                    else if (skinned == 2) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
                     else pass.DrawIndexed(d.IndexCount, d.FirstIndex);
                     drawn++;
                 }
@@ -782,21 +824,31 @@ public sealed partial class SceneRenderer : IDisposable
     {
         int boundMesh = -1, boundPipeline = -1;
         GpuMaterial boundMaterial = null;
+        DrawSky(pass);
         // opaque and cut-out surfaces in gathered order, then see-through ones from far to near
+        int culled = 0;
         for (int i = 0; i < drawCount; i++)
-            if (draws[i].Pipeline < 2) DrawOne(pass, ref draws[i], ref boundMesh, ref boundPipeline, ref boundMaterial);
+            if (draws[i].Pipeline < 2)
+            {
+                if (draws[i].OutOfView) { culled++; continue; }
+                DrawOne(pass, ref draws[i], ref boundMesh, ref boundPipeline, ref boundMaterial);
+            }
         for (int k = 0; k < blendCount; k++)
+        {
+            if (draws[blendOrder[k]].OutOfView) { culled++; continue; }
             DrawOne(pass, ref draws[blendOrder[k]], ref boundMesh, ref boundPipeline, ref boundMaterial);
+        }
+        CulledDraws = culled;
         DrawParticles(pass);
     }
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
-        int pipeline = d.Grass != 0 ? 16 : d.Pipeline + (d.Skin != 0 ? 4 : d.InstanceCount > 0 ? 8 : 0);
+        int pipeline = d.Grass != 0 ? 20 : d.Foliage != 0 ? 21 + (d.Pipeline & 1) : d.Pipeline + (d.Skin != 0 ? 6 : d.InstanceCount > 0 ? 12 : 0);
         if (pipeline != boundPipeline)
         {
             // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
-            pass.Bind(d.Grass != 0 ? grassPipeline : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
+            pass.Bind(d.Grass != 0 ? grassPipeline : d.Foliage != 0 ? foliagePipelines[d.Pipeline & 1] : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
             if (boundPipeline < 0)
             {
                 pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
@@ -813,6 +865,13 @@ public sealed partial class SceneRenderer : IDisposable
         pass.VertexUniforms(0, d.Object);
         if (d.Skin != 0) BindSkin(pass, d);
         if (d.Grass != 0) { BindGrass(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); return; }
+        if (d.Foliage != 0)
+        {
+            BindFoliage(pass, d);
+            pass.FragmentUniforms(1, foliagePixel[d.Foliage - 1]);
+            pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex);
+            return;
+        }
         pass.FragmentUniforms(1, d.Material);
         if (d.InstanceCount > 0) { BindInstances(pass, d); pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex); }
         else pass.DrawIndexed(d.IndexCount, d.FirstIndex);
@@ -820,6 +879,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOverlay(GpuPass pass)
     {
+        DrawGlassLines(pass);
         if (Overlay is IBackdropOverlay b && backdrop.Valid) b.SetBackdrop(graph.Get(backdrop), linear);
         Overlay?.Draw(pass, Width, Height);
     }
@@ -855,7 +915,7 @@ public sealed partial class SceneRenderer : IDisposable
         Device.WaitIdle();
         graph.Dispose();
         Output.Dispose();
-        foreach (var m in meshes) { m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); }
+        foreach (var m in meshes) { m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Extras?.Dispose(); }
         lightBuffer.Dispose();
         clusterBuffer.Dispose();
         clusterIndexBuffer.Dispose();
@@ -869,11 +929,15 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeUpscale();
         DisposeParticles();
         DisposeSkinning();
+        DisposeFoliage();
+        DisposeSky();
+        DisposeGroundFog();
         DisposeInstancing();
         DisposeGrass();
         DisposeHdr();
         DisposeTextures();
         DisposeBackdrop();
+        DisposeGlassLines();
     }
 }
 

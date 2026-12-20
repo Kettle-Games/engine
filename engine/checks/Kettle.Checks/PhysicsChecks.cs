@@ -49,6 +49,36 @@ static class PhysicsChecks
         return new Run(ball.transform.position, ball.transform.rotation, spin, minY, r, s, physics);
     }
 
+    /// <summary>A script switches a body between kinematic and dynamic (Rigidbody.isKinematic, a plain field) and the
+    /// body follows: Bards' horse is kinematic on a client until that client's player rides it.</summary>
+    [Check("physics-kinematic-switch", Order = 65)]
+    static void KinematicSwitch()
+    {
+        var r = new Runtime { Deterministic = true };
+        using var physics = PhysicsModule.Register(r);
+        var s = r.Load(SceneFormat.Read(RampScene, "ramp"), "ramp");
+        var ball = s.Find("Ball");
+        var rb = ball.GetComponent<Rigidbody>();
+        ball.transform.position = new Vector3(-10, 3, 0);   // clear of the ramp: over the ground
+        rb.isKinematic = true;
+        for (int i = 0; i < 30; i++) r.Tick(0);
+        Expect.That(MathF.Abs(ball.transform.position.Y - 3) < 1e-4f, $"made kinematic, it stays up: y {ball.transform.position.Y:F3}");
+        rb.isKinematic = false;
+        for (int i = 0; i < 2; i++) r.Tick(0);
+        rb.linearVelocity = new Vector3(4, 0, 0);   // a script drives it, as the horse's rider does
+        for (int i = 0; i < 30; i++) r.Tick(0);
+        var p = ball.transform.position;
+        Expect.That(p.Y < 2.5f && p.X > -9, $"made dynamic again, it falls and goes where it's pushed: {p}");
+        for (int i = 0; i < 120; i++) r.Tick(0);
+        rb.isKinematic = true;
+        for (int i = 0; i < 2; i++) r.Tick(0);
+        var held = ball.transform.position;
+        ball.transform.position = held + new Vector3(0, 2, 0);
+        for (int i = 0; i < 30; i++) r.Tick(0);
+        Expect.That(Vector3.Distance(ball.transform.position, held + new Vector3(0, 2, 0)) < 1e-3f, $"kinematic once more, it stays where a script puts it: {ball.transform.position} (put at {held + new Vector3(0, 2, 0)})");
+        Note.Add($"kinematic → dynamic → kinematic by script: held, fell to y {p.Y:F2} pushed +x, held again");
+    }
+
     [Check("physics-ball", Order = 65)]
     static void Ball()
     {
@@ -230,6 +260,23 @@ static class PhysicsChecks
             walkerBody.linearVelocity = new Vector3(2, 0, 0);
             for (int i = 0; i < 30; i++) a.Runtime.Tick(0);
             Expect.That(walker.transform.position.X > -7.9f, $"its velocity moves it against the ground's friction ({walker.transform.position.X:F2})");
+            // a child's trigger switched on and off (Bards' hitch points, only there while hitching): it joins the body, then leaves it
+            var tag = a.Scene.Spawn("Tag");
+            tag.transform.SetParent(walker.transform, false);
+            tag.transform.localPosition = new Vector3(0, 1, -2);
+            var tagZone = tag.AddComponent<SphereCollider>();
+            tagZone.isTrigger = true;
+            tagZone.radius = 0.5f;
+            tagZone.enabled = false;
+            a.Runtime.Tick(0);
+            var tagAt = tag.transform.position;
+            var near = new Collider[8];
+            bool Tagged() { int n = Phys.OverlapSphereNonAlloc(tagAt, 0.2f, near, Phys.AllLayers, QueryTriggerInteraction.Collide); for (int i = 0; i < n; i++) if (near[i] == tagZone) return true; return false; }
+            Expect.That(!Tagged(), "a child's switched-off trigger isn't found");
+            tagZone.enabled = true; a.Runtime.Tick(0);
+            Expect.That(Tagged(), "switched on, it is");
+            tagZone.enabled = false; a.Runtime.Tick(0);
+            Expect.That(!Tagged(), "switched off again, it isn't (the body lets it go)");
             a.Scene.Destroy(walker);
             a.Scene.Destroy(orb); a.Scene.Destroy(pole); a.Scene.Destroy(crate); a.Scene.Destroy(log);
             a.Runtime.Tick(0);

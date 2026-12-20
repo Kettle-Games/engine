@@ -23,7 +23,11 @@ public sealed class NetworkObject : Behaviour
     public bool DontDestroyWithOwner;
 
     internal NetworkSession session;
-    internal NetworkTransform netTransform;
+    /// <summary>The NetworkTransforms on the object and its children (not under another networked object), in
+    /// hierarchy order: a pose names its transform by its place here. A player's body may be a child (Bards').</summary>
+    internal readonly List<NetworkTransform> transforms = new();
+    /// <summary>The first of <see cref="transforms"/> (the object's own, when it has one).</summary>
+    internal NetworkTransform netTransform => transforms.Count > 0 ? transforms[0] : null;
     internal readonly List<NetworkBehaviour> behaviours = new();
     internal bool isPlayerObject, awaitingSpawn;
 
@@ -99,7 +103,7 @@ public sealed class NetworkObject : Behaviour
     internal void OwnerChanged(int was, int now, int local)
     {
         ownerClientId = now;
-        netTransform?.OwnerChanged();
+        foreach (var t in transforms) t.OwnerChanged();
         if (was == now) return;
         foreach (var b in behaviours)
         {
@@ -118,13 +122,20 @@ public sealed class NetworkObject : Behaviour
         // every networked behaviour on the object and its children (not those under another networked object), in
         // hierarchy order: the same index on every machine
         Collect(entity);
-        netTransform = GetComponent<NetworkTransform>();
     }
 
     void Collect(Entity e)
     {
         foreach (var b in e.components)
+        {
             if (b is NetworkBehaviour nb) { nb.index = behaviours.Count; nb.net = this; behaviours.Add(nb); }
+            else if (b is NetworkTransform nt)
+            {
+                // a pose names its transform in 6 bits
+                if (transforms.Count == 64) { Log.Warn($"{name}: only 64 NetworkTransforms an object are synced; {nt.name}'s isn't"); continue; }
+                nt.poseIndex = transforms.Count; nt.net = this; transforms.Add(nt);
+            }
+        }
         foreach (var child in e.children)
             if (child.GetComponent<NetworkObject>() == null) Collect(child);
     }
@@ -214,12 +225,15 @@ public class NetworkTransform : Behaviour
     /// <summary>The mover sends a new pose once it has moved more than this (metres) or turned more than this
     /// (degrees) since the last one sent. Whatever it is, the pose it stops at is sent exactly.</summary>
     public float PositionThreshold, RotAngleThreshold;
-    // accepted so converted scenes load; Kettle doesn't use them yet: it doesn't send scale, always sends full-precision
-    // positions and whole quaternions, and glides one way (notes/net.md, "NetworkTransform's settings")
+    // accepted so converted scenes load; Kettle doesn't use them yet: it doesn't send scale, sends full-precision
+    // positions, a moving pose's rotation in 32 bits and a stop's whole, and glides one way (notes/net.md,
+    // "NetworkTransform's settings" and "Smaller poses, and fewer from far off")
     public bool SyncScaleX = true, SyncScaleY = true, SyncScaleZ = true;
     public float ScaleThreshold = 0.01f;
     public bool UseHalfFloatPrecision, UseQuaternionSynchronization, UseQuaternionCompression, SlerpPosition;
     public bool SwitchTransformSpaceWhenParented, TickSyncChildren, UseUnreliableDeltas;
+    public bool PositionLerpSmoothing = true, RotationLerpSmoothing = true, ScaleLerpSmoothing = true, AutoOwnerAuthorityTickOffset = true;
+    public bool NetworkTransformExpanded;   // Unity's inspector foldout
     public InterpolationTypes PositionInterpolationType, RotationInterpolationType, ScaleInterpolationType;
     public float PositionMaxInterpolationTime = 0.1f, RotationMaxInterpolationTime = 0.1f, ScaleMaxInterpolationTime = 0.1f;
 
@@ -243,19 +257,29 @@ public class NetworkTransform : Behaviour
 
     struct Snap { public double T; public Vector3 P; public Quaternion R; }
 
-    NetworkObject net;
+    internal NetworkObject net;
+    /// <summary>Its place among its networked object's transforms (what a pose names).</summary>
+    internal int poseIndex;
     double nextSend;
     Vector3 lastSentPos, targetPos;
     Quaternion lastSentRot = Quaternion.Identity, targetRot = Quaternion.Identity;
-    bool haveTarget, restSent, teleportPending;
+    bool haveTarget, restSent, teleportPending, resting, holdPending;
     // the owner predicts its own movement (PredictedMovement): the host's poses don't move it here
     internal bool predicted;
     // followers: the newest poses, oldest first (a ring), and where in the mover's time we're playing
     readonly Snap[] snaps = new Snap[16];
     int first, count;
     double playAt;
+    // the host: when each other player (by id) may next get a moving pose from far off (interest)
+    double[] nextTo = Array.Empty<double>();
 
-    protected override void Awake() => net = GetComponent<NetworkObject>();
+    internal ref double NextTo(int client)
+    {
+        if (client >= nextTo.Length) Array.Resize(ref nextTo, Math.Max(4, client + 4));
+        return ref nextTo[client];
+    }
+
+    protected override void Awake() => net ??= GetComponentInParent<NetworkObject>();
 
     internal bool HasAuthority => net == null || (OnIsServerAuthoritative() ? net.IsServer : net.IsOwner);
     /// <summary>The client whose poses count: the owner, or the host.</summary>
@@ -265,7 +289,7 @@ public class NetworkTransform : Behaviour
     internal void OwnerChanged()
     {
         first = count = 0;
-        haveTarget = restSent = false;
+        haveTarget = restSent = resting = holdPending = false;
         nextSend = 0;
     }
     float Smoothing => Interpolate ? smoothing : 0;
@@ -329,10 +353,13 @@ public class NetworkTransform : Behaviour
         return 2 * MathF.Acos(dot) * (180 / MathF.PI) > RotAngleThreshold;
     }
 
-    /// <summary>A pose from the mover, stamped with its clock. False (and ignored) when it's older than one we have.</summary>
-    internal bool Receive(double time, Vector3 pos, Quaternion rot, bool teleport = false)
+    /// <summary>A pose from the mover, stamped with its clock. False (and ignored) when it's older than one we have.
+    /// <paramref name="rest"/>: the mover has stopped there (it sends nothing more until it moves again).</summary>
+    internal bool Receive(double time, Vector3 pos, Quaternion rot, bool teleport = false, bool rest = false)
     {
         if (count > 0 && time <= NewestTime) return false;
+        bool fromRest = resting;
+        resting = rest;
         if (!Interpolating)
         {
             snaps[0] = new Snap { T = time, P = pos, R = rot };
@@ -350,14 +377,44 @@ public class NetworkTransform : Behaviour
             playAt = time - interpolationDelay;
             Place(pos, rot);
         }
-        if (count == snaps.Length) { first = (first + 1) % snaps.Length; count--; }
-        snaps[(first + count) % snaps.Length] = new Snap { T = time, P = pos, R = rot };
-        count++;
+        // moving again after a rest: it stood still until it set off, so the playback holds there rather than gliding
+        // across the whole idle time (or jumping on as if after a stall). Set off: a send interval before this pose for
+        // now; when the next pose gives the speed, back from this pose by the distance it had already come
+        bool refine = holdPending;
+        holdPending = false;
+        if (fromRest && !teleport && count > 0 && time - 1.0 / Math.Max(1, sendRate) > NewestTime)
+        {
+            var still = snaps[(first + count - 1) % snaps.Length];
+            Add(new Snap { T = time - 1.0 / Math.Max(1, sendRate), P = still.P, R = still.R });
+            holdPending = true;
+        }
+        else if (refine && !teleport && !rest && count >= 3)
+        {
+            int n = snaps.Length;
+            ref var hold = ref snaps[(first + count - 2) % n];
+            var a = snaps[(first + count - 1) % n];
+            double before = snaps[(first + count - 3) % n].T, speed = Vector3.Distance(pos, a.P) / (time - a.T);
+            if (speed > 1e-4)
+            {
+                double setOff = a.T - Vector3.Distance(a.P, hold.P) / speed;
+                if (setOff < hold.T) hold.T = Math.Max(setOff, before + (hold.T - before) * 0.001);
+            }
+        }
+        Add(new Snap { T = time, P = pos, R = rot });
         haveTarget = true;
         return true;
     }
 
-    protected override void LateUpdate()
+    void Add(Snap s)
+    {
+        if (count == snaps.Length) { first = (first + 1) % snaps.Length; count--; }
+        snaps[(first + count) % snaps.Length] = s;
+        count++;
+    }
+
+    // in Update, as Unity Netcode does: scripts' LateUpdates see this frame's pose, and it comes after the physics step
+    // (a follower's own Rigidbody, which still simulates, may have been pushed: by Update it is back where the mover is)
+    protected override void Update()
     {
         if (!haveTarget || HasAuthority || predicted || Smoothing <= 0) return;
         if (!Interpolating)
@@ -436,7 +493,9 @@ public sealed class AnyoneMayCallAttribute : Attribute { }
 public abstract partial class NetworkBehaviour : Behaviour
 {
     internal int index;
-    internal readonly List<NetworkVariableBase> variables = new();
+    readonly List<NetworkVariableBase> found = new();
+    /// <summary>The behaviour's network variables, found on first use (after every Awake: a script may make them there).</summary>
+    internal List<NetworkVariableBase> variables { get { if (!variablesFound) FindVariables(); return found; } }
     internal bool anyDirty;
     internal NetworkObject net;
     Dictionary<string, MethodInfo> handlers;
@@ -458,20 +517,36 @@ public abstract partial class NetworkBehaviour : Behaviour
     /// <summary>Its index among its object's networked behaviours.</summary>
     public ushort NetworkBehaviourId => (ushort)index;
 
-    /// <summary>Finds the variables (by field name, so every machine numbers them alike). A subclass that overrides
-    /// Awake calls base.Awake().</summary>
+    bool variablesFound;
+
+    /// <summary>Finds the variables (by field name, so every machine numbers them alike), once: as the object goes on
+    /// the network (after every Awake, before OnNetworkSpawn), or at first use. Not in Awake: a script's own Awake
+    /// needn't call base.Awake() (Unity's doesn't; Bards' PlayerOutfitSync doesn't), and may make its variables
+    /// there (a NetworkList).</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "a game's scripts are kept whole in the player (TrimmerRootAssembly), so their fields and methods are there")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "a game's scripts are kept whole in the player (TrimmerRootAssembly), so their fields and methods are there")]
-    protected override void Awake()
+    internal void FindVariables()
     {
+        if (variablesFound) return;
+        variablesFound = true;
         var fields = GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             .Where(f => typeof(NetworkVariableBase).IsAssignableFrom(f.FieldType)).OrderBy(f => f.Name, StringComparer.Ordinal);
         foreach (var f in fields)
         {
-            if (f.GetValue(this) is not NetworkVariableBase v) { v = (NetworkVariableBase)Activator.CreateInstance(f.FieldType)!; f.SetValue(this, v); }
+            if (f.GetValue(this) is not NetworkVariableBase v)
+            {
+                // still null: made here if it can be (a generic one's constructor may not be in an ahead-of-time player)
+                try { v = (NetworkVariableBase)Activator.CreateInstance(f.FieldType)!; }
+                catch (Exception e) when (e is MissingMethodException or NotSupportedException or MemberAccessException)
+                {
+                    Log.Warn($"net: {GetType().Name}.{f.Name} is still null as its object goes on the network; not synced");
+                    continue;
+                }
+                f.SetValue(this, v);
+            }
             v.owner = this;
             v.name = f.Name;
-            variables.Add(v);
+            found.Add(v);
         }
     }
 
@@ -485,6 +560,7 @@ public abstract partial class NetworkBehaviour : Behaviour
 
     internal void CallNetwork(bool spawn)
     {
+        if (spawn) FindVariables();   // before the script writes them (Bards' outfit, as it spawns)
         try { if (spawn) OnNetworkSpawn(); else OnNetworkDespawn(); }
         catch (Exception e) { Log.Warn($"{GetType().Name}.{(spawn ? nameof(OnNetworkSpawn) : nameof(OnNetworkDespawn))} threw: {e.Message}"); }
     }
@@ -644,6 +720,7 @@ public static class NetModule
     {
         runtime.Types.Register<NetworkObject>();
         runtime.Types.Register<NetworkTransform>();
+        runtime.Types.Register<NetworkManagerBehaviour>();
         return runtime.Add(new NetworkSession(runtime));
     }
 }

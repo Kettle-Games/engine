@@ -144,6 +144,7 @@ public sealed partial class UnityConverter
             var o = new ObjectData { Id = cx.ObjectOf[go.FileId], Name = go.Body["m_Name"]?.Text ?? "GameObject", Parent = parent };
             if (go.Body["m_IsActive"]?.Int(1) == 0) { o.Active = false; Report.Count("object switched off"); }
             if (go.Body["m_Layer"]?.Int() is int layer and > 0) { o.Layer = layer; Report.Count("object on a layer"); }
+            if (cx.A.InstanceRoots.TryGetValue(go, out string prefab)) { o.Extra.Add(new("prefab", Value.Of(PrefabPath(prefab)))); Report.Count("prefab instance root named"); }
             cx.Scene.Insert(o, -1);
             Report.Count("object");
             o.Components.Add(TransformData(cx, t));
@@ -173,7 +174,8 @@ public sealed partial class UnityConverter
         Directory.CreateDirectory(Out);
         ConvertReferencedPrefabs();
         ConvertResources();
-        ConvertReferencedAssets();
+        // prefabs name data assets and data assets name prefabs (an instrument's world model): until neither asks for more
+        do ConvertReferencedAssets(); while (ConvertReferencedPrefabs() > 0);
         var sb = new StringBuilder();
         sb.Append("{\n  \"kettle\": \"project\",\n  \"version\": 2,\n");
         sb.Append($"  \"name\": \"{name}\",\n");
@@ -316,6 +318,11 @@ public sealed partial class UnityConverter
         var mc = new ComponentData { Type = "Model", Id = Id(cx, renderer.FileId, 0) };
         mc.Fields.Add(new("model", Value.Of(model)));
         if (!shadows) mc.Fields.Add(new("castShadows", Value.False));
+        // Bards' own shaders (masonry, foliage) draw from their material's settings, which the model's baked colours
+        // can't carry: name the materials (the render lane reads them)
+        if (mats.Any(r => Project.Resolve(r, cx.A.File) is { } m && ShaderName(UnityRef.Of(m.Body["m_Shader"])) is "Bards/Flat Lit" or "Bards/Foliage"))
+            mc.Fields.Add(new("m_Materials", Value.Array(mats.Select(r =>
+                (r.IsNone || r.BuiltIn ? null : Project.PathOf(r.Guid)) is string p && AssetReference(p, r.FileId) is { } v ? v : Value.Null))));
         o.Components.Add(mc);
         Report.Count("Model (mesh asset)");
     }
@@ -401,6 +408,24 @@ public sealed partial class UnityConverter
             Size = new Vector3(scale.X * (res - 1), scale.Y, scale.Z * (res - 1)),
             BaseFile = name + ".r16",
         };
+        // its terrain layers (in m_SplatDatabase): each one's picture, tiled every tileSize metres (Bards' one: the world map's picture)
+        if ((td.Body["m_SplatDatabase"]?["m_TerrainLayers"] ?? td.Body["m_TerrainLayers"]) is YSeq terrainLayers)
+            foreach (var item in terrainLayers.Items)
+            {
+                if (Project.Resolve(UnityRef.Of(item), cx.A.File) is not { } layer) { Report.Skip("terrain layer", "its asset isn't readable"); continue; }
+                var lb = layer.Body;
+                var tex = UnityRef.Of(lb["m_DiffuseTexture"]);
+                string texPath = tex.IsNone || tex.BuiltIn ? null : Project.PathOf(tex.Guid);
+                Vector2 Pair(string key, Vector2 fallback) => lb[key] is { } v ? new(v["x"]?.Float(fallback.X) ?? fallback.X, v["y"]?.Float(fallback.Y) ?? fallback.Y) : fallback;
+                data.Paint.Add(new Kettle.Terrain.TerrainPaint
+                {
+                    Name = lb["m_Name"]?.Text,
+                    Diffuse = texPath != null && IsPicture(texPath) ? Picture(texPath) : null,
+                    TileSize = Pair("m_TileSize", new(15, 15)),
+                    TileOffset = Pair("m_TileOffset", Vector2.Zero),
+                });
+                Report.Count("terrain layer");
+            }
         data.Save(Path.Combine(Out, "terrains", name + ".terrain.json"));
         var c = Add(cx, o, co, "Terrain");
         c.Fields.Add(new("data", Value.Of($"terrains/{name}.terrain.json")));
@@ -442,6 +467,12 @@ public sealed partial class UnityConverter
         c.Fields.Add(new("far", Value.Of(b["far clip plane"]?.Float(1000) ?? 1000)));
         c.Fields.Add(new("background", Value.Of(Hex(Col(b["m_BackGroundColor"])))));
         c.Fields.Add(new("depth", Value.Of(b["m_Depth"]?.Float() ?? 0)));
+        // which layers it draws (Bards' Instrument Overlay draws only "Instrument UI"; without this it drew the world
+        // a second time) and what it clears first (Unity's 1 skybox, 2 colour, 3 depth, 4 nothing: the overlay's)
+        if (b["m_CullingMask"]?["m_Bits"] is YScalar bits && uint.TryParse(bits.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint mask) && mask != uint.MaxValue)
+            c.Fields.Add(new("cullingMask", Value.Of(unchecked((int)mask))));
+        if ((b["m_ClearFlags"]?.Int(1) ?? 1) is int clear and >= 2 and <= 4)
+            c.Fields.Add(new("clearFlags", Value.Of(clear switch { 2 => "SolidColor", 3 => "Depth", _ => "Nothing" })));
         if (b["orthographic"]?.Int() == 1) Report.Skip("Camera", "orthographic (drawn as perspective)");
         Report.Count("Camera");
     }
@@ -537,11 +568,7 @@ public sealed partial class UnityConverter
         }
         string type = Path.GetFileNameWithoutExtension(path);
         var c = BehaviourData(cx, o, co, type);
-        foreach (var kv in ((YMap)b).Items)
-        {
-            if (UnitySerializedFields.Contains(kv.Key)) continue;
-            c.Fields.Add(new(kv.Key, TypedField(cx, type, kv.Key, kv.Value)));
-        }
+        c.Fields.AddRange(SavedFields(cx, type, (YMap)b));
         Report.Script(type);
         Report.Count("script kept as data");
     }
@@ -589,7 +616,7 @@ public sealed partial class UnityConverter
                     return Value.Of(uint.TryParse(bits.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint mask) ? unchecked((int)mask) : 0);
                 if (m.Count == 4 && m["r"] != null && m["a"] != null)
                     return Value.Of(Hex(Col(m)));
-                return Value.Object(m.Items.Select(kv => new KeyValuePair<string, Value>(kv.Key, TypedField(cx, holds, kv.Key, kv.Value, depth + 1))).ToList());
+                return Value.Object(SavedFields(cx, holds, m, depth + 1));
         }
         return Value.Null;
     }

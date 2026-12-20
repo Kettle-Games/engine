@@ -314,19 +314,21 @@ static class UnityChecks
         idx.AddRange(new[] { (ushort)baseAt, (ushort)(baseAt + 1), (ushort)(baseAt + 2), (ushort)baseAt, (ushort)(baseAt + 2), (ushort)(baseAt + 3) });
 
         var vb = new MemoryStream(); var w = new BinaryWriter(vb);
-        foreach (var v in verts)
+        for (int i = 0; i < verts.Count; i++)
         {
+            var v = verts[i];
             w.Write(v.p.X); w.Write(v.p.Y); w.Write(v.p.Z); w.Write(v.n.X); w.Write(v.n.Y); w.Write(v.n.Z);
             w.Write(v.c.X); w.Write(v.c.Y); w.Write(v.c.Z); w.Write(v.c.W); w.Write(v.uv.X); w.Write(v.uv.Y);
+            w.Write((float)i); w.Write(0.5f); w.Write(-1f); w.Write(2f);   // UV channel 1: four numbers (as Bards' cards keep a centre)
         }
         var ib = new MemoryStream(); var iw = new BinaryWriter(ib);
         foreach (var i in idx) iw.Write(i);
         string Hex(MemoryStream s) => System.Convert.ToHexString(s.ToArray()).ToLowerInvariant();
-        // channels: position, normal, tangent (none), colour, uv0, then 9 unused
+        // channels: position, normal, tangent (none), colour, uv0, uv1 (four numbers), then 8 unused
         var ch = new StringBuilder();
         void Ch(int offset, int dim) => ch.Append($"    - stream: 0\n      offset: {offset}\n      format: 0\n      dimension: {dim}\n");
-        Ch(0, 3); Ch(12, 3); Ch(0, 0); Ch(24, 4); Ch(40, 2);
-        for (int i = 0; i < 9; i++) Ch(0, 0);
+        Ch(0, 3); Ch(12, 3); Ch(0, 0); Ch(24, 4); Ch(40, 2); Ch(48, 4);
+        for (int i = 0; i < 8; i++) Ch(0, 0);
         return Header + $"""
             --- !u!43 &4300000
             Mesh:
@@ -400,15 +402,18 @@ static class UnityChecks
             using System.Collections.Generic;
             using UnityEngine;
             using UnityEngine.InputSystem;
+            using UnityEngine.Serialization;
 
             public class Spinner : MonoBehaviour
             {
                 [Range(0, 360)] public float speed;
+                [FormerlySerializedAs("rate")] public float wobble;
                 public Vector3 axis = Vector3.up;
                 public Color tint;
                 public GameObject target;
                 public List<string> tags;
                 public InputActionReference move;
+                public Mesh shape;
                 [SerializeField] float turned;
 
                 void Update()
@@ -474,7 +479,7 @@ static class UnityChecks
         sb.Append(Go(400, "Crate", 401, 402, 403, 404, 405)).Append(Tr(401, 400, "{x: -2.5, y: 0.5, z: 0}", "{x: 0, y: 0.38268343, z: 0, w: 0.9238795}"));
         sb.Append(Mesh(402, 403, 400, "{fileID: 10202, " + builtIn, "03"));
         sb.Append("--- !u!65 &404\nBoxCollider:\n  m_GameObject: {fileID: 400}\n  m_IsTrigger: 0\n  m_Enabled: 1\n  m_Size: {x: 1, y: 1, z: 1}\n  m_Center: {x: 0, y: 0, z: 0}\n");
-        sb.Append($"--- !u!114 &405\nMonoBehaviour:\n  m_GameObject: {{fileID: 400}}\n  m_Enabled: 1\n  m_Script: {{fileID: 11500000, {mat}05, type: 3}}\n  m_Name: \n  speed: 45\n  axis: {{x: 0, y: 1, z: 0}}\n  tint: {{r: 1, g: 0, b: 0, a: 1}}\n  target: {{fileID: 500}}\n  tags:\n  - one\n  - two\n  move: {{fileID: 6527754025528827111, guid: aaaa0000000000000000000000000020, type: 3}}\n");
+        sb.Append($"--- !u!114 &405\nMonoBehaviour:\n  m_GameObject: {{fileID: 400}}\n  m_Enabled: 1\n  m_Script: {{fileID: 11500000, {mat}05, type: 3}}\n  m_Name: \n  speed: 45\n  axis: {{x: 0, y: 1, z: 0}}\n  tint: {{r: 1, g: 0, b: 0, a: 1}}\n  target: {{fileID: 500}}\n  tags:\n  - one\n  - two\n  move: {{fileID: 6527754025528827111, guid: aaaa0000000000000000000000000020, type: 3}}\n  shape: {{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}}\n  rate: 3\n  oldSpeed: 9\n");
         sb.Append(Go(500, "Pyramid", 501, 502, 503, 504)).Append(Tr(501, 500, "{x: 2.5, y: 0, z: 0}", scale: "{x: 2, y: 2, z: 2}"));
         sb.Append(Mesh(502, 503, 500, "{fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}", "07"));
         sb.Append("--- !u!64 &504\nMeshCollider:\n  m_GameObject: {fileID: 500}\n  m_IsTrigger: 0\n  m_Enabled: 1\n  m_Convex: 1\n  m_Mesh: {fileID: 4300000, guid: aaaa0000000000000000000000000001, type: 2}\n");
@@ -503,7 +508,7 @@ static class UnityChecks
 
     static Runtime Load(string folder, string scenePath, out LiveScene scene, System.Reflection.Assembly scripts = null)
     {
-        var r = new Runtime { Deterministic = true };
+        var r = new Runtime { Deterministic = true, ReadFile = p => File.Exists(Path.Combine(folder, p)) ? File.ReadAllBytes(Path.Combine(folder, p)) : null };
         if (scripts != null) r.Types.Register(scripts);
         RenderModule.Register(r.Types);
         Kettle.Physics.PhysicsModule.Register(r, simulate: false);
@@ -615,12 +620,16 @@ static class UnityChecks
         var spinner = crate.components.OfType<DataComponent>().FirstOrDefault(d => d.typeName == "Spinner") ?? throw new CheckFailed("the script kept as data");
         var fields = spinner.fields.ToDictionary(f => f.Key, f => f.Value);
         Expect.Equal(45.0, fields["speed"].AsNumber, "script number field");
+        Expect.Equal(3.0, fields.GetValueOrDefault("wobble")?.AsNumber ?? -1, "a value saved under a [FormerlySerializedAs] name comes over under the field's name");
+        Expect.That(!fields.ContainsKey("oldSpeed") && !fields.ContainsKey("rate"), "a saved value that's no field of the script any more is left out, as Unity ignores it");
         Expect.Equal(3, fields["axis"].Count, "script vector field");
         Expect.Equal("#FF0000", fields["tint"].AsString, "script colour field");
         Expect.Equal(Find("Pyramid").id, fields["target"].RefId, "script reference to another object");
         Expect.Equal(2, fields["tags"].Count, "script list field");
         Expect.Equal("Controls:Player/Move", fields["move"].AsString, "an InputActionReference by its action's file ID");
         Expect.That(File.Exists(Path.Combine(outDir, "input", "Controls.inputactions")), "the .inputactions asset copied into input/");
+        Expect.Equal("Assets/Meshes/Pyramid.asset", fields["shape"].AsString, "a Mesh field names its mesh asset");
+        Expect.That(ModelFormat.Is(File.ReadAllBytes(Path.Combine(outDir, "Assets/Meshes/Pyramid.asset"))), "the mesh asset a field names written as a .kmodel at its own path");
         var cart = Find("Cart").GetComponent<Kettle.Physics.Rigidbody>();
         Expect.That(cart is { mass: 3, drag: 0.5f, angularDrag: 0.2f, constraints: Kettle.Physics.RigidbodyConstraints.FreezeRotation, interpolation: Kettle.Physics.RigidbodyInterpolation.Interpolate, continuous: true, isKinematic: false },
             $"a Rigidbody's damping, frozen axes, interpolation and sweep kept ({cart?.drag}, {cart?.angularDrag}, {cart?.constraints}, {cart?.interpolation}, {cart?.continuous})");
@@ -637,10 +646,20 @@ static class UnityChecks
         Expect.That(hull != null && hull.convex && hull.mesh.EndsWith(".kcol"), "a MeshCollider kept, convex, with its mesh as a collision file");
         var kcol = Kettle.Physics.CollisionMesh.Read(File.ReadAllBytes(Path.Combine(outDir, hull.mesh)), hull.mesh);
         Expect.That(kcol.Positions.Length == 16 && kcol.Indices.Length == 18, $"the collision mesh is the pyramid's ({kcol.Positions.Length} vertices, {kcol.Indices.Length} indices)");
+        // the colours and UV channel 1 kept per vertex too, as Unity has them (for shaders that read them: Bards' foliage)
+        var extras = model.Meshes[0].Extras;
+        Expect.That(model.Meshes[0].HasExtras && extras[0].Color == new Vector4(1, 0.2f, 0.2f, 1) && extras[15].Color == Vector4.One,
+            "vertex colours kept per vertex");
+        Expect.That(extras[5].Uv1 == new Vector4(5, 0.5f, -1, 2) && extras[5].Uv2 == Vector4.Zero, $"UV channel 1's four numbers kept, unflipped ({extras[5].Uv1})");
         // the sides' vertex colour (1, 0.2, 0.2) tints the red material
         Expect.That(model.Materials[0].BaseColor.Y < model.Materials[1].BaseColor.Y * 0.3f, "vertex colours tint their sub-mesh");
         var lamps = scene.roots.SelectMany(Walk).Where(e => e.name == "Lamp").ToList();
         Expect.Equal(2, lamps.Count, "two prefab instances");
+        var saved = SceneFormat.Load(Path.Combine(outDir, written));
+        var lampRoots = saved.Objects.Where(o => o.Name == "Lamp").ToList();
+        Expect.That(lampRoots.Count == 2 && lampRoots.All(o => o.Extra.Any(kv => kv.Key == "prefab" && kv.Value.AsString == "prefabs/Lamp.prefab.json")),
+            "each instance's root names its prefab (\"prefab\": prefabs/Lamp.prefab.json), so the editor picks it whole");
+        Expect.That(saved.Objects.Count(o => o.Extra.Any(kv => kv.Key == "prefab")) == 2, "and nothing else carries it");
         Expect.Equal(new Vector3(-1, 0.75f, 2.5f), lamps[0].transform.localPosition, "first lamp moved by its overrides");
         Expect.Equal(new Vector3(0.3f, 1.5f, 0.3f), lamps[0].transform.localScale, "the prefab's own scale");
         Expect.Equal("#E6B233", lamps[0].GetComponent<Shape>().color.ToString(), "first lamp keeps the prefab's gold");
@@ -673,6 +692,10 @@ static class UnityChecks
             var startAngles = spun.transform.localEulerAngles;
             var behaviour = spun.components.FirstOrDefault(c => c.GetType().Name == "Spinner") ?? throw new CheckFailed("Spinner isn't a live behaviour");
             Expect.Equal(45.0, (double)(float)behaviour.GetType().GetField("speed")!.GetValue(behaviour)!, "its saved speed loads into the field");
+            var shape = behaviour.GetType().GetField("shape")!.GetValue(behaviour) as Kettle.Render.Mesh ?? throw new CheckFailed("the Mesh field isn't loaded");
+            Expect.That(shape.vertexCount == 16 && shape.subMeshCount == 2 && shape.GetTriangles(1).Length == 6, $"the Mesh field loads the pyramid ({shape.vertexCount} vertices, {shape.subMeshCount} sub-meshes)");
+            Expect.That(shape.uv[0] == new Vector2(0.5f, 1) && shape.colors[0].g < 0.3f && shape.uv2[5] == new Vector2(5, 0.5f),
+                $"with Unity's UVs (not flipped), colours and UV channel 1 ({shape.uv[0]}, {shape.uv2[5]})");
             for (int i = 0; i < 60; i++) live.Tick(1.0 / 60);
             float turned = MathF.Abs(Mathf.DeltaAngle(startAngles.Y, spun.transform.localEulerAngles.Y));
             Expect.That(MathF.Abs(turned - 45) < 2, $"the crate turned {turned:F1}° in a second at 45°/s");
@@ -722,19 +745,42 @@ static class UnityChecks
         var willow = Path.Combine(outDir, "Assets/World/Generated/Materials/Willow Leaves.mat");
         Expect.That(File.Exists(willow) && Kettle.Render.MaterialFile.Is(File.ReadAllBytes(willow)), "Willow Leaves.mat written as a Kettle material");
         var leaves = Kettle.Render.MaterialFile.Read(File.ReadAllBytes(willow), "Willow Leaves");
-        Expect.That(leaves.shader?.name == "Bards/Foliage" && leaves.IsKeywordEnabled("_LEAVES") && leaves.GetColor("_LeafColor0").g > 0.6f,
-            $"its shader, keyword and leaf colour kept ({leaves.shader?.name})");
+        Expect.That(leaves.shader?.name == "Bards/Foliage" && leaves.IsKeywordEnabled("_LEAVES") && leaves.GetColor("_LeafColor0").g > 0.6f && leaves.enableInstancing,
+            $"its shader, keyword, leaf colour and GPU instancing kept ({leaves.shader?.name}; ScatterField skips a material without it)");
+        var deadTree = Path.Combine(outDir, "Assets/World/Generated/Props/deadTree LOD0.asset");
+        Expect.That(File.Exists(deadTree) && ModelFormat.Read(File.ReadAllBytes(deadTree)).Meshes[0].HasExtras,
+            "ScatterField's LOD meshes written as .kmodels at their asset paths, with their vertex colours and UV channels (the foliage shader's cards)");
         Expect.That(conv.Report.Converted.GetValueOrDefault("model written") > 50, "meshes brought over as models");
         Expect.That(conv.Report.Converted.GetValueOrDefault("data asset") > 15 && File.Exists(Path.Combine(outDir, "resources.json")),
             "Bards' design assets (its Resources folder and those fields name) brought over");
+        var resourceNames = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(outDir, "resources.json"))).RootElement.GetProperty("names");
+        foreach (var (res, shaderName) in new[] { ("InspirationGlow", "Bards/Inspiration Glow"), ("InspirationRing", "Bards/Inspiration Ring") })
+            Expect.That(resourceNames.TryGetProperty(res, out var declared) && declared.GetString() == "shader:" + shaderName,
+                $"Resources' {res}.shader named by the shader it declares, for Resources.Load<Shader>");
+        // the player's cameras keep their layers: the Instrument Overlay draws only "Instrument UI" over the main view
+        var player = SceneFormat.Load(Path.Combine(outDir, "prefabs/Prefabs/NetworkPlayer.prefab.json"));
+        var overlayCam = player.Objects.First(x => x.Name == "Instrument Overlay").Components.First(c => c.Type == "Camera").Fields.ToDictionary(f => f.Key, f => f.Value);
+        Expect.That(overlayCam["cullingMask"].AsNumber == 256 && overlayCam["clearFlags"].AsString == "Nothing",
+            $"the Instrument Overlay camera draws layer 8 only and clears nothing ({overlayCam.GetValueOrDefault("cullingMask")}, {overlayCam.GetValueOrDefault("clearFlags")})");
         var flower = Path.Combine(outDir, "prefabs/Prefabs/Flower.prefab.json");
         Expect.That(File.Exists(flower) && SceneFormat.Load(flower).Count > 3, "the flower prefab a script field names, written as a Kettle prefab");
+        // models drawn with Bards' own shaders name their materials (the ruins' masonry), others keep baked colours
+        var overworld = SceneFormat.Load(Path.Combine(outDir, "scenes/Overworld.scene.json"));
+        var named = overworld.Objects.SelectMany(x => x.Components).Where(c => c.Type == "Model")
+            .Select(c => c.Get("m_Materials")).Where(v => v != null).ToList();
+        var ruinWall = named.SelectMany(v => v.Items).FirstOrDefault(v => v.Kind == ValueKind.String && v.AsString.EndsWith("/Landmark Ruin Wall.mat"));
+        Expect.That(ruinWall != null && Kettle.Render.MaterialFile.Read(File.ReadAllBytes(Path.Combine(outDir, ruinWall.AsString)), "Ruin Wall").shader?.name == "Bards/Flat Lit",
+            $"the ruins' models name their Flat Lit masonry material ({named.Count} models name materials)");
+        Expect.That(named.Count < overworld.Objects.Sum(x => x.Components.Count(c => c.Type == "Model")), "models with URP materials don't name them");
 
         var r = Load(outDir, "scenes/Overworld.scene.json", out var scene);
         // Bards puts its player and camera in at run time: look over the world from above its middle
         var terrain = scene.Entities.Select(e => e.GetComponent<Kettle.Terrain.Terrain>()).FirstOrDefault(t => t != null) ?? throw new CheckFailed("no terrain");
         // the town in the middle of the world, from 150 m to its south and 60 m above the ground
         var size = terrain.terrainData.Size;
+        var paint = terrain.terrainData.Paint.FirstOrDefault();
+        Expect.That(paint != null && paint.Diffuse?.EndsWith("/Ground.png") == true && File.Exists(Path.Combine(outDir, paint.Diffuse)) && paint.TileSize == new Vector2(2400, 2400),
+            $"the terrain's layer brought over: its picture and tiling ({paint?.Diffuse}, {paint?.TileSize})");
         var mid = terrain.transform.position + new Vector3(size.X / 2, 0, size.Z / 2);
         mid.Y = terrain.transform.position.Y + terrain.SampleHeight(mid);
         var look = scene.Spawn("Look");
@@ -752,7 +798,7 @@ static class UnityChecks
         // the solid world: Unity's mesh colliders (the landmarks) read from their collision files; rays from above land on them
         int meshColliders, landed;
         {
-            var pr = new Runtime { Deterministic = true };
+            var pr = new Runtime { Deterministic = true, ReadFile = p => File.Exists(Path.Combine(outDir, p)) ? File.ReadAllBytes(Path.Combine(outDir, p)) : null };
             RenderModule.Register(pr.Types);
             var phys = Kettle.Physics.PhysicsModule.Register(pr, projectRoot: outDir);
             Kettle.Terrain.TerrainModule.Register(pr, outDir);
@@ -792,7 +838,7 @@ static class UnityChecks
         // the main menu: its canvas, panels, texts and buttons as Unity saved them (its scripts aren't running yet)
         int menuTexts, menuButtons;
         {
-            var mr = new Runtime { Deterministic = true };
+            var mr = new Runtime { Deterministic = true, ReadFile = p => File.Exists(Path.Combine(outDir, p)) ? File.ReadAllBytes(Path.Combine(outDir, p)) : null };
             RenderModule.Register(mr.Types);
             Kettle.Audio.AudioModule.Register(mr.Types);
             var ui = Kettle.GameUI.GameUiModule.Register(mr, GameUiChecks.Text);

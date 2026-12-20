@@ -38,6 +38,7 @@ public sealed partial class UnityConverter
         ["UnityEngine.InputSystem.UI.InputSystemUIInputModule"] = "InputSystemUIInputModule",
         ["Unity.Netcode.NetworkObject"] = "NetworkObject",
         ["Unity.Netcode.Components.NetworkTransform"] = "NetworkTransform",
+        ["Unity.Netcode.NetworkManager"] = "NetworkManagerBehaviour",
     };
 
     static readonly string[] NetworkTransformFlags =
@@ -45,6 +46,7 @@ public sealed partial class UnityConverter
         "Interpolate", "InLocalSpace", "SyncPositionX", "SyncPositionY", "SyncPositionZ", "SyncRotAngleX", "SyncRotAngleY", "SyncRotAngleZ",
         "SyncScaleX", "SyncScaleY", "SyncScaleZ", "UseHalfFloatPrecision", "UseQuaternionSynchronization", "UseQuaternionCompression",
         "SlerpPosition", "SwitchTransformSpaceWhenParented", "TickSyncChildren", "UseUnreliableDeltas",
+        "PositionLerpSmoothing", "RotationLerpSmoothing", "ScaleLerpSmoothing", "AutoOwnerAuthorityTickOffset",
     ];
     static readonly string[] NetworkTransformNumbers = ["PositionThreshold", "RotAngleThreshold", "ScaleThreshold"];
 

@@ -121,7 +121,39 @@ cbuffer Frame : register(b0, space3)
     float4 Screen;          // width, height, 1/width, 1/height
     float4 FogColor;        // linear rgb, w how much (0: no fog)
     float4 FogParams;       // x mode (1 linear, 2 exp, 3 exp²), y start, z end, w density
+    // Bards' fog (bardsfog.hlsli), zero without its Atmosphere
+    float4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
+    float4 Equator;         // Unity's Trilight ambient from the sides; w = 1 when set (else sky to ground)
 };
+
+// The ambient light from around a normal: Trilight's sky above, equator at the sides and ground below; else (no
+// equator) the sky blended to the ground
+float3 AmbientAt(float3 n)
+{
+    if (Equator.w <= 0) return lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
+    float up = saturate(n.y), down = saturate(-n.y);
+    return Sky.rgb * up + Ground.rgb * down + Equator.rgb * (1 - up - down);
+}
+
+#include "bardsfog.hlsli"
+
+// The fog over a lit surface at world: the scene's distance fog (capped as Bards caps it), faded to full toward a
+// draw distance (drawFade x to y metres; 0, 0 none), then Bards' height fog, both in the colour of the sky behind.
+float3 Fogged(float3 color, float3 world, float2 drawFade)
+{
+    if (FogColor.w <= 0) return color;
+    float3 ray = world - CameraPosition.xyz;
+    float dist = length(ray);
+    float3 d = ray / max(dist, 1e-4);
+    float f = FogParams.x < 1.5 ? saturate((dist - FogParams.y) / max(FogParams.z - FogParams.y, 1e-3))
+            : FogParams.x < 2.5 ? 1 - exp(-FogParams.w * dist)
+            : 1 - exp(-(FogParams.w * dist) * (FogParams.w * dist));
+    f = BardsFogCap(f * FogColor.w);
+    if (drawFade.y > drawFade.x) f = max(f, smoothstep(drawFade.x, drawFade.y, dist));
+    float3 fogColor = BardsFogColor(d);
+    color = lerp(color, fogColor, f);
+    return lerp(color, fogColor, BardsHeightFogAmount(d, dist));
+}
 
 #ifndef GRASS
 cbuffer Material : register(b1, space3)
@@ -129,7 +161,8 @@ cbuffer Material : register(b1, space3)
     float4 BaseColor;       // linear, a alpha
     float4 Emissive;        // linear
     float4 Params;          // x metallic, y roughness, z alpha cutoff (0: none), w normal scale
-    float4 Params2;         // x occlusion strength, y LOD cross-fade (0 none)
+    float4 Params2;         // x occlusion strength, y LOD cross-fade (0 none), z Bards' flat look (1 smooth, 2 faceted), w its wrap
+    // flat look: Params.xy and Emissive.w hold the sunless side's ambient tint (rgb); no metal, no specular
 };
 #endif
 
@@ -155,7 +188,8 @@ float3 Brdf(float3 n, float3 v, float3 l, float3 albedo, float metallic, float r
 }
 
 // 1 lit, 0 in shadow. The cascade is picked by view distance; the last one fades out towards its end.
-float SunShadow(float3 world, float3 n, float3 l)
+// r: the filter's radius in texels (0: one tap, for many samples along a ray)
+float SunShadowFiltered(float3 world, float3 n, float3 l, int r)
 {
     uint count = (uint)ShadowParams.x;
     if (count == 0) return 1;
@@ -172,7 +206,6 @@ float SunShadow(float3 world, float3 n, float3 l)
     float tile = count > 1 ? 0.5 : 1;
     float2 lo = float2(c % 2, c / 2) * tile;
     float texel = ShadowParams.y;
-    int r = (int)ShadowParams.z;
     // past the cascade's tile (or its depth range) nothing was drawn: count it as lit, and fade
     // in over a few texels at the edge so the filter never reads the neighbouring tile
     float2 local = (s.xy - lo) / tile;
@@ -192,6 +225,8 @@ float SunShadow(float3 world, float3 n, float3 l)
     return lerp(1, lerp(1, lit, ShadowParams.w), fade);
 }
 
+float SunShadow(float3 world, float3 n, float3 l) { return SunShadowFiltered(world, n, l, (int)ShadowParams.z); }
+
 float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, float metallic, float roughness)
 {
     PointLight p = Lights[li];
@@ -208,7 +243,18 @@ float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, fl
 #ifndef GRASS
 float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
-    float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, i.uv);
+    if (Params2.z > 2.5)
+    {
+        // Bards' additive passes (the additive pipelines): 4, an unlit line in its colour weighted by its alpha
+        // ("Bards/Inspiration Ring"); 3, "Bards/Inspiration Glow": a wash and a rim brightening toward the silhouette
+        // (Params x rim power, y wash, z intensity)
+        if (Params2.z > 3.5) return float4(BaseColor.rgb * BaseColor.a, 0);
+        float facing = saturate(dot(normalize(i.normal), normalize(CameraPosition.xyz - i.world)));
+        return float4(BaseColor.rgb * ((pow(1 - facing, Params.x) + Params.y) * Params.z), 0);
+    }
+    // the flat look's uv scale (Params.w; a terrain's layer repeated across it), else the normal map's scale
+    float2 uv = Params2.z > 0.5 && Params.w > 0 ? i.uv * Params.w : i.uv;
+    float4 base = BaseColor * BaseColorMap.Sample(BaseColorSampler, uv);
 #ifdef INSTANCED
     base *= i.tint;
 #endif
@@ -224,6 +270,42 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     // a back face of a double-sided surface is lit from its own side
     float3 v = normalize(CameraPosition.xyz - i.world);
     if (!front) n = -n;
+    if (Params2.z > 0.5)
+    {
+        // Bards' flat look (a skinned mesh on "Bards/Flat Lit"; rigid ones draw through the foliage shader's flat mode):
+        // matte, faceted from the position's screen derivatives, the sun wrapped round the terminator in its shadows,
+        // the sky and ground ambient tinted on the sunless side, point lights, emission, fog
+        if (Params2.z > 1.5)
+        {
+            float3 f = cross(ddx(i.world), ddy(i.world));
+            float len = length(f);
+            f = len > 1e-12 ? f / len : v;
+            n = dot(f, v) < 0 ? -f : f;
+        }
+        float3 albedoF = base.rgb;
+        float3 colorF = albedoF * AmbientAt(n) * float3(Params.x, Params.y, Emissive.w);
+        if (SunDirection.w > 0)
+        {
+            float3 l = normalize(SunDirection.xyz);
+            float diffuse = saturate((dot(n, l) + Params2.w) / (1 + Params2.w));
+            colorF += albedoF * SunColor.rgb * diffuse * SunShadow(i.world, n, l);
+        }
+        if (Counts.y != 0)
+        {
+            for (uint lf = 0; lf < Counts.x; lf++) colorF += PointLightAt(lf, i.world, n, v, albedoF, 0, 1);
+        }
+        else if (Counts.x > 0)
+        {
+            uint tx = min((uint)(i.position.x * ClusterGrid.x * Screen.z), (uint)ClusterGrid.x - 1);
+            uint ty = min((uint)(i.position.y * ClusterGrid.y * Screen.w), (uint)ClusterGrid.y - 1);
+            float depth = max(dot(i.world - CameraPosition.xyz, CameraForward.xyz), ClusterDepth.x);
+            uint tz = min((uint)(log(depth / ClusterDepth.x) * ClusterDepth.y), (uint)ClusterGrid.z - 1);
+            uint2 range = Clusters[(tz * (uint)ClusterGrid.y + ty) * (uint)ClusterGrid.x + tx];
+            for (uint k = 0; k < range.y; k++) colorF += PointLightAt(ClusterLights[range.x + k], i.world, n, v, albedoF, 0, 1);
+        }
+        colorF += Emissive.rgb;
+        return float4(Fogged(colorF, i.world, 0), base.a);
+    }
     float tlen = dot(i.tangent.xyz, i.tangent.xyz);
     if (tlen > 1e-8 && Params.w != 0)
     {
@@ -263,17 +345,10 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
         uint2 range = Clusters[(tz * (uint)ClusterGrid.y + ty) * (uint)ClusterGrid.x + tx];
         for (uint k = 0; k < range.y; k++) color += PointLightAt(ClusterLights[range.x + k], i.world, n, v, albedo, metallic, roughness);
     }
-    float3 ambient = lerp(Ground.rgb, Sky.rgb, n.y * 0.5 + 0.5);
+    float3 ambient = AmbientAt(n);
     color += ambient * albedo * (1 - metallic * 0.5) * occlusion;
     color += Emissive.rgb * EmissiveMap.Sample(EmissiveSampler, i.uv).rgb;
-    if (FogColor.w > 0)
-    {
-        float dist = distance(i.world, CameraPosition.xyz);
-        float f = FogParams.x < 1.5 ? saturate((dist - FogParams.y) / max(FogParams.z - FogParams.y, 1e-3))
-                : FogParams.x < 2.5 ? 1 - exp(-FogParams.w * dist)
-                : 1 - exp(-(FogParams.w * dist) * (FogParams.w * dist));
-        color = lerp(color, FogColor.rgb, f * FogColor.w);
-    }
+    color = Fogged(color, i.world, 0);
     return float4(color, base.a);
 }
 #endif

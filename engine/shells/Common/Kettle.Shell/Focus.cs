@@ -47,6 +47,7 @@ public sealed class Toasts : IDisposable
         public long Seq;          // the entry, for its Undo button (0: none)
         public bool Refusal;
         public float Age;
+        public Action Action; public string ActionLabel;   // a button of its own (Back to before)
     }
 
     public const float Life = 3.5f;
@@ -78,6 +79,26 @@ public sealed class Toasts : IDisposable
     /// <summary>A plain answer (a query from the command field), in the neutral colour.</summary>
     public void Say(string text) => Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = Who.Kernel });
 
+    /// <summary>A toast with a button of its own: <paramref name="label"/> runs <paramref name="act"/> (while it's
+    /// the newest).</summary>
+    public void Offer(string text, string label, Action act, Who who = Who.Mouse) =>
+        Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label });
+
+    /// <summary>Drops the toasts saying <paramref name="text"/> (one that's no longer true: "Playing" once it stops).</summary>
+    public void Expire(string text)
+    {
+        lock (gate)
+            for (int i = 0; i < count; i++)
+            {
+                ref var t = ref ring[(next - 1 - i + ring.Length * 2) % ring.Length];
+                if (ReferenceEquals(t.Text, text) || t.Text == text) t.Age = Life + 1;
+            }
+        Step(0);
+    }
+
+    /// <summary>The toast button clicked in the last <see cref="Draw"/>, or null.</summary>
+    public Action Chosen { get; private set; }
+
     void Add(Toast t)
     {
         lock (gate)
@@ -104,6 +125,7 @@ public sealed class Toasts : IDisposable
     {
         var c = ui.Canvas;
         bool undo = false;
+        Chosen = null;
         float y = bottom;
         lock (gate)
         {
@@ -115,18 +137,22 @@ public sealed class Toasts : IDisposable
                 float alpha = Math.Clamp(MathF.Min(t.Age / 0.12f, (Life - t.Age) / 0.5f), 0, 1);
                 if (alpha <= 0) continue;
                 bool canUndo = i == 0 && t.Seq != 0 && k.History.UndoStack.Count > 0 && k.History.UndoStack[^1].Seq == t.Seq;
-                float w = c.Measure(t.Text) + 34 + (canUndo ? 62 : 0);
+                float actionW = i == 0 && t.Action != null ? c.Measure(t.ActionLabel) + 24 : 0;
+                float w = c.Measure(t.Text) + 34 + (canUndo ? 62 : 0) + (actionW > 0 ? actionW + 6 : 0);
                 float h = Theme.Row + 6;
                 y -= h;
                 var r = new Rect(MathF.Round(centreX - w / 2), y, w, h);
                 y -= Theme.Gap + 2;
                 var panel = Theme.Panel;
-                if (Theme.Current.Radius > 0) c.RoundFill(r, h / 2, panel with { a = panel.a * alpha }, backdrop: true);
-                else c.GlassFill(r, panel with { a = panel.a * alpha });
+                if (Theme.Current.Radius > 0) c.RoundFill(r, h / 2, panel with { a = panel.a * alpha }, backdrop: Theme.Current.Glassy);
+                else if (Theme.Current.Glassy) c.GlassFill(r, panel with { a = panel.a * alpha });
+                else c.Fill(r, panel with { a = panel.a * alpha });
                 var dot = t.Refusal ? Theme.Warn : Source(t.Who);
                 c.RoundFill(new Rect(r.X + 12, r.Y + h / 2 - 4, 8, 8), 4, dot with { a = dot.a * alpha });
                 c.Text(r.X + 26, ui.TextY(r), t.Text, (t.Refusal ? Theme.Warn : Theme.Text) with { a = alpha });
                 if (canUndo && ui.Button(new Rect(r.Right - 62, r.Y + 3, 56, h - 6), "Undo", id: "toast undo")) undo = true;
+                if (actionW > 0 && ui.Button(new Rect(r.Right - 6 - actionW, r.Y + 3, actionW, h - 6), t.ActionLabel, id: "toast action"))
+                    Chosen = t.Action;
                 ui.Over(r);
             }
         }
@@ -153,7 +179,14 @@ public sealed class Toasts : IDisposable
             case EntryKind.Undo or EntryKind.Redo or EntryKind.Revert or EntryKind.Back:
             {
                 string what = k.History.Find(e.Of) is { } of ? Words(k, of) : e.Label;
-                string verb = e.Kind switch { EntryKind.Undo => "Undid", EntryKind.Redo => "Redid", EntryKind.Revert => "Reverted", _ => "Back" };
+                string verb = e.Kind switch
+                {
+                    EntryKind.Undo => "Undid", EntryKind.Redo => "Redid",
+                    // undo mine / redo mine out of order are reverts labelled as what they are
+                    EntryKind.Revert when e.Label.StartsWith("undo ", StringComparison.Ordinal) => "Undid",
+                    EntryKind.Revert when e.Label.StartsWith("redo ", StringComparison.Ordinal) => "Redid",
+                    EntryKind.Revert => "Reverted", _ => "Back",
+                };
                 return Lines.Short($"{verb}: {what}", 90);
             }
             default: return Lines.Short(Words(k, e), 90);
@@ -169,13 +202,21 @@ public sealed class Toasts : IDisposable
         if (d.Count == 1 || d.All(x => x.Kind == DeltaKind.FieldSet && x.Object == first.Object && x.Field == first.Field))
             switch (first.Kind)
             {
-                case DeltaKind.FieldSet: return $"{name} - {Field(first.Field)} {Show(first.Old)} -> {Show(first.New)}";
+                case DeltaKind.FieldSet when ListWords.Applies(first.Old, d[^1].New):   // a list or a nested class, in words
+                    return $"{name} · {ListWords.Title(first.Field)}: {ListWords.Change(first.Old, d[^1].New)}";
+                // a field the file didn't set yet (its default until now): "set to", not "nothing ->"
+                case DeltaKind.FieldSet when first.Old == null && d[^1].New != null: return $"{name} - {Field(first.Field)} set to {Show(d[^1].New)}";
+                case DeltaKind.FieldSet: return $"{name} - {Field(first.Field)} {Show(first.Old)} -> {Show(d[^1].New)}";
                 case DeltaKind.ObjectRenamed: return $"Renamed {Show(first.Old)} -> {Show(first.New)}";
                 case DeltaKind.ObjectMoved: return $"{name} moved in the hierarchy";
                 case DeltaKind.ComponentAdded: return $"{name} - added a component";
                 case DeltaKind.ComponentRemoved: return $"{name} - removed a component";
                 case DeltaKind.FileCreated: return "New file " + first.Path;
                 case DeltaKind.FileDeleted: return "Deleted " + first.Path;
+                case DeltaKind.FileMoved when first.Field != null && ListWords.Applies(first.Old, d[^1].New):   // an asset's list, in words
+                    return $"{FileName(first.Path)} · {ListWords.Title(first.Field[(first.Field.LastIndexOf('.') + 1)..])}: {ListWords.Change(first.Old, d[^1].New)}";
+                case DeltaKind.FileMoved when first.Field != null:   // file set: one field of an asset
+                    return $"{FileName(first.Path)} - {Field(first.Field[(first.Field.LastIndexOf('.') + 1)..])} {Show(first.Old)} -> {Show(first.New)}";
                 case DeltaKind.FileMoved: return $"Moved {first.OldPath} -> {first.Path}";
             }
         int made = d.Count(x => x.Kind == DeltaKind.ObjectCreated), gone = d.Count(x => x.Kind == DeltaKind.ObjectDeleted);
@@ -192,11 +233,15 @@ public sealed class Toasts : IDisposable
     }
 
     /// <summary>"localPosition" -> "position": the words a person uses.</summary>
-    static string Field(string f) => f switch
+    static string Field(string f) => ListWords.Words(f);
+
+    /// <summary>A file by its name: "Noon", not "Assets/Settings/Atmosphere/Noon.asset" (a prefab keeps its kind).</summary>
+    static string FileName(string path)
     {
-        "localPosition" => "position", "localRotation" => "rotation", "localScale" => "scale",
-        _ => f,
-    };
+        string name = System.IO.Path.GetFileName(path);
+        return name.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mat.json", StringComparison.OrdinalIgnoreCase)
+            ? name[..name.IndexOf('.')] : name;
+    }
 
     static string Show(Value v)
     {
@@ -303,6 +348,7 @@ public sealed partial class FocusChrome : IDisposable
     {
         Toasts.Step(dt);
         if (Toasts.Draw(ui, screenW / 2, screenH - Margin)) commands.Send("undo");
+        Toasts.Chosen?.Invoke();
     }
 
     public void Dispose()

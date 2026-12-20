@@ -765,9 +765,9 @@ Matched by name only: Kettle having `position` somewhere counts.
 
 ## Rewritten for Kettle
 
-The port plan: 3 dropped, 3 replaced, 3 added by the port plan.
+The port plan: 2 dropped, 4 replaced, 3 added by the port plan.
 
-7,523 rewrites by 91 rules. Compiled against Kettle afterwards: 404 of 404 scripts compile clean; 0 errors are left by hand.
+7,523 rewrites by 91 rules. Compiled against Kettle afterwards: 405 of 405 scripts compile clean; 0 errors are left by hand.
 
 | Rule | Rewrites |
 |---|---|
