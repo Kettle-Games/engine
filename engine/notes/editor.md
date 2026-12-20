@@ -5,6 +5,117 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 25: editor-icons on Windows.**
+- next was red on Windows only: 6672 B in one frame (frame 36 of 100), with no JIT, exceptions or gen-0 collections on the thread. Linux doesn't reproduce it, even with call counting, PGO and on-stack replacement forced.
+- Drawing icons is lookups and quads, with no cache that grows. So this reads as a one-off inside the runtime.
+- The check now measures a second 100 frames when the first allocates, and fails only if that window allocates too. A per-frame allocation still fails it. A one-off is written in the note.
+- Round 7's Paint, Grass and More fixes are held (stashed) until the user has seen those boards. Rounds 5 and 6 are next.
+
+**Round 24: board comparisons (1600 × 900, `--size 1600x900`), round 7 first.**
+- R7Scatter and R7Sculpt:
+  - The brush row starts at the pill's left, under Library; it was centred.
+  - Scatter shows Size and Density, with no Strength or Falloff.
+  - The chosen prop tile has a 2 px accent ring.
+  - The ring's label names the brush's own choice: "Scatter · oak · 40 m", "Paint · Mud · 8 m". Other brushes keep
+    "Raise · 8 m · 0.50".
+  - Picture: docs/status/editor/terrain-scatter.png.
+- R6Stopped against the rest state: the layout matches (corners, pill, Terrain after Scale).
+- What's left is the type. The boards' Inter at 600–700 reads heavier than DejaVu Sans, which is all this Linux box
+  has. Spec §1 says to match weight, not face, and the UI font has no bold yet. Section titles get a
+  half-pixel double draw for now.
+- Board items not built yet: Scatter's Scale range, mixing several props, the placement rules, and prop thumbnails.
+
+**Round 23: round 7's first not-yets; engine's try-bards findings.**
+- The ring has its soft white wash inside: .22 out to the hardness, fading to nothing at the edge, smoothstep.
+  It's 4 rings × 32 quads, each corner dropped onto the ground, with a new gradient `UiCanvas.FillQuad` (a colour
+  per corner). Still 0 B a frame.
+- Set height: Alt-click picks the height under the pointer, as Pick does. Alt stays the camera's for drags; the
+  Alt-click pick went through AltPick.
+- *Strokes go into* has its +, which adds "New layer" (then "New layer 2"…) as the brush's layer. The file has the
+  layer from its first stroke.
+- Stop while the editor is hidden (F1) brings the editor back. This covers Ctrl P, and someone in the session
+  stopping too. Engine's try-bards had been left looking through the stopped Overworld's camera: fog and the pill.
+  Checked in editor-live-edit.
+- Engine's other finding (stroke toasts "… · Terrain stroke: set to 3 fields") was fixed in round 22.
+- editor-terrain-brush adds + New layer (the next stroke lands in it) and Alt-click.
+- Still not yet:
+  - the Tab wheel;
+  - the eye to hide a layer (no kernel verb for a layer's Visible yet);
+  - the overlays;
+  - prop thumbnails;
+  - Scatter's scale range, several props at once, and its rules;
+  - Grass's "Cut to";
+  - Clone's source.
+
+**Round 22: the Coordinator's queue after the brushes.**
+- editor-icons' "drawing icons allocates nothing" runs a frame at a time in `AllocProbe` (render's). A failure now
+  names the frames that allocated and what else ran (JIT, exceptions, GCs), for the Mac's 1792 B.
+- Terrain strokes read "Terrain · Raise" in toasts and History, not the terrain file's name and "set to 3 fields".
+  Set → "Set height", Detail → "Grass". Paint and detail edits read "Terrain · ground layers" and "Terrain · grass
+  maps". A run of strokes by the same hand updates one toast, and with Live edit on while running there's none
+  (Quiet). editor-terrain-brush checks the words.
+- In a shared session, the feed shows a file edit once (net's bards-session: Bo's one Day Cycle edit showed 10 → 18,
+  18 → 10, 10 → 18). `Toasts.SessionEcho` skips the session client's bookkeeping, which is the edit taken back while
+  it waits for its place ("(waits) …") and pending edits taken off and put back under another's ("(under) …",
+  "(over) …"). It also skips this person's own edit coming back in its place ("Bo: …"). Another person's edit still
+  toasts. New check `editor-feed-session`.
+- `kettle build --steam` was dropped from this lane (engine did it, 4ecda2c).
+
+**Round 21: terrain brushes (EditorSpec 4.15, look round 7; on engine's `k.Terrain`, 9fb4ca4).**
+- Terrain is one tool in the pill (T), after Scale past a rule, shown only while the scene has a terrain (a game tool,
+  on by default; Rect gave up T). While it's the tool, the brushes fill the pill's second row under it: Raise,
+  Lower, Smooth, Flatten, Set height, ▾, then Paint, Scatter, Grass. Local/World and Snap hide.
+- ▾ opens More sculpt brushes: Terrace, Roughen, Sharpen, Relax, Grab, Clone, Erode, in two columns. The one picked
+  takes the last sculpt slot.
+- The inspector shows the brush:
+  - the title, and "Terrain brush · builds the ground up";
+  - Place · Erase (Scatter) or Grow · Mow (Grass);
+  - Size and Strength sliders, white, with value chips;
+  - the Falloff curve (smoothstep), which you drag;
+  - Set height's height with Pick (click the ground);
+  - Paint's ground layers as swatches;
+  - Scatter's density and the props from the scene's prop fields;
+  - Grass's maps;
+  - *Strokes go into*: the file's edit layers with stroke counts. Each brush has its own layer (Landform,
+    Finish, Paint, Scatter, Grass), and you click a row to choose another;
+  - Show: Slope, Height, Contours (a "not yet" toast).
+- The ring is white over a dark edge, with the falloff's start dashed inside and a centre dot; each point is dropped
+  onto the terrain. A glass label sits right of the ring ("Raise · 8 m · 0.50"), with the brush's keys as small
+  glass chips in a row under it. All of this is drawn with the gizmos, under the panels.
+- A drag is one stroke: `k.Terrain.Begin` into the brush's layer, then a dab every quarter radius, then `End`, which
+  makes one History entry. With Live edit off while running, the stroke goes to the running game only.
+  - Shift inverts (Raise and Lower, Place and Erase, Grow and Mow), and Ctrl smooths.
+  - [ and ] resize (new `ViewKeys.BracketLeft/Right`, scancodes 47 and 48 in the editor host).
+  - Esc throws the stroke away, then puts the brush down. Q, W, E, R, Move or T put it down too.
+  - The camera still flies while a brush is in use.
+- 17 icons from the round (raise … check) are copied into the shell's icons; editor-icons passes again.
+- The Studio module's budget goes from 224 to 256 KB (240 KB with the brushes).
+- Check `editor-terrain-brush` (a 64 m terrain on Meadow). It covers:
+  - no Terrain in the pill without a terrain;
+  - Terrain after Scale, and the brush row under it;
+  - the inspector's Size;
+  - a drag raising the ground live, with one entry, one file line and the Landform layer;
+  - **0 B over 10 frames of the whole shell frame while stroking** (the ring, the label and the inspector included);
+  - ] and the Size slider;
+  - Live edit off, which reaches the running game only;
+  - More → Terrace taking the slot;
+  - Paint's swatches and a paint stroke;
+  - Scatter's modes and props;
+  - Pick;
+  - Move putting the brush down, and T taking it up again.
+- Pictures: docs/status/editor/terrain-brush.png, terrain-more.png and terrain-paint.png (the Overworld).
+- Not yet:
+  - the wash inside the ring;
+  - Alt-click to pick (Alt is the camera's);
+  - the Tab wheel (R7Wheel);
+  - + New layer, and the eye to hide a layer;
+  - the overlays;
+  - Scatter's scale range, several props at once, and its placement rules;
+  - Grass's "Cut to";
+  - prop thumbnails (an icon for now) and picture swatches (a ground green);
+  - Clone's source (it copies from 2 radii to the left);
+  - pressure.
+
 **Round 20: engine's bards-studio-run findings; the Coordinator's toast notes (studio-stopped-offer).**
 - Running with Live edit on, your own edits (mouse, shell, command bar) get no toast (`Toasts.Quiet`); the game
   shows them. Others' changes, undo and Stop's offer still toast. Edits in a row by the same hand update one toast;

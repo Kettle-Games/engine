@@ -16,6 +16,9 @@ public static class Builder
     {
         public TargetProfile Target;
         public string Output;
+        /// <summary>Steam's library shipped beside the program (its file name), and the content builder's folder the
+        /// build was laid out in (with <c>steam</c>).</summary>
+        public string SteamLibrary, SteamContent;
         /// <summary>The shipped program (named after the game) and, beside the output, its debug symbols.</summary>
         public string Player, Symbols;
         /// <summary>The .tar.gz (Linux) or .zip (Windows) of the output, when packed.</summary>
@@ -58,7 +61,8 @@ public static class Builder
     }
 
     /// <param name="simulator">ios only: build for the iOS simulator on this Mac instead of a device.</param>
-    public static Result Build(Project project, string targetName, string output, bool publishPlayer = true, bool pack = false, bool simulator = false)
+    /// <param name="steam">also lay the build out for Steam's content builder (<see cref="Steam.Lay"/>).</param>
+    public static Result Build(Project project, string targetName, string output, bool publishPlayer = true, bool pack = false, bool simulator = false, bool steam = false)
     {
         var sw = Stopwatch.StartNew();
         var target = Targets.Resolve(targetName, project);
@@ -74,6 +78,7 @@ public static class Builder
         // an iOS app is made by the iOS SDK from a staging folder: the game's files go in at the bundle's top
         bool ios = target.Packaging == "ipa";
         if (simulator && !ios) throw new ArgumentException($"target {target.Name}: --simulator is for ios");
+        if (steam) Steam.CanLay(project, target);   // before the long part: no app id, or no depot, fails now
         // an Android app is made by the Android SDK too: the game's files go in its assets, listed in files.txt
         bool apk = target.Packaging == "apk";
         string bundle = app ? Path.Combine(output, ProgramName(project.Name) + ".app") : null;
@@ -104,6 +109,7 @@ public static class Builder
             string top = rel.Split('/')[0];
             if (Array.IndexOf(NotContent, top) >= 0) continue;
             if (scripts != null && file.StartsWith(scripts + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue; // compiled in, not shipped
+            if (project.SteamLibraries.Values.Any(l => l.Replace('\\', '/') == rel)) continue;   // beside the program, not content
             byte[] src = File.ReadAllBytes(file);
             string settings = Cookers.Settings(rel, target);
             string key = ContentCache.Key(src, settings, CookerVersion);
@@ -173,6 +179,7 @@ public static class Builder
         {
             result.Aot = true;
             Publish(target, scripts, keep, plugins, home);
+            SteamLibrary(project, target, home, result, steam);
             bool windows = target.Rid.StartsWith("win", StringComparison.Ordinal);
             string ext = windows ? ".exe" : "";
             string published = Path.Combine(home, "kettle-player" + ext);
@@ -200,6 +207,7 @@ public static class Builder
             $"  \"project\": {JsonSerializer.Serialize(project.Name)},\n  \"target\": \"{target.Name}\",\n  \"engine\": \"{KettleInfo.Version}\",\n" +
             $"  \"graphics\": \"{target.Graphics}\", \"shaders\": \"{target.Shaders}\", \"textures\": \"{target.Textures}\", \"quality\": \"{target.Quality}\", \"resolution\": \"{target.Resolution}\",\n" +
             $"  \"window\": \"{target.Window}\",\n" +
+            (project.SteamAppId != null && Steam.Ships(target) ? $"  \"steamAppId\": \"{project.SteamAppId}\",\n" : "") +
             (result.Player != null ? $"  \"player\": {JsonSerializer.Serialize(Path.GetRelativePath(output, result.Player).Replace('\\', '/'))},\n" : "") +
             (result.Aot ? $"  \"system\": [{string.Join(", ", result.SystemLibraries.Select(l => "\"" + l + "\""))}]," + (result.Glibc != null ? $" \"glibc\": \"{result.Glibc}\"," : "") + "\n" : "") +
             $"  \"aot\": {(result.Aot ? "true" : "false")},\n  \"files\": [\n{files}  ]\n}}\n");
@@ -210,8 +218,26 @@ public static class Builder
             File.Copy(result.Player, result.Archive, true);
         }
         else if (pack) result.Archive = Pack(output, ProgramName(project.Name), target, simulator);
+        if (steam) result.SteamContent = Steam.Lay(project, target, output);
         result.Time = sw.Elapsed;
         return result;
+    }
+
+    /// <summary>Steam's library for the target's runtime, beside the program (when the project names one).</summary>
+    static void SteamLibrary(Project project, TargetProfile target, string home, Result result, bool forSteam)
+    {
+        if (project.SteamAppId == null || !Steam.Ships(target)) return;
+        if (!project.SteamLibraries.TryGetValue(target.Rid, out var rel))
+        {
+            // a warning only when laying out for Steam: an everyday build (try-bards, say) can't act on it
+            string line = $"steam: no Steam library for {target.Rid} in the project (steam.libraries.{target.Rid}): the game runs without Steam";
+            if (forSteam) Log.Warn(line); else Log.Info(line);
+            return;
+        }
+        string from = project.PathOf(rel);
+        if (!File.Exists(from)) throw new FileNotFoundException($"steam.libraries.{target.Rid} names {rel}, which isn't there", from);
+        File.Copy(from, Path.Combine(home, Path.GetFileName(from)), overwrite: true);
+        result.SteamLibrary = Path.GetFileName(from);
     }
 
     /// <summary>A build folder's build.json: at its top, or in the app bundle's Resources (macOS).</summary>

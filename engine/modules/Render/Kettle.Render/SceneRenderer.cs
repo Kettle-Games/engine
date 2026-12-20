@@ -301,6 +301,7 @@ public sealed partial class SceneRenderer : IDisposable
         UploadBones(frame);
         UploadInstances(frame);
         UploadMeshes(frame);
+        UploadTextureRows(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
         if (!forTexture) RunBlits(frame);
@@ -316,14 +317,42 @@ public sealed partial class SceneRenderer : IDisposable
         if (!forTexture) RenderPipelineManager.EndContext(called);
     }
 
+    // textures whose rows changed (Texture2D.ApplyRows): the rows, uploaded with the frame (flip: Unity's row 0 is
+    // the bottom and the texture was made upside down, as ResolveTexture makes them)
+    readonly List<(GpuTexture tex, Texture2D from, int y0, int y1, bool flip)> rowUploads = new();
+    byte[] flippedRows = [];
+
+    void UploadTextureRows(GpuFrame frame)
+    {
+        foreach (var (tex, from, y0, y1, flip) in rowUploads)
+        {
+            int row = from.width * 4, rows = y1 - y0 + 1, h = from.height;
+            var pixels = from.Pixels;
+            if (!flip) { frame.UploadRows(tex, pixels.Slice(y0 * row, rows * row), y0, rows); continue; }
+            if (flippedRows.Length < rows * row) flippedRows = new byte[rows * row];   // grows to the biggest brush, then stays
+            for (int k = 0; k < rows; k++) pixels.Slice((y1 - k) * row, row).CopyTo(flippedRows.AsSpan(k * row, row));
+            frame.UploadRows(tex, flippedRows.AsSpan(0, rows * row), h - 1 - y1, rows);
+        }
+        rowUploads.Clear();
+    }
+
     // meshes made in code that changed this frame, streamed in with the frame's other uploads
-    readonly List<(Mesh mesh, MeshData data)> streamed = new();
+    // (count -1: the whole mesh; else only vertices first..first+count-1 changed, MeshData.MarkVertices)
+    readonly List<(Mesh mesh, MeshData data, int first, int count)> streamed = new();
 
     void UploadMeshes(GpuFrame frame)
     {
-        foreach (var (m, d) in streamed)
+        foreach (var (m, d, first, count) in streamed)
         {
             if (m.Vertices == null) continue;   // forgotten since
+            if (count >= 0)
+            {
+                // a brush moved some vertices: just those, and the same span of their extras and bone weights
+                frame.UploadPart<Vertex>(m.Vertices, CollectionsMarshal.AsSpan(d.Vertices).Slice(first, count), first);
+                if (m.Skin != null && d.IsSkinned && d.Skin.Count >= first + count) frame.UploadPart<SkinVertex>(m.Skin, CollectionsMarshal.AsSpan(d.Skin).Slice(first, count), first);
+                if (m.Extras != null && d.HasExtras && d.Extras.Count >= first + count) frame.UploadPart<VertexExtra>(m.Extras, CollectionsMarshal.AsSpan(d.Extras).Slice(first, count), first);
+                continue;
+            }
             frame.Upload<Vertex>(m.Vertices, CollectionsMarshal.AsSpan(d.Vertices));
             frame.Upload<uint>(m.Indices, CollectionsMarshal.AsSpan(d.Indices));
             if (m.Skin != null && d.IsSkinned && d.Skin.Count * SkinVertex.Stride <= m.Skin.Size) frame.Upload<SkinVertex>(m.Skin, CollectionsMarshal.AsSpan(d.Skin));
@@ -334,6 +363,15 @@ public sealed partial class SceneRenderer : IDisposable
 
     Mesh Upload(MeshData d, Mesh m)
     {
+        // only a span of vertices moved since this copy (same counts, same indices): stream that span
+        if (m.Vertices != null && m.Version != d.Version && m.IndexCount == d.Indices.Count && d.Vertices.Count * Vertex.Stride <= m.Vertices.Size
+            && d.ChangedVertices(m.Version, out int first, out int count) && first >= 0 && first + count <= d.Vertices.Count)
+        {
+            m.Version = d.Version;
+            m.Sphere = Bounds(d);
+            QueuePart(m, d, first, count);
+            return m;
+        }
         m.Name = d.Name; m.IndexCount = d.Indices.Count; m.Version = d.Version;
         m.Sphere = Bounds(d);
         UploadSkin(d, m);
@@ -347,9 +385,10 @@ public sealed partial class SceneRenderer : IDisposable
         // changed again (a line, a cape): stream it into the buffers it has when it fits, with room to grow
         if (m.Vertices != null && d.Vertices.Count * Vertex.Stride <= m.Vertices.Size && d.Indices.Count * 4 <= m.Indices.Size)
         {
-            bool queued = false;
-            for (int i = 0; i < streamed.Count && !queued; i++) queued = ReferenceEquals(streamed[i].mesh, m);
-            if (!queued) streamed.Add((m, d));
+            int at = -1;
+            for (int i = 0; i < streamed.Count && at < 0; i++) if (ReferenceEquals(streamed[i].mesh, m)) at = i;
+            if (at < 0) streamed.Add((m, d, 0, -1));
+            else streamed[at] = (m, d, 0, -1);   // the whole mesh now, whatever span was queued
             return m;
         }
         bool again = m.Vertices != null;
@@ -358,14 +397,30 @@ public sealed partial class SceneRenderer : IDisposable
         {
             m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count * 3 / 2) * Vertex.Stride, d.Name);
             m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count * 3 / 2) * 4, d.Name);
-            streamed.Add((m, d));
+            streamed.Add((m, d, 0, -1));
             return m;
         }
+        // new: streamed with the frame's uploads too, not uploaded now (waiting on the GPU for each new mesh stalled the
+        // first frames of a scene by half a second on a software GPU)
         m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count) * Vertex.Stride, d.Name);
-        m.Vertices.UploadNow<Vertex>(CollectionsMarshal.AsSpan(d.Vertices));
         m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count) * 4, d.Name);
-        m.Indices.UploadNow<uint>(CollectionsMarshal.AsSpan(d.Indices));
+        streamed.Add((m, d, 0, -1));
         return m;
+    }
+
+    // a span queued for the frame, joined to one queued already (the whole mesh stays whole)
+    void QueuePart(Mesh m, MeshData d, int first, int count)
+    {
+        for (int i = 0; i < streamed.Count; i++)
+        {
+            if (!ReferenceEquals(streamed[i].mesh, m)) continue;
+            var q = streamed[i];
+            if (q.count < 0) return;
+            int lo = Math.Min(q.first, first), hi = Math.Max(q.first + q.count, first + count);
+            streamed[i] = (m, d, lo, hi - lo);
+            return;
+        }
+        streamed.Add((m, d, first, count));
     }
 
     static Vector4 Bounds(MeshData d)
@@ -406,11 +461,12 @@ public sealed partial class SceneRenderer : IDisposable
     {
         if (!meshByData.TryGetValue(mesh, out int index))
         {
+            using var _ = meshZone.Begin();
             index = meshes.Count;
             meshes.Add(Upload(mesh, new Mesh()));
             meshByData[mesh] = index;
         }
-        else if (meshes[index].Version != mesh.Version) Upload(mesh, meshes[index]);
+        else if (meshes[index].Version != mesh.Version) { using var _ = meshZone.Begin(); Upload(mesh, meshes[index]); }
         return index;
     }
 
@@ -430,7 +486,10 @@ public sealed partial class SceneRenderer : IDisposable
     readonly List<(IFacesView what, Matrix4x4 world)> facing = new();
 
     static readonly Zone prepareZone = Profiler.Zone("render prepare"), executeZone = Profiler.Zone("render passes"), presentZone = Profiler.Zone("render present"),
-        callbacksZone = Profiler.Zone("render callbacks"), gatherZone = Profiler.Zone("render gather"), facingZone = Profiler.Zone("render facing");
+        callbacksZone = Profiler.Zone("render callbacks"), gatherZone = Profiler.Zone("render gather"), facingZone = Profiler.Zone("render facing"),
+        meshZone = Profiler.Zone("render mesh upload"), modelZone = Profiler.Zone("render model load"),
+        textureZone = Profiler.Zone("render texture upload"),
+        drawsMeshesZone = Profiler.Zone("render mesh renderers"), otherDrawsZone = Profiler.Zone("render other drawers (terrain)");
     static readonly Plot drawsPlot = Profiler.Plot("draws"), lightsPlot = Profiler.Plot("point lights"), shadowPlot = Profiler.Plot("shadow draws");
 
     void Prepare(LiveScene scene)
@@ -673,7 +732,7 @@ public sealed partial class SceneRenderer : IDisposable
                 case SkinnedMeshRenderer r: AddSkinned(r, world); break;
                 case Light l: AddLight(l, world); break;
                 case Volume v: AddVolume(v, world); break;
-                case IDrawsMeshes m: m.Draw(this, world); break;
+                case IDrawsMeshes m: using ((m is MeshRenderer ? drawsMeshesZone : otherDrawsZone).Begin()) m.Draw(this, world); break;
                 case IFacesView f: facing.Add((f, world)); break;
             }
             if (renderer != null && renderer.lodFade != 0)

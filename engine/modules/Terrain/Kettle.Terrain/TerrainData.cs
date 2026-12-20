@@ -46,10 +46,20 @@ public sealed class TerrainData : Object
         {
             if (baseHeights == null || baseHeights.Length != n)
             {
-                var bytes = File.ReadAllBytes(Path.Combine(Folder ?? ".", BaseFile));
-                if (bytes.Length < n * 2) throw new InvalidDataException($"{BaseFile}: {bytes.Length} bytes, a {Resolution}² raw heightmap needs {n * 2}");
-                baseHeights = new float[n];
-                for (int i = 0; i < n; i++) baseHeights[i] = (bytes[i * 2] | bytes[i * 2 + 1] << 8) / 65535f * Size.Y;
+                // read in pieces on the stack: the file is only needed long enough to turn into heights
+                using var file = File.OpenHandle(Path.Combine(Folder ?? ".", BaseFile));
+                long length = RandomAccess.GetLength(file);
+                if (length < n * 2L) throw new InvalidDataException($"{BaseFile}: {length} bytes, a {Resolution}² raw heightmap needs {n * 2}");
+                var heights = new float[n];
+                Span<byte> chunk = stackalloc byte[16384];
+                for (int at = 0; at < n;)
+                {
+                    var part = chunk[..(int)Math.Min(chunk.Length, (n - at) * 2L)];
+                    for (int got = 0, more; got < part.Length; got += more)
+                        if ((more = RandomAccess.Read(file, part[got..], at * 2L + got)) == 0) throw new EndOfStreamException(BaseFile);
+                    for (int k = 0; k < part.Length; k += 2) heights[at++] = (part[k] | part[k + 1] << 8) / 65535f * Size.Y;
+                }
+                baseHeights = heights;
             }
             Array.Copy(baseHeights, Heights, n);
         }
@@ -247,6 +257,11 @@ public sealed class TerrainData : Object
     public readonly List<TerrainPaint> Paint = new();
     /// <summary>Detail maps the file names (<c>"detail"</c>): grass and the like, painted by detail strokes.</summary>
     public readonly List<TerrainDetail> Detail = new();
+
+    /// <summary>The ground as painted, when its first layer's picture tiles: that picture laid out over the whole
+    /// terrain once, with paint strokes painted into it. The terrain draws this in place of the tiled picture. Null
+    /// until a paint stroke needs it (a ground that covers the terrain once is painted in place).</summary>
+    public Texture2D PaintedGround { get; internal set; }
 
     /// <summary>Loads a picture by its project path, for <see cref="terrainLayers"/> (the terrain system sets it).</summary>
     public Func<string, Texture2D> LoadPicture;

@@ -164,6 +164,13 @@ public sealed class UiCanvas
         Quad(a, b, c, d, w, w, w, w, V(color));
     }
 
+    /// <summary>A four-cornered shape with a colour at each corner, blended across it (a brush's soft wash).</summary>
+    public void FillQuad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color ca, Color cb, Color cc, Color cd)
+    {
+        var w = WhitePoint;
+        Quad(a, b, c, d, w, w, w, w, V(ca), V(cb), V(cc), V(cd));
+    }
+
     const int CornerSteps = 8;
     static readonly Vector2[] Arc = MakeArc();
     static Vector2[] MakeArc()

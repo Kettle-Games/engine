@@ -14,6 +14,28 @@ It finds Bards at `C:\Projects\bards` (or takes a folder), only reads it, conver
 Linux and macOS: `./engine/try-bards.sh`. The steps, what you should see and the known gaps:
 [docs/TryBards.md](docs/TryBards.md).
 
+**What to try first**
+1. Run the command, press **p**, then **Play Offline**. You're in Swell by the caravan and the horse.
+2. Walk with WASD and the mouse; **E** at the caravan, then take the lute from its Instruments tab; **M** opens the
+   map.
+3. Run it again with `-Studio -Reuse` (Linux: `--studio --reuse`): the editor opens on the menu. Pick **Overworld**
+   from the scene name at the top left.
+4. **Ctrl+P** stops the game and starts it again; **F1** hides the editor to look through the game's camera, then
+   brings it back.
+5. **C** opens the console. Type `terrain raise "Overworld Terrain" at (112, -200) radius 26 strength 2.5` to raise a
+   hill by the spawn, then **Ctrl+Z** to take it back out.
+
+Re-checked end to end on Linux on 20 Dec (current `next`), exactly as TryBards.md says: convert (74 s), build
+(208 s, 762 files), play (menu, Play Offline, no errors in `player.log`), Studio (scene list, Play/Stop, F1, F2,
+a stroke from the console, Ctrl+Z). What tripped is fixed: the doc still said F1 plays (it's **Ctrl+P**; F1 hides
+the editor), and plain builds warned about a missing Steam library (now only `--steam` builds warn).
+
+| | |
+|---|---|
+| ![menu](docs/status/bards/try-menu.jpg) | ![Play Offline](docs/status/bards/try-play.jpg) |
+| ![a hill raised in Studio](docs/status/bards/try-studio-brush.jpg) | ![the console](docs/status/bards/try-studio-console.jpg) |
+| ![F1: the running game in Studio](docs/status/bards/try-studio-f1.jpg) | |
+
 How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow`
 
 From 19 Dec each lane writes its new notes in its own file in [notes/](notes/README.md): [engine](notes/engine.md),
@@ -635,6 +657,45 @@ runner; the UI overlay is now made only when a shell is used.
   replaced. Passed 6 runs in a row.
 - By hand: `kettle serve --listen 0.0.0.0:7791`, `kettle invite`, `kettle do --join … --token`, and `kettle join`
   with a headless script, against wrong tokens, a wrong pin and a plain client.
+- `bards-session` (Bards only, so not on CI): a live-editing session on Bards' converted Overworld over TLS. It runs
+  `kettle serve --secure --stats`, two headless Studios (Ada and Bo) and an agent joining by invite, and a third
+  Studio (Cy) joining late. See [notes/net.md](notes/net.md).
+  - Ada's Stop stops everyone's game; her Play runs everyone's.
+  - With Live edit on, Ada moves the Old Oak and Bo sets the Day Cycle's start hour to 18. Both see both, running
+    and in the base.
+  - With Live edit off, Bo places a flower that only Bo's game has. Stop's "Keep them" then shares it with everyone.
+  - The agent places three rocks by command. It also makes three terrain edits with the new brushes: a mound, a
+    paint layer and a stripe of it. Everyone's running terrain follows.
+  - Ada's undo takes back her oak and nothing else.
+  - Cy, joining while the game runs, gets the oak, the hour and the rocks.
+  - All five copies (server, Ada, Bo, Cy, the agent) end with byte-identical files, the terrain file included:
+    12 edits, none refused.
+  - About 80 s. ![](docs/status/bards/session-live-on.png) ![](docs/status/bards/session-live-off.png)
+    ![](docs/status/bards/session-agent.png) ![](docs/status/bards/session-terrain.png)
+    ![](docs/status/bards/session-late.png)
+    ![](docs/status/bards/session-keep.png)
+- `live-sessions-scale`: the server holding 21,000 objects, with two editors and an agent presenting every frame,
+  dragging, setting fields and placing things for 10 s at 60 fps.
+  - A quiet server frame takes 0.1 µs and allocates 0 B.
+  - A frame with messages takes about 0.1 ms on average (at most a few ms).
+  - Each person sends about 14 KB/s and receives about 45 KB/s.
+  - A late joiner whose copy is as the session started is sent the ops since then: 47 KB in about 0.3 s.
+  - One whose copy differs asks for everything: 7 MB in about 1 s.
+- `kettle share` (also `try-bards.ps1 -Share` / `-Join <link>`): edit together from two machines in one command.
+  - It mirrors the project into the session's own copy (`.kettle/share`), serves it over TLS on every address, opens your
+    editor in it as the owner, and prints an invite link at this machine's network address.
+  - An invite made in the session (Invite by name) names that address too, not the loopback the owner joined by.
+  - On converted Bards: the first copy is 1,119 files in 0.4 s, and a second machine joins and syncs in 14 s.
+  - `live-sessions-share` runs on Windows CI too: a second copy joins by the printed link, at the machine's network
+    address. Run twice, the second time only what changed is copied.
+  - How to, with the firewall prompts and what to expect: [docs/TrySession.md](docs/TrySession.md).
+- Bards' rooms through Steam's relay: a game started with `--steam`, or by Steam itself, sets Steam as every network
+  manager's transport. Bards' Host Game then opens a Steam lobby holding a six-letter code, and Join Game finds it by
+  that code. Without Steam it plays on with LAN codes and the log says why.
+  - The SessionController replacement now goes through the manager's HostRoom, RoomCode and JoinRoom, and shows a
+    Steam code when the lobby opens.
+  - Checked against the stand-in Steam (`netcode-rooms`). The LAN path is unchanged (`net-bards-room`).
+  - Real Steam with two accounts is the user's check: [docs/TrySession.md](docs/TrySession.md#play-through-steam).
 
 **Not yet**
 - The joiner needs their own copy of the project (git); the session shares saved scenes, not project files.
@@ -679,7 +740,11 @@ runner; the UI overlay is now made only when a shell is used.
 
 **Not yet**
 - Fullscreen on a real Deck screen. The checks run headless, so the window flag is untested on a display.
-- A Steam depot upload script and a launch options file. The packed folder is what SteamPipe would upload.
+- ~~A Steam depot upload script and a launch options file~~: done 20 Dec. `kettle.project.json` holds
+  `"steam": {"appId", "depot", "libraries"}`, and the converter fills it from Bards' `BuildPipeline/Steam`. Builds carry
+  the app id in build.json and Steam's library beside the program. `Builder.Build(..., steam: true)` lays them out in
+  `steam/` for Steam's content builder, with app and depot scripts that only preview. Upload steps and launch options
+  are in [docs/Steam.md](docs/Steam.md). Checked by `steam-content`.
 - Signing the Windows program, and a macOS app bundle (milestone 10).
 
 ## Milestone 10: Apple (2026-12-19)
@@ -1311,8 +1376,13 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   (about 0.5 s in render's gather). The player now reads and parses them on workers while the scene builds
   (`ModelPrefetch`, through the renderer's `ModelLoader`), so that frame only uploads them. Uploading them during the
   load, as Unity's LoadScene does, needs a preload call from render (asked). Since render's `SceneRenderer.Preload`
-  landed, the player uploads them as each scene comes in (about 120 ms in the Overworld's load frame). The first three
-  drawn frames still spend 0.36–1 s in render's gather, against 2 ms for a later frame (with render).
+  landed, the player uploads them as each scene comes in (about 120 ms in the Overworld's load frame). Since render
+  streams new meshes with the frame's uploads (7286c5a), the first shown frame after Play Offline takes 21–28 ms of CPU.
+  The ≈1.9 s "present" stall that follows is **not** a first-frame cost: on lavapipe the Overworld costs about 0.65 s of
+  GPU time a frame, and the headless player waits for the GPU every third frame, so 1.8–1.9 s shows on frames 32,
+  35, 38… A hidden warm-up frame drawn before the first shown one (tried: drawn unculled and read back) only moved those
+  waits along a frame and added 1.2 s to the load, so it was taken out. Shader pipelines are built on the CPU when
+  they're made, which would show in that 21–28 ms.
 - **0 stale fields.** The converter leaves out saved values that a script no longer declares (Unity ignores them
   too), and follows `[FormerlySerializedAs]`. bards-play reports 0 problems: no script throws, and no saved field
   is left with nowhere to go.
@@ -1321,6 +1391,13 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
 - The performance wheels draw as small rings instead of frosted arcs ("Bards/Glass Line"), muses don't glow
   (InspirationGlow and InspirationRing through `Resources.Load<Shader>`), and shaders Kettle doesn't have don't say
   so. All three are with the render lane.
+- The map screen's picture (M) is upside down north to south, and it is in Unity too: Bards' world baker flips
+  `World Map.png` once too often. Kettle shows it as Unity does; the one-line fix in Bards is in
+  [notes/engine.md](notes/engine.md) (Questions), waiting for the user's say-so.
+- Compared with Bards' WorldPreview pictures (20 Dec): the roads' flagstones and mossy edges at the spawn, the
+  forest road and the castle road match. The water's colour and sparkle match too. The haze is Bards' own morning
+  fog (render's notes, "The far mountains"). Two water oddities, lake shores drawn as hard steps and streaks over
+  Howl Tarn from far off, are with the render lane.
 
 ![Bards' castle town, converted from Overworld.unity and drawn by Kettle](docs/status/m13-overworld.png)
 
@@ -1751,8 +1828,14 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   of the view, and after the undos it differs from before by 0.34 %.
 - The API for the editor lane's brush UI is in [notes/engine.md](notes/engine.md).
 
+- Scatter and erase show dab by dab. Props scattered while running get colliders. A ground picture that tiles is laid
+  out over the terrain once when first painted. Erase takes props out of the list: Bards draws a scale of 0 at full
+  size, so the first version's erase hid nothing in Bards.
+  ![Two oaks, then erased](docs/status/bards/terrain-erase-before.png)
+  ![](docs/status/bards/terrain-erase-after.png)
+
 **Not yet**
-- Scatter and erase show at the stroke's end, not per dab. Props scattered while running have no colliders.
+- A scatter dab allocates (the game's list and Bards' chunk rebuild).
 - Ground Fog draws a pale rim on steep sculpted slopes (render lane).
 - Painting re-uploads the whole ground picture each dab (render: `Texture2D.ChangedRows` gives the rows).
 
@@ -1775,7 +1858,7 @@ settings have two scenes, Menu and Overworld. Pictures are in [docs/status/bards
 | Caravan screen (E at the caravan) | partly | works: outfits chosen before joining show on both (net-bards-room); a joiner who changes to the Wanderer at the caravan shows in it on the host too ![](docs/status/bards/mp-outfit.png) | The bard walks to the step; the Instruments and Outfits tabs, equipping the lute and wearing the Jester work. The slot pictures are blank (render lane: `Camera.Render` draws a frame later and doesn't create the texture; sent). The camera's held shot is Bards' own: the bard on the mark 1.3 m out from the door step, 68 % across, the details panel over their shins (Bards' layout puts it there). The first pictures were taken before the bard reached the mark (a run without `--deterministic`). ![](docs/status/bards/caravan-instruments.jpg) ![](docs/status/bards/caravan-outfits.jpg) |
 | Playing an instrument | works | works: both singing at once, every note heard on the other in 3–20 ms, poses on both ![](docs/status/bards/mp-song.png) | The left button raises the lute's note wheel; moving the mouse plays notes (quiet in this run's mix: peak 0.03). ![](docs/status/bards/note-wheel.jpg) |
 | Muses (Tab) | works | works, per player: a joiner at The Old Bell hears its phrase on their own staff; the host's screen is unchanged ![](docs/status/bards/mp-muse.png) | At The Old Bell, Tab listens: its phrase on the staff. ![](docs/status/bards/muse.jpg) |
-| Riding | works | works: the joiner rides; the host sees horse and rider on the same path about 1 s later ![](docs/status/bards/mp-ride.png) | Landing on the horse mounts it; W rides. Just after mounting, the camera passes inside the caravan, whose walls draw from inside (Bards lets the horse and caravan never block the rider's view; Unity would cull the back faces, to check with render). ![](docs/status/bards/riding.jpg) ![](docs/status/bards/mounting-camera.jpg) |
+| Riding | works | works: the joiner rides; the host sees horse and rider on the same path about 1 s later ![](docs/status/bards/mp-ride.png) | Landing on the horse mounts it; W rides. The camera inside the caravan after mounting (seen once, with the bard teleported onto the horse) doesn't happen any more: rerun the same way, frames 302 to 400 keep it outside. Mounting by E, bards-play checks the camera stays out of the caravan every frame (it rides 4 m above the roof). ![](docs/status/bards/riding.jpg) ![](docs/status/bards/mounting-camera.jpg) |
 | Water | works | works: both wade in Bellow; each feed has both "waded into Bellow" lines and the joiner's journal both "Wet Boots" entries ![](docs/status/bards/mp-wade.png) | Bards has no swimming: the bard wades, and the journal says "waded into Bellow". ![](docs/status/bards/wading.jpg) |
 | Climbing | works | works: the joiner climbs High Keep's wall (46.3 to 52.8 m) and the host sees the same climb about 1 s later, then "lost their grip" in its feed ![](docs/status/bards/mp-climb.png) | Shift+W into High Keep's wall grabs on and climbs 6 m. ![](docs/status/bards/climbing.jpg) |
 | Day and night | works | works: the same hour on every player, within 20 ms of clock | The Debug page's time slider to 18:39: dusk. ![](docs/status/bards/dusk.jpg) |

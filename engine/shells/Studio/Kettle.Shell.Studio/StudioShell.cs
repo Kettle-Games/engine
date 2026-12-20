@@ -151,15 +151,18 @@ public sealed partial class StudioShell : IShell
         if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (!ui.Typing) Shortcuts(input);
         ToolKeys(input);
+        BrushKeys(input);
 
         SceneOverlay(c, input);
+        BrushRing(input);
         ToolButtons(new Rect(view.X + 8, view.Y + 8, 0, 24));
         TopBar(top);
         Hierarchy(left);
         Inspector(right);
         Bottom(bottom);
         ViewToggle();
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewOrBrush(input);
+        else BrushIdle(input);
         AltPick(input);
         ui.End();
     }
@@ -185,8 +188,8 @@ public sealed partial class StudioShell : IShell
     public const float PanelGap = 8, HierarchyW = 290, InspectorW = 340, ProjectH = 250;
 
     /// <summary>What the tool pill holds (the host loads and saves the user's choice).</summary>
-    public PillTools Tools { get; } = new();
-    string ToolId => SelectOnly ? "select" : Tool switch { GizmoTool.Rotate => "rotate", GizmoTool.Scale => "scale", _ => "move" };
+    public PillTools Tools { get; } = new(GameTools);
+    string ToolId => Brush != null ? "terrain" : (SelectOnly ? "select" : Tool switch { GizmoTool.Rotate => "rotate", GizmoTool.Scale => "scale", _ => "move" });
 
     /// <summary>The search's own things to do: (label, a command line or a '!' action, icon).</summary>
     static readonly (string, string, Icon)[] SearchActions =
@@ -231,6 +234,10 @@ public sealed partial class StudioShell : IShell
         if (keys && input.Tapped(ViewKeys.L) && input.Is(ViewKeys.Ctrl)) { ToggleLive(); keys = false; }
         chrome.Live = LiveEdit;
         if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
+        // the run stopped (Ctrl P, or someone in the session) while the editor was hidden: the editor comes back,
+        // rather than leaving you looking through the stopped scene's camera with only the pill
+        if (Playing && ranLastFrame && !Running) SetPlaying(false, renderer);
+        ranLastFrame = Running;
         if (keys && input.Tapped(ViewKeys.F2)) Pause();
         if (keys && Quit != null && input.Tapped(ViewKeys.Q) && input.Is(ViewKeys.Ctrl)) { Quit(); keys = false; }
         if (keys && input.Tapped(ViewKeys.K) && input.Is(ViewKeys.Ctrl)) { Showing = Menu.Search; chrome.OpenSearch(ui); keys = false; }
@@ -255,7 +262,7 @@ public sealed partial class StudioShell : IShell
 
         var selected = Selected();
         if (selected != inspectorAwayFor) inspectorAway = false;
-        bool inspectorOpen = PinRight || (!selected.IsNone || File != null) && !inspectorAway;
+        bool inspectorOpen = PinRight || Brush != null || (!selected.IsNone || File != null) && !inspectorAway;
         // H, I: the corners' panels; P: the library; Q W E R: the tools; X: local or world
         if (keys && !input.RightHeld && !input.Is(ViewKeys.Ctrl))
         {
@@ -287,7 +294,9 @@ public sealed partial class StudioShell : IShell
         if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (keys) Shortcuts(input);
         ToolKeys(input);
+        BrushKeys(input);
         SceneOverlay(c, input);
+        BrushRing(input);
 
         // the two corners, each growing down from its header into its panel
         float head = FocusChrome.Head, tall = screenH - 2 * m;
@@ -324,12 +333,17 @@ public sealed partial class StudioShell : IShell
         if (ShortcutsOpen) ShortcutsWindow();
 
         // the tool pill at the bottom centre
-        string tool = chrome.ToolPill(ui, screenW, screenH - m, Tools.Main, ToolId, selected.IsNone ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
+        chrome.ExtraRowW = Brush != null ? BrushRowW : 0;
+        string tool = chrome.ToolPill(ui, screenW, screenH - m, PillMain(), ToolId, selected.IsNone || Brush != null ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
                                       LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill, Tools.Always, ConsoleErrors, ConsoleOpen,
                                       pillWords, pillLit);
+        if (Brush != null) BrushRow(chrome.ExtraRow);
         if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
+        else BrushMore(screenW, screenH);
+        if (tool is "select" or "move" or "rotate" or "scale" && Brush != null) PutBrushDown();
         switch (tool)
         {
+            case "terrain": ToggleTerrain(); break;
             case "library": PinBottom = !PinBottom; ConsoleOpen = false; break;
             case "console": ToggleConsole(); break;
             case "select": SelectOnly = true; break;
@@ -390,7 +404,8 @@ public sealed partial class StudioShell : IShell
         People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
                      dragAxis >= 0 ? DragWord : editingNow.field != null ? "editing" : null, Selected(), editingNow.comp, editingNow.field, false);
 
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen && !ConsoleOpen) ViewInput(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen && !ConsoleOpen) ViewOrBrush(input);
+        else BrushIdle(input);
         AltPick(input);
     }
 
@@ -404,7 +419,7 @@ public sealed partial class StudioShell : IShell
         c.Fill(new Rect(body.X + 10, body.Y, body.W - 20, 1), FocusChrome.Separator with { a = 0.16f });
         var was = c.ClipWithin(body);
         ui.Covered = bottomSlide.Visible && placing == null ? LibraryRect(bottomSlide.Eased) : default;   // the library is drawn over the panels
-        if (scene) Hierarchy(body); else Inspector(body);
+        if (scene) Hierarchy(body); else if (Brush != null) BrushInspector(body); else Inspector(body);
         ui.Covered = default;
         c.Clip(was);
     }
@@ -720,6 +735,8 @@ public sealed partial class StudioShell : IShell
 
     const string PlayingToast = "Editor hidden · F1 shows it";
 
+    bool ranLastFrame;
+
     void SetPlaying(bool play, SceneRenderer renderer)
     {
         if (play == Playing) return;
@@ -926,6 +943,7 @@ public sealed partial class StudioShell : IShell
         if (!input.Is(ViewKeys.Alt)) return;
         if (input.Pressed) altFrom = input.Pointer;
         if (!input.Released || Vector2.Distance(altFrom, input.Pointer) > 4 || !view.Contains(input.Pointer) || ui.PointerOverUi) return;
+        if (BrushAltPick(input.Pointer)) return;   // Set height: Alt-click picks the height under it
         var hit = PickAt(input.Pointer);
         if (!hit.IsNone && (k.Selection.Selected.Count != 1 || k.Selection.Selected[0] != hit)) Commands.Send("select " + Ref(hit));
     }

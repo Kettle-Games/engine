@@ -490,6 +490,9 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   to a circle (a pill for non-square rects) when its sprite is a disc; other shapes clip to the rect. `BaseMeshEffect`
   applies to script-made meshes (`MaskableGraphic`) only, not to images and text. The Input System's scroll wheel is
   120 per notch, as Unity's, and the UI module divides it back to notches.
+- **Bards-side fix, waiting for your say-so: the map screen's picture is upside down, in Unity too** (2026-12-20). The
+  fix is to drop the `Flip` in `OpenWorldSetup.BuildWorldMap`, then run Generate Open World. Kettle shows the picture
+  as Unity does and doesn't flip it itself. Details are in `notes/engine.md` (Questions).
 
 ## Render lane: HDR output (2026-12-19)
 - Auto picks HDR only when the window's display reports HDR on (SDL_PROP_DISPLAY_HDR_ENABLED); scRGB is the fallback.

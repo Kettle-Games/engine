@@ -5,6 +5,64 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **Component IDs in one lookup (20 Dec, net's ask through the Coordinator):** `SceneData.UsesComponentId(id)`
+  replaces `Workspace.UsesComponentId`'s walk of every component (CreateObject asked once per ID: about 4 ms a create
+  in 21k objects). The scene keeps component ID → object as objects are inserted and removed. `ObjectData.Components`
+  is now a `ComponentList` (a Collection that tells its object's scene what comes and goes; `foreach` uses List's
+  struct enumerator, so still 0 B; `RemoveAll` kept). A hit is checked against its object, so a stale entry never
+  refuses an undo. A component's ID must be set before it joins a scene, as the reader and commands do. 0.9 µs an ask
+  against 1.2 ms walking 21k objects (`component-ids`). live-sessions-scale: a frame with messages, 99th percentile
+  2.1 ms → 0.12–0.15 ms.
+
+- **The Play Offline load frame, looked at (20 Dec):** 1.6–1.7 s on this 4-core machine, 410 MB allocated on the
+  main thread. Of that, Bards' own building is most: ItemInventory.Start 270–290 ms (Bards builds the item wheel's
+  instrument models during loading on purpose, as its comment says), HorseRig.OnEnable about 200 ms, six BoarRig.OnEnable
+  about 190 ms and CaravanRig.OnEnable about 105 ms. These build procedural bodies, and the horse's first raycast builds the physics world, as
+  Unity does at load. The engine's parts: scene build 710–730 ms (read 82, saved fields 122, Awake 93, OnEnable 517,
+  with the scripts' time inside), and render's prepare on that frame 300 ms with 197 MB (render's lane). Tried and
+  dropped: keeping each Transform's world matrix between asks (compared against its local values and the parent's).
+  It was correct over 20k random checks and twice as fast for ten levels in a loop, but in the built game the load was
+  only ≈5% faster (within noise) and play frames were unchanged, because ahead-of-time code makes the matrices cheaply.
+  A JIT trace overstates it (175 ms of HorseRig.OnEnable).
+
+- **Terrain's meshes on the Play frame (20 Dec):** render saw the Terrain's first `Draw` take 216 ms and 151 MB, about
+  120 ms and 130 MB of it the Terrain building its flat and steep meshes. The build now starts on a worker in
+  `Terrain.Awake` and runs in four parallel passes (flat flags per triangle, which samples each mesh uses, vertices,
+  indices), with each sample's normal worked out once and the lists sized exactly before filling. Anything that
+  needs the meshes (`Draw`, a new `terrainData`, `OnDestroy`) waits for it first, in zone `terrain mesh wait`.
+  The meshes are the same as before (739,616 flat and 485,156 steep vertices; the same checksum). Measured alone:
+  about 115 ms and 134 MB before, 24–52 ms and 94 MB after. In the built player's Play frame (two runs,
+  `--stats play@30-31`), `terrain mesh build` takes 106–113 ms on a worker while the scene finishes, and
+  `terrain mesh wait` never shows, so `Draw` no longer waits. The frame's `render` went from 452 ms to about
+  298 ms, and its main-thread bytes from 410 MB to 266 MB. What's left in `render other drawers (terrain)`
+  (84–108 ms, 16.8 MB) is render uploading the meshes and the 2048² ground picture (render's lane, told).
+  `terrain-data` now warms up its sampling loop before measuring it: it flaked about 1 run in 6 on JIT tier-up.
+
+- **The Play frame's main-thread bytes (20 Dec):** 266 MB → 242 MB in the built player (`--stats play@30-31`, two
+  runs). The parts and what was cut:
+  - `scene read` 41 → 29 MB. The Overworld file is 3.7 MB, 2.6 MB of it one field (ScatterField.instances, 17,736
+    trees and rocks of `{kind, position, rotation, scale}`). The JSON reader made a string for every number to keep
+    its text. Now a number keeps its text only when that isn't the shortest form that reads back the same ("0.50",
+    "1e3"), and those are still shared by text. Objects in a list with the same member names share one names array.
+    Bards' scenes and the player prefab write back byte for byte.
+  - `scene saved fields` 42 → 31 MB. Converting the instances list was 15.4 MB ahead of time (8 MB under the JIT):
+    each element built its name string (`instances[123]`), asked `IsAsset` (a closure each time) and `IsSerializable`
+    (an attribute test that allocates ahead of time). Now names are made only for a message, `IsAsset` is a loop, and
+    `IsSerializable` is asked once per type (dropped with the type's assembly on hot reload). 5.4 MB in a bench.
+    The rest is loading assets the fields name: about 20 MB is the scatter kinds' 35 LOD meshes and materials
+    (render's `MeshAsset`/`MaterialFile`).
+  - `Terrain.Awake` 10.6 → 8.5 MB: the raw heightmap is read in 16 KB pieces on the stack instead of as one 2 MB array.
+  - Left as Bards' own: ScatterField.Awake (31 MB, builds its chunk batches), the rigs' OnEnable, ItemInventory.Start.
+    Render's 53 MB on that frame (gather 32, callbacks 21) is render's lane.
+
+- **First frames after Play (20 Dec, measured for render's note):** built Bards, lavapipe, `--stats` frame by frame
+  from 30 to 44. Frame 30 (the load) takes 1.6 s; frame 31, the first shown, 26 ms. Then every third frame waits
+  1.8–1.9 s in `render present`, and the others take 14 ms. Frames 200–230 average 655 ms. So the 1.9 s is lavapipe drawing the
+  Overworld (≈0.65 s a frame), which the headless loop (`SDL_WaitForGPUIdle` every 3 frames) shows all at once. It isn't
+  a shader warm-up. A hidden frame before the first shown one (culling off, read back) moved the waits to frames 33,
+  36… and made the load 2.9 s, so it was dropped. On real GPUs this needs no host change; how fast a frame of the
+  Overworld really is on D3D12 can only be measured on the PC.
+
 - **Terrain brushes, for the editor lane's brush UI** (20 Dec, the Coordinator's task: world authoring):
   - Kernel: `k.Terrain` (a `TerrainBrush`). `Find("Terrain")` takes an object path or #id with a Terrain component,
     or a `*.terrain.json` file, and gives a `Target(Path, Corner, Name)`.
@@ -33,12 +91,15 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
       `terrain detail-map Terrain "Grass" "Assets/…/Grass.png" [channel r|g|b|a]`; `terrain strokes Terrain`.
   - Runtime: `ITerrainEditing` (Kettle.Core.Live), implemented by the Terrain module's system. The kernel calls
     it; a UI shouldn't need to.
+  - Scatter and erase change the props dab by dab. Erase takes props out of the field's list, because Bards draws a
+    scale of 0 at full size. Running, a field that builds its colliders at Awake (Bards' `BuildColliders()` under
+    `colliderRoot`) builds them again at the stroke's end.
+  - A ground picture that tiles is laid out over the whole terrain once, the first time it is painted
+    (`TerrainData.PaintedGround`, at the tile's own detail, up to 2048² or 16 MB). The terrain then draws that.
   - Not yet:
-    - Scatter and erase show at the stroke's end, not dab by dab.
-    - Props scattered while running have no colliders.
     - Grass re-reads its map at the stroke's end (Bards' GrassField rebuilds on OnValidate).
-    - Painting a ground picture that tiles is refused with a `not yet:` line. Bards' Ground.png covers the
-      terrain once.
+    - A scatter dab allocates: the game's field list grows, and Bards' Rebuild makes its chunks again at the next
+      draw. Sculpt and paint dabs stay at 0 B.
     - For render: a paint dab re-uploads the whole picture today. `Texture2D.ChangedRows(since, out y0, out y1)` gives
       the rows to send. A sculpt dab streams the whole vertex buffer.
   - Checks: `terrain-brush` (fast, Meadow with a 64 m terrain) and `bards-terrain-brush` (slow, the Overworld).
@@ -331,6 +392,20 @@ next frame; the check steps a frame between).
   one from a file. The safer fix is a converter rule making such nested types internal; not done yet.
 - A script field of type Material (RadialMenu's segmentMaterial, SongbirdRig's bodyMaterial) naming a `.mat` isn't
   read yet: Material is the render lane's, and Core has no way for a module to add an asset type. Asked.
+- **Bards' map picture is upside down, in Unity too** (found 20 Dec, comparing with WorldPreview). The M screen shows
+  the mountain's light contour bands south of the spawn, with the Babble (which runs north to the tarn) heading
+  south from the moat, where the meadow and then the swamp are.
+  - `OpenWorldSetup` bakes both pictures with `EncodePng(Flip(rgb))`, which writes south as the PNG's top row.
+  - `BakeGround` builds its rows south first, so after the flip `Ground.png` has north at the top. Unity reads a PNG's
+    top row as the texture's top (v = 1), so the terrain is right, and the roads painted on it meet the real roads.
+  - `RenderPlayerMap` builds its rows north first, so after the same flip `World Map.png` has south at the top.
+    MapScreen's `uvRect` puts v = 1 at the north, so the picture shows north–south flipped, roads and rivers
+    included (they're baked into it). Only the badges and the player's marker come from data, so they sit on the wrong
+    ground. The castle stays put because it is at the centre.
+  - Kettle reads the PNG and the `uvRect` as Unity does (the terrain and RawImage agree), so it is faithful to that.
+  - The fix is in Bards: in `BuildWorldMap`, drop the `Flip` (one line), then run Generate Open World. Not changed
+    here (Bards is read-only). Kettle could flip that one picture on conversion, but that would only hide a Bards bug.
+    It needs the user's say-so for a branch.
 
 - **Play and Stop, the runtime side** (20 Dec, round 5's S3; the kernel and editor side is the editor lane's):
   - `Runtime.Playing`. Stopped, a game script is awake only with [ExecuteAlways] or [ExecuteInEditMode]. That's

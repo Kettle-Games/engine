@@ -64,13 +64,26 @@ public sealed class Toasts : IDisposable
         k = kernel;
         listen = e =>
         {
-            if (Quiet?.Invoke(e) == true) return;
+            if (Quiet?.Invoke(e) == true || SessionEcho(e, k.Session?.Name)) return;
             string text = Describe(k, e);
             // edits in a row (by the same hand) update one toast
             if (text != null) Keyed(new Toast { Text = text, Who = e.Who, Seq = e.Kind is EntryKind.Do or EntryKind.Redo ? e.Seq : 0,
                                                 Key = e.Kind == EntryKind.Do ? EditKey(e.Who) : null });
         };
         k.Feed.Changed += listen;
+    }
+
+    /// <summary>A shared session's own bookkeeping, not a change to tell: a file edit taken back until its place in the
+    /// session's order comes ("(waits) …"), this person's pending edits taken off and put back under another's
+    /// ("(under) …", "(over) …"), and this person's own edit coming back in its place ("Bo: …"). Without this, Bo's
+    /// one Day Cycle edit showed three times (10 → 18, 18 → 10, 10 → 18).</summary>
+    public static bool SessionEcho(Entry e, string me)
+    {
+        if (e.Kind != EntryKind.Shared || e.Who != Who.Peer || e.Label == null) return false;
+        if (e.Label.StartsWith("(waits) ", StringComparison.Ordinal) || e.Label.StartsWith("(under) ", StringComparison.Ordinal)
+            || e.Label.StartsWith("(over) ", StringComparison.Ordinal)) return true;
+        return me != null && e.Label.Length > me.Length + 1 && e.Label.StartsWith(me, StringComparison.Ordinal)
+               && e.Label[me.Length] == ':' && e.Label[me.Length + 1] == ' ';
     }
 
     /// <summary>When it answers true for a change, no toast says it (the Studio: your own edits while running with Live
@@ -261,6 +274,11 @@ public sealed class Toasts : IDisposable
                 case DeltaKind.ComponentRemoved: return $"{name} · removed a component";
                 case DeltaKind.FileCreated: return "New file " + first.Path;
                 case DeltaKind.FileDeleted: return "Deleted " + first.Path;
+                // a terrain brush stroke: "Terrain · Raise" (not the file's name and "set to 3 fields")
+                case DeltaKind.FileMoved when first.Field == "terrain stroke":
+                    return "Terrain · " + TerrainToolWord((first.New ?? first.Old)?.Get("stroke")?.Get("tool")?.AsString);
+                case DeltaKind.FileMoved when first.Field is "terrain paint" or "terrain detail":
+                    return first.Field == "terrain paint" ? "Terrain · ground layers" : "Terrain · grass maps";
                 case DeltaKind.FileMoved when first.Field != null && ListWords.Applies(first.Old, d[^1].New):   // an asset's list, in words
                     return $"{FileName(first.Path)} · {ListWords.Title(first.Field[(first.Field.LastIndexOf('.') + 1)..])}: {ListWords.Change(first.Old, d[^1].New)}";
                 case DeltaKind.FileMoved when first.Field != null:   // file set: one field of an asset
@@ -272,6 +290,16 @@ public sealed class Toasts : IDisposable
         if (gone > 0 && made == 0) return e.Label.StartsWith("delete ", StringComparison.Ordinal) ? "Deleted " + e.Label[7..] : e.Label;
         return e.Label;
     }
+
+    /// <summary>A brush's name as the pill says it: "Set" → "Set height", "Detail" → "Grass".</summary>
+    static string TerrainToolWord(string tool) => tool switch
+    {
+        null or "" => "stroke",
+        "Set" => "Set height",
+        "Detail" => "Grass",
+        "Erase" => "Erase props",
+        _ => tool,
+    };
 
     static string Name(K k, Delta d)
     {

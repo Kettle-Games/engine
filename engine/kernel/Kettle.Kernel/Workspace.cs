@@ -46,12 +46,7 @@ public sealed class Workspace
 
     public string Abs(string relative) => Root == null ? throw new CommandError("this workspace has no folder") : System.IO.Path.Combine(Root, relative);
 
-    public bool UsesComponentId(string scene, ObjectId id)
-    {
-        foreach (var o in Scene(scene).Data.Objects)
-            foreach (var c in o.Components) if (c.Id == id) return true;
-        return false;
-    }
+    public bool UsesComponentId(string scene, ObjectId id) => Scene(scene).Data.UsesComponentId(id);
 
     /// <summary>Writes every changed scene and the file index.</summary>
     public int Save()

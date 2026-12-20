@@ -53,6 +53,18 @@ public sealed class SessionServer : IDisposable
         public Value Presence = Value.Null;
         public long LastId;          // the last op id received from them (resends after a reconnect are skipped)
         public int Edits;
+        long sentBefore, heardBefore;   // over links that have ended
+        /// <summary>Bytes the server has sent them and heard from them, over every link (wires that count: TLS).</summary>
+        public long BytesSent => sentBefore + ((Wire as IWireMeter)?.BytesSent ?? 0);
+        public long BytesHeard => heardBefore + ((Wire as IWireMeter)?.BytesReceived ?? 0);
+
+        /// <summary>Ends their link (its bytes kept in the totals).</summary>
+        internal void Unwire()
+        {
+            if (Wire is IWireMeter m) { sentBefore += m.BytesSent; heardBefore += m.BytesReceived; }
+            Wire?.Dispose();
+            Wire = null;
+        }
     }
 
     /// <summary>One edit in the shared order.</summary>
@@ -88,7 +100,54 @@ public sealed class SessionServer : IDisposable
     public int TurnedAway { get; private set; }
     public event Action<string> Said;
 
-    public SessionServer(Kernel kernel, string owner = null) { Kernel = kernel; OwnerName = owner; }
+    public SessionServer(Kernel kernel, string owner = null)
+    {
+        Kernel = kernel; OwnerName = owner;
+        RememberStarts();
+    }
+
+    // ---- where the session started ----
+    // A newcomer whose copy is as the session started (the usual case: everyone has the same commit) is sent the ops
+    // since then instead of every open scene in full: kilobytes instead of megabytes. The server keeps a hash of each
+    // scene as it was when first opened here, and of each file before the first file op changed it; the newcomer
+    // checks its own against them and asks for everything ("full") if any differs.
+
+    readonly Dictionary<string, string> startScenes = new(StringComparer.Ordinal), startFiles = new(StringComparer.Ordinal);
+    /// <summary>Newcomers sent the ops since the start rather than the scenes (most at once: beyond it, scenes).</summary>
+    public int MaxOpsInWelcome = 20_000;
+
+    internal static string Hash(byte[] bytes) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes), 0, 16);
+    internal static string SceneHash(Kernel k, SceneDoc d) => Hash(System.Text.Encoding.UTF8.GetBytes(SceneFormat.Write(d.Data, k.Workspace.Files.PathOf)));
+    internal static string FileHash(Kernel k, string path) => k.Workspace.Root != null && File.Exists(k.Workspace.Abs(path)) ? Hash(File.ReadAllBytes(k.Workspace.Abs(path))) : "-";
+
+    /// <summary>Notes the start of any scene opened since (call before an edit applies).</summary>
+    void RememberStarts()
+    {
+        foreach (var d in Kernel.Workspace.Scenes.Values)
+            if (!startScenes.ContainsKey(d.Path)) startScenes[d.Path] = SceneHash(Kernel, d);
+    }
+
+    /// <summary>Notes the start of each file a file command names (its path, from or to), before it applies.</summary>
+    void RememberFiles(Value v)
+    {
+        if (v == null) return;
+        if (v.Kind == ValueKind.Array) { foreach (var x in v.Items) RememberFiles(x); return; }
+        if (v.Kind != ValueKind.Object) return;
+        foreach (var (key, x) in v.Members)
+        {
+            if (key is "path" or "from" or "to" && x.Kind == ValueKind.String)
+            {
+                if (!startFiles.ContainsKey(x.AsString) && !x.AsString.Contains("..", StringComparison.Ordinal)) startFiles[x.AsString] = FileHash(Kernel, x.AsString);
+            }
+            else RememberFiles(x);
+        }
+    }
+
+    Value Starts() => Value.Object(new List<KeyValuePair<string, Value>>
+    {
+        new("scenes", Value.Object(startScenes.Select(kv => new KeyValuePair<string, Value>(kv.Key, Value.Of(kv.Value))).ToList())),
+        new("files", Value.Object(startFiles.Select(kv => new KeyValuePair<string, Value>(kv.Key, Value.Of(kv.Value))).ToList())),
+    });
 
     /// <summary>A new connection; it says hello next.</summary>
     public void Connect(IWire wire)
@@ -139,8 +198,9 @@ public sealed class SessionServer : IDisposable
             if (S(m, "t") == "hello") Hello(w, m);
             else { w.Send(Msg("bye", ("why", Value.Of("say hello first")))); w.Dispose(); }
         }
-        foreach (var p in people.ToList())
+        for (int i = 0; i < people.Count; i++)   // by index: no list made each pump (Handle doesn't add people)
         {
+            var p = people[i];
             if (p.Wire == null) continue;
             while (p.Wire != null && p.Wire.TryReceive(out var m)) { n++; p.Heard = now; Handle(p, m); }
             if (p.Wire != null && !p.Wire.Open) Left(p, "connection lost");
@@ -177,8 +237,7 @@ public sealed class SessionServer : IDisposable
         {
             // the same client coming back over a new link (the old one died without us noticing): the new one wins
             if (instance == null || p.Instance != instance) { Bye(w, name + " is already here"); return; }
-            p.Wire.Dispose();
-            p.Wire = null;
+            p.Unwire();
         }
         if (invite == null)
         {
@@ -208,11 +267,13 @@ public sealed class SessionServer : IDisposable
         welcome.Add(("checkpoints", Value.Object(checkpoints.Select(c => new KeyValuePair<string, Value>(c.Key, Value.Of(c.Value))).ToList())));
         if (since >= 0 && since <= Seq)
             welcome.Add(("ops", Value.Array(ops.Where(o => o.Seq > since).Select(OpMessage))));
-        else
+        else if (m.Get("full") is not { Kind: ValueKind.Bool, AsBool: true } && ops.Count <= MaxOpsInWelcome)
         {
-            welcome.Add(("files", FilesNow()));
-            welcome.Add(("scenes", Value.Object(Kernel.Workspace.Scenes.Values.Select(d => new KeyValuePair<string, Value>(d.Path, Value.Of(SceneFormat.Write(d.Data, Kernel.Workspace.Files.PathOf)))).ToList())));
+            // everything since the start, if their copy is as it started (they check, and ask for it all if not)
+            welcome.Add(("start", Starts()));
+            welcome.Add(("ops", Value.Array(ops.Select(OpMessage))));
         }
+        else Everything(welcome);
         w.Send(Msg("welcome", welcome.ToArray()));
         Tell($"{p.Name} joined as {p.Role.ToString().ToLowerInvariant()}");
         SendPeople();
@@ -308,6 +369,10 @@ public sealed class SessionServer : IDisposable
     }
 
     /// <summary>An owner asks for a new invite (secure sessions only): the token comes back to them alone.</summary>
+    /// <summary>The address others join at (this machine's on its network, as <c>kettle serve</c> shows it), sent with
+    /// each invite made in a session: the owner may have joined by loopback, which is no use to anyone else.</summary>
+    public string JoinAddress;
+
     void Invite(Person p, Value m)
     {
         bool known = Enum.TryParse<Role>(S(m, "role") ?? "editor", true, out var role);
@@ -319,13 +384,12 @@ public sealed class SessionServer : IDisposable
         string[] folders = m.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : null;
         string token = Invites.Make(role, S(m, "name"), folders);
         Tell($"{p.Name} made an invite for {(S(m, "name") ?? "anyone")} as {role.ToString().ToLowerInvariant()}");
-        p.Wire.Send(Msg("invited", ("token", Value.Of(token)), ("role", Value.Of(role.ToString().ToLowerInvariant())), ("name", Value.Of(S(m, "name")))));
+        p.Wire.Send(Msg("invited", ("token", Value.Of(token)), ("role", Value.Of(role.ToString().ToLowerInvariant())), ("name", Value.Of(S(m, "name"))), ("at", Value.Of(JoinAddress))));
     }
 
     void Left(Person p, string why)
     {
-        p.Wire?.Dispose();
-        p.Wire = null;
+        p.Unwire();
         foreach (var k in locks.Where(x => x.Value == p).Select(x => x.Key).ToList()) locks.Remove(k);
         Tell($"{p.Name} left ({why})");
         SendPeople();
@@ -365,6 +429,7 @@ public sealed class SessionServer : IDisposable
             case "beat": p.Wire.Send(Beat); break;
             case "ping": p.Wire.Send(Msg("pong", ("n", m.Get("n") ?? Value.Null), ("seq", Value.Of(Seq)))); break;
             case "bye": Left(p, "said bye"); break;
+            case "full": Full(p); break;
             default: p.Wire.Send(Msg("refused", ("id", Value.Of(-1)), ("why", Value.Of($"unknown message \"{S(m, "t")}\"")))); break;
         }
     }
@@ -385,6 +450,9 @@ public sealed class SessionServer : IDisposable
         Command cmd;
         try { cmd = Command.FromValue(m.Get("cmd")); }
         catch (Exception x) when (x is FormatException or InvalidOperationException or KeyNotFoundException) { Refuse(p, id, "unreadable edit: " + x.Message); return; }
+        OpenScenes(Kernel, m.Get("cmd"));
+        RememberStarts();
+        if (TouchesFiles(cmd)) RememberFiles(m.Get("cmd"));
         Entry e;
         try { e = Kernel.ApplyShared(cmd, Who.Peer, $"{p.Name}: {label}"); }
         catch (CommandError ce) { Refuse(p, id, $"\"{label}\" can't apply: {ce.Message}"); return; }
@@ -468,6 +536,30 @@ public sealed class SessionServer : IDisposable
     }
 
     /// <summary>The files the session's file commands changed, as they are now (for a joiner who gets a snapshot).</summary>
+    /// <summary>The saved data as it is now: the files file commands touched, and every open scene in full.</summary>
+    void Everything(List<(string, Value)> welcome)
+    {
+        welcome.Add(("files", FilesNow()));
+        welcome.Add(("scenes", Value.Object(Kernel.Workspace.Scenes.Values.Select(d => new KeyValuePair<string, Value>(d.Path, Value.Of(SceneFormat.Write(d.Data, Kernel.Workspace.Files.PathOf)))).ToList())));
+    }
+
+    /// <summary>A newcomer whose copy didn't start where the session did: everything, as a welcome of its own.</summary>
+    void Full(Person p)
+    {
+        FullWelcomes++;
+        var welcome = new List<(string, Value)>
+        {
+            ("person", Value.Of(p.Id)), ("role", Value.Of(p.Role.ToString().ToLowerInvariant())), ("seq", Value.Of(Seq)),
+            ("lastId", Value.Of(p.LastId)), ("name", Value.Of(p.Name)), ("project", Value.Of(Kernel.Project?.Name)),
+            ("checkpoints", Value.Object(checkpoints.Select(c => new KeyValuePair<string, Value>(c.Key, Value.Of(c.Value))).ToList())),
+        };
+        Everything(welcome);
+        p.Wire.Send(Msg("welcome", welcome.ToArray()));
+    }
+
+    /// <summary>Newcomers whose copy differed from the session's start, so were sent everything.</summary>
+    public int FullWelcomes { get; private set; }
+
     Value FilesNow()
     {
         var w = Kernel.Workspace;
@@ -475,6 +567,25 @@ public sealed class SessionServer : IDisposable
             ? Value.Object(("path", Value.Of(path)), ("exists", Value.Of(true)), ("id", Value.Of(f.Id.ToString())),
                 ("labels", Value.Array(f.Labels.Select(Value.Of))), ("bytes", Value.Of(Convert.ToBase64String(File.ReadAllBytes(w.Abs(path))))))
             : Value.Object(("path", Value.Of(path)), ("exists", Value.Of(false)))));
+    }
+
+    /// <summary>Opens the project's scenes an edit names that aren't open here yet: each person edits the scene they have
+    /// open, and the server (or another's copy) may have only the start scene open. Only scenes in the project's file
+    /// index: an edit can't make anyone open a path of its choosing.</summary>
+    internal static void OpenScenes(Kernel k, Value v)
+    {
+        if (v == null) return;
+        if (v.Kind == ValueKind.Array) { foreach (var x in v.Items) OpenScenes(k, x); return; }
+        if (v.Kind != ValueKind.Object) return;
+        foreach (var (key, x) in v.Members)
+        {
+            if (key == "scene" && x.Kind == ValueKind.String)
+            {
+                string path = x.AsString;
+                if (!k.Workspace.Scenes.ContainsKey(path) && k.Workspace.Files.Get(path) != null) k.Workspace.Open(path);
+            }
+            else OpenScenes(k, x);
+        }
     }
 
     static bool Touches(Command c, Func<Command, bool> what) => what(c) || (c is Group g && g.Commands.Any(x => Touches(x, what)));
@@ -627,7 +738,7 @@ public sealed class SessionServer : IDisposable
 
     public void Dispose()
     {
-        foreach (var p in people) { p.Wire?.Send(Msg("bye", ("why", Value.Of("the session ended")))); p.Wire?.Dispose(); p.Wire = null; }
+        foreach (var p in people) { p.Wire?.Send(Msg("bye", ("why", Value.Of("the session ended")))); p.Unwire(); }
         foreach (var (w, _) in waiting) w.Dispose();
     }
 }

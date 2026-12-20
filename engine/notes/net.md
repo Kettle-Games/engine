@@ -5,6 +5,95 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Terrain strokes in a session: undo across another's strokes (20 Dec)
+
+The check `live-sessions-terrain` (in one process, on CI):
+- Ada and Bo stroke the same terrain layer at once. Both strokes are sent with index -1, and the server appends them in
+  its order.
+- Then they undo and redo across each other's strokes.
+- They also add a paint layer each, and Ada undoes hers.
+
+This first failed: a stroke's undo took it out by index, and once Bo's undo moved Ada's stroke, her undo was refused
+("no stroke 2"). After that her stack was stuck. Engine fixed it (457eaff): the undo carries the stroke it takes out
+and finds it near its index, and paint layers and detail maps are undone by name. Every copy's terrain file stays the
+server's, with nothing refused.
+
+### A newcomer gets the ops since the start, not every scene (20 Dec)
+
+Before this, anyone joining with no history in the session (`since` -1: everyone's first join) got every open scene in
+full. For Bards that was 4 MB of Overworld text and a 170 ms stall on the server. Now:
+- The server keeps a hash of each scene as it was when first opened, and of each file before the first file op
+  changed it (`path`, `from`, `to` of file commands).
+- A newcomer's welcome is all the ops since the start, plus those hashes ("start").
+- The newcomer checks its own copy against the hashes: each scene as `SceneFormat.Write` gives it, and each file's
+  bytes, with nothing pending here. If any differs (an uncommitted change, another commit), it sends "full". The
+  server answers with the old welcome, every scene and the touched files (`FullWelcomes` counts these).
+- More than `MaxOpsInWelcome` (20,000) ops: scenes, as before.
+- A reconnect (`since` ≥ 0) is unchanged: the ops after `since`.
+
+Measured:
+- `live-sessions-scale`, 21,000 objects, 156 ops: a late joiner now gets 47 KB in about 330 ms (most of that is
+  hashing its own scene), against 7 MB and 770 ms before. One whose copy differs gets everything: 7 MB, about 1 s.
+- `bards-session`: the agent and Cy each receive 12–15 KB (it was 4 MB), and no one was sent everything.
+- The longest server pump (about 200 ms) is now the first Overworld edit: that's when the server opens the scene and
+  hashes it, once.
+
+### Bards live-editing session: serve, two Studios, an agent and a late joiner over TLS (20 Dec)
+
+The editor counterpart of the multiplayer sweep, as the check `bards-session` (Slow; skipped without the converted
+Bards, so not on CI). Five copies of the converted project: the server's, Ada's, Bo's, Cy's and the agent's. The big
+folders nobody writes are linked; each copy has its own `.kettle` with the script cache shared. `kettle serve --secure
+--stats` runs, and each person joins with an invite from `kettle invite`. Ada, Bo and Cy are headless Studios
+(`kettle join … --headless --script`); the agent is `kettle do --join … --role agent`. The check starts each program
+when the one before reaches its mark in its output. Bo goes first, then Ada; the agent starts once Bo has placed the
+flower, and Cy once Ada has redone. The scripts wait on each other with `await N SECONDS` (the edit numbers below).
+
+What happens, and what it shows:
+- Ada clicks Stop: her game's dump has no bard. Ada clicks Play: Bo's game runs too (his dump has the bard).
+- Live edit on: Ada sets the Old Oak's x to 99 (#1), and Bo sets the Day Cycle's start hour to 18 (#2). Each sees
+  both, running and saved.
+- Live edit off on Bo: he drags a flower in. It runs for him only: Ada's and Cy's `diff` don't name it.
+- The agent creates three boulders by command (#3–5). It then uses the terrain brushes that just arrived from
+  engine (#6–8): a raise stroke (a mound), a paint layer "Trodden", and a paint stroke of it beside the rocks.
+  These are `file-terrain-stroke` and `file-terrain-entry` commands, so they go through the session like other file
+  edits. Every Studio's running terrain follows, and Cy gets them in his welcome. Ada's picture from above shows the
+  mound, the stripe and the rocks. The `terrains` folder is copied, not linked, so the strokes are each copy's own.
+- Ada's `undo mine` (#9) takes back the oak, and only it: the hour, the rocks and the terrain stay. Her `redo mine` is
+  #10.
+- Cy joins late, while the game runs, and gets the oak, the hour and the rocks. Cy scales a rock (#11).
+- Bo clicks Stop, then "Keep them" on his toast: the flower is #12, and everyone's scene has it.
+- At the end, all five copies' files are byte-identical. That includes the Overworld scene, the Day Cycle asset and the terrain file.
+
+Found and fixed on the way:
+- The server only had the project's start scene (the Menu) open. Every Overworld edit was refused: "scene
+  scenes/Overworld.scene.json isn't open". Now an edit opens the scene it names on the server and on every client
+  (`SessionServer.OpenScenes`), if that scene is in the project's file index. Nobody can make others open a path of
+  their choosing.
+- The server's pump made a list of people on every call. Now it goes by index: a quiet pump allocates nothing.
+- Studio scripts' and `kettle do`'s `await N` gave up after 60 s. Now `await N SECONDS` (out of lane, in
+  hosts/Editor). A late joiner loading Bards takes longer than that.
+
+Measured. `kettle serve --stats` prints the server's pump cost (quiet and busy) and each person's bytes:
+- A quiet pump takes about 1 µs and allocates 0 B (66,000 quiet pumps in the run).
+- Before the smaller welcome above: pumps with messages averaged 5 ms, at most 160 ms. The cost was the welcome: a person with no history in the session
+  (the agent, and Cy) gets every open scene in full, and the Overworld is 3.7 MB of text. That was 4 MB to each of them
+  and 1.9 MB allocated on average per busy pump.
+- Ada and Bo, in from the start, received about 38 KB in 77 s and sent 2–8 KB.
+- `live-sessions-scale` (in one process, on CI) measures the server with 21,000 objects. Three people present every
+  frame (their camera and pointer), Ada drags an object (an edit every 6 frames), Bo sets a field twice a second and
+  the agent creates an object every second, for 10 s at 60 fps:
+  - a quiet server frame: 0.1 µs, 0 B;
+  - a frame with messages: about 0.1 ms on average, 99th percentile about 3.5 ms, at most about 6 ms;
+  - each person sends about 14 KB/s and receives about 45 KB/s (the others' presences);
+  - a late joiner catches up in about 0.8 s and receives 7 MB.
+- The slow frames are the agent's creates, about 4 ms each with 21,000 objects. `CreateObject` checks that each new
+  ID is free with `Workspace.UsesComponentId`, which walks every component in the scene, once per new ID. That is
+  kernel code (not ours); told the Coordinator.
+
+Not done:
+- Bo's own feed shows his Day Cycle edit three times (10 → 18, 18 → 10, 10 → 18). A file edit is taken back until its
+  place in the order comes, by design, and the feed's toasts show that wait as edits. That's for the editor's feed.
+
 ### Bards' multiplayer coverage: two built players by room code, and four (20 Dec)
 
 The multiplayer half of the coverage sweep. The results are a column in STATUS.md's Bards table, with pictures from
@@ -745,3 +834,70 @@ it in `Messages`. `redo` of an undo applies the undone edit's forward command ag
 value comes back even if others changed it in between: `Op.Undid`. `back NAME` and `revert #N` still refuse over a
 later edit by someone else. live-sessions checks it with two people changing one field: ada's undo over bo's colour
 gives the oak its earlier colour for everyone, ada is told and bo isn't; bo's undo and redo then give his blue back.
+
+### Two machines: `kettle share`, try-bards -Share/-Join, docs/TrySession.md (20 Dec)
+
+The Coordinator asked for the "two machines" item on the ReplacingMain checklist to be easy and checked from the
+user's Windows PC.
+
+**Editing together**
+- `kettle share` (hosts/Editor/Share.cs) mirrors the project into `.kettle/share`. Only what changed is copied
+  (size and time); `.kettle/serve` is kept so the certificate and links survive; the rest of `.kettle` is cleared so an
+  old session log can't replay.
+- It runs `kettle serve --any --until-empty` on that copy as a child process, with its log in `.kettle/share.log`.
+- It makes a fresh owner invite and a fresh link for the others, then runs `kettle join` on the project itself as the
+  owner.
+- When the owner's editor closes, the session runs on until the last person leaves.
+- The server is a separate process on a separate copy, because two kernels writing one folder would fight over
+  `session.log`.
+- try-bards `--share` and `--join <link>` convert Bards without building the game (the Studio doesn't need the
+  player, so a joining machine needs no C++ tools).
+- `try-bards.ps1` now passes no empty Bards argument. PowerShell 7 passes `''` on as an argument of its own, and
+  `kettle bards` now ignores one.
+
+**Addresses**
+- `kettle serve --any` shows the LAN address (`RoomCode.LocalLanAddress`), not the host name, which doesn't always
+  resolve on a home network.
+- The server sends that address with every invite made in the session ("at"). The owner of a share joined by loopback,
+  so links made in the Studio used to say 127.0.0.1.
+
+**Measured**
+- On converted Bards: the first mirror is 1,119 files in 0.4 s; after that it is 2 files.
+- A second copy joins by the link and is in sync in 14 s, with 2 edits and the scenes byte-identical across host,
+  friend and server.
+
+**Check**
+- `live-sessions-share` (slow, runs on Windows CI as well): two rounds of share plus a join by the link at the LAN
+  address.
+- The TLS check covers invite links naming the server's address.
+- The try-bards check covers `--join` without a link, and on PowerShell `-Share -Play` and `-Join` with an address.
+
+**Found while writing TrySession.md**
+- Bards can't be played over the internet by room code. Bards' Join field (MainMenu, Bards' own script) takes six
+  characters, and a public IPv4 address needs seven. TryBards.md said forwarding UDP 7777 was enough; it isn't.
+- What works today: a VPN on a private range (ZeroTier's 10.x/172.x), with `KETTLE_ROOM_ADDRESS` set to the VPN
+  address on the host, since `LocalLanAddress` prefers the interface with a gateway.
+- The real fix is the Steam relay (a lobby carrying the code) in the SessionController replacement. That needs Steam
+  and two accounts to check, so it is noted for the Coordinator, not done.
+
+### Bards' rooms through Steam's relay (20 Dec)
+
+The Coordinator approved this after the six-character finding.
+- `NetworkManager.DefaultTransport` (static) is the transport every manager made from then on starts with. The new
+  `HostRoom(maxPlayers)` hosts through it, or over UDP on Port.
+- The player's `SteamRooms`, run before the game boots, starts Steam when the game is given `--steam` or was started by
+  Steam (SteamAppId is set). It then sets Steam as both the default and the running manager's transport: one
+  SteamTransport, restarted for each room.
+  - A command-line session (--host, --join, --room) still starts Steam in StartNetwork.
+  - With no Steam it warns and stays on LAN codes. Checked: Meadow built with `--steam` and no steam_api says so and
+    runs.
+- games/Bards/replacements/Network/SessionController.cs (out of lane, approved):
+  - CreateRoom → HostRoom, and JoinCode = manager.RoomCode, which is null until the lobby opens; Update shows the code
+    when it comes.
+  - JoinRoom → manager.JoinRoom. Without a transport a code must decode as LAN; with Steam the lobby search decides.
+  - Checked by running the converted scratch copy with the new file: `net-bards-room` passes, so the LAN path is
+    unchanged.
+- `netcode-rooms` now also does what Bards' buttons do with Steam as the default: managers made after the default was
+  set use it, there's no code until the lobby opens, a six-character code, and a join typed with a space and in lower
+  case.
+- Not checked: real Steam with two accounts. It's the user's check, and docs/TrySession.md says how.

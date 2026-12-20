@@ -28,6 +28,17 @@ public sealed class Project
     /// <summary>Per-target overrides: target name → setting name → value (as JSON text). Only what the project sets.</summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> TargetOverrides { get; private set; }
         = new Dictionary<string, IReadOnlyDictionary<string, string>>();
+    /// <summary>The game's Steam app id (<c>"steam": {"appId"}</c>), or null when it isn't on Steam. A build records it
+    /// in build.json, and the player hands it to Steam when the game wasn't launched by Steam (what a steam_appid.txt
+    /// beside the program does in development; the file itself isn't shipped).</summary>
+    public string SteamAppId { get; private set; }
+    /// <summary>The Steam depot builds go into (<c>"steam": {"depot"}</c>); a target can name its own
+    /// (<c>targets.linux.steamDepot</c>).</summary>
+    public string SteamDepot { get; private set; }
+    /// <summary>Steam's library for each runtime (<c>"steam": {"libraries": {"win-x64": "…/steam_api64.dll"}}</c>), relative
+    /// to the project: copied beside the program of a build for that runtime. Steam's own redistributable file, from
+    /// the game's Steamworks SDK; Kettle doesn't carry it.</summary>
+    public IReadOnlyDictionary<string, string> SteamLibraries { get; private set; } = new Dictionary<string, string>();
 
     public string PathOf(string relative) => Path.GetFullPath(Path.Combine(Root, relative));
 
@@ -77,7 +88,24 @@ public sealed class Project
                 targets[target.Name] = o;
             }
         p.TargetOverrides = targets;
+        if (r.TryGetProperty("steam", out var st) && st.ValueKind == JsonValueKind.Object)
+        {
+            p.SteamAppId = Id(st, "appId");
+            p.SteamDepot = Id(st, "depot");
+            var libs = new Dictionary<string, string>();
+            if (st.TryGetProperty("libraries", out var l) && l.ValueKind == JsonValueKind.Object)
+                foreach (var x in l.EnumerateObject()) if (x.Value.ValueKind == JsonValueKind.String) libs[x.Name] = x.Value.GetString();
+            p.SteamLibraries = libs;
+        }
         return p;
+    }
+
+    /// <summary>A Steam id, written as a number or a string; null when missing or 0 (Steam ids start at 1).</summary>
+    static string Id(JsonElement e, string name)
+    {
+        if (!e.TryGetProperty(name, out var v)) return null;
+        string s = v.ValueKind switch { JsonValueKind.Number => v.GetRawText(), JsonValueKind.String => v.GetString(), _ => null };
+        return s != null && ulong.TryParse(s.Trim(), out ulong n) && n > 0 ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
     }
 
     static string Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

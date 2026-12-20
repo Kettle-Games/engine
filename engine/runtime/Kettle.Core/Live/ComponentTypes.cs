@@ -51,12 +51,28 @@ public sealed class FieldBinding
     internal static bool IsAsset(Type t) =>
         typeof(Texture).IsAssignableFrom(t) || t == typeof(Sprite)
         || typeof(ScriptableObject).IsAssignableFrom(t) && !typeof(NamedAsset).IsAssignableFrom(t)
-        || Runtime.AssetTypes.Exists(a => a.IsAssignableFrom(t));
+        || ModuleAsset(t);
+
+    static bool ModuleAsset(Type t)
+    {
+        foreach (var a in Runtime.AssetTypes) if (a.IsAssignableFrom(t)) return true;   // a loop: no closure for each value
+        return false;
+    }
 
     /// <summary>A game's own [Serializable] class or struct, saved as an object of its fields (Unity's nested data).</summary>
-    internal static bool IsSerializable(Type t) =>
-        !t.IsPrimitive && !t.IsEnum && t != typeof(string) && !t.IsArray && !t.IsGenericType && !typeof(Object).IsAssignableFrom(t)
-        && !typeof(Delegate).IsAssignableFrom(t) && t.IsDefined(typeof(SerializableAttribute), false);
+    internal static bool IsSerializable(Type t)
+    {
+        // asked for every element of a saved list (17k scatter instances in Bards' Overworld), and the attribute test
+        // allocates ahead of time: so it's asked once per type
+        lock (plainFields)
+        {
+            if (serializable.TryGetValue(t, out bool known)) return known;
+            return serializable[t] = !t.IsPrimitive && !t.IsEnum && t != typeof(string) && !t.IsArray && !t.IsGenericType
+                && !typeof(Object).IsAssignableFrom(t) && !typeof(Delegate).IsAssignableFrom(t) && t.IsDefined(typeof(SerializableAttribute), false);
+        }
+    }
+
+    static readonly Dictionary<Type, bool> serializable = new();
 
     static readonly Dictionary<Type, FieldBinding[]> plainFields = new();
 
@@ -64,7 +80,10 @@ public sealed class FieldBinding
     internal static void Forget(Assembly assembly)
     {
         lock (plainFields)
+        {
             foreach (var t in plainFields.Keys.Where(t => t.Assembly == assembly).ToList()) plainFields.Remove(t);
+            foreach (var t in serializable.Keys.Where(t => t.Assembly == assembly).ToList()) serializable.Remove(t);
+        }
     }
 
     /// <summary>The saved fields of a [Serializable] type or a data asset, as Unity saves them: public fields and
@@ -120,7 +139,10 @@ public sealed class FieldBinding
 
     internal object Raw(Behaviour b) => field.GetValue(b);
 
-    public static object FromValue(Value v, Type t, LiveScene scene, string name)
+    public static object FromValue(Value v, Type t, LiveScene scene, string name) => FromValue(v, t, scene, name, -1);
+
+    // index ≥ 0: the value is name[index] of a list (its name is only made for a message)
+    static object FromValue(Value v, Type t, LiveScene scene, string name, int index)
     {
         try
         {
@@ -131,11 +153,11 @@ public sealed class FieldBinding
                 if (t.IsArray)
                 {
                     var a = Array.CreateInstanceFromArrayType(t, v.Count);
-                    for (int i = 0; i < v.Count; i++) a.SetValue(FromValue(v[i], element, scene, $"{name}[{i}]"), i);
+                    for (int i = 0; i < v.Count; i++) a.SetValue(FromValue(v[i], element, scene, name, i), i);
                     return a;
                 }
                 var list = NewList(t);
-                for (int i = 0; i < v.Count; i++) list.Add(FromValue(v[i], element, scene, $"{name}[{i}]"));
+                for (int i = 0; i < v.Count; i++) list.Add(FromValue(v[i], element, scene, name, i));
                 return list;
             }
             if (t == typeof(float)) return (float)v.AsNumber;
@@ -179,10 +201,12 @@ public sealed class FieldBinding
         }
         catch (Exception e) when (e is InvalidOperationException or OverflowException or ArgumentException or FormatException)
         {
-            throw new FormatException($"{name}: {v.ToJson()} doesn't fit a {t.Name} ({e.Message})");
+            throw new FormatException($"{Named(name, index)}: {v.ToJson()} doesn't fit a {t.Name} ({e.Message})");
         }
-        throw new FormatException($"{name}: fields of type {t.Name} aren't authorable yet");
+        throw new FormatException($"{Named(name, index)}: fields of type {t.Name} aren't authorable yet");
     }
+
+    static string Named(string name, int index) => index < 0 ? name : $"{name}[{index}]";
 
     [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "the list type is a field's own, which the behaviour's type keeps")]
     static System.Collections.IList NewList(Type t) => (System.Collections.IList)Activator.CreateInstance(t)!;

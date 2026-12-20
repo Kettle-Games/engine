@@ -134,13 +134,24 @@ public sealed partial class SceneRenderer
         if (t == null) return whiteTexture;
         // only a texture this renderer made (another renderer, or the UI, may have cached its own there)
         if (t.gpu is GpuTexture g && t.gpuVersion == t.version && madeTextures.Contains(g)) return g;
+        // only some rows changed (a brush painting it): just those go, with the frame's uploads
+        if (t.gpu is GpuTexture had && had.Width == t.width && had.Height == t.height && t.ChangedRows(t.gpuVersion, out int y0, out int y1)
+            && madeTextures.Contains(had))
+        {
+            rowUploads.Add((had, t, y0, y1, true));
+            t.gpuVersion = t.version;
+            return had;
+        }
+        using var _ = textureZone.Begin();
         int was = t.gpu is GpuTexture old ? madeTextures.IndexOf(old) : -1;
         if (was >= 0) { madeTextures[was].Dispose(); madeTextures.RemoveAt(was); madeFor.RemoveAt(was); }
         int w = t.width, h = t.height, row = w * 4;
-        var flipped = new byte[row * h];
+        var flipped = System.Buffers.ArrayPool<byte>.Shared.Rent(row * h);   // not a new 16 MB array for Bards' ground
         var src = t.Pixels;
         for (int y = 0; y < h; y++) src.Slice(y * row, row).CopyTo(flipped.AsSpan((h - 1 - y) * row, row));
-        var tex = Device.CreateTexture(w, h, GpuFormat.Rgba8Srgb, flipped, string.IsNullOrEmpty(t.name) ? "Texture2D" : t.name);
+        GpuTexture tex;
+        try { tex = Device.CreateTexture(w, h, GpuFormat.Rgba8Srgb, flipped.AsSpan(0, row * h), string.IsNullOrEmpty(t.name) ? "Texture2D" : t.name); }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(flipped); }
         madeTextures.Add(tex); madeFor.Add(t);
         t.gpu = tex; t.gpuVersion = t.version;
         return tex;

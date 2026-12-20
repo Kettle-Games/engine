@@ -7,6 +7,8 @@
   .\engine\try-bards.ps1                      # finds C:\Projects\bards, converts, builds, then asks: play or Studio
   .\engine\try-bards.ps1 D:\Work\bards -Play  # Bards somewhere else; play straight away
   .\engine\try-bards.ps1 -Studio -Reuse       # open the last build in the Studio editor, without converting again
+  .\engine\try-bards.ps1 -Share               # edit together: the Studio in a session, and a link for the others
+  .\engine\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/...   # join the session that link names
 
 .NOTES
   The converted project and the built game go in %LOCALAPPDATA%\Kettle\bards (or -Out), never in Bards or in this
@@ -19,6 +21,10 @@ param(
     [switch] $Play,
     [switch] $Studio,
     [switch] $BuildOnly,
+    # edit together: open the Studio editor in a session other machines join (prints the link they need)
+    [switch] $Share,
+    # join a session from the link the sharing machine printed (kettle://join/...)
+    [string] $Join,
     [switch] $Reuse,
     # stop after checking what's needed (used by the engine's checks)
     [switch] $CheckOnly
@@ -47,7 +53,9 @@ if (-not $sdk10) {
 
 # 2. on Windows, Microsoft's C++ linker: the game is compiled ahead of time (NativeAOT), which links with it
 $onWindows = ($env:OS -eq 'Windows_NT')
-if ($onWindows) {
+# sharing or joining opens the Studio editor only: no game is built, so the C++ tools aren't needed
+$together = $Share -or $Join
+if ($onWindows -and -not $together) {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     $vc = $null
     if (Test-Path $vswhere) {
@@ -90,8 +98,9 @@ if ($Bards) {
     }
 }
 
-$picked = @($Play, $Studio, $BuildOnly) | Where-Object { $_ }
-if ($picked.Count -gt 1) { Fail 'choose one of -Play, -Studio and -BuildOnly.' }
+$picked = @($Play, $Studio, $BuildOnly, $Share, [bool]$Join) | Where-Object { $_ }
+if ($picked.Count -gt 1) { Fail 'choose one of -Play, -Studio, -BuildOnly, -Share and -Join.' }
+if ($Join -and $Join -notmatch '^kettle://join/') { Fail "-Join takes the link the sharing machine printed (kettle://join/...), not '$Join'." }
 
 if ($CheckOnly) {
     Write-Host "ready: .NET SDK $(($sdk10 | Select-Object -First 1) -replace ' .*', ''), Bards at $Bards"
@@ -99,11 +108,15 @@ if ($CheckOnly) {
 }
 
 # 4. kettle bards: convert, build, then play or open the Studio editor
-$kettleArgs = @('bards', $Bards)
+# no folder given: none passed (PowerShell 7 passes an empty string on as an argument of its own)
+$kettleArgs = @('bards')
+if ($Bards) { $kettleArgs += $Bards }
 if ($Out) { $kettleArgs += @('--out', $Out) }
 if ($Play) { $kettleArgs += '--play' }
 if ($Studio) { $kettleArgs += '--studio' }
 if ($BuildOnly) { $kettleArgs += '--build-only' }
+if ($Share) { $kettleArgs += '--share' }
+if ($Join) { $kettleArgs += @('--join', $Join) }
 if ($Reuse) { $kettleArgs += '--reuse' }
 $env:KETTLE_BARDS_COMMAND = '.\engine\try-bards.ps1'
 Write-Host 'compiling the Kettle editor (a minute or two the first time)...'

@@ -426,6 +426,7 @@ Parity with Bards' WorldPreview (docs/status/render/parity-*.png):
 - The river view's streaks were thin and long across the water at a grazing view, where the preview shows short
   dashes. Fixed: see "River streaks far from the origin" below.
 - No distant mountains in the river view. They are the terrain's edge, 900–1000 m out, under fog capped at 0.87.
+  See "The far mountains" below.
 
 ### River streaks far from the origin (20 Dec)
 The thin lines across Bards' rivers came from the streak and sparkle patterns' frame. Bards' shader takes the river's
@@ -459,3 +460,95 @@ pipeline for it, so the walls seen from inside are their inner faces, not a cull
 comes from ThirdPersonCamera's riding distance and its collision probe, which ignores the horse's and caravan's
 colliders while the rider is busy (line 355). That is the engine lane's.
 
+### The far mountains (20 Dec)
+Looking south down the river toward the rim (eye 25.3,43.4,-165.6, a little above the horizon), the rim mountains
+are drawn: with fog off they fill the band above the horizon. With Bards' fog they are 87% fog (the distance fog at
+its cap; checked per pixel: past 0.8, under 0.99, no draw fade) and then about a quarter more under the height fog.
+Bards' fog colour is the sky behind (fogSkyMatch), so what is left is a silhouette only 4–5 levels off the sky, a
+touch warmer. The morning ground mist then covers that. Without the mist, and with depth of field and TAA off (quality
+low), the step at the mountains' top edge is still only those few levels. So Kettle follows Bards' fog formulas, and
+at 10:00 the mountains melt into the sky. WorldPreview shows them because it has its own simpler fog and the Golden
+Afternoon sky. Whether Unity at 10:00 shows more needs a Unity shot from the same spot. If it does, the place to look
+is the sky's vibrance above the horizon against the fog colour (the sky shader's `BardsSkyVibrance` and
+`_BardsFogSky`), since that difference is all the silhouette is made of. Depth of field also blurs the far band
+strongly in Kettle (Bards' volume asks for it).
+
+
+### The first frames after Play (20 Dec)
+
+Measured in the built Bards (lavapipe, 960×540, Play Offline at frame 30, `--stats` per frame). Frame 30 is the
+scene coming in (≈1.2 s: scene build, OnEnable, ItemInventory.Start, the rigs: engine and game, not render). Frames
+31 and 32 then spent ≈0.55–0.66 s each in **render gather**, all of it in `SDL_WaitForGPUFences`: every new mesh
+(and skinned mesh, bone weights, vertex extras) was uploaded with `UploadNow`, which submits and waits for the GPU, so
+the first wait drained the GPU's queue (the previous frame) and the rest waited once each. New meshes now make their
+buffers and stream into them with the frame's other uploads (as changed meshes already did): frame 31 takes 31 ms. What
+is left is ≈1.9 s of **render present** on frame 32. That is not a first-frame cost (engine measured it, de306b2,
+notes/engine.md). Lavapipe takes ≈0.65 s of GPU time for each Overworld frame, and the headless loop waits for the GPU
+every third frame, so three frames' GPU time shows up together on frames 32, 35, 38… (frames 200–230 average 655 ms).
+A hidden warm-up frame made loading worse, so it was dropped. New profiler zones: `render mesh upload`, `render model load`.
+`SceneRenderer.Preload(path)` uploads a scene's kmodels before its first frame (engine wires it).
+
+### Painted rows only (20 Dec)
+
+A terrain brush painting Bards' Ground picture (2048²) calls `Texture2D.ApplyRows(y0, y1)` each dab. `ResolveTexture`
+(sRGB, made upside down) and `LinearTexture` (data, as stored) now check `ChangedRows(theirVersion, …)`. When only
+rows changed and the size is the same, they queue those rows. `UploadTextureRows` sends them with the frame's other
+uploads, using `GpuFrame.UploadRows` (a partial upload never cycles the texture). ResolveTexture's rows are flipped
+into a buffer that grows to the biggest brush and then stays. Before this, each dab made a new 16 MB array and a new
+texture. render-flat-terrain paints rows 2..5 of its layer. It checks that the result equals a whole Apply of the
+same pixels and that frames painting rows allocate 0 B.
+
+### Ground fog along steep sculpted slopes (20 Dec)
+
+The engine lane saw a pale rim along a sculpted hill's steep flank. First guess: the fog's floor, which is the
+heightmap sampled bilinearly, against the mesh's triangles (cells split from (x, z) to (x+1, z+1)). Tried on a 3 m
+checkerboard of 2 m cells under 30 cm of fog, with the floor on the mesh's own triangles. It came out *whiter*
+(16.2 vs 14.6 levels) and looked the same. So that isn't the cause, and the shader still samples bilinearly as
+Bards' does. What the pictures show is rays that graze a steep face. They run a long way through the layer just
+above it, so they gather a lot of fog. That follows from the formula, and Unity would show it too. Left as is until
+a Unity shot of a steep slope in fog says otherwise.
+
+### The Play frame's gather (20 Dec)
+
+The load frame after Play Offline (built Bards, lavapipe) spends ≈228 ms and 166 MB in render gather. Of that,
+216 ms and 151 MB are the Terrain's first `Draw` (zone `render other drawers (terrain)`). Nested inside it are the
+ground pictures' uploads (`render texture upload`, 64 ms). The rest is Terrain building its meshes, which is in
+modules/Terrain (engine). Model loads are 54 ms over 149 models and mesh uploads 28 ms over 216. Whole-texture
+uploads (ResolveTexture's flip, the fog's heights as half floats) now take their staging array from ArrayPool, so
+re-uploading heights after each sculpt dab no longer makes a new array. New zones: `render texture upload`,
+`render mesh renderers`, `render other drawers (terrain)`.
+
+### A brush's vertex span (20 Dec)
+
+`MeshData.MarkVertices` / `ChangedVertices` (engine's, cd313ca) are now streamed by the renderer. `Upload(MeshData,
+Mesh)` checks the span first. When the counts and indices are the same and only a span moved since the GPU's copy,
+it queues that span. Spans queued in the same frame are joined, and a whole upload already queued stays whole.
+`UploadMeshes` sends the span of vertices, extras and bone weights with `GpuFrame.UploadPart` (a platform hook: an
+offset into the buffer, never cycled, since cycling would lose the rest). A Terrain dab sends 665 of 4191 vertices.
+render-mesh-span checks four things: a span gives the same picture as a whole upload, a vertex changed outside the
+span isn't sent until the next whole upload, and spans every frame allocate 0 B.
+
+### The lake "Rest": the shore band across open water (20 Dec)
+
+The engine lane compared built Bards with WorldPreview's "Water View Lake". Seen low, a jagged white band crossed the
+lake where its shallow shelf (0–0.3 m under, Bards' generated heights) slopes away. The cause is the shore distance.
+Bards' shader divides the depth by how fast the depth changes per metre of *surface* on screen. Seen low, neighbouring
+pixels land metres apart on the bed, so a gentle shelf reads as a wall: a tiny "distance to the shore", and a rim and
+foam there. Kettle now takes the bed's own slope instead: the ground seen straight through each pixel and its
+neighbours, its rise over how far apart they lie. That is what WorldPreview does from the heights, and what the
+shader's comment says it wants ("bands keep their width"). The band is gone (docs/status/render/water-rest-before.png /
+-after.png). The depth-step "quantum" that guarded the old formula isn't needed: far off, a step in depth moves the
+bed along the ray, not up. render-water-shelf guards against rim and foam spreading over open water. Its synthetic
+bed doesn't bring the band out under either formula, so the built-game pictures are the evidence.
+Not changed: the shoreline's straight steps seen from above. They are the terrain's own triangles meeting the water
+on a shelf barely under it (2.34 m cells), which Unity's terrain mesh would show too. WorldPreview's smooth contour
+comes from ray-marching bilinear heights.
+
+### Howl Tarn's stripes (20 Dec)
+
+From 200–300 m, a fan of vertical stripes rises behind Howl Tarn. It is a real cliff in Bards' generated heights.
+North-east of the tarn, the ground jumps from ≈340 m to ≈485 m within one or two samples (2.34 m), for example
+x ≈ -4…20, z ≈ 720…790. Bards' Flat Terrain samples its ground picture by the terrain's uv (xz), as Unity's does, so
+on a 140 m wall each texel runs straight up: stripes, with flat shading on the tall thin triangles. Kettle draws the
+same thing Bards' shader would. Nothing changed. If Bards wants rock on cliffs, it would need a triplanar or steep
+layer in Bards itself.

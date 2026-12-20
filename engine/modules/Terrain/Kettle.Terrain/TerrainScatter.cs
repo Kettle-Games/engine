@@ -8,10 +8,12 @@ namespace Kettle.Terrain;
 /// <summary>
 /// Scatter and erase strokes over a game's prop fields: any component with a list <c>instances</c> of
 /// (<c>kind</c>, <c>position</c>, <c>rotation</c>, <c>scale</c>), a list <c>kinds</c> of things with a <c>name</c>, and a
-/// <c>Rebuild()</c> (Bards' ScatterField). As main's terrain tools did: scatter adds instances of a kind inside the brush,
-/// erase hides the ones under it (scale 0, so the list keeps its order); placement is a pure function of the dab, so a
-/// saved stroke places the same props again. The field's own list is the base: each time strokes change, it goes back to
-/// that and every visible stroke is replayed, then the field rebuilds. Colliders the field made at Awake don't follow.
+/// <c>Rebuild()</c> (Bards' ScatterField). Scatter adds instances of a kind inside the brush; erase takes the ones under
+/// it out of the list (Bards draws a scale of 0 at 1, so hiding by scale wouldn't). Placement is a pure function of the
+/// dab and of each prop's position, so a saved stroke does the same again. The field's own list is the base: each time
+/// strokes change, it goes back to that and every visible stroke is replayed, then the field rebuilds. A stroke being
+/// drawn changes the props dab by dab. While running, a field that builds its colliders at Awake (a private
+/// <c>BuildColliders()</c> under a <c>colliderRoot</c>, as Bards' does) builds them again at the stroke's end.
 /// </summary>
 public sealed partial class TerrainSystem
 {
@@ -22,9 +24,13 @@ public sealed partial class TerrainSystem
         public IList List;
         public FieldInfo Kind, Position, Rotation, Scale;
         public MethodInfo Rebuild;
+        public FieldInfo ColliderRoot;      // where the field keeps its colliders (null: it has none to rebuild)
+        public MethodInfo BuildColliders;
         public readonly List<string> Kinds = new();
-        public int BaseCount;
-        public float[] BaseScale, KindScale;
+        public object[] Base;               // the list as the scene has it
+        public float[] KindScale;
+        public bool Changed;                // the list isn't Base any more
+        public bool CollidersStale;         // changed since its colliders were built
     }
 
     readonly List<PropField> fields = new();
@@ -48,6 +54,7 @@ public sealed partial class TerrainSystem
 
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "a game script's own fields, read by name in the editor")]
     [UnconditionalSuppressMessage("Trimming", "IL2065", Justification = "a game script's own fields, read by name in the editor")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "a game script's own fields, read by name in the editor")]
     void FindFields(LiveScene s, Entity e)
     {
         foreach (var c in e.components)
@@ -63,20 +70,22 @@ public sealed partial class TerrainSystem
             {
                 Scene = s, Behaviour = b, List = list, Rebuild = rebuild,
                 Kind = it.GetField("kind"), Position = it.GetField("position"), Rotation = it.GetField("rotation"), Scale = it.GetField("scale"),
+                ColliderRoot = t.GetField("colliderRoot", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public),
+                BuildColliders = t.GetMethod("BuildColliders", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, Type.EmptyTypes),
             };
+            if (f.ColliderRoot == null || f.BuildColliders == null || !typeof(Entity).IsAssignableFrom(f.ColliderRoot.FieldType)) { f.ColliderRoot = null; f.BuildColliders = null; }
             if (f.Kind?.FieldType != typeof(int) || f.Position?.FieldType != typeof(Vector3) || f.Rotation?.FieldType != typeof(Quaternion) || f.Scale?.FieldType != typeof(float)) continue;
 #pragma warning disable IL2075
             foreach (var k in kinds) f.Kinds.Add(k?.GetType().GetField("name")?.GetValue(k) as string ?? "");
 #pragma warning restore IL2075
-            f.BaseCount = list.Count;
-            f.BaseScale = new float[list.Count];
+            f.Base = new object[list.Count];
             var sum = new float[f.Kinds.Count]; var count = new int[f.Kinds.Count];
             for (int i = 0; i < list.Count; i++)
             {
-                var inst = list[i];
-                f.BaseScale[i] = (float)f.Scale.GetValue(inst);
+                var inst = f.Base[i] = list[i];
+                float scale = (float)f.Scale.GetValue(inst);
                 int kind = (int)f.Kind.GetValue(inst);
-                if ((uint)kind < (uint)sum.Length) { sum[kind] += f.BaseScale[i]; count[kind]++; }
+                if ((uint)kind < (uint)sum.Length) { sum[kind] += scale > 0 ? scale : 1; count[kind]++; }
             }
             f.KindScale = new float[f.Kinds.Count];
             for (int k = 0; k < sum.Length; k++) f.KindScale[k] = count[k] > 0 ? sum[k] / count[k] : 1;
@@ -95,7 +104,7 @@ public sealed partial class TerrainSystem
     public IEnumerable<string> PropKinds => fields.SelectMany(f => f.Kinds).Where(k => k.Length > 0).Distinct();
 
     /// <summary>Every prop field (of one scene, or all) back to its own list, then every loaded terrain's visible scatter
-    /// and erase strokes replayed over it, and the field rebuilt.</summary>
+    /// and erase strokes replayed over it, and the field rebuilt; while running, a changed field's colliders too.</summary>
     void Scatter(LiveScene only = null)
     {
         if (only == null) FindNewFields();
@@ -114,13 +123,31 @@ public sealed partial class TerrainSystem
                     foreach (var s in l.Strokes)
                     {
                         if (s.Tool is not (TerrainTool.Scatter or TerrainTool.Erase)) continue;
-                        for (int i = 0; i < s.Dabs.Count; i++) Dab(f, d, corner.Value, s, s.Dabs[i], i, l.Opacity);
-                        any = true;
+                        for (int i = 0; i < s.Dabs.Count; i++) any |= Dab(f, d, corner.Value, s, s.Dabs[i], i, l.Opacity);
                     }
                 }
             }
-            if (any) f.Rebuild.Invoke(f.Behaviour, null);
+            if (any) { f.Rebuild.Invoke(f.Behaviour, null); f.CollidersStale = true; }
+            if (f.CollidersStale && runtime.Playing) Colliders(f);
         }
+    }
+
+    /// <summary>One dab of the stroke being drawn, over every prop field (the stroke's end replays them all in order).</summary>
+    void ScatterDab(TerrainData d, TerrainStroke s, TerrainDab dab, int index, float opacity)
+    {
+        if (opacity <= 0 || Corner(d) is not { } corner) return;
+        foreach (var f in fields)
+            if (Dab(f, d, corner, s, dab, index, opacity)) { f.Rebuild.Invoke(f.Behaviour, null); f.CollidersStale = true; }
+    }
+
+    /// <summary>The field's colliders built again (play only, as the field builds them at Awake).</summary>
+    void Colliders(PropField f)
+    {
+        f.CollidersStale = false;
+        if (f.ColliderRoot == null || f.Behaviour.isDestroyed) return;
+        if (f.ColliderRoot.GetValue(f.Behaviour) is Entity old) Object.Destroy(old);
+        f.ColliderRoot.SetValue(f.Behaviour, null);
+        f.BuildColliders.Invoke(f.Behaviour, null);
     }
 
     /// <summary>Where a terrain's corner is in the world: the first enabled terrain showing it.</summary>
@@ -132,17 +159,11 @@ public sealed partial class TerrainSystem
 
     static bool Reset(PropField f)
     {
-        bool changed = f.List.Count != f.BaseCount;
-        while (f.List.Count > f.BaseCount) f.List.RemoveAt(f.List.Count - 1);
-        for (int i = 0; i < f.BaseCount; i++)
-        {
-            var inst = f.List[i];
-            if ((float)f.Scale.GetValue(inst) == f.BaseScale[i]) continue;
-            f.Scale.SetValue(inst, f.BaseScale[i]);
-            f.List[i] = inst;
-            changed = true;
-        }
-        return changed;
+        if (!f.Changed) return false;
+        f.List.Clear();
+        foreach (var inst in f.Base) f.List.Add(inst);
+        f.Changed = false;
+        return true;
     }
 
     static uint Hash(uint a, uint b)
@@ -154,34 +175,41 @@ public sealed partial class TerrainSystem
 
     static float U(uint h) => (h & 0xFFFFFF) / 16777216f;
 
+    /// <summary>A prop's own number for the dice: its position's bits, so it is the same however the list moved.</summary>
+    static uint Id(Vector3 p) => Hash(BitConverter.SingleToUInt32Bits(p.X), BitConverter.SingleToUInt32Bits(p.Z) ^ BitConverter.SingleToUInt32Bits(p.Y) * 31u);
+
+    /// <summary>One dab over one field; whether it changed the list.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "a game script's instance type, made in the editor")]
-    static void Dab(PropField f, TerrainData d, Vector3 corner, TerrainStroke s, TerrainDab dab, int index, float opacity)
+    static bool Dab(PropField f, TerrainData d, Vector3 corner, TerrainStroke s, TerrainDab dab, int index, float opacity)
     {
         float r = Math.Max(0.5f, s.Radius);
         float amount = Math.Clamp(s.Strength * Math.Clamp(dab.P, 0, 1) * Math.Clamp(opacity, 0, 1), 0, 1);
-        if (amount <= 0) return;
+        if (amount <= 0) return false;
         float hard = Math.Clamp(s.Hardness, 0, 1);
         uint seed = Hash(BitConverter.SingleToUInt32Bits(dab.X), BitConverter.SingleToUInt32Bits(dab.Z) ^ (uint)index * 0x27D4EB2Du);
         var t = f.Behaviour.transform;
         int only = string.IsNullOrEmpty(s.Kind) ? -1 : f.Kinds.IndexOf(s.Kind);
+        bool changed = false;
         if (s.Tool == TerrainTool.Erase)
         {
-            if (only < 0 && !string.IsNullOrEmpty(s.Kind)) return;
-            for (int i = 0; i < f.List.Count; i++)
+            if (only < 0 && !string.IsNullOrEmpty(s.Kind)) return false;
+            for (int i = f.List.Count - 1; i >= 0; i--)
             {
                 var inst = f.List[i];
                 if (only >= 0 && (int)f.Kind.GetValue(inst) != only) continue;
-                if ((float)f.Scale.GetValue(inst) == 0) continue;
-                var w = t.TransformPoint((Vector3)f.Position.GetValue(inst)) - corner;
+                var local = (Vector3)f.Position.GetValue(inst);
+                var w = t.TransformPoint(local) - corner;
                 float dx = w.X - dab.X, dz = w.Z - dab.Z;
+                if (dx * dx + dz * dz > r * r) continue;
                 float k = HeightRaster.Falloff(MathF.Sqrt(dx * dx + dz * dz) / r, hard) * amount;
-                if (k <= 0 || U(Hash(seed, (uint)i)) >= k) continue;
-                f.Scale.SetValue(inst, 0f);
-                f.List[i] = inst;
+                if (k <= 0 || U(Hash(seed, Id(local))) >= k) continue;
+                f.List.RemoveAt(i);
+                changed = true;
             }
-            return;
+            f.Changed |= changed;
+            return changed;
         }
-        if (only < 0) return;   // a kind this field hasn't
+        if (only < 0) return false;   // a kind this field hasn't
         int n = (int)MathF.Round(s.Density / 100f * MathF.PI * r * r * amount);
         for (int c = 0; c < n; c++)
         {
@@ -197,6 +225,9 @@ public sealed partial class TerrainSystem
             f.Rotation.SetValue(inst, Quaternion.CreateFromAxisAngle(Vector3.UnitY, U(Hash(h, 4)) * MathF.Tau));
             f.Scale.SetValue(inst, f.KindScale[only] * (0.85f + 0.3f * U(Hash(h, 5))));
             f.List.Add(inst);
+            changed = true;
         }
+        f.Changed |= changed;
+        return changed;
     }
 }
