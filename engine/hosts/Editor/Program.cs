@@ -456,6 +456,9 @@ static class Cli
         string output = Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "script", script == null ? "window" : Path.GetFileNameWithoutExtension(script));
         var (w, h) = Size(Arg(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
         if (!args.Contains("--no-render")) session.OpenRenderer(headless, w, h);
+        // the editor in a window without a script opens stopped (Play, Ctrl P, runs the scene from its base); a script
+        // or a headless run keeps the game running from the start, as scripts written before the fifth round expect
+        if (script == null && !headless) session.Live.HoldAtStart();
         if (Arg(args, "--join") is { } address)
             session.Join(address, Arg(args, "--name") ?? Environment.UserName, Enum.Parse<Kettle.Kernel.Role>(Arg(args, "--role") ?? "editor", true),
                 Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries), Arg(args, "--token"));

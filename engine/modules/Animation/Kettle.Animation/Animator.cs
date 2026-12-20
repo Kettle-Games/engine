@@ -12,6 +12,7 @@ namespace Kettle.Animation;
 /// Unity, so parameters set this frame show this frame; nothing allocates once it is set up.
 /// </summary>
 [Order(1000)]
+[PlayOnly]   // waits for Play: stopped, the editor shows it but it doesn't act
 public sealed class Animator : Behaviour
 {
     /// <summary>Playback speed for every state.</summary>

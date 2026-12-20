@@ -1,0 +1,91 @@
+namespace Kettle;
+
+/// <summary>
+/// Stopped or running (PLAN.md decision 6). A built game always runs. The editor opens stopped: the scene is its base
+/// state, built live so it can be seen, with engine components on (renderers, cameras, lights, UI) and only the game
+/// scripts marked [ExecuteAlways] awake, as in Unity's edit mode. Play builds a fresh running copy from the base and
+/// runs everything; Stop throws the running copy away and builds the base again, stopped.
+/// </summary>
+public sealed partial class Runtime
+{
+    /// <summary>True in a built game and while the editor plays; false while it's stopped (<c>Application.isPlaying</c>).</summary>
+    public bool Playing { get; private set; } = true;
+    /// <summary>The editor runs this game (set by its host): OnValidate runs as behaviours load and on each edit, as in
+    /// Unity's editor. A built game never calls it.</summary>
+    public bool Editing;
+    /// <summary>Goes up at each Play and Stop (shells cache on it).</summary>
+    public int PlayVersion { get; private set; }
+    long playFrame;
+
+    /// <summary>Game time since the last Play (<c>Time.time</c>); 0 while stopped.</summary>
+    public double PlaySeconds => Playing ? Seconds : 0;
+    /// <summary>Frames run since the last Play; 0 while stopped.</summary>
+    public long PlayFrames => Playing ? Frame - playFrame : 0;
+
+    /// <summary>Stops: every scene is unloaded (OnDisable and OnDestroy for what was awake) and nothing runs but what a
+    /// stopped editor runs. The caller builds the base again (<see cref="Load"/>); nothing ticks meanwhile.</summary>
+    public void Stop()
+    {
+        Current = this;
+        if (!Playing) return;
+        UnloadAll();
+        Playing = false;
+        Paused = false;
+        ResetClock();
+        PlayVersion++;
+    }
+
+    /// <summary>Plays: every scene is unloaded, the clock starts at 0 and the game boots. The caller then loads the
+    /// scenes to play from their base state (<see cref="Load"/>), which wakes every behaviour.</summary>
+    public void Play()
+    {
+        Current = this;
+        UnloadAll();
+        Playing = true;
+        Paused = false;
+        ResetClock();
+        playFrame = Frame;
+        PlayVersion++;
+        if (Game != null) Boot(Game);
+    }
+
+    void UnloadAll()
+    {
+        PutBackForNow();   // asset fields set for now (Live edit off) last until Stop
+        for (int i = loads.Count - 1; i >= 0; i--) loads.RemoveAt(i);
+        for (int i = Scenes.Count - 1; i >= 0; i--) Unload(Scenes[i]);
+    }
+
+    void ResetClock()
+    {
+        Seconds = 0; accumulator = 0; fixedSeconds = 0;
+        Time.time = 0; Time.fixedTimeAsDouble = 0; Time.deltaTime = 0;
+    }
+
+    /// <summary>A stopped editor's frame: Start, Update and LateUpdate for what is awake (engine components and
+    /// [ExecuteAlways] scripts), the systems' frame start and end. No fixed steps (no physics), no coroutines, and game
+    /// time stays at 0.</summary>
+    void StoppedFrame(float unscaled)
+    {
+        using var zone = frameZone.Begin();
+        Current = this;
+        LoadNamed();
+        Progress();
+        Frame++;
+        Input.NewFrame(Frame);
+        Time.frameCount = Frame;
+        Time.time = 0;
+        Time.deltaTime = unscaled;
+        Time.unscaledDeltaTime = unscaled;
+        Time.unscaledTime += unscaled;
+        Time.timeScale = Speed;
+        var scenes = Scenes;
+        for (int i = 0; i < scenes.Count; i++) scenes[i].StartPending();
+        for (int i = 0; i < systems.Count; i++) using (systemZones[i].start.Begin()) systems[i].FrameStart(unscaled);
+        using (updateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.Update);
+        using (lateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.LateUpdate);
+        for (int i = 0; i < scenes.Count; i++) scenes[i].EndFrame();
+        MoveKept();
+        using (systemsZone.Begin()) for (int i = 0; i < systems.Count; i++) using (systemZones[i].end.Begin()) systems[i].FrameEnd(unscaled);
+    }
+}

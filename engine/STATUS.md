@@ -1642,3 +1642,33 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   ScatterField, RoadNetwork, GroundDetail): they are game scripts, which come over next.
 - The scripts: 4,546 compiler errors are left after the rewrite (see above). The big ones are whole systems (UI,
   materials and shaders, input actions), which come as Kettle grows them, each with a rule where the names differ.
+
+## Play and Stop: what runs while stopped (round 5's S3, runtime side, 2026-12-20)
+
+- **Stopped is Unity's edit mode.** `Runtime.Stop()` turns `Runtime.Playing` off, and `Runtime.Play()` turns it
+  back on. Both unload the scenes, and the caller builds them again. While stopped:
+  - Engine components (renderers, cameras, lights, UI, colliders, terrain) are on.
+  - Game scripts sleep unless they carry `[ExecuteAlways]` or `[ExecuteInEditMode]`. Those get Awake, OnEnable,
+    Start, Update and LateUpdate, but no FixedUpdate.
+  - There are no physics steps and no coroutines, game time stays at 0, and `Application.isPlaying` is false.
+  - `[PlayOnly]` engine components wait for Play: Animator, AudioSource, ParticleSystem, the network objects and
+    the XR origin.
+  - Render callbacks fire as usual. Bards' rigs, trees, grass, sky and fog are `[ExecuteAlways]`, so the Overworld
+    stopped looks as it does when playing; the player only arrives on Play.
+  ![the Overworld stopped](docs/status/s3-bards-stopped.png)
+- **OnValidate** runs only in the editor (`Runtime.Editing`): as each behaviour loads, then on each edit of its
+  fields, sleeping scripts included. A built game never calls it, as in Unity.
+- **Play and Stop in the kernel and editor** (`play`, `stop`; kernel `LiveRun.cs`, written by the editor lane) call
+  `Runtime.Play()` and `Runtime.Stop()` and build the open scene again, so the editor's stopped state is this one.
+  `LiveBridge.Running` reads `Runtime.Playing`.
+- **Asset edits while running, Live edit off** (docs/EditorLook.md): `now file "path" ADDRESS value` changes the
+  running game's loaded copy of a data asset (an atmosphere profile, say) and not the file or History. Stop and
+  Play put back the value from before the first such edit. `file set` on that field (Live edit on) changes the file
+  and the running copy, and the file's value becomes the one kept. `Runtime.ChangedForNow(path, field)` tells a
+  shell which asset fields are changed for now. Refused while stopped. Checked by `now-file`.
+- **Terrain meshes** count each side's triangles before building, so the flat and steep lists grow once to their
+  size instead of doubling their way there (render's ask). The meshes are unchanged.
+- **Checked:** `runtime-stopped`. By hand: the converted Overworld stopped and a few frames into Play, from the
+  castle town and from the caravan by the spawn. The town differs in 0.05 % of pixels and the spawn in 1.9 %,
+  which is about TAA's own jitter between two frames. The check `bards-stopped-look` makes the same comparison
+  through the editor's `stop` and `play` (town 0.03 %, spawn 1.67 %).
