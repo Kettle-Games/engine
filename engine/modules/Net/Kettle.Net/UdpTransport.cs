@@ -175,8 +175,40 @@ namespace Kettle.Net
             request.AcceptIfKey(key);
         }
 
+        /// <summary>Unreliable packets a peer can hold between LiteNetLib's sends without growing.</summary>
+        public static int UnreliableUpFront = 256;
+
+        /// <summary>LiteNetLib queues a peer's unreliable packets in two arrays (swapped as it sends) that start at 8 and
+        /// double, on the sending thread (ours), whenever more wait than they hold. A slow machine, or a simulated network
+        /// letting a backlog go at once, gets there: 152 bytes for 16, then more. Made big up front, under LiteNetLib's own
+        /// lock, through its internal fields (no public way). If that ever fails (a new LiteNetLib), they grow as before.</summary>
+        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields, "LiteNetLib.LiteNetPeer", "LiteNetLib")]
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "kept by DynamicDependency")]
+        static void GrowUnreliableQueue(NetPeer peer, int size)
+        {
+            try
+            {
+                var type = typeof(NetPeer).BaseType;
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var gate = type?.GetField("_unreliableChannelLock", flags)?.GetValue(peer);
+                var first = type?.GetField("_unreliableChannel", flags);
+                var second = type?.GetField("_unreliableSecondQueue", flags);
+                if (gate == null || first == null || second == null) { Log.Warn("net: LiteNetLib's unreliable queue can't be made big up front (no _unreliableChannel)"); return; }
+                lock (gate)
+                    foreach (var f in new[] { first, second })
+                        if (f.GetValue(peer) is Array a && a.Length < size)
+                        {
+                            var bigger = Array.CreateInstance(a.GetType().GetElementType()!, size);
+                            Array.Copy(a, bigger, a.Length);
+                            f.SetValue(peer, bigger);
+                        }
+            }
+            catch (Exception e) { Log.Warn("net: couldn't make LiteNetLib's unreliable queue big up front: " + e.Message); }
+        }
+
         void INetEventListener.OnPeerConnected(NetPeer peer)
         {
+            GrowUnreliableQueue(peer, UnreliableUpFront);
             if (IsServer) { peers[peer.Id + 1] = peer; Connected?.Invoke(peer.Id + 1); }
             else { serverPeer = peer; Connected?.Invoke(0); }
         }
