@@ -114,9 +114,14 @@ static class SessionLockChecks
         room.Join("vi", Role.Viewer);
         room.Ok("ada", "file create textures/bark.png \"not really a picture\"");
         room.Settle();
-        // each person's copy is its own repository, with LFS for pictures and the locking server as its LFS
+        // each person's copy is its own repository, with LFS for pictures and the locking server as its LFS. Git is slow
+        // on Windows (a few seconds a person): the session goes on meanwhile (each person heard between), and silences
+        // longer than a real editor's run of git are allowed (the server lets a silent person go after 20 s)
+        room.Server.SilenceMs = 120_000;
+        foreach (var c in room.People.Values) c.SilenceMs = 120_000;
         foreach (var (who, dir) in room.Folders)
         {
+            room.Settle();
             Git(dir, "init", "-q", "-b", "main");
             File.WriteAllText(Path.Combine(dir, ".gitattributes"), SourceControl.Attributes);
             Git(dir, "config", "user.name", who);
@@ -127,6 +132,8 @@ static class SessionLockChecks
             Git(dir, "add", ".gitattributes");
             Git(dir, "commit", "-q", "-m", "start");
         }
+
+        Expect.That(room.People.Values.All(c => c.Connected), "everyone is still in the session after setting up git: " + string.Join("; ", room.People.Values.SelectMany(c => c.Messages)));
 
         // ada locks the picture: on the LFS server, as her, and in the session
         room.Ok("ada", "file lock textures/bark.png");
