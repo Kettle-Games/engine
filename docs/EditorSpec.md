@@ -8,7 +8,7 @@ What's here:
 
 - `docs/editor-look/boards/*.jpg`: the target screens, 1600 × 900, one per state (list below).
   Put your headless screenshot next to the matching board and compare.
-- `docs/editor-look/icons/*.svg`: every icon the shell uses (81 + the remote cursor), with
+- `docs/editor-look/icons/*.svg`: every icon the shell uses (82 + the remote cursor), with
   `icons.json` (name → SVG, stroke width, filled or not) and `sheet.png` (all of them at 24 and
   16 px, so you can see them without a viewer). They were drawn for Kettle and carry the engine's
   licence; nothing to add to `THIRD_PARTY.md`.
@@ -81,9 +81,9 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
 ## 3. The screen
 
 ```
-12 ┌──────────────┐                                         ┌──────────────┐ 12
-   │ scene corner │  256 wide                    256 wide   │session corner│
-   │  (48 high)   │                                         │  (48 high)   │
+12 ┌──────────────┐       ┌──── the run (40 high) ────┐       ┌──────────────┐ 12
+   │ scene corner │       │Editor│ ⏸ ▶ ⏭ │Live │       │ people corner│
+   │  (48 high)   │       └───────────────────────────┘       │  (48 high)   │
    └──────────────┘                                         └──────────────┘
           open: full height, 12 from top and bottom              open: the inspector
 
@@ -94,13 +94,17 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
 - Corners: `left/right: 12`, `top: 12`, width **256**, padding 4, radius 16. Collapsed, a corner
   is one 40 px row (so 48 tall). Opened, the same panel grows to `bottom: 12`; its first row
   doesn't move.
+- **The run pill:** centred, `top: 16` (so its middle lines up with the corners' middles),
+  padding 5 on every side, radius 16; 40 high.
+- **Pill padding rule:** a pill's padding is the same on all four sides, and a filled button at
+  either end of a pill has a corner radius of (the pill's radius − its padding): 16 − 5 = 11.
 - Tool pill: centred, `bottom: 16`, padding 5, radius 16, max width 520 (then a second row).
 - Toasts: centred, `bottom: 86` (just above the tool pill), padding `8 8 8 12`, radius 13,
   gap 10, one line.
 - Overlays (library, console): 1080 × 710, centred, `top: 56`, padding 14, radius 22,
   `panelBright`, the scrim over the whole game behind it.
 - Menus and popovers from a corner: `top: 62`, aligned to the corner's outer edge, radius 14,
-  padding 6. Kettle menu 280 wide, run settings 290, people 300.
+  padding 6. Kettle menu 280 wide, people 300. From the run pill: tooltips only, `top: 66`.
 
 ## 4. Components
 
@@ -113,8 +117,8 @@ Row (40 high, padding 0 4, gap 2):
 1. **Kettle menu** — `kettle` 18 + `chevron-down` 11, 32 high, padding 0 6, gap 4.
 2. **Scene name** — "Overworld" 13/700 + `chevron-down` 11, fills the rest (flex 1), 32 high,
    left aligned, ellipsis.
-3. **Search** (`search` 15, Ctrl K), **History** (`history` 15), **Panel toggle** (`panel-left` 16,
-   H; `controlOn` fill while open).
+3. **Search** (`search` 15, Ctrl K), **Panel toggle** (`panel-left` 16, H; `controlOn` fill while
+   open). History moved to the right corner in round 8.
 
 Opened, under the row: a rule (1 px `separator`, margin 6 0), then:
 - **Section header** "Scenes" (30 high, padding 0 6 0 10, 12/600) with a 24 × 24 `add` 13 button
@@ -130,56 +134,70 @@ Opened, under the row: a rule (1 px `separator`, margin 6 0), then:
   **Someone's selection:** their 18 px avatar (initials 8, 1.5 px border) at the right of the row.
 - At the bottom: "KEPT BETWEEN SCENES" small caps (padding 6 10 2), then those rows.
 
-### 4.2 Session corner (top right) — boards R6Stopped, R6Running, R6LiveOff
+### 4.2 The run pill (top centre) — boards R8Stopped, R8StartPaused, R8Running, R8LiveOff
 
-Row (40 high, padding 0 4, gap 2):
-1. **Inspector toggle** — `panel-right` 16 (I; `controlOn` while open).
-2. **People** — avatars 24 × 24, overlapping by 7, 2 px border `rgba(20,26,24,.6)`, initials 9/700
-   white on the person's colour. Alone: a dashed invite circle (`add` 11 on white .2). Clicking
-   opens *People and sharing*.
-3. Spacer.
-4. **The run control** — one `accent` capsule, 30 high, radius 9, white 12/700, no shadow, its
-   parts split by 1 × 16 dividers `rgba(255,255,255,.4)`. Each part is its own button (hover
-   `rgba(255,255,255,.16)`, clipped to the capsule's radius at the ends). **No ▾ menu.**
-   - **Stopped:** **Play** (padding 0 9, gap 6, `play` 10 filled + "Play"; Ctrl P) | **Live edit**.
-   - **Running:** **Pause** (28 wide, `pause` 13 stroke 2.6; `play` 10 when paused, it resumes; F2)
-     | **Stop** (padding 0 8, gap 6: a 9 × 9 white square radius 2 and the run time `02:14`, mono
-     12/600; Ctrl P) | **Live edit**.
-   - **Live edit** — a switch, 30 wide: `live-edit` 13 (stroke 2.3) when on, `live-edit-off` 13
-     (stroke 2.2) at .8 when off. Click or Ctrl L toggles it; remembered per person, on by default.
+Round 8 (2026-12-20, the user): the run moved back to the top centre, like Unity. Left to right,
+gap 2, with 1 px `separatorStrong` dividers (margin 8 4) between the three groups:
 
-### 4.3 Key reminders — boards R6LiveTip, R6Hidden
+1. **Editor** — a labelled toggle (below): `eye` + "Editor" while the editor is shown,
+   `eye-off` + "Editor" while it's hidden. F1.
+2. Divider.
+3. **Pause** — 30 × 30, `pause` 14 (stroke 2.6). A toggle that works **before Play too**: pressed
+   while stopped (near-white fill, dark icon), the run starts paused on its first frame. F2.
+4. **Play / Stop** — `accent`, 30 high, radius 9, white 12/700. Stopped: padding 0 11, gap 7,
+   `play` 10 (filled) + "Play". Running: padding 0 10, gap 7, a 9 × 9 white square (radius 2) and
+   the run time `02:14` (mono 12/600). Ctrl P.
+5. **Step** — 30 × 30, `step` 14 (stroke 2.2): one frame. Stopped, it starts the run paused and
+   steps once; running, it pauses and steps. F3.
+6. Divider.
+7. **Live** — a labelled toggle: `live-edit` + "Live" on, `live-edit-off` + "Live" off. Ctrl L;
+   remembered per person, on by default.
+
+**Labelled toggles** (Editor and Live look the same): 30 high, padding 0 10, radius 11 (they sit
+at the pill's ends), gap 6, icon 14, 12/600. **On:** `rgba(255,255,255,.2)` fill, the plain icon.
+**Off:** no fill, a 1 px inner ring `rgba(255,255,255,.35)`, the crossed icon at .85.
+
+### 4.3 Key reminders — boards R8StartPaused, R8Hidden
 
 **Keys are never printed on buttons**; they would cost width.
 - **Editor shown:** hovering any button shows a tooltip under it (glass, radius 9, padding
   6 6 6 10, 12) with what it does and a key cap: "Live edit on · your changes are kept · Ctrl L",
-  "Live edit off · changes last until Stop · Ctrl L", "Stop · Ctrl P", "Pause · F2".
+  "Live edit off · changes last until Stop · Ctrl L", "Stop · Ctrl P", "Pause · F2",
+  "Step one frame · F3", "Hide the editor · F1"; with Pause pressed while stopped, "Starts paused
+  · Step to advance a frame · F2".
 - **Editor hidden:** the mouse belongs to the game, so the key caps show all the time, each
-  floating 9 px under its part of the pill, centred on it, on its own small glass (`rgba(20,26,24,.6)`,
-  blur 12).
-- *Pause on errors* is in the console window and on the error toast; *Hide the editor* is F1 and
-  in the command bar. Nothing else needs a menu.
+  floating 9 px under its part of the pill, centred on it, on its own small glass
+  (`rgba(20,26,24,.6)`, blur 12).
+- *Pause on errors* is in the console window and on the error toast. Nothing needs a menu.
 
-### 4.4 People and sharing — board R6People
+### 4.3b People corner (top right) — boards R8Stopped, R8People
+
+Row (40 high, padding 0 4, gap 2): **Inspector toggle** (`panel-right` 16, I; `controlOn` while
+open) · **People**: avatars 24 × 24, overlapping by 7, 2 px border `rgba(20,26,24,.6)`, initials
+9/700 white on the person's colour; alone, a dashed invite circle (`add` 11 on white .2); they open
+*People and sharing* · spacer · **History** (`history` 15) · **Share** (30 high, padding 0 11,
+radius 9, `rgba(255,255,255,.14)`, 12/600; opens *People and sharing* at its invite buttons).
+Opened (I, or selecting something), the corner grows into the inspector.
+
+### 4.4 People and sharing — board R8People
 
 Popover 300 wide. A row per person (padding 7 10, gap 10): a 28 px avatar, the name (13/600) over
 where they are and what they're doing (11, .88), and "Editing" / "Playing" (11) at the right.
 A rule, then buttons (26 high, radius 8, 11): **Copy invite link** (strong: near-white, dark
 700 text), *Invite by name*, *Follow…* (`control` fill).
 
-### 4.5 The pill when the editor is hidden — board R6Hidden
+### 4.5 When the editor is hidden — board R8Hidden
 
-Top right, radius 14, padding 4, gap 4, no avatars. **The game has the mouse; this shows keys.**
-1. The run control as 4.2 (Pause | Stop + time | Live edit).
-2. **Editor**: near-white fill, padding 0 9, dark text 12/600, `eye` 13 + "Editor".
-3. Under them, floating (4.3): F2, Ctrl P, Ctrl L, F1.
+Only the run pill stays, in the same place, with Editor in its off state; no corners, no tool
+pill. **The game has the mouse; the pill is for reading.** The keys float under it (4.3): F1, F2,
+Ctrl P, F3, Ctrl L.
 
 Key caps: 16 high, padding 0 5, radius 5, 10/700 mono; `rgba(255,255,255,.2)` inside glass
 (tooltips), their own small glass when floating.
 
-### 4.6 Inspector — boards R6Running, R3Both, R3NothingSelected, R4Multi
+### 4.6 Inspector — boards R8Running, R3Both, R3NothingSelected, R4Multi
 
-The session corner, opened. Under its row: a rule, then:
+The people corner, opened. Under its row: a rule, then:
 - **Title row** — padding 2 10 0: the name 14/700 (ellipsis) and a 30 × 17 switch (the object
   active).
 - **Subtitle** — 11, .85, padding 2 10 6: "Bard.prefab · Overworld › Player".
@@ -250,7 +268,7 @@ headings (Transform, With a selection, Always, View, From this game); a row per 
 icon 15, name and key, a switch); footer (11, .9, top rule): "Drag to reorder · past its width
 the pill grows a row · saved per workspace" and *Reset*.
 
-### 4.10 Toasts — boards R6Running, R6LiveOff, R4Error, R5StopToast
+### 4.10 Toasts — boards R8LiveOff, R4Error, R5StopToast
 
 One line, centred above the tool pill, gap 10. An icon 13, the text 12 (the key words **700**),
 then 26-high buttons (radius 8, padding 0 9, 11): plain `rgba(255,255,255,.14)`, strong
@@ -395,9 +413,9 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 |---|---|
 | `kettle` | Kettle menu (scene corner, far left) |
 | `chevron-down/right/left/up` | Menus, twisties |
-| `search`, `history`, `panel-left`, `panel-right` | Corners |
+| `search`, `panel-left` (left); `panel-right`, `history` (right) | Corners |
 | `scene`, `add`, `object`, `camera`, `sun`, `sky`, `terrain`, `folder`, `effect`, `music` | Scene panel, hierarchy |
-| `play`, `pause`, `stop`, `live-edit`, `live-edit-off`, `eye`, `eye-off` | Run control, hidden pill |
+| `play`, `pause`, `step`, `stop`, `live-edit`, `live-edit-off`, `eye`, `eye-off` | The run pill |
 | `library`, `select`, `move`, `rotate`, `scale`, `space-local-world`, `snap`, `console` | Tool pill |
 | `colliders`, `navmesh`, `wireframe`, `gizmos`, `camera-speed`, `field-of-view` | Tool pill, View row |
 | `water` | Game tools (Bards: Water) |
@@ -421,9 +439,11 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | Inspector toggle | Inspector | I |
 | Avatars | People and sharing | |
 | Play / Stop | Play / Stop | Ctrl P |
-| Pause / Resume | Pause / Resume | F2 |
+| Pause / Resume | Pause / Resume (stopped: Starts paused) | F2 |
+| Step | Step one frame | F3 |
+| Share | Share and invite | |
 | Live edit switch | Live edit on · your changes are kept / Live edit off · changes last until Stop | Ctrl L |
-| Show / hide the editor | Show the editor / Hide the editor | F1 |
+| Editor toggle | Show the editor / Hide the editor | F1 |
 | Library | Library | P |
 | Select, Move, Rotate, Scale | Select, Move, Rotate, Scale | Q W E R |
 | Local / World | Local, click for world | X |
@@ -437,12 +457,12 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 
 | Board | Shows |
 |---|---|
-| R6Stopped | Stopped: both corners collapsed, the selection, Play \| Live edit |
-| R6Running | Running, scene panel and inspector open, Live edit on (no toast) |
-| R6LiveTip | Hovering the Live edit switch: the tooltip with its key |
-| R6LiveOff | Live edit off: the crossed pen and the "For this run only" toast |
-| R6People | People and sharing |
-| R6Hidden | Editor hidden: the pill, keys floating under it |
+| R8Stopped | Stopped: the three pills at the top, the selection |
+| R8StartPaused | Pause pressed before Play, with its tooltip |
+| R8Running | Running, scene panel and inspector open, Live edit on (no toast) |
+| R8LiveOff | Live edit off: the outlined Live toggle and the "For this run only" toast |
+| R8Hidden | Editor hidden: only the run pill, keys floating under it |
+| R8People | People and sharing, from the avatars or Share |
 | R3Rest | At rest, nothing selected (the hover outline) |
 | R3Both | Both corners open while stopped |
 | R3NothingSelected | The inspector showing the scene's settings |
@@ -458,10 +478,11 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | R7Paint, R7Scatter, R7Grass | Painting ground layers; scattering props; growing and mowing grass |
 | R7Wheel | The brush wheel (hold Tab) |
 
-Boards on the canvas but **not** here are superseded (Start/Now, Apply buttons, Restart, the
-top-centre mode pill, round 2's pills, the ▾ run menu): don't build them. In the R3–R5 boards
-the stopped session corner still shows Play alone; build it as Play | Live edit (R6Stopped). Some R3/R4 boards still show the
-stopped session corner, which is unchanged in round 6.
+Boards on the canvas but **not** here are superseded (Start/Now, Apply buttons, Restart, round
+2's pills, the ▾ run menu, round 6's run control in the right corner): don't build them. **The top
+of the screen is always as in the R8 boards:** the R3, R4, R5 and R7 boards still show History in
+the scene corner and Play in the right corner; build those parts as R8 (scene corner without
+History; the run pill; people, History and Share on the right).
 
 ## 8. Checking your work
 
