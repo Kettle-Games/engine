@@ -231,7 +231,7 @@ public static class Theme
     public static float TextLarge => Current.TextLarge;
 
     /// <summary>Bakes the theme's font (its files first, then the system's) at a UI scale.</summary>
-    public static UiFont BakeFont(float scale) => UiFont.LoadSystem(Current.TextNormal, Current.TextLarge, scale, Current.Fonts.SelectMany(FontPaths));
+    public static UiFont BakeFont(float scale) => UiFont.LoadSystem(Current.TextNormal, Current.TextLarge, scale, Current.Fonts.SelectMany(FontPaths), sprites: Icons.Sprites);
 
     /// <summary>Where a font file named in a theme might be: as given, then in the system's and the user's font folders.</summary>
     static IEnumerable<string> FontPaths(string file)
