@@ -38,6 +38,21 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (84–108 ms, 16.8 MB) is render uploading the meshes and the 2048² ground picture (render's lane, told).
   `terrain-data` now warms up its sampling loop before measuring it: it flaked about 1 run in 6 on JIT tier-up.
 
+- **Long play (20 Dec), `bards-soak`:** the built player runs 10 rounds of a 100 s loop (walk, sprint, jump, the
+  caravan and lute, a note-wheel tune, a song from the Songs tab, ride the horse, map and journal), 16 game minutes,
+  and reads memory and counts every 1800 frames (`--soak N`: a full GC, then the live heap, working set, GC committed,
+  bytes allocated, and `Runtime.Census`, where each system adds its own counts). Over the last third the live heap
+  must not climb more than 100 KB a minute and no count may keep climbing. Last run: heap −41 KB a minute,
+  1.6 MB allocated a minute, working set 462 → 465 MB, 4596 objects, 3 voices playing. 20 minutes the same way: the
+  heap flat at 325.4–325.5 MB; the working set follows GC committed memory (about +0.85 MB a minute, GC keeping
+  pages, not a leak).
+  - No renderer in the check: with one the managed heap climbs about 1 MB every 30 s, trims 17 MB once and levels
+    at about 315 MB (a render cache that trims itself; told render).
+  - Found: a headless player kept every mixed sample for `--wav` (23 MB a minute). Now only with `--wav`.
+  - Found, render's lane (sent): opening the caravan screen at 1280×720 adds 4.8 GB of native memory that is never
+    freed (1317 → 6142 MB; 1284 → 1331 MB without it). Its slot pictures draw `Camera.Render` into 192² targets, but
+    the cost follows the screen size (+0.2 GB at 640×360), so something screen-sized is made per camera target.
+
 - **The Play frame's main-thread bytes (20 Dec):** 266 MB → 242 MB in the built player (`--stats play@30-31`, two
   runs). The parts and what was cut:
   - `scene read` 41 → 29 MB. The Overworld file is 3.7 MB, 2.6 MB of it one field (ScatterField.instances, 17,736

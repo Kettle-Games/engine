@@ -18,6 +18,8 @@ public interface IRuntimeSystem
     void SceneUnloaded(LiveScene scene) { }
     /// <summary>Stop or Play: edits made for now (Live edit off) go back to how they were, as asset fields do.</summary>
     void PutBackForNow() { }
+    /// <summary>What the system holds, as named counts (a long run's census: anything that only grows is a leak).</summary>
+    void Census(Action<string, long> add) { }
 }
 
 public sealed partial class Runtime
@@ -49,5 +51,25 @@ public sealed partial class Runtime
     {
         for (int i = 0; i < systems.Count; i++) if (systems[i] is T t) return t;
         return null;
+    }
+}
+
+public sealed partial class Runtime
+{
+    /// <summary>A census of what the runtime holds, for a long run to watch (anything that only grows is a leak):
+    /// each scene's objects, behaviours, coroutines and pending destroys, the caches, then each system's own counts.</summary>
+    public void Census(Action<string, long> add)
+    {
+        long objects = 0, behaviourCount = 0, coroutineCount = 0, later = 0;
+        foreach (var s in Scenes) { objects += s.Count; behaviourCount += s.BehaviourCount; coroutineCount += s.CoroutineCount; later += s.DestroyLaterCount; }
+        add("scenes", Scenes.Count);
+        add("objects", objects);
+        add("behaviours", behaviourCount);
+        add("coroutines", coroutineCount);
+        add("destroy later", later);
+        add("assets", assets.Count);
+        add("prefabs", prefabRoots.Count);
+        add("problems", Problems.Count);
+        foreach (var s in systems) s.Census(add);
     }
 }

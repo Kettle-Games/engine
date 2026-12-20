@@ -1405,8 +1405,9 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   [notes/engine.md](notes/engine.md) (Questions), waiting for the user's say-so.
 - Compared with Bards' WorldPreview pictures (20 Dec): the roads' flagstones and mossy edges at the spawn, the
   forest road and the castle road match. The water's colour and sparkle match too. The haze is Bards' own morning
-  fog (render's notes, "The far mountains"). Two water oddities, lake shores drawn as hard steps and streaks over
-  Howl Tarn from far off, are with the render lane.
+  fog (render's notes, "The far mountains"). Two water oddities: the jagged white band at lake shores is fixed
+  (render, ca8edf7); the streaks behind Howl Tarn are a 140 m cliff in Bards' own heights, drawn as Bards' shader
+  draws it, and the tarn's water has none, stopped or playing.
 
 ![Bards' castle town, converted from Overworld.unity and drawn by Kettle](docs/status/m13-overworld.png)
 
@@ -1881,3 +1882,22 @@ settings have two scenes, Menu and Overworld. Pictures are in [docs/status/bards
 Found on the way: a headless player's frames run at wall-clock pace, so without `--deterministic` a scripted walk
 covers a tenth of the ground. `--stand` and `--place` now find the body beside the controller, as Bards keeps it.
 0 problems logged in any run.
+
+## Long play: 16 game minutes of Bards in the built player (2026-12-20)
+
+`bards-soak` (slow) plays the built Linux player for 10 rounds of the same loop: walk, sprint and jump; the caravan,
+equip the lute; the note wheel; a song from the Songs tab, stopped; ride the horse; the map and journal. Every
+1800 frames `--soak` takes a reading after a full collection: the live heap, working set, GC committed memory,
+bytes allocated, and what each system holds (objects, behaviours, coroutines, assets, physics bodies, voices…).
+
+| what | first reading → last |
+|---|---|
+| live heap | flat (−41 KB a minute over the last third; the limit is +100) |
+| allocated | 1.6 MB a minute |
+| working set | 462 → 465 MB |
+| objects | 4596, steady (one step of 8 in the first round) |
+| voices playing | 3–4 |
+
+Found on the way: a headless player kept every mixed sample (23 MB a minute); now only with `--wav`. With a
+renderer, opening the caravan screen at 1280×720 adds 4.8 GB of native memory that isn't freed (render lane, sent).
+
