@@ -78,6 +78,91 @@ public sealed class TerrainData : Object
         Version++;
     }
 
+    /// <summary>The layer named <paramref name="name"/>; made at the end when missing and <paramref name="make"/>.</summary>
+    public TerrainEditLayer Layer(string name, bool make)
+    {
+        foreach (var l in Layers) if (l.Name == name) return l;
+        if (!make) return null;
+        var n = new TerrainEditLayer { Name = name };
+        Layers.Add(n);
+        return n;
+    }
+
+    /// <summary>Puts a stroke in at <paramref name="index"/> of a layer (-1: at its end). The heights follow: drawn at
+    /// once when it goes last of all, else worked out again. Strokes that don't shape the ground leave them be.</summary>
+    public void InsertStroke(string layer, int index, TerrainStroke stroke)
+    {
+        if (Heights == null) Rebuild();
+        var l = Layer(layer, true);
+        if (index < 0 || index > l.Strokes.Count) index = l.Strokes.Count;
+        l.Strokes.Insert(index, stroke);
+        if (!HeightRaster.Shapes(stroke.Tool) || !l.Visible) return;
+        if (l == Layers[^1] && index == l.Strokes.Count - 1) { Rasterize(stroke, l.Opacity); Version++; }
+        else Rebuild();
+    }
+
+    /// <summary>Takes out the stroke at <paramref name="index"/> of a layer; the heights are worked out again when it
+    /// shaped them. Null when there is none.</summary>
+    public TerrainStroke RemoveStroke(string layer, int index)
+    {
+        var l = Layer(layer, false);
+        if (l == null || index < 0 || index >= l.Strokes.Count) return null;
+        var s = l.Strokes[index];
+        l.Strokes.RemoveAt(index);
+        if (l.Strokes.Count == 0 && l == Layers[^1]) Layers.Remove(l);   // a layer the stroke made goes with it
+        if (HeightRaster.Shapes(s.Tool) && l.Visible && Heights != null) Rebuild();
+        return s;
+    }
+
+    /// <summary>Takes a file's paint, detail maps and layers (read again from disk), and works the heights out again.</summary>
+    public void Take(TerrainFile f)
+    {
+        Paint.Clear(); Paint.AddRange(f.Paint);
+        Detail.Clear(); Detail.AddRange(f.Detail);
+        Layers.Clear(); Layers.AddRange(f.Layers);
+        layers = null;
+        Rebuild();
+    }
+
+    // ---- a stroke drawn dab by dab ----
+
+    const int EditRing = 64;
+    readonly GridRect[] edits = new GridRect[EditRing];
+
+    /// <summary>Goes up with each dab drawn straight into the heights (<see cref="DrawDab"/>); <see cref="Version"/>
+    /// doesn't, so what reads the heights whole (the collider, the mesh's split into flat and steep) waits for
+    /// <see cref="Settle"/>, while the mesh moves the samples the dabs changed.</summary>
+    public int EditCount { get; private set; }
+
+    /// <summary>The samples the dabs since <paramref name="since"/> (an <see cref="EditCount"/>) changed, joined. False
+    /// when more have gone by than are remembered: take the heights whole.</summary>
+    public bool EditsSince(int since, out GridRect changed)
+    {
+        changed = default;
+        if (since > EditCount || EditCount - since > EditRing) return false;
+        int x0 = int.MaxValue, z0 = int.MaxValue, x1 = -1, z1 = -1;
+        for (int i = since; i < EditCount; i++)
+        {
+            var r = edits[i % EditRing];
+            x0 = Math.Min(x0, r.X); z0 = Math.Min(z0, r.Z); x1 = Math.Max(x1, r.XMax); z1 = Math.Max(z1, r.ZMax);
+        }
+        if (x1 >= 0) changed = new GridRect(x0, z0, x1 - x0, z1 - z0);
+        return true;
+    }
+
+    /// <summary>Draws one dab of a stroke being drawn into the heights at once. Allocates nothing.</summary>
+    public void DrawDab(TerrainStroke stroke, TerrainDab dab, float opacity = 1)
+    {
+        if (Heights == null || !HeightRaster.Shapes(stroke.Tool)) return;
+        raster.Apply(Heights, Resolution, StepX, StepZ, stroke, dab, opacity, out var rect);
+        if (rect.IsEmpty) return;
+        edits[EditCount % EditRing] = rect;
+        EditCount++;
+    }
+
+    /// <summary>The dabs drawn are settled: everything that reads the heights whole takes them now.</summary>
+    public void Settle() => Version++;
+
     float H(int x, int z) => Heights[z * Resolution + x];
 
     /// <summary>The height (metres) at terrain-local x, z, on the same triangles the mesh and the collider use.
@@ -133,6 +218,13 @@ public sealed class TerrainData : Object
     Kettle.Render.FloatTexture heightTexture;
     int heightTextureVersion = -1;
 
+    /// <summary>The heights changed: a <see cref="heightmapTexture"/> already handed out takes them now (a script that
+    /// set it on a material once, as Bards' ground fog does, sees the new ground).</summary>
+    public void RefreshHeightTexture()
+    {
+        if (heightTexture != null && heightTextureVersion != Version) _ = heightmapTexture;
+    }
+
     /// <summary>The terrain's box in its own space: from its corner across its size, as high as its heights reach.</summary>
     public Bounds bounds
     {
@@ -153,6 +245,13 @@ public sealed class TerrainData : Object
     /// <summary>The pictures painted over the terrain as the file names them (<c>"paint"</c>): the first covers it
     /// all (a converted Unity terrain's layers).</summary>
     public readonly List<TerrainPaint> Paint = new();
+    /// <summary>Detail maps the file names (<c>"detail"</c>): grass and the like, painted by detail strokes.</summary>
+    public readonly List<TerrainDetail> Detail = new();
+
+    /// <summary>The ground as painted, when its first layer's picture tiles: that picture laid out over the whole
+    /// terrain once, with paint strokes painted into it. The terrain draws this in place of the tiled picture. Null
+    /// until a paint stroke needs it (a ground that covers the terrain once is painted in place).</summary>
+    public Texture2D PaintedGround { get; internal set; }
 
     /// <summary>Loads a picture by its project path, for <see cref="terrainLayers"/> (the terrain system sets it).</summary>
     public Func<string, Texture2D> LoadPicture;
@@ -208,140 +307,19 @@ public sealed class TerrainData : Object
     /// <summary>Reads a terrain file (without working the heights out: call <see cref="Rebuild"/>).</summary>
     public static TerrainData Parse(string json, string where = "terrain")
     {
-        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-        var r = doc.RootElement;
-        if (!r.TryGetProperty("kettle", out var k) || k.GetString() != "terrain") throw new InvalidDataException($"{where}: not a terrain file (\"kettle\": \"terrain\")");
-        int version = r.TryGetProperty("version", out var v) ? v.GetInt32() : 1;
-        if (version != 1) throw new InvalidDataException($"{where}: terrain version {version} is newer than this engine reads (1)");
-        var d = new TerrainData();
-        if (r.TryGetProperty("resolution", out var res)) d.Resolution = res.GetInt32();
-        if (r.TryGetProperty("size", out var size)) d.Size = new Vector3(size[0].GetSingle(), size[1].GetSingle(), size[2].GetSingle());
-        if (r.TryGetProperty("base", out var b))
-        {
-            if (b.TryGetProperty("height", out var bh)) d.BaseHeight = bh.GetSingle();
-            if (b.TryGetProperty("heights", out var bf)) d.BaseFile = bf.GetString();
-        }
-        if (r.TryGetProperty("paint", out var paint))
-            foreach (var p in paint.EnumerateArray())
-            {
-                var tp = new TerrainPaint();
-                if (p.TryGetProperty("name", out var pn)) tp.Name = pn.GetString();
-                if (p.TryGetProperty("diffuse", out var pd)) tp.Diffuse = pd.GetString();
-                if (p.TryGetProperty("tileSize", out var ts)) tp.TileSize = new Vector2(ts[0].GetSingle(), ts[1].GetSingle());
-                if (p.TryGetProperty("tileOffset", out var to)) tp.TileOffset = new Vector2(to[0].GetSingle(), to[1].GetSingle());
-                d.Paint.Add(tp);
-            }
-        if (r.TryGetProperty("layers", out var layers))
-            foreach (var l in layers.EnumerateArray())
-            {
-                var layer = new TerrainEditLayer();
-                if (l.TryGetProperty("name", out var n)) layer.Name = n.GetString();
-                if (l.TryGetProperty("visible", out var vis)) layer.Visible = vis.GetBoolean();
-                if (l.TryGetProperty("opacity", out var op)) layer.Opacity = op.GetSingle();
-                if (l.TryGetProperty("strokes", out var strokes))
-                    foreach (var s in strokes.EnumerateArray()) layer.Strokes.Add(ReadStroke(s, where));
-                d.Layers.Add(layer);
-            }
+        var f = TerrainFile.Parse(json, where);
+        var d = new TerrainData { Resolution = f.Resolution, Size = f.Size, BaseHeight = f.BaseHeight, BaseFile = f.BaseFile };
+        d.Paint.AddRange(f.Paint); d.Detail.AddRange(f.Detail); d.Layers.AddRange(f.Layers);
         return d;
     }
-
-    static TerrainStroke ReadStroke(JsonElement s, string where)
-    {
-        var t = new TerrainStroke();
-        string tool = s.GetProperty("tool").GetString();
-        if (!Enum.TryParse(tool, out TerrainTool parsed)) throw new InvalidDataException($"{where}: no terrain tool \"{tool}\"");
-        t.Tool = parsed;
-        float F(string name, float fallback) => s.TryGetProperty(name, out var e) ? e.GetSingle() : fallback;
-        string S(string name) => s.TryGetProperty(name, out var e) ? e.GetString() : null;
-        t.Radius = F("radius", t.Radius); t.Strength = F("strength", t.Strength); t.Hardness = F("hardness", t.Hardness);
-        t.Target = F("target", 0); t.PlaneX = F("planeX", 0); t.PlaneZ = F("planeZ", 0); t.Step = F("step", 0);
-        t.OffsetX = F("offsetX", 0); t.OffsetZ = F("offsetZ", 0); t.Density = F("density", 0);
-        t.Color = S("color"); t.Paint = S("paint"); t.Kind = S("kind");
-        if (s.TryGetProperty("dabs", out var dabs))
-            foreach (var a in dabs.EnumerateArray())
-            {
-                int n = a.GetArrayLength();
-                t.Dabs.Add(new TerrainDab
-                {
-                    X = a[0].GetSingle(), Z = a[1].GetSingle(), P = n > 2 ? a[2].GetSingle() : 1,
-                    DX = n > 4 ? a[3].GetSingle() : 0, DZ = n > 4 ? a[4].GetSingle() : 0,
-                });
-            }
-        return t;
-    }
-
-    static string N(float f) => Value.FormatNumber(Math.Round(f, 4));
 
     /// <summary>The file's text: one line per stroke.</summary>
     public string ToJson()
     {
-        var sb = new StringBuilder();
-        sb.Append("{\n  \"kettle\": \"terrain\",\n  \"version\": 1,\n");
-        sb.Append($"  \"size\": [{N(Size.X)}, {N(Size.Y)}, {N(Size.Z)}],\n");
-        sb.Append($"  \"resolution\": {Resolution},\n");
-        sb.Append("  \"base\": ");
-        if (BaseFile != null) { sb.Append("{\"heights\": "); Value.WriteString(sb, BaseFile); sb.Append("},\n"); }
-        else sb.Append($"{{\"height\": {N(BaseHeight)}}},\n");
-        if (Paint.Count > 0)
-        {
-            sb.Append("  \"paint\": [");
-            for (int i = 0; i < Paint.Count; i++)
-            {
-                var p = Paint[i];
-                sb.Append(i == 0 ? "\n    {" : ",\n    {");
-                if (p.Name != null) { sb.Append("\"name\": "); Value.WriteString(sb, p.Name); sb.Append(", "); }
-                if (p.Diffuse != null) { sb.Append("\"diffuse\": "); Value.WriteString(sb, p.Diffuse); sb.Append(", "); }
-                sb.Append($"\"tileSize\": [{N(p.TileSize.X)}, {N(p.TileSize.Y)}], \"tileOffset\": [{N(p.TileOffset.X)}, {N(p.TileOffset.Y)}]}}");
-            }
-            sb.Append("\n  ],\n");
-        }
-        sb.Append("  \"layers\": [");
-        for (int li = 0; li < Layers.Count; li++)
-        {
-            var l = Layers[li];
-            sb.Append(li == 0 ? "\n" : ",\n").Append("    {\"name\": ");
-            Value.WriteString(sb, l.Name);
-            if (!l.Visible) sb.Append(", \"visible\": false");
-            sb.Append($", \"opacity\": {N(l.Opacity)}, \"strokes\": [");
-            for (int si = 0; si < l.Strokes.Count; si++)
-            {
-                sb.Append(si == 0 ? "\n      " : ",\n      ");
-                WriteStroke(sb, l.Strokes[si]);
-            }
-            sb.Append(l.Strokes.Count > 0 ? "\n    ]}" : "]}");
-        }
-        sb.Append(Layers.Count > 0 ? "\n  ]\n}\n" : "]\n}\n");
-        return sb.ToString();
+        var f = new TerrainFile { Resolution = Resolution, Size = Size, BaseHeight = BaseHeight, BaseFile = BaseFile };
+        f.Paint.AddRange(Paint); f.Detail.AddRange(Detail); f.Layers.AddRange(Layers);
+        return f.ToJson();
     }
-
-    static void WriteStroke(StringBuilder sb, TerrainStroke s)
-    {
-        sb.Append($"{{\"tool\": \"{s.Tool}\", \"radius\": {N(s.Radius)}, \"strength\": {N(s.Strength)}, \"hardness\": {N(s.Hardness)}");
-        void Opt(string name, float v) { if (v != 0) sb.Append($", \"{name}\": {N(v)}"); }
-        void OptS(string name, string v) { if (v != null) { sb.Append($", \"{name}\": "); Value.WriteString(sb, v); } }
-        if (s.Tool == TerrainTool.Flatten) sb.Append($", \"target\": {N(s.Target)}"); else Opt("target", s.Target);
-        Opt("planeX", s.PlaneX); Opt("planeZ", s.PlaneZ); Opt("step", s.Step);
-        Opt("offsetX", s.OffsetX); Opt("offsetZ", s.OffsetZ); Opt("density", s.Density);
-        OptS("color", s.Color); OptS("paint", s.Paint); OptS("kind", s.Kind);
-        sb.Append(", \"dabs\": [");
-        for (int i = 0; i < s.Dabs.Count; i++)
-        {
-            var d = s.Dabs[i];
-            if (i > 0) sb.Append(", ");
-            sb.Append($"[{N(d.X)}, {N(d.Z)}, {N(d.P)}");
-            if (d.DX != 0 || d.DZ != 0) sb.Append($", {N(d.DX)}, {N(d.DZ)}");
-            sb.Append(']');
-        }
-        sb.Append("]}");
-    }
-}
-
-/// <summary>A picture painted over a terrain, as its file names it: the picture's project path, tiled every
-/// <see cref="TileSize"/> metres from <see cref="TileOffset"/>.</summary>
-public sealed class TerrainPaint
-{
-    public string Name, Diffuse;
-    public Vector2 TileSize = new(15, 15), TileOffset;
 }
 
 /// <summary>One picture painted over a terrain (Unity's TerrainLayer): a texture tiled every <see cref="tileSize"/>

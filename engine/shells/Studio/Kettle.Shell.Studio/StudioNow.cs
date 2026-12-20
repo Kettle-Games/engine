@@ -263,6 +263,7 @@ public sealed partial class StudioShell
         if (ok && runOnlyEdit)
         {
             NewRun();
+            address = IdAddress(address);   // a path breaks once the object is renamed or moved for now
             if (!runOnly.Contains(address)) runOnly.Add(address);
             string after = k.Run("live " + address, Who.Check) is { Ok: true } now ? now.Text : value;
             SayRunOnly(FieldLabel(address), before, PlainOf(after), $"set {address} {after}", () => runOnly.Remove(address));
@@ -296,7 +297,21 @@ public sealed partial class StudioShell
         return ok;
     }
 
-    /// <summary>Before Stop: your changes this run that only reached the running game, with their values now.</summary>
+    /// <summary>An address with its object as <c>#id</c> (<c>Player.Walker.speed</c> → <c>#ab12….Walker.speed</c>).</summary>
+    string IdAddress(string address)
+    {
+        int dot = address.IndexOf('.');
+        if (dot <= 0 || address[0] == '#') return address;
+        return k.Scene.FindPath(address[..dot]) is { } o ? "#" + o.Id + address[dot..] : address;
+    }
+
+    /// <summary>The object an <c>#id.…</c> address is on.</summary>
+    static ObjectId AddressObject(string address)
+    {
+        int dot = address.IndexOf('.');
+        return address.Length > 1 && address[0] == '#' && dot > 1 && ObjectId.TryParse(address[1..dot], out var id) ? id : default;
+    }
+
     /// <summary>A structure edit made for this run only (Live edit off): said, with no Keep (Stop offers them all).</summary>
     void SaidForNow(string answer)
     {
@@ -306,6 +321,7 @@ public sealed partial class StudioShell
         Toasts.OfferOnce("for this run only", "For this run only · " + Lines.Short(answer, 70), null, null, Who.Mouse);
     }
 
+    /// <summary>Before Stop: your changes this run that only reached the running game, with their values now.</summary>
     void NoteUnkept()
     {
         unkept.Clear();
@@ -313,7 +329,10 @@ public sealed partial class StudioShell
         if (LiveNow is { } running) unkept.AddRange(k.Live.NowStructure.Lines(running));
         if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyFiles.Clear(); return; }
         foreach (var address in runOnly)
+        {
+            if (LiveNow is { } live && AddressObject(address) is { IsNone: false } obj && k.Live.NowStructure.Deletes(live, obj)) continue;   // gone for now
             if (k.Run("live " + address, Who.Check) is { Ok: true } a) unkept.Add($"set {address} {a.Text}");
+        }
         foreach (var (prefix, value) in runOnlyFiles) unkept.Add(prefix + value);
         runOnly.Clear();
         runOnlyFiles.Clear();
@@ -322,6 +341,7 @@ public sealed partial class StudioShell
     /// <summary>After Stop: "N changes from this run weren't kept · Keep them" (one undo step).</summary>
     void OfferUnkept()
     {
+        Toasts.ExpireKey("for this run only");   // the run is over: Stop's toast says what wasn't kept
         if (unkept.Count == 0) return;
         var lines = unkept.ToArray();
         keepThem = () =>

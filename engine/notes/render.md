@@ -366,6 +366,15 @@ while anything made on it is, and SDL's probe then gets it back. One such leak i
 was kept on the FloatTexture, outside the renderer; it is now the renderer's and disposed with it). If recreation
 still fails, the skip now says so instead of "no GPU here".
 
+Update: CI's report printed only "D3D12CreateDevice: DXGI_ERROR_DEVICE_REMOVED". The report asked D3D12 for the
+adapter's device after the fault, and a removed device answers nothing. Now the checks take hold of SDL's device (the
+same one, one reference) just after it is made (`D3D12Diagnostics.Capture`). The report reads the removal reason,
+DRED and the info queue through that hold. It is released before the lost device is disposed. The reset path at
+GroundFogChecks.cs:127 frees nothing in flight. The first Step makes two 128² Rgba16F blit targets, clears the
+source in an empty pass, runs the sim blit, then samples the result. Targets are only let go when a script releases
+them, and through SDL_ReleaseGPUTexture, which waits for the GPU. So the cause is still open until a report comes
+back.
+
 ### Render's size budget (20 Dec)
 Kettle.Render reached its 256 KB assembly budget with Bards' shaders (glass line, glow, flat terrain, the scene view,
 the shader loader). Raised to 320 KB. It holds the renderer and Unity's render API, and grows with what Bards uses.
@@ -414,7 +423,66 @@ Parity with Bards' WorldPreview (docs/status/render/parity-*.png):
   clears to the horizon. Whether Kettle's GroundFog port is as thick as Unity's is the one thing that needs a Unity
   shot to settle.
 - Water: before this change it was flat PBR blue. It is now Bards' look; the lake view is close to the preview.
-- The river view's streaks are thin and long across the water at a grazing view, where the preview shows short
-  dashes. I haven't found why yet: render-water's own grazing view (water-channel.png) streaks correctly, along the
-  flow.
+- The river view's streaks were thin and long across the water at a grazing view, where the preview shows short
+  dashes. Fixed: see "River streaks far from the origin" below.
 - No distant mountains in the river view. They are the terrain's edge, 900–1000 m out, under fog capped at 0.87.
+  See "The far mountains" below.
+
+### River streaks far from the origin (20 Dec)
+The thin lines across Bards' rivers came from the streak and sparkle patterns' frame. Bards' shader takes the river's
+frame as `dot(worldPos, flowDir)` about the world's origin. The flow (uv1) turns a few hundredths a row round a
+bend, and Murmur lies ~180 m out, so the coordinates jump by ~14 m a row. The noise is squeezed into lines 4 m long
+across the river and a pixel tall. Unity runs the same maths, so it should show there too. Kettle now takes each
+pattern about the four nearest points of a 6 m grid, each with its own offset, and blends them, keeping the noise's
+contrast (centred, divided by the weights' length). A bend now only turns the pattern a little. The streak's edge
+softens to a pixel of the pattern, and streaks thinner than about two pixels fade out (the footprint comes from
+ddx/ddy of the position, not from the frame's own derivatives). Lakes are unchanged. Check: `render-water-far` draws
+a winding river at the origin and 260 m out. Its down/across change ratio is 1.21 against 1.30; Bards' original
+gives 3.09 there (water-bend-near/far.png).
+
+Not the same thing: the lake view's broken foam band near the bottom of the picture (parity-lake.png). It is shore
+foam where the terrain under the lake comes up to within centimetres of the surface. The debug view shows the water
+depth falling to zero along that band. So it is about the bed's height (the terrain's resolution or the lake's level
+against it), not the pattern. Left as it is.
+
+### Camera.Render during the call (20 Dec)
+Bards' SlotPreviews poses a model, calls `Camera.Render()` on a switched-off camera with a fresh RenderTexture as its
+target, then at once takes the texture off the camera and hides the model. Kettle used to queue the camera for the next
+frame, by which time the target was null, so the slot pictures came out blank. Now the renderer drawing the screen
+sets a hook (`Camera.drawNow`), and `Render()` draws through it during the call: the texture's own renderer (made the
+first time, without TAA, since a one-off picture has no history), with the scene as it stands. The texture is created
+(`IsCreated()`), and `updateCount` goes up. The hook only runs on the screen's thread, between frames. Called from a
+render callback inside a frame, `Render()` still queues for the next frame. Check: `render-cameras` (a fresh 64×64
+texture drawn, taken off and its subject hidden at once, still shows the subject).
+
+The camera inside the caravan on mounting: Bards' Flat Lit culls back faces (`Cull Back`), and so does Kettle's lit
+pipeline for it, so the walls seen from inside are their inner faces, not a culling difference. The camera's place
+comes from ThirdPersonCamera's riding distance and its collision probe, which ignores the horse's and caravan's
+colliders while the rider is busy (line 355). That is the engine lane's.
+
+### The far mountains (20 Dec)
+Looking south down the river toward the rim (eye 25.3,43.4,-165.6, a little above the horizon), the rim mountains
+are drawn: with fog off they fill the band above the horizon. With Bards' fog they are 87% fog (the distance fog at
+its cap; checked per pixel: past 0.8, under 0.99, no draw fade) and then about a quarter more under the height fog.
+Bards' fog colour is the sky behind (fogSkyMatch), so what is left is a silhouette only 4–5 levels off the sky, a
+touch warmer. The morning ground mist then covers that. Without the mist, and with depth of field and TAA off (quality
+low), the step at the mountains' top edge is still only those few levels. So Kettle follows Bards' fog formulas, and
+at 10:00 the mountains melt into the sky. WorldPreview shows them because it has its own simpler fog and the Golden
+Afternoon sky. Whether Unity at 10:00 shows more needs a Unity shot from the same spot. If it does, the place to look
+is the sky's vibrance above the horizon against the fog colour (the sky shader's `BardsSkyVibrance` and
+`_BardsFogSky`), since that difference is all the silhouette is made of. Depth of field also blurs the far band
+strongly in Kettle (Bards' volume asks for it).
+
+
+### The first frames after Play (20 Dec)
+
+Measured in the built Bards (lavapipe, 960×540, Play Offline at frame 30, `--stats` per frame). Frame 30 is the
+scene coming in (≈1.2 s: scene build, OnEnable, ItemInventory.Start, the rigs: engine and game, not render). Frames
+31 and 32 then spent ≈0.55–0.66 s each in **render gather**, all of it in `SDL_WaitForGPUFences`: every new mesh
+(and skinned mesh, bone weights, vertex extras) was uploaded with `UploadNow`, which submits and waits for the GPU, so
+the first wait drained the GPU's queue (the previous frame) and the rest waited once each. New meshes now make their
+buffers and stream into them with the frame's other uploads (as changed meshes already did): frame 31 takes 31 ms. What
+is left is ≈1.9 s of **render present** on frame 32: the GPU itself drawing the new scene's first frame (lavapipe
+compiles shader variants on first use). The SDL GPU API has no pipeline cache to warm; drawing one frame of the scene
+behind the loading screen would hide it. New profiler zones: `render mesh upload`, `render model load`.
+`SceneRenderer.Preload(path)` uploads a scene's kmodels before its first frame (engine wires it).

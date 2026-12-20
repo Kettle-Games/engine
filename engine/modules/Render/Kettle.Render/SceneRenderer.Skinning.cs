@@ -63,7 +63,6 @@ public sealed partial class SceneRenderer
         int size = m.Skin != null ? need * 3 / 2 : need;   // grown: room to grow again
         m.Skin?.Dispose();
         m.Skin = Device.CreateBuffer(BufferUsage.Storage, size, d.Name + " skin");
-        m.Skin.UploadNow<SkinVertex>(CollectionsMarshal.AsSpan(d.Skin));
     }
 
     /// <summary>Room for <paramref name="count"/> bones in this frame's palette; returns where they start.</summary>
@@ -175,11 +174,12 @@ public sealed partial class SceneRenderer
         if (data.Indices.Count == 0) return;
         if (!meshByData.TryGetValue(data, out int index))
         {
+            using var _ = meshZone.Begin();
             index = meshes.Count;
             meshes.Add(Upload(data, new Mesh()));
             meshByData[data] = index;
         }
-        else if (meshes[index].Version != data.Version) Upload(data, meshes[index]);
+        else if (meshes[index].Version != data.Version) { using var _ = meshZone.Begin(); Upload(data, meshes[index]); }
         var bones = r.BoneList;
         int count = data.BindPoses.Count;
         bool skinned = data.IsSkinned && count > 0;

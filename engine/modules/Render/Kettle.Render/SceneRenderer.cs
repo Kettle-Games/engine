@@ -240,20 +240,30 @@ public sealed partial class SceneRenderer : IDisposable
     /// <paramref name="readback"/>, the picture is also copied out for reading a frame or two later (live capture).</summary>
     public void Render(LiveScene scene, GpuReadback readback = null)
     {
-        DrawFrame(scene);
-        using (presentZone.Begin()) Device.EndFrame(Presented, CaptureIn(readback));
-        Drawn();
+        framesOpen++;
+        try
+        {
+            DrawFrame(scene);
+            using (presentZone.Begin()) Device.EndFrame(Presented, CaptureIn(readback));
+            Drawn();
+        }
+        finally { framesOpen--; }
     }
 
     /// <summary>Draws the scene and reads the picture into <paramref name="into"/> (RGBA8, rows top to bottom,
     /// Width×Height×4 bytes; in HDR the encoded 16-bit picture, ×8): offline rendering, no allocation.</summary>
     public void RenderAndRead(LiveScene scene, Span<byte> into)
     {
-        DrawFrame(scene);
-        using (presentZone.Begin())
-            try { Device.EndFrameAndRead(Presented, into); }
-            catch (InvalidOperationException e) { throw Lost(e); }
-        Drawn();
+        framesOpen++;
+        try
+        {
+            DrawFrame(scene);
+            using (presentZone.Begin())
+                try { Device.EndFrameAndRead(Presented, into); }
+                catch (InvalidOperationException e) { throw Lost(e); }
+            Drawn();
+        }
+        finally { framesOpen--; }
     }
 
     /// <summary>A lost device, with the frame's passes named (the breadcrumbs D3D12's DRED prints count draws and
@@ -264,17 +274,27 @@ public sealed partial class SceneRenderer : IDisposable
     /// <summary>Draws the scene and reads the picture back (RGBA8, rows top to bottom).</summary>
     public byte[] RenderAndRead(LiveScene scene)
     {
-        DrawFrame(scene);
-        byte[] picture;
-        try { picture = Device.EndFrameAndRead(Presented); }
-        catch (InvalidOperationException e) { throw Lost(e); }
-        Drawn();
-        return picture;
+        framesOpen++;
+        try
+        {
+            DrawFrame(scene);
+            byte[] picture;
+            try { picture = Device.EndFrameAndRead(Presented); }
+            catch (InvalidOperationException e) { throw Lost(e); }
+            Drawn();
+            return picture;
+        }
+        finally { framesOpen--; }
     }
 
     GpuFrame DrawFrame(LiveScene scene)
     {
-        if (!forTexture) DrawTextures(scene);
+        if (!forTexture)
+        {
+            lastScene = scene; drawThread = Environment.CurrentManagedThreadId;
+            Camera.drawNow = drawNowHook ??= DrawNow;   // Camera.Render draws through the renderer drawing the screen
+            DrawTextures(scene);
+        }
         Prepare(scene);
         var frame = Device.BeginFrame();
         UploadLights(frame);
@@ -341,10 +361,11 @@ public sealed partial class SceneRenderer : IDisposable
             streamed.Add((m, d));
             return m;
         }
+        // new: streamed with the frame's uploads too, not uploaded now (waiting on the GPU for each new mesh stalled the
+        // first frames of a scene by half a second on a software GPU)
         m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count) * Vertex.Stride, d.Name);
-        m.Vertices.UploadNow<Vertex>(CollectionsMarshal.AsSpan(d.Vertices));
         m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count) * 4, d.Name);
-        m.Indices.UploadNow<uint>(CollectionsMarshal.AsSpan(d.Indices));
+        streamed.Add((m, d));
         return m;
     }
 
@@ -386,11 +407,12 @@ public sealed partial class SceneRenderer : IDisposable
     {
         if (!meshByData.TryGetValue(mesh, out int index))
         {
+            using var _ = meshZone.Begin();
             index = meshes.Count;
             meshes.Add(Upload(mesh, new Mesh()));
             meshByData[mesh] = index;
         }
-        else if (meshes[index].Version != mesh.Version) Upload(mesh, meshes[index]);
+        else if (meshes[index].Version != mesh.Version) { using var _ = meshZone.Begin(); Upload(mesh, meshes[index]); }
         return index;
     }
 
@@ -410,7 +432,8 @@ public sealed partial class SceneRenderer : IDisposable
     readonly List<(IFacesView what, Matrix4x4 world)> facing = new();
 
     static readonly Zone prepareZone = Profiler.Zone("render prepare"), executeZone = Profiler.Zone("render passes"), presentZone = Profiler.Zone("render present"),
-        callbacksZone = Profiler.Zone("render callbacks"), gatherZone = Profiler.Zone("render gather"), facingZone = Profiler.Zone("render facing");
+        callbacksZone = Profiler.Zone("render callbacks"), gatherZone = Profiler.Zone("render gather"), facingZone = Profiler.Zone("render facing"),
+        meshZone = Profiler.Zone("render mesh upload"), modelZone = Profiler.Zone("render model load");
     static readonly Plot drawsPlot = Profiler.Plot("draws"), lightsPlot = Profiler.Plot("point lights"), shadowPlot = Profiler.Plot("shadow draws");
 
     void Prepare(LiveScene scene)

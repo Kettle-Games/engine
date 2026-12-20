@@ -17,6 +17,8 @@ public sealed record TargetProfile
     public string Packaging { get; init; }         // folder, app, ipa, apk, web
     /// <summary>Apple and Android's app identifier (reverse-DNS); empty means one made from the game's name.</summary>
     public string BundleId { get; init; } = "";
+    /// <summary>The Steam depot this target's builds go into, when not the project's own <c>steam.depot</c>.</summary>
+    public string SteamDepot { get; init; }
     /// <summary>Compile-time defines for game and engine code (the platform layer reads them).</summary>
     public string[] Defines { get; init; }
     /// <summary>OS families that can build this target (Apple requires a Mac; NativeAOT does not cross OSes).</summary>
@@ -25,7 +27,7 @@ public sealed record TargetProfile
     public bool Ready { get; init; }
 
     /// <summary>The settings a project may override, by name.</summary>
-    public static readonly string[] Overridable = { "quality", "resolution", "window", "textures", "packaging", "bundleId" };
+    public static readonly string[] Overridable = { "quality", "resolution", "window", "textures", "packaging", "bundleId", "steamDepot" };
 }
 
 public static class Targets
@@ -64,6 +66,7 @@ public static class Targets
             Textures = o.GetValueOrDefault("textures", t.Textures),
             Packaging = o.GetValueOrDefault("packaging", t.Packaging),
             BundleId = o.GetValueOrDefault("bundleId", t.BundleId),
+            SteamDepot = o.GetValueOrDefault("steamDepot", t.SteamDepot),
         };
     }
 

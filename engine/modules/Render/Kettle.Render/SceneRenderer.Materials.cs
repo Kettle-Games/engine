@@ -17,6 +17,7 @@ public sealed partial class SceneRenderer
 
     sealed class LoadedModel
     {
+        public Bounds Box;                   // every part's vertices, in the model's space (Model.localBounds)
         public int[] Meshes;                 // the model's meshes, as renderer meshes
         public GpuMaterial[] Materials;
         public GpuTexture[] Textures;
@@ -76,7 +77,8 @@ public sealed partial class SceneRenderer
             c.loaded = c.model == null ? null : Load(c.model);
             c.resolved = c.model;
         }
-        if (c.loaded is not LoadedModel lm) return;
+        if (c.loaded is not LoadedModel lm) { c.box = default; return; }
+        c.box = lm.Box;
         var color = c.color;
         // its saved materials (Unity's, when the converter keeps them): a sub-mesh on a shader Kettle draws itself
         // (Bards' flat look, its foliage) is drawn by it; the rest keep the model's own materials
@@ -131,9 +133,15 @@ public sealed partial class SceneRenderer
         }
     }
 
+    /// <summary>Reads and uploads a model now (outside a frame) so the first frame that draws it has nothing to load:
+    /// a host calls it for a scene's models as the scene comes in. Kept as a drawn model is; a model already loaded,
+    /// or one that fails to load (warned once), is left as it is. Returns whether it is on the GPU.</summary>
+    public bool Preload(string modelPath) => !string.IsNullOrEmpty(modelPath) && Load(modelPath) != null;
+
     LoadedModel Load(string path)
     {
         if (models.TryGetValue(path, out var known)) return known;
+        using var _ = modelZone.Begin();
         LoadedModel lm = null;
         try
         {
@@ -206,6 +214,14 @@ public sealed partial class SceneRenderer
         lm.PartMesh = parts.Select(i => data.Nodes[i].Mesh).ToArray();
         lm.PartMatrix = parts.Select(i => worlds[i]).ToArray();
         lm.PartName = parts.Select(i => data.Nodes[i].Name).ToArray();
+        var min = new Vector3(float.MaxValue); var max = new Vector3(float.MinValue);
+        for (int p = 0; p < lm.PartMesh.Length; p++)
+            foreach (var v in data.Meshes[lm.PartMesh[p]].Vertices)
+            {
+                var at = Vector3.Transform(v.Position, lm.PartMatrix[p]);
+                min = Vector3.Min(min, at); max = Vector3.Max(max, at);
+            }
+        if (min.X <= max.X) lm.Box = new Bounds((min + max) / 2, max - min);
         // a part is skinned when its node names a skin that fits its mesh
         lm.PartSkin = parts.Select(i => data.Nodes[i].Skin is int k && k >= 0 && k < data.Skins.Count && data.Meshes[data.Nodes[i].Mesh].IsSkinned ? k : -1).ToArray();
         lm.Skins = data.Skins.ToArray();

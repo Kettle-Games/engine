@@ -56,6 +56,7 @@ public sealed partial class Runtime
     /// <summary>Every asset field set for now takes back its value from before (at Stop and Play).</summary>
     void PutBackForNow()
     {
+        for (int i = 0; i < systems.Count; i++) systems[i].PutBackForNow();   // terrain strokes made for now
         if (forNow.Count == 0) return;
         foreach (var (path, field, before) in forNow) SetLoaded(path, field, before);
         forNow.Clear();
@@ -86,5 +87,31 @@ public sealed partial class Runtime
             }
         }
         return took;
+    }
+
+    /// <summary>A loaded asset's content changed under the game (the editor painted a picture): in the editor, every
+    /// behaviour with a field holding it gets OnValidate, as an edit of that field would give it. How many were told.
+    /// Walks every object: for the end of an edit, not every frame.</summary>
+    public int AssetChanged(Object asset)
+    {
+        if (asset == null || !Editing) return 0;
+        int told = 0;
+        var type = asset.GetType();
+        foreach (var s in Scenes)
+            foreach (var root in s.roots) told += Tell(s, root, asset, type);
+        return told;
+    }
+
+    static int Tell(LiveScene s, Entity e, Object asset, Type type)
+    {
+        int told = 0;
+        foreach (var c in e.components)
+        {
+            if (c is not Behaviour b || b.type == null || b.isDestroyed) continue;
+            foreach (var f in b.type.Fields)
+                if (f.FieldType.IsAssignableFrom(type) && ReferenceEquals(f.Raw(b), asset)) { s.Validate(b, again: true); told++; break; }
+        }
+        foreach (var child in e.children) told += Tell(s, child, asset, type);
+        return told;
     }
 }

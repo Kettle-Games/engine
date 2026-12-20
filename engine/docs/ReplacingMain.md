@@ -95,8 +95,9 @@ Ranked by how much it would matter to you, the biggest first.
 8. **Steam for Bards. Size: small.**
    - Today's engine ships `steam_api64.dll` with Bards and has an upload script that already names Bards' app and
      depot.
-   - Kettle has the Steam transport (rooms through Steam's relay), a generic depot upload script and launch options.
-     It needs Bards' ids and a real Steam account to prove.
+   - Kettle has the Steam transport (rooms through Steam's relay). Builds carry Bards' app id, which the converter
+     reads from Bards' build pipeline, and ship Steam's library. `--steam` lays a build out for Steam's content
+     builder (docs/Steam.md). It needs a real Steam account to prove and upload.
 
 9. **`main`'s last 15 commits, which `next` doesn't have.** From 18 Dec:
    - the Vulkan backend;

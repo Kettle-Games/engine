@@ -103,7 +103,6 @@ public sealed partial class SceneRenderer
         int size = m.Extras != null ? need * 3 / 2 : need;
         m.Extras?.Dispose();
         m.Extras = Device.CreateBuffer(BufferUsage.Storage, size, d.Name + " extras");
-        m.Extras.UploadNow<VertexExtra>(CollectionsMarshal.AsSpan(d.Extras));
     }
 
     /// <summary>Draws copies of a sub-mesh on a foliage material: instanced (one copy is a group of one), with the

@@ -186,6 +186,12 @@ public sealed partial class UnityConverter
         if (scripts) sb.Append("  \"scripts\": \"scripts\",\n");
         int streaming = UnityPlugins.CopyStreamingAssets(Project.Root, Out);
         if (streaming > 0) Report.Count("streaming asset (copied as is)", streaming);
+        if (UnityPlugins.Steam(Project.Root, Project.PackageFolder("com.rlabrecque.steamworks.net"), Out, out string steamNote) is { } steam)
+        {
+            sb.Append("  \"steam\": ").Append(steam).Append(",\n");
+            Report.Notes.Add("Steam: the app and depot ids came from BuildPipeline/Steam/steam.config.json" + (steam.Contains("libraries") ? ", and Steam's libraries from the Steamworks.NET package." : "."));
+        }
+        if (steamNote != null) Report.Notes.Add("Steam: " + steamNote);
         sb.Append("  \"shells\": [\"Level\"]\n}\n");
         File.WriteAllText(Path.Combine(Out, "kettle.project.json"), sb.ToString());
         Report.Notes.Insert(0, $"Converted from `{Project.Root}` ({Project.AssetCount} assets indexed). Made by `kettle convert-unity`; the Unity project is only read.");

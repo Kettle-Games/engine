@@ -485,6 +485,7 @@ static class Cli
         // Headless runs read no user setting, so a check comes out the same on every machine.
         var settings = headless ? new Kettle.Shells.EditorSettings() : Kettle.Shells.EditorSettings.Load();
         float? uiScale = Arg(args, "--ui-scale") is { } scaleArg ? Kettle.Shells.EditorSettings.ParseScale(scaleArg) : settings.UiScale;
+        Kettle.Shells.SceneCamera.Surface = TerrainGround.Hit;   // the ground under the pointer is the terrain's
         using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
         session.Heard = m => (shells.Current as Kettle.Shells.Studio.StudioShell)?.Heard(m);
         // the theme: --theme, else the user's setting, else Frost

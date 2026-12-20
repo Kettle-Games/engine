@@ -276,5 +276,15 @@ public sealed class SceneCamera
     }
 
     /// <summary>The point on the ground (y = 0) under a screen point.</summary>
-    public Vector3? Ground(Vector2 s) => OnPlane(Ray(s), 0);
+    /// <summary>The ground under a screen point: what <see cref="Surface"/> hits (the terrain, the host's), else the
+    /// y = 0 plane.</summary>
+    public Vector3? Ground(Vector2 s)
+    {
+        var ray = Ray(s);
+        return Surface?.Invoke(ray.from, ray.dir) ?? OnPlane(ray, 0);
+    }
+
+    /// <summary>The first ground a ray (origin, direction) meets, or null: the editor host gives the terrain's. One for
+    /// every view (set at startup).</summary>
+    public static Func<Vector3, Vector3, Vector3?> Surface;
 }

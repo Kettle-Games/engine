@@ -643,19 +643,39 @@ static class RenderApiChecks
         rr.RenderAndRead(scene);
         int was = rt.updateCount;
         mirror.Render();
-        rr.RenderAndRead(scene);
         int asked = rt.updateCount;
         rr.RenderAndRead(scene);
-        Expect.That(was == 2 && asked == 3 && rt.updateCount == 3, $"Camera.Render draws a switched-off camera once: {was} → {asked} → {rt.updateCount}");
+        Expect.That(was == 2 && asked == 3 && rt.updateCount == 3, $"Camera.Render draws a switched-off camera once, during the call: {was} → {asked} → {rt.updateCount}");
+        // as SlotPreviews does: a fresh texture, the subject posed, drawn, then the texture taken off and the subject
+        // put away at once; the picture was made during the call
+        var slot = new RenderTexture(64, 64, 24, RenderTextureFormat.ARGB32) { name = "slot" };
+        mirror.targetTexture = slot;
+        blue.SetActive(true);
+        mirror.Render();
+        mirror.targetTexture = null;
+        blue.SetActive(false);
+        Expect.That(slot.IsCreated() && slot.updateCount == 1, $"Camera.Render makes the texture: {slot.IsCreated()}, {slot.updateCount}");
+        var shot = rr.Read(slot);
+        Expect.That(Blue((shot[(32 * 64 + 32) * 4], shot[(32 * 64 + 32) * 4 + 1], shot[(32 * 64 + 32) * 4 + 2])), "it shows the subject as it stood during the call");
+        blue.SetActive(true);
+        slot.Release();
+        rr.RenderAndRead(scene);
+        mirror.targetTexture = rt;
         mirror.enabled = true;
 
         // all of it, frame after frame, without allocating
         var into = new byte[W * H * 4];
         rr.RenderAndRead(scene, into);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 20; i++) rr.RenderAndRead(scene, into);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Expect.That(bytes <= 960, $"20 frames with an overlay and a texture camera allocate {bytes} B");
+        var perFrame = new long[20];   // which frame allocated (an intermittent 8064 B once on Mac CI)
+        long bytes = 0;
+        for (int i = 0; i < 20; i++)
+        {
+            long at = GC.GetAllocatedBytesForCurrentThread();
+            rr.RenderAndRead(scene, into);
+            perFrame[i] = GC.GetAllocatedBytesForCurrentThread() - at;
+            bytes += perFrame[i];
+        }
+        Expect.That(bytes <= 960, $"20 frames with an overlay and a texture camera allocate {bytes} B (by frame: {string.Join(" ", perFrame)})");
         Note.Add($"orthographic {orthoNear}/{orthoFar} px near/far (perspective {perspNear}/{perspFar}); layers; an overlay stack; a camera into a 160×90 texture; {bytes} B over 20 frames");
     }
 

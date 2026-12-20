@@ -83,6 +83,7 @@ static partial class EditorChecks
         Expect.Equal("9", k.Run("live Player.Walker.speed", Who.Check).Text, "Live edit: the running game changes");
         Expect.Equal("9", walker.Get("speed")?.ToJson(), "and the scene keeps it");
         Expect.Equal(undo + 1, k.History.UndoStack.Count, "in History");
+        Expect.That(studio.Toasts.Latest?.Contains("speed") != true, $"and no toast says it: the game shows it ({studio.Toasts.Latest})");
         // a drag: the running player moves, and the scene keeps your move only (not the Walker's walk)
         var handle = At("move xz").Center;
         var startBox = studio.BoxOnScreen(player.Id) ?? throw new CheckFailed("no box for the player");

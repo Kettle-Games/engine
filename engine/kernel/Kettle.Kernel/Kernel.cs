@@ -17,6 +17,9 @@ public sealed partial class Kernel : IDisposable
     public Recorder Recorder;
     /// <summary>The running game, when there is one (set by <see cref="LiveBridge"/>).</summary>
     public LiveBridge Live { get; internal set; }
+    /// <summary>Terrain brushes: a stroke drawn dab by dab, one History entry (TerrainBrush.cs).</summary>
+    public TerrainBrush Terrain => terrain ??= new TerrainBrush(this);
+    TerrainBrush terrain;
     public string ActiveScene;
     /// <summary>The frame number, set by the host's loop (0 when there is none).</summary>
     public long Frame;

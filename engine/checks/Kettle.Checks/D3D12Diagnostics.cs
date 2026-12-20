@@ -6,7 +6,9 @@ namespace Kettle.Checks;
 /// <summary>D3D12's own account of a removed device, for debugging runs on Windows (KETTLE_GPU_DEBUG=1): the removal
 /// reason, DRED's auto-breadcrumbs (each command list's operations and how far the GPU got through them) and page
 /// fault, and the debug layer's stored messages. SDL doesn't hand out its ID3D12Device, but D3D12CreateDevice on the
-/// same adapter returns the device that already exists there. Only used after a fault; nothing here runs per frame.</summary>
+/// same adapter returns the device that already exists there: it is taken (and held) just after SDL makes the device,
+/// because once the device is removed D3D12CreateDevice only answers DXGI_ERROR_DEVICE_REMOVED. Only used after a
+/// fault; nothing here runs per frame.</summary>
 static unsafe class D3D12Diagnostics
 {
     static readonly Guid DredSettingsId = new("82bc481c-6b9b-4030-aedb-7ee3d1df1e63");
@@ -19,6 +21,7 @@ static unsafe class D3D12Diagnostics
     [DllImport("d3d12.dll")] static extern int D3D12CreateDevice(IntPtr adapter, int minimumFeatureLevel, Guid* riid, IntPtr* device);
 
     static bool on;
+    static IntPtr held;   // SDL's device, taken right after it was made (one reference, let go with the device)
 
     /// <summary>Turns DRED's breadcrumbs and page-fault reporting on; before the device is made.</summary>
     internal static void Enable()
@@ -37,16 +40,30 @@ static unsafe class D3D12Diagnostics
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }
     }
 
+    /// <summary>Takes hold of the device SDL just made (the default adapter's, as SDL picks it), while it still answers.</summary>
+    internal static void Capture()
+    {
+        if (!on || held != 0) return;
+        IntPtr device;
+        Guid id = DeviceId;
+        int hr = D3D12CreateDevice(0, FeatureLevel11, &id, &device);
+        if (hr < 0 || device == 0) { Console.WriteLine($"D3D12: couldn't take hold of the device: {Hr(hr)}"); return; }
+        held = device;
+    }
+
+    /// <summary>Lets go of the held device (before the GPU device is disposed, so the lost one can go).</summary>
+    internal static void Forget()
+    {
+        if (held != 0) { Release(held); held = 0; }
+    }
+
     /// <summary>What D3D12 knows about the removal, as lines for the log; null when DRED wasn't turned on.</summary>
     internal static string Report()
     {
         if (!on) return null;
         var sb = new StringBuilder("D3D12 after the device was lost:\n");
-        IntPtr device;
-        Guid id = DeviceId;
-        int hr = D3D12CreateDevice(0, FeatureLevel11, &id, &device);
-        if (hr < 0 || device == 0) return sb.Append($"  D3D12CreateDevice: {Hr(hr)}").ToString();
-        try
+        if (held == 0) return sb.Append("  no device held (taken when SDL made it)").ToString();
+        IntPtr device = held;
         {
             int reason = ((delegate* unmanaged[Stdcall]<IntPtr, int>)Slot(device, 37))(device);   // GetDeviceRemovedReason
             sb.Append("  removal reason: ").Append(Hr(reason));
@@ -65,7 +82,6 @@ static unsafe class D3D12Diagnostics
             }
             else sb.Append("  no info queue (the debug layer isn't on)\n");
         }
-        finally { Release(device); }
         return sb.ToString();
     }
 

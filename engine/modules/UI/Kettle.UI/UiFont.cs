@@ -16,14 +16,14 @@ public sealed unsafe class UiFont
     /// <summary>Pixels per point the glyphs were baked at.</summary>
     public readonly float Scale;
     const int First = 32, Ascii = 95;
-    /// <summary>Beyond ASCII: Latin-1's letters and marks (é, ·, ×), then a few the shells use (… → ← — •).</summary>
+    /// <summary>Beyond ASCII: Latin-1's letters and marks (é, ·, ×), then a few the shells use (… → ← — • and curly quotes).</summary>
     static readonly int[] More = MakeMore();
-    const int Count = Ascii + 96 + 9;
+    const int Count = Ascii + 96 + 13;
     static int[] MakeMore()
     {
         var m = new List<int>();
         for (int c = 0xA0; c <= 0xFF; c++) m.Add(c);
-        m.AddRange(new[] { 0x2026, 0x2192, 0x2190, 0x2014, 0x2022, 0x2191, 0x2193, 0x2318, 0x203A });
+        m.AddRange(new[] { 0x2026, 0x2192, 0x2190, 0x2014, 0x2022, 0x2191, 0x2193, 0x2318, 0x203A, 0x201C, 0x201D, 0x2018, 0x2019 });
         return m.ToArray();
     }
     readonly Face[] faces = new Face[3];

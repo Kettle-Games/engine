@@ -52,7 +52,7 @@ public sealed class Toasts : IDisposable
     }
 
     public const float Life = 3.5f;
-    public const int Shown = 4;
+    public const int Shown = 2;
     readonly K k;
     readonly Toast[] ring = new Toast[8];
     int next, count;
@@ -64,10 +64,23 @@ public sealed class Toasts : IDisposable
         k = kernel;
         listen = e =>
         {
+            if (Quiet?.Invoke(e) == true) return;
             string text = Describe(k, e);
-            if (text != null) Add(new Toast { Text = text, Who = e.Who, Seq = e.Kind is EntryKind.Do or EntryKind.Redo ? e.Seq : 0 });
+            // edits in a row (by the same hand) update one toast
+            if (text != null) Keyed(new Toast { Text = text, Who = e.Who, Seq = e.Kind is EntryKind.Do or EntryKind.Redo ? e.Seq : 0,
+                                                Key = e.Kind == EntryKind.Do ? EditKey(e.Who) : null });
         };
         k.Feed.Changed += listen;
+    }
+
+    /// <summary>When it answers true for a change, no toast says it (the Studio: your own edits while running with Live
+    /// edit on, which the game shows).</summary>
+    public Func<Entry, bool> Quiet;
+
+    static readonly Dictionary<Who, string> editKeys = new();
+    static string EditKey(Who who)
+    {
+        lock (editKeys) { if (!editKeys.TryGetValue(who, out var key)) editKeys[who] = key = "edit " + who; return key; }
     }
 
     public int Count { get { lock (gate) return count; } }
@@ -89,7 +102,13 @@ public sealed class Toasts : IDisposable
     /// in place (edits in quick succession update one toast) and starts its life again.</summary>
     public void OfferOnce(string key, string text, string label, Action act, Who who = Who.Mouse)
     {
-        var t = new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label, Key = key };
+        Keyed(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label, Key = key });
+    }
+
+    void Keyed(Toast t)
+    {
+        string key = t.Key;
+        if (key == null) { Add(t); return; }
         lock (gate)
         {
             if (count > 0)
@@ -109,6 +128,18 @@ public sealed class Toasts : IDisposable
             {
                 ref var t = ref ring[(next - 1 - i + ring.Length * 2) % ring.Length];
                 if (ReferenceEquals(t.Text, text) || t.Text == text) t.Age = Life + 1;
+            }
+        Step(0);
+    }
+
+    /// <summary>Drops the toasts with this key (the run's "For this run only" once it stops).</summary>
+    public void ExpireKey(string key)
+    {
+        lock (gate)
+            for (int i = 0; i < count; i++)
+            {
+                ref var t = ref ring[(next - 1 - i + ring.Length * 2) % ring.Length];
+                if (t.Key == key) t.Age = Life + 1;
             }
         Step(0);
     }
@@ -222,19 +253,19 @@ public sealed class Toasts : IDisposable
                 case DeltaKind.FieldSet when ListWords.Applies(first.Old, d[^1].New):   // a list or a nested class, in words
                     return $"{name} · {ListWords.Title(first.Field)}: {ListWords.Change(first.Old, d[^1].New)}";
                 // a field the file didn't set yet (its default until now): "set to", not "nothing ->"
-                case DeltaKind.FieldSet when first.Old == null && d[^1].New != null: return $"{name} - {Field(first.Field)} set to {Show(d[^1].New)}";
-                case DeltaKind.FieldSet: return $"{name} - {Field(first.Field)} {Show(first.Old)} -> {Show(d[^1].New)}";
-                case DeltaKind.ObjectRenamed: return $"Renamed {Show(first.Old)} -> {Show(first.New)}";
+                case DeltaKind.FieldSet when first.Old == null && d[^1].New != null: return $"{name} · {Field(first.Field)} set to {Show(d[^1].New)}";
+                case DeltaKind.FieldSet: return $"{name} · {Change(Field(first.Field), first.Old, d[^1].New)}";
+                case DeltaKind.ObjectRenamed: return $"Renamed {Show(first.Old)} → {Show(first.New)}";
                 case DeltaKind.ObjectMoved: return $"{name} moved in the hierarchy";
-                case DeltaKind.ComponentAdded: return $"{name} - added a component";
-                case DeltaKind.ComponentRemoved: return $"{name} - removed a component";
+                case DeltaKind.ComponentAdded: return $"{name} · added a component";
+                case DeltaKind.ComponentRemoved: return $"{name} · removed a component";
                 case DeltaKind.FileCreated: return "New file " + first.Path;
                 case DeltaKind.FileDeleted: return "Deleted " + first.Path;
                 case DeltaKind.FileMoved when first.Field != null && ListWords.Applies(first.Old, d[^1].New):   // an asset's list, in words
                     return $"{FileName(first.Path)} · {ListWords.Title(first.Field[(first.Field.LastIndexOf('.') + 1)..])}: {ListWords.Change(first.Old, d[^1].New)}";
                 case DeltaKind.FileMoved when first.Field != null:   // file set: one field of an asset
-                    return $"{FileName(first.Path)} - {Field(first.Field[(first.Field.LastIndexOf('.') + 1)..])} {Show(first.Old)} -> {Show(first.New)}";
-                case DeltaKind.FileMoved: return $"Moved {first.OldPath} -> {first.Path}";
+                    return $"{FileName(first.Path)} · {Change(Field(first.Field[(first.Field.LastIndexOf('.') + 1)..]), first.Old, first.New)}";
+                case DeltaKind.FileMoved: return $"Moved {first.OldPath} → {first.Path}";
             }
         int made = d.Count(x => x.Kind == DeltaKind.ObjectCreated), gone = d.Count(x => x.Kind == DeltaKind.ObjectDeleted);
         if (made > 0 && gone == 0) return $"Placed {name}" + (made > 1 ? $" ({made} objects)" : "");
@@ -259,6 +290,29 @@ public sealed class Toasts : IDisposable
         return name.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mat.json", StringComparison.OrdinalIgnoreCase)
             ? name[..name.IndexOf('.')] : name;
     }
+
+    /// <summary>"back speed 1.2 → 2.5"; a vector says only the axes that changed, as the inspector rounds them
+    /// ("X 148.49 → 99").</summary>
+    static string Change(string field, Value old, Value now)
+    {
+        if (old != null && now != null && old.Kind == ValueKind.Array && now.Kind == ValueKind.Array
+            && old.TryVector3(out var a) && now.TryVector3(out var b))
+        {
+            var sb = new System.Text.StringBuilder();
+            void Axis(string n, float x, float y)
+            {
+                string from = Round(x), to = Round(y);
+                if (from == to) return;
+                if (sb.Length > 0) sb.Append(", ");
+                sb.Append(n).Append(' ').Append(from).Append(" → ").Append(to);
+            }
+            Axis("X", a.X, b.X); Axis("Y", a.Y, b.Y); Axis("Z", a.Z, b.Z);
+            if (sb.Length > 0) return field + " " + sb;
+        }
+        return $"{field} {Show(old)} → {Show(now)}";
+    }
+
+    static string Round(float f) => (MathF.Abs(f) < 1e-5f ? 0 : f).ToString("0.##", CultureInfo.InvariantCulture);
 
     static string Show(Value v)
     {

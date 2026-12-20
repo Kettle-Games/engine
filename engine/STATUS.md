@@ -699,7 +699,11 @@ runner; the UI overlay is now made only when a shell is used.
 
 **Not yet**
 - Fullscreen on a real Deck screen. The checks run headless, so the window flag is untested on a display.
-- A Steam depot upload script and a launch options file. The packed folder is what SteamPipe would upload.
+- ~~A Steam depot upload script and a launch options file~~: done 20 Dec. `kettle.project.json` holds
+  `"steam": {"appId", "depot", "libraries"}`, and the converter fills it from Bards' `BuildPipeline/Steam`. Builds carry
+  the app id in build.json and Steam's library beside the program. `Builder.Build(..., steam: true)` lays them out in
+  `steam/` for Steam's content builder, with app and depot scripts that only preview. Upload steps and launch options
+  are in [docs/Steam.md](docs/Steam.md). Checked by `steam-content`.
 - Signing the Windows program, and a macOS app bundle (milestone 10).
 
 ## Milestone 10: Apple (2026-12-19)
@@ -1330,7 +1334,9 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   (`ICollisionShape.PrepareShape`). The load frame went from about 1.3 s to about 1.18 s on this 4-core machine. The world's first drawn frame then loaded all 149 models
   (about 0.5 s in render's gather). The player now reads and parses them on workers while the scene builds
   (`ModelPrefetch`, through the renderer's `ModelLoader`), so that frame only uploads them. Uploading them during the
-  load, as Unity's LoadScene does, needs a preload call from render (asked).
+  load, as Unity's LoadScene does, needs a preload call from render (asked). Since render's `SceneRenderer.Preload`
+  landed, the player uploads them as each scene comes in (about 120 ms in the Overworld's load frame). The first three
+  drawn frames still spend 0.36–1 s in render's gather, against 2 ms for a later frame (with render).
 - **0 stale fields.** The converter leaves out saved values that a script no longer declares (Unity ignores them
   too), and follows `[FormerlySerializedAs]`. bards-play reports 0 problems: no script throws, and no saved field
   is left with nowhere to go.
@@ -1747,6 +1753,39 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   which is about TAA's own jitter between two frames. The check `bards-stopped-look` makes the same comparison
   through the editor's `stop` and `play` (town 0.03 %, spawn 1.67 %).
 
+## Terrain brushes: sculpt, paint, scatter and grass on Bards' Overworld (2026-12-20)
+
+![Before: the Overworld south of the caravan](docs/status/bards/terrain-before.png)
+![After five strokes: a hill, a dirt path, a mown clearing, trees erased, oaks scattered](docs/status/bards/terrain-after.png)
+![The same strokes from above](docs/status/bards/terrain-after-above.png)
+
+**Works**
+- Brush commands in the kernel (`k.Terrain`, and `terrain …` as text). Each takes a centre, radius, strength and
+  falloff:
+  - raise, lower, smooth, flatten, set height, and main's terrace, roughen, sharpen, relax, grab, clone, erode;
+  - paint a terrain layer (a named layer, a colour, or back to the original picture);
+  - scatter and erase props in Bards' ScatterFields (trees, by kind);
+  - paint and erase grass in a detail map (Bards' GrassField).
+- One stroke is one History entry and one line in the `.terrain.json`, so strokes merge like text and sessions share
+  them as file commands. Undo puts the file back byte for byte.
+- A stroke shows dab by dab, stopped or running, at 0 B a dab (checked over 200 dabs and 30 drawn frames).
+  The mesh is patched in place; grass and fog follow a new hill.
+- With Live edit off while running, a stroke changes the running copy only and goes at Stop.
+- Checks: `terrain-brush` (fast) and `bards-terrain-brush` (slow). On the Overworld the five strokes changed 11.6 %
+  of the view, and after the undos it differs from before by 0.34 %.
+- The API for the editor lane's brush UI is in [notes/engine.md](notes/engine.md).
+
+- Scatter and erase show dab by dab. Props scattered while running get colliders. A ground picture that tiles is laid
+  out over the terrain once when first painted. Erase takes props out of the list: Bards draws a scale of 0 at full
+  size, so the first version's erase hid nothing in Bards.
+  ![Two oaks, then erased](docs/status/bards/terrain-erase-before.png)
+  ![](docs/status/bards/terrain-erase-after.png)
+
+**Not yet**
+- A scatter dab allocates (the game's list and Bards' chunk rebuild).
+- Ground Fog draws a pale rim on steep sculpted slopes (render lane).
+- Painting re-uploads the whole ground picture each dab (render: `Texture2D.ChangedRows` gives the rows).
+
 ## Bards coverage sweep: every scene and system in the built player (2026-12-20)
 
 Driven in the built Linux player (`Bards --headless --deterministic`) with Bards' own input: the keys and clicks a
@@ -1766,7 +1805,7 @@ settings have two scenes, Menu and Overworld. Pictures are in [docs/status/bards
 | Caravan screen (E at the caravan) | partly | works: outfits chosen before joining show on both (net-bards-room); a joiner who changes to the Wanderer at the caravan shows in it on the host too ![](docs/status/bards/mp-outfit.png) | The bard walks to the step; the Instruments and Outfits tabs, equipping the lute and wearing the Jester work. The slot pictures are blank (render lane: `Camera.Render` draws a frame later and doesn't create the texture; sent). The camera's held shot is Bards' own: the bard on the mark 1.3 m out from the door step, 68 % across, the details panel over their shins (Bards' layout puts it there). The first pictures were taken before the bard reached the mark (a run without `--deterministic`). ![](docs/status/bards/caravan-instruments.jpg) ![](docs/status/bards/caravan-outfits.jpg) |
 | Playing an instrument | works | works: both singing at once, every note heard on the other in 3–20 ms, poses on both ![](docs/status/bards/mp-song.png) | The left button raises the lute's note wheel; moving the mouse plays notes (quiet in this run's mix: peak 0.03). ![](docs/status/bards/note-wheel.jpg) |
 | Muses (Tab) | works | works, per player: a joiner at The Old Bell hears its phrase on their own staff; the host's screen is unchanged ![](docs/status/bards/mp-muse.png) | At The Old Bell, Tab listens: its phrase on the staff. ![](docs/status/bards/muse.jpg) |
-| Riding | works | works: the joiner rides; the host sees horse and rider on the same path about 1 s later ![](docs/status/bards/mp-ride.png) | Landing on the horse mounts it; W rides. Just after mounting, the camera passes inside the caravan, whose walls draw from inside (Bards lets the horse and caravan never block the rider's view; Unity would cull the back faces, to check with render). ![](docs/status/bards/riding.jpg) ![](docs/status/bards/mounting-camera.jpg) |
+| Riding | works | works: the joiner rides; the host sees horse and rider on the same path about 1 s later ![](docs/status/bards/mp-ride.png) | Landing on the horse mounts it; W rides. The camera inside the caravan after mounting (seen once, with the bard teleported onto the horse) doesn't happen any more: rerun the same way, frames 302 to 400 keep it outside. Mounting by E, bards-play checks the camera stays out of the caravan every frame (it rides 4 m above the roof). ![](docs/status/bards/riding.jpg) ![](docs/status/bards/mounting-camera.jpg) |
 | Water | works | works: both wade in Bellow; each feed has both "waded into Bellow" lines and the joiner's journal both "Wet Boots" entries ![](docs/status/bards/mp-wade.png) | Bards has no swimming: the bard wades, and the journal says "waded into Bellow". ![](docs/status/bards/wading.jpg) |
 | Climbing | works | works: the joiner climbs High Keep's wall (46.3 to 52.8 m) and the host sees the same climb about 1 s later, then "lost their grip" in its feed ![](docs/status/bards/mp-climb.png) | Shift+W into High Keep's wall grabs on and climbs 6 m. ![](docs/status/bards/climbing.jpg) |
 | Day and night | works | works: the same hour on every player, within 20 ms of clock | The Debug page's time slider to 18:39: dusk. ![](docs/status/bards/dusk.jpg) |

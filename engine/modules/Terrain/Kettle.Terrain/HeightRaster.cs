@@ -32,7 +32,7 @@ namespace Kettle.Terrain
         }
 
         /// <summary>True for the tools that change heights (not paint or scatter).</summary>
-        public static bool Shapes(TerrainTool t) => t != TerrainTool.Paint && t != TerrainTool.Scatter && t != TerrainTool.Erase;
+        public static bool Shapes(TerrainTool t) => t is not (TerrainTool.Paint or TerrainTool.Scatter or TerrainTool.Erase or TerrainTool.Detail);
 
         /// <summary>The tools whose strength is metres per dab (the rest blend 0..1).</summary>
         public static bool Additive(TerrainTool t) => t == TerrainTool.Raise || t == TerrainTool.Lower || t == TerrainTool.Roughen;
@@ -72,8 +72,10 @@ namespace Kettle.Terrain
                     break;
                 }
                 case TerrainTool.Flatten:
+                case TerrainTool.Set:
                 {
-                    float target = s.Target, k = Math.Clamp(amount, 0, 1);
+                    // set: the height itself under the brush (falloff and pressure only); flatten: eased toward it by strength
+                    float target = s.Target, k = s.Tool == TerrainTool.Set ? Math.Clamp(d.P, 0, 1) * Math.Clamp(opacity, 0, 1) : Math.Clamp(amount, 0, 1);
                     // a sloped plane is measured from the stroke's first dab (the same in either grid)
                     float px0 = s.Dabs.Count > 0 ? s.Dabs[0].X : d.X, pz0 = s.Dabs.Count > 0 ? s.Dabs[0].Z : d.Z;
                     for (int z = z0; z <= z1; z++)

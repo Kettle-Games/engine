@@ -412,15 +412,15 @@ static partial class EditorChecks
         // a change, whoever made it, is a toast in plain words, with Undo while it's the change undo takes back
         var was = Position();
         k.Run("set World/Oak.Transform.localPosition (5, 0, 7)", Who.Script);
-        Expect.That(level.Toasts.Latest is { } text && text.StartsWith("Oak - position ", StringComparison.Ordinal) && text.EndsWith("-> 5, 0, 7", StringComparison.Ordinal),
-            $"a set is told as object, field, old -> new (\"{level.Toasts.Latest}\")");
+        Expect.That(level.Toasts.Latest is { } text && text.StartsWith("Oak · position X ", StringComparison.Ordinal) && text.EndsWith("Z 2 → 7", StringComparison.Ordinal),
+            $"a set is told as object, field, old → new, only the axes that changed (\"{level.Toasts.Latest}\")");
         Run(level, 10);
         Expect.That(level.Find("toast undo") is { } undo && undo.Y > c.Height / 2, "the toast sits at the bottom with an Undo button");
         new Driver(level, c).Click(level.Find("toast undo")!.Value.Center);
         Expect.That(Near(Position(), was), "the toast's Undo takes the change back");
-        Expect.That(level.Toasts.Latest?.StartsWith("Undid: Oak - position", StringComparison.Ordinal) == true, $"and says so (\"{level.Toasts.Latest}\")");
+        Expect.That(level.Toasts.Latest?.StartsWith("Undid: Oak · position", StringComparison.Ordinal) == true, $"and says so (\"{level.Toasts.Latest}\")");
         k.Run("set Player.Walker.speed 6", Who.Script);
-        Expect.Equal("Player - speed 4 -> 6", level.Toasts.Latest, "a script's field in plain words");
+        Expect.Equal("Player · speed 4 → 6", level.Toasts.Latest, "a script's field in plain words");
         k.Run("undo", Who.Script);
         k.Run("select World/Oak", Who.Script);
         Expect.Equal(4, level.Toasts.Count, "selecting isn't a change, so it isn't a toast");
