@@ -1290,6 +1290,9 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   | among the crows | 1.7 ms | 17 KB | hat |
   | the castle town | 1.9 ms | 47 KB + 74 KB in render prepare | horse hair 31 KB, hat 17 KB |
 
+  Re-measured after render's mesh fix (20 Dec): the castle town allocates about 180 B a frame on the main thread,
+  and the hat and horse hair allocate nothing. The hat and outfit rebuild once after spawn, not every frame.
+
   Scripts no longer cost anything for the Unity phases they don't have: 3,561 Transforms and 2,600 colliders had
   each been called three times a frame, about 0.6 ms as timed. `Transform.Find("a/b")` no longer allocates. The
   reshaped meshes and render's bytes are with the render lane. The GPU's own time isn't measured here: the software
