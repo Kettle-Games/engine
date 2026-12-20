@@ -140,6 +140,51 @@ static class ReloadChecks
         return (runtime, scene);
     }
 
+    const string Spawner = """
+        using Kettle;
+        public sealed class Spawner : Behaviour
+        {
+            public static int Spawned;
+            public static Entity Player;
+            protected override void Start() { if (Player != null) return; Player = new Entity("Player"); Spawned++; }
+        }
+        """;
+
+    const string SpawnerScene = """
+        { "kettle": "scene", "version": 2, "name": "Spawn", "objects": [
+          {"$id": "7300000000000001", "name": "Spawn", "components": [
+            {"$type": "Transform", "$id": "7300000010000001"}, {"$type": "Spawner", "$id": "7300000010000002"}]}
+        ] }
+        """;
+
+    /// <summary>Unity reloads the domain on entering Play (Bards keeps that setting), so a static from the run before
+    /// is gone: the editor's Play loads the same code afresh (<see cref="Runtime.FreshStatics"/>). Bards' offline
+    /// spawner keeps its player in a static and spawns none if one is left over.</summary>
+    [Check("fresh-statics", Order = 60)]
+    static void FreshStatics()
+    {
+        string dir = Paths.Scratch("fresh-statics");
+        File.WriteAllText(Path.Combine(dir, "Spawner.cs"), Spawner);
+        var refs = new[] { typeof(Behaviour).Assembly, typeof(Kettle.Platform.PlatformInfo).Assembly }.Select(a => a.Location);
+        using var host = new ScriptHost(dir, "FreshCheck", refs);
+        var runtime = new Runtime { Deterministic = true };
+        runtime.Types.Register(host.Load());
+        runtime.FreshStatics = () => host.Fresh(runtime);
+        int Spawned() => (int)host.Assembly.GetType("Spawner")!.GetField("Spawned")!.GetValue(null)!;
+        var data = SceneFormat.Read(SpawnerScene);
+        for (int run = 1; run <= 3; run++)
+        {
+            runtime.Play();
+            var scene = runtime.Load(data, "spawn.scene.json");
+            runtime.Step(2);
+            Expect.Equal(1, Spawned(), $"run {run}: the spawner's statics start over, so it spawns its player");
+            Expect.That(scene.Find("Player") != null, $"run {run}: the player is there");
+        }
+        Expect.Equal(4, host.Generation, "one load of the same code per Play after the first");
+        Expect.That(host.PreviousCollected(), "the run before's code is collected");
+        Note.Add("each Play loads the scripts afresh (no compile): statics start over, as Unity's domain reload");
+    }
+
     [Check("editor-reload", Slow = true, Order = 61)]
     static void EditorReload()
     {

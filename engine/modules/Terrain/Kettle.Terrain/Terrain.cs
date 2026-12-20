@@ -45,7 +45,9 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     static readonly List<Terrain> enabledTerrains = new();
 
     /// <summary>The switched-on terrains (a new array each call, as in Unity: prefer <see cref="GetActiveTerrains"/>).</summary>
-    public static Terrain[] activeTerrains => enabledTerrains.ToArray();
+    static Terrain[] activeArray;
+    /// <summary>The enabled terrains; one array kept until they change (scripts read this every frame).</summary>
+    public static Terrain[] activeTerrains => activeArray ??= enabledTerrains.ToArray();
     public static void GetActiveTerrains(List<Terrain> terrains) { terrains.Clear(); terrains.AddRange(enabledTerrains); }
 
     /// <summary>The terrain's corner in the world.</summary>
@@ -70,7 +72,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
 
     protected override void OnEnable()
     {
-        if (!enabledTerrains.Contains(this)) enabledTerrains.Add(this);
+        if (!enabledTerrains.Contains(this)) { enabledTerrains.Add(this); activeArray = null; }
         activeTerrain = this;
         if (!collide) return;
         collider = GetComponent<TerrainCollider>() ?? entity.AddComponent<TerrainCollider>();
@@ -80,7 +82,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
 
     protected override void OnDisable()
     {
-        enabledTerrains.Remove(this);
+        if (enabledTerrains.Remove(this)) activeArray = null;
         if (activeTerrain == this) activeTerrain = enabledTerrains.Count > 0 ? enabledTerrains[^1] : null;
     }
 

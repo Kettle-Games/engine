@@ -26,13 +26,13 @@ public sealed partial class CommandText
                   file delete <path> · file label <path> [labels …] · file set <path> <Obj.Type.field|key> <value> · file clear <path> <…>
         timeline: undo [mine] · redo [mine] · checkpoint <name> · back <name> · revert <#seq> · restore <#seq|"name"> · history · feed [n]
         playing:  pause · resume · step [n] · speed <x> · reset <obj>[.<Type>[.<field>]] · reset scene · restart scene|game · back to before
-                  bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · diff [<obj>] · frame
+                  bookmark <name> · jump <name> · live <obj>[.<Type>[.<field>]] · live file "path" ADDRESS · diff [<obj>] · frame
                   now <obj>.<Type>.<field> <value> | now file "path" ADDRESS value (the running game only) · keep <obj>[.<Type>.<field>]|#id (live → start)
                   now create|place|delete|rename|active|reparent|add|remove … (the running game only; Stop takes it away)
         context:  select <obj …>|none · hover <obj>|none · point (x, y, z)|none · selection
         session:  lock <obj> · unlock <obj>   (a soft lock while dragging or typing; nothing outside a session)
         queries:  get <obj>[.<Type>[.<field>]] · find <path> · children <obj|root> · with <Type> · count objects|<Type>
-                  files [name=…] [type=…] [label=…] · uses <path> · scene · open <scene>
+                  files [name=…] [type=…] [label=…] · uses <path> · scene · open <scene> · memory (bytes allocated so far)
         prefabs:  place FILE [#id] [in OBJ] [at (x, y, z)] [as NAME]
         playback: play from (x, y, z)   (restart, put the project's player there, run)
         changes:  changes · changes save ["message"] (save checkpoint) · changes get (get latest) · changes share
@@ -417,6 +417,16 @@ public sealed partial class CommandText
                 return Answer.Yes(list.Count == 0 ? "live matches saved" : string.Join("\n", list));
             }
             case "frame": s.End(); return Answer.Yes((k.Live?.Runtime.Frame ?? k.Frame).ToString(CultureInfo.InvariantCulture));
+            case "memory":
+                // what's been allocated so far (a script reads it before and after some frames: the difference over the
+                // frames is what a frame allocates); `memory zones` from now on, `memory zones?` says where it went
+                if (s.Peek() == "zones") { s.Word(); s.End(); Kettle.Platform.Profiler.StartStats(); return Answer.Yes("zones timed from now"); }
+                if (s.Peek() == "types") { s.Word(); s.End(); AllocationTypes.Start(); return Answer.Yes("allocated types sampled from now (one sample in about 100 KB)"); }
+                if (s.Peek() == "types?") { s.Word(); s.End(); return Answer.Yes(AllocationTypes.Report()); }
+                if (s.Peek() == "zones?") { s.Word(); s.End(); var report = Kettle.Platform.Profiler.StatsReport("zones since `memory zones` (totals: no frames are counted here)", 400); Kettle.Platform.Profiler.StopStats(); return Answer.Yes(report); }
+                s.End();
+                return Answer.Yes(string.Create(CultureInfo.InvariantCulture,
+                    $"frame {k.Live?.Runtime.Frame ?? k.Frame} · main thread {GC.GetAllocatedBytesForCurrentThread()} B · all threads {GC.GetTotalAllocatedBytes(precise: true)} B · collections {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}"));
             case "scene": return Answer.Yes(k.ActiveScene ?? "(none)");
             case "open": { string p = s.Text(); s.End(); k.ActiveScene = k.Workspace.Open(p).Path; return Answer.Yes("opened " + p); }
             default: return null;
@@ -447,12 +457,24 @@ public sealed partial class CommandText
     /// their live path.</summary>
     Answer Live(Scanner s)
     {
+        if (s.Peek() == "file")
+        {
+            // live file "path" ADDRESS: a data asset's field as the running game has it (`now file` may have changed it)
+            s.Word();
+            string path = s.Text(), address = s.Word();
+            s.End();
+            return Answer.Yes(LiveOf().Runtime.GetAssetField(path, LiveBridge.AssetField(address))?.ToJson()
+                              ?? throw new CommandError($"nothing running has loaded {path} (or it has no {address})"));
+        }
         var scene = LiveOf().Active ?? throw new CommandError(k.ActiveScene + " isn't running");
         string token = s.ObjectToken();
         Entity e;
         if (token == "this") e = k.Selection.Selected.Count > 0 ? scene.Find(k.Selection.Selected[0]) : throw new CommandError("nothing is selected");
         else if (token.StartsWith('#') && ObjectId.TryParse(token.AsSpan(1), out var id)) e = scene.Find(id);
         else e = (k.Scene.FindPath(token) is { } so ? scene.Find(so.Id) : null) ?? scene.Find(token);
+        // not in the open scene: another running one (what the game moved to DontDestroyOnLoad, its player say)
+        if (e == null && token != "this" && !token.StartsWith('#'))
+            foreach (var other in LiveOf().Runtime.Scenes) if (other != scene && other.Find(token) is { } found) { e = found; break; }
         if (e == null) throw new CommandError($"\"{token}\" isn't live");
         if (!s.TryChar('.'))
         {

@@ -37,6 +37,11 @@ public sealed partial class Runtime
 
     /// <summary>Plays: every scene is unloaded, the clock starts at 0 and the game boots. The caller then loads the
     /// scenes to play from their base state (<see cref="Load"/>), which wakes every behaviour.</summary>
+    /// <summary>Called by <see cref="Play"/> with every scene unloaded, before the game boots: the editor loads the
+    /// game's scripts afresh here, so their statics start over (Unity reloads the domain on entering Play; a static
+    /// left from the run before, or from stopped scripts, would otherwise carry over). Null in a built game.</summary>
+    public Action FreshStatics;
+
     public void Play()
     {
         Current = this;
@@ -46,6 +51,7 @@ public sealed partial class Runtime
         ResetClock();
         playFrame = Frame;
         PlayVersion++;
+        FreshStatics?.Invoke();   // the editor: the game's code loaded afresh, as Unity's domain reload does
         if (Game != null) Boot(Game);
     }
 

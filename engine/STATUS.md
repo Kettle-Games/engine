@@ -1688,6 +1688,36 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   `place` take an optional `#id` for this. Made and deleted again for now leaves no line, and `keep #id` drops that
   object's lines. Stop or Restart builds a new running scene, so it's all gone. Refused while stopped. Checked by
   `now-structure` (eight kinds of change, gone at Stop, replayed as one undoable step).
+- **Play starts the statics over** (Unity's domain reload; Bards' editor settings keep it on): `Runtime.FreshStatics`,
+  set by the editor's session to `ScriptHost.Fresh`, loads the same compiled scripts into a new collectible context
+  and hot-swaps the scene onto it before Boot, so nothing a stopped or earlier run left in a static carries into Play
+  (Bards' offline spawner keeps its player in a static: before this, the second Play had no bard). Checked by
+  `fresh-statics` (three Plays, one spawn each, every old context collected).
+- **Queries for checks**: `memory` (bytes allocated so far, main thread and all, and GC counts), `memory zones` and
+  `memory zones?` (each profiler zone's time and bytes since), `memory types` and `memory types?` (allocated types,
+  sampled by the runtime's GC events), and `live file "path" ADDRESS` (an asset field as the running game has it).
+- **No allocations a frame in the running Overworld** (the game's frame zone: 64 B in 600 frames, Bards' own
+  `FindObjectsByType` every 5 s). Found and fixed on the way:
+  - .NET's `List.Sort(IComparer)` wraps the comparer in a new delegate each call (Mono doesn't, so Bards keeps
+    comparers to sort each frame for nothing). The converter sends those calls to `Kettle.Sorting.Sort`, which makes
+    the delegate once per comparer (a "bound" member rule).
+  - A `foreach` over a list seen as `IReadOnlyList<T>`/`IList<T>` boxes its enumerator (in Unity too). The converter
+    wraps the list in `Kettle.Lists.Each(…)`, an indexed struct enumerator (40 loops in Bards).
+  - `InputAction.controls`, `bindings` and `InputControl.allControls` are `ReadOnlyArray<T>` (a struct enumerator), as
+    in Unity's Input System. `Terrain.activeTerrains` keeps one array until the terrains change.
+  - `GetComponents`, `GetComponentsInChildren` and `GetComponentsInParent` into a list now clear it first, as Unity's
+    do. They appended before, so a list refreshed twice a second (Bards' proximity volume) grew without end.
+- **`bards-studio-run`** (slow; skipped without a converted Bards): the editor's Studio on the converted Overworld,
+  headless, driven through its own widgets (Focus panels). Stopped and Play's first frames look the same; Play spawns
+  the bard; Live edit on, the horse's back speed reaches its file and a tree's place the scene; Live edit off, the
+  tree's place and the Day Cycle's start hour last until Stop, which puts them back, and "Keep them" keeps the tree
+  as one undo step; the game's frame allocates nothing. Still failing on the shell's side (sent to the editor lane):
+  with Live edit off, placing a prefab from the Library changes the scene (it sends `place`, not `now place`), so
+  Stop doesn't take it away. Pictures:
+
+  ![The Studio running at the spawn](docs/status/bards/studio-running.png)
+  ![Stopped with the run's changes offered back](docs/status/bards/studio-stopped-offer.png)
+
 - **Terrain meshes** count each side's triangles before building, so the flat and steep lists grow once to their
   size instead of doubling their way there (render's ask). The meshes are unchanged.
 - **Checked:** `runtime-stopped`. By hand: the converted Overworld stopped and a few frames into Play, from the
