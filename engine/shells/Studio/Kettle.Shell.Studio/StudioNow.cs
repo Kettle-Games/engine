@@ -66,7 +66,7 @@ public sealed partial class StudioShell
             {
                 Value now;
                 try { now = live.Read(b, name); } catch (KeyNotFoundException) { continue; }
-                if (now == null || saved != null && (Value.Same(saved, now) || FieldBinding.Same(saved, now))) continue;
+                if (now == null || saved != null && (Value.Same(saved, now) || FieldBinding.Same(saved, now) || SameSwitch(saved, now))) continue;
                 bool forNow = k.Live.NowEdits.Has(live, id, c.Id, name);
                 if (forNow) ForNowCount++;
                 NowFields[(c.Id, name)] = new NowField { Live = now, Text = (forNow ? "for now " : "now ") + NowText(now), Driver = forNow ? null : Driver(e, c.Type, name), ForNow = forNow };
@@ -75,6 +75,10 @@ public sealed partial class StudioShell
         forNowText = ForNowCount == 1 ? "1 change for now" : $"{ForNowCount} changes for now";
         if (NowFields.Count == 0) EditNow = false;
     }
+
+    /// <summary>A switch saved as Unity writes it (0 or 1) against the running game's true or false.</summary>
+    static bool SameSwitch(Value saved, Value now) => saved.Kind == ValueKind.Number && now.Kind == ValueKind.Bool && (saved.AsNumber != 0) == now.AsBool
+                                                       || saved.Kind == ValueKind.Bool && now.Kind == ValueKind.Number && (now.AsNumber != 0) == saved.AsBool;
 
     /// <summary>A component's authorable fields with their Start (the saved value, else the code's default).</summary>
     IEnumerable<(string name, Value saved)> StartValues(ComponentData c, Behaviour b)
@@ -239,6 +243,9 @@ public sealed partial class StudioShell
     /// <summary>The running object the handles hold: on Now, the selection's live copy; otherwise null (the Start).</summary>
     Entity HandleLive(ObjectId id) => EditNow && id == nowOf && LiveNow?.Find(id) is { transform: not null } e ? e : null;
     /// <summary>Where the handles sit: the running object on Now, else the saved one.</summary>
+    /// <summary>Where the selected object's handles are on screen (their centre: the move tool's ground square), or null.</summary>
+    public Vector2? HandleOnScreen() => Selected() is { IsNone: false } id ? ScreenOf(HandleWorld(id).Translation) : null;
+
     Matrix4x4 HandleWorld(ObjectId id) => HandleLive(id) is { } e ? e.transform.localToWorldMatrix : Placement.World(k.Scene, id);
     Matrix4x4 HandleParentWorld(ObjectId id) => HandleLive(id) is { } e
         ? e.parent?.transform?.localToWorldMatrix ?? Matrix4x4.Identity

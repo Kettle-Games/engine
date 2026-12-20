@@ -35,12 +35,15 @@ sealed class Session : IDisposable
     /// <summary>A command line: through the shared session when joined, else straight to the kernel.</summary>
     public Answer Run(string line, Who who) => Client != null ? Client.Run(line, who) : Kernel.Run(line, who);
 
+    /// <summary>Each message from the shared session as it comes (the shown shell says the ones meant for you).</summary>
+    public Action<string> Heard;
+
     /// <summary>Takes in the session's messages (call once a frame).</summary>
     public void PumpSession()
     {
         if (Client == null) return;
         Client.Pump();
-        foreach (var m in Client.Messages) Log.Info("session: " + m);
+        foreach (var m in Client.Messages) { Log.Info("session: " + m); Heard?.Invoke(m); }
         Client.Messages.Clear();
     }
 
@@ -162,7 +165,7 @@ sealed class Session : IDisposable
     string followedOpen, followedGame;
 
     /// <summary>Keeps the editor and the game on the same scene (call once a frame, before the game's tick). Opening a
-    /// scene in the editor loads it live in place of the game's scenes; the game loading another of the project's
+    /// scene in the editor loads it live in place of every scene the game has (its DontDestroyOnLoad objects too); the game loading another of the project's
     /// scenes (SceneManager.LoadScene: the menu starting the level) opens that one in the editor, so the hierarchy,
     /// inspector and view follow the game.</summary>
     public void FollowGame()
@@ -173,8 +176,9 @@ sealed class Session : IDisposable
             followedOpen = open;
             if (open != null && Runtime.Scene(open) == null)
             {
-                foreach (var s in Runtime.Scenes.ToList())
-                    if (Project.Scenes.Contains(s.path)) Runtime.Unload(s);
+                // the editor opening a scene starts its game afresh, as Unity's Play does: nothing kept from the scene
+                // before (the menu's DontDestroyOnLoad Network Manager would stop the Overworld's offline spawner)
+                foreach (var s in Runtime.Scenes.ToList()) Runtime.Unload(s);
                 Runtime.ActiveScene = Live.Start(open);
             }
         }

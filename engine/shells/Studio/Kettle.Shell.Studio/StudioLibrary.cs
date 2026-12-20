@@ -63,6 +63,8 @@ public sealed partial class StudioShell
     /// <summary>The pane's lines; an editable one has the widget id it draws with and the line `file set` sends before
     /// the typed value.</summary>
     readonly List<(string label, string value, bool heading, string id, string set)> paneLines = new();
+    /// <summary>The pane's lists and nested classes, by their line's id: each opens large.</summary>
+    readonly Dictionary<string, FieldModel> paneRoom = new();
 
     // a press on a tile, and the asset being placed
     LibAsset libPressed, placing;
@@ -451,9 +453,14 @@ public sealed partial class StudioShell
         c.Fill(new Rect(r.X, y, r.W, 1), new Color(1, 1, 1, 0.10f));
         y += 12;
         float noteTop = r.Bottom - (paneNote != null ? 40 : 0);
+        // the lines scroll (a profile has seventy)
+        var linesArea = new Rect(r.X, y, r.W, Math.Max(0, noteTop - y));
+        float top = y;
+        var outer = c.Clipped;
+        y = ui.BeginScroll(linesArea, "library pane lines");
         foreach (var (label, value, heading, id, set) in paneLines)
         {
-            if (y + 26 > noteTop) break;
+            if (y + 30 < linesArea.Y || y > linesArea.Bottom) { y += heading ? 26 : 30; continue; }
             if (heading)
             {
                 c.Text(r.X, y + 2, label, Theme.Text);
@@ -464,6 +471,17 @@ public sealed partial class StudioShell
             c.Text(r.X + 12, y + 5, label, Theme.Text);
             c.Clip(was2);
             var box = new Rect(r.X + r.W * 0.5f, y + 1, r.W * 0.5f, 24);
+            if (id != null && paneRoom.TryGetValue(id, out var room))
+            {
+                // the pane is narrow: its size as a word, and the button
+                float bw = FocusChrome.WordWidth(c, Icon.List, "Open large") + 20;
+                var button = new Rect(box.Right - bw, box.Y, bw, box.H);
+                c.Text(r.X + 12 + c.Measure(label) + 8, ui.TextY(box, TextSize.Small), room.Text, Theme.Dim, TextSize.Small);
+                c.RoundFill(button, 8, new Color(1, 1, 1, 0.08f));
+                if (FocusChrome.WordButton(ui, button, Icon.List, "Open large", room.LargeId)) OpenLarge(room);
+                y += 30;
+                continue;
+            }
             if (id != null)
             {
                 // editable: `file set` through History (undo puts it back)
@@ -477,6 +495,8 @@ public sealed partial class StudioShell
             c.Clip(was3);
             y += 30;
         }
+        ui.EndScroll(linesArea, "library pane lines", y - (top - ui.ScrollOf("library pane lines")));
+        c.Clip(outer);
         if (paneNote != null)
         {
             var note = new Rect(r.X, r.Bottom - 32, r.W, 32);
@@ -486,12 +506,21 @@ public sealed partial class StudioShell
         c.Clip(was);
     }
 
+    /// <summary>A pane line's value: a word or number as it is, an asset by its name, a list by its size, the rest
+    /// JSON.</summary>
+    static string PaneValue(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.String => v.GetString() is { } t && t.Contains('/') && t.Contains('.') ? AssetName(t) : v.GetString(),
+        JsonValueKind.Array => v.GetArrayLength() is 3 && v[0].ValueKind == JsonValueKind.Number ? v.GetRawText() : RoomSummary(Value.ParseJson(v.GetRawText())),
+        _ => v.GetRawText(),
+    };
+
     static string Quoted(string path) => path.Contains(' ') || path.Contains('"') ? "\"" + path.Replace("\"", "\\\"") + "\"" : path;
 
     void BuildPane()
     {
         paneFor = LibraryAsset; paneStamp = libStamp;
-        paneChips.Clear(); paneLines.Clear();
+        paneChips.Clear(); paneLines.Clear(); paneRoom.Clear();
         paneUsedBy = null; paneNote = null;
         var e = k.Workspace.Files.Get(LibraryAsset);
         var a = libAll.FirstOrDefault(x => x.E == e);
@@ -499,7 +528,9 @@ public sealed partial class StudioShell
         int slash = e.Path.LastIndexOf('/');
         paneWhere = KindTitle(e.Type) + " · " + (slash < 0 ? Bare(e.Path) : e.Path[..slash] + "/" + Bare(e.Path[(slash + 1)..]));
         string text = null;
-        try { if (e.Type is "prefab" or "material" or "data") text = System.IO.File.ReadAllText(k.Workspace.Abs(e.Path)); }
+        // a converted Unity asset (Bards' profiles: "kettle": "asset", its fields under "fields") is data too
+        bool unityAsset = e.Path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase);
+        try { if (e.Type is "prefab" or "material" or "data" || unityAsset) text = System.IO.File.ReadAllText(k.Workspace.Abs(e.Path)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CommandError) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
         switch (e.Type)
         {
@@ -533,17 +564,51 @@ public sealed partial class StudioShell
                 break;
             }
             case "material" or "data":
+            case not null when unityAsset && text != null && text.TrimStart().StartsWith('{'):
                 if (text == null) break;
                 try
                 {
                     using var doc = JsonDocument.Parse(text);
-                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                        foreach (var p in doc.RootElement.EnumerateObject())
+                    var root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object) break;
+                    // a converted asset: its type as the heading and its fields (at "fields.NAME")
+                    string at = "";
+                    if (root.TryGetProperty("fields", out var fields) && fields.ValueKind == JsonValueKind.Object)
+                    {
+                        if (root.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String)
                         {
-                            if (p.Name.StartsWith('$') || p.Name == "kettle") continue;
-                            paneLines.Add((Words(p.Name, true), p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText(), false,
-                                "pane " + p.Name, $"file set {Quoted(e.Path)} {p.Name} "));
+                            paneWhere = Words(type.GetString(), true) + " · " + (slash < 0 ? e.Path : e.Path[..slash]);
+                            paneLines.Add((Words(type.GetString(), true), null, true, null, null));
                         }
+                        root = fields; at = "fields.";
+                    }
+                    foreach (var p in root.EnumerateObject())
+                    {
+                        if (p.Name.StartsWith('$') || p.Name == "kettle") continue;
+                        // another asset is shown, not typed into (picking an asset in the pane: not yet); a list or a
+                        // nested class opens large
+                        bool typed = p.Value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False
+                                     || p.Value.ValueKind == JsonValueKind.String && PaneValue(p.Value) == p.Value.GetString()
+                                     || p.Value.ValueKind == JsonValueKind.Array && p.Value.GetArrayLength() == 3 && p.Value[0].ValueKind == JsonValueKind.Number;
+                        string set = $"file set {Quoted(e.Path)} {at}{p.Name} ";
+                        // a list (not a vector) or a nested class: its size here, Open large to edit it
+                        if (!typed && p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+                        {
+                            var v = Value.ParseJson(p.Value.GetRawText());
+                            if (NeedsRoom(v, null) && !(v.Kind == ValueKind.Array && v.TryVector3(out _)))
+                            {
+                                string lid = "open large pane " + p.Name;
+                                paneRoom[lid] = new FieldModel
+                                {
+                                    Value = v, Label = Words(p.Name, true), Text = RoomSummary(v), Large = true, LargeId = lid,
+                                    Id = "pane " + p.Name, Address = e.Path + " " + at + p.Name, Where = paneTitle, SetPrefix = set,
+                                };
+                                paneLines.Add((Words(p.Name, true), RoomSummary(v), false, lid, set));
+                                continue;
+                            }
+                        }
+                        paneLines.Add((Words(p.Name, true), PaneValue(p.Value), false, typed ? "pane " + p.Name : null, typed ? set : null));
+                    }
                 }
                 catch (JsonException ex) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
                 break;

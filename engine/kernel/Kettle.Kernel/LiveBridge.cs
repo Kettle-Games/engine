@@ -49,6 +49,12 @@ public sealed partial class LiveBridge
 
     void Apply(Delta d)
     {
+        // a data asset's field (`file set`): the game's loaded copies take it ("fields.fogEnd" in a converted asset)
+        if (d.Kind == DeltaKind.FileMoved && d.Field != null && d.Path == d.OldPath)
+        {
+            Runtime.SetAssetField(d.Path, d.Field.StartsWith("fields.", StringComparison.Ordinal) ? d.Field[7..] : d.Field, d.New);
+            return;
+        }
         var live = Runtime.Scene(d.Scene);
         if (live == null) return;
         var saved = Saved(d.Scene);

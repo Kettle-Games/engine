@@ -107,8 +107,26 @@ static class Player
                 // given more than once. --type "TEXT"[@frame]: types into the focused text field, as keys would.
                 var clicks = FrameArgs(args, "--click", 60);
                 var typings = FrameArgs(args, "--type", 60);
-                // --hold "w@60-180": holds a key (a letter, or space) from one frame to another, as if pressed
-                var (holdKey, holdFrom, holdTo) = HoldArg(ArgValue(args, "--hold"));
+                // --hold "w@60-180": holds a key (a letter, a digit, space or shift) from one frame to another, as if pressed;
+                // may be given more than once
+                var holds = new List<(int key, int from, int to)>();
+                for (int k = 0; k + 1 < args.Length; k++)
+                    if (args[k] == "--hold" && HoldArg(args[k + 1]) is { key: > 0 } held) holds.Add(held);
+                var aims = new List<(System.Numerics.Vector2 d, int from, int to)>();
+                for (int k = 0; k + 1 < args.Length; k++)
+                    if (args[k] == "--aim" && args[k + 1].Split('@') is [var mv, var span] && mv.Split(',') is [var mx, var my]
+                        && span.Split('-') is [var ma, var mb] && int.TryParse(ma, out int af) && int.TryParse(mb, out int at2))
+                        aims.Add((new System.Numerics.Vector2(float.Parse(mx, System.Globalization.CultureInfo.InvariantCulture),
+                            float.Parse(my, System.Globalization.CultureInfo.InvariantCulture)), af, at2));
+                // --place "Name+dx,dy,dz@frame": puts the local player's body there, by that object (a test's way to reach
+                // something; what happens there is the game's own: landing on a horse mounts it)
+                var places = FrameArgs(args, "--place", 60);
+                var watches = FrameArgs(args, "--watch", 0);
+                // --stand "Name:axis:metres@frame": the local player stands that far from the object along one of its
+                // whole object's axes (+x, -x, +z or -z of the scene object it is part of), on the ground, facing it
+                var stands = FrameArgs(args, "--stand", 60);
+                // --net-stats N: every N frames, the session's bytes sent and received so far
+                int netStats = ArgValue(args, "--net-stats") is { } ns && int.TryParse(ns, out int nsn) ? nsn : 0;
                 // --after-players N: --frames counts from when N others are in the room (a game that hosts from its own
                 // menu), or from two minutes on if they don't come. --shot-only: frames are played but only the shot is
                 // drawn (a software GPU can take most of a second over a big scene).
@@ -123,12 +141,32 @@ static class Player
                         Log.Info(net.Clients.Count >= afterPlayers ? $"net: {net.Clients.Count} other player(s) in at frame {i}; {frames} frames more"
                             : $"net: {net.Clients.Count} of {afterPlayers} other players came in two minutes; {frames} frames more");
                     }
-                    if (holdKey > 0 && (i == holdFrom || i == holdTo)) { Keyboard.Hold(holdKey, i == holdFrom); Log.Info($"{(i == holdFrom ? "holding" : "let go of")} key {holdKey} at frame {i}"); }
+                    foreach (var (holdKey, holdFrom, holdTo) in holds)
+                        if (i == holdFrom || i == holdTo)
+                        {
+                            if (holdKey >= MouseKey) Kettle.Platform.Mouse.Hold((Kettle.Platform.Mouse.Button)(holdKey - MouseKey), i == holdFrom);
+                            else Keyboard.Hold(holdKey, i == holdFrom); Log.Info($"{(i == holdFrom ? "holding" : "let go of")} key {holdKey} at frame {i}");
+                        }
+                    // --aim "dx,dy@a-b": the mouse moves that many pixels a frame (y down) from frame a to b
+                    if (aims.Count > 0)
+                    {
+                        var move = System.Numerics.Vector2.Zero;
+                        foreach (var (d, from, to) in aims) if (i >= from && i < to) move += d;
+                        Kettle.Platform.Mouse.Move(move);
+                    }
+                    foreach (var (place, at) in places)
+                        if (i == at) Log.Info(PlaceLocalPlayer(net, runtime.ActiveScene, place));
+                    foreach (var (stand, at) in stands)
+                        if (i == at) Log.Info(StandLocalPlayer(net, runtime.ActiveScene, stand));
+                    if (netStats > 0 && i % netStats == 0 && net.IsConnected) Log.Info($"net: frame {i}, {net.BytesSent} B sent, {net.BytesReceived} B received");
+                    // --watch Name: with --net-stats, where every object of that name is, each time
+                    if (netStats > 0 && i % netStats == 0 && runtime.ActiveScene != null)
+                        foreach (var (watch, _) in watches) Log.Info($"watch {watch} at frame {i}: {Watched(runtime.ActiveScene, watch)}");
                     foreach (var (click, at) in clicks)
                         if (i == at) Log.Info(Kettle.GameUI.Selectable.ClickLabelled(click) ? $"clicked \"{click}\" at frame {i}" : $"no button reads \"{click}\" at frame {i}");
                     foreach (var (typed, at) in typings)
                         if (i == at) Log.Info(Kettle.GameUI.TMP_InputField.TypeInFocused(typed) ? $"typed \"{typed}\" at frame {i}" : $"no text field to type \"{typed}\" in at frame {i}");
-                    if (holdKey > 0) InputDevices.Read();   // the held key, read as the keyboard
+                    if (holds.Count > 0 || aims.Count > 0) InputDevices.Read();   // the held keys, read as the keyboard
                     double now = clock.Elapsed.TotalSeconds;
                     runtime.Tick(now - last);
                     last = now;
@@ -149,6 +187,9 @@ static class Player
                     GpuDevice.WritePng(shot, renderer.RenderAndRead(runtime.ActiveScene), w, h);
                     Log.Info("shot → " + shot);
                 }
+                // --dump-shot state.json: the live state as the shot was taken (a host's, before it waits alone)
+                if (ArgValue(args, "--dump-shot") is { } dumpShot && runtime.ActiveScene != null) { File.WriteAllText(dumpShot, SceneFormat.Write(runtime.ActiveScene.Dump())); Log.Info("state at the shot → " + dumpShot); }
+                if (net.IsConnected || net.BytesSent > 0) Log.Info($"net: {net.BytesSent} B sent, {net.BytesReceived} B received in all");
                 // --until-alone: a host keeps playing until every player has left (or a minute passes)
                 if (net.IsServer && args.Contains("--until-alone"))
                     net.WaitAlone(60, () => { double now = clock.Elapsed.TotalSeconds; runtime.Tick(now - last); last = now; });
@@ -388,14 +429,104 @@ static class Player
         return (int.Parse(parts[0]), int.Parse(parts[1]));
     }
 
+    const int MouseKey = 1000;   // HoldArg's mouse buttons: MouseKey + the button
+
     /// <summary>"w@60-180" → (W's scancode, 60, 180); a letter or "space"; (0, …) when absent or unreadable.</summary>
     static (int key, int from, int to) HoldArg(string arg)
     {
         if (arg == null || arg.Split('@') is not [var name, var span] || span.Split('-') is not [var a, var b]
             || !int.TryParse(a, out int from) || !int.TryParse(b, out int to)) return (0, 0, 0);
         name = name.Trim().ToLowerInvariant();
-        int key = name == "space" ? 44 : name.Length == 1 && name[0] is >= 'a' and <= 'z' ? 4 + (name[0] - 'a') : 0;
+        int key = name switch
+        {
+            "space" => 44, "shift" => 225, "tab" => 43, "ctrl" => 224,
+            "mouse1" => MouseKey, "mouse2" => MouseKey + 2,   // the left and right mouse buttons
+            _ when name.Length == 1 && name[0] is >= 'a' and <= 'z' => 4 + (name[0] - 'a'),
+            _ when name.Length == 1 && name[0] is >= '1' and <= '9' => 30 + (name[0] - '1'),
+            "0" => 39,
+            _ => 0,
+        };
         return (key, from, to);
+    }
+
+    /// <summary>--watch: every object of that name in the scene, where it is.</summary>
+    static string Watched(LiveScene scene, string name)
+    {
+        var found = new List<string>();
+        void Walk(List<Entity> list)
+        {
+            foreach (var e in list)
+            {
+                if (e.name == name) { var p = e.transform.position; found.Add(FormattableString.Invariant($"({p.X:F2}, {p.Y:F2}, {p.Z:F2})")); }
+                Walk(e.children);
+            }
+        }
+        Walk(scene.roots);
+        return found.Count == 0 ? "none" : string.Join(" ", found);
+    }
+
+    /// <summary>--stand: the local player's body beside an object, on the ground, facing it.</summary>
+    static string StandLocalPlayer(Kettle.Net.NetworkSession net, LiveScene scene, string spec)
+    {
+        if (spec.Split(':') is not [var name, var axis, var metres] || !float.TryParse(metres, System.Globalization.CultureInfo.InvariantCulture, out float distance))
+            return $"stand: \"{spec}\" isn't Name:axis:metres";
+        var target = scene == null ? null : FindNamed(scene.roots, name);
+        if (target == null) return $"stand: no \"{name}\" in the scene";
+        var whole = target;
+        while (whole.parent != null) whole = whole.parent;
+        var local = axis switch { "+x" => System.Numerics.Vector3.UnitX, "-x" => -System.Numerics.Vector3.UnitX, "-z" => -System.Numerics.Vector3.UnitZ, _ => System.Numerics.Vector3.UnitZ };
+        var from = System.Numerics.Vector3.Transform(local, whole.transform.rotation);
+        from.Y = 0;
+        from = System.Numerics.Vector3.Normalize(from);
+        var at = target.transform.position;
+        var stand = at + from * distance;
+        var hits = new Kettle.Physics.RaycastHit[16];
+        int n = Kettle.Physics.Physics.RaycastNonAlloc(new System.Numerics.Vector3(stand.X, at.Y + 5, stand.Z), -System.Numerics.Vector3.UnitY, hits, 20f);
+        float ground = at.Y;
+        bool found = false;
+        for (int k = 0; k < n; k++)
+            if (hits[k].collider != null && hits[k].collider.name.Contains("Terrain") && (!found || hits[k].point.Y > ground)) { ground = hits[k].point.Y; found = true; }
+        stand.Y = ground + 0.3f;
+        var turn = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, MathF.Atan2(-from.X, -from.Z));
+        var player = net.Objects.Values.FirstOrDefault(o => o.IsLocalPlayer);
+        if (player == null) return "stand: no local player";
+        var body = player.entity.GetComponentInChildren<Kettle.Physics.Rigidbody>();
+        if (body == null) return "stand: the local player has no body";
+        body.position = stand; body.rotation = turn; body.linearVelocity = System.Numerics.Vector3.Zero;
+        body.transform.SetPositionAndRotation(stand, turn);
+        return $"stood the local player {distance} m off {name} ({axis}) at {stand}";
+    }
+
+    static Entity FindNamed(List<Entity> list, string n)
+    {
+        foreach (var e in list)
+        {
+            if (e.name == n) return e;
+            if (FindNamed(e.children, n) is { } f) return f;
+        }
+        return null;
+    }
+
+    /// <summary>--place: the local player's body (its first Rigidbody) to an object's position plus an offset.</summary>
+    static string PlaceLocalPlayer(Kettle.Net.NetworkSession net, LiveScene scene, string spec)
+    {
+        string name = spec, off = null;
+        if (spec.IndexOf('+') is int plus and > 0) { name = spec[..plus]; off = spec[(plus + 1)..]; }
+        var offset = System.Numerics.Vector3.Zero;
+        if (off != null && off.Split(',') is [var x, var y, var z])
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            offset = new(float.Parse(x, inv), float.Parse(y, inv), float.Parse(z, inv));
+        }
+        var target = scene == null ? null : FindNamed(scene.roots, name);
+        if (target == null) return $"place: no \"{name}\" in the scene";
+        var player = net.Objects.Values.FirstOrDefault(o => o.IsLocalPlayer);
+        if (player == null) return "place: no local player";
+        var body = player.entity.GetComponentInChildren<Kettle.Physics.Rigidbody>();
+        var to = target.transform.position + offset;
+        if (body != null) { body.position = to; body.linearVelocity = System.Numerics.Vector3.Zero; }
+        else player.transform.position = to;
+        return $"placed the local player by {name} at {to}";
     }
 
     /// <summary>Every "TEXT[@frame]" given after <paramref name="name"/>, with its frame (<paramref name="frame"/> when none).</summary>

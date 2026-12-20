@@ -23,7 +23,11 @@ public sealed class NetworkObject : Behaviour
     public bool DontDestroyWithOwner;
 
     internal NetworkSession session;
-    internal NetworkTransform netTransform;
+    /// <summary>The NetworkTransforms on the object and its children (not under another networked object), in
+    /// hierarchy order: a pose names its transform by its place here. A player's body may be a child (Bards').</summary>
+    internal readonly List<NetworkTransform> transforms = new();
+    /// <summary>The first of <see cref="transforms"/> (the object's own, when it has one).</summary>
+    internal NetworkTransform netTransform => transforms.Count > 0 ? transforms[0] : null;
     internal readonly List<NetworkBehaviour> behaviours = new();
     internal bool isPlayerObject, awaitingSpawn;
 
@@ -99,7 +103,7 @@ public sealed class NetworkObject : Behaviour
     internal void OwnerChanged(int was, int now, int local)
     {
         ownerClientId = now;
-        netTransform?.OwnerChanged();
+        foreach (var t in transforms) t.OwnerChanged();
         if (was == now) return;
         foreach (var b in behaviours)
         {
@@ -118,13 +122,20 @@ public sealed class NetworkObject : Behaviour
         // every networked behaviour on the object and its children (not those under another networked object), in
         // hierarchy order: the same index on every machine
         Collect(entity);
-        netTransform = GetComponent<NetworkTransform>();
     }
 
     void Collect(Entity e)
     {
         foreach (var b in e.components)
+        {
             if (b is NetworkBehaviour nb) { nb.index = behaviours.Count; nb.net = this; behaviours.Add(nb); }
+            else if (b is NetworkTransform nt)
+            {
+                // a pose names its transform in 6 bits
+                if (transforms.Count == 64) { Log.Warn($"{name}: only 64 NetworkTransforms an object are synced; {nt.name}'s isn't"); continue; }
+                nt.poseIndex = transforms.Count; nt.net = this; transforms.Add(nt);
+            }
+        }
         foreach (var child in e.children)
             if (child.GetComponent<NetworkObject>() == null) Collect(child);
     }
@@ -214,8 +225,9 @@ public class NetworkTransform : Behaviour
     /// <summary>The mover sends a new pose once it has moved more than this (metres) or turned more than this
     /// (degrees) since the last one sent. Whatever it is, the pose it stops at is sent exactly.</summary>
     public float PositionThreshold, RotAngleThreshold;
-    // accepted so converted scenes load; Kettle doesn't use them yet: it doesn't send scale, always sends full-precision
-    // positions and whole quaternions, and glides one way (notes/net.md, "NetworkTransform's settings")
+    // accepted so converted scenes load; Kettle doesn't use them yet: it doesn't send scale, sends full-precision
+    // positions, a moving pose's rotation in 32 bits and a stop's whole, and glides one way (notes/net.md,
+    // "NetworkTransform's settings" and "Smaller poses, and fewer from far off")
     public bool SyncScaleX = true, SyncScaleY = true, SyncScaleZ = true;
     public float ScaleThreshold = 0.01f;
     public bool UseHalfFloatPrecision, UseQuaternionSynchronization, UseQuaternionCompression, SlerpPosition;
@@ -245,7 +257,9 @@ public class NetworkTransform : Behaviour
 
     struct Snap { public double T; public Vector3 P; public Quaternion R; }
 
-    NetworkObject net;
+    internal NetworkObject net;
+    /// <summary>Its place among its networked object's transforms (what a pose names).</summary>
+    internal int poseIndex;
     double nextSend;
     Vector3 lastSentPos, targetPos;
     Quaternion lastSentRot = Quaternion.Identity, targetRot = Quaternion.Identity;
@@ -256,8 +270,16 @@ public class NetworkTransform : Behaviour
     readonly Snap[] snaps = new Snap[16];
     int first, count;
     double playAt;
+    // the host: when each other player (by id) may next get a moving pose from far off (interest)
+    double[] nextTo = Array.Empty<double>();
 
-    protected override void Awake() => net = GetComponent<NetworkObject>();
+    internal ref double NextTo(int client)
+    {
+        if (client >= nextTo.Length) Array.Resize(ref nextTo, Math.Max(4, client + 4));
+        return ref nextTo[client];
+    }
+
+    protected override void Awake() => net ??= GetComponentInParent<NetworkObject>();
 
     internal bool HasAuthority => net == null || (OnIsServerAuthoritative() ? net.IsServer : net.IsOwner);
     /// <summary>The client whose poses count: the owner, or the host.</summary>

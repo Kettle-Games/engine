@@ -458,6 +458,7 @@ static class Cli
         var settings = headless ? new Kettle.Shells.EditorSettings() : Kettle.Shells.EditorSettings.Load();
         float? uiScale = Arg(args, "--ui-scale") is { } scaleArg ? Kettle.Shells.EditorSettings.ParseScale(scaleArg) : settings.UiScale;
         using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
+        session.Heard = m => (shells.Current as Kettle.Shells.Studio.StudioShell)?.Heard(m);
         // the theme: --theme, else the user's setting, else Frost
         shells.UseTheme(Arg(args, "--theme") ?? settings.Theme ?? "frost");
         Kettle.Shells.Theme.SolidPanels = settings.SolidPanels ?? false;   // Kettle menu > Theme > Panels

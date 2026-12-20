@@ -126,6 +126,29 @@ static class FlatLitChecks
             Expect.That(moved > 100, $"the wind leans it: {moved} px");
             mat.SetFloat("_WindSway", 0);
 
+            // skinned: the lit shader's flat mode (the foliage shader can't move bones), looking the same as the rigid one
+            var skinMesh = Ball();
+            skinMesh.bindposes = [Matrix4x4.Identity];
+            skinMesh.boneWeights = Enumerable.Range(0, skinMesh.vertexCount).Select(_ => new BoneWeight { weight0 = 1 }).ToArray();
+            var skinned = scene.Spawn("Skinned ball");
+            skinned.transform.position = new Vector3(0, 1, 0);
+            var smr = skinned.AddComponent<SkinnedMeshRenderer>();
+            smr.sharedMesh = skinMesh;
+            smr.bones = [skinned.transform];
+            smr.sharedMaterial = mat;
+            mr.enabled = false;
+            var skin = Draw();
+            var (sr, sg, sb) = Mean(skin, bare);
+            int skinDiff = Changed(faceted, skin);
+            Expect.That(rr.FoliageCopies == 0 && Math.Abs(sr - fr) < 12 && Math.Abs(sg - fg) < 12 && Math.Abs(sb - fb) < 12,
+                $"skinned, as the rigid one: ({sr:F0}, {sg:F0}, {sb:F0}) against ({fr:F0}, {fg:F0}, {fb:F0}), {skinDiff} px differ");
+            mat.SetFloat("_Faceted", 0);
+            int skinFacets = Changed(skin, Draw());
+            mat.SetFloat("_Faceted", 1);
+            Expect.That(skinFacets > 300, $"skinned faceted differs from smooth: {skinFacets} px");
+            scene.Destroy(skinned);
+            mr.enabled = true;
+
             // nothing allocated a frame
             var into = new byte[W * H * 4];
             for (int f = 0; f < 3; f++) { r.Step(); rr.RenderAndRead(scene, into); }
@@ -138,7 +161,7 @@ static class FlatLitChecks
                 bytes += GC.GetAllocatedBytesForCurrentThread() - at;
             }
             Expect.That(bytes <= 1024, $"10 frames allocate {bytes} B");
-            Note.Add($"({fr:F0}, {fg:F0}, {fb:F0}); faceted vs smooth {facets} px, vertex shades {band} px, tint ({br:F0}, {bg:F0}, {bb:F0}), wind {moved} px; {bytes} B over 10 frames");
+            Note.Add($"({fr:F0}, {fg:F0}, {fb:F0}); faceted vs smooth {facets} px, vertex shades {band} px, tint ({br:F0}, {bg:F0}, {bb:F0}), wind {moved} px; skinned ({sr:F0}, {sg:F0}, {sb:F0}), {skinDiff} px off the rigid, faceted {skinFacets} px; {bytes} B over 10 frames");
         }
         finally { Log.Written -= Count; }
         Expect.Equal(0, logged, "no \"not yet\" for the flat look");

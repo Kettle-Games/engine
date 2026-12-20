@@ -27,6 +27,15 @@ public static class ListWords
         return b.ToString();
     }
 
+    /// <summary>A field's name in a sentence: "fogGroundHeight" → "fog ground height" (Unity's own words for the
+    /// transform's: position, rotation, scale).</summary>
+    public static string Words(string field) => field switch
+    {
+        "localPosition" => "position", "localRotation" => "rotation", "localScale" => "scale",
+        null or "" => field,
+        _ => char.ToLowerInvariant(Title(field)[0]) + Title(field)[1..],
+    };
+
     /// <summary>What changed between two values of a list or a nested class.</summary>
     public static string Change(Value old, Value now)
     {
@@ -98,10 +107,17 @@ public static class ListWords
     static string Item(Value v)
     {
         if (v == null || v.IsNull) return "nothing";
-        if (v.Kind == ValueKind.String) return v.AsString;
+        if (v.Kind == ValueKind.String) return FileWord(v.AsString);
         if (v.Kind == ValueKind.Number) return v.AsNumber.ToString("0.###", CultureInfo.InvariantCulture);
         if (v.Kind == ValueKind.Bool) return v.AsBool ? "on" : "off";
         if (v.Kind == ValueKind.Array && v.TryVector3(out var p)) return $"{Lines.N(p.X)}, {Lines.N(p.Y)}, {Lines.N(p.Z)}";
         return Size(v);
+    }
+
+    /// <summary>A file named in a value by its name: "Assets/Settings/Atmosphere/Night.asset" → "Night".</summary>
+    static string FileWord(string s)
+    {
+        int slash = s.LastIndexOf('/'), dot = s.LastIndexOf('.');
+        return slash > 0 && dot > slash + 1 ? s[(slash + 1)..dot] : s;
     }
 }

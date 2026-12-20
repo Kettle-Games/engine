@@ -83,11 +83,20 @@ public sealed partial class StudioShell
         }
         mineAtRestart = -1;
         if (!Commands.Send(redo ? "redo mine" : "undo mine")) return;
-        string a = Commands.LastAnswer;
-        int at = a.IndexOf(SinceMark, StringComparison.Ordinal);
-        if (at < 0) return;
+        SayChangedSince(Commands.LastAnswer);
+    }
+
+    /// <summary>A message from the shared session (the host passes each on): the server's note after your
+    /// <c>undo mine</c> over someone's later change ("label · bo had changed it since") is said as the local one is.</summary>
+    public void Heard(string message) => SayChangedSince(message);
+
+    void SayChangedSince(string a)
+    {
+        int at = a?.IndexOf(SinceMark, StringComparison.Ordinal) ?? -1;
+        if (at <= 0) return;
         int from = a.LastIndexOf(" · ", at, StringComparison.Ordinal);
         string who = from < 0 ? "Someone" : a[(from + 3)..at];
-        Toasts.Say($"{char.ToUpperInvariant(who[0])}{who[1..]}{SinceMark} · Ctrl Shift Z puts theirs back");
+        string text = $"{char.ToUpperInvariant(who[0])}{who[1..]}{SinceMark} · Ctrl Shift Z puts theirs back";
+        if (Toasts.Latest != text) Toasts.Say(text);
     }
 }
