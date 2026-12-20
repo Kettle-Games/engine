@@ -40,6 +40,7 @@ public sealed partial class LiveBridge
         NeedLive(Kernel.ActiveScene);
         Runtime.Stop();   // every scene unloaded (OnDisable, OnDestroy), asset edits for now put back
         var s = Start();
+        Kernel.ForgetRunOnlySelection();
         Kernel.Playback(who, "stop");
         return s;
     }

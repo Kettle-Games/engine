@@ -1688,6 +1688,9 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   `place` take an optional `#id` for this. Made and deleted again for now leaves no line, and `keep #id` drops that
   object's lines. Stop or Restart builds a new running scene, so it's all gone. Refused while stopped. Checked by
   `now-structure` (eight kinds of change, gone at Stop, replayed as one undoable step).
+  While it runs, an object made for now can be selected by `#id` (the Studio selects what it just placed), and
+  `now this…` reaches it; a plain `this…` edit is refused, since the scene hasn't got it. Stop drops it from the
+  selection.
 - **Play starts the statics over** (Unity's domain reload; Bards' editor settings keep it on): `Runtime.FreshStatics`,
   set by the editor's session to `ScriptHost.Fresh`, loads the same compiled scripts into a new collectible context
   and hot-swaps the scene onto it before Boot, so nothing a stopped or earlier run left in a static carries into Play
@@ -1711,9 +1714,8 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   headless, driven through its own widgets (Focus panels). Stopped and Play's first frames look the same; Play spawns
   the bard; Live edit on, the horse's back speed reaches its file and a tree's place the scene; Live edit off, the
   tree's place and the Day Cycle's start hour last until Stop, which puts them back, and "Keep them" keeps the tree
-  as one undo step; the game's frame allocates nothing. Still failing on the shell's side (sent to the editor lane):
-  with Live edit off, placing a prefab from the Library changes the scene (it sends `place`, not `now place`), so
-  Stop doesn't take it away. Pictures:
+  as one undo step; with Live edit off a prefab placed from the Library lasts until Stop too (the editor lane's
+  `now place`); the game's frame allocates nothing (64 B in 600 frames: Bards' own scan). Passes. Pictures:
 
   ![The Studio running at the spawn](docs/status/bards/studio-running.png)
   ![Stopped with the run's changes offered back](docs/status/bards/studio-stopped-offer.png)

@@ -310,9 +310,13 @@ public sealed partial class CommandText
     {
         if (s.Peek() == "none") { s.Word(); s.End(); k.Select(Array.Empty<ObjectId>(), who); return Answer.Yes("selected nothing"); }
         var ids = new List<ObjectId>();
-        while (!s.AtEnd) ids.Add(Obj(s).Id);
+        // while it runs, what was made for now (Live edit off) can be selected too, by #id
+        var was = nowFallback;
+        if (k.Live is { Running: true } bridge) nowFallback ??= bridge.Active;
+        try { while (!s.AtEnd) ids.Add(Obj(s).Id); }
+        finally { nowFallback = was; }
         k.Select(ids, who);
-        return Answer.Yes("selected " + string.Join(", ", ids.Select(i => k.Scene.Get(i).Name)));
+        return Answer.Yes("selected " + string.Join(", ", ids.Select(k.NameOf)));
     }
 
     /// <summary><c>expect QUERY == VALUE</c> (exact) or <c>expect QUERY ~= VALUE</c> (numbers and vectors within
@@ -518,7 +522,13 @@ public sealed partial class CommandText
         var scene = k.Scene;
         string token = s.ObjectToken();
         if (token == "this")
-            return k.Selection.Selected.Count > 0 ? scene.Get(k.Selection.Selected[0]) : throw new CommandError("nothing is selected");
+        {
+            if (k.Selection.Selected.Count == 0) throw new CommandError("nothing is selected");
+            var first = k.Selection.Selected[0];
+            if (scene.Get(first) is { } selected) return selected;
+            if (nowLive == null && nowFallback == null) throw new CommandError("what's selected only runs (made for now): use `now`");
+            return LiveObj(nowLive ?? nowFallback, "#" + first);
+        }
         if (nowLive != null) return LiveObj(nowLive, token);
         if (token.StartsWith('#') && ObjectId.TryParse(token.AsSpan(1), out var id))
             return scene.Get(id) ?? (nowFallback != null && nowFallback.Find(id) != null ? LiveObj(nowFallback, token) : null)
