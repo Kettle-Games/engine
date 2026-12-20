@@ -46,6 +46,24 @@ public sealed unsafe class GpuFrame : IDisposable
         Copy(device, Cmd, buffer, data);
     }
 
+    /// <summary>Streams <paramref name="data"/> into elements <paramref name="first"/>.. of a buffer, keeping the rest
+    /// (a mesh's changed span). Never cycles the buffer, which would lose the elements not sent.</summary>
+    public void UploadPart<T>(GpuBuffer buffer, ReadOnlySpan<T> data, int first) where T : unmanaged
+    {
+        if (pass != null) throw new InvalidOperationException("upload outside render passes");
+        uint size = (uint)(data.Length * sizeof(T)), offset = (uint)(first * sizeof(T));
+        if (size == 0) return;
+        if (first < 0 || offset + size > buffer.Size) throw new ArgumentException($"{size} bytes at {offset} don't fit a {buffer.Size}-byte buffer");
+        void* p = GpuDevice.Map(device.Handle, buffer.Transfer, true);
+        fixed (T* src = data) System.Buffer.MemoryCopy(src, p, size, size);
+        SDL_UnmapGPUTransferBuffer(device.Handle, buffer.Transfer);
+        var copy = SDL_BeginGPUCopyPass(Cmd);
+        var s = new SDL_GPUTransferBufferLocation { transfer_buffer = buffer.Transfer };
+        var d = new SDL_GPUBufferRegion { buffer = buffer.Handle, offset = offset, size = size };
+        SDL_UploadToGPUBuffer(copy, &s, &d, false);
+        SDL_EndGPUCopyPass(copy);
+    }
+
     internal static void Copy<T>(GpuDevice device, SDL_GPUCommandBuffer* cmd, GpuBuffer buffer, ReadOnlySpan<T> data) where T : unmanaged
     {
         uint size = (uint)(data.Length * sizeof(T));
