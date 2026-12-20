@@ -165,10 +165,51 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
     {
         Current = this;
         if (dirty.Count == 0) return;
+        if (dirty.Count >= ShapesAheadFrom) MakeShapesAhead();
         for (int i = 0; i < dirty.Count; i++) Build(dirty[i]);
         dirty.Clear();
         dirtySet.Clear();
+        if (premade.Count > 0)
+        {
+            foreach (var kv in premade) kv.Value.shape?.Dispose();   // made for a collider no body took after all
+            premade.Clear();
+        }
         world?.OptimizeIfNeeded();
+    }
+
+    /// <summary>How many objects to build at once before their slow shapes are made on workers first.</summary>
+    const int ShapesAheadFrom = 16;
+    readonly Dictionary<Collider, (Vector3 scale, Shape shape)> premade = new();
+    readonly List<(Collider c, Vector3 scale, Func<Shape> work)> shapeWork = new();
+
+    /// <summary>A scene's load (many objects at once): the slow shapes (meshes' trees, heightfields) are made side by
+    /// side on workers, each from what its collider read on this thread, before the bodies are made one by one here.</summary>
+    void MakeShapesAhead()
+    {
+        _ = World;   // Jolt must be set up before any shape is made
+        shapeWork.Clear();
+        foreach (var e in dirty)
+        {
+            if (e.destroyed || e.scene == null) continue;
+            gathering.Clear();
+            e.GetComponents(gathering);
+            foreach (var c in gathering)
+            {
+                if (!c.isActiveAndEnabled || (c.custom ?? c as ICollisionShape) is not { } custom) continue;
+                var scale = Vector3.Abs(c.transform.lossyScale);   // the scale Make gives it (Pose's own)
+                if (custom.PrepareShape(scale) is { } work) shapeWork.Add((c, scale, work));
+            }
+        }
+        gathering.Clear();
+        if (shapeWork.Count < 2) { shapeWork.Clear(); return; }
+        var made = new Shape[shapeWork.Count];
+        Parallel.For(0, made.Length, i =>
+        {
+            try { made[i] = shapeWork[i].work(); }
+            catch (Exception) { made[i] = null; }   // made again on this thread, where its failure is reported
+        });
+        for (int i = 0; i < made.Length; i++) premade[shapeWork[i].c] = (shapeWork[i].scale, made[i]);
+        shapeWork.Clear();
     }
 
     void Remove(Entity e)
@@ -326,8 +367,13 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         return d;
     }
 
-    static Shape ShapeOf(Collider c, Vector3 scale)
+    Shape ShapeOf(Collider c, Vector3 scale)
     {
+        if (premade.Remove(c, out var ahead))
+        {
+            if (ahead.shape != null && ahead.scale == scale) return ahead.shape;
+            ahead.shape?.Dispose();
+        }
         if ((c.custom ?? c as ICollisionShape) is { } custom && custom.MakeShape(scale) is { } made) return made;
         var size = Vector3.Abs(c.size);
         switch (c.shape)

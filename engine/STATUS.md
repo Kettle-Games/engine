@@ -1304,7 +1304,10 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   (about 280 ms; Bards' comment says it does this "with the rest of the loading" in Unity too). The saved fields
   took about 175 ms, 100 of them decoding four big pictures (the world map, the ground, the grass and the road mask)
   one after another. A scene's pictures now decode on workers as it builds (`Runtime.ReadAhead`), which brings the
-  saved fields down to about 120 ms. The scene file's read takes about 80 ms. The world's first drawn frame then loaded all 149 models
+  saved fields down to about 120 ms. The scene file's read takes about 80 ms.
+  The first raycast in the load (HorseRig finds the ground) builds the physics world: 167 mesh colliders and the
+  terrain's heightfield. Their Jolt shapes are now made side by side on workers when many objects are built at once
+  (`ICollisionShape.PrepareShape`). The load frame went from about 1.3 s to about 1.18 s on this 4-core machine. The world's first drawn frame then loaded all 149 models
   (about 0.5 s in render's gather). The player now reads and parses them on workers while the scene builds
   (`ModelPrefetch`, through the renderer's `ModelLoader`), so that frame only uploads them. Uploading them during the
   load, as Unity's LoadScene does, needs a preload call from render (asked).

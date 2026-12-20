@@ -214,17 +214,21 @@ public sealed class MeshCollider : Collider, ICollisionShape
         return points.Count > 0 && indices.Count >= 3;
     }
 
-    Shape ICollisionShape.MakeShape(Vector3 scale)
+    Shape ICollisionShape.MakeShape(Vector3 scale) => ((ICollisionShape)this).PrepareShape(scale)();
+
+    // the triangles copied out here; the hull or the mesh's tree made from them by the work, on any thread
+    Func<Shape> ICollisionShape.PrepareShape(Vector3 scale)
     {
-        if (!Triangles(out var p, out var idx)) return Shapes.Sphere(Shapes.MinSize);
+        if (!Triangles(out var p, out var idx)) return static () => Shapes.Sphere(Shapes.MinSize);
         var scaled = new Vector3[p.Count];
         for (int i = 0; i < scaled.Length; i++) scaled[i] = p[i] * scale;
         bool hull = convex || attachedRigidbody is { isKinematic: false };
         if (hull)
-        {
-            using var hs = new ConvexHullShapeSettings(scaled, Shapes.ConvexRadius);
-            return hs.Create();
-        }
+            return () =>
+            {
+                using var hs = new ConvexHullShapeSettings(scaled, Shapes.ConvexRadius);
+                return hs.Create();
+            };
         // a negative scale turns the triangles inside out: swap two corners to keep their fronts outside
         bool flip = scale.X * scale.Y * scale.Z < 0;
         var tris = new IndexedTriangle[idx.Count / 3];
@@ -233,9 +237,12 @@ public sealed class MeshCollider : Collider, ICollisionShape
             int a = idx[3 * t], b = idx[3 * t + 1], c = idx[3 * t + 2];
             tris[t] = flip ? new IndexedTriangle(a, c, b, 0, 0) : new IndexedTriangle(a, b, c, 0, 0);
         }
-        using var ms = new MeshShapeSettings(scaled.AsSpan(), tris.AsSpan());
-        ms.Sanitize();
-        return ms.Create();
+        return () =>
+        {
+            using var ms = new MeshShapeSettings(scaled.AsSpan(), tris.AsSpan());
+            ms.Sanitize();
+            return ms.Create();
+        };
     }
 
     /// <summary>The box around the triangles in world space.</summary>
@@ -300,6 +307,11 @@ public sealed class CollisionMesh
 public interface ICollisionShape
 {
     Shape MakeShape(Vector3 scale);
+
+    /// <summary>For a shape that takes a while to make (a mesh's tree, a heightfield): reads what it needs now, on the
+    /// main thread, and returns the work that makes it, which may run on a worker beside others (a scene's load makes
+    /// them all at once). Null: it's made with <see cref="MakeShape"/>.</summary>
+    Func<Shape> PrepareShape(Vector3 scale) => null;
 }
 
 public enum ForceMode { Force, Acceleration, Impulse, VelocityChange }
