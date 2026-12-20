@@ -297,58 +297,94 @@ public sealed partial class FocusChrome
         c.TextShadow = shadow;
     }
 
-    public enum PersonAction { None, Follow, GoTo, Watch, CopyLink }
+    public enum PersonAction { None, Follow, GoTo, Watch, CopyLink, InviteByName, FollowSomeone }
 
-    /// <summary>The people menu under the pill: each person with their mode and where they are, and Follow (same
-    /// scene), Go to (another scene) or Watch (an agent); then the invite link.</summary>
-    public PersonAction PeopleMenu(Widgets ui, Rect pill, People people, out Person who)
+    /// <summary>People and sharing (EditorSpec 4.4), under the corner's avatars: a row per person (avatar, name over where
+    /// they are and what they're doing, "Editing" or "Playing" at the right; clicking someone else follows them, goes to
+    /// their scene, or watches an agent), a rule, then Copy invite link, Invite by name (a name field once clicked;
+    /// Enter sends it as <paramref name="name"/>) and Follow….</summary>
+    public PersonAction PeopleMenu(Widgets ui, Rect pill, People people, out Person who, out string name)
     {
-        who = null;
+        who = null; name = null;
         var c = ui.Canvas;
-        const float w = 400, rowH = 53;
+        const float w = 300, rowH = 44, pad = 10;
         int n = people.All.Count;
-        var panel = new Rect(pill.Right - w, pill.Bottom + 10, w, 50 + n * rowH + 14 + 50);
-        ui.Panel(panel, 20);
+        var panel = new Rect(pill.Right - w, pill.Bottom + 10, w, pad + n * rowH + 9 + 26 + pad);
+        ui.Panel(panel, 14);
         ui.Place("people menu", panel);
-        c.Text(panel.X + 18, panel.Y + 14, "In this session", Theme.Text);
-        c.Text(panel.Right - 18 - c.Measure(people.Hosting), panel.Y + 14, people.Hosting, Theme.Dim);
         var act = PersonAction.None;
-        float y = panel.Y + 42;
+        float y = panel.Y + pad;
         for (int i = 0; i < n; i++)
         {
             var p = people.All[i];
-            var row = new Rect(panel.X + 10, y, w - 20, rowH - 4);
-            Avatar(c, new Vector2(row.X + 24, row.Center.Y), p, 14);
-            float tx = row.X + 52, ty = row.Y + 6;
-            float nw = c.Text(tx, ty, p.Name, Theme.Text);
-            // their mode
-            var chip = new Rect(tx + nw + 6, ty - 1, WordWidth(c, Icon.Play, p.Playing ? "Play" : "Edit") + 8, 18);
-            c.RoundFill(chip, 6, new Color(1, 1, 1, 0.14f));
-            Icons.Draw(c, p.Playing ? Icon.Play : Icon.Pencil, new Vector2(chip.X + 10, chip.Center.Y), 10, Theme.Dim);
-            c.Text(chip.X + 20, chip.Y + (chip.H - c.LineHeight()) / 2, p.Playing ? "Play" : "Edit", Theme.Dim);
-            c.Text(tx, ty + 18, people.LineOf(p), Theme.Dim);
+            var row = new Rect(panel.X + 4, y, w - 8, rowH - 2);
             if (!p.You)
             {
+                ui.Place(PersonId(p), row);
+                bool hover = row.Contains(ui.Input.Pointer);
+                if (hover) { ui.Over(row); c.RoundFill(row, 9, HoverFill); }
+                if (ReferenceEquals(people.Following, p)) c.RoundFill(row, 9, new Color(1, 1, 1, 0.2f));
+            }
+            Avatar(c, new Vector2(row.X + 10 + 14, row.Center.Y), p, 14);
+            float tx = row.X + 10 + 28 + 10;
+            string mode = p.Playing ? "Playing" : "Editing";
+            float modeW = MathF.Ceiling(c.Measure(mode, TextSize.Small));
+            var was = c.ClipWithin(new Rect(tx, row.Y, row.Right - 10 - modeW - 8 - tx, row.H));
+            c.Text(tx, row.Y + 5, p.You ? YouLabel(p.Name) : p.Name, Theme.Text);
+            c.Text(tx, row.Y + 23, people.LineOf(p), Theme.Dim, TextSize.Small);
+            c.Clip(was);
+            c.Text(row.Right - 10 - modeW, row.Y + 7, mode, Theme.Dim, TextSize.Small);
+            if (!p.You && ui.Clicked(row))
+            {
                 bool elsewhere = p.Scene != null && p.Scene != k.ActiveScene;
-                string label = p.Agent ? "Watch" : elsewhere ? "Go to" : ReferenceEquals(people.Following, p) ? "Stop" : "Follow";
-                var b = new Rect(row.Right - 8 - MathF.Ceiling(c.Measure(label)) - 22, row.Center.Y - 15, MathF.Ceiling(c.Measure(label)) + 22, 30);
-                ui.Place(PersonId(p), b);
-                bool hover = b.Contains(ui.Input.Pointer);
-                c.RoundFill(b, 10, new Color(1, 1, 1, hover ? 0.24f : 0.14f));
-                c.Text(b.X + 11, ui.TextY(b), label, Theme.Text);
-                if (ui.Clicked(b))
-                {
-                    who = p;
-                    act = p.Agent ? PersonAction.Watch : elsewhere ? PersonAction.GoTo : PersonAction.Follow;
-                }
+                who = p;
+                act = p.Agent ? PersonAction.Watch : elsewhere ? PersonAction.GoTo : PersonAction.Follow;
             }
             y += rowH;
         }
-        c.Fill(new Rect(panel.X + 18, y + 4, w - 36, 1), Separator);
-        var copy = new Rect(panel.Right - 18 - 98, y + 16, 98, 32);
-        c.Text(panel.X + 18, ui.TextY(copy), "Anyone with the link can join and edit", Theme.Dim);
-        if (WordButton(ui, copy, Icon.Link, "Copy link", "copy link", lit: true)) act = PersonAction.CopyLink;
+        c.Fill(new Rect(panel.X + 14, y + 3, w - 28, 1), Separator);
+        y += 9;
+        // Copy invite link (strong), Invite by name, Follow…
+        float bx = panel.X + pad;
+        float copyW = MathF.Ceiling(c.Measure("Copy invite link", TextSize.Small)) + 18;
+        var copy = new Rect(bx, y, copyW, 26);
+        if (SmallButton(ui, copy, "Copy invite link", "copy link", strong: true)) act = PersonAction.CopyLink;
+        bx = copy.Right + 6;
+        float followW = MathF.Ceiling(c.Measure("Follow…", TextSize.Small)) + 18;
+        var follow = new Rect(panel.Right - pad - followW, y, followW, 26);
+        var invite = new Rect(bx, y, follow.X - 6 - bx, 26);
+        if (ui.Focused == "invite name")
+        {
+            if (ui.TextField(invite, "invite name", "", out var typed, "Their name") && typed != null && typed.Trim().Length > 0) { name = typed.Trim(); act = PersonAction.InviteByName; }
+        }
+        else if (SmallButton(ui, invite, "Invite by name", "invite by name")) ui.Focus("invite name");
+        if (SmallButton(ui, follow, "Follow…", "follow someone")) act = PersonAction.FollowSomeone;
         return act;
+    }
+
+    /// <summary>A popover's small button (26 high, radius 8, small words): plain on the control fill, or strong
+    /// (near-white, dark words).</summary>
+    static bool SmallButton(Widgets ui, Rect r, string label, string id, bool strong = false)
+    {
+        var c = ui.Canvas;
+        ui.Place(id, r);
+        bool hover = r.Contains(ui.Input.Pointer);
+        if (hover) ui.Over(r);
+        c.RoundFill(r, 8, strong ? (hover ? new Color(1, 1, 1, 1) : On) : new Color(1, 1, 1, hover ? 0.22f : 0.14f));
+        var shadow = c.TextShadow;
+        if (strong) c.TextShadow = default;
+        float tw = c.Measure(label, TextSize.Small);
+        c.Text(r.X + (r.W - tw) / 2, ui.TextY(r, TextSize.Small), label, strong ? OnInk : Theme.Text, TextSize.Small);
+        c.TextShadow = shadow;
+        return ui.Clicked(r);
+    }
+
+    string youFor, youLabel;
+    /// <summary>"Andrew (you)" (made once a name); "You" alone when you have no name.</summary>
+    string YouLabel(string name)
+    {
+        if (name != youFor) { youFor = name; youLabel = name == "You" ? name : name + " (you)"; }
+        return youLabel;
     }
 
     static readonly Dictionary<string, string> personIds = new();
