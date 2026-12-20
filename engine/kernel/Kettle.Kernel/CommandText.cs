@@ -57,7 +57,8 @@ public sealed partial class CommandText
                 case "place": return Place(s, who);
                 case "play":
                 {
-                    if (s.Word() != "from") throw new CommandError("play from (x, y, z)");
+                    if (s.AtEnd) { LiveOf().Play(who); return Answer.Yes("playing " + k.ActiveScene); }   // from its base (LiveRun.cs)
+                    if (s.Word() != "from") throw new CommandError("play, or play from (x, y, z)");
                     var v = s.Value(k); s.End();
                     if (!v.TryVector3(out var at)) throw new CommandError("play from takes (x, y, z)");
                     var e = LiveOf().PlayFrom(k.ActiveScene, k.Project?.Player ?? "Player", at, who);
@@ -78,6 +79,7 @@ public sealed partial class CommandText
                 case "add": return Add(s, who);
                 case "remove": { var (o, c, f) = Address(s); s.End(); Need(c, "a component"); if (f != null) throw new CommandError("remove takes <obj>.<Type>, not a field"); k.Do(new RemoveComponent(k.ActiveScene, o.Id, c.Id), who); return Answer.Yes($"removed {c.Type} from {o.Name}"); }
                 case "set": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); if (s.TryChar('[')) return SetItemLine(s, o, c, f, who); var v = s.Value(k); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, v), who); return Answer.Yes($"set {o.Name}.{c.Type}.{f} {v.ToJson()}" + LiveNotes()); }
+                case "stop": s.End(); LiveOf().Stop(who); return Answer.Yes("stopped: " + k.ActiveScene + " as it starts");
                 case "pause": s.End(); LiveOf().Pause(who); return Answer.Yes("paused");
                 case "resume": s.End(); LiveOf().Resume(who); return Answer.Yes("running");
                 case "step": { int n = s.AtEnd ? 1 : int.Parse(s.Word(), CultureInfo.InvariantCulture); s.End(); LiveOf().Step(n, who); k.Frame = LiveOf().Runtime.Frame; return Answer.Yes($"frame {LiveOf().Runtime.Frame}"); }

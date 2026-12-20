@@ -12,7 +12,7 @@ public enum Icon
     Select, Move, Rotate, Scale, Rect, Plus, Globe, Snap, Frame, Measure, Hierarchy, Inspector, Project, Pin, Link,
     Terrain, Brush, Water, Folder, Cube, Sphere, Plane, Light, Camera, Sound, Empty, Close,
     Kettle, PanelLeft, PanelRight, Library, Grid, List, Sliders, Code, Download, Image, Script, Console, Warn, Info,
-    Colliders, Navmesh, Wireframe, Gizmos, Speed, Fov,
+    Colliders, Navmesh, Wireframe, Gizmos, Speed, Fov, Stop,
 }
 
 public static class Icons
@@ -39,6 +39,7 @@ public static class Icons
                 p.Fill(2.8f, 13.2f, 3.4f, 10.6f, 5.4f, 12.6f);
                 break;
             case Icon.Pause: p.L(5.8f, 3.8f, 5.8f, 12.2f, 2.2f); p.L(10.2f, 3.8f, 10.2f, 12.2f, 2.2f); break;
+            case Icon.Stop: p.Fill(4, 4, 12, 4, 12, 12); p.Fill(4, 4, 12, 12, 4, 12); break;
             case Icon.Restart:
                 p.Arc(8, 8, 5.4f, -100, 200);
                 p.Fill(1.2f, 3.6f, 5.6f, 2.4f, 4.4f, 7);

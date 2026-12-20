@@ -5,6 +5,42 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 14 (fifth round, simplified): one Live edit switch, no Apply, no Restart.**
+- One "Live edit" switch under the object's name, shown only while running; editor-wide, saved per person
+  in the editor settings (`liveEdit`), on by default. On: your edits while running are `set` (they reach the
+  base and, through LiveBridge.Follow, the running game; History records them). Off: they are `now` (the
+  running game only) and last until Stop.
+- Only your own edits are kept, never what the game did: a typed axis keeps the base's other axes; a drag sets
+  the base moved/turned/scaled by your gesture only (not where the game walked it), then the running value.
+- Stop with Live edit off: the toast "N changes from this run weren't kept · Keep them" (one begin/end, so one
+  undo). The shell tracks which addresses were yours (NowEdits isn't per person).
+- All Apply UI is gone (per-value Apply, Apply N, the changes bar). The gear line under a driven value stays;
+  folded components show the title and switch only.
+- Restart is removed: no button, no Ctrl R, no "Back to before"; Stop then Play does the same. (The docked
+  "All panels" top bar, used by scripts, still has Restart and From start: legacy.)
+- Fix: windows drawn over the panels (the library, Open large) no longer let clicks through to the inspector
+  under them (`Widgets.Covered`); a remove in Open large was toggling the Live edit switch beneath it.
+- Checks: editor-live-edit (was editor-start-now), editor-shell, editor-focus, editor-presence, run-and-stop.
+- Not yet: assets edited while running following the switch (needs a live-only file edit in the kernel).
+
+**Round 13 (redesign step S3): running or stopped, and the editor shown or hidden, as two switches.**
+(`docs/status/editor/r13-stopped.png`, `r13-running.png`, `r13-running-hidden.png`)
+- Kernel (new file kernel/Kettle.Kernel/LiveRun.cs, told to engine): `LiveBridge.Running`, `RunSeconds`, `Play` (the
+  open scene rebuilt from its base, running), `Stop` (rebuilt from its base and held: Awake and OnEnable have run,
+  nothing ticks), `HoldAtStart`. Commands `play` (alone; `play from` as before) and `stop`; `resume` does nothing while
+  stopped. A kernel on its own runs from the start (checks, agents, the player), and so does the editor run by a script or headless (scripts written before expect it); the editor in a window opens stopped.
+- Studio: Ctrl P plays or stops; F1 hides or shows the editor, running or not (showing it doesn't pause); F2 and
+  Ctrl R only while running. Option A in the session corner: stopped, a blue Play alone; running, a blue Stop with
+  the run's time (■ 00:02), Restart and Pause before it. The editor hidden: one pill with the time (or Paused /
+  Stopped), Pause F2, Restart Ctrl R, Stop Ctrl P, Editor F1.
+- On the Overworld: stopped is the scene as it starts (no player yet, Atmosphere's fog not started; trees, grass and
+  the caravan draw); Play spawns the offline player and starts the day; Stop puts it all back.
+- Not yet: edits while running still change the base (S2/S4, next: they go live-only with Apply); Play and Stop
+  aren't shared through the session yet (net); Stop's toast for changes not applied (S5).
+- Checks: run-and-stop (kernel: held, nothing ticks, base edits reach it, Play from the base, run time without pauses,
+  Stop back to the start, live-only changes gone), editor-shell (Ctrl P, the corner both ways, F1 while running, the
+  pill), editor-focus, editor-presence (the corner while running or stopped).
+
 **Round 12 (fifth-round redesign, step S1): folded components show only their title and switch.**
 (`docs/status/editor/r12-folded-title-only.png`) The design reversal of 2026-12-20 (docs/EditorLook.md "Apply live
 values"; PLAN E1, E3b) replaces Start/Now with Play/Stop and Apply; the plan sent to the Coordinator is S1 folded

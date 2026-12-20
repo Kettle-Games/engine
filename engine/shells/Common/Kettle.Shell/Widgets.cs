@@ -15,6 +15,8 @@ public sealed class Widgets
     ShellInput input;
     Vector2 downAt = new(-1, -1);
     public bool PointerOverUi { get; private set; }
+    /// <summary>Where a window drawn later this frame lies over what's drawn now: no clicks get through it.</summary>
+    public Rect Covered;
 
     public void Begin(UiCanvas c, in ShellInput i)
     {
@@ -22,6 +24,7 @@ public sealed class Widgets
         c.TextShadow = Theme.Current.TextShadow;
         placed.Clear();
         PointerOverUi = false;
+        Covered = default;
         if (i.Pressed) downAt = i.Pointer;
     }
 
@@ -221,7 +224,7 @@ public sealed class Widgets
     }
 
     /// <summary>A click is a release over the widget whose press also began over it.</summary>
-    public bool Clicked(Rect r) => input.Released && r.Contains(input.Pointer) && r.Contains(downAt) && canvas.Clipped.Contains(input.Pointer);
+    public bool Clicked(Rect r) => input.Released && r.Contains(input.Pointer) && r.Contains(downAt) && canvas.Clipped.Contains(input.Pointer) && !Covered.Contains(input.Pointer);
 
     public bool Button(Rect r, string label, bool active = false, string id = null)
     {
