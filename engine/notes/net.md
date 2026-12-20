@@ -45,8 +45,19 @@ Things that look like bugs but aren't:
 - `net-bards-room` now runs both copies with `--deterministic` and no `--realtime`, and expects each to keep the pace
   (under 80 frames a second). With the old player it fails.
 
-Not run with two players yet: the Songs tab (a song's loops), Muses, wading and climbing, and changing an outfit at
-the caravan.
+The rest, run with two (20 Dec), all with no exceptions in either log:
+- Songs tab: the joiner presses J, E, then Enter twice (the first picks the song, the second plays it). The host gets
+  LoopPerformanceSync's song, loop and start time in one frame, so both play the loop phase-locked on the shared
+  MusicClock. They arrive loop first, then song, then start; Bards reads them together, so the order doesn't matter.
+- Muses: per player. The joiner at The Old Bell with Tab sees the phrase on its own staff; nothing is sent.
+- Wading: both wade in Bellow; each feed has both "waded into Bellow" lines, the joiner's journal both "Wet Boots".
+- Climbing: ClimbStateSync carries it. The host sees the joiner's climb about 1 s behind, and its "lost their grip".
+- Outfit at the caravan: the joiner changes to the Wanderer (#A82980); the host shows it. The host's `--dump-shot`
+  lists only its own PlayerOutfit even while the joiner is there, though its picture shows the joiner's outfit; the
+  dump looks like it walks only the local player's objects. Not looked into further.
+- Bellow Woods 1's boar doesn't notice a player downhill of it: Bards' guarded box starts at the boar's root height,
+  and the ground there is 38 cm lower. Kettle's terrain and feet match Unity's to a few cm, so it's Bards'; it is in
+  QUESTIONS.md for the user.
 
 ### Play and Stop are the session's (20 Dec)
 
