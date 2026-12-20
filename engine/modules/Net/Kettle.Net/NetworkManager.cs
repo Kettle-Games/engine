@@ -138,10 +138,19 @@ public sealed class NetworkManager
     /// <summary>Where <see cref="StartClient"/> goes, and the port <see cref="StartHost"/> listens on.</summary>
     public string Address = "127.0.0.1";
     public int Port = 7777;
-    /// <summary>The connection layer to use (null: UDP).</summary>
-    public Func<IPeerTransport> Transport;
+    /// <summary>The connection layer to use (null: UDP). A new manager takes <see cref="DefaultTransport"/>.</summary>
+    public Func<IPeerTransport> Transport = DefaultTransport;
+
+    /// <summary>The connection layer every manager made from now on starts with: the player sets Steam's here when the
+    /// game runs with Steam, so a game's own Host and Join buttons go through Steam's relay (rooms are Steam lobbies
+    /// holding the same six-character codes) without the game knowing. Null: UDP, rooms by LAN code.</summary>
+    public static Func<IPeerTransport> DefaultTransport;
 
     public bool StartHost() => session.Host(Port, "0.0.0.0", via: Transport?.Invoke());
+    /// <summary>Opens a room for at most <paramref name="maxPlayers"/> (the host included): through <see cref="Transport"/>
+    /// when one is set, else on <see cref="Port"/>. <see cref="RoomCode"/> is its code: at once on a LAN, once the
+    /// lobby opens through Steam.</summary>
+    public bool HostRoom(int maxPlayers) { refused = null; return session.Host(Port, "0.0.0.0", maxPlayers, Transport?.Invoke()); }
     /// <summary>Kettle's host always plays too: a server is a host.</summary>
     public bool StartServer() => StartHost();
     public bool StartClient() => session.Join(Address, Port, Transport?.Invoke());

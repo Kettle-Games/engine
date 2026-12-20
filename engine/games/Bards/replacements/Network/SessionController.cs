@@ -10,8 +10,10 @@ using Kettle.Net;
 // JoinCode and Error, and draws again on Changed.
 //
 // What changed from the Unity version, and why:
-// - No Unity Services sign-in, Relay or session service: a room is reached on the LAN or through a forwarded port.
-//   NetworkManager.Transport can put another way of connecting (Steam) under it later; the codes stay.
+// - No Unity Services sign-in, Relay or session service. Where the game runs with Steam, the player sets Steam as the
+//   manager's transport: a room is a Steam lobby holding its six-character code, reached over Steam's relay (over the
+//   internet, no ports). Without Steam a room's code is its LAN address and port (Kettle's RoomCode). Same codes, same
+//   six-letter field either way.
 // - Joining counts as connected once the host's room has arrived (Unity's session reported it as the join started).
 // - Hosting and joining start at once, so there's no async flow; a failure comes back as the session's reason.
 // - The editor-only auto-host (Play pressed in another scene) is gone: Kettle has no play mode.
@@ -67,12 +69,13 @@ public class SessionController : Behaviour
         SetState(SessionPhase.Creating, null);
         string scene = string.IsNullOrEmpty(gameScene) ? GameScenes.Game : gameScene;
         manager.Port = RoomCode.DefaultPort;
-        if (!manager.Session.Host(manager.Port, "0.0.0.0", maxPlayers, manager.Transport?.Invoke()))
+        if (!manager.HostRoom(maxPlayers))
         {
             EndSession(manager.DisconnectReason);
             return;
         }
-        JoinCode = RoomCode.Encode(RoomCode.LocalLanAddress(), manager.Port);
+        // a LAN room's code is known at once; a Steam room's once its lobby opens (Update shows it then)
+        JoinCode = manager.RoomCode;
         HostedScene = scene;
         SetState(SessionPhase.Connected, null);
         // players who join later are brought to this scene by the session
@@ -84,18 +87,17 @@ public class SessionController : Behaviour
         if (Phase != SessionPhase.Idle) return;
         // codes are shown as "ABC DEF"; people may type or paste the space
         code = code == null ? "" : code.Replace(" ", "").Trim().ToUpperInvariant();
-        if (code.Length == 0 || !RoomCode.TryDecode(code, out string address, out int port))
+        var manager = Manager();
+        // without Steam a code must be a LAN code; through Steam the lobby search says whether the room is there
+        if (code.Length == 0 || (manager?.Transport == null && !RoomCode.TryDecode(code, out _, out _)))
         {
             SetState(SessionPhase.Idle, UiText.Current.enterRoomCode);
             return;
         }
-        var manager = Manager();
         if (manager == null) { SetState(SessionPhase.Idle, UiText.Current.disconnected); return; }
         JoinCode = code;
         SetState(SessionPhase.Joining, null);
-        manager.Address = address;
-        manager.Port = port;
-        if (!manager.StartClient()) EndSession(manager.DisconnectReason);
+        if (!manager.JoinRoom(code)) EndSession(manager.DisconnectReason);
     }
 
     public void Leave()
@@ -121,6 +123,16 @@ public class SessionController : Behaviour
     }
 
     protected override void OnEnable() => Manager();
+
+    // a Steam room's code arrives once its lobby opens: show it then
+    protected override void Update()
+    {
+        if (Phase == SessionPhase.Connected && JoinCode == null && hooked?.RoomCode is { Length: > 0 } code)
+        {
+            JoinCode = code;
+            Changed?.Invoke();
+        }
+    }
 
     protected override void OnDisable()
     {
