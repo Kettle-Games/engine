@@ -294,6 +294,7 @@ public sealed class NetworkSceneManager
 /// <summary>Unity Netcode's NetworkManager as a scene's component (converted scenes name it): while one is loaded,
 /// <see cref="NetworkManager.Singleton"/> is its runtime's manager. The first to wake claims it; another (the menu's copy
 /// when the menu loads again) stays inert, as in Unity. Its settings are Kettle's session's (none to read here).</summary>
+[PlayOnly]   // waits for Play: stopped, the editor shows it but it doesn't act
 public sealed class NetworkManagerBehaviour : Behaviour
 {
     NetworkSession session;

@@ -187,6 +187,24 @@ static partial class BardsPlayChecks
         Expect.That(!Looping(), "sweeping the loop wheel onto Stop stops the song");
     }
 
+    /// <summary>Writing a song (L, Compose) and the songbirds (R, Summon Birds) are switched off in Bards: its player
+    /// prefab keeps the Composer's and the Songbirds' objects off, so L and R do nothing there. They do nothing here
+    /// either: the objects stay off and the keys open nothing.</summary>
+    static string OffInBards(Runtime r, Behaviour bard, List<string> log)
+    {
+        var root = bard.transform.root;
+        var composer = Under(root, "Composer") ?? throw new CheckFailed("the player has its Composer");
+        var flock = Under(root, "SongbirdFlock") ?? throw new CheckFailed("the player has its SongbirdFlock");
+        Press(r, 15);   // L
+        Press(r, 21);   // R
+        Frames(r, 20);
+        bool composing = Member(composer, "IsComposing") is true, lined = Member(flock, "IsLinedUp") is true;
+        lock (log) log.Add($"---- L and R: the Composer {(composer.isActiveAndEnabled ? "on" : "off")}, composing {composing}; the songbirds {(flock.isActiveAndEnabled ? "on" : "off")}, lined up {lined} ----");
+        Expect.That(!composer.isActiveAndEnabled && !composing, "the Composer stays off, as Bards' prefab has it, and L opens nothing");
+        Expect.That(!flock.isActiveAndEnabled && !lined, "the songbirds stay off, as Bards' prefab has them, and R lines nothing up");
+        return "L (compose) and R (songbirds) off, as in Bards";
+    }
+
     /// <summary>Evening: the day cycle set an hour before sunset and run at speed (as the map's time-of-day slider and
     /// the game menu's speed do), until night falls. The sun light, its colour and the ambient light follow.</summary>
     static string Dusk(Runtime r, Behaviour bard, List<string> log)

@@ -27,6 +27,7 @@ public enum LightProbeUsage { Off, BlendProbes, UseProxyVolume, CustomProvided }
 /// Unity. Random numbers come from the scene's seeded generator, so a recorded run plays the same; nothing allocates a
 /// frame once <see cref="MainModule.maxParticles"/> is set.
 /// </summary>
+[PlayOnly]   // waits for Play: stopped, the editor shows it but it doesn't act
 public sealed class ParticleSystem : Behaviour
 {
     // ---- settings (what the modules show) ----

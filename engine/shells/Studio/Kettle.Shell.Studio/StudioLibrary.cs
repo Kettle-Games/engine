@@ -202,12 +202,18 @@ public sealed partial class StudioShell
 
     /// <summary>The library (P): over the middle of the game, the game dimmed behind it. While a prefab is dragged out
     /// of it, it steps aside for the placing. The console, Changes and History still open in the interim panel.</summary>
+    /// <summary>The library's window over the middle, <paramref name="t"/> of the way in.</summary>
+    Rect LibraryRect(float t)
+    {
+        float w = MathF.Round(screenW * 0.675f), h = MathF.Round(screenH * 0.787f);
+        return new Rect(MathF.Round((screenW - w) / 2), MathF.Round(screenH * 0.063f) + (1 - t) * 30, w, h);
+    }
+
     void Library(float t, in ShellInput input)
     {
         var c = ui.Canvas;
         if (placing != null) { PlacingFrame(input); return; }
-        float w = MathF.Round(screenW * 0.675f), h = MathF.Round(screenH * 0.787f);
-        var r = new Rect(MathF.Round((screenW - w) / 2), MathF.Round(screenH * 0.063f) + (1 - t) * 30, w, h);
+        var r = LibraryRect(t);
         c.Fill(new Rect(0, 0, screenW, screenH), new Color(0, 0, 0, 0.18f * t));
         if (BottomTab != 0) { Bottom(r); return; }
         RefreshLibrary();
@@ -498,8 +504,9 @@ public sealed partial class StudioShell
             }
             if (id != null)
             {
-                // editable: `file set` through History (undo puts it back)
-                if (ui.TextField(box, id, value, out var typed) && typed != null && typed != value) Commands.Send(set + typed);
+                // editable: `file set` through History (undo puts it back); Live off while running, the run's only
+                string shown = RunFileValue(set) ?? value;
+                if (ui.TextField(box, id, shown, out var typed) && typed != null && typed != shown) SendFileEdit(set, typed);
                 y += 30;
                 continue;
             }
@@ -605,6 +612,7 @@ public sealed partial class StudioShell
                                      || p.Value.ValueKind == JsonValueKind.String && PaneValue(p.Value) == p.Value.GetString()
                                      || p.Value.ValueKind == JsonValueKind.Array && p.Value.GetArrayLength() == 3 && p.Value[0].ValueKind == JsonValueKind.Number;
                         string set = $"file set {Quoted(e.Path)} {at}{p.Name} ";
+                        dataPrefixes.Add(set);   // Live off while running: `now file` (StudioNow)
                         // a list (not a vector) or a nested class: its size here, Open large to edit it
                         if (!typed && p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
                         {

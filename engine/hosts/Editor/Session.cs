@@ -120,7 +120,7 @@ sealed class Session : IDisposable
                 plugins: project.Plugins == null ? null : project.PathOf(project.Plugins));
             var scripts = host?.Load();
             if (host != null) Log.Info($"compiled {host.Files} script file{(host.Files == 1 ? "" : "s")}");
-            var runtime = new Runtime { Deterministic = deterministic };
+            var runtime = new Runtime { Deterministic = deterministic, Editing = true };   // the editor: OnValidate as things load and change
             RenderModule.Register(runtime.Types);
             Kettle.Physics.PhysicsModule.Register(runtime, projectRoot: project.Root);
             Kettle.Net.NetModule.Register(runtime);

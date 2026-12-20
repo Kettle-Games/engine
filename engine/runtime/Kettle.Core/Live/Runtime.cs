@@ -106,6 +106,7 @@ public sealed partial class Runtime
         Current = this;
         if (game == null) return;
         game.runtime = this;
+        if (!Playing) return;   // a stopped editor boots the game at Play
         try { game.Boot(); }
         catch (Exception e) { Problem($"{game.GetType().Name}.Boot threw {e.GetType().Name}: {e.Message}"); }
     }
@@ -116,15 +117,16 @@ public sealed partial class Runtime
     /// happens while paused.</summary>
     public void Tick(double realSeconds)
     {
-        if (Paused) { Progress(); return; }
         float unscaled = Deterministic ? FrameStep : (float)Math.Min(realSeconds, 0.25);
+        if (!Playing) { StoppedFrame(unscaled); return; }
+        if (Paused) { Progress(); return; }
         RunFrame(unscaled * Speed, unscaled);
     }
 
     /// <summary>Runs <paramref name="frames"/> frames of <see cref="FrameStep"/> each, paused or not.</summary>
     public void Step(int frames = 1)
     {
-        for (int i = 0; i < frames; i++) RunFrame(FrameStep * Speed, FrameStep);
+        for (int i = 0; i < frames; i++) if (Playing) RunFrame(FrameStep * Speed, FrameStep); else StoppedFrame(FrameStep);
     }
 
     static readonly Kettle.Platform.Zone frameZone = Kettle.Platform.Profiler.Zone("game frame"), fixedZone = Kettle.Platform.Profiler.Zone("FixedUpdate"),

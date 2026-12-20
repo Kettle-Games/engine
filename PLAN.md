@@ -249,30 +249,29 @@ Edit with a selection) and 10–13 (selecting, moving, handles, adding a behavio
 https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutral theme and widgets in
 `Kettle.Editor` / `Kettle.UI`, never Bards' UI code or styles. Each step ends with headless screenshots compared with
 the boards and an edit-script check.
-- **E1 Running or stopped, editor shown or hidden** (revised 2026-12-20). Two switches: Play/Stop (Ctrl P; Pause F2,
-  Restart Ctrl R with *Back to before*) and the editor shown/hidden (F1). Stopped, edits change the scene's base;
-  running, they change the running game only until applied. Editor shown: a free fly camera with Unity's
+- **E1 Running or stopped, editor shown or hidden** (revised 2026-12-20). Two switches: Play/Stop (Ctrl P; Pause F2;
+  no Restart) and the editor shown/hidden (F1). Stopped, edits change the scene's base; running, *Live edit*
+  (Ctrl L, on by default; a pen / crossed-pen switch at the end of the run control) decides whether your edits are kept in the scene too; with it off, each edit toasts "For this run only · … · Keep" (no toast with it on). Editor shown: a free fly camera with Unity's
   scene-view controls, picking, gizmos, panels, and the game gets no input; hidden: the game's camera and all input.
-  How the states are shown is one of four options on the Round 5 board page (A, the session corner, recommended).
-- **E2 The theme file and tokens.** One theme data file (colours, radii, spacing, type, glass strength, motion), live
+  Shown in the session corner (option A, lighter in round 6): one joined blue control (Play | Live edit;
+  running Pause | Stop with the run time | Live edit; no menu); keys on hover, never on buttons; hidden, a small pill
+  with the keys floating under it, and F1 brings the cursor back to click.
+- **E2 The theme file and tokens.** Measurements, tokens, states and icons for every piece: `docs/EditorSpec.md` (target screens in `docs/editor-look/boards/`, SVG icons in `docs/editor-look/icons/`). One theme data file (colours, radii, spacing, type, glass strength, motion), live
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
   under a light tint that darkens over bright scenes; no hard borders; one highlight (blue, a theme value) for selected/active/yours,
   otherwise neutral (monochrome switches, no live green); amber and red for warnings only. The current panels move onto it. This step gets most of the look.
 - **E3 Show only what's needed.** (Third round of the shell, 2026-12-19:
   https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, docs/EditorLook.md "The shell".) Two anchored corners and no
   top-centre pill: the scene corner at the top left (scene name and list, search Ctrl K, History) grows down into
-  the scene panel and hierarchy (H); the session corner at the top right (people, Pause, Restart, Play) grows down
+  the scene panel and hierarchy (H); the session corner at the top right (people, Play/Stop, Pause) grows down
   into the inspector (I, or on selection). No edge tabs and no text under the corners. A slim tool pill at the
   bottom: Library (P), Select, Move, Rotate, Scale, then a ▾ for *Tools in the pill*. The project is the **library**,
   an overlay: browse, click an asset to edit it in place (profiles, materials, other data), drag it into the world
   to place it. One highlight colour, blue, white text on it, a theme value. Nothing to save (every change is kept as
   it's made). A tool's options show only while it's in use; each change is a toast that fades, with the full
   History on demand.
-- **E3b The gaps (fourth round, 2026-12-19; docs/EditorLook.md).** (Start and Now were replaced on 2026-12-20 by
-  *Apply live values*: while running, a value that differs from its base has Apply; components show Apply N; the
-  inspector's top has Apply all / Revert; the session corner counts every change while running and lists them;
-  Stop's toast keeps changes not applied; what drives a value is written under it; folded components show no
-  preview.) Runtime-spawned objects are grey *runtime* rows with Keep. The console: a button with an error count in the tool pill, one toast per new error, a
+- **E3b The gaps (fourth round, 2026-12-19; docs/EditorLook.md).** (Start and Now were replaced on 2026-12-20 by one *Live edit*
+  switch while running; what drives a value is written under it; folded components show no preview.) Runtime-spawned objects are grey *runtime* rows with Keep. The console: a button with an error count in the tool pill, one toast per new error, a
   console overlay with stack traces. Inspector: labels above values, fixed 256 px, two short fields a line, *Open
   large* for big data; several selected with — for differing values; Position/Rotation/Scale and "component". The
   kettle menu (project, settings, build, preferences, theme). The tool pill grows a second row past 520 px; a View

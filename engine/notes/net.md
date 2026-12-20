@@ -5,6 +5,23 @@ one machine", "Online play over Steam", "Netcode on a bad network") and ../QUEST
 
 ## Status
 
+### Play and Stop are the session's (20 Dec)
+
+EditorLook's fifth round: Play and Stop belong to the whole session, not to one copy. A member's `play` or `stop`
+line (or `SessionClient.PlayGame()` / `StopGame()`) goes to the server as the play actions `run` and `halt`. The
+server keeps `Running` (null until the first Play or Stop, so a session nobody has stopped keeps its Pause and Restart
+as before) and `RunBy`, and broadcasts them in every play state. On every member, `SessionClient` then calls the
+kernel's own `LiveBridge.Play` or `Stop` itself (the Coordinator's ruling), joining included: a late joiner opens to the
+session's state. `PlayChanged` fires with the action `run` or `halt` and who did it, for the toast.
+- Stopped: pause, resume and restart are refused ("stopped: play first"). A second Play or Stop is refused too.
+- Stop lets go of the player's input (nobody drives a stopped game). Viewers can't press either.
+- There is no shared list of run changes. Each person's "Live edit" is the editor's: on, edits are ordinary shared
+  `set`s and reach every running game; off, they stay local (`now`), and Keep at Stop sends ordinary sets.
+- Restart and Back stay in the session until the editor's UI no longer uses them.
+- Check: `session-play-stop` (a room of four with real runtimes: Stop holds everyone's game at its start, Play starts
+  them together and they run alike, late joiners follow either state, the refusals, input let go, a shared set reaching
+  every running game). With the client's follow-up removed it fails "Bo's game stopped with Bo's Stop".
+
 ### Presence for the editor's shell (19 Dec)
 
 The editor lane asked for the presence API behind the new shell's avatars, follow camera, edit rings, agent areas,
@@ -397,6 +414,19 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## live-sessions-lfs-locks on Windows: "bo's move is refused: " (20 Dec)
+
+Windows CI (next 2fbefd3) failed with an empty reason. Bo had no messages at all. The check sets up git and LFS for
+three people with nobody pumping the session, which takes about 20 s on Windows. The server lets a silent person go
+after 20 s (`SilenceMs`). It dropped bo in the same pump that delivered ada's lock, so bo still saw the lock. But a
+check's in-memory client has no `Redial`, and a client that couldn't dial again never said its link had dropped. So
+bo's move went into a closed link: no refusal, no word. With a 500 ms silence, Linux fails the same way.
+
+- `SessionClient`: a link that drops with no way to dial again now ends the client and says so ("the link to the
+  session dropped (and this copy can't dial it again)"), rather than taking edits silently.
+- The check settles the session between each person's git setup, and allows 2 min of silence for its slow git. It
+  now expects everyone still in the session before the locking starts.
+
 ## net-meadow-4 under load: a slow third player, and jumps nobody heard (20 Dec)
 
 It failed once in the engine lane's loaded suite ("player 1 saw players 2 and 3 where they stopped"). I couldn't
@@ -413,6 +443,11 @@ does, showed two faults:
   but the write was never marked to send: no one heard player 2 jump, not even player 2. Player 1's jumps were heard
   only because its hero's variables happened to have been looked up already. Now an RPC handler looks up its
   behaviour's variables before it runs.
+
+net-meadow-room failed once on a Mac runner the same way: the joiner had played its 240 frames, and left, before
+the host walked. The host starts its frames only once the joiner is in, and was busy starting its GPU, so the joiner
+received 185 B in all. The joiner now gets `--wait-for`, released once the host logs its frames done, then
+`--until-still 1`. It passes with the host walking 5 s late (frames 300–330), which the old timing can't.
 
 net-meadow-4 now always starts the third player 3 s late. Old engine: "player a heard player 2's 2 jump(s)" fails.
 Now it passes 3 of 3, taking about 14 s instead of 9. An in-process version didn't catch it: there a later join sends

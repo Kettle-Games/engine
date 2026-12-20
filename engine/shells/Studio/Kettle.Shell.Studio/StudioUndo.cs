@@ -9,39 +9,11 @@ public sealed partial class StudioShell
 {
     const string SinceMark = " had changed it since";
 
-    /// <summary>Your newest change when you last restarted (-1: no restart to go back from).</summary>
-    long mineAtRestart = -1;
+    /// <summary>Someone restarted the shared session's world (the editor itself has no Restart: Stop, then Play).</summary>
+    void SayRestarted(string by) =>
+        Toasts.Say($"{(by == null ? "Restarted" : by + " restarted")} {FocusChrome.SceneTitle(k.ActiveScene)}");
 
-    /// <summary>Restarts the scene, remembering the world just before: the toast offers Back to before, and so does
-    /// Ctrl Z until you change something. In a shared session the restart is the session's (everyone's world
-    /// restarts, and the toast comes when the session says so).</summary>
-    public void Restart()
-    {
-        mineAtRestart = k.NewestMine()?.Seq ?? 0;
-        if (k.Session is { Connected: true } session) { session.Restart(); return; }
-        if (!Commands.Send("restart scene")) return;
-        OfferBack(null);
-    }
-
-    Action backToBefore;
-    void OfferBack(string by)
-    {
-        if (k.Live?.CanGoBack != true) return;
-        backToBefore ??= BackToBefore;
-        string who = by == null ? "Restarted" : by + " restarted";
-        Toasts.Offer($"{who} {FocusChrome.SceneTitle(k.ActiveScene)} (it was at frame {k.Live.BeforeFrame})", "Back to before", backToBefore,
-            by == null ? Who.Mouse : Who.Peer);
-    }
-
-    /// <summary>Back to the world from before the last restart: everyone's, through the session, when shared.</summary>
-    public void BackToBefore()
-    {
-        mineAtRestart = -1;
-        if (k.Session is { Connected: true } session) { session.BackToBeforeRestart(); return; }
-        if (Commands.Send("back to before")) Toasts.Say(char.ToUpperInvariant(Commands.LastAnswer[0]) + Commands.LastAnswer[1..]);
-    }
-
-    // ---- a shared session's Restart and Back to before: everyone's world follows ----
+    // ---- a shared session's restart: everyone's world follows ----
 
     SessionClient playSession;
     Action<string, string, string> onPlay;
@@ -63,25 +35,14 @@ public sealed partial class StudioShell
         switch (action)
         {
             case "restart":
-                if (k.RunHere("restart scene", Who.Peer).Ok) OfferBack(who);
-                break;
-            case "back":
-                var a = k.RunHere("back to before", Who.Peer);
-                if (a.Ok) Toasts.Say((who == null ? "Back" : who + ": back") + " to before the restart");
+                if (k.RunHere("restart scene", Who.Peer).Ok) SayRestarted(who);
                 break;
         }
     }
 
-    /// <summary>Undo (or redo) your newest change; says so when someone had changed the same thing since. Right after
-    /// a restart (nothing of yours changed since), undo is Back to before.</summary>
+    /// <summary>Undo (or redo) your newest change; says so when someone had changed the same thing since.</summary>
     public void UndoMine(bool redo)
     {
-        if (!redo && mineAtRestart >= 0 && k.Live?.CanGoBack == true && (k.NewestMine()?.Seq ?? 0) == mineAtRestart)
-        {
-            BackToBefore();
-            return;
-        }
-        mineAtRestart = -1;
         if (!Commands.Send(redo ? "redo mine" : "undo mine")) return;
         SayChangedSince(Commands.LastAnswer);
     }

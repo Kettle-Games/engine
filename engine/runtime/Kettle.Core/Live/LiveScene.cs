@@ -441,6 +441,7 @@ public sealed partial class LiveScene
         binding.Set(b, v, b.type.Default(field));
         runtime.Written(b, field);
         if (notify && b.awake && !b.destroyed && !b.faulted) Call(b, Phase.OnFieldChanged, field);
+        else if (notify) Validate(b, again: true);   // asleep (stopped, or switched off): the editor still validates
         return !binding.StartupOnly;
     }
 
@@ -603,11 +604,19 @@ public sealed partial class LiveScene
 
     void Call(Behaviour b, Phase phase, string field = null)
     {
+        if (phase == Phase.Awake)
+        {
+            if (b.awake) return;
+            // stopped, a game script without [ExecuteAlways] sleeps: it never wakes, so nothing else of it runs either
+            // (the editor still validates it as it loads, as Unity's does)
+            if (!runtime.Playing && b.type is { RunsStopped: false }) { Validate(b); return; }
+        }
+        else if (phase != Phase.OnFieldChanged && !b.awake) return;   // asleep: no OnEnable, Start or anything after
         try
         {
             switch (phase)
             {
-                case Phase.Awake: if (b.awake) return; b.awake = true; b.OnValidate(); b.Awake(); break;
+                case Phase.Awake: b.awake = true; if (runtime.Editing && !b.validated) { b.validated = true; b.OnValidate(); } b.Awake(); break;
                 case Phase.OnEnable: b.OnEnable(); break;
                 case Phase.Start: b.Start(); break;
                 case Phase.FixedUpdate: b.FixedUpdate(); break;
@@ -615,7 +624,7 @@ public sealed partial class LiveScene
                 case Phase.LateUpdate: b.LateUpdate(); break;
                 case Phase.OnDisable: b.OnDisable(); break;
                 case Phase.OnDestroy: b.OnDestroy(); break;
-                case Phase.OnFieldChanged: b.OnFieldChanged(field); b.OnValidate(); break;
+                case Phase.OnFieldChanged: b.OnFieldChanged(field); if (runtime.Editing) b.OnValidate(); break;
             }
         }
         catch (Exception ex)
@@ -623,6 +632,16 @@ public sealed partial class LiveScene
             b.faulted = true;
             runtime.Fault(b, phase.ToString(), ex);
         }
+    }
+
+    /// <summary>OnValidate in the editor only (Unity never calls it in a built game): once as a behaviour loads, then
+    /// on each edit of its fields.</summary>
+    void Validate(Behaviour b, bool again = false)
+    {
+        if (!runtime.Editing || b.faulted || b.destroyed || (b.validated && !again)) return;
+        b.validated = true;
+        try { b.OnValidate(); }
+        catch (Exception ex) { b.faulted = true; runtime.Fault(b, "OnValidate", ex); }
     }
 }
 

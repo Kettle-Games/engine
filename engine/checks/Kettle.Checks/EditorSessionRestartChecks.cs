@@ -7,8 +7,8 @@ namespace Kettle.Checks;
 
 using Rect = Kettle.UI.Rect;
 
-/// <summary>Restart and Back to before in a shared session go through the session (SessionClient.Restart and
-/// BackToBeforeRestart): everyone's world restarts and comes back together, and nobody's forks.</summary>
+/// <summary>A restart in a shared session goes through the session (SessionClient.Restart): everyone's world
+/// restarts together and nobody's forks. The editor has no Restart button any more (Stop, then Play).</summary>
 static partial class EditorChecks
 {
     [Check("editor-session-restart", Order = 56)]
@@ -32,35 +32,25 @@ static partial class EditorChecks
         var studio = new StudioShell(k) { Panels = PanelMode.Focus };
         var hersStudio = new StudioShell(mira.Kernel) { Panels = PanelMode.Focus };   // Mira's editor follows the session too
         var c2 = CanvasAt(1, out _);
-        var d = new Driver(studio, c);
         var rest = new ShellInput { Pointer = new(640, 400), Dt = 1 / 60f };
         void Run(int frames) { for (int i = 0; i < frames; i++) { studio.Frame(rest, c, null); hersStudio.Frame(rest, c2, null); room.Settle(); } }
-        Rect At(string id) => studio.Find(id) ?? throw new CheckFailed($"no \"{id}\" on screen");
-        void Click(string id) { d.Click(At(id).Center); room.Settle(); Run(20); }
         string Where(Kernel.Kernel kk) => kk.Run("live Player.Transform.localPosition", Who.Check).Text;
 
         Run(10);
         myRun.Step(30); miraRun.Step(30);
         string mine = Where(k), hers = Where(mira.Kernel);
         Expect.That(mine == hers, $"both worlds ran alike ({mine}, {hers})");
+        _ = myLive; _ = miraLive; _ = hers;
 
-        Click("restart");
-        Expect.That(Where(k) != mine && Where(mira.Kernel) != hers, $"Restart in a shared session restarts everyone's world ({mine} -> {Where(k)}, {hers} -> {Where(mira.Kernel)}; {studio.Toasts.Latest}; {string.Join(" / ", me.Messages.TakeLast(3))})");
-        Expect.That(myLive.CanGoBack && miraLive.CanGoBack, "each world kept what it was");
-        Expect.That(studio.Toasts.Latest?.StartsWith("Restarted ", StringComparison.Ordinal) == true && studio.Find("toast action") != null,
-            $"your toast offers Back to before (\"{studio.Toasts.Latest}\")");
-
-        Click("toast action");
-        Expect.Equal(mine, Where(k), "Back to before: your world as it was");
-        Expect.Equal(hers, Where(mira.Kernel), "and Mira's, through the session");
-        Expect.That(!myLive.CanGoBack && !miraLive.CanGoBack, "used up for everyone");
+        Expect.That(studio.Find("restart") == null, "no Restart in the editor (fifth round: Stop, then Play)");
 
         // Mira restarts: your world follows, and your toast names her
         mira.Restart();
         room.Settle(); Run(5);
+        Expect.That(Where(k) != mine, $"Mira's restart through the session restarts your world too ({mine} -> {Where(k)})");
         Expect.That(studio.Toasts.Latest?.StartsWith("Mira restarted", StringComparison.Ordinal) == true, $"the toast says Mira restarted (\"{studio.Toasts.Latest}\")");
         studio.Dispose();
         hersStudio.Dispose();
-        Note.Add("in a shared session Restart and Back to before go through the session: everyone's world together, toasts name who");
+        Note.Add("in a shared session a restart goes through the session: everyone's world together, the toast names who");
     }
 }

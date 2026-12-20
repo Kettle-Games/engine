@@ -352,6 +352,9 @@ static partial class EditorChecks
                     var save = shell.Find("Save")!.Value;
                     float m = Theme.Margin;
                     Expect.That(name == "frost" ? save.Y >= m && shell.ViewRect.X > 190 + m : save.Y < 12, $"{name} {shell.Name}: the top bar {(m > 0 ? "floats" : "is docked")} (Save at {save})");
+                    if (shell is StudioShell)
+                        Expect.That(shell.Find("Restart") == null && shell.Find("Stop") != null && shell.Find("From start") != null,
+                            $"{name}: the studio's top bar has Stop and From start, and no Restart (Stop, then Play)");
                     shell.Dispose();
                 }
             }
@@ -432,8 +435,8 @@ static partial class EditorChecks
         k.Run("select none", Who.Script);
         Run(studio, 30);
         Fits(c, "studio at rest");
-        Expect.That(studio.Find("pause") != null && studio.Find("restart") != null && studio.Find("play") != null && studio.Find("Save") == null,
-            "the studio's session corner has Pause, Restart and Play, and nothing to save");
+        Expect.That(studio.Find("pause") != null && studio.Find("restart") == null && studio.Find("stop") != null && studio.Find("Save") == null,
+            "the studio's session corner while running has Pause and Stop (no Restart), and nothing to save");
         Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector delete") == null && studio.Find("library search") == null,
             "at rest: no hierarchy, inspector or library");
         new Driver(studio, c).Click(studio.Find("scene panel")!.Value.Center);

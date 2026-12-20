@@ -7,6 +7,8 @@ https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS (A Workshop, B Glass, C Daylig
 the inspector up close, and today's editor). This doc is the merge of them. The shell (what sits
 on screen and where) was redrawn with the user on 2026-12-19:
 https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR. Where the two differ, **The shell** below wins.
+**To build it:** `docs/EditorSpec.md` has every measurement, colour and state, with the target
+screens in `docs/editor-look/boards/` and the icons (SVG) in `docs/editor-look/icons/`.
 
 ## Kettle's own identity: an engine, not one game's tool
 
@@ -84,7 +86,7 @@ buttons and windows is what we're getting away from.
 ## The shell (decided 2026-12-19, third round)
 
 The user's direction after three rounds of mockups
-(https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, pages "Round 3 · the shell", "Round 4 · the gaps" and "Round 5 · play and apply"; round 2
+(https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, pages "Round 3 · the shell", "Round 4 · the gaps" and "Round 5 · play and live edit" and "Round 6 · a lighter corner"; round 2
 is kept on its own page for comparison). Figma's proportions: two side panels that grow out of
 two anchored corners, a tool pill at the bottom, and the project as a library you call up.
 Everything floats over the full-screen game as frost, 12 px from the edges; the side panels are
@@ -99,7 +101,7 @@ Everything floats over the full-screen game as frost, 12 px from the edges; the 
     and the **hierarchy** under them (filter, tree, + to add an object), and what the game keeps
     between scenes at the bottom.
   - **Top right: the session corner.** A panel toggle, the people here (overlapping avatars; an
-    invite circle while you're alone) and **Play** (blue); while running, Pause, Restart and Stop
+    invite circle while you're alone) and **Play** (blue); while running, Pause and Stop
     (see *Running or stopped*).
     Nothing under it. Opened (I, its toggle, or selecting something), it grows down into the
     full-height **inspector**; with nothing selected the inspector shows the scene's own settings
@@ -150,8 +152,8 @@ them is allowed:
 
 - **The game is running or stopped.** *Play* (Ctrl P) starts the scene from its base state in the
   same window, with no build and no boot screen; *Stop* (Ctrl P again) ends the run and the scene
-  is back exactly as it starts. While running there are also **Pause** (F2) and **Restart** (Ctrl R,
-  Stop and Play in one; it keeps a snapshot, so its toast has *Back to before*).
+  is back exactly as it starts. While running there is also **Pause** (F2). No Restart button
+  (the user, 2026-12-20): Stop then Play does it.
 - **The editor is shown or hidden** (F1), whether running or not. Hidden while running is
   "playing": the game's camera, its HUD, and all of the mouse, keys and pad. Shown while running
   is the editor over the running game: the free camera (right-drag look, WASD/QE fly, Alt-drag
@@ -160,33 +162,43 @@ them is allowed:
   doesn't pause the game; F2 does.
 - **Stopped, edits change the scene itself** (its base state). Nothing to save, as before: every
   change is kept as it's made, with History.
-- **Running, edits change only the running game,** and the inspector offers to keep them
-  (*Apply live values*, below). Values the game itself changes are shown live too.
-- **Keys:** Ctrl P Play/Stop, F1 editor shown/hidden, F2 Pause, Ctrl R Restart. F1 rather than the
+- **Running, the Live edit switch decides** whether your edits are kept (below). Values the game
+  itself changes are shown live in the inspector.
+- **Keys:** Ctrl P Play/Stop, F1 editor shown/hidden, F2 Pause, Ctrl L Live. F1 rather than the
   key left of 1: on Japanese keyboards that key switches the input method. Remappable; no editor
   buttons on a gamepad by default (an optional Select + Start chord and a VR button).
 - **Editing together.** There is one world, so running or stopped, paused or not, is the
-  session's: a toast says who pressed what, and Restart can be undone (*Back to before*). Showing
+  session's: a toast says who pressed what. Showing
   or hiding the editor is per person. In a multiplayer game each person who hides the editor
   while running plays their own player; in a single-player game the first one plays and anyone
   else can watch through the game camera or **Take over**.
 
-**How to show these states: four options, the user to choose** (boards on the "Round 5" page):
+**How these states show (option A, made lighter in round 6, 2026-12-20).** The session corner
+holds only *who* and *the run*:
 
-- **A · In the session corner (recommended).** Stopped: a blue *Play*. Running: it becomes a blue
-  *Stop* with the run time (■ 02:14), with Pause and Restart before it, and a count of changes made
-  while running. Editor hidden: the session corner shrinks to one compact pill: avatars, Pause
-  F2, Restart Ctrl R, Stop, and *Editor F1*. It stays in one state (no fading). Keeps the shell as
-  it is; running is visible but quiet.
-- **B · In the tool pill.** Play/Stop, Pause and Restart at the right end of the bottom pill;
-  the top corners stay places and people only. Editor hidden: the bottom pill shrinks to the
-  transport and *Editor F1*.
-- **C · A running frame.** While running, a 3 px blue edge around the window and a tab at the top
-  centre (Running 02:14, Pause, Restart, Stop); stopped, no frame. Impossible to mistake running
-  for stopped (Unity tints its editor in Play for that reason), at the cost of a frame around the
-  game.
-- **D · One three-way switch** at the top centre: Stopped · Running · Playing (running with the
-  editor hidden). The most explicit, but it brings back a top-centre control.
+- **Stopped:** the inspector toggle, the people (avatars; a dashed + to invite when alone) and
+  **one blue control: ▶ Play | Live edit**. Nothing else.
+- **Running:** the control becomes **⏸ Pause | ■ Stop with the run time | Live edit**, divided by
+  thin lines. No menu, no separate Restart (2026-12-20: the user dropped the ▾ run menu once the
+  Live edit state was on the control itself).
+- **The Live edit switch** is the last part of the control: a pen when on, a crossed pen when
+  off; click (or Ctrl L) toggles it. It is there while stopped too, so you can set it before
+  you run. Hovering it says what it does and its key: "Live edit on · your changes are kept ·
+  Ctrl L".
+- **Keys are never written on the buttons** (they cost width): hovering a button shows its name
+  and key floating under it. *Pause on errors* lives in the console and on the error toast;
+  *Hide the editor* is F1 (and in the command bar).
+- **People and sharing:** the avatars open who is here, where, what they're doing, and whether
+  they're editing or playing; *Copy invite link*, *Invite by name*, *Follow…*.
+- **Editor hidden (playing):** only a small pill: the same blue control (Pause | Stop with the
+  time | Live edit) and *Editor*; no avatars. **The game owns the mouse and keys while playing, so
+  the pill is for reading, not clicking:** its keys float in small caps just under each part
+  (F2, Ctrl P, Ctrl L, F1), adding no width, and **F1 brings the editor and the cursor back instantly** over the same running
+  frame. Showing the editor costs nothing (the game keeps running), so this is the way to reach
+  any button while playing: F1, click, F1. No Unity-style in-between "Esc frees the cursor" state.
+
+The top left is *where* (scene, search, History), the top right *who* and *the run*, the bottom
+pill *what you do* (library, tools, console).
 
 ## Show only what's needed
 
@@ -244,35 +256,33 @@ them is allowed:
 - **Add component** is a search grouped Engine / This game, plus "New component…". That writes a
   C# file from a template and adds it at once, live through hot reload.
 
-## Apply live values (replaces "Start and Now")
+## Live edit (replaces "Start and Now" and the Apply buttons)
 
-Stopped, the scene is its base state and edits change it directly. Running, the game changes
-things and so do you, and none of that touches the base until you choose to keep it, as with
-Unity's play mode, except that keeping it is one click instead of copying values by hand.
+The user found per-value Apply buttons, Apply counts and an Apply all bar too busy (2026-12-20).
+Instead there is one switch.
 
-- **What drives a value is written under it** while running or stopped: a small gear and
-  "Player Controller", "Physics", "Animator". No second "now" value: the field shows the value
-  in the running game while running, the base value while stopped.
-- **A value that differs from its base while running** gets the blue dot before its label and an
-  **Apply** button (an arrow into a line) at the right of the label: it writes the current value
-  into the base. Its tooltip says what would change ("3.2 → 4.0"). This works for values the game
-  moved too: apply the horse's position where it ended up and that becomes where it starts.
-- **Each component** with values that differ shows **Apply N** in its header.
-- **The top of the inspector** says how many changes this object has ("2 changes") with *Revert*
-  (back to the base values in the running game) and *Apply all*.
-- **Every change in the scene:** while running, the session corner shows a count (⤒ 5). It opens a
-  list of every change people made while running, across objects and assets ("Bard › Player
-  Movement › Walk speed 3.2 → 4.0", who made it, an Apply per line), with *Apply all* and *Revert
-  all*. Values the game itself moved aren't listed (they'd be most of the world); those are applied
-  one by one in the inspector.
-- **Stopping never loses changes by accident.** If changes weren't applied, Stop's toast says so
-  ("5 changes from the run weren't applied · Review · Apply all"); the list stays until the next
-  Play.
+- **Stopped, edits change the scene,** whatever the switch says; nothing to save, with History.
+- **Running, *Live edit* is a setting of the run**, a switch on the run control itself (Ctrl L). It covers
+  every edit (the inspector, the hierarchy, placing, the library), so it belongs with the run, not
+  in the inspector. One setting for the whole editor, remembered per person, **on by default**.
+- **You can always tell which it is (2026-12-20):**
+  - **Always visible:** the switch on the run control (and on the hidden pill) is a pen when Live
+    edit is on and a crossed pen when it's off.
+  - **No toast for edits while it's on** (the user, 2026-12-20): kept edits behave like edits while
+    stopped, so they need no word. **While it's off**, an edit shows one quiet toast, "**For this
+    run only** · Walk speed 3.2 → 4.0 · *Keep*", because that edit will be lost at Stop. Edits in
+    quick succession update the one toast; *Keep* keeps that change in the scene.
+- **Live edit on:** what you change while running is changed in the running game *and* kept in
+  the scene, exactly as if you had made it while stopped (History records it). Only your edits
+  are kept, never what the game itself did (the bard walking doesn't move where it starts).
+- **Live edit off:** what you change lasts until Stop, like Unity's play mode. At Stop, one toast
+  offers the only rescue: "3 changes from this run weren't kept · Keep them".
+- **Nothing per value.** No Apply buttons, no counts in the top bar, no change list. What drives a
+  value is still written under it (gear, "Player Controller"), and folded components show only
+  their title and switch.
 - **Objects the game spawned while running** are grey italic rows marked *runtime* in the
-  hierarchy; **Keep** adds one to the scene as it is now. They go at Stop.
-- **Assets edited while running** (profiles, materials in the library) follow the same rule: live
-  until applied.
-- **History** records what reaches the base: edits while stopped and every Apply.
+  hierarchy, with **Keep** to add one to the scene as it is now; they go at Stop.
+- **Assets edited while running** (profiles, materials in the library) follow the same switch.
 
 ## The console
 
@@ -315,11 +325,11 @@ the game, like the library.
 
 Ctrl Z undoes your own changes only, newest first, as in Figma. If someone changed the same value
 after you, undo still puts yours back and the toast says so ("Tomás had changed it since ·
-Undo that too?"). Restart is in the undo list too (*Back to before*).
+Undo that too?").
 
 ## How it behaves
 
-- **Never saved.** Play/Stop, Pause and Restart are in the session corner (option A); step and speed are in
+- **Never saved.** Play/Stop and Pause are in the session corner; step and speed are in
   the command bar. Every change to the base is kept as it's made; History replaces saving (The shell).
 - **One command bar.** Type or talk. It finds anything (a value, an object, a file, an action)
   and takes asks ("make the mist thicker by the pond"). Results come grouped: Values, Objects,
@@ -379,7 +389,7 @@ Undo that too?"). Restart is in the undo list too (*Back to before*).
 9. Move the editor from ImGui onto Kettle.UI once U-milestones allow, so the editor and games
    share one UI system.
 10. The 2026-12-19 shell (third round): the scene corner growing into the scene panel and
-    hierarchy; the session corner (people, Pause, Restart, Play) growing into the inspector;
+    hierarchy; the session corner (people, Play/Stop, Pause) growing into the inspector;
     no top-centre pill and no edge tabs; the tool pill with Library first and *Tools in the
     pill*; the library overlay (browse, edit assets in place, drag to place); the blue
     highlight as a theme value; Play keeping a compact session pill with its keys, and F1
@@ -389,9 +399,12 @@ Undo that too?"). Restart is in the undo list too (*Back to before*).
     toast, console window); labels above values in a fixed-width inspector with *Open large*;
     several selected; the kettle menu; the tool pill growing a second row with the View group;
     the adaptive glass tint, *Measure without the editor* and solid panels; undo your own
-    changes; Restart with *Back to before*; the accessible highlight and people colours.
+    changes; the accessible highlight and people colours.
 12. The fifth round: Play/Stop (Ctrl P) and the editor shown/hidden (F1) as two switches, shown
-    by the option the user picks (A recommended); edits while running stay live until applied:
-    Apply per value, Apply N per component, Apply all at the top of the inspector, the count in
-    the session corner with the list of every change, Stop's toast for changes not applied;
-    what drives a value written under it; no previews under folded components.
+    in the session corner (option A: Play becomes Stop with the run time, Pause beside it; a
+    compact pill when hidden); no Restart; round 6: one joined run control, Play | Live edit
+    stopped and Pause | Stop + time | Live edit running, no menu; Live edit a pen / crossed-pen
+    switch on it; keys shown on hover and floating under the hidden pill, never on the buttons;
+    people and sharing from the avatars; no toast for edits with Live edit on, "For this run only
+    · … · Keep" with it off (on: your edits are kept; off: they last until Stop, with *Keep them* in
+    Stop's toast); what drives a value written under it; no previews under folded components.
