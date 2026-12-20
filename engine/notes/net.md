@@ -397,6 +397,27 @@ Seen, not fixed yet (Bards' sync on Kettle; next):
   `NetworkManager.Address`/`Port`/`Transport` (a factory: Steam or UDP), or the session's `Host`/`Join`. The engine
   session's bootstrap rewrite picks one.
 
+## net-meadow-4 under load: a slow third player, and jumps nobody heard (20 Dec)
+
+It failed once in the engine lane's loaded suite ("player 1 saw players 2 and 3 where they stopped"). I couldn't
+reproduce it by loading the CPU: the built players stay at pace. Starting the third player late, as a busy machine
+does, showed two faults:
+
+- **The test's timing.** Player 1 left after 1.5 s with nothing moving, so a quiet spell before a late player got
+  going could end it early. The player now has `--wait-for FILE`: it keeps playing until FILE exists. The check makes
+  the file once players 2 and 3 have played their input, and only then does player 1 count its quiet. The others
+  wait 6 s, not 4.
+- **An engine bug: variables written by an RPC before the host's first frame weren't sent.** A host waiting for
+  players (`--players 3`, a lobby) only polls, so a player object that has just come on has had no spawn callbacks.
+  Its variables hadn't been looked up, so they didn't know their behaviour. Player 2's jump RPCs set the host's count,
+  but the write was never marked to send: no one heard player 2 jump, not even player 2. Player 1's jumps were heard
+  only because its hero's variables happened to have been looked up already. Now an RPC handler looks up its
+  behaviour's variables before it runs.
+
+net-meadow-4 now always starts the third player 3 s late. Old engine: "player a heard player 2's 2 jump(s)" fails.
+Now it passes 3 of 3, taking about 14 s instead of 9. An in-process version didn't catch it: there a later join sends
+the values again, which the built players' sequence doesn't. So the check stays with the built players.
+
 ## net-lossy's 8.29 m/s: playback snapping on after a rest (20 Dec)
 
 next 95808f8 failed on Linux: a follower ran at twice walking speed for a moment (a 0.125 m step in a 16 ms frame).
