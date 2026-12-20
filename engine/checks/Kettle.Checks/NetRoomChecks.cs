@@ -63,5 +63,32 @@ static class NetRoomChecks
             Note.Add($"LAN room {lan} also joined by a typed address; Steam room {code} joined as \"{typed}\"; a bad code refused");
         }
         finally { steamPlayer.Shutdown(); steamHost.Shutdown(); }
+
+        // a game's own Host and Join buttons (Bards' SessionController: HostRoom, RoomCode, JoinRoom) when the player
+        // runs with Steam: it sets the default transport before the game starts, and every manager takes it
+        var eve = new LoopbackSteam(cloud, "eve");
+        var fay = new LoopbackSteam(cloud, "fay");
+        LoopbackSteam who = eve;   // which machine's Steam the next transport is on (in one process here)
+        NetworkManager.DefaultTransport = () => new SteamTransport(who);
+        var (e, gameHost) = NetChecks.Machine();
+        var (f, gamePlayer) = NetChecks.Machine();
+        NetworkManager.DefaultTransport = null;
+        try
+        {
+            Expect.That(gameHost.Manager.Transport != null && gamePlayer.Manager.Transport != null, "managers made after the player chose Steam use it");
+            Expect.That(gameHost.Manager.HostRoom(8), "Host Game: " + gameHost.Manager.DisconnectReason);
+            Expect.Equal(null, gameHost.Manager.RoomCode, "no code until Steam opens the lobby (the menu shows it when it comes)");
+            for (int i = 0; i < 300 && gameHost.Manager.RoomCode == null; i++) { e.Step(); f.Step(); }
+            string code = gameHost.Manager.RoomCode;
+            Expect.That(code is { Length: 6 }, "a six-character code, for Bards' six-letter Join field: " + code);
+            who = fay;
+            Expect.That(!gamePlayer.Manager.JoinRoom("12345678901"), "a code that isn't one is refused at once");
+            Expect.That(gamePlayer.Manager.JoinRoom(code[..3] + " " + code[3..].ToLowerInvariant()), "Join Game with the code read out: " + gamePlayer.Manager.DisconnectReason);
+            for (int i = 0; i < 300 && !gamePlayer.Manager.IsConnectedClient; i++) { e.Step(); f.Step(); }
+            Expect.That(gamePlayer.Manager.IsConnectedClient, "fay is in eve's room over the relay: " + gamePlayer.Describe());
+            Expect.That(gameHost.Manager.ConnectedClientsIds.Count == 2, "the host sees two players");
+            Note.Add($"the game's own buttons with Steam as the default: room {code} hosted and joined");
+        }
+        finally { gamePlayer.Shutdown(); gameHost.Shutdown(); }
     }
 }

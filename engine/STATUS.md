@@ -689,6 +689,13 @@ runner; the UI overlay is now made only when a shell is used.
   - `live-sessions-share` runs on Windows CI too: a second copy joins by the printed link, at the machine's network
     address. Run twice, the second time only what changed is copied.
   - How to, with the firewall prompts and what to expect: [docs/TrySession.md](docs/TrySession.md).
+- Bards' rooms through Steam's relay: a game started with `--steam`, or by Steam itself, sets Steam as every network
+  manager's transport. Bards' Host Game then opens a Steam lobby holding a six-letter code, and Join Game finds it by
+  that code. Without Steam it plays on with LAN codes and the log says why.
+  - The SessionController replacement now goes through the manager's HostRoom, RoomCode and JoinRoom, and shows a
+    Steam code when the lobby opens.
+  - Checked against the stand-in Steam (`netcode-rooms`). The LAN path is unchanged (`net-bards-room`).
+  - Real Steam with two accounts is the user's check: [docs/TrySession.md](docs/TrySession.md#play-through-steam).
 
 **Not yet**
 - The joiner needs their own copy of the project (git); the session shares saved scenes, not project files.

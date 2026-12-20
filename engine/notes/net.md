@@ -879,3 +879,25 @@ user's Windows PC.
   address on the host, since `LocalLanAddress` prefers the interface with a gateway.
 - The real fix is the Steam relay (a lobby carrying the code) in the SessionController replacement. That needs Steam
   and two accounts to check, so it is noted for the Coordinator, not done.
+
+### Bards' rooms through Steam's relay (20 Dec)
+
+The Coordinator approved this after the six-character finding.
+- `NetworkManager.DefaultTransport` (static) is the transport every manager made from then on starts with. The new
+  `HostRoom(maxPlayers)` hosts through it, or over UDP on Port.
+- The player's `SteamRooms`, run before the game boots, starts Steam when the game is given `--steam` or was started by
+  Steam (SteamAppId is set). It then sets Steam as both the default and the running manager's transport: one
+  SteamTransport, restarted for each room.
+  - A command-line session (--host, --join, --room) still starts Steam in StartNetwork.
+  - With no Steam it warns and stays on LAN codes. Checked: Meadow built with `--steam` and no steam_api says so and
+    runs.
+- games/Bards/replacements/Network/SessionController.cs (out of lane, approved):
+  - CreateRoom → HostRoom, and JoinCode = manager.RoomCode, which is null until the lobby opens; Update shows the code
+    when it comes.
+  - JoinRoom → manager.JoinRoom. Without a transport a code must decode as LAN; with Steam the lobby search decides.
+  - Checked by running the converted scratch copy with the new file: `net-bards-room` passes, so the LAN path is
+    unchanged.
+- `netcode-rooms` now also does what Bards' buttons do with Steam as the default: managers made after the default was
+  set use it, there's no code until the lobby opens, a six-character code, and a join typed with a space and in lower
+  case.
+- Not checked: real Steam with two accounts. It's the user's check, and docs/TrySession.md says how.

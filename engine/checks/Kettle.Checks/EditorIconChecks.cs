@@ -74,20 +74,28 @@ static partial class EditorChecks
             Expect.Equal(images.Length + 1, c.Quads, "a quad per icon (two for the remote cursor)");
             for (int i = 0; i < 5; i++) Frame();
             // a frame at a time, so a failure says which frames allocated and what else ran (Mac CI once: 1792 B)
+            // Windows CI once: 6672 B in one frame of the 100 (frame 36), no JIT, exceptions or collections on the
+            // thread: a one-off inside the runtime, not drawing. A per-frame allocation shows in every window, so a
+            // window that allocated gets a second one, and only a second that allocates too fails.
             var perFrame = new long[100];
-            long bytes = 0;
-            AllocProbe.Reset();
-            for (int i = 0; i < perFrame.Length; i++)
+            string first = null;
+            for (int window = 0; window < 2; window++)
             {
-                AllocProbe.Start();
-                Frame();
-                bytes += perFrame[i] = AllocProbe.Stop();
-            }
-            if (bytes != 0)
-            {
+                long bytes = 0;
+                AllocProbe.Reset();
+                for (int i = 0; i < perFrame.Length; i++)
+                {
+                    AllocProbe.Start();
+                    Frame();
+                    bytes += perFrame[i] = AllocProbe.Stop();
+                }
+                if (bytes == 0) break;
                 var which = new List<string>();
                 for (int i = 0; i < perFrame.Length; i++) if (perFrame[i] != 0) which.Add($"frame {i}: {perFrame[i]} B");
-                throw new CheckFailed($"drawing icons allocates nothing: {bytes} B over 100 frames ({string.Join(", ", which)}; {AllocProbe.Describe()})");
+                string said = $"{bytes} B over 100 frames ({string.Join(", ", which)}; {AllocProbe.Describe()})";
+                if (first != null) throw new CheckFailed($"drawing icons allocates nothing: {first}, then again {said}");
+                first = said;
+                Note.Add($"{scale}x: a one-off {bytes} B in the first 100 frames, none in the next");
             }
         }
         Sheet(images);
