@@ -1658,8 +1658,9 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   ![the Overworld stopped](docs/status/s3-bards-stopped.png)
 - **OnValidate** runs only in the editor (`Runtime.Editing`): as each behaviour loads, then on each edit of its
   fields, sleeping scripts included. A built game never calls it, as in Unity.
-- **Play and Stop in the kernel and editor** are the editor lane's (kernel `LiveRun.cs`). They should call
-  `Runtime.Stop()` and `Runtime.Play()` to get this.
+- **Play and Stop in the kernel and editor** (`play`, `stop`; kernel `LiveRun.cs`, written by the editor lane) call
+  `Runtime.Play()` and `Runtime.Stop()` and build the open scene again, so the editor's stopped state is this one.
+  `LiveBridge.Running` reads `Runtime.Playing`.
 - **Asset edits while running, Live edit off** (docs/EditorLook.md): `now file "path" ADDRESS value` changes the
   running game's loaded copy of a data asset (an atmosphere profile, say) and not the file or History. Stop and
   Play put back the value from before the first such edit. `file set` on that field (Live edit on) changes the file
@@ -1669,5 +1670,5 @@ Bards' core loop plays in the converted game through Bards' own input: keys and 
   size instead of doubling their way there (render's ask). The meshes are unchanged.
 - **Checked:** `runtime-stopped`. By hand: the converted Overworld stopped and a few frames into Play, from the
   castle town and from the caravan by the spawn. The town differs in 0.05 % of pixels and the spawn in 1.9 %,
-  which is about TAA's own jitter between two frames. That comparison becomes a check once Play and Stop reach the
-  editor's commands.
+  which is about TAA's own jitter between two frames. The check `bards-stopped-look` makes the same comparison
+  through the editor's `stop` and `play` (town 0.03 %, spawn 1.67 %).
