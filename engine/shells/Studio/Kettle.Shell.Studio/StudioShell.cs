@@ -153,13 +153,15 @@ public sealed partial class StudioShell : IShell
         ToolKeys(input);
 
         SceneOverlay(c, input);
+        BrushRing(input);
         ToolButtons(new Rect(view.X + 8, view.Y + 8, 0, 24));
         TopBar(top);
         Hierarchy(left);
         Inspector(right);
         Bottom(bottom);
         ViewToggle();
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewInput(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewOrBrush(input);
+        else BrushIdle(input);
         AltPick(input);
         ui.End();
     }
@@ -185,8 +187,8 @@ public sealed partial class StudioShell : IShell
     public const float PanelGap = 8, HierarchyW = 290, InspectorW = 340, ProjectH = 250;
 
     /// <summary>What the tool pill holds (the host loads and saves the user's choice).</summary>
-    public PillTools Tools { get; } = new();
-    string ToolId => SelectOnly ? "select" : Tool switch { GizmoTool.Rotate => "rotate", GizmoTool.Scale => "scale", _ => "move" };
+    public PillTools Tools { get; } = new(GameTools);
+    string ToolId => Brush ?? (SelectOnly ? "select" : Tool switch { GizmoTool.Rotate => "rotate", GizmoTool.Scale => "scale", _ => "move" });
 
     /// <summary>The search's own things to do: (label, a command line or a '!' action, icon).</summary>
     static readonly (string, string, Icon)[] SearchActions =
@@ -288,6 +290,7 @@ public sealed partial class StudioShell : IShell
         if (keys) Shortcuts(input);
         ToolKeys(input);
         SceneOverlay(c, input);
+        BrushRing(input);
 
         // the two corners, each growing down from its header into its panel
         float head = FocusChrome.Head, tall = screenH - 2 * m;
@@ -328,8 +331,11 @@ public sealed partial class StudioShell : IShell
                                       LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill, Tools.Always, ConsoleErrors, ConsoleOpen,
                                       pillWords, pillLit);
         if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
+        else BrushBar(toolPill);
+        if (tool is "select" or "move" or "rotate" or "scale" && Brush != null) UseBrush(Brush);
         switch (tool)
         {
+            case "sculpt" or "paint": UseBrush(tool); break;
             case "library": PinBottom = !PinBottom; ConsoleOpen = false; break;
             case "console": ToggleConsole(); break;
             case "select": SelectOnly = true; break;
@@ -390,7 +396,8 @@ public sealed partial class StudioShell : IShell
         People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
                      dragAxis >= 0 ? DragWord : editingNow.field != null ? "editing" : null, Selected(), editingNow.comp, editingNow.field, false);
 
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen && !ConsoleOpen) ViewInput(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen && !ConsoleOpen) ViewOrBrush(input);
+        else BrushIdle(input);
         AltPick(input);
     }
 

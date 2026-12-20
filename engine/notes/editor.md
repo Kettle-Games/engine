@@ -5,6 +5,36 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 21: terrain brushes in the tool pill (on engine's `k.Terrain`, 9fb4ca4).**
+- Tools in the pill offers *Sculpt terrain* and *Paint* under From this game (off until switched on, as the look
+  says; no genre assumptions). Picking one makes it the pill's blue tool. If the scene has no Terrain, a toast says so.
+- A ring follows the ground under the pointer. Each of its 40 points is dropped onto the terrain by
+  `SceneCamera.Surface`, and an inner ring marks the falloff. The keys show beside the pointer ("Shift inverts ·
+  Esc"). The ring is drawn with the gizmos, under the panels and the pill.
+- Dragging is one stroke: `k.Terrain.Begin` on press, then a dab every quarter of the radius along the drag, then
+  `End` on release, which makes one History entry and one line of the terrain file. With Live edit off while
+  running, the stroke goes to the running game only (`forNowOnly`). Shift inverts Raise and Lower. Esc throws the
+  stroke away, and a second Esc puts the brush down. The camera still flies (right, middle, wheel) while a brush
+  is in use; the left button is the brush's.
+- While the brush is in use, its options sit above the pill:
+  - Sculpt: Raise, Lower, Smooth, Flatten.
+  - Paint: a button per paint layer in the terrain file (up to six). The second layer starts chosen, not the base.
+  - Size with − and + (×1.25 a step) and Strength (10% a step).
+- Choosing Select, Move, Rotate or Scale puts the brush down.
+- New check `editor-terrain-brush` (64 m terrain on Meadow). It covers:
+  - the tools being offered but not in the pill until switched on;
+  - the options bar sitting above the pill;
+  - a drag raising the ground while it's drawn, giving one entry and one file line;
+  - **0 B over 10 frames of the whole shell frame while stroking**;
+  - the camera staying put;
+  - + growing the brush;
+  - Live edit off: the running game only, no entry;
+  - Paint's layer buttons, and a paint stroke as one entry;
+  - Move putting the brush down.
+- Picture: docs/status/editor/terrain-brush.png (the Overworld, Raise at 8 m).
+- Not yet: [ and ] for the size (no such ViewKeys yet; it needs a host key mapping); pressure; scatter and the
+  other tools (the API has them); the Paint toast for a layer with no picture (engine's "not yet").
+
 **Round 20: engine's bards-studio-run findings; the Coordinator's toast notes (studio-stopped-offer).**
 - Running with Live edit on, your own edits (mouse, shell, command bar) get no toast (`Toasts.Quiet`); the game
   shows them. Others' changes, undo and Stop's offer still toast. Edits in a row by the same hand update one toast;
