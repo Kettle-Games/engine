@@ -798,7 +798,7 @@ static class UnityChecks
         // the solid world: Unity's mesh colliders (the landmarks) read from their collision files; rays from above land on them
         int meshColliders, landed;
         {
-            var pr = new Runtime { Deterministic = true };
+            var pr = new Runtime { Deterministic = true, ReadFile = p => File.Exists(Path.Combine(outDir, p)) ? File.ReadAllBytes(Path.Combine(outDir, p)) : null };
             RenderModule.Register(pr.Types);
             var phys = Kettle.Physics.PhysicsModule.Register(pr, projectRoot: outDir);
             Kettle.Terrain.TerrainModule.Register(pr, outDir);
@@ -838,7 +838,7 @@ static class UnityChecks
         // the main menu: its canvas, panels, texts and buttons as Unity saved them (its scripts aren't running yet)
         int menuTexts, menuButtons;
         {
-            var mr = new Runtime { Deterministic = true };
+            var mr = new Runtime { Deterministic = true, ReadFile = p => File.Exists(Path.Combine(outDir, p)) ? File.ReadAllBytes(Path.Combine(outDir, p)) : null };
             RenderModule.Register(mr.Types);
             Kettle.Audio.AudioModule.Register(mr.Types);
             var ui = Kettle.GameUI.GameUiModule.Register(mr, GameUiChecks.Text);

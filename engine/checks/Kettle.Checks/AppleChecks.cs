@@ -61,7 +61,13 @@ static class AppleChecks
         {
             var (installed, installText) = Tool("xcrun", 300, "simctl", "install", udid, app);
             Expect.Equal(0, installed, "installed on " + device + "\n" + installText);
+            // the simulator can register a fresh install a moment after install returns: ask again for up to 30 s
             var (cc, container) = Tool("xcrun", 60, "simctl", "get_app_container", udid, id, "data");
+            for (int tries = 1; cc != 0 && tries < 10; tries++)
+            {
+                Thread.Sleep(3000);
+                (cc, container) = Tool("xcrun", 60, "simctl", "get_app_container", udid, id, "data");
+            }
             Expect.Equal(0, cc, "the app's data folder\n" + container);
             string shot = Path.Combine(container.Trim(), "Documents", "meadow.png");
             Directory.CreateDirectory(Path.GetDirectoryName(shot)!);

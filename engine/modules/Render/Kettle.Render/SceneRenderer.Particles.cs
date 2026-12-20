@@ -106,8 +106,10 @@ public sealed partial class SceneRenderer
     }
 
     /// <summary>Draws one textured quad this frame, unlit and alpha-blended with the billboards (a sprite): its centre
-    /// and half axes in the world, the texture's region (0–1, v down) and an sRGB colour.</summary>
-    internal void DrawQuad(Vector3 centre, Vector3 halfRight, Vector3 halfUp, Vector2 uvMin, Vector2 uvMax, Color color, Texture2D texture, int sortingOrder)
+    /// and half axes in the world, the texture's region (0–1, v down) and an sRGB colour. It is sorted far to near by
+    /// <paramref name="sortFrom"/> (its centre if null): quads given the same point keep the order they were drawn in
+    /// (a world-space canvas's graphics). Call from <see cref="IFacesView.Draw"/>.</summary>
+    public void DrawQuad(Vector3 centre, Vector3 halfRight, Vector3 halfUp, Vector2 uvMin, Vector2 uvMax, Color color, Texture2D texture, int sortingOrder, Vector3? sortFrom = null)
     {
         int need = (particleQuads + 1) * 4;
         if (need > particleData.Length) Array.Resize(ref particleData, Math.Max(need, particleData.Length * 2));
@@ -120,7 +122,7 @@ public sealed partial class SceneRenderer
         particleData[v++] = new ParticleVertex { Position = centre - halfRight + halfUp, UV = new(uvMin.X, uvMin.Y), Color = col };
         batches[batchCount++] = new BillboardBatch
         {
-            First = particleQuads, Count = 1, Texture = ResolveTexture(texture), Distance = Vector3.DistanceSquared(centre, viewEye), Order = sortingOrder,
+            First = particleQuads, Count = 1, Texture = ResolveTexture(texture), Distance = Vector3.DistanceSquared(sortFrom ?? centre, viewEye), Order = sortingOrder,
         };
         particleQuads++;
     }

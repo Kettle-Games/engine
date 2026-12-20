@@ -324,9 +324,10 @@ public sealed class ComponentType
     internal const DynamicallyAccessedMemberTypes Members = DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields
         | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.NonPublicMethods;
 
-    // Whether the type (or a base of its own) overrides Behaviour's empty phase; true when that can't be told
+    // Whether the type (or a base of its own) overrides Behaviour's empty phase (protected, as are its overrides); true
+    // when that can't be told
     static bool Overrides([DynamicallyAccessedMembers(Members)] Type type, string phase) =>
-        type.GetMethod(phase, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes) is not { } m
+        type.GetMethod(phase, BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes) is not { } m
         || m.DeclaringType != typeof(Behaviour);
 
     public Behaviour Create() => make();
