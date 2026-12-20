@@ -83,6 +83,37 @@ float WaterNoise(float2 p)
     return lerp(lerp(WaterHash(i), WaterHash(i + float2(1, 0)), f.x), lerp(WaterHash(i + float2(0, 1)), WaterHash(i + float2(1, 1)), f.x), f.y);
 }
 
+// Rivers' streaks and sparkle grids run in a frame turned with the flow. Bards' shader takes it about the world's
+// origin: where a river bends (its direction turning over the surface) the turn multiplies into coordinates hundreds of
+// metres out, and the pattern is squeezed into long thin lines across the river. Here each is taken about the four
+// nearest points of a 6 m grid (each with its own offset) and blended, so a bend only turns the pattern a little.
+static const float RiverCell = 6.0;
+
+void RiverCells(float2 p, out float2 base, out float4 weights)
+{
+    float2 g = p / RiverCell - 0.5;
+    base = floor(g);
+    float2 f = g - base;
+    weights = float4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+}
+
+// p in the flow's frame (across, along) about grid point `corner`, scaled, plus that point's own offset
+float2 RiverFrame(float2 p, float2 corner, float2 flowDir, float2 scale)
+{
+    float2 local = p - (corner + 0.5) * RiverCell;
+    return float2(dot(local, float2(-flowDir.y, flowDir.x)), dot(local, flowDir)) * scale + WaterHash2(corner) * 61.0;
+}
+
+// a twinkling fleck: one a cell of grid g, at a hashed place in it, on now and then
+float Fleck(float2 g, float t)
+{
+    float2 cell = floor(g), local = frac(g) - 0.5;
+    float2 rnd = WaterHash2(cell);
+    float2 off = local - (rnd - 0.5) * 0.6;
+    float fleck = 1.0 - smoothstep(Sparkle.z * 0.5, Sparkle.z, length(off));
+    return fleck * step(1.0 - SparkleMore.y, frac(rnd.x * 7.31 + t * SparkleMore.x * (0.5 + rnd.y)));
+}
+
 // value noise and its gradient: x value, yz d/dp
 float3 WaterNoiseD(float2 p)
 {
@@ -239,10 +270,24 @@ float4 PSMain(WaterOut i) : SV_Target0
     float2 fp = (positionWS.xz - drift) * Foam.y + t * Foam.z;
     float n = WaterNoise(fp) * 0.6 + WaterNoise(fp * 2.7 + 13.0) * 0.4;
     float foam = smoothstep(n - 0.05, n + 0.05, edge * 1.15 - 0.1 * sin(t * 1.3 + n * 6.0));
+    // river streaks: ~0.6 m across, ~4 m along, in the frame turned with the flow (RiverFrame). Seen low, the edge
+    // softens to a pixel's worth of the pattern and the streaks fade out where they'd be under about two pixels
+    float spPixel = max(max(abs(dot(dpx, across)), abs(dot(dpy, across))) * 1.6, max(abs(dot(dpx, flowDir)), abs(dot(dpy, flowDir))) * 0.25);
+    float4 cellW; float2 cellBase;
+    RiverCells(positionWS.xz, cellBase, cellW);
     if (river)
     {
-        float2 sp = float2(dot(positionWS.xz, across) * 1.6, dot(positionWS.xz, flowDir) * 0.25 - t * Flow.x * 0.25);
-        float streak = smoothstep(0.72, 0.78, WaterNoise(sp) * 0.7 + WaterNoise(sp * 3.1 + 7.0) * 0.3);
+        float sum = 0.0;
+        [unroll] for (int k = 0; k < 4; k++)
+        {
+            float2 corner = cellBase + float2(k & 1, k >> 1);
+            float2 sp = RiverFrame(positionWS.xz, corner, flowDir, float2(1.6, 0.25)) + float2(0.0, -t * Flow.x * 0.25);
+            sum += cellW[k] * (WaterNoise(sp) * 0.7 + WaterNoise(sp * 3.1 + 7.0) * 0.3 - 0.5);
+        }
+        float v = 0.5 + sum * rsqrt(max(dot(cellW, cellW), 1e-4));   // blended, the noise's contrast kept
+        float soft = 0.03 + spPixel * 0.6;
+        float streak = smoothstep(0.75 - soft, 0.75 + soft, v);
+        streak *= 1.0 - smoothstep(0.2, 0.5, spPixel);
         foam = max(foam, streak * Foam.w);
     }
     // the pale rim right at the waterline, lapping in and out
@@ -263,14 +308,14 @@ float4 PSMain(WaterOut i) : SV_Target0
 
     // sparkle flecks: a point per cell of a grid stretched along the flow, twinkling; most only in the sun's path
     float stretch = river ? max(Sparkle.w, 1.0) : 1.0;
-    float2 g = float2(dot(positionWS.xz - drift, across), dot(positionWS.xz - drift, flowDir) / stretch) * Sparkle.y;
-    float2 cell = floor(g), local = frac(g) - 0.5;
-    float2 rnd = WaterHash2(cell);
-    float2 off = local - (rnd - 0.5) * 0.6;
-    float fleck = 1.0 - smoothstep(Sparkle.z * 0.5, Sparkle.z, length(off));
-    float on = step(1.0 - SparkleMore.y, frac(rnd.x * 7.31 + t * SparkleMore.x * (0.5 + rnd.y)));
+    float flecks = 0.0;
+    if (river)
+        [unroll] for (int k = 0; k < 4; k++)
+            flecks += cellW[k] * Fleck(RiverFrame(positionWS.xz - drift, cellBase + float2(k & 1, k >> 1), flowDir, float2(1.0, 1.0 / stretch) * Sparkle.y), t);
+    else
+        flecks = Fleck(float2(dot(positionWS.xz - drift, across), dot(positionWS.xz - drift, flowDir)) * Sparkle.y, t);
     float inPath = lerp(1.0, saturate(pow(nh, 30.0) * 4.0), SparkleMore.z);
-    float sparkle = fleck * on * inPath * Sparkle.x * saturate(1.0 - viewDist / max(SparkleMore.w, 1.0));
+    float sparkle = flecks * inPath * Sparkle.x * saturate(1.0 - viewDist / max(SparkleMore.w, 1.0));
 
     float3 sunLight = sunColor * lit * (1.0 - foam);
     color += sunLight * (shine + glint) + sunLight * sparkle;
