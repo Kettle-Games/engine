@@ -384,8 +384,11 @@ sealed class ScriptRunner
                 Console.WriteLine($"      in sync at edit {s.Client?.Seq ?? 0}");
                 return 0;
             case "await":
-                if (w.Length != 2 || !long.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long upTo)) throw new FormatException("await N (an edit number in the shared order)");
-                s.Await(upTo);
+                // await N [SECONDS]: a session where others act for minutes (a late joiner loading the game) waits longer
+                if (w.Length is not (2 or 3) || !long.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long upTo)
+                    || (w.Length == 3 && !double.TryParse(w[2], NumberStyles.Float, CultureInfo.InvariantCulture, out _)))
+                    throw new FormatException("await N [SECONDS] (an edit number in the shared order; 60 s unless said)");
+                s.Await(upTo, w.Length == 3 ? double.Parse(w[2], CultureInfo.InvariantCulture) : 60);
                 Console.WriteLine($"      at edit {s.Client.Seq}");
                 return 0;
             case "capture":
