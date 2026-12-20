@@ -178,7 +178,8 @@ float3 Brdf(float3 n, float3 v, float3 l, float3 albedo, float metallic, float r
 }
 
 // 1 lit, 0 in shadow. The cascade is picked by view distance; the last one fades out towards its end.
-float SunShadow(float3 world, float3 n, float3 l)
+// r: the filter's radius in texels (0: one tap, for many samples along a ray)
+float SunShadowFiltered(float3 world, float3 n, float3 l, int r)
 {
     uint count = (uint)ShadowParams.x;
     if (count == 0) return 1;
@@ -195,7 +196,6 @@ float SunShadow(float3 world, float3 n, float3 l)
     float tile = count > 1 ? 0.5 : 1;
     float2 lo = float2(c % 2, c / 2) * tile;
     float texel = ShadowParams.y;
-    int r = (int)ShadowParams.z;
     // past the cascade's tile (or its depth range) nothing was drawn: count it as lit, and fade
     // in over a few texels at the edge so the filter never reads the neighbouring tile
     float2 local = (s.xy - lo) / tile;
@@ -214,6 +214,8 @@ float SunShadow(float3 world, float3 n, float3 l)
     float fade = saturate((end - depth) / (end * 0.1));
     return lerp(1, lerp(1, lit, ShadowParams.w), fade);
 }
+
+float SunShadow(float3 world, float3 n, float3 l) { return SunShadowFiltered(world, n, l, (int)ShadowParams.z); }
 
 float3 PointLightAt(uint li, float3 world, float3 n, float3 v, float3 albedo, float metallic, float roughness)
 {

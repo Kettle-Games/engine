@@ -169,7 +169,7 @@ float4 PSMain(FullscreenOut i) : SV_Target0
         float stepAlpha = 1.0 - exp(-density * dt);
         if (stepAlpha <= 1e-4) continue;
 
-        float shadow = lerp(1.0, SunShadow(p, sunDir, sunDir), Light2.z);
+        float shadow = lerp(1.0, SunShadowFiltered(p, sunDir, sunDir, 0)   /* one tap a step: the march's jitter softens it */, Light2.z);
         float shade = lerp(1.0 - Light2.y, 1.0, saturate(h));
         float3 light = (sky + sunLight * shadow) * shade;
 

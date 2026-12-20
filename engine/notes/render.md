@@ -216,6 +216,19 @@ writes the landmarks' walls as Models without `m_Materials` (see Questions). Ski
 lit shader's flat mode (same look; checked in `render-flat-lit`). With a local trial of that converter
 hook, the built ruins look like docs/status/render/bards-masonry.png (and the run's logged problems fell from 86 to 15).
 
+**Bards' wheels** (render lane, 2026-12-20): a LineRenderer on "Bards/Glass Line" (RadialMenu's note, loop and
+pick wheels) draws a wedge of frosted glass, reimplemented from Bards' shader: the arc in `_GlassArc` (centre and
+half-aperture in radians, radius, half thickness, in the line's own space) is a distance field with round ends over a
+quad, and inside it the finished picture (the frosted backdrop the game UI uses) shows through, bent by the edge, with
+Bards' under-tint, saturation, brightness, rim light from the upper left and grain, tinted by the line's colour (its
+alpha is the wedge's fade). Wedges draw in the overlay pass in front of everything, by sorting order. Bards' look
+globals (`_BardsGlass*`) come from GlassBackdrop.ApplyGlobals, which only its dropped URP feature called; without them
+the FrostedGlass defaults apply. Overlay cameras (URP camera stacks) now draw lines too, on layers the base camera
+doesn't see, from their own view: Bards' wheels are on "Instrument UI", seen only by the Instrument Overlay camera, and
+weren't drawn at all before. "Bards/Overlay Line" draws unlit in its colour. Shader.Find logs `not yet:` once for a
+shader Kettle can't draw. Check `render-glass-line` (also through a stacked overlay camera). Pictures:
+docs/status/render/glass-line.png, docs/status/render/bards-wheel.png (bards-play's note wheel).
+
 **DontDestroyOnLoad drawn** (render lane, 2026-12-19): the renderer finds cameras and renderers in the scene it's
 handed and in its runtime's persistent scene (DontDestroyOnLoad), as Unity draws them. The runtime's other scenes are
 not drawn with it: checks and the editor keep scenes side by side in one runtime, and Bards loads none additively
@@ -293,3 +306,8 @@ not drawn with it: checks and the editor keep scenes side by side in one runtime
 - Skinned meshes on Flat Lit (20 Dec): drawn by the lit shader's own flat mode (Material Params2.z), since the foliage
   shader can't move bones. Same look as the rigid path (the check compares them: 0 px apart). No wind sway or draw
   fade on skinned ones (Bards' skinned Flat Lit meshes are characters, which don't sway).
+
+### Bards' wheels (20 Dec)
+- Bards sets its glass look (`_BardsGlassLook/Rim/Shape/Line/Under`) in GlassBackdrop.ApplyGlobals, called only by
+  GlassBackdropFeature (a URP renderer feature the port drops). Kettle uses the FrostedGlass defaults when they're unset;
+  if the port calls ApplyGlobals each frame, the wheels follow Bards' own values.
