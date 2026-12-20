@@ -28,7 +28,7 @@ public sealed partial class SceneRenderer
         public Vector4x16 Benders, BenderMotion;
     }
 
-    [StructLayout(LayoutKind.Sequential)] struct FoliagePixelUniforms { public Vector4 Bark, Mark, Look, DrawFade, ShadowTint; }
+    [StructLayout(LayoutKind.Sequential)] struct FoliagePixelUniforms { public Vector4 Bark, Mark, Look, DrawFade, ShadowTint, Block, MortarColor, BlockTint, BlockShape, BlockFace, BlockShade; }
 
     readonly GpuPipeline[] foliagePipelines = new GpuPipeline[2];   // culled, two-sided
     GpuPipeline foliageShadow;
@@ -53,7 +53,15 @@ public sealed partial class SceneRenderer
         FoliageBaseColorId = Shader.PropertyToID("_BaseColor"), FacetedId = Shader.PropertyToID("_Faceted"),
         VertexColorId = Shader.PropertyToID("_VertexColor"), BrightnessId = Shader.PropertyToID("_Brightness"),
         EmissionColorId = Shader.PropertyToID("_EmissionColor"), ShadowTintId = Shader.PropertyToID("_BardsShadowTint"),
-        SunParamsId = Shader.PropertyToID("_BardsSunParams");
+        SunParamsId = Shader.PropertyToID("_BardsSunParams"), MasonryId = Shader.PropertyToID("_Masonry"),
+        BlockSizeId = Shader.PropertyToID("_BlockSize"), MortarWidthId = Shader.PropertyToID("_MortarWidth"),
+        MortarColorId = Shader.PropertyToID("_MortarColor"), BlockVariationId = Shader.PropertyToID("_BlockVariation"),
+        BlockTintId = Shader.PropertyToID("_BlockTint"), BlockTintAmountId = Shader.PropertyToID("_BlockTintAmount"),
+        BlockBevelId = Shader.PropertyToID("_BlockBevel"), BlockDepthId = Shader.PropertyToID("_BlockDepth"),
+        JointDepthId = Shader.PropertyToID("_JointDepth"), BlockTiltId = Shader.PropertyToID("_BlockTilt"),
+        BlockChipId = Shader.PropertyToID("_BlockChip"), BlockGrainId = Shader.PropertyToID("_BlockGrain"),
+        BlockNormalId = Shader.PropertyToID("_BlockNormal"), BlockParallaxId = Shader.PropertyToID("_BlockParallax"),
+        JointShadowId = Shader.PropertyToID("_JointShadow"), BlockEdgeShadeId = Shader.PropertyToID("_BlockEdgeShade");
     static readonly int[] LeafColorIds = [Shader.PropertyToID("_LeafColor0"), Shader.PropertyToID("_LeafColor1"), Shader.PropertyToID("_LeafColor2"), Shader.PropertyToID("_LeafColor3")];
 
     void CreateFoliage(VertexAttribute[] attributes)
@@ -105,16 +113,23 @@ public sealed partial class SceneRenderer
     /// that wants vertex shades from a mesh without them per vertex.</param>
     internal void DrawFoliage(MeshData mesh, int subMesh, Material material, ReadOnlySpan<Matrix4x4> worlds, bool castShadows, Vector4 drawFade, Color tint = default, Color shade = default)
     {
-        if (mesh == null || worlds.Length == 0) return;
+        if (mesh == null || mesh.Indices.Count == 0 || worlds.Length == 0) return;
+        DrawFoliageAt(MeshIndex(mesh), mesh.HasExtras, subMesh, material, worlds, castShadows, drawFade, tint, shade);
+    }
+
+    /// <summary><see cref="DrawFoliage"/> for a mesh already on the GPU (a model's).</summary>
+    void DrawFoliageAt(int index, bool hasExtras, int subMesh, Material material, ReadOnlySpan<Matrix4x4> worlds, bool castShadows, Vector4 drawFade, Color tint, Color shade)
+    {
+        if (worlds.Length == 0) return;
         var key = new Vector4(tint.r, tint.g, tint.b, tint.a);
-        if (key.W > 0 && shade.a > 0 && !mesh.HasExtras && IsFlatLit(material) && material.values.TryGetValue(VertexColorId, out var vc) && vc.X > 0.5f)
+        if (key.W > 0 && shade.a > 0 && !hasExtras && IsFlatLit(material) && material.values.TryGetValue(VertexColorId, out var vc) && vc.X > 0.5f)
             key = new Vector4(key.X * shade.r, key.Y * shade.g, key.Z * shade.b, key.W);
         int entry = FoliageEntry(material, drawFade, key);
         bool twoSided = material.values.TryGetValue(CullId, out var cull) ? cull.X < 0.5f : false;
         var textures = Textured(material.GetTexture(BaseMapId) as Texture2D);
         float reach = MathF.Max(foliageVertex[entry].Sway.X, 0) * MathF.Max(MathF.Abs(Shader.GetGlobalVector(BardsWindId).X), MathF.Abs(Shader.GetGlobalVector(BardsWindId).Y));
         int first = drawCount;
-        DrawMeshInstanced(mesh, subMesh, worlds, default, Color.white, Color.black, 0, 1, castShadows, twoSided);
+        DrawMeshInstancedAt(index, subMesh, worlds, default, Color.white, Color.black, 0, 1, castShadows, twoSided);
         for (int i = first; i < drawCount; i++)
         {
             ref var d = ref draws[i];
@@ -156,6 +171,19 @@ public sealed partial class SceneRenderer
         p.Look = new Vector4(0, F(VertexColorId, 0), F(WrapId, 0.15f) + Shader.GetGlobalVector(SunParamsId).X, 2);
         var shade = Shader.GetGlobalVector(ShadowTintId);
         p.ShadowTint = new Vector4(Linear(new Color(shade.X, shade.Y, shade.Z)), shade.W);
+        if (F(MasonryId, 0) > 0.5f || m.IsKeywordEnabled("_MASONRY_ON"))
+        {
+            // Bards' masonry: the defaults are its shader's own
+            var size = m.values.TryGetValue(BlockSizeId, out var bs) ? bs : new Vector4(0.9f, 0.45f, 0, 0);
+            var mortar = m.values.TryGetValue(MortarColorId, out var mc) ? mc : new Vector4(0.5f, 0.48f, 0.45f, 1);
+            var lean = m.values.TryGetValue(BlockTintId, out var bt) ? bt : Vector4.One;
+            p.Block = new Vector4(size.X, size.Y, F(MortarWidthId, 0.04f), F(BlockVariationId, 0.1f));
+            p.MortarColor = new Vector4(Linear(new Color(mortar.X, mortar.Y, mortar.Z)), 1);
+            p.BlockTint = new Vector4(Linear(new Color(lean.X, lean.Y, lean.Z)), F(BlockTintAmountId, 0.5f));
+            p.BlockShape = new Vector4(F(BlockBevelId, 0.06f), F(BlockDepthId, 0.03f), F(JointDepthId, 0.03f), F(BlockTiltId, 0.06f));
+            p.BlockFace = new Vector4(F(BlockChipId, 0.05f), F(BlockGrainId, 0.005f), F(BlockNormalId, 1), F(BlockParallaxId, 1));
+            p.BlockShade = new Vector4(F(JointShadowId, 0.65f), F(BlockEdgeShadeId, 0.1f), 0, 0);
+        }
         v.Sway = new Vector4(F(WindSwayId, 0), F(WindHeightId, 5), 0, 0);
         v.Push = Vector4.Zero;
         v.Motion.Z = 0;
