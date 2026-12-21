@@ -25,6 +25,7 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 |---|---|
 | The editor: the final spec, then its look (boards and icons in `docs/editor-look/`) | [docs/EditorSpec.md](docs/EditorSpec.md), [docs/EditorLook.md](docs/EditorLook.md) |
 | The parts list: what is engine, what is a module, what belongs to a game | [docs/Core.md](docs/Core.md) |
+| Shells: what an editor interface may use, the check, and starting a new one from the template | [docs/Shells.md](docs/Shells.md) |
 | Terrain editing (goal 11) | [docs/TerrainEditor.md](docs/TerrainEditor.md) |
 | UI (goal 11) | [docs/UI.md](docs/UI.md) |
 | File formats (version 1; version 2 is in the plan, §6) | [docs/Formats.md](docs/Formats.md) |

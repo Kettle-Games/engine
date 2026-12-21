@@ -5,6 +5,21 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 34 (goal 3: the shell contract, its check, the template shell):**
+- `docs/Shells.md`: what a shell may use (commands, queries, selection, the feed, the session, the viewport, the UI
+  widgets, plain values) and nothing else; today's exceptions in short; how to start a new shell; skins as themes.
+  Linked from the README's index.
+- `shell-contract` (fast): reads each shell assembly's metadata (every type and member referenced) and fails on one
+  past the kernel (kernel writes that skip the command line, scene data written in place, the running game, the
+  renderer beyond the viewport, the platform, modules, file writes, reflection's SetValue/Invoke) unless
+  `shells/past-the-kernel.txt` lists it with a reason; an entry nothing uses fails too, so the list only shrinks.
+  40 entries today (Studio 16, toolkit 23, Level 1: Paused), Template none. Tried: a `Runtime.Paused` read put
+  in the Template fails it.
+- `shells/Template` (`TemplateShell`, ~150 lines, `shell template`): camera and grid, a pill of commands
+  (Play/Stop, Undo, Redo, Save), click to select (nearest object, then its unit), Escape, Top-down, the
+  selection's name, the last six changes from the feed; 0 B a frame. `shell-template` checks it; it also runs in
+  `scene-camera` and `editor-big-scene` beside Level and Studio. `docs/status/editor/template-shell.png`.
+
 **Round 33 (the last session's crash, offered in Studio):**
 - The editor finds the last session's crash file at launch (`CrashReport.Unseen`, the folder beside editor.json);
   the first frame a Studio shell draws shows "The last session crashed · its report is saved" with Open report (the

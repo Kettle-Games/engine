@@ -12,7 +12,7 @@ using Kettle.Platform;
 /// press NAME             press a button for one frame
 /// shot FILE              screenshot of the active scene (into the output folder)
 /// dump FILE              the live state of the active scene, as a scene file
-/// shell level|studio|none switch the editor shell (nothing else changes)
+/// shell level|studio|template|none switch the editor shell (nothing else changes)
 /// type TEXT              type into the text field that has the keyboard (click one first)
 /// key NAME[+NAME]        press editing keys: enter, escape, backspace, tab, delete, ctrl+z, ctrl+s …
 /// drag LABEL by DX DY    press on a widget or handle (e.g. "move x"), move, release · drag at X Y to X Y · [held] keeps it down (drop lets go)
@@ -247,7 +247,7 @@ sealed class ScriptRunner
                 return 0;
             }
             case "shell":
-                if (w.Length != 2) throw new FormatException("shell level|studio|none");
+                if (w.Length != 2) throw new FormatException("shell level|studio|template|none");
                 shells.Switch(w[1]);
                 return 0;
             case "click":

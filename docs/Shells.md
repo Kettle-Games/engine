@@ -1,0 +1,86 @@
+# Shells — the contract
+
+A **shell** is an editor's interface: what you see and press. Kettle has three over one kernel: **Studio**
+(Unity-familiar), **Level** (top-down, simple) and **Template** (the smallest whole shell, to copy). This page says
+what a shell may use and nothing else (goal 3, [Goals.md](Goals.md)), and how to start a new one.
+
+Layers point one way: **shells → kernel → runtime**. The kernel owns the project: the saved scenes and files, undo,
+the history, the shared session, the running game. A shell only sends commands and reads what the kernel says, so a
+new shell can't break the game or the files, every edit made through it is undoable, shared and recorded like any
+other, and switching shells mid-session changes nothing.
+
+## What a shell may use
+
+A shell implements `IShell` (`engine/shells/Common/Kettle.Shell/Shell.cs`). It is made with the kernel (`K`); each
+frame it gets the input (`ShellInput`), a canvas to draw on (`UiCanvas`) and the view's renderer (`SceneRenderer`).
+
+| | What | How |
+|---|---|---|
+| 1 | **Commands** — every change | `Commands.Send("set World/Oak.Transform.localPosition [4, 0, 2]")` (a `CommandSender`). The command language is the one agents and scripts use: `create`, `set`, `delete`, `select`, `undo`, `save`, `play`, `stop`, `now …` ([Agents.md](../engine/docs/Agents.md)). A refusal comes back as `LastAnswer` and the `Refused` event. |
+| 2 | **Queries** — reading the project | `k.Scene` (the open scene's objects as saved: `SceneData`, `ObjectData`, `ComponentData`, read-only), `k.Workspace` (files, open scenes), `k.Project` (the project's settings), `k.History` (the timeline, checkpoints), `k.Changes` (source control), `k.Live` (running or not, run time, Save play mode edits), and any query line through `k.Run` (`get`, `find`, `uses` …). |
+| 3 | **Selection** | `k.Selection` to read; `select …` / `select none` to change it (a command, so others see it). |
+| 4 | **The feed** | `k.Feed.Changed` (and `Folded`): every change, whoever made it (the mouse, a script, an agent, a file on disk, a peer). `Toasts.Describe(k, entry)` says it in a line. |
+| 5 | **The session** | `k.Session`: the people, where they look, who's editing what, invites, play controls. |
+| 6 | **The viewport** | `renderer.SetView`, `SetCamera`, `UseSceneCamera`, `Width`, `Height`; the shells' camera (`SceneCamera`: look, fly, pan, orbit, frame, top-down), `GroundGrid`, `Picking`, `Placement`, `Gizmo`. |
+| 7 | **UI widgets** | `Kettle.UI` (the canvas, `Rect`, text) and the shells' toolkit in `shells/Common` (`Widgets`, `Theme`, `Icons`, `Toasts`, `FocusChrome`, `ChangesPanel`, `HistoryPanel`). |
+| 8 | **Values** | `Kettle.Core`'s plain values: `Color`, `ObjectId`, `Value`, `Euler`, `Bounds`, type information (`ComponentTypes`), `SceneFormat` (scene text, for copy and paste), `Log`. |
+
+What it keeps of its own is only how it looks: the camera, the tool, what's open, scroll positions.
+
+## What a shell may not use
+
+- **Changing the kernel without a command**: `Kernel.Do`, `Undo`, `Save`, `Select`, groups and the rest. Send the
+  command line instead; that's what makes it undoable, shared, recorded and replayable.
+- **Writing scene data in place**: setters and `Set` / `Add` / `Remove` / `Insert` on `SceneData`, `ObjectData`,
+  `ComponentData`. A shell may build its own copy (to show or to send as text) but never edits the project's.
+- **The running game**: `Runtime`, `LiveScene`, `Entity`, `Behaviour`, `Transform`, the game's components. Live
+  values come through the kernel (`k.Live`, `now …` lines).
+- **The renderer beyond the viewport** (meshes, materials, draw calls), **the platform layer** (`Kettle.Platform`:
+  the GPU, windows, files) and **any module** under the kernel (physics, audio, net …).
+- **Files and objects behind the kernel's back**: `File.Write…`, `Directory.Create…`, reflection's `SetValue` and
+  `Invoke`.
+
+Nothing it draws allocates per frame: make text when something changes (the feed, the selection), not while drawing.
+
+## The check
+
+`shell-contract` (in the fast suite) reads every shell assembly's metadata, every type and member it references, and
+fails on a reference past the kernel. Today's shells have known exceptions, listed with their reasons in
+[`engine/shells/past-the-kernel.txt`](../engine/shells/past-the-kernel.txt). The check also fails on an entry nothing
+uses any more, so the list only shrinks. The Template has none, and neither should a new shell. Today's exceptions,
+in short:
+
+- **Studio's Now view** reads the running game's objects and values every frame (spawned objects, live fields,
+  cameras to look through). To do: a typed, read-only live query on `LiveBridge`.
+- **Studio draws in the view** beyond its camera (scatter instances under the brush, mesh bounds to frame). To do: a
+  viewport overlay API for shells.
+- **The library's pictures** (`Thumbnails`, in the toolkit) stage each asset with a runtime and renderer of their own.
+  To do: a pictures service under the kernel.
+- **The editor's preferences** (`EditorSettings`) write `editor.json` in the user's folder. To do: the host keeps them.
+- **Paused** isn't on `LiveBridge` yet, so the run pills read it from the runtime.
+
+Shells also run in the shared checks beside each other: `scene-camera` (the camera's controls), `editor-big-scene`
+(a frame's time and bytes in a big scene), and `shell-template` for the Template itself.
+
+## Starting a new shell
+
+1. Copy `engine/shells/Template` to `engine/shells/<Name>`, and rename the project, its `module.json`, the namespace
+   (`Kettle.Shells.<Name>`), the class and `Name` (the word `shell <name>` takes).
+2. Add the project to `engine/Kettle.slnx`, `engine/hosts/Editor/Kettle.Editor.csproj` (and its `module.json`) and
+   `engine/checks/Kettle.Checks/Kettle.Checks.csproj`, beside `Kettle.Shell.Template`.
+3. Add it to `ShellHost` (`engine/hosts/Editor/ShellHost.cs`): its name in `Names`, a line in `Switch`.
+4. Run it: `kettle --project <game> --shell <name>`, or in a headless script (`shell <name>`, `frames 5`,
+   `shot x.png`), and look at the picture.
+5. Run the checks: `shell-contract` must pass with no line for it in `past-the-kernel.txt`; add it to the shells in
+   `scene-camera` and `editor-big-scene` (the camera and a frame's cost), and give it a check of its own like
+   `shell-template`.
+
+The Template (`engine/shells/Template/Kettle.Shell.Template/TemplateShell.cs`, about 150 lines) shows each part once:
+the camera and the ground grid; a pill of command buttons (Play or Stop, Undo, Redo, Save); a click that selects and
+Escape that lets go; the top-down switch; the selection's name; the last few changes from the feed.
+
+## Skins
+
+How a shell looks (colours, glass, fonts, spacing) is a theme, not code: `Theme` reads it, and the built-in ones are
+`.theme.json` files in `engine/shells/Common/Kettle.Shell/Themes/`. Use the theme's colours and sizes
+(`Theme.Panel`, `Theme.Text`, `Theme.Row` …), not your own, so every skin applies to a new shell too.
