@@ -181,14 +181,34 @@ public sealed partial class FocusChrome
     /// <summary>Running (Play) or stopped: the kernel's, no live game counting as stopped.</summary>
     bool Running => k.Live?.Running ?? false;
 
-    // the run's time ("02:14"), made once a second
-    int runShown = -1;
-    string runText = "00:00";
-    string RunTime()
+    // the run's time ("02:14"), written into one buffer once a second (a new string each second would be garbage)
+    int runShown = -1, runLength;
+    readonly char[] runText = new char[16];
+    ReadOnlySpan<char> RunTime()
     {
         int secs = (int)(k.Live?.RunSeconds ?? 0);
-        if (secs != runShown) { runShown = secs; runText = secs >= 3600 ? $"{secs / 3600}:{secs / 60 % 60:00}:{secs % 60:00}" : $"{secs / 60:00}:{secs % 60:00}"; }
-        return runText;
+        if (secs != runShown)
+        {
+            runShown = secs;
+            // by hand: number formatting into a span still allocates now and then
+            int n = 0, hours = Math.Min(secs / 3600, 9999);
+            if (hours > 0)
+            {
+                if (hours >= 1000) runText[n++] = (char)('0' + hours / 1000);
+                if (hours >= 100) runText[n++] = (char)('0' + hours / 100 % 10);
+                if (hours >= 10) runText[n++] = (char)('0' + hours / 10 % 10);
+                runText[n++] = (char)('0' + hours % 10);
+                runText[n++] = ':';
+            }
+            int mins = secs / 60 % 60, sec = secs % 60;
+            runText[n++] = (char)('0' + mins / 10);
+            runText[n++] = (char)('0' + mins % 10);
+            runText[n++] = ':';
+            runText[n++] = (char)('0' + sec / 10);
+            runText[n++] = (char)('0' + sec % 10);
+            runLength = n;
+        }
+        return runText.AsSpan(0, runLength);
     }
 
     /// <summary>The people corner at the top right (EditorSpec 4.3b), drawn as <paramref name="panel"/> (its header
@@ -267,7 +287,7 @@ public sealed partial class FocusChrome
         if (over) c.RoundFill(main, BtnRadius, new Color(1, 1, 1, 0.16f));
         var shadow = c.TextShadow;
         c.TextShadow = default;
-        string word = running ? RunTime() : "Play";
+        ReadOnlySpan<char> word = running ? RunTime() : "Play";
         float ww = MathF.Ceiling(c.Measure(word)), cw = (running ? 11 : 14) + 7 + ww, cx = MathF.Round(main.Center.X - cw / 2);
         if (running) c.RoundFill(new Rect(cx, main.Center.Y - 5.5f, 11, 11), 2.5f, Theme.OnAccent);
         else Icons.Draw(c, Icon.Play, new Vector2(cx + 7, main.Center.Y), 14, Theme.OnAccent);

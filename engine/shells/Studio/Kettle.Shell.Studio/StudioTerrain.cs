@@ -461,6 +461,12 @@ public sealed partial class StudioShell
         brushAt = Brush != null && !wheelOpen && view.Contains(input.Pointer) ? BrushGround(input.Pointer) : null;
         if (brushAt is not { } at) return;
         var c = ui.Canvas;
+        // the ring's ground points (about 290 drops onto the terrain) are kept while the brush rests: remade when it
+        // moves, changes size or softness, or the ground changes (a stroke, an undo)
+        int hist = k.History.Timeline.Count;
+        groundFresh = k.Terrain.Drawing || at != groundAt || BrushRadius != groundRadius || BrushFalloff != groundFalloff || hist != groundHistory;
+        if (groundFresh) { groundAt = at; groundRadius = BrushRadius; groundFalloff = BrushFalloff; groundHistory = hist; }
+        groundNext = 0;
         Wash(at);
         // R7Sculpt: a 2.5 px ring over a soft dark edge, the dashes 2 px, a 6 px dot
         float right = Circle(at, BrushRadius, 0, Color.white, 2.5f, new Color(0, 0, 0, 0.3f));
@@ -513,9 +519,21 @@ public sealed partial class StudioShell
     /// <summary>A point of the ring dropped onto the ground (from above it by the brush's size), on screen.</summary>
     Vector2? OnGround(Vector3 p, float r)
     {
-        if (SceneCamera.Surface?.Invoke(new Vector3(p.X, p.Y + r + 30, p.Z), -Vector3.UnitY) is { } ground) p = ground;
+        int i = groundNext++;
+        if (groundFresh || i >= ground.Length)
+        {
+            if (SceneCamera.Surface?.Invoke(new Vector3(p.X, p.Y + r + 30, p.Z), -Vector3.UnitY) is { } g) p = g;
+            if (i < ground.Length) ground[i] = p;
+        }
+        else p = ground[i];
         return Camera.ScreenOf(p + new Vector3(0, 0.05f, 0));
     }
+    // the ring's points on the ground, in the order they're asked for each frame (wash, ring, the falloff's ring)
+    readonly Vector3[] ground = new Vector3[WashRings * (WashAngles + 1) + 2 * 65];
+    int groundNext, groundHistory = -1;
+    bool groundFresh;
+    Vector3 groundAt;
+    float groundRadius = -1, groundFalloff = -1;
 
     // the wash's rings (centre, the hardness, then three steps out to the edge) by its angles, on screen
     const int WashAngles = 32, WashRings = 5;

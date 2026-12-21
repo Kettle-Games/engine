@@ -41,6 +41,8 @@ using Kettle.Platform;
 ///                        build the project as saved for a target (or every one this machine builds), optionally packed
 /// render shotlist FILE replay FILE [size WxH] [supersample N] [mp4] [to DIR]
 ///                        render a shot list's shots of a recorded run
+/// measure N [LABEL]     run N frames as the headless loop does and print what they cost: the editor's (shell's)
+///                        CPU time a frame (mean and worst) and bytes allocated a frame, the game's bytes a frame
 /// # …                    a comment
 /// </code>
 /// Stops at the first refused line. Input lines change only the live game, never the saved data.</summary>
@@ -56,6 +58,40 @@ sealed class ScriptRunner
     public int Commands { get; private set; }
     public int Frames { get; private set; }
     public readonly List<string> Written = new();
+
+    /// <summary>The headless loop's frames, timed: the shell's frame (UI, picking, hierarchy and inspector) apart from the
+    /// game's tick. Bytes are this thread's.</summary>
+    void Measure(int n, string label)
+    {
+        var input = new Kettle.Shells.ShellInput { Pointer = shells.Resting };
+        long uiBytes = 0, gameBytes = 0, uiTicks = 0, worst = 0;
+        var allocating = new System.Text.StringBuilder();   // the frames that allocated, for a reader looking for why
+        int allocatingFrames = 0;
+        var clock = new System.Diagnostics.Stopwatch();
+        for (int i = 0; i < n; i++)
+        {
+            s.PumpSession();
+            s.FollowGame();
+            long a0 = GC.GetAllocatedBytesForCurrentThread();
+            s.Runtime.Tick(0);
+            long a1 = GC.GetAllocatedBytesForCurrentThread();
+            clock.Restart();
+            shells.Frame(input);
+            clock.Stop();
+            long a2 = GC.GetAllocatedBytesForCurrentThread();
+            gameBytes += a1 - a0; uiBytes += a2 - a1;
+            if (a2 > a1 && allocatingFrames++ < 8) allocating.Append(CultureInfo.InvariantCulture, $" {i}:{a2 - a1}");
+            uiTicks += clock.ElapsedTicks; worst = Math.Max(worst, clock.ElapsedTicks);
+            Frames++;
+        }
+        double ms = uiTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / n, worstMs = worst * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        Console.WriteLine(FormattableString.Invariant($"      measure {label}: editor {ms:0.000} ms a frame (worst {worstMs:0.00}), {uiBytes / n} B a frame; game {gameBytes / n} B a frame, over {n} frames"));
+        if (allocatingFrames > 0) Console.WriteLine($"        the editor allocated in {allocatingFrames} frames (frame:bytes){allocating}");
+        LastMeasure = (ms, worstMs, uiBytes / n, gameBytes / n);
+    }
+
+    /// <summary>The last <c>measure</c>: the editor's mean and worst ms a frame, its bytes a frame, the game's bytes a frame.</summary>
+    public (double ms, double worstMs, long uiBytes, long gameBytes) LastMeasure { get; private set; }
 
     public ScriptRunner(Session session, ShellHost shells, string[] lines, string output)
     {
@@ -300,6 +336,14 @@ sealed class ScriptRunner
                     keys |= Enum.TryParse<Kettle.Shells.ViewKeys>(part, true, out var vk) ? vk : throw new FormatException("no key " + part);
                 shells.Tap(keys);
                 Console.WriteLine("      hotkey " + w[1]);
+                return 0;
+            }
+            case "measure":
+            {
+                if (w.Length < 2 || !int.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) || count < 1)
+                    throw new FormatException("measure N [LABEL]");
+                string label = w.Length > 2 ? string.Join(' ', w[2..]).Trim('"') : "frames";
+                Measure(count, label);
                 return 0;
             }
             case "log" when w.Length >= 3 && w[1] is "info" or "warn" or "error":
