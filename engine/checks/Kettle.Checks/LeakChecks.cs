@@ -47,7 +47,9 @@ static class LeakChecks
 
         // a script's handlers on static events don't keep its assembly once the runtime and host are let go
         var gone = RunAndLetGo();
-        Expect.That(Leaks.Report() == null, "nothing alive and no script held: " + Leaks.Report());
+        // (beyond what was alive before it: the checks' shared GPU renderer lives until the runner's end)
+        string report = Leaks.Report();
+        Expect.That(Leaks.Since(before) == null && report?.Contains("still held") != true, "nothing alive and no script held: " + report);
         Expect.That(!gone.IsAlive, "the script's load context was collected");
         Application.SetFocus(true);   // no handler of the gone script is left to run
         Note.Add("a physics world counted; a script that subscribed to Application and SceneManager events collected after Dispose");
