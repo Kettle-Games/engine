@@ -15,7 +15,7 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 | **Waiting on you**: decisions, things only you can do, defaults to overturn | [engine/QUESTIONS.md](engine/QUESTIONS.md) (top) |
 | **The plan**: layers, formats, milestones and their checks | [engine/PLAN.md](engine/PLAN.md) |
 | **What works today**: per milestone, with pictures; what runs on each platform | [engine/STATUS.md](engine/STATUS.md) |
-| **Try it**: Bards on your PC; a shared session | [engine/docs/TryBards.md](engine/docs/TryBards.md), [engine/docs/TrySession.md](engine/docs/TrySession.md) |
+| **Try it**: Bards on your PC; a shared session | [engine/ports/bards/TryBards.md](engine/ports/bards/TryBards.md), [engine/ports/bards/TrySession.md](engine/ports/bards/TrySession.md) |
 | **Rules for agents** working in this repository | [CLAUDE.md](CLAUDE.md) |
 | **Driving Kettle as an agent** (`kettle mcp`, for Claude Code, voice and AI tools): run, look, change, check, undo | [engine/docs/Agents.md](engine/docs/Agents.md) |
 
@@ -28,7 +28,7 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 | Terrain editing (goal 11) | [docs/TerrainEditor.md](docs/TerrainEditor.md) |
 | UI (goal 11) | [docs/UI.md](docs/UI.md) |
 | File formats (version 1; version 2 is in the plan, §6) | [docs/Formats.md](docs/Formats.md) |
-| Shaders a game can use and extend | `engine/docs/Shaders.md` (arriving with the render lane's next merge) |
+| Shaders a game can use and extend, and its own surface details | [engine/docs/Shaders.md](engine/docs/Shaders.md) |
 | Replacing `main` with Kettle: what changes, the options, the checklist | [engine/docs/ReplacingMain.md](engine/docs/ReplacingMain.md) |
 
 ## Research and guides

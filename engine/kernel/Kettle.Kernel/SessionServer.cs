@@ -79,6 +79,7 @@ public sealed class SessionServer : IDisposable
         public bool TakenBack;        // undone (by its person)
         public Op UndoOf;             // for an undo: the op it took back
         public bool Undid;            // an undo (of UndoOf alone): its redo is UndoOf's edit again
+        public List<Op> Parts;        // a burst made one step (squash): the edits it stands for, in order
     }
 
     readonly List<Person> people = new();
@@ -527,6 +528,7 @@ public sealed class SessionServer : IDisposable
             case "redo": UndoRedo(p, undo: false); break;
             case "checkpoint": Checkpoint(p, m); break;
             case "back": Back(p, m); break;
+            case "squash": Squash(p, m); break;
             case "revert": Revert(p, m); break;
             case "presence":
                 var presence = PresenceOf(p, m);
@@ -729,12 +731,52 @@ public sealed class SessionServer : IDisposable
         AfterApply(e);
         stack.RemoveAt(stack.Count - 1);
         target.TakenBack = true;
+        if (target.Parts != null) foreach (var part in target.Parts) part.TakenBack = undo;
         // the op that undoes is itself what redo takes back (and the op that redoes, what undo takes back)
         var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = target.Name, Entry = e, UndoOf = target, Undid = undo };
         ops.Add(op);
         (undo ? p.Redo : p.Undo).Add(op);
         Broadcast(OpMessage(op));
         if (later.Count > 0) p.Wire?.Send(Msg("note", ("text", Value.Of($"{label} · {string.Join(" and ", later)} had changed it since"))));
+    }
+
+    /// <summary>A burst of one person's edits made one step (a voice or AI tool's "rounder… a bit more… no, back"):
+    /// their edits since their own op number <c>from</c>, at the top of their undo, become one entry there, so one undo
+    /// takes them all back and one redo puts them back. Nothing is applied again: the order everyone has stays as it is.
+    /// Refused when an undo or redo of theirs came in between (those stay steps of their own).</summary>
+    void Squash(Person p, Value m)
+    {
+        long from = (long)(m.Get("from")?.AsNumber ?? 0);
+        string label = S(m, "label") is { Length: > 0 } l ? l : "edits";
+        if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers don't edit"); return; }
+        // where the burst starts in the order: their first edit from `from` on (it may since have been undone; redo
+        // and undo ops carry no edit number of their own, so the order, not the number, finds what's after it)
+        long start = long.MaxValue;
+        foreach (var o in ops) if (o.By == p && o.Id >= from) { start = o.Seq; break; }
+        int i = start == long.MaxValue ? -1 : p.Undo.FindIndex(o => o.Seq >= start);
+        if (i < 0) { Refuse(p, -1, $"nothing of yours to make one step since your edit {from}"); return; }
+        var parts = p.Undo.GetRange(i, p.Undo.Count - i);
+        if (parts.Any(o => o.UndoOf != null || o.Parts != null))
+        {
+            Refuse(p, -1, "an undo, redo or group of yours came in between: group only plain edits (start the group after it)");
+            return;
+        }
+        if (parts.Count < 2) { if (parts.Count == 1) parts[0].Name = label; return; }   // one edit is one step already
+        var e = new Entry
+        {
+            Seq = parts[^1].Entry.Seq, Kind = EntryKind.Shared, Who = Who.Peer, Label = label, Time = parts[^1].Entry.Time,
+            Forward = new Group(label, parts.Select(o => o.Entry.Forward).ToList()),
+            Inverse = new Group(label, parts.AsEnumerable().Reverse().Select(o => o.Entry.Inverse).ToList()),
+            Deltas = parts.SelectMany(o => o.Entry.Deltas).ToList(),
+            Keys = parts.SelectMany(o => o.Entry.Keys ?? []).ToHashSet(),
+        };
+        e.Reverse = e.Inverse;
+        var op = new Op { Seq = parts[0].Seq, By = p, Id = parts[^1].Id, Label = label, Name = label, Entry = e, Parts = parts };
+        p.Undo.RemoveRange(i, parts.Count);
+        p.Undo.Add(op);
+        p.Redo.Clear();   // as any new step does
+        Broadcast(Msg("grouped", ("by", Value.Of(p.Id)), ("label", Value.Of(label)), ("count", Value.Of(parts.Count)),
+            ("from", Value.Of(parts[0].Seq)), ("to", Value.Of(parts[^1].Seq))));
     }
 
     // ---- checkpoints, back and revert ----

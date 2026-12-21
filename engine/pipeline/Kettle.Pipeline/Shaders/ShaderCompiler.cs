@@ -24,9 +24,11 @@ public static class ShaderCompiler
 
     public static string Extension(ShaderBytecode b) => b switch { ShaderBytecode.Spirv => "spv", ShaderBytecode.Dxil => "dxil", _ => "msl" };
 
-    public static byte[] Compile(string source, string fileName, ShaderStage stage, ShaderBytecode target, Func<string, string> include = null)
+    /// <param name="detail">A game's surface detail (its .hlsli's text): compiled with <c>KETTLE_DETAIL</c> defined and
+    /// the text standing in for <c>kettle-detail.hlsli</c> (surface.hlsli).</param>
+    public static byte[] Compile(string source, string fileName, ShaderStage stage, ShaderBytecode target, Func<string, string> include = null, string detail = null)
     {
-        if (target == ShaderBytecode.Msl) return Msl.FromSpirvBytes(Compile(source, fileName, stage, ShaderBytecode.Spirv, include));
+        if (target == ShaderBytecode.Msl) return Msl.FromSpirvBytes(Compile(source, fileName, stage, ShaderBytecode.Spirv, include, detail));
         var args = new List<string>
         {
             Path.GetFileName(fileName),
@@ -35,11 +37,13 @@ public static class ShaderCompiler
             "-HV", "2021", "-O3", "-Qstrip_debug", "-Wno-ignored-attributes",
         };
         if (target == ShaderBytecode.Spirv) args.AddRange(SpirvArgs); else args.Add("-Qstrip_reflect");
+        if (detail != null) { args.Add("-D"); args.Add("KETTLE_DETAIL=1"); }
         using var compiler = Dxc.CreateDxcCompiler<IDxcCompiler3>();
         using var utils = Dxc.CreateDxcUtils();
         string dir = Path.GetDirectoryName(Path.GetFullPath(fileName));
         (string, string)? Resolve(string name)
         {
+            if (detail != null && Path.GetFileName(name) == DetailInclude) return (DetailInclude, detail);
             string text = include?.Invoke(name);
             if (text != null) return (name, text);
             string p = Path.Combine(dir, name.TrimStart('.', '/', '\\'));
@@ -70,55 +74,148 @@ public static class ShaderCompiler
     }
 
     /// <summary>A shader library for the editor and checks: compiles on first use, through the content cache.
-    /// <paramref name="keptSpirv"/> reads the SPIR-V kept in the repository even where DXC runs (as a Mac does).</summary>
-    public static Func<string, ShaderStage, byte[]> Library(string engineRoot, ShaderBytecode target, ContentCache cache, bool keptSpirv = false)
+    /// <paramref name="keptSpirv"/> reads the SPIR-V kept in the repository even where DXC runs (as a Mac does).
+    /// <paramref name="projectRoot"/>'s surface details (<see cref="Details"/>) are there too, as
+    /// <c>PROGRAM+DETAIL</c> (fragment stage only).</summary>
+    public static Func<string, ShaderStage, byte[]> Library(string engineRoot, ShaderBytecode target, ContentCache cache, bool keptSpirv = false, string projectRoot = null)
     {
         var sources = Sources(engineRoot);
+        var details = projectRoot != null ? Details(projectRoot) : new Dictionary<string, Detail>();
         var loaded = new Dictionary<(string, ShaderStage), byte[]>();
         return (name, stage) =>
         {
             if (loaded.TryGetValue((name, stage), out var b)) return b;
-            if (!sources.TryGetValue(name, out var path)) throw new FileNotFoundException($"no shader \"{name}\" under modules/*/Shaders");
+            Source src;
+            int plus = name.IndexOf('+');
+            if (plus > 0)
+            {
+                if (stage != ShaderStage.Fragment || !details.TryGetValue(name[(plus + 1)..], out var d) || d.Program != name[..plus] || !sources.TryGetValue(d.Program, out var basePath))
+                    throw new FileNotFoundException($"no surface detail \"{name}\" ({stage}) under {projectRoot ?? "(no project)"}/shaders/details");
+                src = new Source(basePath, d.Path);
+            }
+            else if (sources.TryGetValue(name, out var path)) src = new Source(path, null);
+            else throw new FileNotFoundException($"no shader \"{name}\" under modules/*/Shaders");
             if (target == ShaderBytecode.Msl)
             {
-                var spirv = Spirv(path, stage, cache, keptSpirv);
+                var spirv = Spirv(src, stage, cache, keptSpirv);
                 string mslKey = ContentCache.Key(spirv, $"{stage}/msl", Msl.Version);
                 b = File.ReadAllBytes(cache.GetOrCook("msl", mslKey, () => Msl.FromSpirvBytes(spirv)));
             }
-            else if (target == ShaderBytecode.Spirv) b = Spirv(path, stage, cache, keptSpirv);
-            else
-            {
-                string text = File.ReadAllText(path);
-                b = File.ReadAllBytes(cache.GetOrCook(Extension(target), SourceKey(path, stage, target), () => Compile(text, path, stage, target)));
-            }
+            else if (target == ShaderBytecode.Spirv) b = Spirv(src, stage, cache, keptSpirv);
+            else b = File.ReadAllBytes(cache.GetOrCook(Extension(target), SourceKey(src, stage, target), () => CompileSource(src, stage, target)));
             loaded[(name, stage)] = b;
             return b;
         };
     }
 
+    /// <summary>An engine program, or one with a game's surface detail in it.</summary>
+    readonly record struct Source(string Path, string DetailPath);
+
+    static byte[] CompileSource(Source s, ShaderStage stage, ShaderBytecode target)
+        => Compile(File.ReadAllText(s.Path), s.Path, stage, target, detail: s.DetailPath != null ? File.ReadAllText(s.DetailPath) : null);
+
+    // ---- a game's surface details ----
+
+    /// <summary>What surface.hlsli includes in place of a game's detail.</summary>
+    public const string DetailInclude = "kettle-detail.hlsli";
+
+    /// <summary>The Kettle shaders a detail can extend, and the engine program that draws each.</summary>
+    public static string DetailProgram(string shader) => shader switch
+    {
+        "Kettle/Flat Lit" => "foliage",
+        "Kettle/Flat Terrain" => "terrain",
+        _ => null,
+    };
+
+    /// <summary>A game's surface detail: <c>shaders/details/NAME.hlsli</c> and the program its NAME.json extends.</summary>
+    public readonly record struct Detail(string Name, string Path, string Program)
+    {
+        /// <summary>The cooked variant's name: <c>PROGRAM+NAME</c>.</summary>
+        public string Variant => Program + "+" + Name;
+    }
+
+    /// <summary>A project's surface details (<c>shaders/details/*.hlsli</c> with a .json beside each saying which Kettle
+    /// shader it extends), by name. A detail without its .json, or extending a shader that takes none, is refused.</summary>
+    public static Dictionary<string, Detail> Details(string projectRoot)
+    {
+        var d = new Dictionary<string, Detail>();
+        string dir = System.IO.Path.Combine(projectRoot, "shaders", "details");
+        if (!Directory.Exists(dir)) return d;
+        foreach (var f in Directory.EnumerateFiles(dir, "*.hlsli").Order(StringComparer.Ordinal))
+        {
+            string name = System.IO.Path.GetFileNameWithoutExtension(f);
+            string json = System.IO.Path.ChangeExtension(f, ".json");
+            if (!File.Exists(json)) throw new FileNotFoundException($"surface detail {name}: no {name}.json beside it", json);
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(json));
+            string extends = doc.RootElement.TryGetProperty("extends", out var e) ? e.GetString() : null;
+            string program = DetailProgram(extends ?? "")
+                ?? throw new InvalidDataException($"surface detail {name}: \"extends\": \"{extends}\" isn't a Kettle shader that takes a detail (Kettle/Flat Lit, Kettle/Flat Terrain)");
+            d[name] = new Detail(name, f, program);
+        }
+        return d;
+    }
+
+    /// <summary>The projects in the repository whose details keep their SPIR-V beside them (as the engine's shaders
+    /// do): <c>games/*</c> and <c>ports/*</c>.</summary>
+    public static IEnumerable<string> KeptDetailProjects(string engineRoot)
+    {
+        foreach (string top in new[] { "games", "ports" })
+        {
+            string dir = System.IO.Path.Combine(engineRoot, top);
+            if (!Directory.Exists(dir)) continue;
+            foreach (var p in Directory.EnumerateDirectories(dir).Order(StringComparer.Ordinal))
+                if (Directory.Exists(System.IO.Path.Combine(p, "shaders", "details"))) yield return p;
+        }
+    }
+
+    /// <summary>Every program whose SPIR-V is kept: the engine's (both stages) and the repository's details (fragment).</summary>
+    static IEnumerable<(Source Source, ShaderStage Stage)> AllKept(string engineRoot)
+    {
+        var sources = Sources(engineRoot);
+        foreach (var path in sources.Values)
+            foreach (var stage in new[] { ShaderStage.Vertex, ShaderStage.Fragment }) yield return (new Source(path, null), stage);
+        foreach (var project in KeptDetailProjects(engineRoot))
+            foreach (var d in Details(project).Values)
+                yield return (new Source(sources[d.Program], d.Path), ShaderStage.Fragment);
+    }
+
     /// <summary>The cache key of a shader's source (with its includes) for one stage and bytecode.</summary>
-    public static string SourceKey(string path, ShaderStage stage, ShaderBytecode target)
-        => ContentCache.Key(Encoding.UTF8.GetBytes(File.ReadAllText(path) + IncludesOf(path)), $"{stage}/{target}", CookerVersion);
+    public static string SourceKey(string path, ShaderStage stage, ShaderBytecode target) => SourceKey(new Source(path, null), stage, target);
+
+    static string SourceKey(Source s, ShaderStage stage, ShaderBytecode target)
+    {
+        string text = File.ReadAllText(s.Path) + IncludesOf(s.Path);
+        if (s.DetailPath != null) text += "\n// detail\n" + File.ReadAllText(s.DetailPath);
+        return ContentCache.Key(Encoding.UTF8.GetBytes(text), $"{stage}/{target}", CookerVersion);
+    }
 
     /// <summary>A shader's SPIR-V: compiled where DXC runs, else the copy kept beside the source.</summary>
-    static byte[] Spirv(string path, ShaderStage stage, ContentCache cache, bool kept)
+    static byte[] Spirv(Source src, ShaderStage stage, ContentCache cache, bool kept)
     {
-        string key = SourceKey(path, stage, ShaderBytecode.Spirv);
-        if (DxcRuns && !kept) return File.ReadAllBytes(cache.GetOrCook("spv", key, () => Compile(File.ReadAllText(path), path, stage, ShaderBytecode.Spirv)));
-        var (spv, keyFile) = Kept(path, stage);
+        string key = SourceKey(src, stage, ShaderBytecode.Spirv);
+        if (DxcRuns && !kept) return File.ReadAllBytes(cache.GetOrCook("spv", key, () => CompileSource(src, stage, ShaderBytecode.Spirv)));
+        var (spv, keyFile) = Kept(src, stage);
+        string what = System.IO.Path.GetFileName(spv);
         if (!File.Exists(spv) || !File.Exists(keyFile))
-            throw new FileNotFoundException($"{Path.GetFileName(path)} ({stage}): no SPIR-V kept beside it, and DXC doesn't run here; run `kettle shaders` on Linux or Windows");
+            throw new FileNotFoundException($"{what}: no SPIR-V kept for it, and DXC doesn't run here; run `kettle shaders` on Linux or Windows");
         if (File.ReadAllText(keyFile).Trim() != key)
-            throw new InvalidDataException($"{Path.GetFileName(path)} ({stage}): the kept SPIR-V is older than the source, and DXC doesn't run here; run `kettle shaders` on Linux or Windows and commit");
+            throw new InvalidDataException($"{what}: the kept SPIR-V is older than the source, and DXC doesn't run here; run `kettle shaders` on Linux or Windows and commit");
         return File.ReadAllBytes(spv);
     }
 
     /// <summary>Where a shader's SPIR-V is kept in the repository: (bytecode file, key file).</summary>
-    public static (string Spv, string Key) Kept(string path, ShaderStage stage)
+    public static (string Spv, string Key) Kept(string path, ShaderStage stage) => Kept(new Source(path, null), stage);
+
+    /// <summary>An engine shader's beside it (<c>Shaders/spirv/NAME.vs.spv</c>); a detail's variant beside the detail
+    /// (<c>shaders/details/spirv/PROGRAM+NAME.ps.spv</c>).</summary>
+    static (string Spv, string Key) Kept(Source s, ShaderStage stage)
     {
-        string dir = Path.Combine(Path.GetDirectoryName(path)!, "spirv");
-        string stem = $"{Path.GetFileNameWithoutExtension(path)}.{(stage == ShaderStage.Vertex ? "vs" : "ps")}";
-        return (Path.Combine(dir, stem + ".spv"), Path.Combine(dir, stem + ".key"));
+        string from = s.DetailPath ?? s.Path;
+        string dir = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(from)!, "spirv");
+        string name = System.IO.Path.GetFileNameWithoutExtension(s.Path);
+        if (s.DetailPath != null) name += "+" + System.IO.Path.GetFileNameWithoutExtension(s.DetailPath);
+        string stem = $"{name}.{(stage == ShaderStage.Vertex ? "vs" : "ps")}";
+        return (System.IO.Path.Combine(dir, stem + ".spv"), System.IO.Path.Combine(dir, stem + ".key"));
     }
 
     /// <summary>Whether kept SPIR-V is compared byte for byte with a fresh compile: on Linux only, where it is written.
@@ -131,35 +228,34 @@ public static class ShaderCompiler
     public static List<string> StaleKept(string engineRoot)
     {
         var stale = new List<string>();
-        foreach (var (name, path) in Sources(engineRoot))
-            foreach (var stage in new[] { ShaderStage.Vertex, ShaderStage.Fragment })
-            {
-                var (spv, keyFile) = Kept(path, stage);
-                var fresh = Compile(File.ReadAllText(path), path, stage, ShaderBytecode.Spirv);
-                if (!File.Exists(spv) || !File.Exists(keyFile) || File.ReadAllText(keyFile).Trim() != SourceKey(path, stage, ShaderBytecode.Spirv)
-                    || KeptBytesCompared && !File.ReadAllBytes(spv).AsSpan().SequenceEqual(fresh))
-                    stale.Add(Path.GetRelativePath(engineRoot, spv).Replace('\\', '/'));
-            }
+        foreach (var (src, stage) in AllKept(engineRoot))
+        {
+            var (spv, keyFile) = Kept(src, stage);
+            var fresh = CompileSource(src, stage, ShaderBytecode.Spirv);
+            if (!File.Exists(spv) || !File.Exists(keyFile) || File.ReadAllText(keyFile).Trim() != SourceKey(src, stage, ShaderBytecode.Spirv)
+                || KeptBytesCompared && !File.ReadAllBytes(spv).AsSpan().SequenceEqual(fresh))
+                stale.Add(System.IO.Path.GetRelativePath(engineRoot, spv).Replace('\\', '/'));
+        }
         return stale;
     }
 
-    /// <summary>Rewrites the kept SPIR-V of every engine shader that changed; returns the files written (needs DXC).</summary>
+    /// <summary>Rewrites the kept SPIR-V of every engine shader and repository detail that changed; returns the files
+    /// written (needs DXC).</summary>
     public static List<string> WriteKept(string engineRoot)
     {
         var written = new List<string>();
-        foreach (var (name, path) in Sources(engineRoot))
-            foreach (var stage in new[] { ShaderStage.Vertex, ShaderStage.Fragment })
-            {
-                var (spv, keyFile) = Kept(path, stage);
-                var fresh = Compile(File.ReadAllText(path), path, stage, ShaderBytecode.Spirv);
-                string key = SourceKey(path, stage, ShaderBytecode.Spirv);
-                if (File.Exists(spv) && File.Exists(keyFile) && File.ReadAllText(keyFile).Trim() == key
-                    && (!KeptBytesCompared || File.ReadAllBytes(spv).AsSpan().SequenceEqual(fresh))) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(spv)!);
-                File.WriteAllBytes(spv, fresh);
-                File.WriteAllText(keyFile, key + "\n");
-                written.Add(Path.GetRelativePath(engineRoot, spv).Replace('\\', '/'));
-            }
+        foreach (var (src, stage) in AllKept(engineRoot))
+        {
+            var (spv, keyFile) = Kept(src, stage);
+            var fresh = CompileSource(src, stage, ShaderBytecode.Spirv);
+            string key = SourceKey(src, stage, ShaderBytecode.Spirv);
+            if (File.Exists(spv) && File.Exists(keyFile) && File.ReadAllText(keyFile).Trim() == key
+                && (!KeptBytesCompared || File.ReadAllBytes(spv).AsSpan().SequenceEqual(fresh))) continue;
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(spv)!);
+            File.WriteAllBytes(spv, fresh);
+            File.WriteAllText(keyFile, key + "\n");
+            written.Add(System.IO.Path.GetRelativePath(engineRoot, spv).Replace('\\', '/'));
+        }
         return written;
     }
 
@@ -184,16 +280,24 @@ public static class ShaderCompiler
         return sb.ToString();
     }
 
-    /// <summary>Cooks every engine shader for a target into <paramref name="outDir"/> (name.vs.spv, name.ps.spv …).</summary>
-    public static int CookAll(string engineRoot, ShaderBytecode target, ContentCache cache, string outDir)
+    /// <summary>Cooks every engine shader for a target into <paramref name="outDir"/> (name.vs.spv, name.ps.spv …), and
+    /// <paramref name="projectRoot"/>'s surface details (PROGRAM+DETAIL.ps.spv).</summary>
+    public static int CookAll(string engineRoot, ShaderBytecode target, ContentCache cache, string outDir, string projectRoot = null)
     {
-        var lib = Library(engineRoot, target, cache);
+        var lib = Library(engineRoot, target, cache, projectRoot: projectRoot);
         Directory.CreateDirectory(outDir);
         int n = 0;
+        string Ps(ShaderStage stage) => stage == ShaderStage.Vertex ? "vs" : "ps";
         foreach (var name in Sources(engineRoot).Keys)
             foreach (var stage in new[] { ShaderStage.Vertex, ShaderStage.Fragment })
             {
-                File.WriteAllBytes(Path.Combine(outDir, $"{name}.{(stage == ShaderStage.Vertex ? "vs" : "ps")}.{Extension(target)}"), lib(name, stage));
+                File.WriteAllBytes(System.IO.Path.Combine(outDir, $"{name}.{Ps(stage)}.{Extension(target)}"), lib(name, stage));
+                n++;
+            }
+        if (projectRoot != null)
+            foreach (var d in Details(projectRoot).Values)
+            {
+                File.WriteAllBytes(System.IO.Path.Combine(outDir, $"{d.Variant}.ps.{Extension(target)}"), lib(d.Variant, ShaderStage.Fragment));
                 n++;
             }
         return n;

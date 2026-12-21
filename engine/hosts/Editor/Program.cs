@@ -39,7 +39,7 @@ static class Cli
                 case "do": return Do(args);
                 case "mcp": return McpVerb.Run(args);
                 case "convert-unity": return ConvertUnity(args);
-                case "bards": return TryBards.Run(args);
+                case "try": return TryUnity.Run(args);
                 case var a when a.StartsWith("--", StringComparison.Ordinal): return Open(args);
                 default: Console.Error.WriteLine("unknown command: " + args[0]); Help(); return 2;
             }
@@ -68,11 +68,13 @@ static class Cli
                                                  --steam also lays the build out for Steam's content builder in
                                                  <out>/steam (content, scripts, output; nothing uploaded; docs/Steam.md),
                                                  with --all only the Windows and Linux targets
-        kettle bards [<bards folder>] [--out <folder>] [--play | --studio | --build-only] [--reuse]
-                                                 Bards on Kettle: finds Bards (else KETTLE_BARDS, C:\Projects\bards, ../bards)
-                                                 and only reads it, converts it into --out (default: local app data,
-                                                 Kettle/bards), builds the player for this machine, then plays it or
-                                                 opens it in the Studio editor (asked, unless an option says)
+        kettle try (<unity folder> | --port <folder>) [--name <name>] [--out <folder>] [--play | --studio | --build-only | --share | --join <link>] [--reuse]
+                                                 a Unity game on Kettle in one command: only reads the Unity project,
+                                                 converts it into --out (default: local app data, Kettle/<name>) with
+                                                 the port's plan (its port.json may name the game and where its
+                                                 project is found, so --port alone will do), builds the player for
+                                                 this machine, then plays it or opens it in the Studio editor (asked,
+                                                 unless an option says)
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
@@ -156,7 +158,7 @@ static class Cli
         };
         if (settings.Supersample is < 1 or > 8) throw new ArgumentException("--supersample 1 to 8");
         var shots = shotsFile == null ? null : Kettle.Capture.ShotList.Load(shotsFile, recording?.Marks);
-        using var session = Session.Open(root, deterministic: true);
+        using var session = Session.Open(root, deterministic: true, captureAudio: true);   // the render's soundtrack
         string outDir = Path.GetFullPath(Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "renders",
             Path.GetFileNameWithoutExtension(shotsFile ?? replay ?? session.Kernel.ActiveScene ?? "render")));
         session.OpenRenderer(headless: true, w * settings.Supersample, h * settings.Supersample);
@@ -425,7 +427,7 @@ static class Cli
             if (n == 0) { idlePumps++; idleTicks += dt; idleBytes += db; }
             else { busyPumps++; busyTicks += dt; busyBytes += db; messages += n; if (dt > busyMax) busyMax = dt; }
             if (untilEmpty && server.People.Count > 0 && server.People.All(p => !p.Online)) break;
-            if (n == 0) Thread.Sleep(1);
+            if (n == 0) Kettle.Kernel.StreamWire.Arrived.WaitOne(5);   // woken by a line the moment it lands (new dialers within 5 ms)
         }
         if (stats)
         {
@@ -497,6 +499,10 @@ static class Cli
         using var session = Session.Open(Arg(args, "--project") ?? ".", deterministic: headless);
         string scriptPath = script == null ? null : Path.GetFullPath(Path.Combine(session.Project.Root, script));
         if (scriptPath != null && !File.Exists(scriptPath)) scriptPath = Path.GetFullPath(script);
+        // the game's sound is kept only for a script that writes it out (kept, it grows for as long as the game runs)
+        if (headless && scriptPath != null && File.Exists(scriptPath) && File.ReadLines(scriptPath).Any(l => l.TrimStart().StartsWith("wav ", StringComparison.Ordinal))
+            && session.Runtime.System<Kettle.Audio.AudioSystem>() is { } capture)
+            capture.Capture = true;
         string output = Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "script", script == null ? "window" : Path.GetFileNameWithoutExtension(script));
         var (w, h) = Size(Arg(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
         if (!args.Contains("--no-render")) session.OpenRenderer(headless, w, h);

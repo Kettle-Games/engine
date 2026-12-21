@@ -99,12 +99,13 @@ screen, read the world through queries, see it through screenshots, and drive in
 
 - **Have:** `--headless`, `--script` command files, `--shot` screenshots, `kettle do` against a running session, the
   query API, recorded and replayed input, deterministic mode, `kettle build`, agent roles in live sessions, every
-  log readable as text, every module with headless checks.
+  log readable as text, every module with headless checks. `kettle mcp`: any MCP tool (Claude and others) attaches
+  to a running Kettle, headless or the editor you're in (`kettle share`), with commands, queries, screenshots, undo,
+  input and grouping as tools (`mcp-protocol`, `mcp-meadow`, `mcp-attach`). The page for agents:
+  `engine/docs/Agents.md`.
 - **Gap:**
-  - An MCP server (`kettle mcp`), so any agent (Claude and others) attaches to a running Kettle with the commands,
-    queries and screenshots as tools, with no glue.
-  - One short page for agents (`docs/Agents.md`): how to run, look, change, check and undo.
-  - Agent-readable errors: every refused command says why and what would work.
+  - Agent-readable errors: every refused command says why and what would work (nine unhelpful refusals and four
+    silent mistakes found while building `kettle mcp`, with the engine lane).
 
 ## 6. One shared history, no saves
 
@@ -151,15 +152,18 @@ removed on 2026-12-18). Voice and AI tools that already run all the time are bet
 in and lets them act as an agent: the same commands, queries, screenshots and undo as everyone else (goal 5), fast
 enough to follow speech.
 
-- **Have:** agents join a live session with a role limited to folders; every edit shows the next frame, in the feed,
-  and is undoable; selection, hover and pointing are in the feed.
+- **Have:**
+  - Agents join a live session with a role limited to folders; every edit shows the next frame, in the feed, and is
+    undoable; selection, hover and pointing are in the feed.
+  - The entry: `kettle mcp`, attachable to the editor the user is in (goal 5).
+  - Context for "this", "that one" and "over there": the `context` tool gives each person's selection, pointer,
+    camera, edited field, scene and mode; `screenshot view_of:"you"` shows what they see.
+  - Speed, held in CI (`agent-latency`): most edits show on the person's next 60 Hz frame, the worst within 2;
+    budget median ≤ 1 frame, worst ≤ 3.
+  - Grouping: the `group` tool makes a burst one undo step, locally and in a shared session (`session-agent-group`).
+  - `hold` keeps input held across calls, so a tool can steer a character.
 - **Gap:**
-  - The entry: `kettle mcp` (goal 5, in progress), attachable to the running editor the user is in, not only to a
-    headless copy.
-  - Context for "this", "that one" and "over there": the user's selection, what they point at and the camera, as
-    queries the tool can read at any moment.
-  - Speed: a command from an attached tool applied and visible within one frame; a budget in CI.
-  - Grouping: a tool's burst of edits ("rounder… a bit more… no, back") is one undo and one feed entry when it asks.
+  - In a shared session, a grouped burst still shows one feed line per edit (plus a "grouped" note), not one.
   - A check where a scripted "voice tool" process drives the editor through the entry while a person edits.
 
 ## 8. One project, every platform
@@ -169,7 +173,8 @@ beside the others.
 
 - **Have:** builds for Windows, Linux, Steam Deck, Mac, iPhone/iPad, Android and Quest (`build-two-targets`, the
   per-platform checks); the table of what runs today is in `engine/STATUS.md` ("Platforms: what runs today").
-- **Gap:** the web (Jolt built ourselves for wasm, SDL built for the browser); Jolt for iPhone (same build); real
+- **Gap:** Jolt for iPhone (built ourselves; a spike is on it); later, the web (Jolt for wasm in the same pass if it
+  comes cheaply, SDL built for the browser); real
   devices (an iPhone, a headset) and Apple signing; consoles (research done, partner access needed).
 
 ## 9. Merging without conflicts

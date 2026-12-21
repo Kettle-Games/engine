@@ -191,8 +191,22 @@ public sealed class SessionClient : IDisposable
             pending.Add(p);
             Send(p);
         }
-        if (verb is "select") Present();
+        if (verb is "select") PresentSelection();
         return a;
+    }
+
+    /// <summary>This copy's own number for its next edit: a burst that starts now begins there (<see cref="Group"/>).</summary>
+    public long NextEdit => nextId + 1;
+
+    /// <summary>Makes this person's edits from <paramref name="from"/> (a <see cref="NextEdit"/> taken earlier) one step
+    /// in their undo, labelled: one undo takes the burst back. The server answers with a "grouped" message (or a refusal).</summary>
+    public Answer Group(long from, string label)
+    {
+        if (Role == Role.Viewer) return Answer.No("viewers don't edit");
+        if (!Connected) return Answer.No("offline: grouping needs the session (reconnecting)");
+        if (from > nextId) return Answer.Yes("no edits since the group began: nothing to group");
+        wire.Send(SessionServer.Msg("squash", ("from", Value.Of(from)), ("label", Value.Of(label))));
+        return Answer.Yes($"edits {from}–{nextId} of yours sent to be one step, \"{label}\"");
     }
 
     /// <summary><c>file lock PATH</c> / <c>file unlock PATH</c>: a hard lock through Git LFS in this copy (this person's
@@ -237,6 +251,7 @@ public sealed class SessionClient : IDisposable
     public void Present(Value camera = null, string follow = null, Value pointer = null, Value editing = null, Value area = null,
         string scene = null, string mode = null, string doing = null, double? progress = null)
     {
+        presented = (camera, follow, pointer, editing, area, scene, mode, doing, progress);
         var m = SessionServer.Msg("presence", ("selection", Value.Array(Kernel.Selection.Selected.Select(id => Value.Of(id.ToString())))),
             ("camera", camera ?? Value.Null), ("follow", Value.Of(follow)), ("pointer", pointer ?? Value.Null), ("editing", editing ?? Value.Null),
             ("area", area ?? Value.Null), ("scene", Value.Of(scene)), ("mode", Value.Of(mode)), ("doing", Value.Of(doing)),
@@ -244,6 +259,16 @@ public sealed class SessionClient : IDisposable
         // at most PresenceEveryMs apart: a newer one replaces one still waiting, and Pump sends it when it's due
         presenceWaiting = m;
         SendPresence(Environment.TickCount64);
+    }
+
+    (Value camera, string follow, Value pointer, Value editing, Value area, string scene, string mode, string doing, double? progress) presented;
+
+    /// <summary>The selection changed by a command line: shared with the rest as it was last presented (the camera an
+    /// editor shared a moment ago stays; a tool reading this person's context still sees where they look).</summary>
+    void PresentSelection()
+    {
+        var p = presented;
+        Present(p.camera, p.follow, p.pointer, p.editing, p.area, p.scene, p.mode, p.doing, p.progress);
     }
 
     /// <summary>The least time between two presences sent (newer ones replace a waiting one; the last always goes).
@@ -503,6 +528,7 @@ public sealed class SessionClient : IDisposable
                 foreach (var (k, v) in m.Get("locks").Members) FileLocks[k] = v.AsString;
                 break;
             case "note": Messages.Add(SessionServer.S(m, "text")); break;
+            case "grouped": Messages.Add($"{m.Get("by").AsString}: {(long)m.Get("count").AsNumber} edits are one step, \"{SessionServer.S(m, "label")}\" (#{(long)m.Get("from").AsNumber}–#{(long)m.Get("to").AsNumber})"); break;
             case "saved": Messages.Add($"{m.Get("by").AsString} saved the shared project"); break;
             case "beat": break;
             case "pong": pongGot = Math.Max(pongGot, (long)m.Get("n").AsNumber); break;

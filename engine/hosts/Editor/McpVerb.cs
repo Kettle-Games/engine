@@ -119,7 +119,7 @@ static class McpVerb
             capture.Begin();
             try
             {
-                var runner = new ScriptRunner(Session, shells, lines.Replace("\r", "").Split('\n'), output) { Who = Who.Agent };
+                var runner = new ScriptRunner(Session, shells, lines.Replace("\r", "").Split('\n'), output, keepInput: true) { Who = Who.Agent };
                 int frames;
                 while ((frames = runner.Advance()) > 0)
                     for (int i = 0; i < frames; i++) Frame();
@@ -184,7 +184,99 @@ static class McpVerb
             return File.ReadAllBytes(path);
         }
 
+        long groupFrom = -1;
+        string groupLabel;
+
+        public Ran Group(bool begin, string label)
+        {
+            var c = Session.Client;
+            if (c == null) return Run(begin ? $"begin \"{label.Replace("\"", "'")}\"" : "end");   // the kernel's own group: one entry
+            if (begin)
+            {
+                if (groupFrom >= 0) return new Ran { Ok = false, Refusal = $"\"{groupLabel}\" is still open: end it first (group end)" };
+                groupFrom = c.NextEdit; groupLabel = label;
+                return new Ran { Text = $"grouping your edits from #{groupFrom} as \"{label}\": end it with group end" };
+            }
+            if (groupFrom < 0) return new Ran { Ok = false, Refusal = "no group is open: begin one first (group begin with a label)" };
+            long from = groupFrom; string name = groupLabel;
+            groupFrom = -1;
+            var a = c.Group(from, name);
+            if (!a.Ok) return new Ran { Ok = false, Refusal = a.Text };
+            if (from > c.NextEdit - 1) return new Ran { Text = a.Text };
+            // the server answers "grouped" (to everyone) or refuses; wait for it, briefly
+            string said = null;
+            void Heard(string m) { if (m.Contains("are one step, \"" + name) || m.StartsWith("refused: ", StringComparison.Ordinal)) said ??= m; }
+            Session.Heard += Heard;
+            try
+            {
+                for (var t = System.Diagnostics.Stopwatch.StartNew(); said == null && t.ElapsedMilliseconds < 5000;)
+                {
+                    Session.PumpSession();
+                    if (said == null) Kettle.Kernel.StreamWire.Arrived.WaitOne(5);
+                }
+            }
+            finally { Session.Heard -= Heard; }
+            if (said == null) return new Ran { Ok = false, Refusal = "the session didn't answer the grouping in 5 s: try group end again later, or undo the edits one by one" };
+            if (said.StartsWith("refused: ", StringComparison.Ordinal)) return new Ran { Ok = false, Refusal = said["refused: ".Length..] };
+            var r = new Ran { Text = said };
+            r.Changes.Add($"edits #{from}–#{c.NextEdit - 1} of yours are one step in the undo, \"{name}\"");
+            return r;
+        }
+
         public string Help() => Session.Kernel.Run("help", Who.Agent).Text;
+
+        public string Context(string person)
+        {
+            var s = Session;
+            var sb = new StringBuilder();
+            string Names(IEnumerable<string> ids)
+            {
+                var scene = s.Kernel.ActiveScene == null ? null : s.Kernel.Scene;
+                var list = ids.Select(t => ObjectId.TryParse(t, out var id) && scene != null && scene.Contains(id) ? $"{scene.PathOf(id)} (#{id})" : "#" + t).ToList();
+                return list.Count == 0 ? "nothing" : string.Join(", ", list);
+            }
+            if (s.Client == null)
+            {
+                sb.Append("not in a session (start with --attach or --join to see people): this server's own context\n");
+                sb.Append("selected: ").Append(Names(s.Kernel.Selection.Selected.Select(id => id.ToString()))).Append('\n');
+                if (shells.Current?.Camera is { } c) sb.Append($"camera on ({c.Pivot.X:0.##}, {c.Pivot.Y:0.##}, {c.Pivot.Z:0.##}), {c.Distance:0.#} m away, yaw {c.Yaw:0} pitch {c.Pitch:0}\n");
+                return sb.ToString().TrimEnd();
+            }
+            int n = 0;
+            foreach (var (name, (role, online, edits)) in s.Client.People.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                if (name == s.Client.Name || !online || (person.Length > 0 && name != person)) continue;
+                n++;
+                sb.Append($"{name} ({role.ToString().ToLowerInvariant()}, {edits} edit{(edits == 1 ? "" : "s")})");
+                if (!s.Client.Presence.TryGetValue(name, out var p)) { sb.Append(": nothing shared yet\n"); continue; }
+                sb.Append(":\n");
+                if (p.Get("scene") is { Kind: ValueKind.String } sc) sb.Append($"  in {sc.AsString}, {(p.Get("mode") is { Kind: ValueKind.String } m ? (m.AsString == "play" ? "playing" : "editing") : "editing")}\n");
+                sb.Append("  selected: ").Append(Names(p.Get("selection")?.Items.Select(v => v.AsString) ?? [])).Append('\n');
+                if (p.Get("pointer") is { } pt && pt.TryVector3(out var at)) sb.Append($"  pointing at ({at.X:0.##}, {at.Y:0.##}, {at.Z:0.##})\n");
+                if (Camera(p) is var (pivot, dist, yaw, pitch)) sb.Append($"  camera on ({pivot.X:0.##}, {pivot.Y:0.##}, {pivot.Z:0.##}), {dist:0.#} m away, yaw {yaw:0} pitch {pitch:0} (screenshot view_of: {name})\n");
+                if (p.Get("editing") is { Kind: ValueKind.Object } ed)
+                    sb.Append($"  editing {Names([ed.Get("object").AsString])}.{ed.Get("component").AsString}.{ed.Get("field").AsString}\n");
+                if (p.Get("doing") is { Kind: ValueKind.String } d) sb.Append($"  doing: {d.AsString}\n");
+                if (p.Get("follow") is { Kind: ValueKind.String } f) sb.Append($"  following {f.AsString}\n");
+            }
+            if (n == 0) return person.Length > 0 ? $"{person} isn't in the session now (context lists who is)" : "nobody else is in the session now";
+            return sb.ToString().TrimEnd();
+        }
+
+        static (System.Numerics.Vector3 pivot, float distance, float yaw, float pitch)? Camera(Value p)
+        {
+            if (p.Get("camera") is not { Kind: ValueKind.Object } c || c.Get("pivot") is not { } pv || !pv.TryVector3(out var pivot)) return null;
+            return (pivot, (float)c.Get("distance").AsNumber, (float)c.Get("yaw").AsNumber, (float)c.Get("pitch").AsNumber);
+        }
+
+        public string ViewOf(string person)
+        {
+            var c = Session.Client ?? throw new InvalidOperationException("not in a session: view_of needs --attach or --join");
+            if (!c.Presence.TryGetValue(person, out var p) || Camera(p) is not var (pivot, dist, yaw, pitch))
+                throw new InvalidOperationException($"{person} hasn't shared a camera (they need an editor view open; context lists who has)");
+            if (shells.Current?.Camera == null) shells.Switch("level");   // a view to aim, as theirs
+            return FormattableString.Invariant($"{pivot.X} {pivot.Y} {pivot.Z} {dist} {yaw} {pitch}");
+        }
 
         void Frame()
         {

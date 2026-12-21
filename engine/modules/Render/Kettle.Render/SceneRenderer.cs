@@ -122,7 +122,8 @@ public sealed partial class SceneRenderer : IDisposable
         public bool OutOfView;   // wholly outside the main camera's view (and past its far plane): not drawn
         public int Grass;        // grass (Kettle/Grass): its uniforms in this frame's grass list + 1 (0: not grass)
         public int Foliage;      // foliage (Kettle/Foliage): its uniforms in this frame's foliage list + 1 (0: not foliage)
-        public int Ground;       // a terrain with Bards' ground detail (1; 0: not)
+        public int Detail;       // a game's surface detail: its index in the project's details + 1 (0: none)
+        public int DetailSlot;   // its values in this frame's detail list
         public int Water;        // Bards' water: its values in this frame's water list + 1 (0: not water; drawn in its own pass)
     }
 
@@ -171,7 +172,7 @@ public sealed partial class SceneRenderer : IDisposable
             CreateInstancing(attributes);
             CreateGrass(attributes);
             CreateFoliage(attributes);
-            CreateTerrain(attributes);
+            surfaceAttributes = attributes;
             CreateWater(attributes);
         }
         CreatePostPipelines();
@@ -210,6 +211,7 @@ public sealed partial class SceneRenderer : IDisposable
         appliedCascades = ShadowCascades; appliedResolution = ShadowResolution;
         ChooseOutput();
         BuildGraph(0, false, false);
+        made = true;
     }
 
     int ShadowAtlasSize => ShadowCascades <= 0 ? 16 : ShadowCascades == 1 ? ShadowResolution : ShadowResolution * 2;
@@ -816,7 +818,7 @@ public sealed partial class SceneRenderer : IDisposable
         d.InstanceFirst = d.InstanceCount = 0;
         d.Grass = 0;
         d.Foliage = 0;
-        d.Ground = 0;
+        d.Detail = 0;
         d.Water = 0;
         d.OutOfView = false;
         d.Order = gatherOrder;
@@ -955,11 +957,11 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
-        int pipeline = d.Grass != 0 ? 20 : d.Foliage != 0 ? 21 + (d.Pipeline & 1) : d.Ground != 0 ? 23 : d.Pipeline + (d.Skin != 0 ? 6 : d.InstanceCount > 0 ? 12 : 0);
+        int pipeline = d.Grass != 0 ? 20 : d.Detail != 0 ? 24 + 2 * (d.Detail - 1) + (d.Pipeline & 1) : d.Foliage != 0 ? 21 + (d.Pipeline & 1) : d.Pipeline + (d.Skin != 0 ? 6 : d.InstanceCount > 0 ? 12 : 0);
         if (pipeline != boundPipeline)
         {
             // binding a pipeline forgets nothing in SDL, but bind the frame's resources with the first one
-            pass.Bind(d.Grass != 0 ? grassPipeline : d.Foliage != 0 ? foliagePipelines[d.Pipeline & 1] : d.Ground != 0 ? groundPipeline : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
+            pass.Bind(d.Grass != 0 ? grassPipeline : d.Detail != 0 ? DetailPipeline(d) : d.Foliage != 0 ? foliagePipelines[d.Pipeline & 1] : d.Skin != 0 ? litSkinned[d.Pipeline] : d.InstanceCount > 0 ? litInstanced[d.Pipeline & 1] : lit[d.Pipeline]);
             if (boundPipeline < 0)
             {
                 pass.BindFragmentTexture(0, graph.Get(shadowMap), shadowSampler);
@@ -980,14 +982,14 @@ public sealed partial class SceneRenderer : IDisposable
         {
             BindFoliage(pass, d);
             pass.FragmentUniforms(1, foliagePixel[d.Foliage - 1]);
+            if (d.Detail != 0) BindDetail(pass, d, ref boundMaterial);
             pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex);
             return;
         }
         pass.FragmentUniforms(1, d.Material);
-        if (d.Ground != 0)
+        if (d.Detail != 0)
         {
-            BindGround(pass);
-            boundMaterial = null;   // its road mask took the normal map's slot
+            BindDetail(pass, d, ref boundMaterial);
             pass.DrawIndexed(d.IndexCount, d.FirstIndex);
             return;
         }
@@ -1040,6 +1042,12 @@ public sealed partial class SceneRenderer : IDisposable
     /// <summary>How many distinct pipelines all renderers hold (checks).</summary>
     public static int PipelinesMade { get { lock (sharedPipelines) return sharedPipelines.Count; } }
 
+    /// <summary>Pipelines the driver compiled after a renderer was made, while it drew (all renderers, ever). Each is a
+    /// hitch on the frame that made it, so after a scene's first frames this should stay where it is (checks).</summary>
+    public static int PipelinesBuiltWhileDrawing => pipelinesBuiltWhileDrawing;
+    static int pipelinesBuiltWhileDrawing;
+    bool made;   // the constructor finished: a pipeline made from here on is made while drawing
+
     GpuPipeline Pipeline(in PipelineDesc d)
     {
         var key = (Device, new PipelineKey(Shaders, d.Name, d.Color, d.HasDepth, d.DepthTest, d.DepthWrite, d.Cull, d.Blend, d.DepthOnly,
@@ -1052,6 +1060,7 @@ public sealed partial class SceneRenderer : IDisposable
                 return had.pipeline;
             }
             var p = Device.CreatePipeline(d);
+            if (made) pipelinesBuiltWhileDrawing++;
             sharedPipelines[key] = (p, 1);
             sharedKeys[p] = key;
             return p;
@@ -1092,7 +1101,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeParticles();
         DisposeSkinning();
         DisposeFoliage();
-        DisposeTerrain();
+        DisposeDetails();
         DisposeSky();
         DisposeGroundFog();
         DisposeWater();

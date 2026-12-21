@@ -1,0 +1,24 @@
+{
+  "extends": "Kettle/Flat Terrain",
+  "on": { "global": "_BardsGroundDetail", "component": "x" },
+  "values": [
+    ["_BardsRoadMaskInfo.xyzw"],
+    ["_BardsTerrainRect.xyzw"],
+    ["_BardsGroundDetail.xyzw"],
+    ["_BardsGroundTone.xyzw"],
+    ["_BardsGroundSpeck.xyzw"],
+    ["_BardsRoadEdge.xyzw"],
+    ["_BardsRoadRuts.xyzw"],
+    ["_BardsStone0.xyzw"],
+    ["_BardsStone1.xyzw"],
+    ["_BardsStoneWear.xyzw"],
+    ["_BardsMoss.xyzw"],
+    ["_BardsRoadDirtColor.xyzw"],
+    ["_BardsRoadStoneColor.xyzw"],
+    ["_BardsMossColor.xyzw"],
+    ["_BardsStoneTint.xyzw"],
+    ["_BardsJointColor.xyzw"],
+    ["_BardsStoneGap.xyzw"]
+  ],
+  "textures": [{ "name": "_BardsRoadMask", "data": true }]
+}

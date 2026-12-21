@@ -168,7 +168,7 @@ static class FlatLitChecks
     }
 
     /// <summary>A wall 4 m wide and 2.5 m high facing -z, its uv0 in metres (as Bards' masonry wants).</summary>
-    static Mesh Wall()
+    internal static Mesh Wall()
     {
         var m = new Mesh { name = "wall" };
         m.SetVertices(new List<Vector3> { new(-2, 0, 0), new(2, 0, 0), new(-2, 2.5f, 0), new(2, 2.5f, 0) });
@@ -180,7 +180,7 @@ static class FlatLitChecks
     }
 
     /// <summary>The spread of brightness over the pixels the wall changed.</summary>
-    static double Spread(byte[] px, byte[] bare)
+    internal static double Spread(byte[] px, byte[] bare)
     {
         double sum = 0, sq = 0; int k = 0;
         for (int i = 0; i < px.Length; i += 4)
@@ -194,10 +194,12 @@ static class FlatLitChecks
         return Math.Sqrt(Math.Max(sq / k - mean * mean, 0));
     }
 
-    [Check("render-flat-lit-masonry", Order = 43)]
+    /// <summary>Bards' masonry (engine/ports/bards/shaders/details/Masonry): a surface detail on Flat Lit, switched
+    /// on by the material's _Masonry or _MASONRY_ON.</summary>
+    [Check("port-bards-masonry", Order = 43)]
     static void Masonry()
     {
-        using var rr = RenderChecks.NewRenderer(W, H);
+        using var rr = RenderChecks.NewRenderer(W, H, "ports/bards");
         rr.TemporalAntialiasing = false;
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);

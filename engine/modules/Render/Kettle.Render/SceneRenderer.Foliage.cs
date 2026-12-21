@@ -28,7 +28,7 @@ public sealed partial class SceneRenderer
         public Vector4x16 Benders, BenderMotion;
     }
 
-    [StructLayout(LayoutKind.Sequential)] struct FoliagePixelUniforms { public Vector4 Bark, Mark, Look, DrawFade, ShadowTint, Block, MortarColor, BlockTint, BlockShape, BlockFace, BlockShade; }
+    [StructLayout(LayoutKind.Sequential)] struct FoliagePixelUniforms { public Vector4 Bark, Mark, Look, DrawFade, ShadowTint; }
 
     readonly GpuPipeline[] foliagePipelines = new GpuPipeline[2];   // culled, two-sided
     GpuPipeline foliageShadow;
@@ -37,6 +37,7 @@ public sealed partial class SceneRenderer
     FoliagePixelUniforms[] foliagePixel = new FoliagePixelUniforms[8];
     Material[] foliageMaterials = new Material[8];
     Vector4[] foliageTints = new Vector4[8];   // a Flat Lit draw's colour (material, then property block)
+    int[] foliageDetail = new int[8], foliageDetailSlot = new int[8];   // a Flat Lit draw's surface detail (+ 1) and its values
     int foliageCount;
     Vector3 foliageRight = Vector3.UnitX, foliageUp = Vector3.UnitY;
 
@@ -53,28 +54,14 @@ public sealed partial class SceneRenderer
         FoliageBaseColorId = Shader.PropertyToID("_BaseColor"), FacetedId = Shader.PropertyToID("_Faceted"),
         VertexColorId = Shader.PropertyToID("_VertexColor"), BrightnessId = Shader.PropertyToID("_Brightness"),
         EmissionColorId = Shader.PropertyToID("_EmissionColor"), ShadowTintId = Shader.PropertyToID("_ShadowTint"),
-        SunParamsId = Shader.PropertyToID("_SunParams"), MasonryId = Shader.PropertyToID("_Masonry"),
-        BlockSizeId = Shader.PropertyToID("_BlockSize"), MortarWidthId = Shader.PropertyToID("_MortarWidth"),
-        MortarColorId = Shader.PropertyToID("_MortarColor"), BlockVariationId = Shader.PropertyToID("_BlockVariation"),
-        BlockTintId = Shader.PropertyToID("_BlockTint"), BlockTintAmountId = Shader.PropertyToID("_BlockTintAmount"),
-        BlockBevelId = Shader.PropertyToID("_BlockBevel"), BlockDepthId = Shader.PropertyToID("_BlockDepth"),
-        JointDepthId = Shader.PropertyToID("_JointDepth"), BlockTiltId = Shader.PropertyToID("_BlockTilt"),
-        BlockChipId = Shader.PropertyToID("_BlockChip"), BlockGrainId = Shader.PropertyToID("_BlockGrain"),
-        BlockNormalId = Shader.PropertyToID("_BlockNormal"), BlockParallaxId = Shader.PropertyToID("_BlockParallax"),
-        JointShadowId = Shader.PropertyToID("_JointShadow"), BlockEdgeShadeId = Shader.PropertyToID("_BlockEdgeShade");
+        SunParamsId = Shader.PropertyToID("_SunParams");
     static readonly int[] LeafColorIds = [Shader.PropertyToID("_LeafColor0"), Shader.PropertyToID("_LeafColor1"), Shader.PropertyToID("_LeafColor2"), Shader.PropertyToID("_LeafColor3")];
 
     void CreateFoliage(VertexAttribute[] attributes)
     {
         using (var vs = Device.CreateShader(Shaders("foliage", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 3, storageBuffers: 2))
         using (var ps = Device.CreateShader(Shaders("foliage", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 6, uniformBuffers: 2, storageBuffers: 3))
-            for (int i = 0; i < 2; i++)
-                foliagePipelines[i] = Pipeline(new PipelineDesc
-                {
-                    Name = i == 0 ? "foliage" : "foliage-2s", Vertex = vs, Fragment = ps, Attributes = attributes, Stride = Vertex.Stride,
-                    Color = GpuFormat.Rgba16F, HasDepth = true, DepthTest = DepthTest.Less, DepthWrite = true,
-                    Cull = i == 0 ? CullMode.Back : CullMode.None, Blend = Platform.BlendMode.Opaque,
-                });
+            for (int i = 0; i < 2; i++) foliagePipelines[i] = Pipeline(FoliageDesc(i == 0 ? "foliage" : "foliage-2s", vs, ps, twoSided: i == 1, attributes));
         using (var vs = Device.CreateShader(Shaders("foliage-shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 3, storageBuffers: 2))
         using (var ps = Device.CreateShader(Shaders("foliage-shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1))
             foliageShadow = Pipeline(new PipelineDesc
@@ -87,6 +74,14 @@ public sealed partial class SceneRenderer
         noExtras = Device.CreateBuffer(BufferUsage.Storage, VertexExtra.Stride, "no extras");
         noExtras.UploadNow<VertexExtra>([new VertexExtra { Color = Vector4.One }]);
     }
+
+    /// <summary>The colour pass's pipeline for foliage.hlsl (or a surface detail's variant of it).</summary>
+    PipelineDesc FoliageDesc(string name, GpuShader vs, GpuShader ps, bool twoSided, VertexAttribute[] attributes = null) => new()
+    {
+        Name = name, Vertex = vs, Fragment = ps, Attributes = attributes ?? surfaceAttributes, Stride = Vertex.Stride,
+        Color = GpuFormat.Rgba16F, HasDepth = true, DepthTest = DepthTest.Less, DepthWrite = true,
+        Cull = twoSided ? CullMode.None : CullMode.Back, Blend = Platform.BlendMode.Opaque,
+    };
 
     /// <summary>Drawn by foliage.hlsl: Bards' foliage, and Bards' flat look ("Kettle/Flat Lit": matte, faceted, the
     /// baked vertex shades, wind sway, Bards' fog), which shares its wind, extras and fog.</summary>
@@ -133,6 +128,8 @@ public sealed partial class SceneRenderer
         {
             ref var d = ref draws[i];
             d.Foliage = entry + 1;
+            d.Detail = foliageDetail[entry];
+            d.DetailSlot = foliageDetailSlot[entry];
             d.Textures = textures;
             d.Sphere.W += 0.5f + reach;   // cards turn, leaves flutter and lean past the mesh's own bounds
         }
@@ -147,12 +144,18 @@ public sealed partial class SceneRenderer
         {
             Array.Resize(ref foliageVertex, foliageCount * 2); Array.Resize(ref foliagePixel, foliageCount * 2);
             Array.Resize(ref foliageMaterials, foliageCount * 2); Array.Resize(ref foliageTints, foliageCount * 2);
+            Array.Resize(ref foliageDetail, foliageCount * 2); Array.Resize(ref foliageDetailSlot, foliageCount * 2);
         }
         int e = foliageCount++;
         foliageMaterials[e] = m;
         foliageTints[e] = tint;
         FoliageUniforms(m, drawFade, out foliageVertex[e], out foliagePixel[e]);
-        if (IsFlatLit(m)) FlatLitUniforms(m, tint, ref foliageVertex[e], ref foliagePixel[e]);
+        foliageDetail[e] = 0;
+        if (IsFlatLit(m))
+        {
+            FlatLitUniforms(m, tint, ref foliageVertex[e], ref foliagePixel[e]);
+            foliageDetail[e] = DetailFor(FlatLitShader, m, out foliageDetailSlot[e]);
+        }
         return e;
     }
 
@@ -170,19 +173,6 @@ public sealed partial class SceneRenderer
         p.Look = new Vector4(0, F(VertexColorId, 0), F(WrapId, 0.15f) + Shader.GetGlobalVector(SunParamsId).X, 2);
         var shade = Shader.GetGlobalVector(ShadowTintId);
         p.ShadowTint = new Vector4(Linear(new Color(shade.X, shade.Y, shade.Z)), shade.W);
-        if (F(MasonryId, 0) > 0.5f || m.IsKeywordEnabled("_MASONRY_ON"))
-        {
-            // Bards' masonry: the defaults are its shader's own
-            var size = m.values.TryGetValue(BlockSizeId, out var bs) ? bs : new Vector4(0.9f, 0.45f, 0, 0);
-            var mortar = m.values.TryGetValue(MortarColorId, out var mc) ? mc : new Vector4(0.5f, 0.48f, 0.45f, 1);
-            var lean = m.values.TryGetValue(BlockTintId, out var bt) ? bt : Vector4.One;
-            p.Block = new Vector4(size.X, size.Y, F(MortarWidthId, 0.04f), F(BlockVariationId, 0.1f));
-            p.MortarColor = new Vector4(Linear(new Color(mortar.X, mortar.Y, mortar.Z)), 1);
-            p.BlockTint = new Vector4(Linear(new Color(lean.X, lean.Y, lean.Z)), F(BlockTintAmountId, 0.5f));
-            p.BlockShape = new Vector4(F(BlockBevelId, 0.06f), F(BlockDepthId, 0.03f), F(JointDepthId, 0.03f), F(BlockTiltId, 0.06f));
-            p.BlockFace = new Vector4(F(BlockChipId, 0.05f), F(BlockGrainId, 0.005f), F(BlockNormalId, 1), F(BlockParallaxId, 1));
-            p.BlockShade = new Vector4(F(JointShadowId, 0.65f), F(BlockEdgeShadeId, 0.1f), 0, 0);
-        }
         v.Sway = new Vector4(F(WindSwayId, 0), F(WindHeightId, 5), 0, 0);
         v.Push = Vector4.Zero;
         v.Motion.Z = 0;
@@ -271,7 +261,7 @@ public sealed partial class SceneRenderer
         pass.DrawIndexedInstanced(d.IndexCount, d.InstanceCount, d.FirstIndex);
     }
 
-    void BeginFoliage() { foliageCount = 0; FoliageCopies = 0; Array.Clear(foliageMaterials); }
+    void BeginFoliage() { foliageCount = 0; FoliageCopies = 0; Array.Clear(foliageMaterials); BeginDetails(); }
 
     void DisposeFoliage()
     {

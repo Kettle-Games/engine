@@ -79,6 +79,17 @@ static class RenderChecks
                         else Expect.Equal("DXBC", System.Text.Encoding.ASCII.GetString(b, 0, 4), $"{name}: DXIL container");
                         n++;
                     }
+            // the repository's surface details (games/*, ports/*), each a variant of the program it extends
+            foreach (var project in ShaderCompiler.KeptDetailProjects(Paths.Engine))
+                foreach (var d in ShaderCompiler.Details(project).Values)
+                    foreach (var target in new[] { ShaderBytecode.Spirv, ShaderBytecode.Dxil })
+                    {
+                        byte[] b = null;
+                        try { b = ShaderCompiler.Compile(File.ReadAllText(sources[d.Program]), sources[d.Program], ShaderStage.Fragment, target, detail: File.ReadAllText(d.Path)); }
+                        catch (FormatException e) { Expect.That(false, $"{d.Variant} {target}: {e.Message}"); }
+                        Expect.That(b.Length > 100, $"{d.Variant} {target}: {b.Length} bytes");
+                        n++;
+                    }
             Expect.Throws<FormatException>(() => ShaderCompiler.Compile("float4 PSMain() : SV_Target0 { return nope; }", "bad.hlsl", ShaderStage.Fragment, ShaderBytecode.Spirv), "a broken shader is refused", "nope");
             var stale = ShaderCompiler.StaleKept(Paths.Engine);
             Expect.That(stale.Count == 0, $"kept SPIR-V out of date (run `kettle shaders` and commit): {string.Join(", ", stale)}");
@@ -117,12 +128,17 @@ static class RenderChecks
     /// <summary>The checks' one GPU device (made once; skips the check when there's no GPU).</summary>
     internal static GpuDevice Device { get { Gpu(); return device; } }
 
-    /// <summary>Another renderer on the checks' device, at its own size (dispose it after).</summary>
-    internal static SceneRenderer NewRenderer(int width, int height)
+    /// <summary>Another renderer on the checks' device, at its own size (dispose it after). With
+    /// <paramref name="project"/> (a folder under the engine, as "games/Meadow"), that project's content and surface
+    /// details.</summary>
+    internal static SceneRenderer NewRenderer(int width, int height, string project = null)
     {
         Gpu();
         var cache = new ContentCache(Path.Combine(Paths.Engine, ".artifacts", "shader-cache"));
-        return new SceneRenderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache), width, height);
+        string root = project != null ? Paths.Of(project) : null;
+        var r = new SceneRenderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache, projectRoot: root), width, height);
+        if (root != null) r.ContentRoot = root;
+        return r;
     }
 
     /// <summary>After a check threw (not a failed expectation): the device may be lost (D3D12 removes it on a GPU
