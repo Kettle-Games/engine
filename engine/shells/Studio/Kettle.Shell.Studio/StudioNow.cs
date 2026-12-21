@@ -246,23 +246,9 @@ public sealed partial class StudioShell
 
     void NewRun() { if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnlyFiles.Clear(); runOnlyOf = LiveNow; } }
 
-    /// <summary>Sends an edit (the kernel remembers what reached the running game only, for Stop's offer). A drag on an
-    /// object that saves its edits sends the scene its move and the run where it is (<paramref name="obj"/>): that run-only
-    /// part isn't offered at Stop.</summary>
-    bool SendEdit(string verb, string address, string value, ObjectId obj = default)
-    {
-        bool ok = Commands.Send($"{verb} {address} {value}");
-        if (ok && verb == "now" && !obj.IsNone && k.Live != null)
-        {
-            string key = "set #" + obj + address[Ref(obj).Length..] + " ";
-            if (k.Live.SavesEdits(obj)) { if (!companions.Contains(key)) companions.Add(key); }
-            else companions.Remove(key);
-        }
-        return ok;
-    }
-
-    /// <summary>This run's <c>now</c> lines that only kept the running copy where it was, while its object saved edits.</summary>
-    readonly List<string> companions = new();
+    /// <summary>Sends an edit (the kernel remembers what reached the running game only, for Stop's offer; not a drag's
+    /// <c>now</c> on an object that saves its edits).</summary>
+    bool SendEdit(string verb, string address, string value) => Commands.Send($"{verb} {address} {value}");
 
     /// <summary>What you gave a data asset's field for this run only (Live off), shown in place of the file's.</summary>
     string RunFileValue(string prefix)
@@ -294,14 +280,7 @@ public sealed partial class StudioShell
     void NoteUnkept()
     {
         unkept.Clear();
-        if (k.Live == null) return;
-        foreach (var line in k.Live.UnkeptLines())
-        {
-            bool companion = false;
-            foreach (var key in companions) if (line.StartsWith(key, StringComparison.Ordinal)) { companion = true; break; }
-            if (!companion) unkept.Add(line);
-        }
-        companions.Clear();
+        if (k.Live != null) unkept.AddRange(k.Live.UnkeptLines());
         runOnlyFiles.Clear();
     }
 

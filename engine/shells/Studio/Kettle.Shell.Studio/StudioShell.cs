@@ -1538,7 +1538,7 @@ public sealed partial class StudioShell : IShell
                     var kept = Vector3.Transform(Placement.World(k.Scene, dragging).Translation + dragDelta, baseToLocal);
                     Commands.Send($"set {Ref(dragging)}.Transform.localPosition {Lines.V(new Vector3(MathF.Round(kept.X, 2), MathF.Round(kept.Y, 2), MathF.Round(kept.Z, 2)))}");
                 }
-                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localPosition", Lines.V(local), dragging);
+                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localPosition", Lines.V(local));
                 break;
             }
             case GizmoTool.Rotate when MathF.Abs(TurnDegrees(input)) > 0.05f:
@@ -1550,7 +1550,7 @@ public sealed partial class StudioShell : IShell
                     var baseEuler = t?.Get("localRotation") is { } rv && rv.TryVector3(out var be) ? be : Vector3.Zero;
                     Commands.Send($"set {Ref(dragging)}.Transform.localRotation {Lines.V(Gizmo.Turned(baseEuler, Placement.ParentWorld(k.Scene, dragging), Axes[dragAxis], TurnDegrees(input)))}");
                 }
-                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localRotation", Lines.V(euler), dragging);
+                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localRotation", Lines.V(euler));
                 break;
             }
             case GizmoTool.Scale when Vector3.Distance(dragScale, Vector3.One) > 1e-3f:
@@ -1564,7 +1564,7 @@ public sealed partial class StudioShell : IShell
                     var ks = baseScale * dragScale;
                     Commands.Send($"set {Ref(dragging)}.Transform.localScale {Lines.V(new Vector3(MathF.Round(ks.X, 3), MathF.Round(ks.Y, 3), MathF.Round(ks.Z, 3)))}");
                 }
-                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localScale", Lines.V(s), dragging);
+                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localScale", Lines.V(s));
                 break;
             }
         }
@@ -2225,10 +2225,8 @@ public sealed partial class StudioShell : IShell
             chrome.Key(box, "Ctrl L");
             y = box.Bottom + 4 + 6;
         }
-        // the name (click to rename), delete
-        var del = new Rect(r.Right - 14 - 24, y - 2, 24, 24);
-        if (FocusChrome.IconButton(ui, del, Icon.Close, "inspector delete")) Commands.Send("delete " + me);
-        var nameRow = new Rect(x - 4, y - 3, del.X - 4 - x + 4, 26);
+        // the name (click to rename); nothing beside it (Delete deletes, the hierarchy has Active)
+        var nameRow = new Rect(x - 4, y - 3, w + 4, 26);
         if (ui.Focused == "inspector name")
         {
             if (ui.TextField(nameRow, "inspector name", o.Name, out var name) && name.Trim().Length > 0) Commands.Send($"rename {me} {Lines.Quote(name.Trim())}");
@@ -2684,7 +2682,7 @@ public sealed partial class StudioShell : IShell
                 // saving its edits while running: the scene keeps the axis you typed on its own value (the others as they were
                 // in the scene, not where the game has them); the running game gets it on the running value
                 Commands.Send($"set {f.Address} {Lines.V(With(kept, axis, n))}");
-                SendEdit("now", f.Address, Lines.V(With(f.Vector, axis, n)), Selected());
+                SendEdit("now", f.Address, Lines.V(With(f.Vector, axis, n)));
                 return;
             }
             SendEdit(SetVerb, f.Address, Lines.V(With(f.Vector, axis, n)));

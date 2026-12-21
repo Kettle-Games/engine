@@ -5,6 +5,9 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 2f:** nothing beside the inspector's title now (the × is gone too; the Delete key still deletes). The
+drag-companion filter is gone, since engine's d519fc8 doesn't record a `now` on an object that saves its edits.
+
 **Round 27, step 2e: the tool pill's camera (EditorSpec 4.9, R10Cameras).** Picture: `docs/status/editor/r10-cameras.png`
 (board, ours, then looking through Bards' Main Camera in the Editor view).
 - An optional tool (off by default; *Tools in the pill* › Always › Camera). It shows camera 17 + chevron 11 between
