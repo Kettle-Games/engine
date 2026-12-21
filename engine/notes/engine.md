@@ -61,6 +61,15 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
     "nothing" there. The check proves the caravan by the lute being heard: without it equipped, the trigger raises
     nothing (checked: peak 0).
 
+- **Open scenes and moving between them (21 Dec, kernel side, for the hierarchy's one list of all open scenes):**
+  the kernel keeps the set: `Workspace.OpenScenes` (in opening order), `OpenVersion` (moves on every change) and
+  `Kernel.ActiveScene` (where plain commands edit). `open "path"` opens and makes active; `open "path" additive` opens
+  beside; `close "path"` (never the active one; a changed project is saved first, as there's no Save step); `scenes`
+  lists them, the active one marked. Open/close are Context entries in the feed, not undoable, and per person in a
+  session. `move <obj> to scene "path" [under <obj>] [at i]` moves an object and its children with every ID kept: one
+  Group (delete there, create here), one undo step, both files changed; `#id` is found in any open scene. In a session
+  it's an edit like any other (every copy opens the scene it names; viewers can't). References from the scene it left
+  break, as Unity's cross-scene ones do. Checks: open-scenes, session-open-scenes.
 - **Save play mode edits, per object (21 Dec, kernel side; it replaces the single Live edit):** while running,
   each scene object has its own setting for the run (`LiveBridge.SavesEdits(id)`, `EditVerb(id)` gives `set` or `now`,
   `SetSavesEdits(id, on, who)`, or `save edits <obj> on|off`). Every object starts each run from

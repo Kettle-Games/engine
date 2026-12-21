@@ -223,7 +223,7 @@ public sealed class SessionClient : IDisposable
         return Answer.Yes(on ? $"locked {path} (Git LFS): nobody else can change it until you unlock it" : $"unlocked {path}");
     }
 
-    static bool IsEdit(string verb) => verb is "create" or "place" or "delete" or "rename" or "active" or "reparent" or "add" or "remove" or "set" or "clear" or "begin" or "end" or "file" or "restore";
+    static bool IsEdit(string verb) => verb is "create" or "place" or "delete" or "rename" or "active" or "reparent" or "move" or "add" or "remove" or "set" or "clear" or "begin" or "end" or "file" or "restore";
 
     /// <summary>After a file command: saves, as a kernel does on its own (the index stays in step with the disk).</summary>
     void SaveFiles() { if (Kernel.Workspace.Root != null) Kernel.Save(); }
