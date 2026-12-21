@@ -110,7 +110,10 @@ static class GroundFogChecks
         var body = new Vector3(0, 0, -6);
         dist[0] = new Vector4(body.X, body.Z, 1.5f, 1);
         int index = 0;
-        byte[] Step(bool reset)
+        // a step of the sim; the fog drawn and read only when asked (the march is the check's cost: on a software GPU,
+        // Windows CI's, 80 drawn frames took 13 s and twice the adapter dropped out mid-check; a step's values go with
+        // its blit, so steps between drawn frames run, in order, on the next one)
+        byte[] Step(bool reset, bool draw = true)
         {
             r.Step();
             sim.SetVector("_SimWindow", new Vector4(eye.X, eye.Z, eye.X, eye.Z));
@@ -123,13 +126,16 @@ static class GroundFogChecks
             index = 1 - index;
             fog.SetTexture("_FogSim", rts[index]);
             fog.SetVector("_FogSimWindow", new Vector4(eye.X, eye.Z, 96, 1));
+            if (!draw) return null;
             Graphics.RenderMesh(rp, screen, 0, Matrix4x4.Identity);
             return rr.RenderAndRead(scene);
         }
         Step(true);
         var start = Step(false);
         byte[] last = start;
-        for (int f = 0; f < 60; f++) last = Step(false);
+        for (int f = 0; f < 60; f++) last = Step(false, draw: f % 6 == 5) ?? last;
+        Expect.That(rr.BlitsRun == 6, $"the six steps since the last drawn frame: {rr.BlitsRun}");
+        Step(false);
         Expect.That(rr.BlitsRun == 1, $"one blit a frame: {rr.BlitsRun}");
         GpuDevice.WritePng(Paths.Of("docs/status/render/ground-fog-cleared.png"), last, W, H);
         int cleared = Changed(start, last, W / 3, W * 2 / 3, H / 2, H);
