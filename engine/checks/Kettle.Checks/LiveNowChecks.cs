@@ -61,19 +61,15 @@ static class LiveNowChecks
         Expect.Equal(0, live.NowEdits.Count(live.Active, player.Id), "Restart: the changes for now are gone");
         Expect.Equal("4", Ok(k, "live Player.Walker.speed"), "and the game runs from the Start");
 
-        // keep a spawned object: it joins the scene with its values now
+        // a spawned object is the run's alone: it can't be kept, and goes at Stop
         Ok(k, "add Camera Spawner");
         r.Step(1);
         var spark = live.Active.Find("Camera/Spark");
         Expect.That(spark is { spawned: true } && !k.Scene.Contains(spark.id), "the game spawned a spark");
-        Ok(k, "keep #" + spark.id);
-        var kept = k.Scene.Get(spark.id);
-        Expect.That(kept != null && kept.Name == "Spark" && kept.Parent == k.Scene.FindPath("Camera").Id && kept.GetComponent("Walker") != null,
-            "keep #id: the spark is a scene object under the camera, with its Walker");
-        Expect.Equal("5", kept.GetComponent("Walker").Get("speed")?.ToJson(), "with its values now");
+        var refused = k.Run("keep #" + spark.id, Who.Check);
+        Expect.That(!refused.Ok && refused.Text.Contains("spawned by the game"), "keep #id refuses what the game spawned: " + refused.Text);
+        Expect.That(!k.Scene.Contains(spark.id), "and the scene doesn't have it");
         Expect.That(live.Active.Find("Camera/Spark") == spark, "the running one carries on");
-        Ok(k, "undo");
-        Expect.That(!k.Scene.Contains(spark.id), "undo takes it out of the scene");
-        Note.Add("now: live only, counted, gone at Restart; keep: a field, an object (one step), a spawned object");
+        Note.Add("now: live only, counted, gone at Restart; keep: a field, an object (one step); a spawned object can't be kept");
     }
 }

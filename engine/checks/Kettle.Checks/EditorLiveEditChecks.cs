@@ -171,12 +171,14 @@ static partial class EditorChecks
         studio.Frame(rest with { Down = ViewKeys.H, Hit = ViewKeys.H }, c, null);
         r.Step(15);
         Run(30);
-        Expect.That(Shown("runtime Camera/Spark") && Shown("keep Camera/Spark"), "Camera/Spark is listed as runtime, with Keep");
-        Click("keep Camera/Spark");
-        Expect.That(k.Scene.FindPath("Camera/Spark") != null, "Keep makes it a scene object");
+        Expect.That(Shown("runtime Camera/Spark"), "Camera/Spark is listed as runtime");
+        // what the game spawned is the run's alone (per-object "save play mode edits"): the kernel refuses to keep it
+        // (the editor's Keep on runtime rows is to go)
+        if (Shown("keep Camera/Spark")) Click("keep Camera/Spark");
+        Expect.That(k.Scene.FindPath("Camera/Spark") == null, "a spawned object can't be kept: it goes at Stop");
         r.Step(15);
         Run(30);
-        Expect.That(!Shown("runtime Camera/Spark") && Shown("hierarchy Camera/Spark"), "listed with the scene's objects now");
+        Expect.That(Shown("runtime Camera/Spark"), "still listed as runtime");
 
         // F1 hides the editor while running; Stop brings it back (not the stopped scene's camera with only the pill)
         Expect.That(studio.Running, "still running");
@@ -188,6 +190,6 @@ static partial class EditorChecks
         Expect.That(!studio.Running && !studio.Playing, "Ctrl P while hidden stops, and the editor comes back");
 
         studio.Dispose();
-        Note.Add("running: Live edit on reaches the running game and the scene (a drag keeps your move, not the walk); off lasts until Stop, whose toast keeps them; what drives a value (Walker); stopped edits the scene; spawned objects listed runtime with Keep");
+        Note.Add("running: Live edit on reaches the running game and the scene (a drag keeps your move, not the walk); off lasts until Stop, whose toast keeps them; what drives a value (Walker); stopped edits the scene; spawned objects listed runtime, never kept");
     }
 }

@@ -46,6 +46,12 @@ public sealed partial class Runtime
         return false;
     }
 
+    /// <summary>The asset fields set for now, in the order they were first set.</summary>
+    public IEnumerable<(string path, string field)> AssetFieldsForNow()
+    {
+        foreach (var (path, field, _) in forNow) yield return (path, field);
+    }
+
     /// <summary>How many asset fields are set for now.</summary>
     public int AssetsForNow => forNow.Count;
     /// <summary>Goes up when the fields set for now change (shells cache on it).</summary>

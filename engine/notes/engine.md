@@ -57,6 +57,16 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
     "nothing" there. The check proves the caravan by the lute being heard: without it equipped, the trigger raises
     nothing (checked: peak 0).
 
+- **Save play mode edits, per object (21 Dec, kernel side; it replaces the single Live edit):** while running,
+  each scene object has its own setting for the run (`LiveBridge.SavesEdits(id)`, `EditVerb(id)` gives `set` or `now`,
+  `SetSavesEdits(id, on, who)`, or `save edits <obj> on|off`). Every object starts each run from
+  `SaveEditsByDefault` (the preference, off unless the host sets it), taken at Play. Stopped, everything is `set`.
+  Objects the scene doesn't have (spawned by the game, or made for the run) are always `now` and can't be switched on;
+  `keep #id` now refuses what the game spawned (what you made for now can still be kept). Stop's offer comes from
+  `LiveBridge.UnkeptLines()`: structure lines, then fields by `#id`, then data assets' fields. In a session the
+  settings are the session's: Play carries the presser's preference, each switch goes through the server, late
+  joiners get them, Stop clears them. Checks: save-edits, session-save-edits. The kernel's `set` still always reaches
+  the scene: the shells pick the verb per object.
 - **The run pill's Pause and Step (20 Dec, design round 8, kernel side):**
   - Pause pressed while stopped holds the next run: Play takes the run's first frame (Awake, Start, one Update, one
     frame of game time) and holds there, paused. Meanwhile the stopped scene keeps going. `LiveBridge.StartsPaused`

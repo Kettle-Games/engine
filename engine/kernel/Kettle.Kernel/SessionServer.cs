@@ -386,9 +386,16 @@ public sealed class SessionServer : IDisposable
     public bool? Running { get; private set; }
     public string RunBy { get; private set; }
 
+    /// <summary>The run's "save play mode edits": where every object started (the preference of whoever pressed Play), and
+    /// the objects switched apart from it since (by id).</summary>
+    public bool SavesByDefault { get; private set; }
+    readonly Dictionary<string, bool> saves = new(StringComparer.Ordinal);
+
     Value PlayState(string action, Person by, string previous = null) => Msg("play", ("action", Value.Of(action)), ("by", Value.Of(by?.Id)),
         ("paused", Value.Of(Paused)), ("pausedBy", Value.Of(PausedBy)), ("input", Value.Of(InputOwner)),
-        ("previous", Value.Of(previous)), ("running", Running is bool run ? Value.Of(run) : Value.Null), ("runBy", Value.Of(RunBy)));
+        ("previous", Value.Of(previous)), ("running", Running is bool run ? Value.Of(run) : Value.Null), ("runBy", Value.Of(RunBy)),
+        ("savesByDefault", Value.Of(SavesByDefault)),
+        ("saves", Value.Object(saves.Select(x => (x.Key, Value.Of(x.Value))).ToArray())));
 
     /// <summary>run (Play: everyone's open scene starts from its base and runs; with the session paused before, it
     /// takes its first frame and holds), halt (Stop: back as it starts, held), pause, resume (stopped: Pause pressed
@@ -405,10 +412,20 @@ public sealed class SessionServer : IDisposable
             case "run":
                 if (Running == true) { Refuse(p, -1, "already running (stop first)"); return; }
                 Running = true; RunBy = p.Id;   // paused before Play: everyone's run takes its first frame and holds
+                SavesByDefault = m.Get("savesByDefault") is { Kind: ValueKind.Bool } d && d.AsBool;
+                saves.Clear();
                 break;
+            case "saves":
+            {
+                if (Running != true) { Refuse(p, -1, "stopped: every edit is to the scene (the setting is for a run)"); return; }
+                if (S(m, "object") is not { Length: > 0 } obj || m.Get("on") is not { Kind: ValueKind.Bool } on) { Refuse(p, -1, "saves takes an object and on"); return; }
+                if (on.AsBool == SavesByDefault) saves.Remove(obj); else saves[obj] = on.AsBool;
+                break;
+            }
             case "halt":
                 if (Running == false) { Refuse(p, -1, "already stopped"); return; }
                 Running = false; RunBy = p.Id; Paused = false; PausedBy = null;
+                saves.Clear();
                 previous = InputOwner;
                 InputOwner = null;   // nobody drives a stopped game
                 break;

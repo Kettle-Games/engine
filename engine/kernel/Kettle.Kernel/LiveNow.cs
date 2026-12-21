@@ -5,7 +5,7 @@ namespace Kettle.Kernel;
 /// <summary>Start and Now (docs/EditorLook.md round 4). Saved data is each object's Start; the running game is its Now.
 /// <c>now</c> writes the running game only (a nudge or a cheat for testing: gone at Restart, not in History);
 /// <c>keep</c> makes what's running the Start (a normal, undoable edit): one field, an object's fields that differ, or
-/// an object the game spawned, which becomes a scene object.</summary>
+/// an object made for now, which becomes a scene object (one the game spawned can't be: it goes at Stop).</summary>
 public sealed partial class CommandText
 {
     /// <summary><c>now &lt;obj&gt;.&lt;Type&gt;.&lt;field&gt; &lt;value&gt;</c></summary>
@@ -52,7 +52,8 @@ public sealed partial class CommandText
         return Answer.Yes($"{address} in {path} is {v.ToJson()} for now (Stop puts back {before.ToJson()})");
     }
 
-    /// <summary><c>keep &lt;obj&gt;[.&lt;Type&gt;.&lt;field&gt;]</c> or <c>keep #id</c> (a spawned object).</summary>
+    /// <summary><c>keep &lt;obj&gt;[.&lt;Type&gt;.&lt;field&gt;]</c> or <c>keep #id</c> (an object you made for now; one
+    /// the game spawned can't be kept).</summary>
     Answer Keep(Scanner s, Who who)
     {
         var bridge = LiveOf();
@@ -63,6 +64,9 @@ public sealed partial class CommandText
         {
             s.Word(); s.End();
             var e = live.Find(id) ?? throw new CommandError($"{token} isn't live");
+            // what the game spawned is the run's alone: it goes at Stop (only what you made for now can be kept)
+            if (!bridge.NowStructure.Made(live, MadeRoot(e, scene)))
+                throw new CommandError($"{e.name} was spawned by the game: it's for this run only and goes at Stop");
             var snap = SnapshotOf(live, e, scene);
             var parent = e.parent != null && scene.Contains(e.parent.id) ? e.parent.id : ObjectId.None;
             k.Do(new CreateObject(k.ActiveScene, snap, parent), who);
@@ -88,6 +92,13 @@ public sealed partial class CommandText
         if (own) k.EndGroup();
         bridge.NowEdits.Forget(o.Id);
         return Answer.Yes($"kept {diffs.Count} value{(diffs.Count == 1 ? "" : "s")} of {o.Name} as its start");
+    }
+
+    /// <summary>The topmost object above (or at) <paramref name="e"/> that the scene doesn't have: what was made.</summary>
+    static ObjectId MadeRoot(Entity e, SceneData scene)
+    {
+        while (e.parent != null && !scene.Contains(e.parent.id)) e = e.parent;
+        return e.id;
     }
 
     /// <summary>A spawned live object as saved data (its children too); a component with no id gets a new one.</summary>
@@ -145,6 +156,12 @@ public sealed class NowEdits
     {
         foreach (var x in list) if (ReferenceEquals(x.scene, scene) && x.obj == obj && x.comp == comp && x.field == field) return true;
         return false;
+    }
+
+    /// <summary>Every field changed for now in <paramref name="scene"/>, in the order they were first changed.</summary>
+    public IEnumerable<(ObjectId obj, ObjectId comp, string field)> Of(LiveScene scene)
+    {
+        foreach (var x in list) if (ReferenceEquals(x.scene, scene)) yield return (x.obj, x.comp, x.field);
     }
 
     /// <summary>How many of an object's fields were changed for now in <paramref name="scene"/>.</summary>

@@ -126,6 +126,7 @@ public sealed partial class CommandText
                 case "point": { if (s.Peek() == "none") { k.Point(null, who); return Answer.Yes("point none"); } var v = s.Value(k); if (!v.TryVector3(out var p)) throw new CommandError("point takes (x, y, z)"); k.Point(p, who); return Answer.Yes("point " + v.ToJson()); }
                 case "changes": return ChangesLine(s, who);
                 case "save" when s.Peek() == "checkpoint": { s.Word(); return ChangesSave(s); }
+                case "save" when s.Peek() == "edits": { s.Word(); return SaveEdits(s, who); }
                 case "share": { s.End(); return Answer.Yes("shared " + k.Changes.Share()); }
                 case "save": { s.End(); int n = k.Save(); return Answer.Yes($"saved {n} file{(n == 1 ? "" : "s")}"); }
                 case "help": return Answer.Yes(Help);

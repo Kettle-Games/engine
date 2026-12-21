@@ -292,7 +292,17 @@ public sealed class SessionClient : IDisposable
     /// <summary>Drive the player: the first to press Play, or a take-over from whoever has it.</summary>
     public void TakeInput() => SendPlay("take");
     public void ReleaseInput() => SendPlay("release");
-    void SendPlay(string action) { if (Connected) wire.Send(SessionServer.Msg("play", ("action", Value.Of(action)))); }
+    void SendPlay(string action, params (string, Value)[] more)
+    {
+        if (!Connected) return;
+        // Play carries where this person's objects start (their "save play mode edits" preference): the run is everyone's
+        if (action == "run" && Kernel.Live is { } live) more = [.. more, ("savesByDefault", Value.Of(live.SaveEditsByDefault))];
+        wire.Send(SessionServer.Msg("play", [("action", Value.Of(action)), .. more]));
+    }
+
+    /// <summary>One object's "save play mode edits" for the session's run (the setting is the session's, as Play is).</summary>
+    internal void SendSaveEdits(ObjectId obj, bool on) =>
+        SendPlay("saves", ("object", Value.Of(obj.ToString())), ("on", Value.Of(on)));
 
     /// <summary>Owners: stops someone (an agent at work): sent away, and their invite revoked.</summary>
     public void Stop(string person) { if (Connected) wire.Send(SessionServer.Msg("stop", ("person", Value.Of(person)))); }
@@ -453,6 +463,15 @@ public sealed class SessionClient : IDisposable
                         else if (Paused != held.Paused) { if (Paused) held.Pause(Who.Peer); else held.Resume(Who.Peer); }
                     }
                     catch (CommandError ce) { Messages.Add($"{action} here: {ce.Message}"); }
+                }
+                // each object's "save play mode edits" for the run is the session's
+                if (running == true && Kernel.Live is { } saving && m.Get("savesByDefault") is { Kind: ValueKind.Bool } byDefault)
+                {
+                    var choices = new List<KeyValuePair<ObjectId, bool>>();
+                    if (m.Get("saves") is { Kind: ValueKind.Object } saves)
+                        for (int i = 0; i < saves.Count; i++)
+                            if (ObjectId.TryParse(saves.KeyAt(i), out var id)) choices.Add(new(id, saves[i].AsBool));
+                    saving.FollowSaveEdits(byDefault.AsBool, choices);
                 }
                 Running = running;
                 PlayChanged?.Invoke(action, SessionServer.S(m, "by"), SessionServer.S(m, "previous"));
