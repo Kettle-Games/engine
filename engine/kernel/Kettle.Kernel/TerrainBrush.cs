@@ -289,10 +289,22 @@ public sealed partial class LiveBridge
     /// <summary>A terrain file's stroke, paint layer or detail map changed: the loaded terrain follows.</summary>
     static bool IsTerrain(Delta d) => d.Kind == DeltaKind.FileMoved && d.Path == d.OldPath && d.Field is "terrain stroke" or "terrain paint" or "terrain detail" or "terrain layer";
 
+    HashSet<string> terrainRead;
+
+    /// <summary>An entry that changed a terrain file's layers (a layer edit, a generator's group): the loaded terrain
+    /// reads that file again, once, and the entry's other deltas for it are already in what it read.</summary>
+    HashSet<string> TerrainReads(IReadOnlyList<Delta> deltas)
+    {
+        HashSet<string> read = null;
+        foreach (var d in deltas)
+            if (IsTerrain(d) && d.Field == "terrain layer" && (read ??= new()).Add(d.Path)) Runtime.System<ITerrainEditing>()?.Reload(d.Path);
+        return read;
+    }
+
     void TerrainFollow(Delta d)
     {
         var t = Runtime.System<ITerrainEditing>();
-        if (t == null) return;
+        if (t == null || terrainRead?.Contains(d.Path) == true) return;
         if (d.Field != "terrain stroke") { t.Reload(d.Path); return; }
         var at = d.New ?? d.Old;
         string layer = at.Get("layer").AsString;
@@ -342,6 +354,7 @@ public sealed partial class CommandText
             case "layers": { var t = brush.Find(s.Text()); s.End(); return Answer.Yes(Layers(t)); }
             case "layer": return EditLayer(s, who);
             case "stroke": return EditStroke(s, who);
+            case "road": return Road(s, who);
             case "paint-layer": return PaintLayer(s, who);
             case "detail-map": return DetailMap(s, who);
         }
