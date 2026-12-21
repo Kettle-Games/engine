@@ -136,7 +136,7 @@ public sealed class SessionServer : IDisposable
                         resends[name] = (i.AsString, (long)id.AsNumber);
             // what a run that didn't stop cleanly took after that (a torn last line, from a kill mid-write, is skipped)
             if (TakenFile is { } log && File.Exists(log))
-                foreach (var line in File.ReadLines(log))
+                foreach (var line in CommandLog.SharedLines(log))
                 {
                     var f = line.Split('\t');
                     if (f.Length == 3 && long.TryParse(f[2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id))
@@ -155,7 +155,7 @@ public sealed class SessionServer : IDisposable
             if (takenLog == null)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                takenLog = new StreamWriter(new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
+                takenLog = new StreamWriter(new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
             }
             takenLog.Write(p.Name); takenLog.Write('\t'); takenLog.Write(p.Instance); takenLog.Write('\t'); takenLog.Write(id); takenLog.Write('\n');
         }
