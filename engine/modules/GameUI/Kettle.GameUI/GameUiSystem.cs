@@ -29,6 +29,7 @@ namespace Kettle.GameUI
         public GameUiSystem(Func<UiTextEngine> text = null)
         {
             makeText = text ?? (() => new UiTextEngine(UiFontFamily.SystemSans()));
+            if (!Runtime.AssetLoaders.Contains(TMP_FontAsset.Load)) Runtime.AssetLoaders.Add(TMP_FontAsset.Load);
             Drawer = new CanvasDrawer(this);
         }
 

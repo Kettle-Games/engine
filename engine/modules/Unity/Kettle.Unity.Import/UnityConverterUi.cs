@@ -414,4 +414,47 @@ public sealed partial class UnityConverter
         c.Fields.Add(new(field, Value.Of(e.ToString())));
     }
     static Value V2(YNode n, Vector2 fallback) => n == null || n["x"] == null ? Value.Vector(R(fallback.X), R(fallback.Y)) : Value.Vector(R(n["x"].Float()), R(n["y"].Float()));
+
+    // ---- TextMesh Pro's font ----
+
+    /// <summary>TextMesh Pro's default font (TMP Settings' defaultFontAsset), which a game's text is drawn in: its
+    /// source font file (and the licence beside it) copied over, the font asset as a small document of its face
+    /// settings (bold's spacing and weight, italic's slant) and TMP Settings as one naming it, found by Resources as
+    /// "TMP Settings". Kettle draws from the font file itself, so the asset's SDF atlas isn't needed.</summary>
+    void ConvertTmpFont(SortedDictionary<string, string> resources)
+    {
+        string settingsPath = Project.Paths.FirstOrDefault(p => p.EndsWith("/Resources/TMP Settings.asset", StringComparison.Ordinal));
+        var settings = settingsPath == null ? null : Project.FileAt(settingsPath)?.Objects.FirstOrDefault(o => o.Body["m_defaultFontAsset"] != null)?.Body;
+        if (settings == null) return;
+        string fontGuid = UnityRef.Of(settings["m_defaultFontAsset"]).Guid;
+        string fontPath = Project.PathOf(fontGuid);
+        var font = fontGuid == null ? null : Project.File(fontGuid)?.Objects.FirstOrDefault(o => o.Body["m_SourceFontFileGUID"] != null)?.Body;
+        string source = Project.PathOf(font?["m_SourceFontFileGUID"]?.Text);
+        if (font == null || source == null || !File.Exists(Project.FullPath(source)))
+        {
+            Report.Skip("TMP default font", font == null ? "its font asset isn't in the project" : "its source font file isn't in the project");
+            return;
+        }
+        string dir = Path.GetDirectoryName(source)!.Replace('\\', '/');
+        Directory.CreateDirectory(Path.Combine(Out, dir));
+        File.Copy(Project.FullPath(source), Path.Combine(Out, source), overwrite: true);
+        // the font's licence travels with it (Liberation Sans: "LiberationSans - OFL.txt")
+        foreach (var txt in Directory.EnumerateFiles(Project.FullPath(dir), "*.txt"))
+            if (Path.GetFileName(txt).Contains(Path.GetFileNameWithoutExtension(source), StringComparison.OrdinalIgnoreCase))
+                File.Copy(txt, Path.Combine(Out, dir, Path.GetFileName(txt)), overwrite: true);
+        double F(string key, double fallback) => font[key] is { } n ? Math.Round(n.Float((float)fallback), 4) : fallback;
+        var fontDoc = Value.Object(("kettle", Value.Of("tmp-font")), ("version", Value.Of(1)),
+            ("name", Value.Of(Path.GetFileNameWithoutExtension(fontPath))), ("source", Value.Of(source)),
+            ("normalSpacingOffset", Value.Of(F("normalSpacingOffset", 0))), ("boldStyle", Value.Of(F("boldStyle", 0.75))),
+            ("boldSpacing", Value.Of(F("boldSpacing", 7))), ("italicStyle", Value.Of(F("italicStyle", 35))));
+        var settingsDoc = Value.Object(("kettle", Value.Of("tmp-settings")), ("version", Value.Of(1)),
+            ("defaultFontAsset", Value.Of(fontPath)), ("defaultFontSize", Value.Of((double)(settings["m_defaultFontSize"]?.Float(36) ?? 36))));
+        foreach (var (path, doc) in new[] { (fontPath, fontDoc), (settingsPath, settingsDoc) })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Out, path))!);
+            File.WriteAllText(Path.Combine(Out, path), Pretty(doc.ToJson()) + "\n");
+        }
+        resources["TMP Settings"] = settingsPath;
+        Report.Count("TMP default font");
+    }
 }

@@ -990,3 +990,36 @@ running game:
   comes back in: both switches are off for her, the oak is back, and the scenes are the server's.
 - Back in, Mira moves the Player into the cave and undoes it. Then she closes the cave: hers alone, Bo and the server
   still have it.
+
+### Bards for two, the way the user will try it (21 Dec)
+
+**Editor session (`bards-session`, rewritten).** On next, Play shows the Game and Live edit became per-object Save
+play mode edits (off unless the presser's preference says otherwise). The check was broken by that, unnoticed because
+it's slow-only and Bards-only. Now:
+- Ada plays and switches the Old Oak on (Ctrl+L), so her move reaches everyone, saved and running.
+- Bo's start hour and flower are his run's alone. His Stop's "Keep them" shares both.
+- Bo picks the spawned bard from the hierarchy's *spawned* rows. That needed the panel scrolled: `wheel N at X Y` is
+  new in the script runner, out of lane.
+- Ada's Pause holds the session, and two Steps 20 frames apart answer consecutive frames.
+- Ada opens Menu beside the Overworld and moves a rock into it: the Overworld has one object fewer, and the saved
+  Menu has the rock.
+- Late joiner Cy has the oak's switch, switches a rock on and scales it, which reaches everyone's base.
+- All five copies end byte-identical. 12 edits, 0 refused, about 110 s.
+
+**Found and routed:**
+- The hierarchy hides spawned rows while its search has text.
+- Every file command makes every copy save every dirty scene (the 3.7 MB Overworld). The server's busiest pump took
+  613 ms.
+
+**Built game for two (`net-bards-soak`, new, slow, Bards only).** The host presses Host Game, and the joiner types
+the room code and presses Join. Each then plays bards-soak's cycle 7 times: 11.5 game minutes at the game's pace,
+14 minutes in all. The live heap is read every 30 game seconds and the bytes every cycle.
+
+| | Live heap, late in the run | Working set | Up | Down |
+|---|---|---|---|---|
+| Host | +27 KB a game minute | 487 → 486 MB | 2.0 KB/s | 0.7 KB/s |
+| Joiner | +25 KB a game minute | 518 → 517 MB | 0.7 KB/s | 2.0 KB/s |
+
+- No census count climbs.
+- Each cycle's bytes are within 0.1 KB/s of the others.
+- No script threw.

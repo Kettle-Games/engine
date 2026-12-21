@@ -280,7 +280,8 @@ keys, every menu tab, a host and a joiner side by side) and measured bards-play'
    law: Kettle keeps a centred source at full level; if Unity's is 3 dB lower there, 3D sources (muses,
    songbirds) are that much louder here. Left as it is until someone can compare by ear in Unity (safer than a
    guessed change).
-2. **UI text: nothing found.** TextMeshPro text draws as MSDF (sharp at every size) and logs no `not yet:` line.
+2. **UI text: nothing found** (then). TextMeshPro text draws as MSDF (sharp at every size) and logs no `not yet:`
+   line. Since 21 Dec it is also in Bards' own font, with TMP's bold and italic (below).
 3. **Map screen: as Bards draws it**: the tabs, the parchment, roads, river, places, the player's marker, the hints.
 4. **Journal: as Bards draws it.** The zone banner ("Swell / G major, 4/4") shows faintly through the menu's dark
    backdrop for its last seconds: Bards' own order (the banner's canvas sorts at 50, under the menu), the same in
@@ -293,6 +294,38 @@ Not problems, checked against Bards: the Overworld is silent until someone plays
 "Username arrived in Swell" is Bards' offline name; the town is dark at night (no NightLights are placed in the
 Overworld); `DayNightCycle.SetSpeed` straight after `SetHour` keeps the old hour (Bards reads the hour back on its
 next frame; the check steps a frame between).
+
+### Against Unity's own pictures (21 Dec, render's comparison)
+
+Render compared Kettle with shots from Unity (docs/status/render/unity-vs-kettle-*.png). Side by side now:
+docs/status/unity-vs-kettle-ui.png.
+
+- **Fixed in GameUI:**
+  - A RectTransform's z turn now turns its images and its children's places. Bards' list bullets are 45° squares
+    (diamonds in Unity, squares here before). This also fixes CaptureDots' lines and the compass's turned marker.
+  - TMP Italic draws as TMP does, a shear of the font's italicStyle (35: 0.35 of the height above the baseline).
+  - Text is in Bards' own font. TMP Settings' default font (Liberation Sans, OFL, its licence beside it) comes over
+    with the settings TMP synthesises bold with. Bold is the regular face thickened (boldStyle: 0.03 em each side,
+    matched by eye to Unity's journal title) and spaced (boldSpacing, 7 hundredths of an em a letter), as TMP draws
+    it, not a bold font. Before, Kettle drew the system's sans (DejaVu on Linux, wider), so "Q" and "M" key chips
+    measured wider than Bards' disc limit and became plates. Now they're discs, as in Unity. Small dark regular text
+    (the journal's "First noted…" chip) still looks a little lighter than Unity's distance-field text.
+  - Mouse key captions read "Delta" and "Scroll", not the control names.
+- **Not bugs, the harness:**
+  - The HUD camera close to the caravan with the player out of view comes from render's `--stand Caravan:-z:1.6`:
+    1.6 m behind the caravan's middle is inside it. Bards' camera then eases toward it for about 10 s. With no
+    stand, the player is framed as in Unity.
+  - "Swell / G major, 4/4" shows for 3.5 s and fades over 0.8 s after a zone change. Render's shot came later.
+  - "Night falls." is raised only on a day-to-night change. Unity's run started in the morning (its journal says
+    so) and Kettle's at 23:00.
+  - The zone title and the "Open caravan" prompt under an open menu: Bards' own order. Their canvases sort at 50
+    and 5, the map and journal at 90 with a 0.82 backdrop, and nothing hides them. Unity's journal shot shows the
+    same title under the backdrop (docs/status/unity-vs-kettle-ui-title.png). The backdrop's dimming matches when
+    the light does (render's golden panes: 42/30/10 Unity, 45/32/9 Kettle); Kettle's own shots were at midday.
+- **Left:** the map disc's thin light rim. Bards clips the map's content with its own UI shader ("Bards/UI Map
+  Circle", a global circle). Kettle's UI doesn't run custom UI shaders, so the round Mask clips instead. That Mask is
+  made a few units bigger than the circle (for Unity's hard stencil), and the unshaded band past the edge shade shows
+  as a light line about 2 px wide. Fixing it needs GameUI to take a clip from a UI material (see Questions).
 
 - **Stale saved values are left out.** A value an older version of a script saved, which the script no longer
   declares, is left out by the converter (Unity ignores it too) and listed in the report under "saved value":
@@ -468,6 +501,10 @@ next frame; the check steps a frame between).
   three Atmosphere members, and BardOutfit setting a skinned mesh's bounds.
 
 ## Questions
+
+- The map's light rim (above): GameUI could take a circle clip from a Graphic's material through a hook that the
+  game registers per shader name (a Bards replacement for "Bards/UI Map Circle" reading `_BardsMapCircle`). Not done
+  yet: it adds a game-specific shader hook to the UI for a 2 px line.
 
 (21 Dec: dropped four answered since: the editor now sets ReadFile and Resources.Loader; Steam's relay is
 under NetworkManager; the rewriter makes private nested types internal for ahead-of-time lists; render loads `.mat`

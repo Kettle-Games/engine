@@ -260,6 +260,7 @@ public sealed partial class UnityConverter
                 path = "shader:" + shader;
             if (path != null) names.TryAdd(name, path);
         }
+        ConvertTmpFont(names);
         if (names.Count == 0) return;
         var doc = Value.Object(("kettle", Value.Of("resources")), ("version", Value.Of(1)),
             ("names", Value.Object(names.Select(kv => new KeyValuePair<string, Value>(kv.Key, Value.Of(kv.Value))).ToList())));

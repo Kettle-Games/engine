@@ -125,9 +125,19 @@ This converts Bards on this machine (`-Reuse` skips that) and opens the Studio e
 - **Faces:** each person's face is in the session corner (top right).
 - **Edits:** a moved tree, a tuned value or a terrain stroke shows on both machines a moment later.
 - **Undo:** Ctrl+Z undoes only your own edits.
-- **Play:** one person's Play (Ctrl+P) starts both games from the same place, and Stop stops both.
-- **Live edit off:** with Live edit off (Ctrl+L) while playing, your edits stay yours until Stop. Then Stop's "Keep
-  them" shares them.
+- **Play:** one person's Play (Ctrl+P) starts both games from the same place, and Stop stops both. Play shows the
+  Game; the **Editor** button (or F4) brings the editor back while it runs. **Pause** and **Step** (F3) hold and step
+  everyone's game.
+- **Save play mode edits:** while playing, an edit stays in your run only, unless its object's **Save play mode
+  edits** is on (the inspector's switch, or Ctrl+L on the selection). Then it reaches everyone, running and saved. The
+  switch is the session's: everyone's copy of the object follows it. Stop offers your run-only edits back ("Keep it" /
+  "Keep them"), and keeping them shares them. Where every object starts is the Play presser's preference (Kettle menu ›
+  Save play mode edits, off unless changed).
+- **What the game spawned** (the bards, the caravan's visuals) is listed at the end of the hierarchy, tagged
+  *spawned*, while it runs. Click one to inspect it. It goes at Stop.
+- **Scenes:** open another scene beside the first (the Scenes menu, or `open "scenes/Menu.scene.json" additive` in
+  Ctrl+K). That's for you only. Moving an object into it (`move <object> to scene "…"`) is an edit like any other: it
+  reaches everyone, and Ctrl+Z takes it back.
 - **Inviting more people:** the session corner's **Invite by name** makes another link, with this machine's network
   address in it.
 - **Bandwidth:** about 15 KB/s up and 45 KB/s down per person while everyone moves the camera. Joining a session
