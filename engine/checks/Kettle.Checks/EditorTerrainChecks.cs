@@ -171,11 +171,23 @@ static partial class EditorChecks
             studio.Frame(rest with { Pointer = mid, Down = ViewKeys.Alt, Released = true }, c, null);
             Expect.That(MathF.Abs(studio.BrushHeight - hit.Y) < 0.2f, $"Alt-click picks the height ({studio.BrushHeight:F2})");
 
+            // the brush wheel: hold Tab, point at a brush, let go — no stroke while it is open
+            undo = k.History.UndoStack.Count;
+            studio.Frame(rest with { Pointer = mid, Down = ViewKeys.Tab }, c, null);
+            var wheel = At("brush wheel");
+            var lowerCell = new System.Numerics.Vector2(wheel.Center.X + 66, wheel.Center.Y - 114);   // 30° clockwise of the top
+            studio.Frame(rest with { Pointer = lowerCell, Down = ViewKeys.Tab, Pressed = true, Held = true }, c, null);
+            studio.Frame(rest with { Pointer = lowerCell, Down = ViewKeys.Tab, Released = true }, c, null);
+            Expect.That(studio.BrushWheelOpen && studio.Brush == "set-height" && !k.Terrain.Drawing, "Tab opens the brush wheel; a click inside it paints nothing");
+            studio.Frame(rest with { Pointer = lowerCell }, c, null);
+            Expect.That(!studio.BrushWheelOpen && studio.Brush == "lower" && k.History.UndoStack.Count == undo,
+                $"letting go of Tab over Lower picks it ({studio.Brush}), no stroke");
+
             // Move puts the brush down; T takes it up again
             Click("tool move");
             Expect.That(studio.Brush == null && studio.Find("brush raise") == null && studio.Find("brush size") == null, "Move puts the brush down: the row and the brush's inspector go");
             d.Tap(ViewKeys.T);
-            Expect.Equal("set-height", studio.Brush, "T takes the last brush up again");
+            Expect.Equal("lower", studio.Brush, "T takes the last brush up again");
             Note.Add($"stroke frames {least} B");
         }
         finally { SceneCamera.Surface = oldSurface; }

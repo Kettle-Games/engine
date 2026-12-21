@@ -13,7 +13,7 @@ namespace Kettle.Checks;
 /// would take most of the run to draw).</summary>
 static class BardsSoakChecks
 {
-    const int Cycle = 6000, Cycles = 10, Every = 1800;
+    internal const int Cycle = 6000, Cycles = 10, Every = 1800;
 
     [Check("bards-soak", Order = 52, Slow = true)]
     static void Soak()
@@ -70,15 +70,16 @@ static class BardsSoakChecks
     }
 
     /// <summary>The player's arguments for <paramref name="cycles"/> cycles of play, Bards' own keys and clicks.</summary>
-    static List<string> Session(int cycles)
+    internal static List<string> Session(int cycles, string[] start = null, int from = 200)
     {
-        var a = new List<string> { "--headless", "--deterministic", "--shot-only", "--player", "PlayerController", "--click", "Play Offline@40" };
+        var a = new List<string> { "--headless", "--deterministic", "--shot-only", "--player", "PlayerController" };
+        a.AddRange(start ?? ["--click", "Play Offline@40"]);   // the menu: offline, or (net-bards-soak) hosting or joining a room
         void Hold(string key, int from, int to) { a.Add("--hold"); a.Add($"{key}@{from}-{to}"); }
         void Tap(string key, int at) => Hold(key, at, at + 2);
         void Aim(int dx, int from, int to) { a.Add("--aim"); a.Add($"{dx},0@{from}-{to}"); }
         for (int c = 0; c < cycles; c++)
         {
-            int b = 200 + c * Cycle;
+            int b = from + c * Cycle;
             Hold("w", b, b + 1200); Aim(2, b + 300, b + 500); Hold("shift", b + 700, b + 1000); Tap("space", b + 800);
             // the caravan: E at its door, the lute (a click equips it), BACK; then the note wheel on the left button
             a.AddRange(["--stand", $"Caravan:-z:1.6@{b + 1400}"]); Tap("e", b + 1430);
@@ -93,7 +94,7 @@ static class BardsSoakChecks
             Hold("w", b + 4700, b + 5400); Aim(4, b + 4800, b + 5000);
             foreach (var (k, t) in new[] { ("m", 5500), ("m", 5600), ("j", 5700), ("esc", 5850) }) Tap(k, b + t);
         }
-        a.AddRange(["--frames", (200 + cycles * Cycle + 100).ToString(CultureInfo.InvariantCulture)]);
+        a.AddRange(["--frames", (from + cycles * Cycle + 100).ToString(CultureInfo.InvariantCulture)]);
         return a;
     }
 

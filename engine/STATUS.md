@@ -672,16 +672,21 @@ runner; the UI overlay is now made only when a shell is used.
   `kettle serve --secure --stats`, two headless Studios (Ada and Bo) and an agent joining by invite, and a third
   Studio (Cy) joining late. See [notes/net.md](notes/net.md).
   - Ada's Stop stops everyone's game; her Play runs everyone's.
-  - With Live edit on, Ada moves the Old Oak and Bo sets the Day Cycle's start hour to 18. Both see both, running
-    and in the base.
-  - With Live edit off, Bo places a flower that only Bo's game has. Stop's "Keep them" then shares it with everyone.
+  - Save play mode edits starts off (the presser's preference). Ada switches the Old Oak on (Ctrl+L) and moves it:
+    everyone sees it, running and in the base.
+  - Bo sets the Day Cycle's start hour to 18 and places a flower: both are his run's alone. Stop's "Keep them" then
+    shares them with everyone.
+  - Bo picks the game's spawned bard from the hierarchy's *spawned* rows.
   - The agent places three rocks by command. It also makes three terrain edits with the new brushes: a mound, a
     paint layer and a stripe of it. Everyone's running terrain follows.
-  - Ada's undo takes back her oak and nothing else.
-  - Cy, joining while the game runs, gets the oak, the hour and the rocks.
+  - Ada's undo takes back her oak and nothing else. Her Pause holds everyone's game, and Step moves it one frame.
+  - Ada opens the Menu scene beside the Overworld and moves a rock into it. Everyone's copy and the saved files
+    follow.
+  - Cy, joining while the game runs, gets the oak and its switch, the rocks and the terrain. Cy switches a rock on and
+    scales it, which reaches everyone's base.
   - All five copies (server, Ada, Bo, Cy, the agent) end with byte-identical files, the terrain file included:
     12 edits, none refused.
-  - About 80 s. ![](docs/status/bards/session-live-on.png) ![](docs/status/bards/session-live-off.png)
+  - About 110 s. ![](docs/status/bards/session-live-on.png) ![](docs/status/bards/session-live-off.png)
     ![](docs/status/bards/session-agent.png) ![](docs/status/bards/session-terrain.png)
     ![](docs/status/bards/session-late.png)
     ![](docs/status/bards/session-keep.png)
@@ -700,6 +705,10 @@ runner; the UI overlay is now made only when a shell is used.
   - `live-sessions-share` runs on Windows CI too: a second copy joins by the printed link, at the machine's network
     address. Run twice, the second time only what changed is copied.
   - How to, with the firewall prompts and what to expect: [docs/TrySession.md](docs/TrySession.md).
+- Built Bards for two over 11.5 game minutes (`net-bards-soak`, Bards only): one hosts, one joins by the room code,
+  both walk, ride, sing and open the caravan, map and journal. Memory stays flat (live heap +25 KB a game minute
+  late in the run; the working set steady at about 0.5 GB) and so does bandwidth (2.0 KB/s one way, 0.7 KB/s the
+  other, the same every cycle).
 - Scenes opened beside, scenes closed, objects moved between scenes (and undone), and a run's per-object save-edits
   switches, across two peers with a viewer refused, including a peer that drops and comes back mid-run
   (`session-scenes-run`). Opening and closing stay with each person; moves and switches reach every copy.
