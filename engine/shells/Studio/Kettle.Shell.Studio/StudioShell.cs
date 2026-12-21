@@ -2034,8 +2034,7 @@ public sealed partial class StudioShell : IShell
         float nx = row.X + 15 + 5 + 8 + 13 + 8;
         float cw = count != null ? c.Measure(count, TextSize.Small) : 0;
         var clip = c.ClipWithin(new Rect(nx, row.Y, row.Right - 10 - cw - 8 - nx, row.H));
-        c.Text(nx, ui.TextY(row), name, Theme.Text);
-        c.Text(nx + 0.6f, ui.TextY(row), name, Theme.Text);
+        c.Text(nx, ui.TextY(row), name, Theme.Text, TextSize.Bold);
         c.Clip(clip);
         if (count != null) c.Text(row.Right - 10 - cw, row.Y + MathF.Round((row.H - c.LineHeight(TextSize.Small)) / 2), count, Theme.Text with { a = 0.7f }, TextSize.Small);
         if (ui.Clicked(twisty)) return 1;
@@ -2079,8 +2078,7 @@ public sealed partial class StudioShell : IShell
         var shadow = c.TextShadow;
         if (selected) c.TextShadow = default;
         var clip = c.ClipWithin(new Rect(nx, row.Y, Math.Max(0, right - nx), row.H));
-        c.Text(nx, ui.TextY(row), name, ink);
-        if (selected) c.Text(nx + 0.6f, ui.TextY(row), name, ink);
+        c.Text(nx, ui.TextY(row), name, ink, selected ? TextSize.Bold : TextSize.Normal);
         c.Clip(clip);
         c.TextShadow = shadow;
         if (showSwitch && FocusChrome.Switch(ui, sw, "row active", active)) return 3;
@@ -2208,7 +2206,7 @@ public sealed partial class StudioShell : IShell
                     if (ui.Toggle(tick, card.EnabledId, card.On)) Commands.Send(card.On ? card.OffCommand : card.OnCommand);
                     hx += 20;
                 }
-                hx += c.Text(hx, ui.TextY(head), card.Title, card.On ? Theme.Text : Theme.Dim) + 8;
+                hx += c.Text(hx, ui.TextY(head), card.Title, card.On ? Theme.Text : Theme.Dim, TextSize.Bold) + 8;
                 if (People.Shared && People.EditingIn(model.Id, comp.Id) is { } inHere)
                     FocusChrome.Avatar(c, new Vector2(hx + 6, head.Center.Y), inHere, 8);
                 float right = head.Right - (card.RemoveId != null ? 26 : 4);
@@ -2330,7 +2328,7 @@ public sealed partial class StudioShell : IShell
         {
             ui.Place("inspector name", nameRow);
             var was = c.ClipWithin(nameRow);
-            c.Text(x, y, o.Name, Theme.Text, TextSize.Large);
+            c.Text(x, y, o.Name, Theme.Text, TextSize.LargeBold);
             c.Clip(was);
             if (nameRow.Contains(ui.Input.Pointer)) ui.Over(nameRow);
             if (ui.Clicked(nameRow) && spawned == null) ui.Focus("inspector name");
@@ -2393,7 +2391,7 @@ public sealed partial class StudioShell : IShell
                     Icons.Draw(c, open ? Icon.ChevronDown : Icon.ChevronRight, new Vector2(hx + 4, head.Center.Y), 10, Theme.Dim);
                     hx += 16;
                 }
-                hx += c.Text(hx, ui.TextY(head), card.Nice, card.On ? Theme.Text : Theme.Dim) + 8;
+                hx += c.Text(hx, ui.TextY(head), card.Nice, card.On ? Theme.Text : Theme.Dim, TextSize.Bold) + 8;
                 if (People.Shared && People.EditingIn(id, comp.Id) is { } inHere)
                     FocusChrome.Avatar(c, new Vector2(hx + 6, head.Center.Y), inHere, 8);
                 float right = head.Right - 6;
@@ -2516,7 +2514,7 @@ public sealed partial class StudioShell : IShell
         else if (f.One)
         {
             // Rotation and Scale as one number
-            if (ui.TextField(edit, f.Id, f.OneText, out var t, size: TextSize.Small) && float.TryParse(t.Trim().TrimEnd('°'), NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
+            if (ui.TextField(edit, f.Id, f.OneText, out var t, size: TextSize.Mono) && float.TryParse(t.Trim().TrimEnd('°'), NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
                 SetVector(f, f.F.name == "localScale" ? 3 : 1, n);
         }
         else if (f.PartIds != null)
@@ -2527,7 +2525,7 @@ public sealed partial class StudioShell : IShell
             {
                 var chip = new Rect(edit.X + i * (w + 5), edit.Y, w, edit.H);
                 // one chip: its axis letter (10/700, the axis colour) inside it, then the number
-                bool typed = ui.TextField(chip, f.PartIds[i], f.PartText[i], out var t, size: TextSize.Small, lead: 12);
+                bool typed = ui.TextField(chip, f.PartIds[i], f.PartText[i], out var t, size: TextSize.Mono, lead: 12);
                 float axisY = chip.Y + MathF.Round((chip.H - c.LineHeight(TextSize.Small)) / 2);
                 c.Text(chip.X + 7, axisY, AxisLetters[i], AxisColours[i], TextSize.Small);
                 c.Text(chip.X + 7.5f, axisY, AxisLetters[i], AxisColours[i], TextSize.Small);
@@ -2958,7 +2956,7 @@ public sealed partial class StudioShell : IShell
             float w = (r.W - 2 * Theme.Gap) / 3;
             for (int i = 0; i < 3; i++)
             {
-                if (ui.TextField(new Rect(r.X + i * (w + Theme.Gap), r.Y, w, r.H), f.PartIds[i], f.PartText[i], out var t, size: TextSize.Small)
+                if (ui.TextField(new Rect(r.X + i * (w + Theme.Gap), r.Y, w, r.H), f.PartIds[i], f.PartText[i], out var t, size: TextSize.Mono)
                     && float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
                     SetVector(f, i, n);
             }
@@ -2966,7 +2964,7 @@ public sealed partial class StudioShell : IShell
         }
         if (value.Kind == ValueKind.Number)
         {
-            if (ui.TextField(r, f.Id, f.Text, out var t, size: TextSize.Small))
+            if (ui.TextField(r, f.Id, f.Text, out var t, size: TextSize.Mono))
             {
                 if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) SetValue(f, t.Trim());
                 else Commands.LastRefusal($"\"{t}\" isn't a number");

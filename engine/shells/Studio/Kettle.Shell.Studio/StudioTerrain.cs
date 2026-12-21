@@ -627,8 +627,7 @@ public sealed partial class StudioShell
         var c = ui.Canvas;
         c.Fill(new Rect(x - 14, y - 6, w + 28, 1), FocusChrome.Separator with { a = 0.16f });
         y += 6;
-        c.Text(x, y, title, Theme.Text);
-        c.Text(x + 0.5f, y, title, Theme.Text);   // 600
+        c.Text(x, y, title, Theme.Text, TextSize.Bold);   // 600
         return y + c.LineHeight(TextSize.Normal) + 8;
     }
 

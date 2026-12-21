@@ -5,6 +5,13 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3f:** `UiFont` now bakes three more faces: `TextSize.Bold` and `LargeBold`, from the UI font's own bold
+file beside it (segoeui → seguisb/segoeuib, X.ttf → X-Bold.ttf, X-Regular → X-SemiBold/-Bold), and `TextSize.Mono` at the
+small size (Consolas, DejaVu Sans Mono, Liberation Mono or Menlo). A face that isn't found falls back to the regular one.
+The double-drawn bold is gone. These now use the bold face: the "Scenes" name, section titles, scene headers, the
+selected hierarchy row, component titles, the inspector's title and the terrain titles. Numbers and vector chips use
+mono. Picture: `docs/status/editor/r10-weights-mono.png` (board above).
+
 **Round 27, step 3e (the Coordinator's review):**
 - **Spawned inspector:** Rotation and Scale show X Y Z. The subtitle reads "Prefab · spawned at 01:52 by Bard", from
   engine's `LiveObjectSpawnedAt` and `LiveObjectSpawnedBy` (0399c0a).
