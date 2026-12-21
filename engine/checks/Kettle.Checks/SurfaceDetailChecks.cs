@@ -34,6 +34,7 @@ static class SurfaceDetailChecks
         Directory.CreateDirectory(Path.Combine(bad, "shaders", "details"));
         File.WriteAllText(Path.Combine(bad, "shaders", "details", "Wet.json"), "{\"extends\": \"Kettle/Water\", \"on\": {\"float\": \"_Wet\"}}");
         File.WriteAllText(Path.Combine(bad, "shaders", "details", "Ok.json"), "{\"extends\": \"Kettle/Flat Lit\", \"on\": {\"float\": \"_Ok\"}}");
+        File.WriteAllText(Path.Combine(bad, "shaders", "details", "Ok.hlsli"), "void Detail(inout DetailSurface s) { s.albedo *= 0.5; }");
         int errors = 0;
         void Count(string level, string line) { if (line.Contains("surface detail Wet") && line.Contains("Kettle/Water")) errors++; }
         Log.Written += Count;
