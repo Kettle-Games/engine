@@ -512,7 +512,15 @@ through `Runtime.AssetLoaders`.)
 
 - Web (milestone 14, docs/Web.md): neither ppy.SDL3-CS nor JoltPhysics.Native ships `browser-wasm`, so a web build
   needs SDL and joltc built with Emscripten in our own CI, outside the NuGet-only rule. Safer default until the user
-  says yes: no web build, research and desktop-checkable switches only.
+  says yes: no web build, research and desktop-checkable switches only. (21 Dec: Jolt's half is on NuGet after all:
+  Evergine.Bindings.JoltPhysics, MIT, ships `browser-wasm`. SDL's half still isn't.)
+- **Quest as a headset** (platform audit, 21 Dec): the Android OpenXR loader (`libopenxr_loader.so`) isn't on NuGet;
+  NuGet's OpenXR.Loader is Win32/UWP only. Khronos publishes the Android loader on Maven Central (Apache-2.0).
+  Taking it from Maven (or building it in our CI) is outside the NuGet-only rule. Safer default until the user says
+  yes: the quest target stays a flat window; the XR module and its mock keep being checked on desktop.
+- **iOS picture on CI** (same audit): the CI simulator's GPU fails SDL's Metal requirements, so iOS is checked
+  without a picture. A real iPhone needs a signing identity (`KETTLE_IOS_CODESIGN_KEY`) as a CI secret, which only
+  the user can add. Nothing to build ourselves.
 - A sprite that is one of a sheet's (Unity's Multiple sprite mode) isn't brought over: only whole-picture sprites.
   Bards' only sheet is TextMesh Pro's emoji.
 - Data assets' own sub-objects (objects inside the same `.asset`) aren't brought over: their fields read null. Bards'
