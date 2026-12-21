@@ -4,33 +4,8 @@
 # Each line: the shell assembly, then a type (every member of it) or Type::Member.
 
 # -- the shells' toolkit (shells/Common) ----------------------------------------------------------------------------
-# The library's pictures (Thumbnails): a private stage of its own (a runtime, a scene renderer, models, lights) draws
-# each asset into a PNG cached in the user's folder. To do: a pictures service under the kernel that shells ask.
-Kettle.Shell.dll   Kettle.Runtime
-Kettle.Shell.dll   Kettle.LiveScene
-Kettle.Shell.dll   Kettle.Entity
-Kettle.Shell.dll   Kettle.Behaviour
-Kettle.Shell.dll   Kettle.Transform
-Kettle.Shell.dll   Kettle.ComponentList::RemoveAll        # on its own copy of a prefab, before staging it
-Kettle.Shell.dll   Kettle.Platform.GpuDevice
-Kettle.Shell.dll   Kettle.Platform.ShaderStage
-Kettle.Shell.dll   Kettle.Render.SceneRenderer            # beyond the viewport: the stage's own renderer
-Kettle.Shell.dll   Kettle.Render.RenderModule
-Kettle.Shell.dll   Kettle.Render.Camera
-Kettle.Shell.dll   Kettle.Render.Light
-Kettle.Shell.dll   Kettle.Render.LightKind
-Kettle.Shell.dll   Kettle.Render.Shape
-Kettle.Shell.dll   Kettle.Render.Model
-Kettle.Shell.dll   Kettle.Render.ModelData
-Kettle.Shell.dll   Kettle.Render.ModelNode
-Kettle.Shell.dll   Kettle.Render.MeshData
-Kettle.Shell.dll   Kettle.Render.Vertex
-Kettle.Shell.dll   Kettle.Render.TextureData
-Kettle.Shell.dll   Kettle.Render.Renderer
-# The editor's preferences (EditorSettings: editor.json in the user's folder, never a project file) and the pictures'
-# cache folder. To do: the host keeps the preferences; the shell asks it.
-Kettle.Shell.dll   System.IO.File::WriteAllText
-Kettle.Shell.dll   System.IO.Directory::CreateDirectory
+# None: the library's pictures are made by the host's thumbnail stage (modules/UI/Kettle.UI.Pictures) and reach shells
+# only as pictures (IPictureSource); the editor's preferences are written by the host (hosts/Editor/EditorSettingsFile.cs).
 
 # -- Studio ---------------------------------------------------------------------------------------------------------
 # None: the running game is read through LiveBridge by id (LiveRead.cs, a renderer's box through ILocalBounds), and

@@ -415,7 +415,7 @@ public sealed partial class StudioShell
         if (a.E.Type is "prefab" or "model" or "material" or "texture" && c.HasPicture(a.E.Path))
         {
             // the picture inside a rounded tile of its own backdrop, so its corners are round (radius 14 at 84)
-            c.RoundFill(pic, radius, Thumbnails.Backdrop);
+            c.RoundFill(pic, radius, UiOverlay.PictureBackdrop);
             float inset = MathF.Ceiling(radius * 0.3f);
             c.Picture(pic.Inset(inset), a.E.Path, Color.white);
             return;

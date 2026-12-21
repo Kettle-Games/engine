@@ -24,6 +24,7 @@
     <ProjectReference Include="../../modules/Audio/Kettle.Audio/Kettle.Audio.csproj" />
     <ProjectReference Include="../../modules/Input/Kettle.Input/Kettle.Input.csproj" />
     <ProjectReference Include="../../modules/UI/Kettle.UI/Kettle.UI.csproj" />
+    <ProjectReference Include="../../modules/UI/Kettle.UI.Pictures/Kettle.UI.Pictures.csproj" />
     <ProjectReference Include="../../modules/Capture/Kettle.Capture/Kettle.Capture.csproj" />
     <ProjectReference Include="../../shells/Common/Kettle.Shell/Kettle.Shell.csproj" />
     <!-- every shell: shells/<Name>/Kettle.Shell.<Name> (docs/Shells.md; nothing else lists them) -->

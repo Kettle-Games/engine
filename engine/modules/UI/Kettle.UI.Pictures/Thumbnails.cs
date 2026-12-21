@@ -1,12 +1,11 @@
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Kettle.Kernel;
 using Kettle.Platform;
 using Kettle.Render;
 using Kettle.UI;
 
-namespace Kettle.Shells;
+namespace Kettle.UI;
 
 /// <summary>
 /// The project window's pictures of models, materials, textures and prefabs. Each is made once, off-screen (a
@@ -82,8 +81,17 @@ public sealed class Thumbnails : IPictureSource, IDisposable
     /// <summary>What a file's picture would show: model, material, texture or prefab; null when it has none.</summary>
     public static string KindOf(string path)
     {
-        string t = FileIndex.TypeOf(path);
-        return t is "model" or "material" or "texture" or "prefab" ? t : null;
+        // the kinds the project's file index gives these (Kettle.Kernel's FileIndex.TypeOf, which a module can't see)
+        string p = path.ToLowerInvariant();
+        if (p.EndsWith(".mat.json", StringComparison.Ordinal)) return "material";
+        if (p.EndsWith(".prefab.json", StringComparison.Ordinal)) return "prefab";
+        return System.IO.Path.GetExtension(p) switch
+        {
+            ".png" or ".jpg" or ".jpeg" or ".tga" or ".ktx2" or ".exr" or ".hdr" => "texture",
+            ".gltf" or ".glb" or ".fbx" or ".obj" or ".kmodel" => "model",
+            ".mat" => "material",
+            _ => null,
+        };
     }
 
     public bool TryGet(string path, out int slot)
@@ -243,7 +251,7 @@ public sealed class Thumbnails : IPictureSource, IDisposable
     static readonly HashSet<string> Drawn = new(StringComparer.Ordinal) { "Transform", "Shape", "Model" };
 
     /// <summary>The pictures' backdrop (the library draws their rounded tiles in it).</summary>
-    public static readonly Color Backdrop = new(0.23f, 0.25f, 0.28f);
+    public static Color Backdrop => UiOverlay.PictureBackdrop;
 
     void Ready()
     {
