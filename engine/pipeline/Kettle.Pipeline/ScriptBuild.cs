@@ -38,7 +38,7 @@ sealed class ScriptBuild
     {
         public IReadOnlyList<string> Errors = Array.Empty<string>();
         public Delta Delta;
-        public int Methods;
+        public int Methods, AddedMethods, AddedTypes;
         internal CSharpCompilation Compilation;
         internal EmitBaseline Baseline;
         internal Dictionary<string, (string text, SyntaxTree tree)> Changed;
@@ -123,13 +123,15 @@ sealed class ScriptBuild
             foreach (var (path, text) in sources) parsed[path] = (text, Parse(path, text));
             var c = Compilation(name, parsed);
             Became(c, parsed, image);
-            // a practice build nobody waits for, so the compiler's own code is compiled (JIT) and its symbols bound
-            // before the first edit: without it the first full reload takes half again as long
+            // a practice build nobody waits for, so the compiler's own code is compiled (JIT) before the first edit:
+            // without it the first full reload takes half again as long. On one thread, to leave the others to the game
+            // and its first frames.
             stopPractice = new CancellationTokenSource();
             var token = stopPractice.Token;
+            var single = c.WithOptions(c.Options.WithConcurrentBuild(false));
             practice = Task.Run(() =>
             {
-                try { c.Emit(Stream.Null, Stream.Null, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb), cancellationToken: token); }
+                try { single.Emit(Stream.Null, Stream.Null, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb), cancellationToken: token); }
                 catch (OperationCanceledException) { }
                 catch (Exception e) when (e is not OutOfMemoryException) { Log.Warn("scripts: the practice build stopped (" + e.Message + ")"); }
             });
@@ -213,22 +215,29 @@ sealed class ScriptBuild
         Ready();
         if (baseline == null || compilation == null) return null;
         var now = Read();
-        if (now.Count != files.Count || now.Keys.Any(k => !files.ContainsKey(k))) return null;   // a file added or deleted
+        if (files.Keys.Any(k => !now.ContainsKey(k))) return null;   // a file deleted
         var changed = new Dictionary<string, (string text, SyntaxTree tree)>(StringComparer.Ordinal);
         foreach (var (path, text) in now)
-            if (files[path].text != text) changed[path] = (text, Parse(path, text));
+            if (!files.TryGetValue(path, out var had) || had.text != text) changed[path] = (text, Parse(path, text));
         var patch = new Patch { Changed = changed, Compilation = compilation, Baseline = baseline };
         if (changed.Count == 0) return patch;
 
         var next = compilation;
-        var bodies = new List<(SyntaxNode was, SyntaxNode now)>();
+        var plan = new Plan();
         foreach (var (path, (_, tree)) in changed)
         {
-            var old = files[path].tree;
-            if (!SameShape(old.GetRoot(), tree.GetRoot(), bodies)) return null;
-            next = next.ReplaceSyntaxTree(old, tree);
+            if (files.TryGetValue(path, out var had))
+            {
+                if (!Compare(had.tree.GetRoot(), tree.GetRoot(), plan)) return null;
+                next = next.ReplaceSyntaxTree(had.tree, tree);
+            }
+            else
+            {
+                if (!NewFile(tree.GetRoot(), plan)) return null;
+                next = next.AddSyntaxTrees(tree);
+            }
         }
-        if (bodies.Count == 0)
+        if (plan.Bodies.Count == 0 && plan.Methods.Count == 0 && plan.Types.Count == 0)
         {
             // comments or spacing only: nothing runs differently
             patch.Compilation = next;
@@ -236,17 +245,30 @@ sealed class ScriptBuild
         }
 
         var edits = new List<SemanticEdit>();
-        foreach (var (was, now2) in bodies)
+        foreach (var (was, now2) in plan.Bodies)
         {
             var oldSymbol = Method(compilation.GetSemanticModel(was.SyntaxTree), was);
             var newSymbol = Method(next.GetSemanticModel(now2.SyntaxTree), now2);
             if (oldSymbol == null || newSymbol == null) return null;
             edits.Add(new SemanticEdit(SemanticEditKind.Update, oldSymbol, newSymbol));
         }
+        var added = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        foreach (var n in plan.Methods.Concat(plan.Types))
+        {
+            if (next.GetSemanticModel(n.SyntaxTree).GetDeclaredSymbol(n) is not { } symbol) return null;
+            added.Add(symbol);
+            edits.Add(new SemanticEdit(SemanticEditKind.Insert, null, symbol));
+        }
+        bool Added(ISymbol symbol)
+        {
+            for (var x = symbol?.OriginalDefinition; x != null; x = x.ContainingSymbol?.OriginalDefinition)
+                if (added.Contains(x)) return true;
+            return false;
+        }
         using var meta = new MemoryStream();
         using var il = new MemoryStream();
         using var pdb = new MemoryStream();
-        var diff = next.EmitDifference(baseline, edits, _ => false, meta, il, pdb);
+        var diff = next.EmitDifference(baseline, edits, Added, meta, il, pdb);
         if (!diff.Success)
         {
             // a compile error in what was edited keeps the running code; anything else (an edit hot reload can't
@@ -258,11 +280,153 @@ sealed class ScriptBuild
             return patch;
         }
         patch.Delta = new Delta(meta.ToArray(), il.ToArray(), pdb.ToArray());
-        patch.Methods = edits.Count;
+        patch.Methods = plan.Bodies.Count;
+        patch.AddedMethods = plan.Methods.Count;
+        patch.AddedTypes = plan.Types.Count;
         patch.Compilation = next;
         patch.Baseline = diff.Baseline;
         return patch;
     }
+
+    /// <summary>What a patch does: bodies changed (old, new), methods and types added (their new declarations).</summary>
+    sealed class Plan
+    {
+        public readonly List<(SyntaxNode was, SyntaxNode now)> Bodies = new();
+        public readonly List<SyntaxNode> Methods = new(), Types = new();
+    }
+
+    /// <summary>Whether a file's new version can be patched in: the same usings, namespaces and type headers, no type
+    /// or member gone, each kept member the same outside its body. Fills <paramref name="plan"/> with the bodies that
+    /// differ, and the methods and types added (a method only when it isn't virtual and a phase or message the
+    /// runtime finds by name: those take the full reload).</summary>
+    static bool Compare(SyntaxNode a, SyntaxNode b, Plan plan)
+    {
+        if (Outline(a) != Outline(b)) return false;
+        var was = TypesOf(a);
+        var now = TypesOf(b);
+        if (was == null || now == null || was.Keys.Any(k => !now.ContainsKey(k))) return false;   // a type gone
+        foreach (var (key, type) in now)
+        {
+            if (!was.TryGetValue(key, out var old))
+            {
+                if (!CanAdd(type)) return false;
+                if (type.Parent is not BaseTypeDeclarationSyntax parent || was.ContainsKey(KeyOf(parent))) plan.Types.Add(type);   // not inside a type added too
+                continue;
+            }
+            if (!SameMembers(old, type, plan)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>A new file: types only (no global usings, assembly attributes or top-level statements), all added.</summary>
+    static bool NewFile(SyntaxNode root, Plan plan)
+    {
+        if (root is not CompilationUnitSyntax unit || unit.AttributeLists.Count > 0 || unit.Usings.Any(u => u.GlobalKeyword != default)
+            || unit.DescendantNodes().OfType<GlobalStatementSyntax>().Any()) return false;
+        var types = TypesOf(root);
+        if (types == null) return false;
+        foreach (var t in types.Values)
+        {
+            if (!CanAdd(t)) return false;
+            if (t.Parent is not BaseTypeDeclarationSyntax) plan.Types.Add(t);
+        }
+        return true;
+    }
+
+    static bool CanAdd(SyntaxNode type) =>
+        type is not TypeDeclarationSyntax t || !t.Modifiers.Any(SyntaxKind.PartialKeyword);   // a partial type's other parts aren't new
+
+    /// <summary>A file's tokens outside its type declarations: usings, namespaces, attributes.</summary>
+    static string Outline(SyntaxNode root)
+    {
+        var sb = new System.Text.StringBuilder();
+        Walk(root);
+        return sb.ToString();
+
+        void Walk(SyntaxNode n)
+        {
+            foreach (var child in n.ChildNodesAndTokens())
+            {
+                if (child.IsToken) { sb.Append(child.AsToken().Text).Append('\u0001'); continue; }
+                if (child.AsNode() is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax) continue;
+                Walk(child.AsNode());
+            }
+        }
+    }
+
+    /// <summary>Every type declared in a file (nested ones too) by its full name; null when one is declared twice.</summary>
+    static Dictionary<string, SyntaxNode> TypesOf(SyntaxNode root)
+    {
+        var types = new Dictionary<string, SyntaxNode>(StringComparer.Ordinal);
+        foreach (var n in root.DescendantNodes(n => n is not BlockSyntax and not ArrowExpressionClauseSyntax))
+            if (n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax)
+                if (!types.TryAdd(KeyOf(n), n)) return null;
+        return types;
+    }
+
+    static string KeyOf(SyntaxNode n)
+    {
+        var parts = new List<string>();
+        for (var x = n; x != null; x = x.Parent)
+            switch (x)
+            {
+                case TypeDeclarationSyntax t: parts.Add(t.Identifier.Text + "`" + (t.TypeParameterList?.Parameters.Count ?? 0)); break;
+                case BaseTypeDeclarationSyntax e: parts.Add(e.Identifier.Text); break;
+                case DelegateDeclarationSyntax d: parts.Add(d.Identifier.Text + "`" + (d.TypeParameterList?.Parameters.Count ?? 0)); break;
+                case BaseNamespaceDeclarationSyntax ns: parts.Add(ns.Name.ToString()); break;
+            }
+        parts.Reverse();
+        return string.Join(".", parts);
+    }
+
+    /// <summary>A type kept: the same header and every member kept (by its tokens outside bodies); bodies that differ
+    /// are updates, members that are new are added methods when they can be.</summary>
+    static bool SameMembers(SyntaxNode a, SyntaxNode b, Plan plan)
+    {
+        if (a is EnumDeclarationSyntax || a is DelegateDeclarationSyntax || b is EnumDeclarationSyntax || b is DelegateDeclarationSyntax)
+            return Tokens(a) == Tokens(b);
+        if (a is not TypeDeclarationSyntax ta || b is not TypeDeclarationSyntax tb || Header(ta) != Header(tb)) return false;
+        var was = new Dictionary<string, Queue<MemberDeclarationSyntax>>(StringComparer.Ordinal);
+        foreach (var m in ta.Members)
+        {
+            if (m is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax) continue;   // nested types: compared on their own
+            string key = Shape(m, new List<SyntaxNode>());
+            if (!was.TryGetValue(key, out var q)) was[key] = q = new Queue<MemberDeclarationSyntax>();
+            q.Enqueue(m);
+        }
+        foreach (var m in tb.Members)
+        {
+            if (m is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax) continue;
+            var bodies = new List<SyntaxNode>();
+            string key = Shape(m, bodies);
+            if (was.TryGetValue(key, out var q) && q.Count > 0)
+            {
+                var old = q.Dequeue();
+                var oldBodies = new List<SyntaxNode>();
+                Shape(old, oldBodies);
+                for (int i = 0; i < bodies.Count; i++)
+                    if (Tokens(oldBodies[i]) != Tokens(bodies[i])) plan.Bodies.Add((oldBodies[i], bodies[i]));
+                continue;
+            }
+            if (!CanAddMethod(m, tb)) return false;
+            plan.Methods.Add(m);
+        }
+        return was.Values.All(q => q.Count == 0);   // nothing gone
+    }
+
+    static readonly HashSet<string> Phases = new(StringComparer.Ordinal) { "Awake", "Start", "Update", "LateUpdate", "FixedUpdate", "Reset" };
+
+    static bool CanAddMethod(MemberDeclarationSyntax m, TypeDeclarationSyntax type) =>
+        m is MethodDeclarationSyntax method && type is not InterfaceDeclarationSyntax && method.ExplicitInterfaceSpecifier == null
+        && !method.Modifiers.Any(k => k.Kind() is SyntaxKind.VirtualKeyword or SyntaxKind.OverrideKeyword or SyntaxKind.AbstractKeyword
+            or SyntaxKind.ExternKeyword or SyntaxKind.PartialKeyword)
+        && !Phases.Contains(method.Identifier.Text)
+        && !(method.Identifier.Text.Length > 2 && method.Identifier.Text.StartsWith("On", StringComparison.Ordinal) && char.IsUpper(method.Identifier.Text[2]));
+
+    /// <summary>A type's declaration without its members: attributes, modifiers, name, type parameters, bases, constraints.</summary>
+    static string Header(TypeDeclarationSyntax t) => string.Join('\u0001', t.ChildNodesAndTokens()
+        .Where(c => !(c.IsNode && c.AsNode() is MemberDeclarationSyntax) && !c.IsKind(SyntaxKind.OpenBraceToken) && !c.IsKind(SyntaxKind.CloseBraceToken))
+        .SelectMany(c => c.IsToken ? [c.AsToken()] : c.AsNode().DescendantTokens()).Select(k => k.Text));
 
     /// <summary>The patch was applied: its sources become the running code's.</summary>
     public void Accept(Patch p)
@@ -290,18 +454,6 @@ sealed class ScriptBuild
         IndexerDeclarationSyntax i => i.ExpressionBody,
         _ => null,
     };
-
-    /// <summary>Whether two versions of a file declare the same things (their tokens equal outside member bodies;
-    /// spacing and comments aside), adding each pair of bodies that differ to <paramref name="bodies"/>.</summary>
-    static bool SameShape(SyntaxNode a, SyntaxNode b, List<(SyntaxNode, SyntaxNode)> bodies)
-    {
-        var ba = new List<SyntaxNode>();
-        var bb = new List<SyntaxNode>();
-        if (Shape(a, ba) != Shape(b, bb) || ba.Count != bb.Count) return false;
-        for (int i = 0; i < ba.Count; i++)
-            if (Tokens(ba[i]) != Tokens(bb[i])) bodies.Add((ba[i], bb[i]));
-        return true;
-    }
 
     static string Shape(SyntaxNode root, List<SyntaxNode> bodies)
     {

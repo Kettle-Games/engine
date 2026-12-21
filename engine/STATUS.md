@@ -2114,18 +2114,22 @@ Fixed on the way:
   collectible load context). Nothing is swapped: every object, field, static, subscription and coroutine stays as it
   was; new calls run the new code. A compile error in the edit keeps the running code. Play's fresh load of the
   scripts takes the same patches again. Anything structural (a member, type or file added or removed, a signature, a
-  field initializer) takes the full reload, which now parses only the files that changed. The runtime allows patches
+  field initializer) takes the full reload, which now parses only the files that changed. **Added in place** too: a new
+  script or type (registered at once, so it can be added to an object), and a new method that isn't virtual or a phase
+  or message the runtime finds by name. Fields, removals and signature changes take the full reload. The runtime allows patches
   only in a process started with `DOTNET_MODIFIABLE_ASSEMBLIES=debug`, so opening a project starts the editor once
   more with it set (set it to anything else to skip).
 - **Numbers** (this container: 4 cores, llvmpipe), before → now:
 
   | | Meadow | Bards Overworld | target |
   |---|---|---|---|
-  | Open to first frame, scripts compiled before | 4.5–5.3 s → 1.2–1.4 s | 17–20 s → 6.2–8.1 s | 3 s |
-  | Open, the first time (compiling the scripts) | 4.8–5.1 s | 17–19 s (compile ~12 s of it) | 3 s |
-  | Script edit to new code running (with the 250 ms save wait) | 0.53 s → 0.42–0.51 s | 8–12 s → 0.47–0.53 s | 1 s |
-  | New script (full reload) | 0.38–0.40 s | 8.5–10 s | 1 s |
-  | Play to first frame run | 0.00–0.01 s | 1.3–1.4 s | 0.5 s |
+  | Open to first frame, scripts compiled before | 4.5–5.3 s → 1.3 s | 17–20 s → 6.3 s | 3 s |
+  | Open, the first time (compiling the scripts) | 4.1–5.1 s | 17 s (compile ~12 s of it) | 3 s |
+  | A method edited, to the new code running (with the 250 ms save wait) | 0.53 s → 0.30 s | 8–12 s → 0.36–0.67 s | 1 s |
+  | A script added | 0.48 s | 8.5–10 s → 0.95 s | 1 s |
+  | A method added | 0.27 s | 8.5–10 s → 0.34–0.44 s | 1 s |
+  | A field added (the full reload) | 0.33 s | 8.5–10 s → 3.8–9.4 s | 1 s |
+  | Play to first frame run | 0.00–0.01 s | 1.1–1.4 s | 0.5 s |
 
   Ceilings: Meadow open 8 s (both), edit 1 s, new script 1 s, Play 0.5 s; Bards open 30 s (both), edit 1 s, new
   script 16 s, Play 3 s. Bards' open from the cache is now its scene (2.8 s with the 21k-object Overworld built live),
@@ -2134,8 +2138,12 @@ Fixed on the way:
   a hash of every script, the engine assemblies, the compiler and the settings; the next open loads it. A worker then
   parses the sources and makes the baseline patches need, and practises one build nobody waits for, so the compiler
   is warm before the first edit (a script's `settle` waits for it, as a person takes a moment before editing).
-- **Not yet:** new methods, fields and
-  types take the full reload (hot reload can add them; our type caches have to learn them); Bards' full reload doesn't
+- **Play on Bards** is 1.1–1.4 s, and about 1 s of it is Bards' own OnEnable work in unoptimised editor code (the
+  horse's hair cloth settling 0.56 s, the instruments' voxel occlusion 0.35 s, the boar 0.17 s, the caravan 0.12 s;
+  traced); the engine's part is the scripts' fresh load (0.13 s) and the physics shapes built at the first raycast
+  (0.13 s). Editor scripts stay unoptimised: the runtime patches only debug code.
+- **Not yet:** added fields take the full reload (hot reload adds them, but existing objects would get zeros where
+  Unity users expect the initializer's value); Bards' full reload doesn't
   carry fields that hold its own types (`Atmosphere.profile`, lists of its own classes: 1220 notes), so a Bards
   behaviour can throw after one (state beyond fields, goal 1's third item); the renderer's 1–2.5 s of the open is
   the render lane's (llvmpipe pipelines).

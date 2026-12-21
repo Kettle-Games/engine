@@ -201,8 +201,12 @@ static class ReloadChecks
         KernelChecks.CopyMeadow(dir);
         var (code, text) = MeadowChecks.Kettle("--headless", "--no-render", "--project", dir, "--script", "checks/reload.kcmd");
         Expect.Equal(0, code, "kettle --script checks/reload.kcmd (new script, changed, broken)\n" + text);
-        Expect.That(text.Contains("generation 3") && text.Contains("old code kept"), "two reloads and a refused one\n" + text);
-        Note.Add("a new script used, changed under the running oak, broken and kept");
+        // the new script and its change go in without a swap (added and patched in place); the broken edit is refused
+        var reloads = System.Text.RegularExpressions.Regex.Matches(text, @"\n\s*reload: generation \d+, ([^\n]*)");
+        Expect.That(reloads.Count == 2 && text.Contains("old code kept"), "two reloads and a refused one\n" + text);
+        Expect.That(reloads[0].Groups[1].Value.Contains("type added") && reloads[1].Groups[1].Value.Contains("patched in place"),
+            $"the new script added and its change patched in place: {reloads[0].Groups[1].Value} / {reloads[1].Groups[1].Value}");
+        Note.Add("a new script used (added in place), changed under the running oak (patched in place), broken and kept");
     }
 
     static Behaviour Counter(LiveScene s, string obj) => s.Find(obj).components.First(c => c.GetType().Name == "Counter");

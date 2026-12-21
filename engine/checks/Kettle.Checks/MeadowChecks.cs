@@ -204,6 +204,8 @@ static class MeadowChecks
     {
         var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
+        // what the editor would start itself again with (HotPatchLaunch): set here, it starts once
+        psi.Environment["DOTNET_MODIFIABLE_ASSEMBLIES"] = "debug";
         using var p = Process.Start(psi)!;
         var err = p.StandardError.ReadToEndAsync();
         string o = p.StandardOutput.ReadToEnd() + err.Result;
