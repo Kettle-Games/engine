@@ -496,6 +496,59 @@ public sealed partial class LiveScene
         foreach (var ch in e.children) DumpEntity(s, ch);
     }
 
+    /// <summary>One running object (a spawned one, say) as scene data, into <paramref name="into"/>: its components with
+    /// every authorable field's live value, and its children's ids. The caller keeps one <see cref="ObjectData"/> and its
+    /// lists and component records are reused, so reading the same object again makes none; the values themselves are
+    /// read fresh (a field read boxes), so read when something changed or a few times a second, as the inspector does.
+    /// A list longer than <paramref name="longList"/> keeps the value it had (the game rarely moves those, and reading
+    /// one makes thousands of values). False if it isn't running.</summary>
+    public bool ReadObject(ObjectId id, ObjectData into, int longList = 256)
+    {
+        var e = Find(id);
+        if (e == null || e.destroyed) return false;
+        bool same = into.Id == id;
+        into.Id = id;
+        if (!ReferenceEquals(into.Name, e.name)) into.Name = e.name;
+        into.Parent = e.parent?.id ?? ObjectId.None;
+        if (into.Active != e.selfActive) into.Active = e.selfActive;
+        if (into.Layer != e.layerValue) into.Layer = e.layerValue;
+        into.Children.Clear();
+        foreach (var ch in e.children) if (!ch.destroyed) into.Children.Add(ch.id);
+        int n = 0;
+        foreach (var b in e.components)
+        {
+            if (b.destroyed) continue;
+            ComponentData c;
+            if (n < into.Components.Count && into.Components[n].Id == b.componentId && into.Components[n].Type == b.TypeName) c = into.Components[n];
+            else
+            {
+                c = new ComponentData { Id = b.componentId, Type = b.TypeName };
+                if (n < into.Components.Count) into.Components[n] = c; else into.Components.Add(c);
+            }
+            c.Name = b.componentName;
+            n++;
+            if (b is DataComponent d)
+            {
+                c.Fields.Clear();
+                c.Fields.AddRange(d.fields);
+                continue;
+            }
+            if (b.type == null) { c.Fields.Clear(); continue; }
+            var fields = b.type.Fields;
+            if (c.Fields.Count > fields.Count) c.Fields.RemoveRange(fields.Count, c.Fields.Count - fields.Count);
+            for (int i = 0; i < fields.Count; i++)
+            {
+                var f = fields[i];
+                bool have = i < c.Fields.Count && ReferenceEquals(c.Fields[i].Key, f.Name);
+                if (same && have && c.Fields[i].Value is { Kind: ValueKind.Array } list && list.Count > longList) continue;
+                var v = f.Get(b);
+                if (i < c.Fields.Count) c.Fields[i] = new(f.Name, v); else c.Fields.Add(new(f.Name, v));
+            }
+        }
+        while (into.Components.Count > n) into.Components.RemoveAt(into.Components.Count - 1);
+        return true;
+    }
+
     /// <summary>Fields where live differs from saved: what scripts changed since the objects were built.</summary>
     public List<FieldDiff> Diff(SceneData saved)
     {
