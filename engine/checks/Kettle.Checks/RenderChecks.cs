@@ -79,6 +79,17 @@ static class RenderChecks
                         else Expect.Equal("DXBC", System.Text.Encoding.ASCII.GetString(b, 0, 4), $"{name}: DXIL container");
                         n++;
                     }
+            // the repository's surface details (games/*, ports/*), each a variant of the program it extends
+            foreach (var project in ShaderCompiler.KeptDetailProjects(Paths.Engine))
+                foreach (var d in ShaderCompiler.Details(project).Values)
+                    foreach (var target in new[] { ShaderBytecode.Spirv, ShaderBytecode.Dxil })
+                    {
+                        byte[] b = null;
+                        try { b = ShaderCompiler.Compile(File.ReadAllText(sources[d.Program]), sources[d.Program], ShaderStage.Fragment, target, detail: File.ReadAllText(d.Path)); }
+                        catch (FormatException e) { Expect.That(false, $"{d.Variant} {target}: {e.Message}"); }
+                        Expect.That(b.Length > 100, $"{d.Variant} {target}: {b.Length} bytes");
+                        n++;
+                    }
             Expect.Throws<FormatException>(() => ShaderCompiler.Compile("float4 PSMain() : SV_Target0 { return nope; }", "bad.hlsl", ShaderStage.Fragment, ShaderBytecode.Spirv), "a broken shader is refused", "nope");
             var stale = ShaderCompiler.StaleKept(Paths.Engine);
             Expect.That(stale.Count == 0, $"kept SPIR-V out of date (run `kettle shaders` and commit): {string.Join(", ", stale)}");

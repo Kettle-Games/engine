@@ -16,6 +16,10 @@
     "scripts/Hero.cs": {"id": "1a822ece91df2c33"},
     "scripts/NetPlayer.cs": {"id": "cfd614ee58041c7a"},
     "scripts/Walker.cs": {"id": "e31a38cfd58f32f1"},
+    "shaders/details/Tiles.hlsli": {"id": "07786f3a2a943d12"},
+    "shaders/details/Tiles.json": {"id": "4167c07294349328"},
+    "shaders/details/spirv/foliage+Tiles.ps.key": {"id": "8ee50d3c60ad5dc8"},
+    "shaders/details/spirv/foliage+Tiles.ps.spv": {"id": "58cf9185d03be7ec"},
     "sounds/jump.wav": {"id": "5d21a0673cb6b419"},
     "sounds/land.wav": {"id": "7496549309860329"}
   }

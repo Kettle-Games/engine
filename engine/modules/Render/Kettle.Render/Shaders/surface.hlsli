@@ -25,7 +25,7 @@ struct DetailSurface
 // leave free
 cbuffer DetailValues : register(b2, space3)
 {
-    float4 DetailValue[16];
+    float4 DetailValue[32];   // SurfaceDetail.MaxValues
 };
 #define DetailMap0 NormalMap
 #define DetailSampler0 NormalSampler
