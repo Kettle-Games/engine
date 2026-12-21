@@ -17,6 +17,7 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 | **What works today**: per milestone, with pictures; what runs on each platform | [engine/STATUS.md](engine/STATUS.md) |
 | **Try it**: Bards on your PC; a shared session | [engine/docs/TryBards.md](engine/docs/TryBards.md), [engine/docs/TrySession.md](engine/docs/TrySession.md) |
 | **Rules for agents** working in this repository | [CLAUDE.md](CLAUDE.md) |
+| **Driving Kettle as an agent** (`kettle mcp`, for Claude Code, voice and AI tools): run, look, change, check, undo | [engine/docs/Agents.md](engine/docs/Agents.md) |
 
 ## Design
 

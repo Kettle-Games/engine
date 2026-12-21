@@ -58,21 +58,49 @@ static class McpVerb
         public string Open(string folder)
         {
             Close();
+            string join = Cli.Arg(args, "--join"), token = Cli.Arg(args, "--token");
+            if (args.Contains("--attach"))
+            {
+                // the editor the user is in, through the session `kettle share` serves: its address and an agent's
+                // invite are in the project's .kettle; this server edits a copy of its own (two kernels can't share
+                // one folder), mirrored as the share's server copy is
+                (join, token) = Attachment(folder);
+                string copy = Path.Combine(Path.GetFullPath(folder), ".kettle", "agent");
+                var (copied, _) = ShareVerb.Mirror(Path.GetFullPath(folder), copy);
+                Console.Error.WriteLine($"kettle mcp: attaching to the editor sharing {folder} at {join} (this server's copy: {copy}, {copied} file(s) copied)");
+                folder = copy;
+            }
             var s = Session.Open(folder, deterministic: true);
             Session = s;
             output = Path.Combine(s.Project.Root, "build", "mcp");
             Directory.CreateDirectory(output);
             var (w, h) = Cli.Size(Cli.Arg(args, "--size") ?? "1280x720");
             if (!args.Contains("--no-render")) s.OpenRenderer(true, w, h);
-            if (Cli.Arg(args, "--join") is { } address)
-                s.Join(address, Cli.Arg(args, "--name") ?? "agent", Enum.Parse<Role>(Cli.Arg(args, "--role") ?? "agent", true),
-                    Cli.Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries), Cli.Arg(args, "--token"));
+            if (join != null)
+                s.Join(join, Cli.Arg(args, "--name") ?? "agent", Enum.Parse<Role>(Cli.Arg(args, "--role") ?? "agent", true),
+                    Cli.Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries), token);
             Kettle.Shells.SceneCamera.Surface = TerrainGround.Hit;
             shells = new ShellHost(s, 1) { Settings = new Kettle.Shells.EditorSettings(), Panels = Kettle.Shells.PanelMode.All };
             shells.UseTheme("frost");
             shells.Switch(Cli.Arg(args, "--shell") ?? "none");
             Frame();
             return Describe();
+        }
+
+        /// <summary>The running share's address and agent invite, or why there's none.</summary>
+        static (string at, string token) Attachment(string folder)
+        {
+            string file = ShareVerb.AttachFile(Path.GetFullPath(folder));
+            string none = $"no editor is sharing {Path.GetFullPath(folder)}: open it with `kettle share --project {folder}` (the editor, " +
+                          "with a session tools on this machine can attach to), or give --join HOST:PORT --token T";
+            if (!File.Exists(file)) throw new InvalidOperationException(none);
+            var j = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+            int pid = j["pid"]!.GetValue<int>();
+            bool alive;
+            try { using var p = System.Diagnostics.Process.GetProcessById(pid); alive = !p.HasExited; }
+            catch (ArgumentException) { alive = false; }
+            if (!alive) throw new InvalidOperationException(none + $" ({file} is left from a share that ended)");
+            return (j["at"]!.GetValue<string>(), j["token"]!.GetValue<string>());
         }
 
         public string Describe()

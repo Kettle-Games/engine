@@ -40,7 +40,23 @@ On Windows the folder is `win-x64`, and on a Mac `osx-arm64`. Or add the same se
 | `--size WxH` | Screenshot size (1280x720 by default). |
 | `--shell level\|studio` | Start with an editor view to aim, rather than the game's camera. |
 | `--no-render` | No GPU, so no screenshots. Use it on a machine with no GPU. |
+| `--attach` | Attach to the editor the user is in, on this machine. It must have been opened with `kettle share --project DIR` (see below). |
 | `--join HOST:PORT --token T [--name N] [--role agent]` | Join a `kettle serve` session instead of editing the files. Your edits go through the host, people see them live, and roles and folders apply. An invite link works too: `kettle invite --role agent`. |
+
+## Attach to the editor the user is in (voice and AI tools)
+
+A tool that runs all the time beside the user (a voice assistant, an AI pair) attaches to the editor they already
+have open, so its edits show in their view at once and sit in the same history.
+
+1. Open the editor with `kettle share --project DIR`. This is the editor with a session: the user is its owner. Once
+   they're in, it writes `DIR/.kettle/attach.json`, holding the loopback address and an agent's invite, and removes
+   it when the share ends.
+2. Start the tool's server with `kettle mcp --attach --project DIR [--name voice]`. It joins that session as an agent
+   and edits a copy of its own (`DIR/.kettle/agent`): two editors can't write one folder. If nothing is sharing the
+   folder, it says so and how to start one.
+
+Everything below works the same attached: your edits appear in the user's editor and feed as an agent's. `undo`
+takes back only yours, and `run save` saves the shared project.
 
 ## The loop: look, change, check, undo
 
@@ -87,8 +103,13 @@ already happened and are listed under `changed:`. Common fixes:
 - The protocol is our own small JSON-RPC over stdio (`engine/hosts/Mcp`): newline-delimited JSON with MCP versions
   2024-11-05 to 2025-06-18, `initialize`, `ping`, `tools/list` and `tools/call`. Screenshots come back as PNG image
   content.
+- `kettle share` writes `.kettle/attach.json` (git and the file index skip `.kettle`); the agent's invite in it is a
+  loopback session's, valid until revoked.
 - The checks:
   - `mcp-protocol`: the protocol and every tool's arguments, against a stand-in engine.
   - `mcp-meadow`: Meadow driven as an agent would. It places a pine and sees it in a screenshot, has a line refused
     with a reason, undoes the pine back to an identical picture, saves to the file, and joins a `kettle serve` to do
     the same through the session.
+  - `mcp-attach`: `kettle share` with a script standing in for the user, waiting for the agent's edit, and
+    `kettle mcp --attach` placing it. The user's editor has the edit and saves it. Attaching where nothing is
+    shared says how to start a share.

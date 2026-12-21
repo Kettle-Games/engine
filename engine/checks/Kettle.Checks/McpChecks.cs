@@ -117,6 +117,7 @@ static class McpChecks
         {
             p.StandardInput.Close();   // the agent leaves
             if (!p.WaitForExit(30_000)) { p.Kill(); throw new CheckFailed("the server didn't end when its input did"); }
+            p.WaitForExit();   // and its last words are in
             return p.ExitCode;
         }
 
@@ -234,5 +235,52 @@ static class McpChecks
         Expect.That(File.ReadAllText(Path.Combine(hostDir, Scene)).Contains("Joined Pine"), "the host's saved scene has the joined agent's pine");
         Note.Add($"opened in {opened:0.0} s; placed a pine (seen in a screenshot: {changed} pixels), a refusal said why, undo took it away ({back} pixels left), " +
                  $"saved to the file; joined to a serve, its pine reached the host's file; {clock.Elapsed.TotalSeconds:0.0} s in all");
+    }
+
+    /// <summary>The editor the user is in: `kettle share` (here headless, a script standing in for the person, waiting
+    /// for the agent's edit) and `kettle mcp --attach` on the same project, as a voice or AI tool on that machine would.</summary>
+    [Check("mcp-attach", Slow = true, Order = 42)]
+    static void Attach()
+    {
+        string dir = Paths.Scratch("mcp-attach");
+        KernelChecks.CopyMeadow(dir);
+        const string Scene = "scenes/meadow.scene.json";
+        File.WriteAllText(Path.Combine(dir, "person.kcmd"), "await 1 120\nget \"Agent Pine\"\nframes 5\n");
+        string dll = MeadowChecks.EditorPath();
+        var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { dll, "share", "--project", dir, "--port", "0", "--name", "you", "--headless", "--script", "person.kcmd" }) psi.ArgumentList.Add(a);
+        using var share = Process.Start(psi)!;
+        var said = new StringBuilder();
+        share.OutputDataReceived += (_, e) => { if (e.Data != null) lock (said) said.Append(e.Data).Append('\n'); };
+        share.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (said) said.Append(e.Data).Append('\n'); };
+        share.BeginOutputReadLine(); share.BeginErrorReadLine();
+        string attach = Path.Combine(dir, ".kettle", "attach.json");
+        try
+        {
+            string lonely = Paths.Scratch("mcp-attach-none");
+            KernelChecks.CopyMeadow(lonely);
+            using (var none = new Server(dll, "--project", lonely, "--attach", "--no-render"))
+            {
+                // nothing shares that folder: the server says so and how to start one, and ends
+                Expect.That(none.Close() != 0 && none.Errors.Contains("no editor is sharing") && none.Errors.Contains("kettle share"),
+                    "attaching where nothing is shared says what would work:\n" + none.Errors);
+            }
+            for (int i = 0; i < 600 && !File.Exists(attach); i++) Thread.Sleep(100);
+            Expect.That(File.Exists(attach), "the share says where tools attach, once your editor is in:\n" + said);
+            using var tool = new Server(dll, "--project", dir, "--attach", "--name", "voice", "--no-render");
+            var r = tool.Tool("run", new JsonObject { ["lines"] = "place prefabs/pine.prefab.json at (4, 0, 1) as \"Agent Pine\"\nsync" });
+            Expect.That(!Refused(r) && TextOf(r).Contains("in sync at edit 1"), "the tool's edit went into the session: " + TextOf(r));
+            Expect.That(TextOf(tool.Tool("query", new JsonObject { ["query"] = "history" })).Contains("Agent Pine"), "in its history as its own");
+            Expect.Equal(0, tool.Close(), "the tool leaves");
+            Expect.That(share.WaitForExit(120_000), "the person's editor saw the pine (its script waited for it) and the session ended:\n" + said);
+            Expect.Equal(0, share.ExitCode, "kettle share's exit code:\n" + said);
+        }
+        finally { if (!share.HasExited) share.Kill(true); }
+        string text; lock (said) text = said.ToString();
+        Expect.That(text.Contains("get \"Agent Pine\""), "the person's editor got the agent's pine:\n" + text);
+        Expect.That(File.ReadAllText(Path.Combine(dir, Scene)).Contains("Agent Pine"), "and the person's project saved it");
+        Expect.That(!File.Exists(attach), "the attach file goes with the share");
+        Expect.That(Directory.Exists(Path.Combine(dir, ".kettle", "agent")), "the tool edited a copy of its own (.kettle/agent)");
+        Note.Add("a tool attached to the editor sharing the project (kettle share), placed a pine; the person's editor had it and saved it");
     }
 }

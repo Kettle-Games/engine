@@ -2001,4 +2001,8 @@ Fixed on the way:
     - Pauses, steps, and reads the feed and log.
     - Joins a `kettle serve`: the pine reaches the host's saved file.
     - Opens in about 5 s.
+- **Attaching to the editor the user is in** (goal 7's entry): `kettle share` writes `.kettle/attach.json` once the
+  owner's editor has joined, holding the loopback address and an agent invite. `kettle mcp --attach` joins that
+  session as an agent on a mirrored copy (`.kettle/agent`). Check: `mcp-attach`, where a scripted user's editor
+  receives and saves the tool's pine.
 - **Docs:** `docs/Agents.md` covers run, look, change, check, undo and save, with the Claude Code set-up.

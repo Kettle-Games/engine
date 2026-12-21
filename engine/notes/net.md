@@ -1077,6 +1077,11 @@ them no longer empty the log.
 - `hosts/Editor/McpVerb.cs` (editor's folder, told them): the adapter over Session + ScriptRunner. Each call is a
   fresh ScriptRunner over the call's lines (so `hold` doesn't last between calls: Input.Clear in its ctor), then one
   frame. The game advances only when a call runs frames; between calls a joined copy pumps the session.
+- `--attach` (goal 7): share writes .kettle/attach.json ({at, token (agent invite), pid}) when the server says
+  "<owner> joined". Not before: a tool that came and went first would end the --until-empty session before the owner
+  dialled (seen: the owner got "connection refused"). mcp mirrors the project into .kettle/agent with ShareVerb.Mirror
+  (two kernels can't share a folder: the log and saves would collide). A dead pid means a stale file: refused with
+  how to start a share.
 - Screenshots leave the shell's overlay out (Renderer.Overlay = null for the read) unless ui=true.
 - `kettle do --no-save` leaves its edits in the command log, so the next open recovers them (seen while testing
   refusals): maybe meant ("like a killed editor"), maybe not. Engine's/editor's call.
