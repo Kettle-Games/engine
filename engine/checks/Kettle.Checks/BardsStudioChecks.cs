@@ -42,6 +42,7 @@ static class BardsStudioChecks
             L("key ctrl+a"); L("type " + search); L("frames 5");
         }
         L("shell studio"); L("panels focus");
+        L("save edits default on");   // Preferences › Save play mode edits: Live edit on, as this run expects
         L("open scenes/Overworld.scene.json"); L("frames 2");
         L("stop"); L("select none");
         L("look at 40 45 -40 90 30 25"); L("frames 3"); L("shot town-stopped.png");
@@ -67,8 +68,9 @@ static class BardsStudioChecks
         Probe("oak on saved", $"get {Oak}.Transform.localPosition");
         Probe("oak on live", $"live {Oak}.Transform.localPosition");
 
-        // Live edit off: the running game only, until Stop
-        L("hotkey ctrl+l"); L("frames 3");
+        // Live edit off: a new run with Save play mode edits off (the preference is taken at Play): the running game only, until Stop
+        L("stop"); L("frames 3"); L("save edits default off"); L("play"); L("frames 30");
+        L($"select {Oak}"); L("frames 3");
         TypeInto("field Transform.localPosition.x", "50");
         Probe("oak off saved", $"get {Oak}.Transform.localPosition");
         Probe("oak off live", $"live {Oak}.Transform.localPosition");
