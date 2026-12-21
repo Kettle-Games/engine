@@ -41,6 +41,16 @@
     <!-- SDL ships an xcframework for iOS (device and simulator); the app embeds it -->
     <NativeReference Include="$(NuGetPackageRoot)ppy.sdl3-cs/$(KettleSdlVersion)/runtimes/ios/native/SDL3.xcframework" Kind="Framework" />
   </ItemGroup>
+  <!-- Jolt for iOS: our own package (natives/jolt), built on a Mac and packed into natives/jolt/out/feed (CI does it before
+       the checks). Without it the player runs, and says physics isn't here. -->
+  <PropertyGroup>
+    <KettleJoltFeed>$(MSBuildThisFileDirectory)../../natives/jolt/out/feed</KettleJoltFeed>
+    <KettleJoltIos Condition="Exists('$(KettleJoltFeed)/Kettle.Jolt.Native.iOS.1.4.0.nupkg')">true</KettleJoltIos>
+    <RestoreAdditionalProjectSources Condition="'$(KettleJoltIos)' == 'true'">$(RestoreAdditionalProjectSources);$(KettleJoltFeed)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(KettleJoltIos)' == 'true'">
+    <PackageReference Include="Kettle.Jolt.Native.iOS" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
     <ProjectReference Include="../../modules/Render/Kettle.Render/Kettle.Render.csproj" />

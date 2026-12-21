@@ -622,7 +622,9 @@ public static class PhysicsModule
         return simulate ? runtime.Add(new PhysicsSystem(runtime) { ContentRoot = projectRoot }) : null;
     }
 
-    /// <summary>Whether Jolt's native library loads here (iOS has no NuGet build of it yet).</summary>
-    public static bool Available =>
-        System.Runtime.InteropServices.NativeLibrary.TryLoad("joltc", typeof(JoltPhysicsSharp.Foundation).Assembly, null, out _);
+    /// <summary>Whether Jolt's native code is here: a library beside the program on desktops and Android; on iOS and
+    /// the browser, linked into the app (from our Kettle.Jolt.Native packages), which only a first call can tell.</summary>
+    public static bool Available => OperatingSystem.IsIOS() || OperatingSystem.IsBrowser()
+        ? PhysicsWorld.InitFoundation()
+        : System.Runtime.InteropServices.NativeLibrary.TryLoad("joltc", typeof(JoltPhysicsSharp.Foundation).Assembly, null, out _);
 }

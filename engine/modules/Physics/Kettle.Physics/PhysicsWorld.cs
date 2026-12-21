@@ -47,6 +47,17 @@ namespace Kettle.Physics
     {
         static bool foundationReady;
 
+        /// <summary>Starts Jolt once per process. False when its native code isn't here: on iOS and the browser joltc is
+        /// linked into the app itself, so the call is the only way to find out.</summary>
+        internal static bool InitFoundation()
+        {
+            if (foundationReady) return true;
+            try { foundationReady = Foundation.Init(false); }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+            return foundationReady;
+        }
+
         public readonly JoltPhysicsSharp.PhysicsSystem System;
         readonly BroadPhaseLayerInterfaceTable broadPhaseLayers;
         readonly ObjectLayerPairFilterTable pairFilter;
@@ -66,11 +77,7 @@ namespace Kettle.Physics
 
         public PhysicsWorld(int maxBodies = 65536)
         {
-            if (!foundationReady)
-            {
-                if (!Foundation.Init(false)) throw new InvalidOperationException("Jolt Foundation.Init failed");
-                foundationReady = true;
-            }
+            if (!InitFoundation()) throw new InvalidOperationException("Jolt Foundation.Init failed");
             MaxBodies = maxBodies;
             owners = new object[maxBodies];
             Alive.Made();
@@ -103,7 +110,8 @@ namespace Kettle.Physics
             System.Settings = ps;
             System.Gravity = new Vector3(0, -9.81f, 0);
 
-            int threads = Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
+            // the browser has no threads for Jolt (.NET 10's are experimental): 0 runs its jobs on the calling thread
+            int threads = OperatingSystem.IsBrowser() ? 0 : Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
             var cfg = new JobSystemThreadPoolConfig { maxJobs = 1024, maxBarriers = 8, numThreads = threads };
             jobs = new JobSystemThreadPool(in cfg);
             temp = TempAllocator.CreateImplWithMallocFallback(16 * 1024 * 1024);

@@ -77,7 +77,10 @@ static class AppleChecks
             Expect.That(output.Contains("Meadow on ios"), $"the player started on iOS (its log: {log})\n{output}");
             Expect.That(output.Contains("arguments: --frames 60"), $"the launch arguments reached the player\n{output}");
             Expect.That(output.Contains("Meadow loaded with"), $"it loaded the game from the app\n{output}");
-            string physics = output.Contains("not yet: physics") ? "; physics waits for a Jolt build for iOS" : "";
+            // with natives/jolt's iOS package in its feed (CI packs it first) the player must simulate; without it, a note
+            bool jolt = File.Exists(Path.Combine(Paths.Engine, "natives", "jolt", "out", "feed", "Kettle.Jolt.Native.iOS.1.4.0.nupkg"));
+            if (jolt) Expect.That(!output.Contains("not yet: physics"), $"physics runs on iOS (Kettle.Jolt.Native.iOS is in the feed)\n{output}");
+            string physics = jolt ? "; physics on Jolt" : "; physics waits for natives/jolt's iOS package (not in out/feed)";
             if (output.Contains("no GPU device"))
             {
                 // SDL's Metal back end asks for GPU features a simulator on a virtual Mac (CI) doesn't have; on a Mac's

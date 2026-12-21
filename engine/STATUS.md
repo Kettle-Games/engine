@@ -62,21 +62,20 @@ real output device on that platform hasn't been listened to.
 | Steam Deck (Linux profile) | ✅ | ✅ headless | ✅ | ✅ | ✅ mixes | ✅ played by gamepad here; no real Deck tried |
 | Windows (D3D12) | ✅ CI | ✅ CI | ✅ CI (all checks) | ✅ | mixes | `try-bards.ps1` exists; not run in CI |
 | macOS (Metal) | ✅ CI, `.app` | ✅ CI | ✅ CI (meadow-metal.png) | ✅ (Jolt universal) | mixes | not built: no Mac here, no Bards in CI |
-| iOS (Metal) | ✅ simulator, ad hoc | ✅ 60 frames | ❌ on CI's simulator (its GPU lacks what SDL's Metal needs) | ❌ no Jolt | untested | not built |
+| iOS (Metal) | ✅ simulator, ad hoc | ✅ 60 frames | ❌ on CI's simulator (its GPU lacks what SDL's Metal needs) | ✅ on the simulator (our Kettle.Jolt.Native.iOS); device NativeAOT waits for Xcode 27 on CI (MT4162) | untested | not built |
 | Android (Vulkan) | ✅ CI, arm64 + x64 | ✅ emulator | ✅ emulator | ✅ | untested (emulator has no audio) | not built: Google's SDK host isn't reachable here |
 | Quest (Android, arm64) | same APK path, not in CI | not tried | not tried | ✅ (same as Android) | untested | not built |
 | Web | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 Missing pieces, and whether NuGet has them:
-- **Jolt for iOS**: not in JoltPhysics.Native (what JoltPhysicsSharp uses). NuGet has it in Evergine.Bindings.JoltPhysics
-  (MIT: ios-arm64, iossimulator-arm64, browser-wasm and the desktops and Android), behind a different C API
-  (`JoltC_*`, not `JPH_*`). Using it means moving the Physics module onto that binding everywhere (Intel Macs drop
-  out); asked of the Coordinator before a change that size.
+- **Jolt for iOS**: not in JoltPhysics.Native, so we build joltc from the same sources and pack it ourselves
+  (`natives/jolt`, Kettle.Jolt.Native.iOS 1.4.0). engine-apple.yml builds and packs it before the checks;
+  hosts/PlayerIos references it from `natives/jolt/out/feed`, and Kettle.Physics points Mono's `joltc` at the app itself.
 - **A picture on the iOS simulator**: not a package. The simulator's GPU doesn't meet SDL's Metal requirements; a
   real iPhone (needs a signing identity, `KETTLE_IOS_CODESIGN_KEY`) or a newer simulator should.
 - **Quest as a headset**: the Android OpenXR loader (`libopenxr_loader.so`) isn't on NuGet (OpenXR.Loader there is
   Win32/UWP only, 1.0.10); Khronos ships it on Maven. Until then the Quest build is a flat window.
-- **Web**: SDL has no browser-wasm package (ppy.SDL3-CS has none); Jolt does (Evergine, above). See docs/Web.md.
+- **Web**: SDL has no browser-wasm package (ppy.SDL3-CS has none). Jolt for the browser is ours (`natives/jolt`, Kettle.Jolt.Native.Browser; Physics runs its jobs on one thread there). See docs/Web.md.
 - **Bards on macOS, iOS, Android, Quest**: nothing known to be missing in Kettle; not built because the content and
   the toolchains aren't on one machine. A run on the user's Mac or with an Android SDK would settle it.
 
@@ -847,8 +846,8 @@ runner; the UI overlay is now made only when a shell is used.
   of run 50466451472; this cloud machine can't download artifacts, so it isn't copied here yet.
 
 **Not yet**
-- Physics on iOS: Jolt has no iOS build on NuGet. The player loads bodies but doesn't simulate them, and says so in
-  its log (QUESTIONS.md).
+- Physics on an iPhone itself: the simulator runs Jolt (our package); the device's NativeAOT build waits for Xcode 27
+  on CI (MT4162).
 - A picture from an iPhone: it needs a Mac whose simulator has a full Metal GPU, or a device.
 - Device builds and Mac notarizing need an Apple developer account and CI secrets.
 - Game-written shaders on a Mac need the kept-SPIR-V route too (or Slang later).
