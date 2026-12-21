@@ -22,8 +22,9 @@ only in their notes. Below it, the judgement calls taken while working unattende
    waits for this.
 8. **Unity reference shots:** night from the same camera as Kettle's, a radial wheel, fog, mountains, cliffs, set
    places, a sunset at a known hour.
-9. **Second machine, Steam and devices:** a two-machine session ([docs/TrySession.md](docs/TrySession.md)), a Steam
-   test with two accounts, an Apple developer account and signing key, a real headset and iPhone.
+9. **Second machine, Steam and devices:** a two-machine session ([ports/bards/TrySession.md](ports/bards/TrySession.md)), a Steam
+   test with two accounts, a real headset. You have an iPhone and an Apple developer account: what's left is a
+   signing key and provisioning profile from it, added as CI secrets, for builds that install on your iPhone.
 10. **Two branches waiting for you:** `claude/dreamy-ride-9ngtos` (`docs/Authorship.md`) and
     `claude/jolly-wright-j7buel` (16 Unity screenshots).
 
