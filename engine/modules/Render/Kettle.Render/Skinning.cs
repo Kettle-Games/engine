@@ -102,6 +102,7 @@ public sealed class SkinnedMeshRenderer : Renderer
 
     // what the renderer resolved (one renderer at a time, as for Model)
     internal object resolvedBy, loaded;
+    internal int resolvedAt;   // as Model's
     internal string resolvedModel, resolvedMesh;
     internal Transform resolvedRoot;
     internal int part = -1;                  // the model part drawn

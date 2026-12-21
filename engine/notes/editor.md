@@ -5,6 +5,11 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 47 (Studio focus on a dense spot):** the ~13 ms a frame seen in round 37 (a Studio made while a prop of the
+huge scene is selected starts its camera there) no longer happens: 1.39 ms and 0 B a frame with the pointer moving
+over hundreds of props. editor-huge-scene now measures that case on its own (budget 8 ms), so it can't come back
+unseen. (Run alongside, engine's slow bards-editor-loop said "a script added: 1693 ms … ceiling 1500" here once.)
+
 **Round 46 (past the kernel: 0 left):** Kettle.Shell's 23 went. The thumbnail stage (Thumbnails.cs) moved out of the
 shells' toolkit into its own module, modules/UI/Kettle.UI.Pictures (layer module: Core, Platform, Render, UI; 32 KB
 budget; its own copy of the four picture kinds, since a module can't see the kernel's FileIndex), made by the host and

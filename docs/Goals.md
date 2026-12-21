@@ -216,7 +216,9 @@ and then it comes back as data with both values to pick from.
   - `share` and `get latest` checked against a real remote with two clones, during a live session too
     (`changes-remote`).
   - Restore for files that aren't open, one undoable step, IDs kept, Git LFS files whole (`changes-restore-closed`).
-- **Gap:** pictures of what changed in the Changes panel.
+  - Pictures of what changed: before and after, incoming changes, and conflicts side by side (mine | theirs) with the
+    changed objects outlined (`changes pictures`, `changes-pictures`).
+- **Gap:** those pictures shown in the Changes panel (editor).
 
 ## 10. Lean, fast, and yours
 

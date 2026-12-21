@@ -106,6 +106,25 @@ public sealed class Mesh : Object, ITriangleSource
         return m;
     }
 
+    /// <summary>Takes a mesh asset's fresh copy as its own, in place (its file read again): its arrays, and what the
+    /// renderer draws (the data's lists, a new version).</summary>
+    internal void Take(Mesh from)
+    {
+        indexFormat = from.indexFormat; positions = from.positions; normalArray = from.normalArray; tangentArray = from.tangentArray;
+        uv0 = from.uv0; channel1 = from.channel1; channel2 = from.channel2; colorArray = from.colorArray; weightArray = from.weightArray;
+        poseArray = from.poseArray; subs = from.subs; subColors = from.subColors; box = from.box;
+        var d = from.data;
+        data.Vertices.Clear(); data.Vertices.AddRange(d.Vertices);
+        data.Indices.Clear(); data.Indices.AddRange(d.Indices);
+        data.SubMeshes.Clear(); data.SubMeshes.AddRange(d.SubMeshes);
+        data.Skin.Clear(); data.Skin.AddRange(d.Skin);
+        data.BindPoses.Clear(); data.BindPoses.AddRange(d.BindPoses);
+        data.Extras.Clear(); data.Extras.AddRange(d.Extras);
+        data.Version++;
+        dirty = from.dirty;
+        changes++;
+    }
+
     protected override Object Copy()
     {
         var m = new Mesh

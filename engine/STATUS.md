@@ -2178,7 +2178,7 @@ Fixed on the way:
   | Open to first frame, scripts compiled before | 4.5–5.3 s → 1.3 s | 17–20 s → 6.3 s | 3 s |
   | Open, the first time (compiling the scripts) | 4.1–5.1 s | 17 s (compile ~12 s of it) | 3 s |
   | A method edited, to the new code running (with the 250 ms save wait) | 0.53 s → 0.30 s | 8–12 s → 0.36–0.67 s | 1 s |
-  | A script added | 0.48 s | 8.5–10 s → 0.95 s | 1 s |
+  | A script added | 0.48 s → 0.41 s | 8.5–10 s → 0.95 s → 0.46 s (half the 0.95 s was the game's own second tick, warming up; the check now runs a few frames before the first edit) | 1 s |
   | A method added | 0.27 s | 8.5–10 s → 0.34–0.44 s | 1 s |
   | A field added (patched in place, its initializer's value given to every live object) | 0.33 s → 0.28 s | 8.5–10 s → 4.9 s → 0.34 s | 1 s |
   | A field removed or retyped (the full reload, carrying everything) | 0.32 s | 4.9–5.6 s | 1 s |
@@ -2216,6 +2216,6 @@ Fixed on the way:
   adds the field and updates the constructors; then every live behaviour, the Game and loaded assets of that type get
   the initializer's value (read from a fresh instance), the component's field list is rebuilt, and the runtime's
   reflection caches are cleared (its update handlers, as a hot reload agent runs them), so the inspector and `live`
-  see the field at once. A struct's field, a const, or a static with an initializer still takes the full reload.
+  see the field at once (only the patch's changed types, as dotnet-watch passes them: 0–4 ms). A struct's field, a const, or a static with an initializer still takes the full reload.
 - **Not yet:** a plugin's statics last across Play (Unity reloads plugins too); the
   renderer's 1–2.5 s of the open is the render lane's (llvmpipe pipelines).

@@ -975,8 +975,24 @@ static partial class EditorChecks
         studio.Dispose();
 
         numbers.AddRange(ShellBudget(k, c, prop, 8));
+
+        // Studio made while the prop is selected starts its camera on it: a dense spot (hundreds of props in view)
+        k.Run($"select {Lines.Ref(k.Scene, prop)}", Who.Script);
+        using (var near = new StudioShell(k) { Panels = PanelMode.Focus })
+        {
+            var input = new ShellInput { Pointer = near.ViewRect.Center + new Vector2(30, 20), Dt = 1 / 60f };
+            ShellInput At(int i) => input with { Pointer = input.Pointer + new Vector2(i % 12 * 3, i % 5 * 4) };
+            for (int i = 0; i < 120; i++) near.Frame(At(i), c, null);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            sw.Restart();
+            for (int i = 0; i < 60; i++) near.Frame(At(i), c, null);
+            double ms = sw.Elapsed.TotalMilliseconds / 60;
+            long bytes = (GC.GetAllocatedBytesForCurrentThread() - before) / 60;
+            numbers.Add($"studio focus on a dense spot {ms:0.00} ms {bytes} B");
+            Expect.That(ms < 8, $"studio focus on a dense spot: {ms:0.00} ms a frame (budget 8)");
+        }
         Console.WriteLine("      " + string.Join("; ", numbers));
-        Note.Add($"{k.Scene.Count} objects: " + string.Join("; ", numbers.Take(8)));
+        Note.Add($"{k.Scene.Count} objects: " + string.Join("; ", numbers.Take(8)) + "; " + numbers[^1]);
     }
 
     // ---- what a click in the view selects (both shells, Unity's rule) ----
