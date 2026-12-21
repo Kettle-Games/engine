@@ -371,39 +371,19 @@ public sealed partial class StudioShell
     }
     LiveScene runtimeOf;
     readonly List<(string rowId, string keepId, string keepCommand, string label)> runtimeTexts = new();
-    static readonly Color RuntimeInk = new(0.72f, 0.74f, 0.76f, 1);
 
-    /// <summary>The runtime objects' rows from <paramref name="y"/>: grey, marked runtime, with Keep (it joins the
-    /// scene with its values now). Returns their height.</summary>
+    /// <summary>The game's spawned objects' rows from <paramref name="y"/>, after the scene's own: like any row, with a
+    /// "spawned" tag (EditorSpec 4.1). They go at Stop: no Keep. Returns their height.</summary>
     float RuntimeRows(Rect area, float y)
     {
         var rows = RuntimeObjects();
         if (rows.Count == 0) return 0;
-        var c = ui.Canvas;
-        const float rowH = PanelRowH;
-        c.Text(area.X + 10, y + 8, "SPAWNED WHILE RUNNING", Theme.Dim, TextSize.Small);
         float y0 = y;
-        y += 26;
-        for (int i = 0; i < rows.Count && i < runtimeTexts.Count; i++, y += rowH)
+        for (int i = 0; i < rows.Count && i < runtimeTexts.Count; i++, y += PanelRowH)
         {
-            if (y + rowH < area.Y || y > area.Bottom) continue;
-            var (rowId, keepId, keepCommand, label) = runtimeTexts[i];
-            var row = new Rect(area.X, y, area.W - 4, rowH);
-            ui.Place(rowId, row);
-            bool hover = row.Contains(ui.Input.Pointer);
-            if (hover) { ui.Over(row); c.RoundFill(row, 8, new Color(1, 1, 1, 0.06f)); }
-            Icons.Draw(c, Icon.Object, new Vector2(row.X + 30, row.Center.Y), 13, RuntimeInk with { a = 0.7f });
-            float keepW = FocusChrome.WordWidth(c, Icon.None, "Keep") + 16;
-            var keep = new Rect(row.Right - 4 - keepW, row.Y + 3, keepW, rowH - 6);
-            float tagW = c.Measure("runtime", TextSize.Small) + 12;
-            var tag = new Rect(keep.X - 6 - tagW, row.Center.Y - 8, tagW, 16);
-            var was = c.ClipWithin(new Rect(row.X + 44, row.Y, tag.X - 6 - row.X - 44, row.H));
-            c.Text(row.X + 44, ui.TextY(row), label, RuntimeInk with { a = 0.85f });
-            c.Clip(was);
-            c.RoundFill(tag, 5, new Color(1, 1, 1, 0.10f));
-            c.Text(tag.X + 6, ui.TextY(tag, TextSize.Small), "runtime", Theme.Dim, TextSize.Small);
-            c.RoundFill(keep, 8, new Color(1, 1, 1, hover ? 0.16f : 0.09f));
-            if (FocusChrome.WordButton(ui, keep, Icon.None, "Keep", keepId)) Commands.Send(keepCommand);
+            if (y + PanelRowH < area.Y || y > area.Bottom) continue;
+            var (rowId, _, _, label) = runtimeTexts[i];
+            ObjectRow(new Rect(area.X, y, area.W - 4, PanelRowH), 1, false, false, Icon.Object, label, false, rows[i].activeSelf, false, rowId, null, "spawned");
         }
         return y - y0;
     }

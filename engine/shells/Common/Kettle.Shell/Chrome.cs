@@ -148,12 +148,12 @@ public sealed partial class FocusChrome
         var name = new Rect(kettle.Right + 2, y, MathF.Max(0, toggle.X - 2 - kettle.Right - 2), Btn);
         ui.Place("scene selector", name);
         hover = name.Contains(ui.Input.Pointer);
-        if (scenesOpen) c.RoundFill(name, BtnRadius, ControlOn);
-        else if (hover) c.RoundFill(name, BtnRadius, HoverFill);
-        if (hover) { ui.Over(name); Tip(name, "Scenes: go to, add or remove open scenes"); }
+        if (hover && !scenesOpen) c.RoundFill(name, BtnRadius, HoverFill);
+        if (hover) ui.Over(name);
         float tx = name.X + 8;
+        c.Text(tx + 0.6f, ui.TextY(name), "Scenes", Theme.Text);   // 700: drawn twice, a hair apart
         tx += c.Text(tx, ui.TextY(name), "Scenes", Theme.Text) + 6;
-        Icons.Draw(c, Icon.ChevronDown, new Vector2(tx + 5.5f, name.Center.Y), 11, Theme.Dim);
+        Icons.Draw(c, Icon.ChevronDown, new Vector2(tx + 5.5f, name.Center.Y), 11, Theme.Text);
         if (ui.Clicked(name)) act = SceneAction.Scenes;
         if (IconButton(ui, toggle, Icon.PanelLeft, "scene panel", lit: open, radius: EndRadius, iconSize: 16)) act = SceneAction.Panel;
         if (toggle.Contains(ui.Input.Pointer)) Tip(toggle, "Scene panel", "H");
@@ -406,63 +406,78 @@ public sealed partial class FocusChrome
 
     public static float ChipW(UiCanvas c, string key) => MathF.Ceiling(c.Measure(key, TextSize.Small)) + 10;
 
-    // ---- the scene list ----
+    // ---- the Scenes window (EditorSpec 4.1, R10ScenePick) ----
 
-    readonly List<(string path, string name, bool build)> sceneList = new();
-    string sceneFilter = "", sceneListFor;
-    int sceneListFiles = -1;
+    public enum ScenePick { None, GoTo, Add, Remove, New }
 
-    /// <summary>The scene list under the selector: a filter, the build list, the other scenes, then New scene….
-    /// Returns the scene picked, "+new" for a new one, or null.</summary>
-    public string SceneMenu(Widgets ui, Rect under)
+    readonly List<string> sceneList = new();
+    readonly List<string> sceneNames = new();
+    int sceneListFiles = -1, sceneListOpen = -1;
+    string sceneListActive;
+
+    /// <summary>The Scenes window under the corner's Scenes button: a row per scene in the project, the open ones first
+    /// (soft fill, −), the others with +; a rule, then New scene. A click on a name goes to the scene (alone).</summary>
+    public ScenePick SceneMenu(Widgets ui, Rect under, IReadOnlyList<string> open, out string path)
     {
         var c = ui.Canvas;
-        string query = ui.Focused == "scenes filter" ? ui.Draft : sceneFilter;
-        int files = k.Workspace?.Files.All.Count() ?? 0;   // only while the menu's open
-        if (!ReferenceEquals(query, sceneListFor) || files != sceneListFiles)
+        path = null;
+        int files = k.Workspace?.Files.All.Count() ?? 0;   // only while the window's open
+        int openHash = open.Count;
+        foreach (var o in open) openHash = openHash * 31 + o.GetHashCode();
+        if (files != sceneListFiles || openHash != sceneListOpen || sceneListActive != k.ActiveScene)
         {
-            sceneListFor = query; sceneListFiles = files;
+            sceneListFiles = files; sceneListOpen = openHash; sceneListActive = k.ActiveScene;
             sceneList.Clear();
+            foreach (var o in open) sceneList.Add(o);
             var build = k.Project?.Scenes ?? (IReadOnlyList<string>)Array.Empty<string>();
-            foreach (var s in build)
-                if (Matches(s, query)) sceneList.Add((s, SceneTitle(s), true));
+            foreach (var b in build) if (!sceneList.Contains(b)) sceneList.Add(b);
             if (k.Workspace != null)
                 foreach (var f in k.Workspace.Files.All.Where(f => f.Type == "scene").OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase))
-                    if (!build.Contains(f.Path) && Matches(f.Path, query)) sceneList.Add((f.Path, SceneTitle(f.Path), false));
+                    if (!sceneList.Contains(f.Path)) sceneList.Add(f.Path);
+            sceneNames.Clear();
+            foreach (var sc in sceneList) sceneNames.Add(SceneTitle(sc));
         }
-        const float rowH = 34, w = 300;
-        int builds = 0;
-        foreach (var s in sceneList) if (s.build) builds++;
-        int others = sceneList.Count - builds;
-        float h = 10 + 36 + 8 + (builds > 0 ? 24 + builds * rowH : 0) + (others > 0 ? 24 + others * rowH : 0) + 9 + rowH + 8;
+        const float rowH = 30, gap = 2, w = 230, pad = 6;
+        float h = pad + sceneList.Count * (rowH + gap) + 4 + 1 + 4 + rowH + pad;
         h = MathF.Min(h, c.Height - under.Y - 12);
         var panel = new Rect(under.X, under.Y, w, h);
-        ui.Panel(panel, 20);
-        if (ui.TextField(new Rect(panel.X + 10, panel.Y + 10, w - 20, 36), "scenes filter", sceneFilter, out var typed, "Find a scene..."))
-            sceneFilter = typed ?? "";
-        float y = panel.Y + 10 + 36 + 8;
-        string picked = null;
+        ui.Panel(panel, 14);
         var was = c.ClipWithin(panel);
-        for (int group = 0; group < 2; group++)
+        var pick = ScenePick.None;
+        float y = panel.Y + pad;
+        for (int i = 0; i < sceneList.Count; i++, y += rowH + gap)
         {
-            bool wantBuild = group == 0;
-            if ((wantBuild ? builds : others) == 0) continue;
-            c.Text(panel.X + 16, y + 5, wantBuild ? "IN THE BUILD" : "OTHER SCENES", Theme.Dim);
-            y += 24;
-            foreach (var s in sceneList)
-            {
-                if (s.build != wantBuild) continue;
-                var row = new Rect(panel.X + 6, y, w - 12, rowH - 2);
-                bool open = s.path == k.ActiveScene;
-                if (ItemRow(ui, row, Icon.Scene, s.name, open ? "open" : null, "scenes " + s.name, open)) picked = s.path;
-                y += rowH;
-            }
+            string sc = sceneList[i];
+            bool isOpen = i < open.Count;
+            var row = new Rect(panel.X + pad, y, w - 2 * pad, rowH);
+            var btn = new Rect(row.Right - 3 - 24, row.Center.Y - 12, 24, 24);
+            ui.Place("scenes " + sceneNames[i], row);
+            bool over = row.Contains(ui.Input.Pointer), overBtn = btn.Contains(ui.Input.Pointer);
+            if (over) ui.Over(row);
+            if (isOpen) c.RoundFill(row, BtnRadius, new Color(1, 1, 1, over ? 0.2f : 0.14f));
+            else if (over) c.RoundFill(row, BtnRadius, new Color(1, 1, 1, 0.08f));
+            Icons.Draw(c, Icon.Scene, new Vector2(row.X + 10 + 7, row.Center.Y), 14, Theme.Text);
+            var clip = c.ClipWithin(new Rect(row.X + 33, row.Y, btn.X - 4 - row.X - 33, row.H));
+            c.Text(row.X + 33, ui.TextY(row), sceneNames[i], Theme.Text);
+            if (isOpen) c.Text(row.X + 33.6f, ui.TextY(row), sceneNames[i], Theme.Text);   // 600: drawn twice, a hair apart
+            c.Clip(clip);
+            ui.Place((isOpen ? "scenes remove " : "scenes add ") + sceneNames[i], btn);
+            if (overBtn) c.RoundFill(btn, 7, new Color(1, 1, 1, 0.16f));
+            Icons.Draw(c, isOpen ? Icon.Remove : Icon.Add, btn.Center, 13, Theme.Text);
+            if (ui.Clicked(btn)) { pick = isOpen ? ScenePick.Remove : ScenePick.Add; path = sc; }
+            else if (ui.Clicked(row)) { pick = ScenePick.GoTo; path = sc; }
         }
-        c.Fill(new Rect(panel.X + 14, y + 4, w - 28, 1), Separator);
-        y += 9;
-        if (ItemRow(ui, new Rect(panel.X + 6, y, w - 12, rowH - 2), Icon.Add, "New scene...", null, "scenes new")) picked = "+new";
+        c.Fill(new Rect(panel.X + pad + 4, y + 2, w - 2 * pad - 8, 1), Separator);
+        y += 2 + 1 + 4;
+        var add = new Rect(panel.X + pad, y, w - 2 * pad, rowH);
+        ui.Place("scenes new", add);
+        bool overNew = add.Contains(ui.Input.Pointer);
+        if (overNew) { ui.Over(add); c.RoundFill(add, BtnRadius, new Color(1, 1, 1, 0.08f)); }
+        Icons.Draw(c, Icon.Add, new Vector2(add.X + 17, add.Center.Y), 14, Theme.Text);
+        c.Text(add.X + 33, ui.TextY(add), "New scene", Theme.Text);
+        if (ui.Clicked(add)) pick = ScenePick.New;
         c.Clip(was);
-        return picked;
+        return pick;
     }
 
     static bool Matches(string text, string query) => string.IsNullOrEmpty(query) || text.Contains(query, StringComparison.OrdinalIgnoreCase);

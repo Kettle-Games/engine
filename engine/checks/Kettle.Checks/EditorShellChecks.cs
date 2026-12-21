@@ -175,8 +175,21 @@ static partial class EditorChecks
         Expect.That(Shown("hierarchy World") && At("hierarchy World").X < m + FocusChrome.Corner && At("hierarchy World").Y > m + FocusChrome.Head,
             "H grows the scene corner into the scene panel, the hierarchy under its header");
         Expect.That(At("kettle menu").Y < m + 10 && At("scene panel").Y < m + 10, "the corner's header stays where it was");
-        Expect.That(Shown("scene meadow") && At("scene meadow").Bottom < At("new object").Y && At("new scene").Y < At("scene meadow").Y,
-            "the scene panel: Scenes (with +) above the Hierarchy (with +)");
+        Expect.That(Shown("new object") && Shown("scene meadow") && At("new object").Bottom < At("scene meadow").Y && At("scene meadow").Bottom <= At("hierarchy World").Y,
+            "the scene panel: Hierarchy (with +), then the open scene's header, then its objects");
+        Click("scene meadow");
+        Expect.That(!Shown("hierarchy World"), "the header folds its scene");
+        Click("scene meadow");
+        Expect.That(Shown("hierarchy World"), "and opens it");
+        // hover: the Active switch at the row's right end; an inactive row is dimmed, nothing else
+        var oakRow = At("hierarchy World/Oak");
+        d.Frame(rest with { Pointer = oakRow.Center }); d.Frame(rest with { Pointer = oakRow.Center });
+        Expect.That(Shown("row active") && At("row active").Right <= oakRow.Right && At("row active").W == 24 && At("row active").H == 14, "hover: a 24 × 14 Active switch at the row's end");
+        d.Click(At("row active").Center); Run(5);
+        Expect.That(!k.Scene.FindPath("World/Oak").Active, "its switch turns the object off");
+        d.Frame(rest with { Pointer = oakRow.Center }); d.Frame(rest with { Pointer = oakRow.Center });
+        d.Click(At("row active").Center); Run(5);
+        Expect.That(k.Scene.FindPath("World/Oak").Active, "and on");
         Expect.That(At("hierarchy World").H == 28 && At("hierarchy World/Oak").Y > At("hierarchy World").Y, "the tree in 28-point rows");
         Click("hierarchy World/Ground");
         Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]) == "World/Ground", "a row selects");
@@ -296,13 +309,21 @@ static partial class EditorChecks
         k.Run("select World/Oak", Who.Script);
         Key(ViewKeys.H);
 
-        // ---- the scene selector: the build list, other scenes, New scene… ----
+        // ---- the Scenes window: a row per scene, the open ones first (−), the others (+), then New scene ----
         Click("scene selector");
-        Expect.That(Shown("scenes meadow") && Shown("scenes new") && Shown("scenes filter"), "the scene list: meadow, New scene…, a filter");
+        Expect.That(Shown("scenes meadow") && Shown("scenes remove meadow") && Shown("scenes new") && !Shown("scenes filter"), "the Scenes window: meadow (open, −), New scene");
         Click("scenes new");
         Expect.That(k.ActiveScene == "scenes/New scene.scene.json" && k.Scene.Count == 0, $"New scene… makes an empty scene and opens it ({k.ActiveScene})");
         Click("scene selector");
-        Expect.That(Shown("scenes New scene") && Shown("scenes meadow"), "the new scene is listed under other scenes");
+        Expect.That(Shown("scenes New scene") && Shown("scenes meadow") && Shown("scenes add meadow") && At("scenes New scene").Y < At("scenes meadow").Y,
+            "the new scene is open, listed first; meadow with +");
+        Click("scenes add meadow");
+        Expect.That(studio.OpenScenes.Count == 2 && studio.OpenScenes[1] == "scenes/meadow.scene.json" && k.ActiveScene == "scenes/New scene.scene.json" && Shown("scenes remove meadow"),
+            "+ adds meadow alongside");
+        Click("scenes remove meadow");
+        Expect.That(studio.OpenScenes.Count == 1 && Shown("scenes add meadow"), "− takes it out again");
+        Click("scenes remove New scene");
+        Expect.That(studio.OpenScenes.Count == 1, "the last open scene stays");
         Click("scenes meadow");
         Expect.That(k.ActiveScene == "scenes/meadow.scene.json", "picking meadow opens it again");
 

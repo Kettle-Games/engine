@@ -5,6 +5,21 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 2c: the Scenes window and the hierarchy as one list (EditorSpec 4.1).** Picture:
+`docs/status/editor/r10-scenes.png` (R10ScenePick board, ours; R10Scenes board, ours with Menu added, ours with the hover switch).
+- **Scenes window** (`FocusChrome.SceneMenu`), 230 wide at left 52, top 56. A row per scene, the open ones first: soft
+  fill and − for open scenes, + for the others. Then a rule and New scene. A name goes to its scene alone; + adds it
+  alongside; − takes it out, but never the last one.
+- **The open scenes are the shell's** (`StudioShell.OpenScenes`, active one included) until the kernel holds a set.
+  + loads the scene's doc (`Workspace.Open`) without making it active. Another open scene lists its top objects; a
+  click on one makes that scene the active one (where edits go) and selects it.
+- **Hierarchy**: the "Hierarchy" header (+), the filter, then a header row per open scene (▾, name, count; a click
+  folds it), its objects indented a level, the game's spawned objects after them with a "spawned" tag (no Keep, no
+  grey), then *Kept between scenes*. Inactive objects at .45. Under the pointer: a 24 × 14 Active switch at the row's
+  end (`active <obj> on|off`).
+- Not yet: drag between scenes (needs a kernel move-to-scene); deeper rows of non-active scenes; the dashed outline
+  for spawned objects in the world.
+
 **Round 27, step 2b: Save play mode edits per object (engine's 8ea764e), quiet switches.** Picture:
 `docs/status/editor/r10-inspector-save-edits.png` (R10RunTest board, ours off, R10RunEdit board, ours on with its tooltip).
 - The inspector, running, for an object the scene has: *Save play mode edits* above the name (34 high, radius 11; .08 off,
