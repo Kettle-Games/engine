@@ -500,6 +500,41 @@ docs/status/unity-vs-kettle-ui.png.
   `ServerTime`, PlayerController's `NetworkConfig`, SlotPreviews' studio camera, GroundFog's Blit and SetIndices,
   three Atmosphere members, and BardOutfit setting a skinned mesh's bounds.
 
+### Jolt for iOS and the web: Evergine's bindings (spike, 21 Dec)
+
+The Physics module was moved from JoltPhysicsSharp 2.30.0 (natives: JoltPhysics.Native 1.4.0) to
+Evergine.Bindings.JoltPhysics 2026.12.13.42 (MIT), on a local branch. The patch is kept as `notes/jolt-evergine.patch`
+(apply with `git am`); `next` still runs JoltPhysicsSharp until the user decides. The new package has natives for
+iOS (device and simulator, linked statically) and the web, which JoltPhysics.Native lacks.
+
+- **What changed**: a small wrapper, `Jolt.cs` (Shape, BodyID, BodyInterface over the raw P/Invoke). The rest of
+  the module keeps its shape. Collector callbacks can't stop a query early, so Closest and Any filter in C#; the
+  results are the same. The bindings hand out one shared wrapper for a system's body interface and narrow-phase
+  query, so these are asked for at each use (keeping them crashed the second world in physics-ball).
+- **Checks on Linux, new backend**: the fast suite passes (205, 0 failed). Also passing: bards-play, bards-soak,
+  bards-pad, bards-overworld-alone, net-bards-room, net-bards-soak (12 min), physics-ball, physics-kinematic-switch,
+  meadow-physics, deterministic, terrain-scene, net-follower-physics and binary-needs (the Windows DLL needs no C++
+  runtime).
+- **The same ride on both backends** (bards-play traced every step, 886 steps): horse at most 0.005 mm apart,
+  caravan at most 0.004 mm, turns under 0.002°, and the same end positions bit for bit. The bard while walking and
+  climbing is at most 1.0 mm apart (rms 0.3 mm). The same backend run twice differs by 0.18 mm in the first 200
+  steps, and not at all for the horse and caravan.
+- **Allocation**: physics-ball and terrain-scene stay at 0 B a frame. bards-soak: 1.4 MB a game minute (old: 1.6),
+  working set 537 → 540 MB (old: 514 → 518).
+- **Speed** (2,000 static boxes and 300 balls, three runs): a step takes 0.58–0.66 ms (old: 0.69–0.77). A raycast
+  takes 1.2 µs (old: 1.9) and a sphere cast 1.2–1.6 µs (old: 1.9–2.2). CheckSphere is slower, 1.05–1.36 µs (old:
+  0.9), because it can't stop at the first hit.
+- **Size**: the Linux native grows from 2.1 to 3.7 MB (3.1 stripped). Windows shrinks from 3.5 to 1.8 MB. The Android
+  natives ship with debug info (31 MB for arm64, 27 MB for x64; the x64 one strips to 3.6 MB). An APK grows by that
+  much unless the build strips them. The managed DLL is 166 KB (old: 465 KB).
+- **Lost**: Intel Macs (no osx-x64). Kettle's macos target is already arm64 only, so only an editor on an Intel Mac
+  would lose physics.
+- **Small differences**: collide queries can't choose "collide with every edge" (Jolt's default is active edges
+  only), which ComputePenetration and overlaps used. No check or the ride shows a difference from it.
+- **Jolt versions**: neither package names the Jolt release it builds. Both build from a Jolt git checkout
+  (amerkoleci/joltc at 61c9435; EvergineTeam/JoltPhysicsC, pinned by a submodule that can't be read from here).
+- **Not yet tried**: the iOS simulator and the APK (CI only); the web.
+
 ## Questions
 
 - The map's light rim (above): GameUI could take a circle clip from a Graphic's material through a hook that the
@@ -561,3 +596,7 @@ through `Runtime.AssetLoaders`.)
     from before and puts it back in Stop and Play, so whichever lane calls them gets it. Refused while stopped
     (there's no running copy apart from the base then). Only flat data assets: a prefab file's field has no loaded
     copy to change.
+- **Moving the start scene's file** (21 Dec): `file move` doesn't rewrite `kettle.project.json` (`start`, `scenes`),
+  so the project then names a file that's gone. Safer, simpler choice for now: `Kernel.Open` falls back to the first
+  listed scene still on disk (else none) with a warning, instead of throwing. Rewriting the project file on a move
+  is the better end state, once the project file is a kernel document with its own undo.

@@ -63,7 +63,22 @@ static class OpenScenesChecks
         Expect.That(k.Feed.Recent.Any(e => e.Kind == EntryKind.Context && e.Label == "close " + Cave), "closing is in the feed");
         KernelChecks.Ok(k, $"open \"{Cave}\"");
         Expect.That(k.ActiveScene == Cave && k.Scene.Get(world.Id) != null, "opening without additive makes it active, World and all");
-        Note.Add("open beside/close in the feed, move between scenes: one step, both files, undo/redo, close writes first");
+        Expect.That(k.Workspace.OpenScenes.Count == 1 && !k.Workspace.Scenes.ContainsKey(meadow), "…and alone: the meadow closed (Unity's single-mode load)");
+
+        // without additive, a scene that's open already only becomes the active one; one that isn't replaces the set,
+        // the others' changes written first
+        KernelChecks.Ok(k, $"open \"{meadow}\" additive");
+        KernelChecks.Ok(k, $"open \"{meadow}\"");
+        Expect.That(k.ActiveScene == meadow && k.Workspace.OpenScenes.Count == 2, "an open scene opened again is made active, the set kept");
+        KernelChecks.Ok(k, $"open \"{Cave}\"");
+        KernelChecks.Ok(k, "create Pebble");
+        var pebble = k.Scene.FindPath("Pebble") ?? throw new CheckFailed("Pebble made in the cave");
+        const string Den = "scenes/den.scene.json";
+        KernelChecks.Ok(k, $"file create \"{Den}\" {JsonSerializer.Serialize(CaveBody.Replace("Cave", "Den").Replace("43617665", "44656e00"))}");
+        string answer = KernelChecks.Ok(k, $"open \"{Den}\"");
+        Expect.That(k.ActiveScene == Den && k.Workspace.OpenScenes.Count == 1, $"a scene not open replaces both ({answer})");
+        Expect.That(File.ReadAllText(Path.Combine(dir, Cave)).Contains(pebble.Id.ToString()), "the cave's new Pebble written before it closed");
+        Note.Add("open beside/close in the feed, open alone closes the rest, move between scenes: one step, both files, undo/redo, close writes first");
     }
 
     [Check("session-open-scenes", Order = 88)]
@@ -97,5 +112,35 @@ static class OpenScenesChecks
         Expect.That(bo.Kernel.Scene.Get(world) != null && bo.Kernel.Workspace.Scene(Cave).Data.Get(world) == null, "Mira's undo reaches Bo");
         room.Same("after the undo");
         Note.Add("a move between scenes is shared: every copy opens the scene it names");
+    }
+
+    /// <summary>A killed session's changes come back in every scene they were made in, and renaming or moving the start
+    /// scene's file doesn't stop the project opening; the active scene follows its file when that moves.</summary>
+    [Check("open-scenes-recover", Order = 88)]
+    static void Recover()
+    {
+        string dir = Paths.Scratch("open-scenes-recover");
+        KernelChecks.CopyMeadow(dir);
+        const string Field = "scenes/field.scene.json";
+        ObjectId rocks;
+        {
+            var k = Kernel.Kernel.Open(dir);
+            KernelChecks.Ok(k, CreateCave);
+            KernelChecks.Ok(k, $"open \"{Cave}\" additive");
+            rocks = k.Workspace.Scene(Cave).Data.FindPath("Rocks").Id;
+            string meadow = k.ActiveScene;
+            KernelChecks.Ok(k, $"open \"{Cave}\"");                // already open: it becomes active, the meadow stays
+            KernelChecks.Ok(k, $"rename #{rocks} Boulders");    // an edit in the scene beside the start scene
+            KernelChecks.Ok(k, $"open \"{meadow}\"");
+            KernelChecks.Ok(k, $"file move \"{k.ActiveScene}\" \"{Field}\"");
+            Expect.Equal(Field, k.ActiveScene, "the active scene follows its file");
+            KernelChecks.Ok(k, "rename World Land");             // still addressed by name: the active scene is the field
+            k.Log.Dispose();                                     // killed: nothing saved but the files themselves
+        }
+        using var k2 = Kernel.Kernel.Open(dir);                  // the start scene's file is gone: opens anyway
+        Expect.That(k2.Workspace.Scenes.TryGetValue(Cave, out var cave) && cave.Data.Get(rocks)?.Name == "Boulders", "the cave's change came back (recovery opened the cave)");
+        Expect.That(k2.Workspace.Scenes.TryGetValue(Field, out var field) && field.Data.FindPath("Land") != null, "the field's change came back");
+        Expect.That(k2.ActiveScene != null, "and one of them is active");
+        Note.Add($"recovered {k2.Recovered} line(s) into {string.Join(", ", k2.Workspace.OpenScenes)}; a project whose start scene moved still opens");
     }
 }

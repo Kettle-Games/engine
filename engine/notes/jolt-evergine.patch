@@ -1,0 +1,1088 @@
+From 87c2fdb1f6b7c909d0e6568acb8b592bf7d8840b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 12:08:17 +0000
+Subject: [PATCH] Spike: Physics on Evergine.Bindings.JoltPhysics (iOS, web
+ natives); bards-play can trace bodies per step
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ks7KAv1HydmgXHB6SMEhxX
+---
+ engine/Directory.Packages.props               |   2 +-
+ engine/THIRD_PARTY.md                         |   2 +-
+ engine/checks/Kettle.Checks/AndroidChecks.cs  |   2 +-
+ .../checks/Kettle.Checks/BardsPlayChecks.cs   |  42 ++++--
+ engine/checks/Kettle.Checks/ShipChecks.cs     |  14 +-
+ .../Physics/Kettle.Physics/Components.cs      |  38 ++---
+ engine/modules/Physics/Kettle.Physics/Jolt.cs | 106 +++++++++++++
+ .../Kettle.Physics/Kettle.Physics.csproj      |   2 +-
+ .../Physics/Kettle.Physics/Penetration.cs     |   2 +-
+ .../Physics/Kettle.Physics/PhysicsSystem.cs   |  12 +-
+ .../Kettle.Physics/PhysicsWorld.Queries.cs    | 118 ++++++++-------
+ .../Physics/Kettle.Physics/PhysicsWorld.cs    | 142 +++++++++++-------
+ .../modules/Physics/Kettle.Physics/Shapes.cs  |  59 ++++++--
+ .../modules/Terrain/Kettle.Terrain/Terrain.cs |   2 +-
+ 14 files changed, 372 insertions(+), 171 deletions(-)
+ create mode 100644 engine/modules/Physics/Kettle.Physics/Jolt.cs
+
+diff --git a/engine/Directory.Packages.props b/engine/Directory.Packages.props
+index 1bc300a..71ee705 100644
+--- a/engine/Directory.Packages.props
++++ b/engine/Directory.Packages.props
+@@ -8,7 +8,7 @@
+     <PackageVersion Include="ppy.SDL3-CS" Version="$(KettleSdlVersion)" />
+     <PackageVersion Include="Vortice.Dxc" Version="3.9.0" />
+     <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
+-    <PackageVersion Include="JoltPhysicsSharp" Version="2.30.0" />
++    <PackageVersion Include="Evergine.Bindings.JoltPhysics" Version="2026.12.13.42" />
+     <PackageVersion Include="LiteNetLib" Version="2.1.5" />
+     <PackageVersion Include="Steamworks.NET" Version="2024.8.0" />
+     <PackageVersion Include="StbImageWriteSharp" Version="1.16.7" />
+diff --git a/engine/THIRD_PARTY.md b/engine/THIRD_PARTY.md
+index 5c74237..a37b37e 100644
+--- a/engine/THIRD_PARTY.md
++++ b/engine/THIRD_PARTY.md
+@@ -15,7 +15,7 @@ added when the milestone that uses it starts, and its licence is re-checked then
+ | SharpGLTF.Core | 1.0.7 | MIT | reading glTF (.glb) models in the editor and build (the Render module's import part; never in the player) | 4 |
+ | StbTrueTypeSharp | 1.26.13 | public domain / MIT | baking font atlases for the UI | 6 |
+ | Microsoft.CodeAnalysis.CSharp (Roslyn) | 5.0.0 | MIT | compiling a game's scripts in the editor, and the Unity converter's script inventory and rewriter (editor side only; never in the player) | 5 |
+-| JoltPhysicsSharp (C# bindings) + JoltPhysics.Native (joltc + Jolt Physics) | 2.30.0 / 1.4.0 | MIT (bindings, joltc, Jolt) | rigid bodies, colliders and queries (the Physics module) | 8 |
++| Evergine.Bindings.JoltPhysics (C# bindings + JoltPhysicsC + Jolt Physics, native for Windows, Linux, macOS arm64, Android, iOS and the web) | 2026.12.13.42 | MIT (bindings, JoltPhysicsC, Jolt) | rigid bodies, colliders and queries (the Physics module, through `modules/Physics/Kettle.Physics/Jolt.cs`) | 8 |
+ | LiteNetLib | 2.1.5 | MIT | UDP rooms for networked games: reliable-ordered and unreliable messages (the Net module; in the player) | 12b |
+ | Steamworks.NET | 2024.8.0 | MIT | C# bindings to Steam for the Net module's optional Steam transport (`modules/Net/Kettle.Net.Steam`; in the player). Ships no native code: Valve's `steam_api` library is under the Steamworks SDK agreement, not a permissive licence, so it is never in this repository; a game that uses Steam ships its own, and the player loads it only with `--steam` | 12b |
+ | Tracy-CSharp (native TracyClient only) + Tracy | 0.13.1 | MIT (package) / BSD-3-Clause (Tracy) | the profiler: zones, frame marks and plots, loaded only with `--profile` or `KETTLE_PROFILE=1` (Windows and Linux x64; the engine's own bindings in `platform/Kettle.Platform/Diagnostics/Profiler.cs`) | 4 |
+diff --git a/engine/checks/Kettle.Checks/AndroidChecks.cs b/engine/checks/Kettle.Checks/AndroidChecks.cs
+index dd041e9..2c3c81c 100644
+--- a/engine/checks/Kettle.Checks/AndroidChecks.cs
++++ b/engine/checks/Kettle.Checks/AndroidChecks.cs
+@@ -41,7 +41,7 @@ static class AndroidChecks
+         {
+             var names = zip.Entries.Select(e => e.FullName).ToHashSet();
+             foreach (string abi in new[] { "arm64-v8a", "x86_64" })
+-                foreach (string lib in new[] { "libSDL3.so", "libjoltc.so" })
++                foreach (string lib in new[] { "libSDL3.so", "libJoltC.so" })
+                     Expect.That(names.Contains($"lib/{abi}/{lib}"), $"the APK carries {lib} for {abi}");
+             Expect.That(names.Contains("assets/build.json") && names.Contains("assets/files.txt"), "the APK carries build.json and files.txt");
+             Expect.That(names.Count(n => n.StartsWith("assets/content/shaders/") && n.EndsWith(".spv")) >= 6, "SPIR-V shaders cooked into the APK");
+diff --git a/engine/checks/Kettle.Checks/BardsPlayChecks.cs b/engine/checks/Kettle.Checks/BardsPlayChecks.cs
+index 7d88101..c2c9061 100644
+--- a/engine/checks/Kettle.Checks/BardsPlayChecks.cs
++++ b/engine/checks/Kettle.Checks/BardsPlayChecks.cs
+@@ -134,9 +134,10 @@ static partial class BardsPlayChecks
+         Expect.That(bard != null, "a PlayerController in the Overworld");
+         // the body the controller drives (Bards keeps it on "Player View", beside the controller's object)
+         var body = (bard.GetType().GetProperty("Body")?.GetValue(bard) as Kettle.Physics.Rigidbody)?.transform ?? bard.transform;
++        StartTrace(body);
+         var start = body.position;
+         Kettle.Platform.Keyboard.Hold(26, true);   // W
+-        try { for (int i = 0; i < 120; i++) { InputDevices.Read(); r.Step(); } }
++        try { for (int i = 0; i < 120; i++) { InputDevices.Read(); Step(r); } }
+         finally { Kettle.Platform.Keyboard.ReleaseHeld(); InputDevices.Read(); }
+         var end = body.position;
+         float walked = p.Walked = new Vector2(end.X - start.X, end.Z - start.Z).Length();
+@@ -156,6 +157,26 @@ static partial class BardsPlayChecks
+         return p;
+     }
+ 
++    // KETTLE_PHYS_TRACE=file: every step from the first walk on, the bard's body, the horse and the caravan (positions
++    // and rotations, round-trip floats), to compare physics back ends frame by frame.
++    static System.IO.StreamWriter traceOut;
++    static Transform traceBody, traceHorse, traceCaravan;
++    static int traceStep;
++    static void StartTrace(Transform body)
++    {
++        traceBody = body; traceHorse = traceCaravan = null; traceStep = 0;
++        traceOut?.Dispose(); traceOut = null;
++        if (Environment.GetEnvironmentVariable("KETTLE_PHYS_TRACE") is { Length: > 0 } path)
++            traceOut = new System.IO.StreamWriter(path) { AutoFlush = true };
++    }
++    static void Step(Runtime r)
++    {
++        r.Step();
++        if (traceOut == null) return;
++        static string P(Transform t) => t == null ? "-" : FormattableString.Invariant($"{t.position.X:R} {t.position.Y:R} {t.position.Z:R} {t.rotation.X:R} {t.rotation.Y:R} {t.rotation.Z:R} {t.rotation.W:R}");
++        traceOut.WriteLine($"{traceStep++}|{P(traceBody)}|{P(traceHorse)}|{P(traceCaravan)}");
++    }
++
+     /// <summary>Riding, as a player does it. The bard stands at the nearest caravan's coupler and presses E (Interact: attach
+     /// mode), then at the nearest horse's hitch and presses E (the caravan hitches behind it). Then E beside the horse
+     /// mounts it, and W held for three seconds rides it on, the caravan trailing. Returns how far the horse went.</summary>
+@@ -173,6 +194,7 @@ static partial class BardsPlayChecks
+ 
+         // hitching: E at the caravan's coupler, then E at the horse's hitch
+         var caravan = All(r, "Caravan").OrderBy(c => Vector3.DistanceSquared(c.transform.position, horse.transform.position)).FirstOrDefault();
++        traceHorse = horse.transform; traceCaravan = caravan?.transform;
+         Expect.That(caravan != null, "the Overworld has a caravan");
+         var coupler = (Get(caravan, "Coupler") as Behaviour)!.transform;
+         StandBy(r, body, coupler.position, caravan.transform.rotation * Vector3.UnitZ, 1.0f);
+@@ -184,7 +206,7 @@ static partial class BardsPlayChecks
+         StandBy(r, body, hitch.position, -(horse.transform.rotation * Vector3.UnitZ), 1.0f);
+         facing = Facing();
+         Press(r, 8);
+-        for (int i = 0; i < 10; i++) r.Step();
++        for (int i = 0; i < 10; i++) Step(r);
+         var point = Get(caravan, "AttachedTo") as Behaviour;
+         lock (log) log.Add($"---- E at {horse.name}'s hitch (facing {facing}): {caravan.name} on {point?.name ?? "nothing"} at {caravan.transform.position} ----");
+         Expect.That(point != null && point.transform.parent == horse.transform, $"E at the horse's hitch hitches {caravan.name} to it (facing {facing})");
+@@ -220,8 +242,8 @@ static partial class BardsPlayChecks
+                 }
+             }
+         }
+-        for (int i = 0; i < 120 && !Riding(); i++) { InputDevices.Read(); r.Step(); CameraOutside("mounting"); }
+-        for (int i = 0; i < 60; i++) { InputDevices.Read(); r.Step(); CameraOutside("mounted"); }
++        for (int i = 0; i < 120 && !Riding(); i++) { InputDevices.Read(); Step(r); CameraOutside("mounting"); }
++        for (int i = 0; i < 60; i++) { InputDevices.Read(); Step(r); CameraOutside("mounted"); }
+         lock (log) log.Add($"---- E by {horse.name} (facing {facing}): riding {Riding()}, bard at {body.position}, horse at {horse.transform.position} ----");
+         Expect.That(Riding(), $"E beside {horse.name} mounts it (facing {facing})");
+ 
+@@ -231,7 +253,7 @@ static partial class BardsPlayChecks
+         float Reach() { var d = hitch.position - caravan.transform.position; return new Vector2(d.X, d.Z).Length(); }
+         float reachStart = Reach();
+         Kettle.Platform.Keyboard.Hold(26, true);   // W
+-        try { for (int i = 0; i < 180; i++) { InputDevices.Read(); r.Step(); CameraOutside("riding"); } }
++        try { for (int i = 0; i < 180; i++) { InputDevices.Read(); Step(r); CameraOutside("riding"); } }
+         finally { Kettle.Platform.Keyboard.ReleaseHeld(); InputDevices.Read(); }
+         var end = horse.transform.position;
+         var cartEnd = caravan.transform.position;
+@@ -289,7 +311,7 @@ static partial class BardsPlayChecks
+         {
+             for (int i = 0; i < 180; i++)
+             {
+-                InputDevices.Read(); r.Step();
++                InputDevices.Read(); Step(r);
+                 grabbed |= Climbing();
+                 top = MathF.Max(top, body.position.Y);
+             }
+@@ -297,7 +319,7 @@ static partial class BardsPlayChecks
+         finally { Kettle.Platform.Keyboard.ReleaseHeld(); InputDevices.Read(); }
+         float climbed = top - start.Y;
+         lock (log) log.Add($"---- climbing {wallCollider.name} ({wallCollider.bounds.size.Y:F1} m tall) from {start}: grabbed {grabbed}, {climbed:F2} m up, now at {body.position}, climbing {Climbing()} ----");
+-        for (int i = 0; i < 90; i++) { InputDevices.Read(); r.Step(); }   // let go: it drops or stands on top
++        for (int i = 0; i < 90; i++) { InputDevices.Read(); Step(r); }   // let go: it drops or stands on top
+         Expect.That(grabbed, $"Shift+W into {wallCollider.name} grabs on");
+         Expect.That(climbed > 2f, $"and climbs it ({climbed:F2} m in 3 s)");
+         return climbed;
+@@ -320,15 +342,15 @@ static partial class BardsPlayChecks
+         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-from.X, -from.Z));
+         if (body.GetComponent<Kettle.Physics.Rigidbody>() is { } rb) { rb.position = stand; rb.rotation = turn; rb.linearVelocity = Vector3.Zero; }
+         body.SetPositionAndRotation(stand, turn);
+-        for (int i = 0; i < 30; i++) { InputDevices.Read(); r.Step(); }
++        for (int i = 0; i < 30; i++) { InputDevices.Read(); Step(r); }
+     }
+ 
+     /// <summary>A key pressed for a few frames, then let go, as the player's keyboard reads it.</summary>
+     static void Press(Runtime r, int scancode)
+     {
+         Kettle.Platform.Keyboard.Hold(scancode, true);
+-        try { for (int i = 0; i < 4; i++) { InputDevices.Read(); r.Step(); } }
++        try { for (int i = 0; i < 4; i++) { InputDevices.Read(); Step(r); } }
+         finally { Kettle.Platform.Keyboard.ReleaseHeld(); InputDevices.Read(); }
+-        r.Step();
++        Step(r);
+     }
+ }
+diff --git a/engine/checks/Kettle.Checks/ShipChecks.cs b/engine/checks/Kettle.Checks/ShipChecks.cs
+index 71dc1df..f36dea7 100644
+--- a/engine/checks/Kettle.Checks/ShipChecks.cs
++++ b/engine/checks/Kettle.Checks/ShipChecks.cs
+@@ -29,21 +29,21 @@ static class ShipChecks
+         }
+         var sdlWin = Binaries.Read(Find("ppy.sdl3-cs", "win-x64", "SDL3.dll"));
+         Expect.That(sdlWin.Libraries.Contains("KERNEL32.dll") && sdlWin.Libraries.Contains("HID.DLL"), "SDL3.dll imports: " + string.Join(", ", sdlWin.Libraries));
+-        var joltWin = Binaries.Read(Find("joltphysics.native", "win-x64", "joltc.dll"));
++        var joltWin = Binaries.Read(Find("evergine.bindings.joltphysics", "win-x64", "JoltC.dll"));
+         foreach (var lib in sdlWin.Libraries.Concat(joltWin.Libraries))
+-            Expect.That(Binaries.IsSystem(lib, windows: true), $"{lib} (needed by SDL3.dll or joltc.dll) is part of Windows");
++            Expect.That(Binaries.IsSystem(lib, windows: true), $"{lib} (needed by SDL3.dll or JoltC.dll) is part of Windows");
+         var sdlLinux = Binaries.Read(Find("ppy.sdl3-cs", "linux-x64", "libSDL3.so"));
+-        var joltLinux = Binaries.Read(Find("joltphysics.native", "linux-x64", "libjoltc.so"));
+-        Expect.That(joltLinux.Libraries.Contains("libstdc++.so.6"), "libjoltc.so needs: " + string.Join(", ", joltLinux.Libraries));
++        var joltLinux = Binaries.Read(Find("evergine.bindings.joltphysics", "linux-x64", "libJoltC.so"));
++        Expect.That(joltLinux.Libraries.Contains("libstdc++.so.6"), "libJoltC.so needs: " + string.Join(", ", joltLinux.Libraries));
+         Expect.That(sdlLinux.Glibc != null && joltLinux.Glibc != null, "glibc versions read");
+         foreach (var lib in sdlLinux.Libraries.Concat(joltLinux.Libraries))
+-            Expect.That(Binaries.IsSystem(lib, windows: false), $"{lib} (needed by libSDL3.so or libjoltc.so) is part of Linux");
++            Expect.That(Binaries.IsSystem(lib, windows: false), $"{lib} (needed by libSDL3.so or libJoltC.so) is part of Linux");
+         // macOS: system libraries by path, everything else beside the program
+         var sdlMac = Binaries.Read(Find("ppy.sdl3-cs", "osx-arm64", "libSDL3.dylib"));
+-        var joltMac = Binaries.Read(Find("joltphysics.native", "osx", "libjoltc.dylib"));
++        var joltMac = Binaries.Read(Find("evergine.bindings.joltphysics", "osx-arm64", "libJoltC.dylib"));
+         Expect.That(sdlMac.Libraries.Any(l => l.Contains("Metal.framework")), "libSDL3.dylib links Metal: " + string.Join(", ", sdlMac.Libraries));
+         foreach (var lib in sdlMac.Libraries.Concat(joltMac.Libraries).Where(l => !l.StartsWith('@')))
+-            Expect.That(Binaries.IsSystem(lib, windows: false), $"{lib} (needed by libSDL3.dylib or libjoltc.dylib) is part of macOS");
++            Expect.That(Binaries.IsSystem(lib, windows: false), $"{lib} (needed by libSDL3.dylib or libJoltC.dylib) is part of macOS");
+         Expect.That(!Binaries.IsSystem("@rpath/libSDL3.dylib", false) && !Binaries.IsSystem("/opt/homebrew/lib/libfoo.dylib", false), "an @rpath or Homebrew library isn't the system's");
+         // what a clean machine lacks
+         foreach (var lib in new[] { "vcruntime140.dll", "MSVCP140.dll", "VCRUNTIME140_1.dll", "libSDL3.so", "libvulkan.so.1" })
+diff --git a/engine/modules/Physics/Kettle.Physics/Components.cs b/engine/modules/Physics/Kettle.Physics/Components.cs
+index 0bf0f54..402bf6b 100644
+--- a/engine/modules/Physics/Kettle.Physics/Components.cs
++++ b/engine/modules/Physics/Kettle.Physics/Components.cs
+@@ -1,5 +1,6 @@
+ using System.Numerics;
+-using JoltPhysicsSharp;
++using Kettle.Physics.Jolt;
++using J = Evergine.Bindings.JoltPhysics.JoltPhysics;
+ 
+ namespace Kettle.Physics;
+ 
+@@ -226,23 +227,18 @@ public sealed class MeshCollider : Collider, ICollisionShape
+         if (hull)
+             return () =>
+             {
+-                using var hs = new ConvexHullShapeSettings(scaled, Shapes.ConvexRadius);
+-                return hs.Create();
++                return Shapes.Hull(scaled, Shapes.ConvexRadius);
+             };
+         // a negative scale turns the triangles inside out: swap two corners to keep their fronts outside
+         bool flip = scale.X * scale.Y * scale.Z < 0;
+-        var tris = new IndexedTriangle[idx.Count / 3];
+-        for (int t = 0; t < tris.Length; t++)
++        var tris = new int[idx.Count];
++        for (int t = 0; t < tris.Length; t += 3)
+         {
+-            int a = idx[3 * t], b = idx[3 * t + 1], c = idx[3 * t + 2];
+-            tris[t] = flip ? new IndexedTriangle(a, c, b, 0, 0) : new IndexedTriangle(a, b, c, 0, 0);
++            tris[t] = idx[t];
++            tris[t + 1] = idx[flip ? t + 2 : t + 1];
++            tris[t + 2] = idx[flip ? t + 1 : t + 2];
+         }
+-        return () =>
+-        {
+-            using var ms = new MeshShapeSettings(scaled.AsSpan(), tris.AsSpan());
+-            ms.Sanitize();
+-            return ms.Create();
+-        };
++        return () => Shapes.Mesh(scaled, tris);
+     }
+ 
+     /// <summary>The box around the triangles in world space.</summary>
+@@ -542,7 +538,7 @@ public static partial class Physics
+     public static int BoxCastNonAlloc(Vector3 center, Vector3 halfExtents, Vector3 direction, RaycastHit[] results)
+         => BoxCastNonAlloc(center, halfExtents, direction, results, Quaternion.Identity);
+ 
+-    static int Sweep(JoltPhysicsSharp.Shape shape, Matrix4x4 start, Vector3 direction, RaycastHit[] results, float maxDistance, int layerMask, QueryTriggerInteraction q)
++    static int Sweep(Shape shape, Matrix4x4 start, Vector3 direction, RaycastHit[] results, float maxDistance, int layerMask, QueryTriggerInteraction q)
+     {
+         var s = PhysicsSystem.Current;
+         if (s == null || results == null || direction.LengthSquared() < 1e-12f) return 0;
+@@ -583,7 +579,7 @@ public static partial class Physics
+     public static int OverlapBoxNonAlloc(Vector3 center, Vector3 halfExtents, Collider[] results)
+         => OverlapBoxNonAlloc(center, halfExtents, results, Quaternion.Identity);
+ 
+-    static int Overlap(JoltPhysicsSharp.Shape shape, Matrix4x4 at, Collider[] results, int layerMask, QueryTriggerInteraction q)
++    static int Overlap(Shape shape, Matrix4x4 at, Collider[] results, int layerMask, QueryTriggerInteraction q)
+     {
+         var s = PhysicsSystem.Current;
+         if (s == null || results == null) return 0;
+@@ -622,7 +618,13 @@ public static class PhysicsModule
+         return simulate ? runtime.Add(new PhysicsSystem(runtime) { ContentRoot = projectRoot }) : null;
+     }
+ 
+-    /// <summary>Whether Jolt's native library loads here (iOS has no NuGet build of it yet).</summary>
+-    public static bool Available =>
+-        System.Runtime.InteropServices.NativeLibrary.TryLoad("joltc", typeof(JoltPhysicsSharp.Foundation).Assembly, null, out _);
++    /// <summary>Whether Jolt's native library is here (loaded, or linked into the app on iOS and the web).</summary>
++    public static bool Available
++    {
++        get
++        {
++            try { J.ClearLastError(); return true; }
++            catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { return false; }
++        }
++    }
+ }
+diff --git a/engine/modules/Physics/Kettle.Physics/Jolt.cs b/engine/modules/Physics/Kettle.Physics/Jolt.cs
+new file mode 100644
+index 0000000..74a55d5
+--- /dev/null
++++ b/engine/modules/Physics/Kettle.Physics/Jolt.cs
+@@ -0,0 +1,106 @@
++using System;
++using System.Numerics;
++using System.Runtime.CompilerServices;
++using System.Runtime.InteropServices;
++using N = Evergine.Bindings.JoltPhysics;
++using J = Evergine.Bindings.JoltPhysics.JoltPhysics;
++
++namespace Kettle.Physics.Jolt
++{
++    /// <summary>A Jolt shape: one reference to it, given back on <see cref="Dispose"/>.</summary>
++    public sealed class Shape : IDisposable
++    {
++        public IntPtr Handle { get; private set; }
++
++        internal Shape(IntPtr handle)
++        {
++            if (handle == IntPtr.Zero) throw new InvalidOperationException("Jolt: " + Native.LastError("no shape"));
++            Handle = handle;
++        }
++
++        public void Dispose()
++        {
++            var h = Handle;
++            Handle = IntPtr.Zero;
++            if (h != IntPtr.Zero) J.Shape_Release(h);
++        }
++    }
++
++    /// <summary>Jolt's body id: index in the low 23 bits, a sequence number above.</summary>
++    public readonly struct BodyID : IEquatable<BodyID>
++    {
++        public readonly uint Value;
++        public BodyID(uint value) { Value = value; }
++        public uint Index => Value & 0x007FFFFF;
++        public bool IsInvalid => Value == 0xFFFFFFFF;
++        public bool Equals(BodyID other) => Value == other.Value;
++        public override bool Equals(object obj) => obj is BodyID b && b.Value == Value;
++        public override int GetHashCode() => (int)Value;
++    }
++
++    public readonly struct ObjectLayer
++    {
++        public readonly uint Value;
++        public ObjectLayer(uint value) { Value = value; }
++    }
++
++    [Flags]
++    public enum AllowedDOFs : byte
++    {
++        TranslationX = 1, TranslationY = 2, TranslationZ = 4, RotationX = 8, RotationY = 16, RotationZ = 32, All = 63,
++    }
++
++    public enum Activation { Activate, DontActivate }
++
++    /// <summary>Jolt's body interface (the no-lock one: main thread, never during a step).</summary>
++    public readonly unsafe struct BodyInterface
++    {
++        readonly IntPtr h;
++        internal BodyInterface(IntPtr handle) { h = handle; }
++
++        static N.Activation A(Activation a) => a == Activation.Activate ? N.Activation.Activate : N.Activation.DontActivate;
++
++        public Vector3 GetLinearVelocity(BodyID id) => Native.V(J.BodyInterface_GetLinearVelocity(h, id.Value));
++        public void SetLinearVelocity(BodyID id, Vector3 v) => J.BodyInterface_SetLinearVelocity(h, id.Value, Native.V(v));
++        public Vector3 GetAngularVelocity(BodyID id) => Native.V(J.BodyInterface_GetAngularVelocity(h, id.Value));
++        public void SetAngularVelocity(BodyID id, Vector3 v) => J.BodyInterface_SetAngularVelocity(h, id.Value, Native.V(v));
++        public Vector3 GetPosition(BodyID id) => Native.R(J.BodyInterface_GetPosition(h, id.Value));
++        public Vector3 GetCenterOfMassPosition(BodyID id) => Native.R(J.BodyInterface_GetCenterOfMassPosition(h, id.Value));
++        public void SetPosition(BodyID id, Vector3 p, Activation a) => J.BodyInterface_SetPosition(h, id.Value, Native.R(p), A(a));
++        public Quaternion GetRotation(BodyID id) => Native.Q(J.BodyInterface_GetRotation(h, id.Value));
++        public void SetRotation(BodyID id, Quaternion q, Activation a) => J.BodyInterface_SetRotation(h, id.Value, Native.Q(q), A(a));
++        public void SetPositionAndRotation(BodyID id, Vector3 p, Quaternion q, Activation a)
++            => J.BodyInterface_SetPositionAndRotation(h, id.Value, Native.R(p), Native.Q(q), A(a));
++        public void MoveKinematic(BodyID id, Vector3 p, Quaternion q, float dt) => J.BodyInterface_MoveKinematic(h, id.Value, Native.R(p), Native.Q(q), dt);
++        public bool IsActive(BodyID id) => J.BodyInterface_IsActive(h, id.Value);
++        public void ActivateBody(BodyID id) => J.BodyInterface_ActivateBody(h, id.Value);
++        public void AddTorque(BodyID id, Vector3 t) => J.BodyInterface_AddTorque(h, id.Value, Native.V(t));
++        public void AddForce(BodyID id, Vector3 f) => J.BodyInterface_AddForce(h, id.Value, Native.V(f));
++        public void AddImpulse(BodyID id, Vector3 i) => J.BodyInterface_AddImpulse(h, id.Value, Native.V(i));
++        public void AddLinearVelocity(BodyID id, Vector3 v) => J.BodyInterface_AddLinearVelocity(h, id.Value, Native.V(v));
++        public void SetShape(BodyID id, Shape shape, bool updateMass, Activation a) => J.BodyInterface_SetShape(h, id.Value, shape.Handle, updateMass, A(a));
++        public void RemoveAndDestroyBody(BodyID id) => J.BodyInterface_RemoveAndDestroyBody(h, id.Value);
++        internal BodyID CreateAndAddBody(N.BodyCreationSettings* s, Activation a) => new BodyID(J.BodyInterface_CreateAndAddBody(h, s, A(a)));
++    }
++
++    /// <summary>Conversions between System.Numerics and the bindings' math types (same layouts).</summary>
++    internal static class Native
++    {
++        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static N.Vec3 V(Vector3 v) => Unsafe.As<Vector3, N.Vec3>(ref v);
++        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector3 V(N.Vec3 v) => Unsafe.As<N.Vec3, Vector3>(ref v);
++        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static N.RVec3 R(Vector3 v) => Unsafe.As<Vector3, N.RVec3>(ref v);
++        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector3 R(N.RVec3 v) => Unsafe.As<N.RVec3, Vector3>(ref v);
++        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static N.Quat Q(Quaternion q) => Unsafe.As<Quaternion, N.Quat>(ref q);
++        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Quaternion Q(N.Quat q) => Unsafe.As<N.Quat, Quaternion>(ref q);
++        /// <summary>Jolt's Mat44 is column-major with columns where System.Numerics keeps rows: the same 16 floats.</summary>
++        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static N.Mat44 M(Matrix4x4 m) => Unsafe.As<Matrix4x4, N.Mat44>(ref m);
++
++        public static unsafe string LastError(string fallback)
++        {
++            byte* e = J.GetLastError();
++            string s = e == null ? null : Marshal.PtrToStringUTF8((IntPtr)e);
++            J.ClearLastError();
++            return string.IsNullOrEmpty(s) ? fallback : s;
++        }
++    }
++}
+diff --git a/engine/modules/Physics/Kettle.Physics/Kettle.Physics.csproj b/engine/modules/Physics/Kettle.Physics/Kettle.Physics.csproj
+index 059e200..9d26878 100644
+--- a/engine/modules/Physics/Kettle.Physics/Kettle.Physics.csproj
++++ b/engine/modules/Physics/Kettle.Physics/Kettle.Physics.csproj
+@@ -7,6 +7,6 @@
+   </PropertyGroup>
+   <ItemGroup>
+     <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+-    <PackageReference Include="JoltPhysicsSharp" />
++    <PackageReference Include="Evergine.Bindings.JoltPhysics" />
+   </ItemGroup>
+ </Project>
+diff --git a/engine/modules/Physics/Kettle.Physics/Penetration.cs b/engine/modules/Physics/Kettle.Physics/Penetration.cs
+index d21d772..b3783ef 100644
+--- a/engine/modules/Physics/Kettle.Physics/Penetration.cs
++++ b/engine/modules/Physics/Kettle.Physics/Penetration.cs
+@@ -1,5 +1,5 @@
+ using System.Numerics;
+-using JoltPhysicsSharp;
++using Kettle.Physics.Jolt;
+ 
+ 
+ namespace Kettle.Physics;
+diff --git a/engine/modules/Physics/Kettle.Physics/PhysicsSystem.cs b/engine/modules/Physics/Kettle.Physics/PhysicsSystem.cs
+index 90de89d..ee6ee5e 100644
+--- a/engine/modules/Physics/Kettle.Physics/PhysicsSystem.cs
++++ b/engine/modules/Physics/Kettle.Physics/PhysicsSystem.cs
+@@ -1,5 +1,5 @@
+ using System.Numerics;
+-using JoltPhysicsSharp;
++using Kettle.Physics.Jolt;
+ 
+ namespace Kettle.Physics;
+ 
+@@ -140,16 +140,14 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
+     {
+         if (watchingIgnores) return;
+         watchingIgnores = true;
+-        World.System.OnContactValidate += Validate;
++        World.ValidateContacts(Reject);
+     }
+ 
+     // From the step's worker threads: reads the ignore lists only (scripts change them between steps).
+-    ValidateResult Validate(JoltPhysicsSharp.PhysicsSystem system, in Body body1, in Body body2, RVector3 baseOffset, in CollideShapeResult result)
++    bool Reject(BodyID body1, BodyID body2, uint subShape1, uint subShape2)
+     {
+-        if (world.OwnerOf(body1.ID) is not Part p1 || world.OwnerOf(body2.ID) is not Part p2) return ValidateResult.AcceptAllContactsForThisBodyPair;
+-        var c1 = p1.Collider(result.SubShapeID1.Value);
+-        if (c1.ignoring is not { } list) return ValidateResult.AcceptContact;
+-        return Physics.Has(list, p2.Collider(result.SubShapeID2.Value)) ? ValidateResult.RejectContact : ValidateResult.AcceptContact;
++        if (world.OwnerOf(body1) is not Part p1 || world.OwnerOf(body2) is not Part p2) return false;
++        return p1.Collider(subShape1).ignoring is { } list && Physics.Has(list, p2.Collider(subShape2));
+     }
+ 
+     internal sealed class LayerFilter : IHitFilter
+diff --git a/engine/modules/Physics/Kettle.Physics/PhysicsWorld.Queries.cs b/engine/modules/Physics/Kettle.Physics/PhysicsWorld.Queries.cs
+index 0de9afe..29562bc 100644
+--- a/engine/modules/Physics/Kettle.Physics/PhysicsWorld.Queries.cs
++++ b/engine/modules/Physics/Kettle.Physics/PhysicsWorld.Queries.cs
+@@ -1,7 +1,9 @@
+ using System;
+ using System.Numerics;
+ using System.Runtime.InteropServices;
+-using JoltPhysicsSharp;
++using Kettle.Physics.Jolt;
++using J = Evergine.Bindings.JoltPhysics.JoltPhysics;
++using N = Evergine.Bindings.JoltPhysics;
+ 
+ namespace Kettle.Physics
+ {
+@@ -29,19 +31,26 @@ namespace Kettle.Physics
+     /// <summary>Allocation-free narrow-phase queries (unmanaged callbacks into a reusable buffer).</summary>
+     public sealed unsafe partial class PhysicsWorld
+     {
+-        sealed class QueryLayerFilter : ObjectLayerFilter
++        sealed class QueryLayerFilter
+         {
+             public bool HitTriggers, All;
+-            protected override bool ShouldCollide(ObjectLayer layer)
++            public bool ShouldCollide(uint l)
+             {
+                 if (All) return true;
+-                uint l = layer.Value;
+                 if (Layers.IsNoCollide(l)) return false;
+                 return HitTriggers || !Layers.IsTrigger(l);
+             }
+         }
+ 
+         readonly QueryLayerFilter layerFilter = new QueryLayerFilter();
++        readonly IntPtr layerFilterHandle;
++
++        [UnmanagedCallersOnly]
++        static int OnLayer(void* ud, ushort layer)
++        {
++            try { return GCHandle.FromIntPtr((IntPtr)ud).Target is PhysicsWorld w && w.layerFilter.ShouldCollide(layer) ? 1 : 0; }
++            catch { return 0; }
++        }
+         public Hit[] Hits = new Hit[64];
+         public int HitCount;
+ 
+@@ -50,7 +59,6 @@ namespace Kettle.Physics
+         static IHitFilter curFilter;
+         static Collect curMode;
+         static float curBest;
+-        const float RayEarlyOutAll = 1.0f + 1e-6f;
+ 
+         /// <summary>Casts: drop hits that start overlapping (the single-hit SphereCast/BoxCast/CapsuleCast).</summary>
+         static bool curSkipInitial;
+@@ -66,7 +74,7 @@ namespace Kettle.Physics
+ 
+         static bool Keep(BodyID body, uint sub, out object owner)
+         {
+-            owner = cur.owners[body.Index];
++            owner = body.IsInvalid ? null : cur.owners[body.Index];
+             if (owner == null) return false;
+             return curFilter == null || curFilter.Accept(owner, sub);
+         }
+@@ -78,21 +86,22 @@ namespace Kettle.Physics
+         }
+ 
+         // ---- rays ----
+-        static readonly RayCastSettings raySettings = new RayCastSettings
++        // Jolt's collectors here can't stop a query early: every hit comes back, and Closest/Any keep what they need.
++        static readonly N.RayCastSettings raySettings = new N.RayCastSettings
+         {
+-            BackFaceModeTriangles = BackFaceMode.IgnoreBackFaces,
+-            BackFaceModeConvex = BackFaceMode.IgnoreBackFaces,
+-            TreatConvexAsSolid = false,                            // a ray starting inside a collider doesn't hit it
++            BackFaceModeTriangles = N.BackFaceMode.Ignore,
++            BackFaceModeConvex = N.BackFaceMode.Ignore,
++            TreatConvexAsSolid = 0,                                // a ray starting inside a collider doesn't hit it
+         };
+ 
+         /// <summary>Ray from origin along displacement (direction × length). Hits are in Hits[0..HitCount).</summary>
+         public int CastRay(Vector3 origin, Vector3 displacement, Collect mode, bool hitTriggers, IHitFilter filter, bool backFaces = false, bool allLayers = false)
+         {
+             Begin(filter, mode, hitTriggers, allLayers);
+-            var ray = new JoltPhysicsSharp.Ray(in origin, in displacement);
+             var settings = raySettings;
+-            if (backFaces) settings.BackFaceModeTriangles = BackFaceMode.CollideWithBackFaces;
+-            System.NarrowPhaseQueryNoLock.CastRay(ref ray, settings, &OnRay, IntPtr.Zero, null, layerFilter, null, null);
++            if (backFaces) settings.BackFaceModeTriangles = N.BackFaceMode.Collide;
++            J.NarrowPhaseQuery_CastRay3(Query, Native.R(origin), Native.V(displacement), &settings,
++                (IntPtr)(delegate* unmanaged<void*, N.RayCastResult*, void>)&OnRay, null, IntPtr.Zero, layerFilterHandle, IntPtr.Zero, IntPtr.Zero);
+             for (int i = 0; i < HitCount; i++)
+             {
+                 ref var h = ref Hits[i];
+@@ -103,24 +112,24 @@ namespace Kettle.Physics
+         }
+ 
+         [UnmanagedCallersOnly]
+-        static float OnRay(IntPtr ud, RayCastResult* r)
++        static void OnRay(void* ud, N.RayCastResult* r)
+         {
+             try
+             {
+                 float f = r->Fraction;
+-                if (f > 1f || !Keep(r->BodyID, r->subShapeID2, out var owner)) return curMode == Collect.Closest && curBest < float.MaxValue ? curBest : RayEarlyOutAll;
++                if (curMode == Collect.Any && cur.HitCount > 0) return;
++                if (f > 1f || !Keep(new BodyID(r->BodyID), r->SubShapeID2, out var owner)) return;
+                 if (curMode == Collect.Closest)
+                 {
+-                    if (f >= curBest) return curBest;
++                    if (f >= curBest) return;
+                     curBest = f;
+                     cur.HitCount = 0;
+                 }
+                 ref var h = ref cur.Add();
+                 h = default;
+-                h.Body = r->BodyID; h.Owner = owner; h.SubShape = r->subShapeID2; h.Fraction = f;
+-                return curMode == Collect.All ? RayEarlyOutAll : curMode == Collect.Any ? -1f : f;
++                h.Body = new BodyID(r->BodyID); h.Owner = owner; h.SubShape = r->SubShapeID2; h.Fraction = f;
+             }
+-            catch { return RayEarlyOutAll; }
++            catch { }
+         }
+ 
+         /// <summary>World-space surface normal of a body's shape at a point (falls back to `fallback` normalized).</summary>
+@@ -129,24 +138,25 @@ namespace Kettle.Physics
+             var shape = shapes[body.Index];
+             var bi = Bodies;
+             if (shape == null) return Vector3.Normalize(fallback);
+-            var com = bi.GetCenterOfMassPosition(ref body);
+-            var rot = bi.GetRotation(ref body);
+-            var ts = new TransformedShape(in com, in rot, shape, in body);
+-            var sid = new SubShapeID(subShape);
+-            ts.GetWorldSpaceSurfaceNormal(ref sid, ref point, out var n);
++            var com = bi.GetCenterOfMassPosition(body);
++            var rot = bi.GetRotation(body);
++            // as Jolt's TransformedShape: into the shape's centre-of-mass space, its normal there, back to the world
++            var local = Vector3.Transform(point - com, Quaternion.Conjugate(rot));
++            var n = Vector3.Transform(Native.V(J.Shape_GetSurfaceNormal(shape.Handle, subShape, Native.V(local))), rot);
+             float len = n.Length();
+             return len > 1e-6f ? n / len : Vector3.Normalize(fallback);
+         }
+ 
+         // ---- shape casts (sweeps) ----
+-        static readonly ShapeCastSettings castSettings = MakeCastSettings();
+-        static ShapeCastSettings MakeCastSettings()
++        static readonly N.ShapeCastSettings castSettings = MakeCastSettings();
++        static N.ShapeCastSettings MakeCastSettings()
+         {
+-            var s = new ShapeCastSettings();
+-            s.BackFaceModeTriangles = BackFaceMode.IgnoreBackFaces;
+-            s.BackFaceModeConvex = BackFaceMode.IgnoreBackFaces;
+-            s.UseShrunkenShapeAndConvexRadius = false;
+-            s.ReturnDeepestPoint = false;
++            N.ShapeCastSettings s;
++            J.ShapeCastSettings_Init(&s);
++            s.BackFaceModeTriangles = N.BackFaceMode.Ignore;
++            s.BackFaceModeConvex = N.BackFaceMode.Ignore;
++            s.UseShrunkenShapeAndConvexRadius = 0;
++            s.ReturnDeepestPoint = 0;
+             return s;
+         }
+ 
+@@ -155,8 +165,9 @@ namespace Kettle.Physics
+         {
+             Begin(filter, mode, hitTriggers);
+             curSkipInitial = skipInitialOverlaps;
+-            var baseOffset = Vector3.Zero;
+-            System.NarrowPhaseQueryNoLock.CastShape(shape, ref start, ref displacement, castSettings, ref baseOffset, &OnCast, IntPtr.Zero, null, layerFilter, null, null);
++            var settings = castSettings;
++            J.NarrowPhaseQuery_CastShape2(Query, shape.Handle, Native.V(Vector3.One), Native.M(start), Native.V(displacement), &settings, default,
++                (IntPtr)(delegate* unmanaged<void*, N.ShapeCastResult*, void>)&OnCast, null, IntPtr.Zero, layerFilterHandle, IntPtr.Zero, IntPtr.Zero);
+             for (int i = 0; i < HitCount; i++)
+             {
+                 ref var h = ref Hits[i];
+@@ -167,25 +178,25 @@ namespace Kettle.Physics
+         }
+ 
+         [UnmanagedCallersOnly]
+-        static float OnCast(IntPtr ud, ShapeCastResult* r)
++        static void OnCast(void* ud, N.ShapeCastResult* r)
+         {
+             try
+             {
+                 float f = r->Fraction;
+-                if (f > 1f || (curSkipInitial && f <= 0f) || !Keep(r->BodyID2, r->SubShapeID2.Value, out var owner)) return curMode == Collect.Closest && curBest < float.MaxValue ? curBest : RayEarlyOutAll;
++                if (curMode == Collect.Any && cur.HitCount > 0) return;
++                if (f > 1f || (curSkipInitial && f <= 0f) || !Keep(new BodyID(r->BodyID2), r->SubShapeID2, out var owner)) return;
+                 if (curMode == Collect.Closest)
+                 {
+-                    if (f >= curBest) return curBest;
++                    if (f >= curBest) return;
+                     curBest = f;
+                     cur.HitCount = 0;
+                 }
+                 ref var h = ref cur.Add();
+                 h = default;
+-                h.Body = r->BodyID2; h.Owner = owner; h.SubShape = r->SubShapeID2.Value; h.Fraction = f;
+-                h.Point = r->ContactPointOn2; h.Axis = r->PenetrationAxis; h.Depth = r->PenetrationDepth;
+-                return curMode == Collect.All ? RayEarlyOutAll : curMode == Collect.Any ? -1f : f;
++                h.Body = new BodyID(r->BodyID2); h.Owner = owner; h.SubShape = r->SubShapeID2; h.Fraction = f;
++                h.Point = Native.V(r->ContactPointOn2); h.Axis = Native.V(r->PenetrationAxis); h.Depth = r->PenetrationDepth;
+             }
+-            catch { return RayEarlyOutAll; }
++            catch { }
+         }
+ 
+         // ---- collide (overlap / penetration / closest point) ----
+@@ -197,12 +208,13 @@ namespace Kettle.Physics
+         public int CollideShape(Shape shape, Vector3 scale, Matrix4x4 transform, Collect mode, bool hitTriggers, IHitFilter filter, float maxSeparation = 0f, bool allLayers = false)
+         {
+             Begin(filter, mode, hitTriggers, allLayers);
+-            var settings = new CollideShapeSettings();
+-            settings.BackFaceMode = BackFaceMode.IgnoreBackFaces;
+-            settings.ActiveEdgeMode = ActiveEdgeMode.CollideWithAll;
++            N.CollideShapeSettings settings;
++            J.CollideShapeSettings_Init(&settings);
++            settings.BackFaceMode = N.BackFaceMode.Ignore;
++            // (JoltPhysicsSharp also set ActiveEdgeMode.CollideWithAll; these bindings keep Jolt's default, active edges only)
+             settings.MaxSeparationDistance = maxSeparation;
+-            var baseOffset = Vector3.Zero;
+-            System.NarrowPhaseQueryNoLock.CollideShape(shape, ref scale, ref transform, ref settings, ref baseOffset, &OnCollide, IntPtr.Zero, null, layerFilter, null, null);
++            J.NarrowPhaseQuery_CollideShape2(Query, shape.Handle, Native.V(scale), Native.M(transform), &settings, default,
++                (IntPtr)(delegate* unmanaged<void*, N.CollideShapeResult*, void>)&OnCollide, null, IntPtr.Zero, layerFilterHandle, IntPtr.Zero, IntPtr.Zero);
+             for (int i = 0; i < HitCount; i++)
+             {
+                 ref var h = ref Hits[i];
+@@ -213,25 +225,25 @@ namespace Kettle.Physics
+         }
+ 
+         [UnmanagedCallersOnly]
+-        static float OnCollide(IntPtr ud, CollideShapeResult* r)
++        static void OnCollide(void* ud, N.CollideShapeResult* r)
+         {
+             try
+             {
+-                if (!Keep(r->BodyID2, r->SubShapeID2.Value, out var owner)) return float.MaxValue;
+-                float key = -r->PenetrationDepth;   // collide collectors early-out on -depth
++                if (curMode == Collect.Any && cur.HitCount > 0) return;
++                if (!Keep(new BodyID(r->BodyID2), r->SubShapeID2, out var owner)) return;
++                float key = -r->PenetrationDepth;
+                 if (curMode == Collect.Closest)
+                 {
+-                    if (key >= curBest) return float.MaxValue;
++                    if (key >= curBest) return;
+                     curBest = key;
+                     cur.HitCount = 0;
+                 }
+                 ref var h = ref cur.Add();
+                 h = default;
+-                h.Body = r->BodyID2; h.Owner = owner; h.SubShape = r->SubShapeID2.Value;
+-                h.Point = r->ContactPointOn2; h.Axis = r->PenetrationAxis; h.Depth = r->PenetrationDepth;
+-                return curMode == Collect.Any ? -float.MaxValue : float.MaxValue;
++                h.Body = new BodyID(r->BodyID2); h.Owner = owner; h.SubShape = r->SubShapeID2;
++                h.Point = Native.V(r->ContactPointOn2); h.Axis = Native.V(r->PenetrationAxis); h.Depth = r->PenetrationDepth;
+             }
+-            catch { return float.MaxValue; }
++            catch { }
+         }
+     }
+ }
+diff --git a/engine/modules/Physics/Kettle.Physics/PhysicsWorld.cs b/engine/modules/Physics/Kettle.Physics/PhysicsWorld.cs
+index f806aba..4006d60 100644
+--- a/engine/modules/Physics/Kettle.Physics/PhysicsWorld.cs
++++ b/engine/modules/Physics/Kettle.Physics/PhysicsWorld.cs
+@@ -1,6 +1,9 @@
+ using System;
+ using System.Numerics;
+-using JoltPhysicsSharp;
++using System.Runtime.InteropServices;
++using Kettle.Physics.Jolt;
++using J = Evergine.Bindings.JoltPhysics.JoltPhysics;
++using N = Evergine.Bindings.JoltPhysics;
+ 
+ namespace Kettle.Physics
+ {
+@@ -43,16 +46,11 @@ namespace Kettle.Physics
+     /// need to turn raw hits into colliders and normals without allocating.
+     /// Main thread only (queries use the no-lock interfaces and must not run during Step).
+     /// </summary>
+-    public sealed partial class PhysicsWorld : IDisposable
++    public sealed unsafe partial class PhysicsWorld : IDisposable
+     {
+         static bool foundationReady;
+ 
+-        public readonly JoltPhysicsSharp.PhysicsSystem System;
+-        readonly BroadPhaseLayerInterfaceTable broadPhaseLayers;
+-        readonly ObjectLayerPairFilterTable pairFilter;
+-        readonly ObjectVsBroadPhaseLayerFilterTable objectVsBroadPhase;
+-        readonly JobSystem jobs;
+-        readonly TempAllocator temp;
++        readonly IntPtr system, broadPhaseLayers, pairFilter, objectVsBroadPhase, jobs, temp;
+         readonly bool[] matrix = new bool[32 * 32];
+ 
+         // body index → owner / shape (Jolt body indices are dense, < MaxBodies)
+@@ -62,53 +60,79 @@ namespace Kettle.Physics
+         public int BodyCount { get; private set; }
+         int addedSinceOptimize;
+ 
+-        public BodyInterface Bodies => System.BodyInterfaceNoLock;
++        /// <summary>The bindings hand out one shared wrapper for a system's body interface (per thread) and for its
++        /// narrow-phase query (per process), pointed at whichever system asked last: so they're asked for each use,
++        /// never kept.</summary>
++        public BodyInterface Bodies => new BodyInterface(J.PhysicsSystem_GetBodyInterfaceNoLock(system));
++        IntPtr Query => J.PhysicsSystem_GetNarrowPhaseQueryNoLock(system);
+ 
+         public PhysicsWorld(int maxBodies = 65536)
+         {
+             if (!foundationReady)
+             {
+-                if (!Foundation.Init(false)) throw new InvalidOperationException("Jolt Foundation.Init failed");
++                if (J.Init() == 0) throw new InvalidOperationException("Jolt: " + Native.LastError("Init failed"));
+                 foundationReady = true;
+             }
+             MaxBodies = maxBodies;
+             owners = new object[maxBodies];
+             shapes = new Shape[maxBodies];
+ 
+-            broadPhaseLayers = new BroadPhaseLayerInterfaceTable(Layers.Count, 2);
++            broadPhaseLayers = J.BroadPhaseLayerInterfaceTable_Create(Layers.Count, 2);
+             for (uint l = 0; l < Layers.Count; l++)
+-                broadPhaseLayers.MapObjectToBroadPhaseLayer(new ObjectLayer(l), new BroadPhaseLayer((byte)(Layers.IsMoving(l) ? 1 : 0)));
+-            pairFilter = new ObjectLayerPairFilterTable(Layers.Count);
++                J.BroadPhaseLayerInterfaceTable_MapObjectToBroadPhaseLayer(broadPhaseLayers, (ushort)l, (byte)(Layers.IsMoving(l) ? 1 : 0));
++            pairFilter = J.ObjectLayerPairFilterTable_Create(Layers.Count);
+             for (int i = 0; i < matrix.Length; i++) matrix[i] = true;
+             // Everything that could ever collide is enabled before the broadphase filter table is derived
+             // from it, so later matrix changes only narrow things down.
+             ApplyPairs(all: true);
+-            objectVsBroadPhase = new ObjectVsBroadPhaseLayerFilterTable(broadPhaseLayers, 2, pairFilter, Layers.Count);
++            objectVsBroadPhase = J.ObjectVsBroadPhaseLayerFilterTable_Create(broadPhaseLayers, 2, pairFilter, Layers.Count);
+ 
+-            var settings = new PhysicsSystemSettings
+-            {
+-                MaxBodies = maxBodies,
+-                NumBodyMutexes = 0,
+-                MaxBodyPairs = 65536,
+-                MaxContactConstraints = 16384,
+-                ObjectLayerPairFilter = pairFilter,
+-                BroadPhaseLayerInterface = broadPhaseLayers,
+-                ObjectVsBroadPhaseLayerFilter = objectVsBroadPhase,
+-            };
+-            System = new JoltPhysicsSharp.PhysicsSystem(settings);
+-            var ps = System.Settings;
++            system = J.PhysicsSystem_Create();
++            J.PhysicsSystem_Init(system, (uint)maxBodies, 0, 65536, 16384, broadPhaseLayers, objectVsBroadPhase, pairFilter);
++            N.PhysicsSettings ps;
++            J.PhysicsSystem_GetPhysicsSettings(system, &ps);
+             ps.PenetrationSlop = 0.005f;            // bodies settle this far into what they rest on
+             ps.SpeculativeContactDistance = 0.01f;
+-            System.Settings = ps;
+-            System.Gravity = new Vector3(0, -9.81f, 0);
++            J.PhysicsSystem_SetPhysicsSettings(system, &ps);
++            Gravity = new Vector3(0, -9.81f, 0);
+ 
+             int threads = Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
+-            var cfg = new JobSystemThreadPoolConfig { maxJobs = 1024, maxBarriers = 8, numThreads = threads };
+-            jobs = new JobSystemThreadPool(ref cfg);
+-            temp = TempAllocator.CreateImplWithMallocFallback(16 * 1024 * 1024);
++            jobs = J.JobSystemThreadPool_Create(1024, 8, threads);
++            temp = J.TempAllocator_Create(16 * 1024 * 1024);
++            self = GCHandle.Alloc(this, GCHandleType.Weak);
++            layerFilterHandle = J.ObjectLayerFilter_Create((IntPtr)(delegate* unmanaged<void*, ushort, int>)&OnLayer, (void*)GCHandle.ToIntPtr(self));
++        }
++
++        public Vector3 Gravity { get => Native.V(J.PhysicsSystem_GetGravity(system)); set => J.PhysicsSystem_SetGravity(system, Native.V(value)); }
++
++        // ---- contact validation (IgnoreCollision) ----
++        GCHandle self;
++        IntPtr contactListener;
++        Func<BodyID, BodyID, uint, uint, bool> rejectContact;
++
++        /// <summary>Asks <paramref name="reject"/> (body1, body2, sub-shape 1, sub-shape 2) about each new contact, from
++        /// the step's worker threads.</summary>
++        public void ValidateContacts(Func<BodyID, BodyID, uint, uint, bool> reject)
++        {
++            rejectContact = reject;
++            if (contactListener != IntPtr.Zero) return;
++            contactListener = J.ContactListener_CreateEnhanced(
++                (IntPtr)(delegate* unmanaged<void*, IntPtr, IntPtr, N.RVec3, N.CollideShapeResult*, int>)&OnValidate,
++                IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, (void*)GCHandle.ToIntPtr(self));
++            J.PhysicsSystem_SetContactListener(system, contactListener);
+         }
+ 
+-        public Vector3 Gravity { get => System.Gravity; set => System.Gravity = value; }
++        [UnmanagedCallersOnly]
++        static int OnValidate(void* ud, IntPtr body1, IntPtr body2, N.RVec3 baseOffset, N.CollideShapeResult* r)
++        {
++            try
++            {
++                if (GCHandle.FromIntPtr((IntPtr)ud).Target is not PhysicsWorld w || w.rejectContact is not { } reject) return (int)N.ValidateResult.Accept;
++                return reject(new BodyID(J.Body_GetID(body1)), new BodyID(J.Body_GetID(body2)), r->SubShapeID1, r->SubShapeID2)
++                    ? (int)N.ValidateResult.Reject : (int)N.ValidateResult.Accept;
++            }
++            catch { return (int)N.ValidateResult.Accept; }
++        }
+ 
+         // ---- layer collision matrix ----
+         public bool GetLayerCollision(int a, int b) => matrix[(a & 31) * 32 + (b & 31)];
+@@ -139,8 +163,8 @@ namespace Kettle.Physics
+         }
+         void SetPair(uint a, uint b, bool on)
+         {
+-            if (on) pairFilter.EnableCollision(new ObjectLayer(a), new ObjectLayer(b));
+-            else pairFilter.DisableCollision(new ObjectLayer(a), new ObjectLayer(b));
++            if (on) J.ObjectLayerPairFilterTable_EnableCollision(pairFilter, (ushort)a, (ushort)b);
++            else J.ObjectLayerPairFilterTable_DisableCollision(pairFilter, (ushort)a, (ushort)b);
+         }
+         void ApplyPairs(bool all)
+         {
+@@ -152,30 +176,34 @@ namespace Kettle.Physics
+         // ---- bodies ----
+         public BodyID CreateBody(Shape shape, Vector3 position, Quaternion rotation, in BodyDesc d, object owner, bool activate = true)
+         {
+-            var motion = d.Motion == Motion.Static ? MotionType.Static : d.Motion == Motion.Kinematic ? MotionType.Kinematic : MotionType.Dynamic;
+-            using var bcs = new BodyCreationSettings(shape, in position, in rotation, motion, d.Layer);
+-            bcs.IsSensor = d.Sensor;
++            N.BodyCreationSettings bcs;
++            J.BodyCreationSettings_SetDefault(&bcs);
++            bcs.Shape = shape.Handle;
++            bcs.Position = Native.R(position);
++            bcs.Rotation = Native.Q(rotation);
++            bcs.MotionType = d.Motion == Motion.Static ? N.MotionType.Static : d.Motion == Motion.Kinematic ? N.MotionType.Kinematic : N.MotionType.Dynamic;
++            bcs.ObjectLayer = (ushort)d.Layer.Value;
++            bcs.IsSensor = d.Sensor ? 1 : 0;
+             bcs.Friction = d.Friction;
+             bcs.Restitution = d.Restitution;
+             if (d.Motion != Motion.Static || d.AllowMotionChange)
+             {
+-                bcs.AllowDynamicOrKinematic = d.AllowMotionChange;
++                bcs.AllowDynamicOrKinematic = d.AllowMotionChange ? 1 : 0;
+                 bcs.LinearDamping = d.LinearDamping;
+                 bcs.AngularDamping = d.AngularDamping;
+                 bcs.GravityFactor = d.GravityFactor;
+                 if (d.MaxAngularVelocity > 0) bcs.MaxAngularVelocity = d.MaxAngularVelocity;
+-                bcs.MotionQuality = d.ContinuousCollision ? MotionQuality.LinearCast : MotionQuality.Discrete;
+-                bcs.AllowedDOFs = d.Dofs == 0 ? AllowedDOFs.All : d.Dofs;
+-                bcs.EnhancedInternalEdgeRemoval = true;   // smooth sliding over mesh/heightfield internal edges and terrain tile seams
+-                bcs.CollideKinematicVsNonDynamic = false;
++                bcs.MotionQuality = d.ContinuousCollision ? N.MotionQuality.LinearCast : N.MotionQuality.Discrete;
++                bcs.AllowedDOFs = (N.AllowedDOFs)(d.Dofs == 0 ? AllowedDOFs.All : d.Dofs);
++                bcs.EnhancedInternalEdgeRemoval = 1;   // smooth sliding over mesh/heightfield internal edges and terrain tile seams
++                bcs.CollideKinematicVsNonDynamic = 0;
+                 if (d.Mass > 0)
+                 {
+-                    bcs.OverrideMassProperties = OverrideMassProperties.CalculateInertia;
+-                    var mp = new MassProperties { Mass = d.Mass };
+-                    bcs.MassPropertiesOverride = mp;
++                    bcs.OverrideMassProperties = N.OverrideMassProperties.CalcInertia;
++                    bcs.MassPropertiesOverride = new N.MassProperties { Mass = d.Mass };
+                 }
+             }
+-            var id = Bodies.CreateAndAddBody(bcs, activate && d.Motion != Motion.Static ? Activation.Activate : Activation.DontActivate);
++            var id = Bodies.CreateAndAddBody(&bcs, activate && d.Motion != Motion.Static ? Activation.Activate : Activation.DontActivate);
+             if (id.IsInvalid) throw new InvalidOperationException("Jolt: out of bodies (MaxBodies " + MaxBodies + ")");
+             owners[id.Index] = owner;
+             shapes[id.Index] = shape;
+@@ -187,8 +215,7 @@ namespace Kettle.Physics
+         public void DestroyBody(BodyID id)
+         {
+             if (id.IsInvalid) return;
+-            var bi = Bodies;
+-            bi.RemoveAndDestroyBody(ref id);
++            Bodies.RemoveAndDestroyBody(id);
+             owners[id.Index] = null;
+             shapes[id.Index] = null;
+             BodyCount--;
+@@ -197,8 +224,7 @@ namespace Kettle.Physics
+         /// <summary>Replaces a body's shape (the old wrapper is not disposed here).</summary>
+         public void SetShape(BodyID id, Shape shape, bool updateMass, bool activate)
+         {
+-            var bi = Bodies;
+-            bi.SetShape(ref id, ref shape, updateMass, activate ? Activation.Activate : Activation.DontActivate);
++            Bodies.SetShape(id, shape, updateMass, activate ? Activation.Activate : Activation.DontActivate);
+             shapes[id.Index] = shape;
+         }
+ 
+@@ -209,21 +235,25 @@ namespace Kettle.Physics
+         public void OptimizeIfNeeded(int threshold = 64)
+         {
+             if (addedSinceOptimize < threshold) return;
+-            System.OptimizeBroadPhase();
++            J.PhysicsSystem_OptimizeBroadPhase(system);
+             addedSinceOptimize = 0;
+         }
+ 
+-        public PhysicsUpdateError Step(float dt, int collisionSteps = 1)
++        /// <summary>One step; 0 when fine, else Jolt's error bits (a cache or the contact constraints ran full).</summary>
++        public uint Step(float dt, int collisionSteps = 1)
+         {
+             if (addedSinceOptimize >= 64) OptimizeIfNeeded();
+-            return System.Update(dt, collisionSteps, temp, jobs);
++            return J.PhysicsSystem_Update(system, dt, collisionSteps, temp, jobs);
+         }
+ 
+         public void Dispose()
+         {
+-            System.Dispose();
+-            jobs.Dispose();
+-            temp.Dispose();
++            if (contactListener != IntPtr.Zero) { J.PhysicsSystem_SetContactListener(system, IntPtr.Zero); J.ContactListener_Destroy(contactListener); }
++            J.PhysicsSystem_Destroy(system);
++            J.ObjectLayerFilter_Destroy(layerFilterHandle);
++            J.JobSystem_Destroy(jobs);
++            J.TempAllocator_Destroy(temp);
++            if (self.IsAllocated) self.Free();
+         }
+     }
+ }
+diff --git a/engine/modules/Physics/Kettle.Physics/Shapes.cs b/engine/modules/Physics/Kettle.Physics/Shapes.cs
+index 73aa4ef..17a737f 100644
+--- a/engine/modules/Physics/Kettle.Physics/Shapes.cs
++++ b/engine/modules/Physics/Kettle.Physics/Shapes.cs
+@@ -1,12 +1,14 @@
+ using System;
+ using System.Collections.Generic;
+ using System.Numerics;
+-using JoltPhysicsSharp;
++using Kettle.Physics.Jolt;
++using J = Evergine.Bindings.JoltPhysics.JoltPhysics;
++using N = Evergine.Bindings.JoltPhysics;
+ 
+ namespace Kettle.Physics
+ {
+     /// <summary>Shape builders. Sizes are final (scale already applied); degenerate sizes are clamped.</summary>
+-    public static class Shapes
++    public static unsafe class Shapes
+     {
+         public const float MinSize = 0.0005f;
+         /// <summary>Convex radius used for boxes and hulls: small, so edges stay nearly sharp.</summary>
+@@ -16,25 +18,57 @@ namespace Kettle.Physics
+         {
+             half = Vector3.Max(Vector3.Abs(half), new Vector3(MinSize));
+             float r = Math.Min(ConvexRadius, 0.5f * Math.Min(half.X, Math.Min(half.Y, half.Z)));
+-            return new BoxShape(in half, r);
++            return new Shape(J.BoxShape_Create(Native.V(half), r));
+         }
+ 
+-        public static Shape Sphere(float radius) => new SphereShape(Math.Max(MinSize, Math.Abs(radius)));
++        public static Shape Sphere(float radius) => new Shape(J.SphereShape_Create(Math.Max(MinSize, Math.Abs(radius))));
+ 
+         /// <summary>A capsule along Y: halfHeight is half the straight part.</summary>
+         public static Shape CapsuleY(float halfHeight, float radius)
+         {
+             radius = Math.Max(MinSize, Math.Abs(radius));
+             if (halfHeight <= 1e-5f) return Sphere(radius);
+-            return new CapsuleShape(halfHeight, radius);
++            return new Shape(J.CapsuleShape_Create(halfHeight, radius));
+         }
+ 
+         /// <summary>A heightfield of count × count samples (row = z), <paramref name="cell"/> metres apart (y: a height
+         /// scale), starting at <paramref name="offset"/>. Jolt wants an even count: pad with <see cref="NoCollision"/>.</summary>
+         public static Shape HeightField(float[] samples, int count, Vector3 offset, Vector3 cell)
+         {
+-            using var s = new HeightFieldShapeSettings(samples.AsSpan(0, count * count), in offset, in cell, (uint)count);
+-            return s.Create();
++            IntPtr s;
++            fixed (float* p = samples) s = J.HeightFieldShapeSettings_Create(p, Native.V(offset), Native.V(cell), (uint)count);
++            if (s == IntPtr.Zero) throw new InvalidOperationException("Jolt: " + Native.LastError("no heightfield settings"));
++            try { return new Shape(J.HeightFieldShapeSettings_CreateShape(s)); }
++            finally { J.HeightFieldShapeSettings_Destroy(s); }
++        }
++
++        /// <summary>The convex hull of some points.</summary>
++        public static Shape Hull(Vector3[] points, float convexRadius)
++        {
++            IntPtr s;
++            fixed (Vector3* p = points) s = J.ConvexHullShapeSettings_Create((N.Vec3*)p, (uint)points.Length, convexRadius);
++            if (s == IntPtr.Zero) throw new InvalidOperationException("Jolt: " + Native.LastError("no hull settings"));
++            try { return new Shape(J.ConvexHullShapeSettings_CreateShape(s)); }
++            finally { J.ConvexHullShapeSettings_Destroy(s); }
++        }
++
++        /// <summary>A triangle mesh (three indices a triangle, fronts counter-clockwise seen from outside), cleaned of
++        /// degenerate and repeated triangles.</summary>
++        public static Shape Mesh(Vector3[] vertices, int[] indices)
++        {
++            var tris = new N.IndexedTriangle[indices.Length / 3];
++            for (int t = 0; t < tris.Length; t++)
++                tris[t] = new N.IndexedTriangle { I1 = (uint)indices[3 * t], I2 = (uint)indices[3 * t + 1], I3 = (uint)indices[3 * t + 2] };
++            IntPtr s;
++            fixed (Vector3* v = vertices) fixed (N.IndexedTriangle* p = tris)
++                s = J.MeshShapeSettings_Create2((N.Vec3*)v, (uint)vertices.Length, p, (uint)tris.Length);
++            if (s == IntPtr.Zero) throw new InvalidOperationException("Jolt: " + Native.LastError("no mesh settings"));
++            try
++            {
++                J.MeshShapeSettings_Sanitize(s);
++                return new Shape(J.MeshShapeSettings_CreateShape(s));
++            }
++            finally { J.MeshShapeSettings_Destroy(s); }
+         }
+ 
+         /// <summary>Jolt's "no collision here" height (holes and padding).</summary>
+@@ -44,18 +78,15 @@ namespace Kettle.Physics
+         public static Shape Place(Shape shape, Vector3 position, Quaternion rotation)
+         {
+             if (position == Vector3.Zero && rotation == Quaternion.Identity) return shape;
+-            return new RotatedTranslatedShape(in position, in rotation, shape);
++            return new Shape(J.RotatedTranslatedShape_Create(Native.V(position), Native.Q(rotation), shape.Handle));
+         }
+ 
+         public static Shape MutableCompound(IReadOnlyList<(Shape shape, Vector3 position, Quaternion rotation)> parts)
+         {
+-            using var s = new MutableCompoundShapeSettings();
++            var sub = parts.Count <= 64 ? stackalloc N.CompoundShapeSubShape[parts.Count] : new N.CompoundShapeSubShape[parts.Count];
+             for (int i = 0; i < parts.Count; i++)
+-            {
+-                var p = parts[i].position; var q = parts[i].rotation;
+-                s.AddShape(in p, in q, parts[i].shape, (uint)i);
+-            }
+-            return s.Create();
++                sub[i] = new N.CompoundShapeSubShape { Position = Native.V(parts[i].position), Rotation = Native.Q(parts[i].rotation), Shape = parts[i].shape.Handle, UserData = (uint)i };
++            fixed (N.CompoundShapeSubShape* p = sub) return new Shape(J.MutableCompoundShape_Create(p, parts.Count));
+         }
+ 
+         /// <summary>How many low bits of a SubShapeID a compound with n children uses for the child index.</summary>
+diff --git a/engine/modules/Terrain/Kettle.Terrain/Terrain.cs b/engine/modules/Terrain/Kettle.Terrain/Terrain.cs
+index fdfcae2..cfcb691 100644
+--- a/engine/modules/Terrain/Kettle.Terrain/Terrain.cs
++++ b/engine/modules/Terrain/Kettle.Terrain/Terrain.cs
+@@ -1,5 +1,5 @@
+ using System.Numerics;
+-using JoltShape = JoltPhysicsSharp.Shape;
++using JoltShape = Kettle.Physics.Jolt.Shape;
+ using Kettle.Physics;
+ using Kettle.Render;
+ 
+-- 
+2.43.0
+

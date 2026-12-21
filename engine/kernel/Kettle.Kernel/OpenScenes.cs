@@ -5,8 +5,9 @@ namespace Kettle.Kernel;
 /// <summary>
 /// The open scenes (the hierarchy shows every one, as Unity's does with scenes loaded additively): the kernel keeps the
 /// set (<see cref="Workspace.OpenScenes"/>, in the order they opened) and which one is active (<see cref="Kernel.ActiveScene"/>,
-/// where plain commands edit). <c>open "path"</c> opens a scene and makes it active; <c>open "path" additive</c> opens it
-/// beside the others; <c>close "path"</c> takes one out (never the active one; a changed project is saved first, as the
+/// where plain commands edit). <c>open "path"</c> opens a scene alone, as Unity's single-mode load does: it becomes the
+/// active one and the others close (written first if they changed, as <c>close</c> does); a scene that's open already
+/// just becomes the active one, the set kept. <c>open "path" additive</c> opens it beside the others; <c>close "path"</c> takes one out (never the active one; a changed project is saved first, as the
 /// editor has no Save step); <c>scenes</c> lists them. Opening and closing are in the feed (who looked at what), not in
 /// the undo timeline: they change no data. In a session each person has their own set; a scene an edit names is opened
 /// wherever it's applied.
@@ -23,18 +24,29 @@ public sealed partial class CommandText
         if (s.Peek() == "additive") { s.Word(); additive = true; }
         s.End();
         bool was = k.Workspace.Scenes.ContainsKey(path);
+        if (!additive && !was && k.Workspace.Root == null)
+            foreach (var other in k.Workspace.OpenScenes)
+                if (k.Workspace.Scenes[other].Dirty) throw new CommandError($"{other} has changes and this workspace has no folder to keep them in: open {path} additive");
         var doc = k.Workspace.Open(path);
         if (!additive || k.ActiveScene == null) k.ActiveScene = doc.Path;
         if (!was) k.Context(who, "open " + path);
-        return Answer.Yes(additive ? $"opened {path} beside {k.ActiveScene}" : "opened " + path);
+        if (additive) return Answer.Yes($"opened {path} beside {k.ActiveScene}");
+        if (was) return Answer.Yes($"{path} is the active scene");
+        int closed = 0, saved = 0;
+        foreach (var other in k.Workspace.OpenScenes.ToArray())
+        {
+            if (other == doc.Path) continue;
+            saved += Close(other, who);
+            closed++;
+        }
+        return Answer.Yes("opened " + path + (closed == 0 ? "" : $", closed {closed} other scene{(closed == 1 ? "" : "s")}")
+            + (saved > 0 ? $" (saved {saved} file{(saved == 1 ? "" : "s")} first)" : ""));
     }
 
-    Answer CloseScene(Scanner s, Who who)
+    /// <summary>Takes an open scene out of the set, writing the project first if it changed; returns the files written.</summary>
+    int Close(string path, Who who)
     {
-        string path = s.Text();
-        s.End();
-        if (!k.Workspace.Scenes.TryGetValue(path, out var doc)) throw new CommandError($"scene {path} isn't open");
-        if (path == k.ActiveScene) throw new CommandError($"{path} is the active scene: make another active first (open it)");
+        var doc = k.Workspace.Scenes[path];
         int saved = 0;
         if (doc.Dirty)
         {
@@ -44,6 +56,16 @@ public sealed partial class CommandText
         k.Workspace.Close(path);
         k.Selection.Selected.RemoveAll(id => doc.Data.Get(id) != null);
         k.Context(who, "close " + path);
+        return saved;
+    }
+
+    Answer CloseScene(Scanner s, Who who)
+    {
+        string path = s.Text();
+        s.End();
+        if (!k.Workspace.Scenes.TryGetValue(path, out var doc)) throw new CommandError($"scene {path} isn't open");
+        if (path == k.ActiveScene) throw new CommandError($"{path} is the active scene: make another active first (open it)");
+        int saved = Close(path, who);
         return Answer.Yes($"closed {path}" + (saved > 0 ? $" (saved {saved} file{(saved == 1 ? "" : "s")} first)" : ""));
     }
 

@@ -39,11 +39,22 @@ public sealed partial class Kernel : IDisposable
         var w = new Workspace(project.Root);
         var (added, removed) = w.Files.Load();
         var k = new Kernel(project, w, new CommandLog(Path.Combine(project.Root, ".kettle", "session.log")));
-        if (project.StartScene != null) k.ActiveScene = w.Open(project.StartScene).Path;
+        if (StartScene(project) is { } start) k.ActiveScene = w.Open(start).Path;
         foreach (var a in added) Kettle.Log.Info($"new file {a} (from outside the editor) added to the index");
         foreach (var r in removed) Kettle.Log.Info($"file {r} is gone from disk; dropped from the index");
         k.RecoverLog();
+        if (k.ActiveScene == null && w.OpenScenes.Count > 0) k.ActiveScene = w.OpenScenes[0];   // no start scene, but recovery opened some
         return k;
+    }
+
+    /// <summary>The project's start scene, or (when that file was moved or deleted) the first listed scene still on
+    /// disk; null when none is. A missing start scene mustn't keep the project from opening.</summary>
+    static string StartScene(Kettle.Project project)
+    {
+        if (project.StartScene == null || File.Exists(project.PathOf(project.StartScene))) return project.StartScene;
+        string other = project.Scenes.FirstOrDefault(s => File.Exists(project.PathOf(s)));
+        Kettle.Log.Warn($"start scene {project.StartScene} isn't on disk; opening {other ?? "no scene"} (set \"start\" in {Kettle.Project.FileName})");
+        return other;
     }
 
     /// <summary>A kernel over one in-memory scene: no folder, no log (checks, tools).</summary>
@@ -58,9 +69,14 @@ public sealed partial class Kernel : IDisposable
     {
         var pending = Log.Pending();
         if (pending.Count == 0) return;
+        var scenes = new HashSet<string>();
         foreach (var line in pending)
         {
             var cmd = Command.FromValue(line.Get("cmd"));
+            // a change to a scene that isn't open yet (one opened beside the start scene) opens it first
+            scenes.Clear(); ScenesNamed(line.Get("cmd"), scenes);
+            foreach (var path in scenes)
+                if (!Workspace.Scenes.ContainsKey(path) && File.Exists(Workspace.Abs(path))) Workspace.Open(path);
             // a line that no longer applies (a file it used has gone since) is skipped, not the whole recovery
             try { Apply(cmd, ParseWho(line.Get("who")?.AsString), "recovered: " + line.Get("label")?.AsString, EntryKind.Do, 0, log: false); }
             catch (CommandError e) { Kettle.Log.Warn($"{Log.Path}: \"{line.Get("label")?.AsString}\" couldn't be recovered: {e.Message}"); }
@@ -68,6 +84,17 @@ public sealed partial class Kernel : IDisposable
         Recovered = pending.Count;
         Kettle.Log.Info($"recovered {pending.Count} unsaved change(s) from {Log.Path}");
         // keep the log as it is: the recovered changes are still unsaved until the next save
+    }
+
+    /// <summary>The scene paths a logged command names (its <c>"scene"</c> fields, a group's included).</summary>
+    static void ScenesNamed(Value v, HashSet<string> into)
+    {
+        if (v == null) return;
+        if (v.Kind == ValueKind.Array) foreach (var x in v.Items) ScenesNamed(x, into);
+        if (v.Kind != ValueKind.Object) return;
+        for (int i = 0; i < v.Count; i++)
+            if (v.KeyAt(i) == "scene" && v[i].Kind == ValueKind.String) into.Add(v[i].AsString);
+            else ScenesNamed(v[i], into);
     }
 
     public static Who ParseWho(string s) => Enum.TryParse<Who>(s, ignoreCase: true, out var w) ? w : Who.Kernel;
@@ -107,7 +134,7 @@ public sealed partial class Kernel : IDisposable
         e.Keys = g.Deltas.Select(d => d.Key).ToHashSet();
         History.Pushed(e);
         Logged(g.Who, g.Label, e.Forward, log: true);
-        Feed.Publish(e);
+        Publish(e);
         AfterFileCommand(e.Forward);
         return e;
     }
@@ -137,7 +164,7 @@ public sealed partial class Kernel : IDisposable
         e.Keys = deltas.Select(d => d.Key).ToHashSet();
         History.Pushed(e);
         Logged(who, label, command, log);
-        Feed.Publish(e);
+        Publish(e);
         AfterFileCommand(command);
         return e;
     }
@@ -156,7 +183,7 @@ public sealed partial class Kernel : IDisposable
         e.Keys = deltas.Select(d => d.Key).ToHashSet();
         if (timeline) History.Record(e);
         Logged(who, label, command, log: true);
-        Feed.Publish(e);
+        Publish(e);
         return e;
     }
 
@@ -192,6 +219,15 @@ public sealed partial class Kernel : IDisposable
         if (Workspace.Root != null && Workspace.Files.Dirty) Workspace.Files.Save();
     }
 
+    /// <summary>Publishes an entry to the feed; a file move of the active scene (or its undo) takes the active scene along.</summary>
+    void Publish(Entry e)
+    {
+        if (e.Deltas != null)
+            foreach (var d in e.Deltas)
+                if (d.Kind == DeltaKind.FileMoved && d.Path != d.OldPath && d.OldPath == ActiveScene) ActiveScene = d.Path;
+        Feed.Publish(e);
+    }
+
     void NotInGroup() { if (group != null) throw new CommandError($"finish \"{group.Label}\" first (end)"); }
 
     public Entry Undo(Who who)
@@ -208,7 +244,7 @@ public sealed partial class Kernel : IDisposable
         e.Of = target.Seq; e.Deltas = deltas; e.Frame = Frame; e.Keys = deltas.Select(d => d.Key).ToHashSet();
         History.Record(e);
         Logged(who, e.Label, target.Inverse, log: true);
-        Feed.Publish(e);
+        Publish(e);
         AfterFileCommand(target.Inverse);
         return e;
     }
@@ -226,7 +262,7 @@ public sealed partial class Kernel : IDisposable
         e.Of = target.Seq; e.Deltas = deltas; e.Frame = Frame; e.Keys = deltas.Select(d => d.Key).ToHashSet();
         History.Record(e);
         Logged(who, e.Label, target.Forward, log: true);
-        Feed.Publish(e);
+        Publish(e);
         AfterFileCommand(target.Forward);
         return e;
     }
@@ -237,7 +273,7 @@ public sealed partial class Kernel : IDisposable
         var e = History.NewEntry(EntryKind.Checkpoint, who, $"checkpoint \"{name}\"");
         e.Frame = Frame;
         History.Record(e);
-        Feed.Publish(e);
+        Publish(e);
         return e;
     }
 
@@ -252,7 +288,7 @@ public sealed partial class Kernel : IDisposable
         var e = History.NewEntry(EntryKind.Back, who, $"back to \"{name}\" ({steps} step{(steps == 1 ? "" : "s")})");
         e.Deltas = all; e.Frame = Frame;
         History.Record(e);
-        Feed.Publish(e);
+        Publish(e);
         return e;
     }
 
@@ -305,7 +341,7 @@ public sealed partial class Kernel : IDisposable
     {
         var e = History.NewEntry(EntryKind.Playback, who, label);
         e.Frame = Frame;
-        Feed.Publish(e);
+        Publish(e);
         return e;
     }
 
@@ -313,7 +349,7 @@ public sealed partial class Kernel : IDisposable
     {
         var e = History.NewEntry(EntryKind.Context, who, label);
         e.Frame = Frame;
-        Feed.Publish(e);   // context changes are in the feed, not in the undo timeline
+        Publish(e);   // context changes are in the feed, not in the undo timeline
     }
 
     /// <summary>Writes every changed file and empties the command log. Returns how many files were written.</summary>
