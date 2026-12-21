@@ -1124,7 +1124,9 @@ Accepted though wrong (worse for an agent: nothing says so):
     and a "grouped" broadcast tells everyone.
   - Refused when an undo, redo or earlier group is inside the burst. A single edit is only renamed.
   - Nothing is applied again, so everyone's order stays as it was.
-- **Not yet:** in a session, the feed isn't folded into one line. Each edit keeps its line, plus the grouped note.
+- **Feed folding:** "grouped" carries the parts' session seqs. Each client folds the entries whose `sessionSeq` is
+  among them into one entry (`ChangeFeed.Fold`), placed where the last part was; the server folds its own entries
+  by Op.Entry. `ChangeFeed.Folded` lets a shell swap its lines; the Studio console doesn't use it yet (told editor).
 - **`hold` across calls (Dec 21):** ScriptRunner's constructor used to clear Input, and MCP made one runner per
   call. The runner now takes `keepInput`, which McpVerb sets. mcp-meadow checks it: a Hero stands while nothing is
   held, walks on in a later call after `hold Vertical 1`, and stops after `release all`.

@@ -2019,6 +2019,10 @@ Fixed on the way:
     - In a session, the server's `squash` makes the person's edits since the start one op in their undo, and tells
       everyone. Other people's edits made mid-burst stay theirs. A burst that contains an undo or redo is refused.
     - Checks: `session-agent-group` (fast), with grouping added to `mcp-meadow` and `mcp-attach`.
-    - In a session, the feed still has one line per edit plus the "grouped" note; it isn't folded into one line yet.
+    - Every copy's feed folds the burst into one line, the server's included (`ChangeFeed.Fold`, with a `Folded` event
+      for shells that list changes).
+    - `mcp-voice-and-person` (slow): `kettle mcp --attach` driven as a voice tool and a scripted person in
+      `kettle share` edit the meadow at the same time, the Oak by both. Their 12 edits interleave, nothing is lost or
+      crossed, each undo takes back its own, and the person's saved file has the rest.
   - Gap for the editor lane: the Studio's "All" panels layout (the headless default) never shares presence. Only the
     focus layout and the Game view do, so `mcp-attach`'s person runs `panels focus`.

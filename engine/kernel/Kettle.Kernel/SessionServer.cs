@@ -775,8 +775,16 @@ public sealed class SessionServer : IDisposable
         p.Undo.RemoveRange(i, parts.Count);
         p.Undo.Add(op);
         p.Redo.Clear();   // as any new step does
+        // the server's own feed: the parts are one line there too
+        var entries = parts.Select(o => o.Entry).ToHashSet();
+        Kernel.Feed.Fold(entries.Contains, _ => new Entry
+        {
+            Seq = e.Seq, Kind = EntryKind.Do, Who = e.Who, Label = $"{p.Name}: {label}", Time = e.Time, Forward = e.Forward,
+            Deltas = e.Deltas, Keys = e.Keys,
+        });
         Broadcast(Msg("grouped", ("by", Value.Of(p.Id)), ("label", Value.Of(label)), ("count", Value.Of(parts.Count)),
-            ("from", Value.Of(parts[0].Seq)), ("to", Value.Of(parts[^1].Seq))));
+            ("from", Value.Of(parts[0].Seq)), ("to", Value.Of(parts[^1].Seq)),
+            ("parts", Value.Array(parts.Select(o => Value.Of(o.Seq))))));
     }
 
     // ---- checkpoints, back and revert ----

@@ -528,7 +528,10 @@ public sealed class SessionClient : IDisposable
                 foreach (var (k, v) in m.Get("locks").Members) FileLocks[k] = v.AsString;
                 break;
             case "note": Messages.Add(SessionServer.S(m, "text")); break;
-            case "grouped": Messages.Add($"{m.Get("by").AsString}: {(long)m.Get("count").AsNumber} edits are one step, \"{SessionServer.S(m, "label")}\" (#{(long)m.Get("from").AsNumber}–#{(long)m.Get("to").AsNumber})"); break;
+            case "grouped":
+                Messages.Add($"{m.Get("by").AsString}: {(long)m.Get("count").AsNumber} edits are one step, \"{SessionServer.S(m, "label")}\" (#{(long)m.Get("from").AsNumber}–#{(long)m.Get("to").AsNumber})");
+                FoldFeed(m);
+                break;
             case "saved": Messages.Add($"{m.Get("by").AsString} saved the shared project"); break;
             case "beat": break;
             case "pong": pongGot = Math.Max(pongGot, (long)m.Get("n").AsNumber); break;
@@ -634,6 +637,29 @@ public sealed class SessionClient : IDisposable
         }
         Underneath(() => Apply(m, by));
         Seq = seq;
+    }
+
+    /// <summary>A grouped burst is one line in this copy's feed too: the parts' entries become one, labelled as the
+    /// person named it, where the last of them was.</summary>
+    void FoldFeed(Value m)
+    {
+        if (m.Get("parts") is not { Kind: ValueKind.Array } ps) return;
+        var seqs = new HashSet<long>(ps.Items.Select(x => (long)x.AsNumber));
+        string by = m.Get("by").AsString, label = SessionServer.S(m, "label");
+        Kernel.Feed.Fold(e => sessionSeq.TryGetValue(e.Seq, out long n) && seqs.Contains(n), parts =>
+        {
+            var last = parts[^1];
+            var one = new Entry
+            {
+                Seq = last.Seq, Kind = EntryKind.Do, Who = parts[0].Who, Time = last.Time, Frame = last.Frame,
+                Label = by == Name ? label : $"{by}: {label}",
+                Deltas = parts.SelectMany(e => e.Deltas).ToList(),
+                Keys = parts.Where(e => e.Keys != null).SelectMany(e => e.Keys).ToHashSet(),
+                Forward = new Group(label, parts.Select(e => e.Forward).Where(c => c != null).ToList()),
+            };
+            madeBy[one.Seq] = by;
+            return one;
+        });
     }
 
     void Apply(Value m, string by)

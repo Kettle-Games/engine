@@ -88,8 +88,8 @@ more at the 95th percentile.
    undo: other people's edits stay.
    **Group a burst into one step** with `group action:begin label:"rounder oak"`, then your edits (across as many
    calls as you like), then `group action:end`. One undo takes the whole burst back and one redo puts it back.
-   Locally, the feed shows it as one line. In a session, everyone is told the burst is now one step ("voice: 3 edits
-   are one step, "rounder oak""), and edits other people made in the middle stay theirs. A burst that contains an
+   The feed shows it as one line, in every copy of a shared session too ("voice: rounder oak"), and edits other
+   people made in the middle stay theirs. A burst that contains an
    undo or redo of yours isn't grouped: you're told why, and its edits stay separate steps.
 5. **Save.** Nothing is written to the project's files until `run save`. Unsaved edits are kept in
    `.kettle/session.log`, so a killed server's work comes back when the project reopens.
