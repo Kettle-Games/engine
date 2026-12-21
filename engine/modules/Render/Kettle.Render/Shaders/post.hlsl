@@ -25,7 +25,7 @@ cbuffer Post : register(b0, space3)
     float4 BloomTint;        // rgb tint × intensity, w bloom on
     float4 VignetteColor;    // rgb, w intensity
     float4 VignetteShape;    // xy centre, z smoothness, w HDR screen: its peak over paper white (0: SDR)
-    float4 Dof;              // x on, y dither offset, z write sRGB-encoded values (for FSR)
+    float4 Dof;              // x on, y dither offset, z write sRGB-encoded values (for FSR), w the background's alpha (below 1: a camera's texture cleared see-through)
     float4 DofRange;         // x near clip, y far clip, z blur starts, w full blur (metres)
 };
 
@@ -87,7 +87,11 @@ float ToLinear(float x) { return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.
 
 float4 PSMain(FullscreenOut i) : SV_Target0
 {
-    float3 c = Hdr.Sample(HdrSampler, i.uv).rgb;
+    float4 scene = Hdr.Sample(HdrSampler, i.uv);
+    float3 c = scene.rgb;
+    // a camera's texture cleared see-through: opaque where anything wrote depth, the clear's alpha elsewhere
+    // (from the depth, not the scene's alpha, which TAA and MSAA resolves don't keep)
+    float alpha = Dof.w < 1 && Depth.SampleLevel(DepthSampler, i.uv, 0) >= 1 ? Dof.w : 1;
     if (Dof.x > 0)
     {
         // far blur: the blurred picture was weighted by each pixel's circle of confusion, so what is in focus never
@@ -155,7 +159,7 @@ float4 PSMain(FullscreenOut i) : SV_Target0
         c *= lerp(VignetteColor.rgb, 1, v);
     }
 
-    if (top > 0) return float4(c, 1);   // 16-bit linear: no banding to hide
+    if (top > 0) return float4(c, alpha);   // 16-bit linear: no banding to hide
 
     // triangular noise of one 8-bit step, in sRGB
     float2 p = i.position.xy + Dof.y * float2(47.0, 17.0);
@@ -164,6 +168,6 @@ float4 PSMain(FullscreenOut i) : SV_Target0
     float3 s = float3(ToSrgb(c.r), ToSrgb(c.g), ToSrgb(c.b)) + (n1 + n2 - 1) / 255.0;
     s = saturate(s);
     // upscaling next: FSR reads sRGB-encoded values from a plain 8-bit target (and dithers itself)
-    if (Dof.z > 0) return float4(saturate(float3(ToSrgb(c.r), ToSrgb(c.g), ToSrgb(c.b))), 1);
-    return float4(ToLinear(s.r), ToLinear(s.g), ToLinear(s.b), 1);
+    if (Dof.z > 0) return float4(saturate(float3(ToSrgb(c.r), ToSrgb(c.g), ToSrgb(c.b))), alpha);
+    return float4(ToLinear(s.r), ToLinear(s.g), ToLinear(s.b), alpha);
 }

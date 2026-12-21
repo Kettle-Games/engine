@@ -45,6 +45,7 @@ public sealed partial class SceneRenderer : IDisposable
     readonly Dictionary<string, int> meshByName = new();
     readonly Dictionary<MeshData, int> meshByData = new();
     public GpuTexture Output { get; private set; }
+    float clearAlpha = 1;   // this frame's background alpha (below 1: the picture keeps the scene's alpha)
     public int Width { get; private set; }
     public int Height { get; private set; }
     public float Exposure = 1;
@@ -540,6 +541,12 @@ public sealed partial class SceneRenderer : IDisposable
         var finalView = customView ? viewOverride : view;
         clipNear = -finalProj.M43 / finalProj.M33;
         clipFar = MathF.Abs(finalProj.M33 - 1) > 1e-6f ? clipNear + clipNear / (finalProj.M33 - 1) : 1e6f;
+        var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
+        var bgLinear = Linear(bg);
+        // a camera drawing into a texture cleared to a see-through colour (SlotPreviews' studio: the slot's own
+        // backdrop shows round the instrument) keeps that alpha where nothing drew; the screen is always opaque.
+        // Known before the post uniforms are filled.
+        clearAlpha = forTexture && cam is { clearFlags: CameraClearFlags.SolidColor } ? Math.Clamp(bg.a, 0, 1) : 1;
         PreparePost(camPos);   // may change the frame's passes
         // culling, shadows and clusters use the true view; draws are nudged by TAA's jitter
         viewProjection = unjittered = finalView * finalProj;
@@ -551,9 +558,7 @@ public sealed partial class SceneRenderer : IDisposable
             for (int i = 0; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, camPos);
         for (int i = 0; i < glassLineCount; i++) glassLines[i].ViewProjection = unjittered;
         PrepareTaa();
-        var bg = cam?.background ?? new Color(0.56f, 0.72f, 0.91f);
-        var bgLinear = Linear(bg);
-        forward.SetClear(new Vector4(bgLinear, 1));
+        forward.SetClear(new Vector4(bgLinear, clearAlpha));
 
         frameData.CameraPosition = new Vector4(camPos, 1);
         frameData.Sky = new Vector4(bgLinear * 0.35f, 0);

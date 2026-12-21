@@ -119,6 +119,7 @@ public sealed partial class SceneRenderer
         var composite = graph.AddPass("post").Reads(scene);
         if (bloomTop.Valid) composite.Reads(bloomTop);
         if (dofV.Valid) composite.Reads(dofV).Reads(depth);
+        else if (forTexture) composite.Reads(depth);   // where the scene drew, for a see-through background's alpha
         if (hdrScreen)
         {
             ldr = upscaled = RenderGraph.Handle.None;
@@ -180,7 +181,7 @@ public sealed partial class SceneRenderer
         postData.VignetteColor = new Vector4(post.VignetteColor, Math.Max(0, post.VignetteIntensity) * 3);
         postData.VignetteShape = new Vector4(post.VignetteCenter, Math.Clamp(post.VignetteSmoothness, 0.01f, 1), HdrTop);
         // a still dither (a moving one shimmers without temporal filtering)
-        postData.Dof = new Vector4(builtDof ? 1 : 0, 0, builtScale < 1 && builtOutput == DisplayOutput.Sdr ? 1 : 0, 0);
+        postData.Dof = new Vector4(builtDof ? 1 : 0, 0, builtScale < 1 && builtOutput == DisplayOutput.Sdr ? 1 : 0, clearAlpha);
         postData.DofRange = new Vector4(clipNear, clipFar, post.DofStart, post.DofEnd);
     }
 
@@ -240,8 +241,8 @@ public sealed partial class SceneRenderer
         pass.BindFragmentTexture(0, h, linear);
         pass.BindFragmentTexture(1, bloomTop.Valid ? graph.Get(bloomTop) : h, linear);
         pass.BindFragmentTexture(2, dofResult.Valid ? graph.Get(dofResult) : h, linear);
-        // the depth only matters with depth of field; otherwise any texture fills the slot
-        pass.BindFragmentTexture(3, dofResult.Valid ? graph.Get(depth) : h, pointSampler);
+        // the depth matters with depth of field, and to a camera's texture (what's background); otherwise any texture
+        pass.BindFragmentTexture(3, dofResult.Valid || forTexture ? graph.Get(depth) : h, pointSampler);
         pass.FragmentUniforms(0, postData);
         pass.Draw(3);
     }

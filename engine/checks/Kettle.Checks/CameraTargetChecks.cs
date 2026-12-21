@@ -38,6 +38,10 @@ static class CameraTargetChecks
         var studio = scene.Spawn("Studio");
         var cam = studio.AddComponent<Camera>();
         cam.enabled = false;
+        cam.clearFlags = CameraClearFlags.SolidColor;   // as SlotPreviews: a see-through background
+        cam.background = new Color(0, 0, 0, 0);
+        cam.cullingMask = 1 << 9;   // the subjects only
+        red.layer = 9; blue.layer = 9;
         int made = SceneRenderer.PipelinesMade;
         long before = Resident();
         var sw = Stopwatch.StartNew();
@@ -67,8 +71,9 @@ static class CameraTargetChecks
             var px = rr.Read(slots[i]);
             int k = (S / 2 * S + S / 2) * 4;
             bool isRed = px[k] > 90 && px[k] > px[k + 2] * 2, isBlue = px[k + 2] > 90 && px[k + 2] > px[k] * 2;
-            Expect.That(i % 2 == 0 ? isRed : isBlue, $"slot {i} shows its own subject ({px[k]}, {px[k + 1]}, {px[k + 2]})");
             if (i < 2) GpuDevice.WritePng(Paths.Of($"docs/status/render/camera-slot-{i}.png"), px, S, S);
+            Expect.That(i % 2 == 0 ? isRed : isBlue, $"slot {i} shows its own subject ({px[k]}, {px[k + 1]}, {px[k + 2]})");
+            Expect.That(px[k + 3] == 255 && px[3] == 0, $"slot {i}: the subject opaque ({px[k + 3]}), the cleared background see-through ({px[3]})");
         }
         Expect.That(grew < 200, $"{Slots} slot pictures add {grew} MB resident (a renderer each: ~2.5 GB)");
 
