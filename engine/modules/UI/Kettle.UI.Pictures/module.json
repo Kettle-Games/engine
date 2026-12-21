@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "UIPictures",
+  "layer": "module",
+  "assembly": "Kettle.UI.Pictures",
+  "depends": ["Core", "Platform", "Render", "UI"],
+  "checks": ["editor-thumbnails"],
+  "budget": {"assemblyKB": 32}
+}

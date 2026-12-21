@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The editor's pictures of assets (the library's thumbnails): a private stage of its own (a runtime, a scene
+       renderer, a sun and a backdrop) draws each model, material, texture or prefab into a PNG cached under the project.
+       The editor host makes it and hands shells only the pictures (IPictureSource); shells never see the stage. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../../platform/Kettle.Platform/Kettle.Platform.csproj" />
+    <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../Kettle.UI/Kettle.UI.csproj" />
+  </ItemGroup>
+</Project>

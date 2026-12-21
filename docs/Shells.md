@@ -17,7 +17,7 @@ frame it gets the input (`ShellInput`), a canvas to draw on (`UiCanvas`) and the
 | | What | How |
 |---|---|---|
 | 1 | **Commands** — every change | `Commands.Send("set World/Oak.Transform.localPosition [4, 0, 2]")` (a `CommandSender`). The command language is the one agents and scripts use: `create`, `set`, `delete`, `select`, `undo`, `checkpoint`, `play`, `stop`, `now …` ([Agents.md](../engine/docs/Agents.md)). A refusal comes back as `LastAnswer` and the `Refused` event. There is no Save step: a change is kept as it's made (goal 6), and `checkpoint "name"` marks a point to come back to; don't give a shell a Save button. |
-| 2 | **Queries** — reading the project | `k.Scene` (the open scene's objects as saved: `SceneData`, `ObjectData`, `ComponentData`, read-only), `k.Workspace` (files, open scenes), `k.Project` (the project's settings), `k.History` (the timeline, checkpoints), `k.Changes` (source control), `k.Live` (running, paused, the game's frame, run time, Save play mode edits; and the running game by id: `Exists`, `Name`, `Spawned`, `TryWorld`, `TryParentWorld`, `TryLocal`, `Has`, `HasComponent`, `TryRaw` (a plain field as four floats, no allocation), `Read`, `StartFields`, `DefaultOf`, `MovedBy`, `EditedForNow`, `ObjectsWith`, `SpawnedTop`, `SpawnedChildren`, `Parent`, `Path`, `ActiveSelf`, `FieldsOf` (a type's card fields: switch, tooltip, range), `CopyWith` (the scene's object with the game's values)), and any query line through `k.Run` (`get`, `find`, `uses` …). |
+| 2 | **Queries** — reading the project | `k.Scene` (the open scene's objects as saved: `SceneData`, `ObjectData`, `ComponentData`, read-only), `k.Workspace` (files, open scenes), `k.Project` (the project's settings), `k.History` (the timeline, checkpoints), `k.Changes` (source control), `k.Live` (running, paused, the game's frame, run time, Save play mode edits; and the running game by id: `Exists`, `Name`, `Spawned`, `TryWorld`, `TryParentWorld`, `TryLocal`, `Has`, `HasComponent`, `TryRaw` (a plain field as four floats, no allocation), `Read`, `StartFields`, `DefaultOf`, `MovedBy`, `EditedForNow`, `ObjectsWith`, `SpawnedTop`, `SpawnedChildren`, `Parent`, `Path`, `ActiveSelf`, `FieldsOf` (a type's card fields: switch, tooltip, range), `CopyWith` (the scene's object with the game's values), `TryLocalBounds` (what an object draws, in its own space), `RunKey`, `LiveObjectSpawnedByName`), and any query line through `k.Run` (`get`, `find`, `uses` …). |
 | 3 | **Selection** | `k.Selection` to read; `select …` / `select none` to change it (a command, so others see it). |
 | 4 | **The feed** | `k.Feed.Changed` (and `Folded`): every change, whoever made it (the mouse, a script, an agent, a file on disk, a peer). `Toasts.Describe(k, entry)` says it in a line. In a shared session `k.Session.MadeBy(entry)` names the person (`"Mira"`; yours carry your own name); ask it after the change has applied (on your next frame), not inside `Changed`. |
 | 5 | **The session** | `k.Session`: the people, where they look, who's editing what, invites, play controls. |
@@ -48,16 +48,17 @@ Nothing it draws allocates per frame: make text when something changes (the feed
 `shell-contract` (in the fast suite) reads every shell assembly's metadata, every type and member it references, and
 fails on a reference past the kernel. Today's shells have known exceptions, listed with their reasons in
 [`engine/shells/past-the-kernel.txt`](../engine/shells/past-the-kernel.txt). The check also fails on an entry nothing
-uses any more, so the list only shrinks. The Template has none, and neither should a new shell. Today's exceptions,
-in short:
+uses any more, so the list only shrinks. It is empty now: no shell reaches past the kernel, and neither should a new
+one. The last exceptions went this way:
 
-- **Studio's Now view** reads the running game's objects and values every frame (spawned objects, live fields,
-  cameras to look through). To do: a typed, read-only live query on `LiveBridge`.
-- **Studio draws in the view** beyond its camera (scatter instances under the brush, mesh bounds to frame). To do: a
-  viewport overlay API for shells.
-- **The library's pictures** (`Thumbnails`, in the toolkit) stage each asset with a runtime and renderer of their own.
-  To do: a pictures service under the kernel.
-- **The editor's preferences** (`EditorSettings`) write `editor.json` in the user's folder. To do: the host keeps them.
+- **Studio's Now view** (spawned objects, live fields, cameras, a renderer's box) reads `k.Live` by id (`LiveRead`,
+  above; a renderer's box through Core's `ILocalBounds`).
+- **Studio's drawing in the view** (scatter instances under the brush, looking through a camera) uses the renderer's
+  overlay (`LookOf`, `DrawInView`, `TryCameraView`).
+- **The library's pictures** are made by the host's thumbnail stage (`Thumbnails`, `modules/UI/Kettle.UI.Pictures`);
+  shells see only the pictures (`IPictureSource`).
+- **The editor's preferences**: shells change `EditorSettings`, and the host writes `editor.json`
+  (`EditorSettings.ToJson`, `hosts/Editor/EditorSettingsFile.cs`).
 
 Shells also run in the shared checks beside each other: `scene-camera` (the camera's controls), `editor-big-scene`
 (a frame's time and bytes in a big scene), and `shell-template` for the Template itself.

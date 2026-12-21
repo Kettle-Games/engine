@@ -158,7 +158,7 @@ static partial class EditorChecks
         string settingsFile = Path.Combine(Paths.Scratch("shell-settings"), "editor.json");
         var settings = EditorSettings.Load(settingsFile);
         settings.Pills["default"] = saved;
-        settings.Save();
+        SettingsFile.Save(settings);
         var again = new PillTools(StudioShell.GameTools);
         again.Load(EditorSettings.Load(settingsFile).Pills["default"]);
         Expect.Equal(string.Join(",", saved), string.Join(",", again.Save()), "editor.json keeps the pill");

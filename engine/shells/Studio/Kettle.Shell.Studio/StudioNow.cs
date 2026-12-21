@@ -35,7 +35,7 @@ public sealed partial class StudioShell
     bool nowRunning;
 
     /// <summary>The running scene (or, stopped, the scene held at its start), when there's one for the open scene.</summary>
-    LiveScene LiveNow => k.Live?.Active;
+    object LiveNow => k.Live?.RunKey;
 
     /// <summary>Remakes <see cref="NowFields"/> when the selection, the base or the run's changes change, and four
     /// times a second while the game runs. Stopped there's nothing to apply: the held scene is the base.</summary>
@@ -392,7 +392,7 @@ public sealed partial class StudioShell
     }
 
     readonly List<(string path, ObjectId id)> runtimePaths = new();
-    LiveScene runtimeOf;
+    object runtimeOf;
     int runtimeHash, runtimeVersion;
     readonly List<(string rowId, string keepId, string selectLine, string label)> runtimeTexts = new();
 

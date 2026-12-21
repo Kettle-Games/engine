@@ -4,43 +4,9 @@
 # Each line: the shell assembly, then a type (every member of it) or Type::Member.
 
 # -- the shells' toolkit (shells/Common) ----------------------------------------------------------------------------
-# The library's pictures (Thumbnails): a private stage of its own (a runtime, a scene renderer, models, lights) draws
-# each asset into a PNG cached in the user's folder. To do: a pictures service under the kernel that shells ask.
-Kettle.Shell.dll   Kettle.Runtime
-Kettle.Shell.dll   Kettle.LiveScene
-Kettle.Shell.dll   Kettle.Entity
-Kettle.Shell.dll   Kettle.Behaviour
-Kettle.Shell.dll   Kettle.Transform
-Kettle.Shell.dll   Kettle.ComponentList::RemoveAll        # on its own copy of a prefab, before staging it
-Kettle.Shell.dll   Kettle.Platform.GpuDevice
-Kettle.Shell.dll   Kettle.Platform.ShaderStage
-Kettle.Shell.dll   Kettle.Render.SceneRenderer            # beyond the viewport: the stage's own renderer
-Kettle.Shell.dll   Kettle.Render.RenderModule
-Kettle.Shell.dll   Kettle.Render.Camera
-Kettle.Shell.dll   Kettle.Render.Light
-Kettle.Shell.dll   Kettle.Render.LightKind
-Kettle.Shell.dll   Kettle.Render.Shape
-Kettle.Shell.dll   Kettle.Render.Model
-Kettle.Shell.dll   Kettle.Render.ModelData
-Kettle.Shell.dll   Kettle.Render.ModelNode
-Kettle.Shell.dll   Kettle.Render.MeshData
-Kettle.Shell.dll   Kettle.Render.Vertex
-Kettle.Shell.dll   Kettle.Render.TextureData
-Kettle.Shell.dll   Kettle.Render.Renderer
-# The editor's preferences (EditorSettings: editor.json in the user's folder, never a project file) and the pictures'
-# cache folder. To do: the host keeps the preferences; the shell asks it.
-Kettle.Shell.dll   System.IO.File::WriteAllText
-Kettle.Shell.dll   System.IO.Directory::CreateDirectory
+# None: the library's pictures are made by the host's thumbnail stage (modules/UI/Kettle.UI.Pictures) and reach shells
+# only as pictures (IPictureSource); the editor's preferences are written by the host (hosts/Editor/EditorSettingsFile.cs).
 
 # -- Studio ---------------------------------------------------------------------------------------------------------
-# The Now view, the hierarchy's spawned rows, the cards' field list and the inspector's running copy read LiveBridge by
-# id (LiveRead.cs). Still direct: a renderer's own box (below), found through the running scene's object and its
-# Renderer component. To do: a renderer's local bounds by id (the kernel can't see Kettle.Render).
-Kettle.Shell.Studio.dll   Kettle.LiveScene
-Kettle.Shell.Studio.dll   Kettle.Entity
-Kettle.Shell.Studio.dll   Kettle.Object
-Kettle.Shell.Studio.dll   Kettle.Behaviour
-# The running game's renderers: a renderer's own box (oriented, from its local bounds, also without a renderer in
-# checks) to frame and pick. Drawing and looking through go through the renderer's overlay (LookOf, DrawInView,
-# TryCameraView).
-Kettle.Shell.Studio.dll   Kettle.Render.Renderer
+# None: the running game is read through LiveBridge by id (LiveRead.cs, a renderer's box through ILocalBounds), and
+# drawn and looked through with the renderer's overlay (LookOf, DrawInView, TryCameraView).

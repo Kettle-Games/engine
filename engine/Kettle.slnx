@@ -50,6 +50,7 @@
   </Folder>
   <Folder Name="/modules/UI/">
     <Project Path="modules/UI/Kettle.UI/Kettle.UI.csproj" />
+    <Project Path="modules/UI/Kettle.UI.Pictures/Kettle.UI.Pictures.csproj" />
   </Folder>
   <Folder Name="/shells/" />
   <Folder Name="/shells/Level/">
