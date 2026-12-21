@@ -383,7 +383,9 @@ public sealed class SessionClient : IDisposable
 
     readonly Dictionary<long, string> madeBy = new();
     /// <summary>Who made a history entry that came from the session (<see cref="Who.Peer"/>), or null.</summary>
-    public string MadeBy(Entry e) => e != null && madeBy.TryGetValue(e.Seq, out var person) ? person : null;
+    /// Asked from inside <c>Feed.Changed</c> while that edit is being applied, it already names the person.
+    public string MadeBy(Entry e) => e == null ? null : madeBy.TryGetValue(e.Seq, out var person) ? person : e.Who == Who.Peer ? applyingBy : null;
+    string applyingBy;   // the person whose edit is being applied right now (before its entry is recorded)
 
     /// <summary>A soft lock while dragging or typing: others' edits to the object are refused until unlocked.</summary>
     public void Lock(ObjectId id) => wire.Send(SessionServer.Msg("lock", ("object", Value.Of(id.ToString()))));
@@ -699,8 +701,10 @@ public sealed class SessionClient : IDisposable
         var cmd = Command.FromValue(m.Get("cmd"));
         SessionServer.OpenScenes(Kernel, m.Get("cmd"));   // another's scene, not open in this copy yet
         string label = $"{by}: {SessionServer.S(m, "label")}";
+        applyingBy = by;
         try { if (Kernel.ApplyShared(cmd, Who.Peer, label) is { } e) { madeBy[e.Seq] = by; sessionSeq[e.Seq] = (long)m.Get("seq").AsNumber; } }
         catch (CommandError e) { Messages.Add($"out of step: \"{label}\" didn't apply here ({e.Message})"); }
+        finally { applyingBy = null; }
         if (SessionServer.TouchesFiles(cmd)) SaveFiles();
     }
 

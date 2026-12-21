@@ -42,6 +42,67 @@ On Windows the folder is `win-x64`, and on a Mac `osx-arm64`. Or add the same se
 | `--no-render` | No GPU, so no screenshots. Use it on a machine with no GPU. |
 | `--attach` | Attach to the editor the user is in, on this machine. It must have been opened with `kettle share --project DIR` (see below). |
 | `--join HOST:PORT --token T [--name N] [--role agent]` | Join a `kettle serve` session instead of editing the files. Your edits go through the host, people see them live, and roles and folders apply. An invite link works too: `kettle invite --role agent`. |
+| `--http 127.0.0.1:PORT [--http-token T]` | Serve MCP's Streamable HTTP at `http://127.0.0.1:PORT/mcp` instead of stdio, for tools that take only a URL. It listens on this machine only, and every request needs `Authorization: Bearer <token>`. The token is new each run unless you give one; it's printed and written with the URL to `DIR/.kettle/mcp-http.json`. Requests from web pages (an `Origin` that isn't loopback) are refused. It serves until Ctrl+C. Port 0 picks a free one. |
+
+On connecting, the server's `instructions` tell the agent how to work beside a person: read `context` first, put each
+request in a `group`, act without asking (everything can be undone) and reply in one short sentence.
+
+### A `kettle` command on PATH
+
+`kettle install-cli` (run once from the build you use) writes a small launcher that runs that build, so configs say
+`kettle mcp …` instead of `dotnet <path>/kettle.dll mcp …`:
+
+```sh
+dotnet engine/hosts/Editor/bin/Release/net10.0/linux-x64/kettle.dll install-cli
+```
+
+On Windows it writes `%LOCALAPPDATA%\Kettle\bin\kettle.cmd` and adds that folder to your PATH (open a new terminal
+afterwards). Elsewhere it writes `~/.local/bin/kettle`. Run it again from another build to point the launcher there.
+
+### On Windows
+
+Build once and install the launcher (PowerShell, in the engine checkout):
+
+```powershell
+dotnet build engine/hosts/Editor -c Release
+dotnet engine/hosts/Editor/bin/Release/net10.0/win-x64/kettle.dll install-cli
+```
+
+Open your project with a session (`kettle share --project C:/Games/MyGame`), then register the server with your tool.
+Write paths with forward slashes: Windows accepts them, and a backslash inside a double-quoted TOML string (`"C:\Games"`)
+is an escape that breaks the whole file.
+
+**Claude Code**, stdio (it starts the server itself):
+
+```powershell
+claude mcp add kettle -- kettle mcp --attach --project C:/Games/MyGame --name claude
+```
+
+**Claude Code**, HTTP (you start `kettle mcp --attach --project C:/Games/MyGame --http 127.0.0.1:7340` yourself and
+copy the token it prints):
+
+```powershell
+claude mcp add --transport http kettle http://127.0.0.1:7340/mcp --header "Authorization: Bearer <token>"
+```
+
+**Codex** (desktop app or CLI), in `%USERPROFILE%\.codex\config.toml`, stdio:
+
+```toml
+[mcp_servers.kettle]
+command = "kettle"
+args = ["mcp", "--attach", "--project", "C:/Games/MyGame", "--name", "voice"]
+```
+
+Codex, HTTP (with the server started as above; a fixed `--http-token` keeps the config valid across runs):
+
+```toml
+[mcp_servers.kettle]
+url = "http://127.0.0.1:7340/mcp"
+http_headers = { Authorization = "Bearer <token>" }
+```
+
+(The HTTP keys follow Codex's documented `url` and `http_headers`. They aren't tried here: no Codex in CI. If your
+version names them differently, its MCP docs say how.) Without the launcher, use `command = "dotnet"` and put the `kettle.dll` path first in `args`.
 
 ## Attach to the editor the user is in (voice and AI tools)
 
@@ -65,9 +126,12 @@ editing, their scene, and whether they're editing or playing. It follows them li
 
 **How soon they see it.** An edit from an attached tool reaches the person's editor in about 1.5 ms over loopback
 TLS. In the `agent-latency` check, about 52 of 60 edits showed on the person's next 60 Hz frame, and none took
-more than 2 frames. The check fails if the median is over 1 frame, more than one edit takes over 3 frames (or any over 10), or transport takes 8.3 ms or
-more at the 95th percentile. On a loaded machine (a CI runner), those limits grow only by what a bare loopback TLS
-stream measured during the same run takes beyond its idle time. On an idle machine that is nothing.
+more than 2 frames. The check fails if the median is over 1 frame, or if any edit waits more than 2 of the person's
+frames once it has arrived (one may take 4), or if transport takes 8.3 ms or more at the 95th percentile. Frames are
+counted by the clock of the person's own frames, so a stall of their frame thread doesn't count as Kettle's delay. A
+macOS CI runner paused it for 125 ms, and the frames it then ran back to back to catch up took no time. On a loaded
+machine, the limits also grow by what a bare loopback TLS stream measured during the same run takes beyond its idle
+time. On an idle machine that is nothing.
 
 ## The loop: look, change, check, undo
 
