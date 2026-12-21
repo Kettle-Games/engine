@@ -41,9 +41,22 @@ public sealed partial class SceneRenderer
                 ShadowCascades = 4; ShadowResolution = 2048; ShadowDistance = 100; ShadowFilter = 2;
                 BloomLevels = 7; AllowDepthOfField = true; TemporalAntialiasing = true;
                 RenderScale = 1;
+                if (!toldUltra)
+                {
+                    toldUltra = true;
+                    var caps = Device.Capabilities;
+                    Log.Info(RayTracing ? $"ultra: ray-traced passes on ({caps})"
+                        : $"ultra: its settings without ray-traced passes: {(caps.RayQuery ? "the GPU has ray queries but this back end can't reach them" : "no ray queries")} ({caps})");
+                }
                 break;
         }
     }
+
+    bool toldUltra;
+
+    /// <summary>The ultra tier's ray-traced passes can run: the GPU has ray queries and the device's back end reaches
+    /// them (never on SDL3 GPU; milestone 15's direct back ends).</summary>
+    public bool RayTracing => quality == RenderQuality.Ultra && Device.Capabilities is { RayQuery: true, BackEndHas: true };
 
     /// <summary>"low", "medium", "high" or "ultra" (any case).</summary>
     public static bool TryParseQuality(string s, out RenderQuality q) => Enum.TryParse(s, ignoreCase: true, out q) && Enum.IsDefined(q);

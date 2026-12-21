@@ -226,7 +226,7 @@ public sealed class SessionClient : IDisposable
     static bool IsEdit(string verb) => verb is "create" or "place" or "delete" or "rename" or "active" or "reparent" or "move" or "add" or "remove" or "set" or "clear" or "begin" or "end" or "file" or "restore";
 
     /// <summary>After a file command: saves, as a kernel does on its own (the index stays in step with the disk).</summary>
-    void SaveFiles() { if (Kernel.Workspace.Root != null) Kernel.Save(); }
+    void SaveFiles() => Kernel.SaveFiles();   // a file edit is on disk already: the index follows, the scenes aren't written
 
     void Send(Pending p) => wire.Send(SessionServer.Msg("op", ("id", Value.Of(p.Id)), ("label", Value.Of(p.Label)), ("cmd", p.Command.ToValue())));
 

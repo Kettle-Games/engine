@@ -50,6 +50,36 @@ How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --projec
 From 19 Dec each lane writes its new notes in its own file in [notes/](notes/README.md): [engine](notes/engine.md),
 [editor](notes/editor.md), [render](notes/render.md), [net](notes/net.md).
 
+## Platforms: what runs today (audit, 21 Dec)
+
+Meadow is the sample game (in CI). Bards is converted from the user's Unity project, which CI doesn't have, so a
+Bards cell is only ✅ where it was built and run by hand. "Mixes" means audio is mixed and checked offline; a
+real output device on that platform hasn't been listened to.
+
+| Target | Builds | Starts | Renders | Physics | Audio | Bards |
+|---|---|---|---|---|---|---|
+| Linux (Vulkan) | ✅ | ✅ | ✅ | ✅ | ✅ mixes | ✅ converted, built and played here (bards-play, a 16-minute soak) |
+| Steam Deck (Linux profile) | ✅ | ✅ headless | ✅ | ✅ | ✅ mixes | ✅ played by gamepad here; no real Deck tried |
+| Windows (D3D12) | ✅ CI | ✅ CI | ✅ CI (all checks) | ✅ | mixes | `try-bards.ps1` exists; not run in CI |
+| macOS (Metal) | ✅ CI, `.app` | ✅ CI | ✅ CI (meadow-metal.png) | ✅ (Jolt universal) | mixes | not built: no Mac here, no Bards in CI |
+| iOS (Metal) | ✅ simulator, ad hoc | ✅ 60 frames | ❌ on CI's simulator (its GPU lacks what SDL's Metal needs) | ❌ no Jolt | untested | not built |
+| Android (Vulkan) | ✅ CI, arm64 + x64 | ✅ emulator | ✅ emulator | ✅ | untested (emulator has no audio) | not built: Google's SDK host isn't reachable here |
+| Quest (Android, arm64) | same APK path, not in CI | not tried | not tried | ✅ (same as Android) | untested | not built |
+| Web | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+
+Missing pieces, and whether NuGet has them:
+- **Jolt for iOS**: not in JoltPhysics.Native (what JoltPhysicsSharp uses). NuGet has it in Evergine.Bindings.JoltPhysics
+  (MIT: ios-arm64, iossimulator-arm64, browser-wasm and the desktops and Android), behind a different C API
+  (`JoltC_*`, not `JPH_*`). Using it means moving the Physics module onto that binding everywhere (Intel Macs drop
+  out); asked of the Coordinator before a change that size.
+- **A picture on the iOS simulator**: not a package. The simulator's GPU doesn't meet SDL's Metal requirements; a
+  real iPhone (needs a signing identity, `KETTLE_IOS_CODESIGN_KEY`) or a newer simulator should.
+- **Quest as a headset**: the Android OpenXR loader (`libopenxr_loader.so`) isn't on NuGet (OpenXR.Loader there is
+  Win32/UWP only, 1.0.10); Khronos ships it on Maven. Until then the Quest build is a flat window.
+- **Web**: SDL has no browser-wasm package (ppy.SDL3-CS has none); Jolt does (Evergine, above). See docs/Web.md.
+- **Bards on macOS, iOS, Android, Quest**: nothing known to be missing in Kettle; not built because the content and
+  the toolchains aren't on one machine. A run on the user's Mac or with an Android SDK would settle it.
+
 ## Milestone 1 — Foundations ✅ (2026-12-19)
 
 **Works**

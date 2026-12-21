@@ -1023,3 +1023,41 @@ the room code and presses Join. Each then plays bards-soak's cycle 7 times: 11.5
 - No census count climbs.
 - Each cycle's bytes are within 0.1 KB/s of the others.
 - No script threw.
+
+### File edits no longer stall a session on a big scene (21 Dec)
+
+The Coordinator handed this over from the engine lane, which agreed. In bards-session, the server's busiest pump took
+up to 613 ms and busy pumps allocated about 850 KB each. Two causes:
+- **Every file command saved every dirty scene.** A terrain stroke, a data-asset field, or a Keep containing one made
+  `Kernel.Save()` rewrite the 3.7 MB Overworld, on the server and on every client.
+  - Now `Kernel.SaveFiles()` writes only the file index. File commands write their own file as they apply.
+  - The command log keeps only the non-file parts of a command (`WithoutFiles`), since the file parts are on disk
+    already. So the scenes' unsaved edits stay recoverable after a file edit, and a kill can't replay a file edit
+    twice.
+  - Recovery skips a line that no longer applies, rather than failing.
+  - This is the engine lane's Kernel.cs: a narrow change, named in the commit.
+- **The first edit to a scene loaded it on the server.** Opening the Overworld and noting its start hash took
+  0.56 s, mid-session.
+  - Now `kettle serve` opens the project's listed scenes (up to 8) before anyone joins.
+  - Joiners already opened and hashed every start scene in their welcome, so nothing changes for them.
+- `kettle serve --stats` now names the slowest single message: `SessionServer.SlowestTicks`, `SlowestKind` and
+  `SlowestLabel`, timed per message with no allocation.
+
+bards-session, before and after:
+
+| | Before | After |
+|---|---|---|
+| Busy pump, average | 6.4 ms | 1.4 ms |
+| Busy pump, worst | 613 ms | 37 ms (a goodbye) |
+| Allocated per busy pump | 855 KB | 13 KB |
+
+Check `session-file-edit-cost` (fast): 21,000 objects (a 4.8 MB scene) with an unsaved edit, then a terrain file and
+three raises from two people.
+- The scene file isn't written on the server or either client.
+- The busiest server pump took about 2 ms, and a client's about 1 ms (the check bounds both at 100 ms).
+- A server opened after a kill recovers the scene edit, and has the raises once each.
+- Save then writes the scene and empties the log.
+- With the old save, the check fails: the scene was rewritten.
+
+`live-sessions-host-killed` now recovers 3 edits (the oak's colour, the lamp, the well), not 1. The file edits between
+them no longer empty the log.
