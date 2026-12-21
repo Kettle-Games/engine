@@ -39,6 +39,7 @@ public sealed partial class CommandText
                   changes branch|switch|merge <name> · changes branches · changes history <obj>[.<Type>[.<field>]]|<file>
                   changes restore <obj>|<file> from <checkpoint> · changes conflicts · changes resolve <obj>[.<Type>[.<field>]] ours|theirs
                   changes setup (merge driver, .gitattributes)
+        view:     shot <name.png> · capture start [<name>] · capture stop · capture mark <label>   (into build/shots, build/captures)
         other:    save · expect <query> == <value> (~= within 0.001) · help
         """;
 
@@ -133,6 +134,7 @@ public sealed partial class CommandText
                 case "share": { s.End(); return Answer.Yes("shared " + k.Changes.Share()); }
                 case "save": { s.End(); int n = k.Save(); return Answer.Yes($"saved {n} file{(n == 1 ? "" : "s")}"); }
                 case "help": return Answer.Yes(Help);
+                case "shot" or "capture": return ViewLine(verb, s);
                 case "expect": return Expect(s, who);
                 default:
                     var q = QueryLine(verb, s);
