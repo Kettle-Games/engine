@@ -179,14 +179,14 @@ them is allowed:
 Game toggle and a 3-way Game · Watch · Fly switch in the run pill: too long and confusing), the
 user settled on three separate places:
 
-- **The run pill holds only the run: Pause · Play · Step.** It never changes width, so Stop lands
-  where Play was. **Pause** works before Play too (the run starts paused on its first frame);
+- **The run pill: Pause · Play · Step over Editor | Game** (2026-12-21: one element near the top,
+  where Unity people expect Play). Three equal buttons on top, so Stop lands where Play was. **Pause** works before Play too (the run starts paused on its first frame);
   **Step** (F3) advances one frame. Play is blue; running, it becomes the blue Stop with the run time.
 - **The run pill stays one row.** What happens to your changes at Stop is set per object, in the
   inspector: *Save play mode edits* (below).
-- **Editor | Game starts the tool pill** (F4), like Unity's Scene and Game windows. **Game:** you
+- **Editor | Game is the run pill's second row** (F4), like Unity's Scene and Game windows. **Game:** you
   see and control the game: its camera, your keyboard and mouse, and the rest of the editor (the
-  corners, hierarchy, inspector, tools) hides; only Pause · Stop · Step and Editor | Game stay.
+  corners, hierarchy, inspector, the whole tool pill) hides; only the run pill stays.
   **Editor:** you control the camera and edit with the hierarchy and inspector; everything comes
   back as you left it. Play switches to Game, Stop to Editor, and you can switch any time without
   stopping. A gamepad always drives the running game.
@@ -422,8 +422,8 @@ Undo that too?").
     switch on it; keys shown on hover and floating under the hidden pill, never on the buttons;
     people and sharing from the avatars; no toast for edits either way (on: your edits are kept;
     off: they last until Stop, with *Keep them* in Stop's toast); what drives a value written under it; no previews under folded components.
-    Round 10 (replaces rounds 8 and 9's run pill): Pause · Play · Step only; Editor | Game first in
-    the tool pill (F4; Game hides the rest of the editor); keys as small badges on the controls, shown
+    Round 10 (replaces rounds 8 and 9's run pill): Pause · Play · Step; Editor | Game (F4; Game hides the rest
+    of the editor), first in the tool pill, then (2026-12-21) the run pill's second row; keys as small badges on the controls, shown
     only while Alt is held; then (2026-12-21) *Save play mode edits* per object in the inspector
     (default in Preferences), spawned objects tagged, active state in the hierarchy (dimmed rows, a
     switch on hover), one small quiet switch, the optional camera tool, Scenes ▾ (go to / + add /

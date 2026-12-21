@@ -81,22 +81,22 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
 ## 3. The screen
 
 ```
-12 ┌──────────────┐          ┌─ the run ─┐          ┌──────────────┐ 12
-   │ Scenes ▾     │          │ ⏸ Play ⏭ │          │ people corner│
-   │  (40 high)   │          └───────────┘          │  (40 high)   │
-   └──────────────┘                                 └──────────────┘
+12 ┌──────────────┐        ┌─── the run ───┐        ┌──────────────┐ 12
+   │ Scenes ▾     │        │ ⏸ │ Play │ ⏭ │        │ people corner│
+   │  (40 high)   │        │ Editor│ Game  │        │  (40 high)   │
+   └──────────────┘        └───────────────┘        └──────────────┘
           open: full height, 12 from top and bottom              open: the inspector
 
                          ┌ toast (bottom 72) ┐
-            ┌──── tool pill: Editor│Game | Library | Q W E R … (bottom 16) ────┐
+            ┌──── tool pill: Library | Q W E R … (bottom 16) ────┐
 ```
 
 - Corners: `left/right: 12`, `top: 12`, width **256**, padding 5, radius 16. Collapsed, a corner
   is one 30 px row (so 40 tall). Opened, the same panel grows to `bottom: 12`; its first row
   doesn't move.
-- **The run pill:** centred, `top: 12`, padding 5 on every side, radius 16, buttons 30 high:
-  40 high, the same as the corners and the tool pill; one row, running or not. **Every pill is
-  40 high** (the user, 2026-12-20: 48 felt too tall).
+- **The run pill:** centred, `top: 12`, padding 5 on every side, radius 16, buttons 30 high, two
+  rows (the run, then Editor | Game) 4 apart: **74 high**, 232 wide. Every other pill is **40 high**
+  (the user, 2026-12-20: 48 felt too tall).
 - **Pill padding rule:** a pill's padding is the same on all four sides, and a filled button at
   either end of a pill has a corner radius of (the pill's radius − its padding): 16 − 5 = 11.
 - Tool pill: centred, `bottom: 16`, padding 5, radius 16, max width 720 (then a second row).
@@ -105,7 +105,7 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
 - Overlays (library, console): 1080 × 710, centred, `top: 56`, padding 14, radius 22,
   `panelBright`, the scrim over the whole game behind it.
 - Menus and popovers from a corner: `top: 62`, aligned to the corner's outer edge, radius 14,
-  padding 6. Kettle menu 280 wide, people 300. From the run pill: tooltips only, `top: 58`.
+  padding 6. Kettle menu 280 wide, people 300. From the run pill: tooltips only, `top: 92`.
 
 ## 4. Components
 
@@ -155,25 +155,39 @@ Opened, under the row: a rule (1 px `separator`, margin 6 0), then:
     (grey means inactive).
   - **Someone's selection:** their 18 px avatar (initials 8, 1.5 px border) at the right of the row.
 
-### 4.2 The run pill (top centre) — boards R10Stopped, R10RunGame, R10RunEditor
+### 4.2 The run pill (top centre) — boards R10Stopped, R10RunGame, R10RunEditor, R10StartPaused
 
-Round 10 (2026-12-20, the user). **The pill holds only the run**; who has the camera and your keys
-is in the tool pill (4.9).
+Round 10 (2026-12-20, the user; Editor | Game moved in on 2026-12-21). **One element at the top of
+the screen for the run and who has control**, where people coming from Unity look for Play.
 
-**Row 1, always** (gap 2, never changes width, so Stop lands where Play was):
-1. **Pause** — 30 × 30, radius 9, `pause` 14 (stroke 2.6). A toggle that works **before Play
+**Row 1, the run** (gap 2, min width 222; **three equal buttons**, each `flex: 1` from a zero basis,
+so Stop lands exactly where Play was and nothing changes width):
+1. **Pause** — a third of the row, 30 high, radius 9, `pause` 14 (stroke 2.6) centred. A toggle that works **before Play
    too**: pressed while stopped (`controlOn` fill `rgba(255,255,255,.2)`, white icon), the run starts paused on its first
    frame. F2.
-2. **Play / Stop** — `accent`, 30 high, radius 9, white 12/700. Stopped: padding 0 11, gap 7,
+2. **Play / Stop** — the middle third, `accent`, 30 high, radius 9, white 12/700, content centred. Stopped: padding 0 11, gap 7,
    `play` 10 (filled) + "Play". Running: padding 0 10, gap 7, a 9 × 9 white square (radius 2) and
    the run time `02:14` (mono 12/600). Ctrl P.
-3. **Step** — 30 × 30, radius 9, `step` 14 (stroke 2.2): one frame. Stopped, it starts the run
+3. **Step** — a third, 30 high, radius 9, `step` 14 (stroke 2.2) centred: one frame. Stopped, it starts the run
    paused and steps once; running, it pauses and steps. F3.
 
-**One row only.** What happens to your changes at Stop is set per object in the inspector (4.6,
-*Save play mode edits*), not in the run pill.
+**Row 2, always: Editor | Game** (margin-top 4): a *choice* (below), the two halves equal (`flex: 1`)
+filling the row. `editor-view` + "Editor", `game-view` + "Game". F4.
+- **Game:** you see and control the game. The game's own camera, your keyboard and mouse go to the
+  game (the cursor is the game's), and **the rest of the editor hides**: both corners (hierarchy,
+  inspector, people) and the whole tool pill. **Only the run pill stays.** Like Unity's Game window.
+- **Editor:** you control the camera and edit: the free camera, your keyboard and mouse go to the
+  editor, and the corners, panels and tools come back exactly as you left them (open or collapsed,
+  scroll, selection). Fade 120 ms both ways.
+- **Play switches to Game; Stop switches to Editor.** Switch any time while running without
+  stopping; the game keeps running in Editor. Stopped, Game shows the game camera where it sits in
+  the scene, with the editor hidden the same way; your keys stay with the editor.
+- **A gamepad always drives the running game**, in Editor too.
 
-**Choices** (Editor | Game in the tool pill): a row of buttons, gap 2, **no track
+What happens to your changes at Stop is set per object in the inspector (4.6, *Save play mode
+edits*), not in the run pill.
+
+**Choices** (Editor | Game here; the brushes' Place | Erase, Grow | Mow): a row of buttons, gap 2, **no track
 or fill behind them**. Each: 30 high, padding 0 11, radius 11, gap 6, icon 14 (stroke 2.2),
 12/600. **The current one:** `controlOn` fill `rgba(255,255,255,.2)`, white icon and text: the same
 soft fill as a panel toggle that is open (2026-12-21: no near-white highlight on choices).
@@ -289,34 +303,21 @@ same outline dashed, its tag "Arrow · spawned" (R10Spawned).
 ### 4.9 Tool pill — boards R10Stopped, R10RunEditor, R10RunGame, R3Both, R4Error, R4Tools
 
 Padding 5, gap 2, radius 16. Tool buttons 30 × 30, radius 9, icon 17 (stroke 1.8).
-1. **Editor | Game** — a choice (4.2): `editor-view` + "Editor", `game-view` + "Game". F4.
-   - **Game:** you see and control the game. The game's own camera, your keyboard and mouse go
-     to the game (the cursor is the game's), and **the rest of the editor hides**: both corners
-     (hierarchy, inspector, people), the tools. Only the run pill (one row: Pause · Stop · Step) and this
-     pill, folded to just Editor | Game, stay. Like Unity's Game window.
-   - **Editor:** you control the camera and edit: the free camera, your keyboard and mouse go to
-     the editor, and the corners, panels and tools come back exactly as you left them (open or
-     collapsed, scroll, selection). Fade 120 ms both ways.
-   - **Play switches to Game; Stop switches to Editor.** Switch any time while running without
-     stopping; the game keeps running in Editor. Stopped, Game shows the game camera where it
-     sits in the scene, with the editor hidden the same way; your keys stay with the editor.
-   - **A gamepad always drives the running game**, in Editor too (watch values in the inspector
-     while you drive with a pad).
-2. Divider: 1 px `separatorStrong`, margin 8 4.
-3. **Library** — 30 high, padding 0 11, radius 11, gap 7, `library` 17 + "Library" 12/600.
+Editor | Game is in the run pill (4.2); in Game this pill hides.
+1. **Library** — 30 high, padding 0 11, radius 11, gap 7, `library` 17 + "Library" 12/600.
    `accent` while open. P.
-4. Divider.
-5. **Select** Q, **Move** W, **Rotate** E, **Scale** R. The active one: `accent` fill.
-6. With a selection: a divider, **Local** (`space-local-world` 15 + "Local"/"World", padding 0 10, X)
+2. Divider.
+3. **Select** Q, **Move** W, **Rotate** E, **Scale** R. The active one: `accent` fill.
+4. With a selection: a divider, **Local** (`space-local-world` 15 + "Local"/"World", padding 0 10, X)
    and **Snap** (`snap` 17, Ctrl).
-7. **Camera** (optional, added from *Tools in the pill*; R10Cameras): a divider, then `camera` 17 +
+5. **Camera** (optional, added from *Tools in the pill*; R10Cameras): a divider, then `camera` 17 +
    `chevron-down` 11 (padding 0 6 0 8). Opens a list above it (200 wide, padding 6, radius 14,
    centred on the button, `bottom: 62`): **Free camera** first, a rule, then every camera in the
    open scenes by name (rows 30 high, `camera` 15, the name, `check` 13 on the current one). Names
    only. Picking one looks through it in Editor; Free camera goes back to flying.
-8. Divider, **Console** (`console` 18, C) with the error badge: top −4 right −5, min 16 × 16,
+6. Divider, **Console** (`console` 18, C) with the error badge: top −4 right −5, min 16 × 16,
    radius 8, `danger`, 10/700 white, the count.
-9. **▾** — 24 × 30, `chevron-down` 13: *Tools in the pill*.
+7. **▾** — 24 × 30, `chevron-down` 13: *Tools in the pill*.
 
 **Second row** (View tools, when added): under a 1 px `separator` line with 4 px above and below:
 `colliders`, `navmesh`, `wireframe`, `gizmos` (30 × 30, icon 17), a divider, `camera-speed` +
@@ -477,7 +478,8 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | `scene`, `add`, `remove`, `search`, `object`, `camera`, `sun`, `sky`, `terrain`, `folder`, `effect`, `music` | Scenes window, hierarchy (`search` in its filter) |
 | `play`, `pause`, `step`, `stop` | The run pill |
 | `live-edit` | Older boards only (kept for the library's edit marks) |
-| `editor-view`, `game-view`, `camera`, `check` | Editor \| Game and the camera tool, the tool pill |
+| `editor-view`, `game-view` | Editor \| Game, the run pill |
+| `camera`, `check` | The camera tool, the tool pill |
 | `library`, `select`, `move`, `rotate`, `scale`, `space-local-world`, `snap`, `console` | Tool pill |
 | `colliders`, `navmesh`, `wireframe`, `gizmos`, `camera-speed`, `field-of-view` | Tool pill, View row |
 | `water` | Game tools (Bards: Water) |
@@ -522,8 +524,8 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 
 | Board | Shows |
 |---|---|
-| R10Stopped | Stopped: Scenes ▾ at the top left; Pause, Play, Step; Editor \| Game first in the tool pill; History and Share on the right |
-| R10RunGame | Play switches to Game: only the game, Pause · Stop · Step and Editor \| Game |
+| R10Stopped | Stopped: Scenes ▾ at the top left; the run pill (Pause · Play · Step over Editor \| Game); History and Share on the right |
+| R10RunGame | Play switches to Game: only the game and the run pill |
 | R10RunEditor | Running in Editor: the hierarchy as one list of open scenes, a spawned tag, the Active switch on a hovered inactive row (Wood 7) |
 | R10RunTest | Running, the bard selected: Save play mode edits off |
 | R10RunEdit | Running: Save play mode edits on (blue) |
@@ -551,14 +553,14 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | R7Wheel | The brush wheel (hold Tab) |
 
 The R3–R7 boards were redrawn on 2026-12-21 with today's top and tool pill (Scenes ▾, the run pill,
-History and Share, Editor | Game); their subject (library, console, menus, brushes, toasts) is what
+History and Share); their subject (library, console, menus, brushes, toasts) is what
 they show. Boards on the canvas but **not** here are superseded (Start/Now, Apply buttons, Restart, round
 2's pills, the ▾ run menu, round 6's run control in the right corner, round 8's Editor and Live
 toggles, round 9's Game toggle and full screen, round 10's first Edit | Test row): don't build them. **The top of the screen and the
 start of the tool pill are always as in the R10 boards:** older boards show History in the scene
 corner, Play in the right corner or round 8's pill; build those parts as R10 (Scenes ▾ and the panel
-toggle on the left; the run pill; History and Share on the right; Editor | Game first in the tool
-pill; the hierarchy as one list of open scenes; no switch by the inspector's title).
+toggle on the left; the run pill with Editor | Game; History and Share on the right; the tool pill
+starting with Library; the hierarchy as one list of open scenes; no switch by the inspector's title).
 
 ## 8. Checking your work
 

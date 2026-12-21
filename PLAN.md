@@ -253,8 +253,8 @@ the boards and an edit-script check.
   Pause · Play · Step (Ctrl P; Pause F2, also before Play; Step F3; no Restart). Stopped, edits change the scene's
   base. Running, a scene object's inspector has **Save play mode edits** (Ctrl L; per object for the run, default in
   Preferences, off: changes last until Stop, whose toast offers *Keep them*; on: kept in the scene); spawned objects are
-  tagged and always go at Stop; edits never toast. **Editor | Game** (F4) starts
-  the tool pill: Editor is a free fly camera with Unity's scene-view controls, picking, gizmos and panels, and the
+  tagged and always go at Stop; edits never toast. **Editor | Game** (F4) is the
+  run pill's second row: Editor is a free fly camera with Unity's scene-view controls, picking, gizmos and panels, and the
   game gets no keyboard or mouse; Game is the game's camera and all input, and the rest of the editor hides (only
   the run pill and Editor | Game stay; a gamepad always drives the game). Play switches to Game, Stop to Editor. No full screen
   button (Game does it). Keys are small badges on the controls, shown only while Alt is held.
@@ -264,7 +264,7 @@ the boards and an edit-script check.
   otherwise neutral (monochrome switches, no live green); amber and red for warnings only. The current panels move onto it. This step gets most of the look.
 - **E3 Show only what's needed.** (Third round of the shell, 2026-12-19:
   https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, docs/EditorLook.md "The shell".) Two anchored corners and,
-  since round 8, the run pill at the top centre (round 10: Pause · Play · Step): the scene corner at the top left (Scenes ▾: go to, + add, − remove scenes) grows down into
+  since round 8, the run pill at the top centre (round 10: Pause · Play · Step over Editor | Game): the scene corner at the top left (Scenes ▾: go to, + add, − remove scenes) grows down into
   the hierarchy, one list of every open scene with drag between them (H); the people corner at the top right (people, History, Share) grows down
   into the inspector (I, or on selection). No edge tabs and no text under the corners. A slim tool pill at the
   bottom: Library (P), Select, Move, Rotate, Scale, then a ▾ for *Tools in the pill*. The project is the **library**,
