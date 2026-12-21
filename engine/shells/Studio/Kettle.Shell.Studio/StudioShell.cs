@@ -1817,7 +1817,8 @@ public sealed partial class StudioShell : IShell
         for (var p = k.Scene.Get(id).Parent; !p.IsNone; p = k.Scene.Get(p).Parent)
             if (!Open(p)) SetOpen(p, true);
         RefreshTree();
-        int index = treeRows.FindIndex(t => t.Id == id);
+        int index = -1;   // a loop, not FindIndex: its lambda's closure would be made on every call, before the early return
+        for (int i = 0; i < treeRows.Count && index < 0; i++) if (treeRows[i].Id == id) index = i;
         if (index < 0) return;
         float rowH = TreeRowH, y = index * rowH, scroll = ui.ScrollOf("hierarchy");
         if (y < scroll || y + rowH > scroll + area.H) ui.ScrollTo("hierarchy", y - area.H / 2);
