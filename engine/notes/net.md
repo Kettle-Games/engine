@@ -1227,3 +1227,38 @@ merge) and `changes restore` checkpoint first instead of refusing. The editor's 
 quit, Auto("closing"). Headless and session copies don't, since a session copy isn't the user's repository. Program.cs
 is editor's; told editor.
 
+
+### Goal 6: the kill test and power cuts (Dec 22)
+
+`kill-editor` drives a real `kettle --headless --no-render` through a 240-line script generated per seed. Each line is
+tried on a scratch kernel first, so every line is valid. After each answered line it runs one frame. The editor is
+killed once a random line has answered; the project is reopened in-process and compared with a reference kernel. The
+reference runs the same lines and may run a few lines further, since output lags the kill. Answered lines inside a
+group the kill cut short don't count: the group is lost as a whole. The scene (IDs normalised), the terrain file and
+the undo stack's labels must match.
+
+First runs: data always matched, but the undo stack didn't. Recovery replayed `session.log`, so undos became plain
+"recovered:" pushes, and terrain strokes (file commands, not in the log) lost their entries. Now:
+- `HistoryStore.Load` stops at the last `saved` line and keeps the rest as a tail. `Recover` applies each tail line's
+  data change: a push's forward; an undo applies the top entry's inverse, a redo the top redo's forward; a shared
+  edit its forward; `apply` lines are timeline-less shared edits. Then it rebuilds the stacks exactly as before. File
+  commands in the tail are skipped (they're on disk). The command log is only a fallback when there's no history yet.
+  At open, a project with no history gets a baseline `saved` line for its files as they are.
+- File commands are written ahead. `HistoryStore.Doing` copies each file a command will change to `.kettle/doing/`
+  and writes a `doing` line; the entry's line resolves it. `RollBackUnfinished` runs at open, before the file index
+  reads the disk, and puts back unresolved files. Found by the test: a paint layer inside a group the kill cut short
+  stayed on disk while the group's scene parts were gone, and a stroke killed between the file write and its entry
+  line had no undo.
+- Saves: `saving` (with hashes, flushed) → atomic, fsynced scene writes → `saved` → log cleared. A scene whose file
+  matches a pending `saving` hash was half-saved: it restarts from the last saved copy (copies are kept by content
+  hash), and the tail replays on it. Any other mismatch is an outside change (a seam step, as before).
+- `Durable`: a background thread fsyncs the log and history within 100 ms of a write; `KETTLE_FSYNC=every|off`. The
+  `fsync-cost` check measures it: Linux, overlay tmp: off 0.05 ms, batched 0.05 ms, every 0.34 ms an edit.
+- Not covered: a directory entry's fsync after creating `session.log`/`history.jsonl` (.NET has no portable call).
+  The first lines of a brand-new file can still be lost to a power cut, not to a kill.
+
+`kill-session`: `kettle serve` plus a headless editor joined with a 90-line script, `sync` after each line. Rounds:
+kill the editor (rejoin, carry on), kill the server (reopen from a copy of its folder, compare against what it
+confirmed, restart, rejoin), again, then run to the end with `--until-empty`. It found that a rejoining client's edits
+were dropped. The server kept the killed instance's `LastId` and treated the new program's ids 1, 2, … as resends. A
+different instance now resets it.

@@ -57,7 +57,7 @@ public sealed class SetFileField : Command
             else at[key] = JsonNode.Parse(NewValue.ToJson());
             written = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         }
-        File.WriteAllText(abs, written, new UTF8Encoding(false));
+        AtomicFile.Write(abs, written);
         if (!Value.Same(old, NewValue))
             deltas.Add(new Delta(DeltaKind.FileMoved, null, e.Id, Field: Address, Old: old, New: NewValue, Path: Path, OldPath: Path));
         return new SetFileField(Path, Address, old);

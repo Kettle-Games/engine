@@ -36,6 +36,8 @@ public sealed partial class Kernel : IDisposable
     public static Kernel Open(string projectFolder)
     {
         var project = Kettle.Project.Load(projectFolder);
+        // file edits a killed editor left without their entries are taken back first, before the index reads the disk
+        HistoryStore.RollBackUnfinished(Path.Combine(project.Root, ".kettle"), project.Root);
         var w = new Workspace(project.Root);
         var (added, removed) = w.Files.Load();
         var k = new Kernel(project, w, new CommandLog(Path.Combine(project.Root, ".kettle", "session.log")));
@@ -43,8 +45,7 @@ public sealed partial class Kernel : IDisposable
         foreach (var a in added) Kettle.Log.Info($"new file {a} (from outside the editor) added to the index");
         foreach (var r in removed) Kettle.Log.Info($"file {r} is gone from disk; dropped from the index");
         foreach (var (from, to) in w.Files.Moved) Kettle.Log.Info($"file {from} was moved to {to} outside the editor; it keeps its ID");
-        k.LoadHistory();
-        k.RecoverLog();
+        k.LoadHistory();   // and the unsaved changes of a session that was killed
         if (k.ActiveScene == null && w.OpenScenes.Count > 0) k.ActiveScene = w.OpenScenes[0];   // no start scene, but recovery opened some
         return k;
     }
@@ -75,7 +76,14 @@ public sealed partial class Kernel : IDisposable
         var store = new HistoryStore(Path.Combine(Project.Root, ".kettle"));
         History.Store = store;
         int n = store.Load(History);
-        if (n == 0) return;
+        if (!store.HasBaseline)
+        {
+            // no history yet (a new project, or one last saved before there was one): the files as they are now start
+            // it, and the command log, if a killed session left one, is the recovery (its steps then go on the history)
+            store.Saved(Workspace);
+            RecoverLog();
+            return;
+        }
         var scenes = new HashSet<string>();
         foreach (var e in History.UndoStack.Concat(History.RedoStack))
         {
@@ -87,9 +95,18 @@ public sealed partial class Kernel : IDisposable
         bool seams = false;
         foreach (var path in Workspace.Scenes.Keys.ToList())
         {
-            var (saved, changed) = store.Outside(Workspace, path);
+            var (saved, changed, halfSaved) = store.Outside(Workspace, path);
+            if (halfSaved && saved != null)
+            {
+                // written by a save that was cut short: its edits are the history's unsaved steps, which go on the copy
+                // as last saved (below), so they aren't applied twice
+                Workspace.Scene(path).Data = SceneFormat.Read(saved, path);
+                Workspace.Scene(path).Dirty = true;
+                continue;
+            }
             if (!changed) continue;
             if (saved == null) { Kettle.Log.Warn($"{path} changed outside Kettle and no copy of it as saved was kept: undo stops at this change"); continue; }
+            if (!seams) store.CutTail();   // a killed session's unsaved steps go after the seam
             var doc = Workspace.Scene(path);
             var now = doc.Data;
             doc.Data = SceneFormat.Read(saved, path);
@@ -102,7 +119,27 @@ public sealed partial class Kernel : IDisposable
             Kettle.Log.Info($"{path} changed outside Kettle since the last save: one step in the history (undo takes it back)");
         }
         if (seams) store.Saved(Workspace);
+        // the unsaved steps of a session that was killed: applied again from the history itself, so undo, redo, labels
+        // and times come back as they were (the command log holds the same edits; it is the fallback, above)
+        Recovered = store.Recover(History, Reapply, rewrite: seams);
+        if (Recovered > 0) Kettle.Log.Info($"recovered {Recovered} unsaved change(s) from {store.Path}");
         Kettle.Log.Info($"history: {n} entr{(n == 1 ? "y" : "ies")} from {store.Path}, {History.UndoStack.Count} to undo");
+    }
+
+    readonly List<Delta> reapplied = new();
+    readonly HashSet<string> reapplyScenes = new();
+
+    /// <summary>A recovered step's change to the data: its file parts are on disk already (a file command writes at
+    /// once), the rest is applied again.</summary>
+    void Reapply(Command c)
+    {
+        if (c == null || WithoutFiles(c) is not { } rest) return;
+        reapplyScenes.Clear(); ScenesNamed(rest.ToValue(), reapplyScenes);
+        foreach (var path in reapplyScenes)
+            if (!Workspace.Scenes.ContainsKey(path) && File.Exists(Workspace.Abs(path))) Workspace.Open(path);
+        try { rest.Apply(Workspace, reapplied); }
+        catch (CommandError e) { Kettle.Log.Warn($"an unsaved step couldn't be recovered: {e.Message}"); }
+        reapplied.Clear();
     }
 
     void RecoverLog()
@@ -186,6 +223,13 @@ public sealed partial class Kernel : IDisposable
         group = null;
         var discard = new List<Delta>();
         for (int i = g.Inverse.Count - 1; i >= 0; i--) g.Inverse[i].Apply(Workspace, discard);
+        History.Store?.Cancelled();
+    }
+
+    /// <summary>A command about to change files: the history keeps copies of them first (HistoryStore.Doing).</summary>
+    void BeforeFiles(Command c)
+    {
+        if (History.Store != null && HasFileCommand(c)) History.Store.Doing(Workspace, c);
     }
 
     Entry Apply(Command command, Who who, string label, EntryKind kind, long of, bool log)
@@ -193,6 +237,7 @@ public sealed partial class Kernel : IDisposable
         SaveBeforeMoving(command);
         var deltas = new List<Delta>();
         Command inverse;
+        BeforeFiles(command);
         try { inverse = command.Apply(Workspace, deltas); }
         catch (CommandError) when (group != null) { CancelGroup(); throw; }
         if (group != null && kind == EntryKind.Do)
@@ -219,11 +264,13 @@ public sealed partial class Kernel : IDisposable
         NotInGroup();
         SaveBeforeMoving(command);
         var deltas = new List<Delta>();
+        BeforeFiles(command);
         var inverse = command.Apply(Workspace, deltas);
         var e = History.NewEntry(EntryKind.Shared, who, label);
         e.Forward = command; e.Inverse = inverse; e.Reverse = inverse; e.Deltas = deltas; e.Frame = Frame;
         e.Keys = deltas.Select(d => d.Key).ToHashSet();
         if (timeline) History.Record(e);
+        else History.Store?.Applied(command);   // off the timeline, but a recovery must apply it again
         Logged(who, label, command, log: true);
         Publish(e);
         return e;
@@ -294,6 +341,7 @@ public sealed partial class Kernel : IDisposable
         var target = History.UndoStack[^1];
         SaveBeforeMoving(target.Inverse);
         var deltas = new List<Delta>();
+        BeforeFiles(target.Inverse);
         var redoCommand = target.Inverse.Apply(Workspace, deltas);
         History.PopUndo();
         target.Forward = redoCommand;    // the same edit, re-captured against the data as it is now
@@ -314,6 +362,7 @@ public sealed partial class Kernel : IDisposable
         var target = History.RedoStack[^1];
         SaveBeforeMoving(target.Forward);
         var deltas = new List<Delta>();
+        BeforeFiles(target.Forward);
         target.Inverse = target.Forward.Apply(Workspace, deltas);
         History.PopRedo();
         var e = History.NewEntry(EntryKind.Redo, who, "redo " + target.Label);
@@ -414,9 +463,11 @@ public sealed partial class Kernel : IDisposable
     /// <summary>Writes every changed file and empties the command log. Returns how many files were written.</summary>
     public int Save()
     {
-        int n = Workspace.Save();
+        // the history notes the save (flushed to the disk) before the scenes are written; the scenes are written to the
+        // disk itself; only then does the command log go
+        int n = Workspace.Save(written => History.Store?.Saving(Workspace, written));
+        History.Store?.SaveDone();
         Log?.Clear();
-        History.Store?.Saved(Workspace);
         return n;
     }
 

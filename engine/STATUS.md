@@ -2047,6 +2047,24 @@ Fixed on the way:
   get latest, switching branch, merging and restoring, and when the editor closes. Each commit is named
   "auto (why): what changed". A plain git checkout is never committed to unasked. `changes auto on|off|now` turns it
   on or off, or makes one now. Named checkpoints are unchanged.
+- **The kill test** (`kill-editor`, `kill-session`, slow). A real headless editor runs 240 random edits (create,
+  move, rename, reparent, delete, groups, undo, redo, terrain strokes, paint layers, the odd save) and is killed at a
+  random line six times. Each reopening holds every edit it had answered, with the same undo history (labels, groups,
+  redo), and the next editor carries on. 30 seeds pass. In a session, the joined editor and then `kettle serve` itself
+  are killed at random, twice each: the reopened server holds every edit it had confirmed, and the editor rejoins and
+  goes on.
+  - What it found and fixed: a recovery came back from `session.log` as plain "recovered:" edits, so undo after a
+    crash undid the wrong thing and terrain strokes lost their undo. Recovery now replays the history's own unsaved
+    lines, so entries come back as they were. File edits (terrain, assets) are written ahead: the files they change
+    are copied first, and an edit the kill cut short (one inside an unfinished group, too) is put back on the next
+    open. A save is "saving" (flushed), then the scenes, then "saved", so a save cut short is not applied twice
+    (`save-cut-short`). Terrain, asset-field and new files are written atomically. A rejoining editor's first edits
+    were dropped as "resends" of the killed one; a new client program now numbers afresh. `terrain paint-layer` inside
+    `begin`/`end` threw.
+- **Power cuts** (`fsync-cost`). Each log and history line reaches the disk itself within 0.1 s, flushed in batches
+  on a background thread; the edit never waits (`KETTLE_FSYNC=batched`, the default). A save flushes its scenes
+  before renaming them in, and its history line before writing them. Flushing every line (`KETTLE_FSYNC=every`) costs
+  about 0.3 ms an edit on the Linux runner, against 0.05 ms batched.
 
 ## Voice and AI tools on Windows (net lane, 2026-12-21)
 

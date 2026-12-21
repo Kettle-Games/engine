@@ -322,6 +322,9 @@ public sealed class SessionServer : IDisposable
             if (instance == null || p.Instance != instance) { Bye(w, name + " is already here"); return; }
             p.Unwire();
         }
+        // a new client program under a name seen before (the old one was killed, or quit, and the person joined again):
+        // it numbers its edits from 1 again, so what it sends isn't taken for resends of the old one's
+        if (p != null && instance != null && p.Instance != null && p.Instance != instance) p.LastId = 0;
         if (invite == null)
         {
             OwnerName ??= name;

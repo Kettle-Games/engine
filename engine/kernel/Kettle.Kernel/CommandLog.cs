@@ -38,10 +38,22 @@ public sealed class CommandLog : IDisposable
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
             // shared for reading, writing and deleting: another kernel on the project (a recovery, a check) may read it
             // while this one writes, which Windows refuses unless both sides allow it
-            writer = new StreamWriter(new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
+            var f = new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            writer = new StreamWriter(f) { AutoFlush = true };
             Open.Made();
+            if (f.Length > 0 && !EndsWithNewline(Path)) writer.WriteLine();   // a line a kill cut short stays alone on its line
+
         }
         writer.WriteLine(Value.Object(("who", Value.Of(who.ToString().ToLowerInvariant())), ("label", Value.Of(label)), ("cmd", applied.ToValue())).ToJson());
+        Durable.Soon(Path);   // on the disk itself within a tenth of a second (a power cut, not just a kill)
+    }
+
+    internal static bool EndsWithNewline(string path)
+    {
+        using var r = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (r.Length == 0) return true;
+        r.Seek(-1, SeekOrigin.End);
+        return r.ReadByte() == '\n';
     }
 
     /// <summary>A log's lines, read while another handle may still be writing it (Windows needs the share said).</summary>

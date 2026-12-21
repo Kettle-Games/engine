@@ -292,9 +292,7 @@ public sealed class FileIndex
             sb.Append('}').Append(++i < byPath.Count ? ",\n" : "\n");
         }
         sb.Append("  }\n}\n");
-        string file = System.IO.Path.Combine(root, FileName);
-        File.WriteAllText(file + ".tmp", sb.ToString());
-        File.Move(file + ".tmp", file, overwrite: true);
+        AtomicFile.Write(System.IO.Path.Combine(root, FileName), sb.ToString());
         Dirty = false;
     }
 }
@@ -342,7 +340,7 @@ public sealed class CreateFile : Command
         if (File.Exists(abs) || w.Files.Get(Path) != null) throw new CommandError($"{Path} already exists");
         if (w.Files.Get(FileId) != null) throw new CommandError($"file ID {FileId} is already in use");
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(abs)!);
-        File.WriteAllBytes(abs, Bytes);
+        AtomicFile.Write(abs, Bytes);
         w.Files.Add(Path, FileId, Labels);
         deltas.Add(new Delta(DeltaKind.FileCreated, null, FileId, Path: Path));
         return new DeleteFile(Path);
