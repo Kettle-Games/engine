@@ -5,6 +5,13 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3b:** selecting a spawned object while the game runs opens an inspector for it (R10Spawned), built
+on engine's `LiveBridge.LiveObject` (c5e44fc). It shows the object's live components and reads them again as the game
+moves. The subtitle is "Prefab · spawned", or just "spawned". There's no Save play mode edits box and no Keep. Fields
+send `now`. Each component's switch sends `now … enabled`, and there's no remove ×. The name can't be renamed. Still
+missing from the subtitle: the time it spawned and who spawned it (the kernel doesn't record them yet). Picture:
+`docs/status/editor/r10-spawned-inspector.png` (board above, ours below).
+
 **Round 27, step 3a:** the hierarchy uses the kernel's open scenes (2feb302). + sends `open "p" additive`; − sends
 `close "p"`, and if the scene is active it first makes another one active; picking a scene sends `open "p"` and closes
 the rest. Every open scene shows its whole tree, and the other scenes' rows fold on their own. A row dragged onto another

@@ -2278,6 +2278,13 @@ public sealed partial class StudioShell : IShell
     {
         var c = ui.Canvas;
         var id = Selected();
+        // something the game spawned, selected while it runs (R10Spawned): its live components, edits for the run only
+        ObjectData spawned = null;
+        if (id.IsNone && Running && k.Selection.Selected.Count == 1 && k.Live?.LiveObject(k.Selection.Selected[0]) is { } lo)
+        {
+            spawned = lo;
+            id = k.Selection.Selected[0];
+        }
         if (id.IsNone)
         {
             if (File != null) FileInspector(new Rect(r.X + 14, r.Y + 12, r.W - 28, r.H - 24));
@@ -2286,9 +2293,9 @@ public sealed partial class StudioShell : IShell
         }
         if (k.Selection.Selected.Count > 1) { MultiInspector(r); return; }
         if (ItemOf(id)) { ItemInspector(r); return; }   // a scattered tree picked: that tree, not its field's object
-        var o = k.Scene.Get(id);
-        RefreshNow(id, ui.Input.Dt);
-        var model = Model(id);
+        var o = spawned ?? k.Scene.Get(id);
+        if (spawned == null) RefreshNow(id, ui.Input.Dt);
+        var model = Model(id, spawned);
         string me = model.Me;
         float x = r.X + 14, w = r.W - 28, y = r.Y + 10;
         // running, an object the scene has: Save play mode edits (EditorSpec 4.6), its own setting for the run
@@ -2311,7 +2318,7 @@ public sealed partial class StudioShell : IShell
         }
         // the name (click to rename); nothing beside it (Delete deletes, the hierarchy has Active)
         var nameRow = new Rect(x - 4, y - 3, w + 4, 26);
-        if (ui.Focused == "inspector name")
+        if (ui.Focused == "inspector name" && spawned == null)
         {
             if (ui.TextField(nameRow, "inspector name", o.Name, out var name) && name.Trim().Length > 0) Commands.Send($"rename {me} {Lines.Quote(name.Trim())}");
         }
@@ -2322,7 +2329,7 @@ public sealed partial class StudioShell : IShell
             c.Text(x, y, o.Name, Theme.Text, TextSize.Large);
             c.Clip(was);
             if (nameRow.Contains(ui.Input.Pointer)) ui.Over(nameRow);
-            if (ui.Clicked(nameRow)) ui.Focus("inspector name");
+            if (ui.Clicked(nameRow) && spawned == null) ui.Focus("inspector name");
         }
         y += c.LineHeight(TextSize.Large) + 1;
         var clip = c.ClipWithin(new Rect(x, y, w, 18));
@@ -2402,7 +2409,7 @@ public sealed partial class StudioShell : IShell
                     right = tick.X - 6;
                     // remove: only under the pointer, beside the switch
                     var rm = new Rect(right - 20, head.Center.Y - 10, 20, 20);
-                    if (card.OffAll == null && head.Contains(ui.Input.Pointer) && FocusChrome.IconButton(ui, rm, Icon.Close, card.RemoveId)) Commands.Send("remove " + card.Address);
+                    if (card.OffAll == null && card.RemoveId != null && head.Contains(ui.Input.Pointer) && FocusChrome.IconButton(ui, rm, Icon.Close, card.RemoveId)) Commands.Send("remove " + card.Address);
                     right = rm.X - 4;
                 }
                 if (!transform)
@@ -2666,18 +2673,20 @@ public sealed partial class StudioShell : IShell
     InspectorModel model;
     static readonly string[] Xyz = { "x", "y", "z" };
 
-    InspectorModel Model(ObjectId id)
+    /// <param name="spawned">A running object the scene doesn't have (<see cref="LiveBridge.LiveObject"/>): read again as the game moves.</param>
+    InspectorModel Model(ObjectId id, ObjectData spawned = null)
     {
-        int seen = k.History.Timeline.Count, now = Running ? nowStamp : -1;
+        int seen = k.History.Timeline.Count, now = spawned != null ? -2 - k.Live.LiveObjectVersion : Running ? nowStamp : -1;
         if (model != null && model.Id == id && model.Seen == seen && model.Now == now && ReferenceEquals(model.Scene, k.Scene)) return model;
-        var o = (Running ? LiveCopy(id) : null) ?? k.Scene.Get(id);
-        var m = new InspectorModel { Id = id, Seen = seen, Now = now, Scene = k.Scene, Me = Ref(id), Path = k.Scene.PathOf(id),
-            Parent = o.Parent.IsNone ? "root" : k.Scene.PathOf(o.Parent), Active = o.Active };
+        var o = spawned ?? (Running ? LiveCopy(id) : null) ?? k.Scene.Get(id);
+        var m = new InspectorModel { Id = id, Seen = seen, Now = now, Scene = k.Scene, Me = spawned != null ? "#" + id : Ref(id), Path = spawned != null ? o.Name : k.Scene.PathOf(id),
+            Parent = o.Parent.IsNone ? "root" : k.Scene.Contains(o.Parent) ? k.Scene.PathOf(o.Parent) : "#" + o.Parent, Active = o.Active };
         m.ActiveCommand = $"active {m.Me} {(o.Active ? "off" : "on")}";
         string prefab = null;
         foreach (var x in o.Extra) if (x.Key == "prefab" && x.Value.Kind == ValueKind.String) prefab = x.Value.AsString;
         if (prefab != null) { prefab = prefab[(prefab.LastIndexOf('/') + 1)..]; if (prefab.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) prefab = prefab[..^5]; }
-        m.Where = (prefab != null ? prefab + " · " : "") + FocusChrome.SceneTitle(k.ActiveScene) + (o.Parent.IsNone ? "" : " › " + k.Scene.Get(o.Parent).Name);
+        m.Where = spawned != null ? (prefab != null ? prefab + " · spawned" : "spawned")
+            : (prefab != null ? prefab + " · " : "") + FocusChrome.SceneTitle(k.ActiveScene) + (o.Parent.IsNone ? "" : " › " + k.Scene.Get(o.Parent)?.Name);
         var index = new Dictionary<string, int>();
         foreach (var comp in o.Components)
         {
@@ -2693,7 +2702,14 @@ public sealed partial class StudioShell : IShell
                 Nice = Words(comp.Type, true) + (comp.Name != null ? $" \"{comp.Name}\"" : ""),
                 On = comp.Get(LiveScene.EnabledKey) is not { Kind: ValueKind.Bool, AsBool: false },
             };
-            if (comp.Type != "Transform")
+            if (comp.Type != "Transform" && spawned != null)
+            {
+                // spawned: on and off for the run (nothing to remove: it all goes at Stop)
+                card.EnabledId = "enabled " + label;
+                card.OffCommand = $"now {address}.{LiveScene.EnabledKey} false";
+                card.OnCommand = $"now {address}.{LiveScene.EnabledKey} true";
+            }
+            else if (comp.Type != "Transform")
             {
                 card.RemoveId = "remove " + label;
                 card.EnabledId = "enabled " + label;
