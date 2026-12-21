@@ -104,9 +104,13 @@ public abstract class TMP_Text : Graphic
 
     bool Wraps => textWrappingMode is TextWrappingModes.Normal or TextWrappingModes.PreserveWhitespace;
 
+    /// <summary>Italic's shear (TextMesh Pro's italic is a slanted face too, not an italic font): about 12°.</summary>
+    const float ItalicSlant = 0.21f;
+
     internal UiTextStyle Style(CanvasDrawer drawer, float size, float alpha)
     {
         style.Font = drawer.Font((fontStyle & FontStyles.Bold) != 0);
+        style.Slant = (fontStyle & FontStyles.Italic) != 0 ? ItalicSlant : 0;
         style.Size = size;
         style.Color = Ui(color, alpha);
         style.LetterSpacing = characterSpacing * size * 0.01f;   // TMP's spacing is in hundredths of an em

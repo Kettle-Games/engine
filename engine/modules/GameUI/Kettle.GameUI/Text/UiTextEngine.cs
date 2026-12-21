@@ -36,6 +36,9 @@ namespace Kettle.GameUI
         /// <summary>Markup: &lt;color=#rrggbb[aa]&gt;…&lt;/color&gt; and inline icons &lt;icon=name&gt; (registered with
         /// <see cref="UiTextEngine.RegisterIcon"/>; they sit in the line like a glyph and wrap with it).</summary>
         public bool RichText;
+        /// <summary>A slanted (synthetic italic) face: each glyph sheared right by this much per unit of height above
+        /// its baseline, as TextMesh Pro draws italic (0 = upright).</summary>
+        public float Slant;
 
         public UiTextStyle Clone() => (UiTextStyle)MemberwiseClone();
     }
@@ -472,7 +475,7 @@ namespace Kettle.GameUI
                         if (a.W == 0) continue;
                         float x0 = sx + a.OffX * k, y0 = sy + a.OffY * k;
                         canvas.GlyphScreen(x0, y0, x0 + a.W * k, y0 + a.H * k, new Vector4(a.X * inv, a.Y * inv, (a.X + a.W) * inv, (a.Y + a.H) * inv),
-                            color, true, new Vector4(GlyphAtlas.MsdfTexelsPerUnit, GlyphAtlas.TrueTexelsPerUnit, TrueDistanceOnly ? 1 : 0, 0), outline * s, outlineColor, soft * s);
+                            color, true, new Vector4(GlyphAtlas.MsdfTexelsPerUnit, GlyphAtlas.TrueTexelsPerUnit, TrueDistanceOnly ? 1 : 0, sy), outline * s, outlineColor, soft * s, st.Slant);
                     }
                     else
                     {
@@ -485,7 +488,7 @@ namespace Kettle.GameUI
                         if (a.W == 0) continue;
                         float x0 = fx + a.OffX, y0 = MathF.Round(sy) + a.OffY;
                         canvas.GlyphScreen(x0, y0, x0 + a.W, y0 + a.H, new Vector4(a.X * inv, a.Y * inv, (a.X + a.W) * inv, (a.Y + a.H) * inv),
-                            color, false, new Vector4(RasterGamma, 0, 0, 0), 0, 0, 0);
+                            color, false, new Vector4(RasterGamma, 0, 0, MathF.Round(sy)), 0, 0, 0, st.Slant);
                     }
                 }
             }

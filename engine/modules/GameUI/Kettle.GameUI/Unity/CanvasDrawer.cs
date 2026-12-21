@@ -95,14 +95,30 @@ public sealed class CanvasDrawer
             rootHeight = size.Y;
             // canvas units to the UI canvas's units (its pixels over its base scale)
             canvas.PushTransform(k / canvas.BaseScale, 0, 0);
-            Node(canvas, root.entity, rt, new Rect(0, 0, size.X, size.Y), Vector2.One, 1, new Rect(0, 0, screen.X, screen.Y), true);
+            Node(canvas, root.entity, rt, new Rect(0, 0, size.X, size.Y), Vector2.One, 1, new Rect(0, 0, screen.X, screen.Y), true, 0);
             canvas.PopTransform();
         }
     }
 
     UiRect ToUi(Rect r) => new(r.x, rootHeight - r.y - r.height, r.width, r.height);
 
-    void Node(UiCanvas canvas, Entity e, RectTransform rt, Rect at, Vector2 scale, float alpha, Rect clip, bool blocks)
+    /// <summary>The turn of the graphic being drawn, about the z axis (radians, counter-clockwise as Unity's), its
+    /// parents' turns included; 0 for nearly every graphic. A turned one draws as a parallelogram about <see cref="SpinPivot"/>.</summary>
+    internal float Spin;
+    /// <summary>The point the graphic being drawn turns about (its pivot), in the UI canvas's units.</summary>
+    internal Vector2 SpinPivot;
+
+    /// <summary>A rectangle's corner turned by <see cref="Spin"/> about <see cref="SpinPivot"/> (the UI's y grows down).</summary>
+    internal Vector2 Spun(float x, float y)
+    {
+        float c = MathF.Cos(Spin), s = MathF.Sin(Spin), dx = x - SpinPivot.X, dy = y - SpinPivot.Y;
+        return new Vector2(SpinPivot.X + c * dx + s * dy, SpinPivot.Y - s * dx + c * dy);
+    }
+
+    /// <summary>A RectTransform's turn about z (its local rotation's; a turn about x or y isn't drawn).</summary>
+    static float ZTurn(Quaternion q) => MathF.Atan2(2 * (q.W * q.Z + q.X * q.Y), 1 - 2 * (q.Y * q.Y + q.Z * q.Z));
+
+    void Node(UiCanvas canvas, Entity e, RectTransform rt, Rect at, Vector2 scale, float alpha, Rect clip, bool blocks, float spin)
     {
         rt.drawn = at;
         var cs = e.components;
@@ -125,6 +141,9 @@ public sealed class CanvasDrawer
         Mask shapeMask = null;
         for (int i = 0; i < cs.Count; i++)
             if (cs[i] is Mask sm && sm.enabled && !sm.isDestroyed) shapeMask = sm;
+        var pivotAt = new Vector2(at.x, at.y) + rt.pivot * new Vector2(at.width, at.height);
+        Spin = spin;
+        SpinPivot = new Vector2(pivotAt.X, rootHeight - pivotAt.Y);
         for (int i = 0; i < cs.Count; i++)
         {
             var c = cs[i];
@@ -159,8 +178,9 @@ public sealed class CanvasDrawer
         }
 
         // children: laid out in this rectangle (relative to this pivot), then placed in canvas space
+        Spin = 0;
         var local = rt.rect;
-        var pivotAt = new Vector2(at.x, at.y) + rt.pivot * new Vector2(at.width, at.height);
+        float turnCos = MathF.Cos(spin), turnSin = MathF.Sin(spin);
         var parentSize = new Vector2(local.width, local.height);
         if (LayoutGroup.Enabled<LayoutGroup>(e) is { } group) group.Arrange(e, parentSize);
         for (int i = 0; i < e.children.Count; i++)
@@ -171,8 +191,12 @@ public sealed class CanvasDrawer
             crt.Layout(local);
             var s = scale * new Vector2(crt.localScale.X, crt.localScale.Y);
             var size = crt.Size(parentSize) * s;
-            var p = pivotAt + new Vector2(crt.localPosition.X, crt.localPosition.Y) * scale;
-            Node(canvas, child, crt, new Rect(p.X - crt.pivot.X * size.X, p.Y - crt.pivot.Y * size.Y, size.X, size.Y), s, alpha, clip, blocks);
+            var offset = new Vector2(crt.localPosition.X, crt.localPosition.Y) * scale;
+            if (spin != 0) offset = new Vector2(turnCos * offset.X - turnSin * offset.Y, turnSin * offset.X + turnCos * offset.Y);   // a turned parent turns where its children sit
+            var p = pivotAt + offset;
+            var q = crt.localRotation;
+            float childSpin = q.Z == 0 && q.X == 0 && q.Y == 0 ? spin : spin + ZTurn(q);
+            Node(canvas, child, crt, new Rect(p.X - crt.pivot.X * size.X, p.Y - crt.pivot.Y * size.Y, size.X, size.Y), s, alpha, clip, blocks, childSpin);
         }
         if (clipped) canvas.PopClip();
     }
