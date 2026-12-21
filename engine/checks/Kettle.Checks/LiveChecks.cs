@@ -89,6 +89,29 @@ static class LiveChecks
     static Vector3 V(string json) { Expect.That(Value.ParseJson(json).TryVector3(out var v), json + " isn't a vector"); return v; }
     static bool Near(Vector3 a, Vector3 b) => Vector3.Distance(a, b) < 1e-3f;
 
+    /// <summary>A view reading a running field many times a second (the inspector at 4 Hz): FieldBinding.TryRead gives
+    /// the field as its own type, no Value made and nothing boxed.</summary>
+    [Check("field-typed-read", Order = 20)]
+    static void FieldTypedRead()
+    {
+        var (k, live, _) = Open("field-typed-read");
+        using var __ = k;
+        var walker = live.Active.Find("Player").GetComponent<Walker>();
+        var speed = walker.componentType.Field("speed");
+        var target = walker.componentType.Field("target");
+        Expect.That(speed.TryRead(walker, out float s) && s == walker.speed, "a float reads as itself");
+        Expect.That(target.TryRead(walker, out Entity e) && e == walker.target, "a reference reads as itself");
+        Expect.That(!speed.TryRead(walker, out int _), "as another type: false");
+        walker.speed = 7.5f;
+        Expect.That(speed.TryRead(walker, out s) && s == 7.5f, "and follows the live field");
+        float sum = 0;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) if (speed.TryRead(walker, out s)) sum += s;
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Expect.Equal(0L, bytes, "1000 reads allocate nothing");
+        Note.Add($"1000 reads, {bytes} B (Get made a Value each time)");
+    }
+
     [Check("live-and-saved", Order = 20)]
     static void LiveAndSaved()
     {

@@ -111,6 +111,35 @@ public sealed class FieldBinding
 
     public Value Get(Behaviour b) => ToValue(field.GetValue(b), FieldType);
 
+    /// <summary>Reads the live field as <typeparamref name="T"/> (the field's own type) without boxing or making a
+    /// <see cref="Value"/>: for a view that reads a running field many times a second and redraws only when it
+    /// changed. False (and default) when <typeparamref name="T"/> isn't the field's type. Where code can be made at
+    /// run time (the editor) the read is a small compiled getter, made on the first read; ahead of time (a player) it
+    /// goes through reflection, which boxes a struct.</summary>
+    public bool TryRead<T>(object target, out T value)
+    {
+        if (typeof(T) != FieldType || target == null) { value = default; return false; }
+        if (reader is not Func<object, T> read) reader = read = MakeReader<T>();
+        value = read(target);
+        return true;
+    }
+
+    Delegate reader;
+
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "only where dynamic code is supported; else reflection")]
+    Func<object, T> MakeReader<T>()
+    {
+        if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported) return t => (T)field.GetValue(t);
+        // anonymously hosted, so it can read a hot-reloaded (collectible) script's private fields
+        var m = new System.Reflection.Emit.DynamicMethod("read " + Name, typeof(T), [typeof(object)], restrictedSkipVisibility: true);
+        var il = m.GetILGenerator();
+        il.Emit(System.Reflection.Emit.OpCodes.Ldarg_0);
+        il.Emit(field.DeclaringType!.IsValueType ? System.Reflection.Emit.OpCodes.Unbox : System.Reflection.Emit.OpCodes.Castclass, field.DeclaringType);
+        il.Emit(System.Reflection.Emit.OpCodes.Ldfld, field);
+        il.Emit(System.Reflection.Emit.OpCodes.Ret);
+        return m.CreateDelegate<Func<object, T>>();
+    }
+
     /// <summary>Sets the live field from a saved value (null = the type's default, as the code declares it).</summary>
     public void Set(Behaviour b, Value v, object codeDefault) => field.SetValue(b, v == null ? Fresh(codeDefault) : FromValue(v, FieldType, b.scene, Name));
 

@@ -24,7 +24,7 @@ public sealed partial class StudioShell
 
     /// <summary>The selected object's fields that differ, by component and field (remade a few times a second while
     /// it runs, not per frame).</summary>
-    public readonly Dictionary<(ObjectId comp, string field), NowField> NowFields = new();
+    public Dictionary<(ObjectId comp, string field), NowField> NowFields { get; private set; } = new();
     /// <summary>How many of its values were changed by a person this run.</summary>
     public int ForNowCount;
     ObjectId nowOf;
@@ -49,35 +49,40 @@ public sealed partial class StudioShell
         bool moved = frame != nowFrame && nowLeft <= 0;
         if (id == nowOf && seen == nowSeen && edits == nowEditsSeen && ReferenceEquals(nowScene, live) && running == nowRunning && !moved) return;
         nowOf = id; nowSeen = seen; nowEditsSeen = edits; nowScene = live; nowLeft = 0.25f; nowFrame = frame; nowRunning = running;
-        int before = NowFields.Count;
-        NowFields.Clear();
-        ForNowCount = 0;
+        // read into the spare, then keep it only if something differs: a still object's inspector isn't remade
+        var next = nowSpare;
+        next.Clear();
+        int forNowCount = 0;
         var e = running ? live?.Find(id) : null;
         var o = k.ActiveScene != null && k.Scene.Contains(id) ? k.Scene.Get(id) : null;
-        if (e == null || o == null) { if (before > 0) nowStamp++; return; }
-        foreach (var c in o.Components)
-        {
-            var b = e.GetComponent(c.Id);
-            if (b == null || b.isDestroyed) continue;
-            foreach (var (name, saved) in StartValues(c, b))
+        if (e != null && o != null)
+            foreach (var c in o.Components)
             {
-                // a long list (a ScatterField's 17,736 trees) isn't read back from the game four times a second: the game
-                // doesn't move those, and reading it would make thousands of values each time
-                if (saved is { Kind: ValueKind.Array, Count: > LongList }) continue;
-                Value now;
-                try { now = live.Read(b, name); } catch (KeyNotFoundException) { continue; }
-                if (now == null || saved != null && (Value.Same(saved, now) || FieldBinding.Same(saved, now) || SameSwitch(saved, now) || SameAsFloats(saved, now))) continue;
-                bool forNow = k.Live.NowEdits.Has(live, id, c.Id, name);
-                if (forNow) ForNowCount++;
-                NowFields[(c.Id, name)] = new NowField
+                var b = e.GetComponent(c.Id);
+                if (b == null || b.isDestroyed) continue;
+                foreach (var (name, saved) in StartValuesOf(c, b, seen))
                 {
-                    Live = now, ForNow = forNow,
-                    Driver = forNow ? null : Driver(e, c.Type, name),
-                };
+                    // a long list (a ScatterField's 17,736 trees) isn't read back from the game four times a second: the game
+                    // doesn't move those, and reading it would make thousands of values each time
+                    if (saved is { Kind: ValueKind.Array, Count: > LongList }) continue;
+                    Value now;
+                    try { now = live.Read(b, name); } catch (KeyNotFoundException) { continue; }
+                    if (now == null || saved != null && (Value.Same(saved, now) || FieldBinding.Same(saved, now) || SameSwitch(saved, now) || SameAsFloats(saved, now))) continue;
+                    bool forNow = k.Live.NowEdits.Has(live, id, c.Id, name);
+                    if (forNow) forNowCount++;
+                    next[(c.Id, name)] = NowFields.TryGetValue((c.Id, name), out var was) && was.ForNow == forNow && Value.Same(was.Live, now) ? was
+                        : new NowField { Live = now, ForNow = forNow, Driver = forNow ? null : Driver(e, c.Type, name) };
+                }
             }
-        }
+        ForNowCount = forNowCount;
+        bool same = next.Count == NowFields.Count;
+        if (same) foreach (var (key, f) in next) if (!NowFields.TryGetValue(key, out var was) || !ReferenceEquals(was, f)) { same = false; break; }
+        if (same) return;
+        nowSpare = NowFields;
+        NowFields = next;
         nowStamp++;
     }
+    Dictionary<(ObjectId comp, string field), NowField> nowSpare = new();
 
     const int LongList = 256;
 
@@ -140,6 +145,19 @@ public sealed partial class StudioShell
                                                        || saved.Kind == ValueKind.Bool && now.Kind == ValueKind.Number && (now.AsNumber != 0) == saved.AsBool;
 
     /// <summary>A component's authorable fields with their Start (the saved value, else the code's default).</summary>
+    /// <summary><see cref="StartValues"/>, kept per component until the scene's history moves (the refresh four times a
+    /// second makes nothing for them).</summary>
+    List<(string name, Value saved)> StartValuesOf(ComponentData c, Behaviour b, int seen)
+    {
+        if (startValuesSeen != seen || startValues.Count > 64) { startValuesSeen = seen; startValues.Clear(); }
+        if (startValues.TryGetValue(c, out var list) && list.b == b) return list.values;
+        var values = new List<(string name, Value saved)>(StartValues(c, b));
+        startValues[c] = (b, values);
+        return values;
+    }
+    readonly Dictionary<ComponentData, (Behaviour b, List<(string name, Value saved)> values)> startValues = new(ReferenceEqualityComparer.Instance);
+    int startValuesSeen = -1;
+
     IEnumerable<(string name, Value saved)> StartValues(ComponentData c, Behaviour b)
     {
         if (c.Type == "Transform")
@@ -375,20 +393,35 @@ public sealed partial class StudioShell
         }
         int frame = (int)(k.Live.Runtime.Frame / 15);
         if (frame == runtimeSeenFrame && ReferenceEquals(runtimeOf, live)) return runtimeRows;
+        bool sameScene = ReferenceEquals(runtimeOf, live);
         runtimeSeenFrame = frame; runtimeOf = live;
+        // which of them there are, without allocating (the scene's entities are a dictionary's values): only when that
+        // set changes are the rows, their paths and their texts made again
+        int hash = 0, count = 0;
+        if (live.Entities is Dictionary<ObjectId, Entity>.ValueCollection all)
+        {
+            foreach (var e in all) if (Listed(e)) { hash += e.id.GetHashCode() * 16777619; count++; }
+        }
+        else foreach (var e in live.Entities) if (Listed(e)) { hash += e.id.GetHashCode() * 16777619; count++; }
+        hash = hash * 31 + count;
+        if (sameScene && hash == runtimeHash && count == runtimeRows.Count) return runtimeRows;
         runtimeRows.Clear();
-        foreach (var e in live.Entities)
-            if (e.spawned && !e.destroyed && !k.Scene.Contains(e.id) && (e.parent == null || !e.parent.spawned || k.Scene.Contains(e.parent.id)))
-                runtimeRows.Add(e);
-        runtimeRows.Sort((x, y) => string.CompareOrdinal(x.path, y.path));
+        runtimePaths.Clear();
+        foreach (var e in live.Entities) if (Listed(e)) runtimePaths.Add((e.path, e));
+        runtimePaths.Sort((x, y) => string.CompareOrdinal(x.path, y.path));
         runtimeTexts.Clear();
-        foreach (var e in runtimeRows) runtimeTexts.Add(("runtime " + e.path, "keep " + e.path, "select #" + e.id, e.name));
+        foreach (var (path, e) in runtimePaths)
+        {
+            runtimeRows.Add(e);
+            runtimeTexts.Add(("runtime " + path, "keep " + path, "select #" + e.id, e.name));
+        }
         // the hierarchy remakes its rows only when the set changed
-        int hash = runtimeRows.Count;
-        foreach (var e in runtimeRows) hash = hash * 31 + e.id.GetHashCode();
-        if (hash != runtimeHash) { runtimeHash = hash; runtimeVersion++; }
+        if (hash != runtimeHash || !sameScene) { runtimeHash = hash; runtimeVersion++; }
         return runtimeRows;
     }
+
+    bool Listed(Entity e) => e.spawned && !e.destroyed && !k.Scene.Contains(e.id) && (e.parent == null || !e.parent.spawned || k.Scene.Contains(e.parent.id));
+    readonly List<(string path, Entity e)> runtimePaths = new();
     LiveScene runtimeOf;
     int runtimeHash, runtimeVersion;
     readonly List<(string rowId, string keepId, string selectLine, string label)> runtimeTexts = new();

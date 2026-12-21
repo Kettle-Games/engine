@@ -5,6 +5,48 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 30 (performance pass on the converted Bards Overworld, 1600×900, Focus panels):**
+- Measured with the script's new `measure N LABEL` (the editor's UI frame timed and its bytes counted apart from
+  the game's tick; frames that allocated are listed with their bytes). Pinned by the slow check
+  `bards-studio-frame`: 0 B a frame in every state but the running horse's inspector, and under 2.5 ms.
+
+  | State | Before (ms / B a frame) | After |
+  |---|---|---|
+  | Running, Editor view, nothing selected | 0.16 / 0 (32 B each second) | 0.19 / 0 |
+  | Running, horse selected | 0.77 / 3,092 | 0.57 / 297 |
+  | Running, hierarchy open (2,686 rows + spawned) | 0.28 / 6,302 | 0.29 / 0 |
+  | Running, hierarchy filtered | 0.24 / 24 | 0.28 / 0 |
+  | Running, Game view | 0.06 / 0 (32 B each second) | 0.06 / 0 |
+  | Idle (stopped) | 0.11 / 0 | 0.13 / 0 |
+  | Idle, horse selected | 0.44 / 0 | 0.49 / 0 |
+  | Idle, hierarchy open | 0.20 / 1,717 | 0.22 / 0 |
+  | Brush resting on the terrain | 3.7 / 0 | 0.43 / 0 |
+
+- Fixes:
+  - The hierarchy's spawned rows were remade every few frames (paths, texts, a sort). Now an order-free hash of
+    the spawned set is taken every 15 game frames without allocating. Rows, paths and texts are remade only when
+    that set changes.
+  - `Reveal` searched the rows with a lambda: a closure on every call. It's a loop now.
+  - The running inspector's "now" values (4 Hz):
+    - the start values are cached per component;
+    - the fields are read into a spare dictionary, and the two are swapped only if something differs;
+    - unchanged fields keep their old record.
+    - What's left (297 B a frame on average) is the reflection read of a moving object's fields: `FieldBinding.Get`
+      boxes. Zeroing it needs typed getters in the kernel; I've left that to the engine lane.
+  - The run pill's clock ("02:14") made a string each second, and formatting into a span still allocated from
+    16 s on. It's written into a char buffer by hand now.
+  - Brush ring: its ~290 drops onto the terrain a frame are kept while the brush rests. They're remade when the
+    point, size or softness changes, while a stroke draws, or on an undo. 3.2 ms → 0.43 ms.
+- Filter typing: the keystroke's frame is 0.2–1.3 ms ("Ne" vs "Horse"), with 0 B. The rows are filtered in the
+  frame the text arrives.
+- Inspector/selection rebuild:
+  - The first selection in a process costs 33–74 ms and ~1.6 MB once: first-time code paths and caches, on any
+    object (the Caravan first, then the horse cost 6 ms).
+  - After that, selecting the running horse costs 2–6 ms in its first frame, ~12 KB.
+  - Opening the hierarchy costs 0.36 ms.
+- Not mine: the game's tick sometimes allocates `Single[]` (11–17 KB a frame averaged over long runs on the
+  Overworld). Reported to the Coordinator.
+
 **Round 29 (two hierarchy bugs from net's two-Studio Bards test; the horse's box):**
 - **Spawned objects in the filter and under their parent.**
   - The hierarchy's filter now finds what the game spawned. Before, a filter with any text hid every spawned row,
