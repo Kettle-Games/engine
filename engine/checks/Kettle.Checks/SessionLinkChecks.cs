@@ -13,7 +13,7 @@ static class SessionLinkChecks
 {
     /// <summary>The host's side: a session on one project folder that can be stopped and started again (its
     /// certificate and invites are kept in the folder, so tokens stay good across a restart).</summary>
-    sealed class Host : IDisposable
+    internal sealed class Host : IDisposable
     {
         public readonly string Dir;
         public SessionServer Server;

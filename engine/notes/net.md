@@ -1124,7 +1124,27 @@ Accepted though wrong (worse for an agent: nothing says so):
     and a "grouped" broadcast tells everyone.
   - Refused when an undo, redo or earlier group is inside the burst. A single edit is only renamed.
   - Nothing is applied again, so everyone's order stays as it was.
-- **Not yet:** in a session, the feed isn't folded into one line. Each edit keeps its line, plus the grouped note.
+- **Feed folding:** "grouped" carries the parts' session seqs. Each client folds the entries whose `sessionSeq` is
+  among them into one entry (`ChangeFeed.Fold`), placed where the last part was; the server folds its own entries
+  by Op.Entry. `ChangeFeed.Folded` lets a shell swap its lines; the Studio console doesn't use it yet (told editor).
 - **`hold` across calls (Dec 21):** ScriptRunner's constructor used to clear Input, and MCP made one runner per
   call. The runner now takes `keepInput`, which McpVerb sets. mcp-meadow checks it: a Hero stands while nothing is
   held, walks on in a later call after `hold Vertical 1`, and stops after `release all`.
+
+### Links cut at random: two ways edits were lost, fixed (Dec 21)
+
+`live-sessions-chaos` (fast) covers three people over TLS, two of them through relays. It cuts and holds links at
+seeded random points while everyone keeps making, moving and undoing their own objects, offline too. The model
+checks that every object is there once, where its maker left it, and that every copy is the server's.
+`KETTLE_CHAOS_SEED`/`KETTLE_CHAOS_STEPS` pick other runs. A sweep of 40 seeds × 400 steps, run five times, found
+two real losses:
+- **Edits sent before the welcome jumped the queue.** On a new link, `Run` sent a new edit at once, before the
+  welcome. The server took that higher id first, then skipped the welcome's resends of the older offline edits as
+  "already in" (`id <= LastId`). Their creates were lost, and later moves of those objects were refused. 1 in about
+  40 runs. Fix: nothing goes out until the welcome (`SessionClient.Ready`); the welcome sends pending edits in
+  order.
+- **An undo sent into a link that had just died was lost.** Only edits were kept for resending. Fix: undo, redo,
+  checkpoint, back, revert and squash are numbered with the edits (`SendControl`) and kept in pending until
+  answered, by an op, a checkpoint or grouped message, or a refusal, all of which now carry the id. The server
+  skips one it already took, as with edits, and records it in people.json (`Taken`). Undo and redo now wait while
+  offline, in their place after the person's edits, instead of being refused. 1 in about 200 runs.
