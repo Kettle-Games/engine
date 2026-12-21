@@ -68,6 +68,7 @@ public sealed partial class Runtime
         if (Current == this) Current = null;
         if (Resources.Loader?.Target == this) Resources.Loader = null;
         ScriptHandlers.Forget();   // the game's scripts' handlers on static events
+        FieldBinding.Forget(null);   // and the saved-field lists of their types
     }
 
     void UnloadAll()

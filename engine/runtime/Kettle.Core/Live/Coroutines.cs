@@ -138,13 +138,16 @@ public sealed partial class LiveScene
     }
 
     /// <summary>Hot reload: a coroutine's iterator belongs to the old code, so coroutines of swapped behaviours stop.</summary>
-    void StopSwappedCoroutines(Dictionary<object, object> map)
+    /// <summary>Hot reload: a coroutine of a swapped behaviour stops (its iterator is the old code's); counted in the
+    /// swap's one line. OnEnable or OnReloaded can start it again.</summary>
+    void StopSwappedCoroutines(Dictionary<object, object> map, SwapReport report)
     {
         foreach (var c in coroutines)
             if (!c.done && map.ContainsKey(c.owner))
             {
                 c.done = true;
-                runtime.Warn($"{c.owner}: a coroutine was running when the code reloaded; it stopped (start it again from OnReloaded)");
+                report.Drop("coroutine");
+                report.Details.Add($"dropped a coroutine of {c.owner}");
             }
     }
 }

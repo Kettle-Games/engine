@@ -66,11 +66,21 @@ public sealed class TerrainData : Object
         else Array.Fill(Heights, BaseHeight);
         foreach (var layer in Layers)
         {
-            if (!layer.Visible) continue;
-            foreach (var s in layer.Strokes) Rasterize(s, layer.Opacity);
+            if (!layer.Visible || layer.Opacity <= 0) continue;
+            if (layer.Opacity >= 1) { foreach (var s in layer.Strokes) Rasterize(s, 1); continue; }
+            // a faded layer: drawn whole, then mixed with the ground under it by its opacity (as a picture layer is), so
+            // set, flatten and smooth fade too (their many dabs would each ease back to the full height)
+            if (!layer.Strokes.Any(x => HeightRaster.Shapes(x.Tool))) continue;
+            if (under == null || under.Length != n) under = new float[n];
+            Array.Copy(Heights, under, n);
+            foreach (var s in layer.Strokes) Rasterize(s, 1);
+            float o = layer.Opacity;
+            for (int i = 0; i < n; i++) Heights[i] = under[i] + (Heights[i] - under[i]) * o;
         }
         Version++;
     }
+
+    float[] under;   // the ground under a faded layer, while it is drawn
 
     void Rasterize(TerrainStroke s, float opacity)
     {
@@ -84,8 +94,9 @@ public sealed class TerrainData : Object
         var l = Layers.Find(x => x.Name == layer);
         if (l == null) Layers.Add(l = new TerrainEditLayer { Name = layer });
         l.Strokes.Add(stroke);
-        if (l.Visible) Rasterize(stroke, l.Opacity);
-        Version++;
+        if (!l.Visible) { Version++; return; }
+        if (l.Opacity >= 1 && l == Layers[^1]) { Rasterize(stroke, 1); Version++; }
+        else Rebuild();
     }
 
     /// <summary>The layer named <paramref name="name"/>; made at the end when missing and <paramref name="make"/>.</summary>
@@ -107,7 +118,7 @@ public sealed class TerrainData : Object
         if (index < 0 || index > l.Strokes.Count) index = l.Strokes.Count;
         l.Strokes.Insert(index, stroke);
         if (!HeightRaster.Shapes(stroke.Tool) || !l.Visible) return;
-        if (l == Layers[^1] && index == l.Strokes.Count - 1) { Rasterize(stroke, l.Opacity); Version++; }
+        if (l == Layers[^1] && index == l.Strokes.Count - 1 && l.Opacity >= 1) { Rasterize(stroke, 1); Version++; }
         else Rebuild();
     }
 
@@ -118,8 +129,7 @@ public sealed class TerrainData : Object
         var l = Layer(layer, false);
         if (l == null || index < 0 || index >= l.Strokes.Count) return null;
         var s = l.Strokes[index];
-        l.Strokes.RemoveAt(index);
-        if (l.Strokes.Count == 0 && l == Layers[^1]) Layers.Remove(l);   // a layer the stroke made goes with it
+        l.Strokes.RemoveAt(index);   // the layer stays (its file says when it goes: Take)
         if (HeightRaster.Shapes(s.Tool) && l.Visible && Heights != null) Rebuild();
         return s;
     }

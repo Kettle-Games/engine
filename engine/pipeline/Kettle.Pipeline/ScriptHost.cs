@@ -28,8 +28,8 @@ public sealed class ScriptHost : IDisposable
     public int Patches { get; private set; }
     readonly ScriptBuild build;
 
-    /// <param name="plugins">A folder of libraries the scripts use: compiled against, and loaded beside each
-    /// generation when the scripts first need them.</param>
+    /// <param name="plugins">A folder of libraries the scripts use: compiled against, and loaded once (in a context of
+    /// their own, shared by every generation) when the scripts first need them.</param>
     /// <param name="cache">A folder for the compiled scripts, so the next open of the same scripts loads them instead of
     /// compiling (the project's .kettle/cache/scripts in the editor).</param>
     public ScriptHost(string folder, string name, IEnumerable<string> references, IEnumerable<string> defines = null, string plugins = null, string cache = null)
@@ -64,10 +64,29 @@ public sealed class ScriptHost : IDisposable
         last = r;
         Generation++;
         var c = new AssemblyLoadContext($"{name} {Generation}", isCollectible: true);
-        if (plugins != null)
-            c.Resolving += (ctx, asm) => File.Exists(Path.Combine(plugins, asm.Name + ".dll")) ? ctx.LoadFromStream(new MemoryStream(File.ReadAllBytes(Path.Combine(plugins, asm.Name + ".dll")))) : null;
+        if (plugins != null) c.Resolving += (_, asm) => Plugin(asm);
         var a = c.LoadFromStream(new MemoryStream(r.Assembly), new MemoryStream(r.Symbols));
         return (c, a);
+    }
+
+    AssemblyLoadContext pluginContext;
+
+    /// <summary>A plugin library, loaded once for every generation of the scripts (they don't change when the scripts
+    /// do): its objects carry across a reload as they are, and it isn't loaded again each time.</summary>
+    Assembly Plugin(AssemblyName wanted)
+    {
+        string path = Path.Combine(plugins, wanted.Name + ".dll");
+        if (!File.Exists(path)) return null;
+        lock (this)
+        {
+            if (pluginContext == null)
+            {
+                pluginContext = new AssemblyLoadContext($"{name} plugins", isCollectible: true);
+                pluginContext.Resolving += (_, asm) => Plugin(asm);   // plugins that use each other
+            }
+            foreach (var a in pluginContext.Assemblies) if (a.GetName().Name == wanted.Name) return a;
+            return pluginContext.LoadFromStream(new MemoryStream(File.ReadAllBytes(path)));
+        }
     }
 
     /// <summary>Compiles the scripts again and swaps the new code in under <paramref name="runtime"/>'s live objects.
@@ -90,10 +109,15 @@ public sealed class ScriptHost : IDisposable
         Previous = Unload(oldContext);
         Patches = 0;
         Log.Info(FormattableString.Invariant($"{name}: generation {Generation} — compiled in {compiled:0} ms, swapped in {clock.Elapsed.TotalMilliseconds - compiled:0} ms — {report}"));
+        if (Verbose) foreach (var d in report.Details) Log.Info("  reload: " + d);
         return report;
     }
 
     ScriptCompiler.Result last;
+
+    /// <summary>Logs each value a full reload kept as data, restored or dropped, under its one line
+    /// (KETTLE_RELOAD_VERBOSE=1 sets it).</summary>
+    public static bool Verbose = Environment.GetEnvironmentVariable("KETTLE_RELOAD_VERBOSE") == "1";
 
     /// <summary>Edited method bodies patched into the running assembly: null when the edit needs the full build;
     /// Methods -1 when the edited files don't compile (the running code stays).</summary>
@@ -139,7 +163,7 @@ public sealed class ScriptHost : IDisposable
         (context, Assembly) = Make(last);
         // the same image again: the patches made since it was built go on in order
         foreach (var d in build.Deltas) System.Reflection.Metadata.MetadataUpdater.ApplyUpdate(Assembly, d.Metadata, d.IL, d.Pdb);
-        var report = runtime.HotSwap(old, Assembly);
+        var report = runtime.HotSwap(old, Assembly, carryStatics: false);
         Previous = Unload(oldContext);
         return report;
     }
@@ -172,5 +196,14 @@ public sealed class ScriptHost : IDisposable
         if (context != null) foreach (var a in context.Assemblies) ScriptHandlers.Forget(a);   // its handlers on static events
         if (context != null) Previous = Unload(context);
         context = null;
+        if (pluginContext != null)
+        {
+            foreach (var a in pluginContext.Assemblies) ScriptHandlers.Forget(a);
+            PluginsGone = Unload(pluginContext);
+            pluginContext = null;
+        }
     }
+
+    /// <summary>The plugins' load context once the host is disposed (collected when nothing holds the plugins).</summary>
+    public WeakReference PluginsGone { get; private set; }
 }

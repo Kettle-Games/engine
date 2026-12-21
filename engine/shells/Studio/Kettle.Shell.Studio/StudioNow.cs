@@ -198,21 +198,8 @@ public sealed partial class StudioShell
     }
 
     /// <summary>A copy of the object with the running game's values, for the inspector while running.</summary>
-    ObjectData LiveCopy(ObjectId id)
-    {
-        if (k.Live?.Exists(id) != true) return null;
-        var o = k.Scene.Get(id);
-        var copy = new ObjectData { Id = o.Id, Name = o.Name, Parent = o.Parent, Active = o.Active };
-        copy.Extra.AddRange(o.Extra);
-        foreach (var c in o.Components)
-        {
-            var cc = c.Clone();
-            foreach (var ((comp, field), nf) in NowFields)
-                if (comp == c.Id) cc.Set(field, nf.Live);
-            copy.Components.Add(cc);
-        }
-        return copy;
-    }
+    ObjectData LiveCopy(ObjectId id) =>
+        k.Live?.Exists(id) == true ? k.Live.CopyWith(id, NowFields.Select(f => (f.Key, f.Value.Live))) : null;
 
     /// <summary>Preferences › Save play mode edits: where every object starts each run (off unless changed); the host
     /// keeps the choice. While running, each object has its own setting (the inspector's Save play mode edits, Ctrl L).</summary>
@@ -359,12 +346,16 @@ public sealed partial class StudioShell
 
     // ---- runtime objects: what the game spawned, in the hierarchy with Keep ----
 
-    readonly List<Entity> runtimeRows = new();
+    /// <summary>A spawned object the hierarchy lists: its id, the running parent it hangs under and its name.</summary>
+    internal readonly record struct SpawnedRow(ObjectId id, ObjectId parent, string name);
+
+    readonly List<SpawnedRow> runtimeRows = new();
+    readonly List<ObjectId> spawnedIds = new();
     int runtimeSeenFrame = -1;
 
     /// <summary>The running scene's spawned objects that aren't in the scene (top-level ones: their children go
-    /// with them), remade a few times a second.</summary>
-    IReadOnlyList<Entity> RuntimeObjects()
+    /// with them; k.Live.SpawnedTop), remade a few times a second.</summary>
+    IReadOnlyList<SpawnedRow> RuntimeObjects()
     {
         var live = LiveNow;
         if (live == null)
@@ -377,33 +368,30 @@ public sealed partial class StudioShell
         if (frame == runtimeSeenFrame && ReferenceEquals(runtimeOf, live)) return runtimeRows;
         bool sameScene = ReferenceEquals(runtimeOf, live);
         runtimeSeenFrame = frame; runtimeOf = live;
-        // which of them there are, without allocating (the scene's entities are a dictionary's values): only when that
-        // set changes are the rows, their paths and their texts made again
-        int hash = 0, count = 0;
-        if (live.Entities is Dictionary<ObjectId, Entity>.ValueCollection all)
-        {
-            foreach (var e in all) if (Listed(e)) { hash += e.id.GetHashCode() * 16777619; count++; }
-        }
-        else foreach (var e in live.Entities) if (Listed(e)) { hash += e.id.GetHashCode() * 16777619; count++; }
-        hash = hash * 31 + count;
-        if (sameScene && hash == runtimeHash && count == runtimeRows.Count) return runtimeRows;
+        // which of them there are, without allocating: only when that set changes are the rows, their paths and their
+        // texts made again
+        k.Live.SpawnedTop(spawnedIds);
+        int hash = 0;
+        foreach (var id in spawnedIds) hash += id.GetHashCode() * 16777619;
+        hash = hash * 31 + spawnedIds.Count;
+        if (sameScene && hash == runtimeHash && spawnedIds.Count == runtimeRows.Count) return runtimeRows;
         runtimeRows.Clear();
         runtimePaths.Clear();
-        foreach (var e in live.Entities) if (Listed(e)) runtimePaths.Add((e.path, e));
+        foreach (var id in spawnedIds) runtimePaths.Add((k.Live.Path(id) ?? "", id));
         runtimePaths.Sort((x, y) => string.CompareOrdinal(x.path, y.path));
         runtimeTexts.Clear();
-        foreach (var (path, e) in runtimePaths)
+        foreach (var (path, id) in runtimePaths)
         {
-            runtimeRows.Add(e);
-            runtimeTexts.Add(("runtime " + path, "keep " + path, "select #" + e.id, e.name));
+            string name = k.Live.Name(id) ?? "";
+            runtimeRows.Add(new SpawnedRow(id, k.Live.Parent(id), name));
+            runtimeTexts.Add(("runtime " + path, "keep " + path, "select #" + id, name));
         }
         // the hierarchy remakes its rows only when the set changed
         if (hash != runtimeHash || !sameScene) { runtimeHash = hash; runtimeVersion++; }
         return runtimeRows;
     }
 
-    bool Listed(Entity e) => e.spawned && !e.destroyed && !k.Scene.Contains(e.id) && (e.parent == null || !e.parent.spawned || k.Scene.Contains(e.parent.id));
-    readonly List<(string path, Entity e)> runtimePaths = new();
+    readonly List<(string path, ObjectId id)> runtimePaths = new();
     LiveScene runtimeOf;
     int runtimeHash, runtimeVersion;
     readonly List<(string rowId, string keepId, string selectLine, string label)> runtimeTexts = new();
@@ -417,7 +405,7 @@ public sealed partial class StudioShell
         var (rowId, _, selectLine, label) = runtimeTexts[i];
         var sel = k.Selection.Selected;
         bool on = sel.Count == 1 && sel[0] == rows[i].id;
-        if (ObjectRow(row, depth, false, false, Icon.Object, label, on, rows[i].activeSelf, false, rowId, null, "spawned") == 2 && !on)
+        if (ObjectRow(row, depth, false, false, Icon.Object, label, on, k.Live.ActiveSelf(rows[i].id), false, rowId, null, "spawned") == 2 && !on)
             Commands.Send(selectLine);
     }
 }

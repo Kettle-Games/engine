@@ -999,3 +999,28 @@ by id; 0 B a frame).
   they made to that check's "before" (`RenderChecks.TakeShared`) and disposes them before the at-exit report
   (`RenderChecks.Release`). `leak-report` compares against its own start, not the whole process. The fast suite
   finds no other GPU leak, and no check needed a per-check allow.
+
+### Terrain edit layers and a road generator (21 Dec, goal 11)
+- Every sculpt or paint stroke stays in its edit layer (the terrain file's `layers`). `terrain <t> layers` lists them.
+  `terrain <t> layer "Name" add|hide|show|opacity n|rename "New"|move n|delete` changes a layer, and
+  `terrain <t> stroke <layer> <n> delete|to "Layer" [n]|strength s|radius m` changes a stroke. Each is a kernel
+  command (`file-terrain-layer`, `TerrainLayers.cs`), undoable, with a "terrain layer" delta. LiveBridge reloads a
+  live terrain once for such an entry (`TerrainReads`).
+- Layer opacity for heights is a mix: the layer is drawn at full strength, then mixed with the ground beneath it.
+  A Set stroke at half opacity lands halfway, whatever its dabs did. Opacity 0 skips the layer. A stroke added to a
+  layer that isn't the last, or isn't at full opacity, rebuilds the heights instead of drawing on top.
+- `terrain <t> road along (x, z) (x, z) … [width 4] [shoulder m] [grade 24] [color #8C6A48] [layer "Paint"] [in "Layer"]`:
+  - It runs a Catmull-Rom curve through the points and grades the ground's heights along it (two moving
+    averages over `grade` m).
+  - Then it lays Set strokes per stretch, sloping along the road and level across. Their shoulder widens with the
+    cut: width/2 + max(shoulder, depth × 2.5).
+  - It adds one paint stroke, all in a new layer "Road" (or "Road N"), as one undo.
+  - Painting needs a ground picture.
+- `Terrain.material` (a field, the same as `materialTemplate`) lets a Kettle scene name a material file, e.g. one on
+  "Kettle/Flat Terrain", so a native terrain draws its picture and paint as Bards' does.
+- Checks:
+  - `terrain-layers`: 12 entries; undone, the file is byte-identical.
+  - `terrain-road`: level across within 0.08 m; steepest 0.30 against the ground's 0.65; hidden, faded, a second road.
+  - `terrain-road-meadow` (slow): 9.7 % of the view; hidden 0.15 %.
+  - `bards-terrain-road` (slow, Overworld): 5.0 %; hidden 0.3 %.
+  - Pictures: docs/status/render/terrain-road-meadow-*.png, docs/status/bards/terrain-road-*.png.

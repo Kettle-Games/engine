@@ -342,6 +342,7 @@ public static class Files
         "file-set" => SetFileField.From(v),
         "file-terrain-stroke" => TerrainStrokeEdit.From(v),
         "file-terrain-entry" => TerrainEntryEdit.From(v),
+        "file-terrain-layer" => TerrainLayerEdit.From(v),
         "file-label" => new LabelFile(v.Get("path").AsString, v.Get("labels").Items.Select(x => x.AsString).ToList()),
         "file-bytes" => SetFileBytes.From(v),
         _ => null,

@@ -57,7 +57,9 @@ public sealed partial class LiveBridge
     {
         if (e.Kind is EntryKind.Context or EntryKind.Checkpoint or EntryKind.Back or EntryKind.Playback) return;   // Back's undos came one by one
         Notes.Clear();
+        terrainRead = TerrainReads(e.Deltas);   // a terrain file whose layers changed is read again once (TerrainBrush.cs)
         foreach (var d in e.Deltas) Apply(d);
+        terrainRead = null;
     }
 
     void Apply(Delta d)
