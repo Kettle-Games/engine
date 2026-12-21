@@ -26,6 +26,8 @@ public sealed partial class StudioShell : IShell
     readonly ChangesPanel changesPanel;
     /// <summary>The bottom panel's Changes tab (its pictures, for checks).</summary>
     public ChangesPanel ChangesTab => changesPanel;
+    string answerShownFor, answerShown;
+    int answerShownFit;
     // focus mode: the hierarchy shows when asked for (the pill, or the pointer at the left edge), the inspector
     // slides in on a selection or a chosen file, the project window and console open from the pill
     public PanelMode Panels { get; set; }
@@ -1712,7 +1714,16 @@ public sealed partial class StudioShell : IShell
         x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
         if (k.Session is { } s) x += c.Text(x, ty, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
         if (Commands.LastAnswer.Length > 0)
-            c.Text(x, ty, Lines.Short(Commands.LastAnswer.Replace('\n', ' '), Math.Max(8, (int)((r.Right - x) / 7))), Commands.LastOk ? Theme.Text : Theme.Warn);
+        {
+            // made again only when the answer or the room for it changes, not every frame
+            int fit = Math.Max(8, (int)((r.Right - x) / 7));
+            if (!ReferenceEquals(answerShownFor, Commands.LastAnswer) || answerShownFit != fit)
+            {
+                answerShownFor = Commands.LastAnswer; answerShownFit = fit;
+                answerShown = Lines.Short(Commands.LastAnswer.Replace('\n', ' '), fit);
+            }
+            c.Text(x, ty, answerShown, Commands.LastOk ? Theme.Text : Theme.Warn);
+        }
     }
 
     // ---- the hierarchy: a flat list of the open rows, rebuilt when the scene or what's open changes; only the rows

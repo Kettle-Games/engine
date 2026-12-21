@@ -132,6 +132,10 @@ public sealed class HistoryPanel
     float rowsWidth = -1;
 
     readonly Dictionary<long, string> entryIds = new();
+    static readonly string[] HistoryLabels = { "Undo", "Redo", "Revert" };
+    // the checkpoints, newest first, sorted again only when the timeline or their number changes
+    readonly List<string> checkpointNames = new();
+    int checkpointsAt = -1, checkpointsCount = -1;
     string EntryId(long seq)
     {
         if (!entryIds.TryGetValue(seq, out var id)) entryIds[seq] = id = "entry #" + seq.ToString(CultureInfo.InvariantCulture);
@@ -151,8 +155,7 @@ public sealed class HistoryPanel
     {
         var c = ui.Canvas;
         var (bar, rest) = area.TakeTop(Theme.Row);
-        string[] labels = { "Undo", "Redo", "Revert" };
-        switch (ui.Buttons(new Rect(bar.X, bar.Y, Math.Min(bar.W, 260), bar.H), labels, -1, "history "))
+        switch (ui.Buttons(new Rect(bar.X, bar.Y, Math.Min(bar.W, 260), bar.H), HistoryLabels, -1, "history "))
         {
             case 0: send.Send("undo mine"); break;
             case 1: send.Send("redo mine"); break;
@@ -166,7 +169,13 @@ public sealed class HistoryPanel
         var (button, field) = row.TakeRight(90);
         if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint name", checkpointName, out var typed, "name a checkpoint")) checkpointName = typed.Trim();
         if (ui.Button(button, "Checkpoint", id: "history checkpoint") && checkpointName.Length > 0) { send.Send("checkpoint " + Lines.Quote(checkpointName)); checkpointName = ""; }
-        foreach (var (name, _) in k.History.Checkpoints.OrderByDescending(p => p.Value).ToList())
+        if (checkpointsAt != k.History.Timeline.Count || checkpointsCount != k.History.Checkpoints.Count)
+        {
+            checkpointsAt = k.History.Timeline.Count; checkpointsCount = k.History.Checkpoints.Count;
+            checkpointNames.Clear();
+            foreach (var (name, _) in k.History.Checkpoints.OrderByDescending(p => p.Value)) checkpointNames.Add(name);
+        }
+        foreach (var name in checkpointNames)
         {
             if (area.H < Theme.Row * 3) break;
             var (r, more) = area.TakeTop(22);

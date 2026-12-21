@@ -5,6 +5,12 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 49 (Studio frame allocations):** after a command sent from the shell, Studio's frame allocated about 190 B more
+for as long as its answer stayed in the top bar: the shortened answer text was made again every frame. It is now
+kept until the answer or the room for it changes (232 B a frame either way, in-process, no renderer). The History tab
+no longer makes its button labels or sorts the checkpoints every frame (560 → 384 B). Still left, measured by tab:
+Project 232, Console 456, Changes 232, History 384 B a frame.
+
 **Round 48 (the Changes panel's pictures, goal 9):** the Changes tab has a **Pictures** button: what changed since
 the last checkpoint (or the conflicts, mine and theirs, when there are some). It asks the kernel which scenes changed
 (net's `ChangePictures`), sends `changes pictures KIND` so the host draws them after the frame, and shows each scene's
