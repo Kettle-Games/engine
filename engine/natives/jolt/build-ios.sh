@@ -37,4 +37,8 @@ xcodebuild -create-xcframework \
   -library "$WORK/lib-ios-arm64/libjoltc.a" \
   -library "$WORK/lib-iossimulator-arm64/libjoltc.a" \
   -output "$OUT/joltc.xcframework"
+# a clang response file naming every joltc function as a linker root (-u): Mono finds them with dlsym on the app at run
+# time, so nothing at link time refers to them and the app's dead-stripping would drop them
+nm -gU "$WORK/lib-ios-arm64/libjoltc.a" 2>/dev/null | awk '$2 == "T" && $3 ~ /^_JPH_/ { print "-Wl,-u," $3 }' | sort -u > "$OUT/joltc-keep.rsp"
+echo "$(wc -l < "$OUT/joltc-keep.rsp") joltc functions kept"
 du -sh "$OUT/joltc.xcframework"

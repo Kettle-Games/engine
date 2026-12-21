@@ -6,6 +6,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; cd "$HERE"
 [ -d out/ios/joltc.xcframework ] || ./build-ios.sh
+echo "JPH_RegisterDefaultAllocator in the library: $(nm -m out/ios/joltc.xcframework/ios-arm64-simulator/libjoltc.a 2>/dev/null | grep ' _JPH_RegisterDefaultAllocator$' | head -1)"
 rm -rf ~/.nuget/packages/kettle.jolt.native.ios out/feed/Kettle.Jolt.Native.iOS.*.nupkg
 dotnet pack packages/Kettle.Jolt.Native.iOS -c Release -o out/feed --nologo -v quiet
 dotnet run --project probe/Desktop -c Release --nologo -v quiet > out/osx.txt
@@ -24,6 +25,9 @@ build_probe() {   # $1 = mono
   done
   codesign --force --timestamp=none --sign - "$APP"
   echo "app ($1): $APP ($(du -sh "$APP" | cut -f1))"
+  # what dlsym can see: joltc's functions in the executable's symbol table and export trie
+  local exe="$APP/JoltProbe.Ios"
+  echo "joltc in the executable: $(nm -gU "$exe" 2>/dev/null | grep -c ' _JPH_' || true) global symbols, $(dyld_info -exports "$exe" 2>/dev/null | grep -c '_JPH_' || true) exported"
 }
 
 # a simulated iPhone from the newest iOS runtime
