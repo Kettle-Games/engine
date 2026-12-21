@@ -92,7 +92,7 @@ namespace Kettle.Physics
             var ray = new JoltPhysicsSharp.Ray(in origin, in displacement);
             var settings = raySettings;
             if (backFaces) settings.BackFaceModeTriangles = BackFaceMode.CollideWithBackFaces;
-            System.NarrowPhaseQueryNoLock.CastRay(ref ray, settings, &OnRay, IntPtr.Zero, null, layerFilter, null, null);
+            System.NarrowPhaseQueryNoLock.CastRay(in ray, settings, &OnRay, IntPtr.Zero, null, layerFilter, null, null);
             for (int i = 0; i < HitCount; i++)
             {
                 ref var h = ref Hits[i];
@@ -129,11 +129,11 @@ namespace Kettle.Physics
             var shape = shapes[body.Index];
             var bi = Bodies;
             if (shape == null) return Vector3.Normalize(fallback);
-            var com = bi.GetCenterOfMassPosition(ref body);
-            var rot = bi.GetRotation(ref body);
+            var com = bi.GetCenterOfMassPosition(in body);
+            var rot = bi.GetRotation(in body);
             var ts = new TransformedShape(in com, in rot, shape, in body);
             var sid = new SubShapeID(subShape);
-            ts.GetWorldSpaceSurfaceNormal(ref sid, ref point, out var n);
+            ts.GetWorldSpaceSurfaceNormal(in sid, in point, out var n);
             float len = n.Length();
             return len > 1e-6f ? n / len : Vector3.Normalize(fallback);
         }
@@ -156,7 +156,7 @@ namespace Kettle.Physics
             Begin(filter, mode, hitTriggers);
             curSkipInitial = skipInitialOverlaps;
             var baseOffset = Vector3.Zero;
-            System.NarrowPhaseQueryNoLock.CastShape(shape, ref start, ref displacement, castSettings, ref baseOffset, &OnCast, IntPtr.Zero, null, layerFilter, null, null);
+            System.NarrowPhaseQueryNoLock.CastShape(shape, in start, in displacement, castSettings, in baseOffset, &OnCast, IntPtr.Zero, null, layerFilter, null, null);
             for (int i = 0; i < HitCount; i++)
             {
                 ref var h = ref Hits[i];
@@ -202,7 +202,7 @@ namespace Kettle.Physics
             settings.ActiveEdgeMode = ActiveEdgeMode.CollideWithAll;
             settings.MaxSeparationDistance = maxSeparation;
             var baseOffset = Vector3.Zero;
-            System.NarrowPhaseQueryNoLock.CollideShape(shape, ref scale, ref transform, ref settings, ref baseOffset, &OnCollide, IntPtr.Zero, null, layerFilter, null, null);
+            System.NarrowPhaseQueryNoLock.CollideShape(shape, in scale, in transform, in settings, in baseOffset, &OnCollide, IntPtr.Zero, null, layerFilter, null, null);
             for (int i = 0; i < HitCount; i++)
             {
                 ref var h = ref Hits[i];

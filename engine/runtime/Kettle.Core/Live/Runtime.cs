@@ -113,7 +113,7 @@ public sealed partial class Runtime
         game.runtime = this;
         if (!Playing) return;   // a stopped editor boots the game at Play
         try { game.Boot(); }
-        catch (Exception e) { Problem($"{game.GetType().Name}.Boot threw {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { Error($"{game.GetType().Name}.Boot threw {e.GetType().Name}: {e.Message}", e); }
     }
 
     // ---- the loop ----
@@ -158,7 +158,9 @@ public sealed partial class Runtime
         Time.SetFixedStep(FixedStep);
         var scenes = Scenes;
         for (int i = 0; i < scenes.Count; i++) scenes[i].StartPending();
-        for (int i = 0; i < systems.Count; i++) using (systemZones[i].start.Begin()) systems[i].FrameStart(dt);
+        for (int i = 0; i < systems.Count; i++)
+            using (systemZones[i].start.Begin())
+                try { systems[i].FrameStart(dt); } catch (Exception e) when (Caught(systems[i], "FrameStart", e)) { }
 
         accumulator += dt;
         int steps = 0;
@@ -169,7 +171,9 @@ public sealed partial class Runtime
             using var fixedScope = fixedZone.Begin();
             Time.time = Time.fixedTimeAsDouble = fixedSeconds;
             for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.FixedUpdate);
-            for (int i = 0; i < systems.Count; i++) using (systemZones[i].step.Begin()) systems[i].FixedStep(FixedStep);
+            for (int i = 0; i < systems.Count; i++)
+                using (systemZones[i].step.Begin())
+                    try { systems[i].FixedStep(FixedStep); } catch (Exception e) when (Caught(systems[i], "FixedStep", e)) { }
             accumulator -= FixedStep;
             fixedSeconds += FixedStep;
             steps++;
@@ -184,7 +188,10 @@ public sealed partial class Runtime
         using (lateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.LateUpdate);
         for (int i = 0; i < scenes.Count; i++) scenes[i].EndFrame();
         MoveKept();
-        using (systemsZone.Begin()) for (int i = 0; i < systems.Count; i++) using (systemZones[i].end.Begin()) systems[i].FrameEnd(dt);
+        using (systemsZone.Begin())
+            for (int i = 0; i < systems.Count; i++)
+                using (systemZones[i].end.Begin())
+                    try { systems[i].FrameEnd(dt); } catch (Exception e) when (Caught(systems[i], "FrameEnd", e)) { }
     }
 
     /// <summary>Moves background loads along: builds the next section of each parsed scene.</summary>
@@ -201,13 +208,35 @@ public sealed partial class Runtime
 
     // ---- problems ----
 
-    internal void Fault(Behaviour b, string phase, Exception e)
+    internal void Fault(Behaviour b, string phase, Exception e) =>
+        Error($"{b} threw in {phase}: {e.GetType().Name}: {e.Message}; switched off, the game keeps running", e);
+
+    /// <summary>A system (or game code it called: a UI listener, an input callback) threw during the frame: logged
+    /// once as an error with where it came from, and the frame goes on with the next system. Always true (a filter, so
+    /// the throw site's stack is intact for the log).</summary>
+    bool Caught(IRuntimeSystem s, string phase, Exception e)
     {
-        string message = $"{b} threw in {phase}: {e.GetType().Name}: {e.Message}; switched off, the game keeps running";
-        bool first = !Problems.Contains(message);
-        Problem(message);
-        // where, the first time: the innermost few frames (the problem's text stays one line, so repeats fold)
-        if (first && e.StackTrace is { } trace)
+        Error($"{s.GetType().Name}.{phase} threw {e.GetType().Name}: {e.Message}; the frame goes on", e);
+        return true;
+    }
+
+    /// <summary>Game code called back from outside the behaviour phases threw (a listener on a UnityEvent):
+    /// a behaviour that owns it is switched off, as a phase's throw does; the caller goes on with the next.</summary>
+    public static void CallbackThrew(object owner, string what, Exception e)
+    {
+        if (owner is Behaviour { entity.scene.runtime: { } r } b && !b.faulted) { b.faulted = true; r.Fault(b, what, e); return; }
+        if (Current is { } rt) rt.Error($"{owner?.GetType().Name ?? "a callback"} threw in {what}: {e.GetType().Name}: {e.Message}; the game keeps running", e);
+        else Log.Error($"{what} threw {e.GetType().Name}: {e.Message}");
+    }
+
+    /// <summary>An error, logged once per text, with the innermost few frames of its stack the first time.</summary>
+    internal void Error(string message, Exception e)
+    {
+        if (Problems.Contains(message)) return;
+        Problems.Add(message);
+        Log.Error(message);
+        // where: the innermost few frames (the error's text stays one line, so repeats fold)
+        if (e.StackTrace is { } trace)
             Log.Info("  " + string.Join("\n  ", trace.Split('\n', StringSplitOptions.RemoveEmptyEntries).Take(4).Select(l => l.Trim())));
     }
 

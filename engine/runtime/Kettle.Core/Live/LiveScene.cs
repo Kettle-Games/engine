@@ -132,6 +132,8 @@ public sealed partial class LiveScene
         return $"{b}: no public field \"{field}\" (saved value kept, not used)";
     }
 
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "component types are kept whole (their fields are read and written by name)")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "component types are kept whole")]
     static bool Declares(Type type, string field)
     {
         const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
@@ -350,6 +352,18 @@ public sealed partial class LiveScene
         Call(b, Phase.Awake);
         if (b.enabled && !b.faulted) Call(b, Phase.OnEnable);
         return b;
+    }
+
+    /// <summary>Hot reload: a behaviour back from data (its type had been missing) in its data's place, with its saved
+    /// fields, Awake and OnEnable now and Start next frame, as if just added.</summary>
+    internal void Revive(Behaviour b, ComponentData saved)
+    {
+        b.awake = false; b.started = false; b.faulted = false;
+        if (!toStart.Contains(b)) toStart.Add(b);
+        ApplySaved(b, saved);
+        if (!b.entity.hierarchyActive) return;
+        Call(b, Phase.Awake);
+        if (b.enabled && !b.faulted) Call(b, Phase.OnEnable);
     }
 
     /// <summary>`reset Oak`: the live object (and its children) thrown away and built again from saved data, with

@@ -104,7 +104,7 @@ namespace Kettle.Physics
 
             int threads = Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
             var cfg = new JobSystemThreadPoolConfig { maxJobs = 1024, maxBarriers = 8, numThreads = threads };
-            jobs = new JobSystemThreadPool(ref cfg);
+            jobs = new JobSystemThreadPool(in cfg);
             temp = TempAllocator.CreateImplWithMallocFallback(16 * 1024 * 1024);
         }
 
@@ -188,7 +188,7 @@ namespace Kettle.Physics
         {
             if (id.IsInvalid) return;
             var bi = Bodies;
-            bi.RemoveAndDestroyBody(ref id);
+            bi.RemoveAndDestroyBody(in id);
             owners[id.Index] = null;
             shapes[id.Index] = null;
             BodyCount--;
@@ -198,7 +198,7 @@ namespace Kettle.Physics
         public void SetShape(BodyID id, Shape shape, bool updateMass, bool activate)
         {
             var bi = Bodies;
-            bi.SetShape(ref id, ref shape, updateMass, activate ? Activation.Activate : Activation.DontActivate);
+            bi.SetShape(in id, in shape, updateMass, activate ? Activation.Activate : Activation.DontActivate);
             shapes[id.Index] = shape;
         }
 
