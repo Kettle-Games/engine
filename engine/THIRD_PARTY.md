@@ -64,3 +64,14 @@ Compressed textures (render lane): the BC7 partition and anchor-index tables in
 (MIT); the BC7, BC5 and ASTC decoders and the ASTC 4×4 encoder (`Kettle.Render.Import/TextureCompression.cs`) are our
 own, written from Khronos' Data Format Specification. The checks compared Kettle's ASTC blocks with the
 texture2ddecoder Python package (MIT) once, outside the repository; it is not a dependency.
+
+Jolt natives for iOS and the browser (the `jolt` lane, `natives/jolt/`; a narrow exception to "NuGet only", because
+JoltPhysics.Native ships no iOS or browser-wasm library): `natives/jolt/build-wasm.sh` and `build-ios.sh` build
+**joltc** (github.com/amerkoleci/joltc, commit add2fad, © Amer Koleci and Contributors, MIT) with **Jolt Physics**
+v5.7.0 (github.com/jrouwe/JoltPhysics, © 2021 Jorrit Rouwe, MIT), unmodified, the same sources as JoltPhysics.Native
+1.4.0, and pack them as our own `Kettle.Jolt.Native.Browser` and `Kettle.Jolt.Native.iOS` packages (both carry the MIT
+notices in `NOTICE.txt`). The wasm build uses **emscripten** 3.1.56 (MIT / University of Illinois-NCSA) through emsdk
+(MIT); its libc++ headers (Apache-2.0 with LLVM exception) are compiled into the library, emscripten's own runtime
+libraries are linked later by .NET's wasm workload, as for any .NET browser app. The iOS build uses Apple's Xcode
+toolchain; nothing of Apple's is shipped beyond what any iOS app links. The probe's headless run uses Playwright
+(Apache-2.0) and Chromium in CI only; never shipped.

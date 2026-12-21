@@ -1,0 +1,13 @@
+<Project>
+  <!-- Links joltc statically into an iOS app (apps can't load loose dylibs). The xcframework gives the iOS SDK the
+       device or simulator slice; ForceLoad keeps every joltc symbol even though nothing names them at link time.
+       Under NativeAOT (the Kettle player), DirectPInvoke turns JoltPhysicsSharp's [LibraryImport("joltc")] calls into
+       direct calls, resolved by the static library at link time instead of dlopen at run time. Under Mono (a simulator
+       build) the app must point "joltc" at its own executable (see probe/Ios/Program.cs), and joltc-symbols.targets lists
+       every JPH_* function as a ReferenceNativeSymbol so that the SDK keeps and exports it for dlsym to find. -->
+  <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'ios'">
+    <NativeReference Include="$(MSBuildThisFileDirectory)../native/joltc.xcframework" Kind="Static" ForceLoad="true" SmartLink="false" IsCxx="true" />
+    <DirectPInvoke Include="joltc" />
+  </ItemGroup>
+  <Import Project="joltc-symbols.targets" />
+</Project>

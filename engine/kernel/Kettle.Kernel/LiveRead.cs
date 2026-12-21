@@ -171,26 +171,9 @@ public sealed partial class LiveBridge
             string t = b.TypeName;
             if (t is "Rigidbody" or "Rigidbody2D" or "CharacterController") return "Physics";
             if (t == "Animator") return "Animator";
-            if (script == null && b is not DataComponent && RunsEachFrame(b.GetType())) script = t;
+            if (script == null && b is not DataComponent && b.componentType is { RunsEachFrame: true }) script = t;   // the runtime's per-type flag (a static cache by Type would keep unloaded scripts alive)
         }
         return script;
-    }
-
-    static readonly Dictionary<Type, bool> eachFrame = new();
-
-    /// <summary>Whether a behaviour has its own Update, FixedUpdate or LateUpdate (found once per type).</summary>
-    static bool RunsEachFrame(Type t)
-    {
-        lock (eachFrame)
-        {
-            if (eachFrame.TryGetValue(t, out bool m)) return m;
-            const System.Reflection.BindingFlags own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
-                | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
-            for (var x = t; x != null && x != typeof(Behaviour) && !m; x = x.BaseType)
-                m = x.GetMethod("Update", own, Type.EmptyTypes) != null || x.GetMethod("FixedUpdate", own, Type.EmptyTypes) != null
-                    || x.GetMethod("LateUpdate", own, Type.EmptyTypes) != null;
-            return eachFrame[t] = m;
-        }
     }
 
     /// <summary>Whether this field was changed for this run only (a <c>now</c> edit).</summary>

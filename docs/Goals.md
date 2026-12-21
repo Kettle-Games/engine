@@ -185,8 +185,9 @@ beside the others.
 
 - **Have:** builds for Windows, Linux, Steam Deck, Mac, iPhone/iPad, Android and Quest (`build-two-targets`, the
   per-platform checks); the table of what runs today is in `engine/STATUS.md` ("Platforms: what runs today").
-- **Gap:** Jolt for iPhone (built ourselves; a spike is on it); later, the web (Jolt for wasm in the same pass if it
-  comes cheaply, SDL built for the browser); real
+- **Gap:** Jolt is built ourselves for iPhone and the browser (`engine/natives/jolt`), matching Linux to the bit;
+  wiring it into the iPhone player is next, and a device build waits for Xcode 27 on CI. Later, the web (SDL built
+  for the browser); real
   devices (an iPhone, a headset) and Apple signing; consoles (research done, partner access needed).
 
 ## 9. Merging without conflicts

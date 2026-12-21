@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- joltc + Jolt Physics as one static library for browser-wasm, for JoltPhysicsSharp. Built by ../../build-wasm.sh;
+       pack with: dotnet pack -p:KettleJoltNative=<folder holding joltc.a> -o <feed> -->
+  <PropertyGroup>
+    <!-- not an engine module: the "checks" layer keeps engine/checks' layers rule happy (no references, no module.json) -->
+    <KettleLayer>checks</KettleLayer>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageId>Kettle.Jolt.Native.Browser</PackageId>
+    <Version>1.4.0</Version>
+    <Authors>Kettle</Authors>
+    <Description>joltc and Jolt Physics (v5.7.0) built for browser-wasm with emscripten 3.1.56 (.NET 10), the same sources as JoltPhysics.Native 1.4.0.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <KettleJoltNative Condition="'$(KettleJoltNative)' == ''">$(MSBuildThisFileDirectory)../../out/browser-wasm</KettleJoltNative>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(KettleJoltNative)/joltc.a" Pack="true" PackagePath="native/emscripten-3.1.56/" />
+    <None Include="Kettle.Jolt.Native.Browser.props" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="Kettle.Jolt.Native.Browser.targets" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="../NOTICE.txt" Pack="true" PackagePath="" />
+    <None Include="../_._" Pack="true" PackagePath="lib/net10.0/" />
+  </ItemGroup>
+</Project>
