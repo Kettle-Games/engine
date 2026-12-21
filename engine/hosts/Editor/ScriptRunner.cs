@@ -58,6 +58,8 @@ sealed class ScriptRunner
     public int Commands { get; private set; }
     public int Frames { get; private set; }
     public readonly List<string> Written = new();
+    /// <summary>Who the kernel lines are from (kettle mcp runs them as an agent).</summary>
+    public Who Who { get; init; } = Who.Script;
 
     /// <summary>The headless loop's frames, timed: the shell's frame (UI, picking, hierarchy and inspector) apart from the
     /// game's tick. Bytes are this thread's.</summary>
@@ -113,7 +115,7 @@ sealed class ScriptRunner
             {
                 int wait = Host(line);
                 if (wait >= 0) { if (wait > 0) { Frames += wait; return wait; } continue; }
-                var a = s.Run(line, Who.Script);
+                var a = s.Run(line, Who);
                 Commands++;
                 if (a.Text.Length > 0) Console.WriteLine($"{number,4}  {line}\n      {a}");
                 if (!a.Ok) Failure = $"line {number}: `{line}` was refused: {a.Text}";

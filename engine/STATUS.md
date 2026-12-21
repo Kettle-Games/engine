@@ -1975,3 +1975,30 @@ Fixed on the way:
   left behind. `bards-convert` now uses a `core` clone beside Bards when there is one. On Windows, Unity's package
   cache has them.
 
+
+## `kettle mcp`: an MCP server for agents (goal 5, net lane, 2026-12-21)
+
+- **`kettle mcp [--project DIR] [--join HOST --token T] [--size WxH] [--shell …] [--no-render]`** is an MCP server on
+  stdin/stdout over the editor's headless session.
+  - Tools: `run` (command lines and script lines), `query` (read-only lines, refusing the rest), `objects`,
+    `select`, `undo`, `screenshot` (PNG image content: the game's camera, or an editor view aimed with `look_at`,
+    the panels left out unless `ui`), `feed`, `log`, `game` (play, stop, pause, resume, step, advance), `open`
+    and `help`.
+  - Every answer lists what changed, from the change feed and marked as the agent's. A refused line says which
+    line it was and why.
+- **The protocol is our own** (`hosts/Mcp/Kettle.Mcp`, about 300 lines, System.Text.Json): the official C# SDK is
+  Apache-2.0 and pulls in Microsoft.Extensions.*.
+- **Wiring:** the editor implements `IAgentHost` in `hosts/Editor/McpVerb.cs` over `Session` and `ScriptRunner`
+  (`ScriptRunner.Who` runs the lines as Agent). Stdout carries only the protocol; what the engine prints goes to
+  stderr, and what a call prints comes back in its answer.
+- **Checks:**
+  - `mcp-protocol`: every method and tool, against a stand-in engine.
+  - `mcp-meadow` (slow): the real server on Meadow, driven as an agent would.
+    - Places a pine, which shows in a screenshot (1124 pixels at 480x270).
+    - Has a line refused with its reason and line number; nothing after it runs.
+    - Undoes the pine: the picture is identical (0 pixels differ).
+    - Places it again, moves the oak and saves: both are in the scene file.
+    - Pauses, steps, and reads the feed and log.
+    - Joins a `kettle serve`: the pine reaches the host's saved file.
+    - Opens in about 5 s.
+- **Docs:** `docs/Agents.md` covers run, look, change, check, undo and save, with the Claude Code set-up.

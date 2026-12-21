@@ -34,6 +34,7 @@ static class Cli
                 case "targets": return ListTargets(args);
                 case "shaders": return ShadersVerb();
                 case "do": return Do(args);
+                case "mcp": return McpVerb.Run(args);
                 case "convert-unity": return ConvertUnity(args);
                 case "bards": return TryBards.Run(args);
                 case var a when a.StartsWith("--", StringComparison.Ordinal): return Open(args);
@@ -72,6 +73,10 @@ static class Cli
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
+        kettle mcp [--project <folder>] [--join <host> --token <t> [--name N] [--role agent]] [--size WxH] [--shell none|level|studio]
+                                                 an MCP server on stdin/stdout for agents (Claude Code and others): run
+                                                 commands, query, select, undo, screenshots, the feed and log, play/pause/
+                                                 step, open (docs/Agents.md)
         kettle serve [--project <folder>] [--listen <addr[:port]>|--any] [--port N] [--secure] [--owner <name>] [--until-empty] [--stats]
                                                  hold the project for a shared session (edits in one order, per-person
                                                  undo, presence, locks); saves when it ends (Ctrl+C, or the last one leaves).
@@ -675,7 +680,7 @@ static class Cli
         return was ? 0 : which;
     }
 
-    static (int, int) Size(string s)
+    internal static (int, int) Size(string s)
     {
         var parts = s.Split('x');
         return (int.Parse(parts[0]), int.Parse(parts[1]));
@@ -722,7 +727,7 @@ static class Cli
     internal static string[] PackageRoots(string value) => value == null ? null
         : value.Split(new[] { ';', Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    static string Arg(string[] a, string name)
+    internal static string Arg(string[] a, string name)
     {
         int i = Array.IndexOf(a, name);
         return i >= 0 && i + 1 < a.Length ? a[i + 1] : null;
