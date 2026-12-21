@@ -34,9 +34,16 @@ public static class ScriptHandlers
         Delegate left = d;
         foreach (var h in d.GetInvocationList())
             if (From(h.Method.Module.Assembly, scripts) || (h.Target != null && From(h.Target.GetType().Assembly, scripts)))
+            {
                 left = Delegate.Remove(left, h);
+                if (Rebinding?.Invoke(h) is { } moved) left = Delegate.Combine(left, moved);
+            }
         return (T)left;
     }
+
+    /// <summary>Set during a hot swap: a handler from the old scripts is replaced by what this gives (the same-named
+    /// method on the new code), or taken out when it gives null.</summary>
+    internal static Func<Delegate, Delegate> Rebinding;
 
     static bool From(Assembly a, Assembly scripts) => scripts != null ? a == scripts : a.IsCollectible;
 }

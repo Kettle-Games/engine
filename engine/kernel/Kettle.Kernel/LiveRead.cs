@@ -75,6 +75,77 @@ public sealed partial class LiveBridge
         foreach (var e in live.Entities) if (!e.destroyed && Has(e.id, type)) into.Add(e.id);
     }
 
+    /// <summary>What the game spawned that isn't the scene's own, top ones only (a spawned object's spawned children go
+    /// with it), into <paramref name="into"/> (cleared first), in the order the game holds them. Allocates nothing.</summary>
+    public void SpawnedTop(List<ObjectId> into)
+    {
+        into.Clear();
+        if (Active is not { } live) return;
+        var scene = Kernel.Scene;
+        if (live.Entities is Dictionary<ObjectId, Entity>.ValueCollection all)
+        {
+            foreach (var e in all) if (Top(e, scene)) into.Add(e.id);   // the struct enumerator: no boxing
+        }
+        else foreach (var e in live.Entities) if (Top(e, scene)) into.Add(e.id);
+    }
+
+    static bool Top(Entity e, SceneData scene) =>
+        e.spawned && !e.destroyed && !scene.Contains(e.id) && (e.parent == null || !e.parent.spawned || scene.Contains(e.parent.id));
+
+    /// <summary>The running object's parent (<see cref="ObjectId.None"/> at the root or when it isn't running).</summary>
+    public ObjectId Parent(ObjectId id) => LiveOf(id)?.parent is { } p ? p.id : ObjectId.None;
+
+    /// <summary>A copy of the scene's object with some of its fields replaced (an inspector's view of the running game:
+    /// the values the game has now), each by its component's id and its name. Null when the scene doesn't have it.
+    /// Makes a copy each call.</summary>
+    public ObjectData CopyWith(ObjectId id, IEnumerable<((ObjectId comp, string field) at, Value value)> values)
+    {
+        if (Kernel.ActiveScene == null || !Kernel.Scene.Contains(id)) return null;
+        var o = Kernel.Scene.Get(id);
+        var copy = new ObjectData { Id = o.Id, Name = o.Name, Parent = o.Parent, Active = o.Active };
+        copy.Extra.AddRange(o.Extra);
+        foreach (var c in o.Components)
+        {
+            var cc = c.Clone();
+            foreach (var ((comp, field), v) in values)
+                if (comp == c.Id && v != null) cc.Set(field, v);
+            copy.Components.Add(cc);
+        }
+        return copy;
+    }
+
+    /// <summary>A field a component type shows on its card: its name, whether it is a switch (a bool), its tooltip and
+    /// its designer range ([Range], both ends or neither).</summary>
+    public readonly record struct TypeField(string Name, bool Switch, string Tooltip, float? Min, float? Max);
+
+    /// <summary>The fields a component type shows, in the code's order (not hidden ones, not the on switch), into
+    /// <paramref name="into"/> (cleared first); false when the game doesn't know the type.</summary>
+    public bool FieldsOf(string type, List<TypeField> into)
+    {
+        into.Clear();
+        if (Types.Get(type) is not { } t) return false;
+        foreach (var b in t.Fields)
+            if (!b.Hidden && b.Name != LiveScene.EnabledKey)
+                into.Add(new TypeField(b.Name, b.FieldType == typeof(bool), b.Tooltip, b.Min, b.Max));
+        return true;
+    }
+
+    /// <summary>The running object's children that the game spawned (not the scene's own, not destroyed), into
+    /// <paramref name="into"/> (cleared first), in order. Allocates nothing.</summary>
+    public void SpawnedChildren(ObjectId id, List<ObjectId> into)
+    {
+        into.Clear();
+        if (LiveOf(id) is not { } e) return;
+        var scene = Kernel.Scene;
+        foreach (var c in e.children) if (c.spawned && !c.destroyed && !scene.Contains(c.id)) into.Add(c.id);
+    }
+
+    /// <summary>The running object's path from its root ("Root/Child"; null when it isn't running). Makes a string.</summary>
+    public string Path(ObjectId id) => LiveOf(id)?.path;
+
+    /// <summary>Whether the running object is switched on itself (its parents aside).</summary>
+    public bool ActiveSelf(ObjectId id) => LiveOf(id)?.activeSelf == true;
+
     /// <summary>A field that reads as its own plain type (a float, int, switch, vector, quaternion or colour) as four
     /// floats, with no boxing: for telling cheaply whether it moved. False for anything else (then use <see cref="Read"/>).</summary>
     public bool TryRaw(ObjectId obj, ObjectId comp, string field, out Vector4 raw)

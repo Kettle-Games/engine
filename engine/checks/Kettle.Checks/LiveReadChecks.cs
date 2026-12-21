@@ -43,15 +43,38 @@ static class LiveReadChecks
         Expect.That(live.DefaultOf("Walker", "speed") is { AsNumber: 1 }, "the code's default by type");
         Expect.That(live.MovedBy(player.Id) == "Walker" && live.MovedBy(oak.Id) == null, $"the walker moves the player ({live.MovedBy(player.Id)}); nothing moves Oak");
 
+        var typeFields = new List<LiveBridge.TypeField>();
+        Expect.That(live.FieldsOf("Walker", typeFields) && typeFields.Select(f => f.Name).SequenceEqual(new[] { "speed", "target" }) && !live.FieldsOf("NoSuchType", typeFields),
+            "the walker's card fields, in the code's order; an unknown type has none");
+
         // a change for this run only
         Expect.That(!live.EditedForNow(player.Id, walker.Id, "speed"), "not changed for now yet");
         Expect.That(k.Run("now Player.Walker.speed 6", Who.Check).Ok, "now Player.Walker.speed 6");
         Expect.That(live.EditedForNow(player.Id, walker.Id, "speed") && live.TryRaw(player.Id, walker.Id, "speed", out raw) && raw.X == 6, "changed for now, and the game has 6");
 
+        var copy = live.CopyWith(player.Id, new[] { ((walker.Id, "speed"), Value.Of(6.0)) });
+        Expect.That(copy != null && copy.GetComponent("Walker")!.Get("speed") is { AsNumber: 6 } && player.GetComponent("Walker")!.Get("speed") is not { AsNumber: 6 },
+            "a copy with the game's speed; the scene's own object untouched");
+
         // the cameras
         var cams = new List<ObjectId>();
         live.ObjectsWith("Camera", cams);
         Expect.That(cams.Count == 1 && cams[0] == k.Scene.FindPath("Camera")!.Id, "one camera, the scene's");
+
+        // what the game spawned: a top one under a scene object, its own child, and one at the root
+        var scene = live.Active!;
+        var arrow = scene.Spawn("Arrow", scene.Find(player.Id));
+        var tip = scene.Spawn("Tip", arrow);
+        var cloud = scene.Spawn("Cloud");
+        var top = new List<ObjectId>();
+        live.SpawnedTop(top);
+        Expect.That(top.Count == 2 && top.Contains(arrow.id) && top.Contains(cloud.id), $"the top spawned ones: arrow and cloud, not the tip ({top.Count})");
+        Expect.That(live.Parent(arrow.id) == player.Id && live.Parent(cloud.id) == ObjectId.None && live.Path(tip.id) == "Player/Arrow/Tip", $"where they hang: {live.Path(tip.id)}");
+        var kids = new List<ObjectId>();
+        live.SpawnedChildren(arrow.id, kids);
+        Expect.That(kids.Count == 1 && kids[0] == tip.id && live.Spawned(tip.id) && live.ActiveSelf(tip.id), "the arrow's spawned child, on");
+        live.SpawnedChildren(player.Id, kids);
+        Expect.That(kids.Count == 1 && kids[0] == arrow.id, "the player's spawned child (its own children aside)");
 
         // the per-frame reads allocate nothing
         for (int i = 0; i < 50; i++) { live.TryWorld(player.Id, out _); live.TryRaw(player.Id, walker.Id, "speed", out _); live.HasComponent(player.Id, walker.Id); }
@@ -61,6 +84,7 @@ static class LiveReadChecks
             live.TryWorld(player.Id, out _); live.TryParentWorld(oak.Id, out _); live.TryLocal(oak.Id, out _, out _);
             live.TryRaw(player.Id, walker.Id, "speed", out _); live.HasComponent(player.Id, walker.Id); live.Exists(oak.Id);
             live.EditedForNow(player.Id, walker.Id, "speed"); live.MovedBy(player.Id);
+            live.SpawnedTop(top); live.SpawnedChildren(arrow.id, kids); live.Parent(tip.id); live.ActiveSelf(tip.id);
         }
         Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a thousand rounds of reads allocate nothing");
         Note.Add($"walker fields: {string.Join(", ", fields.Select(f => f.name))}; player at {world.Translation}");

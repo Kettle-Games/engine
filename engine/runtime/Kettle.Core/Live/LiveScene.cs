@@ -660,14 +660,14 @@ public sealed partial class LiveScene
     }
 
     /// <summary>Hot reload: each old instance in the map is replaced by its new one, wherever it is kept.</summary>
-    internal void Swap(Dictionary<object, object> map)
+    internal void Swap(Dictionary<object, object> map, SwapReport report)
     {
         static void In(List<Behaviour> list, Dictionary<object, object> map)
         {
             for (int i = 0; i < list.Count; i++) if (map.TryGetValue(list[i], out var n)) list[i] = (Behaviour)n;
         }
         In(behaviours, map); In(added, map); In(toStart, map);
-        StopSwappedCoroutines(map);
+        StopSwappedCoroutines(map, report);
         foreach (var e in entities.Values)
         {
             In(e.components, map);
@@ -741,6 +741,18 @@ public sealed partial class LiveScene
         }
         finally { runtime.running = was; }
         if (slot >= 0) Kettle.Platform.Profiler.StatEnd(b.type.StatSlot(slot), t, bytes);
+    }
+
+    /// <summary>Hot reload: an old behaviour switches off before the swap (OnDisable, if it is on and awake).</summary>
+    internal void ReloadDisable(Behaviour b)
+    {
+        if (b.awake && b.enabled && !b.faulted && !b.destroyed && b.entity is { hierarchyActive: true }) Call(b, Phase.OnDisable);
+    }
+
+    /// <summary>Hot reload: its new instance switches on after it (OnEnable, if it is on and awake).</summary>
+    internal void ReloadEnable(Behaviour b)
+    {
+        if (b.awake && b.enabled && !b.faulted && !b.destroyed && b.entity is { hierarchyActive: true }) Call(b, Phase.OnEnable);
     }
 
     /// <summary>OnValidate in the editor only (Unity never calls it in a built game): once as a behaviour loads, then

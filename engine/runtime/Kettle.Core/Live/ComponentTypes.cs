@@ -76,15 +76,22 @@ public sealed class FieldBinding
 
     static readonly Dictionary<Type, FieldBinding[]> plainFields = new();
 
-    /// <summary>Drops the saved-field lists of an assembly's types (hot reload: the old assembly can then unload).</summary>
+    /// <summary>Drops the saved-field lists of an assembly's types (hot reload: the old assembly can then unload; null:
+    /// every collectible assembly's, when a runtime is done).</summary>
     internal static void Forget(Assembly assembly)
     {
         lock (plainFields)
         {
-            foreach (var t in plainFields.Keys.Where(t => t.Assembly == assembly).ToList()) plainFields.Remove(t);
-            foreach (var t in serializable.Keys.Where(t => t.Assembly == assembly).ToList()) serializable.Remove(t);
+            foreach (var t in plainFields.Keys.Where(t => From(t, assembly)).ToList()) plainFields.Remove(t);
+            foreach (var t in serializable.Keys.Where(t => From(t, assembly)).ToList()) serializable.Remove(t);
         }
     }
+
+    /// <summary>Whether a type is the assembly's (null: any collectible one's, i.e. game scripts loaded for hot reload)
+    /// or made from one of its (a List of one, an array of one).</summary>
+    static bool From(Type t, Assembly assembly) => (assembly == null ? t.Assembly.IsCollectible : t.Assembly == assembly)
+        || (t.HasElementType && From(t.GetElementType()!, assembly))
+        || (t.IsGenericType && t.GetGenericArguments().Any(a => From(a, assembly)));
 
     /// <summary>The saved fields of a [Serializable] type or a data asset, as Unity saves them: public fields and
     /// [SerializeField] ones, base classes' included, of types Kettle can save.</summary>

@@ -45,13 +45,14 @@ reloads live, code hot-reloads under the running game, and the shipped player is
     (was 4.8), Bards in 6–8 s (was 18).
   - New scripts, types and methods are added in place too: a new Bards script in 0.95 s (was 9 s), a method in
     0.34–0.44 s.
+  - A full reload keeps everything: every field (the game's own objects rebuilt, shared references kept), statics,
+    event handlers rebound, OnDisable/OnEnable in Unity's order, one line saying what was carried. Bards: 426 behaviours
+    swapped, 210,885 fields, 262 statics, 102 handlers carried, nothing dropped (`reload-state`).
 - **Gap:**
   - Bards opens in 6–8 s on a second open (the cache took off 12 s; the rest is its 21k-object scene, the renderer and
     the first draw); Bards' Play (1.1–1.4 s, about 1 s of it Bards' own OnEnable: hair cloth, voxel AO; Kettle's part 0.26 s).
-  - New or changed fields still take a full reload (3.8–9.4 s on Bards); the rule for what such a reload keeps (every
-    field and static carried, the game's own types rebuilt, Unity's OnDisable/OnEnable order) is agreed, not built.
+  - New or changed fields still take a full reload (3.8–9.4 s on Bards); running coroutines end on one.
   - Hot reload of a whole Bards-sized project: compile only the changed files' assembly, keep a warm compiler.
-  - State that survives a reload beyond fields (statics start fresh today).
   - The real numbers on the user's PC (the PC test).
 
 ## 2. Live collaboration with people and agents
@@ -196,10 +197,10 @@ beside the others.
 
 - **Have:** builds for Windows, Linux, Steam Deck, Mac, iPhone/iPad, Android and Quest (`build-two-targets`, the
   per-platform checks); the table of what runs today is in `engine/STATUS.md` ("Platforms: what runs today").
-- **Gap:** Jolt is built ourselves for iPhone and the browser (`engine/natives/jolt`), matching Linux to the bit;
-  wiring it into the iPhone player is next, and a device build waits for Xcode 27 on CI. Later, the web (SDL built
-  for the browser); real
-  devices (an iPhone, a headset) and Apple signing; consoles (research done, partner access needed).
+  Physics on iPhone: Jolt built ourselves (`engine/natives/jolt`, matching Linux to the bit) runs Meadow in the iPhone
+  simulator (`ios-simulator`).
+- **Gap:** a device build waits for Xcode 27 on CI; the simulator has no GPU for SDL's Metal back end. Later, the web
+  (Jolt is built for it; SDL built for the browser); real devices (an iPhone, a headset) and Apple signing; consoles (research done, partner access needed).
 
 ## 9. Merging without conflicts
 
@@ -238,8 +239,11 @@ How: the systems that are clunky in other engines are rebuilt as data and comman
   1025², software GPU) a frame at rest went from 316 to 29 ms (76 ms at every sample, pixel-identical to before), a
   sculpt dab from 1396 to 178 KB, a paint dab sends its own rectangle (1 KB, was 123 KB of whole rows), and a
   stroke's end rebuilds only the chunks it moved (62 ms, was 327) (`terrain-scale`, `bards-terrain-scale`).
-- **Terrain gap:** strokes as non-destructive layers you can reorder, hide and edit later; generators a game teaches
-  its own vocabulary (roads, rivers, woods).
+  Strokes live in layers you can add, hide, re-weight, reorder, rename and delete, and each stroke can be changed or
+  deleted later, all undoable commands (`terrain-layers`). The first generator lays a road along points: a smooth
+  curve, graded level across with banks, painted, in its own layer, one undo (`terrain-road`, `bards-terrain-road`).
+- **Terrain gap:** more generators a game teaches its own vocabulary (rivers, woods); roads with the game's own road
+  material rather than one paint colour.
 - **UI have:** flexbox layout, styles as data, SDF shapes, glass with a real blurred backdrop, gamepad focus, world
   and VR panels; the editor itself is built with it.
 - **UI gap:** one UI system for the editor and games (today two modules: the editor's `UI` and the games' `GameUI`),
