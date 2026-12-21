@@ -926,8 +926,8 @@ edge is a vertex of both chunks, so they meet without seams).
   resolution, steps or the terrain's height change. The first frame after a stroke's end went from about 140 ms to
   75 ms on lavapipe (stroking 50); terrain-scale's budget is the machine's own stroking frame x2 + 15 ms. Its kept
   flatten stroke mid-view checks the rows against a whole ground (43 px differ; 4135 with the rows not sent).
-- Not yet: bards-terrain-brush's "undone, the view differs from before in 2.80 %" (local, Bards only) fails without
-  these changes too; to look at.
+- bards-terrain-brush's "undone, the view differs from before in 2.80 %" came from a converted Bards made before
+  shader-map.json existed; converted again, it passes (0.36 %).
 - Not yet: a sculpt dab still re-sends whole
   rows of each chunk it touches (178 KB for Bards' 26 m brush); 64-cell chunks would halve that for 4x the draws.
   Grass maps: a detail dab uploads its rectangle too, but Bards' GrassField rebuilds from the map at the stroke's end.
