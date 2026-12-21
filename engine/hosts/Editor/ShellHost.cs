@@ -151,11 +151,11 @@ sealed class ShellHost : IDisposable
                 if (Settings.Path == null) return;
                 try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };
-            if (Settings?.LiveEdit is { } liveEdit) shown.LiveEdit = liveEdit;
-            shown.LiveEditChosen += on =>
+            if (Settings?.SaveEdits is { } saveEdits) shown.SaveEditsByDefault = saveEdits;
+            shown.SaveEditsChosen += on =>
             {
                 if (Settings == null) return;
-                Settings.LiveEdit = on;
+                Settings.SaveEdits = on;
                 if (Settings.Path == null) return;
                 try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };

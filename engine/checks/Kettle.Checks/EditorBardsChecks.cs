@@ -46,7 +46,7 @@ static partial class EditorChecks
         runtime.Types.Register(typeof(ScatterProbe).Assembly);          // a field of placed trees shaped like Bards' ScatterField
         new LiveBridge(k, runtime).Start();
         var c = CanvasAt(1, out _);
-        var studio = new StudioShell(k) { Panels = PanelMode.Focus };
+        var studio = new StudioShell(k) { Panels = PanelMode.Focus, SaveEditsByDefault = true };   // running: its edits reach the scene
         var d = new Driver(studio, c);
         var rest = new ShellInput { Pointer = new(640, 400), Dt = 1 / 60f };
         void Run(int frames) { for (int i = 0; i < frames; i++) studio.Frame(rest, c, null); }

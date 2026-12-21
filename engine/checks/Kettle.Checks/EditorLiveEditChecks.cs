@@ -47,7 +47,7 @@ static partial class EditorChecks
         k.Run("select Player", Who.Script);
         Run(30);
         var pauseAt = At("pause"); var stopAt = At("stop"); var stepAt = At("step"); var runAt = At("run");
-        Expect.That(studio.Running && studio.LiveEdit && !studio.GameView && !Shown("live edit") && MathF.Abs(stopAt.W - pauseAt.W) < 0.5f && MathF.Abs(stepAt.W - pauseAt.W) < 0.5f
+        Expect.That(studio.Running && !studio.GameView && !Shown("live edit") && MathF.Abs(stopAt.W - pauseAt.W) < 0.5f && MathF.Abs(stepAt.W - pauseAt.W) < 0.5f
                     && pauseAt.Right < stopAt.X && stopAt.Right < stepAt.X && runAt.Contains(stepAt.Center) && !Shown("tooltip"),
             $"running: the run pill, Pause | Stop with the time | Step, three equal thirds; no Live edit switch ({pauseAt}, {stopAt}, {stepAt})");
         d.Frame(rest with { Pointer = stopAt.Center });
@@ -74,10 +74,14 @@ static partial class EditorChecks
             Run(30);
         }
 
-        // Live edit on: an edit changes the running game and the scene, in History
+        // Save play mode edits (off by default): on, an edit changes the running game and the scene, in History
+        Expect.That(Shown("save edits") && !k.Live.SavesEdits(player.Id) && At("save edits").Bottom < At("inspector name").Y,
+            "running: Save play mode edits above the name, off by default");
+        Click("save edits");
+        Expect.That(k.Live.SavesEdits(player.Id), "a click turns it on for the player");
         int undo = k.History.UndoStack.Count;
         Type("field Walker.speed", "9");
-        Expect.Equal("9", k.Run("live Player.Walker.speed", Who.Check).Text, "Live edit: the running game changes");
+        Expect.Equal("9", k.Run("live Player.Walker.speed", Who.Check).Text, "saved: the running game changes");
         Expect.Equal("9", walker.Get("speed")?.ToJson(), "and the scene keeps it");
         Expect.Equal(undo + 1, k.History.UndoStack.Count, "in History");
         Expect.That(studio.Toasts.Latest?.Contains("speed") != true, $"and no toast says it: the game shows it ({studio.Toasts.Latest})");
@@ -97,10 +101,10 @@ static partial class EditorChecks
         Expect.That(MathF.Abs(keptMove.X - dragged.X) < 0.02f && MathF.Abs(keptMove.Z) < 0.01f,
             $"the scene keeps the move from where it starts, not the walk ({keptMove})");
 
-        // edits not saved (Ctrl L until the inspector's Save play mode edits): they last until Stop, and Stop offers to keep them
+        // Ctrl L flips it back: edits last until Stop, and Stop offers to keep them
         studio.Frame(rest with { Down = ViewKeys.Ctrl | ViewKeys.L, Hit = ViewKeys.L }, c, null);
         Run(5);
-        Expect.That(!studio.LiveEdit, "Ctrl L: edits not saved");
+        Expect.That(!k.Live.SavesEdits(player.Id), "Ctrl L: the player's edits not saved");
         Expect.That(studio.Toasts.Latest?.StartsWith("Live edit", StringComparison.Ordinal) != true, "no toast for flipping it");
         undo = k.History.UndoStack.Count;
         Type("field Walker.speed", "3");
@@ -142,7 +146,6 @@ static partial class EditorChecks
         Type("field Walker.speed", "5");
         Expect.Equal("5", walker.Get("speed")?.ToJson(), "stopped, an edit changes the scene");
         Expect.Equal("5", k.Run("live Player.Walker.speed", Who.Check).Text, "and the scene held at its start follows");
-        studio.LiveEdit = true;
         studio.PlayStop();
         r.Paused = true;
         Run(5);

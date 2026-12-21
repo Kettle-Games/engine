@@ -492,7 +492,7 @@ static partial class EditorChecks
         using var rig = new Rig("gizmos");
         var k = rig.K;
         var c = CanvasAt(1, out _);
-        var studio = new StudioShell(k);
+        var studio = new StudioShell(k) { SaveEditsByDefault = true };   // the rig runs: its edits reach the scene
         var oak = k.Scene.FindPath("World/Oak")!.Id;
         void F(ShellInput i) { if (i.Dt == 0) i.Dt = 1 / 60f; studio.Frame(i, c, null); }
         void Frames(int n, Vector2 at) { for (int i = 0; i < n; i++) F(new ShellInput { Pointer = at }); }

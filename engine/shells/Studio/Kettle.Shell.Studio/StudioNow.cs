@@ -182,23 +182,39 @@ public sealed partial class StudioShell
         return copy;
     }
 
-    /// <summary>Live edit (one editor-wide setting, kept per person, on by default): while running, your edits change the
-    /// running game and are kept in the scene too, as stopped (History records them). Off, they last until Stop, and
-    /// Stop offers to keep them.</summary>
-    public bool LiveEdit = true;
-    /// <summary>The Live edit switch was flipped (the host keeps the choice).</summary>
-    public event Action<bool> LiveEditChosen;
-
-    /// <summary>The verb a field's edit is sent with: the scene's base (set; the running game follows it), or with Live
-    /// edit off while running, the running game only (now).</summary>
-    string SetVerb => Running && !LiveEdit ? "now" : "set";
-
-    /// <summary>Live edit (Ctrl L, or the run control's last part): flips it; the host keeps the choice. The pen on the
-    /// run control says which (its tooltip says what it means).</summary>
-    public void ToggleLive()
+    /// <summary>Preferences › Save play mode edits: where every object starts each run (off unless changed); the host
+    /// keeps the choice. While running, each object has its own setting (the inspector's Save play mode edits, Ctrl L).</summary>
+    public bool SaveEditsByDefault
     {
-        LiveEdit = !LiveEdit;
-        LiveEditChosen?.Invoke(LiveEdit);
+        get => saveEditsByDefault;
+        set { saveEditsByDefault = value; if (k.Live != null) k.Live.SaveEditsByDefault = value; }
+    }
+    bool saveEditsByDefault;
+    /// <summary>The preference was changed (the host keeps the choice).</summary>
+    public event Action<bool> SaveEditsChosen;
+
+    public void ChooseSaveEditsByDefault(bool on) { SaveEditsByDefault = on; SaveEditsChosen?.Invoke(on); }
+
+    /// <summary>Whether an edit to <paramref name="obj"/> reaches the scene now: always stopped; running, its setting.</summary>
+    bool Saves(ObjectId obj) => k.Live?.SavesEdits(obj) ?? true;
+    /// <summary>Running, where this run's objects started (for edits with no one object: data assets, terrain, what you make).</summary>
+    bool SavesByDefault => !Running || k.Live.RunSavesEditsByDefault;
+
+    /// <summary>The verb the inspector's edits are sent with: the scene's base (set; the running game follows it), or while
+    /// running for an object that doesn't save its edits, the running game only (now).</summary>
+    string SetVerb => Saves(Selected()) ? "set" : "now";
+
+    /// <summary>Ctrl L, or the inspector's switch: flips Save play mode edits for the selection (while running).</summary>
+    public void ToggleSaveEdits()
+    {
+        if (!Running) return;
+        var sel = k.Selection.Selected;
+        if (sel.Count == 0) return;
+        ObjectId first = default;
+        foreach (var id in sel) if (k.Live.CanSaveEdits(id)) { first = id; break; }
+        if (first.IsNone) return;
+        string to = Saves(first) ? "off" : "on";
+        foreach (var id in sel) if (k.Live.CanSaveEdits(id)) Commands.Send($"save edits #{id} {to}");
     }
 
     const float DriverLineH = 15;
@@ -221,8 +237,6 @@ public sealed partial class StudioShell
 
     /// <summary>Stop's offer: the lines that would keep your changes from the run (`set …`, `file set …`).</summary>
     readonly List<string> unkept = new();
-    /// <summary>What you changed this run in the running game only (Live edit off): the addresses, in order.</summary>
-    readonly List<string> runOnly = new();
     /// <summary>And the data assets' fields: each `file set "path" ADDRESS ` prefix with the value you gave it last.</summary>
     readonly List<(string prefix, string value)> runOnlyFiles = new();
     object runOnlyOf;
@@ -230,21 +244,25 @@ public sealed partial class StudioShell
     /// <summary>The `file set` prefixes of data assets' fields (the library's pane), which `now file` can reach.</summary>
     readonly HashSet<string> dataPrefixes = new();
 
-    void NewRun() { if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyFiles.Clear(); runOnlyOf = LiveNow; } }
+    void NewRun() { if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnlyFiles.Clear(); runOnlyOf = LiveNow; } }
 
-    /// <summary>Sends an edit; one that only reaches the running game (Live edit off) is remembered for Stop.</summary>
-    bool SendEdit(string verb, string address, string value)
+    /// <summary>Sends an edit (the kernel remembers what reached the running game only, for Stop's offer). A drag on an
+    /// object that saves its edits sends the scene its move and the run where it is (<paramref name="obj"/>): that run-only
+    /// part isn't offered at Stop.</summary>
+    bool SendEdit(string verb, string address, string value, ObjectId obj = default)
     {
-        bool runOnlyEdit = verb == "now" && !LiveEdit;   // with Live edit on the scene has it already
         bool ok = Commands.Send($"{verb} {address} {value}");
-        if (ok && runOnlyEdit)
+        if (ok && verb == "now" && !obj.IsNone && k.Live != null)
         {
-            NewRun();
-            address = IdAddress(address);   // a path breaks once the object is renamed or moved for now
-            if (!runOnly.Contains(address)) runOnly.Add(address);
+            string key = "set #" + obj + address[Ref(obj).Length..] + " ";
+            if (k.Live.SavesEdits(obj)) { if (!companions.Contains(key)) companions.Add(key); }
+            else companions.Remove(key);
         }
         return ok;
     }
+
+    /// <summary>This run's <c>now</c> lines that only kept the running copy where it was, while its object saved edits.</summary>
+    readonly List<string> companions = new();
 
     /// <summary>What you gave a data asset's field for this run only (Live off), shown in place of the file's.</summary>
     string RunFileValue(string prefix)
@@ -258,7 +276,7 @@ public sealed partial class StudioShell
     /// copy only (<c>now file</c>), remembered for Stop; otherwise the file (the running game follows it).</summary>
     bool SendFileEdit(string prefix, string value)
     {
-        if (!(Running && !LiveEdit && dataPrefixes.Contains(prefix))) return Commands.Send(prefix + value);
+        if (!(Running && !SavesByDefault && dataPrefixes.Contains(prefix))) return Commands.Send(prefix + value);
         bool ok = Commands.Send("now file " + prefix["file set ".Length..] + value);
         if (ok)
         {
@@ -269,38 +287,21 @@ public sealed partial class StudioShell
         return ok;
     }
 
-    /// <summary>An address with its object as <c>#id</c> (<c>Player.Walker.speed</c> → <c>#ab12….Walker.speed</c>).</summary>
-    string IdAddress(string address)
-    {
-        int dot = address.IndexOf('.');
-        if (dot <= 0 || address[0] == '#') return address;
-        return k.Scene.FindPath(address[..dot]) is { } o ? "#" + o.Id + address[dot..] : address;
-    }
-
-    /// <summary>The object an <c>#id.…</c> address is on.</summary>
-    static ObjectId AddressObject(string address)
-    {
-        int dot = address.IndexOf('.');
-        return address.Length > 1 && address[0] == '#' && dot > 1 && ObjectId.TryParse(address[1..dot], out var id) ? id : default;
-    }
-
     /// <summary>A structure edit made for this run only: no toast (edits never toast, EditorSpec 4.10); Stop offers it.</summary>
     static void SaidForNow(string answer) { }
 
-    /// <summary>Before Stop: your changes this run that only reached the running game, with their values now.</summary>
+    /// <summary>Before Stop: your changes this run that only reached the running game, with their values now (the kernel's).</summary>
     void NoteUnkept()
     {
         unkept.Clear();
-        // what was made, moved or taken away for now, first (field changes may be on those objects)
-        if (LiveNow is { } running) unkept.AddRange(k.Live.NowStructure.Lines(running));
-        if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnly.Clear(); runOnlyFiles.Clear(); return; }
-        foreach (var address in runOnly)
+        if (k.Live == null) return;
+        foreach (var line in k.Live.UnkeptLines())
         {
-            if (LiveNow is { } live && AddressObject(address) is { IsNone: false } obj && k.Live.NowStructure.Deletes(live, obj)) continue;   // gone for now
-            if (k.Run("live " + address, Who.Check) is { Ok: true } a) unkept.Add($"set {address} {a.Text}");
+            bool companion = false;
+            foreach (var key in companions) if (line.StartsWith(key, StringComparison.Ordinal)) { companion = true; break; }
+            if (!companion) unkept.Add(line);
         }
-        foreach (var (prefix, value) in runOnlyFiles) unkept.Add(prefix + value);
-        runOnly.Clear();
+        companions.Clear();
         runOnlyFiles.Clear();
     }
 

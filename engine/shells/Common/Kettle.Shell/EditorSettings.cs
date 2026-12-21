@@ -23,8 +23,8 @@ public sealed class EditorSettings
     public PanelMode? Panels;
     /// <summary>The tool pill's tools per workspace (see <see cref="PillTools.Save"/>); a missing one is the default.</summary>
     public Dictionary<string, List<string>> Pills = new();
-    /// <summary>Live edit (fifth round): while running, your edits are kept in the scene too (null: on).</summary>
-    public bool? LiveEdit;
+    /// <summary>Preferences › Save play mode edits: where each run's objects start (null: off).</summary>
+    public bool? SaveEdits;
     public string Path { get; private set; }
 
     public static string DefaultPath()
@@ -49,7 +49,7 @@ public sealed class EditorSettings
             if (o["theme"] is JsonValue t && t.TryGetValue(out string theme) && theme.Length > 0) s.Theme = theme;
             if (o["highlight"] is JsonValue hv && hv.TryGetValue(out string hl) && hl.Length > 0) s.Highlight = hl;
             if (o["panelLook"] is JsonValue lv && lv.TryGetValue(out string look)) s.SolidPanels = look == "solid";
-            if (o["liveEdit"] is JsonValue le && le.TryGetValue(out bool liveEdit)) s.LiveEdit = liveEdit;
+            if (o["savePlayModeEdits"] is JsonValue se && se.TryGetValue(out bool saveEdits)) s.SaveEdits = saveEdits;
             if (o["panels"] is JsonValue pv && pv.TryGetValue(out string panels)) s.Panels = ParsePanels(panels);
             if (o["pill"] is JsonObject pills)
                 foreach (var (workspace, list) in pills)
@@ -90,7 +90,8 @@ public sealed class EditorSettings
         if (Theme != null) o["theme"] = Theme; else o.Remove("theme");
         if (Highlight != null) o["highlight"] = Highlight; else o.Remove("highlight");
         if (SolidPanels is { } solid) o["panelLook"] = solid ? "solid" : "glass"; else o.Remove("panelLook");
-        if (LiveEdit is { } live) o["liveEdit"] = live; else o.Remove("liveEdit");
+        o.Remove("liveEdit");   // round 10 replaced it with Save play mode edits (a different default: off)
+        if (SaveEdits is { } save) o["savePlayModeEdits"] = save; else o.Remove("savePlayModeEdits");
         if (Panels is { } pm) o["panels"] = pm == PanelMode.Focus ? "focus" : "all"; else o.Remove("panels");
         if (Pills.Count > 0)
         {

@@ -5,6 +5,20 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 2b: Save play mode edits per object (engine's 8ea764e), quiet switches.** Picture:
+`docs/status/editor/r10-inspector-save-edits.png` (R10RunTest board, ours off, R10RunEdit board, ours on with its tooltip).
+- The inspector, running, for an object the scene has: *Save play mode edits* above the name (34 high, radius 11; .08 off,
+  accent on; a 24 × 14 switch; tooltip "Save play mode edits · Ctrl L"). Ctrl L flips it for the selection
+  (`save edits #id on|off`, so sessions share it). Spawned objects get nothing.
+- Every edit picks its verb per object (`LiveBridge.SavesEdits`); data assets, terrain strokes and what you make or delete
+  follow the run's start (`RunSavesEditsByDefault`). Stop's offer comes from `LiveBridge.UnkeptLines()`, less the run-only
+  halves of drags on objects that saved their edits.
+- The default is `StudioShell.SaveEditsByDefault` (editor.json `savePlayModeEdits`, off; the old `liveEdit` is dropped).
+  The Preferences window doesn't exist yet, so there is no UI for the default.
+- No switch by the inspector's title (the hierarchy's Active switch comes with the hierarchy step).
+- Switches are 24 × 14 everywhere, monochrome: track .34 on / .12 off, knob white / .5.
+- Checks that run a game and edit it (editor-shell, editor-gizmos, editor-bards-pass, terrain) set `SaveEditsByDefault = true`.
+
 **Round 27 (EditorSpec at 9c21eb9), step 2a: the top of the screen.** Pictures: `docs/status/editor/r10-stopped*.png`,
 `r10-keys*.png`, `r10-run-game*.png` (board above, ours below).
 - **Run pill** (4.2), top centre, 232 × 83: Pause · Play/Stop · Step as three equal thirds (Stop is an 11 × 11 square, radius

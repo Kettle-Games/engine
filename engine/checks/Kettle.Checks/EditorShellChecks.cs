@@ -18,7 +18,7 @@ static partial class EditorChecks
         using var rig = new Rig("shell");
         var k = rig.K;
         var c = CanvasAt(1, out _);
-        var studio = new StudioShell(k) { Panels = PanelMode.Focus };
+        var studio = new StudioShell(k) { Panels = PanelMode.Focus, SaveEditsByDefault = true };   // it runs: its edits reach the scene
         var d = new Driver(studio, c);
         var rest = new ShellInput { Pointer = new(640, 400), Dt = 1 / 60f };
         void Run(int frames, ShellInput? input = null) { for (int i = 0; i < frames; i++) studio.Frame(input ?? rest, c, null); }
@@ -70,14 +70,10 @@ static partial class EditorChecks
 
         // ---- the inspector, round 3: name and switch, Transform as Position / Rotation / Scale, cards, + Add component ----
         var oakData = k.Scene.FindPath("World/Oak");
-        Expect.That(Shown("object active") && Shown("inspector name") && At("inspector name").Y < At("field Transform.localPosition.x").Y,
-            "the header: the name and its switch, above Transform");
+        Expect.That(!Shown("object active") && Shown("inspector name") && At("inspector name").Y < At("field Transform.localPosition.x").Y,
+            "the header: the name, no switch by it (the hierarchy has Active), above Transform");
         Expect.That(Shown("field Transform.localRotation") && Shown("field Transform.localScale") && !Shown("field Transform.localScale.x"),
             "Rotation and Scale as one number each while they can be");
-        Click("object active");
-        Expect.That(!oakData.Active, "the header's switch turns the object off");
-        Click("object active");
-        Expect.That(oakData.Active, "and on");
         Click("field Transform.localScale");
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
         studio.Frame(rest with { Typed = "1.5" }, c, null);
@@ -706,7 +702,7 @@ static partial class EditorChecks
         Run(10);
         Expect.Equal("[[0,0,0],[5,0,5],[3,0,1],[4,1,0]]", Waypoints(), "a row's field sets its item (a vector as x, y, z)");
         Click("large remove 0");
-        Expect.That(studio.LiveEdit, "a click on the library's window doesn't reach the inspector's Live edit switch under it");
+        Expect.That(k.Live == null || k.Live.SaveEditsChoices.Count == 0, "a click on the library's window doesn't reach the inspector's Save play mode edits under it");
         Expect.Equal("[[5,0,5],[3,0,1],[4,1,0]]", Waypoints(), "a row's x removes it");
         Expect.Equal("Oak · Waypoints: removed row 0", studio.Toasts.Latest, "the toast says it in words");
         Click("large add");

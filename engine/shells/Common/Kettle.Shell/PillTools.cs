@@ -232,15 +232,12 @@ public sealed partial class FocusChrome
     {
         ui.Place(id, r);
         var c = ui.Canvas;
-        if (on) c.RoundFill(r, r.H / 2, On);
-        else
-        {
-            c.RoundFill(r, r.H / 2, new Color(1, 1, 1, 0.28f));
-            c.RoundFill(r.Inset(1), r.H / 2 - 1, new Color(0.16f, 0.19f, 0.18f, 1));
-            c.RoundFill(r.Inset(1), r.H / 2 - 1, new Color(1, 1, 1, 0.16f));
-        }
-        float k = r.H - 4;
-        c.RoundFill(new Rect(on ? r.Right - 2 - k : r.X + 2, r.Y + 2, k, k), k / 2, on ? OnInk : new Color(1, 1, 1, 0.75f));
+        // one size everywhere (EditorSpec 4.6): 24 × 14, monochrome and quiet, centred in r (r is what takes the click)
+        var t = new Rect(MathF.Round(r.Center.X - 12), MathF.Round(r.Center.Y - 7), 24, 14);
+        c.RoundFill(t, 7, new Color(1, 1, 1, on ? 0.34f : 0.12f));
+        var knob = new Rect(on ? t.Right - 12 : t.X + 2, t.Y + 2, 10, 10);
+        if (on) c.RoundFill(new Rect(knob.X, knob.Y + 1, 10, 10), 5, new Color(0, 0, 0, 0.25f));
+        c.RoundFill(knob, 5, on ? Color.white : new Color(1, 1, 1, 0.5f));
         if (r.Contains(ui.Input.Pointer)) ui.Over(r);
         return ui.Clicked(r);
     }
