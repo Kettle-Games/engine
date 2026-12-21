@@ -261,7 +261,7 @@ sealed class Session : IDisposable
         Device = new GpuDevice(headless, width, height, Project.Name);
         Log.Info($"GPU: {Device.Driver} ({Device.Adapter})");
         var cache = new ContentCache(Path.Combine(Project.Root, ".kettle", "cache"));
-        Shaders = ShaderCompiler.Library(Builder.EngineRoot(), Device.Bytecode, cache);
+        Shaders = ShaderCompiler.Library(Builder.EngineRoot(), Device.Bytecode, cache, projectRoot: Project.Root);
         Renderer = new SceneRenderer(Device, Shaders, Device.Width, Device.Height)
         {
             ContentRoot = Project.Root, ModelLoader = Kettle.Render.Import.RenderCookers.EditorLoader(Project.Root),

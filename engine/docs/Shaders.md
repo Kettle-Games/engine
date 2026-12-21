@@ -20,8 +20,8 @@ How this works:
 | Shader | What it draws | Properties | Globals |
 |---|---|---|---|
 | (any URP/Standard name), `Lit` | PBR: base colour and map, normal, metallic, smoothness, occlusion, emission | `_BaseColor`/`_Color`, `_BaseMap`/`_MainTex`, `_BumpMap`, `_Metallic`, `_Smoothness`, `_OcclusionMap`, `_EmissionColor`, … | the fog |
-| `Kettle/Flat Lit` | stylised flat light: matte, faceted or smooth, the vertex shades, a wrapped sun, a tinted sunless side, wind sway (rigid meshes go through the foliage shader's flat mode) | `_BaseColor`, `_BaseMap`, `_Brightness`, `_Faceted`, `_VertexColor`, `_EmissionColor`, `_Wrap`, `_WindSway`, `_WindHeight` | `_ShadowTint`, `_SunParams`, `_Wind` |
-| `Kettle/Flat Terrain` (a terrain's material template) | a terrain's colour map × `_Brightness`, flat-lit, smooth or faceted | `_Brightness`, `_Faceted`, `_Wrap` | `_TerrainShape` (x ≥ 0.5: smooth), `_GroundDetail` and the road globals below (moving out, see the note at the end) |
+| `Kettle/Flat Lit` | stylised flat light: matte, faceted or smooth, the vertex shades, a wrapped sun, a tinted sunless side, wind sway (rigid meshes go through the foliage shader's flat mode); takes a surface detail | `_BaseColor`, `_BaseMap`, `_Brightness`, `_Faceted`, `_VertexColor`, `_EmissionColor`, `_Wrap`, `_WindSway`, `_WindHeight` | `_ShadowTint`, `_SunParams`, `_Wind` |
+| `Kettle/Flat Terrain` (a terrain's material template) | a terrain's colour map × `_Brightness`, flat-lit, smooth or faceted; takes a surface detail | `_Brightness`, `_Faceted`, `_Wrap` | `_TerrainShape` (x ≥ 0.5: smooth) |
 
 ## Nature
 | Shader | What it draws | Properties (SceneRenderer.*.cs) | Globals |
@@ -46,9 +46,60 @@ How this works:
 | `Kettle/Additive Line` | an unlit additive line, its colour weighted by its alpha, both sides | `_Color` | — |
 | `Kettle/Rim Glow` (a material appended past a renderer's sub-meshes) | the mesh drawn again as a soft additive wash and a rim brightening toward the silhouette | `_Color`, `_Power`, `_Intensity`, `_Base` | — |
 
-## Moving out
-The terrain's road and paving detail (`_GroundDetail`, `_RoadMask`, `_RoadMaskInfo`, `_TerrainRect`, `_GroundTone`,
-`_GroundSpeck`, `_RoadEdge`, `_RoadRuts`, `_Stone0`/`1`, `_StoneWear`, `_Moss`, `_RoadDirtColor`, `_RoadStoneColor`,
-`_MossColor`, `_StoneTint`, `_JointColor`, `_StoneGap`) belongs to one game. So does Flat Lit's masonry (`_Masonry`,
-`_MASONRY_ON`, `_Block*`, `_Mortar*`, `_Joint*`). Both move to that game's own custom shaders once Kettle has a
-custom-shader API. Until then they work as listed.
+## Surface details
+A game can change the colour and normal of a surface inside `Kettle/Flat Lit` or `Kettle/Flat Terrain` with HLSL of its
+own: a surface detail. Each is two files in its project, `shaders/details/NAME.hlsli` and `NAME.json`. Meadow's tiles
+(`games/Meadow/shaders/details/Tiles`) are the example. Bards' roads and masonry (`ports/bards/shaders/details`) are
+the fuller ones.
+
+**The HLSL** defines one function, which Kettle calls where the surface's colour and normal are known and before
+they're lit:
+
+```hlsl
+void Detail(inout DetailSurface s)
+```
+
+`DetailSurface` (`modules/Render/Kettle.Render/Shaders/surface.hlsli`) has these fields:
+- **In and out:** `albedo` (linear), `normal` (world, unit) and `sun` (how much sun reaches the pixel; Flat Lit uses
+  it).
+- **In:**
+  - `position`, `view` (toward the eye) and `light` (toward the sun);
+  - `tangent` and `bitangent` along uv0 (from screen derivatives);
+  - `uv` (uv0);
+  - `splatUV` and `splatScale` (Flat Terrain: the layer's uv and tiling).
+
+The detail reads its values as `DetailValue[0]` to `DetailValue[31]`, which are float4 at (b2, space3). Its textures
+are `DetailMap0` to `3`, with samplers `DetailSampler0` to `3`. It can also use what lit.hlsli declares, such as
+`CameraPosition`, `SunDirection`, `BaseColorMap` and `PI`.
+
+**The JSON** says which shader the detail extends, what switches it on, and what fills its values and textures:
+
+```json
+{
+  "extends": "Kettle/Flat Lit",
+  "on": {"keyword": "_TILES_ON", "float": "_Tiles"},
+  "defaults": {"_TileSize": [0.5, 0.5, 0, 0], "_GroutColor": [0.35, 0.33, 0.3, 1]},
+  "values": [["_TileSize.xy", "_GroutWidth", "_TileVariation"], ["_GroutColor.rgb linear", 1]],
+  "textures": [{"name": "_TileMask", "data": true}]
+}
+```
+
+- **`on`:**
+  - A material keyword, or a material float greater than 0.5, switches it on for that material.
+  - `{"global": "_Name", "component": "x"}` switches it on for every surface on that shader while the global's
+    component is greater than 0.
+  - It is on only while every texture it names is set. The first detail that's on wins.
+- **`values`:** one array per float4, each entry a number or a property.
+  - A property takes an optional swizzle (`.x`…`.w` or `.r`…`.a`, up to four components; `.x` when none is given).
+  - `linear` after a property turns its sRGB colour into linear.
+  - A material's detail reads the material's properties, falling back to `defaults`. A global's detail reads globals.
+    `global:` before a name reads the global in either.
+- **`textures`:** up to four, in order. `"data": true` means linear data on a clamped sampler, otherwise it's a
+  colour on the material's sampler.
+
+**How it's built.** The pipeline cooks one variant of the extended program per detail: `foliage+NAME` or
+`terrain+NAME`, with `KETTLE_DETAIL` defined and the detail in place of `kettle-detail.hlsli`. This happens in the
+build (`content/shaders`) and in the editor (the content cache). A detail in this repository keeps its SPIR-V in
+`shaders/details/spirv/` for Macs, which can't run DXC; `kettle shaders` writes it and the `shaders` check holds it.
+The renderer reads the .json files from the project when it first draws a Flat Lit or Flat Terrain surface. It
+resolves their ids once and gathers each draw's values without allocating.

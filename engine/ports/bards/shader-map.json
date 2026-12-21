@@ -32,24 +32,6 @@
     "_BardsGlassRim": "_FrostRim",
     "_BardsGlassShape": "_FrostShape",
     "_BardsGlassLine": "_FrostLine",
-    "_BardsGlassUnder": "_FrostUnder",
-    "_BardsGroundDetail": "_GroundDetail",
-    "_BardsRoadMask": "_RoadMask",
-    "_BardsRoadMaskInfo": "_RoadMaskInfo",
-    "_BardsTerrainRect": "_TerrainRect",
-    "_BardsGroundTone": "_GroundTone",
-    "_BardsGroundSpeck": "_GroundSpeck",
-    "_BardsRoadEdge": "_RoadEdge",
-    "_BardsRoadRuts": "_RoadRuts",
-    "_BardsStone0": "_Stone0",
-    "_BardsStone1": "_Stone1",
-    "_BardsStoneWear": "_StoneWear",
-    "_BardsMoss": "_Moss",
-    "_BardsRoadDirtColor": "_RoadDirtColor",
-    "_BardsRoadStoneColor": "_RoadStoneColor",
-    "_BardsMossColor": "_MossColor",
-    "_BardsStoneTint": "_StoneTint",
-    "_BardsJointColor": "_JointColor",
-    "_BardsStoneGap": "_StoneGap"
+    "_BardsGlassUnder": "_FrostUnder"
   }
 }

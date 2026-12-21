@@ -11,7 +11,10 @@ in this folder is copied from Bards' own repository. See `modules/Unity/Kettle.U
 - `shader-map.json`: Bards' shader, property and global names → Kettle's neutral ones (docs/Shaders.md). The
   converter copies it into the converted project, and `Kettle.Render.ShaderMap.Load` reads it when the project opens,
   so Bards' materials and scripts keep their own names.
-- `shaders/`: Bards' own shader pieces (`details/`: the terrain's roads and paving, masonry), copied into the converted
-  project's `shaders/`.
+- `shaders/details/`: Bards' surface details (docs/Shaders.md, "Surface details"), our reimplementations of what
+  Bards' shaders do. `Roads` (on Flat Terrain) paints the roads, paving, moss, tone patches and specks from GroundDetail's
+  globals and road mask (`_BardsGroundDetail`, `_BardsRoadMask`, …). `Masonry` (on Flat Lit, `_Masonry` or
+  `_MASONRY_ON`) lays out blocks and mortar. `spirv/` keeps their compiled SPIR-V for Macs. The converter copies the
+  folder into the project's `shaders/`. Checks: port-bards-roads, port-bards-masonry.
 
-Each choice is listed under "Bards port choices" in `QUESTIONS.md`, for the user to see and overrule.
+Each port choice is listed under "Bards port choices" in `QUESTIONS.md`, for the user to see and overrule.
