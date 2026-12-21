@@ -78,9 +78,10 @@ public sealed partial class Kernel
         {
             Kettle.Log.Warn($"{path} changed outside Kettle; no copy of it as it was is kept (a checkpoint keeps one), so undo can't take this change back");
             Context(Who.Disk, $"{path} changed outside Kettle (no earlier version kept)");
+            Live?.Take([Content(file.Id, path)]);   // not undoable, but the running game still loads the new one
             return false;
         }
-        var delta = new Delta(DeltaKind.FileMoved, null, file.Id, Field: "content", Path: path, OldPath: path);
+        var delta = Content(file.Id, path);
         var e = History.NewEntry(EntryKind.Do, Who.Disk, $"{path} changed outside Kettle");
         e.Forward = new SetFileBytes(path, now); e.Inverse = e.Reverse = new SetFileBytes(path, old);
         e.Deltas = new[] { delta }; e.Keys = new HashSet<string> { delta.Key }; e.Frame = Frame;
@@ -99,4 +100,6 @@ public sealed partial class Kernel
         try { return Changes.Git; }
         catch (CommandError) { noGit = true; return null; }
     }
+
+    static Delta Content(ObjectId file, string path) => new(DeltaKind.FileMoved, null, file, Field: "content", Path: path, OldPath: path);
 }

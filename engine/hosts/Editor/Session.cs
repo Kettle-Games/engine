@@ -154,6 +154,7 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
     /// <summary>The shot a shell asked for during its frame, taken now that the frame is drawn.</summary>
     public void TakeHeldShot()
     {
+        while (heldPictures.Count > 0) { var (v, f) = heldPictures[0]; heldPictures.RemoveAt(0); DrawChange(v, f); }
         if (heldShot == null) return;
         string path = heldShot;
         heldShot = null;
@@ -164,6 +165,30 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
             Log.Info($"shot → {path} (frame {Runtime.Frame})");
         }
         catch (IOException e) { Log.Warn($"shot not written: {e.Message}"); }
+    }
+
+    readonly List<(Kettle.Kernel.ChangeView, string)> heldPictures = new();
+
+    /// <summary>A change's before and after for the Changes panel (goal 9), as `kettle pictures` draws them; null with
+    /// no renderer. During a shell's frame they're drawn once it's done.</summary>
+    string Kettle.Kernel.IViews.ChangePictures(Kettle.Kernel.ChangeView view, string folder)
+    {
+        if (Renderer == null) return null;
+        if (InShellFrame) { heldPictures.Add((view, folder)); return Path.Combine(folder, "compare.png") + " (after this frame)"; }
+        return DrawChange(view, folder);
+    }
+
+    string DrawChange(Kettle.Kernel.ChangeView view, string folder)
+    {
+        var loaded = new List<LiveScene>();
+        try
+        {
+            var report = Kettle.Capture.ScenePictures.Make(Renderer, data => { var s = Runtime.Load(data, view.Scene); loaded.Add(s); return s; },
+                view.Before, view.After, view.Focus, folder, 640, 360, view.BeforeName, view.AfterName);
+            foreach (var p in report.Problems) Log.Warn($"{view.Scene}: {p}");
+            return report.Compare;
+        }
+        finally { foreach (var s in loaded) Runtime.Unload(s); }
     }
 
     string Kettle.Kernel.IViews.StartCapture(string path)

@@ -109,16 +109,23 @@ static class OutsideChecks
         string wav = Path.Combine(bare, "sounds", "jump.wav");
         using (var k = Kernel.Kernel.Open(bare))
         {
+            // the game running: it's told to load the file again either way
+            var runtime = new Kettle.Runtime { Deterministic = true };
+            new LiveBridge(k, runtime).Start();
+            var heard = new List<string>();
+            runtime.FileChanged += heard.Add;
             var bytes = File.ReadAllBytes(wav);
             bytes[^1] ^= 0xFF;
             File.WriteAllBytes(wav, bytes);
             File.SetLastWriteTimeUtc(wav, DateTime.UtcNow.AddSeconds(2));
             Expect.Equal("no file changed outside Kettle", Ok(k, "outside"), "no version before was kept: no step");
             Expect.That(k.Feed.Recent.Any(e => e.Label.Contains("sounds/jump.wav changed outside Kettle (no earlier version kept)", StringComparison.Ordinal)), "but the feed says so");
+            Expect.That(heard.Contains("sounds/jump.wav"), "and the running game loads it again (not undoable, still current)");
             bytes[^1] ^= 0x0F;
             File.WriteAllBytes(wav, bytes);
             File.SetLastWriteTimeUtc(wav, DateTime.UtcNow.AddSeconds(4));
             Expect.That(Ok(k, "outside").StartsWith("1 file", StringComparison.Ordinal), "the next change has the version Kettle kept then");
+            Expect.Equal(2, heard.Count(p => p == "sounds/jump.wav"), "the game told each time");
         }
         Note.Add("a texture repainted outside (same size, changed mid-file): one undoable step each, while running (watcher, a save by rename), " +
                  "by `outside`, and at open; undo puts back the checkpoint's version first, then Kettle's own kept versions; Kettle's own file edits don't count");

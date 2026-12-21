@@ -2115,6 +2115,22 @@ Fixed on the way:
   that changed. Any other file (a sound, a script, a texture) comes back whole with its file ID; one deleted since comes
   back with the ID and labels it had, so references to it hold. Git LFS files are smudged, so a restored sound is the
   sound, not its pointer.
+- **Pictures of what changed** (`changes-pictures`, slow). `changes pictures [since | incoming | conflicts]` draws a
+  before and an after from one camera framing what changed, and the two side by side with each changed object
+  outlined (amber before, green after). They go to `build/changes/KIND/SCENE/` as `before.png`, `after.png` and
+  `compare.png`, and the answer has the changes in words too. There are three kinds:
+  - `since`: the open scenes since the last checkpoint, unsaved edits included.
+  - `incoming`: what getting the latest would bring. It fetches and compares with the shared branch, before you take
+    anything in.
+  - `conflicts`: MINE against THEIRS, with theirs taken for each conflict, framing the objects in conflict.
+
+  The kernel says what to draw (`ChangePictures`, `ChangeView`), and the editor draws it the way `kettle pictures`
+  does for pull requests (`IViews.ChangePictures`).
+
+  ![a conflict, mine and theirs](docs/status/changes-conflict.png)
+  ![incoming: the Oak moved and repainted](docs/status/changes-incoming.png)
+
+  - Not yet: the Changes panel showing them. That's the editor lane's drawing; the data and the command are ready.
 
 ## Robustness from the Godot study, part A (engine lane, 2026-12-22)
 
