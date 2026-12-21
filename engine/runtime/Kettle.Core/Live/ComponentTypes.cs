@@ -405,6 +405,10 @@ public sealed class ComponentType
     public readonly bool RunsStopped;
 
     public Behaviour Create() => make();
+
+    /// <summary>The same type registered again, its fields read afresh (a hot reload patch added one).</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2077", Justification = "editor only: hot reload; the type was registered with these members")]
+    internal ComponentType Again() => new(Name, Type, make, Engine);
     public FieldBinding Field(string name)
     {
         // indexed, not foreach: Fields is an IReadOnlyList, whose enumerator would be boxed (40 B a call)
@@ -482,6 +486,16 @@ public sealed partial class ComponentTypes
         byName[c.Name] = c;   // a newer registration (hot reload) replaces the older one
         byType[c.Type] = c;
         return c;
+    }
+
+    /// <summary>Reads the fields of every registered type that is <paramref name="type"/> or derives from it again (a hot
+    /// reload patch added a field to it). Returns the types read again.</summary>
+    public List<ComponentType> Refresh(Type type)
+    {
+        var again = new List<ComponentType>();
+        foreach (var c in byType.Values.Where(c => type.IsAssignableFrom(c.Type)).ToList()) again.Add(Add(c.Again()));
+        FieldBinding.Forget(type.Assembly);   // the saved-field lists of its plain classes and assets, read again when asked
+        return again;
     }
 
     public ComponentType Get(string name) => byName.TryGetValue(name, out var c) ? c : null;

@@ -2127,7 +2127,8 @@ Fixed on the way:
   | A method edited, to the new code running (with the 250 ms save wait) | 0.53 s → 0.30 s | 8–12 s → 0.36–0.67 s | 1 s |
   | A script added | 0.48 s | 8.5–10 s → 0.95 s | 1 s |
   | A method added | 0.27 s | 8.5–10 s → 0.34–0.44 s | 1 s |
-  | A field added (the full reload) | 0.33 s | 8.5–10 s → 3.8–9.4 s → 4.9 s, carrying everything | 1 s |
+  | A field added (patched in place, its initializer's value given to every live object) | 0.33 s → 0.28 s | 8.5–10 s → 4.9 s → 0.34 s | 1 s |
+  | A field removed or retyped (the full reload, carrying everything) | 0.32 s | 4.9–5.6 s | 1 s |
   | Play to first frame run | 0.00–0.01 s | 1.1–1.4 s | 0.5 s |
 
   Ceilings: Meadow open 8 s (both), edit 1 s, new script 1 s, Play 0.5 s; Bards open 30 s (both), edit 1.5 s (its
@@ -2158,6 +2159,10 @@ Fixed on the way:
     scripts with such fields couldn't unload the old code. Fixed (and they're let go when a runtime closes).
   - Bards' full reload: 4.2 s compiling, 1.3 s swapping (0.45 s carrying fields, the rest mostly Bards' own
     OnDisable/OnEnable on 426 behaviours).
-- **Not yet:** added fields take the full reload (hot reload adds them, but existing objects would get zeros where
-  Unity users expect the initializer's value); a plugin's statics last across Play (Unity reloads plugins too); the
+- **Added fields patch in place** (a class's instance or static field, with or without an initializer): the patch
+  adds the field and updates the constructors; then every live behaviour, the Game and loaded assets of that type get
+  the initializer's value (read from a fresh instance), the component's field list is rebuilt, and the runtime's
+  reflection caches are cleared (its update handlers, as a hot reload agent runs them), so the inspector and `live`
+  see the field at once. A struct's field, a const, or a static with an initializer still takes the full reload.
+- **Not yet:** a plugin's statics last across Play (Unity reloads plugins too); the
   renderer's 1–2.5 s of the open is the render lane's (llvmpipe pipelines).

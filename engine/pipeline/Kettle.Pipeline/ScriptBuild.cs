@@ -32,6 +32,7 @@ sealed class ScriptBuild
     public int Files => files.Count;
 
     public sealed record Delta(byte[] Metadata, byte[] IL, byte[] Pdb);
+    public sealed record AddedField(string Type, string Name, bool Static, bool Initialized);
 
     /// <summary>A patch: either compile errors in the changed files (the running code stays) or a delta to apply.</summary>
     public sealed class Patch
@@ -39,6 +40,9 @@ sealed class ScriptBuild
         public IReadOnlyList<string> Errors = Array.Empty<string>();
         public Delta Delta;
         public int Methods, AddedMethods, AddedTypes;
+        /// <summary>The fields added in place, by their type's full (metadata) name; existing objects get zeros, so
+        /// those with an initializer (<see cref="AddedField.Initialized"/>) should be given its value.</summary>
+        public readonly List<AddedField> AddedFields = new();
         internal CSharpCompilation Compilation;
         internal EmitBaseline Baseline;
         internal Dictionary<string, (string text, SyntaxTree tree)> Changed;
@@ -237,7 +241,7 @@ sealed class ScriptBuild
                 next = next.AddSyntaxTrees(tree);
             }
         }
-        if (plan.Bodies.Count == 0 && plan.Methods.Count == 0 && plan.Types.Count == 0)
+        if (plan.Bodies.Count == 0 && plan.Methods.Count == 0 && plan.Types.Count == 0 && plan.Fields.Count == 0)
         {
             // comments or spacing only: nothing runs differently
             patch.Compilation = next;
@@ -245,12 +249,13 @@ sealed class ScriptBuild
         }
 
         var edits = new List<SemanticEdit>();
+        var updated = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var (was, now2) in plan.Bodies)
         {
             var oldSymbol = Method(compilation.GetSemanticModel(was.SyntaxTree), was);
             var newSymbol = Method(next.GetSemanticModel(now2.SyntaxTree), now2);
             if (oldSymbol == null || newSymbol == null) return null;
-            edits.Add(new SemanticEdit(SemanticEditKind.Update, oldSymbol, newSymbol));
+            if (updated.Add(newSymbol)) edits.Add(new SemanticEdit(SemanticEditKind.Update, oldSymbol, newSymbol));
         }
         var added = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var n in plan.Methods.Concat(plan.Types))
@@ -258,6 +263,35 @@ sealed class ScriptBuild
             if (next.GetSemanticModel(n.SyntaxTree).GetDeclaredSymbol(n) is not { } symbol) return null;
             added.Add(symbol);
             edits.Add(new SemanticEdit(SemanticEditKind.Insert, null, symbol));
+        }
+        // fields: each variable added; a field with an initializer changes its type's constructors (they set it), so
+        // each that doesn't hand on to another of its own (this(...)) is updated too, the implicit one included
+        foreach (var f in plan.Fields)
+        {
+            var model = next.GetSemanticModel(f.SyntaxTree);
+            bool initialized = false;
+            INamedTypeSymbol owner = null;
+            foreach (var v in f.Declaration.Variables)
+            {
+                if (model.GetDeclaredSymbol(v) is not IFieldSymbol field) return null;
+                added.Add(field);
+                edits.Add(new SemanticEdit(SemanticEditKind.Insert, null, field));
+                owner = field.ContainingType;
+                initialized |= v.Initializer != null;
+                patch.AddedFields.Add(new AddedField(MetadataName(field.ContainingType), field.Name, field.IsStatic, v.Initializer != null));
+            }
+            if (!initialized || owner == null) continue;
+            if (f.Modifiers.Any(SyntaxKind.StaticKeyword)) return null;   // a static's initializer is the static constructor's: the full reload
+            var oldOwner = compilation.GetTypeByMetadataName(MetadataName(owner));
+            if (oldOwner == null) return null;
+            foreach (var ctor in owner.InstanceConstructors)
+            {
+                if (Chains(ctor)) continue;
+                var oldCtor = oldOwner.InstanceConstructors.FirstOrDefault(c => c.Parameters.Select(p => p.Type.ToDisplayString())
+                    .SequenceEqual(ctor.Parameters.Select(p => p.Type.ToDisplayString())));
+                if (oldCtor == null) return null;
+                if (updated.Add(ctor)) edits.Add(new SemanticEdit(SemanticEditKind.Update, oldCtor, ctor));
+            }
         }
         bool Added(ISymbol symbol)
         {
@@ -293,7 +327,20 @@ sealed class ScriptBuild
     {
         public readonly List<(SyntaxNode was, SyntaxNode now)> Bodies = new();
         public readonly List<SyntaxNode> Methods = new(), Types = new();
+        public readonly List<FieldDeclarationSyntax> Fields = new();
     }
+
+    static string MetadataName(INamedTypeSymbol t)
+    {
+        string name = t.MetadataName;
+        for (var c = t.ContainingType; c != null; c = c.ContainingType) name = c.MetadataName + "+" + name;
+        var ns = t.ContainingNamespace;
+        return ns == null || ns.IsGlobalNamespace ? name : ns.ToDisplayString() + "." + name;
+    }
+
+    /// <summary>A constructor that starts with this(...): the one it calls sets the fields.</summary>
+    static bool Chains(IMethodSymbol ctor) => ctor.DeclaringSyntaxReferences.Select(r => r.GetSyntax()).OfType<ConstructorDeclarationSyntax>()
+        .Any(c => c.Initializer is { RawKind: (int)SyntaxKind.ThisConstructorInitializer });
 
     /// <summary>Whether a file's new version can be patched in: the same usings, namespaces and type headers, no type
     /// or member gone, each kept member the same outside its body. Fills <paramref name="plan"/> with the bodies that
@@ -408,11 +455,21 @@ sealed class ScriptBuild
                     if (Tokens(oldBodies[i]) != Tokens(bodies[i])) plan.Bodies.Add((oldBodies[i], bodies[i]));
                 continue;
             }
+            if (m is FieldDeclarationSyntax field && CanAddField(field, tb)) { plan.Fields.Add(field); continue; }
             if (!CanAddMethod(m, tb)) return false;
             plan.Methods.Add(m);
         }
         return was.Values.All(q => q.Count == 0);   // nothing gone
     }
+
+    /// <summary>A field added to a class (the runtime can't add one to a struct): not a constant or fixed buffer, and
+    /// a static one without an initializer (that would be the static constructor's).</summary>
+    static bool CanAddField(FieldDeclarationSyntax f, TypeDeclarationSyntax type) =>
+        type is ClassDeclarationSyntax || (type is RecordDeclarationSyntax r && !r.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword))
+        ? !f.Modifiers.Any(k => k.Kind() is SyntaxKind.ConstKeyword or SyntaxKind.FixedKeyword)
+          && !(f.Modifiers.Any(SyntaxKind.StaticKeyword) && f.Declaration.Variables.Any(v => v.Initializer != null))
+          && !type.AttributeLists.SelectMany(l => l.Attributes).Any(a => a.Name.ToString().Contains("StructLayout"))
+        : false;
 
     static readonly HashSet<string> Phases = new(StringComparer.Ordinal) { "Awake", "Start", "Update", "LateUpdate", "FixedUpdate", "Reset" };
 

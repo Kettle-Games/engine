@@ -14,7 +14,7 @@ public sealed class SwapReport
     /// <summary>A hot reload that patched method bodies in place (<see cref="Patched"/> of them): nothing swapped,
     /// every object, field and static as it was.</summary>
     public bool InPlace;
-    public int Patched, AddedMethods, AddedTypes;
+    public int Patched, AddedMethods, AddedTypes, AddedFields;
     public readonly List<string> Notes = new();
     /// <summary>What couldn't be carried and is gone (a coroutine, a handler whose method is gone...), one entry each.</summary>
     public readonly List<string> Dropped = new();
@@ -24,12 +24,13 @@ public sealed class SwapReport
     public void Drop(string what) => Dropped.Add(what);
 
     public override string ToString() => InPlace
-        ? (Patched + AddedMethods + AddedTypes == 0 ? "nothing that runs changed"
+        ? (Patched + AddedMethods + AddedTypes + AddedFields == 0 ? "nothing that runs changed"
             : string.Join(", ", new[]
               {
                   Patched > 0 ? $"{Patched} method{S(Patched)} patched in place" : null,
                   AddedMethods > 0 ? $"{AddedMethods} method{S(AddedMethods)} added" : null,
                   AddedTypes > 0 ? $"{AddedTypes} type{S(AddedTypes)} added" : null,
+                  AddedFields > 0 ? $"{AddedFields} field{S(AddedFields)} added" : null,
               }.Where(x => x != null)) + ", every object kept")
         : $"{Swapped} behaviour{S(Swapped)} swapped; carried {FieldsCopied} field{S(FieldsCopied)}, {StaticsCarried} static{S(StaticsCarried)}" +
           (Rebound > 0 ? $", {Rebound} handler{S(Rebound)}" : "") +
