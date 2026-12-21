@@ -54,7 +54,15 @@ VOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     float2 c = float2((vid == 1 || vid == 2 || vid == 4) ? 1.0 : 0.0, (vid == 2 || vid == 4 || vid == 5) ? 1.0 : 0.0);
     float2 p = lerp(s.rect.xy, s.rect.zw, c);
     o.st = 0;
-    if ((s.kind & 255u) == 7u)
+    float slant = asfloat(s.extra);
+    if ((s.kind & 255u) == 4u && slant != 0)
+    {
+        // an italic glyph: its own box (a), sheared right above its baseline (b.w); st keeps the unsheared point for its uv
+        float2 q = lerp(s.a.xy, s.a.zw, c);
+        p = q + float2(slant * (s.b.w - q.y), 0);
+        o.st = q;
+    }
+    else if ((s.kind & 255u) == 7u)
     {
         // first triangle: p0 p1 p2; second: p1 (p1 + p2 - p0) p2 when a parallelogram, else nothing
         float2 st = vid == 1 || vid == 3 ? float2(1, 0) : vid == 2 || vid == 5 ? float2(0, 1) : vid == 4 ? float2(1, 1) : float2(0, 0);
@@ -280,8 +288,9 @@ float4 PSMain(VOut i) : SV_Target
     float aaw = max(px, s.soft);
     float4 col = 0;
 
-    // glyph uv (derivatives taken before any branch)
-    float2 gl = (p - s.a.xy) / max(s.a.zw - s.a.xy, 1e-4);
+    // glyph uv (derivatives taken before any branch); a slanted glyph's from its unsheared point
+    float2 gp = kind == 4u && s.extra != 0u ? i.st : p;
+    float2 gl = (gp - s.a.xy) / max(s.a.zw - s.a.xy, 1e-4);
     float2 guv = lerp(s.c.xy, s.c.zw, gl);
     float2 gtex = guv * atlasSize;
     float tpp = max(length(fwidth(gtex)) * 0.70710678, 1e-4);   // atlas texels per screen pixel

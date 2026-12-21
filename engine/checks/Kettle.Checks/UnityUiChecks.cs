@@ -109,6 +109,20 @@ static class UnityUiChecks
         var scoreText = score.GetComponent<TextMeshProUGUI>();
         scoreText.text = "<b>Score</b>: 12"; scoreText.fontSize = 36; scoreText.alignment = TextAlignmentOptions.MidlineLeft;
 
+        // Bards' list bullets: a square turned on its corner (localRotation 45° about z) draws as a diamond
+        var diamond = Element(scene, "Diamond", hud, typeof(Image));
+        diamond.anchorMin = diamond.anchorMax = new Vector2(1, 0);
+        diamond.sizeDelta = new Vector2(80, 80); diamond.anchoredPosition = new Vector2(-100, 100);
+        diamond.localRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
+        diamond.GetComponent<Image>().color = Color.white;
+        // italic (Bards' hints): the glyphs lean right, as TextMesh Pro slants them
+        var lean = Element(scene, "Lean", hud, typeof(TextMeshProUGUI));
+        lean.anchorMin = lean.anchorMax = lean.pivot = Vector2.One;
+        lean.sizeDelta = new Vector2(120, 160); lean.anchoredPosition = new Vector2(-20, -20);
+        var leanText = lean.GetComponent<TextMeshProUGUI>();
+        leanText.text = "l"; leanText.fontSize = 120; leanText.fontStyle = FontStyles.Italic;
+        leanText.alignment = TextAlignmentOptions.Center; leanText.color = Color.white;
+
         r.Step();
         Expect.That(MathF.Abs(canvas.scaleFactor - 0.5f) < 1e-5f, $"scaled with the screen: 640×360 against 1280×720 → {canvas.scaleFactor}");
         Expect.That(Near(panel.canvasRect, new Rect(340, 250, 600, 300)), $"the panel is centred, 40 up: {panel.canvasRect}");
@@ -145,6 +159,20 @@ static class UnityUiChecks
             Expect.That(empty.r > 180 && empty.g > 180 && empty.b > 180, $"…and light grey past 60% ({empty})");
             var underFaded = At(320, 182);
             Expect.That(!(underFaded.r > 150 && underFaded.g < 80), $"the faded group isn't drawn ({underFaded})");
+            var tip = At(590, 310 - 25);
+            var squareCorner = At(590 + 18, 310 + 18);
+            Expect.That(tip.r > 230 && tip.g > 230 && tip.b > 230 && !(squareCorner.r > 230 && squareCorner.g > 230 && squareCorner.b > 230),
+                $"a square turned 45° is a diamond: white at its tip {tip}, not at the square's corner {squareCorner}");
+            float MeanX(int y0, int y1)
+            {
+                float sum = 0; int n = 0;
+                for (int y = y0; y < y1; y++) for (int x = 560; x < 630; x++) { var c = At(x, y); if (c.r > 220 && c.g > 220 && c.b > 220) { sum += x; n++; } }
+                return n > 0 ? sum / n : float.NaN;
+            }
+            int top = -1, bottom = -1;
+            for (int y = 8; y < 95; y++) for (int x = 560; x < 630; x++) { var c = At(x, y); if (c.r > 220 && c.g > 220 && c.b > 220) { if (top < 0) top = y; bottom = y; } }
+            float upper = top < 0 ? float.NaN : MeanX(top, top + 6), lower = top < 0 ? float.NaN : MeanX(bottom - 5, bottom + 1);
+            Expect.That(top >= 0 && bottom - top > 20 && upper - lower > 3, $"italic leans right: the l's top at x {upper:F1}, its foot at {lower:F1} (rows {top}-{bottom})");
             var corner = At(171, 86);
             Expect.That(!(corner.b > corner.r && corner.r + corner.g + corner.b < 200), $"the sliced sprite's corner is round, the scene shows there ({corner})");
             int ink = 0;
@@ -159,7 +187,7 @@ static class UnityUiChecks
             for (int i = 0; i < 30; i++) { r.Step(); rr.Render(scene); }
             long perFrame = (GC.GetAllocatedBytesForCurrentThread() - b0) / 30;
             Expect.That(perFrame == 0, $"0 bytes a frame, got {perFrame}");
-            Note.Add($"a canvas scaled with the screen, a sliced panel, a filled bar, a faded group and two texts over Meadow; {overlay.DrawCalls} draws; 0 bytes a frame");
+            Note.Add($"a canvas scaled with the screen, a sliced panel, a filled bar, a faded group, a turned square, italic and two texts over Meadow; {overlay.DrawCalls} draws; 0 bytes a frame");
         }
     }
 
