@@ -9,12 +9,12 @@ public enum Icon
 {
     None,
     Add, Build, Camera, CameraSpeed, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clone, Close,
-    Colliders, Console, CursorRemote, Effect, Empty, Erode, Error, Eye, EyeOff, FieldOfView, Flatten, Folder, Gizmos,
-    Grab, Grass, Help, History, Import, Info, Kettle, Keyboard, Library, Light, LiveEdit, LiveEditOff, Lower,
+    Colliders, Console, CursorRemote, EditorView, Effect, Empty, Erode, Error, Eye, FieldOfView, Flatten, Folder,
+    GameView, Gizmos, Grab, Grass, Help, History, Import, Info, Kettle, Keyboard, Library, Light, LiveEdit, Lower,
     Material, Move, Mow, Music, Navmesh, Object, Paint, PanelLeft, PanelRight, Pause, PickHeight, Plane, Play,
-    Profile, Quit, Raise, Relax, Rotate, Roughen, Scale, Scatter, Scene, Script, Search, Select, SetHeight, Settings,
-    Sharpen, Sky, Smooth, Snap, Sound, SpaceLocalWorld, Sphere, Stop, Sun, SwitchProject, Terrace, Terrain, Theme,
-    ViewGrid, ViewList, Warning, Water, Wireframe,
+    Profile, Quit, Raise, Relax, Remove, Rotate, Roughen, Scale, Scatter, Scene, Script, Search, Select, SetHeight,
+    Settings, Sharpen, Sky, Smooth, Snap, Sound, SpaceLocalWorld, Sphere, Step, Stop, Sun, SwitchProject, Terrace,
+    Terrain, Theme, ViewGrid, ViewList, Warning, Water, Wireframe,
 }
 
 /// <summary>Draws icons from the UI font's atlas, where <see cref="Sprites"/> baked them (EditorSpec §5): each a
