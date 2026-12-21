@@ -793,3 +793,35 @@ GroundDetail's roads and paving, and masonry. Each is one game's surface recipe 
    - checks renamed to neutral names (render-glass-line → render-frosted-line, and so on).
 
    U1 resumes afterwards.
+
+### Step 3 design: a game's own surface details (proposed; not started)
+The two things moving out, roads and paving on the terrain and masonry on Flat Lit, are both a function that changes
+a surface's colour and normal inside one of Kettle's own shaders. So the first custom-shader API is a hook, not a
+whole program.
+
+- **A game's file.** The game supplies `shaders/details/<Name>.hlsli` in its project folder. Bards' lives in
+  `ports/bards/shaders/details/`, and the converter copies it in. It defines:
+
+  ```hlsl
+  void Detail(inout DetailSurface s)
+  ```
+
+  `DetailSurface` is the documented struct: albedo, normal, roughness, emission, world position, uv0, the splat uv,
+  view and light directions. The function gets the game's `DetailValues` cbuffer at (b4, space3): up to 16 float4.
+  It can also use up to 4 textures after the engine's own slots.
+- **Its description.** `<Name>.json` beside it says:
+  - which Kettle shader the detail extends ("Kettle/Flat Terrain", "Kettle/Flat Lit");
+  - what switches it on: a material keyword (`_MASONRY_ON`), a material float, or a global (`_GroundDetail.x`);
+  - which material properties and globals fill which float4 and texture slots.
+- **Cooking.** The pipeline cooks one variant of the extended program per detail: `#define KETTLE_DETAIL`, plus
+  `#include` of the game's file, at the hook (`SurfaceDetail()` in lit.hlsli, foliage.hlsl and terrain.hlsl; empty
+  without a detail). The variant goes through the same DXC/MSL path and content cache as the engine's shaders, kept
+  with the game's build.
+- **At run time.** Render loads the variants when it loads the project's shaders. The property and global ids are
+  resolved once, at load. A draw whose switch is on uses the variant, and its uniforms are gathered from those ids
+  with no allocation.
+- **Afterwards.** terrain.hlsl's `GroundDetail()` and foliage.hlsl's `Masonry()` move into ports/bards as
+  `Roads.hlsli` and `Masonry.hlsli`. The engine keeps only the hook. Their checks move with them: a Meadow detail
+  stands in for the engine's own check of the hook.
+- **Later, if a game needs it.** Whole passes (a C# `RenderFeature` that draws at a named stage) come only when a game
+  needs a pass of its own.
