@@ -9,7 +9,7 @@ using Kettle.Render;
 
 /// <summary>One open project in the editor: the kernel (saved data), the game's scripts compiled and loaded, the
 /// live runtime following the kernel, and (when asked) a GPU device and renderer.</summary>
-sealed class Session : IDisposable
+sealed class Session : IDisposable, Kettle.Kernel.IViews
 {
     public readonly Project Project;
     public readonly Kernel Kernel;
@@ -132,6 +132,34 @@ sealed class Session : IDisposable
         return path;
     }
 
+    // the kernel's `shot` and `capture` commands (shells, kettle mcp): the view as the script runner's lines take it
+    string Kettle.Kernel.IViews.Shot(string path)
+    {
+        var scene = Live.Active ?? throw new Kettle.Kernel.CommandError("no scene is running");
+        if (Renderer == null) throw new Kettle.Kernel.CommandError("no renderer (run without --no-render)");
+        GpuDevice.WritePng(path, Renderer.RenderAndRead(scene), Device.Width, Device.Height);
+        return $"shot → {path} (frame {Runtime.Frame})";
+    }
+
+    string Kettle.Kernel.IViews.StartCapture(string path)
+    {
+        try { return StartCapture(path); }
+        catch (InvalidOperationException e) { throw new Kettle.Kernel.CommandError(e.Message); }
+    }
+
+    string Kettle.Kernel.IViews.StopCapture()
+    {
+        try { return StopCapture(); }
+        catch (InvalidOperationException e) { throw new Kettle.Kernel.CommandError(e.Message); }
+    }
+
+    string Kettle.Kernel.IViews.Mark(string label)
+    {
+        var c = Capture ?? throw new Kettle.Kernel.CommandError("no capture is running (capture start first)");
+        c.Mark(label);
+        return $"marked \"{label}\" at frame {c.Rendered}";
+    }
+
     public string StopCapture()
     {
         var c = Capture ?? throw new InvalidOperationException("no capture is running");
@@ -143,6 +171,7 @@ sealed class Session : IDisposable
     Session(Project project, Kernel kernel, Runtime runtime, LiveBridge live, ScriptHost scripts)
     {
         Project = project; Kernel = kernel; Runtime = runtime; Live = live; ScriptHost = scripts;
+        kernel.Views = this;
     }
 
     /// <summary>Opens the project, compiles its scripts and starts its first scene. Deterministic sessions run every
