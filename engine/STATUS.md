@@ -2033,6 +2033,16 @@ Fixed on the way:
   - Gap for the editor lane: the Studio's "All" panels layout (the headless default) never shares presence. Only the
     focus layout and the Game view do, so `mcp-attach`'s person runs `panels focus`.
 
+## Voice and AI tools on Windows (net lane, 2026-12-21)
+
+- `kettle mcp --http 127.0.0.1:PORT`: MCP's Streamable HTTP on loopback, for tools that take only a URL. It needs a
+  per-run bearer token, printed and kept in `.kettle/mcp-http.json`, and refuses web-page Origins and foreign Hosts
+  (`mcp-protocol-http`, `mcp-http`).
+- `kettle install-cli`: a `kettle` launcher on PATH (Windows: `%LOCALAPPDATA%\Kettle\bin\kettle.cmd`).
+- `docs/Agents.md` has Windows snippets for Claude Code and Codex, stdio and HTTP.
+- The MCP `instructions` tell a voice agent to read `context` first, group each request, act without asking and keep
+  replies short.
+
 ## Merging without conflicts (goal 9, net lane, 2026-12-21)
 
 - **Sibling order moved on both sides** (`Merge.Order3`, `scene-merge-order`): a reorder on one side is kept. Before

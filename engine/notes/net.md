@@ -1185,3 +1185,16 @@ same ID (so sessions carry the bytes and undo works); a deleted file's old ID co
 checkpoint. `SourceControl.ShowBytes` uses `cat-file --filters`, then `git lfs smudge` when it still gets a pointer
 (this container's global config smudges with `--skip`). `changes restore` takes a path that isn't there any more when
 its extension is a known file type (an object address can look like a path).
+
+### Voice tools: HTTP transport, launcher, instructions (Dec 21)
+
+From docs/research/voice-tools.md, items 1–4. `McpServer.ServeHttp` + `McpHttp`: our own minimal HTTP/1.1 over a
+loopback TcpListener (no HttpListener: on Windows it wants URL ACLs; no ASP.NET). One JSON-RPC message per POST, a
+JSON reply or 202; GET is 405 (no server-sent stream: we never send requests or notifications). Requests go through
+the same one-at-a-time queue as stdio, on the engine thread. Guarded by a bearer token (fixed-time compare), a
+loopback Host (DNS rebinding) and no non-loopback Origin (web pages). Mcp-Session-Id is issued but not enforced: one
+user's tools, nothing held per session (noted as the simpler choice). `kettle install-cli` writes a launcher, and on
+Windows adds its folder to the user's PATH. It's in hosts/Editor (editor's folder; told editor). Checks:
+mcp-protocol-http (fast, the protocol checks through HTTP plus the guards), mcp-http (slow, the real server and the
+launcher).
+

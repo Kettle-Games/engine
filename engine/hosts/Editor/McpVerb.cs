@@ -5,7 +5,7 @@ using Kettle.Mcp;
 using Kettle.Platform;
 
 /// <summary>
-/// <c>kettle mcp [--project DIR] [--join HOST --token T [--name N] [--role agent|editor]] [--size WxH] [--shell none|level|studio|template] [--no-render]</c>:
+/// <c>kettle mcp [--project DIR] [--join HOST --token T [--name N] [--role agent|editor]] [--size WxH] [--shell none|level|studio|template] [--no-render] [--http 127.0.0.1:PORT [--http-token T]]</c>:
 /// an MCP server on stdin/stdout (the net lane's Kettle.Mcp) over a headless session of the project, so any agent
 /// attaches with no glue. Stdout carries only the protocol: everything else the engine prints goes to stderr, and
 /// what a tool call prints comes back in its answer.
@@ -21,10 +21,39 @@ static class McpVerb
         using var host = new EditorAgentHost(args, capture);
         var tools = new AgentTools(host);
         var server = new McpServer(tools.All(), "kettle", KettleInfo.Version, AgentTools.Instructions);
+        if (Cli.Arg(args, "--http") is { } at) return ServeHttp(server, host, at, Cli.Arg(args, "--http-token"), Path.GetFullPath(Cli.Arg(args, "--project") ?? "."));
         Console.Error.WriteLine($"kettle mcp: {host.Describe()}; serving on stdin/stdout");
         server.Serve(Console.OpenStandardInput(), protocol, host.Idle);
         // what wasn't saved stays in the project's command log (a reopen recovers it), as for a closed editor
         Console.Error.WriteLine($"kettle mcp: the agent left after {server.Calls} call(s)");
+        return 0;
+    }
+
+    /// <summary><c>--http 127.0.0.1:PORT</c>: MCP's Streamable HTTP transport, for tools that take only a URL. Loopback
+    /// only, with a token for this run (or <c>--http-token</c>), written with the URL to the project's
+    /// <c>.kettle/mcp-http.json</c>. Serves until Ctrl+C or the process is stopped.</summary>
+    static int ServeHttp(McpServer server, EditorAgentHost host, string at, string token, string project)
+    {
+        int colon = at.LastIndexOf(':');
+        if (colon < 0 || !int.TryParse(at[(colon + 1)..], out int port) || port is < 0 or > 65535)
+            throw new ArgumentException($"--http {at}: give an address and port, e.g. --http 127.0.0.1:7340 (port 0: any free one)");
+        string hostPart = at[..colon].Trim('[', ']');
+        var ip = hostPart == "localhost" ? System.Net.IPAddress.Loopback : System.Net.IPAddress.Parse(hostPart);
+        token ??= Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+        using var stop = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+        using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Cancel(); });
+        string file = Path.Combine(project, ".kettle", "mcp-http.json");
+        server.ServeHttp(ip, port, token, stop.Token, p =>
+        {
+            string url = $"http://{(ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? $"[{ip}]" : ip.ToString())}:{p}/mcp";
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, new System.Text.Json.Nodes.JsonObject { ["url"] = url, ["token"] = token, ["pid"] = Environment.ProcessId }.ToJsonString());
+            Console.Error.WriteLine($"kettle mcp: {host.Describe()}; serving MCP over HTTP at {url} (this machine only)");
+            Console.Error.WriteLine($"kettle mcp: token {token} (also in {file}); e.g. claude mcp add --transport http kettle {url} --header \"Authorization: Bearer {token}\"");
+        }, host.Idle);
+        try { File.Delete(file); } catch (IOException) { }
+        Console.Error.WriteLine($"kettle mcp: stopped after {server.Calls} call(s)");
         return 0;
     }
 

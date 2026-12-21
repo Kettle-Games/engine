@@ -42,6 +42,7 @@ static class Cli
                 case "shaders": return ShadersVerb();
                 case "do": return Do(args);
                 case "mcp": return McpVerb.Run(args);
+                case "install-cli": return InstallCliVerb.Run(args);
                 case "convert-unity": return ConvertUnity(args);
                 case "try": return TryUnity.Run(args);
                 case var a when a.StartsWith("--", StringComparison.Ordinal): return Open(args);
@@ -85,7 +86,14 @@ static class Cli
         kettle mcp [--project <folder>] [--join <host> --token <t> [--name N] [--role agent]] [--size WxH] [--shell none|level|studio|template]
                                                  an MCP server on stdin/stdout for agents (Claude Code and others): run
                                                  commands, query, select, undo, screenshots, the feed and log, play/pause/
-                                                 step, open (docs/Agents.md)
+                                                 step, open (docs/Agents.md). --attach joins the editor `kettle share` opened
+        kettle mcp ... --http 127.0.0.1:<port> [--http-token T]
+                                                 the same over MCP's Streamable HTTP at http://127.0.0.1:<port>/mcp, for
+                                                 tools that take a URL: this machine only, with a token (printed, and in
+                                                 .kettle/mcp-http.json); until Ctrl+C
+        kettle install-cli [--dir <folder>]          put a `kettle` command on PATH that runs this build (Windows: a
+                                                 kettle.cmd in %LOCALAPPDATA%\Kettle\bin, added to your PATH; elsewhere
+                                                 ~/.local/bin/kettle), so agent configs say `kettle mcp …`
         kettle serve [--project <folder>] [--listen <addr[:port]>|--any] [--port N] [--secure] [--owner <name>] [--until-empty] [--stats]
                                                  hold the project for a shared session (edits in one order, per-person
                                                  undo, presence, locks); saves when it ends (Ctrl+C, or the last one leaves).
