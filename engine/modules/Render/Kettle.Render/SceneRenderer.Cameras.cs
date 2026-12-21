@@ -9,6 +9,9 @@ public sealed partial class SceneRenderer
 {
     [ThreadStatic] static bool makingTextureRenderer;
     bool forTexture;            // this renderer draws one camera into a RenderTexture
+    /// <summary>Set once, just after construction: the frame's passes (built in the constructor) change, since
+    /// the post pass then reads the depth (a see-through background's alpha).</summary>
+    bool ForTexture { init { forTexture = value; builtBloom = -1; } }
     Camera forcedCamera;        // that camera
     int gatherMask = -1;        // the layers the camera being gathered for sees
     bool drawsOnly;             // gathering for an overlay: renderers only (the base camera has the lights)
@@ -232,7 +235,7 @@ public sealed partial class SceneRenderer
         }
         SceneRenderer made;
         makingTextureRenderer = true;
-        try { made = new SceneRenderer(Device, Shaders, t.width, t.height) { forTexture = true }; }
+        try { made = new SceneRenderer(Device, Shaders, t.width, t.height) { ForTexture = true }; }
         finally { makingTextureRenderer = false; }
         made.TemporalAntialiasing = TemporalAntialiasing;
         cameraRenderers[c] = (made, t);
