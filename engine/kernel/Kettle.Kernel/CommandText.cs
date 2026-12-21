@@ -82,7 +82,7 @@ public sealed partial class CommandText
                 case "close": return CloseScene(s, who);
                 case "add": return Add(s, who);
                 case "remove": { var (o, c, f) = Address(s); s.End(); Need(c, "a component"); if (f != null) throw new CommandError("remove takes <obj>.<Type>, not a field"); Do(new RemoveComponent(k.ActiveScene, o.Id, c.Id), who); return Answer.Yes($"removed {c.Type} from {o.Name}"); }
-                case "set": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); if (s.TryChar('[')) return SetItemLine(s, o, c, f, who); var v = s.Value(k); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, v), who); return Answer.Yes($"set {o.Name}.{c.Type}.{f} {v.ToJson()}" + LiveNotes()); }
+                case "set": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); if (s.TryChar('[')) return SetItemLine(s, o, c, f, who); var v = s.Value(k); s.End(); CheckSet(c, f, v); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, v), who); return Answer.Yes($"set {o.Name}.{c.Type}.{f} {v.ToJson()}" + LiveNotes()); }
                 case "stop": s.End(); LiveOf().Stop(who); return Answer.Yes("stopped: " + k.ActiveScene + " as it starts");
                 case "pause": s.End(); LiveOf().Pause(who); return Answer.Yes("paused");
                 case "resume": s.End(); LiveOf().Resume(who); return Answer.Yes("running");
@@ -104,7 +104,7 @@ public sealed partial class CommandText
                 }
                 case "bookmark": { string n = Unquote(s.Rest()); if (n.Length == 0) throw new CommandError("bookmark <name>"); LiveOf().SetBookmark(n, who); return Answer.Yes($"bookmark \"{n}\" at frame {LiveOf().Runtime.Frame}"); }
                 case "jump": { string n = Unquote(s.Rest()); int edits = LiveOf().Jump(n, who); return Answer.Yes($"back at \"{n}\" with {edits} saved edit{(edits == 1 ? "" : "s")} applied"); }
-                case "clear": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, null), who); return Answer.Yes($"cleared {o.Name}.{c.Type}.{f}"); }
+                case "clear": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); s.End(); CheckField(c, f); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, null), who); return Answer.Yes($"cleared {o.Name}.{c.Type}.{f}"); }
                 case "begin": { string label = s.Rest(); k.BeginGroup(label.Length > 0 ? Unquote(label) : "group", who); return Answer.Yes("begin " + label); }
                 case "end": { s.End(); var e = k.EndGroup(); return Answer.Yes(e == null ? "empty group" : $"#{e.Seq} {e.Label} ({e.Deltas.Count} changes)"); }
                 case "file": return File(s, who);
@@ -136,14 +136,16 @@ public sealed partial class CommandText
                 case "expect": return Expect(s, who);
                 default:
                     var q = QueryLine(verb, s);
-                    return q ?? new Answer(false, $"unknown command \"{verb}\"", Unknown: true);
+                    return q ?? new Answer(false, $"unknown command \"{verb}\"{Nearest(verb, Verbs)}; help lists them", Unknown: true);
             }
         }
         catch (Exception e) when (e is CommandError or FormatException or OverflowException)
         {
+            string message = e.Message;
+            if (e is CommandError { Syntax: true } && UsageOf(verb) is { Length: > 0 } usage) message += "; usage: " + usage;
             // a refused edit inside a group drops the whole group: groups are all or nothing
-            if (k.InGroup && Edits.Contains(verb)) { k.CancelGroup(); return Answer.No(e.Message + " (group cancelled; nothing changed)"); }
-            return Answer.No(e.Message);
+            if (k.InGroup && Edits.Contains(verb)) { k.CancelGroup(); return Answer.No(message + " (group cancelled; nothing changed)"); }
+            return Answer.No(message);
         }
     }
 
@@ -160,7 +162,12 @@ public sealed partial class CommandText
             string w = s.Word();
             if (w == "in") parent = Obj(s).Id;
             else if (GivenId(w) is { } given) snap.Id = given;
-            else if (w == "at") index = int.Parse(s.Word(), CultureInfo.InvariantCulture);
+            else if (w == "at")
+            {
+                string n = s.Word();
+                if (!int.TryParse(n, NumberStyles.Integer, CultureInfo.InvariantCulture, out index))
+                    throw new CommandError($"create … at takes a child index (0, 1, …), not \"{n}\"; to put it somewhere: create {name} with Transform localPosition=(x, y, z), or place a prefab at (x, y, z)");
+            }
             else if (w == "with") { while (!s.AtEnd) snap.Components.Add(ComponentSpec(s, s.Word())); }
             else throw new CommandError($"create: unexpected \"{w}\" (expected in, at or with)");
         }
@@ -186,11 +193,15 @@ public sealed partial class CommandText
             string w = s.Word();
             if (w == "in") parent = Obj(s).Id;
             else if (GivenId(w) is { } given) id = given;
-            else if (w == "at") at = s.Value(k);
+            else if (w == "at")
+            {
+                at = s.Value(k);
+                if (!at.TryVector3(out _)) throw new CommandError($"place … at takes (x, y, z), not {at.ToJson()}");
+            }
             else if (w == "as") name = s.Text();
             else throw new CommandError($"place: unexpected \"{w}\" (expected in, at or as)");
         }
-        if (k.Workspace.Files.Get(file) == null) throw new CommandError($"{file} isn't a file of this project");
+        if (k.Workspace.Files.Get(file) == null) throw NoFile(file);
         var snap = Prefab(file);
         if (id is { } own) snap.Id = own;
         snap.Name = Unique(name ?? snap.Name, parent);
@@ -236,6 +247,7 @@ public sealed partial class CommandText
     ComponentData ComponentSpec(Scanner s, string type)
     {
         if (type.Length == 0 || !char.IsUpper(type[0])) throw new CommandError($"\"{type}\" isn't a component type (types start with a capital)");
+        KnownType(type);
         var c = new ComponentData { Type = type, Id = ObjectId.New() };
         while (!s.AtEnd)
         {
@@ -245,7 +257,9 @@ public sealed partial class CommandText
             if (eq <= 0) break; // the next component type
             string field = s.Until('=');
             s.Expect('=');
-            c.Set(field, s.Value(k));
+            var v = s.Value(k);
+            CheckSet(c, field, v);
+            c.Set(field, v);
         }
         return c;
     }
@@ -286,28 +300,28 @@ public sealed partial class CommandText
                 k.Do(new CreateFile(path, Encoding.UTF8.GetBytes(body)), who);
                 return Answer.Yes("created " + path);
             }
-            case "move": { string a = s.Text(), b = s.Text(); s.End(); k.Do(new MoveFile(a, b), who); return Answer.Yes($"moved {a} to {b}"); }
+            case "move": { string a = ExistingFile(s.Text()), b = s.Text(); s.End(); k.Do(new MoveFile(a, b), who); return Answer.Yes($"moved {a} to {b}"); }
             case "rename":
             {
-                string a = s.Text(), name = s.Text(); s.End();
+                string a = ExistingFile(s.Text()), name = s.Text(); s.End();
                 if (name.Contains('/')) throw new CommandError("rename takes a new name; use file move to change folders");
                 string dir = Path.GetDirectoryName(a)?.Replace('\\', '/');
                 string b = string.IsNullOrEmpty(dir) ? name : dir + "/" + name;
                 k.Do(new MoveFile(a, b), who);
                 return Answer.Yes($"renamed {a} to {name}");
             }
-            case "duplicate": { string a = s.Text(), b = s.Text(); s.End(); k.Do(new DuplicateFile(a, b), who); return Answer.Yes($"duplicated {a} as {b}"); }
+            case "duplicate": { string a = ExistingFile(s.Text()), b = s.Text(); s.End(); k.Do(new DuplicateFile(a, b), who); return Answer.Yes($"duplicated {a} as {b}"); }
             case "delete":
             {
                 string a = s.Text(); s.End();
-                var e = k.Workspace.Files.Get(a) ?? throw new CommandError("no file " + a);
+                var e = k.Workspace.Files.Get(a) ?? throw NoFile(a);
                 var users = Query.Uses(k.Workspace, e.Id);
                 k.Do(new DeleteFile(a), who);
                 return Answer.Yes($"deleted {a}" + (users.Count == 0 ? "" : $"; still used by {string.Join(", ", users.Select(u => $"{u.Scene}: {u.Object}.{u.Component}.{u.Field}"))}"));
             }
             case "set": return FileSet(s, who, clear: false);
             case "clear": return FileSet(s, who, clear: true);
-            case "label": { string a = s.Text(); var labels = new List<string>(); while (!s.AtEnd) labels.Add(s.Text()); k.Do(new LabelFile(a, labels), who); return Answer.Yes($"labelled {a}: {string.Join(", ", labels)}"); }
+            case "label": { string a = ExistingFile(s.Text()); var labels = new List<string>(); while (!s.AtEnd) labels.Add(s.Text()); k.Do(new LabelFile(a, labels), who); return Answer.Yes($"labelled {a}: {string.Join(", ", labels)}"); }
             default: throw new CommandError($"file {sub}: expected create, move, rename, duplicate, delete, label, set or clear");
         }
     }
@@ -372,6 +386,7 @@ public sealed partial class CommandText
                 if (c == null) return Answer.Yes(Value.Object(("id", Value.Of(o.Id.ToString())), ("name", Value.Of(o.Name)), ("path", Value.Of(scene.PathOf(o.Id))),
                     ("components", Value.Array(o.Components.Select(x => Value.Of(x.Type + (x.Name != null ? $"[\"{x.Name}\"]" : "")))))).ToJson());
                 if (f == null) return Answer.Yes(Value.Object(c.Fields).ToJson());
+                CheckField(c, f);
                 return Answer.Yes(c.Get(f)?.ToJson() ?? "(default)");
             }
             case "find": { var o = Obj(s); s.End(); return Answer.Yes(o.Id.ToString()); }
@@ -380,10 +395,11 @@ public sealed partial class CommandText
                 var list = s.Peek() == "root" ? scene.Roots : Obj(s).Children;
                 return Answer.Yes(string.Join(", ", list.Select(i => scene.Get(i).Name)));
             }
-            case "with": { string t = s.Word(); s.End(); return Answer.Yes(string.Join(", ", Query.WithComponent(scene, t).Select(o => scene.PathOf(o.Id)))); }
+            case "with": { string t = s.Word(); s.End(); KnownType(t); return Answer.Yes(string.Join(", ", Query.WithComponent(scene, t).Select(o => scene.PathOf(o.Id)))); }
             case "count":
             {
                 string what = s.Word(); s.End();
+                if (what != "objects") KnownType(what);
                 int n = what == "objects" ? scene.Count : Query.WithComponent(scene, what).Count();
                 return Answer.Yes(n.ToString(CultureInfo.InvariantCulture));
             }
@@ -401,7 +417,7 @@ public sealed partial class CommandText
             case "uses":
             {
                 string path = s.Text(); s.End();
-                var e = k.Workspace.Files.Get(path) ?? throw new CommandError("no file " + path);
+                var e = k.Workspace.Files.Get(path) ?? throw NoFile(path);
                 var uses = Query.Uses(k.Workspace, e.Id);
                 return Answer.Yes(uses.Count == 0 ? "nothing" : string.Join(", ", uses.Select(u => $"{u.Scene}: {u.Object}.{u.Component}.{u.Field}")));
             }
@@ -445,7 +461,7 @@ public sealed partial class CommandText
 
     // ---- the live game ----
 
-    LiveBridge LiveOf() => k.Live ?? throw new CommandError("no game is running");
+    LiveBridge LiveOf() => k.Live ?? throw new CommandError("no game is running (play first)");
 
     string LiveNotes() => k.Live is { Notes.Count: > 0 } l ? "; " + string.Join("; ", l.Notes) : "";
 
@@ -541,7 +557,7 @@ public sealed partial class CommandText
                    ?? throw new CommandError($"no object {token} in {k.ActiveScene}");
         // while it runs, what the game spawned (or was made for now) by its path too: `select "NetworkPlayer (Offline)"`
         return scene.FindPath(token) ?? (nowFallback?.Find(token) is { destroyed: false } ? LiveObj(nowFallback, token) : null)
-               ?? throw new CommandError($"no object \"{token}\" in {k.ActiveScene}");
+               ?? throw NoObject(token);
     }
 
     /// <summary><c>obj[.Type[[i]|["name"]][.field]]</c></summary>
@@ -556,7 +572,7 @@ public sealed partial class CommandText
             if (s.PeekChar() == '"') { string name = s.Text(); s.Expect(']'); c = o.GetComponentNamed(type, name) ?? throw new CommandError($"{o.Name} has no {type} named \"{name}\""); }
             else { int i = int.Parse(s.Until(']'), CultureInfo.InvariantCulture); s.Expect(']'); c = o.GetComponent(type, i) ?? throw new CommandError($"{o.Name} has no {type}[{i}]"); }
         }
-        else c = o.GetComponent(type) ?? throw new CommandError($"{o.Name} has no {type}");
+        else c = o.GetComponent(type) ?? throw new CommandError($"{o.Name} has no {type}{Nearest(type, o.Components.Select(x => x.Type))}; it has {string.Join(", ", o.Components.Select(x => x.Type).Distinct())}");
         if (!s.TryChar('.')) return (o, c, null);
         return (o, c, s.Identifier());
     }
@@ -576,7 +592,7 @@ public sealed partial class CommandText
         public bool AtEnd { get { Skip(); return i >= t.Length; } }
         void Skip() { while (i < t.Length && char.IsWhiteSpace(t[i])) i++; }
         public char PeekChar() { Skip(); return i < t.Length ? t[i] : '\0'; }
-        public void End() { if (!AtEnd) throw new CommandError($"unexpected \"{t[i..]}\""); }
+        public void End() { if (!AtEnd) throw new CommandError($"unexpected \"{t[i..]}\"") { Syntax = true }; }
         public string Rest() { Skip(); string r = t[i..].Trim(); i = t.Length; return r; }
 
         public string Word()
@@ -589,7 +605,7 @@ public sealed partial class CommandText
 
         public string Peek() { int save = i; string w = Word(); i = save; return w; }
         public bool TryChar(char c) { if (i < t.Length && t[i] == c) { i++; return true; } return false; }
-        public void Expect(char c) { if (!TryChar(c)) throw new CommandError($"expected '{c}' at \"{(i < t.Length ? t[i..] : "the end")}\""); }
+        public void Expect(char c) { if (!TryChar(c)) throw new CommandError($"expected '{c}' at \"{(i < t.Length ? t[i..] : "the end")}\"") { Syntax = true }; }
 
         public string Until(char c)
         {
@@ -603,7 +619,7 @@ public sealed partial class CommandText
         {
             int start = i;
             while (i < t.Length && (char.IsLetterOrDigit(t[i]) || t[i] == '_')) i++;
-            if (i == start) throw new CommandError($"expected a name at \"{(i < t.Length ? t[i..] : "the end")}\"");
+            if (i == start) throw new CommandError($"expected a name at \"{(i < t.Length ? t[i..] : "the end")}\"") { Syntax = true };
             return t[start..i];
         }
 
@@ -613,7 +629,7 @@ public sealed partial class CommandText
             Skip();
             if (i < t.Length && t[i] == '"') return JsonSerializer.Deserialize<string>(QuotedRaw(), KernelJson.Default.String);
             string w = Word();
-            if (w.Length == 0) throw new CommandError("expected a name or \"text\"");
+            if (w.Length == 0) throw new CommandError("expected a name or \"text\"") { Syntax = true };
             return w;
         }
 
@@ -621,7 +637,7 @@ public sealed partial class CommandText
         {
             int start = i++;
             while (i < t.Length && t[i] != '"') { if (t[i] == '\\') i++; i++; }
-            if (i >= t.Length) throw new CommandError("unclosed quote");
+            if (i >= t.Length) throw new CommandError("unclosed quote") { Syntax = true };
             i++;
             return t[start..i];
         }
@@ -633,7 +649,7 @@ public sealed partial class CommandText
             if (i < t.Length && t[i] == '"') return JsonSerializer.Deserialize<string>(QuotedRaw(), KernelJson.Default.String);
             int start = i;
             while (i < t.Length && t[i] != '.' && !char.IsWhiteSpace(t[i]) && t[i] != '=') i++;
-            if (i == start) throw new CommandError("expected an object (a path, #id or this)");
+            if (i == start) throw new CommandError("expected an object (a path, #id or this)") { Syntax = true };
             return t[start..i];
         }
 
@@ -695,7 +711,7 @@ public sealed partial class CommandText
             if (w.StartsWith("asset:", StringComparison.Ordinal))
             {
                 string path = w[6..];
-                var e = k.Workspace.Files.Get(path) ?? throw new CommandError("no file " + path);
+                var e = k.Workspace.Files.Get(path) ?? throw new CommandError($"no file {path}; files lists them");
                 return Kettle.Value.Asset(e.Id, e.Path);
             }
             return w switch { "true" => Kettle.Value.True, "false" => Kettle.Value.False, "null" => throw new CommandError("use clear to go back to the default"), _ => Kettle.Value.Of(w) };

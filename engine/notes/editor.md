@@ -5,6 +5,13 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 36 (no Save in the Template; the list shrinks):**
+- The Template's pill is Play, Undo, Redo, **Checkpoint** (`checkpoint "Checkpoint N"`): Kettle has no Save step
+  (goal 6) and agents copy the Template. docs/Shells.md says so under Commands; `shell-template` checks Checkpoint.
+- `LiveBridge.Frame` (kernel, small; engine told) beside its `Paused`: every shell reads both from the kernel now,
+  so Level reaches nothing past the kernel. Then `LiveBridge.Types` and `KeptCount`/`KeptName(i)` (the
+  game's kept objects): Studio no longer touches `Runtime` either. past-the-kernel.txt: 38 (Level 0, Studio 15).
+
 **Round 35 (goal 3: skins, themes as files edited live):**
 - Theme files in `themes/` beside editor.json are themes by name (`ThemeData.Folders`, `Available()`): Studio's
   Theme menu lists them under Frost and Solid dark; `--theme`, a script's `theme` and the remembered choice take the

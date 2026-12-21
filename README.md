@@ -39,6 +39,7 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 | Consoles and the web: what each needs | [engine/docs/ConsolesAndWeb.md](engine/docs/ConsolesAndWeb.md), [engine/docs/Web.md](engine/docs/Web.md) |
 | Steam: packaging and upload | [engine/docs/Steam.md](engine/docs/Steam.md) |
 | A study of Godot's source: what to copy, where Kettle can do better, what to match | [engine/docs/research/godot/](engine/docs/research/godot/README.md) |
+| Voice tools on Windows that can drive Kettle live (OpenAI Skydive, Codex voice, Claude Code `/voice`) | [engine/docs/research/voice-tools.md](engine/docs/research/voice-tools.md) |
 | The Unity API Bards uses (for the converter) | [engine/docs/bards-unity-api.md](engine/docs/bards-unity-api.md) |
 | Bards' port: what is Bards-only and lives outside the engine | [engine/ports/bards/README.md](engine/ports/bards/README.md) |
 | Libraries and their licences | [engine/THIRD_PARTY.md](engine/THIRD_PARTY.md) (Kettle), [THIRD_PARTY.md](THIRD_PARTY.md) (the old engine) |

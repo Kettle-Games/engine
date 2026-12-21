@@ -42,4 +42,9 @@ public sealed record Delta(DeltaKind Kind, string Scene, ObjectId Object, Object
 }
 
 /// <summary>A command was refused. Nothing changed.</summary>
-public sealed class CommandError : Exception { public CommandError(string m) : base(m) { } }
+public sealed class CommandError : Exception
+{
+    public CommandError(string m) : base(m) { }
+    /// <summary>The line didn't parse (a missing name, an unexpected word): the refusal adds the verb's usage.</summary>
+    public bool Syntax { get; init; }
+}

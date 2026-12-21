@@ -132,7 +132,7 @@ public sealed partial class LevelShell : IShell
         if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         DrawGrid(c, input, cameraBusy);
 
-        var labels = (k.Live?.Runtime.Paused ?? true) ? PillButtonsPaused : PillButtonsPlay;
+        var labels = (k.Live?.Paused ?? true) ? PillButtonsPaused : PillButtonsPlay;
         switch (chrome.Pill(ui, c.Width, "level", labels, PillSwitches, PinRight ? 1 : 0, out _))
         {
             case 0: Commands.Send(labels == PillButtonsPaused ? "resume" : "pause"); break;
@@ -485,7 +485,7 @@ public sealed partial class LevelShell : IShell
         tx += c.Text(tx, ui.TextY(r, TextSize.Large), Lines.Short(k.Project?.Name ?? "Kettle", 12), Theme.Text, TextSize.Large) + 10;
         c.Text(tx, ui.TextY(r), "level", Theme.Dim);
         var live = k.Live;
-        bool paused = live?.Runtime.Paused ?? true;
+        bool paused = live?.Paused ?? true;
         var row = new Rect(r.X + 190, r.Y + 7, 470, 26);
         string[] labels = { paused ? "Resume" : "Pause", "Restart", "Undo", "Redo", "Save" };
         switch (ui.Buttons(row, labels))
@@ -599,7 +599,7 @@ public sealed partial class LevelShell : IShell
         ui.Panel(r);
         var c = ui.Canvas;
         float x = r.X + 10 + Theme.Current.Radius / 2, ty = ui.TextY(r);
-        long frame = k.Live?.Runtime.Frame ?? k.Frame;
+        long frame = k.Live?.Frame ?? k.Frame;
         x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 16;
         if (view.Contains(input.Pointer) && WorldAt(input.Pointer) is { } under)
         {

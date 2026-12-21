@@ -84,7 +84,9 @@ static partial class EditorChecks
         studio.Toasts.Quiet = null;
         // ---- a switch Unity saved as 0 or 1 is a switch; an asset by its name; "set to" for a field the file hadn't set ----
         k.Run("set World/Oak.Shape.castShadows 1", Who.Script);
-        k.Run("set World/Oak.Shape.landSound \"sounds/jump.wav\"", Who.Script);
+        // fields a converted file carries that Shape lacks (the command line refuses those; the file keeps them)
+        void Extra(string field, Value v) { var o = k.Scene.FindPath("World/Oak"); k.Do(new SetField(k.ActiveScene, o.Id, o.GetComponent("Shape").Id, field, v), Who.Script); }
+        Extra("landSound", Value.Of("sounds/jump.wav"));
         k.Run("select World/Oak", Who.Script);
         Run(10);
         if (!Shown("field Shape.castShadows")) Click("card Shape");
@@ -96,7 +98,7 @@ static partial class EditorChecks
         k.Run("set World/Oak.Transform.localScale (2, 2, 2)", Who.Script);   // yours would be quiet: running with Live edit on
         Run(2);
         Expect.Equal("Oak · scale set to 2, 2, 2", studio.Toasts.Latest, "a field the file hadn't set: \"set to\", not \"nothing →\"");
-        k.Run("set World/Oak.Shape.fogGroundHeight 3", Who.Script);
+        Extra("fogGroundHeight", Value.Of(3));
         Run(2);
         Expect.Equal("Oak · fog ground height set to 3", studio.Toasts.Latest, "a field's name in words");
 

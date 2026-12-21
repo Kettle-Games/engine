@@ -23,9 +23,8 @@ static partial class BardsPlayChecks
     static Action<string> Shooter(Runtime r, Kettle.GameUI.GameUiSystem ui, string root, List<IDisposable> keep)
     {
         SceneRenderer renderer;
-        try { renderer = RenderChecks.NewRenderer(1280, 720); }
+        try { renderer = RenderChecks.NewRenderer(1280, 720, root); }   // the project's shaders too (its surface details)
         catch (SkipCheck) { return null; }
-        renderer.ContentRoot = root;
         var overlay = new Kettle.GameUI.GameUiOverlay(renderer.Device, renderer.Shaders, ui.Text, ui.Canvas);
         renderer.Overlay = overlay;
         ui.Drawer.Textures = overlay.Resolve;

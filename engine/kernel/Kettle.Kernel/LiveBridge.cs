@@ -38,6 +38,19 @@ public sealed partial class LiveBridge
 
     public LiveScene Active => Runtime.Scene(Kernel.ActiveScene);
 
+    /// <summary>The game's component types (fields, defaults): what a shell's inspector lists for a component.</summary>
+    public ComponentTypes Types => Runtime.Types;
+
+    /// <summary>How many objects the game keeps across scenes (Unity's DontDestroyOnLoad), and each one's name: for a
+    /// shell to list them without reaching into the runtime.</summary>
+    public int KeptCount => Kept()?.roots.Count ?? 0;
+    public string KeptName(int i) => Kept()?.roots[i].name;
+    LiveScene Kept()
+    {
+        foreach (var sc in Runtime.Scenes) if (Runtime.IsPersistent(sc)) return sc;
+        return null;
+    }
+
     // ---- following the feed ----
 
     void Follow(Entry e)
@@ -128,6 +141,9 @@ public sealed partial class LiveBridge
     public bool Paused => Runtime.Paused;
     /// <summary>Stopped with Pause pressed: Play will run one frame and hold there.</summary>
     public bool StartsPaused => !Running && Runtime.Paused;
+    /// <summary>The game's frame count (it moves on while running, or a step at a time while paused): for a shell to
+    /// tell the game moved without reaching into the runtime.</summary>
+    public long Frame => Runtime.Frame;
 
     /// <summary>Pause. Stopped, it holds the next run on its first frame instead (the stopped scene keeps going).</summary>
     public void Pause(Who who) { Runtime.Paused = true; Kernel.Playback(who, Running ? "pause" : "pause before play"); }

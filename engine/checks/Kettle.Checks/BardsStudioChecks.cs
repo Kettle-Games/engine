@@ -54,7 +54,9 @@ static class BardsStudioChecks
         Probe("bard", "live \"NetworkPlayer (Offline)\".Transform.localPosition");
         // what a frame allocates while it runs, once settled: the game's frame (its zone, timed a second time so the
         // zones' own first entries aren't counted), and the whole editor's main thread over 601 frames less 1
-        L("frames 60"); L("memory zones"); L("frames 60"); L("memory zones?");
+        // (the second timing runs past 30 s of the session: the sound kept for `wav` doubled its buffer there when
+        // the editor kept every sample of a session with no `wav` line)
+        L("frames 60"); L("memory zones"); L("frames 1900"); L("memory zones?");
         L("memory zones"); Probe("mem0", "memory"); L("frames 1"); Probe("mem1", "memory"); L("frames 601"); Probe("mem2", "memory");
         Probe("zones", "memory zones?");
 
