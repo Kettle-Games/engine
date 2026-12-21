@@ -899,6 +899,9 @@ edge is a vertex of both chunks, so they meet without seams).
   chunks it moves, and their neighbours, at level 0 until it settles. `SceneRenderer.LodEye`/`LodPixelsPerMetre`
   give the view. Overworld at rest: 76 ms at every sample, 29 ms with levels (5/9/12/38 chunks at levels 0-3), and
   5.9 % of the picture differs, at cliff and terrace edges and along the far ridge's silhouette.
-- Not yet: a stroke's end rebuilds every chunk at every level (as the one mesh was rebuilt before). A sculpt dab still re-sends whole
+- A stroke's end: the terrain keeps the heights its chunks were built from and rebuilds only the chunks whose
+  samples (or a neighbour's, for normals) moved, and those the stroke patched; each chunk's levels build side by
+  side, each triangle judged flat once a level. Overworld: 327 ms (everything again) to 62 ms, a frame of it drawing.
+- Not yet: a sculpt dab still re-sends whole
   rows of each chunk it touches (178 KB for Bards' 26 m brush); 64-cell chunks would halve that for 4x the draws.
   Grass maps: a detail dab uploads its rectangle too, but Bards' GrassField rebuilds from the map at the stroke's end.

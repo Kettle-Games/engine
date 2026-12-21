@@ -137,6 +137,7 @@ static class TerrainScaleChecks
         // a dab a frame, beyond the frame's own: a hill raised (Bards' brush, 26 m), then a 2.5 m path painted
         var brush = k.Terrain;
         var target = brush.Find("Ground");
+        double settled = 0;
         long Dabs(TerrainStroke s, Vector2 from, Vector2 step)
         {
             brush.Begin(target, s, Who.Check);
@@ -146,8 +147,11 @@ static class TerrainScaleChecks
             for (int i = 3; i < 3 + frames; i++) { brush.Dab(from.X + i * step.X, from.Y + i * step.Y); r.Step(); rr.Render(bridge.Active); }
             rr.Device.WaitIdle();
             long each = (GpuDevice.BytesUploaded - at) / frames - frameBytes;
+            var settle = Stopwatch.StartNew();
             brush.Cancel();
-            for (int i = 0; i < 3; i++) { r.Step(); rr.Render(bridge.Active); }
+            r.Step(); rr.Render(bridge.Active); rr.Device.WaitIdle();
+            settled = Math.Max(settled, settle.Elapsed.TotalMilliseconds);
+            for (int i = 0; i < 2; i++) { r.Step(); rr.Render(bridge.Active); }
             return Math.Max(0, each);
         }
         long raise = Dabs(new TerrainStroke { Tool = TerrainTool.Raise, Radius = 26, Strength = 0.01f, Hardness = 0.9f }, new Vector2(100, 0), new Vector2(1.5f, 0.5f));
@@ -155,8 +159,9 @@ static class TerrainScaleChecks
         Expect.That(a.Ok, "a paint layer: " + a.Text);
         long paint = Dabs(new TerrainStroke { Tool = TerrainTool.Paint, Paint = "Dirt", Radius = 2.5f, Strength = 0.9f, Hardness = 0.4f }, new Vector2(70, -35), new Vector2(1.2f, 0.9f));
         rr.Device.WaitIdle();
-        string said = $"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame), {lodMs:F1} ms with far chunks coarser ({levels}, {lodOff:P2} of the picture changed); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB";
-        Console.WriteLine("   " + said);
+        // a stroke's end rebuilds only the chunks it moved: about a frame, not the whole ground again
+        Expect.That(settled < ms * 3, $"a stroke's end and its frame take {settled:F0} ms (a frame at every sample {ms:F0} ms)");
+        string said = $"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame), {lodMs:F1} ms with far chunks coarser ({levels}, {lodOff:P2} of the picture changed); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB; a stroke's end and its frame {settled:F0} ms";
         Note.Add(said);
         return new Numbers(ms, lodMs, frameBytes, raise, paint, draws, lodOff, levels);
     }

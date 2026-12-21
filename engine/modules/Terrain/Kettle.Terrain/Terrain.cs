@@ -48,10 +48,11 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         public readonly float[] Error = new float[Levels];   // metres
         public readonly int X0, Z0, CellsX, CellsZ;   // its first cell, and how many it has each way
         public readonly int LevelCount;               // the steps that divide its cells both ways
-        public readonly int[] FlatRemap, SteepRemap;  // each of its samples' vertex in either level-0 mesh (-1: none), row by row
-        public readonly int[] CoarseFlat, CoarseSteep;   // the same for a coarser level, while it's built
+        public readonly int[][] FlatRemap = new int[Levels][], SteepRemap = new int[Levels][];   // each of a level's samples' vertex in either mesh (-1: none), row by row
+        public readonly bool[][] FlatTris = new bool[Levels][];   // each of a level's triangles flat, while it's built
         public float Low, High;                       // its heights' range
         public bool Stale;                            // a stroke moved it: drawn at level 0 until the stroke settles
+        public bool Rebuild;                          // being built again (its heights moved)
         public Chunk(int index, int x0, int z0, int cellsX, int cellsZ)
         {
             X0 = x0; Z0 = z0; CellsX = cellsX; CellsZ = cellsZ;
@@ -63,9 +64,12 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
                 Flat[l] = new MeshData(l == 0 ? "terrain " + index : $"terrain {index} lod{l}");
                 Steep[l] = new MeshData(l == 0 ? "terrain-steep " + index : $"terrain-steep {index} lod{l}");
             }
-            FlatRemap = new int[(cellsX + 1) * (cellsZ + 1)]; SteepRemap = new int[FlatRemap.Length];
-            int coarse = levels > 1 ? (cellsX / 2 + 1) * (cellsZ / 2 + 1) : 0;
-            CoarseFlat = new int[coarse]; CoarseSteep = new int[coarse];
+            for (int l = 0; l < levels; l++)
+            {
+                int nx = cellsX >> l, nz = cellsZ >> l;
+                FlatRemap[l] = new int[(nx + 1) * (nz + 1)]; SteepRemap[l] = new int[(nx + 1) * (nz + 1)];
+                FlatTris[l] = new bool[2 * nx * nz];
+            }
         }
     }
 
@@ -248,16 +252,46 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
             for (int cz = 0, i = 0; cz < across; cz++)
                 for (int cx = 0; cx < across; cx++, i++)
                     made[i] = new Chunk(i, cx * ChunkCells, cz * ChunkCells, Math.Min(ChunkCells, cells - cx * ChunkCells), Math.Min(ChunkCells, cells - cz * ChunkCells));
-            chunks = made; chunksX = across;
+            chunks = made; chunksX = across; builtFresh = true;
             if (old.Length > 0) TerrainSystem.Of(this)?.Forget(old);
         }
         var all = chunks;
-        Parallel.For(0, all.Length, i =>
+        // only the chunks whose heights (or a neighbour's, which their normals read) changed since they were built,
+        // and those a stroke moved: a stroke's end rebuilds what it touched, not the whole ground
+        var h = d.Heights;
+        bool every = builtHeights == null || builtHeights.Length != h.Length || builtAngle != steepAngle || builtFresh;
+        var was = builtHeights;
+        int res = d.Resolution;
+        Parallel.For(0, all.Length, i => all[i].Rebuild = every || all[i].Stale || Moved(all[i], h, was, res));
+        // each level of each chunk to build, side by side
+        if (work.Length < all.Length * Levels) work = new int[all.Length * Levels];
+        int jobs = 0;
+        for (int i = 0; i < all.Length; i++)
         {
-            var c = all[i];
-            c.Stale = false;
-            for (int l = 0; l < c.LevelCount; l++) Build(c, d, l, minY);
-        });
+            if (!all[i].Rebuild) continue;
+            all[i].Stale = false;
+            for (int l = 0; l < all[i].LevelCount; l++) work[jobs++] = i * Levels + l;
+        }
+        var todo = work;
+        Parallel.For(0, jobs, j => Build(all[todo[j] / Levels], d, todo[j] % Levels, minY));
+        if (builtHeights == null || builtHeights.Length != h.Length) builtHeights = new float[h.Length];
+        Array.Copy(h, builtHeights, h.Length);
+        builtAngle = steepAngle; builtFresh = false;
+    }
+
+    int[] work = [];        // the chunk levels a build makes (chunk * Levels + level)
+    float[] builtHeights;   // the heights the chunks were built from
+    float builtAngle;
+    bool builtFresh;        // new chunks (a new resolution): every one is built
+
+    /// <summary>Any sample of the chunk, or one beside it, different from when it was built.</summary>
+    static bool Moved(Chunk c, float[] now, float[] was, int res)
+    {
+        int x0 = Math.Max(0, c.X0 - 1), x1 = Math.Min(res - 1, c.X0 + c.CellsX + 1);
+        int z0 = Math.Max(0, c.Z0 - 1), z1 = Math.Min(res - 1, c.Z0 + c.CellsZ + 1);
+        for (int z = z0; z <= z1; z++)
+            if (!now.AsSpan(z * res + x0, x1 - x0 + 1).SequenceEqual(was.AsSpan(z * res + x0, x1 - x0 + 1))) return true;
+        return false;
     }
 
     /// <summary>One chunk's two meshes at one level (a sample every 2^level): which of the level's samples each uses
@@ -270,15 +304,20 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         float sx = d.StepX, sz = d.StepZ;
         var h = d.Heights;
         int nx = c.CellsX / step, nz = c.CellsZ / step, w = nx + 1;   // the level's cells each way
-        int[] fr = level == 0 ? c.FlatRemap : c.CoarseFlat, sr = level == 0 ? c.SteepRemap : c.CoarseSteep;
-        // a cell's triangle flat: A (x,z)(x,z+1)(x+1,z+1), B (x,z)(x+1,z+1)(x+1,z), in the level's own samples
-        bool IsFlat(int lx, int lz, int which)
-        {
-            int x = c.X0 + lx * step, z = c.Z0 + lz * step;
-            return which == 0 ? Flat(h, res, sx, sz, minY, x, z, x, z + step, x + step, z + step)
-                : Flat(h, res, sx, sz, minY, x, z, x + step, z + step, x + step, z);
-        }
-        int nf = 0, ns = 0, flatTris = 0;
+        int[] fr = c.FlatRemap[level], sr = c.SteepRemap[level];
+        // each cell's two triangles flat or not, once: A (x,z)(x,z+1)(x+1,z+1), B (x,z)(x+1,z+1)(x+1,z), in the level's own samples
+        var flags = c.FlatTris[level];
+        int flatTris = 0;
+        for (int lz = 0, k = 0; lz < nz; lz++)
+            for (int lx = 0; lx < nx; lx++, k += 2)
+            {
+                int x = c.X0 + lx * step, z = c.Z0 + lz * step;
+                flags[k] = Flat(h, res, sx, sz, minY, x, z, x, z + step, x + step, z + step);
+                flags[k + 1] = Flat(h, res, sx, sz, minY, x, z, x + step, z + step, x + step, z);
+                flatTris += (flags[k] ? 1 : 0) + (flags[k + 1] ? 1 : 0);
+            }
+        bool IsFlat(int lx, int lz, int which) => flags[2 * (lz * nx + lx) + which];
+        int nf = 0, ns = 0;
         for (int lz = 0; lz <= nz; lz++)
             for (int lx = 0; lx <= nx; lx++)
             {
@@ -293,9 +332,6 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
                 fr[i] = f ? nf++ : -1;
                 sr[i] = s ? ns++ : -1;
             }
-        for (int lz = 0; lz < nz; lz++)
-            for (int lx = 0; lx < nx; lx++)
-                flatTris += (IsFlat(lx, lz, 0) ? 1 : 0) + (IsFlat(lx, lz, 1) ? 1 : 0);
         int edge = level == 0 ? 0 : 2 * (nx + nz);   // skirt segments round the chunk: four vertices and four triangles each
         Size(c.Flat[level], nf, flatTris * 3);
         Size(c.Steep[level], ns + edge * 4, (2 * nx * nz - flatTris) * 3 + edge * 12);
@@ -424,7 +460,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
                     for (int lx = lx0; lx <= lx1; lx++)
                     {
                         int li = lz * w + lx;
-                        int a = c.FlatRemap[li], b = c.SteepRemap[li];
+                        int a = c.FlatRemap[0][li], b = c.SteepRemap[0][li];
                         if (a < 0 && b < 0) continue;
                         int x = c.X0 + lx, z = c.Z0 + lz;
                         var p = new Vector3(x * sx, h[z * res + x], z * sz);

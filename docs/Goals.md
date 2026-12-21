@@ -210,10 +210,10 @@ How: the systems that are clunky in other engines are rebuilt as data and comman
   The ground is drawn in 128-cell chunks that are culled out of view, far ones at coarser levels (skirted, within the
   terrain's heightmapPixelError, Unity's 5 px), and a dab sends only what it changed. On Bards' Overworld (2400 m,
   1025², software GPU) a frame at rest went from 316 to 29 ms (76 ms at every sample, pixel-identical to before), a
-  sculpt dab from 1396 to 178 KB, and a paint dab sends its own rectangle (1 KB, was 123 KB of whole rows)
-  (`terrain-scale`, `bards-terrain-scale`).
+  sculpt dab from 1396 to 178 KB, a paint dab sends its own rectangle (1 KB, was 123 KB of whole rows), and a
+  stroke's end rebuilds only the chunks it moved (62 ms, was 327) (`terrain-scale`, `bards-terrain-scale`).
 - **Terrain gap:** strokes as non-destructive layers you can reorder, hide and edit later; generators a game teaches
-  its own vocabulary (roads, rivers, woods); a stroke's end rebuilds every chunk, not just the ones it moved.
+  its own vocabulary (roads, rivers, woods).
 - **UI have:** flexbox layout, styles as data, SDF shapes, glass with a real blurred backdrop, gamepad focus, world
   and VR panels; the editor itself is built with it.
 - **UI gap:** one UI system for the editor and games (today two modules: the editor's `UI` and the games' `GameUI`),
