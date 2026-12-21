@@ -56,9 +56,16 @@ public sealed partial class LiveBridge
     void Follow(Entry e)
     {
         if (e.Kind is EntryKind.Context or EntryKind.Checkpoint or EntryKind.Back or EntryKind.Playback) return;   // Back's undos came one by one
+        Take(e.Deltas);
+    }
+
+    /// <summary>The game follows these changes (an entry's, or one that isn't on the history: a file changed outside
+    /// Kettle with no earlier version kept, still loaded again).</summary>
+    internal void Take(IReadOnlyList<Delta> deltas)
+    {
         Notes.Clear();
-        terrainRead = TerrainReads(e.Deltas);   // a terrain file whose layers changed is read again once (TerrainBrush.cs)
-        foreach (var d in e.Deltas) Apply(d);
+        terrainRead = TerrainReads(deltas);   // a terrain file whose layers changed is read again once (TerrainBrush.cs)
+        foreach (var d in deltas) Apply(d);
         terrainRead = null;
     }
 
