@@ -596,3 +596,7 @@ through `Runtime.AssetLoaders`.)
     from before and puts it back in Stop and Play, so whichever lane calls them gets it. Refused while stopped
     (there's no running copy apart from the base then). Only flat data assets: a prefab file's field has no loaded
     copy to change.
+- **Moving the start scene's file** (21 Dec): `file move` doesn't rewrite `kettle.project.json` (`start`, `scenes`),
+  so the project then names a file that's gone. Safer, simpler choice for now: `Kernel.Open` falls back to the first
+  listed scene still on disk (else none) with a warning, instead of throwing. Rewriting the project file on a move
+  is the better end state, once the project file is a kernel document with its own undo.
