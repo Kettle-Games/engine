@@ -19,6 +19,10 @@ public sealed partial class Runtime
     /// <summary>The file extensions read ahead for the preparers (data assets' .asset is Kettle's; modules add theirs).</summary>
     public static readonly HashSet<string> PreparedExtensions = new(StringComparer.OrdinalIgnoreCase) { ".asset" };
 
+    /// <summary>The runtime a preparer is running for, on its worker: call <see cref="ReadAheadPath"/> on it for the
+    /// paths the file names (a material's pictures). Null outside a preparer.</summary>
+    [ThreadStatic] public static Runtime Preparing;
+
     readonly ConcurrentDictionary<string, Task<Texture2D>> picturesAhead = new(StringComparer.Ordinal);
     readonly ConcurrentDictionary<string, Task<object>> preparedAhead = new(StringComparer.Ordinal);
     int aheadGeneration;
@@ -95,7 +99,10 @@ public sealed partial class Runtime
                 if (doc.Get("fields") is { } fields) Ahead(fields, generation, depth + 1);   // what it names comes too
                 return doc;
             }
-            foreach (var prepare in AssetPreparers) if (prepare(path, bytes) is { } made) return made;
+            var outer = Preparing;
+            Preparing = this;   // a preparer reads what its file names ahead through it (ReadAheadPath)
+            try { foreach (var prepare in AssetPreparers) if (prepare(path, bytes) is { } made) return made; }
+            finally { Preparing = outer; }
             return null;
         }
         catch (Exception e) when (e is not OutOfMemoryException) { return null; }   // read again by its loader, which reports it
