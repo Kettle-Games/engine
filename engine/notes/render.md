@@ -911,6 +911,20 @@ edge is a vertex of both chunks, so they meet without seams).
 - A stroke's end: the terrain keeps the heights its chunks were built from and rebuilds only the chunks whose
   samples (or a neighbour's, for normals) moved, and those the stroke patched; each chunk's levels build side by
   side, each triangle judged flat once a level. Overworld: 327 ms (everything again) to 62 ms, a frame of it drawing.
+- Spread over frames (21 Dec; macOS CI's 3 cores went over terrain-scale's budget): Mesh() lists the chunk levels
+  to build, every chunk's level 0 first, and Draw builds `Environment.ProcessorCount` of them a frame (`Continue`);
+  a chunk stays Stale (drawn at level 0, as during the stroke) until its levels are done and no stroke has moved it
+  since. `Settling` / `Settle()` for tools and checks; `ChunkMesh` settles first. A first build, or a new shape,
+  is still all at once. While `SceneRenderer.Still` (a picture drawn to be read: `RenderAndRead`, the scripts' shot)
+  the terrain settles first, so shots are the settled ground.
+- The ground texture no longer comes back whole at a stroke's end (50 ms on 1025²): the renderer keeps the heights
+  it was made from and its texels, compares row by row, makes only the changed rectangle's texels (one sample
+  around, for the normals) and sends those rows with the frame (`UploadGroundRows`). Whole again only when the
+  resolution, steps or the terrain's height change. The first frame after a stroke's end went from about 140 ms to
+  75 ms on lavapipe (stroking 50); terrain-scale's budget is the machine's own stroking frame x2 + 15 ms. Its kept
+  flatten stroke mid-view checks the rows against a whole ground (43 px differ; 4135 with the rows not sent).
+- Not yet: bards-terrain-brush's "undone, the view differs from before in 2.80 %" (local, Bards only) fails without
+  these changes too; to look at.
 - Not yet: a sculpt dab still re-sends whole
   rows of each chunk it touches (178 KB for Bards' 26 m brush); 64-cell chunks would halve that for 4x the draws.
   Grass maps: a detail dab uploads its rectangle too, but Bards' GrassField rebuilds from the map at the stroke's end.

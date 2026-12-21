@@ -274,10 +274,15 @@ public sealed partial class SceneRenderer : IDisposable
     InvalidOperationException Lost(InvalidOperationException e)
         => new($"{e.Message}\n      the frame's passes:\n{graph.Describe()}", e);
 
+    /// <summary>True while a picture is drawn to be read (<see cref="RenderAndRead"/>): what spreads work over frames
+    /// (a terrain settling a stroke's end) finishes it first, so the picture is the settled one.</summary>
+    public bool Still { get; private set; }
+
     /// <summary>Draws the scene and reads the picture back (RGBA8, rows top to bottom).</summary>
     public byte[] RenderAndRead(LiveScene scene)
     {
         framesOpen++;
+        Still = true;
         try
         {
             DrawFrame(scene);
@@ -287,7 +292,7 @@ public sealed partial class SceneRenderer : IDisposable
             Drawn();
             return picture;
         }
-        finally { framesOpen--; }
+        finally { framesOpen--; Still = false; }
     }
 
     GpuFrame DrawFrame(LiveScene scene)
@@ -306,6 +311,7 @@ public sealed partial class SceneRenderer : IDisposable
         UploadInstances(frame);
         UploadMeshes(frame);
         UploadTextureRows(frame);
+        UploadGroundRows(frame);
         UploadParticles(frame);
         Overlay?.Upload(frame);
         if (!forTexture) RunBlits(frame);

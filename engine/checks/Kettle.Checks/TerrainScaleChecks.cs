@@ -171,20 +171,31 @@ static class TerrainScaleChecks
         // a dab a frame, beyond the frame's own: a hill raised (Bards' brush, 26 m), then a 2.5 m path painted
         var brush = k.Terrain;
         var target = brush.Find("Ground");
-        double settled = 0;
+        double worst = 0, stroking = 0;   // the slowest frame while a stroke's end settles; a frame while stroking
+        int settleFrames = 0;
         long Dabs(TerrainStroke s, Vector2 from, Vector2 step)
         {
             brush.Begin(target, s, Who.Check);
             for (int i = 0; i < 3; i++) { brush.Dab(from.X + i * step.X, from.Y + i * step.Y); r.Step(); rr.Render(bridge.Active); }
             rr.Device.WaitIdle();
             long at = GpuDevice.BytesUploaded;
+            var dabbing = Stopwatch.StartNew();
             for (int i = 3; i < 3 + frames; i++) { brush.Dab(from.X + i * step.X, from.Y + i * step.Y); r.Step(); rr.Render(bridge.Active); }
             rr.Device.WaitIdle();
+            stroking = Math.Max(stroking, dabbing.Elapsed.TotalMilliseconds / frames);
             long each = (GpuDevice.BytesUploaded - at) / frames - frameBytes;
-            var settle = Stopwatch.StartNew();
+            // the stroke ends (undone here): its chunks build again a few levels a frame, each frame timed
             brush.Cancel();
-            r.Step(); rr.Render(bridge.Active); rr.Device.WaitIdle();
-            settled = Math.Max(settled, settle.Elapsed.TotalMilliseconds);
+            int n = 0;
+            do
+            {
+                var one = Stopwatch.StartNew();
+                r.Step(); rr.Render(bridge.Active); rr.Device.WaitIdle();
+                worst = Math.Max(worst, one.Elapsed.TotalMilliseconds);
+                n++;
+            } while (terrain.Settling && n < 200);
+            Expect.That(!terrain.Settling, $"the stroke's end settles ({n} frames)");
+            settleFrames = Math.Max(settleFrames, n);
             for (int i = 0; i < 2; i++) { r.Step(); rr.Render(bridge.Active); }
             return Math.Max(0, each);
         }
@@ -193,9 +204,35 @@ static class TerrainScaleChecks
         Expect.That(a.Ok, "a paint layer: " + a.Text);
         long paint = Dabs(new TerrainStroke { Tool = TerrainTool.Paint, Paint = "Dirt", Radius = 2.5f, Strength = 0.9f, Hardness = 0.4f }, new Vector2(70, -35), new Vector2(1.2f, 0.9f));
         rr.Device.WaitIdle();
-        // a stroke's end rebuilds only the chunks it moved: about a frame, not the whole ground again
-        Expect.That(settled < ms * 3, $"a stroke's end and its frame take {settled:F0} ms (a frame at every sample {ms:F0} ms)");
-        string said = $"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame), {lodMs:F1} ms with far chunks coarser ({levels}, {lodOff:P2} of the picture changed, {nearLodOff:P2} of its near half beyond a 2 px shift); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB; a stroke's end and its frame {settled:F0} ms";
+        // a stroke kept (a flattened field mid-view, whose chunks stay coarse): the coarser chunks' ground sends only its
+        // changed rows, and lights as one made whole would (made whole here by lifting the terrain a millimetre)
+        terrain.heightmapPixelError = 5;
+        brush.Begin(target, new TerrainStroke { Tool = TerrainTool.Flatten, Target = float.NaN, Radius = 120, Strength = 1, Hardness = 0.8f }, Who.Check);
+        for (int i = 0; i < 40; i++) { brush.Dab(90 + i % 10 * 8, -150 + i % 10 * 6); r.Step(); rr.Render(bridge.Active); }
+        brush.End();
+        r.Step(); rr.Render(bridge.Active);   // the frame that starts its rebuild
+        for (int i = 0; i < 200 && terrain.Settling; i++) { r.Step(); rr.Render(bridge.Active); }
+        Expect.That(!terrain.Settling, "the kept stroke settles");
+        for (int i = 0; i < 3; i++) { r.Step(); rr.Render(bridge.Active); }
+        rr.Device.WaitIdle();
+        var kept = rr.RenderAndRead(bridge.Active);
+        Expect.That(k.Run("set Ground.Transform.localPosition (-1200, 0.001, -1200)", Who.Check).Ok, "the terrain lifted");
+        for (int i = 0; i < 3; i++) { r.Step(); rr.Render(bridge.Active); }
+        rr.Device.WaitIdle();
+        var whole = rr.RenderAndRead(bridge.Active);
+        int rowsOff = 0, moved = 0;
+        for (int i = 0; i < kept.Length; i += 4)
+        {
+            if (Math.Abs(kept[i] - whole[i]) + Math.Abs(kept[i + 1] - whole[i + 1]) + Math.Abs(kept[i + 2] - whole[i + 2]) > 6) rowsOff++;
+            if (Math.Abs(kept[i] - lodPx[i]) + Math.Abs(kept[i + 1] - lodPx[i + 1]) + Math.Abs(kept[i + 2] - lodPx[i + 2]) > 12) moved++;
+        }
+        if (rowsOff >= W * H / 2000) GpuDevice.WritePng(Path.Combine(Paths.Scratch(shot + "-kept"), "diff.png"), DiffPicture(kept, whole), W, H);
+        Expect.That(moved > 500, $"the kept stroke shows ({moved} pixels changed)");
+        Expect.That(rowsOff < W * H / 2000, $"the ground's changed rows light as a whole ground would ({rowsOff} pixels differ)");
+        // a stroke's end rebuilds only the chunks it moved, spread over frames: no frame much slower than a stroke's own
+        // (this machine's frame, whatever its GPU), and settled in a few
+        Expect.That(worst < stroking * 2 + 15, $"the slowest frame as a stroke's end settles takes {worst:F0} ms (a frame while stroking {stroking:F0} ms)");
+        string said = $"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame), {lodMs:F1} ms with far chunks coarser ({levels}, {lodOff:P2} of the picture changed, {nearLodOff:P2} of its near half beyond a 2 px shift); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB; a stroke's end settles over {settleFrames} frames, the slowest {worst:F0} ms (stroking {stroking:F0} ms), a kept one's ground off a whole one's in {rowsOff} pixels";
         Note.Add(said);
         return new Numbers(ms, lodMs, frameBytes, raise, paint, draws, lodOff, nearLodOff, levels);
     }

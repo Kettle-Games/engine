@@ -79,45 +79,105 @@ public sealed partial class SceneRenderer
 
     /// <summary>The ground's texture for coarser chunks: a texel a sample, x across and z down the rows, holding the
     /// smooth normal's x and z (as TerrainData.SampleNormal) and its world height in two halves (hi, rest), so the
-    /// faces and the shadow lookups come out as exact as the finest mesh's (a terrain isn't rotated or scaled). Made again when the heights' version changes (a stroke's end).</summary>
+    /// faces and the shadow lookups come out as exact as the finest mesh's (a terrain isn't rotated or scaled). When the heights' version changes (a stroke's end), only the rows that changed are made again and sent.</summary>
     GpuTexture GroundTexture(TerrainShading g, float originY)
     {
         if (g.Heights == null || g.Resolution < 2 || g.Heights.Length < g.Resolution * g.Resolution) return null;
-        if (groundTextures.TryGetValue(g, out var had) && had.version == g.Version && had.originY == originY && had.tex.Width == g.Resolution) return had.tex;
+        groundTextures.TryGetValue(g, out var had);
+        if (had != null && had.Version == g.Version && had.OriginY == originY && had.Tex.Width == g.Resolution) return had.Tex;
         using var _ = textureZone.Begin();
         int res = g.Resolution, n = res * res;
-        var bytes = System.Buffers.ArrayPool<byte>.Shared.Rent(n * 8);
-        var halves = MemoryMarshal.Cast<byte, Half>(bytes.AsSpan(0, n * 8));
+        var h = g.Heights;
+        if (had != null && had.Tex.Width == res && had.OriginY == originY && had.StepX == g.StepX && had.StepZ == g.StepZ)
+        {
+            // a stroke's end: only the rows whose heights changed (and their neighbours, whose normals read them) go up
+            had.Version = g.Version;
+            int z0 = -1, z1 = -1, x0 = res, x1 = -1;
+            for (int z = 0; z < res; z++)
+            {
+                var now = h.AsSpan(z * res, res); var was = had.Built.AsSpan(z * res, res);
+                int first = now.CommonPrefixLength(was);
+                if (first == res) continue;
+                int last = res - 1;
+                while (last > first && now[last] == was[last]) last--;
+                if (z0 < 0) z0 = z;
+                z1 = z; x0 = Math.Min(x0, first); x1 = Math.Max(x1, last);
+                now.CopyTo(was);
+            }
+            if (z0 < 0) return had.Tex;
+            z0 = Math.Max(0, z0 - 1); z1 = Math.Min(res - 1, z1 + 1); x0 = Math.Max(0, x0 - 1); x1 = Math.Min(res - 1, x1 + 1);
+            GroundTexels(g, originY, had.Pixels, x0, z0, x1, z1);
+            if (had.RowsFrom < 0) { had.RowsFrom = z0; had.RowsTo = z1; }
+            else { had.RowsFrom = Math.Min(had.RowsFrom, z0); had.RowsTo = Math.Max(had.RowsTo, z1); }
+            groundUploads.Add(had);
+            return had.Tex;
+        }
+        var ground = new Ground { Version = g.Version, OriginY = originY, StepX = g.StepX, StepZ = g.StepZ, Built = h[..n], Pixels = new byte[n * 8] };
+        GroundTexels(g, originY, ground.Pixels, 0, 0, res - 1, res - 1);
+        ground.Tex = Device.CreateTexture(res, res, GpuFormat.Rgba16F, ground.Pixels, "terrain ground");
+        if (had != null)
+        {
+            had.Tex.Dispose();
+            groundUploads.Remove(had);
+            // materials made with the old texture go with it
+            foreach (var key in terrainMaterials.Keys.Where(k => k.normals == had.Tex).ToList()) terrainMaterials.Remove(key);
+        }
+        groundTextures[g] = ground;
+        return ground.Tex;
+    }
+
+    // the texels of samples [x0, x1] x [z0, z1] (inclusive) into the ground's pixels
+    static void GroundTexels(TerrainShading g, float originY, byte[] pixels, int x0, int z0, int x1, int z1)
+    {
+        int res = g.Resolution;
+        var halves = MemoryMarshal.Cast<byte, Half>(pixels.AsSpan());
         var h = g.Heights;
         float sx = g.StepX, sz = g.StepZ;
-        for (int z = 0; z < res; z++)
-            for (int x = 0; x < res; x++)
+        for (int z = z0; z <= z1; z++)
+            for (int x = x0; x <= x1; x++)
             {
-                int x0 = Math.Max(0, x - 1), x1 = Math.Min(res - 1, x + 1), z0 = Math.Max(0, z - 1), z1 = Math.Min(res - 1, z + 1);
-                float dx = (h[z * res + x1] - h[z * res + x0]) / ((x1 - x0) * sx);
-                float dz = (h[z1 * res + x] - h[z0 * res + x]) / ((z1 - z0) * sz);
+                int xa = Math.Max(0, x - 1), xb = Math.Min(res - 1, x + 1), za = Math.Max(0, z - 1), zb = Math.Min(res - 1, z + 1);
+                float dx = (h[z * res + xb] - h[z * res + xa]) / ((xb - xa) * sx);
+                float dz = (h[zb * res + x] - h[za * res + x]) / ((zb - za) * sz);
                 var nn = Vector3.Normalize(new Vector3(-dx, 1, -dz));
                 float y = h[z * res + x] + originY;
                 var hi = (Half)y;
                 int i = (z * res + x) * 4;
                 halves[i] = (Half)nn.X; halves[i + 1] = (Half)nn.Z; halves[i + 2] = hi; halves[i + 3] = (Half)(y - (float)hi);
             }
-        had.tex?.Dispose();
-        GpuTexture tex;
-        try { tex = Device.CreateTexture(res, res, GpuFormat.Rgba16F, bytes.AsSpan(0, n * 8), "terrain ground"); }
-        finally { System.Buffers.ArrayPool<byte>.Shared.Return(bytes); }
-        // materials made with the old texture go with it
-        if (had.tex != null) foreach (var key in terrainMaterials.Keys.Where(k => k.normals == had.tex).ToList()) terrainMaterials.Remove(key);
-        groundTextures[g] = (tex, g.Version, originY);
-        return tex;
     }
 
-    readonly Dictionary<TerrainShading, (GpuTexture tex, int version, float originY)> groundTextures = new();
+    // a ground's texture with the heights and texels it was made from (kept so a stroke's end sends only its rows)
+    sealed class Ground
+    {
+        public GpuTexture Tex;
+        public int Version, RowsFrom = -1, RowsTo = -1;
+        public float OriginY, StepX, StepZ;
+        public float[] Built;
+        public byte[] Pixels;
+    }
+
+    readonly Dictionary<TerrainShading, Ground> groundTextures = new();
+    readonly List<Ground> groundUploads = new();
+
+    // with the frame's other uploads: the grounds' changed rows
+    void UploadGroundRows(GpuFrame frame)
+    {
+        foreach (var g in groundUploads)
+        {
+            if (g.RowsFrom < 0) continue;
+            int row = g.Tex.Width * 8;
+            frame.UploadRows(g.Tex, g.Pixels.AsSpan(g.RowsFrom * row, (g.RowsTo - g.RowsFrom + 1) * row), g.RowsFrom, g.RowsTo - g.RowsFrom + 1);
+            g.RowsFrom = g.RowsTo = -1;
+        }
+        groundUploads.Clear();
+    }
 
     void DisposeGround()
     {
-        foreach (var (t, _, _) in groundTextures.Values) t.Dispose();
+        foreach (var g in groundTextures.Values) g.Tex.Dispose();
         groundTextures.Clear();
+        groundUploads.Clear();
     }
 }
 
