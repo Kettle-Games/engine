@@ -51,6 +51,7 @@ public sealed partial class CommandText
             }
             case "restore":
             {
+                ch.Auto("before restore");
                 string file = FileArgument(s, gone: true);
                 ObjectId obj = default;
                 if (file == null) { var (o, c, f) = LooseAddress(s); if (!c.IsNone) throw new CommandError("restore takes an object or a file"); obj = o; }
@@ -60,6 +61,15 @@ public sealed partial class CommandText
                 return Answer.Yes($"#{e.Seq} {e.Label} ({e.Deltas.Count} changes)");
             }
             case "setup": s.End(); return Answer.Yes(ch.SetUp());
+            case "auto":
+            {
+                string w = s.AtEnd ? "" : s.Word(); s.End();
+                if (w is "on" or "off") ch.AutoOn = w == "on";
+                else if (w == "now") return Answer.Yes(ch.Auto("asked") is { } c ? "checkpoint " + c : "nothing to checkpoint");
+                else if (w != "") throw new CommandError("changes auto [on|off|now]");
+                return Answer.Yes(ch.AutoApplies ? $"automatic checkpoints on (after {Changes.IdleAfter.TotalSeconds:0} s idle, on closing, before get latest, switch and merge)"
+                    : ch.AutoOn ? "automatic checkpoints are on, but this project isn't set up for them (`changes setup`)" : "automatic checkpoints off");
+            }
             default: throw new CommandError($"changes: unknown \"{verb}\" (see `help`)");
         }
     }

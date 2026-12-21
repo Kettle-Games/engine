@@ -1205,4 +1205,25 @@ pausing for 125 ms. After that pause it ran frames back to back, and the session
 later. So lateness is now measured from when the probe had the edit to when the frame that showed it began, in 60 Hz
 frames by the frame thread's own clock: at most 2 (one may take 4). The count from sending, and the longest frame gap,
 are reported, not judged.
+Second macOS run: measuring by the frame clock alone failed the other way. The frame thread's `Thread.Sleep` overran
+by up to 130 ms, so the frame after arrival began late even though it was the very next frame. The wait is now the
+smaller of frames counted and frame-time elapsed.
+
+### Goal 6: one history with no seam (Dec 21)
+
+`HistoryStore` appends a line per History change (push, record, mark) and a `saved` line with scene hashes per save,
+keeping a copy of each scene as saved in `.kettle/history/`. On open, lines up to the last `saved` line rebuild the
+History without applying anything; later lines are dropped, since the session.log recovery re-creates them as before
+(recovered undos come back as plain edits, as they always did). An outside change is diffed from the saved copy with
+the command log paused, so it isn't replayed. The file is opened per line, not held, so a killed kernel leaks
+nothing. Kernel hooks are a few lines in History.cs, Kernel.cs and CommandLog.cs (engine's; told engine).
+
+### Goal 6: automatic checkpoints (Dec 21)
+
+`Changes.Auto(why)` saves and commits "auto (why): <Suggest()>" when the tree changed. It skips an open merge, and a
+repository without the Kettle merge driver registered, so plain checkouts aren't committed to unasked. `Idle(utcNow)`
+fires once per newest timeline entry after `IdleAfter` (60 s), at most every 10 s. `NeedClean` (get latest, switch,
+merge) and `changes restore` checkpoint first instead of refusing. The editor's interactive loop calls Idle and, on
+quit, Auto("closing"). Headless and session copies don't, since a session copy isn't the user's repository. Program.cs
+is editor's; told editor.
 

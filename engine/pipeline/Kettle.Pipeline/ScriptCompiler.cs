@@ -20,29 +20,38 @@ public static class ScriptCompiler
     /// assembly; give each hot-reload generation its own.</summary>
     public static Result Compile(string folder, string name, IEnumerable<string> references, IEnumerable<string> defines = null)
     {
-        var files = Directory.Exists(folder)
-            ? Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories).Where(f => !Ignored(folder, f)).OrderBy(f => f, StringComparer.Ordinal).ToArray()
-            : Array.Empty<string>();
+        var files = Sources(folder);
         var options = new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: defines);
         var trees = files.Select(f => CSharpSyntaxTree.ParseText(SourceText.From(File.ReadAllText(f), System.Text.Encoding.UTF8), options, f)).ToList();
         // the same implicit usings as the player build
         trees.Add(CSharpSyntaxTree.ParseText(SourceText.From(Kettle.Project.ScriptUsings, System.Text.Encoding.UTF8), options, "usings.g.cs"));
 
         var refs = Framework().Concat(references).Distinct(StringComparer.Ordinal).Select(p => MetadataReference.CreateFromFile(p));
-        var compilation = CSharpCompilation.Create(name, trees, refs, new CSharpCompilationOptions(
-            OutputKind.DynamicallyLinkedLibrary,
-            optimizationLevel: OptimizationLevel.Debug,
-            nullableContextOptions: NullableContextOptions.Disable,
-            allowUnsafe: false));
+        return Emit(CSharpCompilation.Create(name, trees, refs, Options), files.Length);
+    }
 
+    /// <summary>The scripts under <paramref name="folder"/> (not bin, obj or hidden folders), in a stable order.</summary>
+    internal static string[] Sources(string folder) => Directory.Exists(folder)
+        ? Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories).Where(f => !Ignored(folder, f)).OrderBy(f => f, StringComparer.Ordinal).ToArray()
+        : Array.Empty<string>();
+
+    /// <summary>Debug code (what the editor's hot reload patches), no nullable analysis, no unsafe code.</summary>
+    internal static readonly CSharpCompilationOptions Options = new(
+        OutputKind.DynamicallyLinkedLibrary,
+        optimizationLevel: OptimizationLevel.Debug,
+        nullableContextOptions: NullableContextOptions.Disable,
+        allowUnsafe: false);
+
+    internal static Result Emit(CSharpCompilation compilation, int files)
+    {
         using var dll = new MemoryStream();
         using var pdb = new MemoryStream();
         var emitted = compilation.Emit(dll, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
         var errors = emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(Describe).ToList();
         var warnings = emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).Select(Describe).ToList();
         return emitted.Success
-            ? new Result(dll.ToArray(), pdb.ToArray(), errors, warnings, files.Length)
-            : new Result(null, null, errors, warnings, files.Length);
+            ? new Result(dll.ToArray(), pdb.ToArray(), errors, warnings, files)
+            : new Result(null, null, errors, warnings, files);
     }
 
     static bool Ignored(string root, string file)
@@ -53,7 +62,7 @@ public static class ScriptCompiler
         return false;
     }
 
-    static string Describe(Diagnostic d)
+    internal static string Describe(Diagnostic d)
     {
         var span = d.Location.GetLineSpan();
         string where = span.IsValid ? $"{Path.GetFileName(span.Path)}({span.StartLinePosition.Line + 1},{span.StartLinePosition.Character + 1})" : "scripts";

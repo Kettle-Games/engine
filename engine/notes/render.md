@@ -870,6 +870,9 @@ drawn frames: about 80 full-screen marches, 60 of them only to move the sim alon
 every sixth sim step. The blits queue and run in order on the next drawn frame, which the check already relied on,
 so the cleared picture is pixel-identical (0 px off). Locally it takes 4.8 s. If the dropouts still happen, the next
 step is to split the check (picture / motion / late steps) so no single check holds the adapter that long.
+It dropped out a third time (editor's 4792cf9), so it is split now: `render-ground-fog` (the picture, none with no
+amount), `render-ground-fog-motion` (a body clears it; steps between drawn frames; a blit from before the step) and
+`render-ground-fog-late` (late steps keep their reset; 0 B a frame), each with its own renderer, about 2 s each here.
 
 ## Big terrains: chunks, culling and per-dab uploads (21 Dec, goal 11)
 
@@ -923,8 +926,8 @@ edge is a vertex of both chunks, so they meet without seams).
   resolution, steps or the terrain's height change. The first frame after a stroke's end went from about 140 ms to
   75 ms on lavapipe (stroking 50); terrain-scale's budget is the machine's own stroking frame x2 + 15 ms. Its kept
   flatten stroke mid-view checks the rows against a whole ground (43 px differ; 4135 with the rows not sent).
-- Not yet: bards-terrain-brush's "undone, the view differs from before in 2.80 %" (local, Bards only) fails without
-  these changes too; to look at.
+- bards-terrain-brush's "undone, the view differs from before in 2.80 %" came from a converted Bards made before
+  shader-map.json existed; converted again, it passes (0.36 %).
 - Not yet: a sculpt dab still re-sends whole
   rows of each chunk it touches (178 KB for Bards' 26 m brush); 64-cell chunks would halve that for 4x the draws.
   Grass maps: a detail dab uploads its rectangle too, but Bards' GrassField rebuilds from the map at the stroke's end.
@@ -979,3 +982,20 @@ by id; 0 B a frame).
   `capture-clip` (a live run at uneven steps with a speed change; the clip ends exactly where the live run did;
   180 pictures and 144000 samples for 3 s; 0 B a frame), `capture-social` (vertical sees 1.86x as high as a crop,
   1.78 expected; -14.0 LUFS from -32.9; square).
+
+### Script handlers and blits let go (21 Dec, engine's leak report)
+- `RenderPipelineManager`'s four static events register with Core's `ScriptHandlers` (its static constructor), so
+  `Runtime.Dispose` / `ScriptHost.Dispose` take a game's handlers out.
+- `Graphics.Blit`'s queue keeps its runtime in a `WeakReference` (was a static strong reference: the whole last
+  scene, and through it Bards' script context, held at exit), is emptied when its runtime is no longer current,
+  and on `ScriptHandlers.Forget`. `Graphics.BlitsQueued` for checks.
+- Check: `render-script-handlers` (a script on the four events, blitting each step, is collected after Dispose;
+  fails without the registration).
+
+### GPU objects in the leak report (21 Dec, engine's Leaks)
+- Counted kinds: GPU device, texture, buffer, shader, sampler, pipeline, readback. Each is made when its native
+  handle exists and freed on its first Dispose, so disposing twice counts once. An interlocked add, nothing allocated.
+- The checks' shared device and renderer (made by the first check that draws) are the runner's. The runner adds what
+  they made to that check's "before" (`RenderChecks.TakeShared`) and disposes them before the at-exit report
+  (`RenderChecks.Release`). `leak-report` compares against its own start, not the whole process. The fast suite
+  finds no other GPU leak, and no check needed a per-check allow.

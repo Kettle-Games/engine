@@ -120,11 +120,26 @@ public static class Graphics
 
     static BlitCommand[] blitQueue = new BlitCommand[4];
     static int blitCount;
-    static Runtime blitRuntime;
+    // the game's scripts let go (its runtime disposed): its queued blits, and their materials, go too
+    static Graphics() => ScriptHandlers.Owner(_ => { BlitsRan(); blitRuntime.SetTarget(null); });
+    static readonly WeakReference<Runtime> blitRuntime = new(null);   // weak: a finished game's runtime (its scenes, its scripts) isn't kept by a blit
 
     /// <summary>The blits asked for since the screen's renderer last ran them, in order: it runs them before it draws
     /// (scripts blit in Update, which may come before or after a frame's drawing).</summary>
-    internal static ReadOnlySpan<BlitCommand> Blits => ReferenceEquals(blitRuntime, Runtime.Current) ? blitQueue.AsSpan(0, blitCount) : default;
+    internal static ReadOnlySpan<BlitCommand> Blits
+    {
+        get
+        {
+            if (BlitRuntimeIsCurrent()) return blitQueue.AsSpan(0, blitCount);
+            if (blitCount > 0) BlitsRan();   // a runtime that's gone: its materials and textures let go
+            return default;
+        }
+    }
+
+    static bool BlitRuntimeIsCurrent() => blitRuntime.TryGetTarget(out var r) && r != null && ReferenceEquals(r, Runtime.Current);
+
+    /// <summary>The blits waiting for the screen's renderer (for checks and tools).</summary>
+    public static int BlitsQueued => Blits.Length;
 
     internal static void BlitsRan() { Array.Clear(blitQueue, 0, blitCount); blitCount = 0; }
 
@@ -143,7 +158,7 @@ public static class Graphics
     public static void Blit(Texture source, RenderTexture dest, Material mat, int pass = -1)
     {
         if (dest == null || !RunsBlit(mat)) { BlitNotYet(); return; }
-        if (!ReferenceEquals(blitRuntime, Runtime.Current)) { BlitsRan(); blitRuntime = Runtime.Current; }
+        if (!BlitRuntimeIsCurrent()) { BlitsRan(); blitRuntime.SetTarget(Runtime.Current); }
         // nothing drawing them (no screen, or a long load): the latest only, up to a few frames' worth; a reset in a
         // step let go is kept by the next (the fog's first step fills its window, which nothing else does)
         if (blitCount == 64)

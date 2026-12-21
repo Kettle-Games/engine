@@ -5,6 +5,7 @@ using Kettle.Platform;
 
 // kettle: the editor program. Opens a project and runs its game live (a window, or headless with a script), or:
 // build, targets, do, new, render, serve, merge-driver (git runs this one).
+if (HotPatchLaunch.Needed(args)) return HotPatchLaunch.Run(args);   // with method patches allowed
 // modules' cookers (.glb into .kmodel, images into KTX2) join the pipeline's
 foreach (var c in Kettle.Render.Import.RenderCookers.ForTargets()) Kettle.Pipeline.Cookers.Register(c.Extension, c.Settings, c.Cook);
 if (Environment.GetEnvironmentVariable("KETTLE_PROFILE") == "1")
@@ -604,7 +605,16 @@ static class Cli
     }
 
     static readonly DateTime Started = StartTime();
-    static DateTime StartTime() { using var self = System.Diagnostics.Process.GetCurrentProcess(); return self.StartTime; }
+    static DateTime StartTime()
+    {
+        if (long.TryParse(Environment.GetEnvironmentVariable(HotPatchLaunch.StartedVariable), System.Globalization.CultureInfo.InvariantCulture, out long ticks))
+        {
+            Environment.SetEnvironmentVariable(HotPatchLaunch.StartedVariable, null);   // not for programs this one starts
+            return new DateTime(ticks, DateTimeKind.Utc).ToLocalTime();   // started again by HotPatchLaunch: from the first start
+        }
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        return self.StartTime;
+    }
     /// <summary>Milliseconds since the process started (the runtime's own start included).</summary>
     static double SinceStart() => (DateTime.Now - Started).TotalMilliseconds;
 
@@ -743,6 +753,7 @@ static class Cli
                 if (at != 0 && Environment.TickCount64 - at > 250 && Interlocked.CompareExchange(ref changedAt, 0, at) == at)
                     session.ReloadScripts();
                 session.PumpSession();
+                if (session.Kernel.Session == null) session.Kernel.Changes.Idle(DateTime.UtcNow);   // a checkpoint by itself once idle (goal 6)
                 if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
                 if (runner == null || runner.Done) InputDevices.Read();   // the script's input until it ends, then yours
                 double now = clock.Elapsed.TotalSeconds;
@@ -771,6 +782,9 @@ static class Cli
             File.WriteAllLines(Path.Combine(output, "shell-commands.kcmd"), sent);
         }
         int saved = session.Kernel.Save();
+        if (!headless && session.Kernel.Session == null)
+            try { if (session.Kernel.Changes.Auto("closing") is { } c) Log.Info("checkpoint " + c + " (closing)"); }
+            catch (Kettle.Kernel.CommandError e) { Log.Warn("checkpoint on closing: " + e.Message); }
         foreach (var p in session.Runtime.Problems) Log.Warn("problem: " + p);
         if (runner?.Failure != null) { Log.Error(runner.Failure); return 1; }
         if (runner != null)

@@ -202,7 +202,7 @@ static class ChangesRemoteChecks
         Ok(K, "redo");
         No(K, $"changes restore sounds/never.wav from {first}", "didn't exist");
 
-        Ok(K, "changes save \"restored\"");
+        Ok(K, "changes auto now");   // what the restores did is in a checkpoint (each restore made one before itself)
         Expect.Equal("", Git(dir, "diff", "--stat", first, "--", Jump, Land, Rock), "the three files are as they were at the first checkpoint");
         Note.Add("a closed prefab, an overwritten sound and a deleted one restored from a checkpoint, each one undoable step; the deleted file keeps its ID");
     }

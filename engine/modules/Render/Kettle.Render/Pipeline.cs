@@ -22,6 +22,15 @@ public static class RenderPipelineManager
     public static event Action<ScriptableRenderContext, Camera> beginCameraRendering;
     public static event Action<ScriptableRenderContext, Camera> endCameraRendering;
 
+    // a game's handlers go with its scripts (ScriptHandlers.Forget, when its runtime or script host is let go)
+    static RenderPipelineManager() => ScriptHandlers.Owner(a =>
+    {
+        beginContextRendering = ScriptHandlers.Without(beginContextRendering, a);
+        endContextRendering = ScriptHandlers.Without(endContextRendering, a);
+        beginCameraRendering = ScriptHandlers.Without(beginCameraRendering, a);
+        endCameraRendering = ScriptHandlers.Without(endCameraRendering, a);
+    });
+
     internal static void BeginContext(List<Camera> cameras) { try { beginContextRendering?.Invoke(default, cameras); } catch (Exception e) { Failed("beginContextRendering", e); } }
     internal static void EndContext(List<Camera> cameras) { try { endContextRendering?.Invoke(default, cameras); } catch (Exception e) { Failed("endContextRendering", e); } }
     internal static void BeginCamera(Camera camera) { try { beginCameraRendering?.Invoke(default, camera); } catch (Exception e) { Failed("beginCameraRendering", e); } }

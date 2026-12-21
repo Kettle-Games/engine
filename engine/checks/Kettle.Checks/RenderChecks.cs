@@ -166,6 +166,7 @@ static class RenderChecks
         if (noGpu != null) throw new SkipCheck(noGpu);
         if (Environment.GetEnvironmentVariable("KETTLE_GPU_DEBUG") == "1" && GpuDevice.ChooseDriver() == "direct3d12")
             D3D12Diagnostics.Enable();   // DRED, so a lost device can say where it stopped
+        var before = Leaks.Counts();
         try { device = new GpuDevice(headless: true, W, H, "checks"); D3D12Diagnostics.Capture(); }
         catch (InvalidOperationException e)
         {
@@ -174,7 +175,24 @@ static class RenderChecks
         }
         var cache = new ContentCache(Path.Combine(Paths.Engine, ".artifacts", "shader-cache"));
         renderer = new SceneRenderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache), W, H);
+        var after = Leaks.Counts();
+        for (int i = 0; i < after.Length; i++) after[i] -= i < before.Length ? before[i] : 0;
+        sharedMade = after;
         return renderer;
+    }
+
+    static long[] sharedMade;
+
+    /// <summary>What the checks' shared device and renderer added to the leak counts, if the check just run made them
+    /// (the runner doesn't count them against it), else null. Taken once.</summary>
+    internal static long[] TakeShared() { var s = sharedMade; sharedMade = null; return s; }
+
+    /// <summary>The shared renderer and device let go (the runner's end, before the leak report).</summary>
+    internal static void Release()
+    {
+        try { renderer?.Dispose(); } catch (Exception) { }
+        try { device?.Dispose(); } catch (Exception) { }
+        renderer = null; device = null; sharedMade = null;
     }
 
     static LiveScene Meadow(out Runtime r)

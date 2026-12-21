@@ -23,7 +23,11 @@ public sealed class GpuReadback : IDisposable
         back = device.Back; Width = width; Height = height; Slots = slots;
         buffers = new nint[slots]; fences = new nint[slots]; frames = new long[slots];
         for (int i = 0; i < slots; i++) buffers[i] = back.CreateDownload(Bytes);
+        Alive.Made();
     }
+
+    static readonly Leaks.Kind Alive = Leaks.Of("GPU readback");   // the leak report
+    bool freed;
 
     /// <summary>Records the copy of <paramref name="target"/> into a free buffer; false if none is free or the size
     /// differs (the frame is dropped).</summary>
@@ -61,6 +65,7 @@ public sealed class GpuReadback : IDisposable
 
     public void Dispose()
     {
+        if (!freed) { freed = true; Alive.Freed(); }
         if (!back.Alive) return;
         for (int i = 0; i < Slots; i++)
         {
