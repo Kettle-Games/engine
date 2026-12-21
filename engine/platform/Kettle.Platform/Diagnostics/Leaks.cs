@@ -53,15 +53,16 @@ public static class Leaks
     }
 
     /// <summary>What is alive now beyond <paramref name="before"/> (from <see cref="Counts"/>): "2 GPU textures,
-    /// 1 physics world", or null when nothing is.</summary>
-    public static string Since(long[] before)
+    /// 1 physics world", or null when nothing is. Kinds named in <paramref name="except"/> aren't reported (a check
+    /// that keeps something on purpose for the checks after it).</summary>
+    public static string Since(long[] before, string[] except = null)
     {
         StringBuilder sb = null;
         lock (kinds)
             for (int i = 0; i < kinds.Count; i++)
             {
                 long n = kinds[i].Live - (before != null && i < before.Length ? before[i] : 0);
-                if (n <= 0) continue;
+                if (n <= 0 || (except != null && Array.IndexOf(except, kinds[i].Name) >= 0)) continue;
                 (sb ??= new()).Append(sb.Length > 0 ? ", " : "").Append(n).Append(' ').Append(kinds[i].Name).Append(n == 1 ? "" : "s");
             }
         return sb?.ToString();
