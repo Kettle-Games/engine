@@ -1,0 +1,115 @@
+# Kettle for agents
+
+Everything the editor does is a command line, so an agent can run Kettle without a screen, read the world with
+queries, see it in screenshots, change it and take its changes back. There are three ways in. All of them speak the
+same command language (`kettle do help` lists it):
+
+| Way | When |
+| --- | --- |
+| `kettle mcp` | An MCP server for Claude Code and other agents. It holds one project open headless, or a copy joined to a shared session. |
+| `kettle do "<line>" …` | One-off lines against a project folder, or `--join` a running session. |
+| `kettle --headless --script x.kcmd` | A script of lines, run in order: frames, screenshots (`shot`) and input included. |
+
+## Set up the MCP server (Claude Code)
+
+First build the editor once:
+
+```sh
+dotnet build engine/hosts/Editor -c Release
+```
+
+Then add the server. Use the built program, not `dotnet run`: that prints build output on stdout, which is the
+protocol's channel.
+
+```sh
+claude mcp add kettle -- dotnet engine/hosts/Editor/bin/Release/net10.0/linux-x64/kettle.dll mcp --project engine/games/Meadow
+```
+
+On Windows the folder is `win-x64`, and on a Mac `osx-arm64`. Or add the same server to the project's `.mcp.json`:
+
+```json
+{ "mcpServers": { "kettle": { "command": "dotnet",
+  "args": ["engine/hosts/Editor/bin/Release/net10.0/linux-x64/kettle.dll", "mcp", "--project", "engine/games/Meadow"] } } }
+```
+
+`kettle mcp` options:
+
+| Option | What it does |
+| --- | --- |
+| `--project DIR` | The project to open (the current folder by default). |
+| `--size WxH` | Screenshot size (1280x720 by default). |
+| `--shell level\|studio` | Start with an editor view to aim, rather than the game's camera. |
+| `--no-render` | No GPU, so no screenshots. Use it on a machine with no GPU. |
+| `--attach` | Attach to the editor the user is in, on this machine. It must have been opened with `kettle share --project DIR` (see below). |
+| `--join HOST:PORT --token T [--name N] [--role agent]` | Join a `kettle serve` session instead of editing the files. Your edits go through the host, people see them live, and roles and folders apply. An invite link works too: `kettle invite --role agent`. |
+
+## Attach to the editor the user is in (voice and AI tools)
+
+A tool that runs all the time beside the user (a voice assistant, an AI pair) attaches to the editor they already
+have open, so its edits show in their view at once and sit in the same history.
+
+1. Open the editor with `kettle share --project DIR`. This is the editor with a session: the user is its owner. Once
+   they're in, it writes `DIR/.kettle/attach.json`, holding the loopback address and an agent's invite, and removes
+   it when the share ends.
+2. Start the tool's server with `kettle mcp --attach --project DIR [--name voice]`. It joins that session as an agent
+   and edits a copy of its own (`DIR/.kettle/agent`): two editors can't write one folder. If nothing is sharing the
+   folder, it says so and how to start one.
+
+Everything below works the same attached: your edits appear in the user's editor and feed as an agent's. `undo`
+takes back only yours, and `run save` saves the shared project.
+
+## The loop: look, change, check, undo
+
+1. **Look.** Use `objects` (a path's children, or every object with a component) and `query` (`get World/Oak`,
+   `get World/Oak.Transform.localPosition`, `children root`, `count objects`, `history`). Use `screenshot` for a
+   picture. With no shell it shows the game's camera; after `run shell level`, `look_at: "X Y Z [DIST [YAW PITCH]]"`
+   aims the editor view.
+2. **Change.** `run` takes lines, one per line. For example:
+   - `place prefabs/pine.prefab.json at (4, 0, 1) as "Agent Pine"`
+   - `create Lamp in World with Transform localPosition=(1, 0, 2) with Shape mesh=cylinder`
+   - `set World/Oak.Transform.localPosition (5, 0, -2)`
+   - `file create …`, `terrain raise …`
+
+   The answer lists every change it made, marked as yours (`#12 agent: create Agent Pine (3 object created)`).
+3. **Check.** Query the values, or `run expect World/Oak.Transform.localPosition == (5, 0, -2)`. Take a screenshot
+   and compare it with the one before. Pause the game first (`game pause`), so only your edits change the picture.
+   Read the `log` tool for script errors.
+4. **Undo.** `undo` takes back your last change (or `steps: N`), as Ctrl Z does. In a shared session it is your own
+   undo: other people's edits stay.
+5. **Save.** Nothing is written to the project's files until `run save`. Unsaved edits are kept in
+   `.kettle/session.log`, so a killed server's work comes back when the project reopens.
+
+The running game follows every edit at once: there's no play mode to enter. `game` is for when the game's state
+matters: `play` starts the scene from the saved data, `stop` goes back to editing, and `pause`, `resume`,
+`step frames:N` and `advance frames:N` move it on. The game only moves on when a tool call runs frames, so two calls
+in a row see the same frame unless you advance.
+
+## When a line is refused
+
+A refused line says why: the line, its number and the kernel's reason. Nothing after it runs. Lines before it have
+already happened and are listed under `changed:`. Common fixes:
+
+- **Names with spaces need quotes:** `as "Agent Pine"`, `select "Old Rock"`.
+- **Paths start from the top:** `World/Oak`, not `Oak`. Use `objects` to see them.
+- **Positions are vectors:** `(x, y, z)`. In `create`, `at N` is a child index, not a position.
+- **`query` only reads.** It refuses `set`, `create` and the like, and names the tool that would work (`run`).
+- **The help tool** prints the whole command language, with an example of each command.
+
+## What's under it
+
+- `kettle mcp` is the editor's own headless session. The same kernel, live game and renderer that `--headless`
+  scripts use.
+- Each tool is a few command lines, so whatever an agent does here can also be written as a script.
+- The protocol is our own small JSON-RPC over stdio (`engine/hosts/Mcp`): newline-delimited JSON with MCP versions
+  2024-11-05 to 2025-06-18, `initialize`, `ping`, `tools/list` and `tools/call`. Screenshots come back as PNG image
+  content.
+- `kettle share` writes `.kettle/attach.json` (git and the file index skip `.kettle`); the agent's invite in it is a
+  loopback session's, valid until revoked.
+- The checks:
+  - `mcp-protocol`: the protocol and every tool's arguments, against a stand-in engine.
+  - `mcp-meadow`: Meadow driven as an agent would. It places a pine and sees it in a screenshot, has a line refused
+    with a reason, undoes the pine back to an identical picture, saves to the file, and joins a `kettle serve` to do
+    the same through the session.
+  - `mcp-attach`: `kettle share` with a script standing in for the user, waiting for the agent's edit, and
+    `kettle mcp --attach` placing it. The user's editor has the edit and saves it. Attaching where nothing is
+    shared says how to start a share.

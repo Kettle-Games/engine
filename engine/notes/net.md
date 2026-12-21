@@ -1069,3 +1069,39 @@ them no longer empty the log.
   old path, which recovery couldn't find. Other file commands still leave scenes unwritten. Inside an open group no save happens (the
   group's earlier parts aren't logged yet). A delete needs the scene closed, and close already writes it.
 - session-file-edit-cost's pump bound is 500 ms (a loose guard; CI once took 200 ms): the scene's unchanged mtime is the proof.
+
+## kettle mcp (goal 5, Dec 21)
+- `hosts/Mcp/Kettle.Mcp` (mine): McpServer (JSON-RPC over stdio, our own: ModelContextProtocol on NuGet is
+  Apache-2.0, not MIT, and brings Microsoft.Extensions.Hosting/AI) and AgentTools (the catalog over IAgentHost).
+  Layer "kernel", depends on Core only.
+- `hosts/Editor/McpVerb.cs` (editor's folder, told them): the adapter over Session + ScriptRunner. Each call is a
+  fresh ScriptRunner over the call's lines (so `hold` doesn't last between calls: Input.Clear in its ctor), then one
+  frame. The game advances only when a call runs frames; between calls a joined copy pumps the session.
+- `--attach` (goal 7): share writes .kettle/attach.json ({at, token (agent invite), pid}) when the server says
+  "<owner> joined". Not before: a tool that came and went first would end the --until-empty session before the owner
+  dialled (seen: the owner got "connection refused"). mcp mirrors the project into .kettle/agent with ShareVerb.Mirror
+  (two kernels can't share a folder: the log and saves would collide). A dead pid means a stale file: refused with
+  how to start a share.
+- Screenshots leave the shell's overlay out (Renderer.Overlay = null for the read) unless ui=true.
+- `kettle do --no-save` leaves its edits in the command log, so the next open recovers them (seen while testing
+  refusals): maybe meant ("like a killed editor"), maybe not. Engine's/editor's call.
+
+### Kernel answers that don't help an agent (sent to engine, Dec 21)
+Refused without saying what would work:
+1. `create Pine at (2, 0, 3)`: "The input string '(2,' was not in a correct format." (a raw .NET message; `at` is a
+   child index). Say: "at takes a child index; to put it somewhere: with Transform localPosition=(x, y, z), or place".
+2. `open nope.scene.json`: "error: Could not find file '/abs/path…'" (an exception, not a refusal). List the scenes.
+3. `set Oak.Transform…` / `delete Nope` / `select Nope`: "no object "Oak" in scenes/…". Suggest the nearest paths
+   ("World/Oak").
+4. `set World/Oak.Transfrom.localPosition …`: "Oak has no Transfrom". List its components.
+5. `place … at 4 0 1`: "unexpected "0" (expected in, at or as)". Say "at takes (x, y, z)".
+6. `rename World/Oak`, `create` with no name: "expected a name or "text"". Give the usage line.
+7. `step` with nothing running: "no game is running". Say "play first".
+8. `frobnicate`: "unknown command". Suggest the nearest command and `help`.
+9. `file move nope.txt …`, `place prefabs/nope…`: "no file …". Suggest near names or `files`.
+Accepted though wrong (worse for an agent: nothing says so):
+10. `set World/Oak.Transform.position (1, 0, 2)`: sets a field Transform doesn't have (it's localPosition).
+11. `set World/Oak.Transform.localPosition 5` and `(1, 0)`: a number or a 2-vector into a 3-vector field.
+12. `set World/Oak.Shape.color red`: a word into a colour.
+13. `add World/Oak Nope`: an unknown component type; `count Nope` and `get World/Oak.Shape.colour` answer 0 and
+    "(default)" for unknown names.

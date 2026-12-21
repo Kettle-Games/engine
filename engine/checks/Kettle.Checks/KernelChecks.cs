@@ -364,6 +364,66 @@ static class KernelChecks
         Note.Add($"{k2.Workspace.Files.All.Count()} files indexed; ids survive move, rename, delete+undo");
     }
 
+    /// <summary>Files moved or renamed outside the editor (git, the file manager, an agent) keep their IDs, so the
+    /// scenes that use them keep working: by content when the local cache knows it, else by a unique file name.
+    /// Anything ambiguous gets a new ID rather than the wrong one.</summary>
+    [Check("files-moved-outside", Order = 14)]
+    static void FilesMovedOutside()
+    {
+        string dir = Meadow("files-moved-outside");
+        ObjectId bark, jump, note;
+        using (var k = Kernel.Kernel.Open(dir))
+        {
+            Ok(k, "file create textures/bark.png PNG");
+            Ok(k, "set World/Oak.Shape.texture asset:textures/bark.png");
+            Ok(k, "save");
+            bark = k.Workspace.Files.Get("textures/bark.png").Id;
+            jump = k.Workspace.Files.Get("sounds/jump.wav").Id;
+            File.WriteAllText(Path.Combine(dir, "note.txt"), "one");
+        }
+        using (var k = Kernel.Kernel.Open(dir)) note = k.Workspace.Files.Get("note.txt").Id;
+
+        // renamed and moved at once: matched by content
+        Directory.CreateDirectory(Path.Combine(dir, "art"));
+        File.Move(Path.Combine(dir, "textures/bark.png"), Path.Combine(dir, "art/oak.png"));
+        // a different file replaces note.txt under another name: not a move
+        File.Delete(Path.Combine(dir, "note.txt"));
+        File.WriteAllText(Path.Combine(dir, "todo.txt"), "two!");
+        using (var k = Kernel.Kernel.Open(dir))
+        {
+            var f = k.Workspace.Files;
+            Expect.That(f.Get("textures/bark.png") == null, "old path gone from the index");
+            Expect.Equal(bark, f.Get("art/oak.png")?.Id ?? ObjectId.None, "renamed outside: id kept (by content)");
+            Expect.That(f.Moved.Contains(("textures/bark.png", "art/oak.png")), "reported as moved");
+            Expect.That(f.Get("note.txt") == null && f.Get("todo.txt") != null && f.Get("todo.txt").Id != note, "different content, different name: a new id");
+            Ok(k, "uses art/oak.png");
+            Expect.That(Ok(k, "uses art/oak.png").Contains("Oak.Shape.texture"), "the scene still uses it");
+            Ok(k, "save");   // no edit needed: the scene's stored path is stale, so it's written
+            Expect.That(File.ReadAllText(Path.Combine(dir, MeadowScene)).Contains("\"art/oak.png\""), "scene saved with the new path");
+        }
+
+        // a fresh clone has no cache: a file that kept its name but changed folder still keeps its id
+        Directory.Delete(Path.Combine(dir, ".kettle", "cache"), recursive: true);
+        Directory.CreateDirectory(Path.Combine(dir, "audio"));
+        File.Move(Path.Combine(dir, "sounds/jump.wav"), Path.Combine(dir, "audio/jump.wav"));
+        using (var k = Kernel.Kernel.Open(dir))
+            Expect.Equal(jump, k.Workspace.Files.Get("audio/jump.wav")?.Id ?? ObjectId.None, "moved with no cache: id kept (by name)");
+
+        // two identical files swapped for two new names: ambiguous, so neither is guessed
+        File.WriteAllText(Path.Combine(dir, "a.txt"), "same");
+        File.WriteAllText(Path.Combine(dir, "b.txt"), "same");
+        ObjectId a, b;
+        using (var k = Kernel.Kernel.Open(dir)) { a = k.Workspace.Files.Get("a.txt").Id; b = k.Workspace.Files.Get("b.txt").Id; }
+        File.Move(Path.Combine(dir, "a.txt"), Path.Combine(dir, "c.txt"));
+        File.Move(Path.Combine(dir, "b.txt"), Path.Combine(dir, "d.txt"));
+        using (var k = Kernel.Kernel.Open(dir))
+        {
+            var c = k.Workspace.Files.Get("c.txt").Id; var d = k.Workspace.Files.Get("d.txt").Id;
+            Expect.That(c != a && c != b && d != a && d != b, "ambiguous moves get new ids");
+        }
+        Note.Add("ids survive renames and moves made outside the editor (by content, or by name with no cache)");
+    }
+
     [Check("crash-recovery", Order = 15)]
     static void Recovery()
     {

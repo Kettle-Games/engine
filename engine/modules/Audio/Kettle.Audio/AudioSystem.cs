@@ -38,8 +38,8 @@ public sealed class AudioSystem : IRuntimeSystem, IDisposable
         ProjectRoot = Path.GetFullPath(projectRoot ?? ".");
         Offline = offline;
         mixer = new Mixer(Math.Clamp(sampleRate, 8000, 192000));
-        if (offline) ReserveCapture(10);
-        else output = SdlOutput.Open(mixer, runtime, driver);
+        // offline capture grows on its first captured block (30 s at once), so a run with Capture off keeps nothing
+        if (!offline) output = SdlOutput.Open(mixer, runtime, driver);
     }
 
     /// <summary>Live and a device is playing (false offline or when running silent).</summary>

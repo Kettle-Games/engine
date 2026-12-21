@@ -1,11 +1,11 @@
 # Bards' port: what Kettle needs to know about Bards, kept outside the engine
 
 Kettle is a general engine; Bards is its first game. Bards stays a Unity project in its own repository; Kettle reads it
-in place and never writes to it. Everything game-specific about porting and drawing Bards lives here, written by us.
-Nothing in this folder is copied from Bards' own repository.
+in place and never writes to it. Everything game-specific about bringing Bards over lives here, written by us. Nothing
+in this folder is copied from Bards' own repository. See `modules/Unity/Kettle.Unity.Import/PortPlan.cs`.
 
 - `port.json`: the project's name, where a Bards clone is usually found (`source`), scripts left out (`drop`), the
-  folder of replacements and the shader map. See `modules/Unity/Kettle.Unity.Import/PortPlan.cs`.
+  folder of replacements, the shader map, the folder of shaders, and settings for the converted kettle.project.json.
 - `replacements/`: hand-written Kettle scripts. One named like a Bards script stands in for it; one that matches none
   is added (an API Bards uses from a package Kettle doesn't have). They're written for Kettle, not copied from Bards.
 - `shader-map.json`: Bards' shader, property and global names → Kettle's neutral ones (docs/Shaders.md). The

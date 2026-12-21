@@ -3,7 +3,9 @@
   "source": ["$KETTLE_BARDS", "../../bards", "C:/Projects/bards"],
   "drop": ["Assets/Scripts/SoundGym/"],
   "replacements": "replacements",
+  "shaderMap": "shader-map.json",
   "project": {
-    "scatter": { "type": "ScatterField", "colliders": "colliderRoot", "buildColliders": "BuildColliders" }
+    "scatter": { "type": "ScatterField", "colliders": "colliderRoot", "buildColliders": "BuildColliders" },
+    "icons": { "Atmosphere": "sky", "GroundFog": "sky", "DayNightCycle": "sky", "MusicZone": "music", "WaterBody": "water", "ScatterField": "scatter" }
   }
 }
