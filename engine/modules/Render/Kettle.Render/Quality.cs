@@ -44,7 +44,7 @@ public sealed partial class SceneRenderer
                 if (!toldUltra)
                 {
                     toldUltra = true;
-                    var caps = Device.Capabilities;
+                    var caps = Capabilities;
                     Log.Info(RayTracing ? $"ultra: ray-traced passes on ({caps})"
                         : $"ultra: its settings without ray-traced passes: {(caps.RayQuery ? "the GPU has ray queries but this back end can't reach them" : "no ray queries")} ({caps})");
                 }
@@ -56,7 +56,10 @@ public sealed partial class SceneRenderer
 
     /// <summary>The ultra tier's ray-traced passes can run: the GPU has ray queries and the device's back end reaches
     /// them (never on SDL3 GPU; milestone 15's direct back ends).</summary>
-    public bool RayTracing => quality == RenderQuality.Ultra && Device.Capabilities is { RayQuery: true, BackEndHas: true };
+    public bool RayTracing => quality == RenderQuality.Ultra && Capabilities is { RayQuery: true, BackEndHas: true };
+
+    /// <summary>What the GPU can do beyond SDL3 GPU (asked once a device, on first use).</summary>
+    public Kettle.Gpu.Vulkan.GpuCapabilities Capabilities => Kettle.Gpu.Vulkan.GpuCapabilities.Of(Device);
 
     /// <summary>"low", "medium", "high" or "ultra" (any case).</summary>
     public static bool TryParseQuality(string s, out RenderQuality q) => Enum.TryParse(s, ignoreCase: true, out q) && Enum.IsDefined(q);

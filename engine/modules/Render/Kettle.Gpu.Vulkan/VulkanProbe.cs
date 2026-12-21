@@ -1,62 +1,11 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Kettle.Platform;
 
-namespace Kettle.Platform;
-
-/// <summary>What the GPU under the device can do beyond SDL3 GPU's portable set: what the ultra tier's passes need
-/// (ray queries over acceleration structures, mesh shaders, bindless descriptors). Read once, when first asked.
-/// <see cref="BackEndHas"/> says whether the back end in use can reach them: SDL3 GPU never can, so on it the ultra tier
-/// is its settings without the ray-traced passes.</summary>
-public sealed class GpuCapabilities
-{
-    /// <summary>VK_KHR_acceleration_structure + VK_KHR_ray_query (DXR 1.1, Metal ray queries: once those back ends exist).</summary>
-    public bool RayQuery { get; init; }
-    /// <summary>VK_KHR_ray_tracing_pipeline.</summary>
-    public bool RayTracingPipeline { get; init; }
-    /// <summary>VK_EXT_mesh_shader.</summary>
-    public bool MeshShaders { get; init; }
-    /// <summary>VK_EXT_descriptor_indexing (bindless) with buffer device addresses.</summary>
-    public bool Bindless { get; init; }
-    /// <summary>The adapter the answers are for (the GPU API's own name for it), or why there are none.</summary>
-    public string Source { get; init; } = "";
-    /// <summary>The device's back end: "sdl" today (a direct one at milestone 15).</summary>
-    public string BackEnd { get; init; } = "sdl";
-    /// <summary>The back end can use what the GPU has (false on SDL3 GPU, whatever the GPU).</summary>
-    public bool BackEndHas => BackEnd != "sdl";
-
-    public static readonly GpuCapabilities None = new() { Source = "not asked" };
-
-    public override string ToString()
-    {
-        var sb = new StringBuilder();
-        void Add(bool on, string name) { if (on) sb.Append(sb.Length > 0 ? ", " : "").Append(name); }
-        Add(RayQuery, "ray queries"); Add(RayTracingPipeline, "ray tracing pipelines"); Add(MeshShaders, "mesh shaders"); Add(Bindless, "bindless");
-        return $"{(sb.Length > 0 ? sb.ToString() : "none of the ultra features")} ({Source}; back end {BackEnd})";
-    }
-
-    /// <summary>Asks the GPU API for the adapter named <paramref name="adapter"/> (SDL's name for it). Only Vulkan is
-    /// asked today: a throwaway instance, the device whose name matches, its extensions. Nothing is kept.</summary>
-    internal static GpuCapabilities Probe(string driver, string adapter)
-    {
-        if (driver != "vulkan") return new GpuCapabilities { Source = $"{driver}: not asked until its direct back end" };
-        try { return VulkanProbe.Ask(adapter); }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
-        {
-            return new GpuCapabilities { Source = "vulkan: " + e.Message };
-        }
-    }
-}
-
-public sealed unsafe partial class GpuDevice
-{
-    GpuCapabilities capabilities;
-
-    /// <summary>What the GPU can do beyond SDL3 GPU (asked once, on first use; never per frame).</summary>
-    public GpuCapabilities Capabilities => capabilities ??= GpuCapabilities.Probe(Driver, Adapter);
-}
+namespace Kettle.Gpu.Vulkan;
 
 /// <summary>Just enough Vulkan, by hand, to list a device's extensions (no bindings package for this).</summary>
-static unsafe class VulkanProbe
+public static unsafe class VulkanProbe
 {
     const uint ApplicationInfo = 0, InstanceCreateInfo = 1;
 
@@ -66,7 +15,19 @@ static unsafe class VulkanProbe
     [StructLayout(LayoutKind.Sequential)]
     struct VkInstanceCreateInfo { public uint sType; public void* pNext; public uint flags; public VkApplicationInfo* app; public uint layerCount; public byte** layers; public uint extensionCount; public byte** extensions; }
 
-    internal static GpuCapabilities Ask(string adapter)
+    /// <summary>For GpuCapabilities.Prober: only Vulkan is asked today (a throwaway instance, the device whose name
+    /// matches SDL's adapter, its extensions; nothing kept). D3D12 and Metal wait for their direct back ends.</summary>
+    public static GpuCapabilities Probe(string driver, string adapter)
+    {
+        if (driver != "vulkan") return new GpuCapabilities { Source = $"{driver}: not asked until its direct back end" };
+        try { return Ask(adapter); }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
+        {
+            return new GpuCapabilities { Source = "vulkan: " + e.Message };
+        }
+    }
+
+    static GpuCapabilities Ask(string adapter)
     {
         string lib = OperatingSystem.IsWindows() ? "vulkan-1.dll" : OperatingSystem.IsMacOS() ? "libvulkan.1.dylib" : "libvulkan.so.1";
         if (!NativeLibrary.TryLoad(lib, out var handle)) throw new DllNotFoundException($"no {lib}");

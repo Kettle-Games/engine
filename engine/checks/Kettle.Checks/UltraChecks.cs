@@ -11,8 +11,8 @@ static class UltraChecks
     static void Capabilities()
     {
         using var rr = RenderChecks.NewRenderer(64, 36);
-        var caps = rr.Device.Capabilities;
-        Expect.That(ReferenceEquals(caps, rr.Device.Capabilities), "asked once, then kept");
+        var caps = rr.Capabilities;
+        Expect.That(ReferenceEquals(caps, rr.Capabilities), "asked once, then kept");
         Expect.Equal("sdl", caps.BackEnd, "the back end");
         Expect.That(!caps.BackEndHas, "SDL3 GPU can't reach ray queries");
         bool lavapipe = rr.Device.Driver == "vulkan" && rr.Device.Adapter.Contains("llvmpipe", StringComparison.OrdinalIgnoreCase);
