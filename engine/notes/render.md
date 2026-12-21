@@ -1121,3 +1121,19 @@ docs/status/render/outside-reload-{before,after}.png.
 Found on the way: SceneRenderer.GroundTexture had a lambda capturing its locals, so its closure was allocated on every
 call: 64 B a frame for any terrain with coarser chunks (terrain-scale measured its frames at every sample only). The
 lambda is in a method of its own now.
+
+## River edges: smooth, a steady width (Coordinator's look at bards/terrain-river-after)
+
+The ribbon was wider than the channel's core (width + half a bank) so its edges went under the banks, and the edge
+seen was where the water plane cut the ground's triangles: on Bards' 2.3 m cells a staircase, traced white by the shore
+foam. Now:
+- The bed is carved flat to a cell and a half past the water's edge (the terrain file's own cell size), then rises
+  to the bank: every triangle under the ribbon is under the water.
+- The ribbon is exactly `width` wide, and marks its vertices in uv2 (across 0..1, the width, 1, 1); Kettle/Water fades
+  a marked ribbon's edges into the shallows over max(0.6 m, 15 % of the width). A Unity mesh's 2-number UV2 never
+  carries the mark, so Bards' own water meshes are untouched.
+- The bank stands a full lip over the water (was half): at bends the next stretch's bank overlaps the last one's water.
+- The wet paint and the mown grass reach just past the bed's flat (they spread over the whole channel before: a wide
+  grey ditch).
+terrain-river now samples the banks at 9 and 12 m, and checks the ground under the ribbon's edges is 0.3 m or more under
+the water. Pictures: docs/status/bards/terrain-river-*.png, docs/status/render/terrain-river-meadow-*.png.

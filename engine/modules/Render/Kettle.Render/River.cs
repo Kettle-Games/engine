@@ -53,6 +53,7 @@ public sealed class River : Renderer, IDrawsMeshes
         var normals = new Vector3[n * 2];
         var uv = new Vector2[n * 2];
         var flow = new Vector2[n * 2];
+        var edge = new List<Vector4>(n * 2);   // uv2: across (0 left, 1 right), the width (m), and Kettle's ribbon mark (1, 1)
         float along = 0;
         for (int i = 0; i < n; i++)
         {
@@ -66,6 +67,7 @@ public sealed class River : Renderer, IDrawsMeshes
             normals[2 * i] = normals[2 * i + 1] = Vector3.UnitY;
             uv[2 * i] = new Vector2(0, along / Math.Max(width, 0.1f)); uv[2 * i + 1] = new Vector2(1, along / Math.Max(width, 0.1f));
             flow[2 * i] = flow[2 * i + 1] = dir;
+            edge.Add(new Vector4(0, width, 1, 1)); edge.Add(new Vector4(1, width, 1, 1));
         }
         var tris = new int[(n - 1) * 6];
         for (int i = 0, t = 0; i < n - 1; i++)
@@ -79,6 +81,7 @@ public sealed class River : Renderer, IDrawsMeshes
         ribbon.normals = normals;
         ribbon.uv = uv;
         ribbon.SetUVs(1, flow);
+        ribbon.SetUVs(2, edge);   // the water shader fades the ribbon's edges into the shallows by these
         ribbon.triangles = tris;
         ribbon.RecalculateBounds();
     }

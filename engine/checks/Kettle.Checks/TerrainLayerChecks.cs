@@ -263,19 +263,25 @@ static class TerrainLayerChecks
         Expect.That(falls, "its surface never rises downstream");
         Expect.That(pts[0].Y > pts[^1].Y + 1, $"and falls along the slope ({pts[0].Y:F2} m to {pts[^1].Y:F2} m)");
         // the bed: under the surface by about the depth, mid-stream; the water under the ground either side
-        float worstBed = 0, dry = 0; int n = 0;
+        float worstBed = 0, dry = 0, shallow = 0; int n = 0;
         for (int i = 2; i < pts.Length - 2; i += 3)
         {
             var p = pts[i];
             worstBed = Math.Max(worstBed, MathF.Abs(H(p.X, p.Z) - (p.Y - 1.5f)));
             var q = pts[i + 1] - pts[i - 1];
             var side = Vector3.Normalize(new Vector3(q.Z, 0, -q.X));
-            foreach (float off in new[] { 6f, 9f })   // the bank's middle and its top (6 m wide, banks of 6 m)
+            // the bed's flat reaches a cell and a half (1.5 m here) past the water's 3 m and rises to 6 m; the banks over it
+            foreach (float off in new[] { 9f, 12f })   // the bank's middle and its top (banks of 6 m)
                 if (H(p.X + side.X * off, p.Z + side.Z * off) < p.Y || H(p.X - side.X * off, p.Z - side.Z * off) < p.Y) { dry++; break; }
+            // under the ribbon's edge (3 m out) the ground is under the water: the edge drawn is the ribbon's own
+            foreach (float off in new[] { 2.5f, 3f })
+                if (H(p.X + side.X * off, p.Z + side.Z * off) > p.Y - 0.3f || H(p.X - side.X * off, p.Z - side.Z * off) > p.Y - 0.3f) { shallow++; break; }
             n++;
         }
         Expect.That(worstBed < 0.35f, $"the bed {worstBed:F2} m off the surface less its depth at worst");
         Expect.That(dry == 0, $"the banks hold the water: {dry} of {n} places spill");
+        Expect.That(shallow == 0, $"the ground under the ribbon's edges a good way under the water: {shallow} of {n} places not");
+        Expect.That(water.widths.Length > 0 && water.widths.All(w => w == 6), "the ribbon as wide as the river all along");
         Expect.That(H(20, 1) < hump - 2, $"cut through the hump ({hump:F2} m to {H(20, 1):F2} m)");
         Expect.That(MathF.Abs(H(0, 40) - 4) < 0.01f, "away from it, the ground untouched");
         Ok(k, "undo");
