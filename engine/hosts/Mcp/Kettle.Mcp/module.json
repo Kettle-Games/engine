@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Mcp",
+  "layer": "kernel",
+  "assembly": "Kettle.Mcp",
+  "depends": ["Core"],
+  "checks": ["mcp-protocol", "mcp-meadow"],
+  "budget": {"assemblyKB": 96}
+}

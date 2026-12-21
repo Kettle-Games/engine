@@ -8,6 +8,9 @@
   <Folder Name="/kernel/">
     <Project Path="kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
   </Folder>
+  <Folder Name="/hosts/Mcp/">
+    <Project Path="hosts/Mcp/Kettle.Mcp/Kettle.Mcp.csproj" />
+  </Folder>
   <Folder Name="/modules/" />
   <Folder Name="/modules/Audio/">
     <Project Path="modules/Audio/Kettle.Audio/Kettle.Audio.csproj" />

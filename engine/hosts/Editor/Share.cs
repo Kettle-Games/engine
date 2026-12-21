@@ -13,6 +13,10 @@ static class ShareVerb
 {
     public const string Usage = "kettle share [--project <folder>] [--port <n>] [--name <you>] [--role-for-others editor|viewer] [editor options]";
 
+    /// <summary>Where a running share says how tools on this machine attach (its loopback address and an agent's
+    /// invite), for as long as it runs. Inside .kettle, which the file index and git skip.</summary>
+    public static string AttachFile(string project) => Path.Combine(project, ".kettle", "attach.json");
+
     /// <summary>The server's copy of the project, inside the project's own .kettle (which the file index skips).</summary>
     public static string ServerCopy(string project) => Path.Combine(project, ".kettle", "share");
 
@@ -32,12 +36,13 @@ static class ShareVerb
 
         // invites: one for this machine's editor (the owner) and one link for everyone else, both made fresh each time
         // (only their hashes are kept, so an earlier link can't be shown again; it stays valid until revoked)
-        string ownerToken, othersToken;
+        string ownerToken, othersToken, agentToken;
         using (var cert = Kettle.Kernel.SessionCertificate.LoadOrMake(server))
         {
             var invites = new Kettle.Kernel.SessionInvites(server, Kettle.Kernel.SessionCertificate.Pin(cert));
             ownerToken = invites.Make(Kettle.Kernel.Role.Owner, name);
             othersToken = invites.Make(othersRole);
+            agentToken = invites.Make(Kettle.Kernel.Role.Agent);   // for tools on this machine: `kettle mcp --attach`
         }
 
         string log = Path.Combine(project, ".kettle", "share.log");
@@ -45,6 +50,10 @@ static class ShareVerb
         var serverOut = new StreamWriter(log, append: false) { AutoFlush = true };
         int actualPort = -1;
         string first = null;
+        // tools on this machine (voice, AI) attach to this session as agents (`kettle mcp --attach` reads where it is),
+        // once the owner's editor is in: before that, a tool that came and went would end the session (--until-empty)
+        string attach = AttachFile(project);
+        bool attachable = false;
         var ready = new ManualResetEventSlim();
         void Line(string line)
         {
@@ -56,6 +65,14 @@ static class ShareVerb
                 ready.Set();
             }
             first ??= line;
+            if (!attachable && actualPort > 0 && line.StartsWith(name + " joined", StringComparison.Ordinal))
+            {
+                attachable = true;
+                File.WriteAllText(attach, new System.Text.Json.Nodes.JsonObject
+                {
+                    ["at"] = "127.0.0.1:" + actualPort.ToString(CultureInfo.InvariantCulture), ["token"] = agentToken, ["pid"] = Environment.ProcessId,
+                }.ToJsonString());
+            }
         }
         serve.OutputDataReceived += (_, e) => Line(e.Data);
         serve.ErrorDataReceived += (_, e) => Line(e.Data);
@@ -91,6 +108,7 @@ static class ShareVerb
         try { code = Cli.Run(editor.ToArray()); }
         finally
         {
+            try { File.Delete(attach); } catch (IOException) { }   // no editor to attach to now
             if (!serve.HasExited)
             {
                 Console.WriteLine("your editor closed; the session goes on until the last person leaves (Ctrl+C ends it now)");
