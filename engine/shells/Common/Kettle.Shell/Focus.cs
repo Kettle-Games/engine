@@ -433,7 +433,7 @@ public sealed partial class FocusChrome : IDisposable
     {
         var c = ui.Canvas;
         float pad = 8, gap = Theme.Gap, h = PillHeight;
-        bool paused = k.Live?.Runtime.Paused ?? true;
+        bool paused = k.Live?.Paused ?? true;
         string state = k.Live == null ? "Edit" : paused ? "Paused" : "Live";
         float w = pad + 14 + c.Measure(state) + 10 + c.Measure(mode) + 14;
         for (int i = 0; i < buttons.Length; i++) w += ButtonWidth(c, buttons[i]) + gap;
