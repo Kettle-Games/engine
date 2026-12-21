@@ -1,6 +1,6 @@
 # Meadow, shaped live: commands build onto the scene while the game runs, the hero is steered by scripted input,
 # and pictures and state dumps are written along the way.
-#   kettle --headless --project games/Meadow --script checks/shape.kcmd
+#   kettle --headless --project games/Meadow --script checks/shape.kcmd   (on a copy; --write saves into games/Meadow)
 # Commands (create, set, …) are saved. The hero's walking and jumping, and the Walker's walk, stay live.
 
 shot 1-start.png

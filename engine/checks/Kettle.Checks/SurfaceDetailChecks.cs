@@ -35,6 +35,8 @@ static class SurfaceDetailChecks
         File.WriteAllText(Path.Combine(bad, "shaders", "details", "Wet.json"), "{\"extends\": \"Kettle/Water\", \"on\": {\"float\": \"_Wet\"}}");
         File.WriteAllText(Path.Combine(bad, "shaders", "details", "Ok.json"), "{\"extends\": \"Kettle/Flat Lit\", \"on\": {\"float\": \"_Ok\"}}");
         File.WriteAllText(Path.Combine(bad, "shaders", "details", "Ok.hlsli"), "void Detail(inout DetailSurface s) { s.albedo *= 0.5; }");
+        // a scratch project keeps no SPIR-V: where DXC doesn't run (a Mac) its Ok variant can't be compiled, only named
+        if (!ShaderCompiler.DxcRuns) ExpectLog.Error("surface detail Ok: its program foliage+Ok can't be loaded");
         int errors = 0;
         void Count(string level, string line) { if (line.Contains("surface detail Wet") && line.Contains("Kettle/Water")) errors++; }
         Log.Written += Count;

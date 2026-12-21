@@ -17,7 +17,7 @@ static class TerrainScaleChecks
 {
     const int W = 640, H = 360;
 
-    internal record struct Numbers(double FrameMs, double LodMs, long FrameBytes, long RaiseBytes, long PaintBytes, int Draws, double LodOff, string Levels);
+    internal record struct Numbers(double FrameMs, double LodMs, long FrameBytes, long RaiseBytes, long PaintBytes, int Draws, double LodOff, double NearLodOff, string Levels);
 
     [Check("terrain-scale", Order = 82)]
     static void Scale()
@@ -63,6 +63,7 @@ static class TerrainScaleChecks
         Expect.That(n.RaiseBytes < 256 * 1024, $"a sculpt dab sends {n.RaiseBytes / 1024} KB");
         Expect.That(n.PaintBytes < 64 * 1024, $"a paint dab sends {n.PaintBytes / 1024} KB");
         Expect.That(n.LodOff < 0.08, $"far chunks at a coarser level (5 px off at most) change {n.LodOff:P2} of the picture");
+        Expect.That(n.NearLodOff < 0.0025, $"lit as the full-resolution ground: the near half differs in {n.NearLodOff:P2} of its pixels");
         Expect.That(n.LodMs < n.FrameMs, $"and draw faster ({n.LodMs:F1} ms against {n.FrameMs:F1})");
     }
 
@@ -84,7 +85,20 @@ static class TerrainScaleChecks
         Expect.That(n.RaiseBytes < 256 * 1024, $"a sculpt dab sends {n.RaiseBytes / 1024} KB");
         Expect.That(n.PaintBytes < 64 * 1024, $"a paint dab sends {n.PaintBytes / 1024} KB");
         Expect.That(n.LodOff < 0.08, $"far chunks at a coarser level (5 px off at most) change {n.LodOff:P2} of the picture");
+        Expect.That(n.NearLodOff < 0.01, $"lit as the full-resolution ground: the near half differs in {n.NearLodOff:P2} of its pixels");
         Expect.That(n.LodMs < n.FrameMs, $"and draw faster ({n.LodMs:F1} ms against {n.FrameMs:F1})");
+    }
+
+    /// <summary>Where two pictures differ, white on black (any channel off by more than 2).</summary>
+    static byte[] DiffPicture(byte[] a, byte[] b)
+    {
+        var o = new byte[a.Length];
+        for (int i = 0; i < a.Length; i += 4)
+        {
+            bool off = Math.Abs(a[i] - b[i]) > 2 || Math.Abs(a[i + 1] - b[i + 1]) > 2 || Math.Abs(a[i + 2] - b[i + 2]) > 2;
+            o[i] = o[i + 1] = o[i + 2] = off ? (byte)255 : (byte)0; o[i + 3] = 255;
+        }
+        return o;
     }
 
     /// <summary>The terrain at <paramref name="terrainFile"/> in the project at <paramref name="dir"/>, its corner at
@@ -129,10 +143,30 @@ static class TerrainScaleChecks
         var counts = new int[4];
         for (int i = 0; i < terrain.ChunkCount; i++) counts[terrain.ChunkLevel(i)]++;
         string levels = $"{counts[0]}/{counts[1]}/{counts[2]}/{counts[3]} chunks at levels 0-3";
-        int off = 0;
+        // coarser chunks light their pixels from the full-resolution ground: away from outlines the picture is the
+        // same, so the near half (ground everywhere, few outlines) barely differs. Its pixels are matched within two
+        // of where they were, since a coarser mesh moves the ground a pixel or two (Unity's error is in pixels); a
+        // shade from the coarse faces (a sawtooth across the ground) moves no closer
+        int off = 0, nearOff = 0;
         for (int i = 0; i < px.Length; i += 4)
-            if (Math.Abs(px[i] - lodPx[i]) + Math.Abs(px[i + 1] - lodPx[i + 1]) + Math.Abs(px[i + 2] - lodPx[i + 2]) > 24) off++;
-        double lodOff = off / (double)(W * H);
+        {
+            int d = Math.Abs(px[i] - lodPx[i]) + Math.Abs(px[i + 1] - lodPx[i + 1]) + Math.Abs(px[i + 2] - lodPx[i + 2]);
+            if (d > 24) off++;
+            int x = i / 4 % W, y = i / 4 / W;
+            if (y < H / 2 || d <= 12) continue;
+            int best = d;
+            for (int dy = -2; dy <= 2 && best > 12; dy++)
+                for (int dx = -2; dx <= 2 && best > 12; dx++)
+                {
+                    int xx = x + dx, yy = y + dy;
+                    if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+                    int j = (yy * W + xx) * 4;
+                    best = Math.Min(best, Math.Abs(px[j] - lodPx[i]) + Math.Abs(px[j + 1] - lodPx[i + 1]) + Math.Abs(px[j + 2] - lodPx[i + 2]));
+                }
+            if (best > 12) nearOff++;
+        }
+        double lodOff = off / (double)(W * H), nearLodOff = nearOff / (W * H / 2.0);
+        GpuDevice.WritePng(Paths.Of($"docs/status/render/{shot}-lod-diff.png"), DiffPicture(px, lodPx), W, H);
 
         // a dab a frame, beyond the frame's own: a hill raised (Bards' brush, 26 m), then a 2.5 m path painted
         var brush = k.Terrain;
@@ -161,8 +195,8 @@ static class TerrainScaleChecks
         rr.Device.WaitIdle();
         // a stroke's end rebuilds only the chunks it moved: about a frame, not the whole ground again
         Expect.That(settled < ms * 3, $"a stroke's end and its frame take {settled:F0} ms (a frame at every sample {ms:F0} ms)");
-        string said = $"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame), {lodMs:F1} ms with far chunks coarser ({levels}, {lodOff:P2} of the picture changed); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB; a stroke's end and its frame {settled:F0} ms";
+        string said = $"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame), {lodMs:F1} ms with far chunks coarser ({levels}, {lodOff:P2} of the picture changed, {nearLodOff:P2} of its near half beyond a 2 px shift); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB; a stroke's end and its frame {settled:F0} ms";
         Note.Add(said);
-        return new Numbers(ms, lodMs, frameBytes, raise, paint, draws, lodOff, levels);
+        return new Numbers(ms, lodMs, frameBytes, raise, paint, draws, lodOff, nearLodOff, levels);
     }
 }

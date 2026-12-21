@@ -57,10 +57,11 @@ static class Cli
     }
 
     static void Help() => Console.WriteLine("""
-        kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|studio|template|none] [--out <folder>] [--size WxH] [--no-render]
+        kettle [--project <folder>] [--headless [--write]] [--script <file.kcmd>] [--shell level|studio|template|none] [--out <folder>] [--size WxH] [--no-render]
                [--ui-scale auto|1.5|150%] [--theme frost|dark|<file.theme.json>] [--panels focus|all]
                                                  open the project and run it live; with --headless the script
-                                                 drives it (frames at a fixed step) and the program exits at its end.
+                                                 drives it (frames at a fixed step) and the program exits at its end;
+                                                 on a project in a git checkout it works on a copy (--write: in place).
                                                  The UI follows the display's scale unless --ui-scale or "uiScale"
                                                  in the user's editor.json (see EditorSettings) says otherwise; the
                                                  theme is Frost unless --theme or "theme" in editor.json names another;
@@ -508,14 +509,50 @@ static class Cli
         bool headless = args.Contains("--headless");
         string script = Arg(args, "--script");
         if (headless && script == null) throw new ArgumentException("--headless needs --script <file.kcmd> (it decides when to stop)");
-        using var session = Session.Open(Arg(args, "--project") ?? ".", deterministic: headless);
-        string scriptPath = script == null ? null : Path.GetFullPath(Path.Combine(session.Project.Root, script));
+        string project = Path.GetFullPath(Arg(args, "--project") ?? ".");
+        // a headless run on a project in a git checkout (the engine's own games/, a game's repository) works on a
+        // copy, so a script or a check can't change tracked files by accident; --write edits it in place
+        string copy = headless && !args.Contains("--write") && Arg(args, "--join") == null && InGitCheckout(project) ? ScratchCopy(project) : null;
+        if (copy != null) Log.Info($"headless: working on a copy of {project} (--write to edit it in place)");
+        try { return Open(args, headless, script, project, copy); }
+        finally { if (copy != null) try { Directory.Delete(copy, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
+    /// <summary>Inside a git working tree: a .git folder (or file, in a worktree) here or above.</summary>
+    static bool InGitCheckout(string folder)
+    {
+        for (var d = new DirectoryInfo(folder); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, ".git")) || File.Exists(Path.Combine(d.FullName, ".git"))) return true;
+        return false;
+    }
+
+    /// <summary>A copy of the project for a headless run, without what's rebuilt or kept per machine
+    /// (.kettle, build, bin, obj).</summary>
+    static string ScratchCopy(string project)
+    {
+        string to = Path.Combine(Path.GetTempPath(), "kettle-headless", $"{Path.GetFileName(project)}-{Environment.ProcessId}");
+        if (Directory.Exists(to)) Directory.Delete(to, recursive: true);
+        void Copy(string from, string into)
+        {
+            Directory.CreateDirectory(into);
+            foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(into, Path.GetFileName(f)));
+            foreach (var d in Directory.GetDirectories(from))
+                if (Path.GetFileName(d) is not (".kettle" or ".git" or "build" or "bin" or "obj")) Copy(d, Path.Combine(into, Path.GetFileName(d)));
+        }
+        Copy(project, to);
+        return to;
+    }
+
+    static int Open(string[] args, bool headless, string script, string project, string copy)
+    {
+        using var session = Session.Open(copy ?? project, deterministic: headless);
+        string scriptPath = script == null ? null : Path.GetFullPath(Path.Combine(project, script));
         if (scriptPath != null && !File.Exists(scriptPath)) scriptPath = Path.GetFullPath(script);
         // the game's sound is kept only for a script that writes it out (kept, it grows for as long as the game runs)
         if (headless && scriptPath != null && File.Exists(scriptPath) && File.ReadLines(scriptPath).Any(l => l.TrimStart().StartsWith("wav ", StringComparison.Ordinal))
             && session.Runtime.System<Kettle.Audio.AudioSystem>() is { } capture)
             capture.Capture = true;
-        string output = Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "script", script == null ? "window" : Path.GetFileNameWithoutExtension(script));
+        string output = Arg(args, "--out") ?? Path.Combine(project, "build", "script", script == null ? "window" : Path.GetFileNameWithoutExtension(script));
         var (w, h) = Size(Arg(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
         if (!args.Contains("--no-render")) session.OpenRenderer(headless, w, h);
         // the editor in a window without a script opens stopped (Play, Ctrl P, runs the scene from its base); a script
