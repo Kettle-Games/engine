@@ -159,10 +159,11 @@ static class SessionSecureChecks
 
         public void Dispose()
         {
-            foreach (var c in People.Values) { c.Leave(); c.Kernel.Dispose(); c.Dispose(); }
+            // the sessions first: leaving writes to their kernels' logs, which a disposed kernel would open again
+            foreach (var c in People.Values) { c.Leave(); c.Dispose(); c.Kernel.Dispose(); }
             Listener.Dispose();
-            Server.Kernel.Dispose();
             Server.Dispose();
+            Server.Kernel.Dispose();
         }
     }
 
@@ -225,9 +226,14 @@ static class SessionSecureChecks
         var cy = room.Join("cy", room.Direct, room.Invites.Make(Role.Viewer, "cy"));
         room.Until(() => cy.Presence.ContainsKey("bo") && cy.Presence.ContainsKey("scout"), "cy to get everyone's presence on joining");
 
-        // who made a shared history entry
+        // who made a shared history entry: known already while the feed announces it, and after
+        string atOnce = null;
+        void Named(Entry e) { if (e.Who == Who.Peer) atOnce ??= ada.MadeBy(e) ?? "(nobody)"; }
+        ada.Kernel.Feed.Changed += Named;
         room.Ok("bo", "set World/Oak.Transform.localPosition (5, 0, 2)");
         room.Settle("bo's edit");
+        ada.Kernel.Feed.Changed -= Named;
+        Expect.Equal("bo", atOnce, "a feed listener can name bo as the edit arrives");
         var entry = ada.Kernel.History.Timeline.Last(e => e.Who == Who.Peer);
         Expect.Equal("bo", ada.MadeBy(entry), "ada's history knows bo made it");
         var mine = bo.Kernel.History.Timeline.Last(e => e.Kind == EntryKind.Do);
@@ -276,6 +282,7 @@ static class SessionSecureChecks
         Expect.Equal("bo", ada.InputOwner, "a viewer watches: bo still drives");
         bo.Leave();
         room.People.Remove("bo");
+        bo.Dispose(); bo.Kernel.Dispose();
         room.Until(() => ada.InputOwner == null, "bo left: nobody drives");
 
         // an owner stops the agent: it's sent away and its invite no longer works

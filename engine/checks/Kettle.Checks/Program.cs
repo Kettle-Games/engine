@@ -30,10 +30,13 @@ foreach (var (m, a) in checks)
     var sw = Stopwatch.StartNew();
     lock (errors) errors.Clear();
     ExpectLog.Start(a.Errors);
+    var aliveBefore = Kettle.Platform.Leaks.Counts();
     try
     {
         m.Invoke(null, null);
         if (ExpectLog.Unexpected(errors) is { } bad) throw new TargetInvocationException(new CheckFailed(bad));
+        // the leak report (L21): what the check made and didn't free
+        if (Kettle.Platform.Leaks.Since(aliveBefore, a.Leaks) is { } leak) throw new TargetInvocationException(new CheckFailed("leaked: " + leak));
         passed++;
         Console.WriteLine($"ok    {a.Name} ({sw.ElapsedMilliseconds} ms){Note.Take()}");
     }
@@ -50,6 +53,9 @@ foreach (var (m, a) in checks)
         if (inner is not CheckFailed) Kettle.Checks.RenderChecks.AfterFault(inner);
     }
 }
+if (Kettle.Platform.Leaks.Report() is { } left) { failed++; Console.WriteLine("FAIL  leak report at exit: " + left); }
+// KETTLE_LEAK_PAUSE=1: wait at exit (10 min) so a heap dump can show what holds a leak (dotnet-dump collect -p <pid>)
+if (Environment.GetEnvironmentVariable("KETTLE_LEAK_PAUSE") == "1") { Console.WriteLine("PAUSE " + Environment.ProcessId); Thread.Sleep(600000); }
 Console.WriteLine($"{passed} passed, {failed} failed, {skipped} skipped in {total.Elapsed.TotalSeconds:F1} s");
 return failed == 0 ? 0 : 1;
 
@@ -62,6 +68,9 @@ namespace Kettle.Checks
         public bool Slow { get; init; }
         /// <summary>Error lines this check logs on purpose (each text is found in the line); any other fails it.</summary>
         public string[] Errors { get; init; }
+        /// <summary>Kinds of native thing (Leaks.Of's names, e.g. "GPU texture") this check may leave alive on purpose,
+        /// for the checks after it (a shared renderer); the leak report at exit still counts them.</summary>
+        public string[] Leaks { get; init; }
         public int Order { get; init; }
         public Check(string name) { Name = name; }
     }

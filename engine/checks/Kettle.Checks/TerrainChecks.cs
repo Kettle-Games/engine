@@ -123,7 +123,7 @@ static class TerrainChecks
 
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
-        PhysicsModule.Register(r);
+        using var physics = PhysicsModule.Register(r);
         TerrainModule.Register(r, dir);
         var scene = r.Load(SceneFormat.Read(Scene, "hills"), "hills");
         var terrain = scene.Find("Hills").GetComponent<Kettle.Terrain.Terrain>();

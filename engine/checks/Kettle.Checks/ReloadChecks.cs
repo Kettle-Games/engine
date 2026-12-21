@@ -77,6 +77,7 @@ static class ReloadChecks
         var refs = new[] { typeof(Behaviour).Assembly, typeof(Kettle.Platform.PlatformInfo).Assembly }.Select(a => a.Location);
         using var host = new ScriptHost(dir, "ReloadCheck", refs);
         var (runtime, scene) = Start(host);
+        using var done = runtime;   // let go before the host, so its last generation can be collected
 
         var report = SwapToV2(host, runtime, scene, file);
         Expect.That(host.PreviousCollected(), "generation 1's load context was collected");

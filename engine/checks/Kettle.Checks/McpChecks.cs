@@ -29,9 +29,9 @@ static partial class McpChecks
         public Ran Group(bool begin, string label) => Run(begin ? $"begin \"{label}\"" : "end");
     }
 
-    static JsonObject Reply(McpServer s, string json) => (JsonObject)JsonNode.Parse(s.Handle(json) ?? throw new CheckFailed("no reply to " + json))!;
+    static JsonObject Reply(Func<string, string> s, string json) => (JsonObject)JsonNode.Parse(s(json) ?? throw new CheckFailed("no reply to " + json))!;
 
-    static JsonObject Call(McpServer s, int id, string tool, JsonObject args)
+    static JsonObject Call(Func<string, string> s, int id, string tool, JsonObject args)
         => Reply(s, new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = tool, ["arguments"] = args } }.ToJsonString())["result"]!.AsObject();
 
     static string TextOf(JsonObject result) => string.Join("\n", result["content"]!.AsArray().Where(c => c!["type"]!.GetValue<string>() == "text").Select(c => c!["text"]!.GetValue<string>()));
@@ -41,13 +41,20 @@ static partial class McpChecks
     static void Protocol()
     {
         var host = new FakeHost();
-        var s = new McpServer(new AgentTools(host).All(), "kettle", "test", AgentTools.Instructions);
+        var server = new McpServer(new AgentTools(host).All(), "kettle", "test", AgentTools.Instructions);
+        int names = Protocol(server.Handle, host);
+        Note.Add($"{names} tools; initialize, ping, tools/list and tools/call; refusals say why and what would work");
+    }
+
+    /// <summary>The protocol's checks through any transport (<paramref name="s"/>: one message in, its reply out).</summary>
+    static int Protocol(Func<string, string> s, FakeHost host)
+    {
 
         var init = Reply(s, """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"c","version":"1"}}}""")["result"]!;
         Expect.Equal("2024-11-05", init["protocolVersion"]!.GetValue<string>(), "a known older protocol is answered in kind");
         Expect.That(init["capabilities"]!["tools"] != null && init["instructions"]!.GetValue<string>().Contains("undo"), "tools offered, with instructions");
         Expect.Equal("2025-06-18", Reply(s, """{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}""")["result"]!["protocolVersion"]!.GetValue<string>(), "an unknown one gets ours");
-        Expect.That(s.Handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}""") == null, "notifications get no reply");
+        Expect.That(s("""{"jsonrpc":"2.0","method":"notifications/initialized"}""") == null, "notifications get no reply");
         Expect.Equal(-32601, Reply(s, """{"jsonrpc":"2.0","id":3,"method":"resources/list"}""")["error"]!["code"]!.GetValue<int>(), "an unknown method");
         Expect.Equal(-32700, Reply(s, "{not json")["error"]!["code"]!.GetValue<int>(), "not JSON");
         Expect.That(Reply(s, """{"jsonrpc":"2.0","id":"p","method":"ping"}""")["id"]!.GetValue<string>() == "p", "ping, a string id echoed");
@@ -84,7 +91,9 @@ static partial class McpChecks
         var missing = Call(s, 15, "run", new JsonObject());
         Expect.That(Refused(missing) && TextOf(missing).Contains("\"lines\" is required"), "a missing argument is named: " + TextOf(missing));
         Expect.That(Refused(Call(s, 16, "fly", new JsonObject())), "an unknown tool is refused, listing the tools");
-        Note.Add($"{names.Count} tools; initialize, ping, tools/list and tools/call; refusals say why and what would work");
+        Expect.That(init["instructions"]!.GetValue<string>().Contains("`context` first") && init["instructions"]!.GetValue<string>().Contains("`group`"),
+            "the instructions tell a voice agent to read context first and group each request");
+        return names.Count;
     }
 
     /// <summary>The MCP server as a separate program on stdin/stdout, the way Claude Code starts it.</summary>
@@ -290,7 +299,10 @@ static partial class McpChecks
         {
             var r = joined.Tool("run", new JsonObject { ["lines"] = "place prefabs/pine.prefab.json at (4, 0, 1) as \"Joined Pine\"\nsync\nsave" });
             Expect.That(!Refused(r) && TextOf(r).Contains("in sync at edit 1") && TextOf(r).Contains("the shared project too"), "placed through the session and saved there: " + TextOf(r));
-            Expect.That(TextOf(joined.Tool("feed")).Contains("claude saved the shared project"), "the feed shows the session's save");
+            // the save is sent, not waited for: the host's "saved" comes back on a later pump (slow CI machines: a moment later)
+            string jf = "";
+            for (int i = 0; i < 50 && !(jf = TextOf(joined.Tool("feed"))).Contains("claude saved the shared project"); i++) Thread.Sleep(100);
+            Expect.That(jf.Contains("claude saved the shared project"), "the feed shows the session's save: " + jf);
             Expect.Equal(0, joined.Close(), "the joined server ends when the agent goes");
         }
         Expect.That(host.WaitForExit(30_000), "the host ends when the last one leaves");

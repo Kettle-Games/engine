@@ -53,6 +53,7 @@ public static unsafe class Mouse
 
     internal static void Event(SDL_Event* e)
     {
+        Touch.Event(e);   // fingers come with the pointer (the window's pump hands every event here)
         switch (e->Type)
         {
             case SDL_EventType.SDL_EVENT_MOUSE_MOTION:

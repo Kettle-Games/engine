@@ -15,7 +15,8 @@ static class SessionAgentLatencyChecks
     {
         string dir = KernelChecks.Meadow("agent-latency-server");
         using var cert = SessionCertificate.LoadOrMake(dir);
-        using var server = new SessionServer(Kernel.Kernel.Open(dir)) { Invites = new SessionInvites(dir, SessionCertificate.Pin(cert)) };
+        using var serverKernel = Kernel.Kernel.Open(dir);
+        using var server = new SessionServer(serverKernel) { Invites = new SessionInvites(dir, SessionCertificate.Pin(cert)) };
         using var listener = new SessionListener(new IPEndPoint(IPAddress.Loopback, 0), cert);
         string address = "127.0.0.1:" + listener.Port.ToString(CultureInfo.InvariantCulture);
         string youToken = server.Invites.Make(Role.Owner, "you"), toolToken = server.Invites.Make(Role.Agent, "voice");
@@ -33,14 +34,17 @@ static class SessionAgentLatencyChecks
         }) { IsBackground = true, Name = "serve" };
         serving.Start();
 
-        using var you = new SessionClient(Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-you")), SessionDial.Connect(address, youToken), "you", Role.Owner, null, youToken);
-        using var tool = new SessionClient(Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-tool")), SessionDial.Connect(address, toolToken), "voice", Role.Agent, null, toolToken);
+        using var youKernel = Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-you"));
+        using var you = new SessionClient(youKernel, SessionDial.Connect(address, youToken), "you", Role.Owner, null, youToken);
+        using var toolKernel = Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-tool"));
+        using var tool = new SessionClient(toolKernel, SessionDial.Connect(address, toolToken), "voice", Role.Agent, null, toolToken);
         var clock = Stopwatch.StartNew();
         while (!(you.Welcomed && tool.Welcomed) && clock.Elapsed.TotalSeconds < 20) { you.Pump(); tool.Pump(); Thread.Sleep(2); }
         Expect.That(you.Welcomed && tool.Welcomed, "both welcomed");
 
         string probeToken = server.Invites.Make(Role.Viewer, "probe");
-        using var probe = new SessionClient(Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-probe")), SessionDial.Connect(address, probeToken), "probe", Role.Viewer, null, probeToken);
+        using var probeKernel = Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-probe"));
+        using var probe = new SessionClient(probeKernel, SessionDial.Connect(address, probeToken), "probe", Role.Viewer, null, probeToken);
         while (!probe.Welcomed && clock.Elapsed.TotalSeconds < 30) { probe.Pump(); Thread.Sleep(2); }
         Expect.That(probe.Welcomed, "the probe welcomed");
 
@@ -68,13 +72,20 @@ static class SessionAgentLatencyChecks
         var sentFrame = new long[Edits];
         long frame = 0;
         int sent = -1;
+        double frameGap = 0;
+        var frameAt = new long[1 << 14];   // when each of the person's frames began (Stopwatch ticks)   // the longest wait between two of the person's frames (a stall of that thread, not the transport)
         var frames = new Thread(() =>
         {
             var t = Stopwatch.StartNew();
             int seen = -1;
+            double last = 0;
             while (seen < Edits - 1 && t.Elapsed.TotalSeconds < 60)
             {
+                double began = t.Elapsed.TotalMilliseconds;
+                if (last > 0) frameGap = Math.Max(frameGap, began - last);
+                last = began;
                 long f = Interlocked.Increment(ref frame);
+                if (f < frameAt.Length) frameAt[f] = Stopwatch.GetTimestamp();
                 you.Pump();
                 // the Oak's x is the number of the last edit that reached this copy
                 float x = X(you, oak);
@@ -172,15 +183,29 @@ static class SessionAgentLatencyChecks
         // loop, the copy's reader), twice a bare hop's two; beyond the 2 ms that takes on an idle machine
         double slackMs = Math.Max(0, 4 * wake95 - 2), slackMedianMs = Math.Max(0, 4 * wakeMedian - 2);
         long slack = (long)Math.Round(slackMs / FrameMs), slackMedian = (long)Math.Round(slackMedianMs / FrameMs);   // whole frames: a fraction of one is none
-        string byEdit = string.Join(" ", Enumerable.Range(0, Edits).Select(i => seenFrame[i] - sentFrame[i]));
-        string load = FormattableString.Invariant($"a bare TLS hop here takes {wakeMedian:0.00} ms (median), {wake95:0.00} ms at 95%: {slack} frame(s), {slackMs:0.0} ms of slack");
+        // by edit, frames late; a late one also says when the probe had it (the transport) in ms
+        string byEdit = string.Join(" ", Enumerable.Range(0, Edits).Select(i => seenFrame[i] - sentFrame[i] is var n && n > 3
+            ? FormattableString.Invariant($"{n}(probe {(arrivedAt[i] - sentAt[i]) * 1000.0 / Stopwatch.Frequency:0.0} ms)") : n.ToString(CultureInfo.InvariantCulture)));
+        string load = FormattableString.Invariant($"a bare TLS hop here takes {wakeMedian:0.00} ms (median), {wake95:0.00} ms at 95%: {slack} frame(s), {slackMs:0.0} ms of slack; the person's longest frame gap {frameGap:0.0} ms");
         Expect.That(median <= 1 + slackMedian, $"most of the tool's edits show on the person's next frame (median {median} frames; {load})");
         // the next frame, or the one after when it lands just after a pump; one stall of the whole process may hold one
         // edit longer, never past ten
-        Expect.That(late[^2] <= 3 + slack, $"every edit but at most one within {3 + slack} frames ({load}; by edit: {byEdit})");
-        Expect.That(worst <= 10 + slack, $"and none past {10 + slack} (the worst {worst}; {load}; by edit: {byEdit})");
+        // judged by the clock of the person's own frames, from when the edit had arrived (the probe's time) to when the
+        // frame that showed it began, in 60 Hz frames (at least 1: the next frame). A stall of the frame thread itself
+        // (a loaded runner: 125 ms on macOS CI, then frames back to back to catch up, the session's reader thread a
+        // moment behind) is the machine's: those catch-up frames take no time, so they don't count as frames waited
+        long Waited(int i)
+        {
+            long f = Math.Min(seenFrame[i], frameAt.Length - 1);
+            double ms = (frameAt[f] - arrivedAt[i]) * 1000.0 / Stopwatch.Frequency;
+            return Math.Max(1, (long)Math.Ceiling(ms / FrameMs));
+        }
+        var afterArrival = Enumerable.Range(0, Edits).Select(Waited).OrderBy(x => x).ToList();
+        string byArrival = string.Join(" ", Enumerable.Range(0, Edits).Select(Waited));
+        Expect.That(afterArrival[^2] <= 2 + slack, $"every edit but at most one shows within {2 + slack} of the person's frames once it has arrived ({load}; by edit: {byArrival}; from sending: {byEdit})");
+        Expect.That(afterArrival[^1] <= 4 + slack, $"and none past {4 + slack} (the worst {afterArrival[^1]}; {load}; by edit: {byArrival}; from sending: {byEdit})");
         Expect.That(ms95 < FrameMs / 2 + slackMs, FormattableString.Invariant($"the transport takes well under a frame (95% within {ms95:0.0} ms, budget {FrameMs / 2 + slackMs:0.0}; median {msMedian:0.0}, worst {msWorst:0.0}; {load})"));
-        Note.Add(FormattableString.Invariant($"{Edits} edits from an attached tool over TLS: {next} on the person's next 60 Hz frame, the worst {worst} frames; ") +
+        Note.Add(FormattableString.Invariant($"{Edits} edits from an attached tool over TLS: {next} on the person's next 60 Hz frame, the worst {worst} frames ({afterArrival[^1]} after arriving); ") +
                  FormattableString.Invariant($"tool to another copy {msMedian:0.0} ms median, {ms95:0.0} ms at 95%, {msWorst:0.0} ms worst (a `kettle serve` loop); ") + load);
     }
 }

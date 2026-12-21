@@ -46,6 +46,12 @@ public static class Application
     public static event Action<bool> focusChanged;
     /// <summary>Raised once as the game closes, before scenes are unloaded.</summary>
     public static event Action quitting;
+
+    static Application() => ScriptHandlers.Owner(a =>
+    {
+        focusChanged = ScriptHandlers.Without(focusChanged, a);
+        quitting = ScriptHandlers.Without(quitting, a);
+    });
     /// <summary>Set by <see cref="Quit"/>: the host ends its loop.</summary>
     public static bool QuitRequested { get; private set; }
 

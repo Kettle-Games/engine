@@ -342,6 +342,8 @@ public sealed class ComponentType
     /// <summary>Per phase (FixedUpdate, Update, LateUpdate): whether the type overrides it. A scene doesn't call the
     /// ones it doesn't: most components (Transforms, colliders) have none, and the Overworld has thousands.</summary>
     internal readonly bool[] phaseUse = new bool[3];
+    /// <summary>Whether the type has its own FixedUpdate, Update or LateUpdate.</summary>
+    public bool RunsEachFrame => phaseUse[0] || phaseUse[1] || phaseUse[2];
     // stats slots for its FixedUpdate, Update, LateUpdate, Awake, OnEnable and Start (Profiler.Stats), made the first
     // time they're timed; "script T.Update", apart from a zone the script names "T.Update" itself (Bards' ProfilerMarkers do)
     readonly int[] statSlots = [-2, -2, -2, -2, -2, -2];
@@ -398,8 +400,10 @@ public sealed class ComponentType
     public Behaviour Create() => make();
     public FieldBinding Field(string name)
     {
-        foreach (var f in Fields) if (f.Name == name) return f;
-        foreach (var f in Fields) if (Array.IndexOf(f.FormerNames, name) >= 0) return f;   // [FormerlySerializedAs]
+        // indexed, not foreach: Fields is an IReadOnlyList, whose enumerator would be boxed (40 B a call)
+        var fields = Fields;
+        for (int i = 0; i < fields.Count; i++) if (fields[i].Name == name) return fields[i];
+        for (int i = 0; i < fields.Count; i++) if (Array.IndexOf(fields[i].FormerNames, name) >= 0) return fields[i];   // [FormerlySerializedAs]
         return null;
     }
     public object Default(string field) => defaults.TryGetValue(field, out var d) ? d : null;

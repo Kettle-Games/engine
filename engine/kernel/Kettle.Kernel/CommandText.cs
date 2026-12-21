@@ -40,6 +40,7 @@ public sealed partial class CommandText
                   changes restore <obj>|<file> from <checkpoint> · changes conflicts · changes resolve <obj>[.<Type>[.<field>]] ours|theirs
                   changes setup (merge driver, .gitattributes)
         view:     shot <name.png> · capture start [<name>] · capture stop · capture mark <label>   (into build/shots, build/captures)
+                  capture clip [seconds] [no-ui] [mp4] [as <name>] · capture social vertical|square|wide [seconds] [no-ui] [mp4] [as <name>]   (into build/clips)
         other:    save · expect <query> == <value> (~= within 0.001) · help
         """;
 

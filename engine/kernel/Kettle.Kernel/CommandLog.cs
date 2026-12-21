@@ -34,6 +34,7 @@ public sealed class CommandLog : IDisposable
             // shared for reading, writing and deleting: another kernel on the project (a recovery, a check) may read it
             // while this one writes, which Windows refuses unless both sides allow it
             writer = new StreamWriter(new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
+            Open.Made();
         }
         writer.WriteLine(Value.Object(("who", Value.Of(who.ToString().ToLowerInvariant())), ("label", Value.Of(label)), ("cmd", applied.ToValue())).ToJson());
     }
@@ -49,12 +50,21 @@ public sealed class CommandLog : IDisposable
 
     public void Clear()
     {
-        writer?.Dispose();
-        writer = null;
+        Close();
         if (File.Exists(Path)) File.Delete(Path);
     }
 
-    public void Dispose() { writer?.Dispose(); writer = null; }
+    static readonly Kettle.Platform.Leaks.Kind Open = Kettle.Platform.Leaks.Of("open command log");
+
+    void Close()
+    {
+        if (writer == null) return;
+        writer.Dispose();
+        writer = null;
+        Open.Freed();
+    }
+
+    public void Dispose() => Close();
 }
 
 /// <summary>
