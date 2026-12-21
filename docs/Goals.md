@@ -86,12 +86,15 @@ be re-rendered offline, perfectly, at any size and framing, with sound in lockst
 
 - **Have:** live capture (F9, 0 B a frame), marks (F8), offline render of a recorded run at any size with
   supersampling, camera paths and shot lists, every output checked for dropped or black frames, A/V sync and
-  loudness (`capture-measures`, `capture-sync`, `capture-replay`).
+  loudness (`capture-measures`, `capture-sync`, `capture-replay`). Capture as kernel commands (`shot`, `capture
+  start|stop|mark`), so shells and agents use it too.
+  - **Clip the last 30 s:** `capture clip`, from an always-on replay buffer (0 B a frame), re-run offline in full
+    quality in the background (`capture-clip`).
+  - **Social presets:** `capture social vertical|square|wide`, with the camera reframed to keep what was seen, not
+    cropped, the UI on or off, length limits, and −14 LUFS loudness (`capture-social`).
 - **Gap:**
-  - **Clip the last 30 s:** an always-on replay buffer of the input recording, so a great moment can be saved after
-    it happens and rendered offline in full quality.
-  - **Social presets:** one command for vertical 9:16, square and 16:9, with the camera reframed (not cropped
-    blindly), the UI on or off, a length limit, and loudness for streaming platforms (about −14 LUFS).
+  - A clip after a long session is slow to save (about 45 s after 10 minutes of play, 4.5 min after an hour),
+    because it re-runs from the start; periodic snapshots would fix it.
   - **Share-ready MP4 without installing anything:** today `--mp4` needs the user's own ffmpeg. **Blocked** on a
     decision: no encoder has a NuGet package (open question: our own NuGet build of an encoder, or the platform's
     own encoder APIs, Media Foundation on Windows and VideoToolbox on Mac).
