@@ -449,6 +449,11 @@ public static class RenderModule
             if (!Runtime.AssetLoaders.Contains(MeshAsset.Load)) Runtime.AssetLoaders.Add(MeshAsset.Load);
             if (!Runtime.AssetLoaders.Contains(LoadShader)) Runtime.AssetLoaders.Add(LoadShader);
         }
+        lock (Runtime.AssetPreparers)
+        {
+            if (!Runtime.AssetPreparers.Contains(MeshAsset.Prepare)) Runtime.AssetPreparers.Add(MeshAsset.Prepare);
+            Runtime.PreparedExtensions.Add(".kmodel");
+        }
         lock (Runtime.AssetTypes)
         {
             if (!Runtime.AssetTypes.Contains(typeof(Material))) Runtime.AssetTypes.Add(typeof(Material));   // fields of type Material name a path
