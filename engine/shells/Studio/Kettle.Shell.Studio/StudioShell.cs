@@ -131,7 +131,7 @@ public sealed partial class StudioShell : IShell
         ItemGhost(input, renderer);
         TimeFrame();
         if (MeasureFrame(input)) { ui.End(); return; }   // Measure without the editor: nothing of it drawn
-        if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); chrome.DrawTip(ui, c.Width); ui.End(); return; }
+        if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); DragChip(); chrome.DrawTip(ui, c.Width); ui.End(); return; }
         // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
         float m = Theme.Margin;
         var all = new Rect(0, 0, screenW, screenH).Inset(m);
@@ -826,45 +826,33 @@ public sealed partial class StudioShell : IShell
     }
 
     /// <summary>Opens a scene from the selector (the game follows), or makes a new one ("+new").</summary>
-    // ---- the open scenes (EditorSpec 4.1): one goes alone, + adds one alongside, − takes one out ----
+    // ---- the open scenes (EditorSpec 4.1; the kernel's set): one goes alone, + adds one alongside, − takes one out ----
 
-    readonly List<string> openScenes = new();
+    static readonly List<string> noScenes = new();
 
-    /// <summary>The scenes open in the hierarchy, in load order; the active one (the one edits go to) among them.</summary>
-    public IReadOnlyList<string> OpenScenes
-    {
-        get
-        {
-            // the active scene changed elsewhere (a go-to, the game's LoadScene): it goes alone
-            if (k.ActiveScene != null && !openScenes.Contains(k.ActiveScene)) { openScenes.Clear(); openScenes.Add(k.ActiveScene); }
-            return openScenes;
-        }
-    }
+    /// <summary>The scenes open in the hierarchy, in the order they opened; the active one (where edits go) among them.</summary>
+    public IReadOnlyList<string> OpenScenes => k.Workspace?.OpenScenes ?? noScenes;
 
-    /// <summary>A scene's name clicked: it opens alone, replacing what's open.</summary>
+    /// <summary>A scene's name clicked: it opens alone, closing the others.</summary>
     public void GoToScene(string path)
     {
         if (path != k.ActiveScene && !Commands.Send("open " + Lines.Quote(path))) return;
-        openScenes.Clear();
-        openScenes.Add(path);
+        foreach (var other in OpenScenes.ToArray()) if (other != path) Commands.Send("close " + Lines.Quote(other));
     }
 
     /// <summary>+: the scene joins the open ones (its objects listed under its own header).</summary>
     public void AddScene(string path)
     {
-        if (openScenes.Contains(path) || k.Workspace == null) return;
-        try { k.Workspace.Open(path); }
-        catch (Exception e) when (e is IOException or FormatException or CommandError) { Toasts.Say("Couldn't open " + FocusChrome.SceneTitle(path) + ": " + e.Message); return; }
-        _ = OpenScenes;
-        openScenes.Add(path);
+        if (!OpenScenes.Contains(path)) Commands.Send($"open {Lines.Quote(path)} additive");
     }
 
     /// <summary>−: the scene leaves the open ones (not the last one). The active one hands over to the first left.</summary>
     public void RemoveScene(string path)
     {
-        _ = OpenScenes;
-        if (openScenes.Count <= 1 || !openScenes.Remove(path)) return;
-        if (path == k.ActiveScene) Commands.Send("open " + Lines.Quote(openScenes[0]));
+        var open = OpenScenes;
+        if (open.Count <= 1 || !open.Contains(path)) return;
+        if (path == k.ActiveScene && !Commands.Send("open " + Lines.Quote(open[0] == path ? open[1] : open[0]))) return;
+        Commands.Send("close " + Lines.Quote(path));
     }
 
     void OpenSceneFile(string path)
@@ -1824,7 +1812,7 @@ public sealed partial class StudioShell : IShell
     int sceneRowsLoaded = -1, sceneRowsEdits = -1;
     readonly List<(string name, Icon icon)> keptRows = new();
     int keptSeen = -1;
-    const float PanelRowH = 28;
+    public const float PanelRowH = 28;
 
     /// <summary>The scene panel (EditorSpec 4.1): "Hierarchy" (+ adds an object), a filter, then one list of every open
     /// scene in load order, each under its header row (▾, its name, its count), the game's spawned objects with the
@@ -1852,10 +1840,12 @@ public sealed partial class StudioShell : IShell
         float top = ui.BeginScroll(area, "hierarchy");
         var was = c.ClipWithin(area);
         float cy = top;
+        dropScene = null;
         const float rowH = PanelRowH, gap = 2;
         foreach (var (path, name, id, count) in sceneRows)
         {
             bool active = path == k.ActiveScene, folded = foldedScenes.Contains(path);
+            float headY = cy;
             if (search.Length == 0 || !active)
             {
                 var head = new Rect(area.X, cy, area.W - 4, rowH);
@@ -1876,8 +1866,9 @@ public sealed partial class StudioShell : IShell
                     t.WidgetId ??= "hierarchy " + scene.PathOf(t.Id);
                     bool on = selected.Contains(t.Id);
                     bool open = t.HasChildren && search.Length == 0 && Open(t.Id);
-                    int hit = ObjectRow(row, t.Depth + 1, t.HasChildren && search.Length == 0, open, t.Icon, t.Name, on, o.Active,
+                    int hit = ObjectRow(row, t.Depth + 1, t.HasChildren && search.Length == 0, open, t.Icon, t.Name, on, o.Active && !Dragged(t.Id),
                                         Lines.LockedBy(k, t.Id) != null, t.WidgetId, People.Shared ? People.SelectedBy(t.Id) : null, null);
+                    if (hit != 3) RowDrag(row, path, scene, t.Id, t.Name);
                     if (hit == 1) SetOpen(t.Id, !open);
                     else if (hit == 3) Commands.Send($"active {Ref(t.Id)} {(o.Active ? "off" : "on")}");
                     else if (hit == 2 && ui.Input.Is(ViewKeys.Shift)) ToggleSelected(t.Id);
@@ -1898,21 +1889,18 @@ public sealed partial class StudioShell : IShell
             }
             else if (k.Workspace != null && k.Workspace.Scenes.TryGetValue(path, out var doc))
             {
-                // another open scene: its top objects (a click makes it the scene edits go to, and selects)
-                foreach (var rootId in doc.Data.Roots)
-                {
-                    if (doc.Data.Get(rootId) is not { } o) continue;
-                    if (search.Length > 0 && !o.Name.Contains(search, StringComparison.OrdinalIgnoreCase)) continue;
-                    var row = new Rect(area.X, cy, area.W - 4, rowH);
-                    cy += rowH;
-                    if (row.Bottom < area.Y || row.Y > area.Bottom) continue;
-                    if (ObjectRow(row, 1, o.Children.Count > 0, false, IconOf(o), o.Name, false, o.Active, false, null, null, null) == 2
-                        && Commands.Send("open " + Lines.Quote(path)))
-                        Commands.Send("select " + Lines.Ref(k.Scene, rootId));
-                }
+                // another open scene: its whole tree (a click makes it the scene edits go to, and selects)
+                cy = OtherTree(area, path, doc.Data, doc.Data.Roots, 1, cy);
                 cy += gap;
             }
+            if (rowDragging && search.Length == 0)
+            {
+                // a drop on the header (or the scene's empty end) puts the object at the scene's root, last
+                var head = new Rect(area.X, headY, area.W - 4, cy - headY);
+                if (head.Contains(ui.Input.Pointer) && dropScene == null) { dropScene = path; dropUnder = ObjectId.None; dropAt = -1; dropLine = new Rect(area.X + 8, cy - gap - 1, area.W - 20, 2); }
+            }
         }
+        EndRowDrag(area);
         // what the game keeps between scenes (Unity's DontDestroyOnLoad), last
         if (keptRows.Count > 0 && search.Length == 0)
         {
@@ -1929,6 +1917,101 @@ public sealed partial class StudioShell : IShell
         }
         c.Clip(was);
         ui.EndScroll(area, "hierarchy", cy - top);
+    }
+
+    readonly HashSet<(string, ObjectId)> otherOpen = new();
+
+    /// <summary>Another open scene's objects, depth first, folded ones closed (EditorSpec 4.1: every open scene shows its tree).</summary>
+    float OtherTree(Rect area, string path, SceneData data, List<ObjectId> ids, int depth, float cy)
+    {
+        const float rowH = PanelRowH;
+        for (int i = 0; i < ids.Count; i++)
+        {
+            if (data.Get(ids[i]) is not { } o) continue;
+            bool match = search.Length == 0 || o.Name.Contains(search, StringComparison.OrdinalIgnoreCase);
+            bool open = search.Length == 0 && o.Children.Count > 0 && otherOpen.Contains((path, o.Id));
+            if (match)
+            {
+                var row = new Rect(area.X, cy, area.W - 4, rowH);
+                cy += rowH;
+                if (row.Bottom >= area.Y && row.Y <= area.Bottom)
+                {
+                    int hit = ObjectRow(row, search.Length == 0 ? depth : 1, o.Children.Count > 0 && search.Length == 0, open, IconOf(o), o.Name, false, o.Active && !Dragged(o.Id), false, null, null, null);
+                    if (hit != 3) RowDrag(row, path, data, o.Id, o.Name);
+                    if (hit == 1) { if (open) otherOpen.Remove((path, o.Id)); else otherOpen.Add((path, o.Id)); }
+                    else if (hit == 3) { if (Commands.Send("open " + Lines.Quote(path))) Commands.Send($"active {Lines.Ref(k.Scene, o.Id)} {(o.Active ? "off" : "on")}"); }
+                    else if (hit == 2 && Commands.Send("open " + Lines.Quote(path))) Commands.Send("select " + Lines.Ref(k.Scene, o.Id));
+                }
+            }
+            if (open || search.Length > 0) cy = OtherTree(area, path, data, o.Children, depth + 1, cy);
+        }
+        return cy;
+    }
+
+    // ---- dragging a row to another open scene (EditorSpec 4.1: a glass chip follows, the row dims, a 2 px accent line shows where it lands) ----
+
+    string dragScene, dragName, dropScene;
+    ObjectId dragId, dropUnder;
+    Vector2 dragFrom;
+    bool rowDragging;
+    int dropAt;
+    Rect dropLine;
+
+    bool Dragged(ObjectId id) => rowDragging && dragId == id;   // the dragged row draws at .45, as an inactive one
+
+    /// <summary>One drawn row: a press starts a drag; while dragging, the row under the pointer is where it would land.</summary>
+    void RowDrag(Rect row, string path, SceneData data, ObjectId id, string name)
+    {
+        var input = ui.Input;
+        if (input.Pressed && row.Contains(input.Pointer) && !ui.Covered.Contains(input.Pointer)) { dragScene = path; dragId = id; dragName = name; dragFrom = input.Pointer; rowDragging = false; }
+        if (!rowDragging || !row.Contains(input.Pointer) || dropScene != null) return;
+        dropScene = path;
+        var o = data.Get(id);
+        float t = (input.Pointer.Y - row.Y) / row.H;
+        if (t is > 0.3f and < 0.7f) { dropUnder = id; dropAt = -1; dropLine = new Rect(row.X + 22, row.Bottom - 1, row.W - 22, 2); return; }
+        dropUnder = o.Parent;
+        int index = data.SiblingsOf(o.Parent).IndexOf(id) + (t >= 0.7f ? 1 : 0);
+        dropAt = index;
+        dropLine = new Rect(row.X + 22, (t >= 0.7f ? row.Bottom : row.Y) - 1, row.W - 22, 2);
+    }
+
+    /// <summary>After the rows: the drop line and chip, and on release the move (another scene only; within a scene, nothing yet).</summary>
+    void EndRowDrag(Rect area)
+    {
+        var input = ui.Input;
+        if (dragScene == null) return;
+        if (!rowDragging && input.Held && Vector2.Distance(input.Pointer, dragFrom) > 4) rowDragging = true;
+        bool lands = rowDragging && dropScene != null && dropScene != dragScene;
+        var c = ui.Canvas;
+        if (rowDragging)
+        {
+            if (lands) c.RoundFill(dropLine, 1, Theme.Accent);
+            ui.Over(area);
+        }
+        if (input.Released)
+        {
+            if (lands)
+            {
+                string line = $"move #{dragId} to scene {Lines.Quote(dropScene)}";
+                if (!dropUnder.IsNone) line += $" under #{dropUnder}";
+                if (dropAt >= 0) line += " at " + dropAt.ToString(CultureInfo.InvariantCulture);
+                Commands.Send(line);
+            }
+            dragScene = null; rowDragging = false;
+        }
+    }
+
+    /// <summary>The glass chip under the pointer while a row drags (drawn over everything, after the panels).</summary>
+    void DragChip()
+    {
+        if (!rowDragging || dragName == null) return;
+        var c = ui.Canvas;
+        var p = ui.Input.Pointer;
+        float w = MathF.Ceiling(c.Measure(dragName)) + 16 + 13 + 8;
+        var chip = new Rect(p.X - 12, p.Y - 13, w, 26);
+        c.RoundFill(chip, 8, new Color(0.08f, 0.09f, 0.1f, 0.72f), backdrop: Theme.Current.Glassy);
+        Icons.Draw(c, Icon.Object, new Vector2(chip.X + 8 + 6.5f, chip.Center.Y), 13, Theme.Text);
+        c.Text(chip.X + 8 + 13 + 8, ui.TextY(chip), dragName, Theme.Text);
     }
 
     readonly HashSet<string> foldedScenes = new();
@@ -2005,14 +2088,15 @@ public sealed partial class StudioShell : IShell
     {
         var open = OpenScenes;
         int hash = open.Count;
-        foreach (var o in open) hash = hash * 31 + o.GetHashCode();
+        for (int i = 0; i < open.Count; i++) hash = hash * 31 + open[i].GetHashCode();
         int loaded = k.Workspace?.Scenes.Count ?? 0;
         int edits = k.History.Timeline.Count;
         if (hash == sceneRowsHash && sceneRowsActive == k.ActiveScene && loaded == sceneRowsLoaded && edits == sceneRowsEdits) return;
         sceneRowsHash = hash; sceneRowsActive = k.ActiveScene; sceneRowsLoaded = loaded; sceneRowsEdits = edits;
         sceneRows.Clear();
-        foreach (var path in open)
+        for (int i = 0; i < open.Count; i++)
         {
+            string path = open[i];
             string count = k.Workspace != null && k.Workspace.Scenes.TryGetValue(path, out var doc) ? doc.Data.Count.ToString("N0", CultureInfo.InvariantCulture) : null;
             sceneRows.Add((path, FocusChrome.SceneTitle(path), "scene " + FocusChrome.SceneTitle(path), count));
         }

@@ -320,6 +320,22 @@ static partial class EditorChecks
         Click("scenes add meadow");
         Expect.That(studio.OpenScenes.Count == 2 && studio.OpenScenes[1] == "scenes/meadow.scene.json" && k.ActiveScene == "scenes/New scene.scene.json" && Shown("scenes remove meadow"),
             "+ adds meadow alongside");
+        // dragging a row from meadow onto the new scene's header moves it there (one undoable step)
+        Click("scene selector");
+        Key(ViewKeys.H);
+        var meadowDoc = k.Workspace.Scenes["scenes/meadow.scene.json"].Data;
+        int meadowCount = meadowDoc.Count;
+        string firstRoot = meadowDoc.Get(meadowDoc.Roots[0]).Name;
+        Expect.That(Shown("scene New scene") && Shown("scene meadow"), "the hierarchy has a header per open scene");
+        var firstRow = new Vector2(At("scene meadow").Center.X, At("scene meadow").Bottom + 2 + StudioShell.PanelRowH / 2);
+        DragTo(firstRow, At("scene New scene").Center, true);
+        Expect.That(k.Scene.Count > 0 && k.Scene.Get(k.Scene.Roots[0]).Name == firstRoot && meadowDoc.Count < meadowCount,
+            $"dragging meadow's {firstRoot} onto New scene's header moves it there ({k.Scene.Count} in New scene)");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null);
+        Run(5);
+        Expect.That(k.Scene.Count == 0 && meadowDoc.Count == meadowCount && meadowDoc.Get(meadowDoc.Roots[0]).Name == firstRoot, "Ctrl Z puts it back");
+        Key(ViewKeys.H);
+        Click("scene selector");
         Click("scenes remove meadow");
         Expect.That(studio.OpenScenes.Count == 1 && Shown("scenes add meadow"), "− takes it out again");
         Click("scenes remove New scene");

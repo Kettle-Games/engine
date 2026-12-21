@@ -5,6 +5,14 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3a:** the hierarchy uses the kernel's open scenes (2feb302). + sends `open "p" additive`; − sends
+`close "p"`, and if the scene is active it first makes another one active; picking a scene sends `open "p"` and closes
+the rest. Every open scene shows its whole tree, and the other scenes' rows fold on their own. A row dragged onto another
+scene's row or header sends `move #id to scene "p" [under #id] [at i]`, which undoes in one step. While it drags, the row
+dims to .45, a dark chip follows the pointer and a 2 px accent line shows where it will land. A drop inside the same
+scene does nothing yet. The check covers the move and its Ctrl Z. Picture: `docs/status/editor/r10-scenes-drag.png`
+(board left, ours right). Still missing: the hover highlight isn't hidden during a drag.
+
 **Round 27, step 2f:** nothing beside the inspector's title now (the × is gone too; the Delete key still deletes). The
 drag-companion filter is gone, since engine's d519fc8 doesn't record a `now` on an object that saves its edits.
 
