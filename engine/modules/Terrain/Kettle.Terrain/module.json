@@ -5,6 +5,6 @@
   "layer": "module",
   "assembly": "Kettle.Terrain",
   "depends": ["Core", "Physics", "Render"],
-  "checks": ["terrain-data", "terrain-scene"],
+  "checks": ["terrain-data", "terrain-scene", "terrain-scale"],
   "budget": {"assemblyKB": 96}
 }

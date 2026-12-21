@@ -11,6 +11,11 @@ namespace Kettle.Platform;
 public sealed unsafe partial class GpuDevice : IDisposable
 {
     internal readonly GpuBackEnd Back;
+    /// <summary>Bytes sent to the GPU since start, by every device: frames' uploads and load-time fills. For measuring
+    /// (a brush dab's cost); read it before and after.</summary>
+    public static long BytesUploaded => Interlocked.Read(ref bytesUploaded);
+    internal static long bytesUploaded;
+    internal static void Sent(int bytes) => Interlocked.Add(ref bytesUploaded, bytes);
     /// <summary>SDL's device (OpenXR's swapchains are SDL's); null under another back end.</summary>
     internal SDL_GPUDevice* Handle => Back is SdlGpu s ? s.Device : null;
     internal SDL_Window* Window;
