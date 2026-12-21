@@ -5,6 +5,19 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 46 (past the kernel: 0 left):** Kettle.Shell's 23 went. The thumbnail stage (Thumbnails.cs) moved out of the
+shells' toolkit into its own module, modules/UI/Kettle.UI.Pictures (layer module: Core, Platform, Render, UI; 32 KB
+budget; its own copy of the four picture kinds, since a module can't see the kernel's FileIndex), made by the host and
+the checks; shells see only IPictureSource, and the backdrop grey is UiOverlay.PictureBackdrop. EditorSettings.Save
+became ToJson(existing); the host writes editor.json (hosts/Editor/EditorSettingsFile.cs, atomically), checks with
+SettingsFile. past-the-kernel.txt is empty; shell-contract: 0 known exceptions in all five shell assemblies.
+
+**Round 45 (Studio past the kernel: 5 → 0):** engine's Core `ILocalBounds` (Renderer implements it, render 2c679f3)
+lets LiveRead give `TryLocalBounds(id, enabledOnly, out center, out size)`; with `RunKey` (a run's identity, for
+"is this a new run") and `LiveObjectSpawnedByName`, Studio no longer touches LiveScene, Entity, Object, Behaviour or
+Render.Renderer. shell-contract: Kettle.Shell.Studio 0; the 23 left are Kettle.Shell's (thumbnails, preferences), next.
+live-read covers TryLocalBounds with a stand-in; editor-live-edit, editor-spawned and editor-picking pass.
+
 **Round 44 (automatic checkpoints in History):** net's automatic checkpoints (git commits "auto (why): …", goal 6)
 show in the History panel's "<object> in checkpoints" list dimmed, while named ones stay in full text
 (`HistoryPanel.IsAuto`). The new check history-auto-rows makes a named and an automatic checkpoint in a git copy of

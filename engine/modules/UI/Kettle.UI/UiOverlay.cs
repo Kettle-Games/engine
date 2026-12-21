@@ -49,6 +49,8 @@ public sealed class UiOverlay : IBackdropOverlay, IDisposable, IPictureAtlas
 
     /// <summary>A picture tile's side in pixels, and how many tiles the atlas holds.</summary>
     public const int PictureSize = 128, PictureColumns = 8, PictureRows = 8;
+    /// <summary>The grey behind an asset's picture (the thumbnail stage's backdrop, and a tile still waiting for one).</summary>
+    public static readonly Color PictureBackdrop = new(0.23f, 0.25f, 0.28f);
     public int PictureSlots => PictureColumns * PictureRows;
     GpuTexture pictures;
     byte[] pictureMirror;          // the whole atlas on the CPU, streamed whole when a tile changes

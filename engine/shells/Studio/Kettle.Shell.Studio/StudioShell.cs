@@ -1192,15 +1192,14 @@ public sealed partial class StudioShell : IShell
     Matrix4x4? RendererBox(ObjectId id) => RendererBox(id, false);
     Matrix4x4? RendererBox(ObjectId id, bool enabledOnly)
     {
-        if (LiveNow?.Find(id) is not { } e || e.GetComponent<Renderer>() is not { } r || enabledOnly && !r.enabled) return null;
-        var b = r.localBounds;
-        if (b.size.X <= 0 && b.size.Y <= 0 && b.size.Z <= 0) return null;
+        if (k.Live is not { } lv || !lv.TryLocalBounds(id, enabledOnly, out var center, out var bsize)) return null;
+        if (bsize.X <= 0 && bsize.Y <= 0 && bsize.Z <= 0) return null;
         // a flat thing (a plane, a quad) still gets a thin box
-        var size = Vector3.Max(b.size, new Vector3(0.01f));
+        var size = Vector3.Max(bsize, new Vector3(0.01f));
         // where it is: the scene's place for its own objects (as edited), the running game's for what it spawned
         var world = Placement.World(k.Scene, id);
-        if (!k.Scene.Contains(id) && k.Live is { } lv && lv.TryWorld(id, out var w)) world = w;
-        return Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(b.center) * world;
+        if (!k.Scene.Contains(id) && lv.TryWorld(id, out var w)) world = w;
+        return Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(center) * world;
     }
 
     Rect? ScreenBoxOf(Matrix4x4 m)
@@ -2873,7 +2872,7 @@ public sealed partial class StudioShell : IShell
     string SpawnedWords()
     {
         double at = k.Live.LiveObjectSpawnedAt;
-        string by = k.Live.LiveObjectSpawnedBy?.entity?.name;
+        string by = k.Live.LiveObjectSpawnedByName;
         string words = "spawned";
         if (at >= 0) { int sec = (int)at; words += $" at {sec / 60:00}:{sec % 60:00}"; }
         if (!string.IsNullOrEmpty(by)) words += " by " + by;

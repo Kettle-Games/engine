@@ -7,7 +7,7 @@ namespace Kettle.Shells;
 /// <summary>The editor's per-user settings: a small JSON file, <c>editor.json</c> in the user's Kettle folder
 /// (%APPDATA%\Kettle on Windows, ~/.config/Kettle on Linux, ~/Library/Application Support/Kettle on macOS), or the
 /// file KETTLE_EDITOR_SETTINGS names. A missing file or field means the default. Read at start; the editor writes it
-/// back only when you change a setting in the editor.</summary>
+/// back (the host, through <see cref="ToJson"/>) only when you change a setting in the editor.</summary>
 /// <example><code>{ "uiScale": 1.25, "theme": "frost", "panels": "focus" }</code> ("uiScale": "auto" follows the display.)</example>
 public sealed class EditorSettings
 {
@@ -82,10 +82,11 @@ public sealed class EditorSettings
         _ => throw new FormatException($"\"{text}\" isn't a panel mode (focus or all)"),
     };
 
-    public void Save()
+    /// <summary>The settings as editor.json's text, over the file's own text when there is one (fields this editor
+    /// doesn't know are kept). The host writes it: a shell writes no files (docs/Shells.md).</summary>
+    public string ToJson(string existing)
     {
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!);
-        var o = File.Exists(Path) ? (JsonNode.Parse(File.ReadAllText(Path)) as JsonObject ?? new JsonObject()) : new JsonObject();
+        var o = existing != null ? (JsonNode.Parse(existing) as JsonObject ?? new JsonObject()) : new JsonObject();
         o["uiScale"] = UiScale is { } v ? JsonValue.Create(v) : JsonValue.Create("auto");
         if (Theme != null) o["theme"] = Theme; else o.Remove("theme");
         if (Highlight != null) o["highlight"] = Highlight; else o.Remove("highlight");
@@ -100,6 +101,6 @@ public sealed class EditorSettings
             o["pill"] = pills;
         }
         else o.Remove("pill");
-        File.WriteAllText(Path, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        return o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 }
