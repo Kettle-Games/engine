@@ -32,7 +32,7 @@ public sealed partial class SceneRenderer
         if (drawCount == draws.Length) Array.Resize(ref draws, draws.Length * 2);
         ref var g = ref draws[drawCount++];
         g = draws[i];
-        g.Ground = 0;
+        g.Detail = 0;
         Glow(ref g, glow);
     }
 

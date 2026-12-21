@@ -794,7 +794,7 @@ GroundDetail's roads and paving, and masonry. Each is one game's surface recipe 
 
    U1 resumes afterwards.
 
-### Step 3 design: a game's own surface details (proposed; not started)
+### Step 3 design: a game's own surface details (done 21 Dec; as built below)
 The two things moving out, roads and paving on the terrain and masonry on Flat Lit, are both a function that changes
 a surface's colour and normal inside one of Kettle's own shaders. So the first custom-shader API is a hook, not a
 whole program.
@@ -825,3 +825,33 @@ whole program.
   stands in for the engine's own check of the hook.
 - **Later, if a game needs it.** Whole passes (a C# `RenderFeature` that draws at a named stage) come only when a game
   needs a pass of its own.
+
+#### Step 3 as built (21 Dec)
+- The hook is `surface.hlsli`: `DetailSurface`, `DetailFrame()` and `SurfaceDetail()`. foliage.hlsl calls it in its
+  flat mode, and terrain.hlsl calls it before FlatShade.
+- The values ended up at **b2** space3, not b4: the extended programs had two uniform slots, and SDL wants them
+  contiguous. There are **32** float4, not 16, because Roads needs 17.
+- Textures go in slots 2 to 5, which Flat Lit and Flat Terrain don't use. So the binding layout doesn't change, and a
+  draw without a detail binds nothing new.
+- Pipeline (`ShaderCompiler`):
+  - `Details(projectRoot)`, plus `Library(…, projectRoot)` and `CookAll(…, projectRoot)`, which cook PROGRAM+NAME.ps.
+  - The kept SPIR-V of the in-repo details (games/*, ports/*) sits in `shaders/details/spirv`, and `kettle shaders`
+    and the `shaders` check cover it.
+- Render:
+  - `SurfaceDetail` parses the .json, resolves ids once and gathers values without allocating.
+  - `SceneRenderer.Details` reads `ContentRoot/shaders/details` lazily and makes each variant's pipelines the first
+    time that detail is on.
+  - A draw carries `Detail` and `DetailSlot` (which replaced `Ground`).
+- Bards: Roads.hlsli and Masonry.hlsli are in engine/ports/bards/shaders/details. Roads reads Bards' own global names
+  (the map's ground-detail aliases are gone), and the road mask's width comes from the texture when
+  `_RoadMaskInfo.x` is under 2.
+  - ground-detail.png and flat-lit-masonry.png are **0 px** off their pictures from before the move.
+- Checks:
+  - `render-surface-detail` covers Meadow's Tiles: on and off, keyword and float, the material's values, a bad .json
+    named, MSL from kept SPIR-V, 0 B a frame.
+  - `port-bards-roads` (split out of render-flat-terrain) and `port-bards-masonry` (was render-flat-lit-masonry).
+- Hooks outside render:
+  - pipeline Builder.cs passes `project.Root` to CookAll;
+  - editor Session.cs passes `projectRoot: Project.Root` to Library.
+  - The converter must copy engine/ports/bards/shaders/ into the project (engine lane).
+

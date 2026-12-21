@@ -117,12 +117,17 @@ static class RenderChecks
     /// <summary>The checks' one GPU device (made once; skips the check when there's no GPU).</summary>
     internal static GpuDevice Device { get { Gpu(); return device; } }
 
-    /// <summary>Another renderer on the checks' device, at its own size (dispose it after).</summary>
-    internal static SceneRenderer NewRenderer(int width, int height)
+    /// <summary>Another renderer on the checks' device, at its own size (dispose it after). With
+    /// <paramref name="project"/> (a folder under the engine, as "games/Meadow"), that project's content and surface
+    /// details.</summary>
+    internal static SceneRenderer NewRenderer(int width, int height, string project = null)
     {
         Gpu();
         var cache = new ContentCache(Path.Combine(Paths.Engine, ".artifacts", "shader-cache"));
-        return new SceneRenderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache), width, height);
+        string root = project != null ? Paths.Of(project) : null;
+        var r = new SceneRenderer(device, ShaderCompiler.Library(Paths.Engine, device.Bytecode, cache, projectRoot: root), width, height);
+        if (root != null) r.ContentRoot = root;
+        return r;
     }
 
     /// <summary>After a check threw (not a failed expectation): the device may be lost (D3D12 removes it on a GPU

@@ -6,4 +6,8 @@ by us. Nothing in this folder is copied from Bards' own repository.
 - `shader-map.json`: Bards' shader, property and global names → Kettle's neutral ones (docs/Shaders.md). The
   converter copies it into the converted project, and `Kettle.Render.ShaderMap.Load` reads it when the project opens,
   so Bards' materials and scripts keep their own names.
-- Next: Bards' own custom shaders (the terrain's roads and paving, masonry) once Kettle has a custom-shader API.
+- `shaders/details/`: Bards' surface details (docs/Shaders.md, "Surface details"), our reimplementations of what
+  Bards' shaders do. `Roads` (on Flat Terrain) paints the roads, paving, moss, tone patches and specks from GroundDetail's
+  globals and road mask (`_BardsGroundDetail`, `_BardsRoadMask`, …). `Masonry` (on Flat Lit, `_Masonry` or
+  `_MASONRY_ON`) lays out blocks and mortar. `spirv/` keeps their compiled SPIR-V for Macs. The converter copies the
+  folder into the project's `shaders/`. Checks: port-bards-roads, port-bards-masonry.
