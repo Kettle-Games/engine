@@ -15,6 +15,9 @@ public sealed class River : Renderer, IDrawsMeshes
     public Vector3[] points = [];
     /// <summary>The water's width at each point (metres); the last one given goes on to the end, 4 without any.</summary>
     public float[] widths = [];
+    /// <summary>How far in from each side the water fades into the shallows (metres; at least 0.6): the terrain's
+    /// river generator gives a cell of the ground, so where the water meets the ground's triangles it is already faint.</summary>
+    public float edge = 1;
     /// <summary>The water's look: a material file (one on "Kettle/Water" draws as water).</summary>
     public Material water;
     public Color color = new(0.24f, 0.44f, 0.52f);
@@ -24,6 +27,7 @@ public sealed class River : Renderer, IDrawsMeshes
     bool made;
     Vector3[] builtPoints = [];
     float[] builtWidths = [];
+    float builtEdge;
 
     private protected override Bounds OwnBounds { get { Build(); return ribbon.bounds; } }
 
@@ -42,10 +46,10 @@ public sealed class River : Renderer, IDrawsMeshes
     /// <summary>The ribbon made again if its points or widths changed (a scene edit sets new arrays).</summary>
     void Build()
     {
-        if (made && ReferenceEquals(points, builtPoints) && ReferenceEquals(widths, builtWidths)) return;
+        if (made && ReferenceEquals(points, builtPoints) && ReferenceEquals(widths, builtWidths) && edge == builtEdge) return;
         var p = points ?? [];
         var w = widths ?? [];
-        builtPoints = points; builtWidths = widths; made = true;
+        builtPoints = points; builtWidths = widths; builtEdge = edge; made = true;
         ribbon.Clear();
         if (p.Length < 2) return;
         int n = p.Length;
@@ -53,7 +57,8 @@ public sealed class River : Renderer, IDrawsMeshes
         var normals = new Vector3[n * 2];
         var uv = new Vector2[n * 2];
         var flow = new Vector2[n * 2];
-        var edge = new List<Vector4>(n * 2);   // uv2: across (0 left, 1 right), the width (m), and Kettle's ribbon mark (1, 1)
+        var fades = new List<Vector4>(n * 2);   // uv2: across (0 left, 1 right), the width (m), the fade (m), Kettle's ribbon mark (1)
+        float fade = Math.Max(0.6f, edge);
         float along = 0;
         for (int i = 0; i < n; i++)
         {
@@ -67,7 +72,7 @@ public sealed class River : Renderer, IDrawsMeshes
             normals[2 * i] = normals[2 * i + 1] = Vector3.UnitY;
             uv[2 * i] = new Vector2(0, along / Math.Max(width, 0.1f)); uv[2 * i + 1] = new Vector2(1, along / Math.Max(width, 0.1f));
             flow[2 * i] = flow[2 * i + 1] = dir;
-            edge.Add(new Vector4(0, width, 1, 1)); edge.Add(new Vector4(1, width, 1, 1));
+            fades.Add(new Vector4(0, width, fade, 1)); fades.Add(new Vector4(1, width, fade, 1));
         }
         var tris = new int[(n - 1) * 6];
         for (int i = 0, t = 0; i < n - 1; i++)
@@ -81,7 +86,7 @@ public sealed class River : Renderer, IDrawsMeshes
         ribbon.normals = normals;
         ribbon.uv = uv;
         ribbon.SetUVs(1, flow);
-        ribbon.SetUVs(2, edge);   // the water shader fades the ribbon's edges into the shallows by these
+        ribbon.SetUVs(2, fades);   // the water shader fades the ribbon's edges into the shallows by these
         ribbon.triangles = tris;
         ribbon.RecalculateBounds();
     }

@@ -69,7 +69,7 @@ public sealed partial class CommandText
         float bedFlat = width / 2 + cell * 1.5f, bedRadius = bedFlat + Math.Max(Math.Max(cell, 1), depth);
         // the surface: the lowest of the ground under it and either side (half-way up the bank and at its top: a river
         // across a slope sits as low as its low side), a little evened out, a lip under that, and never rising downstream
-        float lip = Math.Max(0.3f, depth * 0.25f);
+        float lip = Math.Max(0.3f, depth * 0.25f), shelf = Math.Min(0.35f, depth * 0.5f);
         var low = new float[path.Count];
         for (int i = 0; i < path.Count; i++)
         {
@@ -96,7 +96,8 @@ public sealed partial class CommandText
         // to the depth (a rounded bed: its falloff starts past halfway out)
         int every = Math.Max(2, (int)MathF.Round(Math.Max(6, width * 1.5f) / step));
         var strokes = new List<TerrainStroke>();
-        var beds = new List<TerrainStroke>();   // after every bank stroke: a later bank would fill an earlier bed
+        var shelves = new List<TerrainStroke>();   // after every bank stroke: a later bank would fill an earlier bed
+        var beds = new List<TerrainStroke>();      // and the beds after the shelves
         // each stretch's surface a plane through its ends, lowered till it is nowhere above the surface worked out, its
         // start where the last one ended: the water's ribbon follows the same planes, so it lies on what was carved
         var level = new float[path.Count];
@@ -124,15 +125,23 @@ public sealed partial class CommandText
             // the bank a lip over the water: where two stretches' planes overlap at a bend or a change of slope, the later
             // one's bank still stands over the earlier one's water (inside the bed's radius every bed is carved after)
             strokes.Add(Set(bedRadius + bank, bedRadius / (bedRadius + bank), start + lip));
-            beds.Add(Set(bedRadius, bedFlat / bedRadius, start - depth));
+            // the shelf: shallows just under the water out to the bed's flat edge, rising to the bank past it; then the
+            // bed, its full depth across the river's width and rising to the shelf (no dry ground left under the water's
+            // reach, nor a deep trench beside it)
+            shelves.Add(Set(bedRadius, bedFlat / bedRadius, start - shelf));
+            beds.Add(Set(bedFlat, width / 2 / bedFlat, start - depth));
             start = level[b];
         }
+        strokes.AddRange(shelves);
         strokes.AddRange(beds);
-        // the wet ground: the margin under the water's edge and a little up the bank, fading out (the rest of the channel's
-        // walls keep the ground's own look)
-        var wet = new TerrainStroke { Tool = TerrainTool.Paint, Radius = bedFlat + 1, Strength = 0.8f, Hardness = 0.4f, Color = color ?? "#5E5A44" };
+        // the wet bank: a narrow strip of earth along the water's reach, both sides alike (Bards' own riverbanks)
+        var wet = new TerrainStroke { Tool = TerrainTool.Paint, Radius = bedFlat + cell * 0.5f, Strength = 0.85f, Hardness = 0.7f, Color = color ?? "#7A5A3E" };
         foreach (var p in path) wet.Dabs.Add(new TerrainDab { X = p.x, Z = p.z, P = 1 });
         strokes.Add(wet);
+        // scattered props (flowers, plants, trees) off the bed and banks: every kind
+        var clear = new TerrainStroke { Tool = TerrainTool.Erase, Radius = bedRadius + bank * 0.25f, Strength = 1, Hardness = 1 };
+        foreach (var p in path) clear.Dabs.Add(new TerrainDab { X = p.x, Z = p.z, P = 1 });
+        strokes.Add(clear);
         foreach (var m in f.Detail)
         {
             var mow = new TerrainStroke { Tool = TerrainTool.Detail, Radius = bedFlat + 1, Strength = 1, Hardness = 0.7f, Target = 0, Kind = m.Name };
@@ -145,6 +154,9 @@ public sealed partial class CommandText
 
         // the water: a ribbon at the surface as wide as the river, over the bed's flat (its edge fades into the shallows:
         // River), in world space (the object at the world's origin), a point every few metres
+        // its edges fade over a cell past the river's width (the bed's flat is a cell and a half): the ground's cells
+        // meet the water under the fade, never at a hard edge
+        float fade = Math.Max(0.6f, cell);
         var sb = new StringBuilder("[");
         var ws = new StringBuilder("[");
         int stride = Math.Max(1, (int)MathF.Round(2 / step));
@@ -155,7 +167,7 @@ public sealed partial class CommandText
         {
             if (i > 0) { sb.Append(", "); ws.Append(", "); }
             sb.Append(FormattableString.Invariant($"[{path[i].x + on.Corner.X:0.###}, {level[i] + on.Corner.Y:0.###}, {path[i].z + on.Corner.Z:0.###}]"));
-            ws.Append(FormattableString.Invariant($"{width:0.###}"));
+            ws.Append(FormattableString.Invariant($"{width + 2 * fade:0.###}"));
         }
         sb.Append(']'); ws.Append(']');
         var scene = k.Scene;
@@ -166,6 +178,7 @@ public sealed partial class CommandText
         var river = new ComponentData { Type = "River", Id = ObjectId.New() };
         river.Fields.Add(new("points", Value.ParseJson(sb.ToString())));
         river.Fields.Add(new("widths", Value.ParseJson(ws.ToString())));
+        river.Fields.Add(new("edge", Value.Of(fade)));
         if (water != null) river.Fields.Add(new("water", Value.Of(water)));
         snap.Components.Add(river);
         commands.Add(new CreateObject(k.ActiveScene, snap, ObjectId.None));

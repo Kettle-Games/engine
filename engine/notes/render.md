@@ -1149,3 +1149,14 @@ fast, uploads are what's left. Now:
 - PictureBrush.Redo compares against the picture before and sends only the changed rectangle (ApplyRegion).
 - terrain-scale says the bytes of its slowest settle frame, and expects every settle frame under 1.6 MB.
 Not measured on a Mac yet (render's CI has no Mac job): the next engine-apple run on next says.
+
+## River banks (Coordinator's look at terrain-river-close at b26a503)
+
+The near bank's wide flat grey strip was the bed's carved margin past the ribbon: under the water's level but not under
+its ribbon, it read as a dry path (the far one hidden by the view). Now:
+- A shelf just under the water (min(0.35 m, half the depth)) out to the bed's flat edge, then the bed at its depth
+  across the river's width: strokes go banks, shelves, beds.
+- The ribbon is the river's width plus a cell each side, fading over that cell (River.edge, uv2.z; the shader's fade
+  in metres), so the water reaches the shallows and the ground's cells meet it only where it's faint.
+- The wet bank is a narrow earthy strip (#7A5A3E, to the bed's flat plus half a cell, hardness 0.7) like Bards' own.
+- An Erase stroke (every kind) clears scattered props off the bed and banks; the grass maps are mown as before.
