@@ -302,14 +302,46 @@ public sealed class Changes
         return e ?? throw new CommandError($"{old.PathOf(obj)} is already as it was at {rev}");
     }
 
-    /// <summary>Puts a whole scene file back as it was at a checkpoint, as one undoable edit.</summary>
+    /// <summary>Puts a whole file back as it was at a checkpoint, as one undoable edit. An open scene or prefab is
+    /// changed in place; one that isn't open is opened beside the others and changed the same way, so the step shows
+    /// what changed; any other file (or one deleted since) is put back whole with its file ID, so what uses it still
+    /// finds it.</summary>
     public Entry RestoreFile(string path, string rev, Who who)
     {
-        if (!k.Workspace.Scenes.ContainsKey(path))
-            throw new CommandError($"restore works on open scenes and prefabs for now (`open {path}` first)");
-        var text = Git.Show(rev, path) ?? throw new CommandError($"{path} didn't exist at {rev}");
-        var e = SceneDiff.Apply(k, path, SceneFormat.Read(text, path), who, $"restore {path} from {rev}");
-        return e ?? throw new CommandError($"{path} is already as it was at {rev}");
+        var w = k.Workspace;
+        string type = FileIndex.TypeOf(path);
+        bool scene = type is "scene" or "prefab";
+        bool exists = File.Exists(w.Abs(path));
+        if (scene && (w.Scenes.ContainsKey(path) || exists))
+        {
+            var text = Git.Show(rev, path) ?? throw new CommandError($"{path} didn't exist at {rev}");
+            if (!w.Scenes.ContainsKey(path)) w.Open(path);
+            var e = SceneDiff.Apply(k, path, SceneFormat.Read(text, path), who, $"restore {path} from {rev}");
+            return e ?? throw new CommandError($"{path} is already as it was at {rev}");
+        }
+        var bytes = Git.ShowBytes(rev, path) ?? throw new CommandError($"{path} didn't exist at {rev}");
+        var now = w.Files.Get(path);
+        string label = $"restore {path} from {rev}";
+        if (exists && now != null)
+        {
+            if (File.ReadAllBytes(w.Abs(path)).AsSpan().SequenceEqual(bytes)) throw new CommandError($"{path} is already as it was at {rev}");
+            return k.Do(new Group(label, [new DeleteFile(path), new CreateFile(path, bytes, now.Id, now.Labels.ToList())]), who);
+        }
+        if (exists) throw new CommandError($"{path} is on disk but not in the file index yet");
+        // deleted since: back with the ID (and labels) it had then, unless another file has taken that ID
+        ObjectId id = default; List<string> labels = null;
+        if (Git.Show(rev, FileIndex.FileName) is { } index)
+            try
+            {
+                if (Value.ParseJson(index).Get("assets")?.Get(path) is { } m)
+                {
+                    id = ObjectId.Parse(m.Get("id").AsString);
+                    if (m.Get("labels") is { Kind: ValueKind.Array } ls) { labels = new(); for (int i = 0; i < ls.Count; i++) labels.Add(ls[i].AsString); }
+                    if (w.Files.Get(id) != null) id = default;
+                }
+            }
+            catch (FormatException) { }
+        return k.Do(new Group(label, [new CreateFile(path, bytes, id, labels)]), who);
     }
 
     static void RemoveTree(SceneData s, ObjectId id)

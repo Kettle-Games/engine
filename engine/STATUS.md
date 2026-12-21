@@ -2049,3 +2049,8 @@ Fixed on the way:
   real conflict is settled with `changes resolve … theirs`, saved and shared. While a session is live, the owner's
   `changes get latest` reaches the other member at once, and an edit made in the session reaches the other clone
   through the owner's checkpoint and share.
+- **Restore for files that aren't open** (`changes-restore-closed`, slow): `changes restore <file> from <checkpoint>`
+  opens a closed scene or prefab beside the others and changes it in place, one undoable step that shows the fields
+  that changed. Any other file (a sound, a script, a texture) comes back whole with its file ID; one deleted since comes
+  back with the ID and labels it had, so references to it hold. Git LFS files are smudged, so a restored sound is the
+  sound, not its pointer.

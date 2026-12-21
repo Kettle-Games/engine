@@ -1177,3 +1177,11 @@ bo runs `changes setup`; .gitattributes came with the clone). `Share` now turns 
 first" and refuses while a merge or conflict is open (before, it pushed the unmerged local commit and git refused it
 with its own text). Get latest after a session checkpoint needs no second save: the pull's merge commit is the
 checkpoint.
+
+### Goal 9: restore closed files (Dec 21)
+
+`RestoreFile` no longer needs the scene open. Non-scene files are a `Group` of `DeleteFile` + `CreateFile` with the
+same ID (so sessions carry the bytes and undo works); a deleted file's old ID comes from `kettle.assets.json` at that
+checkpoint. `SourceControl.ShowBytes` uses `cat-file --filters`, then `git lfs smudge` when it still gets a pointer
+(this container's global config smudges with `--skip`). `changes restore` takes a path that isn't there any more when
+its extension is a known file type (an object address can look like a path).

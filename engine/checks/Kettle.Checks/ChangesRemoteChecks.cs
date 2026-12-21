@@ -152,6 +152,61 @@ static class ChangesRemoteChecks
                  "a conflict settled and shared; live, the latest reached a session member at once and the session's edit reached the other clone");
     }
 
+    /// <summary>Goal 9: `changes restore <file> from <checkpoint>` for files that aren't open: a prefab (opened beside
+    /// the scene and changed in place), a sound overwritten since (put back whole, same file ID) and one deleted since
+    /// (back with the ID it had, so what uses it still finds it). Each is one undoable step.</summary>
+    [Check("changes-restore-closed", Slow = true, Order = 19)]
+    static void RestoreClosed()
+    {
+        if (SourceControl.Run(Path.GetTempPath(), "--version").Code != 0) throw new SkipCheck("git isn't installed");
+        Changes.DriverCommand = $"dotnet \"{MeadowChecks.EditorPath().Replace('\\', '/')}\" merge-driver";
+        string dir = KernelChecks.Meadow("changes-restore-closed");
+        Git(dir, "init", "-q", "-b", "main");
+        Identity(dir, "Ada");
+        using var k = Kernel.Kernel.Open(dir);
+        Answer K(string l) => k.Run(l, Who.Check);
+        Ok(K, "changes setup");
+        Ok(K, "changes save \"start\"");
+        string first = Git(dir, "rev-parse", "--short", "HEAD");
+        const string Rock = "prefabs/rock.prefab.json", Jump = "sounds/jump.wav", Land = "sounds/land.wav";
+        byte[] jump = File.ReadAllBytes(Path.Combine(dir, Jump)), land = File.ReadAllBytes(Path.Combine(dir, Land));
+        var landId = k.Workspace.Files.Get(Land).Id;
+
+        // changed since, none of them open: the rock's color by hand, the jump sound overwritten, the land sound deleted
+        string rock = Path.Combine(dir, Rock);
+        File.WriteAllText(rock, File.ReadAllText(rock).Replace("\"#8E8E86\"", "\"#FF00FF\""));
+        File.WriteAllBytes(Path.Combine(dir, Jump), [1, 2, 3, 4]);
+        Ok(K, $"file delete {Land}");
+        Ok(K, "changes save \"later\"");
+        Expect.That(!k.Workspace.Scenes.ContainsKey(Rock), "the rock prefab isn't open");
+
+        string said = Ok(K, $"changes restore {Rock} from {first}");
+        Expect.That(said.Contains("1 change"), "the prefab comes back as one field's change: " + said);
+        Expect.Equal("#8E8E86", k.Workspace.Scene(Rock).Data.Objects.SelectMany(o => o.Components).First(c => c.Type == "Shape").Get("color")?.AsString, "the rock's color restored");
+        Ok(K, "undo");
+        Expect.Equal("#FF00FF", k.Workspace.Scene(Rock).Data.Objects.SelectMany(o => o.Components).First(c => c.Type == "Shape").Get("color")?.AsString, "and undone");
+        Ok(K, "redo");
+
+        Ok(K, $"changes restore {Jump} from {first}");
+        Expect.That(File.ReadAllBytes(Path.Combine(dir, Jump)).AsSpan().SequenceEqual(jump), "the jump sound's bytes restored");
+        No(K, $"changes restore {Jump} from {first}", "already as it was");
+        Ok(K, "undo");
+        Expect.Equal(4, File.ReadAllBytes(Path.Combine(dir, Jump)).Length, "the overwrite is back after undo");
+        Ok(K, "redo");
+
+        Ok(K, $"changes restore {Land} from {first}");
+        Expect.That(File.ReadAllBytes(Path.Combine(dir, Land)).AsSpan().SequenceEqual(land), "the deleted land sound is back");
+        Expect.Equal(landId, k.Workspace.Files.Get(Land)?.Id ?? default, "with the file ID it had, so references to it hold");
+        Ok(K, "undo");
+        Expect.That(!File.Exists(Path.Combine(dir, Land)), "undo deletes it again");
+        Ok(K, "redo");
+        No(K, $"changes restore sounds/never.wav from {first}", "didn't exist");
+
+        Ok(K, "changes save \"restored\"");
+        Expect.Equal("", Git(dir, "diff", "--stat", first, "--", Jump, Land, Rock), "the three files are as they were at the first checkpoint");
+        Note.Add("a closed prefab, an overwritten sound and a deleted one restored from a checkpoint, each one undoable step; the deleted file keeps its ID");
+    }
+
     static void CopyTree(string from, string to)
     {
         foreach (var d in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
