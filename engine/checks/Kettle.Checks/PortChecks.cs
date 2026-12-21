@@ -14,12 +14,18 @@ static class PortChecks
         File.WriteAllText(Path.Combine(port, "shader-map.json"), """{ "shaders": { "Game/Grass": "Kettle/Grass" } }""");
         File.WriteAllText(Path.Combine(port, "port.json"), $$"""
             { "name": "Game", "source": ["$KETTLE_PORT_CHECK_NONE", "nowhere", {{System.Text.Json.JsonSerializer.Serialize(game)}}],
-              "drop": ["Assets/Old/"], "shaderMap": "shader-map.json" }
+              "drop": ["Assets/Old/"], "shaderMap": "shader-map.json",
+              "project": { "scatter": { "type": "Props", "instances": "items" }, "icons": { "Props": "tree" } } }
             """);
         var plan = PortPlan.Load(port);
         Expect.Equal("Game", plan.Name, "its name");
         Expect.Equal(Path.GetFullPath(game), plan.FindSource(Paths.Engine), "the first source that is a Unity project (an unset variable and a missing folder skipped)");
+        File.WriteAllText(Path.Combine(project, Kettle.Project.FileName), """{"kettle": "project", "version": 2, "name": "Game", "scenes": ["scenes/a.scene.json"], "icons": {"Old": "x"}}""");
         plan.Install(project);
+        var p = Kettle.Project.Load(project);
+        Expect.That(p.Name == "Game" && p.Scenes.Count == 1, "the converter's settings stay");
+        Expect.That(p.Scatter is { Type: "Props", Instances: "items", Kinds: "kinds", Rebuild: "Rebuild", Colliders: null }, $"the port's prop field, the names it doesn't give by default: {p.Scatter}");
+        Expect.That(p.Icons.Count == 1 && p.Icons["Props"] == "tree", "a setting the port gives replaces the converter's");
         Expect.Equal(File.ReadAllText(Path.Combine(port, "shader-map.json")), File.ReadAllText(Path.Combine(project, PortPlan.ShaderMapFile)), "the shader map is copied to the project's root");
         Expect.That(PortPlan.Load(null).ShaderMap == null && PortPlan.Load(Path.Combine(dir, "none")).Name == null, "no port folder: an empty plan");
 

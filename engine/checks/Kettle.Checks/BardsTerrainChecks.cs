@@ -90,7 +90,7 @@ static class BardsTerrainChecks
         {
             var (erased, _) = Differ(keptOaks, erasedOaks);
             Note.Add($"erasing two oaks changed {erased:P1} of a close view");
-            Want(erased > 0.01, $"erase: the close view changed only {erased:P1} (the oaks still there?)");
+            Want(erased > 0.08, $"erase: the close view changed only {erased:P1} (the oaks still there? 4 % is the ground alone, 12 % with them gone)");
             var (changed, _) = Differ(before, afterShot);
             var (back, backMean) = Differ(before, undone);
             var (play, _) = Differ(afterShot, running);

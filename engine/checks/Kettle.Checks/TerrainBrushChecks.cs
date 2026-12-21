@@ -7,7 +7,7 @@ using Kettle.Terrain;
 
 namespace Kettle.Checks;
 
-/// <summary>A prop field shaped as Bards' ScatterField is (instances of kinds, and Rebuild): what scatter strokes fill.</summary>
+/// <summary>A prop field (instances of kinds, and Rebuild), named as the project's "scatter": what scatter strokes fill.</summary>
 public sealed class BrushProps : Behaviour
 {
     [Serializable] public class Kind { public string name; }
@@ -60,6 +60,11 @@ static class TerrainBrushChecks
         if (!PhysicsModule.Available) throw new SkipCheck("no Jolt here");
         string dir = Paths.Scratch("terrain-brush");
         KernelChecks.CopyMeadow(dir);
+        // the project names its prop field: what scatter strokes fill (with no "scatter", they place nothing)
+        string projectFile = Path.Combine(dir, Kettle.Project.FileName);
+        var project = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(projectFile))!.AsObject();
+        project["scatter"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type": "BrushProps", "colliders": "colliderRoot", "buildColliders": "BuildColliders"}""");
+        File.WriteAllText(projectFile, project.ToJsonString());
         // a 64 m terrain with its ground picture spread over it once (as a converted Unity terrain's is), and a grass map
         var data = new TerrainData { Resolution = 65, Size = new Vector3(64, 16, 64), BaseHeight = 2 };
         data.Paint.Add(new TerrainPaint { Name = "Ground", Diffuse = "ground.png", TileSize = new Vector2(64, 64) });
