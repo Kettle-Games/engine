@@ -2121,14 +2121,20 @@ Fixed on the way:
 
   | | Meadow | Bards Overworld | target |
   |---|---|---|---|
-  | Open to first frame | 4.5–5.3 s | 17–20 s (compile ~12 s of it) | 3 s |
+  | Open to first frame, scripts compiled before | 4.5–5.3 s → 1.2–1.4 s | 17–20 s → 6.2–8.1 s | 3 s |
+  | Open, the first time (compiling the scripts) | 4.8–5.1 s | 17–19 s (compile ~12 s of it) | 3 s |
   | Script edit to new code running (with the 250 ms save wait) | 0.53 s → 0.42–0.51 s | 8–12 s → 0.47–0.53 s | 1 s |
   | New script (full reload) | 0.38–0.40 s | 8.5–10 s | 1 s |
   | Play to first frame run | 0.00–0.01 s | 1.3–1.4 s | 0.5 s |
 
-  Ceilings: Meadow open 8 s, edit 1 s, new script 1 s, Play 0.5 s; Bards open 30 s, edit 1 s, new script 16 s,
-  Play 3 s.
-- **Not yet:** open still compiles every script (a cache of the compiled scripts is next); new methods, fields and
+  Ceilings: Meadow open 8 s (both), edit 1 s, new script 1 s, Play 0.5 s; Bards open 30 s (both), edit 1 s, new
+  script 16 s, Play 3 s. Bards' open from the cache is now its scene (2.8 s with the 21k-object Overworld built live),
+  the renderer (1.1 s) and a first frame llvmpipe takes 2.4–4 s to draw.
+- **Opening again doesn't compile**: the first build's image is kept in the project's `.kettle/cache/scripts`, keyed by
+  a hash of every script, the engine assemblies, the compiler and the settings; the next open loads it. A worker then
+  parses the sources and makes the baseline patches need, and practises one build nobody waits for, so the compiler
+  is warm before the first edit (a script's `settle` waits for it, as a person takes a moment before editing).
+- **Not yet:** new methods, fields and
   types take the full reload (hot reload can add them; our type caches have to learn them); Bards' full reload doesn't
   carry fields that hold its own types (`Atmosphere.profile`, lists of its own classes: 1220 notes), so a Bards
   behaviour can throw after one (state beyond fields, goal 1's third item); the renderer's 1–2.5 s of the open is

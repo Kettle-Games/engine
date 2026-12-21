@@ -20,19 +20,25 @@ public sealed class ScriptHost : IDisposable
     public WeakReference Previous { get; private set; }
     public IReadOnlyList<string> Errors { get; private set; } = Array.Empty<string>();
     public int Files { get; private set; }
+    /// <summary>Whether the current generation was read from the cache rather than compiled.</summary>
+    public bool FromCache => build.FromCache;
+    /// <summary>Waits for the compiler's warm-up after an open from the cache (see <see cref="ScriptBuild.Settle"/>).</summary>
+    public TimeSpan Settle() => build.Settle();
     /// <summary>Method-body patches applied in place since the last generation.</summary>
     public int Patches { get; private set; }
     readonly ScriptBuild build;
 
     /// <param name="plugins">A folder of libraries the scripts use: compiled against, and loaded beside each
     /// generation when the scripts first need them.</param>
-    public ScriptHost(string folder, string name, IEnumerable<string> references, IEnumerable<string> defines = null, string plugins = null)
+    /// <param name="cache">A folder for the compiled scripts, so the next open of the same scripts loads them instead of
+    /// compiling (the project's .kettle/cache/scripts in the editor).</param>
+    public ScriptHost(string folder, string name, IEnumerable<string> references, IEnumerable<string> defines = null, string plugins = null, string cache = null)
     {
         this.folder = folder; this.name = name; this.plugins = plugins;
         var pluginFiles = plugins != null && Directory.Exists(plugins) ? Directory.GetFiles(plugins, "*.dll") : [];
         this.references = references.Concat(pluginFiles).ToArray();
         this.defines = (defines ?? new[] { "KETTLE_EDITOR" }).ToArray();
-        build = new ScriptBuild(folder, this.references, this.defines);
+        build = new ScriptBuild(folder, this.references, this.defines) { Cache = cache };
     }
 
     /// <summary>The first generation. Throws if the scripts don't compile (there is nothing to keep running).</summary>

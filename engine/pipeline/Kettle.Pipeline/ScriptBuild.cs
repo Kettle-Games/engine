@@ -24,8 +24,11 @@ sealed class ScriptBuild
     EmitBaseline baseline;
     readonly Dictionary<string, (string text, SyntaxTree tree)> files = new(StringComparer.Ordinal);
 
+    readonly List<Delta> deltas = new();
     /// <summary>The deltas applied since the last full build, in order (a fresh load of that build's image takes them again).</summary>
-    public readonly List<Delta> Deltas = new();
+    public IReadOnlyList<Delta> Deltas { get { Ready(); return deltas; } }
+    /// <summary>Whether the last full build was read from the cache.</summary>
+    public bool FromCache { get; private set; }
     public int Files => files.Count;
 
     public sealed record Delta(byte[] Metadata, byte[] IL, byte[] Pdb);
@@ -60,26 +63,146 @@ sealed class ScriptBuild
 
     SyntaxTree Parse(string path, string text) => CSharpSyntaxTree.ParseText(SourceText.From(text, System.Text.Encoding.UTF8), parse, path);
 
+    /// <summary>A folder for the first build's image, so the next open with the same scripts, engine and settings
+    /// loads it instead of compiling (null: no cache).</summary>
+    public string Cache;
+    Task warming, practice;
+    CancellationTokenSource stopPractice;
+    bool cacheFailed;
+
     /// <summary>Compiles every script (reusing the parsed trees of unchanged files). On success the result becomes the
-    /// running code's sources and the baseline later patches are made against.</summary>
+    /// running code's sources and the baseline later patches are made against. The first build is read from
+    /// <see cref="Cache"/> when it's there; its sources are then parsed and its baseline made on a worker.</summary>
     public ScriptCompiler.Result Full(string name)
     {
+        Ready();
         var now = Read();
+        refs ??= ScriptCompiler.Framework().Concat(references).Distinct(StringComparer.Ordinal).Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
+        string key = Cache != null && compilation == null && !cacheFailed ? Key(name, now) : null;
+        if (key != null && Cached(key, now.Count) is { } hit)
+        {
+            warming = Task.Run(() => Warm(name, now, hit.Assembly));
+            FromCache = true;
+            return hit;
+        }
         var next = new Dictionary<string, (string text, SyntaxTree tree)>(StringComparer.Ordinal);
         foreach (var (path, text) in now)
             next[path] = files.TryGetValue(path, out var had) && had.text == text ? had : (text, Parse(path, text));
-        var trees = next.Values.Select(v => v.tree).ToList();
-        trees.Add(CSharpSyntaxTree.ParseText(SourceText.From(Kettle.Project.ScriptUsings, System.Text.Encoding.UTF8), parse, "usings.g.cs"));
-        refs ??= ScriptCompiler.Framework().Concat(references).Distinct(StringComparer.Ordinal).Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
-        var c = CSharpCompilation.Create(name, trees, refs, ScriptCompiler.Options);
+        var c = Compilation(name, next);
         var r = ScriptCompiler.Emit(c, now.Count);
         if (!r.Ok) return r;
+        Became(c, next, r.Assembly);
+        FromCache = false;
+        if (key != null) Store(key, r);
+        return r;
+    }
+
+    CSharpCompilation Compilation(string name, Dictionary<string, (string text, SyntaxTree tree)> sources)
+    {
+        var trees = sources.Values.Select(v => v.tree).ToList();
+        trees.Add(CSharpSyntaxTree.ParseText(SourceText.From(Kettle.Project.ScriptUsings, System.Text.Encoding.UTF8), parse, "usings.g.cs"));
+        return CSharpCompilation.Create(name, trees, refs, ScriptCompiler.Options);
+    }
+
+    void Became(CSharpCompilation c, Dictionary<string, (string text, SyntaxTree tree)> sources, byte[] image)
+    {
         compilation = c;
         files.Clear();
-        foreach (var kv in next) files[kv.Key] = kv.Value;
-        baseline = CanPatch ? EmitBaseline.CreateInitialBaseline(c, ModuleMetadata.CreateFromImage(r.Assembly), _ => default, _ => default, hasPortableDebugInformation: true) : null;
-        Deltas.Clear();
-        return r;
+        foreach (var kv in sources) files[kv.Key] = kv.Value;
+        baseline = CanPatch ? EmitBaseline.CreateInitialBaseline(c, ModuleMetadata.CreateFromImage(image), _ => default, _ => default, hasPortableDebugInformation: true) : null;
+        deltas.Clear();
+    }
+
+    /// <summary>After a cached first build: the compilation that image came from, made again (parsing every file) so
+    /// edits can be patched against it.</summary>
+    void Warm(string name, Dictionary<string, string> sources, byte[] image)
+    {
+        try
+        {
+            var parsed = new Dictionary<string, (string text, SyntaxTree tree)>(StringComparer.Ordinal);
+            foreach (var (path, text) in sources) parsed[path] = (text, Parse(path, text));
+            var c = Compilation(name, parsed);
+            Became(c, parsed, image);
+            // a practice build nobody waits for, so the compiler's own code is compiled (JIT) and its symbols bound
+            // before the first edit: without it the first full reload takes half again as long
+            stopPractice = new CancellationTokenSource();
+            var token = stopPractice.Token;
+            practice = Task.Run(() =>
+            {
+                try { c.Emit(Stream.Null, Stream.Null, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb), cancellationToken: token); }
+                catch (OperationCanceledException) { }
+                catch (Exception e) when (e is not OutOfMemoryException) { Log.Warn("scripts: the practice build stopped (" + e.Message + ")"); }
+            });
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            cacheFailed = true;   // the next reload compiles everything
+            Log.Warn("scripts: the cached build's sources didn't load again (" + e.Message + ")");
+        }
+    }
+
+    /// <summary>Waits for the worker making the cached build's compilation, if one is running, and stops its practice
+    /// build (the real one is about to start).</summary>
+    void Ready()
+    {
+        var w = warming;
+        if (w != null) { w.Wait(); warming = null; }
+        stopPractice?.Cancel();
+    }
+
+    /// <summary>Waits for the work done after a cached open (the compilation made again and the practice build), as
+    /// someone would before their first edit. Returns how long it waited.</summary>
+    public TimeSpan Settle()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        warming?.Wait();
+        practice?.Wait();
+        return clock.Elapsed;
+    }
+
+    string Key(string name, Dictionary<string, string> sources)
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        void Add(string s) { hash.AppendData(System.Text.Encoding.UTF8.GetBytes(s)); hash.AppendData([0]); }
+        Add("kettle scripts 1");
+        Add(typeof(CSharpCompilation).Assembly.FullName);
+        Add(name);
+        Add(string.Join(";", parse.PreprocessorSymbolNames));
+        foreach (var r in refs.OfType<PortableExecutableReference>())
+        {
+            var f = new FileInfo(r.FilePath);
+            Add(FormattableString.Invariant($"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}"));
+        }
+        foreach (var (path, text) in sources) { Add(Path.GetRelativePath(folder, path)); Add(text); }
+        return Convert.ToHexString(hash.GetHashAndReset())[..32].ToLowerInvariant();
+    }
+
+    ScriptCompiler.Result Cached(string key, int count)
+    {
+        string dll = Path.Combine(Cache, key + ".dll"), pdb = Path.Combine(Cache, key + ".pdb");
+        try
+        {
+            if (!File.Exists(dll) || !File.Exists(pdb)) return null;
+            return new ScriptCompiler.Result(File.ReadAllBytes(dll), File.ReadAllBytes(pdb), Array.Empty<string>(), Array.Empty<string>(), count);
+        }
+        catch (IOException) { return null; }
+    }
+
+    /// <summary>Keeps this build as the only one in the cache (written beside, then moved, so a reader never sees half).</summary>
+    void Store(string key, ScriptCompiler.Result r)
+    {
+        try
+        {
+            Directory.CreateDirectory(Cache);
+            foreach (var old in Directory.GetFiles(Cache)) File.Delete(old);
+            foreach (var (ext, bytes) in new[] { (".pdb", r.Symbols), (".dll", r.Assembly) })
+            {
+                string to = Path.Combine(Cache, key + ext), temp = to + ".writing";
+                File.WriteAllBytes(temp, bytes);
+                File.Move(temp, to, overwrite: true);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn("scripts: not cached (" + e.Message + ")"); }
     }
 
     /// <summary>The scripts as they are now against the running code: null when a full build is needed (or this
@@ -87,6 +210,7 @@ sealed class ScriptBuild
     /// don't compile, or a delta for <see cref="MetadataUpdater.ApplyUpdate"/> (then <see cref="Accept"/> it).</summary>
     public Patch TryPatch()
     {
+        Ready();
         if (baseline == null || compilation == null) return null;
         var now = Read();
         if (now.Count != files.Count || now.Keys.Any(k => !files.ContainsKey(k))) return null;   // a file added or deleted
@@ -146,7 +270,7 @@ sealed class ScriptBuild
         compilation = p.Compilation;
         baseline = p.Baseline;
         foreach (var kv in p.Changed) files[kv.Key] = kv.Value;
-        if (p.Delta != null) Deltas.Add(p.Delta);
+        if (p.Delta != null) deltas.Add(p.Delta);
     }
 
     static IMethodSymbol Method(SemanticModel model, SyntaxNode body) => body.Parent switch

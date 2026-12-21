@@ -463,6 +463,14 @@ sealed class ScriptRunner
                 Console.WriteLine($"      {w[0]} ({from.X:0}, {from.Y:0}) → ({to.X:0}, {to.Y:0})");
                 return 0;
             }
+            case "settle":
+            {
+                // as someone opening a project takes a moment before their first edit: the compiler warms up meanwhile
+                if (w.Length != 1) throw new FormatException("settle");
+                var waited = s.ScriptHost?.Settle() ?? TimeSpan.Zero;
+                Console.WriteLine(FormattableString.Invariant($"      settled: waited {waited.TotalMilliseconds:0} ms for the scripts' compiler"));
+                return 0;
+            }
             case "reload":
             {
                 if (w.Length != 1) throw new FormatException("reload");
