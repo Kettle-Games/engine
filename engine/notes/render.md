@@ -620,3 +620,65 @@ Still different from Unity, by design for now: Bards grabs the frame `AfterRende
 and draws the wedges on the Instrument Overlay camera. If URP applies the stack's post at the end, Unity's wedges are
 graded and tonemapped with the world; Kettle draws them over the finished picture. Not changed without a Unity shot of
 a wheel.
+
+## Milestone 15: Ultra (design, 2026-12-21; nothing built yet)
+
+PLAN §8/§12: quality tiers from device capability flags; "SDL3 GPU is the portable baseline; the GPU layer leaves room
+for direct D3D12/Vulkan (Vortice) and Metal (SharpMetal) back ends with ray tracing, bindless and mesh shaders";
+the milestone's check is "ultra-tier screenshots on capable hardware".
+
+### What Ultra adds
+One renderer and one render graph. The ultra tier adds or swaps passes; low/medium/high stay as they are, on SDL3 GPU.
+In order of value to Bards:
+1. **Ray-traced sun shadows.** A screen-space shadow mask: one ray query per pixel from the depth towards the sun.
+   Jitter inside the sun's cone gives soft shadows, settled by TAA. The forward pass reads the mask instead of the
+   cascade atlas for the sun. This fixes the shadow-map limits Bards shows: grass and foliage contact, the far
+   terrain past the last cascade, and peter-panning under the caravan.
+2. **Ray-traced AO** (short rays, the same mask pass), replacing SSAO on ultra.
+3. **Reflections on Bards' water:** rays for the mirror term where it's smooth, falling back to today's screen copy.
+4. **Diffuse GI, one bounce** (probes updated by rays, a few a frame), later. Bards is mostly sky- and sun-lit, so
+   this is last.
+5. **Bindless materials and GPU-driven culling (mesh shaders)**: performance only, after the above.
+
+### The back end: why a direct one, and which first
+SDL3 GPU has no acceleration structures, ray queries, bindless or mesh shaders, and doesn't hand out its VkDevice or
+command buffers, so RT can't be bolted on beside it. Ultra therefore needs a direct back end behind the same API the
+renderer already uses (GpuDevice, GpuFrame, GpuPass, GpuTexture, GpuBuffer, GpuPipeline, readback: about 1,100 lines
+today).
+- **Vulkan first** (Vortice.Vulkan, MIT, NuGet; the system's loader). It runs everywhere CI does: lavapipe on Linux,
+  real GPUs on Windows/Linux/Steam Deck/Android/Quest. Shaders stay HLSL → SPIR-V through DXC (inline `RayQuery`,
+  SM 6.5, `SPV_KHR_ray_query`).
+- **D3D12 second** (Vortice.Direct3D12, already a dependency of the XR mock). The same HLSL goes to DXIL. DXR 1.1
+  inline ray queries.
+- **Metal third** (SharpMetal). MSL ray queries through SPIRV-Cross is a risk to check before starting it.
+- How: the GPU classes become thin facades over an internal back-end interface (SDL3 or Vulkan), chosen at device
+  creation. `--gpu sdl|vulkan` and `--tier ultra`. The SDL path stays the default, untouched.
+- Ownership: this is platform/Kettle.Platform/Gpu, which is engine's. Either engine makes the facade split and render
+  writes the Vulkan back end in a new platform/Kettle.Platform/Gpu/Vulkan folder, or Gpu/ moves to render for M15.
+  The Coordinator decides.
+
+### What a software GPU can still prove
+Mesa 25.2's lavapipe, installed here and on Linux CI, exposes VK_KHR_acceleration_structure, VK_KHR_ray_query,
+VK_KHR_ray_tracing_pipeline, VK_EXT_mesh_shader, VK_EXT_descriptor_indexing and buffer device address (checked by
+enumerating its extensions). So everything except speed can be checked here, at small sizes:
+- **Back-end parity:** every existing render check passes on `--gpu vulkan`, with each picture within a few levels of
+  the SDL path's.
+- **Acceleration structures are right:** rays traced on the GPU through the TLAS of a scene agree with CPU ray casts
+  (Jolt, or a small CPU BVH in the check) on hit, distance and instance, for a grid of rays; skinned refits too.
+- **Shadows:** on Meadow and a Bards view, the RT shadow mask agrees with the shadow-map result away from edges and is
+  dark where the maps miss (contact under the caravan, past the last cascade). Soft shadows settle under TAA.
+- **The rules:** 0 B allocated a frame with TLAS rebuilds, no new pipelines after warm-up, deterministic frames.
+- **Fallback:** without the extensions, `--tier ultra` falls back to high with one log line.
+Validation: lavapipe has no Khronos validation layer here. CI should install it so the Vulkan back end runs with
+validation on.
+
+### What needs a real GPU
+- Frame time: Ultra's budget at 1080p/1440p (the PLAN check, "ultra-tier screenshots on capable hardware").
+- Vendor driver differences (NVIDIA/AMD/Intel), and BLAS compaction and memory on real heaps.
+- D3D12 DXR. WARP may support DXR 1.1, to be confirmed on the Windows runner; Metal RT needs Apple silicon.
+- Denoiser quality at full resolution and frame rate (correctness is checked small on lavapipe).
+
+### Steps (each pushed with its check)
+U0 capability flags and tier choice (`--tier`, fallback logged) · U1 Vulkan back end at parity (biggest step) ·
+U2 BLAS/TLAS from the gather, refits for skinned meshes, CPU-ray agreement check · U3 RT sun shadows ·
+U4 RT AO · U5 water reflections · U6 D3D12 back end · U7 GI probes · U8 bindless + mesh shaders · Metal.
