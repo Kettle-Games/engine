@@ -1123,12 +1123,14 @@ public sealed partial class StudioShell : IShell
     /// bounds (an empty, a light, the game not built yet).</summary>
     Matrix4x4? RendererBox(ObjectId id)
     {
-        if (LiveNow?.Find(id)?.GetComponent<Renderer>() is not { } r) return null;
+        if (LiveNow?.Find(id) is not { } e || e.GetComponent<Renderer>() is not { } r) return null;
         var b = r.localBounds;
         if (b.size.X <= 0 && b.size.Y <= 0 && b.size.Z <= 0) return null;
         // a flat thing (a plane, a quad) still gets a thin box
         var size = Vector3.Max(b.size, new Vector3(0.01f));
-        return Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(b.center) * Placement.World(k.Scene, id);
+        // where it is: the scene's place for its own objects (as edited), the running game's for what it spawned
+        var world = k.Scene.Contains(id) || e.transform == null ? Placement.World(k.Scene, id) : e.transform.localToWorldMatrix;
+        return Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(b.center) * world;
     }
 
     Rect? ScreenBoxOf(Matrix4x4 m)
