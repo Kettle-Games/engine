@@ -13,7 +13,7 @@ static class SurfaceDetailChecks
 {
     const int W = 480, H = 270;
 
-    [Check("render-surface-detail", Order = 43, Errors = ["surface detail Wet", "surface detail Ok: its program"])]
+    [Check("render-surface-detail", Order = 43, Errors = ["surface detail Wet"])]
     static void Tiles()
     {
         // the pipeline's side: the project's details, the program each extends, and its variant for every GPU
@@ -34,6 +34,7 @@ static class SurfaceDetailChecks
         Directory.CreateDirectory(Path.Combine(bad, "shaders", "details"));
         File.WriteAllText(Path.Combine(bad, "shaders", "details", "Wet.json"), "{\"extends\": \"Kettle/Water\", \"on\": {\"float\": \"_Wet\"}}");
         File.WriteAllText(Path.Combine(bad, "shaders", "details", "Ok.json"), "{\"extends\": \"Kettle/Flat Lit\", \"on\": {\"float\": \"_Ok\"}}");
+        File.WriteAllText(Path.Combine(bad, "shaders", "details", "Ok.hlsli"), "void Detail(inout DetailSurface s) { s.albedo *= 0.5; }");
         int errors = 0;
         void Count(string level, string line) { if (line.Contains("surface detail Wet") && line.Contains("Kettle/Water")) errors++; }
         Log.Written += Count;

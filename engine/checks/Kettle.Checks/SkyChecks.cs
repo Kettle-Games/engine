@@ -28,7 +28,7 @@ static class SkyChecks
         Shader.SetGlobalVector("_AtmosphereSun", Vector4.Zero);
     }
 
-    [Check("render-bards-sky", Order = 42)]
+    [Check("render-gradient-sky", Order = 42)]
     static void Sky()
     {
         using var rr = RenderChecks.NewRenderer(W, H);

@@ -11,7 +11,7 @@ static class GlowChecks
 {
     const int W = 320, H = 180;
 
-    [Check("render-inspiration-glow", Order = 43)]
+    [Check("render-rim-glow", Order = 43)]
     static void Glow()
     {
         using var rr = RenderChecks.NewRenderer(W, H);
