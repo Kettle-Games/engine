@@ -1137,3 +1137,15 @@ foam. Now:
   grey ditch).
 terrain-river now samples the banks at 9 and 12 m, and checks the ground under the ribbon's edges is 0.3 m or more under
 the water. Pictures: docs/status/bards/terrain-river-*.png, docs/status/render/terrain-river-meadow-*.png.
+
+## terrain-scale on the Mac runner: settle frames bounded by what they send
+
+macOS (next 4c43ad6): the settle frames took 32-39 ms beside 3 ms stroking frames. Measured on Linux with 3 cores: the
+terrain's own settle work is small (Mesh() 2-3 ms, a frame's chunk builds ~1.5 ms), but what each frame sent to the GPU
+wasn't: three whole chunk meshes at every sample a frame (the cores: ~3.6 MB), and a paint stroke's undo re-sent the
+whole 2048² painted ground (16 MB in one frame). Lavapipe's own slow frames hide that here; on the Mac, where drawing is
+fast, uploads are what's left. Now:
+- Terrain.Continue builds up to about one level-0 chunk's samples a frame (129²; coarser levels several at once): ~1.2 MB.
+- PictureBrush.Redo compares against the picture before and sends only the changed rectangle (ApplyRegion).
+- terrain-scale says the bytes of its slowest settle frame, and expects every settle frame under 1.6 MB.
+Not measured on a Mac yet (render's CI has no Mac job): the next engine-apple run on next says.

@@ -283,6 +283,10 @@ public sealed partial class TerrainSystem : ITerrainEditing
         /// <summary>Every stroke of this kind painted again over the picture as loaded.</summary>
         public void Redo(bool changed = false)
         {
+            // what it was, to send only the rectangle that changed (a 2048² ground is 16 MB: a whole Apply sent all of
+            // it at a stroke's undo, 30 ms and more in one frame where uploads are slow)
+            if (before == null || before.Length != Map.Pixels.Length) before = new byte[Map.Pixels.Length];
+            Map.Pixels.CopyTo(before);
             original.CopyTo(Map.PixelsToChange);
             foreach (var l in data.Layers)
             {
@@ -294,8 +298,29 @@ public sealed partial class TerrainSystem : ITerrainEditing
                     foreach (var d in s.Dabs) Dab(s, d, l.Opacity, apply: false);
                 }
             }
-            Map.Apply();
+            if (Changed(before, Map.Pixels, Map.width, out int x0, out int y0, out int x1, out int y1)) Map.ApplyRegion(x0, y0, x1, y1);
             if (changed) system.runtime.AssetChanged(Map);
+        }
+
+        byte[] before;   // the picture before a Redo (kept: one copy a picture)
+
+        /// <summary>The rectangle of pixels where two pictures (RGBA, rows of <paramref name="width"/>) differ; false
+        /// when they're the same.</summary>
+        static bool Changed(ReadOnlySpan<byte> was, ReadOnlySpan<byte> now, int width, out int x0, out int y0, out int x1, out int y1)
+        {
+            int row = width * 4, rows = now.Length / row;
+            x0 = width; y0 = -1; x1 = -1; y1 = -1;
+            for (int y = 0; y < rows; y++)
+            {
+                var a = was.Slice(y * row, row); var b = now.Slice(y * row, row);
+                int first = a.CommonPrefixLength(b);
+                if (first == row) continue;
+                int last = row - 1;
+                while (last > first && a[last] == b[last]) last--;
+                if (y0 < 0) y0 = y;
+                y1 = y; x0 = Math.Min(x0, first / 4); x1 = Math.Max(x1, last / 4);
+            }
+            return y0 >= 0;
         }
 
         bool Mine(TerrainStroke s) => channel < 0 ? s.Tool == TerrainTool.Paint : s.Tool == TerrainTool.Detail && (s.Kind == null || s.Kind == Name);
