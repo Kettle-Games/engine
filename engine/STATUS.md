@@ -694,6 +694,10 @@ runner; the UI overlay is now made only when a shell is used.
   - `live-sessions-share` runs on Windows CI too: a second copy joins by the printed link, at the machine's network
     address. Run twice, the second time only what changed is copied.
   - How to, with the firewall prompts and what to expect: [docs/TrySession.md](docs/TrySession.md).
+- Built Bards for two over 11.5 game minutes (`net-bards-soak`, Bards only): one hosts, one joins by the room code,
+  both walk, ride, sing and open the caravan, map and journal. Memory stays flat (live heap +25 KB a game minute
+  late in the run; the working set steady at about 0.5 GB) and so does bandwidth (2.0 KB/s one way, 0.7 KB/s the
+  other, the same every cycle).
 - Scenes opened beside, scenes closed, objects moved between scenes (and undone), and a run's per-object save-edits
   switches, across two peers with a viewer refused, including a peer that drops and comes back mid-run
   (`session-scenes-run`). Opening and closing stay with each person; moves and switches reach every copy.
