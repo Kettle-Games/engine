@@ -1864,7 +1864,7 @@ public sealed partial class StudioShell : IShell
         var scenes = k.Project?.Scenes;
         if (scenes is { Count: > 1 } && !focus)
         {
-            if (!ReferenceEquals(sceneTabsOf, scenes)) { sceneTabsOf = scenes; sceneTabs = scenes.Select(Kettle.Runtime.SceneName).ToArray(); }
+            if (!ReferenceEquals(sceneTabsOf, scenes)) { sceneTabsOf = scenes; sceneTabs = scenes.Select(FocusChrome.SceneTitle).ToArray(); }
             int open = -1;
             for (int i = 0; i < scenes.Count; i++) if (scenes[i] == k.ActiveScene) open = i;
             var (tabs, below) = area.TakeTop(Theme.Row);
@@ -2216,14 +2216,11 @@ public sealed partial class StudioShell : IShell
     /// <summary>The game's kept objects (Unity's DontDestroyOnLoad), read from the running game when its count changes.</summary>
     void RefreshKept()
     {
-        var rt = k.Live?.Runtime;
-        Kettle.LiveScene kept = null;
-        if (rt != null) foreach (var sc in rt.Scenes) if (rt.IsPersistent(sc)) kept = sc;
-        int n = kept?.roots.Count ?? 0;
+        int n = k.Live?.KeptCount ?? 0;
         if (n == keptSeen) return;
         keptSeen = n;
         keptRows.Clear();
-        for (int i = 0; i < n; i++) keptRows.Add((kept.roots[i].name, Icon.Object));
+        for (int i = 0; i < n; i++) keptRows.Add((k.Live.KeptName(i), Icon.Object));
         keptCount = n.ToString(CultureInfo.InvariantCulture);
     }
 
@@ -3014,7 +3011,7 @@ public sealed partial class StudioShell : IShell
                 list.Add(new CardField(name, v, d, false, null, false, 0, 0));   // where it sits is never "changed" (R3Both)
             }
         }
-        else if (k.Live?.Runtime.Types.Get(comp.Type) is { } type)
+        else if (k.Live?.Types.Get(comp.Type) is { } type)
         {
             foreach (var b in type.Fields)
             {
