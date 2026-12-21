@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The template shell: the smallest whole shell (a view, a few buttons, the selection and the change feed). Copy
+       this folder to start a new one: docs/Shells.md says how. -->
+  <PropertyGroup>
+    <KettleLayer>shell</KettleLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../../kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
+    <ProjectReference Include="../../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../../modules/UI/Kettle.UI/Kettle.UI.csproj" />
+    <ProjectReference Include="../../Common/Kettle.Shell/Kettle.Shell.csproj" />
+  </ItemGroup>
+</Project>

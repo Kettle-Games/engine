@@ -379,7 +379,12 @@ public static class SessionDial
         var c = new TcpClient();
         try
         {
-            if (!c.ConnectAsync(host, port).Wait(timeoutMs)) throw new IOException($"{address}: no answer in {timeoutMs / 1000} s");
+            var connecting = c.ConnectAsync(host, port);
+            if (!connecting.Wait(timeoutMs))
+            {
+                connecting.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);   // given up on: its late error is read here
+                throw new IOException($"{address}: no answer in {timeoutMs / 1000} s");
+            }
             c.NoDelay = true;
             string seen = null;
             var ssl = new SslStream(c.GetStream(), false, (_, cert, _, _) => cert != null && (seen = SessionCertificate.Pin(cert)) == pin);

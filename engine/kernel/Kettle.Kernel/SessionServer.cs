@@ -524,12 +524,32 @@ public sealed class SessionServer : IDisposable
         switch (Handled)
         {
             case "op": Edit(p, m); break;
-            case "undo": UndoRedo(p, undo: true); break;
-            case "redo": UndoRedo(p, undo: false); break;
-            case "checkpoint": Checkpoint(p, m); break;
-            case "back": Back(p, m); break;
-            case "squash": Squash(p, m); break;
-            case "revert": Revert(p, m); break;
+            case "undo" or "redo" or "checkpoint" or "back" or "squash" or "revert":
+            {
+                // numbered with the person's edits (a client keeps and resends them like edits): one already taken is skipped
+                long id = m.Get("id") is { Kind: ValueKind.Number } n ? (long)n.AsNumber : -1;
+                if (id > 0)
+                {
+                    if (id <= p.LastId) break;
+                    p.LastId = id;
+                }
+                acting = id;
+                try
+                {
+                    switch (Handled)
+                    {
+                        case "undo": UndoRedo(p, undo: true); break;
+                        case "redo": UndoRedo(p, undo: false); break;
+                        case "checkpoint": Checkpoint(p, m); break;
+                        case "back": Back(p, m); break;
+                        case "squash": Squash(p, m); break;
+                        case "revert": Revert(p, m); break;
+                    }
+                }
+                finally { acting = -1; }
+                if (id > 0) Taken(p, id);
+                break;
+            }
             case "presence":
                 var presence = PresenceOf(p, m);
                 if (presence.ToJson().Length > MaxPresenceBytes) { Refuse(p, -1, $"presence over {MaxPresenceBytes} bytes: keep it small"); break; }
@@ -555,8 +575,12 @@ public sealed class SessionServer : IDisposable
         }
     }
 
+    /// <summary>The number of the session command being handled (undo, redo …), or -1: its refusal, op or answer carries it.</summary>
+    long acting = -1;
+
     void Refuse(Person p, long id, string why)
     {
+        if (id < 0) id = acting;
         Refused++;
         p.Wire?.Send(Msg("refused", ("id", Value.Of(id)), ("why", Value.Of(why))));
     }
@@ -733,7 +757,7 @@ public sealed class SessionServer : IDisposable
         target.TakenBack = true;
         if (target.Parts != null) foreach (var part in target.Parts) part.TakenBack = undo;
         // the op that undoes is itself what redo takes back (and the op that redoes, what undo takes back)
-        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = target.Name, Entry = e, UndoOf = target, Undid = undo };
+        var op = new Op { Seq = ++Seq, By = p, Id = acting, Label = label, Name = target.Name, Entry = e, UndoOf = target, Undid = undo };
         ops.Add(op);
         (undo ? p.Redo : p.Undo).Add(op);
         Broadcast(OpMessage(op));
@@ -761,7 +785,14 @@ public sealed class SessionServer : IDisposable
             Refuse(p, -1, "an undo, redo or group of yours came in between: group only plain edits (start the group after it)");
             return;
         }
-        if (parts.Count < 2) { if (parts.Count == 1) parts[0].Name = label; return; }   // one edit is one step already
+        if (parts.Count < 2)
+        {
+            // one edit is one step already: renamed, and answered (to them) so the request is done
+            parts[0].Name = label;
+            p.Wire?.Send(Msg("grouped", ("by", Value.Of(p.Id)), ("label", Value.Of(label)), ("count", Value.Of(1)),
+                ("from", Value.Of(parts[0].Seq)), ("to", Value.Of(parts[0].Seq)), ("parts", Value.Array(new[] { Value.Of(parts[0].Seq) })), ("id", Value.Of(acting))));
+            return;
+        }
         var e = new Entry
         {
             Seq = parts[^1].Entry.Seq, Kind = EntryKind.Shared, Who = Who.Peer, Label = label, Time = parts[^1].Entry.Time,
@@ -775,8 +806,16 @@ public sealed class SessionServer : IDisposable
         p.Undo.RemoveRange(i, parts.Count);
         p.Undo.Add(op);
         p.Redo.Clear();   // as any new step does
+        // the server's own feed: the parts are one line there too
+        var entries = parts.Select(o => o.Entry).ToHashSet();
+        Kernel.Feed.Fold(entries.Contains, _ => new Entry
+        {
+            Seq = e.Seq, Kind = EntryKind.Do, Who = e.Who, Label = $"{p.Name}: {label}", Time = e.Time, Forward = e.Forward,
+            Deltas = e.Deltas, Keys = e.Keys,
+        });
         Broadcast(Msg("grouped", ("by", Value.Of(p.Id)), ("label", Value.Of(label)), ("count", Value.Of(parts.Count)),
-            ("from", Value.Of(parts[0].Seq)), ("to", Value.Of(parts[^1].Seq))));
+            ("from", Value.Of(parts[0].Seq)), ("to", Value.Of(parts[^1].Seq)),
+            ("parts", Value.Array(parts.Select(o => Value.Of(o.Seq)))), ("id", Value.Of(acting))));
     }
 
     // ---- checkpoints, back and revert ----
@@ -789,7 +828,7 @@ public sealed class SessionServer : IDisposable
         if (string.IsNullOrWhiteSpace(name)) { Refuse(p, -1, "a checkpoint needs a name"); return; }
         checkpoints[name] = Seq;
         Tell($"{p.Name} set checkpoint \"{name}\" at #{Seq}");
-        Broadcast(Msg("checkpoint", ("name", Value.Of(name)), ("seq", Value.Of(Seq)), ("by", Value.Of(p.Id))));
+        Broadcast(Msg("checkpoint", ("name", Value.Of(name)), ("seq", Value.Of(Seq)), ("by", Value.Of(p.Id)), ("id", Value.Of(acting))));
     }
 
     /// <summary>Takes back every edit of this person's since the checkpoint, as one op (one redo puts them all back).
@@ -817,7 +856,7 @@ public sealed class SessionServer : IDisposable
         AfterApply(e);
         p.Undo.RemoveRange(from, targets.Count);
         foreach (var t in targets) t.TakenBack = true;
-        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = $"{label} ({targets.Count} edit{(targets.Count == 1 ? "" : "s")})", Name = label, Entry = e, UndoOf = targets[^1] };
+        var op = new Op { Seq = ++Seq, By = p, Id = acting, Label = $"{label} ({targets.Count} edit{(targets.Count == 1 ? "" : "s")})", Name = label, Entry = e, UndoOf = targets[^1] };
         ops.Add(op);
         p.Redo.Add(op);
         Broadcast(OpMessage(op));
@@ -848,7 +887,7 @@ public sealed class SessionServer : IDisposable
         AfterApply(e);
         author.Undo.RemoveAt(at);
         target.TakenBack = true;
-        var op = new Op { Seq = ++Seq, By = p, Id = -1, Label = label, Name = label, Entry = e, UndoOf = target };
+        var op = new Op { Seq = ++Seq, By = p, Id = acting, Label = label, Name = label, Entry = e, UndoOf = target };
         ops.Add(op);
         p.Undo.Add(op); p.Redo.Clear();
         p.Edits++;

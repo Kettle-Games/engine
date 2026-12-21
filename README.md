@@ -25,6 +25,7 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 |---|---|
 | The editor: the final spec, then its look (boards and icons in `docs/editor-look/`) | [docs/EditorSpec.md](docs/EditorSpec.md), [docs/EditorLook.md](docs/EditorLook.md) |
 | The parts list: what is engine, what is a module, what belongs to a game | [docs/Core.md](docs/Core.md) |
+| Shells: what an editor interface may use, the check, and starting a new one from the template | [docs/Shells.md](docs/Shells.md) |
 | Terrain editing (goal 11) | [docs/TerrainEditor.md](docs/TerrainEditor.md) |
 | UI (goal 11) | [docs/UI.md](docs/UI.md) |
 | File formats (version 1; version 2 is in the plan, §6) | [docs/Formats.md](docs/Formats.md) |
@@ -38,6 +39,7 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 | Consoles and the web: what each needs | [engine/docs/ConsolesAndWeb.md](engine/docs/ConsolesAndWeb.md), [engine/docs/Web.md](engine/docs/Web.md) |
 | Steam: packaging and upload | [engine/docs/Steam.md](engine/docs/Steam.md) |
 | A study of Godot's source: what to copy, where Kettle can do better, what to match | [engine/docs/research/godot/](engine/docs/research/godot/README.md) |
+| Voice tools on Windows that can drive Kettle live (OpenAI Skydive, Codex voice, Claude Code `/voice`) | [engine/docs/research/voice-tools.md](engine/docs/research/voice-tools.md) |
 | The Unity API Bards uses (for the converter) | [engine/docs/bards-unity-api.md](engine/docs/bards-unity-api.md) |
 | Bards' port: what is Bards-only and lives outside the engine | [engine/ports/bards/README.md](engine/ports/bards/README.md) |
 | Libraries and their licences | [engine/THIRD_PARTY.md](engine/THIRD_PARTY.md) (Kettle), [THIRD_PARTY.md](THIRD_PARTY.md) (the old engine) |

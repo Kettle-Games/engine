@@ -20,7 +20,11 @@ static class Cli
         Kettle.Kernel.Changes.DriverCommand = DriverCommand();
         // a crash file in the user's Kettle folder (beside editor.json); the next launch says where it is
         CrashReport.Install("kettle", Path.GetDirectoryName(Kettle.Shells.EditorSettings.DefaultPath()));
-        if (CrashReport.Unseen() is { } crashed) Log.Warn("the last session crashed; its report is " + crashed);
+        if (CrashReport.Unseen() is { } crashed)
+        {
+            Log.Warn("the last session crashed; its report is " + crashed);
+            ShellHost.LastCrash = crashed;   // Studio offers it in a toast
+        }
         try
         {
             switch (args[0])
@@ -52,7 +56,7 @@ static class Cli
     }
 
     static void Help() => Console.WriteLine("""
-        kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|studio|none] [--out <folder>] [--size WxH] [--no-render]
+        kettle [--project <folder>] [--headless] [--script <file.kcmd>] [--shell level|studio|template|none] [--out <folder>] [--size WxH] [--no-render]
                [--ui-scale auto|1.5|150%] [--theme frost|dark|<file.theme.json>] [--panels focus|all]
                                                  open the project and run it live; with --headless the script
                                                  drives it (frames at a fixed step) and the program exits at its end.
@@ -78,7 +82,7 @@ static class Cli
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
-        kettle mcp [--project <folder>] [--join <host> --token <t> [--name N] [--role agent]] [--size WxH] [--shell none|level|studio]
+        kettle mcp [--project <folder>] [--join <host> --token <t> [--name N] [--role agent]] [--size WxH] [--shell none|level|studio|template]
                                                  an MCP server on stdin/stdout for agents (Claude Code and others): run
                                                  commands, query, select, undo, screenshots, the feed and log, play/pause/
                                                  step, open (docs/Agents.md)
@@ -520,7 +524,7 @@ static class Cli
         using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
         session.Heard = m => (shells.Current as Kettle.Shells.Studio.StudioShell)?.Heard(m);
         // the theme: --theme, else the user's setting, else Frost
-        shells.UseTheme(Arg(args, "--theme") ?? settings.Theme ?? "frost");
+        shells.UseTheme(Arg(args, "--theme") ?? settings.Theme ?? "frost", orFrost: Arg(args, "--theme") == null);   // a remembered theme gone: Frost
         Kettle.Shells.Theme.SolidPanels = settings.SolidPanels ?? false;   // Kettle menu > Theme > Panels
         if (settings.Highlight != null)   // Kettle menu > Theme > Highlight
             try { Kettle.Shells.Theme.HighlightChosen = Kettle.Shells.ThemeData.ParseColor(settings.Highlight, "highlight"); }
@@ -537,7 +541,7 @@ static class Cli
 
         if (headless)
         {
-            int frames;
+            int frames, themeFrames = 0;
             while ((frames = runner.Advance()) > 0)
                 for (int i = 0; i < frames; i++)
                 {
@@ -546,6 +550,7 @@ static class Cli
                     session.Runtime.Tick(0);
                     shells.Frame(idle);
                     if (session.Capture != null) session.RenderFrame();
+                    if (++themeFrames % 30 == 0) shells.WatchTheme();   // a theme file edited live (a script's `write`, an agent)
                 }
         }
         else

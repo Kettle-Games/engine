@@ -1,0 +1,168 @@
+using System.Diagnostics;
+using System.Numerics;
+using Kettle.Kernel;
+using Kettle.Platform;
+using Kettle.Render;
+using Kettle.Terrain;
+
+namespace Kettle.Checks;
+
+/// <summary>
+/// A big terrain as the editor paints it (goal 11): an Overworld-sized ground (2400 m, 1025² samples, a 2048² painted
+/// ground picture) drawn with Kettle/Flat Terrain, its frame time at rest, and what one brush dab sends to the GPU
+/// (sculpt and paint) on top of a frame's own uploads. Run on a made-up ground of that size every push, and on Bards'
+/// converted Overworld when it is here (bards-terrain-scale). Pictures in docs/status/render/terrain-scale*.png.
+/// </summary>
+static class TerrainScaleChecks
+{
+    const int W = 640, H = 360;
+
+    internal record struct Numbers(double FrameMs, double LodMs, long FrameBytes, long RaiseBytes, long PaintBytes, int Draws, double LodOff, string Levels);
+
+    [Check("terrain-scale", Order = 82)]
+    static void Scale()
+    {
+        string dir = Paths.Scratch("terrain-scale");
+        KernelChecks.CopyMeadow(dir);
+        // rolling hills and a ridge, 1025² samples over 2400 m, 500 m high at full value
+        const int res = 1025;
+        var raw = new byte[res * res * 2];
+        for (int z = 0; z < res; z++)
+            for (int x = 0; x < res; x++)
+            {
+                float u = x / (float)(res - 1), v = z / (float)(res - 1);
+                float h = 0.08f + 0.05f * MathF.Sin(u * 17) * MathF.Cos(v * 13) + 0.03f * MathF.Sin(u * 61 + v * 47)
+                    + 0.25f * MathF.Exp(-MathF.Pow((u - 0.6f) * 9, 2)) * (0.6f + 0.4f * MathF.Sin(v * 9));
+                ushort s = (ushort)Math.Clamp(h * 65535, 0, 65535);
+                raw[(z * res + x) * 2] = (byte)s; raw[(z * res + x) * 2 + 1] = (byte)(s >> 8);
+            }
+        Directory.CreateDirectory(Path.Combine(dir, "terrains"));
+        File.WriteAllBytes(Path.Combine(dir, "terrains", "big.r16"), raw);
+        var ground = new byte[2048 * 2048 * 4];
+        for (int y = 0; y < 2048; y++)
+            for (int x = 0; x < 2048; x++)
+            {
+                int i = (y * 2048 + x) * 4;
+                float g = 0.5f + 0.25f * MathF.Sin(x * 0.031f) * MathF.Cos(y * 0.027f) + 0.25f * MathF.Sin((x + y) * 0.0041f);
+                ground[i] = (byte)(70 + 60 * g); ground[i + 1] = (byte)(110 + 50 * g); ground[i + 2] = (byte)(50 + 30 * g); ground[i + 3] = 255;
+            }
+        Directory.CreateDirectory(Path.Combine(dir, "Assets"));
+        GpuDevice.WritePng(Path.Combine(dir, "Assets", "ground.png"), ground, 2048, 2048);
+        File.WriteAllText(Path.Combine(dir, "terrains", "big.terrain.json"), """
+            {
+              "kettle": "terrain",
+              "version": 1,
+              "size": [2400, 500, 2400],
+              "resolution": 1025,
+              "base": {"heights": "big.r16"},
+              "paint": [{"name": "Ground", "diffuse": "Assets/ground.png", "tileSize": [2400, 2400], "tileOffset": [0, 0]}],
+              "layers": []
+            }
+            """);
+        var n = Measure(dir, "terrains/big.terrain.json", "terrain-scale");
+        Expect.That(n.RaiseBytes < 256 * 1024, $"a sculpt dab sends {n.RaiseBytes / 1024} KB");
+        Expect.That(n.PaintBytes < 64 * 1024, $"a paint dab sends {n.PaintBytes / 1024} KB");
+        Expect.That(n.LodOff < 0.08, $"far chunks at a coarser level (5 px off at most) change {n.LodOff:P2} of the picture");
+        Expect.That(n.LodMs < n.FrameMs, $"and draw faster ({n.LodMs:F1} ms against {n.FrameMs:F1})");
+    }
+
+    [Check("bards-terrain-scale", Order = 67, Slow = true)]
+    static void Bards()
+    {
+        string converted = Path.Combine(Path.GetTempPath(), "kettle-checks", "bards-converted");   // bards-convert's output
+        string file = Path.Combine(converted, "terrains", "overworld-terrain.terrain.json");
+        if (!File.Exists(file)) throw new SkipCheck("no converted Bards (run bards-convert first)");
+        // only the terrain and its ground picture: nothing of Bards' is copied into the repository
+        string dir = Paths.Scratch("bards-terrain-scale");
+        KernelChecks.CopyMeadow(dir);
+        Directory.CreateDirectory(Path.Combine(dir, "terrains"));
+        foreach (var f in Directory.GetFiles(Path.Combine(converted, "terrains"))) File.Copy(f, Path.Combine(dir, "terrains", Path.GetFileName(f)), true);
+        string pictures = Path.Combine(dir, "Assets", "World", "Generated");
+        Directory.CreateDirectory(pictures);
+        File.Copy(Path.Combine(converted, "Assets", "World", "Generated", "Ground.png"), Path.Combine(pictures, "Ground.png"), true);
+        var n = Measure(dir, "terrains/overworld-terrain.terrain.json", "bards-terrain-scale");
+        Expect.That(n.RaiseBytes < 256 * 1024, $"a sculpt dab sends {n.RaiseBytes / 1024} KB");
+        Expect.That(n.PaintBytes < 64 * 1024, $"a paint dab sends {n.PaintBytes / 1024} KB");
+        Expect.That(n.LodOff < 0.08, $"far chunks at a coarser level (5 px off at most) change {n.LodOff:P2} of the picture");
+        Expect.That(n.LodMs < n.FrameMs, $"and draw faster ({n.LodMs:F1} ms against {n.FrameMs:F1})");
+    }
+
+    /// <summary>The terrain at <paramref name="terrainFile"/> in the project at <paramref name="dir"/>, its corner at
+    /// (-1200, 0, -1200): a shot and frame time at rest, then the bytes a dab of each brush sends.</summary>
+    internal static Numbers Measure(string dir, string terrainFile, string shot)
+    {
+        using var k = Kernel.Kernel.Open(dir);
+        var r = new Runtime { Deterministic = true, Editing = true };
+        r.ReadFile = path => File.Exists(Path.Combine(dir, path)) ? File.ReadAllBytes(Path.Combine(dir, path)) : null;
+        RenderModule.Register(r.Types);
+        TerrainModule.Register(r, dir);
+        var bridge = new LiveBridge(k, r);
+        var live = bridge.Start();
+        var a = k.Run($"create Ground with Transform localPosition=(-1200, 0, -1200) Terrain data=\"{terrainFile}\" collide=false", Who.Check);
+        Expect.That(a.Ok, "the terrain: " + a.Text);
+        a = k.Run("create Sun with Transform localRotation=(40, 30, 0) Light kind=Directional intensity=1.2", Who.Check);
+        var terrain = live.Find("Ground").GetComponent<Kettle.Terrain.Terrain>();
+        Expect.That(terrain?.terrainData?.Heights != null, "the terrain loads");
+        terrain.materialTemplate = new Material(Shader.Find("Kettle/Flat Terrain")) { name = "ground" };
+
+        using var rr = RenderChecks.NewRenderer(W, H);
+        rr.TemporalAntialiasing = false;
+        var eye = new Vector3(60, 420, -760);   // high over the south of the world, looking north across it
+        rr.SetCamera(eye, RenderChecks.Look(eye, new Vector3(120, 40, -120)), 60);
+        const int frames = 20;
+        // at rest, every chunk at every sample (heightmapPixelError 0), then far ones coarser (Unity's default 5 px):
+        // a shot, the frame's time and its own uploads
+        (byte[] px, double ms, long bytes, int draws) AtRest(float pixelError, string name)
+        {
+            terrain.heightmapPixelError = pixelError;
+            for (int i = 0; i < 4; i++) { r.Step(); rr.Render(bridge.Active); }
+            rr.Device.WaitIdle();
+            var shot = rr.RenderAndRead(bridge.Active);
+            GpuDevice.WritePng(Paths.Of($"docs/status/render/{name}.png"), shot, W, H);
+            long b0 = GpuDevice.BytesUploaded;
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < frames; i++) { r.Step(); rr.Render(bridge.Active); rr.Device.WaitIdle(); }
+            return (shot, watch.Elapsed.TotalMilliseconds / frames, (GpuDevice.BytesUploaded - b0) / frames, rr.Draws - rr.CulledDraws);
+        }
+        var (px, ms, frameBytes, draws) = AtRest(0, shot);
+        var (lodPx, lodMs, _, _) = AtRest(5, shot + "-lod");
+        var counts = new int[4];
+        for (int i = 0; i < terrain.ChunkCount; i++) counts[terrain.ChunkLevel(i)]++;
+        string levels = $"{counts[0]}/{counts[1]}/{counts[2]}/{counts[3]} chunks at levels 0-3";
+        int off = 0;
+        for (int i = 0; i < px.Length; i += 4)
+            if (Math.Abs(px[i] - lodPx[i]) + Math.Abs(px[i + 1] - lodPx[i + 1]) + Math.Abs(px[i + 2] - lodPx[i + 2]) > 24) off++;
+        double lodOff = off / (double)(W * H);
+
+        // a dab a frame, beyond the frame's own: a hill raised (Bards' brush, 26 m), then a 2.5 m path painted
+        var brush = k.Terrain;
+        var target = brush.Find("Ground");
+        double settled = 0;
+        long Dabs(TerrainStroke s, Vector2 from, Vector2 step)
+        {
+            brush.Begin(target, s, Who.Check);
+            for (int i = 0; i < 3; i++) { brush.Dab(from.X + i * step.X, from.Y + i * step.Y); r.Step(); rr.Render(bridge.Active); }
+            rr.Device.WaitIdle();
+            long at = GpuDevice.BytesUploaded;
+            for (int i = 3; i < 3 + frames; i++) { brush.Dab(from.X + i * step.X, from.Y + i * step.Y); r.Step(); rr.Render(bridge.Active); }
+            rr.Device.WaitIdle();
+            long each = (GpuDevice.BytesUploaded - at) / frames - frameBytes;
+            var settle = Stopwatch.StartNew();
+            brush.Cancel();
+            r.Step(); rr.Render(bridge.Active); rr.Device.WaitIdle();
+            settled = Math.Max(settled, settle.Elapsed.TotalMilliseconds);
+            for (int i = 0; i < 2; i++) { r.Step(); rr.Render(bridge.Active); }
+            return Math.Max(0, each);
+        }
+        long raise = Dabs(new TerrainStroke { Tool = TerrainTool.Raise, Radius = 26, Strength = 0.01f, Hardness = 0.9f }, new Vector2(100, 0), new Vector2(1.5f, 0.5f));
+        a = k.Run("terrain paint-layer Ground \"Dirt\" color #8C6A48", Who.Check);
+        Expect.That(a.Ok, "a paint layer: " + a.Text);
+        long paint = Dabs(new TerrainStroke { Tool = TerrainTool.Paint, Paint = "Dirt", Radius = 2.5f, Strength = 0.9f, Hardness = 0.4f }, new Vector2(70, -35), new Vector2(1.2f, 0.9f));
+        rr.Device.WaitIdle();
+        // a stroke's end rebuilds only the chunks it moved: about a frame, not the whole ground again
+        Expect.That(settled < ms * 3, $"a stroke's end and its frame take {settled:F0} ms (a frame at every sample {ms:F0} ms)");
+        string said = $"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame), {lodMs:F1} ms with far chunks coarser ({levels}, {lodOff:P2} of the picture changed); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB; a stroke's end and its frame {settled:F0} ms";
+        Note.Add(said);
+        return new Numbers(ms, lodMs, frameBytes, raise, paint, draws, lodOff, levels);
+    }
+}

@@ -63,16 +63,17 @@ How: layers point one way (shells → kernel → runtime). A shell only issues c
 can't break the game or the files, and switching shells mid-session changes nothing. A skin is the look (colours,
 glass, fonts, layout) as data.
 
-- **Have:** two shells over one kernel, Level (top-down, simple) and Studio (Unity-familiar), with a check that both
-  edit the same game and that switching changes nothing; the editor look as data (`docs/EditorLook.md`).
+- **Have:**
+  - Two shells over one kernel, Level (top-down, simple) and Studio (Unity-familiar), with a check that both edit
+    the same game and that switching changes nothing.
+  - The shell contract (`docs/Shells.md`) and a check that fails if a shell reaches past the kernel
+    (`shell-contract`); today's exceptions are listed with reasons and the list can only shrink.
+  - A template shell (`shells/Template`, about 150 lines, 0 B a frame) an agent copies to start a new one.
+  - Skins: themes are files by name, editable live by a user or an agent, in every host (`editor-skins`).
 - **Gap:**
-  - A written shell contract (`docs/Shells.md`): what a shell may use (commands, queries, selection, the feed, the
-    viewport, UI widgets) and nothing else.
-  - A minimal template shell (`shells/Template`) an agent copies to start a new one.
-  - A check that fails if a shell reaches past the kernel.
-  - The proof: an agent builds a new small shell from the template in one session (for example a phone "director"
-    shell: camera, capture and the change feed), and it passes the same checks.
-  - Skins: themes as files a user or agent can edit live, beyond today's preferences.
+  - The proof: an agent builds a new small shell from the template in one session (a phone "director" shell:
+    camera, capture and the change feed). Started 21 Dec on branch `shell-proof`.
+  - Studio's 40 exceptions to the contract, removed as the kernel gains what they need.
 
 ## 4. Easy video and audio capture for social media
 
@@ -130,6 +131,8 @@ kept per object ("Save play mode edits"); a script moving something is never mis
   - Files moved or renamed outside the editor (git, the file manager, an agent) keep their IDs, so no reference
     breaks (`files-moved-outside`).
   - Hot reload keeps a removed type's fields as data and brings them back when the type returns.
+  - An editor that drops out of a shared session and reconnects loses nothing, offline edits and undos included: a
+    seeded chaos test cuts links at random points (`live-sessions-chaos`, 0 losses in 200 runs).
 - **Gap:**
   - One history with no seam: today undo reaches back through the current session (and a crash), and checkpoints
     reach further. Undo and "show me this object a week ago" should work the same after closing the editor, a
@@ -140,8 +143,6 @@ kept per object ("Save play mode edits"); a script moving something is never mis
   - Checks: close and reopen a project several times and still undo the first edit; kill the editor at random points
     in a long scripted session (sculpting, moving, renaming, joining a session) and lose nothing, on Windows too;
     the log flushed safely to disk for power loss.
-  - An editor that drops out of a shared session and reconnects loses nothing (partly done: catch-up after going
-    offline).
   - Assets edited outside Kettle (a texture saved in another program) picked up, with the old version in the history.
   - Components whose script doesn't compile keep their saved fields through the next write: with no Save step, this
     is the one silent data-loss path (engine lane; hot reload already keeps them).
@@ -163,9 +164,10 @@ enough to follow speech.
     budget median ≤ 1 frame, worst ≤ 3.
   - Grouping: the `group` tool makes a burst one undo step, locally and in a shared session (`session-agent-group`).
   - `hold` keeps input held across calls, so a tool can steer a character.
-- **Gap:**
-  - In a shared session, a grouped burst still shows one feed line per edit (plus a "grouped" note), not one.
-  - A check where a scripted "voice tool" process drives the editor through the entry while a person edits.
+  - A grouped burst is one feed line in every copy of a session.
+  - A scripted "voice tool" and a person edit the same scene at once through the entry; nothing is lost or crossed
+    and each undoes their own (`mcp-voice-and-person`).
+- **Gap:** none known; the real test is the user's own voice tool on their PC.
 
 ## 8. One project, every platform
 
@@ -207,9 +209,13 @@ How: the systems that are clunky in other engines are rebuilt as data and comman
 
 - **Terrain have:** sculpt, paint, scatter and grass brushes on the running world, each stroke one undoable edit and
   one line in the file (so strokes merge), shown dab by dab at 0 B a dab (`terrain-brush`, `bards-terrain-brush`).
+  The ground is drawn in 128-cell chunks that are culled out of view, far ones at coarser levels (skirted, within the
+  terrain's heightmapPixelError, Unity's 5 px), and a dab sends only what it changed. On Bards' Overworld (2400 m,
+  1025², software GPU) a frame at rest went from 316 to 29 ms (76 ms at every sample, pixel-identical to before), a
+  sculpt dab from 1396 to 178 KB, a paint dab sends its own rectangle (1 KB, was 123 KB of whole rows), and a
+  stroke's end rebuilds only the chunks it moved (62 ms, was 327) (`terrain-scale`, `bards-terrain-scale`).
 - **Terrain gap:** strokes as non-destructive layers you can reorder, hide and edit later; generators a game teaches
-  its own vocabulary (roads, rivers, woods); chunks, LODs and culling for big terrains; painting without re-uploading
-  the whole picture.
+  its own vocabulary (roads, rivers, woods).
 - **UI have:** flexbox layout, styles as data, SDF shapes, glass with a real blurred backdrop, gamepad focus, world
   and VR panels; the editor itself is built with it.
 - **UI gap:** one UI system for the editor and games (today two modules: the editor's `UI` and the games' `GameUI`),

@@ -5,7 +5,7 @@ using Kettle.Mcp;
 using Kettle.Platform;
 
 /// <summary>
-/// <c>kettle mcp [--project DIR] [--join HOST --token T [--name N] [--role agent|editor]] [--size WxH] [--shell none|level|studio] [--no-render]</c>:
+/// <c>kettle mcp [--project DIR] [--join HOST --token T [--name N] [--role agent|editor]] [--size WxH] [--shell none|level|studio|template] [--no-render]</c>:
 /// an MCP server on stdin/stdout (the net lane's Kettle.Mcp) over a headless session of the project, so any agent
 /// attaches with no glue. Stdout carries only the protocol: everything else the engine prints goes to stderr, and
 /// what a tool call prints comes back in its answer.
@@ -205,7 +205,7 @@ static class McpVerb
             if (from > c.NextEdit - 1) return new Ran { Text = a.Text };
             // the server answers "grouped" (to everyone) or refuses; wait for it, briefly
             string said = null;
-            void Heard(string m) { if (m.Contains("are one step, \"" + name) || m.StartsWith("refused: ", StringComparison.Ordinal)) said ??= m; }
+            void Heard(string m) { if ((m.StartsWith(c.Name + ": ", StringComparison.Ordinal) && m.Contains("\"" + name + "\"")) || m.StartsWith("refused: ", StringComparison.Ordinal)) said ??= m; }
             Session.Heard += Heard;
             try
             {
@@ -283,6 +283,7 @@ static class McpVerb
             Session.PumpSession();
             Session.FollowGame();
             Session.Runtime.Tick(0);
+            shells.WatchTheme();   // a theme file an agent edited shows in the next look (a file's time, not per real frame)
             shells.Frame(idle);
         }
 

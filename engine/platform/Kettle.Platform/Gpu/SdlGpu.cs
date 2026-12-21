@@ -406,9 +406,9 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
 
     public override void Upload(GpuBuffer b, ReadOnlySpan<byte> data, int offset, bool whole) => Copy(cmd, b, data, offset, whole);
 
-    public override void UploadRows(GpuTexture t, ReadOnlySpan<byte> pixels, int y, int rows)
+    public override void UploadRegion(GpuTexture t, ReadOnlySpan<byte> pixels, int x, int y, int w, int rows)
     {
-        uint size = (uint)(rows * t.Width * GpuTexture.BytesPerPixel(t.Format));
+        uint size = (uint)(rows * w * GpuTexture.BytesPerPixel(t.Format));
         if (t.Transfer == 0)
         {
             t.Transfer = (nint)CreateTransfer(SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, (uint)(t.Width * t.Height * GpuTexture.BytesPerPixel(t.Format)));
@@ -419,11 +419,11 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
         fixed (byte* src = pixels) System.Buffer.MemoryCopy(src, p, size, size);
         SDL_UnmapGPUTransferBuffer(Device, transfer);
         var copy = SDL_BeginGPUCopyPass(cmd);
-        var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = (uint)t.Width, rows_per_layer = (uint)rows };
-        var to = new SDL_GPUTextureRegion { texture = Tex(t), x = 0, y = (uint)y, w = (uint)t.Width, h = (uint)rows, d = 1 };
+        var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = (uint)w, rows_per_layer = (uint)rows };
+        var to = new SDL_GPUTextureRegion { texture = Tex(t), x = (uint)x, y = (uint)y, w = (uint)w, h = (uint)rows, d = 1 };
         // cycling hands back a fresh texture when this one is still in use, holding only what is uploaded now: only
-        // a whole upload may cycle, or a partial one would lose every other row (a glyph atlas's earlier letters)
-        SDL_UploadToGPUTexture(copy, &from, &to, y == 0 && rows == t.Height);
+        // a whole upload may cycle, or a partial one would lose every other pixel (a glyph atlas's earlier letters)
+        SDL_UploadToGPUTexture(copy, &from, &to, x == 0 && y == 0 && w == t.Width && rows == t.Height);
         SDL_EndGPUCopyPass(copy);
     }
 

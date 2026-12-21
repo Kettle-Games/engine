@@ -321,21 +321,21 @@ public sealed partial class SceneRenderer : IDisposable
         if (!forTexture) RenderPipelineManager.EndContext(called);
     }
 
-    // textures whose rows changed (Texture2D.ApplyRows): the rows, uploaded with the frame (flip: Unity's row 0 is
-    // the bottom and the texture was made upside down, as ResolveTexture makes them)
-    readonly List<(GpuTexture tex, Texture2D from, int y0, int y1, bool flip)> rowUploads = new();
+    // textures where a rectangle changed (Texture2D.ApplyRegion, ApplyRows): just it, uploaded with the frame (flip:
+    // Unity's row 0 is the bottom and the texture was made upside down, as ResolveTexture makes them)
+    readonly List<(GpuTexture tex, Texture2D from, int x0, int y0, int x1, int y1, bool flip)> rowUploads = new();
     byte[] flippedRows = [];
 
     void UploadTextureRows(GpuFrame frame)
     {
-        foreach (var (tex, from, y0, y1, flip) in rowUploads)
+        foreach (var (tex, from, x0, y0, x1, y1, flip) in rowUploads)
         {
-            int row = from.width * 4, rows = y1 - y0 + 1, h = from.height;
+            int row = from.width * 4, rows = y1 - y0 + 1, h = from.height, span = (x1 - x0 + 1) * 4;
             var pixels = from.Pixels;
-            if (!flip) { frame.UploadRows(tex, pixels.Slice(y0 * row, rows * row), y0, rows); continue; }
-            if (flippedRows.Length < rows * row) flippedRows = new byte[rows * row];   // grows to the biggest brush, then stays
-            for (int k = 0; k < rows; k++) pixels.Slice((y1 - k) * row, row).CopyTo(flippedRows.AsSpan(k * row, row));
-            frame.UploadRows(tex, flippedRows.AsSpan(0, rows * row), h - 1 - y1, rows);
+            if (!flip && span == row) { frame.UploadRows(tex, pixels.Slice(y0 * row, rows * row), y0, rows); continue; }
+            if (flippedRows.Length < rows * span) flippedRows = new byte[rows * span];   // grows to the biggest brush, then stays
+            for (int k = 0; k < rows; k++) pixels.Slice((flip ? y1 - k : y0 + k) * row + x0 * 4, span).CopyTo(flippedRows.AsSpan(k * span, span));
+            frame.UploadRegion(tex, flippedRows.AsSpan(0, rows * span), x0, flip ? h - 1 - y1 : y0, x1 - x0 + 1, rows);
         }
         rowUploads.Clear();
     }
@@ -759,6 +759,13 @@ public sealed partial class SceneRenderer : IDisposable
     Vector3 lodEye;
     float lodFocal;
     bool lodOrthographic;
+
+    /// <summary>For drawers choosing a level of detail (a terrain's chunks): the eye this frame is drawn from, known
+    /// before the scene is gathered.</summary>
+    public Vector3 LodEye => lodEye;
+    /// <summary>The pixels a metre spans, seen square-on from a metre away (divide by the distance); 0 for an
+    /// orthographic view, where distance doesn't shrink things.</summary>
+    public float LodPixelsPerMetre => lodOrthographic ? 0 : lodFocal * Height;
 
     void LodView(Camera cam)
     {

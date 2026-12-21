@@ -368,11 +368,13 @@ static class SessionSecureChecks
         relay.Hold = true;
         relay.Cut();
         room.Until(() => bo.Offline && cy.Offline, "bo and cy to notice the drop");
-        Expect.That(!bo.Run("undo", Who.Check).Ok, "undo waits for the link");
+        // a session command offline waits too, in its place (here a redo with nothing to redo: refused once back)
+        var waits = bo.Run("redo", Who.Check);
+        Expect.That(waits.Ok && waits.Text.Contains("waits"), "redo waits for the link: " + waits.Text);
         room.Ok("ada", "rename Camera Eye");
         room.Ok("bo", "set Sun.Light.intensity 2");
         room.Ok("bo", "create Rock in World with Shape mesh=sphere color=#808080");
-        Expect.Equal(2, bo.PendingCount, "bo's offline edits wait");
+        Expect.Equal(3, bo.PendingCount, "bo's redo and offline edits wait");
         room.Until(() => room.Server.People.Single(p => p.Name == "bo").Online == false, "the server to see bo go");
         Thread.Sleep(300);
         room.Until(() => bo.DialError != null, "a redial to fail while the network is down");
