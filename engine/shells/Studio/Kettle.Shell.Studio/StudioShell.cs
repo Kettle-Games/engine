@@ -88,7 +88,7 @@ public sealed partial class StudioShell : IShell
         Commands.ForNow = () => Running && !SavesByDefault;
         Commands.SentForNow += SaidForNow;
         // edits never toast (EditorSpec 4.10): you see them where you made them; Stop's toast keeps the unsaved ones
-        chrome.Toasts.Quiet = e => e.Kind == EntryKind.Do && e.Who is Who.Mouse or Who.Shell or Who.Bar;
+        chrome.Toasts.Quiet = e => e.Kind == EntryKind.Do && e.Who is not (Who.Peer or Who.Agent);   // edits never toast (EditorSpec 4.10): only someone else's
         listen = ConsoleLogged;
         Log.Written += listen;
         listenFeed = FeedChanged;
@@ -268,7 +268,9 @@ public sealed partial class StudioShell : IShell
 
         var selected = Selected();
         if (selected != inspectorAwayFor) inspectorAway = false;
-        bool inspectorOpen = PinRight || Brush != null || (!selected.IsNone || File != null) && !inspectorAway;
+        // a spawned object selected while running opens it too (its live inspector)
+        bool spawnedPicked = selected.IsNone && Running && k.Selection.Selected.Count == 1 && k.ActiveScene != null && !k.Scene.Contains(k.Selection.Selected[0]);
+        bool inspectorOpen = PinRight || Brush != null || (!selected.IsNone || spawnedPicked || File != null) && !inspectorAway;
         // H, I: the corners' panels; P: the library; Q W E R: the tools; X: local or world
         if (keys && !input.RightHeld && !input.Is(ViewKeys.Ctrl))
         {
@@ -1099,6 +1101,10 @@ public sealed partial class StudioShell : IShell
         return any ? box : ScreenBoxOf(OwnBox(id));
     }
 
+    /// <summary>The selected spawned object's dashed box and tag as last drawn in the view (null: none drawn).</summary>
+    public (Rect box, string tag)? SpawnedShown { get; private set; }
+    /// <summary>The inspector's subtitle as last built ("Bard.prefab · Overworld › Player", "spawned at 01:52 by Bard").</summary>
+    public string InspectorSubtitle => model?.Where;
     ObjectId spawnedTagOf;
     string spawnedTag;
 
@@ -1190,11 +1196,13 @@ public sealed partial class StudioShell : IShell
         if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && Picking.Unit(OpenScene, PickAt(input.Pointer)) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
             c.Outline(hb, Theme.Hover, 1);
         var id = Selected();
+        SpawnedShown = null;
         // a spawned object selected (EditorSpec 4.8, R10Spawned): its outline dashed, its tag "Arrow · spawned"
         if (id.IsNone && k.Selection.Selected.Count == 1 && SpawnedBox(k.Selection.Selected[0]) is { } spawnedBox)
         {
             FocusChrome.Dashed(c, spawnedBox, Theme.Accent, 7, 5, 2);
             FocusChrome.Tag(c, spawnedBox.X, spawnedBox.Bottom + 6, spawnedTag, Theme.Accent);
+            SpawnedShown = (spawnedBox, spawnedTag);
         }
         if (!id.IsNone)
         {

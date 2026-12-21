@@ -43,14 +43,14 @@ public sealed unsafe class UiFont
     public static System.Numerics.Vector2 WhiteFor(int size) => new(1.5f / size, 1.5f / size);
 
     /// <param name="boldPath">The bold face (titles); null or missing: the regular one.</param>
-    /// <param name="monoPath">A monospaced face (values); null or missing: the regular one.</param>
+    /// <param name="monoPath">A monospaced face (values); null or missing: the bundled Go Mono.</param>
     public UiFont(string path, float normal = 13, float large = 19, float scale = 1, float small = 0, UiSpriteSet sprites = null, string boldPath = null, string monoPath = null)
     {
         if (small <= 0) small = MathF.Round(normal * 0.77f);
         Path = path;
         Scale = scale = Math.Clamp(scale, 0.5f, 4);
         byte[] regular = File.ReadAllBytes(path);
-        byte[] bold = ReadOr(boldPath, regular), mono = ReadOr(monoPath, regular);
+        byte[] bold = ReadOr(boldPath, regular), mono = ReadOr(monoPath, BundledMono() ?? regular);
         var data = new[] { regular, regular, regular, bold, bold, mono };
         var baked = BakeSprites(sprites, scale);
         // the smallest square atlas the three sizes fit in
@@ -62,6 +62,19 @@ public sealed unsafe class UiFont
             { AtlasSize = size; Atlas = atlas; break; }
         }
         White = WhiteFor(AtlasSize);
+    }
+
+    static byte[] bundledMono;
+
+    /// <summary>Go Mono, carried in this assembly (BSD-3-Clause): the same mono on every machine, phones and CI too.</summary>
+    public static byte[] BundledMono()
+    {
+        if (bundledMono != null) return bundledMono;
+        using var s = typeof(UiFont).Assembly.GetManifestResourceStream("Kettle.UI.GoMono.ttf");
+        if (s == null) return null;
+        var bytes = new byte[s.Length];
+        s.ReadExactly(bytes);
+        return bundledMono = bytes;
     }
 
     static byte[] ReadOr(string path, byte[] fallback)
@@ -284,17 +297,6 @@ public sealed unsafe class UiFont
         return null;
     }
 
-    /// <summary>The system's monospaced fonts tried in order (Consolas, DejaVu Sans Mono, Liberation Mono, Menlo).</summary>
-    public static IEnumerable<string> MonoCandidates()
-    {
-        string win = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-        if (!string.IsNullOrEmpty(win)) yield return System.IO.Path.Combine(win, "consola.ttf");
-        yield return "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf";
-        yield return "/usr/share/fonts/TTF/DejaVuSansMono.ttf";
-        yield return "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf";
-        yield return "/System/Library/Fonts/Menlo.ttc";
-    }
-
     /// <summary>The first font found among <paramref name="preferred"/> (file paths), then the system's usual UI
     /// fonts, baked at these sizes (points) and scale; or null.</summary>
     public static UiFont LoadSystem(float normal = 13, float large = 19, float scale = 1, IEnumerable<string> preferred = null, float small = 0, UiSpriteSet sprites = null)
@@ -302,7 +304,7 @@ public sealed unsafe class UiFont
         foreach (var p in (preferred ?? Array.Empty<string>()).Concat(SystemCandidates()))
         {
             if (string.IsNullOrEmpty(p) || !File.Exists(p)) continue;
-            try { return new UiFont(p, normal, large, scale, small, sprites, BoldOf(p), MonoCandidates().FirstOrDefault(File.Exists)); }
+            try { return new UiFont(p, normal, large, scale, small, sprites, BoldOf(p)); }
             catch (InvalidDataException e) { Log.Warn(e.Message); }
         }
         Log.Warn("no UI font found; text won't be drawn");

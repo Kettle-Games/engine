@@ -5,6 +5,19 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3h:**
+- **New check `editor-spawned`:** a checks-only Bow on Meadow's Oak spawns an Arrow that Arrow Flight moves. The check
+  covers the tag, the dashed box following the arrow, "spawned at … by Oak" and Position driven by Arrow Flight. The
+  shipped Meadow is unchanged; the Bow and Arrow Flight scripts are in the checks assembly.
+- **The inspector opens by itself** when a spawned object is selected. Before, it only showed if already pinned.
+- **Edit toasts:** only someone else's edits toast now (a peer's or an agent's), following EditorSpec 4.10's "Edits
+  never toast". Script and disk edits no longer do; that was the "Oak · added a component" toast. Undo still says what
+  it undid.
+- **Mono font:** the mono face is now Go Mono (BSD-3-Clause), embedded in Kettle.UI, so it's the same on every machine.
+  The system mono lookup is gone. It's listed in THIRD_PARTY.md, with its licence beside the font. Roboto Mono, which
+  the Coordinator suggested, is now OFL in google/fonts, which isn't on our list.
+- The picture `docs/status/editor/r10-spawned-arrow.png` was taken again: no toast, Go Mono values.
+
 **Round 27, step 3g:** fixed the dashed box of a spawned object, which was drawn at the scene's idea of its place
 (the origin for an id the scene doesn't have). It now follows the running game's own transform. Added the script verb
 `live read every S`: a headless script's frames take no real time, so 0 lets a picture show a value moving. Picture:
