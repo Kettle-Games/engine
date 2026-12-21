@@ -17,7 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(KettleJoltNative)/joltc.xcframework/**" Pack="true" PackagePath="native/joltc.xcframework/" />
-    <None Include="$(KettleJoltNative)/joltc-keep.rsp" Pack="true" PackagePath="native/" />
+    <None Include="$(KettleJoltNative)/joltc-symbols.targets" Pack="true" PackagePath="buildTransitive/" />
     <None Include="Kettle.Jolt.Native.iOS.targets" Pack="true" PackagePath="buildTransitive/" />
     <None Include="../NOTICE.txt" Pack="true" PackagePath="" />
     <None Include="../_._" Pack="true" PackagePath="lib/net10.0/" />

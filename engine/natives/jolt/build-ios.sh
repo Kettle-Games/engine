@@ -37,8 +37,16 @@ xcodebuild -create-xcframework \
   -library "$WORK/lib-ios-arm64/libjoltc.a" \
   -library "$WORK/lib-iossimulator-arm64/libjoltc.a" \
   -output "$OUT/joltc.xcframework"
-# a clang response file naming every joltc function as a linker root (-u): Mono finds them with dlsym on the app at run
-# time, so nothing at link time refers to them and the app's dead-stripping would drop them
-nm -gU "$WORK/lib-ios-arm64/libjoltc.a" 2>/dev/null | awk '$2 == "T" && $3 ~ /^_JPH_/ { print "-Wl,-u," $3 }' | sort -u > "$OUT/joltc-keep.rsp"
-echo "$(wc -l < "$OUT/joltc-keep.rsp") joltc functions kept"
+# every joltc function as a ReferenceNativeSymbol for the iOS SDK: a Mono build finds them with dlsym on the app at run
+# time, and the SDK only keeps and exports the native symbols it's told about (it links with -exported_symbols_list)
+{
+  echo '<Project>'
+  echo '  <!-- made by build-ios.sh: every JPH_* function in joltc, kept and exported by the iOS app link -->'
+  echo '  <ItemGroup Condition="'"'"'$(TargetPlatformIdentifier)'"'"' == '"'"'ios'"'"'">'
+  nm -gU "$WORK/lib-ios-arm64/libjoltc.a" 2>/dev/null | awk '$2 == "T" && $3 ~ /^_JPH_/ { print substr($3, 2) }' | sort -u |
+    sed 's#.*#    <ReferenceNativeSymbol Include="&" SymbolType="Function" />#'
+  echo '  </ItemGroup>'
+  echo '</Project>'
+} > "$OUT/joltc-symbols.targets"
+echo "$(grep -c ReferenceNativeSymbol "$OUT/joltc-symbols.targets") joltc functions listed"
 du -sh "$OUT/joltc.xcframework"
