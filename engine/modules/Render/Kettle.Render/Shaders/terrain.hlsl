@@ -12,7 +12,9 @@ float4 PSMain(VSOut i) : SV_Target0
     float3 albedo = BaseColor.rgb * BaseColorMap.Sample(BaseColorSampler, splatUV).rgb;
     float3 v = normalize(CameraPosition.xyz - i.world);
     float3 n = normalize(i.normal);
-    if (Params2.z > 1.5)
+    float3 lit = i.world;
+    if (Params2.x > 0) n = TerrainNormal(i.uv, Params2.z > 1.5, v, lit);   // a coarser chunk: the full-resolution ground's normal
+    else if (Params2.z > 1.5)
     {
         float3 f = cross(ddx(i.world), ddy(i.world));
         float len = length(f);
@@ -21,11 +23,11 @@ float4 PSMain(VSOut i) : SV_Target0
     }
     DetailSurface s;
     s.albedo = albedo; s.normal = n; s.sun = 1;
-    s.position = i.world; s.view = v;
+    s.position = lit; s.view = v;
     s.light = SunDirection.w > 0 ? normalize(SunDirection.xyz) : float3(0, 1, 0);
     DetailFrame(i.world, i.uv, n, s.tangent, s.bitangent);
     s.uv = i.uv; s.splatUV = splatUV; s.splatScale = scale;
     SurfaceDetail(s);
     albedo = s.albedo; n = s.normal;
-    return float4(Fogged(FlatShade(albedo, n, i.world, v, i.position), i.world, 0), 1);
+    return float4(Fogged(FlatShade(albedo, n, lit, v, i.position), i.world, 0), 1);
 }

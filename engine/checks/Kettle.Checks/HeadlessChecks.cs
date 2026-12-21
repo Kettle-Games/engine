@@ -1,0 +1,43 @@
+using System.Security.Cryptography;
+
+namespace Kettle.Checks;
+
+/// <summary>A headless run on a project in a git checkout works on a copy: a script that edits and takes pictures
+/// leaves the repository's games/ as it was, and --write is how to edit in place.</summary>
+static class HeadlessChecks
+{
+    [Check("headless-leaves-games", Order = 41)]
+    static void LeavesGames()
+    {
+        string meadow = Paths.Of("games/Meadow");
+        string before = Fingerprint(meadow);
+        string dir = Paths.Scratch("headless-leaves-games");
+        string script = Path.Combine(dir, "edit.kcmd");
+        File.WriteAllLines(script, [
+            "set World/Oak.Transform.localPosition (9, 0, 9)",
+            "create Stray in World with Shape mesh=sphere",
+            "frames 3",
+            "shot edited.png",
+        ]);
+        var (code, text) = MeadowChecks.Kettle("--headless", "--project", meadow, "--script", script, "--out", dir, "--size", "320x180");
+        Expect.Equal(0, code, "the run\n" + text);
+        Expect.That(text.Contains("working on a copy"), "it says it works on a copy:\n" + text);
+        Expect.That(File.Exists(Path.Combine(dir, "edited.png")), "its picture is written to --out");
+        Expect.Equal(before, Fingerprint(meadow), "games/Meadow's files are as they were");
+        Note.Add("an editing script with a shot on games/Meadow: the picture written, the project's files unchanged");
+    }
+
+    /// <summary>Every file's path and bytes, but what a run may keep beside a project (.kettle, build).</summary>
+    static string Fingerprint(string root)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var f in Directory.GetFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            string rel = Path.GetRelativePath(root, f).Replace('\\', '/');
+            if (rel.StartsWith(".kettle/", StringComparison.Ordinal) || rel.StartsWith("build/", StringComparison.Ordinal)) continue;
+            sha.AppendData(System.Text.Encoding.UTF8.GetBytes(rel));
+            sha.AppendData(File.ReadAllBytes(f));
+        }
+        return Convert.ToHexString(sha.GetHashAndReset());
+    }
+}

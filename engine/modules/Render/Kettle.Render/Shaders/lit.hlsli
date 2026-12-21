@@ -267,6 +267,44 @@ float3 FlatShade(float3 albedoF, float3 n, float3 world, float3 v, float4 positi
     }
     return colorF + Emissive.rgb;
 }
+
+// A terrain chunk drawn coarser than its heights (Params2.x > 0: the x step in metres, -Params.z the z step): the
+// full-resolution ground's normal under this pixel, so only the silhouette shows the coarser mesh. EmissiveMap holds a
+// texel a sample (x across, z down the rows): the smooth normal's x and z, then the world height in two halves (hi,
+// rest). The uv runs across the whole terrain (v = 1 at z = 0), so it finds the finest cell and triangle under the
+// pixel: smooth, the triangle's three sample normals blended as the finest mesh's vertices are; faceted, its own face. world comes back at the fine ground's height, so shadows and lights are
+// looked up on it (a coarse chord sits under a ridge and would shadow itself).
+float3 TerrainNormal(float2 uv, bool faceted, float3 v, inout float3 world)
+{
+    uint w, h;
+    EmissiveMap.GetDimensions(w, h);
+    float cells = (float)w - 1;
+    float fx = clamp(uv.x * cells, 0, cells - 1e-3), fz = clamp((1 - uv.y) * cells, 0, cells - 1e-3);
+    int ix = (int)fx, iz = (int)fz;
+    float u = fx - ix, t = fz - iz;
+    bool a = t >= u;   // A (x,z)(x,z+1)(x+1,z+1), else B (x,z)(x+1,z+1)(x+1,z)
+    int2 p0 = int2(ix, iz), p1 = a ? int2(ix, iz + 1) : int2(ix + 1, iz + 1), p2 = a ? int2(ix + 1, iz + 1) : int2(ix + 1, iz);
+    float4 s0 = EmissiveMap.Load(int3(p0, 0)), s1 = EmissiveMap.Load(int3(p1, 0)), s2 = EmissiveMap.Load(int3(p2, 0));
+    float3 w3 = a ? float3(1 - t, t - u, u) : float3(1 - u, t, u - t);
+    world.y = (s0.z + s0.w) * w3.x + (s1.z + s1.w) * w3.y + (s2.z + s2.w) * w3.z;
+    if (faceted)
+    {
+        float2 step = float2(Params2.x, -Params.z);
+        float3 q0 = float3(p0.x * step.x, s0.z + s0.w, p0.y * step.y), q1 = float3(p1.x * step.x, s1.z + s1.w, p1.y * step.y);
+        float3 q2 = float3(p2.x * step.x, s2.z + s2.w, p2.y * step.y);
+        float3 f = cross(q1 - q0, q2 - q0);
+        float len = length(f);
+        f = len > 1e-12 ? f / len : float3(0, 1, 0);
+        return f.y < 0 ? -f : f;   // a ground's face looks up, even one the coarse silhouette shows from behind
+    }
+    float3 n0 = float3(s0.x, sqrt(saturate(1 - s0.x * s0.x - s0.y * s0.y)), s0.y);
+    float3 n1 = float3(s1.x, sqrt(saturate(1 - s1.x * s1.x - s1.y * s1.y)), s1.y);
+    float3 n2 = float3(s2.x, sqrt(saturate(1 - s2.x * s2.x - s2.y * s2.y)), s2.y);
+    float3 n = normalize(n0 * w3.x + n1 * w3.y + n2 * w3.z);
+    // a coarse silhouette can show a pixel whose fine surface faces away (the far side of a ridge): turn it edge-on
+    float d = dot(n, v);
+    return d < 0 ? normalize(n - v * (d * 1.01)) : n;
+}
 #endif
 
 #if !defined(GRASS) && !defined(LIT_NO_PS)   // terrain.hlsl: lit's vertices and material, its own pixels
@@ -304,14 +342,16 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
         // Bards' flat look (a skinned mesh on "Kettle/Flat Lit"; rigid ones draw through the foliage shader's flat mode):
         // matte, faceted from the position's screen derivatives, the sun wrapped round the terminator in its shadows,
         // the sky and ground ambient tinted on the sunless side, point lights, emission, fog
-        if (Params2.z > 1.5)
+        float3 lit = i.world;
+        if (Params2.x > 0) n = TerrainNormal(i.uv, Params2.z > 1.5, v, lit);   // a coarser terrain chunk
+        else if (Params2.z > 1.5)
         {
             float3 f = cross(ddx(i.world), ddy(i.world));
             float len = length(f);
             f = len > 1e-12 ? f / len : v;
             n = dot(f, v) < 0 ? -f : f;
         }
-        return float4(Fogged(FlatShade(base.rgb, n, i.world, v, i.position), i.world, 0), base.a);
+        return float4(Fogged(FlatShade(base.rgb, n, lit, v, i.position), i.world, 0), base.a);
     }
     float tlen = dot(i.tangent.xyz, i.tangent.xyz);
     if (tlen > 1e-8 && Params.w != 0)

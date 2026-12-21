@@ -95,6 +95,16 @@ jobs:
       - name: Native tools (shader compiler's needs)
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - run: dotnet build engine/Kettle.slnx
+      # the emulator's system image from the cache: Google's download of it failed often ("unknown archive"), and the
+      # check fetches it (with retries) only when it's missing. Keyed on the image the check uses (AndroidChecks).
+      - name: Where the Android SDK is
+        id: sdk
+        run: echo "home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - name: The emulator's system image, cached
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.sdk.outputs.home }}/system-images/android-34/google_apis/x86_64
+          key: android-system-image-android-34-google_apis-x86_64
       - name: Meadow on an Android emulator
         run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow android-emulator
       - name: Build the android and quest targets
