@@ -277,10 +277,20 @@ sealed class ScriptRunner
                 Console.WriteLine($"      camera on ({w[2]}, {w[3]}, {w[4]})");
                 return 0;
             }
+            case "keys" when w.Length is 2 or 3 && w[1] is "down" or "up":
+            {
+                // keys down KEY[+KEY…] · keys up: held through every frame until let go (alt: the key badges)
+                var keys = Kettle.Shells.ViewKeys.None;
+                if (w[1] == "down")
+                    foreach (var part in w[2].Split('+'))
+                        keys |= Enum.TryParse<Kettle.Shells.ViewKeys>(part, true, out var vk) ? vk : throw new FormatException("no key " + part);
+                shells.Holding = keys;
+                return 0;
+            }
             case "hotkey":
             {
-                // hotkey KEY[+KEY…]: the shell's keys tapped once (h, i, p, ctrl+k, f1, f2, q, w, e, r, x …)
-                if (w.Length != 2) throw new FormatException("hotkey KEY[+KEY…] (h, i, p, ctrl+k, ctrl+shift+n, f1, f2, q, w, e, r, x)");
+                // hotkey KEY[+KEY…]: the shell's keys tapped once (h, i, p, ctrl+k, f2, f3, f4, q, w, e, r, x …)
+                if (w.Length != 2) throw new FormatException("hotkey KEY[+KEY…] (h, i, p, ctrl+k, ctrl+shift+n, f2, f3, f4, q, w, e, r, x)");
                 var keys = Kettle.Shells.ViewKeys.None;
                 foreach (var part in w[1].Split('+'))
                     keys |= Enum.TryParse<Kettle.Shells.ViewKeys>(part, true, out var vk) ? vk : throw new FormatException("no key " + part);

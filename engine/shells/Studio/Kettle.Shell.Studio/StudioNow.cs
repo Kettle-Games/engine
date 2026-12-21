@@ -201,28 +201,6 @@ public sealed partial class StudioShell
         LiveEditChosen?.Invoke(LiveEdit);
     }
 
-    const string RunOnlyKey = "for this run only";
-
-    /// <summary>Live edit off, an edit while running: one quiet toast, "For this run only · Walk speed 3.2 → 4.0 · Keep"
-    /// (edits in quick succession update it); Keep keeps that change in the scene (EditorSpec 4.10).</summary>
-    void SayRunOnly(string label, string before, string after, string keepLine, Action forget)
-    {
-        string text = before != null && before != after ? $"For this run only · {label} {before} → {after}" : $"For this run only · {label} {after}";
-        Toasts.OfferOnce(RunOnlyKey, text, "Keep", () => { forget(); Commands.Send(keepLine); }, icon: Icon.LiveEdit);
-    }
-
-    static string PlainOf(string json)
-    {
-        try { return Lines.Plain(Value.ParseJson(json)); }
-        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or InvalidOperationException) { return json; }
-    }
-
-    static string FieldLabel(string address)
-    {
-        int dot = address.LastIndexOf('.');
-        return Words(dot < 0 ? address : address[(dot + 1)..], true);
-    }
-
     const float DriverLineH = 15;
 
     /// <summary>Whether a field has a line under it saying what drives it (the game moved it, running).</summary>
@@ -258,15 +236,12 @@ public sealed partial class StudioShell
     bool SendEdit(string verb, string address, string value)
     {
         bool runOnlyEdit = verb == "now" && !LiveEdit;   // with Live edit on the scene has it already
-        string before = runOnlyEdit && k.Run("live " + address, Who.Check) is { Ok: true } was ? PlainOf(was.Text) : null;
         bool ok = Commands.Send($"{verb} {address} {value}");
         if (ok && runOnlyEdit)
         {
             NewRun();
             address = IdAddress(address);   // a path breaks once the object is renamed or moved for now
             if (!runOnly.Contains(address)) runOnly.Add(address);
-            string after = k.Run("live " + address, Who.Check) is { Ok: true } now ? now.Text : value;
-            SayRunOnly(FieldLabel(address), before, PlainOf(after), $"set {address} {after}", () => runOnly.Remove(address));
         }
         return ok;
     }
@@ -290,9 +265,6 @@ public sealed partial class StudioShell
             NewRun();
             int at = runOnlyFiles.FindIndex(p => p.prefix == prefix);
             if (at >= 0) runOnlyFiles[at] = (prefix, value); else runOnlyFiles.Add((prefix, value));
-            string field = prefix.TrimEnd();
-            SayRunOnly(FieldLabel(field[(field.LastIndexOf(' ') + 1)..]), null, value, prefix + value,
-                       () => runOnlyFiles.RemoveAll(p => p.prefix == prefix));
         }
         return ok;
     }
@@ -312,14 +284,8 @@ public sealed partial class StudioShell
         return address.Length > 1 && address[0] == '#' && dot > 1 && ObjectId.TryParse(address[1..dot], out var id) ? id : default;
     }
 
-    /// <summary>A structure edit made for this run only (Live edit off): said, with no Keep (Stop offers them all).</summary>
-    void SaidForNow(string answer)
-    {
-        const string tail = " for now (Stop takes it away)";
-        if (answer.EndsWith(tail, StringComparison.Ordinal)) answer = answer[..^tail.Length];
-        if (answer.Length > 0) answer = char.ToUpperInvariant(answer[0]) + answer[1..];
-        Toasts.OfferOnce("for this run only", "For this run only · " + Lines.Short(answer, 70), null, null, Who.Mouse, Icon.LiveEdit);
-    }
+    /// <summary>A structure edit made for this run only: no toast (edits never toast, EditorSpec 4.10); Stop offers it.</summary>
+    static void SaidForNow(string answer) { }
 
     /// <summary>Before Stop: your changes this run that only reached the running game, with their values now.</summary>
     void NoteUnkept()

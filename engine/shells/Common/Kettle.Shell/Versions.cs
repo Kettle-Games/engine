@@ -258,6 +258,9 @@ public sealed class Versions
 
     static float RowH(Row r) => r.Where != null ? 48 : 40;
 
+    /// <summary>The popover's width (it opens under the people corner, aligned to its outer edge).</summary>
+    public const float Width = 420;
+
     /// <summary>The History panel at <paramref name="at"/> (its top left), as tall as its rows up to
     /// <paramref name="maxH"/>. Returns where it was drawn.</summary>
     public Rect Draw(Widgets ui, Rect at, float maxH, string sceneTitle)
@@ -265,7 +268,7 @@ public sealed class Versions
         Refresh();
         var c = ui.Canvas;
         var input = ui.Input;
-        const float w = 420, namedH = 32, dayHead = 24;
+        const float w = Width, namedH = 32, dayHead = 24;
         float body = 0;
         int heads = 0;
         for (int i = 0; i < rows.Count; i++)

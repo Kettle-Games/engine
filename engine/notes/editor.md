@@ -5,6 +5,27 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27 (EditorSpec at 9c21eb9), step 2a: the top of the screen.** Pictures: `docs/status/editor/r10-stopped*.png`,
+`r10-keys*.png`, `r10-run-game*.png` (board above, ours below).
+- **Run pill** (4.2), top centre, 232 × 83: Pause · Play/Stop · Step as three equal thirds (Stop is an 11 × 11 square, radius
+  2.5, and the run's time), a rule, then the choice Editor | Game. Tooltips under it (top 101).
+- **Game view** replaces F1's "editor hidden": F4 or the pill's Game; Play goes to Game, Stop back to the Editor; in Game only
+  the run pill shows. `StudioShell.Playing` is now `GameView`. F1 is gone; `ViewKeys.F3`/`F4` added (scancodes 60, 61).
+- **Pause before Play** (engine's 5b12d43): F2/Pause send `pause`/`resume` stopped too (sessions: `SessionClient.Pause/Resume`);
+  **Step** (F3): stopped, arms the pause and plays (the run holds on its first frame); running, `step`.
+- **Scene corner**: Kettle ▾ · Scenes ▾ · panel toggle (no search button; Ctrl K stays, no History here).
+- **People corner** (4.3b): inspector toggle · people · History · Share. History opens under it at its right edge (top 62);
+  Share opens People and sharing.
+- **Keys** (4.3): badges on each control's bottom-right, only while Alt is held 0.4 s (`FocusChrome.ShowKeys`, `Key(rect, key)`);
+  a choice shows its key on the option it switches to. Scripts: `keys down alt` … `keys up`.
+- **Fills**: `FocusChrome.ControlOn` (.2) for choices and pressed toggles.
+- **Edits never toast** (4.10): own Do entries are quiet always; the "For this run only" toasts are gone; Stop's toast stays.
+  The Live edit switch is gone from the UI; Ctrl L still flips it until the inspector's *Save play mode edits* (engine's API).
+- **Tool pill**: View tools take the second row whenever added (4.9); badges P, Q W E R, X, Ctrl, C.
+- Toasts sit at the tool pill's top − 16 (bottom 72).
+- Next: Scenes window and the hierarchy as one list of open scenes; inspector (no title switch, 24 × 14 switches, Save play
+  mode edits); camera tool; spawned outline.
+
 **Round 26: R5/R6 board comparisons: the type's size, value chips, toasts.**
 - Root cause of "our type looks smaller than the boards": `UiFont` baked with `stbtt_ScaleForPixelHeight`, so a size meant ascent to descent (1.16 em in DejaVu, 1.21 in Inter). The spec and the boards mean CSS font-size, the em. All our text was 14–17 % small.
   - The bake now converts the em to stb's height.
