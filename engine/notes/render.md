@@ -607,3 +607,16 @@ asset's startHour 18 or 23 and advance 0 in a scratch copy: `docs/status/render/
   front of it); the "Swell / G major, 4/4" title and the "Night falls." toast are missing; the caravan screen frames
   the player smaller; list bullets are squares (Unity: diamonds), the push-to-talk hint isn't italic, key captions
   "delta"/"scroll" are lower case, and the map disc has a light inner rim Unity's lacks. Sent to engine.
+
+**Glass wedges against Bards' own blur** (render lane, 2026-12-21): Unity's screenshots show no wheel, so the wedge was
+checked against Bards' shaders instead. The math in `glassline.hlsl` (BardsGlass: under-tint, saturation 1.1,
+brightness 1.15, tint, opacity 0.72, grain; rim off in UiStyle.frost) already follows Bards. The difference was the
+blur under it. Bards' GlassBackdropFeature halves the frame 4 times and doubles it back to a quarter (dual Kawase,
+spread 1.2): on an impulse that's σ ≈ 16.5 screen px. Kettle's quarter-size Gaussian was σ 3 texels (12 px). It's
+now σ 4.125 texels (25 taps as 13 bilinear ones). The game UI's frosted panes use the same backdrop, as in Bards.
+A reference made offline (Bards' blur passes and glass formula on render-glass-line's picture without the wedge) differs
+from Kettle's wedge by 4.2 levels a channel on average (11.1 before): `docs/status/render/glass-wedge-vs-bards.png`.
+Still different from Unity, by design for now: Bards grabs the frame `AfterRenderingPostProcessing` on the base camera
+and draws the wedges on the Instrument Overlay camera. If URP applies the stack's post at the end, Unity's wedges are
+graded and tonemapped with the world; Kettle draws them over the finished picture. Not changed without a Unity shot of
+a wheel.

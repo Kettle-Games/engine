@@ -113,7 +113,15 @@ static class GlassLineChecks
             var stacked = Draw();
             int overlaid = Changed(hidden, stacked);
             Expect.That(rr.GlassLinesDrawn == 1 && overlaid > 800, $"the overlay camera draws it: {rr.GlassLinesDrawn} wedge, {overlaid} px");
-            Expect.That(Px(W / 2, H / 2 - 77, stacked) >= 12 && Px(W / 2, H / 2 + 77, stacked) < 12, "from the overlay's view, the same place");
+            int Band(byte[] img, int y0, int y1)
+            {
+                int k = 0;
+                for (int y = y0; y < y1; y++)
+                    for (int x = 0; x < W; x++) if (Px(x, y, img) >= 12) k++;
+                return k;
+            }
+            int above = Band(stacked, H / 2 - 100, H / 2 - 50), below = Band(stacked, H / 2 + 50, H / 2 + 100);
+            Expect.That(above > 300 && below == 0, $"from the overlay's view, the same place: {above} px changed round the wedge, {below} round the circle's bottom");
 
             // nothing allocated a frame
             var into = new byte[W * H * 4];
