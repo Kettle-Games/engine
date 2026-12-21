@@ -979,3 +979,12 @@ by id; 0 B a frame).
   `capture-clip` (a live run at uneven steps with a speed change; the clip ends exactly where the live run did;
   180 pictures and 144000 samples for 3 s; 0 B a frame), `capture-social` (vertical sees 1.86x as high as a crop,
   1.78 expected; -14.0 LUFS from -32.9; square).
+
+### Script handlers and blits let go (21 Dec, engine's leak report)
+- `RenderPipelineManager`'s four static events register with Core's `ScriptHandlers` (its static constructor), so
+  `Runtime.Dispose` / `ScriptHost.Dispose` take a game's handlers out.
+- `Graphics.Blit`'s queue keeps its runtime in a `WeakReference` (was a static strong reference: the whole last
+  scene, and through it Bards' script context, held at exit), is emptied when its runtime is no longer current,
+  and on `ScriptHandlers.Forget`. `Graphics.BlitsQueued` for checks.
+- Check: `render-script-handlers` (a script on the four events, blitting each step, is collected after Dispose;
+  fails without the registration).
